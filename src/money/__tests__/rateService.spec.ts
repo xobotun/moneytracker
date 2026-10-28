@@ -4,7 +4,7 @@ import { ALL_MIGRATIONS, runMigrations } from '@/db/migrations'
 import { ExchangeRatesRepository } from '@/db/repositories/ExchangeRatesRepository'
 import { AppliedRatesRepository } from '@/db/repositories/AppliedRatesRepository'
 import type { ExchangeRateInput, RateProvider } from '../providers'
-import { RateService } from '../rateService'
+import { RateService, RETRY_FAILED_FETCH_MS } from '../rateService'
 import { createFawazahmed0 } from '../providers/fawazahmed0'
 
 const TODAY = '2026-10-25'
@@ -233,6 +233,74 @@ describe('RateService', () => {
     expect(await applied.find('2026-10-24', 'EUR', 'USD')).toMatchObject({
       rate: 2.2,
       reference_date: '2026-10-24',
+    })
+  })
+
+  describe('offline and on a flaky connection', () => {
+    let online: boolean
+    let clock: number
+    let svc: RateService
+    const down = () => {
+      throw new TypeError('Failed to fetch')
+    }
+
+    beforeEach(() => {
+      online = true
+      clock = 0
+      svc = new RateService({
+        exchangeRates: library,
+        appliedRates: applied,
+        providers: [bank, agg],
+        today: () => TODAY,
+        online: () => online,
+        now: () => clock,
+      })
+    })
+
+    it('fetches nothing while offline: resolves from the library alone', async () => {
+      online = false
+      await library.save(eur('agg', '2026-10-23', { USD: 2 }))
+      expect(await svc.ensure(TODAY, [['EUR', 'USD']])).toBe(1)
+      expect(await applied.find(TODAY, 'EUR', 'USD')).toMatchObject({
+        rate: 2,
+        reference_date: '2026-10-23',
+      })
+      await expect(svc.refresh()).rejects.toThrow(/offline/)
+      expect([...bank.calls, ...agg.calls]).toEqual([])
+
+      // Nothing was remembered as missing: back online, it asks.
+      online = true
+      await svc.ensure(TODAY, [['EUR', 'USD']])
+      expect(agg.calls).toEqual([TODAY])
+    })
+
+    it('remembers a failed download for a few minutes, not for the session', async () => {
+      agg.answers = down
+      await svc.ensure(TODAY, [['EUR', 'USD']])
+      await svc.ensure(TODAY, [['EUR', 'USD']])
+      expect(agg.calls).toHaveLength(1)
+
+      clock += RETRY_FAILED_FETCH_MS
+      agg.answers = { [TODAY]: [eur('agg', TODAY, { USD: 2 })] }
+      await svc.ensure(TODAY, [['EUR', 'USD']])
+      expect(agg.calls).toHaveLength(2)
+      expect((await applied.find(TODAY, 'EUR', 'USD'))!.rate).toBe(2)
+    })
+
+    it('forgets the failed downloads when asked to (the browser came online)', async () => {
+      agg.answers = down
+      await svc.ensure(TODAY, [['EUR', 'USD']])
+      svc.forgetFailures()
+      await svc.ensure(TODAY, [['EUR', 'USD']])
+      expect(agg.calls).toHaveLength(2)
+    })
+
+    it('remembers a clean "nothing there" for the session', async () => {
+      await svc.ensure(TODAY, [['EUR', 'MILES']])
+      clock += 60 * 60_000
+      svc.forgetFailures()
+      await svc.ensure(TODAY, [['EUR', 'MILES']])
+      expect(agg.calls).toHaveLength(1)
     })
   })
 

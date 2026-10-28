@@ -12,7 +12,22 @@ export interface RateServiceDeps {
   providers: readonly RateProvider[]
   /** The device's date, 'YYYY-MM-DD'. */
   today: () => string
+  /** Whether the browser thinks it is online; by default `navigator.onLine`. */
+  online?: () => boolean
+  /** Milliseconds since the epoch; by default `Date.now`. */
+  now?: () => number
 }
+
+/**
+ * How long a failed download is remembered before it is tried again: retrying
+ * at once would stall every caller for up to a timeout behind a captive portal
+ * (where the browser still reports being online), never retrying would keep
+ * the rates of a flaky connection stale for the session. The browser's
+ * `online` event forgets failures sooner (`forgetFailures`).
+ */
+export const RETRY_FAILED_FETCH_MS = 5 * 60_000
+
+const browserOnline = () => typeof navigator === 'undefined' || navigator.onLine !== false
 
 /**
  * Keeps `applied_rates` filled: resolves a day's pairs from the local reference
@@ -23,16 +38,34 @@ export interface RateServiceDeps {
  * before its rows are saved, one statement at a time. Each provider file is
  * downloaded at most once per session (until `refresh`), whichever dates it
  * serves; concurrent callers share the request. A dated file never changes,
- * so one whose day the library already holds is not downloaded again. A
- * failed fetch is logged and counts as "nothing there".
+ * so one whose day the library already holds is not downloaded again. While
+ * the browser is offline nothing is fetched: rates resolve from the library
+ * alone. A failed fetch is logged, counts as "nothing there", and is tried
+ * again after RETRY_FAILED_FETCH_MS.
  */
 export class RateService {
-  /** Provider files asked for this session: `provider|file` → whether it answered. */
-  private fetches = new Map<string, { job: Promise<boolean>; done: boolean }>()
+  /**
+   * Provider files asked for this session: `provider|file` → whether it
+   * answered, and when it failed (null while running or when it answered).
+   */
+  private fetches = new Map<
+    string,
+    { job: Promise<boolean>; done: boolean; failedAt: number | null }
+  >()
   /** Pairs being resolved: `date|a|b` → whether a row was written. */
   private ensuring = new Map<string, Promise<boolean>>()
 
   constructor(private readonly deps: RateServiceDeps) {}
+
+  /** Whether the browser thinks it is online (it may still be behind a captive portal). */
+  isOnline(): boolean {
+    return (this.deps.online ?? browserOnline)()
+  }
+
+  /** Forgets the failed downloads, so they are tried again at once (on reconnecting). */
+  forgetFailures(): void {
+    for (const [key, entry] of this.fetches) if (entry.failedAt !== null) this.fetches.delete(key)
+  }
 
   /**
    * Makes sure each pair (either order) has an applied rate on `date`: resolves
@@ -48,11 +81,12 @@ export class RateService {
    * Fetches every provider's newest rates, then resolves again the recent rows
    * that may improve: from yesterday on, fetching what may have changed; the
    * settled days before from the library alone, as their files no longer
-   * change. Rejects when no provider answered. Returns the newest date the
-   * library now holds.
+   * change. Rejects when offline or no provider answered. Returns the newest
+   * date the library now holds.
    */
   async refresh(): Promise<{ newest: string | null }> {
     const { providers, appliedRates, exchangeRates, today } = this.deps
+    if (!this.isOnline()) throw new Error('The device is offline.')
     // Forget the finished fetches; one still running is as fresh as a new one.
     for (const [key, entry] of this.fetches) if (entry.done) this.fetches.delete(key)
     const answered = await Promise.all(providers.map((p) => this.fetchDay(p, today())))
@@ -146,15 +180,20 @@ export class RateService {
   /**
    * Fetches and stores the provider's file for `date`, once per session for
    * every date it serves; true when it answered. The newest file is kept per
-   * device day, so it is asked for again after midnight.
+   * device day, so it is asked for again after midnight. Offline: false,
+   * without asking or remembering anything.
    */
   private fetchDay(provider: RateProvider, date: string): Promise<boolean> {
+    if (!this.isOnline()) return Promise.resolve(false)
+    const now = this.deps.now ?? Date.now
     const today = this.deps.today()
     const file = fileOf(provider, date, today)
     const key = `${provider.id}|${file === LATEST_FILE ? `${file}@${today}` : file}`
     const known = this.fetches.get(key)
-    if (known) return known.job
-    const entry = { job: Promise.resolve(false), done: false }
+    if (known && (known.failedAt === null || now() - known.failedAt < RETRY_FAILED_FETCH_MS)) {
+      return known.job
+    }
+    const entry = { job: Promise.resolve(false), done: false, failedAt: null as number | null }
     entry.job = (async () => {
       try {
         const rows = await provider.fetchDay(date, today)
@@ -162,6 +201,7 @@ export class RateService {
         return true
       } catch (e) {
         console.warn(`Could not fetch the ${provider.id} rates for ${date}.`, e)
+        entry.failedAt = now()
         return false
       } finally {
         entry.done = true
