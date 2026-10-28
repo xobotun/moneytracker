@@ -14,7 +14,6 @@ export async function addAccount(db: Database, tags: ShortId[] = []): Promise<Sh
     name: 'Cash',
     balance: zeroMoney('EUR'),
     tags,
-    location_id: null,
     grouping_id: null,
     colour: '#3b82f6',
     icon: primeIcon('wallet'),

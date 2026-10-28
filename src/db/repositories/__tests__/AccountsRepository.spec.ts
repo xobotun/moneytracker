@@ -43,7 +43,6 @@ describe('AccountsRepository', () => {
       name: 'Checking',
       balance: moneyAmount(10000, 2, 'USD'),
       tags: [],
-      location_id: null,
       grouping_id: null,
       colour: '#000',
       icon: primeIcon('bank'),
@@ -68,7 +67,6 @@ describe('AccountsRepository', () => {
       name: 'USD Account',
       balance: moneyAmount(1234, 2, 'USD'),
       tags: [],
-      location_id: null,
       grouping_id: null,
       colour: '#FFF',
       icon: primeIcon('dollar'),
@@ -84,7 +82,6 @@ describe('AccountsRepository', () => {
       name: 'Bitcoin Account',
       balance: moneyAmount(100000000, 8, 'BTC'),
       tags: [],
-      location_id: null,
       grouping_id: null,
       colour: '#F7931A',
       icon: primeIcon('bitcoin'),
@@ -102,7 +99,6 @@ describe('AccountsRepository', () => {
       name: 'Tagged Account',
       balance: moneyAmount(5000, 2, 'USD'),
       tags: [savings, emergency],
-      location_id: null,
       grouping_id: null,
       colour: '#0FF',
       icon: primeIcon('wallet'),
@@ -116,7 +112,6 @@ describe('AccountsRepository', () => {
       name: 'Wallet',
       balance: moneyAmount(0, 2, 'EUR'),
       tags: [],
-      location_id: null,
       grouping_id: null,
       colour: '#0F0',
       icon: primeIcon('wallet'),
@@ -136,7 +131,6 @@ describe('AccountsRepository', () => {
       name: 'Account A',
       balance: moneyAmount(1000, 2, 'USD'),
       tags: [],
-      location_id: null,
       grouping_id: null,
       colour: '#000',
       icon: primeIcon('x'),
@@ -145,7 +139,6 @@ describe('AccountsRepository', () => {
       name: 'Account B',
       balance: moneyAmount(2000, 2, 'USD'),
       tags: [],
-      location_id: null,
       grouping_id: null,
       colour: '#000',
       icon: primeIcon('x'),
@@ -160,7 +153,6 @@ describe('AccountsRepository', () => {
       name: 'Original',
       balance: moneyAmount(1000, 2, 'USD'),
       tags: [],
-      location_id: null,
       grouping_id: null,
       colour: '#000',
       icon: primeIcon('bank'),
@@ -180,7 +172,6 @@ describe('AccountsRepository', () => {
       name: 'Test',
       balance: moneyAmount(1000, 2, 'USD'),
       tags: [original],
-      location_id: null,
       grouping_id: null,
       colour: '#000',
       icon: primeIcon('bank'),
@@ -197,24 +188,21 @@ describe('AccountsRepository', () => {
       name: 'Wallet',
       balance: moneyAmount(0, 2, 'EUR'),
       tags: [] as ShortId[],
-      location_id: null as ShortId | null,
       grouping_id: null,
       colour: '#000',
       icon: primeIcon('wallet'),
     }
 
-    it('takes live plain tags, each once, and a live location', async () => {
+    it('takes live plain tags, each once', async () => {
       const daily = await plainTag('daily')
       const berlin = (await tags.create({ kind: 'location', name: 'Berlin' })).id
       const food = (await tags.create({ kind: 'category', name: 'Food' })).id
 
-      const account = await repo.create({ ...input, tags: [daily], location_id: berlin })
-      expect(await repo.findById(account.id)).toMatchObject({ tags: [daily], location_id: berlin })
+      const account = await repo.create({ ...input, tags: [daily] })
+      expect(await repo.findById(account.id)).toMatchObject({ tags: [daily] })
 
       await expect(repo.create({ ...input, tags: [food] })).rejects.toThrow(TagKindMismatchError)
-      await expect(repo.create({ ...input, location_id: daily })).rejects.toThrow(
-        TagKindMismatchError,
-      )
+      await expect(repo.create({ ...input, tags: [berlin] })).rejects.toThrow(TagKindMismatchError)
       await expect(repo.create({ ...input, tags: [asShortId('NoSuchTag123')] })).rejects.toThrow(
         TagNotFoundError,
       )
@@ -222,40 +210,30 @@ describe('AccountsRepository', () => {
         DuplicateReferenceError,
       )
       await expect(repo.update(account.id, { tags: [food] })).rejects.toThrow(TagKindMismatchError)
-      await expect(repo.update(account.id, { location_id: food })).rejects.toThrow(
-        TagKindMismatchError,
-      )
       expect(await repo.list()).toHaveLength(1)
-      expect(await repo.findById(account.id)).toMatchObject({ tags: [daily], location_id: berlin })
+      expect(await repo.findById(account.id)).toMatchObject({ tags: [daily] })
     })
 
     it('keeps a deleted tag the account has but refuses adding one', async () => {
       const daily = await plainTag('daily')
       const trip = await plainTag('trip')
-      const berlin = (await tags.create({ kind: 'location', name: 'Berlin' })).id
-      const account = await repo.create({ ...input, tags: [daily], location_id: berlin })
+      const account = await repo.create({ ...input, tags: [daily] })
       const other = await repo.create({ ...input, name: 'Card' })
       await tags.softDelete(daily)
       await tags.softDelete(trip)
-      await tags.softDelete(berlin)
 
       // The account keeps them through its edits...
       await repo.update(account.id, { name: 'Pocket' })
-      await repo.update(account.id, { tags: [daily], location_id: berlin })
-      expect(await repo.findById(account.id)).toMatchObject({
-        name: 'Pocket',
-        tags: [daily],
-        location_id: berlin,
-      })
+      await repo.update(account.id, { tags: [daily] })
+      expect(await repo.findById(account.id)).toMatchObject({ name: 'Pocket', tags: [daily] })
 
       // ...but nothing can newly reference them.
       await expect(repo.update(account.id, { tags: [daily, trip] })).rejects.toThrow(
         DeletedTagError,
       )
       await expect(repo.update(other.id, { tags: [daily] })).rejects.toThrow(DeletedTagError)
-      await expect(repo.update(other.id, { location_id: berlin })).rejects.toThrow(DeletedTagError)
       await expect(repo.create({ ...input, tags: [daily] })).rejects.toThrow(DeletedTagError)
-      expect(await repo.findById(other.id)).toMatchObject({ tags: [], location_id: null })
+      expect(await repo.findById(other.id)).toMatchObject({ tags: [] })
     })
   })
 
@@ -264,7 +242,6 @@ describe('AccountsRepository', () => {
       name: 'Balance Test',
       balance: moneyAmount(1000, 2, 'USD'),
       tags: [],
-      location_id: null,
       grouping_id: null,
       colour: '#000',
       icon: primeIcon('bank'),
@@ -280,7 +257,6 @@ describe('AccountsRepository', () => {
       name: 'Temp Account',
       balance: moneyAmount(1000, 2, 'USD'),
       tags: [],
-      location_id: null,
       grouping_id: null,
       colour: '#000',
       icon: primeIcon('x'),
@@ -297,7 +273,6 @@ describe('AccountsRepository', () => {
         name: 'Card',
         balance: moneyAmount(1000, 2, 'USD'),
         tags: [],
-        location_id: null,
         grouping_id,
         colour: '#000',
         icon: primeIcon('credit-card'),
@@ -352,7 +327,6 @@ describe('AccountsRepository', () => {
         name,
         balance: moneyAmount(0, 2, 'USD'),
         tags: [],
-        location_id: null,
         grouping_id,
         colour: '#000',
         icon: primeIcon('wallet'),
@@ -468,20 +442,5 @@ describe('AccountsRepository', () => {
       await repo.update(card.id, { grouping_id: trip.id })
       expect((await repo.findById(card.id))!.sort_order).toBe(0)
     })
-  })
-
-  it('throws when creating with non-existent location_id', async () => {
-    await expect(
-      repo.create({
-        name: 'Bad Location',
-        balance: moneyAmount(1000, 2, 'USD'),
-        tags: [],
-        location_id: asShortId('nonexistent-location-id'),
-        grouping_id: null,
-        colour: '#000',
-        icon: primeIcon('bank'),
-      }),
-    ).rejects.toThrow(TagNotFoundError)
-    expect(await repo.list()).toEqual([])
   })
 })

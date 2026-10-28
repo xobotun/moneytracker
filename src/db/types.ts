@@ -98,7 +98,6 @@ export interface Account {
   balance: MoneyAmount
   is_cash: boolean // money in hand (a wallet), not in a bank; reports split cash from non-cash by it
   tags: ShortId[] // plain tags (kind 'tag')
-  location_id: ShortId | null // a `location` tag
   colour: string
   icon: Icon
   grouping_id: ShortId | null // the account's group; null = shown below all groups

@@ -35,7 +35,6 @@ describe('AccountGroupingsRepository', () => {
       name,
       balance: zeroMoney('EUR'),
       tags: [],
-      location_id: null,
       colour: '#000000',
       icon: primeIcon('wallet'),
       grouping_id,

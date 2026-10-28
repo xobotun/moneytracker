@@ -13,7 +13,6 @@ function account(name: string, value: number, currency: string, is_cash = false)
     balance: moneyAmount(value, 2, currency),
     is_cash,
     tags: [],
-    location_id: null,
     colour: '#000000',
     icon: primeIcon('wallet'),
     grouping_id: null,

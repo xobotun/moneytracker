@@ -16,7 +16,6 @@ function account(balance: MoneyAmount): Account {
     balance,
     is_cash: false,
     tags: [],
-    location_id: null,
     colour: '#000000',
     icon: primeIcon('wallet'),
     grouping_id: null,

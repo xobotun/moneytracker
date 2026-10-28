@@ -168,7 +168,6 @@ export const SYNC_COLUMNS: Record<string, ColumnDescriptor[]> = {
     { name: 'balance_scale', sqlType: 'INTEGER', nullable: false },
     { name: 'is_cash', sqlType: 'INTEGER', nullable: false },
     { name: 'tags', sqlType: 'TEXT', nullable: false },
-    { name: 'location_id', sqlType: 'TEXT', nullable: true },
     { name: 'colour', sqlType: 'TEXT', nullable: false },
     { name: 'icon', sqlType: 'TEXT', nullable: false },
     { name: 'grouping_id', sqlType: 'TEXT', nullable: true },

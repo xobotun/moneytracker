@@ -22,8 +22,9 @@ describe('SYNC_TABLES', () => {
 
   it('orders foreign-key parents before their children', () => {
     const order = SYNC_TABLES.map((t) => t.name)
-    // The side tables, accounts and transactions reference tags; accounts
-    // reference account_groupings; transactions reference accounts.
+    // The side tables and transactions reference tags (accounts list their
+    // plain tags by JSON, after tags too); accounts reference
+    // account_groupings; transactions reference accounts.
     for (const child of ['location_details', 'merchant_details', 'journey_details']) {
       expect(order.indexOf('tags')).toBeLessThan(order.indexOf(child))
     }

@@ -716,7 +716,6 @@ describe('TransactionsRepository', () => {
         name: 'Revolut',
         balance: zeroMoney('EUR'),
         tags: [],
-        location_id: null,
         grouping_id: null,
         colour: '#000000',
         icon: primeIcon('wallet'),

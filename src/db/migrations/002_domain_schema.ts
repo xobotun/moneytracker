@@ -103,7 +103,6 @@ export const migration: Migration = {
       balance_scale   INTEGER NOT NULL,                                  -- money: decimal places
       is_cash         INTEGER NOT NULL DEFAULT 0 CHECK (is_cash IN (0, 1)), -- boolean: 1 = cash (money in hand, e.g. a wallet)
       tags            TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(tags)), -- JSON array of plain-tag ids (short ids of tags with kind 'tag')
-      location_id     TEXT REFERENCES tags(id) ON DELETE RESTRICT,       -- short id of a location tag; NULL = none
       colour          TEXT NOT NULL,
       icon            TEXT NOT NULL CHECK (json_valid(icon)),            -- JSON object: the icon (src/icons/types.ts)
       grouping_id     TEXT REFERENCES account_groupings(id) ON DELETE RESTRICT, -- short id; NULL = not in a group

@@ -19,25 +19,32 @@ describe('mergeDatabases', () => {
     if (remote) await remote.close()
   })
 
-  it('merges a remote-only account together with the location it references', async () => {
+  it('merges a remote-only transaction together with the merchant it references', async () => {
     local = await newMigratedDb()
     remote = await newMigratedDb()
-    // Parent before child within the remote: location must merge before the account
-    // that references it, or the foreign key would fail.
-    await seedTag(remote, { id: 'loc-1', name: 'Bank HQ', created: CUTOFF, updated: CUTOFF })
-    await seedAccount(remote, {
-      id: 'acc-1',
-      name: 'Checking',
+    // A tag and a transaction referencing it (merchant_id), both only on the
+    // remote: the merge brings both, so the foreign key holds at COMMIT.
+    await seedTag(remote, {
+      id: 'shop-1',
+      kind: 'merchant',
+      name: 'Bakery',
       created: CUTOFF,
       updated: CUTOFF,
-      locationId: 'loc-1',
+    })
+    await seedAccount(remote, { id: 'acc-1', name: 'Checking', created: CUTOFF, updated: CUTOFF })
+    await seedTransaction(remote, {
+      id: 'txn-1',
+      accountFrom: 'acc-1',
+      merchantId: 'shop-1',
+      created: CUTOFF,
+      updated: CUTOFF,
     })
 
     const conflicts = await mergeDatabases(local, remote, cutoffDetector(CUTOFF))
 
     expect(conflicts).toHaveLength(0)
     expect(await readRows(local, 'tags')).toHaveLength(1)
-    expect(await readRows(local, 'accounts')).toHaveLength(1)
+    expect(await readRows(local, 'transactions')).toMatchObject([{ merchant_id: 'shop-1' }])
   })
 
   it('merges a remote-only transaction together with its account', async () => {

@@ -19,7 +19,6 @@ const SINGLE_REFERENCES = [
   ['transactions', 'merchant_id'],
   ['transactions', 'location_id'],
   ['transactions', 'journey_id'],
-  ['accounts', 'location_id'],
   ['location_details', 'merchant_id'],
   ['merchant_details', 'default_category_id'],
 ] as const
@@ -82,11 +81,11 @@ function redirectParts(parts: readonly CategoryPart[], redirects: TagRedirects):
 /**
  * Rewrites every reference to `fromId` into `toId`, in rows of any liveness:
  * the transactions' merchant, location, journey, plain tags and category
- * parts, the accounts' location and plain tags, a location's merchant, a
- * merchant's default category, and the parent of `fromId`'s children. A list
- * that would hold `toId` twice keeps it once; two parts of one category are
- * summed. Writes plain SQL, without the repositories' rules: rows may keep
- * references to deleted tags.
+ * parts, the accounts' plain tags, a location's merchant, a merchant's
+ * default category, and the parent of `fromId`'s children. A list that would
+ * hold `toId` twice keeps it once; two parts of one category are summed.
+ * Writes plain SQL, without the repositories' rules: rows may keep references
+ * to deleted tags.
  *
  * `bump`: set `updated_at_utc` to `now` (default: the current instant) on the
  * rewritten live rows — a merge is a user edit — and `moved_at_utc` on the
@@ -219,9 +218,10 @@ export async function redirectTagReferencesByMap(
 
 /**
  * How many live transactions and live accounts use the tag, in any field
- * (merchant, location, journey, plain tags, category parts). Each row counts
- * once, however many of its fields hold the tag. A malformed tags or
- * categories value (not a list) does not count.
+ * (a transaction's merchant, location, journey, plain tags and category parts;
+ * an account's plain tags). Each row counts once, however many of its fields
+ * hold the tag. A malformed tags or categories value (not a list) does not
+ * count.
  */
 export async function countTagUsage(db: SqlExecutor, id: ShortId): Promise<number> {
   const rows = await db.exec<{ uses: number }>(
@@ -233,7 +233,7 @@ export async function countTagUsage(db: SqlExecutor, id: ShortId): Promise<numbe
                OR ${arrayHas('t.categories', `${PART_CATEGORY_ID} = ?1`)}))
      + (SELECT COUNT(*) FROM accounts a
         WHERE a.deleted_at_utc IS NULL
-          AND (a.location_id = ?1 OR ${arrayHas('a.tags', 'element.value = ?1')}))
+          AND ${arrayHas('a.tags', 'element.value = ?1')})
        AS uses`,
     [id],
   )

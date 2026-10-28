@@ -27,7 +27,6 @@ function account(over: Partial<Account> = {}): Account {
     balance: moneyAmount(0, 2, 'EUR'),
     tags: [DAILY],
     is_cash: true,
-    location_id: null,
     colour: '#22c55e',
     icon: primeIcon('wallet'),
     grouping_id: null,
@@ -212,7 +211,6 @@ describe('createInputFromDraft', () => {
     )
     expect(input.tags).toEqual([DAILY])
     expect(input.balance).toEqual(moneyAmount(0, 2, 'GBP'))
-    expect(input.location_id).toBeNull()
     expect(input.is_cash).toBe(true)
   })
 })

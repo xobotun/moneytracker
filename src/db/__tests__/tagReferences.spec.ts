@@ -48,21 +48,13 @@ describe('tag references', () => {
 
   async function account(
     id: string,
-    opts: { tags?: ShortId[]; location?: ShortId; deleted?: boolean } = {},
+    opts: { tags?: ShortId[]; deleted?: boolean } = {},
   ): Promise<ShortId> {
     await db.run(
-      `INSERT INTO accounts (id, name, currency, balance_value, balance_scale, tags, location_id,
+      `INSERT INTO accounts (id, name, currency, balance_value, balance_scale, tags,
                              colour, icon, created_at_utc, updated_at_utc, deleted_at_utc)
-       VALUES (?, ?, 'EUR', 0, 2, ?, ?, '#000000', '{"kind":"set","set":"pi","name":"wallet"}', ?, ?, ?)`,
-      [
-        id,
-        id,
-        JSON.stringify(opts.tags ?? []),
-        opts.location ?? null,
-        AT,
-        AT,
-        opts.deleted ? AT : null,
-      ],
+       VALUES (?, ?, 'EUR', 0, 2, ?, '#000000', '{"kind":"set","set":"pi","name":"wallet"}', ?, ?, ?)`,
+      [id, id, JSON.stringify(opts.tags ?? []), AT, AT, opts.deleted ? AT : null],
     )
     return asShortId(id)
   }
@@ -141,7 +133,7 @@ describe('tag references', () => {
     const workY = await tag('workY0000001', 'tag', 'work')
     const other = await tag('other0000001', 'tag', 'other')
 
-    const wallet = await account('wallet000001', { tags: [workX, other], location: alexX })
+    const wallet = await account('wallet000001', { tags: [workX, other] })
     const closed = await account('closed000001', { tags: [workX], deleted: true })
     const live = await transaction({
       categories: [[foodX, 100, 2, 100, 2]],
@@ -190,7 +182,6 @@ describe('tag references', () => {
       expect.objectContaining({ category_id: foodY }),
     ])
     expect(await row('accounts', 'id', wallet)).toMatchObject({
-      location_id: alexY,
       tags: JSON.stringify([workY, other]),
     })
     expect(await row('accounts', 'id', closed)).toMatchObject({ tags: JSON.stringify([workY]) })
@@ -398,7 +389,7 @@ describe('tag references', () => {
     await transaction({ categories: [[cat, 100, 2, 100, 2]] })
     await transaction({ tags: [x], deleted: true })
     await account('acc000000001', { tags: [x] })
-    await account('acc000000002', { location: x, tags: [x] })
+    await account('acc000000002', { tags: [x, x] })
     await account('acc000000003', { tags: [x], deleted: true })
 
     expect(await countTagUsage(db, x)).toBe(5)

@@ -9,13 +9,14 @@ export interface SyncTable {
  * upserts in this order never violates a foreign key between tables
  * (algorithm step 6):
  *   - the side tables (`*_details`) reference tags
- *   - accounts reference tags (location) and account_groupings
- *   - transactions reference accounts and tags (location)
+ *   - accounts reference account_groupings
+ *   - transactions reference accounts and tags (merchant, location, journey)
  * `tags` also references itself (parent_id, merged_into_id), which no table
  * order can settle: `mergeDatabases` and `importAllTables` check foreign keys
  * at COMMIT. `applied_rates` has no foreign keys and sits with the other
  * parent-free tables. `images` has none either; it comes first, as icons in
  * tags, accounts and groups refer to it (by JSON, not by a foreign key).
+ * Likewise `tags` comes before accounts, which list their plain tags by JSON.
  *
  * The `settings` and `migrations` tables are intentionally absent: settings are
  * device-local-ish and ride along inside the uploaded blob without row merge;

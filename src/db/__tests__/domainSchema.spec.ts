@@ -87,22 +87,22 @@ describe('domain schema migration', () => {
     })
   })
 
-  it('enforces FK from accounts.location_id to tags.id', async () => {
+  it('enforces FK from accounts.grouping_id to account_groupings.id', async () => {
     await db.run(
-      `INSERT INTO tags (id, kind, name, moved_at_utc, created_at_utc, updated_at_utc)
-       VALUES ('loc', 'location', 'Home', ?, ?, ?)`,
-      [AT, AT, AT],
+      `INSERT INTO account_groupings (id, name, colour, icon, created_at_utc, updated_at_utc)
+       VALUES ('grp', 'Banks', '#FFFFFF', '{"kind":"set","set":"pi","name":"building"}', ?, ?)`,
+      [AT, AT],
     )
-    const insertAccount = (id: string, locationId: string) =>
+    const insertAccount = (id: string, groupingId: string) =>
       db.run(
         `INSERT INTO accounts (id, name, currency, balance_value, balance_scale,
-                               location_id, colour, icon, created_at_utc, updated_at_utc)
+                               grouping_id, colour, icon, created_at_utc, updated_at_utc)
          VALUES (?, 'Acc', 'USD', 0, 2, ?, '#FFFFFF', '{"kind":"set","set":"pi","name":"cash"}', ?, ?)`,
-        [id, locationId, AT, AT],
+        [id, groupingId, AT, AT],
       )
-    await insertAccount('a0', 'loc')
+    await insertAccount('a0', 'grp')
     expect(await db.exec('SELECT id FROM accounts')).toHaveLength(1)
-    await expect(insertAccount('a1', 'missing-loc')).rejects.toThrow(
+    await expect(insertAccount('a1', 'missing-grp')).rejects.toThrow(
       /FOREIGN KEY constraint failed/,
     )
   })
