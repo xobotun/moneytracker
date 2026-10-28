@@ -167,6 +167,27 @@ describe('TagsView', () => {
     expect(pageText()).toContain('Add your first location')
   })
 
+  it('shows the content as the panel of the open tab, which follows the tab', async () => {
+    /** The element the open tab controls, checked to be a tab panel labelled by that tab. */
+    function openPanel(): HTMLElement {
+      const tab = document.querySelector<HTMLElement>('[role=tab][aria-selected=true]')!
+      const panel = document.getElementById(tab.getAttribute('aria-controls')!)
+      expect(panel?.getAttribute('role')).toBe('tabpanel')
+      expect(panel!.getAttribute('aria-labelledby')).toBe(tab.id)
+      return panel!
+    }
+    await foodTree()
+    await tagsRepo.create({ kind: 'merchant', name: 'Rewe' })
+    await mountView('/tags?kind=merchant')
+    expect(document.querySelectorAll('[role=tabpanel]')).toHaveLength(1)
+    expect(openPanel().querySelector('ul[aria-label="Merchants"]')?.textContent).toContain('Rewe')
+    ;[...document.querySelectorAll<HTMLElement>('[role=tab]')]
+      .find((t) => t.textContent === 'Categories')!
+      .click()
+    await settle()
+    expect(openPanel().querySelector('ul[aria-label="Categories"]')?.textContent).toContain('Food')
+  })
+
   it('shows the tree nested and sorted', async () => {
     await foodTree()
     await mountView()
