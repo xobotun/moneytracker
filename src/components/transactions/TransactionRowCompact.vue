@@ -64,7 +64,7 @@ const faded = computed(() => notYetHappened(props.transaction, props.now))
     /></span>
     <span
       v-if="balance"
-      class="w-28 shrink-0 text-right text-sm whitespace-nowrap tabular-nums"
+      class="min-w-28 shrink-0 text-right text-sm whitespace-nowrap tabular-nums"
       data-balance
       ><span class="sr-only">{{ 'balance ' }}</span
       ><MoneyText :amount="balance" signed

@@ -9,6 +9,7 @@ import Popover from 'primevue/popover'
 import Select from 'primevue/select'
 import SelectButton from 'primevue/selectbutton'
 import TagOptionLabel from '@/components/tags/TagOptionLabel.vue'
+import { focusScrollerOf } from '@/components/focusScroller'
 import type { ShortId } from '@/db/shortId'
 import type { Tag, TagKind } from '@/db/types'
 import { formatDay } from '@/format/date'
@@ -151,6 +152,12 @@ const chips = computed<Chip[]>(() => {
   return result
 })
 
+/** A chip goes with its filter, taking the focus away with it: the page's scroller keeps it. */
+function removeChip(event: Event, key: Chip['key']) {
+  focusScrollerOf(event.currentTarget)
+  change({ [key]: null })
+}
+
 // --- Row density (per device, see the layout store) ---
 
 const DENSITIES: { value: TransactionRowStyle; label: string; icon: string }[] = [
@@ -214,7 +221,7 @@ function pickDensity(style: TransactionRowStyle | null) {
           size="small"
           rounded
           :aria-label="`Remove filter ${chip.label}`"
-          @click="change({ [chip.key]: null })"
+          @click="removeChip($event, chip.key)"
         />
       </li>
     </ul>

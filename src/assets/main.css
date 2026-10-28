@@ -6,3 +6,18 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @import './base.css';
+
+/* A page's pinned header (`data-pinned`, see src/views/usePinnedHeader.ts) puts
+   its height in <main>'s --pinned-height: a control reached with Tab or
+   Shift+Tab is then scrolled to below the header instead of staying under it.
+   The header's own controls keep no margin — they are always in view, and a
+   margin would make focusing them scroll the list. */
+@layer base {
+  main * {
+    scroll-margin-top: var(--pinned-height, 0px);
+  }
+  main [data-pinned],
+  main [data-pinned] * {
+    scroll-margin-top: 0;
+  }
+}

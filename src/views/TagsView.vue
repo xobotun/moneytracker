@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Card from 'primevue/card'
 import Tabs from 'primevue/tabs'
@@ -51,6 +51,7 @@ import { useLayoutStore, type TagRowStyle } from '@/stores/layout'
 import { formatDay } from '@/format/date'
 import { formatMetres } from '@/format/distance'
 import { DEFAULT_LOCATION_RADIUS_METRES } from '@/db/repositories/TagDetailsRepository'
+import { usePinnedHeader } from './usePinnedHeader'
 
 const KINDS: readonly TagKind[] = ['category', 'merchant', 'location', 'journey', 'tag']
 const TAB_LABELS: Record<TagKind, string> = {
@@ -75,6 +76,9 @@ const route = useRoute()
 const router = useRouter()
 const loadError = ref<string | null>(null)
 const actionError = ref<string | null>(null)
+// The tabs and the filter row, pinned: the scroller's padding keeps a focused row below them.
+const pinned = useTemplateRef<HTMLElement>('pinned')
+usePinnedHeader(() => pinned.value)
 
 onMounted(async () => {
   try {
@@ -466,7 +470,11 @@ function onMerged() {
       <Tabs :value="kind" scrollable @update:value="openTab">
         <!-- The tabs and the filter row stay pinned to the top of the scroller while
              the list (or the map) scrolls under them. -->
-        <div class="sticky top-0 z-10 flex flex-col gap-4 bg-(--p-card-background) pb-3">
+        <div
+          ref="pinned"
+          data-pinned
+          class="sticky top-0 z-10 flex flex-col gap-4 bg-(--p-card-background) pb-3"
+        >
           <TabList>
             <Tab v-for="k in KINDS" :key="k" :value="k">{{ TAB_LABELS[k] }}</Tab>
           </TabList>

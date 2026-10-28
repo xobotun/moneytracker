@@ -308,6 +308,17 @@ describe('TransactionRow', () => {
     expect(row(txn()).find('[data-balance]').exists()).toBe(false)
   })
 
+  it('widens the balance column for a balance too long for it, never spilling out of it', () => {
+    // −₸12,602,426.60 is wider than the column's usual 7rem at text-sm.
+    const balance = moneyAmount(-1260242660, 2, 'KZT')
+    for (const render of [row, compact]) {
+      const column = render(txn(), { balance }).find('[data-balance]')
+      expect(column.classes()).toEqual(expect.arrayContaining(['min-w-28', 'shrink-0']))
+      expect(column.classes()).not.toContain('w-28')
+      wrapper!.unmount()
+    }
+  })
+
   it('hides every amount with Hide amounts on', () => {
     useLayoutStore(pinia).hideAmounts = true
     const balance = moneyAmount(118080, 2, 'KZT')

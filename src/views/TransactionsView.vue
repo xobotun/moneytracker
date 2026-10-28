@@ -15,6 +15,7 @@ import Card from 'primevue/card'
 import Message from 'primevue/message'
 import TransactionDay from '@/components/transactions/TransactionDay.vue'
 import TransactionFilterBar from '@/components/transactions/TransactionFilterBar.vue'
+import { focusScrollerOf } from '@/components/focusScroller'
 import { getTransactionsRepository } from '@/db/init'
 import type { MoneyAmount } from '@/db/MoneyAmount'
 import type { TransactionListOrder } from '@/db/repositories/TransactionsRepository'
@@ -36,6 +37,7 @@ import {
 } from '@/transactions/filter'
 import { happenedOn, liveTag } from '@/transactions/rowModel'
 import { useDayRates } from './useDayRates'
+import { usePinnedHeader } from './usePinnedHeader'
 import { useTransactionList, type TransactionListParams } from './useTransactionList'
 
 // The Transactions list (docs/plans/2026-10-28-transactions-list-design.md):
@@ -64,6 +66,12 @@ function changeFilter(next: ListFilterState) {
     Object.entries(route.query).filter(([key]) => !FILTER_KEYS.includes(key)),
   )
   return router.replace({ query: { ...others, ...filterToQuery(next) } })
+}
+
+/** `changeFilter` from a button that the change takes away ("Back to today", "Clear filters"). */
+function leaveWith(event: Event, next: ListFilterState) {
+  focusScrollerOf(event.currentTarget)
+  return changeFilter(next)
 }
 
 // The descriptions, for the search: read once per visit, when first searched.
@@ -203,24 +211,33 @@ onMounted(async () => {
 
 const daysList = useTemplateRef<HTMLElement>('daysList')
 const toolbar = useTemplateRef<InstanceType<typeof TransactionFilterBar>>('toolbar')
+const toolbarElement = () => toolbar.value?.$el as HTMLElement | undefined
+// A control reached with Tab is scrolled to below the pinned toolbar, not under it.
+usePinnedHeader(toolbarElement)
 
 /**
- * Puts the first day from today back (or from the date jumped to) right under
- * the pinned toolbar, with the later days above it, at once — no animation.
- * scrollIntoView moves whichever element scrolls (the layout's <main>); the
- * day's scroll margin, the toolbar's height as it is now (it wraps on a narrow
- * screen and grows with the chips), keeps the toolbar from covering it.
- * Without later days there is nothing above to skip: the page stays where it
- * opens, with the toolbar in view.
+ * Puts the first day from today back right under the pinned toolbar, with the
+ * later days above it, at once — no animation. scrollIntoView moves whichever
+ * element scrolls (the layout's <main>); the day's scroll margin, the
+ * toolbar's height as it is now (it wraps on a narrow screen and grows with
+ * the chips), keeps the toolbar from covering it. Without later days (a jump
+ * to a date has none) there is nothing above to skip: the page opens at its
+ * top, toolbar and first day in view — the scroller may still hold the last
+ * list's offset, which would hide that day.
  */
 function openAtToday() {
   const first = past.value[0]?.day
-  if (future.value.length === 0 || first === undefined) return
-  const section = daysList.value?.querySelector<HTMLElement>(`section[data-day="${first}"]`)
-  if (!section) return
-  const toolbarHeight = (toolbar.value?.$el as HTMLElement | undefined)?.offsetHeight ?? 0
-  section.style.scrollMarginTop = `${toolbarHeight}px`
-  section.scrollIntoView({ block: 'start', behavior: 'instant' })
+  const section =
+    first === undefined
+      ? null
+      : daysList.value?.querySelector<HTMLElement>(`section[data-day="${first}"]`)
+  if (future.value.length > 0 && section) {
+    section.style.scrollMarginTop = `${toolbarElement()?.offsetHeight ?? 0}px`
+    section.scrollIntoView({ block: 'start', behavior: 'instant' })
+  } else {
+    const main = toolbarElement()?.closest('main')
+    if (main) main.scrollTop = 0
+  }
 }
 
 /**
@@ -306,6 +323,7 @@ const isDev = import.meta.env.DEV
              negative margins keep the layout, the padding gives the pinned bar room. -->
         <TransactionFilterBar
           ref="toolbar"
+          data-pinned
           class="sticky top-0 z-10 -my-2 bg-(--p-card-background) py-2"
           :state="state"
           :density="layout.transactionRows"
@@ -327,7 +345,7 @@ const isDev = import.meta.env.DEV
           severity="secondary"
           size="small"
           class="self-start"
-          @click="changeFilter({ ...state, date: null })"
+          @click="leaveWith($event, { ...state, date: null })"
         />
 
         <p v-if="!ready" class="text-gray-500 dark:text-gray-400">Loading transactions…</p>
@@ -340,7 +358,7 @@ const isDev = import.meta.env.DEV
               label="Clear filters"
               icon="pi pi-filter-slash"
               severity="secondary"
-              @click="changeFilter(EMPTY_FILTER)"
+              @click="leaveWith($event, EMPTY_FILTER)"
             />
           </div>
           <div v-else class="flex flex-col items-center gap-3 py-10 text-center">

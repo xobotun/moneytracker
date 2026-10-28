@@ -233,6 +233,8 @@ describe('TransactionsView', () => {
     expect([...toolbar.classList]).toEqual(expect.arrayContaining(['sticky', 'top-0', 'z-10']))
     expect(toolbar.contains(button('Filter'))).toBe(true)
     expect(todaySection!.style.scrollMarginTop).toBe('101px')
+    // Marked for main.css: what Tab reaches below it scrolls clear of it (usePinnedHeader).
+    expect(toolbar.hasAttribute('data-pinned')).toBe(true)
   })
 
   it('starts at the nearest earlier day when today has no transactions', async () => {
@@ -430,6 +432,72 @@ describe('TransactionsView', () => {
     button('Back to today').click()
     await settle()
     expect(query()).toEqual({})
+  })
+
+  /** The layout's scroller, which the page finds as its closest <main>. */
+  function scroller(): HTMLElement {
+    const main = document.createElement('main')
+    main.tabIndex = -1
+    document.body.append(main)
+    return main
+  }
+
+  it('opens at the top of the page when no days lie above, whatever the last list was scrolled to', async () => {
+    const eur = await account('Revolut EUR', 'EUR')
+    const food = await tag('Food')
+    await add(eur, 'EUR', addDays(today, 2), 100, food, { description__user: 'ahead' })
+    await add(eur, 'EUR', today, 200, food, { description__user: 'today' })
+    await add(eur, 'EUR', addDays(today, -5), 300, food, { description__user: 'before' })
+    const main = scroller()
+    await mountView('', main)
+    expect(scrolls).toHaveLength(1)
+
+    // Scrolled down, then a jump: the list starts at that day, at the top of the page.
+    main.scrollTop = 500
+    await router.replace({ query: { date: addDays(today, -1) } })
+    await settle()
+    expect(shownDays()).toEqual([addDays(today, -5)])
+    expect(main.scrollTop).toBe(0)
+    expect(scrolls).toHaveLength(1)
+
+    // Opening the page, the scroller may still hold another page's offset.
+    wrapper!.unmount()
+    wrapper = null
+    main.scrollTop = 400
+    await mountView(`?date=${addDays(today, -1)}`, main)
+    expect(main.scrollTop).toBe(0)
+  })
+
+  it('keeps the focus in the page when a button goes away with its filter', async () => {
+    const eur = await account('Revolut EUR', 'EUR')
+    const food = await tag('Food')
+    await add(eur, 'EUR', today, 200, food, { description__user: 'bread' })
+    const main = scroller()
+    await mountView(`?account=${eur}&date=${today}`, main)
+
+    // Left to itself, the focus would drop to <body>: the keyboard would scroll nothing.
+    const chip = button('Remove filter Revolut EUR')
+    chip.focus()
+    chip.click()
+    await settle()
+    expect(query()).toEqual({ date: today })
+    expect(document.activeElement).toBe(main)
+
+    const back = button('Back to today')
+    back.focus()
+    back.click()
+    await settle()
+    expect(query()).toEqual({})
+    expect(document.activeElement).toBe(main)
+
+    await router.replace({ query: { q: 'nowhere' } })
+    await settle()
+    const clear = button('Clear filters')
+    clear.focus()
+    clear.click()
+    await settle()
+    expect(query()).toEqual({})
+    expect(document.activeElement).toBe(main)
   })
 
   it('shows the running balance with one account and orders by when it happened', async () => {

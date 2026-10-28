@@ -161,6 +161,8 @@ describe('TagsView', () => {
     await mountView('/tags?kind=category')
     const pinned = document.querySelector('[role=tablist]')!.closest('.sticky')!
     expect([...pinned.classList]).toEqual(expect.arrayContaining(['sticky', 'top-0', 'z-10']))
+    // Marked for main.css: what Tab reaches below it scrolls clear of it (usePinnedHeader).
+    expect(pinned.hasAttribute('data-pinned')).toBe(true)
     expect(pinned.querySelector('input[type=search]')).not.toBeNull()
     expect(pinned.querySelector('[aria-label^="Rows: slim or detailed"]')).not.toBeNull()
     // The rows scroll under it, in the open tab's panel.
