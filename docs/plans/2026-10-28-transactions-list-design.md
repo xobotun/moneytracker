@@ -102,7 +102,7 @@ All kept in the URL query *(my call)*, so a reload keeps them and the Tags and A
 
 - **Account**: one account or all. Archived accounts are offered too, after the active ones and marked "(archived)" *(my call: their history still matters)*. Selecting one turns on the running balance and hides the account on line 2.
 - **Any tag**: one tag of any kind, sub-tags included (a parent category matches its sub-categories' parts; a journey matches its sub-journeys). The picker groups tags by kind and labels them by path; archived tags are offered, marked *(my call)*.
-- **Jump to a date**: a date picker; the list scrolls to that day (or the nearest day with transactions after it, my call), loading what it needs.
+- **Jump to a date**: a date picker; the list starts at that day (or, when it has none, the nearest earlier day with transactions, my call), with a "Back to today" Button while a date is set.
 - **Text search**: case-insensitive, over the description and the names and other names of the transaction's merchant, location, journey, categories and plain tags (the same name matching as the Tags page filter). A tag's name finds only transactions that carry that tag itself, not its sub-tags (the tag filter is for subtrees); deleted tags' names find nothing (a merged tag's names live on the tag it went into) *(my calls)*.
 - **Day headers follow the filters**; the running balance does not (§6). A header adds up what the filters select *(my call, from the review)*:
   - account, search, merchant, location, journey or plain tag: the whole transactions shown;
