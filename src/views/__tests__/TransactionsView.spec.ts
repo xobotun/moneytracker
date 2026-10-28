@@ -275,7 +275,7 @@ describe('TransactionsView', () => {
     expect(titles()).toEqual(['milk'])
   })
 
-  it('replaces a merged tag in the URL with the tag it went into, and drops a deleted one', async () => {
+  it('replaces a merged tag in the URL with the tag it went into, and drops a deleted or unknown one', async () => {
     const eur = await account('Revolut EUR', 'EUR')
     const food = await tag('Food')
     const snacks = await tag('Snacks')
@@ -294,6 +294,13 @@ describe('TransactionsView', () => {
     await mountView(`?tag=${gone}&q=crisps`)
     expect(query()).toEqual({ q: 'crisps' })
     expect(document.querySelector('button[aria-label^="Remove filter"]')).toBeNull()
+
+    // Ids no tag or account has: dropped too.
+    wrapper!.unmount()
+    wrapper = null
+    await mountView('?tag=nosuchtag123&account=nosuchacct12')
+    expect(query()).toEqual({})
+    expect(titles()).toEqual(['crisps'])
   })
 
   it('jumps to a date and back to today', async () => {
