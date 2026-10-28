@@ -1,0 +1,122 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { useDayRates } from '../useDayRates'
+
+type Row = Record<string, unknown>
+interface Deferred<T> {
+  promise: Promise<T>
+  resolve: (v: T) => void
+  reject: (e: unknown) => void
+}
+function deferred<T>(): Deferred<T> {
+  let resolve!: (v: T) => void
+  let reject!: (e: unknown) => void
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
+
+let stored: Record<string, Row[]> = {}
+const ensureCalls: { day: string; pairs: unknown; d: Deferred<number> }[] = []
+const fakeService = {
+  ensure: vi.fn((day: string, pairs: unknown) => {
+    const d = deferred<number>()
+    ensureCalls.push({ day, pairs, d })
+    return d.promise
+  }),
+}
+const fakeRepo = { listNewestRates: vi.fn(async (day: string) => stored[day] ?? []) }
+vi.mock('@/db/init', () => ({
+  getRateService: () => fakeService,
+  getAppliedRatesRepository: () => fakeRepo,
+}))
+
+const eurUsd = (rate: number, date = '2026-10-26'): Row => ({
+  date,
+  currency_a: 'EUR',
+  currency_b: 'USD',
+  rate,
+  via: null,
+  provider: 'ecb',
+  source: 'direct',
+})
+const call = (i: number) => ensureCalls[i]!
+const flush = () => new Promise((r) => setTimeout(r, 0))
+const PAIR = [['EUR', 'USD']] as const
+
+describe('useDayRates', () => {
+  beforeEach(() => {
+    stored = {}
+    ensureCalls.length = 0
+    vi.clearAllMocks()
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+  })
+
+  it('serves the stored table before the network answers', async () => {
+    stored['2026-10-27'] = [eurUsd(1.1)]
+    const { need, tableFor, version } = useDayRates()
+    expect(tableFor('2026-10-27').convert(1, 'EUR', 'USD')).toBeNull()
+    need('2026-10-27', PAIR)
+    await flush()
+    expect(ensureCalls).toHaveLength(1) // still pending
+    expect(tableFor('2026-10-27').convert(1, 'EUR', 'USD')).toBe(1.1)
+    expect(version.value).toBeGreaterThan(0)
+  })
+
+  it('reloads a day after ensure wrote rows', async () => {
+    const { need, tableFor } = useDayRates()
+    need('2026-10-27', PAIR)
+    await flush()
+    stored['2026-10-27'] = [eurUsd(1.2, '2026-10-27')]
+    call(0).d.resolve(1)
+    await flush()
+    expect(tableFor('2026-10-27').convert(1, 'EUR', 'USD')).toBe(1.2)
+  })
+
+  it('does not reload when ensure wrote nothing', async () => {
+    const { need } = useDayRates()
+    need('2026-10-27', PAIR)
+    await flush()
+    const reads = fakeRepo.listNewestRates.mock.calls.length
+    call(0).d.resolve(0)
+    await flush()
+    expect(fakeRepo.listNewestRates.mock.calls.length).toBe(reads)
+  })
+
+  it('ensures only new pairs for a known day', async () => {
+    const { need } = useDayRates()
+    need('2026-10-27', PAIR)
+    await flush()
+    call(0).d.resolve(0)
+    await flush()
+    need('2026-10-27', [...PAIR, ['EUR', 'KZT']])
+    await flush()
+    expect(ensureCalls).toHaveLength(2)
+    expect(call(1).pairs).toEqual([['EUR', 'KZT']])
+    need('2026-10-27', PAIR)
+    await flush()
+    expect(ensureCalls).toHaveLength(2)
+  })
+
+  it('ensures at most two days at once', async () => {
+    const { need } = useDayRates()
+    for (const d of ['2026-10-25', '2026-10-26', '2026-10-27']) need(d, PAIR)
+    await flush()
+    expect(ensureCalls.map((c) => c.day)).toEqual(['2026-10-25', '2026-10-26'])
+    call(0).d.resolve(0)
+    await flush()
+    expect(ensureCalls.map((c) => c.day)).toEqual(['2026-10-25', '2026-10-26', '2026-10-27'])
+  })
+
+  it('a failed ensure keeps the stored table', async () => {
+    stored['2026-10-27'] = [eurUsd(1.1)]
+    const { need, tableFor } = useDayRates()
+    need('2026-10-27', PAIR)
+    await flush()
+    call(0).d.reject(new Error('offline'))
+    await flush()
+    expect(console.warn).toHaveBeenCalled()
+    expect(tableFor('2026-10-27').convert(1, 'EUR', 'USD')).toBe(1.1)
+  })
+})
