@@ -10,3 +10,63 @@ export function formatDay(date: string, locale?: string): string {
     timeZone: 'UTC',
   })
 }
+
+function utcDate(day: string): Date {
+  return new Date(`${day}T00:00:00Z`)
+}
+
+function sameYear(day: string, today: string): boolean {
+  return day.slice(0, 4) === today.slice(0, 4)
+}
+
+/**
+ * A day header such as "Mon, 26 Oct", with the year ("Mon, 26 Oct 2025") when it
+ * is not the year of `today` (both 'YYYY-MM-DD'). The comma after the weekday is
+ * guaranteed for en-GB, whose ICU data omits it; other locales get their own
+ * pattern, with a comma added after the weekday only if it has none.
+ */
+export function formatDayHeader(day: string, today: string, locale?: string): string {
+  const parts = new Intl.DateTimeFormat(locale, {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    ...(sameYear(day, today) ? {} : { year: 'numeric' }),
+    timeZone: 'UTC',
+  }).formatToParts(utcDate(day))
+  return parts
+    .map((part, i) =>
+      part.type === 'literal' && parts[i - 1]?.type === 'weekday' && !part.value.includes(',')
+        ? `,${part.value}`
+        : part.value,
+    )
+    .join('')
+}
+
+/** A day such as "1 Nov", with the year ("1 Nov 2025") when it is not the year of `today`. */
+export function formatShortDate(day: string, today: string, locale?: string): string {
+  return utcDate(day).toLocaleDateString(locale, {
+    day: 'numeric',
+    month: 'short',
+    ...(sameYear(day, today) ? {} : { year: 'numeric' }),
+    timeZone: 'UTC',
+  })
+}
+
+/**
+ * The wall time written in an offset-bearing ISO moment
+ * ('2026-10-27T01:05:00+04:00' → "01:05"), never converted to the device zone.
+ * 12-hour where the locale uses it.
+ */
+export function formatTimeOfDay(local: string, locale?: string): string {
+  const [, hh, mm] = /T(\d{2}):(\d{2})/.exec(local) ?? []
+  return new Date(Date.UTC(1970, 0, 1, Number(hh), Number(mm))).toLocaleTimeString(locale, {
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: 'UTC',
+  })
+}
+
+/** The device's current IANA time zone, e.g. "Europe/Berlin". */
+export function deviceZone(): string {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone
+}
