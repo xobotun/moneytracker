@@ -5,7 +5,7 @@ import { asUuid } from '@/db/uuid'
 import { asShortId } from '@/db/shortId'
 import type { Account, AppliedRate } from '@/db/types'
 import { RateTable } from '../rates'
-import { balanceView, totalView } from '../totals'
+import { balanceView, sumConverted, totalView } from '../totals'
 
 let n = 0
 function account(balance: MoneyAmount): Account {
@@ -144,5 +144,35 @@ describe('totalView (a group, or the whole page)', () => {
       expect(view.relation).toBe('≈')
       expect(view.missingRates).toEqual(['AED'])
     })
+  })
+})
+
+describe('sumConverted', () => {
+  const entry = (m: MoneyAmount, inBase: number | null) => ({ amount: m, inBase })
+
+  it('bounds like totalView', () => {
+    const view = sumConverted(
+      [
+        entry(moneyAmount(1000, 2, 'EUR'), 10),
+        entry(moneyAmount(1, 8, 'BTC'), null),
+        entry(moneyAmount(500, 2, 'AED'), null),
+      ],
+      'EUR',
+    )
+    expect(view).toEqual({
+      native: null,
+      base: { value: 10, currency: 'EUR' },
+      relation: '≥',
+      missingRates: ['BTC', 'AED'],
+    })
+  })
+
+  it('gives no amount when the left-out ones have both signs', () => {
+    const view = sumConverted(
+      [entry(moneyAmount(1, 8, 'BTC'), null), entry(moneyAmount(-500, 2, 'AED'), null)],
+      'EUR',
+    )
+    expect(view.base).toBeNull()
+    expect(view.missingRates).toEqual(['BTC', 'AED'])
   })
 })
