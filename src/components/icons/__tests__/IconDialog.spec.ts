@@ -174,6 +174,17 @@ describe('IconDialog', () => {
     expect(shownPanel().querySelector('input[aria-label="Search icons"]')).not.toBeNull()
   })
 
+  it('gives every tab a panel labelled by it', async () => {
+    await open(primeIcon('shop'))
+    const tabs = [...document.querySelectorAll<HTMLElement>('[role=tab]')]
+    expect(tabs.map((t) => t.textContent?.trim())).toEqual(['Icons', 'Emoji', 'Text', 'Image'])
+    for (const tab of tabs) {
+      const panel = document.getElementById(tab.getAttribute('aria-controls')!)
+      expect(panel?.getAttribute('role')).toBe('tabpanel')
+      expect(panel!.getAttribute('aria-labelledby')).toBe(tab.id)
+    }
+  })
+
   it('loads the emoji picker only when its tab opens, and picks an emoji', async () => {
     await open(primeIcon('shop'))
     expect(mountEmojiPicker).not.toHaveBeenCalled()

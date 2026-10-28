@@ -5,6 +5,7 @@ import Card from 'primevue/card'
 import Tabs from 'primevue/tabs'
 import TabList from 'primevue/tablist'
 import Tab from 'primevue/tab'
+import TabPanel from 'primevue/tabpanel'
 import IconField from 'primevue/iconfield'
 import InputIcon from 'primevue/inputicon'
 import InputText from 'primevue/inputtext'
@@ -464,200 +465,201 @@ function onMerged() {
         <TabList>
           <Tab v-for="k in KINDS" :key="k" :value="k">{{ TAB_LABELS[k] }}</Tab>
         </TabList>
-      </Tabs>
+        <!-- One panel, the open tab's: PrimeVue gives it the ids that tab points at, and
+        the content follows `kind` instead of being built (and the map mounted) per tab. -->
+        <TabPanel :value="kind" class="mt-4 flex flex-col gap-3">
+          <Message v-if="loadError" severity="error" :closable="false">{{ loadError }}</Message>
 
-      <div class="mt-4 flex flex-col gap-3">
-        <Message v-if="loadError" severity="error" :closable="false">{{ loadError }}</Message>
+          <p v-else-if="!store.loaded" class="text-gray-500 dark:text-gray-400">Loading tags…</p>
 
-        <p v-else-if="!store.loaded" class="text-gray-500 dark:text-gray-400">Loading tags…</p>
-
-        <div
-          v-else-if="tree.length === 0"
-          class="flex flex-col items-center gap-3 py-10 text-center"
-        >
-          <span
-            :class="[setIconClass(KIND_ICONS[kind]), 'text-4xl text-gray-400']"
-            aria-hidden="true"
-          />
-          <p class="max-w-sm text-gray-600 dark:text-gray-300">{{ KIND_HINTS[kind] }}</p>
-          <Button :label="`Add your first ${noun}`" icon="pi pi-plus" @click="openAdd(null)" />
-        </div>
-
-        <template v-else>
           <div
-            v-if="current && currentChip"
-            class="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-gray-200 px-3 py-2 dark:border-gray-700"
-            data-current-journey
+            v-else-if="tree.length === 0"
+            class="flex flex-col items-center gap-3 py-10 text-center"
           >
-            <span class="text-sm">Current journey:</span>
-            <TagChip v-bind="currentChip" class="flex max-w-full" />
             <span
-              v-if="currentSince?.start"
-              class="text-sm text-gray-600 dark:text-gray-300"
-              :class="currentSince.startTyped ? undefined : DERIVED_CLASS"
-              :title="
-                currentSince.startTyped
-                  ? undefined
-                  : 'From its transactions and the journeys under it'
-              "
-            >
-              since {{ formatDay(currentSince.start) }}
-            </span>
-            <Button
-              type="button"
-              label="Continue journey"
-              icon="pi pi-forward"
-              severity="secondary"
-              size="small"
-              class="ml-auto"
-              :aria-label="`Continue ${current.name} with a new journey`"
-              @click="openContinue(current)"
+              :class="[setIconClass(KIND_ICONS[kind]), 'text-4xl text-gray-400']"
+              aria-hidden="true"
             />
-            <Button
-              type="button"
-              label="End journey"
-              icon="pi pi-flag"
-              severity="secondary"
-              size="small"
-              :pt="{ label: { class: 'hidden sm:inline' } }"
-              :aria-label="`End ${current.name} today`"
-              @click="endJourney(current)"
-            />
+            <p class="max-w-sm text-gray-600 dark:text-gray-300">{{ KIND_HINTS[kind] }}</p>
+            <Button :label="`Add your first ${noun}`" icon="pi pi-plus" @click="openAdd(null)" />
           </div>
 
-          <!-- The dropdown takes a line of its own on a narrow screen. -->
-          <div class="flex flex-wrap gap-2">
-            <IconField class="min-w-0 flex-1">
-              <InputIcon class="pi pi-search" />
-              <InputText
-                v-model="query"
-                type="search"
-                :placeholder="`Find a ${noun}`"
-                :aria-label="`Find a ${noun} by any of its names`"
-                fluid
-              />
-            </IconField>
-            <Select
-              v-if="linkSpec"
-              v-model="linkChoice"
-              input-id="tags-link-filter"
-              :options="linkChoices"
-              option-label="label"
-              option-value="id"
-              :aria-label="`Show only the ${nouns} of one ${linkSpec.noun}`"
-              filter
-              class="order-last w-full sm:order-none sm:w-56"
+          <template v-else>
+            <div
+              v-if="current && currentChip"
+              class="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-gray-200 px-3 py-2 dark:border-gray-700"
+              data-current-journey
             >
-              <template #value="{ value }">
-                <TagOptionLabel :option="linkChoices.find((o) => o.id === value)" />
-              </template>
-              <template #option="{ option }">
-                <TagOptionLabel :option="option" />
-              </template>
-            </Select>
-            <SelectButton
-              :model-value="display"
-              :options="displays"
-              option-value="value"
-              option-label="label"
-              :allow-empty="false"
-              :aria-label="
-                kind === 'location'
-                  ? 'Show: slim rows, detailed rows or a map (kept on this device)'
-                  : 'Rows: slim or detailed (kept on this device)'
-              "
-              @update:model-value="setDisplay"
-            >
-              <template #option="{ option }">
-                <span :class="option.icon" aria-hidden="true" />
-                <span class="sr-only sm:not-sr-only">{{ option.label }}</span>
-              </template>
-            </SelectButton>
-          </div>
-
-          <label v-if="archivedCount > 0" class="flex items-center gap-2 self-start text-sm">
-            <ToggleSwitch v-model="showArchived" input-id="tags-show-archived" />
-            Show archived {{ nouns }} ({{ archivedCount }})
-          </label>
-
-          <Message v-if="hasDuplicates" severity="warn" :closable="false">
-            Some {{ nouns }} share a name with another one at the same level, usually because they
-            were created on two devices. Merge them by hand: Edit → Merge into…
-          </Message>
-
-          <template v-if="onMap">
-            <LocationsMap :locations="located.shown" @edit="openEditById" @pick="openPick" />
-            <p v-if="located.unplaced > 0" class="text-sm text-gray-500 dark:text-gray-400">
-              {{
-                located.unplaced === 1
-                  ? '1 location has no position, so it is not on the map.'
-                  : `${located.unplaced} locations have no position, so they are not on the map.`
-              }}
-            </p>
-            <p
-              v-else-if="located.shown.length === 0 && filtering"
-              class="text-gray-500 dark:text-gray-400"
-            >
-              {{ nothingMatches }}
-            </p>
-          </template>
-          <ul v-else-if="rows.length > 0" class="flex flex-col" :aria-label="TAB_LABELS[kind]">
-            <li v-for="row in rows" :key="row.tag.id">
-              <TagTreeRow
-                :row="row"
-                :look="effectiveLook(row.tag, store.byId)"
-                :other-names="otherNames(row.tag)"
-                :link="linkOf(row.tag)"
-                :facts="detailed ? factsOf(row.tag) : []"
-                :detailed="detailed"
-                :duplicate="store.duplicateIds.has(row.tag.id)"
-                :noun="noun"
-                @toggle="toggle(row.tag.id)"
-                @add="openAdd(row.tag.id)"
-                @edit="openEdit(row.tag)"
-              />
-            </li>
-          </ul>
-          <p v-else-if="filtering" class="text-gray-500 dark:text-gray-400">
-            {{ nothingMatches }}
-          </p>
-          <p v-else class="text-gray-500 dark:text-gray-400">Every {{ noun }} is archived.</p>
-        </template>
-
-        <Message v-if="actionError" severity="error" :closable="false">{{ actionError }}</Message>
-
-        <template v-if="store.loaded && deletedTags.length > 0">
-          <label class="flex items-center gap-2 self-start text-sm">
-            <ToggleSwitch v-model="showDeleted" input-id="tags-show-deleted" />
-            Show deleted {{ nouns }} ({{ deletedTags.length }})
-          </label>
-          <ul v-if="showDeleted" class="flex flex-col" :aria-label="`Deleted ${nouns}`">
-            <li v-for="tag in deletedTags" :key="tag.id" class="flex items-center gap-2 py-1">
-              <span class="w-8 shrink-0" aria-hidden="true" />
-              <IconBadge v-bind="effectiveLook(tag, store.byId)" small class="opacity-60" />
-              <div class="flex min-w-0 flex-1 items-baseline gap-2">
-                <span class="truncate text-gray-600 line-through dark:text-gray-300">
-                  {{ tag.name }}
-                </span>
-                <span v-if="formerParent(tag)" class="truncate text-sm text-gray-500">
-                  was under {{ formerParent(tag) }}
-                </span>
-              </div>
+              <span class="text-sm">Current journey:</span>
+              <TagChip v-bind="currentChip" class="flex max-w-full" />
+              <span
+                v-if="currentSince?.start"
+                class="text-sm text-gray-600 dark:text-gray-300"
+                :class="currentSince.startTyped ? undefined : DERIVED_CLASS"
+                :title="
+                  currentSince.startTyped
+                    ? undefined
+                    : 'From its transactions and the journeys under it'
+                "
+              >
+                since {{ formatDay(currentSince.start) }}
+              </span>
               <Button
                 type="button"
-                label="Restore"
-                icon="pi pi-replay"
+                label="Continue journey"
+                icon="pi pi-forward"
                 severity="secondary"
-                text
                 size="small"
-                :aria-label="`Restore ${tag.name}`"
-                :pt="{ label: { class: 'hidden sm:inline' } }"
-                @click="restore(tag)"
+                class="ml-auto"
+                :aria-label="`Continue ${current.name} with a new journey`"
+                @click="openContinue(current)"
               />
-            </li>
-          </ul>
-        </template>
-      </div>
+              <Button
+                type="button"
+                label="End journey"
+                icon="pi pi-flag"
+                severity="secondary"
+                size="small"
+                :pt="{ label: { class: 'hidden sm:inline' } }"
+                :aria-label="`End ${current.name} today`"
+                @click="endJourney(current)"
+              />
+            </div>
+
+            <!-- The dropdown takes a line of its own on a narrow screen. -->
+            <div class="flex flex-wrap gap-2">
+              <IconField class="min-w-0 flex-1">
+                <InputIcon class="pi pi-search" />
+                <InputText
+                  v-model="query"
+                  type="search"
+                  :placeholder="`Find a ${noun}`"
+                  :aria-label="`Find a ${noun} by any of its names`"
+                  fluid
+                />
+              </IconField>
+              <Select
+                v-if="linkSpec"
+                v-model="linkChoice"
+                input-id="tags-link-filter"
+                :options="linkChoices"
+                option-label="label"
+                option-value="id"
+                :aria-label="`Show only the ${nouns} of one ${linkSpec.noun}`"
+                filter
+                class="order-last w-full sm:order-none sm:w-56"
+              >
+                <template #value="{ value }">
+                  <TagOptionLabel :option="linkChoices.find((o) => o.id === value)" />
+                </template>
+                <template #option="{ option }">
+                  <TagOptionLabel :option="option" />
+                </template>
+              </Select>
+              <SelectButton
+                :model-value="display"
+                :options="displays"
+                option-value="value"
+                option-label="label"
+                :allow-empty="false"
+                :aria-label="
+                  kind === 'location'
+                    ? 'Show: slim rows, detailed rows or a map (kept on this device)'
+                    : 'Rows: slim or detailed (kept on this device)'
+                "
+                @update:model-value="setDisplay"
+              >
+                <template #option="{ option }">
+                  <span :class="option.icon" aria-hidden="true" />
+                  <span class="sr-only sm:not-sr-only">{{ option.label }}</span>
+                </template>
+              </SelectButton>
+            </div>
+
+            <label v-if="archivedCount > 0" class="flex items-center gap-2 self-start text-sm">
+              <ToggleSwitch v-model="showArchived" input-id="tags-show-archived" />
+              Show archived {{ nouns }} ({{ archivedCount }})
+            </label>
+
+            <Message v-if="hasDuplicates" severity="warn" :closable="false">
+              Some {{ nouns }} share a name with another one at the same level, usually because they
+              were created on two devices. Merge them by hand: Edit → Merge into…
+            </Message>
+
+            <template v-if="onMap">
+              <LocationsMap :locations="located.shown" @edit="openEditById" @pick="openPick" />
+              <p v-if="located.unplaced > 0" class="text-sm text-gray-500 dark:text-gray-400">
+                {{
+                  located.unplaced === 1
+                    ? '1 location has no position, so it is not on the map.'
+                    : `${located.unplaced} locations have no position, so they are not on the map.`
+                }}
+              </p>
+              <p
+                v-else-if="located.shown.length === 0 && filtering"
+                class="text-gray-500 dark:text-gray-400"
+              >
+                {{ nothingMatches }}
+              </p>
+            </template>
+            <ul v-else-if="rows.length > 0" class="flex flex-col" :aria-label="TAB_LABELS[kind]">
+              <li v-for="row in rows" :key="row.tag.id">
+                <TagTreeRow
+                  :row="row"
+                  :look="effectiveLook(row.tag, store.byId)"
+                  :other-names="otherNames(row.tag)"
+                  :link="linkOf(row.tag)"
+                  :facts="detailed ? factsOf(row.tag) : []"
+                  :detailed="detailed"
+                  :duplicate="store.duplicateIds.has(row.tag.id)"
+                  :noun="noun"
+                  @toggle="toggle(row.tag.id)"
+                  @add="openAdd(row.tag.id)"
+                  @edit="openEdit(row.tag)"
+                />
+              </li>
+            </ul>
+            <p v-else-if="filtering" class="text-gray-500 dark:text-gray-400">
+              {{ nothingMatches }}
+            </p>
+            <p v-else class="text-gray-500 dark:text-gray-400">Every {{ noun }} is archived.</p>
+          </template>
+
+          <Message v-if="actionError" severity="error" :closable="false">{{ actionError }}</Message>
+
+          <template v-if="store.loaded && deletedTags.length > 0">
+            <label class="flex items-center gap-2 self-start text-sm">
+              <ToggleSwitch v-model="showDeleted" input-id="tags-show-deleted" />
+              Show deleted {{ nouns }} ({{ deletedTags.length }})
+            </label>
+            <ul v-if="showDeleted" class="flex flex-col" :aria-label="`Deleted ${nouns}`">
+              <li v-for="tag in deletedTags" :key="tag.id" class="flex items-center gap-2 py-1">
+                <span class="w-8 shrink-0" aria-hidden="true" />
+                <IconBadge v-bind="effectiveLook(tag, store.byId)" small class="opacity-60" />
+                <div class="flex min-w-0 flex-1 items-baseline gap-2">
+                  <span class="truncate text-gray-600 line-through dark:text-gray-300">
+                    {{ tag.name }}
+                  </span>
+                  <span v-if="formerParent(tag)" class="truncate text-sm text-gray-500">
+                    was under {{ formerParent(tag) }}
+                  </span>
+                </div>
+                <Button
+                  type="button"
+                  label="Restore"
+                  icon="pi pi-replay"
+                  severity="secondary"
+                  text
+                  size="small"
+                  :aria-label="`Restore ${tag.name}`"
+                  :pt="{ label: { class: 'hidden sm:inline' } }"
+                  @click="restore(tag)"
+                />
+              </li>
+            </ul>
+          </template>
+        </TabPanel>
+      </Tabs>
     </template>
   </Card>
 
