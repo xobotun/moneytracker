@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive } from 'vue'
+import { computed, defineAsyncComponent, reactive } from 'vue'
 import Card from 'primevue/card'
 import Select from 'primevue/select'
 import ToggleSwitch from 'primevue/toggleswitch'
@@ -16,6 +16,11 @@ import { applyProviderConfig, getDatabase, getSyncBackend } from '@/db/init'
 import { GitHubTransport } from '@/sync/GitHubTransport'
 import { SupabaseStorageTransport } from '@/sync/SupabaseStorageTransport'
 import { S3Transport } from '@/sync/S3Transport'
+
+// Dev builds only: a production bundle carries neither the component nor the generator.
+const DemoDataSetting = import.meta.env.DEV
+  ? defineAsyncComponent(() => import('@/components/DemoDataSetting.vue'))
+  : null
 
 const {
   layoutStore,
@@ -595,6 +600,13 @@ async function onValidateS3(): Promise<void> {
           </div>
         </div>
       </div>
+
+      <template v-if="DemoDataSetting">
+        <Divider align="left" type="solid">
+          <b>Developer</b>
+        </Divider>
+        <DemoDataSetting />
+      </template>
     </template>
   </Card>
 </template>

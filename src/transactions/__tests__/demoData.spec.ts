@@ -1,0 +1,113 @@
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import type { Database } from '@/db/Database'
+import { newMigratedDb } from '@/sync/__tests__/helpers'
+import { addDemoTransactions } from '../demoData'
+
+const NOW = new Date('2026-10-28T12:00:00.000Z')
+
+type Row = {
+  account_id__from: string | null
+  account_id__to: string | null
+  amount_currency__from: string
+  amount_currency__to: string
+  transaction_at_local: string
+  transaction_at_zone: string
+  date_override_local: string | null
+  categories: string
+  description__user: string | null
+}
+
+describe('addDemoTransactions', () => {
+  let db: Database
+  beforeEach(async () => {
+    db = await newMigratedDb()
+  })
+  afterEach(async () => {
+    await db.close()
+  })
+
+  const rows = () => db.exec<Row>('SELECT * FROM transactions WHERE deleted_at_utc IS NULL')
+
+  it('creates the demo accounts and tags once', async () => {
+    await addDemoTransactions(db, { count: 15, seed: 1, now: NOW })
+    const names = async (sql: string) => (await db.exec<{ n: number }>(sql)).map((r) => r.n)
+    const accounts = await db.exec<{ c: number }>('SELECT COUNT(*) AS c FROM accounts')
+    const tags = await db.exec<{ c: number }>('SELECT COUNT(*) AS c FROM tags')
+    expect(accounts[0]!.c).toBe(4)
+    expect(tags[0]!.c).toBeGreaterThan(10)
+    expect(await names("SELECT COUNT(*) AS n FROM accounts WHERE name NOT LIKE 'Demo %'")).toEqual([
+      0,
+    ])
+
+    await addDemoTransactions(db, { count: 15, seed: 2, now: NOW })
+    expect((await db.exec<{ c: number }>('SELECT COUNT(*) AS c FROM accounts'))[0]!.c).toBe(4)
+    expect((await db.exec<{ c: number }>('SELECT COUNT(*) AS c FROM tags'))[0]!.c).toBe(tags[0]!.c)
+    expect(await rows()).toHaveLength(30)
+  })
+
+  it('creates the requested count, all passing the rules', async () => {
+    expect(await addDemoTransactions(db, { count: 60, seed: 7, now: NOW })).toBe(60)
+    expect(await rows()).toHaveLength(60)
+  })
+
+  it('covers the mix', async () => {
+    await addDemoTransactions(db, { count: 120, seed: 42, now: NOW })
+    const all = await rows()
+    const accounts = new Map(
+      (await db.exec<{ id: string; currency: string }>('SELECT id, currency FROM accounts')).map(
+        (a) => [a.id, a.currency],
+      ),
+    )
+    expect(all.some((r) => r.account_id__from === null && r.account_id__to !== null)).toBe(true)
+    const transfers = all.filter((r) => r.account_id__from && r.account_id__to)
+    expect(transfers.length).toBeGreaterThan(0)
+    expect(
+      transfers.some((r) => accounts.get(r.account_id__from!) !== accounts.get(r.account_id__to!)),
+    ).toBe(true)
+    expect(transfers.some((r) => r.amount_currency__from === r.amount_currency__to)).toBe(true)
+    expect(
+      all.some(
+        (r) =>
+          r.amount_currency__from !== r.amount_currency__to &&
+          r.amount_currency__from !== 'EUR' &&
+          r.amount_currency__to !== 'EUR',
+      ),
+    ).toBe(true)
+    expect(
+      all.some(
+        (r) =>
+          r.account_id__from &&
+          !r.account_id__to &&
+          r.amount_currency__from !== r.amount_currency__to &&
+          (r.amount_currency__from === 'EUR' || r.amount_currency__to === 'EUR'),
+      ),
+    ).toBe(true)
+    expect(all.some((r) => (JSON.parse(r.categories) as unknown[]).length >= 2)).toBe(true)
+    expect(all.some((r) => r.date_override_local?.startsWith('2026-11-01'))).toBe(true)
+    expect(all.filter((r) => new Date(r.transaction_at_local) > NOW).length).toBeGreaterThanOrEqual(
+      2,
+    )
+    for (const zone of ['Europe/Berlin', 'Asia/Tbilisi', 'Asia/Almaty']) {
+      expect(all.some((r) => r.transaction_at_zone === zone)).toBe(true)
+    }
+    expect(all.some((r) => r.description__user === null)).toBe(true)
+    expect(all.some((r) => r.description__user !== null)).toBe(true)
+    // over the 90 days before now (plus the rows not yet happened)
+    const oldest = Math.min(...all.map((r) => new Date(r.transaction_at_local).getTime()))
+    expect(oldest).toBeGreaterThanOrEqual(NOW.getTime() - 91 * 86_400_000)
+  })
+
+  it('is stable for a seed', async () => {
+    await addDemoTransactions(db, { count: 20, seed: 5, now: NOW })
+    const first = (await rows()).map((r) => r.transaction_at_local).sort()
+    const other = await newMigratedDb()
+    await addDemoTransactions(other, { count: 20, seed: 5, now: NOW })
+    const second = (
+      await other.exec<Row>('SELECT * FROM transactions WHERE deleted_at_utc IS NULL')
+    )
+      .map((r) => r.transaction_at_local)
+      .sort()
+    await other.close()
+    expect(second).toEqual(first)
+  })
+})
