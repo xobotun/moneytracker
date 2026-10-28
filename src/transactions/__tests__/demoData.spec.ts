@@ -97,6 +97,45 @@ describe('addDemoTransactions', () => {
     expect(oldest).toBeGreaterThanOrEqual(NOW.getTime() - 91 * 86_400_000)
   })
 
+  it('has neighbouring rows that differ only by description (the compact neighbour rule)', async () => {
+    for (const count of [60, 300]) {
+      const fresh = await newMigratedDb()
+      await addDemoTransactions(fresh, { count, seed: 42, now: NOW })
+      const all = await fresh.exec<Row & { tags: string }>(
+        'SELECT * FROM transactions WHERE deleted_at_utc IS NULL',
+      )
+      await fresh.close()
+      const categoriesOf = (r: Row) =>
+        (JSON.parse(r.categories) as { category_id: string }[]).map((c) => c.category_id).sort()
+      const key = (r: Row & { tags: string }) =>
+        JSON.stringify([categoriesOf(r), (JSON.parse(r.tags) as string[]).sort()])
+      const byDay = new Map<string, (typeof all)[number][]>()
+      for (const r of all) {
+        const day = (r.date_override_local ?? r.transaction_at_local).slice(0, 10)
+        byDay.set(day, [...(byDay.get(day) ?? []), r])
+      }
+      let pairs = 0
+      let contrasts = 0
+      for (const ofDay of byDay.values()) {
+        // list order: newest first
+        const sorted = [...ofDay].sort(
+          (a, b) => Date.parse(b.transaction_at_local) - Date.parse(a.transaction_at_local),
+        )
+        for (let i = 1; i < sorted.length; i++) {
+          const above = sorted[i - 1]!
+          const row = sorted[i]!
+          if (above.date_override_local || row.date_override_local) continue
+          const sameKey = key(above) === key(row)
+          const described = !!above.description__user && !!row.description__user
+          if (sameKey && described && above.description__user !== row.description__user) pairs++
+          if (!sameKey && categoriesOf(above).join() === categoriesOf(row).join()) contrasts++
+        }
+      }
+      expect(pairs, `count ${count}`).toBeGreaterThanOrEqual(4)
+      expect(contrasts, `count ${count}`).toBeGreaterThanOrEqual(1)
+    }
+  })
+
   it('is stable for a seed', async () => {
     await addDemoTransactions(db, { count: 20, seed: 5, now: NOW })
     const first = (await rows()).map((r) => r.transaction_at_local).sort()

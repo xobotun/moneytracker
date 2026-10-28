@@ -140,6 +140,7 @@ interface Demo {
   location: Record<string, ShortId>
   journey: ShortId
   tags: ShortId[]
+  tagByName: Record<string, ShortId>
 }
 
 async function ensureAccount(
@@ -229,12 +230,23 @@ async function ensureDemo(db: Database): Promise<Demo> {
   }
 
   const journey = await ensureTag(tags, 'journey', 'Demo Caucasus trip')
-  const plain = [
-    await ensureTag(tags, 'tag', 'Demo work'),
-    await ensureTag(tags, 'tag', 'Demo gift'),
-    await ensureTag(tags, 'tag', 'Demo shared'),
-  ]
-  return { eurCard, kztCard, gelCard, eurCash, cat, merchant, location, journey, tags: plain }
+  const tagByName: Record<string, ShortId> = {}
+  for (const name of ['Demo work', 'Demo gift', 'Demo shared']) {
+    tagByName[name] = await ensureTag(tags, 'tag', name)
+  }
+  const plain = Object.values(tagByName)
+  return {
+    eurCard,
+    kztCard,
+    gelCard,
+    eurCash,
+    cat,
+    merchant,
+    location,
+    journey,
+    tags: plain,
+    tagByName,
+  }
 }
 
 // ---------- the mix ----------
@@ -265,6 +277,64 @@ const SPENDING = [
   'Demo Books',
 ] as const
 
+/**
+ * Same-day runs for the compact row's neighbour rule (§5): the rows of a run
+ * share category, plain tags, account and merchant and differ only by their
+ * description, so in compact mode the description stands alone. The last row
+ * of a run is a contrast: same category but other tags, or no description.
+ */
+interface Run {
+  category: string
+  merchant: string
+  tag: string | null
+  descriptions: string[]
+  contrast: { tag: string | null; description: string | null }
+}
+const RUNS: readonly Run[] = [
+  {
+    category: 'Demo Groceries',
+    merchant: 'Demo Market',
+    tag: null,
+    descriptions: ['milk', 'bread', 'eggs'],
+    contrast: { tag: 'Demo gift', description: 'birthday cake' },
+  },
+  {
+    category: 'Demo Restaurants',
+    merchant: 'Demo Corner Cafe',
+    tag: 'Demo work',
+    descriptions: ['flat white', 'croissant'],
+    contrast: { tag: 'Demo work', description: null },
+  },
+  {
+    category: 'Demo Groceries',
+    merchant: 'Demo Market',
+    tag: 'Demo shared',
+    descriptions: ['apples', 'rice', 'olive oil'],
+    contrast: { tag: null, description: 'bin bags' },
+  },
+  {
+    category: 'Demo Taxi',
+    merchant: 'Demo Taxi Co',
+    tag: null,
+    descriptions: ['to the station', 'back home'],
+    contrast: { tag: 'Demo work', description: 'to the client' },
+  },
+  {
+    category: 'Demo Restaurants',
+    merchant: 'Demo Corner Cafe',
+    tag: null,
+    descriptions: ['espresso', 'cheesecake', 'sparkling water'],
+    contrast: { tag: 'Demo shared', description: 'lunch for two' },
+  },
+  {
+    category: 'Demo Groceries',
+    merchant: 'Demo Market',
+    tag: 'Demo work',
+    descriptions: ['coffee beans', 'sugar'],
+    contrast: { tag: 'Demo work', description: null },
+  },
+]
+
 const NOTES: Record<string, string[]> = {
   'Demo Groceries': ['Weekly shop', 'Fruit and bread', 'Milk'],
   'Demo Restaurants': ['Lunch with colleagues', 'Dinner', 'Coffee and cake'],
@@ -293,6 +363,10 @@ export async function addDemoTransactions(
   const pick = <T>(items: readonly T[]): T => items[Math.floor(random() * items.length)]!
   const chance = (p: number) => random() < p
 
+  const runs = count >= 60 ? RUNS.slice(0, count >= 200 ? 6 : 4) : []
+  const runRows = runs.reduce((n, r) => n + r.descriptions.length + 1, 0)
+  const mainCount = count - runRows
+
   const demo = await ensureDemo(db)
   const transactions = new TransactionsRepository(db)
   const accountFor: Record<string, ShortId> = {
@@ -302,10 +376,11 @@ export async function addDemoTransactions(
   }
 
   // The last two rows are not yet happened; the rest are spread over the 90 days.
-  const past = Math.max(0, count - 2)
+  const past = Math.max(0, mainCount - 2)
   const times: number[] = Array.from({ length: past }, () => now - random() * DEMO_DAYS * DAY_MS)
   times.sort((a, b) => a - b)
-  for (let i = past; i < count; i++) times.push(now + int(1, 5) * DAY_MS - random() * 6 * 3_600_000)
+  for (let i = past; i < mainCount; i++)
+    times.push(now + int(1, 5) * DAY_MS - random() * 6 * 3_600_000)
 
   // Kinds: random mix, with the guaranteed ones spread over the past rows.
   const kinds: Kind[] = times.map(() => {
@@ -470,6 +545,51 @@ export async function addDemoTransactions(
     }
     await transactions.create(input)
     created++
+  }
+
+  // The neighbour-rule runs: minutes apart on a day with no other row near them.
+  const windows: [number, number][] = []
+  for (const run of runs) {
+    const length = run.descriptions.length + 1
+    const span = length * 10 * 60_000
+    const clear = (s: number, e: number) =>
+      ![...times.map((x): [number, number] => [x, x]), ...windows].some(
+        ([a, b]) => a <= e + 3_600_000 && b >= s - 3_600_000,
+      )
+    let start = 0
+    for (let attempt = 0; attempt < 100; attempt++) {
+      const day = Math.floor(now / DAY_MS) * DAY_MS - int(3, 40) * DAY_MS
+      start = day + (9 + int(0, 8)) * 3_600_000 + int(0, 30) * 60_000
+      if (clear(start, start + span)) break
+    }
+    windows.push([start, start + span])
+    let at = start
+    for (let k = 0; k < length; k++) {
+      const contrast = k === run.descriptions.length
+      const tag = contrast ? run.contrast.tag : run.tag
+      const description = contrast ? run.contrast.description : run.descriptions[k]!
+      const amount = amountIn(int(2, 25) + int(0, 99) / 100, 'EUR')
+      await transactions.create({
+        account_id__from: demo.eurCard,
+        account_id__to: null,
+        amount__from: amount,
+        amount__to: amount,
+        transaction_at: momentAt(at, 'Europe/Berlin'),
+        date_override: null,
+        tags: tag === null ? [] : [demo.tagByName[tag]!],
+        categories: [
+          { category_id: demo.cat[run.category]!, amount__from: amount, amount__to: amount },
+        ],
+        merchant_id: demo.merchant[run.merchant]!,
+        location_lat: null,
+        location_lon: null,
+        location_id: null,
+        journey_id: null,
+        description__user: description,
+      })
+      created++
+      at += int(4, 9) * 60_000
+    }
   }
   return created
 }
