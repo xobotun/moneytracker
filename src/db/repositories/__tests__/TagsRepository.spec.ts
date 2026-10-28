@@ -764,18 +764,25 @@ describe('TagsRepository', () => {
       details = new TagDetailsRepository(db)
     })
 
-    /** The input that saves the tag as it is. */
+    /** The input that saves the tag as it is, as the dialog opened on it now would. */
     async function asIs(id: ShortId): Promise<TagSaveInput> {
       const tag = (await repo.findById(id))!
+      const shown = [...tag.synonyms, ...mergedNames(tag, await repo.listAll())]
       return {
         name: tag.name,
         parent_id: tag.parent_id,
         description: tag.description,
-        otherNames: [...tag.synonyms, ...mergedNames(tag, await repo.listAll())],
+        otherNames: { shown, kept: shown },
         colour: tag.colour,
         icon: tag.icon,
         details: await readDetailValues(db, id, tag.kind),
       }
+    }
+
+    /** `asIs`, with only `kept` left of the other names it shows. */
+    async function keeping(id: ShortId, kept: string[]): Promise<TagSaveInput> {
+      const input = await asIs(id)
+      return { ...input, otherNames: { shown: input.otherNames.shown, kept } }
     }
 
     async function shopInBerlin() {
@@ -832,7 +839,7 @@ describe('TagsRepository', () => {
           ...(await asIs(shop.id)),
           name: 'Rewe',
           parent_id: munich.id,
-          otherNames: ['REWE Markt'],
+          otherNames: { shown: [], kept: ['REWE Markt'] },
           details: {
             ...(await asIs(shop.id)).details,
             address: 'Main St 1',
@@ -913,7 +920,11 @@ describe('TagsRepository', () => {
         vi.setSystemTime(new Date(Date.UTC(2030, 0, 1)))
         // '' is no description and no address, as NULL is.
         const input = await asIs(shop.id)
-        await repo.save(shop.id, { ...input, description: '', otherNames: [' '] })
+        await repo.save(shop.id, {
+          ...input,
+          description: '',
+          otherNames: { shown: [], kept: [' '] },
+        })
       } finally {
         vi.useRealTimers()
       }
@@ -933,10 +944,10 @@ describe('TagsRepository', () => {
 
     it('trims other names and drops empty ones, the main name and repeats', async () => {
       const rewe = await repo.create({ kind: 'merchant', name: 'Rewe' })
-      await repo.save(rewe.id, {
-        ...(await asIs(rewe.id)),
-        otherNames: [' REWE Markt ', '', 'rewe', 'Rewe markt', 'Billa'],
-      })
+      await repo.save(
+        rewe.id,
+        await keeping(rewe.id, [' REWE Markt ', '', 'rewe', 'Rewe markt', 'Billa']),
+      )
       expect((await repo.findById(rewe.id))!.synonyms).toEqual(['REWE Markt', 'Billa'])
     })
 
@@ -1016,7 +1027,7 @@ describe('TagsRepository', () => {
         const job = await repo.create({ kind: 'tag', name: 'job', synonyms: ['occupation'] })
         const work = await repo.create({ kind: 'tag', name: 'work' })
         await repo.merge(job.id, work.id)
-        await repo.save(work.id, { ...(await asIs(work.id)), otherNames: ['occupation'] })
+        await repo.save(work.id, await keeping(work.id, ['occupation']))
 
         expect(await repo.findById(work.id)).toMatchObject({
           synonyms: ['occupation'],
@@ -1042,7 +1053,7 @@ describe('TagsRepository', () => {
         await repo.save(work.id, await asIs(work.id)) // lists it: nothing changes
         expect((await repo.findById(work.id))!.retired_names).toEqual([])
 
-        await repo.save(work.id, { ...(await asIs(work.id)), otherNames: [] })
+        await repo.save(work.id, await keeping(work.id, []))
         expect((await repo.findById(work.id))!.retired_names).toEqual(['job'])
         expect(await repo.findByName('tag', 'job')).toBeNull()
       })
@@ -1056,7 +1067,7 @@ describe('TagsRepository', () => {
           deleted: AT,
           mergedInto: work.id,
         })
-        await repo.save(work.id, { ...(await asIs(work.id)), otherNames: ['job'] })
+        await repo.save(work.id, await keeping(work.id, ['job']))
         expect(await repo.findById(work.id)).toMatchObject({ synonyms: [], retired_names: [] })
         expect((await repo.findByName('tag', 'job'))?.id).toBe(work.id)
       })
@@ -1065,15 +1076,15 @@ describe('TagsRepository', () => {
         const job = await repo.create({ kind: 'tag', name: 'job' })
         const work = await repo.create({ kind: 'tag', name: 'work' })
         await repo.merge(job.id, work.id)
-        await repo.save(work.id, { ...(await asIs(work.id)), otherNames: [] })
-        await repo.save(work.id, { ...(await asIs(work.id)), otherNames: ['Job'] })
+        await repo.save(work.id, await keeping(work.id, []))
+        await repo.save(work.id, await keeping(work.id, ['Job']))
         expect(await repo.findById(work.id)).toMatchObject({
           synonyms: ['Job'],
           retired_names: [],
         })
 
         await repo.update(work.id, { synonyms: [] })
-        await repo.save(work.id, { ...(await asIs(work.id)), otherNames: [] })
+        await repo.save(work.id, await keeping(work.id, []))
         await repo.update(work.id, { synonyms: ['job'] })
         expect((await repo.findById(work.id))!.retired_names).toEqual([])
       })
@@ -1083,7 +1094,7 @@ describe('TagsRepository', () => {
         const work = await repo.create({ kind: 'tag', name: 'work' })
         const employment = await repo.create({ kind: 'tag', name: 'employment' })
         await repo.merge(job.id, work.id)
-        await repo.save(work.id, { ...(await asIs(work.id)), otherNames: [] })
+        await repo.save(work.id, await keeping(work.id, []))
         await repo.merge(work.id, employment.id)
 
         expect(await repo.findById(employment.id)).toMatchObject({
@@ -1135,6 +1146,94 @@ describe('TagsRepository', () => {
         const work = await repo.create({ kind: 'tag', name: 'work' })
         expect(work.retired_names).toEqual([])
         expect((await repo.listAll())[0]!.retired_names).toEqual([])
+      })
+    })
+
+    // The dialog sends the other names it showed when it opened and the ones
+    // it has on Save; meanwhile another tab, or a sync, may change the tag.
+    describe('other names changed since the dialog opened', () => {
+      it('keeps names merged in meanwhile, and an unchanged save stamps nothing', async () => {
+        const work = await repo.create({ kind: 'tag', name: 'work', synonyms: ['wb'] })
+        const opened = await asIs(work.id)
+        const job = await repo.create({ kind: 'tag', name: 'job' })
+        await repo.merge(job.id, work.id)
+        const merged = (await repo.findById(work.id))!
+
+        vi.useFakeTimers({ toFake: ['Date'] })
+        try {
+          vi.setSystemTime(new Date(Date.UTC(2030, 0, 1)))
+          await repo.save(work.id, opened)
+        } finally {
+          vi.useRealTimers()
+        }
+        expect(await repo.findById(work.id)).toEqual(merged)
+        expect(merged).toMatchObject({ synonyms: ['wb', 'job'], retired_names: [] })
+        expect((await repo.findByName('tag', 'job'))?.id).toBe(work.id)
+      })
+
+      it('keeps a synonym added meanwhile while applying a removal', async () => {
+        const work = await repo.create({ kind: 'tag', name: 'work', synonyms: ['wb'] })
+        const opened = await asIs(work.id)
+        await repo.update(work.id, { synonyms: ['wb', 'gig'] })
+        await repo.save(work.id, { ...opened, otherNames: { shown: ['wb'], kept: [] } })
+        expect(await repo.findById(work.id)).toMatchObject({ synonyms: ['gig'], retired_names: [] })
+        expect(await repo.findByName('tag', 'wb')).toBeNull()
+      })
+
+      it('still retires a removed merged name, and adds a typed one', async () => {
+        const job = await repo.create({ kind: 'tag', name: 'job' })
+        const work = await repo.create({ kind: 'tag', name: 'work', synonyms: ['wb'] })
+        await repo.merge(job.id, work.id)
+        const opened = await keeping(work.id, ['wb', 'occupation'])
+        expect(opened.otherNames.shown).toEqual(['wb', 'job'])
+        await repo.update(work.id, { synonyms: ['wb', 'job', 'gig'] })
+        await repo.save(work.id, opened)
+        expect(await repo.findById(work.id)).toMatchObject({
+          synonyms: ['wb', 'gig', 'occupation'],
+          retired_names: ['job'],
+        })
+        expect(await repo.findByName('tag', 'job')).toBeNull()
+      })
+
+      it('does nothing for a removed name that is gone already', async () => {
+        const work = await repo.create({ kind: 'tag', name: 'work', synonyms: ['wb'] })
+        const opened = await asIs(work.id)
+        await repo.update(work.id, { synonyms: [] })
+        const before = (await repo.findById(work.id))!
+        await repo.save(work.id, { ...opened, otherNames: { shown: ['wb'], kept: [] } })
+        expect(await repo.findById(work.id)).toEqual(before)
+      })
+
+      it('leaves a name retired meanwhile retired when it was kept untouched', async () => {
+        const job = await repo.create({ kind: 'tag', name: 'job' })
+        const work = await repo.create({ kind: 'tag', name: 'work' })
+        await repo.merge(job.id, work.id)
+        const opened = await asIs(work.id)
+        expect(opened.otherNames.shown).toEqual(['job'])
+        await repo.save(work.id, await keeping(work.id, [])) // another tab removes it
+        await repo.save(work.id, opened)
+        expect((await repo.findById(work.id))!.retired_names).toEqual(['job'])
+        expect(await repo.findByName('tag', 'job')).toBeNull()
+      })
+
+      it('checks a typed name at its level, not the names added meanwhile', async () => {
+        await repo.create({ kind: 'tag', name: 'gig' })
+        const work = await repo.create({ kind: 'tag', name: 'work' })
+        const opened = await asIs(work.id)
+        // A sync brings a synonym that another tag here is called too.
+        await db.run(`UPDATE tags SET synonyms = '["Gig"]' WHERE id = ?`, [work.id])
+        await repo.save(work.id, { ...opened, description: 'Paid' })
+        expect(await repo.findById(work.id)).toMatchObject({
+          synonyms: ['Gig'],
+          description: 'Paid',
+        })
+        await expect(
+          repo.save(work.id, { ...opened, otherNames: { shown: [], kept: ['GIG', 'wb'] } }),
+        ).resolves.toBeUndefined()
+        await repo.create({ kind: 'tag', name: 'Side job' })
+        await expect(
+          repo.save(work.id, { ...opened, otherNames: { shown: [], kept: ['side job'] } }),
+        ).rejects.toThrow(DuplicateTagNameError)
       })
     })
   })
@@ -1201,7 +1300,7 @@ describe('TagsRepository', () => {
           name: 'Georgia',
           parent_id: null,
           description: null,
-          otherNames: [],
+          otherNames: { shown: [], kept: [] },
           colour: null,
           icon: null,
           details: { ...none, currency },

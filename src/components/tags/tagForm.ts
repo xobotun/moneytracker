@@ -191,12 +191,13 @@ function detailsFromDraft(draft: TagDraft): TagDetailValues {
   }
 }
 
-export function saveInputFromDraft(draft: TagDraft): TagSaveInput {
+/** What saving the draft of a stored tag sends; `shown`: its other names when the editor opened. */
+export function saveInputFromDraft(draft: TagDraft, shown: readonly string[]): TagSaveInput {
   return {
     name: draft.name.trim(),
     parent_id: draft.parent_id,
     description: draft.description.trim() || null,
-    otherNames: draft.otherNames,
+    otherNames: { shown: [...shown], kept: [...draft.otherNames] },
     colour: draft.colour,
     icon: draft.icon,
     details: detailsFromDraft(draft),

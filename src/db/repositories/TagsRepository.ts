@@ -32,6 +32,7 @@ import {
   mergedNames,
   namesAddedByMerge,
   retiredAfterMerge,
+  type OtherNamesEdit,
 } from '@/tags/otherNames'
 import { newParentName } from '@/tags/journeys'
 import { effectiveLook } from '@/tags/look'
@@ -84,8 +85,11 @@ export type TagSaveInput = {
   name: string
   parent_id: ShortId | null
   description: string | null
-  /** The synonyms and merged names to keep (see `applyOtherNames`). */
-  otherNames: string[]
+  /**
+   * The synonyms and merged names as the dialog showed them and as it has
+   * them now: only the user's change is applied (see `applyOtherNames`).
+   */
+  otherNames: OtherNamesEdit
   colour: string | null // null = inherited
   icon: Icon | null // null = inherited
   /** The fields of the tag's kind are saved; the others are ignored. */
@@ -422,10 +426,12 @@ export class TagsRepository {
    * Saves what the edit dialog shows, in one transaction: the tag's fields,
    * its parent and its details, so a refusal changes nothing. Names are
    * checked at the parent the tag ends up under — all of them when it moves,
-   * only new ones when it stays. A merged name left out of `otherNames` is
-   * retired, so it stops finding the tag (src/tags/otherNames.ts). Only what
-   * changed is written: an unchanged save stamps nothing. A link the details
-   * already have is not checked again (see `assertDetailLinks`).
+   * only new ones when it stays. The other names apply only what the user
+   * changed to the names the tag has now, so ones added since the dialog
+   * opened stay; a merged name the user removed is retired, so it stops
+   * finding the tag (src/tags/otherNames.ts). Only what changed is written:
+   * an unchanged save stamps nothing. A link the details already have is not
+   * checked again (see `assertDetailLinks`).
    */
   async save(id: ShortId, input: TagSaveInput): Promise<void> {
     const now = instantToColumn(new Date())
