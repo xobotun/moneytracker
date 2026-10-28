@@ -1,0 +1,285 @@
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { newMigratedDb } from '@/sync/__tests__/helpers'
+import type { Database } from '../../Database'
+import {
+  TransactionsRepository,
+  type TransactionCreateInput,
+  type TransactionListCursor,
+  type TransactionListFilter,
+  type TransactionListOrder,
+  type TransactionListRow,
+} from '../TransactionsRepository'
+import { AccountsRepository } from '../AccountsRepository'
+import { TagsRepository } from '../TagsRepository'
+import { primeIcon } from '@/icons/sets'
+import { moneyAmount } from '../../MoneyAmount'
+import { localMoment } from '../../LocalMoment'
+import type { ShortId } from '../../shortId'
+import type { TagKind } from '../../types'
+import type { UUID } from '../../uuid'
+
+describe('TransactionsRepository.listPage', () => {
+  let db: Database
+  let repo: TransactionsRepository
+  let tags: TagsRepository
+  let usd: ShortId
+  let eur: ShortId
+  let category: ShortId
+
+  beforeEach(async () => {
+    db = await newMigratedDb()
+    repo = new TransactionsRepository(db)
+    tags = new TagsRepository(db)
+    const accounts = new AccountsRepository(db)
+    const account = (name: string, currency: string) =>
+      accounts
+        .create({
+          name,
+          balance: moneyAmount(0, 2, currency),
+          tags: [],
+          colour: '#336699',
+          icon: primeIcon('wallet'),
+          grouping_id: null,
+        })
+        .then((a) => a.id)
+    usd = await account('USD account', 'USD')
+    eur = await account('EUR account', 'EUR')
+    category = (await tags.create({ kind: 'category', name: 'Misc' })).id
+  })
+
+  afterEach(async () => {
+    await db.close()
+  })
+
+  const tag = async (kind: TagKind, name: string, parent_id?: ShortId) =>
+    (await tags.create({ kind, name, parent_id })).id
+
+  /** An expense of `cents` USD from the USD account at `at` (an ISO moment with an offset). */
+  const add = (
+    at: string,
+    zone = 'UTC',
+    extra: Partial<TransactionCreateInput> & { cents?: number } = {},
+  ) => {
+    const { cents = 1000, ...rest } = extra
+    const amount = moneyAmount(cents, 2, 'USD')
+    return repo.create({
+      account_id__from: usd,
+      account_id__to: null,
+      amount__from: amount,
+      amount__to: amount,
+      transaction_at: localMoment(at, zone),
+      date_override: null,
+      tags: [],
+      categories: [{ category_id: category, amount__from: amount, amount__to: amount }],
+      location_lat: null,
+      location_lon: null,
+      location_id: null,
+      ...rest,
+    })
+  }
+
+  const page = (
+    filter: TransactionListFilter = {},
+    order: TransactionListOrder = 'effective',
+    limit = 50,
+    before: TransactionListCursor | null = null,
+  ): Promise<TransactionListRow[]> => repo.listPage({ filter, order, before, limit })
+
+  const ids = (rows: TransactionListRow[]) => rows.map((r) => r.transaction.id)
+
+  it('pages newest first and continues from the cursor', async () => {
+    const created = [
+      await add('2026-10-26T09:00:00.000+00:00'),
+      await add('2026-10-27T09:00:00.000+00:00'),
+      await add('2026-10-27T18:00:00.000+00:00'),
+      await add('2026-10-28T08:00:00.000+00:00'),
+      await add('2026-10-28T20:00:00.000+00:00'),
+    ]
+    const expected = created.map((t) => t.id).reverse()
+
+    const first = await page({}, 'effective', 2)
+    const second = await page({}, 'effective', 2, first[first.length - 1]!.cursor)
+    const third = await page({}, 'effective', 2, second[second.length - 1]!.cursor)
+
+    expect(first).toHaveLength(2)
+    expect(second).toHaveLength(2)
+    expect(third).toHaveLength(1)
+    expect([...ids(first), ...ids(second), ...ids(third)]).toEqual(expected)
+    expect(first.map((r) => r.day)).toEqual(['2026-10-28', '2026-10-28'])
+  })
+
+  it('sits an overridden row under its override in effective order and under its own date in transaction_at order', async () => {
+    const t = await add('2026-10-28T10:00:00.000+00:00', 'UTC', {
+      date_override: localMoment('2026-11-01T00:00:00.000+00:00', 'UTC'),
+    })
+    expect((await page({}, 'effective'))[0]!.day).toBe('2026-11-01')
+    expect((await page({}, 'transaction_at'))[0]!.day).toBe('2026-10-28')
+    expect((await page({}, 'effective'))[0]!.transaction.id).toBe(t.id)
+  })
+
+  it("groups by the place's date even when moments cross", async () => {
+    // 2026-10-26T22:00Z (Tbilisi, 27th 01:00) is later than 2026-10-26T22:00Z? No: Berlin 23:00+01:00 is 22:00Z too.
+    const tbilisi = await add('2026-10-27T01:00:00.000+04:00', 'Asia/Tbilisi')
+    const berlin = await add('2026-10-26T23:00:00.000+01:00', 'Europe/Berlin')
+    const rows = await page()
+    expect(rows.map((r) => r.day)).toEqual(['2026-10-27', '2026-10-26'])
+    expect(ids(rows)).toEqual([tbilisi.id, berlin.id])
+  })
+
+  it('filters by account on either side', async () => {
+    const out = await add('2026-10-28T10:00:00.000+00:00')
+    const into = await repo.create({
+      account_id__from: null,
+      account_id__to: eur,
+      amount__from: moneyAmount(500, 2, 'EUR'),
+      amount__to: moneyAmount(500, 2, 'EUR'),
+      transaction_at: localMoment('2026-10-28T11:00:00.000+00:00', 'UTC'),
+      date_override: null,
+      tags: [],
+      categories: [
+        {
+          category_id: category,
+          amount__from: moneyAmount(500, 2, 'EUR'),
+          amount__to: moneyAmount(500, 2, 'EUR'),
+        },
+      ],
+      location_lat: null,
+      location_lon: null,
+      location_id: null,
+    })
+    expect(ids(await page({ accountId: usd }))).toEqual([out.id])
+    expect(ids(await page({ accountId: eur }))).toEqual([into.id])
+  })
+
+  it('filters by a category part', async () => {
+    const food = await tag('category', 'Food')
+    const sub = await tag('category', 'Cafe', food)
+    const amount = moneyAmount(1000, 2, 'USD')
+    const half = moneyAmount(400, 2, 'USD')
+    const rest = moneyAmount(600, 2, 'USD')
+    const split = await add('2026-10-28T10:00:00.000+00:00', 'UTC', {
+      categories: [
+        { category_id: sub, amount__from: half, amount__to: half },
+        { category_id: category, amount__from: rest, amount__to: rest },
+      ],
+    })
+    await add('2026-10-28T11:00:00.000+00:00', 'UTC', {
+      categories: [{ category_id: category, amount__from: amount, amount__to: amount }],
+    })
+    expect(ids(await page({ tag: { kind: 'category', ids: [food, sub] } }))).toEqual([split.id])
+    expect(ids(await page({ tag: { kind: 'category', ids: [food] } }))).toEqual([])
+  })
+
+  it('filters by a merchant', async () => {
+    const shop = await tag('merchant', 'Shop')
+    const hit = await add('2026-10-28T10:00:00.000+00:00', 'UTC', { merchant_id: shop })
+    await add('2026-10-28T11:00:00.000+00:00')
+    expect(ids(await page({ tag: { kind: 'merchant', ids: [shop] } }))).toEqual([hit.id])
+  })
+
+  it('filters by a location', async () => {
+    const home = await tag('location', 'Home')
+    const hit = await add('2026-10-28T10:00:00.000+00:00', 'UTC', { location_id: home })
+    await add('2026-10-28T11:00:00.000+00:00')
+    expect(ids(await page({ tag: { kind: 'location', ids: [home] } }))).toEqual([hit.id])
+  })
+
+  it('filters by a journey', async () => {
+    const trip = await tag('journey', 'Trip')
+    const hit = await add('2026-10-28T10:00:00.000+00:00', 'UTC', { journey_id: trip })
+    await add('2026-10-28T11:00:00.000+00:00')
+    expect(ids(await page({ tag: { kind: 'journey', ids: [trip] } }))).toEqual([hit.id])
+  })
+
+  it('filters by a plain tag', async () => {
+    const gift = await tag('tag', 'gift')
+    const hit = await add('2026-10-28T10:00:00.000+00:00', 'UTC', { tags: [gift] })
+    await add('2026-10-28T11:00:00.000+00:00')
+    expect(ids(await page({ tag: { kind: 'tag', ids: [gift] } }))).toEqual([hit.id])
+  })
+
+  it('ORs the search ids and tag matches', async () => {
+    const shop = await tag('merchant', 'Shop')
+    const gift = await tag('tag', 'gift')
+    const byId = await add('2026-10-28T09:00:00.000+00:00')
+    const byMerchant = await add('2026-10-28T10:00:00.000+00:00', 'UTC', { merchant_id: shop })
+    const byTag = await add('2026-10-28T11:00:00.000+00:00', 'UTC', { tags: [gift] })
+    await add('2026-10-28T12:00:00.000+00:00')
+    const found = await page({
+      search: {
+        ids: [byId.id],
+        tags: [
+          { kind: 'merchant', ids: [shop] },
+          { kind: 'tag', ids: [gift] },
+        ],
+      },
+    })
+    expect(ids(found)).toEqual([byTag.id, byMerchant.id, byId.id])
+    expect(await page({ search: { ids: [], tags: [] } })).toEqual([])
+  })
+
+  it('honours fromDay and afterDay', async () => {
+    const a = await add('2026-10-26T10:00:00.000+00:00')
+    const b = await add('2026-10-27T10:00:00.000+00:00')
+    const c = await add('2026-10-28T10:00:00.000+00:00')
+    expect(ids(await page({ fromDay: '2026-10-27' }))).toEqual([b.id, a.id])
+    expect(ids(await page({ afterDay: '2026-10-26' }))).toEqual([c.id, b.id])
+    expect(ids(await page({ fromDay: '2026-10-27', afterDay: '2026-10-26' }))).toEqual([b.id])
+  })
+
+  it('leaves out deleted rows', async () => {
+    const keep = await add('2026-10-28T10:00:00.000+00:00')
+    const gone = await add('2026-10-28T11:00:00.000+00:00')
+    await repo.softDelete(gone.id)
+    expect(ids(await page())).toEqual([keep.id])
+  })
+
+  it('accountLegs signs legs and orders them by transaction_at', async () => {
+    const later = await add('2026-10-28T10:00:00.000+00:00', 'UTC', { cents: 700 })
+    const income = await repo.create({
+      account_id__from: null,
+      account_id__to: usd,
+      amount__from: moneyAmount(2500, 2, 'USD'),
+      amount__to: moneyAmount(2500, 2, 'USD'),
+      transaction_at: localMoment('2026-10-20T10:00:00.000+00:00', 'UTC'),
+      date_override: null,
+      tags: [],
+      categories: [
+        {
+          category_id: category,
+          amount__from: moneyAmount(2500, 2, 'USD'),
+          amount__to: moneyAmount(2500, 2, 'USD'),
+        },
+      ],
+      location_lat: null,
+      location_lon: null,
+      location_id: null,
+    })
+    const gone = await add('2026-10-22T10:00:00.000+00:00')
+    await repo.softDelete(gone.id)
+
+    expect(await repo.accountLegs(usd)).toEqual([
+      { id: income.id, value: 2500, scale: 2, currency: 'USD' },
+      { id: later.id, value: -700, scale: 2, currency: 'USD' },
+    ])
+    expect(await repo.accountLegs(eur)).toEqual([])
+  })
+
+  it('descriptions lists live rows with a description', async () => {
+    const noted = await add('2026-10-28T10:00:00.000+00:00', 'UTC', { description__user: 'Lunch' })
+    await add('2026-10-28T11:00:00.000+00:00')
+    const gone = await add('2026-10-28T12:00:00.000+00:00', 'UTC', { description__user: 'Old' })
+    await repo.softDelete(gone.id)
+    expect(await repo.descriptions()).toEqual([{ id: noted.id as UUID, description: 'Lunch' }])
+  })
+
+  it('the migration creates both indexes', async () => {
+    const rows = await db.exec<{ name: string }>(
+      "SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'idx_transactions_list_%' ORDER BY name",
+    )
+    expect(rows.map((r) => r.name)).toEqual([
+      'idx_transactions_list_at',
+      'idx_transactions_list_effective',
+    ])
+  })
+})

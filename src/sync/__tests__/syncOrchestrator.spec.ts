@@ -337,7 +337,7 @@ describe('runSync keeps the sync base', () => {
       if (differs) {
         await writeMarkedBase({
           remoteId: 'memory',
-          schemaVersion: 3,
+          schemaVersion: 4,
           databaseHash: remoteHash,
           ...differs,
         })
@@ -356,7 +356,7 @@ describe('runSync keeps the sync base', () => {
     const remoteHash = await remoteOf(seedHome, 'dev-B')
     const marked = await writeMarkedBase({
       remoteId: 'memory',
-      schemaVersion: 3,
+      schemaVersion: 4,
       databaseHash: remoteHash,
     })
 
@@ -496,7 +496,7 @@ describe('changeDetectorFor', () => {
   })
 
   const TAGS = { name: 'tags', pk: 'id' }
-  const SOURCE: BaseSource = { remoteId: 'memory', schemaVersion: 3 }
+  const SOURCE: BaseSource = { remoteId: 'memory', schemaVersion: 4 }
   const LAST_KNOWN: RemoteState = {
     device: 'dev-B',
     uploadedAtUtc: '2026-05-20T10:00:00.000Z',
