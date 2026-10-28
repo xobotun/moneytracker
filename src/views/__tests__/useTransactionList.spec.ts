@@ -1,0 +1,234 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { ref } from 'vue'
+import { newMigratedDb } from '@/sync/__tests__/helpers'
+import type { Database } from '@/db/Database'
+import { AccountsRepository } from '@/db/repositories/AccountsRepository'
+import { TagsRepository } from '@/db/repositories/TagsRepository'
+import {
+  TransactionsRepository,
+  type TransactionListFilter,
+  type TransactionListOrder,
+} from '@/db/repositories/TransactionsRepository'
+import { localMoment } from '@/db/LocalMoment'
+import { moneyAmount } from '@/db/MoneyAmount'
+import { newId } from '@/db/uuid'
+import type { ShortId } from '@/db/shortId'
+import { primeIcon } from '@/icons/sets'
+import { addDays } from '@/money/dates'
+import { useTransactionList } from '../useTransactionList'
+
+// The real repositories over an in-memory database; only the module-level
+// repository registry is replaced.
+let transactionsRepo: TransactionsRepository
+let accountsRepo: AccountsRepository
+vi.mock('@/db/init', () => ({
+  getTransactionsRepository: () => transactionsRepo,
+  getAccountsRepository: () => accountsRepo,
+}))
+
+const TODAY = '2026-10-28'
+
+interface Params {
+  filter: TransactionListFilter
+  order: TransactionListOrder
+  today: string
+  startDay: string | null
+  accountId: ShortId | null
+}
+
+describe('useTransactionList', () => {
+  let db: Database
+  let kaspi: ShortId
+  let revolut: ShortId
+  let category: ShortId
+
+  beforeEach(async () => {
+    db = await newMigratedDb()
+    transactionsRepo = new TransactionsRepository(db)
+    accountsRepo = new AccountsRepository(db)
+    const account = async (name: string, currency: string) =>
+      (
+        await accountsRepo.create({
+          name,
+          balance: moneyAmount(0, 2, currency),
+          tags: [],
+          colour: '#336699',
+          icon: primeIcon('wallet'),
+          grouping_id: null,
+        })
+      ).id
+    kaspi = await account('Kaspi KZT', 'KZT')
+    revolut = await account('Revolut EUR', 'EUR')
+    category = (await new TagsRepository(db).create({ kind: 'category', name: 'Misc' })).id
+  })
+
+  afterEach(async () => {
+    await db.close()
+  })
+
+  /**
+   * Inserts expenses straight into the table (the rules and balances do not
+   * matter here, and 60 checked writes are slow): one per entry, at 12:00
+   * UTC plus `minute` minutes on `day`.
+   */
+  async function bulk(rows: { day: string; account: ShortId; minute?: number }[]) {
+    await db.run(
+      `INSERT INTO transactions (id, account_id__from, account_id__to,
+         amount_value__from, amount_scale__from, amount_currency__from,
+         amount_value__to, amount_scale__to, amount_currency__to,
+         transaction_at_local, transaction_at_zone, tags, categories,
+         created_at_utc, updated_at_utc)
+       SELECT json_extract(value, '$.id'), json_extract(value, '$.account'), NULL,
+              100, 2, 'EUR', 100, 2, 'EUR',
+              json_extract(value, '$.at'), 'UTC', '[]', '[]',
+              '2026-10-01T00:00:00.000Z', '2026-10-01T00:00:00.000Z'
+       FROM json_each(?)`,
+      [
+        JSON.stringify(
+          rows.map((r) => ({
+            id: newId(),
+            account: r.account,
+            at: `${r.day}T12:${String(r.minute ?? 0).padStart(2, '0')}:00.000+00:00`,
+          })),
+        ),
+      ],
+    )
+  }
+
+  function list(over: Partial<Params> = {}) {
+    const params = ref<Params>({
+      filter: {},
+      order: 'effective',
+      today: TODAY,
+      startDay: null,
+      accountId: null,
+      ...over,
+    })
+    return { params, list: useTransactionList(params) }
+  }
+
+  const days = (rows: { day: string }[]) => [...new Set(rows.map((r) => r.day))]
+
+  it('pages and resets on a filter change', async () => {
+    // One Kaspi row a day from today back 54 days, three more on the day the
+    // first page ends on (the 50th row's), two Revolut rows after today.
+    await bulk([
+      ...Array.from({ length: 55 }, (_, i) => ({ day: addDays(TODAY, -i), account: kaspi })),
+      ...[1, 2, 3].map((minute) => ({ day: addDays(TODAY, -49), account: kaspi, minute })),
+      { day: addDays(TODAY, 1), account: revolut },
+      { day: addDays(TODAY, 3), account: revolut },
+    ])
+    const { params, list: l } = list()
+
+    await l.reload()
+    expect(days(l.future.value)).toEqual([addDays(TODAY, 3), addDays(TODAY, 1)])
+    // A page of 50 rows, then the rest of the day it ended on: a day is never cut in two.
+    expect(l.past.value).toHaveLength(53)
+    expect(l.past.value[0]!.day).toBe(TODAY)
+    expect(l.past.value.filter((r) => r.day === addDays(TODAY, -49))).toHaveLength(4)
+    expect(l.done.value).toBe(false)
+    expect(l.error.value).toBeNull()
+
+    await l.loadMore()
+    expect(l.past.value).toHaveLength(58)
+    expect(days(l.past.value).slice(-1)[0]).toBe(addDays(TODAY, -54))
+    expect(new Set(l.past.value.map((r) => r.transaction.id)).size).toBe(58)
+    expect(l.done.value).toBe(true)
+    await l.loadMore() // nothing left: a no-op
+    expect(l.past.value).toHaveLength(58)
+
+    // A new filter starts the list over.
+    params.value = { ...params.value, filter: { accountId: revolut } }
+    await vi.waitFor(() => expect(l.past.value).toHaveLength(0))
+    expect(l.future.value).toHaveLength(2)
+    expect(l.done.value).toBe(true)
+
+    // A start day: the list starts there, with no future block.
+    params.value = { ...params.value, filter: {}, startDay: addDays(TODAY, -10) }
+    await vi.waitFor(() => expect(l.past.value[0]?.day).toBe(addDays(TODAY, -10)))
+    expect(l.future.value).toEqual([])
+    expect(l.past.value).toHaveLength(48)
+    expect(l.done.value).toBe(true)
+  })
+
+  it('keeps only the newest results when the filter changes during a load', async () => {
+    await bulk([
+      { day: TODAY, account: kaspi },
+      { day: TODAY, account: revolut, minute: 5 },
+    ])
+    const { params, list: l } = list()
+    const first = l.reload()
+    params.value = { ...params.value, filter: { accountId: revolut } }
+    await first
+    await vi.waitFor(() => expect(l.loading.value).toBe(false))
+    expect(l.past.value.map((r) => r.transaction.account_id__from)).toEqual([revolut])
+  })
+
+  it('computes balances only for one account', async () => {
+    const at = (day: string) => localMoment(`${day}T09:00:00.000+05:00`, 'Asia/Almaty')
+    const tenge = (value: number) => moneyAmount(value, 2, 'KZT')
+    const spend = (day: string, value: number) =>
+      transactionsRepo.create({
+        account_id__from: kaspi,
+        account_id__to: null,
+        amount__from: tenge(value),
+        amount__to: tenge(value),
+        transaction_at: at(day),
+        date_override: null,
+        tags: [],
+        categories: [
+          { category_id: category, amount__from: tenge(value), amount__to: tenge(value) },
+        ],
+        location_lat: null,
+        location_lon: null,
+        location_id: null,
+      })
+    const income = await transactionsRepo.create({
+      account_id__from: null,
+      account_id__to: kaspi,
+      amount__from: tenge(500000),
+      amount__to: tenge(500000),
+      transaction_at: at(addDays(TODAY, -3)),
+      date_override: null,
+      tags: [],
+      categories: [
+        { category_id: category, amount__from: tenge(500000), amount__to: tenge(500000) },
+      ],
+      location_lat: null,
+      location_lon: null,
+      location_id: null,
+    })
+    const groceries = await spend(addDays(TODAY, -2), 120000)
+    const coffee = await spend(addDays(TODAY, -1), 30000)
+
+    const all = list()
+    await all.list.reload()
+    expect(all.list.past.value).toHaveLength(3)
+    expect(all.list.balances.value.size).toBe(0)
+
+    const one = list({ filter: { accountId: kaspi }, order: 'transaction_at', accountId: kaspi })
+    await one.list.reload()
+    const balances = one.list.balances.value
+    expect(balances.get(income.id)).toEqual(tenge(500000))
+    expect(balances.get(groceries.id)).toEqual(tenge(380000))
+    expect(balances.get(coffee.id)).toEqual(tenge(350000))
+    // The newest row's balance is the account's own.
+    expect((await accountsRepo.findById(kaspi))!.balance).toEqual(balances.get(coffee.id))
+
+    // Back to every account: no balances.
+    one.params.value = { ...one.params.value, filter: {}, order: 'effective', accountId: null }
+    await vi.waitFor(() => expect(one.list.balances.value.size).toBe(0))
+  })
+
+  it('reports a failed load', async () => {
+    transactionsRepo = {
+      listPage: async () => {
+        throw new Error('disk gone')
+      },
+    } as unknown as TransactionsRepository
+    const { list: l } = list()
+    await l.reload()
+    expect(l.error.value).toBe('Could not load the transactions. disk gone')
+    expect(l.loading.value).toBe(false)
+  })
+})

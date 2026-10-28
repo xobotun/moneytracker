@@ -16,10 +16,12 @@ const Empty = { template: '<div />' }
 async function makeRouter(path: string): Promise<Router> {
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: ['/', '/accounts', '/page-two', '/about', '/settings'].map((p) => ({
-      path: p,
-      component: Empty,
-    })),
+    routes: ['/', '/transactions', '/accounts', '/tags', '/page-two', '/about', '/settings'].map(
+      (p) => ({
+        path: p,
+        component: Empty,
+      }),
+    ),
   })
   await router.push(path)
   await router.isReady()
@@ -66,6 +68,21 @@ describe('navigation links and accessible names', () => {
       expect(wrapper.find('a[href="/"]').exists()).toBe(true)
       expect(wrapper.find('a[href="/about"]').attributes('aria-current')).toBe('page')
       expect(wrapper.find('a[href="/"]').attributes('aria-current')).toBeUndefined()
+    })
+
+    it('lists Transactions first, the page used most', async () => {
+      useLayoutStore().collapseMode = 'always-expanded'
+      const wrapper = mountWith(AppSidebar, pinia, await makeRouter('/transactions'))
+
+      const links = wrapper.findAll('nav a')
+      expect(links[0]?.attributes('href')).toBe('/transactions')
+      expect(links[0]?.text()).toContain('Transactions')
+      expect(links[0]?.attributes('aria-current')).toBe('page')
+      expect(useLayoutStore().navItems[0]).toEqual({
+        label: 'Transactions',
+        icon: 'pi pi-list',
+        route: '/transactions',
+      })
     })
 
     it('links to Settings', async () => {

@@ -1,0 +1,447 @@
+import { describe, it, expect, beforeEach, afterEach, beforeAll, afterAll, vi } from 'vitest'
+import { mount, type VueWrapper } from '@vue/test-utils'
+import { createPinia, setActivePinia, type Pinia } from 'pinia'
+import { createMemoryHistory, createRouter, type Router } from 'vue-router'
+import PrimeVue from 'primevue/config'
+import Aura from '@primevue/themes/aura'
+import { newMigratedDb } from '@/sync/__tests__/helpers'
+import type { Database } from '@/db/Database'
+import { AccountsRepository } from '@/db/repositories/AccountsRepository'
+import { AccountGroupingsRepository } from '@/db/repositories/AccountGroupingsRepository'
+import { AppliedRatesRepository } from '@/db/repositories/AppliedRatesRepository'
+import { ExchangeRatesRepository } from '@/db/repositories/ExchangeRatesRepository'
+import { SettingsRepository } from '@/db/repositories/SettingsRepository'
+import { TagDetailsRepository } from '@/db/repositories/TagDetailsRepository'
+import { TagsRepository } from '@/db/repositories/TagsRepository'
+import {
+  TransactionsRepository,
+  type TransactionCreateInput,
+} from '@/db/repositories/TransactionsRepository'
+import { localMoment } from '@/db/LocalMoment'
+import { moneyAmount } from '@/db/MoneyAmount'
+import type { ShortId } from '@/db/shortId'
+import { newId } from '@/db/uuid'
+import { primeIcon } from '@/icons/sets'
+import { formatMoney } from '@/format/currency'
+import { addDays, todayLocal } from '@/money/dates'
+import { RateService } from '@/money/rateService'
+import { LayoutKeys } from '@/stores/layout-types'
+import { useLayoutStore } from '@/stores/layout'
+import { button, choose, pageText, stubBrowser } from '@/components/tags/__tests__/dom'
+import TransactionsView from '../TransactionsView.vue'
+
+// Real stores and repositories over an in-memory database; only the
+// module-level repository registry is replaced.
+let transactionsRepo: TransactionsRepository
+let accountsRepo: AccountsRepository
+let groupingsRepo: AccountGroupingsRepository
+let tagsRepo: TagsRepository
+let detailsRepo: TagDetailsRepository
+let settingsRepo: SettingsRepository
+let appliedRepo: AppliedRatesRepository
+let rateService: RateService
+vi.mock('@/db/init', () => ({
+  getTransactionsRepository: () => transactionsRepo,
+  getAccountsRepository: () => accountsRepo,
+  getAccountGroupingsRepository: () => groupingsRepo,
+  getTagsRepository: () => tagsRepo,
+  getTagDetailsRepository: () => detailsRepo,
+  getSettingsRepository: () => settingsRepo,
+  getAppliedRatesRepository: () => appliedRepo,
+  getRateService: () => rateService,
+}))
+
+// jsdom has no layout: the opening scroll is checked by the call it makes.
+const scrolls: { element: Element; options: unknown }[] = []
+// jsdom has no IntersectionObserver: `scrollToEnd` plays the browser telling
+// every observer that its targets came into view.
+const observers: FakeObserver[] = []
+class FakeObserver {
+  targets: Element[] = []
+  constructor(private callback: IntersectionObserverCallback) {
+    observers.push(this)
+  }
+  observe(target: Element) {
+    this.targets.push(target)
+  }
+  unobserve(target: Element) {
+    this.targets = this.targets.filter((t) => t !== target)
+  }
+  disconnect() {
+    this.targets = []
+  }
+  fire() {
+    const entries = this.targets.map((target) => ({ target, isIntersecting: true }))
+    if (entries.length > 0) {
+      this.callback(entries as unknown as IntersectionObserverEntry[], this as never)
+    }
+  }
+}
+
+const today = todayLocal()
+
+describe('TransactionsView', () => {
+  let db: Database
+  let pinia: Pinia
+  let router: Router
+  let wrapper: VueWrapper | null = null
+
+  beforeAll(() => {
+    stubBrowser()
+    vi.stubGlobal('IntersectionObserver', FakeObserver)
+    Element.prototype.scrollIntoView = function (this: Element, options?: unknown) {
+      scrolls.push({ element: this, options })
+    } as Element['scrollIntoView']
+  })
+
+  afterAll(() => {
+    vi.unstubAllGlobals()
+    delete (Element.prototype as Partial<Element>).scrollIntoView
+  })
+
+  beforeEach(async () => {
+    scrolls.length = 0
+    observers.length = 0
+    pinia = createPinia()
+    setActivePinia(pinia)
+    db = await newMigratedDb()
+    transactionsRepo = new TransactionsRepository(db)
+    accountsRepo = new AccountsRepository(db)
+    groupingsRepo = new AccountGroupingsRepository(db)
+    tagsRepo = new TagsRepository(db)
+    detailsRepo = new TagDetailsRepository(db)
+    settingsRepo = new SettingsRepository(db)
+    appliedRepo = new AppliedRatesRepository(db)
+    // No providers: nothing is downloaded, the stored rates are what there is.
+    rateService = new RateService({
+      exchangeRates: new ExchangeRatesRepository(db),
+      appliedRates: appliedRepo,
+      providers: [],
+      today: () => today,
+    })
+    router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/transactions', component: TransactionsView },
+        { path: '/settings', component: { template: '<div />' } },
+      ],
+    })
+  })
+
+  afterEach(async () => {
+    wrapper?.unmount()
+    wrapper = null
+    document.body.innerHTML = ''
+    await db.close()
+  })
+
+  // Several queries run one after another (stores, the list, the rest of a
+  // day, the rates): give them time.
+  async function settle() {
+    for (let i = 0; i < 20; i++) {
+      await new Promise((r) => setTimeout(r, 0))
+    }
+  }
+
+  async function mountView(query = '') {
+    await router.push(`/transactions${query}`)
+    await router.isReady()
+    wrapper = mount(TransactionsView, {
+      attachTo: document.body,
+      global: { plugins: [pinia, router, [PrimeVue, { theme: { preset: Aura } }]] },
+    })
+    await settle()
+    return wrapper
+  }
+
+  const account = async (name: string, currency: string) =>
+    (
+      await accountsRepo.create({
+        name,
+        balance: moneyAmount(0, 2, currency),
+        tags: [],
+        colour: '#336699',
+        icon: primeIcon('wallet'),
+        grouping_id: null,
+      })
+    ).id
+
+  const tag = async (name: string, kind: 'category' | 'merchant' = 'category') =>
+    (await tagsRepo.create({ kind, name })).id
+
+  /** A transaction of `cents` in the account's currency at 12:00 UTC on `day`: an expense, or an income with `income`. */
+  async function add(
+    accountId: ShortId,
+    currency: string,
+    day: string,
+    cents: number,
+    category: ShortId,
+    over: Partial<TransactionCreateInput> & { income?: boolean } = {},
+  ) {
+    const { income = false, ...rest } = over
+    const amount = moneyAmount(cents, 2, currency)
+    return transactionsRepo.create({
+      account_id__from: income ? null : accountId,
+      account_id__to: income ? accountId : null,
+      amount__from: amount,
+      amount__to: amount,
+      transaction_at: localMoment(`${day}T12:00:00.000+00:00`, 'UTC'),
+      date_override: null,
+      tags: [],
+      categories: [{ category_id: category, amount__from: amount, amount__to: amount }],
+      location_lat: null,
+      location_lon: null,
+      location_id: null,
+      ...rest,
+    })
+  }
+
+  const shownDays = () =>
+    [...document.querySelectorAll<HTMLElement>('section[data-day]')].map((s) => s.dataset.day)
+  const titles = () =>
+    [...document.querySelectorAll('[data-title]')].map((n) => n.textContent?.trim())
+  const query = () => router.currentRoute.value.query
+
+  it("opens with today's day at the top and future days above", async () => {
+    const eur = await account('Revolut EUR', 'EUR')
+    const food = await tag('Food')
+    await add(eur, 'EUR', addDays(today, -1), 300, food, { description__user: 'yesterday' })
+    await add(eur, 'EUR', today, 200, food, { description__user: 'today' })
+    await add(eur, 'EUR', addDays(today, 2), 100, food, { description__user: 'ahead' })
+
+    await mountView()
+
+    expect(shownDays()).toEqual([addDays(today, 2), today, addDays(today, -1)])
+    const todaySection = document.querySelector(`section[data-day="${today}"]`)
+    expect(scrolls[scrolls.length - 1]).toEqual({
+      element: todaySection,
+      options: { block: 'start', behavior: 'instant' },
+    })
+    expect(scrolls.some((s) => JSON.stringify(s.options).includes('smooth'))).toBe(false)
+  })
+
+  it('starts at the nearest earlier day when today has no transactions', async () => {
+    const eur = await account('Revolut EUR', 'EUR')
+    const food = await tag('Food')
+    await add(eur, 'EUR', addDays(today, -3), 300, food)
+    await add(eur, 'EUR', addDays(today, 1), 100, food)
+
+    await mountView()
+
+    expect(shownDays()).toEqual([addDays(today, 1), addDays(today, -3)])
+    expect(scrolls[scrolls.length - 1]?.element).toBe(
+      document.querySelector(`section[data-day="${addDays(today, -3)}"]`),
+    )
+  })
+
+  it('keeps filters in the URL', async () => {
+    const kaspi = await account('Kaspi KZT', 'KZT')
+    const revolut = await account('Revolut EUR', 'EUR')
+    const groceries = await tag('Groceries')
+    const rent = await tag('Rent')
+    await add(kaspi, 'KZT', addDays(today, -1), 1250000, groceries, {
+      description__user: 'weekly shop',
+    })
+    await add(kaspi, 'KZT', addDays(today, -2), 9000000, rent, { description__user: 'flat' })
+    await add(revolut, 'EUR', today, 210, groceries, { description__user: 'milk' })
+
+    await mountView(`?account=${kaspi}&tag=${groceries}`)
+
+    expect(titles()).toEqual(['weekly shop'])
+    expect(button('Remove filter Kaspi KZT')).toBeTruthy()
+    expect(button('Remove filter Groceries')).toBeTruthy()
+    expect(button('Filter, 2 active')).toBeTruthy()
+
+    button('Remove filter Kaspi KZT').click()
+    await settle()
+    expect(query()).toEqual({ tag: groceries })
+    expect(titles()).toEqual(['milk', 'weekly shop'])
+
+    // The search box writes `q` after a pause in typing.
+    const search = document.querySelector<HTMLInputElement>('input[type=search]')!
+    search.value = 'MILK'
+    search.dispatchEvent(new Event('input'))
+    await new Promise((r) => setTimeout(r, 300))
+    await settle()
+    expect(query()).toEqual({ tag: groceries, q: 'MILK' })
+    expect(titles()).toEqual(['milk'])
+
+    // The Filter panel: an account.
+    button('Filter, 1 active').click()
+    await settle()
+    await choose('transactions-filter-account', 'Revolut EUR')
+    await settle()
+    expect(query()).toEqual({ tag: groceries, q: 'MILK', account: revolut })
+    expect(titles()).toEqual(['milk'])
+  })
+
+  it('replaces a merged tag in the URL with the tag it went into, and drops a deleted one', async () => {
+    const eur = await account('Revolut EUR', 'EUR')
+    const food = await tag('Food')
+    const snacks = await tag('Snacks')
+    await add(eur, 'EUR', today, 200, snacks, { description__user: 'crisps' })
+    await tagsRepo.merge(snacks, food)
+
+    await mountView(`?tag=${snacks}`)
+    expect(query()).toEqual({ tag: food })
+    expect(button('Remove filter Food')).toBeTruthy()
+    expect(titles()).toEqual(['crisps'])
+
+    wrapper!.unmount()
+    wrapper = null
+    const gone = await tag('Shop', 'merchant')
+    await tagsRepo.softDelete(gone)
+    await mountView(`?tag=${gone}&q=crisps`)
+    expect(query()).toEqual({ q: 'crisps' })
+    expect(document.querySelector('button[aria-label^="Remove filter"]')).toBeNull()
+  })
+
+  it('jumps to a date and back to today', async () => {
+    const eur = await account('Revolut EUR', 'EUR')
+    const food = await tag('Food')
+    for (const [day, description] of [
+      [addDays(today, 2), 'ahead'],
+      [today, 'today'],
+      [addDays(today, -5), 'five days ago'],
+      [addDays(today, -10), 'ten days ago'],
+    ] as const) {
+      await add(eur, 'EUR', day, 100, food, { description__user: description })
+    }
+
+    // No transactions on the day asked for: the list starts at the nearest earlier one.
+    await mountView(`?date=${addDays(today, -6)}`)
+    expect(shownDays()).toEqual([addDays(today, -10)])
+
+    button('Back to today').click()
+    await settle()
+    expect(query()).toEqual({})
+    expect(shownDays()).toEqual([addDays(today, 2), today, addDays(today, -5), addDays(today, -10)])
+  })
+
+  it('shows the running balance with one account and orders by when it happened', async () => {
+    const kaspi = await account('Kaspi KZT', 'KZT')
+    const revolut = await account('Revolut EUR', 'EUR')
+    const salary = await tag('Salary')
+    const housing = await tag('Housing')
+    const food = await tag('Food')
+    await add(kaspi, 'KZT', addDays(today, -3), 500000, salary, {
+      income: true,
+      description__user: 'salary',
+    })
+    // Paid two days ago, accounted for in three days.
+    await add(kaspi, 'KZT', addDays(today, -2), 120000, housing, {
+      description__user: 'rent',
+      date_override: localMoment(`${addDays(today, 3)}T00:00:00.000+00:00`, 'UTC'),
+    })
+    await add(kaspi, 'KZT', addDays(today, -1), 30000, food, { description__user: 'lunch' })
+    await add(revolut, 'EUR', today, 500, food, { description__user: 'coffee' })
+
+    // Every account: the rent sits under the day it is accounted for, no balances.
+    await mountView()
+    expect(shownDays()).toEqual([addDays(today, 3), today, addDays(today, -1), addDays(today, -3)])
+    expect(document.querySelector('[data-balance]')).toBeNull()
+
+    wrapper!.unmount()
+    wrapper = null
+    await mountView(`?account=${kaspi}`)
+    expect(shownDays()).toEqual([addDays(today, -1), addDays(today, -2), addDays(today, -3)])
+    expect(titles()).toEqual(['lunch', 'rent', 'salary'])
+    const balances = [...document.querySelectorAll('[data-balance]')].map((n) =>
+      n.textContent?.replace(/\s+/g, ' ').trim(),
+    )
+    const tenge = (cents: number) => `balance ${formatMoney(moneyAmount(cents, 2, 'KZT'))}`
+    expect(balances).toEqual([tenge(350000), tenge(380000), tenge(500000)])
+    // The newest row agrees with the Accounts page.
+    expect((await accountsRepo.findById(kaspi))!.balance).toEqual(moneyAmount(350000, 2, 'KZT'))
+  })
+
+  it('shows "No transactions yet" and "Nothing matches" with Clear filters', async () => {
+    await mountView()
+    expect(pageText()).toContain('No transactions yet')
+    expect(pageText()).not.toContain('Nothing matches')
+
+    wrapper!.unmount()
+    wrapper = null
+    const eur = await account('Revolut EUR', 'EUR')
+    const food = await tag('Food')
+    await add(eur, 'EUR', today, 200, food, { description__user: 'bread' })
+    await mountView('?q=nowhere')
+    expect(pageText()).toContain('Nothing matches')
+    expect(pageText()).not.toContain('No transactions yet')
+
+    button('Clear filters').click()
+    await settle()
+    expect(query()).toEqual({})
+    expect(titles()).toEqual(['bread'])
+  })
+
+  it('switches density and remembers it', async () => {
+    const eur = await account('Revolut EUR', 'EUR')
+    const food = await tag('Food')
+    await add(eur, 'EUR', today, 200, food, { description__user: 'bread' })
+    await mountView()
+    expect(document.querySelector('[data-title]')).not.toBeNull()
+    expect(
+      document
+        .querySelector('[aria-label="Rows: full or compact (kept on this device)"]')
+        ?.textContent?.replace(/\s+/g, ''),
+    ).toBe('FullCompact')
+
+    const compact = [...document.querySelectorAll('button')].find(
+      (b) => b.textContent?.trim() === 'Compact',
+    )!
+    compact.click()
+    await settle()
+
+    expect(document.querySelector('[data-title]')).toBeNull()
+    expect(document.querySelector('[data-text]')?.textContent).toContain('bread')
+    expect(useLayoutStore().transactionRows).toBe('compact')
+    expect(await settingsRepo.get(LayoutKeys.transactionRows)).toBe('compact')
+  })
+
+  it('loads older days at the end of the list', async () => {
+    const eur = await account('Revolut EUR', 'EUR')
+    // Sixty rows, one a day, straight into the table (60 checked writes are slow).
+    await db.run(
+      `INSERT INTO transactions (id, account_id__from, account_id__to,
+         amount_value__from, amount_scale__from, amount_currency__from,
+         amount_value__to, amount_scale__to, amount_currency__to,
+         transaction_at_local, transaction_at_zone, tags, categories,
+         description__user, created_at_utc, updated_at_utc)
+       SELECT json_extract(value, '$.id'), ?, NULL, 100, 2, 'EUR', 100, 2, 'EUR',
+              json_extract(value, '$.at'), 'UTC', '[]', '[]', json_extract(value, '$.d'),
+              '2026-10-01T00:00:00.000Z', '2026-10-01T00:00:00.000Z'
+       FROM json_each(?)`,
+      [
+        eur,
+        JSON.stringify(
+          Array.from({ length: 60 }, (_, i) => ({
+            id: newId(),
+            at: `${addDays(today, -i)}T12:00:00.000+00:00`,
+            d: `row ${i}`,
+          })),
+        ),
+      ],
+    )
+
+    await mountView()
+    expect(titles()).toHaveLength(50)
+
+    for (const o of observers) o.fire()
+    await settle()
+    expect(titles()).toHaveLength(60)
+    expect(titles().slice(-1)[0]).toBe('row 59')
+  })
+
+  it('fills in the ≈ amounts from the stored rates', async () => {
+    const kaspi = await account('Kaspi KZT', 'KZT')
+    const food = await tag('Food')
+    const yesterday = addDays(today, -1)
+    await appliedRepo.setManual(yesterday, 'KZT', 'EUR', 23.4 / 12500)
+    await add(kaspi, 'KZT', yesterday, 1250000, food)
+
+    await mountView()
+    const approx = document.querySelector('[data-approx]')
+    expect(approx?.textContent).toContain('23.40')
+  })
+})

@@ -10,6 +10,11 @@ const router = createRouter({
       component: HomeView,
     },
     {
+      path: '/transactions',
+      name: 'transactions',
+      component: () => import('../views/TransactionsView.vue'),
+    },
+    {
       path: '/accounts',
       name: 'accounts',
       component: () => import('../views/AccountsView.vue'),

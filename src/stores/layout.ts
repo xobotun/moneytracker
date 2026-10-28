@@ -10,11 +10,13 @@ import {
   isNavPosition,
   isTagRowStyle,
   isThemePreset,
+  isTransactionRowStyle,
   type NavPosition,
   type CollapseMode,
   type LocationsView,
   type TagRowStyle,
   type ThemePreset,
+  type TransactionRowStyle,
 } from './layout-types'
 
 export {
@@ -23,6 +25,7 @@ export {
   type LocationsView,
   type TagRowStyle,
   type ThemePreset,
+  type TransactionRowStyle,
 } from './layout-types'
 
 /**
@@ -81,11 +84,13 @@ export const useLayoutStore = defineStore('layout', () => {
   const themePreset = ref<ThemePreset>('Aura')
   const tagRows = ref<TagRowStyle>('detailed')
   const locationsView = ref<LocationsView>('list')
+  const transactionRows = ref<TransactionRowStyle>('full')
   /** Read-only amounts show a placeholder until tapped (MoneyText). */
   const hideAmounts = ref(false)
   const isTemporarilyToggled = ref(false)
 
   const navItems = ref([
+    { label: 'Transactions', icon: 'pi pi-list', route: '/transactions' },
     { label: 'Home', icon: 'pi pi-home', route: '/' },
     { label: 'Accounts', icon: 'pi pi-wallet', route: '/accounts' },
     { label: 'Tags', icon: 'pi pi-tags', route: '/tags' },
@@ -101,6 +106,7 @@ export const useLayoutStore = defineStore('layout', () => {
       hydrateRef(LayoutKeys.themePreset, themePreset, isThemePreset),
       hydrateRef(LayoutKeys.tagRows, tagRows, isTagRowStyle),
       hydrateRef(LayoutKeys.locationsView, locationsView, isLocationsView),
+      hydrateRef(LayoutKeys.transactionRows, transactionRows, isTransactionRowStyle),
       hydrateRef(LayoutKeys.hideAmounts, hideAmounts, isBoolean),
     ])
   }
@@ -129,6 +135,10 @@ export const useLayoutStore = defineStore('layout', () => {
     await persistOptimistic(LayoutKeys.locationsView, locationsView, value)
   }
 
+  async function setTransactionRows(value: TransactionRowStyle): Promise<void> {
+    await persistOptimistic(LayoutKeys.transactionRows, transactionRows, value)
+  }
+
   async function setHideAmounts(value: boolean): Promise<void> {
     await persistOptimistic(LayoutKeys.hideAmounts, hideAmounts, value)
   }
@@ -151,6 +161,7 @@ export const useLayoutStore = defineStore('layout', () => {
     themePreset,
     tagRows,
     locationsView,
+    transactionRows,
     hideAmounts,
     isTemporarilyToggled,
     navItems,
@@ -161,6 +172,7 @@ export const useLayoutStore = defineStore('layout', () => {
     setThemePreset,
     setTagRows,
     setLocationsView,
+    setTransactionRows,
     setHideAmounts,
     effectivePosition,
     isVertical,

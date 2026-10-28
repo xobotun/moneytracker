@@ -13,11 +13,14 @@ export const COLLAPSE_MODES = ['always-collapsed', 'opens-on-hover', 'always-exp
 export const TAG_ROW_STYLES = ['slim', 'detailed'] as const
 /** How the Tags page shows locations: the tree list, or a map of every placed one. */
 export const LOCATIONS_VIEWS = ['list', 'map'] as const
+/** How the Transactions page lists transactions: every detail over a few lines, or one line each. */
+export const TRANSACTION_ROW_STYLES = ['full', 'compact'] as const
 
 export type NavPosition = (typeof NAV_POSITIONS)[number]
 export type CollapseMode = (typeof COLLAPSE_MODES)[number]
 export type TagRowStyle = (typeof TAG_ROW_STYLES)[number]
 export type LocationsView = (typeof LOCATIONS_VIEWS)[number]
+export type TransactionRowStyle = (typeof TRANSACTION_ROW_STYLES)[number]
 export type ThemePreset = 'Aura' | 'Material' | 'Lara' | 'Nora'
 
 // --- Typed settings keys ---
@@ -29,6 +32,7 @@ export const LayoutKeys = {
   themePreset: settingsKey<ThemePreset>('layout.themePreset'),
   tagRows: settingsKey<TagRowStyle>('layout.tagRows'),
   locationsView: settingsKey<LocationsView>('layout.locationsView'),
+  transactionRows: settingsKey<TransactionRowStyle>('layout.transactionRows'),
   /** Amounts show as a placeholder until tapped, for using the app where others can see. */
   hideAmounts: settingsKey<boolean>('layout.hideAmounts'),
 }
@@ -60,6 +64,10 @@ export function isTagRowStyle(value: unknown): value is TagRowStyle {
 
 export function isLocationsView(value: unknown): value is LocationsView {
   return (LOCATIONS_VIEWS as readonly unknown[]).includes(value)
+}
+
+export function isTransactionRowStyle(value: unknown): value is TransactionRowStyle {
+  return (TRANSACTION_ROW_STYLES as readonly unknown[]).includes(value)
 }
 
 export function isThemePreset(value: unknown): value is ThemePreset {

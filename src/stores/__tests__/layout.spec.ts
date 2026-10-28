@@ -118,6 +118,26 @@ describe('useLayoutStore', () => {
     })
   })
 
+  describe('transactionRows', () => {
+    it('defaults to full rows, loads the saved style and persists a new one', async () => {
+      const store = useLayoutStore()
+      expect(store.transactionRows).toBe('full')
+      mockStore.set('layout.transactionRows', 'compact')
+      await store.hydrate()
+      expect(store.transactionRows).toBe('compact')
+      await store.setTransactionRows('full')
+      expect(store.transactionRows).toBe('full')
+      expect(mockStore.get('layout.transactionRows')).toBe('full')
+    })
+
+    it('reverts when the save fails', async () => {
+      writeMode.value = 'fail'
+      const store = useLayoutStore()
+      await expect(store.setTransactionRows('compact')).rejects.toThrow('disk full')
+      expect(store.transactionRows).toBe('full')
+    })
+  })
+
   describe('locationsView', () => {
     it('defaults to the list, loads the saved view and persists a new one', async () => {
       const store = useLayoutStore()
@@ -165,6 +185,7 @@ describe('useLayoutStore', () => {
       ['layout.navPosition', 'diagonal', 'navPosition', 'auto'],
       ['layout.collapseMode', 42, 'collapseMode', 'opens-on-hover'],
       ['layout.tagRows', 'chunky', 'tagRows', 'detailed'],
+      ['layout.transactionRows', 'chunky', 'transactionRows', 'full'],
       ['layout.locationsView', 'globe', 'locationsView', 'list'],
       ['layout.isDark', 'yes', 'isDark', false],
       ['layout.hideAmounts', 1, 'hideAmounts', false],

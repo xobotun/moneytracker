@@ -1,0 +1,354 @@
+<script setup lang="ts">
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  shallowRef,
+  useTemplateRef,
+  watch,
+} from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import Button from 'primevue/button'
+import Card from 'primevue/card'
+import Message from 'primevue/message'
+import TransactionDay from '@/components/transactions/TransactionDay.vue'
+import TransactionFilterBar from '@/components/transactions/TransactionFilterBar.vue'
+import { getTransactionsRepository } from '@/db/init'
+import type { MoneyAmount } from '@/db/MoneyAmount'
+import type { TransactionListOrder } from '@/db/repositories/TransactionsRepository'
+import type { Transaction } from '@/db/types'
+import type { UUID } from '@/db/uuid'
+import { todayLocal } from '@/money/dates'
+import { useAccountsStore } from '@/stores/accounts'
+import { useLayoutStore, type TransactionRowStyle } from '@/stores/layout'
+import { useMoneySettingsStore } from '@/stores/moneySettings'
+import { useTagsStore } from '@/stores/tags'
+import {
+  activeFilterCount,
+  EMPTY_FILTER,
+  filterFromQuery,
+  filterToQuery,
+  focusCategories,
+  toListFilter,
+  type ListFilterState,
+} from '@/transactions/filter'
+import { happenedOn, liveTag } from '@/transactions/rowModel'
+import { useDayRates } from './useDayRates'
+import { useTransactionList, type TransactionListParams } from './useTransactionList'
+
+// The Transactions list (docs/plans/2026-10-28-transactions-list-design.md):
+// read-only, newest first, opening at today with later days above.
+
+const route = useRoute()
+const router = useRouter()
+const accounts = useAccountsStore()
+const tags = useTagsStore()
+const layout = useLayoutStore()
+const money = useMoneySettingsStore()
+
+// --- Filters: kept in the URL (account, tag, date, q) ---
+
+const FILTER_KEYS = ['account', 'tag', 'date', 'q']
+const state = computed(() => filterFromQuery(route.query))
+const filtering = computed(() => activeFilterCount(state.value) > 0 || state.value.q !== '')
+
+/** Puts `next` in the URL, keeping any other query parameter. */
+function replaceFilter(next: ListFilterState) {
+  const others = Object.fromEntries(
+    Object.entries(route.query).filter(([key]) => !FILTER_KEYS.includes(key)),
+  )
+  return router.replace({ query: { ...others, ...filterToQuery(next) } })
+}
+
+// The descriptions, for the search: read once per visit, when first searched.
+const descriptions = shallowRef<{ id: UUID; description: string }[] | null>(null)
+let descriptionsRead: Promise<void> | null = null
+function readDescriptions(): Promise<void> {
+  descriptionsRead ??= getTransactionsRepository()
+    .descriptions()
+    .then((rows) => {
+      descriptions.value = rows
+    })
+    .catch((e: unknown) => {
+      descriptionsRead = null
+      throw e
+    })
+  return descriptionsRead
+}
+const searching = computed(() => state.value.q.trim() !== '')
+watch(searching, (on) => {
+  if (on) readDescriptions().catch(reportLoadError)
+})
+
+async function changeFilter(next: ListFilterState) {
+  // Read before the URL changes, so the first search is not run without them.
+  if (next.q.trim() !== '') await readDescriptions().catch(reportLoadError)
+  await replaceFilter(next)
+}
+
+// --- The list ---
+
+const today = ref(todayLocal())
+const now = ref(new Date())
+// With one account, the order of its bank statement: when each transaction happened (§3).
+const order = computed<TransactionListOrder>(() =>
+  state.value.accountId ? 'transaction_at' : 'effective',
+)
+const params = computed<TransactionListParams>(() => ({
+  filter: toListFilter(state.value, tags.tags, descriptions.value ?? []),
+  order: order.value,
+  today: today.value,
+  startDay: state.value.date,
+  accountId: state.value.accountId,
+}))
+const list = useTransactionList(params)
+const { future, past, balances, done } = list
+const focus = computed(() => focusCategories(state.value, tags.tags))
+
+interface Day {
+  day: string
+  rows: { transaction: Transaction; balance: MoneyAmount | null }[]
+}
+
+/** The future block and the older days, in order, grouped by day. */
+const days = computed<Day[]>(() => {
+  const result: Day[] = []
+  const sums = balances.value
+  for (const row of [...future.value, ...past.value]) {
+    const item = { transaction: row.transaction, balance: sums.get(row.transaction.id) ?? null }
+    const last = result[result.length - 1]
+    if (last?.day === row.day) last.rows.push(item)
+    else result.push({ day: row.day, rows: [item] })
+  }
+  return result
+})
+const isEmpty = computed(() => future.value.length === 0 && past.value.length === 0)
+
+// --- Rates: each shown day's, resolved in the background (§8) ---
+
+const rates = useDayRates()
+watch(
+  [future, past, () => money.baseCurrency],
+  () => {
+    const base = money.baseCurrency
+    const byDay = new Map<string, Map<string, readonly [string, string]>>()
+    for (const { transaction: t } of [...future.value, ...past.value]) {
+      for (const currency of [t.amount__from.currency, t.amount__to.currency]) {
+        if (currency === base) continue
+        const day = happenedOn(t)
+        const pairs = byDay.get(day) ?? new Map<string, readonly [string, string]>()
+        pairs.set(currency, [currency, base])
+        byDay.set(day, pairs)
+      }
+    }
+    for (const [day, pairs] of byDay) rates.need(day, [...pairs.values()])
+  },
+  { immediate: true },
+)
+
+// --- Loading ---
+
+const ready = ref(false)
+const loadError = ref<string | null>(null)
+function reportLoadError(e: unknown) {
+  loadError.value = `Could not load the transactions. ${(e as Error).message}`
+}
+
+/**
+ * A tag or account in the URL that is no more: a merged tag becomes the tag
+ * it went into; a deleted tag or account, or an unknown id, is dropped — no
+ * chip should claim a filter that does nothing.
+ */
+async function repairUrl() {
+  const s = state.value
+  let next = s
+  if (s.tagId !== null) {
+    const live = liveTag(s.tagId, tags.byId)
+    if (live?.id !== s.tagId) next = { ...next, tagId: live?.id ?? null }
+  }
+  if (s.accountId !== null && !accounts.accounts.some((a) => a.id === s.accountId)) {
+    next = { ...next, accountId: null }
+  }
+  if (next !== s) await replaceFilter(next)
+}
+
+onMounted(async () => {
+  try {
+    await Promise.all([
+      accounts.load(),
+      tags.load(),
+      searching.value ? readDescriptions() : undefined,
+    ])
+    await repairUrl()
+    await list.reload()
+  } catch (e) {
+    reportLoadError(e)
+  }
+  ready.value = true
+  await nextTick()
+  openAtToday()
+})
+
+// --- Opening at today ---
+
+const daysList = useTemplateRef<HTMLElement>('daysList')
+
+/**
+ * Puts the first day from today back (or from the date jumped to) at the top
+ * of the scroller, with the later days above it, at once — no animation.
+ * scrollIntoView moves whichever element scrolls (today the document, not
+ * the layout's <main>). Without later days there is nothing above to skip:
+ * the page stays where it opens, with the filter bar in view.
+ */
+function openAtToday() {
+  const first = past.value[0]?.day
+  if (future.value.length === 0 || first === undefined) return
+  daysList.value
+    ?.querySelector(`section[data-day="${first}"]`)
+    ?.scrollIntoView({ block: 'start', behavior: 'instant' })
+}
+// Each reload brings a new future block (loadMore never does): open at today again.
+watch(
+  future,
+  () => {
+    if (ready.value) openAtToday()
+  },
+  { flush: 'post' },
+)
+
+// --- Endless scroll: older days load as the end comes near ---
+
+const sentinel = useTemplateRef<HTMLElement>('sentinel')
+// The viewport as root: it works whichever ancestor scrolls (overflow clips the target).
+const observer =
+  typeof IntersectionObserver === 'undefined'
+    ? null
+    : new IntersectionObserver(
+        (entries) => {
+          if (entries.some((e) => e.isIntersecting)) void list.loadMore()
+        },
+        { rootMargin: '0px 0px 600px 0px' },
+      )
+watch(sentinel, (el, old) => {
+  if (old) observer?.unobserve(old)
+  if (el) observer?.observe(el)
+})
+// The browser reports changes only: after a load that leaves the end in view, look again.
+watch(
+  [past, done],
+  () => {
+    const el = sentinel.value
+    if (!el || !observer) return
+    observer.unobserve(el)
+    observer.observe(el)
+  },
+  { flush: 'post' },
+)
+onBeforeUnmount(() => observer?.disconnect())
+
+// --- Row density (per device, see the layout store) ---
+
+const actionError = ref<string | null>(null)
+async function setDensity(style: TransactionRowStyle) {
+  actionError.value = null
+  try {
+    await layout.setTransactionRows(style)
+  } catch (e) {
+    actionError.value = `Could not keep the row style on this device. ${(e as Error).message}`
+  }
+}
+
+const isDev = import.meta.env.DEV
+</script>
+
+<template>
+  <Card>
+    <template #title>Transactions</template>
+
+    <template #content>
+      <div class="mx-auto flex w-full max-w-3xl flex-col gap-3">
+        <TransactionFilterBar
+          :state="state"
+          :density="layout.transactionRows"
+          @change="changeFilter"
+          @density="setDensity"
+        />
+
+        <Message v-if="loadError" severity="error" :closable="false">{{ loadError }}</Message>
+        <Message v-if="list.error.value" severity="error" :closable="false">{{
+          list.error.value
+        }}</Message>
+        <Message v-if="actionError" severity="error" :closable="false">{{ actionError }}</Message>
+
+        <p v-if="!ready" class="text-gray-500 dark:text-gray-400">Loading transactions…</p>
+
+        <template v-else-if="isEmpty && !list.error.value">
+          <div v-if="filtering" class="flex flex-col items-center gap-3 py-10 text-center">
+            <span class="pi pi-search text-4xl text-gray-400" aria-hidden="true" />
+            <p class="text-gray-600 dark:text-gray-300">Nothing matches</p>
+            <Button
+              label="Clear filters"
+              icon="pi pi-filter-slash"
+              severity="secondary"
+              @click="changeFilter(EMPTY_FILTER)"
+            />
+          </div>
+          <div v-else class="flex flex-col items-center gap-3 py-10 text-center">
+            <span class="pi pi-list text-4xl text-gray-400" aria-hidden="true" />
+            <p class="text-gray-600 dark:text-gray-300">No transactions yet</p>
+            <template v-if="isDev">
+              <p class="max-w-sm text-sm text-gray-500 dark:text-gray-400">
+                Development build: Settings has an "Add demo transactions" button.
+              </p>
+              <Button
+                as="router-link"
+                to="/settings"
+                label="Open Settings"
+                icon="pi pi-cog"
+                severity="secondary"
+                text
+              />
+            </template>
+          </div>
+        </template>
+
+        <template v-else-if="!isEmpty">
+          <Button
+            v-if="state.date !== null"
+            label="Back to today"
+            icon="pi pi-arrow-up"
+            severity="secondary"
+            size="small"
+            class="self-start"
+            @click="changeFilter({ ...state, date: null })"
+          />
+          <div ref="daysList" class="flex flex-col gap-4">
+            <TransactionDay
+              v-for="d in days"
+              :key="d.day"
+              :day="d.day"
+              :today="today"
+              :rows="d.rows"
+              :mode="layout.transactionRows"
+              :order="order"
+              :view-account-id="state.accountId"
+              :focus="focus"
+              :table-for="rates.tableFor"
+              :now="now"
+            />
+          </div>
+          <div v-if="!done" ref="sentinel" class="h-px" aria-hidden="true" />
+          <p
+            v-if="list.loading.value"
+            role="status"
+            class="text-center text-sm text-gray-500 dark:text-gray-400"
+          >
+            Loading…
+          </p>
+        </template>
+      </div>
+    </template>
+  </Card>
+</template>
