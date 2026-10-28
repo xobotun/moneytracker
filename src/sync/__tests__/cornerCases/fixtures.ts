@@ -24,7 +24,6 @@ export async function openAccount(device: Device, name: string): Promise<ShortId
     name,
     balance: usd(0),
     tags: [],
-    location_id: null,
     colour: '#000000',
     icon: primeIcon('wallet'),
     grouping_id: null,
@@ -148,11 +147,10 @@ async function tagReferences(device: Device): Promise<[string, string][]> {
       refs.push([`transaction ${t.id}`, p.category_id])
     }
   }
-  const accounts = await device.db.exec<{ id: string; location_id: string | null; tags: string }>(
-    'SELECT id, location_id, tags FROM accounts',
+  const accounts = await device.db.exec<{ id: string; tags: string }>(
+    'SELECT id, tags FROM accounts',
   )
   for (const a of accounts) {
-    if (a.location_id !== null) refs.push([`account ${a.id}`, a.location_id])
     for (const id of JSON.parse(a.tags) as string[]) refs.push([`account ${a.id}`, id])
   }
   const sideLinks = await device.db.exec<{ tag_id: string; link: string }>(

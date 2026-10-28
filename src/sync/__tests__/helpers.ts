@@ -55,7 +55,6 @@ export interface SeedAccountInput {
   name: string
   created: string
   updated: string
-  locationId?: string | null
   /** Plain-tag ids, stored as the `tags` JSON array. */
   tags?: string[]
 }
@@ -64,17 +63,10 @@ export interface SeedAccountInput {
 export async function seedAccount(db: SqlExecutor, input: SeedAccountInput): Promise<void> {
   await db.run(
     `INSERT INTO accounts
-       (id, name, currency, balance_value, balance_scale, tags, location_id, colour, icon,
+       (id, name, currency, balance_value, balance_scale, tags, colour, icon,
         created_at_utc, updated_at_utc)
-     VALUES (?, ?, 'USD', 0, 2, ?, ?, '#000000', '{"kind":"set","set":"pi","name":"wallet"}', ?, ?)`,
-    [
-      input.id,
-      input.name,
-      JSON.stringify(input.tags ?? []),
-      input.locationId ?? null,
-      input.created,
-      input.updated,
-    ],
+     VALUES (?, ?, 'USD', 0, 2, ?, '#000000', '{"kind":"set","set":"pi","name":"wallet"}', ?, ?)`,
+    [input.id, input.name, JSON.stringify(input.tags ?? []), input.created, input.updated],
   )
 }
 

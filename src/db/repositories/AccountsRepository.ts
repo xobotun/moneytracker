@@ -1,12 +1,7 @@
 import type { Database, SqlExecutor } from '../Database'
 import { recalculateBalances } from '../balances'
 import type { Account } from '../types'
-import {
-  assertListedOnce,
-  assertTagReferences,
-  plainTagReferences,
-  singleReference,
-} from './transactionRules'
+import { assertListedOnce, assertTagReferences, plainTagReferences } from './transactionRules'
 import {
   booleanFromColumn,
   booleanToColumn,
@@ -32,7 +27,6 @@ type AccountRow = {
   balance_scale: number
   is_cash: number
   tags: string
-  location_id: string | null
   colour: string
   icon: string
   grouping_id: string | null
@@ -72,7 +66,6 @@ function rowToAccount(row: AccountRow): Account {
     }),
     is_cash: booleanFromColumn(row.is_cash),
     tags: jsonArrayFromColumn<ShortId>(row.tags),
-    location_id: shortIdFromNullableColumn(row.location_id),
     colour: row.colour,
     icon: iconFromColumn(row.icon),
     grouping_id: shortIdFromNullableColumn(row.grouping_id),
@@ -84,29 +77,18 @@ function rowToAccount(row: AccountRow): Account {
   }
 }
 
-type AccountReferences = Pick<Account, 'tags' | 'location_id'>
-
 /**
- * The tag references among `fields` (those given) follow the transaction
- * rules: `tags` are plain tags, each listed once, and `location_id` is a
- * location; each live unless `stored` (the row before the write; null on
- * create) already has it there.
+ * The account's `tags` follow the transaction rules: plain tags, each listed
+ * once, each live unless `storedTags` (the account's tags before the write;
+ * null on create) already has it.
  */
-async function assertAccountReferences(
+async function assertAccountTags(
   ex: SqlExecutor,
-  fields: Partial<AccountReferences>,
-  stored: AccountReferences | null,
+  tags: readonly ShortId[],
+  storedTags: readonly ShortId[] | null,
 ): Promise<void> {
-  const names = await assertTagReferences(ex, [
-    ...plainTagReferences(fields.tags ?? [], stored?.tags ?? null),
-    ...singleReference(
-      fields.location_id ?? null,
-      'location',
-      'Location',
-      stored?.location_id ?? null,
-    ),
-  ])
-  assertListedOnce(fields.tags ?? [], names, 'Tag', 'a tag is on an account once')
+  const names = await assertTagReferences(ex, plainTagReferences(tags, storedTags))
+  assertListedOnce(tags, names, 'Tag', 'a tag is on an account once')
 }
 
 export class AccountsRepository {
@@ -122,10 +104,10 @@ export class AccountsRepository {
     // same transaction as the reference checks. Deleted rows count too:
     // harmless, and simpler. `IS`, not `=`, so NULL (no group) matches NULL.
     await this.db.transaction(async (tx) => {
-      await assertAccountReferences(tx, input, null)
+      await assertAccountTags(tx, input.tags, null)
       await tx.run(
-        `INSERT INTO accounts (id, name, currency, balance_value, balance_scale, is_cash, tags, location_id, colour, icon, grouping_id, sort_order, created_at_utc, updated_at_utc)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(sort_order) + 1, 0) FROM accounts WHERE grouping_id IS ?), ?, ?)`,
+        `INSERT INTO accounts (id, name, currency, balance_value, balance_scale, is_cash, tags, colour, icon, grouping_id, sort_order, created_at_utc, updated_at_utc)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(sort_order) + 1, 0) FROM accounts WHERE grouping_id IS ?), ?, ?)`,
         [
           id,
           input.name,
@@ -134,7 +116,6 @@ export class AccountsRepository {
           moneyColumns.balance_scale,
           booleanToColumn(input.is_cash ?? false),
           tagsJson,
-          input.location_id,
           input.colour,
           iconToColumn(input.icon),
           input.grouping_id,
@@ -211,10 +192,6 @@ export class AccountsRepository {
       sets.push('tags = ?')
       params.push(jsonArrayToColumn(patch.tags))
     }
-    if (patch.location_id !== undefined) {
-      sets.push('location_id = ?')
-      params.push(patch.location_id)
-    }
     if (patch.colour !== undefined) {
       sets.push('colour = ?')
       params.push(patch.colour)
@@ -242,20 +219,12 @@ export class AccountsRepository {
     params.push(id)
 
     await this.db.transaction(async (tx) => {
-      // Only the references the patch sets are checked: keeping a deleted
+      // The tags are checked only when the patch sets them: keeping a deleted
       // tag the account already has is fine, adding one is not.
-      if (patch.tags !== undefined || patch.location_id !== undefined) {
-        const rows = await tx.exec<{ tags: string; location_id: string | null }>(
-          'SELECT tags, location_id FROM accounts WHERE id = ?',
-          [id],
-        )
-        const stored = rows[0]
-          ? {
-              tags: jsonArrayFromColumn<ShortId>(rows[0].tags),
-              location_id: shortIdFromNullableColumn(rows[0].location_id),
-            }
-          : null
-        await assertAccountReferences(tx, patch, stored)
+      if (patch.tags !== undefined) {
+        const rows = await tx.exec<{ tags: string }>('SELECT tags FROM accounts WHERE id = ?', [id])
+        const storedTags = rows[0] ? jsonArrayFromColumn<ShortId>(rows[0].tags) : null
+        await assertAccountTags(tx, patch.tags, storedTags)
       }
       await tx.run(`UPDATE accounts SET ${sets.join(', ')} WHERE id = ?`, params)
     })

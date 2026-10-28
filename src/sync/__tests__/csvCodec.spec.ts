@@ -274,10 +274,10 @@ describe('csvCodec', () => {
         [groupingId, CUTOFF, CUTOFF],
       )
       await src.run(
-        `INSERT INTO accounts (id, name, currency, balance_value, balance_scale, is_cash, location_id,
+        `INSERT INTO accounts (id, name, currency, balance_value, balance_scale, is_cash,
                                colour, icon, grouping_id, sort_order, created_at_utc, updated_at_utc)
-         VALUES (?, 'Checking', 'USD', 0, 2, 1, ?, '#000000', '{"kind":"set","set":"pi","name":"wallet"}', ?, 7, ?, ?)`,
-        [accId, locId, groupingId, CUTOFF, CUTOFF],
+         VALUES (?, 'Checking', 'USD', 0, 2, 1, '#000000', '{"kind":"set","set":"pi","name":"wallet"}', ?, 7, ?, ?)`,
+        [accId, groupingId, CUTOFF, CUTOFF],
       )
       await src.run(
         `INSERT INTO applied_rates (id, date, currency_a, currency_b, rate, provider, via,

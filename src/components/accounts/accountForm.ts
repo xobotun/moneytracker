@@ -123,7 +123,6 @@ export function createInputFromDraft(draft: AccountDraft, tagIds: ShortId[]): Ac
     balance: zeroMoney(draft.currency),
     is_cash: draft.is_cash,
     tags: tagIds,
-    location_id: null,
     colour: draft.colour,
     icon: draft.icon,
     grouping_id: null,
