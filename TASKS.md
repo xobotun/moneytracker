@@ -385,6 +385,18 @@ Per [docs/plans/2026-10-25-exchange-rates-decisions.md](docs/plans/2026-10-25-ex
 - **Hide amounts**: a device setting in Settings; every read-only money amount goes through one component (`MoneyText.vue`), blurred while the setting is on until tapped (until leaving the page)
 - **"Show by currency" on the Accounts page**: a temporary toggle (eye icon, not kept when leaving the page) that groups accounts by currency, cash and bank counted separately but side by side, each row keeping its group's name (`AccountsByCurrency.vue`, `byCurrency.ts`)
 
+### Transactions list (read-only)
+
+- Design: [docs/plans/2026-10-28-transactions-list-design.md](docs/plans/2026-10-28-transactions-list-design.md) (see "As built"), plan: [docs/plans/2026-10-28-transactions-list-plan.md](docs/plans/2026-10-28-transactions-list-plan.md)
+- `/transactions` (nav item "Transactions", first): newest day first, opening at today with later days (future dates, date overrides) above it; endless scroll in pages of 50 rows, each page read to the end of its last day (`TransactionsRepository.listPage`, a keyset cursor, migration `004` list indexes). Rows sit under their date override; with one account, under the day they happened, in `transaction_at` order, matching the bank's statement
+- Full rows (badge, time at the place, merchant · location, description and account, category / journey / tag chips, the amount from the account and the amount paid, each over ≈ the base currency) and compact rows (one line, Pavel's neighbour rule); per device (`layout.transactionRows`). Override markers ("paid 28 Oct" / "accounted for 1 Nov"), rows not yet happened at 85 %, derived ≈ amounts with the rate's date on hover
+- Day headers: spent and earned in the base currency, a bound and the missing currency when a rate is missing (`src/transactions/dayTotals.ts`); rates for the days shown are resolved in the background, never for a day after today (`useDayRates`)
+- One account: its running balance after each row, over all its live transactions whatever the other filters (`src/transactions/runningBalance.ts`), equal to the Accounts page for the newest row
+- Filters kept in the URL (`account`, `tag`, `date`, `q`; `src/transactions/filter.ts`): one account (archived ones marked), any tag with its sub-tags (a category filter adds up only its parts in the headers), Jump to a date with Back to today, search over descriptions and tag names folding case beyond ASCII; chips, Clear filters
+- Hide amounts covers every amount on the page; read-only, no row is clickable
+- Dev builds: Settings → Developer → "Add demo transactions" (about 300 over three months, every case of the design; `src/transactions/demoData.ts`, a dynamic import)
+- App shell: only the content (`<main>`) scrolls, the navigation stays put; the Transactions toolbar and the Tags tabs and filter row are pinned, and a control reached with Tab is scrolled clear of them (`usePinnedHeader`); the bottom bar's menu opens upwards
+
 ### Follow-ups from the TASKS review (2026-10-28)
 
 - `accounts.location_id` dropped: no account needs a location (`002` edited in place; reset local IndexedDB), `833d055`
@@ -421,13 +433,21 @@ Items called out in [REQUIREMENTS.md](REQUIREMENTS.md) but not yet in the schema
 - One store per domain repository, mirroring the write-through pattern set by the layout store
     - Transactions (accounts and account groupings: done, one store — see Accounts UI; tags of every kind, locations included: `useTagsStore`, see Tags page; exchange rates: `useRatesStore` holds today's applied rates)
 - Hydration on bootstrap where the working set is small enough to keep in memory
-- Decide what stays repo-only vs. what gets reactive caching (transactions probably too large to fully cache)
+- Decide what stays repo-only vs. what gets reactive caching (transactions probably too large to fully cache; the read-only list reads pages straight from the repository, `useTransactionList`, with no store)
 
 ### CRUD UI
 
 - Accounts (list, create, edit, delete, reorder: done, see Accounts UI)
 - Transactions
-    - List with filters (by account, by date range, by tag)
+    - List with filters: built read-only (see Done, Transactions list). Not built: a date range filter (Jump to a date only); tap a row to edit (with the form)
+    - Follow-ups from the list's build (design §14, "Limits found"):
+        - After a filter or search change the list keeps its scroll offset, so newer matches can sit above the view under the pinned toolbar: open at today (or the top) after every reload, now that the toolbar is pinned? (Pavel)
+        - A split with two parts in the filtered category: the chip shows one part's amount, the day header both; compact rows ignore the filtered category
+        - Phone width: a chip's "+2" or part amount wraps onto its own line; the pinned toolbar with chips takes a quarter of the screen; 12-hour times take two lines
+        - Search folds case, not accents ("cafe" does not find "Café")
+        - Measure scrolling on a mid-range phone (three years of transactions) before deciding on virtualisation; the keyset cursor scans from the newest row (fine at household scale)
+        - Rates: a pair that failed or wrote nothing is not retried until the page is opened again; the ≈ title names no provider (no display names yet)
+        - Demo data: accounts end far below zero; runs fall back silently after 100 placement attempts
     - Create — expense, income, transfer
     - Dual-currency input (account currency + purchase currency): the second amount is pre-filled from the applied rate of the transaction's date (see Exchange rates), and the user types over it with the real amount
     - A saved transaction's amounts are final (decided 2026-10-28): the user saw and approved them, so reopening it treats both as typed and never re-fills either from a newer or better rate. Only converted totals in reports follow rate improvements
@@ -590,6 +610,7 @@ Known sync defects, postponed (review 2026-10-18; the blob ones until Supabase o
 - First-run onboarding (prompt to create the first account)
 - Rewrite the stale e2e spec (still asserts the create-vue "You did it!" heading) and run it in CI — once transactions and reporting exist
 - PWA update UX (not a priority yet): `registerType: 'prompt'` with no prompt UI, so a new version waits until every tab is closed
+- App shell: a new page keeps the scroll offset `<main>` had on the last one (the Transactions page resets its own; others may open scrolled down). Keyboard focus and scrolling in the new shell were checked in Chromium only (Safari, Firefox)
 
 ### Known defects / open decisions
 

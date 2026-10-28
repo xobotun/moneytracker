@@ -1,6 +1,6 @@
 # Transactions List: Design
 
-**Status:** Decided 2026-10-28 in a question-and-answer session with Pavel, who then handed over the build (review on the branch). His answers are stated plainly; the calls marked *(my call)* — including those settled after a builder review — are open to veto.
+**Status:** Decided 2026-10-28 in a question-and-answer session with Pavel, who then handed over the build (review on the branch). Built 2026-10-28, see §14 "As built". His answers are stated plainly; the calls marked *(my call)* — including those settled after a builder review — are open to veto.
 **Builds on:** [exchange-rates decisions](2026-10-25-exchange-rates-decisions.md) (which rate converts a transaction; display fallback §7), [category-vs-tag decisions](2026-10-26-category-vs-tag-decisions.md) (§2.3 typed and derived values, §2.4 category parts), [tags page design](2026-10-27-tags-page-design.md) (chips, link dropdowns, per-device row settings), the CLAUDE.md UI rules, the Hide amounts setting (`MoneyText`).
 
 ---
@@ -151,3 +151,39 @@ Each day is a section with its date as a heading; rows are list items; amounts r
 ## 13. Left to the builder
 
 Page sizes and how far ahead to load; whether to virtualise long lists (target: three years of a household's transactions scroll smoothly on a mid-range phone); the width at which the phone's full mode fits the balance; component boundaries; the exact query shapes.
+
+## 14. As built (2026-10-28)
+
+Built per the [plan](2026-10-28-transactions-list-plan.md) on branch `transactions-list`, then checked in the browser with demo data at 390 × 844 and 1280 × 800, light and dark. Differences from the design, and the calls made on the way:
+
+- **Only the content scrolls** (Pavel, during the build): the app shell is exactly the screen's height (`h-dvh`) and the layout's `<main>` is the page's scroller, on every page, so the navigation never scrolls away. The Transactions toolbar (search, Filter, density, chips) and the Tags page's tabs and filter row are pinned; the Accounts header still scrolls. `<main>` takes the focus when the app opens and on each new page, so Page Down and Space scroll the content. (The list was first built on a scrolling document; this replaced it.)
+- **Opening position**: the list opens at today on its first render and for each new start day (a jump, Back to today), never after a reload for the search, the account or the tag. Without days above today (a jump has none) it opens at the top of the page.
+- **Pages**: 50 rows, each page read on to the end of its last day, so a day header always adds up the whole day. No virtualisation; 300 rows scroll smoothly on a PC, a mid-range phone is not measured yet.
+- **Rates for later days**: a row dated after today converts at today's rates, and no applied rate is resolved for a day after today — applied rates sync, and a future one would be a guess carried to the other device.
+- **≈ titles** say "at the rate of 26 Oct" (and "newest before …" for a fallback) without the provider: providers have no display names yet.
+- **Day header**: the sign goes before the prefix ("−≈ €23.40", "−≥ €41.20"): the bound is on what was spent. Spent shows only on days with expenses (no "−€0.00"); a day of transfers only has no totals. Each row counts by a side already in the base currency when it has one (exact), else its account side converted. A day whose only amounts cannot be converted shows them in their own currency with the missing rate named, never a bare ≈.
+- **Hide amounts** keeps the − and + signs (the colour shows the kind anyway); showing one amount of a row shows all of its amounts.
+- **Balance column**: from `sm` (640 px) up in full mode, always in compact mode; at least 7 rem wide, wider for a longer balance.
+- **Stale filters in the URL**: a merged tag becomes the tag it went into; a deleted or unknown tag or account is dropped from the URL, so no chip claims a filter that does nothing.
+- **Tags page**: the tabs and filter row are pinned together, so the Journeys "Current journey" bar sits below them; the Locations map is `calc(100dvh - 20rem)` high (480 px instead of 560 at 800 px).
+- **Demo data** also has a "Demo Transfers" category for its transfers, and at least four same-day runs of rows with the same category and tags that differ only by description (the compact neighbour rule), with contrast rows.
+
+Fixed after the browser check:
+
+- A jump to a date made from further down the list kept the old scroll offset, so the day jumped to sat above the view. Opening without days above now scrolls to the top.
+- Removing a filter chip, Back to today and Clear filters took the focus away with the button: keyboard scrolling stopped and Tab started over at the navigation. `<main>` takes the focus instead (`focusScrollerOf`).
+- Shift+Tab left focused rows under a pinned header. A pinned header (`data-pinned`, `usePinnedHeader`) puts its height in `<main>`'s `--pinned-height`, which `main.css` gives everything below the header as its scroll margin. Not `<main>`'s scroll padding: that also counts the header's own controls as covered, so focusing the search box scrolled the list and closed the Filter panel.
+- An eight-digit balance (−₸12,602,426.60) spilled out of its fixed-width column.
+
+Limits found, left open:
+
+- After a filter or search change the list keeps its scroll offset, so newer matches can sit above the view, under the pinned toolbar (searching "CAFÉ" from the opening position showed the fourth match first). Re-opening on such reloads was ruled out to keep the filter bar in view; the toolbar is pinned now, so that reason is gone.
+- A split with two parts in the filtered category: the chip shows the first part's amount (€12.00), while the day header adds both (€20.00).
+- Compact rows ignore the filtered category ("Mixed basket · Demo Utilities +2" under a Food filter).
+- At phone width a chip's "+2" or part amount can wrap onto a line of its own.
+- In 12-hour locales the time under the badge takes two lines ("03:04 / PM").
+- With chips on a phone the pinned toolbar takes about a quarter of the screen.
+- Search folds case, not accents: "cafe" does not find "Café".
+- A negative balance prints a hyphen ("-₸1,260,242.66", from `formatMoney`), the row amounts a minus sign.
+- The demo data leaves the KZT, GEL and cash accounts far below zero.
+- Keyboard focus and scrolling were checked in Chromium only.
