@@ -64,6 +64,7 @@ When a feature lands, move its bullet from **To Do** to **Done** with a one-line
     - `account_groupings` (membership: `accounts.grouping_id`, one group per account)
     - `transactions` — double-entry, nullable from/to legs for "Global Economy" income/spend
 - Sync columns on every domain table: `created_at_utc`, `updated_at_utc`, `deleted_at_utc`
+- Cash vs. non-cash is a property of the account (`accounts.is_cash`), not a flag on each transaction
 - Soft-delete pattern; repos filter out deleted rows by default
 - Repositories for all six entities (create / find / list / update / softDelete + entity-specific queries)
 - Repositories wired into `src/db/init.ts`
@@ -328,7 +329,7 @@ Per [docs/plans/2026-10-25-exchange-rates-decisions.md](docs/plans/2026-10-25-ex
 ### Tags and categories — data layer
 
 - Decided in [docs/plans/2026-10-26-category-vs-tag-decisions.md](docs/plans/2026-10-26-category-vs-tag-decisions.md), built per [docs/plans/2026-10-26-tags-and-categories-plan.md](docs/plans/2026-10-26-tags-and-categories-plan.md)
-- One `tags` table for five kinds (category, merchant, location, journey, tag) with short ids, a hierarchy within each kind (no loops), synonyms, merging into another tag (details asked on conflict: `detailConflicts` / `MergeConflictError`), soft delete and restore, duplicates listed; side tables `location_details` (address, coordinates, merchant, nearest-location query), `merchant_details` (default category), `journey_details` (dates; derived ones cover child journeys). The `locations` table is gone
+- One `tags` table for five kinds (category, merchant, location, journey, tag) with short ids, a hierarchy within each kind (no loops), synonyms, merging into another tag (details asked on conflict: `detailConflicts` / `MergeConflictError`), soft delete and restore, duplicates listed; side tables `location_details` (address, coordinates, merchant, nearest-location query), `merchant_details` (default category), `journey_details` (dates; derived ones cover child journeys). Journeys are REQUIREMENTS' named time periods (vacations, rental stays) usable as aggregation intervals. The `locations` table is gone
 - Short ids (12 base-62 characters) for tags, accounts and account groups; accounts reference plain tags by id (`useTagsStore`)
 - Transactions: category parts as JSON (`categories`, at least one, adding up exactly to both totals), merchant / location / journey ids, plain-tag ids (`transactionRules.ts`)
 - Split calculator for the form: `src/money/split.ts` (typed vs. derived parts, the spec's worked example)
@@ -379,19 +380,38 @@ Per [docs/plans/2026-10-25-exchange-rates-decisions.md](docs/plans/2026-10-25-ex
 - **Link dropdowns** (instead of matching a merchant's names as text): "Merchant" on the Locations tab (Any / No merchant / each), "Category" on the Merchants tab (Any / No default category / each, sub-categories included); list and map, combined with the text filter, reset per tab (`linkFilter`)
 - `ChipsInput.vue`: text left typed in a chips field becomes a chip on blur and on save (the tag dialog's other names)
 
+### Hide amounts and Show by currency (ideas: nice-to-haves 8, 9; merged in `cc546a7`)
+
+- **Hide amounts**: a device setting in Settings; every read-only money amount goes through one component (`MoneyText.vue`), blurred while the setting is on until tapped (until leaving the page)
+- **"Show by currency" on the Accounts page**: a temporary toggle (eye icon, not kept when leaving the page) that groups accounts by currency, cash and bank counted separately but side by side, each row keeping its group's name (`AccountsByCurrency.vue`, `byCurrency.ts`)
+
+### Follow-ups from the TASKS review (2026-10-28)
+
+- `accounts.location_id` dropped: no account needs a location (`002` edited in place; reset local IndexedDB), `833d055`
+- Tags page: the content is the open tab's panel (`role="tabpanel"`, linked to its tab both ways); the icon dialog already had panels, `f83576b`
+- Saving a tag applies only the other names the user changed since the dialog opened (`OtherNamesEdit`), so names merged or synced in meanwhile survive and an unchanged save writes nothing, `a01f3b4`
+- Rates, `53bbe76`:
+    - Stored rates show at once and each pair updates as it resolves. While today has no rate, a pair shows its newest earlier one (`RateTable.fromApplied` over `AppliedRatesRepository.listNewestRates`; display only, never stored as today's)
+    - Offline: nothing is downloaded and nothing is remembered as missing. "Refresh rates" says the device is offline. A failed download is retried after 5 minutes, or at once on the browser's `online` event, which also refreshes stale rates or resolves the pairs on screen again (one listener per page load)
+    - One download per provider file: `latest` serves today and yesterday together. A day already in the library is not downloaded again, and `refresh` resolves settled days (before yesterday) from the library only
+
 ## To Do
 
-### Tags and accounts — next (decided 2026-10-28, from docs/ideas/2026-10-28-tags-accounts-ideas.md)
+### Settings refactor (next)
 
-- **Hide amounts** (nice-to-have 8): a device setting; one component draws every read-only money amount, blurred while the setting is on until tapped (until leaving the page)
-- **"Show by currency" on the Accounts page** (nice-to-have 9): a temporary toggle (eye icon, not kept when leaving the page) that groups accounts by currency, cash and bank counted separately but side by side, each row keeping its group's name
+What the refactor covers beyond the split is to be discussed with Pavel.
+
+- Split the 600-line `SettingsView.vue` (Visual, Money, This device, Sync status, Sync provider) into section components plus a provider-block component; accessibility of the sync sections (the provider choice is no radio group, three identical "Validate" buttons, results not announced)
+- A failed localStorage write (quota exceeded, blocked storage) shows an error instead of throwing to the click handler. Today the sync settings form shows the new value while nothing is saved and the old backend stays active (only the console says so); blocked storage on the first visit stops the Settings page from rendering (the device name is minted on load); a storage error while recording a sync error loses the message. Visual and Money settings already report save errors
+- After the refactor:
+    1. The first real sync with GitHub, against a dedicated data repository once the migrations stop changing (see External sync)
+    2. Expose `.sqlite` export (and later import) in Settings — the capability exists as `sqliteBlobCodec` (`exportDatabaseToBlob` / `openDatabaseFromBlob`, `VACUUM INTO` + MemoryVFS)
+    3. "Sync now" fills the "Last seen remote" row: nothing writes `lastFetchedRemoteSnapshot` today, so the row always says "No remote connection"
 
 ### Domain model gaps
 
 Items called out in [REQUIREMENTS.md](REQUIREMENTS.md) but not yet in the schema:
 
-- **Named time periods** (vacations, rental stays at a specific apartment) usable as aggregation intervals: these are journeys now (journey tags with dates; data layer done, see Done)
-- **Cash vs. non-cash flag** on transactions (maybe not needed yet)
 - Categories, tags of five kinds and short ids: the data layer and the Tags page are done (see Done); the transaction form and reports are below
 - Later: **fractional category splits** (a part given as a fraction of the transaction) and **recurring transactions** (same doc, TODO)
 - Location granularity at FIAS level (location tags cover it now: a hierarchy such as country > city > store, with address and coordinates in `location_details` — FIAS-specific structure TBD) (good as is for now)
@@ -406,11 +426,11 @@ Items called out in [REQUIREMENTS.md](REQUIREMENTS.md) but not yet in the schema
 ### CRUD UI
 
 - Accounts (list, create, edit, delete, reorder: done, see Accounts UI)
-    - Optional home location picker (needs location tags first; the dialog leaves `location_id` untouched)
 - Transactions
     - List with filters (by account, by date range, by tag)
     - Create — expense, income, transfer
-    - Dual-currency input (account currency + purchase currency)
+    - Dual-currency input (account currency + purchase currency): the second amount is pre-filled from the applied rate of the transaction's date (see Exchange rates), and the user types over it with the real amount
+    - A saved transaction's amounts are final (decided 2026-10-28): the user saw and approved them, so reopening it treats both as typed and never re-fills either from a newer or better rate. Only converted totals in reports follow rate improvements
     - Amounts show the currency symbol where one exists (`currencySymbol`: $, €, ₽), the code otherwise; lists of accounts keep the code
     - Category picker; split across several categories, each part showing its *from* and *to* amount (remainder, rate and warning rules in the category-vs-tag decisions doc, §2.4: a negative part warns; whether the rate warning shows next to the sum warning is decided with this view's design)
     - Account pickers leave out archived accounts (`useAccountsStore().active`); an edited transaction keeps one it already has, marked "(archived)". Tag pickers already leave out archived tags (`tagOptions`, `heldOption`)
@@ -424,7 +444,6 @@ Items called out in [REQUIREMENTS.md](REQUIREMENTS.md) but not yet in the schema
     - The time zone comes from the phone (the OS knows it); no zone per location or country
     - "On a journey" switch (per device): start a new journey or join an ongoing / recent one
     - Typed vs. derived values (the UI rule in CLAUDE.md)
-    - Cash / non-cash toggle (once schema supports it)
     - Edit, soft-delete
 
 ### Exchange rates
@@ -436,17 +455,20 @@ Phases 1 and 2 (the app side) are done (see Done above). Next:
 2. Rates repo — live at [xobotun/exchange-rates](https://github.com/xobotun/exchange-rates) (its README is the contract; updated twice a day; history is being backfilled one year at a time). The app reads ECB, NBG, NBK, CBA and CBR from it since 2026-10-26 (see Done). Left:
     - When a new provider or older data arrives, re-resolve the non-final `applied_rates` rows older than 8 days too (`refresh` only covers the last 8 days). Only converted totals change; stored amounts and balances do not
     - Backfill history from the year files (`v1/<bank>/years/<YYYY>/…`, one request per bank and year) instead of one day file per date, once reports or a statement import need many past dates
-3. openexchangerates (App ID per device; priority 30)
-4. UI for manual overrides (`setManual` / `removeManual` exist) and the review list (`applied_rates` rows with `via` set or a NULL rate)
+3. openexchangerates (App ID per device; priority 30) — not a priority yet
+4. UI for manual overrides (`setManual` / `removeManual` exist) and the review list (`applied_rates` rows with `via` set or a NULL rate) — not a priority yet
 5. Optional: Google Sheet provider; Czech / Polish central banks (direct CZK ↔ PLN)
 - Transaction form (with the Transactions UI): pre-fill the second amount from the applied rate of the transaction's date (`RateService.ensure(date, …)`); the stored amounts stay the truth
-- Reports: convert each transaction at its own date's applied rate (a leg already in the base currency needs no rate)
+- Reports: convert each transaction at its own date's applied rate (a leg already in the base currency needs no rate). A transfer between two currencies that are both not the base (EUR → GEL with a USD base) converts both sides to the base at that date's rate and calculates in the base (decided 2026-10-28). The two converted sides differ by what the exchange cost (spread, fees); whether reports show that gap is decided with the reports design
 - Follow-ups from the phase-1 review (minor):
     - `isFinal` freezes a fallback row (resolved from the previous day's data) once its date is before yesterday, even when that date's own publication was never fetched — freeze only once the library holds a top-level row dated on or after it (ECB / CBA weekend rows still need a freeze)
-    - The rates store loads the table only after the service's `ensure` (which may wait on the network), and one pair's failure skips the reload (`Promise.all`); load first, or in `finally`
     - Applied rates two devices resolved at different times of day (different `reference_date`) count as conflicts in Settings' sync result — don't count machine-written rows, or break ties by the fresher `reference_date`
-    - A failed fetch is remembered as "nothing there" until Refresh or a reload; no `online` listener. `refreshIfStale` does not check `navigator.onLine`
-    - `refresh` can fetch `latest` twice (keyed under today and yesterday) and re-fetch up to 8 dated files to re-check NULL rows; `resolveRate()` is used only by tests (the service has its own level loop)
+    - `resolveRate()` is used only by tests (the service has its own level loop); `AppliedRatesRepository.listForDate` is now used only by its own test
+- Left from the offline-first rates work (2026-10-28, minor):
+    - On a day a bank does not publish (weekend, holiday), `refresh` still downloads its file for yesterday, since that file carries the earlier publication's date
+    - A settled day's NULL row whose download failed at the time is no longer retried by `refresh`; only an `ensure` for that date retries it
+    - Work in flight for one date and pair is shared whether or not that run may download, so a library-only run of `refresh` could serve an `ensure` that wanted to fetch (only once something ensures past dates)
+    - Ideas: `cache: 'no-cache'` for `latest` (an unchanged file comes back as a small 304, if the servers support it); refresh only the providers whose home currency is in use
     - `CHECK (currency_a < currency_b)` uses SQLite's UTF-8 byte order, the code JS's UTF-16 order: they differ for some pairs of exotic non-ASCII custom codes (an emoji and a U+E000–U+FFFF character)
 
 ### Aggregation & reporting
@@ -472,10 +494,11 @@ the app's automatic flows and the polished UI.
 
 - App-launch automatic fetch populating `lastFetchedRemoteSnapshot` so
   the Settings "Last seen remote" row shows real data without a manual
-  Sync now click.
+  Sync now click. Not a priority yet (Sync now filling the row comes first,
+  see Settings refactor).
 - Blocking overlay during sync with a "use the local database"
   interrupt button.
-- Freeze edits while a sync runs: disable every control that writes
+- Freeze edits while a sync runs (not a priority yet): disable every control that writes
   (buttons, forms, drag-to-reorder) and show that a sync is in progress.
   The upload exports a copy, so a later write only waits for the next
   sync, but the sync base must describe exactly the rows the upload
@@ -495,9 +518,13 @@ the app's automatic flows and the polished UI.
 Follow-up items flagged for the next plan:
 - Live verification: every backend is unit-tested against in-memory fakes
   only; none has been run against the real service yet (CORS, ETag
-  exposure, rate limits). First real target: GitHub.
+  exposure, rate limits). First real target: GitHub, right after the
+  Settings refactor, with a dedicated data repository once the migrations
+  stop changing. (Reading the rates repo works, but that is plain GETs from
+  `raw.githubusercontent.com`; sync writes through `api.github.com` with a
+  token.)
 
-Known sync defects, postponed (review 2026-10-18):
+Known sync defects, postponed (review 2026-10-18; the blob ones until Supabase or S3 is actually used):
 - **Blob backend (Supabase/S3) can lose data on a lost race:** the blob is
   written to a fixed key *before* the sidecar compare-and-swap, so the
   loser overwrites the winner's blob (details + intended fix in
@@ -529,15 +556,6 @@ Known sync defects, postponed (review 2026-10-18):
   timestamp cutoff is only the fallback when there is no base — see
   docs/plans/2026-10-26-sync-change-detection.md. Exact ties are broken by
   row content, the same on every device.)
-- **Same remote id, different history:** the sync base is used whenever the
-  remote id and schema version match. A remote emptied and seeded again (a
-  stale device's first upload into an emptied repository or bucket) or rolled
-  back to an older version still matches, so rows this device did not change
-  since its last upload take the remote's older copies silently. Intended fix:
-  a random lineage id, written by a first upload, carried forward by every
-  upload from the metadata it replaces, stored in `sync_base_info` and part
-  of the match (docs/plans/2026-10-26-sync-change-detection.md, "What is
-  left").
 
 
 ### Import
@@ -570,16 +588,11 @@ Known sync defects, postponed (review 2026-10-18):
 - Real PWA icons (current 192/512 PNGs are placeholders)
 - App branding — name, theme, favicon
 - First-run onboarding (prompt to create the first account)
-- Expose `.sqlite` export/import in the UI — the capability exists as `sqliteBlobCodec` (`exportDatabaseToBlob` / `openDatabaseFromBlob`, `VACUUM INTO` + MemoryVFS); needs a settings affordance
-- Rewrite the stale e2e spec (still asserts the create-vue "You did it!" heading) — e.g. change a setting, reload, setting persists — and run it in CI
-- PWA update UX: `registerType: 'prompt'` with no prompt UI, so a new version waits until every tab is closed
-- Split the 540-line `SettingsView.vue` into sections + a provider-block component; accessibility of the new sync sections (radio group, three identical "Validate" buttons, results not announced)
-- Settings writes to localStorage (quota exceeded / blocked storage) still throw to the click handler instead of showing an error
+- Rewrite the stale e2e spec (still asserts the create-vue "You did it!" heading) and run it in CI — once transactions and reporting exist
+- PWA update UX (not a priority yet): `registerType: 'prompt'` with no prompt UI, so a new version waits until every tab is closed
 
 ### Known defects / open decisions
 
 - `accounts.balance_*` is a cache now (see "Account balances" under Done); the currency column is still named `currency` rather than `balance_currency`
 - A sync conflict on an `accounts` row (edited on two devices) captures both sides' cached balance in its snapshot; the two may differ for no data reason. Cosmetic — matters only once a conflict viewer exists (strip `DERIVED_COLUMNS` from the snapshots then)
 - Settings persistence for items still living only in `useLayoutStore` defaults (e.g., `isTemporarilyToggled` resets on refresh — intentional, document if it stays that way)
-- Tags page: an edit dialog keeps the other names it read when it opened, so a save after a sync merged more names into the tag (another tab, or auto-sync once it exists) retires those as removed. Re-read the carried names on save, or freeze edits while a sync runs (see External sync)
-- Tags page: the tabs have no tab panels, so each tab's `aria-controls` points nowhere
