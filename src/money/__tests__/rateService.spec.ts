@@ -5,6 +5,7 @@ import { ExchangeRatesRepository } from '@/db/repositories/ExchangeRatesReposito
 import { AppliedRatesRepository } from '@/db/repositories/AppliedRatesRepository'
 import type { ExchangeRateInput, RateProvider } from '../providers'
 import { RateService } from '../rateService'
+import { createFawazahmed0 } from '../providers/fawazahmed0'
 
 const TODAY = '2026-10-25'
 
@@ -175,6 +176,64 @@ describe('RateService', () => {
     await Promise.all([ensuring, refreshing])
 
     expect(slow.calls).toEqual([TODAY])
+  })
+
+  it('downloads one file once for every date it serves (fawazahmed0’s latest: today and yesterday)', async () => {
+    const urls: string[] = []
+    const fetchFn = (async (url: RequestInfo | URL) => {
+      urls.push(String(url))
+      return new Response(JSON.stringify({ date: '2026-10-24', eur: { usd: 2 } }))
+    }) as typeof fetch
+    const svc = new RateService({
+      exchangeRates: library,
+      appliedRates: applied,
+      providers: [createFawazahmed0(fetchFn)],
+      today: () => TODAY,
+    })
+    await Promise.all([
+      svc.ensure(TODAY, [['EUR', 'USD']]),
+      svc.ensure('2026-10-24', [['EUR', 'USD']]),
+    ])
+    expect(urls).toHaveLength(1)
+    expect(urls[0]).toContain('@latest/')
+    expect((await applied.find(TODAY, 'EUR', 'USD'))!.rate).toBe(2)
+  })
+
+  it('does not download a past day again when the library holds that day’s publication', async () => {
+    await library.save(eur('bank', '2026-10-20', { USD: 2.1 }))
+    await library.save(eur('agg', '2026-10-20', { USD: 2 }))
+    await service.ensure('2026-10-20', [['EUR', 'MILES']])
+    expect(bank.calls).toEqual([])
+    expect(agg.calls).toEqual([])
+  })
+
+  it('refresh re-checks settled days from the library alone, and still fetches the newest files', async () => {
+    // Eight days of a pair no source has, the library full around them; the
+    // bank published on a few days only, like a bank skipping weekends.
+    for (let day = 17; day <= 25; day++) {
+      const date = `2026-10-${day}`
+      await library.save(eur('agg', date, { USD: 2 }))
+      if ([17, 20, 23].includes(day)) await library.save(eur('bank', date, { USD: 2.1 }))
+      await applied.saveAuto({ date, x: 'EUR', y: 'MILES', resolution: null })
+    }
+    await service.refresh()
+    // Today's newest files, once; yesterday's bank file, which may still change
+    // (the bank has nothing dated yesterday); no settled day's file.
+    expect(bank.calls.sort()).toEqual(['2026-10-24', TODAY])
+    expect(agg.calls).toEqual([TODAY])
+  })
+
+  it('refresh fetches yesterday’s file to replace an older rate', async () => {
+    await library.save(eur('bank', '2026-10-23', { USD: 2 }))
+    await service.ensure('2026-10-24', [['EUR', 'USD']])
+    expect((await applied.find('2026-10-24', 'EUR', 'USD'))!.reference_date).toBe('2026-10-23')
+
+    bank.answers = { '2026-10-24': [eur('bank', '2026-10-24', { USD: 2.2 })] }
+    await service.refresh().catch(() => {})
+    expect(await applied.find('2026-10-24', 'EUR', 'USD')).toMatchObject({
+      rate: 2.2,
+      reference_date: '2026-10-24',
+    })
   })
 
   it('is stale without rates newer than yesterday', async () => {

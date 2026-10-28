@@ -4,6 +4,9 @@ import type { ExchangeRateInput } from '../providers'
 // (xobotun/exchange-rates) follows: `{"date": "YYYY-MM-DD", "<home>": {"<code>":
 // <units of code per 1 home>, …}}`, lowercase codes.
 
+/** The name of the newest file, in place of a date (`…@latest/…`, `…/latest/…`). */
+export const LATEST_FILE = 'latest'
+
 /** Upper bound for one request; a stalled connection otherwise never settles. */
 export const RATE_FETCH_TIMEOUT_MS = 30_000
 
