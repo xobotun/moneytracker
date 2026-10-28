@@ -69,7 +69,7 @@ export interface RowContext {
 }
 
 /** The live tag `id` stands for: a merged one resolves to the tag it went into; deleted or unknown ones to undefined. */
-function liveTag(id: ShortId | null, byId: ReadonlyMap<ShortId, Tag>): Tag | undefined {
+export function liveTag(id: ShortId | null, byId: ReadonlyMap<ShortId, Tag>): Tag | undefined {
   if (id === null) return undefined
   const end = mergeChainEnd(id, (x) => byId.get(x as ShortId)?.merged_into_id ?? null)
   const found = end === null ? undefined : byId.get(end as ShortId)
