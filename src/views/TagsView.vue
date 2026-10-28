@@ -295,6 +295,8 @@ const tree = computed(() =>
 )
 const typed = computed(() => query.value.trim() !== '')
 const filtering = computed(() => typed.value || linkChoice.value !== 'any')
+/** The filter row shows once there are tags of the open kind to filter. */
+const filterRowShown = computed(() => !loadError.value && store.loaded && tree.value.length > 0)
 const shows = (t: Tag) =>
   (showArchived.value || t.archived_at_utc === null) &&
   tagMatches(t, query.value, merged.value.get(t.id) ?? []) &&
@@ -462,12 +464,66 @@ function onMerged() {
 
     <template #content>
       <Tabs :value="kind" scrollable @update:value="openTab">
-        <TabList>
-          <Tab v-for="k in KINDS" :key="k" :value="k">{{ TAB_LABELS[k] }}</Tab>
-        </TabList>
+        <!-- The tabs and the filter row stay pinned to the top of the scroller while
+             the list (or the map) scrolls under them. -->
+        <div class="sticky top-0 z-10 flex flex-col gap-4 bg-(--p-card-background) pb-3">
+          <TabList>
+            <Tab v-for="k in KINDS" :key="k" :value="k">{{ TAB_LABELS[k] }}</Tab>
+          </TabList>
+
+          <!-- The dropdown takes a line of its own on a narrow screen. -->
+          <div v-if="filterRowShown" class="flex flex-wrap gap-2">
+            <IconField class="min-w-0 flex-1">
+              <InputIcon class="pi pi-search" />
+              <InputText
+                v-model="query"
+                type="search"
+                :placeholder="`Find a ${noun}`"
+                :aria-label="`Find a ${noun} by any of its names`"
+                fluid
+              />
+            </IconField>
+            <Select
+              v-if="linkSpec"
+              v-model="linkChoice"
+              input-id="tags-link-filter"
+              :options="linkChoices"
+              option-label="label"
+              option-value="id"
+              :aria-label="`Show only the ${nouns} of one ${linkSpec.noun}`"
+              filter
+              class="order-last w-full sm:order-none sm:w-56"
+            >
+              <template #value="{ value }">
+                <TagOptionLabel :option="linkChoices.find((o) => o.id === value)" />
+              </template>
+              <template #option="{ option }">
+                <TagOptionLabel :option="option" />
+              </template>
+            </Select>
+            <SelectButton
+              :model-value="display"
+              :options="displays"
+              option-value="value"
+              option-label="label"
+              :allow-empty="false"
+              :aria-label="
+                kind === 'location'
+                  ? 'Show: slim rows, detailed rows or a map (kept on this device)'
+                  : 'Rows: slim or detailed (kept on this device)'
+              "
+              @update:model-value="setDisplay"
+            >
+              <template #option="{ option }">
+                <span :class="option.icon" aria-hidden="true" />
+                <span class="sr-only sm:not-sr-only">{{ option.label }}</span>
+              </template>
+            </SelectButton>
+          </div>
+        </div>
         <!-- One panel, the open tab's: PrimeVue gives it the ids that tab points at, and
         the content follows `kind` instead of being built (and the map mounted) per tab. -->
-        <TabPanel :value="kind" class="mt-4 flex flex-col gap-3">
+        <TabPanel :value="kind" class="mt-1 flex flex-col gap-3">
           <Message v-if="loadError" severity="error" :closable="false">{{ loadError }}</Message>
 
           <p v-else-if="!store.loaded" class="text-gray-500 dark:text-gray-400">Loading tags…</p>
@@ -524,56 +580,6 @@ function onMerged() {
                 :aria-label="`End ${current.name} today`"
                 @click="endJourney(current)"
               />
-            </div>
-
-            <!-- The dropdown takes a line of its own on a narrow screen. -->
-            <div class="flex flex-wrap gap-2">
-              <IconField class="min-w-0 flex-1">
-                <InputIcon class="pi pi-search" />
-                <InputText
-                  v-model="query"
-                  type="search"
-                  :placeholder="`Find a ${noun}`"
-                  :aria-label="`Find a ${noun} by any of its names`"
-                  fluid
-                />
-              </IconField>
-              <Select
-                v-if="linkSpec"
-                v-model="linkChoice"
-                input-id="tags-link-filter"
-                :options="linkChoices"
-                option-label="label"
-                option-value="id"
-                :aria-label="`Show only the ${nouns} of one ${linkSpec.noun}`"
-                filter
-                class="order-last w-full sm:order-none sm:w-56"
-              >
-                <template #value="{ value }">
-                  <TagOptionLabel :option="linkChoices.find((o) => o.id === value)" />
-                </template>
-                <template #option="{ option }">
-                  <TagOptionLabel :option="option" />
-                </template>
-              </Select>
-              <SelectButton
-                :model-value="display"
-                :options="displays"
-                option-value="value"
-                option-label="label"
-                :allow-empty="false"
-                :aria-label="
-                  kind === 'location'
-                    ? 'Show: slim rows, detailed rows or a map (kept on this device)'
-                    : 'Rows: slim or detailed (kept on this device)'
-                "
-                @update:model-value="setDisplay"
-              >
-                <template #option="{ option }">
-                  <span :class="option.icon" aria-hidden="true" />
-                  <span class="sr-only sm:not-sr-only">{{ option.label }}</span>
-                </template>
-              </SelectButton>
             </div>
 
             <label v-if="archivedCount > 0" class="flex items-center gap-2 self-start text-sm">

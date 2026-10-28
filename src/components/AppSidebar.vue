@@ -68,7 +68,11 @@ function toggleSidebar() {
     <div class="p-3 font-bold text-center">
       {{ isExpanded ? 'MoneyTracker' : 'MT' }}
     </div>
-    <Menu :model="menuItems" class="flex-1 border-0 w-full min-w-0 overflow-hidden">
+    <!-- On a screen too short for every item, the items scroll on their own. -->
+    <Menu
+      :model="menuItems"
+      class="flex-1 border-0 w-full min-w-0 min-h-0 overflow-x-hidden overflow-y-auto"
+    >
       <!-- Render items as real links (href, middle-click, active state)
            instead of click handlers calling router.push. -->
       <template #item="{ item, props }">

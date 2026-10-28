@@ -4,6 +4,14 @@ import Button from 'primevue/button'
 import { useLayoutStore } from '@/stores/layout'
 import { computed } from 'vue'
 
+const { opensUp = false } = defineProps<{
+  /**
+   * The bar sits at the bottom of the screen: on a narrow screen its menu
+   * (a dropdown under the bar) opens above it instead.
+   */
+  opensUp?: boolean
+}>()
+
 const layoutStore = useLayoutStore()
 
 const menuItems = computed(() =>
@@ -13,10 +21,13 @@ const menuItems = computed(() =>
     route: item.route,
   })),
 )
+
+// Only the narrow-screen dropdown is positioned; on a wide screen the list sits in the bar.
+const pt = computed(() => (opensUp ? { rootList: { class: 'top-auto! bottom-full!' } } : undefined))
 </script>
 
 <template>
-  <Menubar :model="menuItems" aria-label="Main">
+  <Menubar :model="menuItems" aria-label="Main" :pt="pt">
     <template #start>
       <span class="font-bold">MoneyTracker</span>
     </template>

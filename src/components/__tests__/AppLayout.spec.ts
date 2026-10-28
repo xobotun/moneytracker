@@ -1,7 +1,8 @@
-import { describe, it, expect, beforeEach } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import type { Pinia } from 'pinia'
+import { createMemoryHistory, createRouter, type Router } from 'vue-router'
 import PrimeVue from 'primevue/config'
 import Aura from '@primevue/themes/aura'
 import AppLayout from '../AppLayout.vue'
@@ -9,23 +10,42 @@ import { useLayoutStore } from '@/stores/layout'
 
 describe('AppLayout', () => {
   let pinia: Pinia
+  let router: Router
+  let wrapper: VueWrapper | null = null
 
-  beforeEach(() => {
+  beforeEach(async () => {
     pinia = createPinia()
     setActivePinia(pinia)
+    const page = { template: '<div />' }
+    router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/', component: page },
+        { path: '/transactions', component: page },
+      ],
+    })
+    await router.push('/')
+  })
+
+  afterEach(() => {
+    wrapper?.unmount()
+    wrapper = null
+    document.body.innerHTML = ''
   })
 
   function getMountOptions() {
     return {
+      attachTo: document.body,
       global: {
-        plugins: [pinia, [PrimeVue, { theme: { preset: Aura } }]] as [
+        plugins: [pinia, router, [PrimeVue, { theme: { preset: Aura } }]] as [
           Pinia,
+          Router,
           [typeof PrimeVue, { theme: { preset: typeof Aura } }],
         ],
         stubs: {
           AppMenubar: { template: '<div class="stub-menubar" />' },
           AppSidebar: { template: '<div class="stub-sidebar" />' },
-          RouterView: { template: '<div class="stub-router-view" />' },
+          RouterView: { template: '<div class="stub-router-view"><input /></div>' },
         },
       },
     }
@@ -34,7 +54,7 @@ describe('AppLayout', () => {
   it('renders menubar for top position', () => {
     const store = useLayoutStore()
     store.navPosition = 'top'
-    const wrapper = mount(AppLayout, getMountOptions())
+    wrapper = mount(AppLayout, getMountOptions())
     expect(wrapper.find('.stub-menubar').exists()).toBe(true)
     expect(wrapper.find('.stub-sidebar').exists()).toBe(false)
   })
@@ -42,7 +62,7 @@ describe('AppLayout', () => {
   it('renders sidebar for left position', () => {
     const store = useLayoutStore()
     store.navPosition = 'left'
-    const wrapper = mount(AppLayout, getMountOptions())
+    wrapper = mount(AppLayout, getMountOptions())
     expect(wrapper.find('.stub-sidebar').exists()).toBe(true)
     expect(wrapper.find('.stub-menubar').exists()).toBe(false)
   })
@@ -50,7 +70,58 @@ describe('AppLayout', () => {
   it('renders content area', () => {
     const store = useLayoutStore()
     store.navPosition = 'top'
-    const wrapper = mount(AppLayout, getMountOptions())
+    wrapper = mount(AppLayout, getMountOptions())
     expect(wrapper.find('.stub-router-view').exists()).toBe(true)
+  })
+
+  it('opens the menu of a bottom bar upwards', () => {
+    const store = useLayoutStore()
+    store.navPosition = 'bottom'
+    wrapper = mount(AppLayout, getMountOptions())
+    expect(wrapper.find('.stub-menubar').attributes('opens-up')).toBeDefined()
+  })
+
+  it('is exactly the viewport high, with <main> as the only scroller', () => {
+    const store = useLayoutStore()
+    for (const position of ['top', 'left'] as const) {
+      store.navPosition = position
+      wrapper = mount(AppLayout, getMountOptions())
+      const shell = wrapper.element as HTMLElement
+      expect(shell.classList).toContain('h-dvh')
+      expect(shell.classList).toContain('overflow-hidden')
+      expect(shell.classList).not.toContain('min-h-dvh')
+      const main = wrapper.find('main').element
+      // min-h-0: in the column of a top or bottom bar, a flex item would
+      // otherwise grow with its content instead of scrolling.
+      expect([...main.classList]).toEqual(
+        expect.arrayContaining(['flex-1', 'min-h-0', 'min-w-0', 'overflow-auto', 'relative']),
+      )
+      wrapper.unmount()
+      wrapper = null
+    }
+  })
+
+  it('gives <main> the focus on opening and on a new page, never on a query change', async () => {
+    useLayoutStore().navPosition = 'left'
+    wrapper = mount(AppLayout, getMountOptions())
+    const main = wrapper.find('main').element as HTMLElement
+    expect(main.tabIndex).toBe(-1)
+    expect(document.activeElement).toBe(main)
+
+    // Focus inside the page stays where it is, also when the query changes.
+    const input = wrapper.find('input').element as HTMLInputElement
+    input.focus()
+    await router.replace('/?q=milk')
+    await new Promise((r) => setTimeout(r))
+    expect(document.activeElement).toBe(input)
+
+    // Focus outside the content (a link in the navigation) moves to <main> on a new page.
+    const link = document.createElement('a')
+    link.href = '#'
+    document.body.append(link)
+    link.focus()
+    await router.push('/transactions')
+    await new Promise((r) => setTimeout(r))
+    expect(document.activeElement).toBe(main)
   })
 })

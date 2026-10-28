@@ -156,6 +156,18 @@ describe('TagsView', () => {
     expect(document.querySelector('[role=tab][aria-selected=true]')!.textContent).toBe('Merchants')
   })
 
+  it('pins the tabs and the filter row over the list as it scrolls', async () => {
+    await foodTree()
+    await mountView('/tags?kind=category')
+    const pinned = document.querySelector('[role=tablist]')!.closest('.sticky')!
+    expect([...pinned.classList]).toEqual(expect.arrayContaining(['sticky', 'top-0', 'z-10']))
+    expect(pinned.querySelector('input[type=search]')).not.toBeNull()
+    expect(pinned.querySelector('[aria-label^="Rows: slim or detailed"]')).not.toBeNull()
+    // The rows scroll under it, in the open tab's panel.
+    expect(pinned.querySelector('ul[aria-label="Categories"]')).toBeNull()
+    expect(document.querySelector('[role=tabpanel] ul[aria-label="Categories"]')).not.toBeNull()
+  })
+
   it('switches tabs through the URL', async () => {
     await foodTree()
     await mountView()

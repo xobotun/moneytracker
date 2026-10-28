@@ -10,14 +10,16 @@ describe('AppMenubar', () => {
     setActivePinia(createPinia())
   })
 
-  it('renders the app title', () => {
-    const wrapper = mount(AppMenubar, {
+  function mountBar(props: { opensUp?: boolean } = {}) {
+    return mount(AppMenubar, {
+      props,
       global: {
         plugins: [createPinia(), [PrimeVue, { theme: { preset: Aura } }]],
         stubs: {
           Menubar: {
+            name: 'Menubar',
             template: '<div><slot name="start" /><slot name="end" /></div>',
-            props: ['model'],
+            props: ['model', 'pt'],
           },
           Button: {
             template: '<button><slot /></button>',
@@ -26,6 +28,18 @@ describe('AppMenubar', () => {
         },
       },
     })
-    expect(wrapper.text()).toContain('MoneyTracker')
+  }
+
+  it('renders the app title', () => {
+    expect(mountBar().text()).toContain('MoneyTracker')
+  })
+
+  it('opens its narrow-screen menu above the bar when it sits at the bottom', () => {
+    const pt = (wrapper: ReturnType<typeof mountBar>) =>
+      wrapper.findComponent({ name: 'Menubar' }).props('pt')
+    expect(pt(mountBar())).toBeUndefined()
+    expect(pt(mountBar({ opensUp: true }))).toEqual({
+      rootList: { class: 'top-auto! bottom-full!' },
+    })
   })
 })

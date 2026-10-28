@@ -202,20 +202,25 @@ onMounted(async () => {
 // --- Opening at today ---
 
 const daysList = useTemplateRef<HTMLElement>('daysList')
+const toolbar = useTemplateRef<InstanceType<typeof TransactionFilterBar>>('toolbar')
 
 /**
- * Puts the first day from today back (or from the date jumped to) at the top
- * of the scroller, with the later days above it, at once — no animation.
- * scrollIntoView moves whichever element scrolls (today the document, not
- * the layout's <main>). Without later days there is nothing above to skip:
- * the page stays where it opens, with the filter bar in view.
+ * Puts the first day from today back (or from the date jumped to) right under
+ * the pinned toolbar, with the later days above it, at once — no animation.
+ * scrollIntoView moves whichever element scrolls (the layout's <main>); the
+ * day's scroll margin, the toolbar's height as it is now (it wraps on a narrow
+ * screen and grows with the chips), keeps the toolbar from covering it.
+ * Without later days there is nothing above to skip: the page stays where it
+ * opens, with the toolbar in view.
  */
 function openAtToday() {
   const first = past.value[0]?.day
   if (future.value.length === 0 || first === undefined) return
-  daysList.value
-    ?.querySelector(`section[data-day="${first}"]`)
-    ?.scrollIntoView({ block: 'start', behavior: 'instant' })
+  const section = daysList.value?.querySelector<HTMLElement>(`section[data-day="${first}"]`)
+  if (!section) return
+  const toolbarHeight = (toolbar.value?.$el as HTMLElement | undefined)?.offsetHeight ?? 0
+  section.style.scrollMarginTop = `${toolbarHeight}px`
+  section.scrollIntoView({ block: 'start', behavior: 'instant' })
 }
 
 /**
@@ -242,19 +247,26 @@ watch(future, openIfDue, { flush: 'post' })
 // --- Endless scroll: older days load as the end comes near ---
 
 const sentinel = useTemplateRef<HTMLElement>('sentinel')
-// The viewport as root: it works whichever ancestor scrolls (overflow clips the target).
-const observer =
-  typeof IntersectionObserver === 'undefined'
-    ? null
-    : new IntersectionObserver(
-        (entries) => {
-          if (entries.some((e) => e.isIntersecting)) void list.loadMore()
-        },
-        { rootMargin: '0px 0px 600px 0px' },
-      )
+let observer: IntersectionObserver | null = null
+/**
+ * Watches `el` with the layout's <main>, the page's scroller, as the root, so
+ * the margin reaches below its visible end: with the viewport as root, <main>
+ * would clip the sentinel until it scrolled into sight. Outside the layout (in
+ * a test) the root is the viewport.
+ */
+function observe(el: HTMLElement) {
+  if (typeof IntersectionObserver === 'undefined') return
+  observer ??= new IntersectionObserver(
+    (entries) => {
+      if (entries.some((e) => e.isIntersecting)) void list.loadMore()
+    },
+    { root: el.closest('main'), rootMargin: '0px 0px 600px 0px' },
+  )
+  observer.observe(el)
+}
 watch(sentinel, (el, old) => {
   if (old) observer?.unobserve(old)
-  if (el) observer?.observe(el)
+  if (el) observe(el)
 })
 // The browser reports changes only: after a load that leaves the end in view, look again.
 watch(
@@ -290,7 +302,11 @@ const isDev = import.meta.env.DEV
 
     <template #content>
       <div class="mx-auto flex w-full max-w-3xl flex-col gap-3">
+        <!-- Pinned to the top of the scroller while the list scrolls under it; the
+             negative margins keep the layout, the padding gives the pinned bar room. -->
         <TransactionFilterBar
+          ref="toolbar"
+          class="sticky top-0 z-10 -my-2 bg-(--p-card-background) py-2"
           :state="state"
           :density="layout.transactionRows"
           @change="changeFilter"

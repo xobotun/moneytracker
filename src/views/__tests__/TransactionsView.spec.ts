@@ -58,7 +58,10 @@ const scrolls: { element: Element; options: unknown }[] = []
 const observers: FakeObserver[] = []
 class FakeObserver {
   targets: Element[] = []
-  constructor(private callback: IntersectionObserverCallback) {
+  constructor(
+    private callback: IntersectionObserverCallback,
+    public options?: IntersectionObserverInit,
+  ) {
     observers.push(this)
   }
   observe(target: Element) {
@@ -143,11 +146,11 @@ describe('TransactionsView', () => {
     }
   }
 
-  async function mountView(query = '') {
+  async function mountView(query = '', attachTo: Element = document.body) {
     await router.push(`/transactions${query}`)
     await router.isReady()
     wrapper = mount(TransactionsView, {
-      attachTo: document.body,
+      attachTo,
       global: { plugins: [pinia, router, [PrimeVue, { theme: { preset: Aura } }]] },
     })
     await settle()
@@ -208,16 +211,28 @@ describe('TransactionsView', () => {
     await add(eur, 'EUR', addDays(today, -1), 300, food, { description__user: 'yesterday' })
     await add(eur, 'EUR', today, 200, food, { description__user: 'today' })
     await add(eur, 'EUR', addDays(today, 2), 100, food, { description__user: 'ahead' })
+    // jsdom has no layout: the pinned toolbar says how high it is.
+    const height = vi
+      .spyOn(HTMLElement.prototype, 'offsetHeight', 'get')
+      .mockImplementation(function (this: HTMLElement) {
+        return this.classList.contains('sticky') ? 101 : 0
+      })
 
     await mountView()
+    height.mockRestore()
 
     expect(shownDays()).toEqual([addDays(today, 2), today, addDays(today, -1)])
-    const todaySection = document.querySelector(`section[data-day="${today}"]`)
+    const todaySection = document.querySelector<HTMLElement>(`section[data-day="${today}"]`)
     expect(scrolls[scrolls.length - 1]).toEqual({
       element: todaySection,
       options: { block: 'start', behavior: 'instant' },
     })
     expect(scrolls.some((s) => JSON.stringify(s.options).includes('smooth'))).toBe(false)
+    // The toolbar stays pinned over the list; today's header lands right under it.
+    const toolbar = document.querySelector('input[type=search]')!.closest('.sticky')!
+    expect([...toolbar.classList]).toEqual(expect.arrayContaining(['sticky', 'top-0', 'z-10']))
+    expect(toolbar.contains(button('Filter'))).toBe(true)
+    expect(todaySection!.style.scrollMarginTop).toBe('101px')
   })
 
   it('starts at the nearest earlier day when today has no transactions', async () => {
@@ -523,8 +538,12 @@ describe('TransactionsView', () => {
       ],
     )
 
-    await mountView()
+    // Inside the layout, its <main> scrolls the page: the observer watches with it as root.
+    const main = document.createElement('main')
+    document.body.append(main)
+    await mountView('', main)
     expect(titles()).toHaveLength(50)
+    expect(observers.map((o) => o.options?.root)).toEqual([main])
 
     for (const o of observers) o.fire()
     await settle()

@@ -202,9 +202,13 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="flex flex-col gap-1">
+    <!-- The height leaves room for what stays on screen around it (the navigation,
+         the pinned tabs and filter row: up to 20rem on a phone), so the whole map
+         fits under them. `isolate`: Leaflet's layers (z-index 400 to 1000) stay
+         inside the map, under the pinned tabs when the map scrolls beneath them. -->
     <div
       ref="container"
-      class="locations-map h-[70dvh] min-h-96 overflow-hidden rounded-md border border-gray-200 dark:border-gray-700"
+      class="locations-map isolate h-[calc(100dvh-20rem)] min-h-64 overflow-hidden rounded-md border border-gray-200 dark:border-gray-700"
       role="region"
       aria-label="Map of the locations: select an icon to edit that location, or a cluster to zoom in or list it"
     />
