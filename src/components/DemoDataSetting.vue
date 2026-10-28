@@ -22,11 +22,15 @@ async function add(): Promise<void> {
   try {
     const { addDemoTransactions } = await import('@/transactions/demoData')
     added.value = await addDemoTransactions(getDatabase())
-    // The demo accounts and tags are new to the pages' stores.
-    await Promise.all([accounts.load(), tags.load()])
   } catch (e) {
-    error.value = (e as Error).message
+    error.value = e instanceof Error ? e.message : String(e)
   } finally {
+    // Also after a failure: accounts, tags and some rows may be written already.
+    try {
+      await Promise.all([accounts.load(), tags.load()])
+    } catch (e) {
+      error.value ||= e instanceof Error ? e.message : String(e)
+    }
     adding.value = false
   }
 }
@@ -34,10 +38,12 @@ async function add(): Promise<void> {
 
 <template>
   <div class="flex flex-col gap-2">
-    <div class="flex items-center justify-between gap-2">
+    <div>
       <Button label="Add demo transactions" icon="pi pi-plus" :loading="adding" @click="add" />
     </div>
-    <p class="text-sm text-surface-500">Demo rows sync like any others.</p>
+    <Message severity="warn" :closable="false" class="text-sm">
+      Demo rows sync like any others.
+    </Message>
     <Message v-if="added !== null" severity="success" :closable="false" class="text-sm">
       Added {{ added }} demo transactions.
     </Message>
