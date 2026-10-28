@@ -22,7 +22,7 @@ function saveInput(tag: Tag, over: Partial<TagSaveInput> = {}): TagSaveInput {
     name: tag.name,
     parent_id: tag.parent_id,
     description: tag.description,
-    otherNames: tag.synonyms,
+    otherNames: { shown: tag.synonyms, kept: tag.synonyms },
     colour: tag.colour,
     icon: tag.icon,
     details: noDetails(),

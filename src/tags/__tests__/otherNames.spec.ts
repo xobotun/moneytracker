@@ -60,46 +60,137 @@ describe('mergedNames', () => {
 
 describe('applyOtherNames', () => {
   const plain = { name: 'work', synonyms: [] as string[], retired_names: [] as string[] }
+  /** Shown as `shown`, kept as `kept`. */
+  const edit = (shown: string[], kept: string[]) => ({ shown, kept })
 
   it('retires a removed merged name', () => {
-    expect(applyOtherNames({ ...plain, synonyms: ['job'] }, ['job'], [])).toEqual({
+    expect(applyOtherNames({ ...plain, synonyms: ['job'] }, ['job'], edit(['job'], []))).toEqual({
       synonyms: [],
       retired_names: ['job'],
     })
   })
 
   it('retires a removed merged name that was not a synonym', () => {
-    expect(applyOtherNames(plain, ['job'], [])).toEqual({ synonyms: [], retired_names: ['job'] })
+    expect(applyOtherNames(plain, ['job'], edit(['job'], []))).toEqual({
+      synonyms: [],
+      retired_names: ['job'],
+    })
   })
 
-  it('drops a plain synonym without retiring it', () => {
-    expect(applyOtherNames({ ...plain, synonyms: ['WB'] }, [], [])).toEqual({
+  it('drops a plain synonym without retiring it, ignoring case', () => {
+    expect(applyOtherNames({ ...plain, synonyms: ['WB'] }, [], edit(['wb'], []))).toEqual({
       synonyms: [],
       retired_names: [],
     })
   })
 
   it('keeps a merged-only name out of the synonyms', () => {
-    expect(applyOtherNames(plain, ['job'], ['job'])).toEqual({ synonyms: [], retired_names: [] })
-  })
-
-  it('un-retires a name typed again', () => {
-    expect(applyOtherNames({ ...plain, retired_names: ['job'] }, ['job'], ['Job'])).toEqual({
-      synonyms: ['Job'],
+    expect(applyOtherNames(plain, ['job'], edit(['job'], ['job']))).toEqual({
+      synonyms: [],
+      retired_names: [],
+    })
+    // Typed in another spelling, it still finds the tag through the merged one.
+    expect(applyOtherNames(plain, ['job'], edit(['job'], ['Job']))).toEqual({
+      synonyms: [],
       retired_names: [],
     })
   })
 
+  it('un-retires a name typed again', () => {
+    expect(
+      applyOtherNames({ ...plain, retired_names: ['job'] }, ['job'], edit([], ['Job'])),
+    ).toEqual({ synonyms: ['Job'], retired_names: [] })
+  })
+
   it('keeps earlier retired names and adds new synonyms', () => {
     expect(
-      applyOtherNames({ ...plain, retired_names: ['gig'] }, ['gig', 'job'], [' WB ', 'job']),
+      applyOtherNames({ ...plain, retired_names: ['gig'] }, ['gig', 'job'], {
+        shown: ['job'],
+        kept: [' WB ', 'job'],
+      }),
     ).toEqual({ synonyms: ['WB'], retired_names: ['gig'] })
   })
 
   it('never retires the main name', () => {
-    expect(applyOtherNames({ ...plain, name: 'job' }, ['job'], [])).toEqual({
+    expect(applyOtherNames({ ...plain, name: 'job' }, ['job'], edit(['job'], []))).toEqual({
       synonyms: [],
       retired_names: [],
+    })
+  })
+
+  it('drops a synonym that became the main name', () => {
+    // Renamed to one of its synonyms: `name` is the new name.
+    const renamed = { ...plain, name: 'job', synonyms: ['wb', 'Job'] }
+    expect(applyOtherNames(renamed, [], edit(['wb', 'Job'], ['wb', 'Job']))).toEqual({
+      synonyms: ['wb'],
+      retired_names: [],
+    })
+  })
+
+  it('takes a synonym typed again in another spelling', () => {
+    expect(
+      applyOtherNames(
+        { ...plain, synonyms: ['wb', 'job'] },
+        [],
+        edit(['wb', 'job'], ['wb', 'Job']),
+      ),
+    ).toEqual({ synonyms: ['wb', 'Job'], retired_names: [] })
+  })
+
+  describe('names changed since they were shown', () => {
+    it('keeps a name merged in meanwhile, as a synonym and through the merged tag', () => {
+      // Shown ['wb']; then X was merged in, adding its name and its own merged name.
+      const now = { ...plain, synonyms: ['wb', 'X'] }
+      expect(applyOtherNames(now, ['X', 'old X'], edit(['wb'], ['wb']))).toEqual({
+        synonyms: ['wb', 'X'],
+        retired_names: [],
+      })
+    })
+
+    it('keeps a plain synonym added meanwhile, while applying a removal', () => {
+      const now = { ...plain, synonyms: ['wb', 'new'] }
+      expect(applyOtherNames(now, [], edit(['wb'], []))).toEqual({
+        synonyms: ['new'],
+        retired_names: [],
+      })
+    })
+
+    it('adds a typed name after those added meanwhile, once', () => {
+      const now = { ...plain, synonyms: ['wb', 'X'] }
+      expect(applyOtherNames(now, ['X'], edit(['wb'], ['wb', 'gig', 'x']))).toEqual({
+        synonyms: ['wb', 'X', 'gig'],
+        retired_names: [],
+      })
+    })
+
+    it('retires a removed name that a tag merged in meanwhile carries', () => {
+      const now = { ...plain, synonyms: ['wb'] }
+      expect(applyOtherNames(now, ['wb'], edit(['wb'], []))).toEqual({
+        synonyms: [],
+        retired_names: ['wb'],
+      })
+    })
+
+    it('does nothing for a removed name that is gone already', () => {
+      expect(applyOtherNames(plain, [], edit(['wb'], []))).toEqual({
+        synonyms: [],
+        retired_names: [],
+      })
+    })
+
+    it('leaves a name retired meanwhile retired when it was kept untouched', () => {
+      const now = { ...plain, synonyms: ['wb'], retired_names: ['X'] }
+      expect(applyOtherNames(now, ['X'], edit(['wb', 'X'], ['wb', 'X']))).toEqual({
+        synonyms: ['wb'],
+        retired_names: ['X'],
+      })
+    })
+
+    it('leaves a synonym removed meanwhile removed when it was kept untouched', () => {
+      expect(applyOtherNames(plain, [], edit(['wb'], ['wb']))).toEqual({
+        synonyms: [],
+        retired_names: [],
+      })
     })
   })
 })

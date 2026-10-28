@@ -81,6 +81,9 @@ const nouns = computed(() => KIND_PLURALS[props.kind])
 const draft = ref<TagDraft>(newTagDraft(props.kind, null))
 // The names the tags merged into this one carry, as the dialog opened (see otherNames.ts).
 const carried = ref<string[]>([])
+// The other names as the dialog opened: saving applies only the change from
+// them, so names added meanwhile (another tab, a sync) are not lost.
+const shownNames = ref<string[]>([])
 // A journey's dates as derived from its transactions: what a reset goes back to.
 const derivedDates = ref<{ start: string | null; end: string | null }>({ start: null, end: null })
 const loading = ref(false)
@@ -135,6 +138,7 @@ async function reset() {
         }
       : newTagDraft(props.kind, props.parentId)
     carried.value = []
+    shownNames.value = []
     void prepareMap(current, props.parentId)
     return
   }
@@ -142,6 +146,7 @@ async function reset() {
   // The tag's own fields at once; its details follow when read (the user
   // may type meanwhile, so they fill only the detail fields).
   draft.value = draftFromTag(tag, noDetails(), mergedNames(tag, store.tags))
+  shownNames.value = [...draft.value.otherNames]
   loading.value = true
   try {
     const details = await store.details(tag)
@@ -401,9 +406,9 @@ async function save() {
   error.value = null
   try {
     if (props.tag) {
-      const input = saveInputFromDraft(draft.value)
+      const input = saveInputFromDraft(draft.value, shownNames.value)
       if (renamed.value && keepOldName.value) {
-        input.otherNames = withOtherName(input.otherNames, props.tag.name)
+        input.otherNames.kept = withOtherName(input.otherNames.kept, props.tag.name)
       }
       await store.save(props.tag.id, input)
     } else if (props.continues) {

@@ -111,31 +111,64 @@ export function retiredAfterMerge(
 }
 
 /**
- * What a tag stores when the user keeps `kept` as its other names (`carried`:
- * its `carriedNames`). Kept names are cleaned like `cleanOtherNames`. A kept
- * merged name that is not a synonym stays one that only the merged tag holds;
- * the other kept names are the synonyms. A removed name that a merged tag
- * carries is retired, and a kept one is never retired.
+ * A change the user made to a tag's other names (its synonyms, then its
+ * merged names): `shown` as the editor showed them when it opened, `kept` as
+ * it has them on saving. Only the difference is applied, to the tag as it is
+ * by then (`applyOtherNames`), so a name another tab or a sync added
+ * meanwhile stays.
+ */
+export interface OtherNamesEdit {
+  shown: string[]
+  kept: string[]
+}
+
+/**
+ * What a tag stores after `edit` (`tag` and `carried`, its `carriedNames`:
+ * as they are now, which may differ from what the editor showed). A shown
+ * name not kept (ignoring case) is removed: a synonym is dropped, and a name
+ * a merged tag carries is retired. A kept name not shown in that spelling is
+ * added, cleaned like `cleanOtherNames`: one shown in another spelling
+ * respells the synonym in place, a new one goes at the end unless the tag has
+ * it already, and one a merged tag carries stays out of the synonyms (the
+ * merged tag finds it). An added name is never retired. Every other name is
+ * left as it is now: one added since stays, one removed or retired since
+ * stays so.
  */
 export function applyOtherNames(
   tag: Pick<Tag, 'name' | 'synonyms' | 'retired_names'>,
   carried: readonly string[],
-  kept: readonly string[],
+  edit: OtherNamesEdit,
 ): { synonyms: string[]; retired_names: string[] } {
-  const clean = cleanOtherNames(tag.name, kept)
-  const keptKeys = new Set(clean.map(foldCase))
-  const synonymKeys = new Set(tag.synonyms.map(foldCase))
+  const key = (name: string) => foldCase(name.trim())
+  const shownKeys = new Set(edit.shown.map(key))
+  const shownSpellings = new Set(edit.shown.map((name) => name.trim()))
+  const keptKeys = new Set(edit.kept.map(key))
+  const removedKeys = new Set([...shownKeys].filter((k) => !keptKeys.has(k)))
+  const added = cleanOtherNames(
+    tag.name,
+    edit.kept.filter((name) => !shownSpellings.has(name.trim())),
+  )
+  // A name shown and typed again in another spelling: the user respelt it.
+  const respelt = new Map(
+    added.filter((n) => shownKeys.has(foldCase(n))).map((n) => [foldCase(n), n]),
+  )
+
   const mergedOnly = distinct(carried, [tag.name, ...tag.synonyms, ...tag.retired_names])
   const mergedOnlyKeys = new Set(mergedOnly.map(foldCase))
   const carriedKeys = new Set(carried.map(foldCase))
-  const removed = [...tag.synonyms, ...mergedOnly].filter((name) => !keptKeys.has(foldCase(name)))
+  const removed = [...tag.synonyms, ...mergedOnly].filter((name) => removedKeys.has(foldCase(name)))
   return {
-    synonyms: clean.filter(
-      (name) => synonymKeys.has(foldCase(name)) || !mergedOnlyKeys.has(foldCase(name)),
-    ),
+    // The synonyms it has now come first, so an added name it has already
+    // keeps the spelling it has (`cleanOtherNames` keeps the first).
+    synonyms: cleanOtherNames(tag.name, [
+      ...tag.synonyms
+        .filter((name) => !removedKeys.has(foldCase(name)))
+        .map((name) => respelt.get(foldCase(name)) ?? name),
+      ...added.filter((name) => !mergedOnlyKeys.has(foldCase(name))),
+    ]),
     retired_names: distinct(
       [...tag.retired_names, ...removed.filter((name) => carriedKeys.has(foldCase(name)))],
-      [tag.name, ...clean],
+      [tag.name, ...added],
     ),
   }
 }

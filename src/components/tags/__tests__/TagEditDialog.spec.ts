@@ -584,6 +584,68 @@ describe('TagEditDialog', () => {
     expect(await tagsRepo.findByName('tag', 'job')).toBeNull()
   })
 
+  // Another tab (or a sync) changes the tag while the dialog is open; the
+  // dialog's store does not hear of it.
+  describe('other names changed elsewhere while it is open', () => {
+    async function removeChip(name: string) {
+      const chip = [...document.querySelectorAll('.p-autocomplete-chip-item')].find(
+        (c) => c.textContent?.trim() === name,
+      )!
+      chip
+        .querySelector('.p-chip-remove-icon')!
+        .dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      await settle()
+    }
+
+    it('keeps a name merged in meanwhile, and an unchanged Save stamps nothing', async () => {
+      const work = await tagsRepo.create({ kind: 'tag', name: 'work', synonyms: ['wb'] })
+      const job = await tagsRepo.create({ kind: 'tag', name: 'job' })
+      await open('tag', work)
+      await tagsRepo.merge(job.id, work.id)
+      const merged = (await tagsRepo.findById(work.id))!
+      expect(merged.synonyms).toEqual(['wb', 'job'])
+
+      vi.useFakeTimers({ toFake: ['Date'] })
+      try {
+        vi.setSystemTime(new Date(Date.UTC(2030, 0, 1)))
+        await save()
+      } finally {
+        vi.useRealTimers()
+      }
+      expect(await tagsRepo.findById(work.id)).toEqual(merged)
+      expect((await tagsRepo.findByName('tag', 'job'))?.id).toBe(work.id)
+    })
+
+    it('applies what the user removed and typed, and keeps a name merged in meanwhile', async () => {
+      const work = await tagsRepo.create({ kind: 'tag', name: 'work', synonyms: ['wb', 'gig'] })
+      const job = await tagsRepo.create({ kind: 'tag', name: 'job' })
+      await open('tag', work)
+      await tagsRepo.merge(job.id, work.id)
+      await removeChip('wb')
+      await type('tag-other-names', 'occupation') // left typed: Save keeps it
+      await save()
+      expect(await tagsRepo.findById(work.id)).toMatchObject({
+        synonyms: ['gig', 'job', 'occupation'],
+        retired_names: [],
+      })
+      expect((await tagsRepo.findByName('tag', 'job'))?.id).toBe(work.id)
+      expect(await tagsRepo.findByName('tag', 'wb')).toBeNull()
+    })
+
+    it('keeps a name merged in meanwhile on a rename that keeps the old name', async () => {
+      const tinkoff = await tagsRepo.create({ kind: 'merchant', name: 'Tinkoff' })
+      const tcs = await tagsRepo.create({ kind: 'merchant', name: 'TCS' })
+      await open('merchant', tinkoff)
+      await tagsRepo.merge(tcs.id, tinkoff.id)
+      await type('tag-name', 'T-Bank')
+      await save()
+      expect(await tagsRepo.findById(tinkoff.id)).toMatchObject({
+        name: 'T-Bank',
+        synonyms: ['TCS', 'Tinkoff'],
+      })
+    })
+  })
+
   describe('rename', () => {
     const keepBox = () => input('tag-keep-old-name')
 

@@ -117,21 +117,21 @@ describe('validateDraft', () => {
 })
 
 describe('saveInputFromDraft', () => {
-  it('trims and maps empty text to null', () => {
+  it('trims, maps empty text to null, and sends the other names shown at opening and now', () => {
     const draft: TagDraft = {
       ...newTagDraft('location', PARENT),
       name: ' Rewe ',
       description: '  ',
-      otherNames: ['Billa'],
+      otherNames: ['Billa', 'REWE City'],
       address: ' ',
       latitude: 52.5,
       longitude: 13.4,
     }
-    expect(saveInputFromDraft(draft)).toEqual({
+    expect(saveInputFromDraft(draft, ['Billa', 'REWE Markt'])).toEqual({
       name: 'Rewe',
       parent_id: PARENT,
       description: null,
-      otherNames: ['Billa'],
+      otherNames: { shown: ['Billa', 'REWE Markt'], kept: ['Billa', 'REWE City'] },
       colour: null,
       icon: null,
       details: {
