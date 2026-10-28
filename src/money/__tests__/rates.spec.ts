@@ -36,4 +36,15 @@ describe('RateTable over applied rates', () => {
     expect(table.convert(1, 'EUR', 'GBP')).toBeNull()
     expect(table.convert(1, 'USD', 'GBP')).toBeNull()
   })
+
+  it('uses each pair’s newest rate over several days, passing over an empty newer one', () => {
+    const on = (date: string, row: AppliedRate): AppliedRate => ({ ...row, date })
+    const days = RateTable.fromApplied([
+      on('2026-10-24', applied('EUR', 'USD', null)),
+      on('2026-10-20', applied('EUR', 'USD', 2)),
+      on('2026-10-22', applied('EUR', 'USD', 4)),
+      on('2026-10-10', applied('EUR', 'USD', 3)),
+    ])
+    expect(days.convert(1, 'EUR', 'USD')).toBe(4)
+  })
 })

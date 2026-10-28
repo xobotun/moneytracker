@@ -1,7 +1,9 @@
 import type { AppliedRatesRepository } from '@/db/repositories/AppliedRatesRepository'
 import type { ExchangeRatesRepository } from '@/db/repositories/ExchangeRatesRepository'
+import type { ExchangeRate } from '@/db/types'
 import { addDays } from './dates'
-import type { RateProvider } from './providers'
+import { fileOf, type RateProvider } from './providers'
+import { LATEST_FILE } from './providers/rateFile'
 import { isBetter, isFinal, LOOKBACK_DAYS, resolveAtLevel, type Resolution } from './resolveRate'
 
 export interface RateServiceDeps {
@@ -10,7 +12,22 @@ export interface RateServiceDeps {
   providers: readonly RateProvider[]
   /** The device's date, 'YYYY-MM-DD'. */
   today: () => string
+  /** Whether the browser thinks it is online; by default `navigator.onLine`. */
+  online?: () => boolean
+  /** Milliseconds since the epoch; by default `Date.now`. */
+  now?: () => number
 }
+
+/**
+ * How long a failed download is remembered before it is tried again: retrying
+ * at once would stall every caller for up to a timeout behind a captive portal
+ * (where the browser still reports being online), never retrying would keep
+ * the rates of a flaky connection stale for the session. The browser's
+ * `online` event forgets failures sooner (`forgetFailures`).
+ */
+export const RETRY_FAILED_FETCH_MS = 5 * 60_000
+
+const browserOnline = () => typeof navigator === 'undefined' || navigator.onLine !== false
 
 /**
  * Keeps `applied_rates` filled: resolves a day's pairs from the local reference
@@ -18,17 +35,37 @@ export interface RateServiceDeps {
  * resolveRate.ts for the rules).
  *
  * Network work never runs inside a database transaction: each fetch completes
- * before its rows are saved, one statement at a time. Each provider day is
- * fetched at most once per session (until `refresh`); concurrent callers share
- * the request. A failed fetch is logged and counts as "nothing there".
+ * before its rows are saved, one statement at a time. Each provider file is
+ * downloaded at most once per session (until `refresh`), whichever dates it
+ * serves; concurrent callers share the request. A dated file never changes,
+ * so one whose day the library already holds is not downloaded again. While
+ * the browser is offline nothing is fetched: rates resolve from the library
+ * alone. A failed fetch is logged, counts as "nothing there", and is tried
+ * again after RETRY_FAILED_FETCH_MS.
  */
 export class RateService {
-  /** Provider days asked for this session: `provider|date` → whether it answered. */
-  private fetches = new Map<string, { job: Promise<boolean>; done: boolean }>()
+  /**
+   * Provider files asked for this session: `provider|file` → whether it
+   * answered, and when it failed (null while running or when it answered).
+   */
+  private fetches = new Map<
+    string,
+    { job: Promise<boolean>; done: boolean; failedAt: number | null }
+  >()
   /** Pairs being resolved: `date|a|b` → whether a row was written. */
   private ensuring = new Map<string, Promise<boolean>>()
 
   constructor(private readonly deps: RateServiceDeps) {}
+
+  /** Whether the browser thinks it is online (it may still be behind a captive portal). */
+  isOnline(): boolean {
+    return (this.deps.online ?? browserOnline)()
+  }
+
+  /** Forgets the failed downloads, so they are tried again at once (on reconnecting). */
+  forgetFailures(): void {
+    for (const [key, entry] of this.fetches) if (entry.failedAt !== null) this.fetches.delete(key)
+  }
 
   /**
    * Makes sure each pair (either order) has an applied rate on `date`: resolves
@@ -36,23 +73,29 @@ export class RateService {
    * were written.
    */
   async ensure(date: string, pairs: readonly (readonly [string, string])[]): Promise<number> {
-    const written = await Promise.all(pairs.map(([x, y]) => this.ensureOne(date, x, y)))
+    const written = await Promise.all(pairs.map(([x, y]) => this.ensureOne(date, x, y, true)))
     return written.filter(Boolean).length
   }
 
   /**
    * Fetches every provider's newest rates, then resolves again the recent rows
-   * that may improve. Rejects when no provider answered. Returns the newest
+   * that may improve: from yesterday on, fetching what may have changed; the
+   * settled days before from the library alone, as their files no longer
+   * change. Rejects when offline or no provider answered. Returns the newest
    * date the library now holds.
    */
   async refresh(): Promise<{ newest: string | null }> {
     const { providers, appliedRates, exchangeRates, today } = this.deps
+    if (!this.isOnline()) throw new Error('The device is offline.')
     // Forget the finished fetches; one still running is as fresh as a new one.
     for (const [key, entry] of this.fetches) if (entry.done) this.fetches.delete(key)
     const answered = await Promise.all(providers.map((p) => this.fetchDay(p, today())))
     if (!answered.some(Boolean)) throw new Error('None of the rate sources answered.')
     const recent = await appliedRates.listAuto(addDays(today(), -(LOOKBACK_DAYS + 1)))
-    await Promise.all(recent.map((r) => this.ensureOne(r.date, r.currency_a, r.currency_b)))
+    const unsettled = addDays(today(), -1)
+    await Promise.all(
+      recent.map((r) => this.ensureOne(r.date, r.currency_a, r.currency_b, r.date >= unsettled)),
+    )
     return { newest: await exchangeRates.newestDate() }
   }
 
@@ -62,23 +105,28 @@ export class RateService {
     return newest === null || newest < addDays(this.deps.today(), -1)
   }
 
-  private ensureOne(date: string, x: string, y: string): Promise<boolean> {
+  private ensureOne(date: string, x: string, y: string, fetch: boolean): Promise<boolean> {
     if (x === y) return Promise.resolve(false)
     const [a, b] = x < y ? [x, y] : [y, x]
     const key = `${date}|${a}|${b}`
     let job = this.ensuring.get(key)
     if (!job) {
-      job = this.resolveAndSave(date, a, b).finally(() => this.ensuring.delete(key))
+      job = this.resolveAndSave(date, a, b, fetch).finally(() => this.ensuring.delete(key))
       this.ensuring.set(key, job)
     }
     return job
   }
 
-  private async resolveAndSave(date: string, a: string, b: string): Promise<boolean> {
+  private async resolveAndSave(
+    date: string,
+    a: string,
+    b: string,
+    fetch: boolean,
+  ): Promise<boolean> {
     const { appliedRates, providers, today } = this.deps
     const current = await appliedRates.find(date, a, b)
     if (current && isFinal(current, today(), providers)) return false
-    const found = await this.resolve(date, a, b)
+    const found = await this.resolve(date, a, b, fetch)
     if (found === null) {
       // Nothing now: keep what is there; record the gap only when there is nothing.
       return current ? false : appliedRates.saveAuto({ date, x: a, y: b, resolution: null })
@@ -89,41 +137,71 @@ export class RateService {
 
   /**
    * Level by level: the local library first; when it has nothing, only a
-   * cross, or only an older day, fetch the level's providers for the date and
-   * look again. The first level with an answer wins.
+   * cross, or only an older day, fetch the level's providers for the date
+   * (unless `fetch` is off) and look again. The first level with an answer
+   * wins.
    */
-  private async resolve(date: string, a: string, b: string): Promise<Resolution | null> {
+  private async resolve(
+    date: string,
+    a: string,
+    b: string,
+    fetch: boolean,
+  ): Promise<Resolution | null> {
     const { exchangeRates, providers } = this.deps
     const read = () => exchangeRates.listBetween(addDays(date, -LOOKBACK_DAYS), date)
     const levels = [...new Set(providers.map((p) => p.priority))].sort((x, y) => x - y)
     let rows = await read()
     for (const level of levels) {
       let found = resolveAtLevel(date, a, b, rows, providers, level)
-      if (found === null || found.via !== null || found.referenceDate < date) {
-        await Promise.all(
-          providers.filter((p) => p.priority === level).map((p) => this.fetchDay(p, date)),
-        )
-        rows = await read()
-        found = resolveAtLevel(date, a, b, rows, providers, level)
+      if (fetch && (found === null || found.via !== null || found.referenceDate < date)) {
+        const asked = providers.filter((p) => p.priority === level && this.mayAdd(p, date, rows))
+        const answered = await Promise.all(asked.map((p) => this.fetchDay(p, date)))
+        if (answered.some(Boolean)) {
+          rows = await read()
+          found = resolveAtLevel(date, a, b, rows, providers, level)
+        }
       }
       if (found) return found
     }
     return null
   }
 
-  /** Fetches and stores one provider day, once per session; true when it answered. */
+  /**
+   * Whether `provider`'s file for `date` may hold rates that `rows` (the
+   * library around the date) lack. A dated file never changes and holds the
+   * newest publication on or before its day, so once the library has the
+   * provider's publication of that very day, the file has nothing more.
+   */
+  private mayAdd(provider: RateProvider, date: string, rows: readonly ExchangeRate[]): boolean {
+    if (fileOf(provider, date, this.deps.today()) === LATEST_FILE) return true
+    return !rows.some((r) => r.provider === provider.id && r.date === date)
+  }
+
+  /**
+   * Fetches and stores the provider's file for `date`, once per session for
+   * every date it serves; true when it answered. The newest file is kept per
+   * device day, so it is asked for again after midnight. Offline: false,
+   * without asking or remembering anything.
+   */
   private fetchDay(provider: RateProvider, date: string): Promise<boolean> {
-    const key = `${provider.id}|${date}`
+    if (!this.isOnline()) return Promise.resolve(false)
+    const now = this.deps.now ?? Date.now
+    const today = this.deps.today()
+    const file = fileOf(provider, date, today)
+    const key = `${provider.id}|${file === LATEST_FILE ? `${file}@${today}` : file}`
     const known = this.fetches.get(key)
-    if (known) return known.job
-    const entry = { job: Promise.resolve(false), done: false }
+    if (known && (known.failedAt === null || now() - known.failedAt < RETRY_FAILED_FETCH_MS)) {
+      return known.job
+    }
+    const entry = { job: Promise.resolve(false), done: false, failedAt: null as number | null }
     entry.job = (async () => {
       try {
-        const rows = await provider.fetchDay(date, this.deps.today())
+        const rows = await provider.fetchDay(date, today)
         for (const row of rows) await this.deps.exchangeRates.save(row)
         return true
       } catch (e) {
         console.warn(`Could not fetch the ${provider.id} rates for ${date}.`, e)
+        entry.failedAt = now()
         return false
       } finally {
         entry.done = true

@@ -95,7 +95,12 @@ For a currency pair on a date:
    override (the money changed hands on the real date; the override only
    files it into a reporting period).
 7. **The display never waits on the network.** It shows what the database
-   has, fetches what is missing in the background, and updates.
+   has, fetches what is missing in the background, and updates pair by
+   pair. While a pair has no rate for today (not resolved yet, or none
+   found), the display uses its newest earlier applied rate, whatever its
+   age: rates rarely move much, and the app is not built for a crisis. That
+   is for display only, never stored as today's rate. "No rate" only for a
+   pair that never had one. (Agreed 2026-10-28.)
 
 ### Tables
 

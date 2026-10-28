@@ -1,6 +1,7 @@
 import type { ExchangeRate } from '@/db/types'
 import { CENTRAL_BANKS, createCentralBank } from './providers/centralBanks'
 import { createFawazahmed0 } from './providers/fawazahmed0'
+import { LATEST_FILE } from './providers/rateFile'
 import { MANUAL_PROVIDER } from './levels'
 
 /** A reference-rate row as a provider publishes it, before it is stored. */
@@ -24,6 +25,17 @@ export interface RateProvider {
    * `today` is the device's date.
    */
   fetchDay(date: string, today: string): Promise<ExchangeRateInput[]>
+  /**
+   * The file `fetchDay` downloads for `date`: LATEST_FILE for the newest one,
+   * which changes, or the date itself, whose file never does. Dates served by
+   * one file share one download. Without it: LATEST_FILE for today and later.
+   */
+  fileFor?(date: string, today: string): string
+}
+
+/** The file `provider` serves `date` from (see RateProvider.fileFor). */
+export function fileOf(provider: RateProvider, date: string, today: string): string {
+  return provider.fileFor?.(date, today) ?? (date >= today ? LATEST_FILE : date)
 }
 
 /**

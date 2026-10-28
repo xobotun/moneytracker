@@ -126,6 +126,29 @@ describe('AppliedRatesRepository', () => {
     ])
   })
 
+  it('lists each pair’s newest rate on or before a day, passing over empty rows', async () => {
+    const at = (date: string, y: string, rate: number | null) =>
+      repo.saveAuto({
+        date,
+        x: 'EUR',
+        y,
+        resolution: rate === null ? null : { ...DIRECT, rate, referenceDate: date },
+      })
+    await at('2026-10-10', 'USD', 0.5)
+    await at('2026-10-15', 'USD', 0.4)
+    await at(D, 'USD', null)
+    await at('2026-10-25', 'USD', 0.3)
+    await at('2026-10-12', 'GBP', 0.9)
+    await at(D, 'GBP', 0.8)
+    await at(D, 'MILES', null)
+
+    const rows = await repo.listNewestRates(D)
+    expect(rows.map((r) => [r.currency_b, r.date, r.rate])).toEqual([
+      ['GBP', D, 0.8],
+      ['USD', '2026-10-15', 0.4],
+    ])
+  })
+
   it('refuses a pair that is not in alphabetical order', async () => {
     const now = new Date().toISOString()
     await expect(

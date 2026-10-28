@@ -44,7 +44,9 @@ async function bootstrap(): Promise<void> {
   app.mount('#app')
 
   // Fetch the newest exchange rates in the background when the stored ones are
-  // older than yesterday; the app works on whatever it has meanwhile.
+  // older than yesterday and the device is online; the app works on whatever
+  // it has meanwhile. The rates store also catches up when the browser comes
+  // back online.
   useRatesStore()
     .refreshIfStale()
     .catch((e) => console.warn('Could not refresh the exchange rates.', e))

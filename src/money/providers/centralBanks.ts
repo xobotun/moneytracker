@@ -1,6 +1,6 @@
 import { PROVIDER_LEVELS } from '../levels'
 import type { RateProvider } from '../providers'
-import { downloadRateFile, parseRateFile } from './rateFile'
+import { downloadRateFile, LATEST_FILE, parseRateFile } from './rateFile'
 
 // Central banks' official rates, read from the rates repo
 // (https://github.com/xobotun/exchange-rates — its README is the contract).
@@ -30,6 +30,11 @@ export const CENTRAL_BANKS: readonly CentralBank[] = [
   { id: 'cbr', home: 'RUB' },
 ]
 
+// The repo's `latest` is the newest day file, already today's (unlike
+// fawazahmed0's, which lags a day). Today's own file may not exist yet, so ask
+// for `latest` then; every earlier day has its own file.
+const fileFor = (date: string, today: string) => (date >= today ? LATEST_FILE : date)
+
 export function createCentralBank(
   { id, home }: CentralBank,
   fetchFn: typeof fetch = (input, init) => fetch(input, init),
@@ -37,14 +42,12 @@ export function createCentralBank(
   return {
     id,
     priority: PROVIDER_LEVELS[id]!,
+    fileFor,
     async fetchDay(date, today) {
       if (date < RATES_REPO_FIRST_DATE) return []
-      // The repo's `latest` is the newest day file, already today's (unlike
-      // fawazahmed0's, which lags a day). Today's own file may not exist yet,
-      // so ask for `latest` then; every earlier day has its own file.
-      const tag = date >= today ? 'latest' : date
+      const tag = fileFor(date, today)
       const url = `${RATES_REPO_URL}/${id}/${tag}/currencies/${home.toLowerCase()}.json`
-      const body = await downloadRateFile(fetchFn, [url], tag === 'latest')
+      const body = await downloadRateFile(fetchFn, [url], tag === LATEST_FILE)
       return body === null ? [] : [parseRateFile(body, home, id)]
     },
   }
