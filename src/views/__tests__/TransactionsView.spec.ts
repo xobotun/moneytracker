@@ -440,6 +440,27 @@ describe('TransactionsView', () => {
     expect(titles().slice(-1)[0]).toBe('row 59')
   })
 
+  it('converts a row dated after today at today’s rates and never resolves a future day', async () => {
+    const kaspi = await account('Kaspi KZT', 'KZT')
+    const food = await tag('Food')
+    await appliedRepo.setManual(today, 'KZT', 'EUR', 23.4 / 12500)
+    await add(kaspi, 'KZT', addDays(today, 2), 1250000, food)
+    const ensured: string[] = []
+    const ensure = rateService.ensure.bind(rateService)
+    rateService.ensure = (date, pairs) => {
+      ensured.push(date)
+      return ensure(date, pairs)
+    }
+
+    await mountView()
+
+    expect(ensured).toEqual([today])
+    // applied_rates syncs: no row may be dated after today.
+    const dates = await db.exec<{ date: string }>('SELECT date FROM applied_rates')
+    expect(dates.filter((r) => r.date > today)).toEqual([])
+    expect(document.querySelector('[data-approx]')?.textContent).toContain('23.40')
+  })
+
   it('fills in the ≈ amounts from the stored rates', async () => {
     const kaspi = await account('Kaspi KZT', 'KZT')
     const food = await tag('Food')

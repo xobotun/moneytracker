@@ -129,6 +129,14 @@ const isEmpty = computed(() => future.value.length === 0 && past.value.length ==
 // --- Rates: each shown day's, resolved in the background (§8) ---
 
 const rates = useDayRates()
+/**
+ * The day whose rates convert a row that happened on `day`: that day, but
+ * never one after today. A day to come has no rates yet, and resolving one
+ * would store (and sync) an applied rate dated in the future; such a row
+ * shows today's rates instead.
+ */
+const rateDay = (day: string) => (day > today.value ? today.value : day)
+const tableFor = (day: string) => rates.tableFor(rateDay(day))
 watch(
   [future, past, () => money.baseCurrency],
   () => {
@@ -137,7 +145,7 @@ watch(
     for (const { transaction: t } of [...future.value, ...past.value]) {
       for (const currency of [t.amount__from.currency, t.amount__to.currency]) {
         if (currency === base) continue
-        const day = happenedOn(t)
+        const day = rateDay(happenedOn(t))
         const pairs = byDay.get(day) ?? new Map<string, readonly [string, string]>()
         pairs.set(currency, [currency, base])
         byDay.set(day, pairs)
@@ -335,7 +343,7 @@ const isDev = import.meta.env.DEV
               :order="order"
               :view-account-id="state.accountId"
               :focus="focus"
-              :table-for="rates.tableFor"
+              :table-for="tableFor"
               :now="now"
             />
           </div>
