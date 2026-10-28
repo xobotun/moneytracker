@@ -88,6 +88,26 @@ export class AppliedRatesRepository {
     return rows.map(rowToAppliedRate)
   }
 
+  /**
+   * Each pair's newest live row that has a rate, dated `date` or earlier: the
+   * rates to show on `date` while it has none of its own (yet).
+   */
+  async listNewestRates(date: string): Promise<AppliedRate[]> {
+    const rows = await this.db.exec<AppliedRateRow>(
+      `SELECT * FROM (
+         SELECT *, ROW_NUMBER() OVER (
+           PARTITION BY currency_a, currency_b ORDER BY date DESC
+         ) AS newest
+         FROM applied_rates
+         WHERE date <= ? AND rate IS NOT NULL AND deleted_at_utc IS NULL
+       )
+       WHERE newest = 1
+       ORDER BY currency_a, currency_b`,
+      [date],
+    )
+    return rows.map(rowToAppliedRate)
+  }
+
   /** The app's own (not manual) live rows of `sinceDate` and later. */
   async listAuto(sinceDate: string): Promise<AppliedRate[]> {
     const rows = await this.db.exec<AppliedRateRow>(

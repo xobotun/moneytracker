@@ -53,8 +53,9 @@ const archivedTotal = computed(() => totalView(store.archived, baseCurrency.valu
 const showArchived = ref(false)
 
 // Today's rate from each account currency to the base one, archived accounts
-// included. Resolved in the background (fetching what is missing); until then
-// the amount shows "no … rate", and it updates when the rate arrives.
+// included. Resolved in the background (fetching what is missing); until then,
+// or when today has none, the amount uses the last stored rate, and it updates
+// as each rate arrives. "no … rate" only for a currency that never had one.
 const neededPairs = computed(() =>
   [...new Set(store.accounts.map((a) => a.balance.currency))]
     .filter((c) => c !== baseCurrency.value)
