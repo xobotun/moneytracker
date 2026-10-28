@@ -54,8 +54,12 @@ const FILTER_KEYS = ['account', 'tag', 'date', 'q']
 const state = computed(() => filterFromQuery(route.query))
 const filtering = computed(() => activeFilterCount(state.value) > 0 || state.value.q !== '')
 
-/** Puts `next` in the URL, keeping any other query parameter. */
-function replaceFilter(next: ListFilterState) {
+/**
+ * Puts `next` in the URL at once, keeping any other query parameter. Never
+ * after an await: a snapshot held across one would undo a change made in
+ * the meantime (a chip removed, more text typed).
+ */
+function changeFilter(next: ListFilterState) {
   const others = Object.fromEntries(
     Object.entries(route.query).filter(([key]) => !FILTER_KEYS.includes(key)),
   )
@@ -63,6 +67,8 @@ function replaceFilter(next: ListFilterState) {
 }
 
 // The descriptions, for the search: read once per visit, when first searched.
+// Until they arrive the search covers tag names only; their arrival changes
+// the list's params, which reloads it (an overtaken load is dropped).
 const descriptions = shallowRef<{ id: UUID; description: string }[] | null>(null)
 let descriptionsRead: Promise<void> | null = null
 function readDescriptions(): Promise<void> {
@@ -81,12 +87,6 @@ const searching = computed(() => state.value.q.trim() !== '')
 watch(searching, (on) => {
   if (on) readDescriptions().catch(reportLoadError)
 })
-
-async function changeFilter(next: ListFilterState) {
-  // Read before the URL changes, so the first search is not run without them.
-  if (next.q.trim() !== '') await readDescriptions().catch(reportLoadError)
-  await replaceFilter(next)
-}
 
 // --- The list ---
 
@@ -179,7 +179,7 @@ async function repairUrl() {
   if (s.accountId !== null && !accounts.accounts.some((a) => a.id === s.accountId)) {
     next = { ...next, accountId: null }
   }
-  if (next !== s) await replaceFilter(next)
+  if (next !== s) await changeFilter(next)
 }
 
 onMounted(async () => {
@@ -196,7 +196,7 @@ onMounted(async () => {
   }
   ready.value = true
   await nextTick()
-  openAtToday()
+  openIfDue()
 })
 
 // --- Opening at today ---
@@ -217,14 +217,27 @@ function openAtToday() {
     ?.querySelector(`section[data-day="${first}"]`)
     ?.scrollIntoView({ block: 'start', behavior: 'instant' })
 }
-// Each reload brings a new future block (loadMore never does): open at today again.
+
+/**
+ * The list opens at today on its first render, and again once the list for a
+ * new start day (a jump, Back to today) is shown — never after a reload for
+ * the search, the account or the tag: that would scroll the filter bar, and
+ * the box being typed in, out of view.
+ */
+let openDue = true
 watch(
-  future,
+  () => state.value.date,
   () => {
-    if (ready.value) openAtToday()
+    openDue = true
   },
-  { flush: 'post' },
 )
+function openIfDue() {
+  if (!ready.value || !openDue) return
+  openDue = false
+  openAtToday()
+}
+// Each reload brings a new future block (loadMore never does).
+watch(future, openIfDue, { flush: 'post' })
 
 // --- Endless scroll: older days load as the end comes near ---
 
@@ -290,6 +303,17 @@ const isDev = import.meta.env.DEV
         }}</Message>
         <Message v-if="actionError" severity="error" :closable="false">{{ actionError }}</Message>
 
+        <!-- While a date is set, also when nothing is on or before it. -->
+        <Button
+          v-if="ready && state.date !== null"
+          label="Back to today"
+          icon="pi pi-arrow-up"
+          severity="secondary"
+          size="small"
+          class="self-start"
+          @click="changeFilter({ ...state, date: null })"
+        />
+
         <p v-if="!ready" class="text-gray-500 dark:text-gray-400">Loading transactions…</p>
 
         <template v-else-if="isEmpty && !list.error.value">
@@ -323,15 +347,6 @@ const isDev = import.meta.env.DEV
         </template>
 
         <template v-else-if="!isEmpty">
-          <Button
-            v-if="state.date !== null"
-            label="Back to today"
-            icon="pi pi-arrow-up"
-            severity="secondary"
-            size="small"
-            class="self-start"
-            @click="changeFilter({ ...state, date: null })"
-          />
           <div ref="daysList" class="flex flex-col gap-4">
             <TransactionDay
               v-for="d in days"

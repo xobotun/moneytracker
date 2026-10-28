@@ -275,6 +275,90 @@ describe('TransactionsView', () => {
     expect(titles()).toEqual(['milk'])
   })
 
+  /** Types `text` into the search box and waits out the pause before it reaches the URL. */
+  async function search(text: string) {
+    const box = document.querySelector<HTMLInputElement>('input[type=search]')!
+    box.value = text
+    box.dispatchEvent(new Event('input'))
+    await new Promise((r) => setTimeout(r, 300))
+    await settle()
+  }
+
+  it('opens at today again only for a new start day, never for the search, account or tag', async () => {
+    const eur = await account('Revolut EUR', 'EUR')
+    const cash = await account('Cash EUR', 'EUR')
+    const food = await tag('Food')
+    const fun = await tag('Fun')
+    await add(eur, 'EUR', addDays(today, 2), 100, food, { description__user: 'shop ahead' })
+    await add(eur, 'EUR', today, 200, food, { description__user: 'shop today' })
+    await add(cash, 'EUR', addDays(today, -1), 300, fun, { description__user: 'cinema' })
+    await add(eur, 'EUR', addDays(today, -3), 400, food, { description__user: 'shop before' })
+
+    await mountView()
+    expect(scrolls).toHaveLength(1)
+
+    // Each of these reloads a list that still has days after today: the
+    // filter bar (and the box being typed in) must stay where it is.
+    await search('shop')
+    expect(titles()).toEqual(['shop ahead', 'shop today', 'shop before'])
+    await router.replace({ query: { ...query(), tag: food } })
+    await settle()
+    await router.replace({ query: { ...query(), account: eur } })
+    await settle()
+    expect(titles()).toEqual(['shop ahead', 'shop today', 'shop before'])
+    expect(scrolls).toHaveLength(1)
+
+    // A jump to a date: no days after it, nothing to skip.
+    await router.replace({ query: { ...query(), date: addDays(today, -1) } })
+    await settle()
+    expect(shownDays()).toEqual([addDays(today, -3)])
+    expect(scrolls).toHaveLength(1)
+
+    // Back to today: the list opens at today again.
+    button('Back to today').click()
+    await settle()
+    expect(shownDays()).toEqual([addDays(today, 2), today, addDays(today, -3)])
+    expect(scrolls).toHaveLength(2)
+    expect(scrolls[1]).toEqual({
+      element: document.querySelector(`section[data-day="${today}"]`),
+      options: { block: 'start', behavior: 'instant' },
+    })
+  })
+
+  it('keeps typing and other filter changes made while the first search reads the descriptions', async () => {
+    const eur = await account('Revolut EUR', 'EUR')
+    const food = await tag('Food')
+    const fun = await tag('Fun')
+    await add(eur, 'EUR', today, 200, food, { description__user: 'milk' })
+    await add(eur, 'EUR', addDays(today, -1), 300, fun, { description__user: 'milkshake' })
+    // The first read of the descriptions waits until the test lets it go.
+    let release!: () => void
+    const gate = new Promise<void>((r) => (release = r))
+    const descriptions = transactionsRepo.descriptions.bind(transactionsRepo)
+    transactionsRepo.descriptions = async () => {
+      await gate
+      return descriptions()
+    }
+
+    await mountView(`?tag=${food}`)
+    expect(titles()).toEqual(['milk'])
+
+    await search('mil')
+    expect(query()).toEqual({ tag: food, q: 'mil' })
+
+    // Still reading: remove the tag and type on.
+    button('Remove filter Food').click()
+    await settle()
+    await search('milks')
+    expect(query()).toEqual({ q: 'milks' })
+
+    release()
+    await settle()
+    expect(query()).toEqual({ q: 'milks' })
+    expect(document.querySelector<HTMLInputElement>('input[type=search]')!.value).toBe('milks')
+    expect(titles()).toEqual(['milkshake'])
+  })
+
   it('replaces a merged tag in the URL with the tag it went into, and drops a deleted or unknown one', async () => {
     const eur = await account('Revolut EUR', 'EUR')
     const food = await tag('Food')
@@ -323,6 +407,14 @@ describe('TransactionsView', () => {
     await settle()
     expect(query()).toEqual({})
     expect(shownDays()).toEqual([addDays(today, 2), today, addDays(today, -5), addDays(today, -10)])
+
+    // Nothing on or before the date: still a way back.
+    await router.replace({ query: { date: addDays(today, -30) } })
+    await settle()
+    expect(pageText()).toContain('Nothing matches')
+    button('Back to today').click()
+    await settle()
+    expect(query()).toEqual({})
   })
 
   it('shows the running balance with one account and orders by when it happened', async () => {
