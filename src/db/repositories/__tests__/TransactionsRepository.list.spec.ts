@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { newMigratedDb } from '@/sync/__tests__/helpers'
 import type { Database } from '../../Database'
 import {
@@ -106,6 +106,24 @@ describe('TransactionsRepository.listPage', () => {
     expect(third).toHaveLength(1)
     expect([...ids(first), ...ids(second), ...ids(third)]).toEqual(expected)
     expect(first.map((r) => r.day)).toEqual(['2026-10-28', '2026-10-28'])
+  })
+
+  it('seeks to the cursor through the list index instead of scanning from the newest row', async () => {
+    await add('2026-10-28T08:00:00.000+00:00')
+    const [first] = await page({}, 'effective', 1)
+    for (const [order, index] of [
+      ['effective', 'idx_transactions_list_effective'],
+      ['transaction_at', 'idx_transactions_list_at'],
+    ] as const) {
+      const exec = vi.spyOn(db, 'exec')
+      await page({}, order, 50, first!.cursor)
+      const [sql, params] = exec.mock.calls[0]!
+      exec.mockRestore()
+      const plan = await db.exec<{ detail: string }>(`EXPLAIN QUERY PLAN ${sql}`, params)
+      expect(plan.map((p) => p.detail)).toEqual([
+        `SEARCH transactions USING INDEX ${index} (<expr><?)`,
+      ])
+    }
   })
 
   it('sits an overridden row under its override in effective order and under its own date in transaction_at order', async () => {

@@ -444,7 +444,7 @@ Items called out in [REQUIREMENTS.md](REQUIREMENTS.md) but not yet in the schema
         - A split with two parts in the filtered category: the chip shows one part's amount, the day header both; compact rows ignore the filtered category
         - Phone width: a chip's "+2" or part amount wraps onto its own line; the pinned toolbar with chips takes a quarter of the screen; 12-hour times take two lines
         - Search folds case, not accents ("cafe" does not find "Café")
-        - Measure scrolling on a mid-range phone (three years of transactions) before deciding on virtualisation; the keyset cursor scans from the newest row (fine at household scale)
+        - Measure scrolling on a mid-range phone (three years of transactions) before deciding on virtualisation
         - Rates: a pair that failed or wrote nothing is not retried until the page is opened again; the ≈ title names no provider (no display names yet)
         - Demo data: accounts end far below zero; runs fall back silently after 100 placement attempts
     - Create — expense, income, transfer

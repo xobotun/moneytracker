@@ -349,8 +349,10 @@ export class TransactionsRepository {
       params.push(filter.afterDay)
     }
     if (before) {
-      where.push(`(${day}, ${moment}, id) < (?, ?, ?)`)
-      params.push(before.day, before.jd, before.id)
+      // The row value filters; the day bound, which it implies, lets SQLite seek
+      // in the list index instead of scanning from the newest row.
+      where.push(`(${day}, ${moment}, id) < (?, ?, ?) AND ${day} <= ?`)
+      params.push(before.day, before.jd, before.id, before.day)
     }
     params.push(q.limit)
     const rows = await this.db.exec<TransactionRow & { list_day: string; list_jd: number }>(
