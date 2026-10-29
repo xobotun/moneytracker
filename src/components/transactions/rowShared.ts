@@ -1,22 +1,18 @@
 import { computed, type ComputedRef } from 'vue'
 import type { ShortId } from '@/db/shortId'
-import type { Account } from '@/db/types'
 import { useAccountsStore } from '@/stores/accounts'
 import { useTagsStore } from '@/stores/tags'
 import type { RowContext, TransactionKind } from '@/transactions/rowModel'
 
 // What the rows of the Transactions list share.
 
-/** What a row looks tags and accounts up in: the loaded stores. */
+/** What a row looks tags and accounts up in: the loaded stores' maps, built once for every row. */
 export function useRowContext(viewAccountId: () => ShortId | null): ComputedRef<RowContext> {
   const tags = useTagsStore()
   const accounts = useAccountsStore()
-  const accountsById = computed(
-    () => new Map<ShortId, Account>(accounts.accounts.map((a) => [a.id, a])),
-  )
   return computed(() => ({
     tagsById: tags.byId,
-    accountsById: accountsById.value,
+    accountsById: accounts.byId,
     viewAccountId: viewAccountId(),
   }))
 }

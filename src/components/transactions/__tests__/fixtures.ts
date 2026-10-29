@@ -19,6 +19,8 @@ const AT = new Date('2026-10-26T00:00:00.000Z')
 export const DAY = '2026-10-26'
 export const TODAY = '2026-10-28'
 export const NOW = new Date('2026-10-28T12:00:00.000Z')
+/** The zone of the device the list is looked at on (the list reads it once for all rows). */
+export const DEVICE_ZONE = 'Europe/Berlin'
 
 export const HIDDEN = 'button[aria-label="Amount hidden, show it"]'
 

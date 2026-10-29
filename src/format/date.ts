@@ -1,14 +1,34 @@
+const formats = new Map<string, Intl.DateTimeFormat>()
+
+/**
+ * The Intl formatter for `locale` and `options`, built on first use and then
+ * reused: building one costs far more than formatting with it, and the
+ * Transactions list formats a date or a time for every row.
+ */
+function dateTimeFormat(
+  locale: string | undefined,
+  options: Intl.DateTimeFormatOptions,
+): Intl.DateTimeFormat {
+  const key = `${locale ?? ''}|${JSON.stringify(options)}`
+  let format = formats.get(key)
+  if (!format) {
+    format = new Intl.DateTimeFormat(locale, options)
+    formats.set(key, format)
+  }
+  return format
+}
+
 /**
  * A calendar day ('YYYY-MM-DD') for display, e.g. "24 Oct 2026". Formatted in
  * UTC, where the string's midnight lies, so no time zone shifts it a day.
  */
 export function formatDay(date: string, locale?: string): string {
-  return new Date(`${date}T00:00:00Z`).toLocaleDateString(locale, {
+  return dateTimeFormat(locale, {
     day: 'numeric',
     month: 'short',
     year: 'numeric',
     timeZone: 'UTC',
-  })
+  }).format(utcDate(date))
 }
 
 function utcDate(day: string): Date {
@@ -26,7 +46,7 @@ function sameYear(day: string, today: string): boolean {
  * pattern, with a comma added after the weekday only if it has none.
  */
 export function formatDayHeader(day: string, today: string, locale?: string): string {
-  const parts = new Intl.DateTimeFormat(locale, {
+  const parts = dateTimeFormat(locale, {
     weekday: 'short',
     day: 'numeric',
     month: 'short',
@@ -44,12 +64,12 @@ export function formatDayHeader(day: string, today: string, locale?: string): st
 
 /** A day such as "1 Nov", with the year ("1 Nov 2025") when it is not the year of `today`. */
 export function formatShortDate(day: string, today: string, locale?: string): string {
-  return utcDate(day).toLocaleDateString(locale, {
+  return dateTimeFormat(locale, {
     day: 'numeric',
     month: 'short',
     ...(sameYear(day, today) ? {} : { year: 'numeric' }),
     timeZone: 'UTC',
-  })
+  }).format(utcDate(day))
 }
 
 /**
@@ -59,11 +79,11 @@ export function formatShortDate(day: string, today: string, locale?: string): st
  */
 export function formatTimeOfDay(local: string, locale?: string): string {
   const [, hh, mm] = /T(\d{2}):(\d{2})/.exec(local) ?? []
-  return new Date(Date.UTC(1970, 0, 1, Number(hh), Number(mm))).toLocaleTimeString(locale, {
+  return dateTimeFormat(locale, {
     hour: '2-digit',
     minute: '2-digit',
     timeZone: 'UTC',
-  })
+  }).format(new Date(Date.UTC(1970, 0, 1, Number(hh), Number(mm))))
 }
 
 /** The device's current IANA time zone, e.g. "Europe/Berlin". */

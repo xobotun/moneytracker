@@ -35,6 +35,8 @@ const props = defineProps<{
   focus: ReadonlySet<ShortId> | null
   tableFor: (day: string) => RateTable
   now: Date
+  /** The device's time zone, read once for the whole list. */
+  deviceZone: string
 }>()
 
 const settings = useMoneySettingsStore()
@@ -140,6 +142,7 @@ const totals = computed<Total[]>(() => {
           :focus="focus"
           :table-for="tableFor"
           :now="now"
+          :device-zone="deviceZone"
         />
       </template>
     </ul>

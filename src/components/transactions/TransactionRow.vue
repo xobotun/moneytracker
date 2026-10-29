@@ -8,7 +8,7 @@ import type { MoneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
 import type { Tag, Transaction } from '@/db/types'
 import type { TransactionListOrder } from '@/db/repositories/TransactionsRepository'
-import { deviceZone, formatShortDate, formatTimeOfDay } from '@/format/date'
+import { formatShortDate, formatTimeOfDay } from '@/format/date'
 import { primeIcon } from '@/icons/sets'
 import type { RateTable } from '@/money/rates'
 import { effectiveLook, type TagLook } from '@/tags/look'
@@ -43,6 +43,8 @@ const props = defineProps<{
   focus: ReadonlySet<ShortId> | null
   tableFor: (day: string) => RateTable
   now: Date
+  /** The device's time zone, read once for the whole list. */
+  deviceZone: string
 }>()
 
 const ctx = useRowContext(() => props.viewAccountId)
@@ -59,7 +61,7 @@ const time = computed(() => formatTimeOfDay(props.transaction.transaction_at.loc
 /** The place's zone, named on hover when it is not the device's. */
 const zone = computed(() => {
   const z = props.transaction.transaction_at.zone
-  return z === deviceZone() ? undefined : z
+  return z === props.deviceZone ? undefined : z
 })
 
 const text = computed(() => rowText(props.transaction, ctx.value))

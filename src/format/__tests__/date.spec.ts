@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { formatDay, formatDayHeader, formatShortDate, formatTimeOfDay, deviceZone } from '../date'
 
 describe('formatDay', () => {
@@ -40,5 +40,30 @@ describe('formatTimeOfDay', () => {
 describe('deviceZone', () => {
   it('returns an IANA zone name', () => {
     expect(deviceZone()).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone)
+  })
+})
+
+describe('formatters', () => {
+  it('build one Intl formatter per locale and shape, then reuse it', () => {
+    const Real = Intl.DateTimeFormat
+    const built = vi.spyOn(Intl, 'DateTimeFormat').mockImplementation(function (
+      ...args: ConstructorParameters<typeof Real>
+    ) {
+      return new Real(...args)
+    } as typeof Real)
+    try {
+      const days = ['2026-10-25', '2026-10-26', '2026-10-27']
+      for (const d of days) formatDayHeader(d, '2026-10-28', 'fr-FR')
+      expect(built).toHaveBeenCalledTimes(1)
+      for (const d of days) formatShortDate(d, '2026-10-28', 'fr-FR')
+      expect(built).toHaveBeenCalledTimes(2)
+      days.forEach((d, i) => formatTimeOfDay(`${d}T0${i}:05:00+04:00`, 'fr-FR'))
+      expect(built).toHaveBeenCalledTimes(3)
+      // A day of another year shows its year: a shape of its own.
+      formatShortDate('2025-11-01', '2026-10-28', 'fr-FR')
+      expect(built).toHaveBeenCalledTimes(4)
+    } finally {
+      built.mockRestore()
+    }
   })
 })

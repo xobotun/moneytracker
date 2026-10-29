@@ -21,6 +21,7 @@ import type { MoneyAmount } from '@/db/MoneyAmount'
 import type { TransactionListOrder } from '@/db/repositories/TransactionsRepository'
 import type { Transaction } from '@/db/types'
 import type { UUID } from '@/db/uuid'
+import { deviceZone } from '@/format/date'
 import { todayLocal } from '@/money/dates'
 import { useAccountsStore } from '@/stores/accounts'
 import { useLayoutStore, type TransactionRowStyle } from '@/stores/layout'
@@ -100,6 +101,8 @@ watch(searching, (on) => {
 
 const today = ref(todayLocal())
 const now = ref(new Date())
+// Read once for every row, like today: a row names its zone when it is another.
+const zone = deviceZone()
 // With one account, the order of its bank statement: when each transaction happened (§3).
 const order = computed<TransactionListOrder>(() =>
   state.value.accountId ? 'transaction_at' : 'effective',
@@ -426,6 +429,7 @@ const isDev = import.meta.env.DEV
               :focus="focus"
               :table-for="tableFor"
               :now="now"
+              :device-zone="zone"
             />
           </div>
           <div v-if="!done" ref="sentinel" class="h-px" aria-hidden="true" />

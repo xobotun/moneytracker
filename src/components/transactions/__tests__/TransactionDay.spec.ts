@@ -13,6 +13,7 @@ import { tag } from '@/tags/__tests__/fixtures'
 import TransactionDay from '../TransactionDay.vue'
 import {
   DAY,
+  DEVICE_ZONE,
   HIDDEN,
   NOW,
   TODAY,
@@ -66,6 +67,7 @@ describe('TransactionDay', () => {
         viewAccountId: null,
         focus: null,
         tableFor: () => table,
+        deviceZone: DEVICE_ZONE,
         now: NOW,
       },
       pinia,

@@ -35,6 +35,9 @@ export const useAccountsStore = defineStore('accounts', () => {
   /** The accounts that are not archived, in order: the ones the sections, totals and reorder see. */
   const active = computed(() => accounts.value.filter((a) => a.archived_at_utc === null))
 
+  /** Every account by id, archived ones too: one map, shared by every reader. */
+  const byId = computed(() => new Map<ShortId, Account>(accounts.value.map((a) => [a.id, a])))
+
   /** The archived accounts, by name: listed apart, out of the page and group totals. */
   const archived = computed(() =>
     accounts.value
@@ -232,6 +235,7 @@ export const useAccountsStore = defineStore('accounts', () => {
     groupings,
     loaded,
     active,
+    byId,
     archived,
     sections,
     load,

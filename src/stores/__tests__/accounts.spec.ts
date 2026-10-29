@@ -65,6 +65,16 @@ describe('useAccountsStore', () => {
     expect(names()).toEqual(['Cash', 'Bank'])
   })
 
+  it('byId looks every account up, archived ones too, with one map for all readers', async () => {
+    const store = useAccountsStore()
+    const cash = await store.create(input('Cash'))
+    const bank = await store.create(input('Bank'))
+    await store.archive(bank.id)
+    expect(store.byId.get(cash.id)?.name).toBe('Cash')
+    expect(store.byId.get(bank.id)?.name).toBe('Bank')
+    expect(store.byId).toBe(store.byId)
+  })
+
   it('create() persists and appends', async () => {
     const store = useAccountsStore()
     await store.create(input('Cash'))

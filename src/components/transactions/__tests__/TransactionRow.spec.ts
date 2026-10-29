@@ -16,6 +16,7 @@ import TransactionRow from '../TransactionRow.vue'
 import TransactionRowCompact from '../TransactionRowCompact.vue'
 import {
   DAY,
+  DEVICE_ZONE,
   HIDDEN,
   NOW,
   TODAY,
@@ -56,6 +57,7 @@ describe('TransactionRow', () => {
       focus?: ReadonlySet<ShortId> | null
       table?: RateTable
       now?: Date
+      deviceZone?: string
     } = {},
   ) {
     wrapper = mountWith(
@@ -69,6 +71,7 @@ describe('TransactionRow', () => {
         focus: over.focus ?? null,
         tableFor: onDay(over.table ?? RateTable.fromApplied(ratesOn(DAY))),
         now: over.now ?? NOW,
+        deviceZone: over.deviceZone ?? DEVICE_ZONE,
       },
       pinia,
     )
@@ -240,15 +243,16 @@ describe('TransactionRow', () => {
   })
 
   it('shows the time at the place and names a zone other than the device’s', () => {
-    const zone = deviceZone() === 'Asia/Tbilisi' ? 'Asia/Almaty' : 'Asia/Tbilisi'
-    const t = txn({ transaction_at: localMoment(`${DAY}T14:30:00.000+04:00`, zone) })
-    const time = row(t).find('time')
+    // The list reads the device's zone once and hands it to every row; never this machine's.
+    const device = deviceZone() === 'Asia/Almaty' ? 'America/Lima' : 'Asia/Almaty'
+    const t = txn({ transaction_at: localMoment(`${DAY}T14:30:00.000+04:00`, 'Asia/Tbilisi') })
+    const time = row(t, { deviceZone: device }).find('time')
     expect(time.text()).toBe(formatTimeOfDay(`${DAY}T14:30:00.000+04:00`))
-    expect(time.attributes('title')).toBe(zone)
+    expect(time.attributes('title')).toBe('Asia/Tbilisi')
     wrapper!.unmount()
 
-    const here = txn({ transaction_at: localMoment(`${DAY}T14:30:00.000+04:00`, deviceZone()) })
-    expect(row(here).find('time').attributes('title')).toBeUndefined()
+    const here = txn({ transaction_at: localMoment(`${DAY}T14:30:00.000+04:00`, device) })
+    expect(row(here, { deviceZone: device }).find('time').attributes('title')).toBeUndefined()
   })
 
   it('shows the categories, journey and plain tags as chips, a merged one as the tag it went into', () => {
@@ -373,6 +377,7 @@ describe('TransactionRow', () => {
           return RateTable.fromApplied([applied(day, 'EUR', 'GEL', 65 / 23.1)])
         },
         now: NOW,
+        deviceZone: DEVICE_ZONE,
       },
       pinia,
     )
