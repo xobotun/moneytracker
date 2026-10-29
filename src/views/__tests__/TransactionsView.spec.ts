@@ -676,6 +676,45 @@ describe('TransactionsView', () => {
     expect(titles()).toEqual(['bread'])
   })
 
+  it('keeps the loading line, not an empty state, until the list after Clear filters arrives', async () => {
+    const eur = await account('Revolut EUR', 'EUR')
+    const food = await tag('Food')
+    await add(eur, 'EUR', today, 200, food, { description__user: 'bread' })
+    await mountView('?q=nowhere')
+    expect(pageText()).toContain('Nothing matches')
+
+    // Hold the next list back, as a slow database would.
+    let release!: () => void
+    const held = new Promise<void>((resolve) => (release = resolve))
+    const listPage = transactionsRepo.listPage.bind(transactionsRepo)
+    transactionsRepo.listPage = async (q) => {
+      await held
+      return listPage(q)
+    }
+    button('Clear filters').click()
+    await settle()
+    expect(query()).toEqual({})
+    expect(pageText()).not.toContain('No transactions yet')
+    expect(pageText()).not.toContain('Nothing matches')
+    const loading = [...document.querySelectorAll('[role="status"]')].find((n) =>
+      n.textContent?.includes('Loading transactions…'),
+    )
+    expect(loading).toBeDefined()
+
+    release()
+    await settle()
+    expect(titles()).toEqual(['bread'])
+    expect(pageText()).not.toContain('Loading transactions…')
+  })
+
+  it('shows a load error without claiming there are no transactions', async () => {
+    accountsRepo.list = () => Promise.reject(new Error('disk I/O error'))
+    await mountView()
+    expect(pageText()).toContain('Could not load the transactions. disk I/O error')
+    expect(pageText()).not.toContain('No transactions yet')
+    expect(pageText()).not.toContain('Loading transactions…')
+  })
+
   it('switches density and remembers it', async () => {
     const eur = await account('Revolut EUR', 'EUR')
     const food = await tag('Food')

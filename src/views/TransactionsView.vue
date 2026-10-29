@@ -372,9 +372,17 @@ const isDev = import.meta.env.DEV
           @click="leaveWith($event, { ...state, date: null })"
         />
 
-        <p v-if="!ready" class="text-gray-500 dark:text-gray-400">Loading transactions…</p>
+        <!-- Also while a new list loads after an empty one (Clear filters): the
+             old emptiness says nothing about the new list. -->
+        <p
+          v-if="!ready || (isEmpty && list.loading.value)"
+          role="status"
+          class="text-gray-500 dark:text-gray-400"
+        >
+          Loading transactions…
+        </p>
 
-        <template v-else-if="isEmpty && !list.error.value">
+        <template v-else-if="isEmpty && !list.error.value && !loadError">
           <div v-if="filtering" class="flex flex-col items-center gap-3 py-10 text-center">
             <span class="pi pi-search text-4xl text-gray-400" aria-hidden="true" />
             <p class="text-gray-600 dark:text-gray-300">Nothing matches</p>
