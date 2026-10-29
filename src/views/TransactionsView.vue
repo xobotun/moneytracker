@@ -267,16 +267,22 @@ function openIfReady() {
 // Each reload brings a new future block (loadMore never does).
 watch(future, openIfReady, { flush: 'post' })
 
+// The layout's <main> while scroll anchoring is off on it: it outlives this page.
+let unanchored: HTMLElement | null = null
 function onFilterPanel(open: boolean) {
   filterPanelOpen = open
   // Nor does the browser move it: the first pick adds the row of chips to the
   // toolbar, and scroll anchoring would scroll the list by its height.
-  const main = toolbarElement()?.closest('main')
-  if (main) main.style.overflowAnchor = open ? 'none' : ''
+  unanchored?.style.removeProperty('overflow-anchor')
+  unanchored = open ? (toolbarElement()?.closest('main') ?? null) : null
+  unanchored?.style.setProperty('overflow-anchor', 'none')
   if (open || !openPending) return
   openPending = false
   openIfReady()
 }
+// Leaving with the panel open (Back, a link) never reports it closed: the
+// other pages keep their scroll anchoring. A pending opening goes with the page.
+onBeforeUnmount(() => unanchored?.style.removeProperty('overflow-anchor'))
 
 // --- Endless scroll: older days load as the end comes near ---
 

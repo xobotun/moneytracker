@@ -450,6 +450,25 @@ describe('TransactionsView', () => {
     expect(document.activeElement).toBe(filterButton())
   })
 
+  it('gives the scroll anchoring back to <main> when the page goes with the Filter panel open', async () => {
+    const eur = await account('Revolut EUR', 'EUR')
+    const food = await tag('Food')
+    await add(eur, 'EUR', today, 200, food, { description__user: 'today' })
+    const main = scroller()
+    await mountView('', main)
+
+    button('Filter').click()
+    await settle()
+    wrapper!.findComponent(Popover).vm.$emit('show')
+    expect(main.style.overflowAnchor).toBe('none')
+
+    // Back, or a link: the panel never reports it closed, and <main> stays for the next page.
+    wrapper!.unmount()
+    wrapper = null
+    expect(main.style.overflowAnchor).toBe('')
+    expect(main.getAttribute('style') ?? '').not.toContain('overflow-anchor')
+  })
+
   it('keeps typing and other filter changes made while the first search reads the descriptions', async () => {
     const eur = await account('Revolut EUR', 'EUR')
     const food = await tag('Food')
