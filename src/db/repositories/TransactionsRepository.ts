@@ -370,19 +370,26 @@ export class TransactionsRepository {
     })
   }
 
-  /** Every live leg on `accountId`, oldest first, each in its own currency (the caller filters by currency). */
+  /**
+   * Every live leg on `accountId`, each in its own currency (the caller filters
+   * by currency), oldest first: the list's `transaction_at` order turned round
+   * (day at the place, moment, id). Day first, like the list, so each running
+   * balance steps by its own row even where a later moment sits on an earlier
+   * day (Berlin 23:00 on the 26th, below Tbilisi 01:00 on the 27th).
+   */
   async accountLegs(accountId: ShortId): Promise<AccountLeg[]> {
     return this.db
       .exec<AccountLeg & Record<string, unknown>>(
         `SELECT id, value, scale, currency FROM (
          SELECT id, -amount_value__from AS value, amount_scale__from AS scale,
-                amount_currency__from AS currency, julianday(transaction_at_local) AS jd
+                amount_currency__from AS currency,
+                substr(transaction_at_local, 1, 10) AS day, julianday(transaction_at_local) AS jd
          FROM transactions WHERE deleted_at_utc IS NULL AND account_id__from = ?
          UNION ALL
          SELECT id, amount_value__to, amount_scale__to, amount_currency__to,
-                julianday(transaction_at_local)
+                substr(transaction_at_local, 1, 10), julianday(transaction_at_local)
          FROM transactions WHERE deleted_at_utc IS NULL AND account_id__to = ?
-       ) ORDER BY jd, id`,
+       ) ORDER BY day, jd, id`,
         [accountId, accountId],
       )
       .then((rows) =>

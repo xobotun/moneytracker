@@ -55,7 +55,7 @@
   export interface TransactionListRow { transaction: Transaction; day: string; cursor: TransactionListCursor }
   export interface AccountLeg { id: UUID; value: number; scale: number; currency: string }  // signed: + into, − out of the account
   listPage(q: { filter: TransactionListFilter; order: TransactionListOrder; before?: TransactionListCursor | null; limit: number }): Promise<TransactionListRow[]>
-  accountLegs(accountId: ShortId): Promise<AccountLeg[]>          // live legs, oldest first by julianday(transaction_at_local), id
+  accountLegs(accountId: ShortId): Promise<AccountLeg[]>          // live legs, oldest first: the `transaction_at` list order reversed (day, moment, id); was moment-only until the final review
   descriptions(): Promise<{ id: UUID; description: string }[]>  // live rows with description__user
   ```
 - Order and day (spec §3): `effective` → day `substr(COALESCE(date_override_local, transaction_at_local), 1, 10)`, moment `julianday(COALESCE(date_override_local, transaction_at_local))`; `transaction_at` → day `substr(transaction_at_local, 1, 10)`, moment `julianday(transaction_at_local)`. Sort `day DESC, moment DESC, id DESC`; `before` is the keyset `(day, moment, id) < cursor`. Live rows only.

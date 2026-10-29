@@ -118,7 +118,8 @@ describe('TransactionsRepository.listPage', () => {
   })
 
   it("groups by the place's date even when moments cross", async () => {
-    // 2026-10-26T22:00Z (Tbilisi, 27th 01:00) is later than 2026-10-26T22:00Z? No: Berlin 23:00+01:00 is 22:00Z too.
+    // Tbilisi 01:00+04:00 on the 27th is 21:00Z; Berlin 23:00+01:00 on the 26th is
+    // 22:00Z, the later moment, yet it groups under the 26th, below the 27th.
     const tbilisi = await add('2026-10-27T01:00:00.000+04:00', 'Asia/Tbilisi')
     const berlin = await add('2026-10-26T23:00:00.000+01:00', 'Europe/Berlin')
     const rows = await page()

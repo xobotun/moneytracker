@@ -80,6 +80,64 @@ describe('runningBalances', () => {
     }
   })
 
+  it('follows the list’s day-first order when moments cross midnight across zones', async () => {
+    const db = await newMigratedDb()
+    try {
+      const accounts = new AccountsRepository(db)
+      const repo = new TransactionsRepository(db)
+      const account = await accounts.create({
+        name: 'Euro',
+        balance: moneyAmount(0, 2, 'EUR'),
+        tags: [],
+        colour: '#336699',
+        icon: primeIcon('wallet'),
+        grouping_id: null,
+      })
+      const category = (await new TagsRepository(db).create({ kind: 'category', name: 'Misc' })).id
+      const spend = (at: string, zone: string, cents: number) => {
+        const amount = moneyAmount(cents, 2, 'EUR')
+        return repo.create({
+          account_id__from: account.id,
+          account_id__to: null,
+          amount__from: amount,
+          amount__to: amount,
+          transaction_at: localMoment(at, zone),
+          date_override: null,
+          tags: [],
+          categories: [{ category_id: category, amount__from: amount, amount__to: amount }],
+          location_lat: null,
+          location_lon: null,
+          location_id: null,
+        })
+      }
+      // Tbilisi 01:00 on the 27th is 21:00Z, Berlin 23:00 on the 26th 22:00Z:
+      // the later moment sits on the earlier day, below the 27th in the list.
+      const tbilisi = await spend('2026-10-27T01:00:00.000+04:00', 'Asia/Tbilisi', 1000)
+      const berlin = await spend('2026-10-26T23:00:00.000+01:00', 'Europe/Berlin', 300)
+      await recalculateBalances(db)
+      const stored = (await accounts.findById(account.id))!.balance
+
+      const shown = await repo.listPage({
+        filter: { accountId: account.id },
+        order: 'transaction_at',
+        limit: 50,
+      })
+      const legs = await repo.accountLegs(account.id)
+      expect(shown.map((r) => r.transaction.id)).toEqual([tbilisi.id, berlin.id])
+
+      // Each balance minus the one below it is that row's leg; the top one is the account's.
+      const balances = runningBalances(legs, 'EUR')
+      const after = shown.map((r) => balances.get(r.transaction.id)!.value)
+      expect(after[0]! - after[1]!).toBe(-1000)
+      expect(after[1]).toBe(-300)
+      expect(balances.get(tbilisi.id)).toEqual(stored)
+      // The legs run exactly the other way round from the list.
+      expect(legs.map((l) => l.id)).toEqual(shown.map((r) => r.transaction.id).reverse())
+    } finally {
+      await db.close()
+    }
+  })
+
   it('empty legs give an empty map', () => {
     expect(runningBalances([], 'EUR').size).toBe(0)
   })
