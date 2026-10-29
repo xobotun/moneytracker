@@ -1,5 +1,12 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
+import {
+  computed,
+  onBeforeUnmount,
+  ref,
+  useTemplateRef,
+  watch,
+  type ComponentPublicInstance,
+} from 'vue'
 import Button from 'primevue/button'
 import DatePicker from 'primevue/datepicker'
 import IconField from 'primevue/iconfield'
@@ -35,6 +42,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   change: [state: ListFilterState]
   density: [style: TransactionRowStyle]
+  /** The Filter panel opened (true) or closed (false). */
+  panel: [open: boolean]
 }>()
 
 const accounts = useAccountsStore()
@@ -65,8 +74,54 @@ onBeforeUnmount(() => clearTimeout(timer))
 // --- The Filter panel ---
 
 const panel = useTemplateRef<InstanceType<typeof Popover>>('panel')
+const panelBody = useTemplateRef<HTMLElement>('panelBody')
+// PrimeVue's Button type hides $el: the button element is what takes the focus.
+const filterButton = useTemplateRef<ComponentPublicInstance>('filterButton')
 const panelOpen = ref(false)
 const count = computed(() => activeFilterCount(props.state))
+
+/**
+ * Tells the page when the panel opens and closes: the page holds the list
+ * still meanwhile, as PrimeVue closes a popover whenever its button's
+ * scroller scrolls. The panel can still close with the focus in it (the page
+ * scrolled by hand, or clamped to a shorter list), and PrimeVue hands the
+ * focus back to the Filter button on Escape only: the Filter button takes it
+ * then, so it never drops to <body>.
+ */
+// Kept from opening: by the time the panel says it hides, its template ref is
+// already cleared, while its content is still on screen, leaving.
+let panelElement: HTMLElement | null = null
+function onPanel(open: boolean) {
+  panelOpen.value = open
+  if (open) {
+    panelElement = panelBody.value
+  } else {
+    const active = document.activeElement
+    const inPanel =
+      active !== null &&
+      (panelElement?.contains(active) ||
+        // A field's own list (Select, DatePicker) is drawn outside the panel.
+        active.closest('.p-select-overlay, .p-datepicker-panel') !== null)
+    if (active === null || active === document.body || inPanel) {
+      ;(filterButton.value?.$el as HTMLElement | undefined)?.focus()
+    }
+    panelElement = null
+  }
+  emit('panel', open)
+}
+
+/**
+ * Escape closes the panel, back to the Filter button, also from a field in
+ * it: PrimeVue's Select keeps every Escape to itself, and now that a pick no
+ * longer closes the panel, Escape is the keyboard's way out. A field with its
+ * own list open closes that first.
+ */
+function onPanelKeydown(event: KeyboardEvent) {
+  if (event.key !== 'Escape') return
+  if ((event.target as Element).getAttribute('aria-expanded') === 'true') return
+  panel.value?.hide()
+  ;(filterButton.value?.$el as HTMLElement | undefined)?.focus()
+}
 
 const archivedMark = (archived: boolean) => (archived ? ' (archived)' : '')
 
@@ -184,6 +239,7 @@ function pickDensity(style: TransactionRowStyle | null) {
         />
       </IconField>
       <Button
+        ref="filterButton"
         label="Filter"
         icon="pi pi-filter"
         severity="secondary"
@@ -230,10 +286,14 @@ function pickDensity(style: TransactionRowStyle | null) {
       ref="panel"
       role="dialog"
       aria-label="Filters"
-      @show="panelOpen = true"
-      @hide="panelOpen = false"
+      @show="onPanel(true)"
+      @hide="onPanel(false)"
     >
-      <div class="flex w-72 max-w-full flex-col gap-3">
+      <div
+        ref="panelBody"
+        class="flex w-72 max-w-full flex-col gap-3"
+        @keydown.capture="onPanelKeydown"
+      >
         <div class="flex flex-col gap-1">
           <label for="transactions-filter-account" class="text-sm font-medium">Account</label>
           <Select

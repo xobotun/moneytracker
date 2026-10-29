@@ -248,12 +248,35 @@ function openAtToday() {
  * in stays put, and scrolling never moves the focus. Only reloads count:
  * loading older days (endless scroll) and rates filling in leave the
  * position alone.
+ *
+ * While the Filter panel is open the list stays where it is: PrimeVue closes
+ * the panel whenever the page scrolls, which would take the focus away from
+ * the field picked in. The panel holds the account, the tag and the date
+ * together, so picks keep it open; the list opens at its new position once
+ * the panel closes (the focus stays with the Filter button, or wherever the
+ * closing click put it). Only a new list too short for the old offset still
+ * scrolls, and closes the panel: the Filter button then keeps the focus.
  */
+let filterPanelOpen = false
+let openPending = false
 function openIfReady() {
-  if (ready.value) openAtToday()
+  if (!ready.value) return
+  if (filterPanelOpen) openPending = true
+  else openAtToday()
 }
 // Each reload brings a new future block (loadMore never does).
 watch(future, openIfReady, { flush: 'post' })
+
+function onFilterPanel(open: boolean) {
+  filterPanelOpen = open
+  // Nor does the browser move it: the first pick adds the row of chips to the
+  // toolbar, and scroll anchoring would scroll the list by its height.
+  const main = toolbarElement()?.closest('main')
+  if (main) main.style.overflowAnchor = open ? 'none' : ''
+  if (open || !openPending) return
+  openPending = false
+  openIfReady()
+}
 
 // --- Endless scroll: older days load as the end comes near ---
 
@@ -323,6 +346,7 @@ const isDev = import.meta.env.DEV
           :density="layout.transactionRows"
           @change="changeFilter"
           @density="setDensity"
+          @panel="onFilterPanel"
         />
 
         <Message v-if="loadError" severity="error" :closable="false">{{ loadError }}</Message>

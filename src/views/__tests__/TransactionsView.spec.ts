@@ -4,6 +4,7 @@ import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import { createMemoryHistory, createRouter, type Router } from 'vue-router'
 import PrimeVue from 'primevue/config'
 import Aura from '@primevue/themes/aura'
+import Popover from 'primevue/popover'
 import { newMigratedDb } from '@/sync/__tests__/helpers'
 import type { Database } from '@/db/Database'
 import { AccountsRepository } from '@/db/repositories/AccountsRepository'
@@ -372,6 +373,81 @@ describe('TransactionsView', () => {
     expect(main.scrollTop).toBe(0)
     expect(scrolls).toHaveLength(5)
     expect(document.activeElement).toBe(box)
+  })
+
+  it('holds the list still while the Filter panel is open and opens it once the panel closes', async () => {
+    // The opening scrolls only: the Select scrolls its own options into view too.
+    const openings = () => scrolls.filter((s) => s.element.matches('section[data-day]'))
+    const eur = await account('Revolut EUR', 'EUR')
+    const cash = await account('Cash EUR', 'EUR')
+    const food = await tag('Food')
+    await add(eur, 'EUR', addDays(today, 2), 100, food, { description__user: 'ahead' })
+    await add(eur, 'EUR', today, 200, food, { description__user: 'today' })
+    await add(cash, 'EUR', addDays(today, -1), 300, food, { description__user: 'cash' })
+    const main = scroller()
+    await mountView('', main)
+    expect(openings()).toHaveLength(1)
+
+    // jsdom runs no transitions (and sees no scroller for PrimeVue to watch):
+    // the Popover's show and hide events are played here.
+    button('Filter').click()
+    await settle()
+    const popover = wrapper!.findComponent(Popover)
+    popover.vm.$emit('show')
+    const accountField = document.getElementById('transactions-filter-account') as HTMLInputElement
+    accountField.focus()
+
+    // A pick reloads the list, which does not move — a scroll would close the
+    // panel under the field — and neither does the browser (no scroll anchoring
+    // when the row of chips appears).
+    await choose('transactions-filter-account', 'Revolut EUR')
+    await settle()
+    expect(query()).toEqual({ account: eur })
+    expect(titles()).toEqual(['ahead', 'today'])
+    expect(openings()).toHaveLength(1)
+    expect(document.querySelector('[role=dialog][aria-label=Filters]')).not.toBeNull()
+    expect(main.style.overflowAnchor).toBe('none')
+
+    // Closed with the focus still in it: the Filter button takes the focus,
+    // and the list opens at its new position, once.
+    // (The panel is still in the DOM here, so the button is found by its popup.)
+    const filterButton = () => document.querySelector('button[aria-haspopup=dialog]')
+    accountField.focus()
+    popover.vm.$emit('hide')
+    await settle()
+    expect(document.activeElement).toBe(filterButton())
+    expect(openings()).toHaveLength(2)
+    expect(openings()[1]?.element).toBe(document.querySelector(`section[data-day="${today}"]`))
+    expect(main.style.overflowAnchor).toBe('')
+
+    // Opened and closed with no pick: nothing to open, and focus elsewhere stays there.
+    popover.vm.$emit('show')
+    main.focus()
+    popover.vm.$emit('hide')
+    await settle()
+    expect(openings()).toHaveLength(2)
+    expect(document.activeElement).toBe(main)
+
+    // Escape in a field closes the panel (PrimeVue's Select keeps Escape to
+    // itself), back to the Filter button.
+    popover.vm.$emit('show')
+    accountField.focus()
+    accountField.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await settle()
+    expect(document.querySelector('[role=dialog][aria-label=Filters]')).toBeNull()
+    expect(document.activeElement).toBe(filterButton())
+    popover.vm.$emit('hide')
+
+    // The panel gone before it says so, the focus already on <body>: the Filter button takes it.
+    button('Filter, 1 active').click()
+    await settle()
+    popover.vm.$emit('show')
+    ;(document.getElementById('transactions-filter-account') as HTMLInputElement).focus()
+    ;(popover.vm as unknown as { hide(): void }).hide()
+    await settle()
+    expect(document.activeElement).toBe(document.body)
+    popover.vm.$emit('hide')
+    expect(document.activeElement).toBe(filterButton())
   })
 
   it('keeps typing and other filter changes made while the first search reads the descriptions', async () => {

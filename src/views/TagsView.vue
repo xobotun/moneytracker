@@ -76,7 +76,8 @@ const route = useRoute()
 const router = useRouter()
 const loadError = ref<string | null>(null)
 const actionError = ref<string | null>(null)
-// The tabs and the filter row, pinned: the scroller's padding keeps a focused row below them.
+// The tabs and the filter row, pinned: their height, as the scroll margin of
+// everything below them (`--pinned-height`, main.css), keeps a focused row in view.
 const pinned = useTemplateRef<HTMLElement>('pinned')
 usePinnedHeader(() => pinned.value)
 
