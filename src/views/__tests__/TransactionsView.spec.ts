@@ -205,6 +205,14 @@ describe('TransactionsView', () => {
     [...document.querySelectorAll('[data-title]')].map((n) => n.textContent?.trim())
   const query = () => router.currentRoute.value.query
 
+  /** The layout's scroller, which the page finds as its closest <main>. */
+  function scroller(): HTMLElement {
+    const main = document.createElement('main')
+    main.tabIndex = -1
+    document.body.append(main)
+    return main
+  }
+
   it("opens with today's day at the top and future days above", async () => {
     const eur = await account('Revolut EUR', 'EUR')
     const food = await tag('Food')
@@ -301,7 +309,7 @@ describe('TransactionsView', () => {
     await settle()
   }
 
-  it('opens at today again only for a new start day, never for the search, account or tag', async () => {
+  it('opens again after every change of the filters: at today, or at the top without later days', async () => {
     const eur = await account('Revolut EUR', 'EUR')
     const cash = await account('Cash EUR', 'EUR')
     const food = await tag('Food')
@@ -310,36 +318,60 @@ describe('TransactionsView', () => {
     await add(eur, 'EUR', today, 200, food, { description__user: 'shop today' })
     await add(cash, 'EUR', addDays(today, -1), 300, fun, { description__user: 'cinema' })
     await add(eur, 'EUR', addDays(today, -3), 400, food, { description__user: 'shop before' })
-
-    await mountView()
+    const main = scroller()
+    await mountView('', main)
     expect(scrolls).toHaveLength(1)
+    const atToday = () => ({
+      element: document.querySelector(`section[data-day="${today}"]`),
+      options: { block: 'start', behavior: 'instant' },
+    })
 
-    // Each of these reloads a list that still has days after today: the
-    // filter bar (and the box being typed in) must stay where it is.
+    // The search: one opening scroll for the list it ends with, and the box
+    // being typed in keeps the focus (the toolbar it sits in is pinned).
+    const box = document.querySelector<HTMLInputElement>('input[type=search]')!
+    box.focus()
+    main.scrollTop = 700
     await search('shop')
     expect(titles()).toEqual(['shop ahead', 'shop today', 'shop before'])
+    expect(scrolls).toHaveLength(2)
+    expect(scrolls[1]).toEqual(atToday())
+    expect(document.activeElement).toBe(box)
+
+    // The tag, then the account: one each.
     await router.replace({ query: { ...query(), tag: food } })
     await settle()
+    expect(scrolls).toHaveLength(3)
     await router.replace({ query: { ...query(), account: eur } })
     await settle()
     expect(titles()).toEqual(['shop ahead', 'shop today', 'shop before'])
-    expect(scrolls).toHaveLength(1)
+    expect(scrolls).toHaveLength(4)
+    expect(scrolls[3]).toEqual(atToday())
+    expect(scrolls.some((s) => JSON.stringify(s.options).includes('smooth'))).toBe(false)
 
-    // A jump to a date: no days after it, nothing to skip.
+    // A jump to a date: no days after it, the list starts at the top of the page.
+    main.scrollTop = 700
     await router.replace({ query: { ...query(), date: addDays(today, -1) } })
     await settle()
     expect(shownDays()).toEqual([addDays(today, -3)])
-    expect(scrolls).toHaveLength(1)
+    expect(main.scrollTop).toBe(0)
+    expect(scrolls).toHaveLength(4)
 
     // Back to today: the list opens at today again.
     button('Back to today').click()
     await settle()
     expect(shownDays()).toEqual([addDays(today, 2), today, addDays(today, -3)])
-    expect(scrolls).toHaveLength(2)
-    expect(scrolls[1]).toEqual({
-      element: document.querySelector(`section[data-day="${today}"]`),
-      options: { block: 'start', behavior: 'instant' },
-    })
+    expect(scrolls).toHaveLength(5)
+    expect(scrolls[4]).toEqual(atToday())
+
+    // Only older matches, read from further down: the newest one starts the
+    // list at the top, not hidden above the view under the toolbar.
+    box.focus()
+    main.scrollTop = 700
+    await search('before')
+    expect(titles()).toEqual(['shop before'])
+    expect(main.scrollTop).toBe(0)
+    expect(scrolls).toHaveLength(5)
+    expect(document.activeElement).toBe(box)
   })
 
   it('keeps typing and other filter changes made while the first search reads the descriptions', async () => {
@@ -433,14 +465,6 @@ describe('TransactionsView', () => {
     await settle()
     expect(query()).toEqual({})
   })
-
-  /** The layout's scroller, which the page finds as its closest <main>. */
-  function scroller(): HTMLElement {
-    const main = document.createElement('main')
-    main.tabIndex = -1
-    document.body.append(main)
-    return main
-  }
 
   it('opens at the top of the page when no days lie above, whatever the last list was scrolled to', async () => {
     const eur = await account('Revolut EUR', 'EUR')
@@ -613,10 +637,15 @@ describe('TransactionsView', () => {
     expect(titles()).toHaveLength(50)
     expect(observers.map((o) => o.options?.root)).toEqual([main])
 
+    // Older days come in where the reader is: loading more never moves the list.
+    const opened = scrolls.length
+    main.scrollTop = 300
     for (const o of observers) o.fire()
     await settle()
     expect(titles()).toHaveLength(60)
     expect(titles().slice(-1)[0]).toBe('row 59')
+    expect(main.scrollTop).toBe(300)
+    expect(scrolls).toHaveLength(opened)
   })
 
   it('converts a row dated after today at today’s rates and never resolves a future day', async () => {

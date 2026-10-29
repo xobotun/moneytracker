@@ -157,7 +157,7 @@ Page sizes and how far ahead to load; whether to virtualise long lists (target: 
 Built per the [plan](2026-10-28-transactions-list-plan.md) on branch `transactions-list`, then checked in the browser with demo data at 390 × 844 and 1280 × 800, light and dark. Differences from the design, and the calls made on the way:
 
 - **Only the content scrolls** (Pavel, during the build): the app shell is exactly the screen's height (`h-dvh`) and the layout's `<main>` is the page's scroller, on every page, so the navigation never scrolls away. The Transactions toolbar (search, Filter, density, chips) and the Tags page's tabs and filter row are pinned; the Accounts header still scrolls. `<main>` takes the focus when the app opens and on each new page, so Page Down and Space scroll the content. (The list was first built on a scrolling document; this replaced it.)
-- **Opening position**: the list opens at today on its first render and for each new start day (a jump, Back to today), never after a reload for the search, the account or the tag. Without days above today (a jump has none) it opens at the top of the page.
+- **Opening position**: every new list opens like the page — on the first render and after each reload for the search, the account, the tag or a new start day (a jump, Back to today): today's header right under the pinned toolbar, at once, or the top of the page when no days lie above (a jump has none). Loading older days and rates filling in never move it; the focus stays where it is (the search box while typing). Task 9 had first kept the offset on filter reloads, so as not to scroll the then unpinned filter bar away; with the toolbar pinned that only hid the newest matches above the view (searching "CAFÉ" from the opening position showed the fourth match first), and the controller reversed it after the browser check.
 - **Pages**: 50 rows, each page read on to the end of its last day, so a day header always adds up the whole day. No virtualisation; 300 rows scroll smoothly on a PC, a mid-range phone is not measured yet.
 - **Rates for later days**: a row dated after today converts at today's rates, and no applied rate is resolved for a day after today — applied rates sync, and a future one would be a guess carried to the other device.
 - **≈ titles** say "at the rate of 26 Oct" (and "newest before …" for a fallback) without the provider: providers have no display names yet.
@@ -170,6 +170,7 @@ Built per the [plan](2026-10-28-transactions-list-plan.md) on branch `transactio
 
 Fixed after the browser check:
 
+- After a change of the search, the account or the tag the list kept its scroll offset, hiding newer matches above the view: it now opens again after every reload (see Opening position).
 - A jump to a date made from further down the list kept the old scroll offset, so the day jumped to sat above the view. Opening without days above now scrolls to the top.
 - Removing a filter chip, Back to today and Clear filters took the focus away with the button: keyboard scrolling stopped and Tab started over at the navigation. `<main>` takes the focus instead (`focusScrollerOf`).
 - Shift+Tab left focused rows under a pinned header. A pinned header (`data-pinned`, `usePinnedHeader`) puts its height in `<main>`'s `--pinned-height`, which `main.css` gives everything below the header as its scroll margin. Not `<main>`'s scroll padding: that also counts the header's own controls as covered, so focusing the search box scrolled the list and closed the Filter panel.
@@ -177,7 +178,6 @@ Fixed after the browser check:
 
 Limits found, left open:
 
-- After a filter or search change the list keeps its scroll offset, so newer matches can sit above the view, under the pinned toolbar (searching "CAFÉ" from the opening position showed the fourth match first). Re-opening on such reloads was ruled out to keep the filter bar in view; the toolbar is pinned now, so that reason is gone.
 - A split with two parts in the filtered category: the chip shows the first part's amount (€12.00), while the day header adds both (€20.00).
 - Compact rows ignore the filtered category ("Mixed basket · Demo Utilities +2" under a Food filter).
 - At phone width a chip's "+2" or part amount can wrap onto a line of its own.

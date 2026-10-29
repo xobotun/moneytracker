@@ -441,7 +441,6 @@ Items called out in [REQUIREMENTS.md](REQUIREMENTS.md) but not yet in the schema
 - Transactions
     - List with filters: built read-only (see Done, Transactions list). Not built: a date range filter (Jump to a date only); tap a row to edit (with the form)
     - Follow-ups from the list's build (design §14, "Limits found"):
-        - After a filter or search change the list keeps its scroll offset, so newer matches can sit above the view under the pinned toolbar: open at today (or the top) after every reload, now that the toolbar is pinned? (Pavel)
         - A split with two parts in the filtered category: the chip shows one part's amount, the day header both; compact rows ignore the filtered category
         - Phone width: a chip's "+2" or part amount wraps onto its own line; the pinned toolbar with chips takes a quarter of the screen; 12-hour times take two lines
         - Search folds case, not accents ("cafe" does not find "Café")

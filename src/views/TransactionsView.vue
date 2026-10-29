@@ -204,7 +204,7 @@ onMounted(async () => {
   }
   ready.value = true
   await nextTick()
-  openIfDue()
+  openIfReady()
 })
 
 // --- Opening at today ---
@@ -241,25 +241,19 @@ function openAtToday() {
 }
 
 /**
- * The list opens at today on its first render, and again once the list for a
- * new start day (a jump, Back to today) is shown — never after a reload for
- * the search, the account or the tag: that would scroll the filter bar, and
- * the box being typed in, out of view.
+ * Every new list opens like the page: on the first render and after each
+ * reload — the search, the account, the tag, a new start day (a jump, Back to
+ * today). The old offset belongs to the old list: kept, it would hide the
+ * newest matches above the view. The toolbar is pinned, so the box being typed
+ * in stays put, and scrolling never moves the focus. Only reloads count:
+ * loading older days (endless scroll) and rates filling in leave the
+ * position alone.
  */
-let openDue = true
-watch(
-  () => state.value.date,
-  () => {
-    openDue = true
-  },
-)
-function openIfDue() {
-  if (!ready.value || !openDue) return
-  openDue = false
-  openAtToday()
+function openIfReady() {
+  if (ready.value) openAtToday()
 }
 // Each reload brings a new future block (loadMore never does).
-watch(future, openIfDue, { flush: 'post' })
+watch(future, openIfReady, { flush: 'post' })
 
 // --- Endless scroll: older days load as the end comes near ---
 
