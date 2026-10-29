@@ -176,6 +176,14 @@ Fixed after the browser check:
 - Shift+Tab left focused rows under a pinned header. A pinned header (`data-pinned`, `usePinnedHeader`) puts its height in `<main>`'s `--pinned-height`, which `main.css` gives everything below the header as its scroll margin. Not `<main>`'s scroll padding: that also counts the header's own controls as covered, so focusing the search box scrolled the list and closed the Filter panel.
 - An eight-digit balance (−₸12,602,426.60) spilled out of its fixed-width column.
 
+Fixed after the final review:
+
+- The running balance followed the moment alone, while the one-account list sorts by the day first: where a later moment sits on an earlier day (Berlin 23:00 on the 26th, below Tbilisi 01:00 on the 27th) the top row's balance left out the row below it and disagreed with the Accounts page. `accountLegs` now sorts by (day, moment, id), the list's order turned round.
+- Rates filling in redrew every row and day header: one counter stood for every day's table. `useDayRates` keeps the tables in a `shallowReactive` map, which Vue tracks per day, so only that day's rows and header redraw. It stops with the page: the waiting days are dropped and late results ignored, so a deep scroll no longer keeps downloading and writing rates, holding the database lock, after leaving.
+- The rows share one account map (`useAccountsStore().byId`), the list reads the device's zone once, and each date and time formatter is built once per locale.
+- After Clear filters, or removing the last chip or the search text, "No transactions yet" flashed until the new list arrived. The loading line stays instead (a `role="status"` line, like the paging one), and a load error is not followed by an empty state.
+- Each page after the first seeks to the cursor in the list index (a day bound beside the keyset's row value) instead of scanning from the newest row.
+
 Limits found, left open:
 
 - A split with two parts in the filtered category: the chip shows the first part's amount (€12.00), while the day header adds both (€20.00).
