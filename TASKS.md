@@ -447,6 +447,8 @@ Items called out in [REQUIREMENTS.md](REQUIREMENTS.md) but not yet in the schema
         - Measure scrolling on a mid-range phone (three years of transactions) before deciding on virtualisation
         - Rates: a pair that failed or wrote nothing is not retried until the page is opened again; the ≈ title names no provider (no display names yet)
         - Demo data: accounts end far below zero; runs fall back silently after 100 placement attempts
+        - While a search matches nothing, the "Nothing matches" block swaps for the loading line on each typing pause; show the loading line only after Clear filters
+        - A failed read of the descriptions (first search of a visit) leaves its error set for the visit, so the empty states stay hidden afterwards; clear it on the next successful load
     - Create — expense, income, transfer
     - Dual-currency input (account currency + purchase currency): the second amount is pre-filled from the applied rate of the transaction's date (see Exchange rates), and the user types over it with the real amount
     - A saved transaction's amounts are final (decided 2026-10-28): the user saw and approved them, so reopening it treats both as typed and never re-fills either from a newer or better rate. Only converted totals in reports follow rate improvements
