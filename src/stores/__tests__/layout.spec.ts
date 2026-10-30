@@ -185,6 +185,34 @@ describe('useLayoutStore', () => {
     })
   })
 
+  describe('transactionsLaterOpen', () => {
+    it('keeps the Later rows open or closed on this device', async () => {
+      const store = useLayoutStore()
+      expect(store.transactionsLaterOpen).toBe(false)
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      mockStore.set('layout.transactionsLaterOpen', 'yes')
+      await store.hydrate()
+      expect(store.transactionsLaterOpen).toBe(false)
+      expect(warn).toHaveBeenCalledOnce()
+      warn.mockRestore()
+      mockStore.set('layout.transactionsLaterOpen', true)
+      await store.hydrate()
+      expect(store.transactionsLaterOpen).toBe(true)
+
+      await store.setTransactionsLaterOpen(false)
+      expect(store.transactionsLaterOpen).toBe(false)
+      expect(mockStore.get('layout.transactionsLaterOpen')).toBe(false)
+      await store.setTransactionsLaterOpen(true)
+      expect(store.transactionsLaterOpen).toBe(true)
+      expect(mockStore.get('layout.transactionsLaterOpen')).toBe(true)
+
+      // A failed save puts the old value back and says so.
+      writeMode.value = 'fail'
+      await expect(store.setTransactionsLaterOpen(false)).rejects.toThrow('disk full')
+      expect(store.transactionsLaterOpen).toBe(true)
+    })
+  })
+
   describe('setCollapseMode', () => {
     it('persists and updates collapseMode', async () => {
       const store = useLayoutStore()
@@ -203,6 +231,7 @@ describe('useLayoutStore', () => {
       ['layout.locationsView', 'globe', 'locationsView', 'list'],
       ['layout.isDark', 'yes', 'isDark', false],
       ['layout.hideAmounts', 1, 'hideAmounts', false],
+      ['layout.transactionsLaterOpen', 'open', 'transactionsLaterOpen', false],
       ['layout.themePreset', 'RemovedTheme', 'themePreset', 'Aura'],
     ] as const)('%s = %j', async (storageKey, stored, field, expected) => {
       mockStore.set(storageKey, stored)

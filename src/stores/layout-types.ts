@@ -35,6 +35,8 @@ export const LayoutKeys = {
   transactionRows: settingsKey<TransactionRowStyle>('layout.transactionRows'),
   /** Amounts show as a placeholder until tapped, for using the app where others can see. */
   hideAmounts: settingsKey<boolean>('layout.hideAmounts'),
+  /** The Transactions list shows its rows dated after today, or keeps them folded in the Later bar. */
+  transactionsLaterOpen: settingsKey<boolean>('layout.transactionsLaterOpen'),
 }
 
 // --- Theme presets map (used by bootstrap + settings UI) ---

@@ -16,10 +16,16 @@ import Message from 'primevue/message'
 import { TIME_VAR, timeColumnWidth } from '@/components/transactions/columns'
 import TransactionDay from '@/components/transactions/TransactionDay.vue'
 import TransactionFilterBar from '@/components/transactions/TransactionFilterBar.vue'
+import TransactionLaterBar, {
+  LATER_DAYS_ID,
+} from '@/components/transactions/TransactionLaterBar.vue'
 import { focusScrollerOf } from '@/components/focusScroller'
 import { getTransactionsRepository } from '@/db/init'
 import type { MoneyAmount } from '@/db/MoneyAmount'
-import type { TransactionListOrder } from '@/db/repositories/TransactionsRepository'
+import type {
+  TransactionListOrder,
+  TransactionListRow,
+} from '@/db/repositories/TransactionsRepository'
 import type { Transaction } from '@/db/types'
 import type { UUID } from '@/db/uuid'
 import { deviceZone } from '@/format/date'
@@ -39,11 +45,13 @@ import {
 import { happenedOn, liveTag } from '@/transactions/rowModel'
 import { useDayRates } from './useDayRates'
 import { usePinnedHeader } from './usePinnedHeader'
+import { anchorOffset, restoreAnchor } from './scrollAnchor'
 import { useToday } from './useToday'
 import { useTransactionList, type TransactionListParams } from './useTransactionList'
 
 // The Transactions list (docs/plans/2026-10-28-transactions-list-design.md):
-// read-only, newest first, opening at today with later days above.
+// read-only, newest first, opening at today; the days after it fold into the
+// Later bar above it.
 
 const route = useRoute()
 const router = useRouter()
@@ -124,18 +132,38 @@ interface Day {
   rows: { transaction: Transaction; balance: MoneyAmount | null }[]
 }
 
-/** The future block and the older days, in order, grouped by day. */
-const days = computed<Day[]>(() => {
+/** `rows`, in order, grouped by day, each with its running balance (one account only). */
+function byDay(rows: readonly TransactionListRow[], sums: ReadonlyMap<UUID, MoneyAmount>): Day[] {
   const result: Day[] = []
-  const sums = balances.value
-  for (const row of [...future.value, ...past.value]) {
+  for (const row of rows) {
     const item = { transaction: row.transaction, balance: sums.get(row.transaction.id) ?? null }
     const last = result[result.length - 1]
     if (last?.day === row.day) last.rows.push(item)
     else result.push({ day: row.day, rows: [item] })
   }
   return result
+}
+/** The days after today, newest first: behind the Later bar. */
+const laterDays = computed(() => byDay(future.value, balances.value))
+/** The first and the last of them, for the bar; null when there are none (and no bar). */
+const laterSpan = computed(() => {
+  const days = laterDays.value
+  const [last, first] = [days[0], days[days.length - 1]]
+  return last && first ? { first: first.day, last: last.day } : null
 })
+/** Today (or the day jumped to) and the older days. */
+const pastDays = computed(() => byDay(past.value, balances.value))
+/** What every day of the list is shown with, folded or not. */
+const dayProps = computed(() => ({
+  today: today.value,
+  mode: layout.transactionRows,
+  order: order.value,
+  viewAccountId: state.value.accountId,
+  focus: focus.value,
+  tableFor,
+  now: now.value,
+  deviceZone: zone,
+}))
 const isEmpty = computed(() => future.value.length === 0 && past.value.length === 0)
 
 // --- Rates: each shown day's, resolved in the background (§8) ---
@@ -220,14 +248,15 @@ const pinned = useTemplateRef<HTMLElement>('pinned')
 usePinnedHeader(() => pinned.value)
 
 /**
- * Puts the first day from today back right under the pinned toolbar, with the
- * later days above it, at once — no animation. scrollIntoView moves whichever
- * element scrolls (the layout's <main>); the day's scroll margin, the
- * toolbar's height as it is now (it wraps on a narrow screen and grows with
- * the chips), keeps the toolbar from covering it. Without later days (a jump
- * to a date has none) there is nothing above to skip: the page opens at its
- * top, toolbar and first day in view — the scroller may still hold the last
- * list's offset, which would hide that day.
+ * With the Later rows unfolded, puts the first day from today back right under
+ * the pinned toolbar, with the later days above it, at once — no animation.
+ * scrollIntoView moves whichever element scrolls (the layout's <main>); the
+ * day's scroll margin, the toolbar's height as it is now (it wraps on a narrow
+ * screen and grows with the chips), keeps the toolbar from covering it.
+ * Otherwise nothing lies above to skip — folded, the later days are one row
+ * (the Later bar), and a jump to a date has none — so the page opens at its
+ * top: toolbar, the bar and the first day in view (call 5). The scroller may
+ * still hold the last list's offset, which would hide them.
  */
 function openAtToday() {
   const first = past.value[0]?.day
@@ -235,7 +264,7 @@ function openAtToday() {
     first === undefined
       ? null
       : daysList.value?.querySelector<HTMLElement>(`section[data-day="${first}"]`)
-  if (future.value.length > 0 && section) {
+  if (layout.transactionsLaterOpen && future.value.length > 0 && section) {
     section.style.scrollMarginTop = `${pinned.value?.offsetHeight ?? 0}px`
     section.scrollIntoView({ block: 'start', behavior: 'instant' })
   } else {
@@ -346,6 +375,39 @@ async function setHideAmounts(on: boolean) {
   }
 }
 
+// --- The Later bar: the rows after today, folded or not (per device, see the layout store) ---
+
+/**
+ * Folds or unfolds the rows after today with the bar held where it is on
+ * screen: unfolded rows appear under it, folding brings today back under it.
+ * The list never jumps (to today or anywhere), and the bar stays the same
+ * element, so it keeps the focus. The choice shows at once (optimistic); a
+ * save that fails puts it back, the bar again held in place, and says so.
+ */
+async function toggleLater(event: MouseEvent) {
+  const bar = event.currentTarget
+  if (!(bar instanceof Element)) return
+  const main = bar.closest('main')
+  const offset = main ? anchorOffset(main, bar) : 0
+  const holdBar = async () => {
+    await nextTick()
+    if (main) restoreAnchor(main, bar, offset)
+  }
+  const open = !layout.transactionsLaterOpen
+  actionError.value = null
+  // A failure comes back as a value: the rows change, and the bar is held, before the save settles.
+  const failed = layout.setTransactionsLaterOpen(open).then(
+    () => null,
+    (e: unknown) => e as Error,
+  )
+  await holdBar()
+  const error = await failed
+  if (!error) return
+  actionError.value = `Could not keep the Later rows ${open ? 'open' : 'folded'} on this device. ${error.message}`
+  // The rows as they were and the message above the list: the bar where it was again.
+  await holdBar()
+}
+
 const isDev = import.meta.env.DEV
 </script>
 
@@ -418,19 +480,36 @@ const isDev = import.meta.env.DEV
 
         <template v-else-if="!isEmpty">
           <div ref="daysList" class="flex flex-col gap-4">
+            <template v-if="laterSpan">
+              <TransactionLaterBar
+                :count="future.length"
+                :first-day="laterSpan.first"
+                :last-day="laterSpan.last"
+                :today="today"
+                :open="layout.transactionsLaterOpen"
+                @toggle="toggleLater"
+              />
+              <div
+                v-if="layout.transactionsLaterOpen"
+                :id="LATER_DAYS_ID"
+                class="flex flex-col gap-4"
+              >
+                <TransactionDay
+                  v-for="d in laterDays"
+                  :key="d.day"
+                  v-bind="dayProps"
+                  :day="d.day"
+                  :rows="d.rows"
+                  :end="dayEnds.get(d.day) ?? null"
+                />
+              </div>
+            </template>
             <TransactionDay
-              v-for="d in days"
+              v-for="d in pastDays"
               :key="d.day"
+              v-bind="dayProps"
               :day="d.day"
-              :today="today"
               :rows="d.rows"
-              :mode="layout.transactionRows"
-              :order="order"
-              :view-account-id="state.accountId"
-              :focus="focus"
-              :table-for="tableFor"
-              :now="now"
-              :device-zone="zone"
               :end="dayEnds.get(d.day) ?? null"
             />
           </div>

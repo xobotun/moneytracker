@@ -89,6 +89,8 @@ export const useLayoutStore = defineStore('layout', () => {
   const transactionRows = ref<TransactionRowStyle>('full')
   /** Read-only amounts show a placeholder until tapped (MoneyText). */
   const hideAmounts = ref(false)
+  /** The Transactions list's rows after today are unfolded under the Later bar. */
+  const transactionsLaterOpen = ref(false)
   const isTemporarilyToggled = ref(false)
 
   const navItems = ref([
@@ -110,6 +112,7 @@ export const useLayoutStore = defineStore('layout', () => {
       hydrateRef(LayoutKeys.locationsView, locationsView, isLocationsView),
       hydrateRef(LayoutKeys.transactionRows, transactionRows, isTransactionRowStyle),
       hydrateRef(LayoutKeys.hideAmounts, hideAmounts, isBoolean),
+      hydrateRef(LayoutKeys.transactionsLaterOpen, transactionsLaterOpen, isBoolean),
     ])
   }
 
@@ -145,6 +148,10 @@ export const useLayoutStore = defineStore('layout', () => {
     await persistOptimistic(LayoutKeys.hideAmounts, hideAmounts, value)
   }
 
+  async function setTransactionsLaterOpen(open: boolean): Promise<void> {
+    await persistOptimistic(LayoutKeys.transactionsLaterOpen, transactionsLaterOpen, open)
+  }
+
   function effectivePosition(windowWidth: number): Exclude<NavPosition, 'auto'> {
     if (navPosition.value !== 'auto') {
       return navPosition.value
@@ -170,6 +177,7 @@ export const useLayoutStore = defineStore('layout', () => {
     locationsView,
     transactionRows,
     hideAmounts,
+    transactionsLaterOpen,
     isTemporarilyToggled,
     navItems,
     hydrate,
@@ -181,6 +189,7 @@ export const useLayoutStore = defineStore('layout', () => {
     setLocationsView,
     setTransactionRows,
     setHideAmounts,
+    setTransactionsLaterOpen,
     effectivePosition,
     pageInBar,
     isVertical,

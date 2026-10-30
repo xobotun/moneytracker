@@ -24,6 +24,7 @@ import type { ShortId } from '@/db/shortId'
 import { newId } from '@/db/uuid'
 import { primeIcon } from '@/icons/sets'
 import { formatMoney } from '@/format/currency'
+import { formatShortDate } from '@/format/date'
 import { addDays, todayLocal } from '@/money/dates'
 import { RateService } from '@/money/rateService'
 import { PAGE_BAR } from '@/components/pageBar'
@@ -232,6 +233,8 @@ describe('TransactionsView', () => {
       .mockImplementation(function (this: HTMLElement) {
         return this.hasAttribute('data-pinned') ? 101 : 0
       })
+    // The Later rows left unfolded on this device (they start folded: see the Later bar tests).
+    useLayoutStore(pinia).transactionsLaterOpen = true
 
     await mountView()
     height.mockRestore()
@@ -325,6 +328,7 @@ describe('TransactionsView', () => {
     const food = await tag('Food')
     await add(eur, 'EUR', addDays(today, -3), 300, food)
     await add(eur, 'EUR', addDays(today, 1), 100, food)
+    useLayoutStore(pinia).transactionsLaterOpen = true
 
     await mountView()
 
@@ -332,6 +336,179 @@ describe('TransactionsView', () => {
     expect(scrolls[scrolls.length - 1]?.element).toBe(
       document.querySelector(`section[data-day="${addDays(today, -3)}"]`),
     )
+  })
+
+  /** The Later bar: the one button that unfolds the rows after today. */
+  const laterBar = () =>
+    document.querySelector<HTMLButtonElement>('button[aria-controls="transactions-later"]')
+  const barText = () => laterBar()?.textContent?.replace(/\s+/g, ' ').trim()
+  /** The opening scrolls: a day brought to the top (the Selects scroll their options too). */
+  const openingScrolls = () => scrolls.filter((s) => s.element.matches('section[data-day]'))
+  const daySection = (day: string) => document.querySelector(`section[data-day="${day}"]`)
+
+  /**
+   * jsdom has no layout: plays the bar's box. It lies `shift` px further down the
+   * page while the Later rows are unfolded (as the browser's own scroll
+   * anchoring can make it), and moves up the screen as `main` scrolls down.
+   */
+  function placeBar(bar: HTMLElement, main: HTMLElement, top: number, shift: number) {
+    main.getBoundingClientRect = () => ({ top: 0 }) as DOMRect
+    bar.getBoundingClientRect = () =>
+      ({
+        top: top + (document.getElementById('transactions-later') ? shift : 0) - main.scrollTop,
+      }) as DOMRect
+  }
+
+  it('folds the rows after today into a Later bar and opens at the top', async () => {
+    const eur = await account('Revolut EUR', 'EUR')
+    const food = await tag('Food')
+    await add(eur, 'EUR', addDays(today, -1), 300, food, { description__user: 'yesterday' })
+    await add(eur, 'EUR', today, 200, food, { description__user: 'today' })
+    await add(eur, 'EUR', addDays(today, 2), 100, food, { description__user: 'ahead' })
+    // The scroller may still hold another page's offset.
+    const main = scroller()
+    main.scrollTop = 500
+
+    await mountView('', main)
+
+    expect(shownDays()).toEqual([today, addDays(today, -1)])
+    expect(titles()).toEqual(['today', 'yesterday'])
+    const bar = laterBar()!
+    expect(barText()).toContain('Later · 1 entry')
+    expect(barText()).not.toContain('entries')
+    // One day: that day, not a range.
+    expect(barText()).toContain(formatShortDate(addDays(today, 2), today))
+    expect(barText()).not.toContain('–')
+    expect(bar.getAttribute('aria-expanded')).toBe('false')
+    expect(document.getElementById('transactions-later')).toBeNull()
+    // Above the first day, with the bar and today right under the pinned area.
+    expect(bar.compareDocumentPosition(daySection(today)!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(main.scrollTop).toBe(0)
+    expect(openingScrolls()).toEqual([])
+  })
+
+  it('unfolds and folds the Later rows in place, keeping the focus', async () => {
+    const eur = await account('Revolut EUR', 'EUR')
+    const food = await tag('Food')
+    await add(eur, 'EUR', addDays(today, -1), 300, food)
+    await add(eur, 'EUR', today, 200, food)
+    await add(eur, 'EUR', addDays(today, 2), 100, food)
+    await add(eur, 'EUR', addDays(today, 5), 100, food)
+    const main = scroller()
+    await mountView('', main)
+    const bar = laterBar()!
+    // The days the bar holds, first to last.
+    expect(barText()).toContain('Later · 2 entries')
+    expect(barText()).toContain(
+      `${formatShortDate(addDays(today, 2), today)} – ${formatShortDate(addDays(today, 5), today)}`,
+    )
+    expect(barText()).not.toContain('after today')
+    main.scrollTop = 30
+    placeBar(bar, main, 150, 280)
+    expect(bar.getBoundingClientRect().top).toBe(120)
+
+    // jsdom's click() does not focus the button, as a real click would.
+    bar.focus()
+    bar.click()
+    await settle()
+    expect(shownDays()).toEqual([addDays(today, 5), addDays(today, 2), today, addDays(today, -1)])
+    const later = document.getElementById('transactions-later')!
+    expect(later.contains(daySection(addDays(today, 2)))).toBe(true)
+    expect(later.contains(daySection(today))).toBe(false)
+    expect(laterBar()).toBe(bar)
+    expect(bar.getAttribute('aria-expanded')).toBe('true')
+    expect(barText()).toContain('Later · 2 entries after today')
+    expect(barText()).toContain('Fold')
+    expect(await settingsRepo.get(LayoutKeys.transactionsLaterOpen)).toBe(true)
+    expect(document.activeElement).toBe(bar)
+    // The bar stays where it was on screen, the rows unfolded under it; no jump to today.
+    expect(bar.getBoundingClientRect().top).toBe(120)
+    expect(openingScrolls()).toEqual([])
+
+    bar.click()
+    await settle()
+    expect(shownDays()).toEqual([today, addDays(today, -1)])
+    expect(document.getElementById('transactions-later')).toBeNull()
+    expect(laterBar()).toBe(bar)
+    expect(bar.getAttribute('aria-expanded')).toBe('false')
+    expect(barText()).not.toContain('Fold')
+    expect(await settingsRepo.get(LayoutKeys.transactionsLaterOpen)).toBe(false)
+    expect(document.activeElement).toBe(bar)
+    expect(bar.getBoundingClientRect().top).toBe(120)
+    expect(main.scrollTop).toBe(30)
+    expect(openingScrolls()).toEqual([])
+  })
+
+  it('opens at today with the Later rows above when they were left open', async () => {
+    const eur = await account('Revolut EUR', 'EUR')
+    const food = await tag('Food')
+    await add(eur, 'EUR', addDays(today, -1), 300, food)
+    await add(eur, 'EUR', today, 200, food)
+    await add(eur, 'EUR', addDays(today, 2), 100, food)
+    await settingsRepo.set(LayoutKeys.transactionsLaterOpen, true)
+    await useLayoutStore(pinia).hydrate()
+
+    await mountView('', scroller())
+
+    expect(shownDays()).toEqual([addDays(today, 2), today, addDays(today, -1)])
+    expect(laterBar()!.getAttribute('aria-expanded')).toBe('true')
+    expect(
+      document.getElementById('transactions-later')!.contains(daySection(addDays(today, 2))),
+    ).toBe(true)
+    expect(openingScrolls()).toEqual([
+      { element: daySection(today), options: { block: 'start', behavior: 'instant' } },
+    ])
+  })
+
+  it('shows no Later bar without rows after today or after a jump', async () => {
+    const eur = await account('Revolut EUR', 'EUR')
+    const food = await tag('Food')
+    await add(eur, 'EUR', today, 200, food)
+    await mountView()
+    expect(shownDays()).toEqual([today])
+    expect(laterBar()).toBeNull()
+
+    // A jump to a date has no days after it.
+    await add(eur, 'EUR', addDays(today, 2), 100, food)
+    await router.replace({ query: { date: today } })
+    await settle()
+    expect(shownDays()).toEqual([today])
+    expect(laterBar()).toBeNull()
+
+    button('Back to today').click()
+    await settle()
+    expect(barText()).toContain('Later · 1 entry')
+  })
+
+  it('keeps the bar as it was when the device cannot keep the choice', async () => {
+    const eur = await account('Revolut EUR', 'EUR')
+    const food = await tag('Food')
+    await add(eur, 'EUR', today, 200, food)
+    await add(eur, 'EUR', addDays(today, 2), 100, food)
+    const main = scroller()
+    await mountView('', main)
+    const bar = laterBar()!
+    main.scrollTop = 30
+    placeBar(bar, main, 150, 280)
+
+    vi.spyOn(settingsRepo, 'set').mockRejectedValueOnce(new Error('disk full'))
+    bar.focus()
+    bar.click()
+    await settle()
+    expect(shownDays()).toEqual([today])
+    expect(bar.getAttribute('aria-expanded')).toBe('false')
+    expect(useLayoutStore(pinia).transactionsLaterOpen).toBe(false)
+    expect(pageText()).toContain('Could not keep the Later rows open on this device.')
+    expect(pageText()).toContain('disk full')
+    expect(document.activeElement).toBe(bar)
+    // Unfolded and folded again, the bar is back where it was.
+    expect(bar.getBoundingClientRect().top).toBe(120)
+
+    // The next try works, and the error goes.
+    bar.click()
+    await settle()
+    expect(bar.getAttribute('aria-expanded')).toBe('true')
+    expect(pageText()).not.toContain('Could not keep the Later rows')
   })
 
   it('keeps filters in the URL', async () => {
@@ -393,6 +570,7 @@ describe('TransactionsView', () => {
     await add(eur, 'EUR', today, 200, food, { description__user: 'shop today' })
     await add(cash, 'EUR', addDays(today, -1), 300, fun, { description__user: 'cinema' })
     await add(eur, 'EUR', addDays(today, -3), 400, food, { description__user: 'shop before' })
+    useLayoutStore(pinia).transactionsLaterOpen = true
     const main = scroller()
     await mountView('', main)
     expect(scrolls).toHaveLength(1)
@@ -458,6 +636,7 @@ describe('TransactionsView', () => {
     await add(eur, 'EUR', addDays(today, 2), 100, food, { description__user: 'ahead' })
     await add(eur, 'EUR', today, 200, food, { description__user: 'today' })
     await add(cash, 'EUR', addDays(today, -1), 300, food, { description__user: 'cash' })
+    useLayoutStore(pinia).transactionsLaterOpen = true
     const main = scroller()
     await mountView('', main)
     expect(openings()).toHaveLength(1)
@@ -616,6 +795,7 @@ describe('TransactionsView', () => {
     ] as const) {
       await add(eur, 'EUR', day, 100, food, { description__user: description })
     }
+    useLayoutStore(pinia).transactionsLaterOpen = true
 
     // No transactions on the day asked for: the list starts at the nearest earlier one.
     await mountView(`?date=${addDays(today, -6)}`)
@@ -642,6 +822,7 @@ describe('TransactionsView', () => {
     await add(eur, 'EUR', addDays(today, 2), 100, food, { description__user: 'ahead' })
     await add(eur, 'EUR', today, 200, food, { description__user: 'today' })
     await add(eur, 'EUR', addDays(today, -5), 300, food, { description__user: 'before' })
+    useLayoutStore(pinia).transactionsLaterOpen = true
     const main = scroller()
     await mountView('', main)
     expect(scrolls).toHaveLength(1)
@@ -711,6 +892,7 @@ describe('TransactionsView', () => {
     })
     await add(kaspi, 'KZT', addDays(today, -1), 30000, food, { description__user: 'lunch' })
     await add(revolut, 'EUR', today, 500, food, { description__user: 'coffee' })
+    useLayoutStore(pinia).transactionsLaterOpen = true
 
     // Every account: the rent sits under the day it is accounted for, no balances.
     await mountView()
@@ -913,6 +1095,7 @@ describe('TransactionsView', () => {
       ensured.push(date)
       return ensure(date, pairs)
     }
+    useLayoutStore(pinia).transactionsLaterOpen = true
 
     await mountView()
 
