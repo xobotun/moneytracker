@@ -16,7 +16,7 @@ import { accountDayFlow, dayTotals } from '@/transactions/dayTotals'
 import TransactionRow from './TransactionRow.vue'
 import TransactionRowCompact from './TransactionRowCompact.vue'
 import { GRID_CLASS, columnLayout, headerPlacement } from './columns'
-import { KIND_COLOUR, MUTED } from './rowShared'
+import { FUTURE_HEADER_BG, KIND_COLOUR, MUTED } from './rowShared'
 
 /**
  * One day of the Transactions list (design §8, §11): a section headed by the
@@ -51,6 +51,8 @@ const props = defineProps<{
 const settings = useMoneySettingsStore()
 const accounts = useAccountsStore()
 
+/** A day after today: it sits in the block of future transactions, whose background its header takes. */
+const isFuture = computed(() => props.day > props.today)
 const headingId = computed(() => `day-${props.day}`)
 const name = computed(() => dayName(props.day, props.today))
 const date = computed(() => formatDayHeader(props.day, props.today))
@@ -124,7 +126,7 @@ const flow = computed(() => {
     <div
       data-day-header
       class="sticky top-[var(--pinned-height,0px)] z-[5] flex flex-wrap items-baseline justify-between gap-x-3 border-b border-gray-200 bg-(--p-card-background) py-1.5 dark:border-gray-700"
-      :class="gridClass"
+      :class="[gridClass, isFuture ? FUTURE_HEADER_BG : undefined]"
     >
       <!-- With one account the name and the flow stack on the left of a phone, the end
            balance on the right; on the PC the wrapper vanishes and each part takes its columns. -->

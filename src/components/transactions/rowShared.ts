@@ -41,6 +41,16 @@ export const KIND_COLOUR: Record<TransactionKind, string | undefined> = {
 /** Secondary text: the time, line 2, the "+2" of a split, a missing rate. */
 export const MUTED = 'text-gray-500 dark:text-gray-400'
 
+/**
+ * The block of future transactions (the Later bar and the days after today) sits on the
+ * background the app shows on hover (the secondary outlined button's, which the bar itself
+ * uses on hover); in dark mode that is a see-through white, so the sticky day headers inside
+ * it lay the same colour over the card's, to stay opaque and still match.
+ */
+export const FUTURE_BG = 'bg-(--p-button-outlined-secondary-hover-background)'
+export const FUTURE_HEADER_BG =
+  '[background-image:linear-gradient(var(--p-button-outlined-secondary-hover-background),var(--p-button-outlined-secondary-hover-background))]'
+
 export interface RowChip extends TagLook {
   key: string
   /** The tag's own name. */

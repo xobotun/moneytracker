@@ -9,6 +9,7 @@ import { DERIVED_CLASS } from '@/components/derived'
 import { formatApprox, formatMoney } from '@/format/currency'
 import { formatDayHeader, setDateTimeDisplay } from '@/format/date'
 import { GRID_CLASS } from '../columns'
+import { FUTURE_HEADER_BG } from '../rowShared'
 import { RateTable } from '@/money/rates'
 import { useLayoutStore } from '@/stores/layout'
 import { tag } from '@/tags/__tests__/fixtures'
@@ -444,6 +445,27 @@ describe('TransactionDay', () => {
         w.unmount()
       }
     })
+  })
+
+  it('gives a day after today a header on the future background, other days the card', () => {
+    expect(
+      day([euros('a', 100)], { today: '2026-10-25' })
+        .get('[data-day-header]')
+        .classes(),
+    ).toContain('bg-(--p-card-background)')
+    expect(wrapper!.get('[data-day-header]').attributes('class')).toContain(FUTURE_HEADER_BG)
+    wrapper!.unmount()
+    expect(
+      day([euros('a', 100)], { today: DAY })
+        .get('[data-day-header]')
+        .attributes('class'),
+    ).not.toContain(FUTURE_HEADER_BG)
+    wrapper!.unmount()
+    expect(
+      day([euros('a', 100)])
+        .get('[data-day-header]')
+        .attributes('class'),
+    ).not.toContain(FUTURE_HEADER_BG)
   })
 
   it('writes the day header in the chosen date format', () => {

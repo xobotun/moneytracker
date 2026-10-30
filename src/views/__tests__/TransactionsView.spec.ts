@@ -35,6 +35,7 @@ import { LayoutKeys } from '@/stores/layout-types'
 import { useLayoutStore } from '@/stores/layout'
 import { button, choose, pageText, stubBrowser } from '@/components/tags/__tests__/dom'
 import { GRID_CLASS } from '@/components/transactions/columns'
+import { FUTURE_HEADER_BG } from '@/components/transactions/rowShared'
 import TransactionsView from '../TransactionsView.vue'
 
 // Real stores and repositories over an in-memory database; only the
@@ -433,8 +434,8 @@ describe('TransactionsView', () => {
     expect(shownDays()).toEqual([today, addDays(today, -1)])
     expect(titles()).toEqual(['today', 'yesterday'])
     const bar = laterBar()!
-    expect(barText()).toContain('Later · 1 entry')
-    expect(barText()).not.toContain('entries')
+    expect(barText()).toContain('Future transactions · 1')
+    expect(barText()).not.toContain('entr')
     // One day: that day, not a range.
     expect(barText()).toContain(formatShortDate(addDays(today, 2), today))
     expect(barText()).not.toContain('–')
@@ -457,7 +458,7 @@ describe('TransactionsView', () => {
     await mountView('', main)
     const bar = laterBar()!
     // The days the bar holds, first to last.
-    expect(barText()).toContain('Later · 2 entries')
+    expect(barText()).toContain('Future transactions · 2')
     expect(barText()).toContain(
       `${formatShortDate(addDays(today, 2), today)} – ${formatShortDate(addDays(today, 5), today)}`,
     )
@@ -476,7 +477,8 @@ describe('TransactionsView', () => {
     expect(later.contains(daySection(today))).toBe(false)
     expect(laterBar()).toBe(bar)
     expect(bar.getAttribute('aria-expanded')).toBe('true')
-    expect(barText()).toContain('Later · 2 entries after today')
+    expect(barText()).toContain('Future transactions · 2')
+    expect(barText()).not.toContain('after today')
     expect(barText()).toContain('Fold')
     expect(await settingsRepo.get(LayoutKeys.transactionsLaterOpen)).toBe(true)
     expect(document.activeElement).toBe(bar)
@@ -496,6 +498,44 @@ describe('TransactionsView', () => {
     expect(bar.getBoundingClientRect().top).toBe(120)
     expect(main.scrollTop).toBe(30)
     expect(openingScrolls()).toEqual([])
+  })
+
+  it('puts the bar and the future days on one background, down to Today', async () => {
+    const eur = await account('Revolut EUR', 'EUR')
+    const food = await tag('Food')
+    await add(eur, 'EUR', addDays(today, -1), 300, food)
+    await add(eur, 'EUR', today, 200, food)
+    await add(eur, 'EUR', addDays(today, 2), 100, food)
+    await add(eur, 'EUR', addDays(today, 5), 100, food)
+    await mountView('', scroller())
+
+    // Folded: only the bar sits on it.
+    const block = () => document.querySelector<HTMLElement>('[data-future-block]')!
+    expect(block().classList.contains('bg-(--p-button-outlined-secondary-hover-background)')).toBe(
+      true,
+    )
+    expect(block().contains(laterBar())).toBe(true)
+    expect(block().querySelector('section[data-day]')).toBeNull()
+    expect(block().contains(daySection(today))).toBe(false)
+
+    laterBar()!.click()
+    await settle()
+    // Unfolded: the bar and every future day, with its header, down to (not including) Today.
+    expect(block().contains(laterBar())).toBe(true)
+    for (const d of [addDays(today, 2), addDays(today, 5)]) {
+      expect(block().contains(daySection(d))).toBe(true)
+      expect(daySection(d)!.querySelector('[data-day-header]')!.className).toContain(
+        FUTURE_HEADER_BG,
+      )
+    }
+    for (const d of [today, addDays(today, -1)]) {
+      expect(block().contains(daySection(d))).toBe(false)
+      expect(daySection(d)!.querySelector('[data-day-header]')!.className).not.toContain(
+        FUTURE_HEADER_BG,
+      )
+    }
+    // Its hover stays visible on the block's own background.
+    expect(laterBar()!.className).toContain('hover:border-gray-400!')
   })
 
   it('opens at today with the Later rows above when they were left open', async () => {
@@ -536,7 +576,7 @@ describe('TransactionsView', () => {
 
     button('Back to today').click()
     await settle()
-    expect(barText()).toContain('Later · 1 entry')
+    expect(barText()).toContain('Future transactions · 1')
   })
 
   it('keeps the bar as it was when the device cannot keep the choice', async () => {
@@ -557,7 +597,9 @@ describe('TransactionsView', () => {
     expect(shownDays()).toEqual([today])
     expect(bar.getAttribute('aria-expanded')).toBe('false')
     expect(useLayoutStore(pinia).transactionsLaterOpen).toBe(false)
-    expect(pageText()).toContain('Could not keep the Later rows open on this device. disk full')
+    expect(pageText()).toContain(
+      'Could not keep the future transactions open on this device. disk full',
+    )
     expect(document.activeElement).toBe(bar)
     // Unfolded and folded again, the list is back where it was. The message above it
     // then pushes it down and stays in view: no scroll takes it under the pinned area.
@@ -568,7 +610,7 @@ describe('TransactionsView', () => {
     bar.click()
     await settle()
     expect(bar.getAttribute('aria-expanded')).toBe('true')
-    expect(pageText()).not.toContain('Could not keep the Later rows')
+    expect(pageText()).not.toContain('Could not keep the future transactions')
 
     // Folding fails too: the rows stay unfolded, and the message says what could not be kept.
     vi.spyOn(settingsRepo, 'set').mockRejectedValueOnce(new Error('disk full'))
@@ -577,7 +619,9 @@ describe('TransactionsView', () => {
     expect(bar.getAttribute('aria-expanded')).toBe('true')
     expect(document.getElementById('transactions-later')).not.toBeNull()
     expect(useLayoutStore(pinia).transactionsLaterOpen).toBe(true)
-    expect(pageText()).toContain('Could not keep the Later rows folded on this device. disk full')
+    expect(pageText()).toContain(
+      'Could not keep the future transactions folded on this device. disk full',
+    )
     expect(document.activeElement).toBe(bar)
   })
 
@@ -1669,7 +1713,7 @@ describe('TransactionsView', () => {
       '12.30',
     ])
     const dates = 'Thu, Oct 29, 2026 · 29 Oct 2026 · 10/29/2026 · 11:00\u202fPM · 6:00 AM · 18:00'
-    expect(`${dates} · Later · 2 entries · 1 entry`.match(MONEY)).toBeNull()
+    expect(`${dates} · Future transactions · 2 · 1`.match(MONEY)).toBeNull()
     const shownAmounts = () => {
       const found = new Set<string>()
       for (const el of document.querySelectorAll(SHOWN)) {

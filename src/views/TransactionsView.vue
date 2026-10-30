@@ -21,6 +21,7 @@ import TransactionFilterBar from '@/components/transactions/TransactionFilterBar
 import TransactionLaterBar, {
   LATER_DAYS_ID,
 } from '@/components/transactions/TransactionLaterBar.vue'
+import { FUTURE_BG } from '@/components/transactions/rowShared'
 import { focusScrollerOf } from '@/components/focusScroller'
 import { getTransactionsRepository } from '@/db/init'
 import { zeroMoney, type MoneyAmount } from '@/db/MoneyAmount'
@@ -532,7 +533,7 @@ async function toggleLater(event: MouseEvent) {
   // The rows as they were: the bar where it was. Then the message, with no hold after
   // it — holding the bar would scroll the message up under the pinned area.
   await holdBar()
-  actionError.value = `Could not keep the Later rows ${open ? 'open' : 'folded'} on this device. ${error.message}`
+  actionError.value = `Could not keep the future transactions ${open ? 'open' : 'folded'} on this device. ${error.message}`
 }
 
 const isDev = import.meta.env.DEV
@@ -617,7 +618,13 @@ const isDev = import.meta.env.DEV
 
         <template v-else-if="!isEmpty">
           <div ref="daysList" class="flex flex-col gap-4">
-            <template v-if="laterSpan">
+            <!-- The bar and, unfolded, the future days: one block on its own background, down to Today. -->
+            <div
+              v-if="laterSpan"
+              class="flex flex-col gap-4 rounded-lg p-2"
+              :class="FUTURE_BG"
+              data-future-block
+            >
               <TransactionLaterBar
                 :count="future.length"
                 :first-day="laterSpan.first"
@@ -640,7 +647,7 @@ const isDev = import.meta.env.DEV
                   :end="dayEnds.get(d.day) ?? null"
                 />
               </div>
-            </template>
+            </div>
             <TransactionDay
               v-for="d in pastDays"
               :key="d.day"
