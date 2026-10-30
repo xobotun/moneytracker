@@ -17,7 +17,7 @@ import {
 } from '../columnMappers'
 import { nameBasedId, type UUID } from '../uuid'
 import { CURRENCY_FORMAT_SEED, DEFAULT_FORMAT_CURRENCY } from '../migrations/005_currency_formats'
-import { SEED_DEFAULT_FORMAT, formatFromDefault } from '@/format/currencyFormats'
+import { SEED_DEFAULT_FORMAT, formatFromDefault } from '../currencyFormatDefaults'
 
 type CurrencyFormatRow = {
   id: string
@@ -60,6 +60,9 @@ function unitsToColumn(units: CurrencyUnit[]): string {
   return jsonArrayToColumn(units.map(({ exponent, symbol }) => ({ exponent, symbol })))
 }
 
+/** The most fraction digits a format may show (Intl accepts 20 on every engine). */
+export const MAX_DECIMALS = 20
+
 /** Throws when `format` is not one the formatter can write. */
 function validate(format: CurrencyFormatSpec): void {
   const { currency, symbol, position, space, decimals, units } = format
@@ -70,8 +73,8 @@ function validate(format: CurrencyFormatSpec): void {
     throw new Error(`The symbol of ${currency} goes before or after the digits, not "${position}".`)
   }
   if (typeof space !== 'boolean') throw new Error(`The space of ${currency} is not a flag.`)
-  if (!Number.isInteger(decimals) || decimals < 0) {
-    throw new Error(`The decimals of ${currency} must be a whole number of 0 or more.`)
+  if (!Number.isInteger(decimals) || decimals < 0 || decimals > MAX_DECIMALS) {
+    throw new Error(`The decimals of ${currency} must be a whole number from 0 to ${MAX_DECIMALS}.`)
   }
   if (!Array.isArray(units)) throw new Error(`The units of ${currency} are not a list.`)
   let previous = 0

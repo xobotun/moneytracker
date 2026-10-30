@@ -6,7 +6,7 @@ import {
   DEFAULT_FORMAT_CURRENCY,
   SEED_AT_UTC,
 } from '@/db/migrations/005_currency_formats'
-import { formatFromDefault } from '@/format/currencyFormats'
+import { formatFromDefault } from '../../currencyFormatDefaults'
 import type { CurrencyFormatPatch, CurrencyFormatSpec } from '@/db/types'
 import { CurrencyFormatsRepository, currencyFormatId } from '../CurrencyFormatsRepository'
 
@@ -263,6 +263,7 @@ describe('CurrencyFormatsRepository', () => {
       ['EUR', { position: 'middle' as 'before' }],
       ['EUR', { decimals: -1 }],
       ['EUR', { decimals: 1.5 }],
+      ['EUR', { decimals: 21 }],
       ['BTC', { units: [{ exponent: 0, symbol: 'x' }] }],
       ['BTC', { units: [{ exponent: -1.5, symbol: 'x' }] }],
       ['BTC', { units: [{ exponent: -3, symbol: '' }] }],

@@ -108,10 +108,21 @@ export function unitFor(
   return units.find((u) => reaches(magnitude, scale, u.exponent)) ?? units[units.length - 1] ?? null
 }
 
+/** Intl takes 0 to 20 fraction digits on every engine (a larger count throws a RangeError). */
+const MAX_FRACTION_DIGITS = 20
+const clampDigits = (n: number) =>
+  Number.isFinite(n) ? Math.min(Math.max(Math.trunc(n), 0), MAX_FRACTION_DIGITS) : 0
+
 const digitFormats = new Map<string, Intl.NumberFormat>()
 
 /** The locale's plain number formatter for these fraction digits, built on first use and then reused. */
-function digitFormat(locale: string | undefined, [min, max]: readonly [number, number]) {
+function digitFormat(
+  locale: string | undefined,
+  [wantedMin, wantedMax]: readonly [number, number],
+) {
+  // A synced row skips the repository's validation: a bad one must still render, so clamp to what Intl takes.
+  const min = clampDigits(wantedMin)
+  const max = Math.max(min, clampDigits(wantedMax))
   const key = `${locale ?? ''}|${min}|${max}`
   let format = digitFormats.get(key)
   if (!format) {

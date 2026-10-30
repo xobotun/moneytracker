@@ -155,6 +155,19 @@ describe('formatMoney', () => {
     expect(plain(formatMoney(amount, 'en-US'))).toBe('EUR 10.50')
   })
 
+  it('still writes an amount when a synced row has absurd decimals', () => {
+    for (const decimals of [150, -3, 1.5, NaN]) {
+      setCurrencyFormats(
+        CURRENCY_FORMAT_SEED.map((r) => (r.currency === 'EUR' ? { ...r, decimals } : r)),
+      )
+      expect(() => formatMoney(moneyAmount(1050, 2, 'EUR'), 'en-US')).not.toThrow()
+    }
+    setCurrencyFormats(
+      CURRENCY_FORMAT_SEED.map((r) => (r.currency === 'EUR' ? { ...r, decimals: 150 } : r)),
+    )
+    expect(plain(formatMoney(moneyAmount(1050, 2, 'EUR'), 'en-US'))).toBe(`10.50${'0'.repeat(18)}€`)
+  })
+
   it('uses the symbol and the currency’s usual decimals', () => {
     expect(plain(formatMoney(moneyAmount(123456, 2, 'EUR'), 'en-US'))).toBe('1,234.56€')
     expect(plain(formatMoney(moneyAmount(-2550, 2, 'USD'), 'en-US'))).toBe('−$25.50')

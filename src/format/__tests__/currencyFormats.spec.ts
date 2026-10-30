@@ -1,7 +1,8 @@
 import { describe, it, expect, afterEach } from 'vitest'
 import { computed } from 'vue'
 import { CURRENCY_FORMAT_SEED } from '@/db/migrations/005_currency_formats'
-import { currencyFormatOf, formatFromDefault, setCurrencyFormats } from '../currencyFormats'
+import { currencyFormatOf, setCurrencyFormats } from '../currencyFormats'
+import { formatFromDefault } from '@/db/currencyFormatDefaults'
 
 afterEach(() => setCurrencyFormats(CURRENCY_FORMAT_SEED))
 
