@@ -14,7 +14,7 @@ import IconField from 'primevue/iconfield'
 import InputIcon from 'primevue/inputicon'
 import InputText from 'primevue/inputtext'
 import Popover from 'primevue/popover'
-import Select from 'primevue/select'
+import MultiSelect from 'primevue/multiselect'
 import SelectButton from 'primevue/selectbutton'
 import MoneyText from '@/components/MoneyText.vue'
 import PageTitle from '@/components/PageTitle.vue'
@@ -23,22 +23,27 @@ import TagOptionLabel from '@/components/tags/TagOptionLabel.vue'
 import { focusScrollerOf } from '@/components/focusScroller'
 import type { MoneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
-import type { Tag, TagKind } from '@/db/types'
+import type { Account, TagKind } from '@/db/types'
 import { pickerDateFormat } from '@/format/date'
 import { todayLocal } from '@/money/dates'
 import { useAccountsStore } from '@/stores/accounts'
 import type { TransactionRowStyle } from '@/stores/layout'
 import { useTagsStore } from '@/stores/tags'
-import { effectiveLook, type TagLook } from '@/tags/look'
-import { pathLabel, tagPath } from '@/tags/tree'
-import { activeFilterCount, type ListFilterState } from '@/transactions/filter'
+import { tagTreeOptions, type TagTreeOption } from '@/tags/tree'
+import {
+  activeFilterCount,
+  FILTER_KINDS,
+  statementAccountId,
+  type ListFilterState,
+} from '@/transactions/filter'
 
 /**
  * The Transactions page's filter bar (design §2, §7): the search box, the
- * Filter button with the number of active filters, which opens a panel with
- * the account, the tag and Jump to a date (a move of the list, not a filter),
- * and the row density beside them; under it, Back to today while the list is
- * moved, and each active filter as a chip that removes it. It holds no filter
+ * Filter button with the number of accounts and tags picked, which opens a
+ * panel with the accounts, one picker per tag kind (several of each may be
+ * picked) and Jump to a date (a move of the list, not a filter), and the row
+ * density beside them; under it, Back to today while the list is moved, and
+ * each account and tag picked as a chip that removes it. It holds no filter
  * of its own: `state` and `jumpedTo` come from the URL and every change is emitted.
  */
 const props = defineProps<{
@@ -166,13 +171,15 @@ function onPanel(open: boolean) {
   panelOpen.value = open
   if (open) {
     panelElement = panelBody.value
+    // The fields are new, their searches empty: the last panel's went with it.
+    searching.value = new Set()
   } else {
     const active = document.activeElement
     const inPanel =
       active !== null &&
       (panelElement?.contains(active) ||
-        // A field's own list (Select, DatePicker) is drawn outside the panel.
-        active.closest('.p-select-overlay, .p-datepicker-panel') !== null)
+        // A field's own list (MultiSelect, DatePicker) is drawn outside the panel.
+        active.closest('.p-multiselect-overlay, .p-datepicker-panel') !== null)
     if (active === null || active === document.body || inPanel) {
       ;(filterButton.value?.$el as HTMLElement | undefined)?.focus()
     }
@@ -183,9 +190,9 @@ function onPanel(open: boolean) {
 
 /**
  * Escape closes the panel, back to the Filter button, also from a field in
- * it: PrimeVue's Select keeps every Escape to itself, and now that a pick no
- * longer closes the panel, Escape is the keyboard's way out. A field with its
- * own list open closes that first.
+ * it: PrimeVue's MultiSelect keeps every Escape to itself, and as a pick
+ * never closes the panel (nor a multi-select's list), Escape is the
+ * keyboard's way out. A field with its own list open closes that first.
  */
 function onPanelKeydown(event: KeyboardEvent) {
   if (event.key !== 'Escape') return
@@ -195,52 +202,69 @@ function onPanelKeydown(event: KeyboardEvent) {
 }
 
 const archivedMark = (archived: boolean) => (archived ? ' (archived)' : '')
+const accountLabel = (a: Account) => a.name + archivedMark(a.archived_at_utc !== null)
 
-/** The active accounts in their order, then the archived ones, marked. */
-const accountOptions = computed(() =>
-  [...accounts.active, ...accounts.archived].map((a) => ({
-    id: a.id,
-    label: a.name + archivedMark(a.archived_at_utc !== null),
-  })),
+/**
+ * The accounts as the Accounts page orders them: each group's, then those in
+ * no group ("Other accounts", or "Accounts" when there are no groups), then
+ * the archived ones, marked (their history still matters).
+ */
+const accountGroups = computed(() => {
+  const sections = accounts.sections.filter((s) => s.accounts.length > 0)
+  const grouped = sections.some((s) => s.grouping !== null)
+  const groups = sections.map((s) => ({
+    label: s.grouping?.name ?? (grouped ? 'Other accounts' : 'Accounts'),
+    items: s.accounts.map((a) => ({ id: a.id, label: accountLabel(a) })),
+  }))
+  if (accounts.archived.length > 0) {
+    groups.push({
+      label: 'Archived',
+      items: accounts.archived.map((a) => ({ id: a.id, label: accountLabel(a) })),
+    })
+  }
+  return groups
+})
+
+/** The singular name of a kind: the picker's label and the start of its chips ("Category: Food"). */
+const KIND_TITLES: Record<TagKind, string> = {
+  category: 'Category',
+  merchant: 'Merchant',
+  location: 'Location',
+  journey: 'Journey',
+  tag: 'Tag',
+}
+
+/** Each kind's tags in their tree (`tagTreeOptions`): one picker each. */
+const tagOptions = computed(
+  () =>
+    Object.fromEntries(
+      FILTER_KINDS.map((kind) => [kind, tagTreeOptions(tags.tags, kind)]),
+    ) as Record<TagKind, TagTreeOption[]>,
 )
 
-const KINDS: readonly TagKind[] = ['category', 'merchant', 'location', 'journey', 'tag']
-const GROUP_LABELS: Record<TagKind, string> = {
-  category: 'Categories',
-  merchant: 'Merchants',
-  location: 'Locations',
-  journey: 'Journeys',
-  tag: 'Tags',
+/**
+ * The kinds whose picker is narrowed by a search: their options show the
+ * whole path, unindented, as a found tag's parents may not be listed. A
+ * picker keeps its search text while its list is closed, and so does this;
+ * the closed panel takes its pickers with it, so it starts empty each time
+ * the panel opens (`onPanel`).
+ */
+const searching = ref(new Set<TagKind>())
+function onSearch(kind: TagKind, text: string) {
+  const next = new Set(searching.value)
+  if (text.trim() === '') next.delete(kind)
+  else next.add(kind)
+  searching.value = next
 }
 
-interface TagChoice extends TagLook {
-  id: ShortId
-  label: string
-}
-
-function tagChoice(tag: Tag): TagChoice {
+/** A tag option as its list shows it: its name indented by its depth, or its path while searching. */
+function shownOption(kind: TagKind, option: TagTreeOption) {
+  const whole = searching.value.has(kind)
   return {
-    id: tag.id,
-    label: pathLabel(tagPath(tag, tags.byId)) + archivedMark(tag.archived_at_utc !== null),
-    ...effectiveLook(tag, tags.byId),
+    option: { ...option, label: whole ? option.label : option.name },
+    indent: whole || option.depth === 0 ? undefined : `${Math.min(option.depth, 6) * 1.25}rem`,
   }
 }
-
-/** Every live tag by kind, labelled by its path; archived ones last in each kind, marked. */
-const tagGroups = computed(() =>
-  KINDS.map((kind) => {
-    const live = tags.tags.filter((t) => t.kind === kind && t.deleted_at_utc === null)
-    const sorted = (archived: boolean) =>
-      live
-        .filter((t) => (t.archived_at_utc !== null) === archived)
-        .map(tagChoice)
-        .sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: 'base' }))
-    return { label: GROUP_LABELS[kind], items: [...sorted(false), ...sorted(true)] }
-  }).filter((group) => group.items.length > 0),
-)
-const tagById = computed(
-  () => new Map(tagGroups.value.flatMap((g) => g.items).map((o) => [o.id, o])),
-)
 
 // Jump to a date: the DatePicker works in Dates at local midnight; the jump is 'YYYY-MM-DD'.
 // It shows the day jumped to until the list goes back to today (a filter change does that too).
@@ -257,31 +281,50 @@ function change(patch: Partial<ListFilterState>) {
   emit('change', { ...props.state, ...patch })
 }
 
-// --- Chips: one per active filter ---
+function pickTags(kind: TagKind, ids: ShortId[]) {
+  change({ tagIds: { ...props.state.tagIds, [kind]: ids } })
+}
+
+// --- Chips: one per account and tag picked ---
 
 interface Chip {
-  key: 'accountId' | 'tagId'
+  key: string
+  /** "Account: Revolut EUR", "Category: Food › Groceries" */
   label: string
+  /** The filters without it. */
+  without: Partial<ListFilterState>
 }
 
 const chips = computed<Chip[]>(() => {
   const s = props.state
-  const result: Chip[] = []
-  if (s.accountId !== null) {
-    const label = accountOptions.value.find((o) => o.id === s.accountId)?.label ?? s.accountId
-    result.push({ key: 'accountId', label })
-  }
-  if (s.tagId !== null) {
-    const label = tagById.value.get(s.tagId)?.label ?? s.tagId
-    result.push({ key: 'tagId', label })
+  const result: Chip[] = s.accountIds.map((id) => {
+    const account = accounts.byId.get(id)
+    return {
+      key: `account:${id}`,
+      label: `Account: ${account ? accountLabel(account) : id}`,
+      without: { accountIds: s.accountIds.filter((other) => other !== id) },
+    }
+  })
+  for (const kind of FILTER_KINDS) {
+    const options = tagOptions.value[kind]
+    for (const id of s.tagIds[kind]) {
+      const label = options.find((o) => o.id === id)?.label ?? id
+      result.push({
+        key: `${kind}:${id}`,
+        label: `${KIND_TITLES[kind]}: ${label}`,
+        without: {
+          tagIds: { ...s.tagIds, [kind]: s.tagIds[kind].filter((other) => other !== id) },
+        },
+      })
+    }
   }
   return result
 })
 
-/** A chip goes with its filter, taking the focus away with it: the page's scroller keeps it. */
-function removeChip(event: Event, key: Chip['key']) {
+/** A chip goes with its account or tag, taking the focus away with it: the page's scroller keeps it. */
+function removeChip(event: Event, chip: Chip) {
   focusScrollerOf(event.currentTarget)
-  change({ [key]: null })
+  change(chip.without)
 }
 
 /** Back to today: the button goes with the jump, taking the focus away: the page's scroller keeps it. */
@@ -290,12 +333,14 @@ function backToToday(event: Event) {
   emit('jump', null)
 }
 
-/** With exactly one account selected, its balance shows beside its chip (phone; the PC gets the statement header). */
-const selectedAccount = computed(() =>
-  props.state.accountId === null
-    ? undefined
-    : accounts.accounts.find((a) => a.id === props.state.accountId),
-)
+/**
+ * With exactly one account picked (the list is its statement), its balance
+ * shows beside the chips (phone; the PC gets the statement header).
+ */
+const selectedAccount = computed(() => {
+  const id = statementAccountId(props.state)
+  return id === null ? undefined : accounts.byId.get(id)
+})
 
 // --- Row density (per device, see the layout store) ---
 
@@ -438,7 +483,7 @@ function pickDensity(style: TransactionRowStyle | null) {
               size="small"
               rounded
               :aria-label="`Remove filter ${chip.label}`"
-              @click="removeChip($event, chip.key)"
+              @click="removeChip($event, chip)"
             />
           </li>
         </ul>
@@ -466,46 +511,55 @@ function pickDensity(style: TransactionRowStyle | null) {
         class="flex w-72 max-w-full flex-col gap-3"
         @keydown.capture="onPanelKeydown"
       >
+        <!-- Several of each may be picked: any of them within one picker, and every picker
+             with a pick (and the search) at once. A pick keeps the field's list open. -->
         <div class="flex flex-col gap-1">
           <label for="transactions-filter-account" class="text-sm font-medium">Account</label>
-          <Select
-            :model-value="state.accountId"
+          <MultiSelect
+            :model-value="[...state.accountIds]"
             input-id="transactions-filter-account"
-            :options="accountOptions"
-            option-label="label"
-            option-value="id"
-            placeholder="All accounts"
-            show-clear
-            fluid
-            @update:model-value="(id: ShortId | null) => change({ accountId: id ?? null })"
-          />
-        </div>
-        <div class="flex flex-col gap-1">
-          <label for="transactions-filter-tag" class="text-sm font-medium">Tag</label>
-          <Select
-            :model-value="state.tagId"
-            input-id="transactions-filter-tag"
-            :options="tagGroups"
+            :options="accountGroups"
             option-group-label="label"
             option-group-children="items"
             option-label="label"
             option-value="id"
-            placeholder="Any tag"
-            filter
+            placeholder="All accounts"
+            :show-toggle-all="false"
             show-clear
             fluid
-            @update:model-value="(id: ShortId | null) => change({ tagId: id ?? null })"
+            @update:model-value="(ids: ShortId[]) => change({ accountIds: ids })"
+          />
+        </div>
+        <div v-for="kind in FILTER_KINDS" :key="kind" class="flex flex-col gap-1">
+          <label :for="`transactions-filter-${kind}`" class="text-sm font-medium">{{
+            KIND_TITLES[kind]
+          }}</label>
+          <MultiSelect
+            :model-value="[...state.tagIds[kind]]"
+            :input-id="`transactions-filter-${kind}`"
+            :options="tagOptions[kind]"
+            option-label="label"
+            option-value="id"
+            :placeholder="`Any ${KIND_TITLES[kind].toLowerCase()}`"
+            filter
+            :show-toggle-all="false"
+            show-clear
+            fluid
+            @filter="(e: { value: string }) => onSearch(kind, e.value)"
+            @update:model-value="(ids: ShortId[]) => pickTags(kind, ids)"
           >
-            <template #value="{ value, placeholder }">
-              <TagOptionLabel
-                :option="value ? tagById.get(value) : undefined"
-                :placeholder="placeholder"
-              />
-            </template>
+            <!-- Named by its path for screen readers (the option's label); shown by its name
+                 under its parent, or by its path while a search narrows the list. -->
             <template #option="{ option }">
-              <TagOptionLabel :option="option" />
+              <span
+                class="flex min-w-0"
+                data-depth
+                :style="{ paddingLeft: shownOption(kind, option).indent }"
+              >
+                <TagOptionLabel :option="shownOption(kind, option).option" />
+              </span>
             </template>
-          </Select>
+          </MultiSelect>
         </div>
         <div class="flex flex-col gap-1">
           <label for="transactions-filter-date" class="text-sm font-medium">Jump to a date</label>

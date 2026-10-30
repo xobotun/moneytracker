@@ -206,6 +206,33 @@ export function tagOptions(
     .sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: 'base' }))
 }
 
+/** A tag as a filter lists it within its kind's tree. */
+export interface TagTreeOption extends TagOption {
+  /** Its own name, as the indented list shows it ("Groceries"); `label` is its path ("Food › Groceries"). */
+  name: string
+  /** How deep it sits: 0 at the top level. */
+  depth: number
+}
+
+/**
+ * Every live tag of `kind` for a filter, in its tree: depth first, siblings
+ * by name. Archived tags are offered too (their history still counts), in
+ * their place in the tree, their name and path marked "(archived)".
+ */
+export function tagTreeOptions(tags: readonly Tag[], kind: TagKind): TagTreeOption[] {
+  const byId = new Map(tags.map((t) => [t.id, t]))
+  return flattenTree(buildTree(tags, kind), () => true).map(({ tag, depth }) => {
+    const mark = tag.archived_at_utc === null ? '' : ' (archived)'
+    return {
+      id: tag.id,
+      label: pathLabel(tagPath(tag, byId)) + mark,
+      name: tag.name + mark,
+      depth,
+      ...effectiveLook(tag, byId),
+    }
+  })
+}
+
 /** A tag offered while a name is typed: its option, and the main name picking it gives. */
 export interface TagSuggestion extends TagOption {
   name: string

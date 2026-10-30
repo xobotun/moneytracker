@@ -77,3 +77,32 @@ export async function choose(id: string, label: string): Promise<void> {
 
 /** The page's text with runs of whitespace collapsed, as a browser shows it. */
 export const pageText = (): string => (document.body.textContent ?? '').replace(/\s+/g, ' ')
+
+/**
+ * The options of the MultiSelect whose input id is `id`, opening its list
+ * (another one may be open too): the tickable items, each named
+ * (`aria-label`) by its label; group headings and the empty message are left out.
+ */
+export async function multiOptionsOf(id: string): Promise<HTMLElement[]> {
+  if (input(id).getAttribute('aria-expanded') !== 'true') {
+    ;(input(id).closest('.p-multiselect') as HTMLElement).click()
+    await settle()
+  }
+  const list = document.getElementById(input(id).getAttribute('aria-controls') ?? '')
+  if (!list) throw new Error(`no list for "${id}"`)
+  return [...list.querySelectorAll<HTMLElement>('li[role=option][aria-label]')]
+}
+
+/**
+ * Ticks, or unticks, the option named `label` in the MultiSelect whose input
+ * id is `id`. MultiSelect picks on click. The click does not bubble: jsdom
+ * plays no transitions, so an open Popover around the field never learns
+ * that clicks in the list it holds are its own (PrimeVue tells it on enter)
+ * and would take one reaching the document for a click outside, and close.
+ */
+export async function tick(id: string, label: string): Promise<void> {
+  const option = (await multiOptionsOf(id)).find((o) => o.getAttribute('aria-label') === label)
+  if (!option) throw new Error(`no option "${label}"`)
+  option.dispatchEvent(new MouseEvent('click', { bubbles: false }))
+  await settle()
+}

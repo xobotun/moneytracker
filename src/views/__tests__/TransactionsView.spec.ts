@@ -23,6 +23,7 @@ import { localMoment } from '@/db/LocalMoment'
 import { moneyAmount } from '@/db/MoneyAmount'
 import { CURRENCY_FORMAT_SEED, DEFAULT_FORMAT_CURRENCY } from '@/db/migrations/005_currency_formats'
 import type { ShortId } from '@/db/shortId'
+import type { TagKind } from '@/db/types'
 import { newId } from '@/db/uuid'
 import { primeIcon } from '@/icons/sets'
 import { formatMoney } from '@/format/currency'
@@ -34,7 +35,7 @@ import { PAGE_BAR } from '@/components/pageBar'
 import { ref } from 'vue'
 import { LayoutKeys } from '@/stores/layout-types'
 import { useLayoutStore } from '@/stores/layout'
-import { button, choose, pageText, stubBrowser } from '@/components/tags/__tests__/dom'
+import { button, pageText, stubBrowser, tick } from '@/components/tags/__tests__/dom'
 import { GRID_CLASS } from '@/components/transactions/columns'
 import { FUTURE_HEADER_BG } from '@/components/transactions/rowShared'
 import TransactionsView from '../TransactionsView.vue'
@@ -190,7 +191,7 @@ describe('TransactionsView', () => {
       })
     ).id
 
-  const tag = async (name: string, kind: 'category' | 'merchant' = 'category') =>
+  const tag = async (name: string, kind: TagKind = 'category') =>
     (await tagsRepo.create({ kind, name })).id
 
   /** A transaction of `cents` in the account's currency at 12:00 UTC on `day`: an expense, or an income with `income`. */
@@ -679,16 +680,16 @@ describe('TransactionsView', () => {
     await add(kaspi, 'KZT', addDays(today, -2), 9000000, rent, { description__user: 'flat' })
     await add(revolut, 'EUR', today, 210, groceries, { description__user: 'milk' })
 
-    await mountView(`?account=${kaspi}&tag=${groceries}`)
+    await mountView(`?account=${kaspi}&category=${groceries}`)
 
     expect(titles()).toEqual(['weekly shop'])
-    expect(button('Remove filter Kaspi KZT')).toBeTruthy()
-    expect(button('Remove filter Groceries')).toBeTruthy()
+    expect(button('Remove filter Account: Kaspi KZT')).toBeTruthy()
+    expect(button('Remove filter Category: Groceries')).toBeTruthy()
     expect(button('Filter, 2 active')).toBeTruthy()
 
-    button('Remove filter Kaspi KZT').click()
+    button('Remove filter Account: Kaspi KZT').click()
     await settle()
-    expect(query()).toEqual({ tag: groceries })
+    expect(query()).toEqual({ category: groceries })
     expect(titles()).toEqual(['milk', 'weekly shop'])
 
     // The search box writes `q` after a pause in typing.
@@ -697,15 +698,15 @@ describe('TransactionsView', () => {
     search.dispatchEvent(new Event('input'))
     await new Promise((r) => setTimeout(r, 300))
     await settle()
-    expect(query()).toEqual({ tag: groceries, q: 'MILK' })
+    expect(query()).toEqual({ category: groceries, q: 'MILK' })
     expect(titles()).toEqual(['milk'])
 
     // The Filter panel: an account.
     button('Filter, 1 active').click()
     await settle()
-    await choose('transactions-filter-account', 'Revolut EUR')
+    await tick('transactions-filter-account', 'Revolut EUR')
     await settle()
-    expect(query()).toEqual({ tag: groceries, q: 'MILK', account: revolut })
+    expect(query()).toEqual({ category: groceries, q: 'MILK', account: revolut })
     expect(titles()).toEqual(['milk'])
   })
 
@@ -748,7 +749,7 @@ describe('TransactionsView', () => {
     expect(document.activeElement).toBe(box)
 
     // The tag, then the account: one each.
-    await router.replace({ query: { ...query(), tag: food } })
+    await router.replace({ query: { ...query(), category: food } })
     await settle()
     expect(scrolls).toHaveLength(3)
     await router.replace({ query: { ...query(), account: eur } })
@@ -773,7 +774,7 @@ describe('TransactionsView', () => {
     // Back to today: the list opens at today again.
     button('Back to today').click()
     await settle()
-    expect(query()).toEqual({ q: 'shop', tag: food, account: eur })
+    expect(query()).toEqual({ q: 'shop', category: food, account: eur })
     expect(shownDays()).toEqual([addDays(today, 2), today, addDays(today, -3)])
     expect(scrolls).toHaveLength(6)
     expect(scrolls[5]).toEqual(atToday())
@@ -815,7 +816,7 @@ describe('TransactionsView', () => {
     // A pick reloads the list, which does not move — a scroll would close the
     // panel under the field — and neither does the browser (no scroll anchoring
     // when the row of chips appears).
-    await choose('transactions-filter-account', 'Revolut EUR')
+    await tick('transactions-filter-account', 'Revolut EUR')
     await settle()
     expect(query()).toEqual({ account: eur })
     expect(titles()).toEqual(['ahead', 'today'])
@@ -843,11 +844,21 @@ describe('TransactionsView', () => {
     expect(openings()).toHaveLength(2)
     expect(document.activeElement).toBe(main)
 
-    // Escape in a field closes the panel (PrimeVue's Select keeps Escape to
-    // itself), back to the Filter button.
+    // Escape in a field closes the panel (PrimeVue's selects keep Escape to
+    // themselves), back to the Filter button. A field's own list, still open
+    // after the pick (a multi-select stays open for more), closes first.
     popover.vm.$emit('show')
     accountField.focus()
-    accountField.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    const escape = () =>
+      accountField.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }),
+      )
+    expect(accountField.getAttribute('aria-expanded')).toBe('true')
+    escape()
+    await settle()
+    expect(accountField.getAttribute('aria-expanded')).toBe('false')
+    expect(document.querySelector('[role=dialog][aria-label=Filters]')).not.toBeNull()
+    escape()
     await settle()
     expect(document.querySelector('[role=dialog][aria-label=Filters]')).toBeNull()
     expect(document.activeElement).toBe(filterButton())
@@ -899,14 +910,14 @@ describe('TransactionsView', () => {
       return descriptions()
     }
 
-    await mountView(`?tag=${food}`)
+    await mountView(`?category=${food}`)
     expect(titles()).toEqual(['milk'])
 
     await search('mil')
-    expect(query()).toEqual({ tag: food, q: 'mil' })
+    expect(query()).toEqual({ category: food, q: 'mil' })
 
     // Still reading: remove the tag and type on.
-    button('Remove filter Food').click()
+    button('Remove filter Category: Food').click()
     await settle()
     await search('milks')
     expect(query()).toEqual({ q: 'milks' })
@@ -925,10 +936,24 @@ describe('TransactionsView', () => {
     await add(eur, 'EUR', today, 200, snacks, { description__user: 'crisps' })
     await tagsRepo.merge(snacks, food)
 
+    // An old link (`tag` named a tag of any kind) to a merged category: its live
+    // tag, under its own kind's parameter.
     await mountView(`?tag=${snacks}`)
-    expect(query()).toEqual({ tag: food })
-    expect(button('Remove filter Food')).toBeTruthy()
+    expect(query()).toEqual({ category: food })
+    expect(button('Remove filter Category: Food')).toBeTruthy()
     expect(titles()).toEqual(['crisps'])
+
+    // Id by id: the merged one leads to a tag already there (one is kept), the
+    // unknown ones go, and so does a repeated account.
+    wrapper!.unmount()
+    wrapper = null
+    await mountView(`?category=${food},${snacks},nosuchtag123&account=${eur},nosuchacct12,${eur}`)
+    expect(query()).toEqual({ account: eur, category: food })
+    expect(
+      [...document.querySelectorAll('button[aria-label^="Remove filter"]')].map((b) =>
+        b.getAttribute('aria-label'),
+      ),
+    ).toEqual(['Remove filter Account: Revolut EUR', 'Remove filter Category: Food'])
 
     wrapper!.unmount()
     wrapper = null
@@ -1044,7 +1069,7 @@ describe('TransactionsView', () => {
     expect(topSentinel()).toBeNull()
     // Not a filter: no chip, not counted; the way back is pinned.
     expect(document.querySelectorAll('button[aria-label^="Remove filter"]')).toHaveLength(1)
-    expect(button('Remove filter Revolut EUR')).toBeTruthy()
+    expect(button('Remove filter Account: Revolut EUR')).toBeTruthy()
     expect(button('Filter, 1 active')).toBeTruthy()
     expect(button('Back to today').closest('[data-pinned]')).not.toBeNull()
 
@@ -1177,12 +1202,12 @@ describe('TransactionsView', () => {
     await add(eur, 'EUR', addDays(today, -10), 300, food, { description__user: 'shop before' })
     useLayoutStore(pinia).transactionsLaterOpen = true
     const main = scroller()
-    await mountView(`?tag=${food}&at=${addDays(today, -5)}`, main)
+    await mountView(`?category=${food}&at=${addDays(today, -5)}`, main)
     expect(openingScrolls()).toEqual([openedAt(addDays(today, -10))])
 
     // The search: the jump was a one-off move.
     await search('shop')
-    expect(query()).toEqual({ tag: food, q: 'shop' })
+    expect(query()).toEqual({ category: food, q: 'shop' })
     expect(titles()).toEqual(['shop ahead', 'shop today', 'shop before'])
     expect(openingScrolls().slice(-1)[0]).toEqual(openedAt(today))
 
@@ -1190,7 +1215,7 @@ describe('TransactionsView', () => {
     await router.replace({ query: { ...query(), at: addDays(today, -5) } })
     await settle()
     expect(openingScrolls().slice(-1)[0]).toEqual(openedAt(addDays(today, -10)))
-    button('Remove filter Food').click()
+    button('Remove filter Category: Food').click()
     await settle()
     expect(query()).toEqual({ q: 'shop' })
     expect(openingScrolls().slice(-1)[0]).toEqual(openedAt(today))
@@ -1320,7 +1345,7 @@ describe('TransactionsView', () => {
     expect(query()).toEqual({ account: eur })
     expect(document.activeElement).toBe(main)
 
-    const chip = button('Remove filter Revolut EUR')
+    const chip = button('Remove filter Account: Revolut EUR')
     chip.focus()
     chip.click()
     await settle()
@@ -1465,7 +1490,7 @@ describe('TransactionsView', () => {
         'Statement · rows on the day they happened · balance after each row',
       )
       expect(head.textContent).not.toContain('balance now')
-      expect(button('Remove filter Kaspi KZT')).toBeTruthy()
+      expect(button('Remove filter Account: Kaspi KZT')).toBeTruthy()
       expect(document.querySelector('[data-account-balance]')).toBeNull()
 
       release()
@@ -1539,7 +1564,7 @@ describe('TransactionsView', () => {
     const endOf = (day: string) =>
       document.querySelector(`section[data-day="${day}"] [data-end]`)?.textContent
 
-    await mountView(`?account=${kaspi}&tag=${food}`)
+    await mountView(`?account=${kaspi}&category=${food}`)
     expect(titles()).toEqual(['lunch'])
     // The row's balance is the one after lunch; the day ends after the hidden coffee,
     // the Accounts page's number.
@@ -1558,6 +1583,173 @@ describe('TransactionsView', () => {
       `balance ${tenge(500000)}`,
     ])
     expect(endOf(yesterday)?.replace(/\s+/g, ' ').trim()).toBe(`end ${tenge(465000)}`)
+  })
+
+  describe('several accounts, and several tags of each kind', () => {
+    const chipLabels = () =>
+      [...document.querySelectorAll('button[aria-label^="Remove filter"]')].map((b) =>
+        b.getAttribute('aria-label'),
+      )
+
+    it('shows two accounts in the usual all-accounts look, and one as its statement', async () => {
+      const kaspi = await account('Kaspi KZT', 'KZT')
+      const revolut = await account('Revolut EUR', 'EUR')
+      const cash = await account('Cash EUR', 'EUR')
+      const food = await tag('Food')
+      const housing = await tag('Housing')
+      const moves = await tag('Transfers')
+      await add(kaspi, 'KZT', addDays(today, -1), 30000, food, { description__user: 'lunch' })
+      // Paid two days ago, accounted for in three days.
+      await add(revolut, 'EUR', addDays(today, -2), 90000, housing, {
+        description__user: 'rent',
+        date_override: localMoment(`${addDays(today, 3)}T00:00:00.000+00:00`, 'UTC'),
+      })
+      await add(cash, 'EUR', addDays(today, -1), 1200, food, { description__user: 'cinema' })
+      // A transfer between the two selected accounts: one row.
+      const sent = moneyAmount(500000, 2, 'KZT')
+      const arrived = moneyAmount(900, 2, 'EUR')
+      await transactionsRepo.create({
+        account_id__from: kaspi,
+        account_id__to: revolut,
+        amount__from: sent,
+        amount__to: arrived,
+        transaction_at: localMoment(`${today}T12:00:00.000+00:00`, 'UTC'),
+        date_override: null,
+        tags: [],
+        categories: [{ category_id: moves, amount__from: sent, amount__to: arrived }],
+        location_lat: null,
+        location_lon: null,
+        location_id: null,
+        description__user: 'to card',
+      })
+      useLayoutStore(pinia).transactionsLaterOpen = true
+
+      await mountView(`?account=${kaspi},${revolut}`)
+      // The effective order (the rent under the day it is accounted for), rows of both.
+      expect(shownDays()).toEqual([addDays(today, 3), today, addDays(today, -1)])
+      expect(titles()).toEqual(['rent', 'Kaspi KZT → Revolut EUR', 'lunch'])
+      expect(chipLabels()).toEqual([
+        'Remove filter Account: Kaspi KZT',
+        'Remove filter Account: Revolut EUR',
+      ])
+      expect(button('Filter, 2 active')).toBeTruthy()
+      // No statement: no balances, no header, no "end", no balance beside the chips.
+      expect(document.querySelector('[data-balance]')).toBeNull()
+      expect(document.querySelector('[data-statement-header]')).toBeNull()
+      expect(document.querySelector('[data-end]')).toBeNull()
+      expect(document.querySelector('[data-account-balance]')).toBeNull()
+      expect(document.body.textContent).not.toContain('balance now')
+      const labels = document.querySelector('[data-pinned] [data-column-labels]')!
+      expect(labels.className).toContain(GRID_CLASS.full)
+      expect(labels.textContent).not.toContain('Balance')
+      // The ordinary day totals, not one account's flow.
+      expect(document.querySelector('[data-flow-out], [data-flow-in]')).toBeNull()
+      expect(
+        document.querySelector(`section[data-day="${addDays(today, -1)}"] [data-spent]`),
+      ).not.toBeNull()
+
+      // One of the two chips removed: the statement of the one left.
+      button('Remove filter Account: Revolut EUR').click()
+      await settle()
+      expect(query()).toEqual({ account: kaspi })
+      expect(titles()).toEqual(['Kaspi KZT → Revolut EUR', 'lunch'])
+      expect(document.querySelector('[data-statement-header] h2')!.textContent).toBe('Kaspi KZT')
+      expect(document.querySelectorAll('[data-balance]')).toHaveLength(2)
+      expect(document.querySelector('[data-end]')).not.toBeNull()
+      expect(document.querySelector('[data-pinned] [data-column-labels]')!.className).toContain(
+        GRID_CLASS['full-balance'],
+      )
+    })
+
+    it('ORs the tags picked within a kind and ANDs the kinds, from the Filter panel', async () => {
+      const eur = await account('Revolut EUR', 'EUR')
+      const food = await tag('Food')
+      const fun = await tag('Fun')
+      const misc = await tag('Misc')
+      const trip = await tag('Trip', 'journey')
+      await add(eur, 'EUR', addDays(today, -1), 300, food, {
+        description__user: 'groceries',
+        journey_id: trip,
+      })
+      await add(eur, 'EUR', addDays(today, -2), 400, fun, { description__user: 'cinema' })
+      await add(eur, 'EUR', addDays(today, -3), 500, fun, {
+        description__user: 'museum',
+        journey_id: trip,
+      })
+      await add(eur, 'EUR', addDays(today, -4), 600, misc, {
+        description__user: 'taxi',
+        journey_id: trip,
+      })
+      await mountView()
+
+      button('Filter').click()
+      await settle()
+      const popover = wrapper!.findComponent(Popover)
+      popover.vm.$emit('show')
+      await tick('transactions-filter-category', 'Food')
+      await tick('transactions-filter-category', 'Fun')
+      await tick('transactions-filter-journey', 'Trip')
+      expect(query()).toEqual({ category: `${food},${fun}`, journey: trip })
+      await closePanel()
+      expect(titles()).toEqual(['groceries', 'museum'])
+      expect(button('Filter, 3 active')).toBeTruthy()
+      expect(chipLabels()).toEqual([
+        'Remove filter Category: Food',
+        'Remove filter Category: Fun',
+        'Remove filter Journey: Trip',
+      ])
+
+      // One chip, one tag: Fun goes, Food and the trip stay.
+      button('Remove filter Category: Fun').click()
+      await settle()
+      expect(query()).toEqual({ category: food, journey: trip })
+      expect(titles()).toEqual(['groceries'])
+    })
+
+    it('adds up the parts of every picked category in the day header', async () => {
+      const eur = await account('Revolut EUR', 'EUR')
+      const food = await tag('Food')
+      const fun = await tag('Fun')
+      const misc = await tag('Misc')
+      const euros = (cents: number) => moneyAmount(cents, 2, 'EUR')
+      const part = (category_id: ShortId, cents: number) => ({
+        category_id,
+        amount__from: euros(cents),
+        amount__to: euros(cents),
+      })
+      await add(eur, 'EUR', today, 1000, misc, {
+        description__user: 'market',
+        categories: [part(food, 300), part(fun, 200), part(misc, 500)],
+      })
+      const spent = () =>
+        document
+          .querySelector(`section[data-day="${today}"] [data-spent] [data-total]`)
+          ?.textContent?.trim()
+
+      await mountView(`?category=${food},${fun}`)
+      expect(spent()).toBe(formatMoney(euros(-500)))
+      await router.replace({ query: { category: food } })
+      await settle()
+      expect(spent()).toBe(formatMoney(euros(-300)))
+      await router.replace({ query: {} })
+      await settle()
+      expect(spent()).toBe(formatMoney(euros(-1000)))
+    })
+
+    it('clears every account and tag with Clear filters', async () => {
+      const kaspi = await account('Kaspi KZT', 'KZT')
+      const revolut = await account('Revolut EUR', 'EUR')
+      const food = await tag('Food')
+      const fun = await tag('Fun')
+      const trip = await tag('Trip', 'journey')
+      await add(revolut, 'EUR', today, 200, food, { description__user: 'bread' })
+      await mountView(`?account=${kaspi},${revolut}&category=${food},${fun}&journey=${trip}`)
+      expect(pageText()).toContain('Nothing matches')
+      button('Clear filters').click()
+      await settle()
+      expect(query()).toEqual({})
+      expect(titles()).toEqual(['bread'])
+    })
   })
 
   it('shows "No transactions yet" and "Nothing matches" with Clear filters', async () => {
@@ -1807,7 +1999,7 @@ describe('TransactionsView', () => {
       popover.vm.$emit('show')
       button('Compact').click()
       await settle()
-      await choose('transactions-filter-account', 'Revolut EUR')
+      await tick('transactions-filter-account', 'Revolut EUR')
       await settle()
       expect(main.scrollTop).toBe(4 * 80 - ROW_4_TOP)
       popover.vm.$emit('hide')

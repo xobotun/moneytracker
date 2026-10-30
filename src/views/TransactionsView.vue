@@ -39,16 +39,19 @@ import { useTagsStore } from '@/stores/tags'
 import {
   activeFilterCount,
   EMPTY_FILTER,
+  FILTER_PARAMS,
   filterFromQuery,
   filterToQuery,
   focusCategories,
   JUMP_PARAM,
   jumpFromQuery,
   jumpTarget,
+  repairFilter,
+  statementAccountId,
   toListFilter,
   type ListFilterState,
 } from '@/transactions/filter'
-import { happenedOn, liveTag } from '@/transactions/rowModel'
+import { happenedOn } from '@/transactions/rowModel'
 import { useToday } from '@/composables/useToday'
 import { useDayRates } from './useDayRates'
 import { usePinnedHeader } from './usePinnedHeader'
@@ -66,13 +69,15 @@ const tags = useTagsStore()
 const layout = useLayoutStore()
 const money = useMoneySettingsStore()
 
-// --- Filters: kept in the URL (account, tag, q) ---
+// --- Filters: kept in the URL (the accounts, one parameter per tag kind, q) ---
 
-const FILTER_KEYS = ['account', 'tag', 'q']
+const FILTER_KEYS: readonly string[] = FILTER_PARAMS
 /** Parameters no longer used, dropped on the first change: `date`, Jump to a date while it filtered. */
 const RETIRED_KEYS = ['date']
 const state = computed(() => filterFromQuery(route.query))
 const filtering = computed(() => activeFilterCount(state.value) > 0 || state.value.q !== '')
+/** The one account picked, whose statement the list then is; null with none or several (§6). */
+const oneAccountId = computed(() => statementAccountId(state.value))
 
 /** The URL's query without `keys`. */
 function queryWithout(keys: readonly string[]) {
@@ -152,21 +157,21 @@ function jumpTo(day: string | null) {
 const zone = deviceZone()
 // With one account, the order of its bank statement: when each transaction happened (§3).
 const order = computed<TransactionListOrder>(() =>
-  state.value.accountId ? 'transaction_at' : 'effective',
+  oneAccountId.value ? 'transaction_at' : 'effective',
 )
 const params = computed<TransactionListParams>(() => ({
   filter: toListFilter(state.value, tags.tags, descriptions.value ?? []),
   order: order.value,
   today: today.value,
   startDay: jumpDay.value,
-  accountId: state.value.accountId,
+  accountId: oneAccountId.value,
 }))
 const list = useTransactionList(params)
 /** The one selected account, once it is known (the statement header). */
 const statementAccount = computed(() =>
-  state.value.accountId === null
+  oneAccountId.value === null
     ? undefined
-    : accounts.accounts.find((a) => a.id === state.value.accountId),
+    : accounts.accounts.find((a) => a.id === oneAccountId.value),
 )
 const { future, past, balances, dayEnds, endsFor, done, atTop } = list
 /**
@@ -223,7 +228,7 @@ const dayProps = computed(() => ({
   today: today.value,
   mode: layout.transactionRows,
   order: order.value,
-  viewAccountId: state.value.accountId,
+  viewAccountId: oneAccountId.value,
   focus: focus.value,
   tableFor,
   now: now.value,
@@ -270,23 +275,19 @@ function reportLoadError(e: unknown) {
 }
 
 /**
- * A tag or account in the URL that is no more: a merged tag becomes the tag
- * it went into; a deleted tag or account, or an unknown id, is dropped — no
- * chip should claim a filter that does nothing. A retired parameter (an old
- * `date` link) goes too; a jump stays.
+ * The filters in the URL as it should hold them, id by id (`repairFilter`):
+ * a merged tag becomes the tag it went into, a tag goes under its own kind
+ * (an old `tag` link), a deleted tag or account or an unknown id is dropped,
+ * and a repeated one kept once. A parameter written another way (repeated,
+ * or empty) is rewritten too, and a retired one (an old `date` link) goes; a
+ * jump stays.
  */
 async function repairUrl() {
-  const s = state.value
-  let next = s
-  if (s.tagId !== null) {
-    const live = liveTag(s.tagId, tags.byId)
-    if (live?.id !== s.tagId) next = { ...next, tagId: live?.id ?? null }
-  }
-  if (s.accountId !== null && !accounts.accounts.some((a) => a.id === s.accountId)) {
-    next = { ...next, accountId: null }
-  }
+  const next = repairFilter(state.value, tags.byId, accounts.byId)
+  const query = filterToQuery(next)
+  const written = FILTER_KEYS.every((key) => route.query[key] === query[key])
   const retired = RETIRED_KEYS.some((key) => key in route.query)
-  if (next !== s || retired) await changeFilter(next, true)
+  if (!written || retired) await changeFilter(next, true)
 }
 
 onMounted(async () => {
@@ -359,19 +360,19 @@ function openAtToday() {
 
 /**
  * Every new list opens like the page: on the first render and after each
- * reload — the search, the account, the tag, a new start day (a jump, Back to
- * today). The old offset belongs to the old list: kept, it would hide the
- * newest matches above the view. The toolbar is pinned, so the box being typed
- * in stays put, and scrolling never moves the focus. Only reloads count:
+ * reload — the search, an account or a tag picked or removed, a new start day
+ * (a jump, Back to today). The old offset belongs to the old list: kept, it
+ * would hide the newest matches above the view. The toolbar is pinned, so the
+ * box being typed in stays put, and scrolling never moves the focus. Only reloads count:
  * loading older days (endless scroll) and rates filling in leave the
  * position alone, and newer days loaded above a jump hold the row in view
  * (`loadNewer`).
  *
  * While the Filter panel is open the list stays where it is: PrimeVue closes
  * the panel whenever the page scrolls, which would take the focus away from
- * the field picked in. The panel holds the account, the tag and the date
- * together, so picks keep it open; the list opens at its new position once
- * the panel closes (the focus stays with the Filter button, or wherever the
+ * the field picked in. The panel holds the accounts, the tags of each kind
+ * and the date together, so picks keep it open; the list opens at its new
+ * position once the panel closes (the focus stays with the Filter button, or wherever the
  * closing click put it). Only a new list too short for the old offset still
  * scrolls, and closes the panel: the Filter button then keeps the focus.
  * A density switch made in the panel (a phone's switch lives there) waits the
@@ -658,7 +659,7 @@ const isDev = import.meta.env.DEV
             :balance-now="balanceNow"
           />
           <TransactionColumnLabels
-            :layout="columnLayout(layout.transactionRows, state.accountId !== null)"
+            :layout="columnLayout(layout.transactionRows, oneAccountId !== null)"
             :base="money.baseCurrency"
           />
         </div>

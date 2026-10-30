@@ -1,31 +1,73 @@
 import { describe, expect, it } from 'vitest'
-import { asShortId } from '@/db/shortId'
+import { asShortId, type ShortId } from '@/db/shortId'
+import type { TagKind } from '@/db/types'
 import { asUuid } from '@/db/uuid'
-import { merged, tag } from '@/tags/__tests__/fixtures'
+import { byId, merged, tag } from '@/tags/__tests__/fixtures'
 import {
   EMPTY_FILTER,
+  FILTER_PARAMS,
   activeFilterCount,
   filterFromQuery,
   filterToQuery,
   focusCategories,
   jumpFromQuery,
   jumpTarget,
+  repairFilter,
+  statementAccountId,
   toListFilter,
+  type ListFilterState,
 } from '../filter'
 
 const D1 = asUuid('00000000-0000-7000-8000-000000000001')
 const D2 = asUuid('00000000-0000-7000-8000-000000000002')
 
+const ids = (...names: string[]) => names.map(asShortId)
+/** A state with the given accounts and, per kind, tags. */
+function state(
+  accounts: string[] = [],
+  tags: Partial<Record<TagKind, string[]>> = {},
+  q = '',
+): ListFilterState {
+  const tagIds: Record<TagKind, readonly ShortId[]> = { ...EMPTY_FILTER.tagIds }
+  for (const [kind, names] of Object.entries(tags)) tagIds[kind as TagKind] = ids(...names)
+  return { accountIds: ids(...accounts), tagIds, q }
+}
+
 describe('filter state', () => {
-  it('round-trips the URL query', () => {
-    const state = {
-      accountId: asShortId('acc'),
-      tagId: asShortId('food'),
+  it('round-trips the URL query, several ids per parameter', () => {
+    const s = state(
+      ['acc', 'card'],
+      { category: ['food', 'fun'], journey: ['trip'], tag: ['gift'] },
+      'café',
+    )
+    expect(filterToQuery(s)).toEqual({
+      account: 'acc,card',
+      category: 'food,fun',
+      journey: 'trip',
+      tag: 'gift',
       q: 'café',
-    }
-    expect(filterFromQuery(filterToQuery(state))).toEqual(state)
+    })
+    expect(filterFromQuery(filterToQuery(s))).toEqual(s)
     expect(filterToQuery(EMPTY_FILTER)).toEqual({})
     expect(filterFromQuery({})).toEqual(EMPTY_FILTER)
+    expect(FILTER_PARAMS).toEqual([
+      'account',
+      'category',
+      'merchant',
+      'location',
+      'journey',
+      'tag',
+      'q',
+    ])
+  })
+
+  it('reads an old single-id link, a repeated parameter and duplicates', () => {
+    expect(filterFromQuery({ account: 'acc', tag: 'food' })).toEqual(
+      state(['acc'], { tag: ['food'] }),
+    )
+    expect(filterFromQuery({ category: ['a,b', 'c'], merchant: 'm,,m', location: '' })).toEqual(
+      state([], { category: ['a', 'b', 'c'], merchant: ['m'] }),
+    )
   })
 
   it('leaves the day jumped to out: it is no filter', () => {
@@ -49,10 +91,55 @@ describe('filter state', () => {
     expect(jumpTarget(null, '2026-10-30')).toBeNull()
   })
 
-  it('counts active filters', () => {
+  it('counts every selected account and tag; the search is not counted', () => {
     expect(activeFilterCount(EMPTY_FILTER)).toBe(0)
     expect(activeFilterCount({ ...EMPTY_FILTER, q: 'x' })).toBe(0)
-    expect(activeFilterCount({ accountId: asShortId('a'), tagId: asShortId('t'), q: '' })).toBe(2)
+    expect(activeFilterCount(state(['a'], { category: ['f', 'g'], journey: ['j'] }, 'x'))).toBe(4)
+  })
+
+  it('makes the list a statement only with exactly one account', () => {
+    expect(statementAccountId(EMPTY_FILTER)).toBeNull()
+    expect(statementAccountId(state(['a']))).toBe('a')
+    expect(statementAccountId(state(['a', 'b']))).toBeNull()
+  })
+})
+
+describe('repairFilter', () => {
+  const food = tag('food')
+  const lunch = tag('lunch', { parent_id: food.id })
+  const snacks = merged('snacks', 'food')
+  const gone = tag('gone', { deleted_at_utc: new Date() })
+  const shop = tag('shop', { kind: 'merchant' })
+  const gift = tag('gift', { kind: 'tag' })
+  const tags = byId(food, lunch, snacks, gone, shop, gift)
+  const accounts = new Map<ShortId, unknown>([
+    [asShortId('acc'), {}],
+    [asShortId('card'), {}],
+  ])
+
+  it('leads a merged tag to its live tag and collapses the duplicate that makes', () => {
+    expect(
+      repairFilter(state([], { category: ['snacks', 'lunch', 'food'] }), tags, accounts),
+    ).toEqual(state([], { category: ['food', 'lunch'] }))
+  })
+
+  it('drops deleted and unknown tags and accounts', () => {
+    const s = state(['acc', 'nosuchacct12', 'card'], { category: ['gone', 'nosuchtag'] }, 'x')
+    expect(repairFilter(s, tags, accounts)).toEqual(state(['acc', 'card'], {}, 'x'))
+  })
+
+  it('reads an id under its own kind: an old `tag` link held a tag of any kind', () => {
+    expect(
+      repairFilter(
+        state([], { tag: ['food', 'gift', 'shop'], category: ['lunch'] }),
+        tags,
+        accounts,
+      ),
+    ).toEqual(state([], { category: ['lunch', 'food'], merchant: ['shop'], tag: ['gift'] }))
+  })
+
+  it('collapses a repeated account', () => {
+    expect(repairFilter(state(['acc', 'acc']), tags, accounts)).toEqual(state(['acc']))
   })
 })
 
@@ -60,15 +147,27 @@ describe('toListFilter', () => {
   const food = tag('food')
   const lunch = tag('lunch', { parent_id: food.id })
   const gone = tag('gone', { parent_id: food.id, deleted_at_utc: new Date() })
-  const tags = [food, lunch, gone]
+  const fun = tag('fun')
+  const trip = tag('trip', { kind: 'journey' })
+  const tags = [food, lunch, gone, fun, trip]
 
-  it('includes sub-tags for the tag filter', () => {
-    const f = toListFilter({ ...EMPTY_FILTER, tagId: food.id, accountId: asShortId('a') }, tags, [])
-    expect(f.accountIds).toEqual(['a'])
-    expect(f.tags).toHaveLength(1)
-    expect(f.tags?.[0]?.kind).toBe('category')
-    expect([...(f.tags?.[0]?.ids ?? [])].sort()).toEqual(['food', 'lunch'])
+  it('makes one match per kind with every selected tag and its sub-tags, and takes the accounts', () => {
+    const f = toListFilter(
+      state(['a', 'b'], { category: ['food', 'fun'], journey: ['trip'] }),
+      tags,
+      [],
+    )
+    expect(f.accountIds).toEqual(['a', 'b'])
+    expect(f.tags?.map((m) => [m.kind, [...m.ids].sort()])).toEqual([
+      ['category', ['food', 'fun', 'lunch']],
+      ['journey', ['trip']],
+    ])
     expect(f.search).toBeUndefined()
+  })
+
+  it('sets no account or tag part without a selection, nor for unknown ids', () => {
+    const f = toListFilter(state([], { merchant: ['nosuchtag'] }), tags, [])
+    expect(f).toEqual({})
   })
 
   it('sets no search for a blank query', () => {
@@ -118,15 +217,19 @@ describe('toListFilter', () => {
 })
 
 describe('focusCategories', () => {
-  it('is set only for a category filter', () => {
+  it('is every selected category with its sub-categories, and set only for categories', () => {
     const food = tag('food')
     const lunch = tag('lunch', { parent_id: food.id })
+    const fun = tag('fun')
     const shop = tag('shop', { kind: 'merchant' })
-    const tags = [food, lunch, shop]
-    expect(focusCategories({ ...EMPTY_FILTER, tagId: food.id }, tags)).toEqual(
+    const tags = [food, lunch, fun, shop]
+    expect(focusCategories(state([], { category: ['food'] }), tags)).toEqual(
       new Set(['food', 'lunch']),
     )
-    expect(focusCategories({ ...EMPTY_FILTER, tagId: shop.id }, tags)).toBeNull()
+    expect(focusCategories(state([], { category: ['food', 'fun'] }), tags)).toEqual(
+      new Set(['food', 'lunch', 'fun']),
+    )
+    expect(focusCategories(state([], { merchant: ['shop'] }), tags)).toBeNull()
     expect(focusCategories(EMPTY_FILTER, tags)).toBeNull()
   })
 })

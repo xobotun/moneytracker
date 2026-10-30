@@ -14,6 +14,7 @@ import {
   tagOptions,
   tagPath,
   tagSuggestions,
+  tagTreeOptions,
   type LinkChoice,
   type TagNode,
 } from '../tree'
@@ -319,5 +320,31 @@ describe('linkFilter', () => {
     expect(kept(asShortId('food'), true)).toEqual(['rewe', 'bakery'])
     expect(kept(asShortId('groceries'), true)).toEqual(['rewe', 'bakery'])
     expect(kept(asShortId('bread'), true)).toEqual(['bakery'])
+  })
+})
+
+describe('tagTreeOptions', () => {
+  it("lists a kind's live tags in their tree, indented by depth, archived ones marked in place", () => {
+    const tags = [
+      tag('food', { name: 'Food', colour: '#ef4444', icon: primeIcon('gift') }),
+      tag('groceries', { name: 'Groceries', ...under('food') }),
+      tag('bakery', { name: 'Bakery', ...under('food'), archived_at_utc: ARCHIVED }),
+      tag('bread', { name: 'Bread', ...under('bakery') }),
+      tag('drinks', { name: 'Drinks' }),
+      tag('gone', { name: 'Gone', deleted_at_utc: DELETED }),
+      tag('rewe', { name: 'Rewe', kind: 'merchant' }),
+    ]
+    const options = tagTreeOptions(tags, 'category')
+    expect(options.map((o) => [o.id, o.depth, o.name, o.label])).toEqual([
+      ['drinks', 0, 'Drinks', 'Drinks'],
+      ['food', 0, 'Food', 'Food'],
+      ['bakery', 1, 'Bakery (archived)', 'Food › Bakery (archived)'],
+      ['bread', 2, 'Bread', 'Food › Bakery › Bread'],
+      ['groceries', 1, 'Groceries', 'Food › Groceries'],
+    ])
+    // The look the tag shows (inherited from Food here).
+    expect(options[4]).toMatchObject({ icon: primeIcon('gift'), colour: '#ef4444' })
+    expect(tagTreeOptions(tags, 'merchant').map((o) => o.id)).toEqual(['rewe'])
+    expect(tagTreeOptions(tags, 'journey')).toEqual([])
   })
 })

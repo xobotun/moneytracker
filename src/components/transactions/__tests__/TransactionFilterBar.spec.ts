@@ -4,14 +4,18 @@ import { nextTick, ref } from 'vue'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import PrimeVue from 'primevue/config'
 import Aura from '@primevue/themes/aura'
+import MultiSelect from 'primevue/multiselect'
 import Popover from 'primevue/popover'
 import { moneyAmount } from '@/db/MoneyAmount'
-import { stubBrowser } from '@/components/tags/__tests__/dom'
+import { multiOptionsOf, stubBrowser, tick } from '@/components/tags/__tests__/dom'
 import { PAGE_ACTIONS_ID, PAGE_BAR } from '@/components/pageBar'
 import { formatMoney } from '@/format/currency'
 import { setDateTimeDisplay } from '@/format/date'
 import DatePicker from 'primevue/datepicker'
+import type { Tag } from '@/db/types'
+import { useAccountsStore } from '@/stores/accounts'
 import { useLayoutStore } from '@/stores/layout'
+import { tag } from '@/tags/__tests__/fixtures'
 import { EMPTY_FILTER, type ListFilterState } from '@/transactions/filter'
 import TransactionFilterBar from '../TransactionFilterBar.vue'
 import { HIDDEN, id, seedStores } from './fixtures'
@@ -196,7 +200,7 @@ describe('TransactionFilterBar', () => {
     target.id = PAGE_ACTIONS_ID
     document.body.append(target)
     mountBar(
-      { accountId: id('Kaspi') },
+      { accountIds: [id('Kaspi')] },
       { [PAGE_BAR as symbol]: { inBar, titleHidden: ref(false) } },
     )
     // The title row: the heading's row, which keeps only the screen-reader heading then.
@@ -279,8 +283,8 @@ describe('TransactionFilterBar', () => {
   })
 
   it('keeps the filters beside a jump, and shows no way back without one', async () => {
-    const w = mountBar({ accountId: id('Kaspi') }, {}, '2026-09-01')
-    expect(document.querySelector('[aria-label="Remove filter Kaspi"]')).not.toBeNull()
+    const w = mountBar({ accountIds: [id('Kaspi')] }, {}, '2026-09-01')
+    expect(document.querySelector('[aria-label="Remove filter Account: Kaspi"]')).not.toBeNull()
     expect(document.querySelector('button[aria-label="Filter, 1 active"]')).not.toBeNull()
     expect(backToToday()).toBeDefined()
 
@@ -291,7 +295,7 @@ describe('TransactionFilterBar', () => {
   })
 
   it('keeps Back to today and the chips on one sideways-scrolling row on a phone', () => {
-    mountBar({ accountId: id('Kaspi') }, {}, '2026-09-01')
+    mountBar({ accountIds: [id('Kaspi')] }, {}, '2026-09-01')
     const ul = document.querySelector('ul[aria-label="Active filters"]')!
     // One line for both: Back to today scrolls away with the chips, leaving them room.
     const line = ul.parentElement!
@@ -303,9 +307,9 @@ describe('TransactionFilterBar', () => {
   })
 
   it("shows the account's chip while its balance is not known yet, without the balance", async () => {
-    const w = mountBar({ accountId: id('Kaspi') })
+    const w = mountBar({ accountIds: [id('Kaspi')] })
     await w.setProps({ balanceNow: null })
-    const chip = document.querySelector('[aria-label="Remove filter Kaspi"]')
+    const chip = document.querySelector('[aria-label="Remove filter Account: Kaspi"]')
     expect(chip).not.toBeNull()
     expect(document.querySelector('[data-account-balance]')).toBeNull()
     expect(document.body.textContent).not.toContain('balance now')
@@ -313,7 +317,7 @@ describe('TransactionFilterBar', () => {
 
   it("shows the selected account's balance beside its chip, outside the chip's button", async () => {
     const balance = moneyAmount(-1260242660, 2, 'KZT')
-    mountBar({ accountId: id('Kaspi') })
+    mountBar({ accountIds: [id('Kaspi')] })
     const el = document.querySelector<HTMLElement>('[data-account-balance]')!
     expect(el.textContent).toContain(formatMoney(balance))
     expect(el.textContent).toContain('balance now')
@@ -326,5 +330,241 @@ describe('TransactionFilterBar', () => {
     expect(buttons).toHaveLength(1)
     expect(buttons[0]!.parentElement!.closest('button')).toBeNull()
     expect(el.textContent).not.toContain(formatMoney(balance))
+  })
+
+  describe('one filter per tag kind, several values each, and several accounts', () => {
+    const t = (name: string, over: Partial<Tag> = {}) => tag(name.toLowerCase(), { name, ...over })
+    const TAGS = [
+      t('Food'),
+      t('Groceries', { parent_id: id('food') }),
+      t('Bakery', { parent_id: id('groceries'), archived_at_utc: new Date() }),
+      t('Fun'),
+      t('Gone', { deleted_at_utc: new Date() }),
+      t('Rewe', { kind: 'merchant' }),
+      t('Home', { kind: 'location' }),
+      t('Trip', { kind: 'journey' }),
+      t('Gift', { kind: 'tag' }),
+    ]
+    const FIELDS = ['account', 'category', 'merchant', 'location', 'journey', 'tag', 'date']
+    const fieldId = (name: string) => `transactions-filter-${name}`
+    const chips = () =>
+      [...document.querySelectorAll('ul[aria-label="Active filters"] button')].map((b) =>
+        b.textContent?.trim(),
+      )
+    const lastChange = (w: VueWrapper) => w.emitted('change')!.slice(-1)[0]![0] as ListFilterState
+
+    beforeEach(() => {
+      seedStores(pinia, TAGS)
+    })
+
+    it('offers the account and the five kinds, each its own multi-select, then Jump to a date', async () => {
+      const w = mountBar()
+      await openPanel(w)
+      const dialog = document.querySelector('[role="dialog"]')!
+      const labels = [...dialog.querySelectorAll('label')].map((l) => [
+        l.textContent?.trim(),
+        l.getAttribute('for'),
+      ])
+      expect(labels).toEqual([
+        ['Account', fieldId('account')],
+        ['Category', fieldId('category')],
+        ['Merchant', fieldId('merchant')],
+        ['Location', fieldId('location')],
+        ['Journey', fieldId('journey')],
+        ['Tag', fieldId('tag')],
+        ['Jump to a date', fieldId('date')],
+      ])
+      for (const name of FIELDS.slice(0, 6)) {
+        expect(document.getElementById(fieldId(name))!.closest('.p-multiselect')).not.toBeNull()
+      }
+      expect(w.findAllComponents(MultiSelect)).toHaveLength(6)
+    })
+
+    it("lists only the kind's tags, in their tree, indented by level, archived ones marked", async () => {
+      const w = mountBar()
+      await openPanel(w)
+      const options = await multiOptionsOf(fieldId('category'))
+      // Named by their path for screen readers; shown by name, indented under their parent.
+      expect(options.map((o) => o.getAttribute('aria-label'))).toEqual([
+        'Food',
+        'Food › Groceries',
+        'Food › Groceries › Bakery (archived)',
+        'Fun',
+      ])
+      expect(options.map((o) => o.textContent?.trim())).toEqual([
+        'Food',
+        'Groceries',
+        'Bakery (archived)',
+        'Fun',
+      ])
+      const indent = (o: HTMLElement) =>
+        o.querySelector<HTMLElement>('[data-depth]')!.style.paddingLeft || '0'
+      expect(options.map(indent)).toEqual(['0', '1.25rem', '2.5rem', '0'])
+      const merchants = await multiOptionsOf(fieldId('merchant'))
+      expect(merchants.map((o) => o.getAttribute('aria-label'))).toEqual(['Rewe'])
+    })
+
+    it('shows the whole path, unindented, while a search narrows the list', async () => {
+      const w = mountBar()
+      await openPanel(w)
+      await multiOptionsOf(fieldId('category'))
+      const search = document.querySelector<HTMLInputElement>(
+        '.p-multiselect-overlay input[role=searchbox]',
+      )!
+      search.value = 'groc'
+      search.dispatchEvent(new Event('input'))
+      await nextTick()
+      const options = await multiOptionsOf(fieldId('category'))
+      expect(options.map((o) => o.textContent?.trim())).toEqual([
+        'Food › Groceries',
+        'Food › Groceries › Bakery (archived)',
+      ])
+      expect(
+        options.every((o) => !o.querySelector<HTMLElement>('[data-depth]')!.style.paddingLeft),
+      ).toBe(true)
+    })
+
+    it('opens the panel again unnarrowed: a search goes with the list it was typed in', async () => {
+      const w = mountBar()
+      await openPanel(w)
+      await multiOptionsOf(fieldId('category'))
+      const search = document.querySelector<HTMLInputElement>(
+        '.p-multiselect-overlay input[role=searchbox]',
+      )!
+      search.value = 'groc'
+      search.dispatchEvent(new Event('input'))
+      await nextTick()
+      // Closed, the panel's fields go, their search text with them.
+      const popover = w.findComponent(Popover)
+      ;(popover.vm as unknown as { hide(): void }).hide()
+      popover.vm.$emit('hide')
+      await nextTick()
+      expect(document.querySelector('.p-multiselect-overlay')).toBeNull()
+
+      await openPanel(w)
+      const options = await multiOptionsOf(fieldId('category'))
+      expect(options.map((o) => o.textContent?.trim())).toEqual([
+        'Food',
+        'Groceries',
+        'Bakery (archived)',
+        'Fun',
+      ])
+    })
+
+    it('ticks several tags of a kind, each a change, with the panel staying open', async () => {
+      const w = mountBar()
+      await openPanel(w)
+      await tick(fieldId('category'), 'Food')
+      expect(lastChange(w).tagIds.category).toEqual(['food'])
+      await w.setProps({ state: lastChange(w) })
+      await tick(fieldId('category'), 'Fun')
+      expect(lastChange(w).tagIds.category).toEqual(['food', 'fun'])
+      await w.setProps({ state: lastChange(w) })
+      await tick(fieldId('journey'), 'Trip')
+      expect(lastChange(w)).toMatchObject({
+        tagIds: { category: ['food', 'fun'], journey: ['trip'] },
+      })
+      // Picks keep the panel open (the page holds the list still meanwhile).
+      expect(document.querySelector('[role="dialog"][aria-label="Filters"]')).not.toBeNull()
+      expect(w.emitted('panel')).toEqual([[true]])
+    })
+
+    it('lists the accounts in their groups, archived ones last and marked, several at once', async () => {
+      const accounts = useAccountsStore(pinia)
+      accounts.groupings = [
+        {
+          id: id('banks'),
+          name: 'Banks',
+          colour: '#000000',
+          icon: { kind: 'set', set: 'prime', name: 'building' },
+          sort_order: 0,
+          created_at_utc: new Date(),
+          updated_at_utc: new Date(),
+          deleted_at_utc: null,
+        },
+      ]
+      accounts.accounts = accounts.accounts.map((a) =>
+        a.name === 'Kaspi' || a.name === 'Revolut'
+          ? { ...a, grouping_id: id('banks') }
+          : a.name === 'Ledger'
+            ? { ...a, archived_at_utc: new Date() }
+            : a,
+      )
+      const w = mountBar()
+      await openPanel(w)
+      const options = await multiOptionsOf(fieldId('account'))
+      expect(options.map((o) => o.getAttribute('aria-label'))).toEqual([
+        'Kaspi',
+        'Revolut',
+        'Cash',
+        'Ledger (archived)',
+      ])
+      const groups = [
+        ...document.querySelectorAll('.p-multiselect-overlay .p-multiselect-option-group'),
+      ]
+      expect(groups.map((g) => g.textContent?.trim())).toEqual([
+        'Banks',
+        'Other accounts',
+        'Archived',
+      ])
+
+      await tick(fieldId('account'), 'Kaspi')
+      await w.setProps({ state: lastChange(w) })
+      await tick(fieldId('account'), 'Cash')
+      expect(lastChange(w).accountIds).toEqual([id('Kaspi'), id('Cash')])
+    })
+
+    it('shows one chip per account and tag, named by its kind, and a chip removes only its own', async () => {
+      const w = mountBar({
+        accountIds: [id('Kaspi'), id('Revolut')],
+        tagIds: {
+          ...EMPTY_FILTER.tagIds,
+          category: [id('food'), id('groceries')],
+          journey: [id('trip')],
+          tag: [id('gift')],
+        },
+      })
+      expect(chips()).toEqual([
+        'Account: Kaspi',
+        'Account: Revolut',
+        'Category: Food',
+        'Category: Food › Groceries',
+        'Journey: Trip',
+        'Tag: Gift',
+      ])
+      expect(document.querySelector('button[aria-label="Filter, 6 active"]')).not.toBeNull()
+      ;(
+        document.querySelector('[aria-label="Remove filter Category: Food"]') as HTMLElement
+      ).click()
+      expect(lastChange(w)).toMatchObject({
+        accountIds: [id('Kaspi'), id('Revolut')],
+        tagIds: { category: [id('groceries')], journey: [id('trip')], tag: [id('gift')] },
+      })
+      ;(
+        document.querySelector('[aria-label="Remove filter Account: Revolut"]') as HTMLElement
+      ).click()
+      expect(lastChange(w).accountIds).toEqual([id('Kaspi')])
+    })
+
+    it('shows the account balance beside the chips only with exactly one account', async () => {
+      const w = mountBar({ accountIds: [id('Kaspi'), id('Revolut')] })
+      expect(document.querySelector('[data-account-balance]')).toBeNull()
+      await w.setProps({ state: { ...EMPTY_FILTER, accountIds: [id('Revolut')] } })
+      expect(document.querySelector('[data-account-balance]')).not.toBeNull()
+    })
+
+    it('hands the focus to the Filter button when the panel closes with it in a list', async () => {
+      const w = mountBar()
+      await openPanel(w)
+      const [option] = await multiOptionsOf(fieldId('category'))
+      // The list is drawn outside the panel, appended to the body.
+      expect(option!.closest('[role="dialog"]')).toBeNull()
+      const search = document.querySelector<HTMLInputElement>(
+        '.p-multiselect-overlay input[role=searchbox]',
+      )!
+      search.focus()
+      w.findComponent(Popover).vm.$emit('hide')
+      expect(document.activeElement).toBe(document.querySelector('button[aria-haspopup=dialog]'))
+    })
   })
 })
