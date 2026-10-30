@@ -4,8 +4,9 @@ export const LATER_DAYS_ID = 'transactions-later'
 </script>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, useTemplateRef, type ComponentPublicInstance } from 'vue'
 import Button from 'primevue/button'
+import { focusScrollerOf } from '@/components/focusScroller'
 import { formatShortDate } from '@/format/date'
 import { MUTED } from './rowShared'
 
@@ -40,10 +41,21 @@ const range = computed(() => {
     ? first
     : `${first} – ${formatShortDate(props.lastDay, props.today)}`
 })
+
+// PrimeVue's Button type hides $el: the button element is what holds the focus.
+const button = useTemplateRef<ComponentPublicInstance>('button')
+// The bar goes when nothing lies after today any more — today moved on with the
+// page open, its rows now today's. Holding the focus, it hands it to the page's
+// scroller: left to the browser, it would drop to <body>.
+onBeforeUnmount(() => {
+  const el = button.value?.$el as HTMLElement | undefined
+  if (el && el === document.activeElement) focusScrollerOf(el)
+})
 </script>
 
 <template>
   <Button
+    ref="button"
     type="button"
     severity="secondary"
     outlined

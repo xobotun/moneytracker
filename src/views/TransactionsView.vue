@@ -382,7 +382,8 @@ async function setHideAmounts(on: boolean) {
  * screen: unfolded rows appear under it, folding brings today back under it.
  * The list never jumps (to today or anywhere), and the bar stays the same
  * element, so it keeps the focus. The choice shows at once (optimistic); a
- * save that fails puts it back, the bar again held in place, and says so.
+ * save that fails puts it back, the bar again held in place, and then says so:
+ * the message above the list pushes the list down and stays in view.
  */
 async function toggleLater(event: MouseEvent) {
   const bar = event.currentTarget
@@ -403,9 +404,10 @@ async function toggleLater(event: MouseEvent) {
   await holdBar()
   const error = await failed
   if (!error) return
-  actionError.value = `Could not keep the Later rows ${open ? 'open' : 'folded'} on this device. ${error.message}`
-  // The rows as they were and the message above the list: the bar where it was again.
+  // The rows as they were: the bar where it was. Then the message, with no hold after
+  // it — holding the bar would scroll the message up under the pinned area.
   await holdBar()
+  actionError.value = `Could not keep the Later rows ${open ? 'open' : 'folded'} on this device. ${error.message}`
 }
 
 const isDev = import.meta.env.DEV

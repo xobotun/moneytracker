@@ -346,16 +346,23 @@ describe('TransactionsView', () => {
   const openingScrolls = () => scrolls.filter((s) => s.element.matches('section[data-day]'))
   const daySection = (day: string) => document.querySelector(`section[data-day="${day}"]`)
 
+  /** How much an error message above the list pushes it down, in placeBar's play. */
+  const MESSAGE_HEIGHT = 60
   /**
    * jsdom has no layout: plays the bar's box. It lies `shift` px further down the
    * page while the Later rows are unfolded (as the browser's own scroll
-   * anchoring can make it), and moves up the screen as `main` scrolls down.
+   * anchoring can make it), MESSAGE_HEIGHT px further while an error message
+   * (role=alert) shows above the list, and moves up the screen as `main` scrolls down.
    */
   function placeBar(bar: HTMLElement, main: HTMLElement, top: number, shift: number) {
     main.getBoundingClientRect = () => ({ top: 0 }) as DOMRect
     bar.getBoundingClientRect = () =>
       ({
-        top: top + (document.getElementById('transactions-later') ? shift : 0) - main.scrollTop,
+        top:
+          top +
+          (document.getElementById('transactions-later') ? shift : 0) +
+          (document.querySelector('[role=alert]') ? MESSAGE_HEIGHT : 0) -
+          main.scrollTop,
       }) as DOMRect
   }
 
@@ -498,17 +505,54 @@ describe('TransactionsView', () => {
     expect(shownDays()).toEqual([today])
     expect(bar.getAttribute('aria-expanded')).toBe('false')
     expect(useLayoutStore(pinia).transactionsLaterOpen).toBe(false)
-    expect(pageText()).toContain('Could not keep the Later rows open on this device.')
-    expect(pageText()).toContain('disk full')
+    expect(pageText()).toContain('Could not keep the Later rows open on this device. disk full')
     expect(document.activeElement).toBe(bar)
-    // Unfolded and folded again, the bar is back where it was.
-    expect(bar.getBoundingClientRect().top).toBe(120)
+    // Unfolded and folded again, the list is back where it was. The message above it
+    // then pushes it down and stays in view: no scroll takes it under the pinned area.
+    expect(main.scrollTop).toBe(30)
+    expect(bar.getBoundingClientRect().top).toBe(120 + MESSAGE_HEIGHT)
 
     // The next try works, and the error goes.
     bar.click()
     await settle()
     expect(bar.getAttribute('aria-expanded')).toBe('true')
     expect(pageText()).not.toContain('Could not keep the Later rows')
+
+    // Folding fails too: the rows stay unfolded, and the message says what could not be kept.
+    vi.spyOn(settingsRepo, 'set').mockRejectedValueOnce(new Error('disk full'))
+    bar.click()
+    await settle()
+    expect(bar.getAttribute('aria-expanded')).toBe('true')
+    expect(document.getElementById('transactions-later')).not.toBeNull()
+    expect(useLayoutStore(pinia).transactionsLaterOpen).toBe(true)
+    expect(pageText()).toContain('Could not keep the Later rows folded on this device. disk full')
+    expect(document.activeElement).toBe(bar)
+  })
+
+  it('hands the focus to the page when the bar goes while it has it', async () => {
+    const eur = await account('Revolut EUR', 'EUR')
+    const food = await tag('Food')
+    await add(eur, 'EUR', today, 200, food)
+    await add(eur, 'EUR', addDays(today, 1), 100, food)
+    const main = scroller()
+    await mountView('', main)
+    const bar = laterBar()!
+    bar.focus()
+
+    // The next day comes with the page open (shown again, or past midnight): its row is
+    // today's now, nothing lies after today, and the bar goes. Only the clock is played.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(new Date(`${addDays(today, 1)}T12:00:00`))
+      document.dispatchEvent(new Event('visibilitychange'))
+      await settle()
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(shownDays()).toEqual([addDays(today, 1), today])
+    expect(laterBar()).toBeNull()
+    // Left to the browser the focus would drop to <body>.
+    expect(document.activeElement).toBe(main)
   })
 
   it('keeps filters in the URL', async () => {
