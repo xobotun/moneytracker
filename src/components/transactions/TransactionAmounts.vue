@@ -4,14 +4,11 @@ import MoneyText from '@/components/MoneyText.vue'
 import { DERIVED_CLASS } from '@/components/derived'
 import type { ShortId } from '@/db/shortId'
 import type { Transaction } from '@/db/types'
-import { formatShortDate } from '@/format/date'
 import type { RateTable } from '@/money/rates'
-import type { Converted } from '@/money/totals'
 import { useMoneySettingsStore } from '@/stores/moneySettings'
-import { toBase } from '@/transactions/dayTotals'
-import { amountCells, happenedOn, transactionKind, type AmountCell } from '@/transactions/rowModel'
+import { amountCells, happenedOn, transactionKind } from '@/transactions/rowModel'
 import { gridColumn, type ColumnLayout } from './columns'
-import { KIND_COLOUR, MUTED } from './rowShared'
+import { KIND_COLOUR, MUTED, approxOf } from './rowShared'
 
 /**
  * The amounts on the right of a full row (design §4, §8): the amount from the
@@ -34,27 +31,6 @@ const props = defineProps<{
 const settings = useMoneySettingsStore()
 const revealed = ref(false)
 
-interface Approx {
-  amount: Converted
-  title: string
-  /** Read after the amount by screen readers: " at the 26 Oct rate". */
-  spoken: string
-}
-
-function approx(cell: AmountCell, base: string, day: string, table: RateTable): Approx | null {
-  const value = toBase(cell.amount, base, table)
-  const source = table.source(cell.amount.currency, base)
-  if (value === null || source === null) return null
-  const date = formatShortDate(source.date, props.today)
-  const fallback =
-    source.date === day ? '' : ` (newest before ${formatShortDate(day, props.today)})`
-  return {
-    amount: { value, currency: base },
-    title: `at the rate of ${date}${fallback}`,
-    spoken: ` at the ${date} rate${fallback}`,
-  }
-}
-
 const cells = computed(() => {
   const t = props.transaction
   const base = settings.baseCurrency
@@ -63,7 +39,7 @@ const cells = computed(() => {
   const table = props.tableFor(day)
   return amountCells(t, base, props.viewAccountId).map((cell) => ({
     ...cell,
-    approx: cell.inBase ? null : approx(cell, base, day, table),
+    approx: cell.inBase ? null : approxOf(cell, base, day, table, props.today),
   }))
 })
 

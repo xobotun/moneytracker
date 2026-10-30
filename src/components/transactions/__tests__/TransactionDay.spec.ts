@@ -280,6 +280,36 @@ describe('TransactionDay', () => {
     )
   })
 
+  it('draws the neighbour rule', () => {
+    const shop = euros('shop', 2370, { description__user: 'weekly shop' })
+    const milk = euros('milk', 210, { description__user: 'milk for Ann' })
+    const coffee = euros('coffee', 450, {
+      merchant_id: id('Bonanza'),
+      categories: [part('Café', 450)],
+    })
+    const w = day([shop, milk, coffee], { mode: 'compact' })
+    const lis = w.findAll('li')
+    expect(lis.map((li) => li.attributes('data-continuation') !== undefined)).toEqual([
+      false,
+      true,
+      false,
+    ])
+    expect(lis[1]!.find('[data-tags]').classes()).toContain('opacity-60')
+    expect(lis[0]!.find('[data-tags]').classes()).not.toContain('opacity-60')
+    expect(lis[1]!.find('[data-text]').classes()).toContain('pl-3')
+    expect(lis[0]!.find('[data-text]').classes()).not.toContain('pl-3')
+    expect(lis[2]!.find('[data-text]').classes()).not.toContain('pl-3')
+    expect(lis[0]!.classes()).not.toContain('border-t')
+    expect(lis[1]!.classes()).not.toContain('border-t')
+    expect(lis[2]!.classes()).toContain('border-t')
+    expect(w.find('ul').classes()).not.toContain('divide-y')
+    expect(w.findAll('[data-wide-text]').map((x) => x.text())).toEqual([
+      'weekly shop',
+      'milk for Ann',
+      'Bonanza',
+    ])
+  })
+
   it('hides every amount, the header’s too, with Hide amounts on', () => {
     useLayoutStore(pinia).hideAmounts = true
     const w = day([txn(), income('pay', 200000)], { balances: [money(118080, 'KZT'), null] })

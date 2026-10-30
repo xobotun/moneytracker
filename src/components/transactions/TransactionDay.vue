@@ -190,7 +190,9 @@ const flow = computed(() => {
         ><MoneyText :amount="end" signed />
       </p>
     </div>
-    <ul class="divide-y divide-gray-100 dark:divide-gray-800">
+    <!-- Full rows are divided by the list; a compact row draws its own top border, so none cuts a
+         run of continuations. -->
+    <ul :class="mode === 'full' ? 'divide-y divide-gray-100 dark:divide-gray-800' : undefined">
       <template v-for="(row, i) in rows" :key="row.transaction.id">
         <TransactionRowCompact
           v-if="mode === 'compact'"
@@ -200,7 +202,10 @@ const flow = computed(() => {
           :today="today"
           :order="order"
           :view-account-id="viewAccountId"
+          :focus="focus"
+          :table-for="tableFor"
           :now="now"
+          :device-zone="deviceZone"
         />
         <TransactionRow
           v-else

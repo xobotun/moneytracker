@@ -1132,6 +1132,10 @@ describe('TransactionsView', () => {
 
     expect(document.querySelector('[data-title]')).toBeNull()
     expect(document.querySelector('[data-text]')?.textContent).toContain('bread')
+    const labels = document.querySelector('[data-column-labels]')?.textContent ?? ''
+    for (const label of ['Category · tags', 'Account', 'Amount', '≈ EUR']) {
+      expect(labels).toContain(label)
+    }
     expect(useLayoutStore().transactionRows).toBe('compact')
     expect(await settingsRepo.get(LayoutKeys.transactionRows)).toBe('compact')
   })

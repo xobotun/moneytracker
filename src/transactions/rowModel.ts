@@ -215,6 +215,20 @@ function categoryTagKey(t: Transaction, byId: ReadonlyMap<ShortId, Tag>): string
   return `${ids(t.categories.map((p) => p.category_id))}|${ids(t.tags)}`
 }
 
+function descriptionOf(t: Transaction): string | null {
+  return t.description__user === null || t.description__user === '' ? null : t.description__user
+}
+
+/** Pavel's neighbour rule: `t` has a description and the row directly above (same day) has the same categories and tags. compactText shows such a row's description alone. */
+export function isContinuation(
+  t: Transaction,
+  above: Transaction | null,
+  ctx: RowContext,
+): boolean {
+  if (above === null || descriptionOf(t) === null) return false
+  return categoryTagKey(above, ctx.tagsById) === categoryTagKey(t, ctx.tagsById)
+}
+
 /**
  * The one line of a compact row (§5). A description leads, followed by the
  * categories and tags unless the row `above` has the same ones; without a
@@ -223,14 +237,24 @@ function categoryTagKey(t: Transaction, byId: ReadonlyMap<ShortId, Tag>): string
  */
 export function compactText(t: Transaction, above: Transaction | null, ctx: RowContext): string {
   const byId = ctx.tagsById
-  const description =
-    t.description__user === null || t.description__user === '' ? null : t.description__user
+  const description = descriptionOf(t)
   const lead =
     description ?? (transactionKind(t) === 'transfer' ? transferText(t, ctx) : placeText(t, byId))
-  if (lead !== null && description !== null && above !== null) {
-    if (categoryTagKey(above, byId) === categoryTagKey(t, byId)) return lead
-  }
+  if (lead !== null && isContinuation(t, above, ctx)) return lead
   return [lead, categoryNames(t, byId), tagNames(t, byId)]
     .filter((x): x is string => x !== null)
     .join(' · ')
+}
+
+/** A PC compact row's text column: the full row's title, then its description (lighter); a continuation shows its description alone. */
+export function compactWideText(
+  t: Transaction,
+  above: Transaction | null,
+  ctx: RowContext,
+): { title: string; description: string | null; continuation: boolean } {
+  const { title, description } = rowText(t, ctx)
+  if (isContinuation(t, above, ctx)) {
+    return { title: descriptionOf(t) ?? title, description: null, continuation: true }
+  }
+  return { title, description, continuation: false }
 }

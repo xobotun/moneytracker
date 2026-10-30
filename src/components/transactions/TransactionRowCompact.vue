@@ -6,22 +6,31 @@ import type { MoneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
 import type { Transaction } from '@/db/types'
 import type { TransactionListOrder } from '@/db/repositories/TransactionsRepository'
-import { formatShortDate } from '@/format/date'
+import TagChip from '@/components/tags/TagChip.vue'
+import { formatShortDate, formatTimeOfDay } from '@/format/date'
+import type { RateTable } from '@/money/rates'
 import { useMoneySettingsStore } from '@/stores/moneySettings'
 import {
   amountCells,
   compactText,
+  compactWideText,
+  happenedOn,
+  isContinuation,
   notYetHappened,
   overrideMarker,
   transactionKind,
 } from '@/transactions/rowModel'
-import { KIND_COLOUR, useRowContext } from './rowShared'
+import { GRID_CLASS, columnLayout, gridColumn } from './columns'
+import { KIND_COLOUR, MUTED, approxOf, rowChips, useRowContext } from './rowShared'
 
 /**
- * A transaction on one line (design §5): the override marker, then the text by
- * the neighbour rule (`above` is the row directly above in the same day, null
- * for the day's first); the amount from the account only; the running balance
- * whenever one account is shown.
+ * A transaction on one line (design §5): the time, the override marker, then the
+ * text by the neighbour rule (`above` is the row directly above in the same day,
+ * null for the day's first; a row that continues it draws a rail on its left
+ * instead of a rule above it); the amount from the account only; the running
+ * balance whenever one account is shown. From `md` up the row is a grid
+ * (`columns.ts`) with the categories and tags, the account and the ≈ base amount
+ * in columns of their own.
  */
 const props = defineProps<{
   transaction: Transaction
@@ -30,7 +39,12 @@ const props = defineProps<{
   today: string
   order: TransactionListOrder
   viewAccountId: ShortId | null
+  /** The categories filtered on: their part leads the PC's category chip, with its amount. */
+  focus: ReadonlySet<ShortId> | null
+  tableFor: (day: string) => RateTable
   now: Date
+  /** The device's time zone, read once for the whole list. */
+  deviceZone: string
 }>()
 
 const ctx = useRowContext(() => props.viewAccountId)
@@ -45,26 +59,143 @@ const cell = computed(
 )
 const colour = computed(() => KIND_COLOUR[transactionKind(props.transaction)])
 const faded = computed(() => notYetHappened(props.transaction, props.now))
+
+const columns = computed(() => columnLayout('compact', props.viewAccountId !== null))
+const gridClass = computed(() => GRID_CLASS[columns.value])
+const column = (key: Parameters<typeof gridColumn>[1]) => gridColumn(columns.value, key)
+
+const time = computed(() => formatTimeOfDay(props.transaction.transaction_at.local))
+/** The place's zone, named on hover when it is not the device's. */
+const zone = computed(() => {
+  const z = props.transaction.transaction_at.zone
+  return z === props.deviceZone ? undefined : z
+})
+
+const continuation = computed(() => isContinuation(props.transaction, props.above, ctx.value))
+const wide = computed(() => compactWideText(props.transaction, props.above, ctx.value))
+const chips = computed(() => rowChips(props.transaction, props.focus, ctx.value.tagsById))
+/** The account whose amount the row shows: the paid side of an expense or transfer, the receiving one of an income. */
+const accountName = computed(() => {
+  const t = props.transaction
+  const id = transactionKind(t) === 'income' ? t.account_id__to : t.account_id__from
+  return id === null ? '' : (ctx.value.accountsById.get(id)?.name ?? '')
+})
+const approx = computed(() => {
+  if (cell.value.inBase) return null
+  const day = happenedOn(props.transaction)
+  // Called here, in the computed, so a table that fills in later redraws the row.
+  return approxOf(cell.value, settings.baseCurrency, day, props.tableFor(day), props.today)
+})
+
+/** The neighbour rule's rail: a line on the left of a continuation's text, from the row's top edge to its bottom. */
+const RAIL = '-my-1 self-stretch border-l border-gray-200 py-1 pl-3 dark:border-gray-700'
 </script>
 
 <template>
-  <li class="flex items-baseline gap-3 py-1" :class="faded ? 'opacity-85' : undefined">
-    <p class="min-w-0 flex-1 truncate" data-text>
-      <span v-if="marker" :class="DERIVED_CLASS" :title="marker.title" data-override
-        ><span class="pi pi-calendar text-xs" aria-hidden="true" /> {{ marker.text }}</span
-      ><span v-if="marker && text" aria-hidden="true">{{ ' · ' }}</span
-      >{{ text }}
+  <li
+    class="flex min-h-11 items-center gap-3 py-1 md:min-h-0"
+    :class="[
+      gridClass,
+      faded ? 'opacity-85' : undefined,
+      above !== null && !continuation ? 'border-t border-gray-100 dark:border-gray-800' : undefined,
+    ]"
+    :data-continuation="continuation ? '' : undefined"
+  >
+    <time
+      class="w-[var(--txn-time,4.5rem)] shrink-0 text-sm whitespace-nowrap tabular-nums"
+      :class="MUTED"
+      :style="{ gridColumn: column('time') }"
+      :datetime="transaction.transaction_at.local"
+      :title="zone"
+      >{{ time }}</time
+    >
+    <p
+      class="flex min-w-0 flex-1 items-center md:hidden"
+      :class="continuation ? RAIL : undefined"
+      data-text
+    >
+      <span class="min-w-0 truncate">
+        <span v-if="marker" :class="DERIVED_CLASS" :title="marker.title" data-override
+          ><span class="pi pi-calendar text-xs" aria-hidden="true" /> {{ marker.text }}</span
+        ><span v-if="marker && text" aria-hidden="true">{{ ' · ' }}</span
+        >{{ text }}</span
+      >
+    </p>
+    <p
+      class="hidden min-w-0 items-center md:flex"
+      :class="continuation ? RAIL : undefined"
+      :style="{ gridColumn: column('main') }"
+      data-wide-text
+    >
+      <span class="min-w-0 truncate">
+        <span v-if="marker" :class="DERIVED_CLASS" :title="marker.title"
+          ><span class="pi pi-calendar text-xs" aria-hidden="true" /> {{ marker.text }}</span
+        ><span v-if="marker && (wide.title || wide.description)" aria-hidden="true">{{
+          ' · '
+        }}</span
+        >{{ wide.title
+        }}<span v-if="wide.description" :class="MUTED"
+          ><span aria-hidden="true">{{ ' · ' }}</span
+          >{{ wide.description }}</span
+        ></span
+      >
+    </p>
+    <div
+      class="hidden min-w-0 flex-wrap items-center gap-1 md:flex"
+      :class="continuation ? 'opacity-60' : undefined"
+      :style="{ gridColumn: column('tags') }"
+      data-tags
+    >
+      <template v-for="chip in chips" :key="chip.key">
+        <TagChip
+          class="flex"
+          :label="chip.label"
+          :parents="chip.parents"
+          :title="chip.title"
+          :icon="chip.icon"
+          :colour="chip.colour"
+          :fallback="chip.fallback"
+          :sr-prefix="chip.srPrefix"
+          data-tag-chip
+        />
+        <MoneyText v-if="chip.part" :amount="chip.part" class="text-xs tabular-nums" data-part />
+        <span v-if="chip.extra > 0" class="text-xs" :class="MUTED" data-extra
+          >+{{ chip.extra }}</span
+        >
+      </template>
+    </div>
+    <p
+      v-if="columns === 'compact'"
+      class="hidden min-w-0 truncate md:block"
+      :style="{ gridColumn: column('account') }"
+      data-account
+    >
+      {{ accountName }}
     </p>
     <span
-      class="shrink-0 font-semibold whitespace-nowrap tabular-nums"
+      class="shrink-0 font-semibold whitespace-nowrap tabular-nums md:text-right"
       :class="colour"
+      :style="{ gridColumn: column('amount') }"
       data-amounts
       data-cell
       >{{ cell.sign }}<MoneyText :amount="cell.amount"
     /></span>
     <span
+      class="hidden text-right text-sm whitespace-nowrap tabular-nums md:block"
+      :class="approx ? DERIVED_CLASS : undefined"
+      :style="{ gridColumn: column('base') }"
+      :title="approx?.title"
+      data-base
+      ><template v-if="approx"
+        ><MoneyText :amount="approx.amount" prefix="≈" /><span class="sr-only">{{
+          approx.spoken
+        }}</span></template
+      ></span
+    >
+    <span
       v-if="balance"
       class="min-w-28 shrink-0 text-right text-sm whitespace-nowrap tabular-nums"
+      :style="{ gridColumn: columns === 'compact-balance' ? column('balance') : undefined }"
       data-balance
       ><span class="sr-only">{{ 'balance ' }}</span
       ><MoneyText :amount="balance" signed

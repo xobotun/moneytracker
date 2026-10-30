@@ -2,13 +2,18 @@ import { computed, type ComputedRef } from 'vue'
 import type { MoneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
 import type { Tag, Transaction } from '@/db/types'
+import { formatShortDate } from '@/format/date'
+import type { RateTable } from '@/money/rates'
+import type { Converted } from '@/money/totals'
 import { useAccountsStore } from '@/stores/accounts'
 import { useTagsStore } from '@/stores/tags'
 import { effectiveLook, type TagLook } from '@/tags/look'
 import { pathLabel, tagPath } from '@/tags/tree'
+import { toBase } from '@/transactions/dayTotals'
 import {
   categorySummary,
   liveTag,
+  type AmountCell,
   type RowContext,
   type TransactionKind,
 } from '@/transactions/rowModel'
@@ -87,4 +92,31 @@ export function rowChips(
     result.push(chipOf(tag, 'tag', byId))
   }
   return result
+}
+
+export interface Approx {
+  amount: Converted
+  title: string
+  /** Read after the amount by screen readers: " at the 26 Oct rate". */
+  spoken: string
+}
+
+/** The ≈ base amount of a cell, with the date of the rate it used; null when the rate is missing. */
+export function approxOf(
+  cell: AmountCell,
+  base: string,
+  day: string,
+  table: RateTable,
+  today: string,
+): Approx | null {
+  const value = toBase(cell.amount, base, table)
+  const source = table.source(cell.amount.currency, base)
+  if (value === null || source === null) return null
+  const date = formatShortDate(source.date, today)
+  const fallback = source.date === day ? '' : ` (newest before ${formatShortDate(day, today)})`
+  return {
+    amount: { value, currency: base },
+    title: `at the rate of ${date}${fallback}`,
+    spoken: ` at the ${date} rate${fallback}`,
+  }
 }

@@ -22,6 +22,7 @@ import {
   NOW,
   TODAY,
   applied,
+  euros,
   id,
   mountWith,
   part,
@@ -81,7 +82,15 @@ describe('TransactionRow', () => {
 
   function compact(
     transaction: Transaction,
-    over: { balance?: MoneyAmount | null; order?: TransactionListOrder; now?: Date } = {},
+    over: {
+      balance?: MoneyAmount | null
+      order?: TransactionListOrder
+      now?: Date
+      table?: RateTable
+      focus?: ReadonlySet<ShortId> | null
+      viewAccountId?: ShortId | null
+      deviceZone?: string
+    } = {},
   ) {
     wrapper = mountWith(
       TransactionRowCompact,
@@ -91,7 +100,10 @@ describe('TransactionRow', () => {
         above: null,
         today: TODAY,
         order: over.order ?? 'effective',
-        viewAccountId: null,
+        viewAccountId: over.viewAccountId ?? null,
+        focus: over.focus ?? null,
+        tableFor: onDay(over.table ?? RateTable.fromApplied(ratesOn(DAY))),
+        deviceZone: over.deviceZone ?? DEVICE_ZONE,
         now: over.now ?? NOW,
       },
       pinia,
@@ -398,6 +410,79 @@ describe('TransactionRow', () => {
     expect(kids.indexOf(marker.element)).toBeGreaterThan(0)
   })
 
+  it('gives the time its own column and the row a 44 px height on a phone', () => {
+    const t = txn()
+    const li = compact(t).find('li')
+    const first = li.element.firstElementChild as HTMLElement
+    expect(first.tagName).toBe('TIME')
+    expect(first.textContent).toBe(formatTimeOfDay(t.transaction_at.local))
+    expect(first.classList).toContain('whitespace-nowrap')
+    expect(first.classList).toContain('w-[var(--txn-time,4.5rem)]')
+    expect(first.getAttribute('title')).toBe('Asia/Tbilisi')
+    expect(li.classes()).toEqual(expect.arrayContaining(['min-h-11', 'md:min-h-0']))
+  })
+
+  it('lays a PC compact row out in columns', () => {
+    seedStores(pinia, [tag('Groceries')])
+    const w = compact(txn())
+    for (const c of GRID_CLASS.compact.split(' ')) expect(w.find('li').classes()).toContain(c)
+    const at = (selector: string) => (w.find(selector).element as HTMLElement).style.gridColumn
+    expect(at('time')).toBe('1')
+    expect(at('[data-wide-text]')).toBe('2')
+    expect(at('[data-tags]')).toBe('3')
+    expect(at('[data-account]')).toBe('4')
+    expect(at('[data-amounts]')).toBe('5')
+    expect(at('[data-base]')).toBe('6')
+    expect(w.find('[data-tags] [data-tag-chip]').text()).toBe('category: Groceries')
+    expect(w.find('[data-account]').text()).toBe('Kaspi')
+    const base = w.find('[data-base]')
+    expect(base.text()).toContain(`≈ ${eur(23.4)}`)
+    expect(base.classes()).toEqual(expect.arrayContaining(DERIVED_CLASS.split(' ')))
+    expect(base.attributes('title')).toBe(`at the rate of ${short(DAY)}`)
+    expect(w.find('[data-tags]').classes()).toEqual(expect.arrayContaining(['hidden', 'md:flex']))
+    for (const sel of ['[data-account]', '[data-base]'])
+      expect(w.find(sel).classes()).toEqual(expect.arrayContaining(['hidden', 'md:block']))
+    wrapper!.unmount()
+
+    // One account: no account cell, the balance in the last column.
+    const balance = moneyAmount(118080, 2, 'KZT')
+    const one = compact(txn(), { balance, viewAccountId: id('Kaspi') })
+    for (const c of GRID_CLASS['compact-balance'].split(' '))
+      expect(one.find('li').classes()).toContain(c)
+    expect(one.find('[data-account]').exists()).toBe(false)
+    expect((one.find('[data-balance]').element as HTMLElement).style.gridColumn).toBe('6')
+    expect(one.find('[data-balance]').classes()).toContain('whitespace-nowrap')
+  })
+
+  it('names the account the amount belongs to, and leaves the ≈ cell empty when in base', () => {
+    const income = euros('pay', 5000, {
+      account_id__from: null,
+      account_id__to: id('Revolut'),
+      categories: [part('Salary', 5000)],
+    })
+    const w = compact(income)
+    expect(w.find('[data-account]').text()).toBe('Revolut')
+    expect(w.find('[data-base]').text()).toBe('')
+    expect(w.find('[data-base]').attributes('title')).toBeUndefined()
+  })
+
+  it('leads the PC tags column with the filtered category', () => {
+    seedStores(pinia, [tag('Clothing'), tag('Office')])
+    const split = txn({
+      account_id__from: id('Revolut'),
+      amount__from: moneyAmount(14000, 2, 'EUR'),
+      amount__to: moneyAmount(14000, 2, 'EUR'),
+      categories: [part('Office', 8000), part('Clothing', 6000)],
+    })
+    const w = compact(split, { focus: new Set([id('Clothing')]) })
+    const tags = w.find('[data-tags]')
+    expect(tags.find('[data-tag-chip]').text()).toBe('category: Clothing')
+    expect(tags.find('[data-part]').text()).toBe(formatMoney(moneyAmount(6000, 2, 'EUR')))
+    expect(tags.find('[data-extra]').text()).toBe('+1')
+    // The phone's compact text ignores the filter.
+    expect(w.find('[data-text]').text()).toBe('Office +1')
+  })
+
   it('shows the running balance with its name, in the row and in compact', () => {
     const balance = moneyAmount(118080, 2, 'KZT')
     const full = row(txn(), { balance, viewAccountId: id('Kaspi') }).find('[data-balance]')
@@ -448,8 +533,10 @@ describe('TransactionRow', () => {
     wrapper!.unmount()
 
     const c = compact(txn(), { balance })
-    expect(c.findAll(HIDDEN)).toHaveLength(2)
+    // The amount, its ≈ base (PC column) and the balance.
+    expect(c.findAll(HIDDEN)).toHaveLength(3)
     expect(c.html()).not.toContain(formatMoney(balance))
+    expect(c.html()).not.toContain(eur(23.4))
   })
 
   it('shows the place, else the description, on line 1 of an expense without a merchant', () => {

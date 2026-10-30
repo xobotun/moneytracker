@@ -9,6 +9,8 @@ import {
   amountCells,
   categorySummary,
   compactText,
+  compactWideText,
+  isContinuation,
   notYetHappened,
   overrideMarker,
   rowLook,
@@ -315,5 +317,51 @@ describe('compactText', () => {
       tags: [id('home')],
     })
     expect(compactText(t, null, c)).toBe('Bonanza · Café · #home')
+  })
+})
+
+describe('isContinuation and compactWideText', () => {
+  const groceries = tag('Groceries')
+  const home = tag('home', { kind: 'tag', name: 'home' })
+  const spar = tag('spar', { kind: 'merchant', name: 'Spar' })
+  const vake = tag('vake', { kind: 'location', name: 'Vake' })
+  const c = ctx(byId(groceries, home, spar, vake))
+  const shop = txn({ description__user: 'weekly shop', tags: [id('home')] })
+
+  it('tells a continuation by the row above', () => {
+    const above = txn({ description__user: 'other', tags: [id('home')] })
+    expect(isContinuation(shop, above, c)).toBe(true)
+    expect(isContinuation(shop, txn({ description__user: 'x' }), c)).toBe(false)
+    expect(isContinuation(txn({ tags: [id('home')] }), above, c)).toBe(false)
+    expect(isContinuation(shop, null, c)).toBe(false)
+  })
+
+  it('gives a PC compact row its title and description, or the description alone', () => {
+    const t = txn({
+      merchant_id: id('spar'),
+      location_id: id('vake'),
+      description__user: 'Mixed basket',
+    })
+    expect(compactWideText(t, null, c)).toEqual({
+      title: 'Spar · Vake',
+      description: 'Mixed basket',
+      continuation: false,
+    })
+    const above = txn({ tags: [] })
+    expect(compactWideText(t, above, c)).toEqual({
+      title: 'Mixed basket',
+      description: null,
+      continuation: true,
+    })
+    const transfer = txn({
+      account_id__from: id('Revolut'),
+      account_id__to: id('Cash'),
+      description__user: 'cash out',
+    })
+    expect(compactWideText(transfer, null, c)).toEqual({
+      title: 'Revolut → Cash',
+      description: 'cash out',
+      continuation: false,
+    })
   })
 })

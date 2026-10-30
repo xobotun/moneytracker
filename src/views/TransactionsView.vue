@@ -441,9 +441,7 @@ const isDev = import.meta.env.DEV
             @panel="onFilterPanel"
           />
           <TransactionStatementHeader v-if="statementAccount" :account="statementAccount" />
-          <!-- Compact labels come with Task 6A. -->
           <TransactionColumnLabels
-            v-if="layout.transactionRows === 'full'"
             :layout="columnLayout(layout.transactionRows, state.accountId !== null)"
             :base="money.baseCurrency"
           />
