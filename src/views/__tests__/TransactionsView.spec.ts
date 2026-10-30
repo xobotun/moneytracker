@@ -1027,6 +1027,76 @@ describe('TransactionsView', () => {
     }
   })
 
+  describe('"balance now" waits for its own account\'s balances', () => {
+    const balanceTexts = () =>
+      ['[data-statement-header]', '[data-account-balance]']
+        .map((selector) => document.querySelector(selector)?.textContent ?? '')
+        .filter((text) => text.includes('balance now'))
+
+    /** Holds the legs read of `accountId` until `release` is called. */
+    function holdLegsOf(accountId: ShortId) {
+      const real = transactionsRepo.accountLegs.bind(transactionsRepo)
+      let release!: () => void
+      const gate = new Promise<void>((resolve) => (release = resolve))
+      vi.spyOn(transactionsRepo, 'accountLegs').mockImplementation(async (id, ...rest) => {
+        if (id === accountId) await gate
+        return real(id, ...rest)
+      })
+      return release
+    }
+
+    it('shows nothing until the first load has finished', async () => {
+      const kaspi = await account('Kaspi KZT', 'KZT')
+      const salary = await tag('Salary')
+      await add(kaspi, 'KZT', addDays(today, -1), 500000, salary, { income: true })
+      const release = holdLegsOf(kaspi)
+      await mountView(`?account=${kaspi}`)
+      expect(balanceTexts()).toEqual([])
+      expect(document.body.textContent).not.toContain('balance now')
+      release()
+      await settle()
+      const todays = formatMoney(moneyAmount(500000, 2, 'KZT'))
+      expect(balanceTexts().length).toBeGreaterThan(0)
+      for (const text of balanceTexts()) expect(text).toContain(todays)
+    })
+
+    it("never shows the previous account's figure after switching accounts", async () => {
+      const kaspi = await account('Kaspi KZT', 'KZT')
+      const revolut = await account('Revolut EUR', 'EUR')
+      const salary = await tag('Salary')
+      await add(kaspi, 'KZT', addDays(today, -1), 500000, salary, { income: true })
+      await add(revolut, 'EUR', addDays(today, -1), 700, salary, { income: true })
+      await mountView(`?account=${kaspi}`)
+      expect(balanceTexts().length).toBeGreaterThan(0)
+      const release = holdLegsOf(revolut)
+      await router.push(`/transactions?account=${revolut}`)
+      await settle()
+      expect(balanceTexts()).toEqual([])
+      release()
+      await settle()
+      const euros = formatMoney(moneyAmount(700, 2, 'EUR'))
+      expect(balanceTexts().length).toBeGreaterThan(0)
+      for (const text of balanceTexts()) expect(text).toContain(euros)
+    })
+
+    it('shows nothing after a failed load', async () => {
+      const kaspi = await account('Kaspi KZT', 'KZT')
+      vi.spyOn(transactionsRepo, 'accountLegs').mockRejectedValue(new Error('disk gone'))
+      await mountView(`?account=${kaspi}`)
+      expect(balanceTexts()).toEqual([])
+    })
+
+    it('shows zero for an account with no row on or before today once loaded', async () => {
+      const kaspi = await account('Kaspi KZT', 'KZT')
+      const food = await tag('Food')
+      await add(kaspi, 'KZT', addDays(today, 2), 120000, food, { description__user: 'ahead' })
+      await mountView(`?account=${kaspi}`)
+      const zero = formatMoney(moneyAmount(0, 2, 'KZT'))
+      expect(balanceTexts().length).toBeGreaterThan(0)
+      for (const text of balanceTexts()) expect(text).toContain(zero)
+    })
+  })
+
   it("ends each day at the account's true balance, also when a filter hides the day's newest row", async () => {
     const kaspi = await account('Kaspi KZT', 'KZT')
     const salary = await tag('Salary')

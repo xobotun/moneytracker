@@ -47,6 +47,8 @@ export function useTransactionList(params: Ref<TransactionListParams>): {
   past: Ref<TransactionListRow[]>
   balances: Ref<ReadonlyMap<UUID, MoneyAmount>>
   dayEnds: Ref<ReadonlyMap<string, MoneyAmount>>
+  /** The account `dayEnds` belong to; null while none are loaded (before the first load, after a failed one, with no account). */
+  endsFor: Ref<ShortId | null>
   loading: Ref<boolean>
   done: Ref<boolean>
   error: Ref<string | null>
@@ -58,6 +60,7 @@ export function useTransactionList(params: Ref<TransactionListParams>): {
   const past = shallowRef<TransactionListRow[]>([])
   const balances = shallowRef<ReadonlyMap<UUID, MoneyAmount>>(new Map())
   const dayEnds = shallowRef<ReadonlyMap<string, MoneyAmount>>(new Map())
+  const endsFor = ref<ShortId | null>(null)
   const loading = ref(false)
   const done = ref(false)
   const error = ref<string | null>(null)
@@ -143,6 +146,7 @@ export function useTransactionList(params: Ref<TransactionListParams>): {
       done.value = first.last
       balances.value = sums.after
       dayEnds.value = sums.ends
+      endsFor.value = p.accountId
     } catch (e) {
       if (run !== generation) return
       // Rows of the previous filter would pass for this one's: clear them.
@@ -150,6 +154,7 @@ export function useTransactionList(params: Ref<TransactionListParams>): {
       past.value = []
       balances.value = new Map()
       dayEnds.value = new Map()
+      endsFor.value = null
       fail(e)
     } finally {
       if (run === generation) loading.value = false
@@ -188,5 +193,5 @@ export function useTransactionList(params: Ref<TransactionListParams>): {
     () => void reload(),
   )
 
-  return { future, past, balances, dayEnds, loading, done, error, loadMore, reload }
+  return { future, past, balances, dayEnds, endsFor, loading, done, error, loadMore, reload }
 }

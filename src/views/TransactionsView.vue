@@ -132,14 +132,16 @@ const statementAccount = computed(() =>
     ? undefined
     : accounts.accounts.find((a) => a.id === state.value.accountId),
 )
-const { future, past, balances, dayEnds, done } = list
+const { future, past, balances, dayEnds, endsFor, done } = list
 /**
  * "Balance now": the account's balance after its last leg on or before today (zero if none),
- * not the cached `account.balance`, which also counts the rows still to come.
+ * not the cached `account.balance`, which also counts the rows still to come. Null until the
+ * day ends of this very account have loaded: before the first load, right after switching
+ * accounts (the old account's ends are still there) and after a failed load.
  */
 const balanceNow = computed<MoneyAmount | null>(() => {
   const account = statementAccount.value
-  if (!account) return null
+  if (!account || endsFor.value !== account.id) return null
   let latest: string | null = null
   for (const day of dayEnds.value.keys()) {
     if (day <= today.value && (latest === null || day > latest)) latest = day
