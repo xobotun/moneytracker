@@ -23,7 +23,7 @@ import {
   transactionKind,
 } from '@/transactions/rowModel'
 import { GRID_CLASS, columnLayout, gridColumn } from './columns'
-import { KIND_COLOUR, MUTED, approxOf, rowChips, useRowContext } from './rowShared'
+import { KIND_COLOUR, MUTED, approxOf, rowChips, ruleAbove, useRowContext } from './rowShared'
 
 /**
  * A transaction on one line (design §5): the time, the override marker, then the
@@ -102,11 +102,7 @@ const RAIL = '-my-1 self-stretch border-l border-gray-200 py-1 pl-3 dark:border-
 <template>
   <li
     class="flex min-h-11 items-center gap-3 py-1 md:min-h-0"
-    :class="[
-      gridClass,
-      faded ? 'opacity-85' : undefined,
-      above !== null && !continuation ? 'border-t border-gray-100 dark:border-gray-800' : undefined,
-    ]"
+    :class="[gridClass, faded ? 'opacity-85' : undefined, ruleAbove(above, continuation)]"
     :data-id="transaction.id"
     :data-continuation="continuation ? '' : undefined"
   >

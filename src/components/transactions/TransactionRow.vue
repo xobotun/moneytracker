@@ -23,7 +23,7 @@ import {
 } from '@/transactions/rowModel'
 import TransactionAmounts from './TransactionAmounts.vue'
 import { GRID_CLASS, columnLayout, gridColumn } from './columns'
-import { MUTED, rowChips, useRowContext } from './rowShared'
+import { MUTED, rowChips, ruleAbove, useRowContext } from './rowShared'
 
 /**
  * A transaction in full (design §4): its badge; the title, then the time at
@@ -97,11 +97,7 @@ const faded = computed(() => notYetHappened(props.transaction, props.now))
 <template>
   <li
     class="flex items-start gap-3 py-2 md:grid-flow-dense"
-    :class="[
-      gridClass,
-      faded ? 'opacity-85' : undefined,
-      above !== null && !continuation ? 'border-t border-gray-100 dark:border-gray-800' : undefined,
-    ]"
+    :class="[gridClass, faded ? 'opacity-85' : undefined, ruleAbove(above, continuation)]"
     :data-id="transaction.id"
     :data-continuation="continuation ? '' : undefined"
   >

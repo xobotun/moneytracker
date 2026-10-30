@@ -51,6 +51,13 @@ export const FUTURE_BG = 'bg-(--p-button-outlined-secondary-hover-background)'
 export const FUTURE_HEADER_BG =
   '[background-image:linear-gradient(var(--p-button-outlined-secondary-hover-background),var(--p-button-outlined-secondary-hover-background))]'
 
+/** The rule above a row: every row but the day's first, and but one that continues the row above (the neighbour rule). */
+export function ruleAbove(above: unknown, continuation: boolean): string | undefined {
+  return above !== null && !continuation
+    ? 'border-t border-gray-100 dark:border-gray-800'
+    : undefined
+}
+
 export interface RowChip extends TagLook {
   key: string
   /** The tag's own name. */

@@ -621,7 +621,7 @@ const isDev = import.meta.env.DEV
             <!-- The bar and, unfolded, the future days: one block on its own background, down to Today. -->
             <div
               v-if="laterSpan"
-              class="flex flex-col gap-4 rounded-lg p-2"
+              class="-mx-2 flex flex-col gap-4 rounded-lg p-2"
               :class="FUTURE_BG"
               data-future-block
             >
