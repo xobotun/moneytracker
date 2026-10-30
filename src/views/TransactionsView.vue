@@ -317,15 +317,27 @@ function openIfReady() {
 // Each reload brings a new future block (loadMore never does).
 watch(future, openIfReady, { flush: 'post' })
 
-// The layout's <main> while scroll anchoring is off on it: it outlives this page.
+/**
+ * With scroll anchoring off, a scroll while the panel is open is the reader's
+ * (or a clamp to a shorter list): the list is where they took it, and the row
+ * a density switch held goes. On the PC, or a phone with the nav at the
+ * bottom, that scroll also closes the panel: the list must not jump back.
+ */
+function letGoOfHeldRow() {
+  heldForPanel = null
+}
+// The layout's <main> while the panel is open, scroll anchoring off and its scrolls
+// watched: it outlives this page.
 let unanchored: HTMLElement | null = null
 function onFilterPanel(open: boolean) {
   filterPanelOpen = open
   // Nor does the browser move it: the first pick adds the row of chips to the
   // toolbar, and scroll anchoring would scroll the list by its height.
   unanchored?.style.removeProperty('overflow-anchor')
+  unanchored?.removeEventListener('scroll', letGoOfHeldRow)
   unanchored = open ? (pinned.value?.closest('main') ?? null) : null
   unanchored?.style.setProperty('overflow-anchor', 'none')
+  unanchored?.addEventListener('scroll', letGoOfHeldRow)
   if (open) return
   const held = heldForPanel
   heldForPanel = null
@@ -339,7 +351,10 @@ function onFilterPanel(open: boolean) {
 }
 // Leaving with the panel open (Back, a link) never reports it closed: the
 // other pages keep their scroll anchoring. A pending opening goes with the page.
-onBeforeUnmount(() => unanchored?.style.removeProperty('overflow-anchor'))
+onBeforeUnmount(() => {
+  unanchored?.style.removeProperty('overflow-anchor')
+  unanchored?.removeEventListener('scroll', letGoOfHeldRow)
+})
 
 // --- Endless scroll: older days load as the end comes near ---
 
@@ -471,10 +486,13 @@ async function setHideAmounts(on: boolean) {
  * element, so it keeps the focus. The choice shows at once (optimistic); a
  * save that fails puts it back, the bar again held in place, and then says so:
  * the message above the list pushes the list down and stays in view.
+ * The bar is what the reader just tapped: a row held from a density switch in
+ * the Filter panel goes (the tap closes the panel, which would put it back).
  */
 async function toggleLater(event: MouseEvent) {
   const bar = event.currentTarget
   if (!(bar instanceof Element)) return
+  heldForPanel = null
   const main = bar.closest('main')
   const offset = main ? anchorOffset(main, bar) : 0
   const holdBar = async () => {

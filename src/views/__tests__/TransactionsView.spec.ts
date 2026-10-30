@@ -1173,11 +1173,15 @@ describe('TransactionsView', () => {
       return own.call(this)
     })
   }
-  /** Ten rows today, the list in a scroller, scrolled so row 4's top lies ROW_4_TOP px down. */
-  async function tenRowsScrolled() {
+  /**
+   * Ten rows today (and with `later`, two after today, folded into the Later bar),
+   * the list in a scroller, scrolled so row 4's top lies ROW_4_TOP px down.
+   */
+  async function tenRowsScrolled({ later = false } = {}) {
     const eur = await account('Revolut EUR', 'EUR')
     const food = await tag('Food')
     for (let i = 0; i < 10; i++) await add(eur, 'EUR', today, 100 + i, food)
+    if (later) for (const days of [2, 5]) await add(eur, 'EUR', addDays(today, days), 100, food)
     const main = scroller()
     await mountView('', main)
     const ids = rowIds()
@@ -1199,18 +1203,26 @@ describe('TransactionsView', () => {
       // Row 3 shows its lower part under the pinned area: the reader sees row 4 first.
       expect(rowTop(ids[3])).toBeLessThan(60)
 
-      toolbarDensity('Compact').click()
+      // The switch stays the same element, with the focus (jsdom's click() does not focus).
+      const compact = toolbarDensity('Compact')
+      compact.focus()
+      compact.click()
       await settle()
       expect(document.querySelector('[data-title]')).toBeNull()
       expect(rowIds()).toEqual(ids)
       expect(main.scrollTop).toBe(4 * 44 - ROW_4_TOP)
       expect(rowTop(ids[4])).toBe(ROW_4_TOP)
+      expect(toolbarDensity('Compact')).toBe(compact)
+      expect(document.activeElement).toBe(compact)
 
-      toolbarDensity('Full').click()
+      const full = toolbarDensity('Full')
+      full.focus()
+      full.click()
       await settle()
       expect(document.querySelector('[data-title]')).not.toBeNull()
       expect(main.scrollTop).toBe(4 * 80 - ROW_4_TOP)
       expect(rowTop(ids[4])).toBe(ROW_4_TOP)
+      expect(document.activeElement).toBe(full)
 
       // The device cannot keep the choice: the rows go back to full, the row again in place.
       vi.spyOn(settingsRepo, 'set').mockRejectedValueOnce(new Error('disk full'))
@@ -1256,10 +1268,14 @@ describe('TransactionsView', () => {
 
       // The panel's Rows control (button() looks in the open panel). The list holds
       // still while the panel is open: a scroll would close it under the switch.
-      button('Compact').click()
+      const compact = button('Compact')
+      compact.focus()
+      compact.click()
       await settle()
       expect(document.querySelector('[data-title]')).toBeNull()
       expect(main.scrollTop).toBe(4 * 80 - ROW_4_TOP)
+      expect(button('Compact')).toBe(compact)
+      expect(document.activeElement).toBe(compact)
       popover.vm.$emit('hide')
       await settle()
       expect(main.scrollTop).toBe(4 * 44 - ROW_4_TOP)
@@ -1290,6 +1306,68 @@ describe('TransactionsView', () => {
       popover.vm.$emit('hide')
       await settle()
       expect(main.scrollTop).toBe(0)
+    } finally {
+      boxes.mockRestore()
+    }
+  })
+
+  it('holds the Later bar tapped with the Filter panel open, not the row the panel kept', async () => {
+    const { main } = await tenRowsScrolled({ later: true })
+    const boxes = placeRows(main)
+    try {
+      const bar = laterBar()!
+      placeBar(bar, main, 300, 280)
+      button('Filter').click()
+      await settle()
+      const popover = wrapper!.findComponent(Popover)
+      popover.vm.$emit('show')
+      button('Compact').click()
+      await settle()
+      const barTop = bar.getBoundingClientRect().top
+
+      // The tap outside the panel closes it in the same render as the bar's rows
+      // unfold (jsdom runs no transitions: the hide is played right after the tap).
+      bar.focus()
+      bar.click()
+      popover.vm.$emit('hide')
+      await settle()
+      expect(bar.getAttribute('aria-expanded')).toBe('true')
+      expect(bar.getBoundingClientRect().top).toBe(barTop)
+      expect(document.activeElement).toBe(bar)
+    } finally {
+      boxes.mockRestore()
+    }
+  })
+
+  it('lets go of the row the Filter panel kept once the list is scrolled with the panel open', async () => {
+    const { main, ids } = await tenRowsScrolled()
+    const boxes = placeRows(main)
+    try {
+      button('Filter').click()
+      await settle()
+      const popover = wrapper!.findComponent(Popover)
+      popover.vm.$emit('show')
+      button('Compact').click()
+      await settle()
+
+      // Scrolled by hand (on the PC, or a phone with the nav at the bottom, that
+      // scroll also closes the panel): the list stays where the reader took it.
+      main.scrollTop = 200
+      main.dispatchEvent(new Event('scroll'))
+      popover.vm.$emit('hide')
+      await settle()
+      expect(main.scrollTop).toBe(200)
+
+      // Closed, the panel no longer watches the list; the next session keeps its own row:
+      // row 6, the first to start under the pinned area (6 × 44 − 200 = 64).
+      main.dispatchEvent(new Event('scroll'))
+      popover.vm.$emit('show')
+      button('Full').click()
+      await settle()
+      popover.vm.$emit('hide')
+      await settle()
+      expect(main.scrollTop).toBe(6 * 80 - 64)
+      expect(rowTop(ids[6])).toBe(64)
     } finally {
       boxes.mockRestore()
     }
