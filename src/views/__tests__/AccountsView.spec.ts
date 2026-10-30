@@ -182,6 +182,8 @@ describe('AccountsView', () => {
     const byCurrency = buttonByLabel('Show accounts by currency')
     expect(byCurrency).toBeTruthy()
     expect(h1.element.contains(byCurrency)).toBe(false)
+    // The title is out of the row, so the actions push themselves to the right.
+    expect(byCurrency.parentElement!.classList.contains('ml-auto')).toBe(true)
     w.unmount()
     wrapper = null
     const phoneless = await mountView(bar(false))

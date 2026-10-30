@@ -458,13 +458,11 @@ function onMerged() {
     <template #title>
       <div class="flex flex-wrap items-center justify-between gap-2">
         <PageTitle>Tags</PageTitle>
-        <Button
-          v-if="tree.length > 0"
-          :label="`Add ${noun}`"
-          icon="pi pi-plus"
-          size="small"
-          @click="openAdd(null)"
-        />
+        <!-- ml-auto on a wrapper: PrimeVue's Button sets its own margins. With the title in
+             the top bar the row has one child, and justify-between would put it on the left. -->
+        <span v-if="tree.length > 0" class="ml-auto">
+          <Button :label="`Add ${noun}`" icon="pi pi-plus" size="small" @click="openAdd(null)" />
+        </span>
       </div>
     </template>
 

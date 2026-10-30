@@ -325,7 +325,7 @@ function tintStyle(grouping: AccountGrouping) {
     <template #title>
       <div class="flex flex-wrap items-center justify-between gap-2">
         <PageTitle>Accounts</PageTitle>
-        <div class="flex gap-2">
+        <div class="ml-auto flex gap-2">
           <Button
             v-if="!isEmpty && !reordering"
             label="Show by currency"

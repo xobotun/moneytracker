@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, beforeAll, afterAll, vi } from 'vitest'
-import { defineComponent, h, type PropType } from 'vue'
+import { defineComponent, h, ref, type PropType } from 'vue'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import { createMemoryHistory, createRouter, type Router } from 'vue-router'
@@ -16,6 +16,7 @@ import { formatDay } from '@/format/date'
 import { addDays, todayLocal } from '@/money/dates'
 import { monthSpanLabel } from '@/tags/journeys'
 import { useTagsStore } from '@/stores/tags'
+import { PAGE_BAR } from '@/components/pageBar'
 import { DERIVED_CLASS } from '@/components/derived'
 import type { MapLocation } from '@/tags/locationsMap'
 import type { ShortId } from '@/db/shortId'
@@ -168,6 +169,25 @@ describe('TagsView', () => {
     // The rows scroll under it, in the open tab's panel.
     expect(pinned.querySelector('ul[aria-label="Categories"]')).toBeNull()
     expect(document.querySelector('[role=tabpanel] ul[aria-label="Categories"]')).not.toBeNull()
+  })
+
+  it('keeps its Add button at the right when the title is in the top bar', async () => {
+    await foodTree()
+    wrapper = null
+    await router.push('/tags')
+    await router.isReady()
+    wrapper = mount(TagsView, {
+      attachTo: document.body,
+      global: {
+        plugins: [pinia, router, [PrimeVue, { theme: { preset: Aura } }]],
+        stubs: { LocationMap: true, LocationsMap: LocationsMapStub },
+        provide: { [PAGE_BAR as symbol]: { inBar: ref(true), titleHidden: ref(false) } },
+      },
+    })
+    await settle()
+    const add = button('Add category')
+    // A wrapper carries the margin: PrimeVue's Button sets its own display and margins.
+    expect(add.parentElement!.classList.contains('ml-auto')).toBe(true)
   })
 
   it('switches tabs through the URL', async () => {
