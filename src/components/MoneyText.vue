@@ -20,7 +20,8 @@ import { useLayoutStore } from '@/stores/layout'
  *
  * With a `prefix` (the relation of a partly-known or approximate amount), `plus` or `keepSign`
  * the sign and the relation are placed together, by the bound style device setting (see
- * src/format/bound.ts): "≥ −€10.00", "≤ −€10.00" or "−≥€10.00". The digits are the magnitude then.
+ * src/format/bound.ts): "≥ −10.00€", "≤ −10.00€" or "−≥10.00€" (no space after a sign that comes
+ * first; a lone relation keeps it: "≈ 23.40€"). The digits are the magnitude then.
  * Hidden, the relation stays, and the sign only with `keepSign`.
  *
  * Fields where the user types an amount do not use it.

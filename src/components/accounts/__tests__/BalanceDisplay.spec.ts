@@ -41,9 +41,9 @@ describe('BalanceDisplay', () => {
   it('shows a partly-known total by the chosen style, in both directions', () => {
     // A left-out negative balance: the true total is below the shown one.
     const expected: [BoundStyle, string, string][] = [
-      ['at-least', '≥ −€100.00', '≤ −€100.00'],
-      ['value', '≤ −€100.00', '≥ −€100.00'],
-      ['after-sign', '−≥€100.00', '−≤€100.00'],
+      ['at-least', '≥ −100.00€', '≤ −100.00€'],
+      ['value', '≤ −100.00€', '≥ −100.00€'],
+      ['after-sign', '−≥100.00€', '−≤100.00€'],
     ]
     for (const [style, negative, positive] of expected) {
       const left = textFor('≤', style)

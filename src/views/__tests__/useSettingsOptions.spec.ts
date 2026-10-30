@@ -37,9 +37,9 @@ describe('useSettingsOptions', () => {
   it('offers the three bound styles with a €10 example each', async () => {
     const options = useSettingsOptions()
     expect(options.boundStyleOptions.value.map((o) => o.name.split(' \u2014 ')[0])).toEqual([
-      '≥ −€10.00',
-      '≤ −€10.00',
-      '−≥€10.00',
+      '≥ −10.00€',
+      '≤ −10.00€',
+      '−≥10.00€',
     ])
     expect(options.boundStyleOptions.value.map((o) => o.value)).toEqual([
       'at-least',

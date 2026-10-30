@@ -1,8 +1,12 @@
 import type { MoneyAmount } from '@/db/MoneyAmount'
+import type { CurrencyFormatSpec } from '@/db/types'
+import { currencyFormatOf } from './currencyFormats'
 
 // Display helpers for currencies and amounts. Codes are free-form (ISO 4217 or
 // custom like USDT) and Intl knows only ISO ones, so nothing here throws on an
-// unknown code: lookups return null, formatting falls back to number + code.
+// unknown code: lookups return null. An amount is written by its currency's
+// row in the currency_formats table (src/format/currencyFormats.ts), which has
+// one for every code: a custom one gets the default row, made its own.
 
 const symbols = new Map<string, string | null>()
 
@@ -57,53 +61,78 @@ export function usualDecimals(currency: string): number {
   }
 }
 
-/** `formatter`'s output with a negative sign written as a real minus, U+2212, in every locale. */
-function withMinusSign(formatter: Intl.NumberFormat, value: number): string {
-  return formatter
-    .formatToParts(value)
-    .map((p) => (p.type === 'minusSign' ? '\u2212' : p.value))
-    .join('')
+/**
+ * The exact decimal text of an unscaled `value` at `scale` (123450, 2 → '1234.50';
+ * −5, 3 → '-0.005'), by integer and string arithmetic: no division, so no digit
+ * is lost to floating point.
+ */
+function decimalString(value: number, scale: number): string {
+  const digits = Math.abs(value)
+    .toString()
+    .padStart(scale + 1, '0')
+  const whole = digits.slice(0, digits.length - scale)
+  const fraction = digits.slice(digits.length - scale)
+  return `${value < 0 ? '-' : ''}${whole}${scale > 0 ? `.${fraction}` : ''}`
 }
 
-function format(value: number, currency: string, decimals: [number, number], locale?: string) {
-  const [minimumFractionDigits, maximumFractionDigits] = decimals
-  try {
-    return withMinusSign(
-      new Intl.NumberFormat(locale, {
-        style: 'currency',
-        currency,
-        currencyDisplay: currencySymbol(currency) ? 'narrowSymbol' : 'code',
-        minimumFractionDigits,
-        maximumFractionDigits,
-      }),
-      value,
-    )
-  } catch {
-    // Not a code Intl accepts (USDT): the plain number, then the code.
-    const number = withMinusSign(
-      new Intl.NumberFormat(locale, { minimumFractionDigits, maximumFractionDigits }),
-      value,
-    )
-    return `${number} ${currency}`
+const digitFormats = new Map<string, Intl.NumberFormat>()
+
+/** The locale's plain number formatter for these fraction digits, built on first use and then reused. */
+function digitFormat(locale: string | undefined, [min, max]: readonly [number, number]) {
+  const key = `${locale ?? ''}|${min}|${max}`
+  let format = digitFormats.get(key)
+  if (!format) {
+    format = new Intl.NumberFormat(locale, {
+      style: 'decimal',
+      minimumFractionDigits: min,
+      maximumFractionDigits: max,
+    })
+    digitFormats.set(key, format)
   }
+  return format
 }
 
 /**
- * An exact amount for display: the currency's symbol where it has one ($, €,
- * ₽), its code otherwise; its usual decimals, and more when the stored amount
- * has them (0.00000001 BTC), never fewer meaningful ones. `locale` defaults to
- * the browser's.
+ * `x` written as its currency's `row` says: the minus first (U+2212), then the
+ * symbol and the digits on the sides the row gives, a no-break space between
+ * them if it asks for one. The digits, their grouping and decimal separator
+ * are the locale's, with `decimals` as the fewest and most fraction digits.
  */
-export function formatMoney(amount: MoneyAmount, locale?: string): string {
-  const usual = usualDecimals(amount.currency)
-  const value = amount.value / 10 ** amount.scale
-  return format(value, amount.currency, [usual, Math.max(usual, amount.scale)], locale)
+function format(
+  x: number | string,
+  row: CurrencyFormatSpec,
+  decimals: readonly [number, number],
+  locale?: string,
+): string {
+  let minus = ''
+  let digits = ''
+  // A numeric string is formatted exactly (ES2023); the ES2020 lib declares numbers only.
+  for (const part of digitFormat(locale, decimals).formatToParts(x as number)) {
+    if (part.type === 'minusSign') minus = '\u2212'
+    else digits += part.value
+  }
+  const gap = row.space ? '\u00a0' : ''
+  return row.position === 'before'
+    ? `${minus}${row.symbol}${gap}${digits}`
+    : `${minus}${digits}${gap}${row.symbol}`
 }
 
-/** A converted, approximate amount, rounded to its currency's usual decimals. */
+/**
+ * An exact amount for display, written by its currency's row (10.50€, $10.50,
+ * CHF 10.50): at least the row's decimals, and more when the stored amount has
+ * them (0.00000001 BTC), never dropping one. `locale` (the browser's by
+ * default) gives the digits.
+ */
+export function formatMoney(amount: MoneyAmount, locale?: string): string {
+  const row = currencyFormatOf(amount.currency)
+  const decimals = [row.decimals, Math.max(row.decimals, amount.scale)] as const
+  return format(decimalString(amount.value, amount.scale), row, decimals, locale)
+}
+
+/** A converted, approximate amount, written by its currency's row and rounded to the row's decimals. */
 export function formatApprox(amount: { value: number; currency: string }, locale?: string): string {
-  const usual = usualDecimals(amount.currency)
-  return format(amount.value, amount.currency, [usual, usual], locale)
+  const row = currencyFormatOf(amount.currency)
+  return format(amount.value, row, [row.decimals, row.decimals], locale)
 }
 
 /** A typed code as stored: trimmed and upper-cased ('  usd ' → 'USD'). */

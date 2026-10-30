@@ -55,7 +55,7 @@ describe('MoneyText', () => {
         w.unmount()
         return text
       })
-    expect(texts('≤')).toEqual(['≥ −€10.00', '≤ −€10.00', '−≥€10.00'])
+    expect(texts('≤')).toEqual(['≥ −10.00€', '≤ −10.00€', '−≥10.00€'])
     const approx = { value: -23.4, currency: 'EUR' }
     const approxTexts = BOUND_STYLES.map((style) => {
       useLayoutStore(pinia).boundStyle = style
@@ -64,11 +64,18 @@ describe('MoneyText', () => {
       w.unmount()
       return text
     })
-    expect(approxTexts).toEqual(['≈ −€23.40', '≈ −€23.40', '−≈€23.40'])
+    expect(approxTexts).toEqual(['≈ −23.40€', '≈ −23.40€', '−≈23.40€'])
     useLayoutStore(pinia).boundStyle = 'at-least'
     expect(mountWith(MoneyText, { amount: moneyAmount(1000, 2, 'EUR'), plus: true }).text()).toBe(
-      '+€10.00',
+      '+10.00€',
     )
+  })
+
+  it('keeps the space after a lone relation in the after-sign style', () => {
+    useLayoutStore(pinia).boundStyle = 'after-sign'
+    expect(
+      mountWith(MoneyText, { amount: { value: 23.4, currency: 'EUR' }, prefix: '≈' }).text(),
+    ).toBe('≈ 23.40€')
   })
 
   it('renders an amount without prefix, plus or keepSign exactly as formatted', () => {
