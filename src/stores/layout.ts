@@ -9,6 +9,7 @@ import {
   isBalanceRows,
   isBoolean,
   isBoundStyle,
+  isGroupNeighbours,
   isCollapseMode,
   isDateFormat,
   isLocationsView,
@@ -18,6 +19,7 @@ import {
   isThemePreset,
   isTransactionRowStyle,
   type BalanceRows,
+  type GroupNeighbours,
   type NavPosition,
   type CollapseMode,
   type LocationsView,
@@ -28,6 +30,7 @@ import {
 
 export {
   type BalanceRows,
+  type GroupNeighbours,
   type NavPosition,
   type CollapseMode,
   type LocationsView,
@@ -106,6 +109,8 @@ export const useLayoutStore = defineStore('layout', () => {
   const boundStyle = ref<BoundStyle>('at-least')
   /** Whether the balances shown count the rows dated after today (the accounts store's shownBalance). */
   const balanceRows = ref<BalanceRows>('up-to-today')
+  /** Which row densities group neighbouring rows of the Transactions list (rowModel's groupsNeighbours). */
+  const groupNeighbours = ref<GroupNeighbours>('compact')
   const isTemporarilyToggled = ref(false)
 
   const navItems = ref([
@@ -132,6 +137,7 @@ export const useLayoutStore = defineStore('layout', () => {
       hydrateRef(LayoutKeys.dateFormat, dateFormat, isDateFormat),
       hydrateRef(LayoutKeys.boundStyle, boundStyle, isBoundStyle),
       hydrateRef(LayoutKeys.balanceRows, balanceRows, isBalanceRows),
+      hydrateRef(LayoutKeys.groupNeighbours, groupNeighbours, isGroupNeighbours),
     ])
     mirrorDateTimeDisplay()
   }
@@ -154,6 +160,10 @@ export const useLayoutStore = defineStore('layout', () => {
 
   async function setBalanceRows(value: BalanceRows): Promise<void> {
     await persistOptimistic(LayoutKeys.balanceRows, balanceRows, value)
+  }
+
+  async function setGroupNeighbours(value: GroupNeighbours): Promise<void> {
+    await persistOptimistic(LayoutKeys.groupNeighbours, groupNeighbours, value)
   }
 
   async function setNavPosition(value: NavPosition): Promise<void> {
@@ -222,6 +232,7 @@ export const useLayoutStore = defineStore('layout', () => {
     dateFormat,
     boundStyle,
     balanceRows,
+    groupNeighbours,
     isTemporarilyToggled,
     navItems,
     hydrate,
@@ -238,6 +249,7 @@ export const useLayoutStore = defineStore('layout', () => {
     setDateFormat,
     setBoundStyle,
     setBalanceRows,
+    setGroupNeighbours,
     effectivePosition,
     pageInBar,
     isVertical,

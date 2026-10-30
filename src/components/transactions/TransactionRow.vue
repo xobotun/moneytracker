@@ -12,7 +12,15 @@ import { formatShortDate, formatTimeOfDay } from '@/format/date'
 import { primeIcon } from '@/icons/sets'
 import type { RateTable } from '@/money/rates'
 import type { TagLook } from '@/tags/look'
-import { notYetHappened, overrideMarker, rowLook, rowText } from '@/transactions/rowModel'
+import { useLayoutStore } from '@/stores/layout'
+import {
+  groupsNeighbours,
+  isContinuation,
+  notYetHappened,
+  overrideMarker,
+  rowLook,
+  rowText,
+} from '@/transactions/rowModel'
 import TransactionAmounts from './TransactionAmounts.vue'
 import { GRID_CLASS, columnLayout, gridColumn } from './columns'
 import { MUTED, rowChips, useRowContext } from './rowShared'
@@ -30,6 +38,8 @@ const props = defineProps<{
   transaction: Transaction
   /** The account's balance after it, when the list shows one account. */
   balance: MoneyAmount | null
+  /** The row directly above in the same day, null at the day's first row (the neighbour rule). */
+  above: Transaction | null
   today: string
   order: TransactionListOrder
   viewAccountId: ShortId | null
@@ -42,6 +52,14 @@ const props = defineProps<{
 }>()
 
 const ctx = useRowContext(() => props.viewAccountId)
+const layout = useLayoutStore()
+
+/** The neighbour rule, when the setting applies it to full rows: the row's description leads, a rail takes the icon's place, the chips are for screen readers only. */
+const continuation = computed(
+  () =>
+    groupsNeighbours(layout.groupNeighbours, 'full') &&
+    isContinuation(props.transaction, props.above, ctx.value),
+)
 
 const TRANSFER_ICON = primeIcon('arrow-right-arrow-left')
 const TRANSFER_LOOK: TagLook = { icon: TRANSFER_ICON, colour: '#64748b', fallback: TRANSFER_ICON }
@@ -58,7 +76,7 @@ const zone = computed(() => {
   return z === props.deviceZone ? undefined : z
 })
 
-const text = computed(() => rowText(props.transaction, ctx.value))
+const text = computed(() => rowText(props.transaction, ctx.value, continuation.value))
 const marker = computed(() =>
   overrideMarker(props.transaction, props.order, (day) => formatShortDate(day, props.today)),
 )
@@ -79,11 +97,21 @@ const faded = computed(() => notYetHappened(props.transaction, props.now))
 <template>
   <li
     class="flex items-start gap-3 py-2 md:grid-flow-dense"
-    :class="[gridClass, faded ? 'opacity-85' : undefined]"
+    :class="[
+      gridClass,
+      faded ? 'opacity-85' : undefined,
+      above !== null && !continuation ? 'border-t border-gray-100 dark:border-gray-800' : undefined,
+    ]"
     :data-id="transaction.id"
+    :data-continuation="continuation ? '' : undefined"
   >
-    <div class="flex shrink-0 justify-center" :style="{ gridColumn: gridColumn(columns, 'icon') }">
-      <IconBadge v-bind="badge" small />
+    <div
+      class="flex w-8 shrink-0 justify-center"
+      :class="continuation ? '-my-2 self-stretch' : undefined"
+      :style="{ gridColumn: gridColumn(columns, 'icon') }"
+    >
+      <span v-if="continuation" class="w-px bg-gray-200 dark:bg-gray-700" data-rail />
+      <IconBadge v-else v-bind="badge" small data-icon />
     </div>
     <div class="min-w-0 flex-1" :style="{ gridColumn: gridColumn(columns, 'main') }">
       <p class="truncate font-medium" data-title>{{ text.title }}</p>
@@ -107,7 +135,11 @@ const faded = computed(() => notYetHappened(props.transaction, props.now))
           >{{ part }}</template
         >
       </p>
-      <div v-if="chips.length > 0" class="mt-1 flex flex-wrap items-center gap-1" data-chips>
+      <div
+        v-if="chips.length > 0"
+        :class="continuation ? 'sr-only' : 'mt-1 flex flex-wrap items-center gap-1'"
+        data-chips
+      >
         <template v-for="chip in chips" :key="chip.key">
           <TagChip
             class="flex"

@@ -5,6 +5,7 @@ import type { Account, CategoryPart, Tag, Transaction } from '@/db/types'
 import type { TransactionListOrder } from '@/db/repositories/TransactionsRepository'
 import { COLOUR_PRESETS } from '@/format/colours'
 import { effectiveLook, KIND_ICONS, type TagLook } from '@/tags/look'
+import type { GroupNeighbours, TransactionRowStyle } from '@/stores/layout-types'
 
 // What each row of the Transactions list shows, decided apart from the
 // components (docs/plans/2026-10-28-transactions-list-design.md §3–§5).
@@ -113,16 +114,17 @@ export interface RowText {
   account: string | null
 }
 
-/** Lines 1 and 2 of a full row. */
-export function rowText(t: Transaction, ctx: RowContext): RowText {
+/** Lines 1 and 2 of a full row. A `continuation` (the neighbour rule) shows its description as the title, none in line 2. */
+export function rowText(t: Transaction, ctx: RowContext, continuation = false): RowText {
   const kind = transactionKind(t)
-  const description =
-    t.description__user === null || t.description__user === '' ? null : t.description__user
+  const description = descriptionOf(t)
   const accountId = kind === 'income' ? t.account_id__to : t.account_id__from
   const account =
     kind === 'transfer' || accountId === null || accountId === ctx.viewAccountId
       ? null
       : (ctx.accountsById.get(accountId)?.name ?? null)
+  if (continuation && description !== null)
+    return { title: description, description: null, account }
   if (kind === 'transfer') return { title: transferText(t, ctx), description, account: null }
   const place = placeText(t, ctx.tagsById)
   if (place !== null) return { title: place, description, account }
@@ -217,6 +219,11 @@ function categoryTagKey(t: Transaction, byId: ReadonlyMap<ShortId, Tag>): string
 
 function descriptionOf(t: Transaction): string | null {
   return t.description__user === null || t.description__user === '' ? null : t.description__user
+}
+
+/** Whether the "Group neighbouring transactions" setting applies the neighbour rule to rows of this density: the one place that decides, for full and compact rows alike. */
+export function groupsNeighbours(setting: GroupNeighbours, density: TransactionRowStyle): boolean {
+  return setting === 'always' || setting === density
 }
 
 /** Pavel's neighbour rule: `t` has a description and the row directly above (same day) has the same categories and tags. compactText shows such a row's description alone. */

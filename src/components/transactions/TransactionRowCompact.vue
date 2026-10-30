@@ -9,11 +9,13 @@ import type { TransactionListOrder } from '@/db/repositories/TransactionsReposit
 import TagChip from '@/components/tags/TagChip.vue'
 import { formatShortDate, formatTimeOfDay } from '@/format/date'
 import type { RateTable } from '@/money/rates'
+import { useLayoutStore } from '@/stores/layout'
 import { useMoneySettingsStore } from '@/stores/moneySettings'
 import {
   amountCells,
   compactText,
   compactWideText,
+  groupsNeighbours,
   happenedOn,
   isContinuation,
   notYetHappened,
@@ -49,11 +51,17 @@ const props = defineProps<{
 
 const ctx = useRowContext(() => props.viewAccountId)
 const settings = useMoneySettingsStore()
+const layout = useLayoutStore()
+
+/** The row above for the neighbour rule: none when the setting leaves compact rows alone. */
+const groupAbove = computed(() =>
+  groupsNeighbours(layout.groupNeighbours, 'compact') ? props.above : null,
+)
 
 const marker = computed(() =>
   overrideMarker(props.transaction, props.order, (day) => formatShortDate(day, props.today)),
 )
-const text = computed(() => compactText(props.transaction, props.above, ctx.value))
+const text = computed(() => compactText(props.transaction, groupAbove.value, ctx.value))
 const cell = computed(
   () => amountCells(props.transaction, settings.baseCurrency, props.viewAccountId)[0]!,
 )
@@ -71,8 +79,8 @@ const zone = computed(() => {
   return z === props.deviceZone ? undefined : z
 })
 
-const continuation = computed(() => isContinuation(props.transaction, props.above, ctx.value))
-const wide = computed(() => compactWideText(props.transaction, props.above, ctx.value))
+const continuation = computed(() => isContinuation(props.transaction, groupAbove.value, ctx.value))
+const wide = computed(() => compactWideText(props.transaction, groupAbove.value, ctx.value))
 const chips = computed(() => rowChips(props.transaction, props.focus, ctx.value.tagsById))
 /** The account whose amount the row shows: the paid side of an expense or transfer, the receiving one of an income. */
 const accountName = computed(() => {

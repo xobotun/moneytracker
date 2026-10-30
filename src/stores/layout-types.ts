@@ -24,12 +24,19 @@ export const TRANSACTION_ROW_STYLES = ['full', 'compact'] as const
  */
 export const BALANCE_ROWS = ['up-to-today', 'including-later'] as const
 
+/**
+ * Which rows of the Transactions list group with the row above (same day, same category and tags,
+ * a description): both kinds, only compact rows (the default), only full rows, or none.
+ */
+export const GROUP_NEIGHBOURS = ['always', 'compact', 'full', 'never'] as const
+
 export type NavPosition = (typeof NAV_POSITIONS)[number]
 export type CollapseMode = (typeof COLLAPSE_MODES)[number]
 export type TagRowStyle = (typeof TAG_ROW_STYLES)[number]
 export type LocationsView = (typeof LOCATIONS_VIEWS)[number]
 export type TransactionRowStyle = (typeof TRANSACTION_ROW_STYLES)[number]
 export type BalanceRows = (typeof BALANCE_ROWS)[number]
+export type GroupNeighbours = (typeof GROUP_NEIGHBOURS)[number]
 export type ThemePreset = 'Aura' | 'Material' | 'Lara' | 'Nora'
 
 // --- Typed settings keys ---
@@ -54,6 +61,8 @@ export const LayoutKeys = {
   boundStyle: settingsKey<BoundStyle>('layout.boundStyle'),
   /** Whether the balances shown count the rows dated after today. */
   balanceRows: settingsKey<BalanceRows>('layout.balanceRows'),
+  /** Which row densities group neighbouring rows of the Transactions list. */
+  groupNeighbours: settingsKey<GroupNeighbours>('layout.groupNeighbours'),
 }
 
 // --- Theme presets map (used by bootstrap + settings UI) ---
@@ -103,6 +112,10 @@ export function isBoundStyle(value: unknown): value is BoundStyle {
 
 export function isBalanceRows(value: unknown): value is BalanceRows {
   return (BALANCE_ROWS as readonly unknown[]).includes(value)
+}
+
+export function isGroupNeighbours(value: unknown): value is GroupNeighbours {
+  return (GROUP_NEIGHBOURS as readonly unknown[]).includes(value)
 }
 
 export function isThemePreset(value: unknown): value is ThemePreset {

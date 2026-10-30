@@ -347,6 +347,105 @@ describe('TransactionDay', () => {
     ])
   })
 
+  describe('grouping neighbouring rows by the setting', () => {
+    const shop = euros('shop', 2370, {
+      merchant_id: id('Bonanza'),
+      description__user: 'weekly shop',
+    })
+    const milk = euros('milk', 210, {
+      merchant_id: id('Bonanza'),
+      description__user: 'milk for Ann',
+    })
+    const coffee = euros('coffee', 450, {
+      merchant_id: id('Bonanza'),
+      categories: [part('Café', 450)],
+    })
+    const setting = (value: 'always' | 'compact' | 'full' | 'never') => {
+      useLayoutStore(pinia).groupNeighbours = value
+    }
+    const kept = (w: VueWrapper) =>
+      w.findAll('li').map((li) => li.attributes('data-continuation') !== undefined)
+
+    afterEach(() => setting('compact'))
+
+    it('leaves compact rows plain, with no rail or dimming, under Never and Full rows only', () => {
+      for (const value of ['never', 'full'] as const) {
+        setting(value)
+        const w = day([shop, milk, coffee], { mode: 'compact' })
+        expect(kept(w)).toEqual([false, false, false])
+        expect(w.findAll('[data-text]').map((x) => x.text())).toEqual([
+          'weekly shop · Groceries',
+          'milk for Ann · Groceries',
+          'Bonanza · Café',
+        ])
+        expect(w.find('li:nth-child(2) [data-tags]').classes()).not.toContain('opacity-60')
+        expect(w.find('li:nth-child(2) [data-text]').classes()).not.toContain('pl-3')
+        expect(w.findAll('li').map((li) => li.classes().includes('border-t'))).toEqual([
+          false,
+          true,
+          true,
+        ])
+        w.unmount()
+      }
+    })
+
+    it('shows a continuation full row as its description, a rail, no icon, chips for screen readers only', () => {
+      for (const value of ['always', 'full'] as const) {
+        setting(value)
+        const w = day([shop, milk, coffee], { mode: 'full' })
+        expect(kept(w)).toEqual([false, true, false])
+        const [first, second, third] = w.findAll('li')
+        expect(second!.find('[data-title]').text()).toBe('milk for Ann')
+        expect(second!.find('[data-line2]').text()).not.toContain('milk for Ann')
+        expect(second!.find('[data-icon]').exists()).toBe(false)
+        expect(second!.find('[data-rail]').exists()).toBe(true)
+        expect(second!.find('[data-chips]').classes()).toContain('sr-only')
+        expect(second!.find('[data-chips]').text()).toContain('Groceries')
+        // Time and amounts stay.
+        expect(second!.find('time').exists()).toBe(true)
+        expect(second!.text()).toContain(formatMoney(money(210)))
+        // The first row of a group, and a row of another group, are as before.
+        expect(first!.find('[data-title]').text()).toBe('Bonanza')
+        expect(first!.find('[data-line2]').text()).toContain('weekly shop')
+        expect(first!.find('[data-icon]').exists()).toBe(true)
+        expect(first!.find('[data-rail]').exists()).toBe(false)
+        expect(first!.find('[data-chips]').classes()).not.toContain('sr-only')
+        expect(third!.find('[data-icon]').exists()).toBe(true)
+        // A rule above each group, none inside one.
+        expect(w.findAll('li').map((li) => li.classes().includes('border-t'))).toEqual([
+          false,
+          false,
+          true,
+        ])
+        expect(w.find('ul').classes()).not.toContain('divide-y')
+        w.unmount()
+      }
+    })
+
+    it('leaves full rows as they were under Compact rows only and Never', () => {
+      for (const value of ['compact', 'never'] as const) {
+        setting(value)
+        const w = day([shop, milk, coffee], { mode: 'full' })
+        expect(kept(w)).toEqual([false, false, false])
+        const second = w.findAll('li')[1]!
+        expect(second.find('[data-title]').text()).toBe('Bonanza')
+        expect(second.find('[data-line2]').text()).toContain('milk for Ann')
+        expect(second.find('[data-icon]').exists()).toBe(true)
+        expect(second.find('[data-chips]').classes()).not.toContain('sr-only')
+        w.unmount()
+      }
+    })
+
+    it('groups compact rows under Always and Compact rows only', () => {
+      for (const value of ['always', 'compact'] as const) {
+        setting(value)
+        const w = day([shop, milk, coffee], { mode: 'compact' })
+        expect(kept(w)).toEqual([false, true, false])
+        w.unmount()
+      }
+    })
+  })
+
   it('writes the day header in the chosen date format', () => {
     const weekday = formatDayHeader(DAY, DAY).split(',')[0]
     setDateTimeDisplay({ time: 'system', date: 'iso' })

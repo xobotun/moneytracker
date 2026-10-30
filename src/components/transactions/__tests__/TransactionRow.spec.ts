@@ -67,6 +67,7 @@ describe('TransactionRow', () => {
       {
         transaction,
         balance: over.balance ?? null,
+        above: null,
         today: TODAY,
         order: over.order ?? 'effective',
         viewAccountId: over.viewAccountId ?? null,
@@ -567,6 +568,7 @@ describe('TransactionRow', () => {
       {
         transaction: t,
         balance: null,
+        above: null,
         today: TODAY,
         order: 'effective',
         viewAccountId: null,

@@ -82,6 +82,30 @@ describe('useSettingsOptions', () => {
     expect(options.saveError.value).toBeNull()
   })
 
+  it('offers which rows group with their neighbours, with a description', async () => {
+    const options = useSettingsOptions()
+    expect(options.groupNeighboursOptions).toEqual([
+      { name: 'Always', value: 'always' },
+      { name: 'Compact rows only', value: 'compact' },
+      { name: 'Full rows only', value: 'full' },
+      { name: 'Never', value: 'never' },
+    ])
+    expect(options.groupNeighboursHint).toContain('same category and tags')
+    expect(options.groupNeighboursHint).toContain('thin line')
+    expect(options.selectedGroupNeighbours.value.value).toBe('compact')
+    options.selectedGroupNeighbours.value = options.groupNeighboursOptions[0]!
+    expect(options.layoutStore.groupNeighbours).toBe('always')
+    await settle()
+    expect(options.groupNeighboursError.value).toBeNull()
+
+    writeMode.value = 'fail'
+    options.selectedGroupNeighbours.value = options.groupNeighboursOptions[3]!
+    await settle()
+    expect(options.selectedGroupNeighbours.value.value).toBe('always')
+    expect(options.groupNeighboursError.value).toContain('disk full')
+    expect(options.saveError.value).toBeNull()
+  })
+
   it('offers the time and date formats with an example each', async () => {
     const options = useSettingsOptions()
     const today = todayLocal()

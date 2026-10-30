@@ -39,6 +39,10 @@ const {
   balanceRowsError,
   balanceRowsOptions,
   selectedBalanceRows,
+  groupNeighboursError,
+  groupNeighboursOptions,
+  groupNeighboursHint,
+  selectedGroupNeighbours,
   navPositionOptions,
   selectedNavPosition,
   collapseModeOptions,
@@ -241,6 +245,24 @@ async function onValidateS3(): Promise<void> {
             :options="dateFormatOptions"
             optionLabel="name"
           />
+        </div>
+        <div class="flex flex-col gap-1">
+          <div class="flex flex-col gap-1 md:flex-row md:items-center md:justify-between">
+            <label for="group-neighbours">Group neighbouring transactions</label>
+            <Select
+              id="group-neighbours"
+              v-model="selectedGroupNeighbours"
+              :options="groupNeighboursOptions"
+              optionLabel="name"
+              aria-describedby="group-neighbours-hint"
+            />
+          </div>
+          <small id="group-neighbours-hint" class="text-gray-500 md:text-right dark:text-gray-400">
+            {{ groupNeighboursHint }}
+          </small>
+          <Message v-if="groupNeighboursError" severity="error" :closable="false" class="text-sm">
+            {{ groupNeighboursError }}
+          </Message>
         </div>
         <Message v-if="saveError" severity="error" :closable="false" class="text-sm">
           {{ saveError }}

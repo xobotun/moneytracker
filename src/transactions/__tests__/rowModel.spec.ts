@@ -10,6 +10,7 @@ import {
   categorySummary,
   compactText,
   compactWideText,
+  groupsNeighbours,
   isContinuation,
   notYetHappened,
   overrideMarker,
@@ -363,5 +364,33 @@ describe('isContinuation and compactWideText', () => {
       description: 'cash out',
       continuation: false,
     })
+  })
+})
+
+describe('groupsNeighbours', () => {
+  it('says for each density whether the setting groups neighbouring rows', () => {
+    expect(
+      (['always', 'compact', 'full', 'never'] as const).map((setting) => [
+        groupsNeighbours(setting, 'full'),
+        groupsNeighbours(setting, 'compact'),
+      ]),
+    ).toEqual([
+      [true, true],
+      [false, true],
+      [true, false],
+      [false, false],
+    ])
+  })
+})
+
+describe('rowText of a continuation', () => {
+  const groceries = tag('Groceries')
+  const rewe = tag('rewe', { kind: 'merchant', name: 'Rewe' })
+  const c = ctx(byId(groceries, rewe))
+
+  it('puts the description in the title and leaves line 2 without it', () => {
+    const t = txn({ merchant_id: id('rewe'), description__user: 'sugar' })
+    expect(rowText(t, c, true)).toEqual({ title: 'sugar', description: null, account: 'Kaspi' })
+    expect(rowText(t, c)).toEqual({ title: 'Rewe', description: 'sugar', account: 'Kaspi' })
   })
 })

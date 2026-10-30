@@ -121,6 +121,34 @@ describe('useLayoutStore', () => {
     expect(other.balanceRows).toBe('including-later')
   })
 
+  it('keeps on this device which rows group with their neighbours', async () => {
+    const store = useLayoutStore()
+    expect(store.groupNeighbours).toBe('compact')
+
+    mockStore.set('layout.groupNeighbours', 'always')
+    await store.hydrate()
+    expect(store.groupNeighbours).toBe('always')
+
+    setActivePinia(createPinia())
+    const other = useLayoutStore()
+    mockStore.set('layout.groupNeighbours', 'sometimes')
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    await other.hydrate()
+    expect(other.groupNeighbours).toBe('compact')
+    vi.restoreAllMocks()
+
+    writeMode.value = 'hang'
+    void other.setGroupNeighbours('never')
+    expect(other.groupNeighbours).toBe('never') // shown before the save settles
+    writeMode.value = 'ok'
+    await other.setGroupNeighbours('full')
+    expect(mockStore.get('layout.groupNeighbours')).toBe('full')
+
+    writeMode.value = 'fail'
+    await expect(other.setGroupNeighbours('always')).rejects.toThrow('disk full')
+    expect(other.groupNeighbours).toBe('full')
+  })
+
   it('has correct defaults', () => {
     const store = useLayoutStore()
     expect(store.navPosition).toBe('auto')
@@ -325,6 +353,7 @@ describe('useLayoutStore', () => {
       ['layout.hideAmounts', 1, 'hideAmounts', false],
       ['layout.transactionsLaterOpen', 'open', 'transactionsLaterOpen', false],
       ['layout.balanceRows', true, 'balanceRows', 'up-to-today'],
+      ['layout.groupNeighbours', 'tomorrow', 'groupNeighbours', 'compact'],
       ['layout.themePreset', 'RemovedTheme', 'themePreset', 'Aura'],
     ] as const)('%s = %j', async (storageKey, stored, field, expected) => {
       mockStore.set(storageKey, stored)

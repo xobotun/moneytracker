@@ -9,6 +9,7 @@ import { todayLocal } from '@/money/dates'
 import {
   themePresets,
   type BalanceRows,
+  type GroupNeighbours,
   type NavPosition,
   type CollapseMode,
   type ThemePreset,
@@ -40,6 +41,7 @@ export function useSettingsOptions() {
   const hideAmountsError = ref<string | null>(null)
   const boundStyleError = ref<string | null>(null)
   const balanceRowsError = ref<string | null>(null)
+  const groupNeighboursError = ref<string | null>(null)
 
   async function save(action: () => Promise<void>, error = saveError): Promise<void> {
     try {
@@ -122,6 +124,21 @@ export function useSettingsOptions() {
     set: (option) => void save(() => layoutStore.setBalanceRows(option.value), balanceRowsError),
   })
 
+  // --- Transactions: grouping neighbouring rows ---
+  const groupNeighboursOptions: SelectOption<GroupNeighbours>[] = [
+    { name: 'Always', value: 'always' },
+    { name: 'Compact rows only', value: 'compact' },
+    { name: 'Full rows only', value: 'full' },
+    { name: 'Never', value: 'never' },
+  ]
+  const groupNeighboursHint =
+    'When rows next to each other on the same day have the same category and tags, the later ones show only their description, joined to the first by a thin line \u2014 like items on one receipt.'
+  const selectedGroupNeighbours = computed<SelectOption<GroupNeighbours>>({
+    get: () => findOrFirst(groupNeighboursOptions, (o) => o.value === layoutStore.groupNeighbours),
+    set: (option) =>
+      void save(() => layoutStore.setGroupNeighbours(option.value), groupNeighboursError),
+  })
+
   // --- Nav position ---
   const navPositionOptions: SelectOption<NavPosition>[] = [
     { name: 'Auto (responsive)', value: 'auto' },
@@ -198,6 +215,10 @@ export function useSettingsOptions() {
     balanceRowsError,
     balanceRowsOptions,
     selectedBalanceRows,
+    groupNeighboursError,
+    groupNeighboursOptions,
+    groupNeighboursHint,
+    selectedGroupNeighbours,
     navPositionOptions,
     selectedNavPosition,
     collapseModeOptions,
