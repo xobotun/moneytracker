@@ -78,6 +78,25 @@ describe('MoneyText', () => {
     ).toBe('≈ 23.40€')
   })
 
+  it('writes units with prefixes and keeps them when revealed', async () => {
+    // BTC's row puts a no-break space between the digits and the unit.
+    const amount = { value: 0.0012, currency: 'BTC' }
+    expect(mountWith(MoneyText, { amount, prefix: '≈' }).text()).toBe('≈ 1.2\u00a0mBTC')
+    wrapper!.unmount()
+    // An exact negative bound: the unit is picked on the magnitude, after the sign and relation.
+    expect(
+      mountWith(MoneyText, { amount: moneyAmount(-100000, 8, 'BTC'), prefix: '≤' }).text(),
+    ).toBe('≥ −1\u00a0mBTC')
+    wrapper!.unmount()
+
+    useLayoutStore(pinia).hideAmounts = true
+    const w = mountWith(MoneyText, { amount, prefix: '≈' })
+    expect(w.text()).toBe('≈ •••')
+    expect(w.html()).not.toContain('mBTC')
+    await w.find(HIDDEN).trigger('click')
+    expect(w.text()).toBe('≈ 1.2\u00a0mBTC')
+  })
+
   it('renders an amount without prefix, plus or keepSign exactly as formatted', () => {
     const amount = moneyAmount(-1000, 2, 'EUR')
     expect(mountWith(MoneyText, { amount }).text()).toBe(formatMoney(amount))

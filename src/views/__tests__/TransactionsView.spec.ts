@@ -20,6 +20,7 @@ import {
 } from '@/db/repositories/TransactionsRepository'
 import { localMoment } from '@/db/LocalMoment'
 import { moneyAmount } from '@/db/MoneyAmount'
+import { CURRENCY_FORMAT_SEED, DEFAULT_FORMAT_CURRENCY } from '@/db/migrations/005_currency_formats'
 import type { ShortId } from '@/db/shortId'
 import { newId } from '@/db/uuid'
 import { primeIcon } from '@/icons/sets'
@@ -1500,7 +1501,35 @@ describe('TransactionsView', () => {
       '[data-account-balance]',
       '[data-statement-header]',
     ].join(',')
-    const MONEY = /\d[\d,. \u00a0\u202f]*[.,]\d\d/g
+    // An amount as the page writes it: digits with two decimals, or a whole number beside a
+    // currency symbol or unit any seeded row writes (¥5, 500 Ft, 5₸, 1 mBTC, 100 sat). A symbol
+    // or unit counts only where no letter continues it, so "6:00 PM" or "2 entries" never do.
+    const symbols = new Set(
+      CURRENCY_FORMAT_SEED.flatMap((r) => [r.symbol, ...r.units.map((u) => u.symbol)]),
+    )
+    symbols.delete(DEFAULT_FORMAT_CURRENCY)
+    const escaped = [...symbols].map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    const SYMBOL = `(?:\\p{Sc}|${escaped.join('|')})`
+    const WHOLE = '\\d(?:[\\d,.\\u00a0\\u202f ]*\\d)?'
+    const MONEY = new RegExp(
+      [
+        '\\d[\\d,. \\u00a0\\u202f]*[.,]\\d\\d',
+        `${WHOLE}[\\u00a0\\u202f ]?${SYMBOL}(?!\\p{L})`,
+        `(?<!\\p{L})${SYMBOL}[\\u00a0\\u202f ]?${WHOLE}`,
+      ].join('|'),
+      'gu',
+    )
+    // The guard's own check: whole amounts count, dates, times and counts do not.
+    expect('¥5 · 500\u00a0Ft · −5₸ · 1\u00a0mBTC · 100\u00a0sat · 12.30€'.match(MONEY)).toEqual([
+      '¥5',
+      '500\u00a0Ft',
+      '5₸',
+      '1\u00a0mBTC',
+      '100\u00a0sat',
+      '12.30',
+    ])
+    const dates = 'Thu, Oct 29, 2026 · 29 Oct 2026 · 10/29/2026 · 11:00\u202fPM · 6:00 AM · 18:00'
+    expect(`${dates} · Later · 2 entries · 1 entry`.match(MONEY)).toBeNull()
     const shownAmounts = () => {
       const found = new Set<string>()
       for (const el of document.querySelectorAll(SHOWN)) {

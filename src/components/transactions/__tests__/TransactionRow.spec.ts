@@ -502,7 +502,7 @@ describe('TransactionRow', () => {
   })
 
   it('lets a balance too long for its column grow it, never spilling out of it', () => {
-    // −₸12,602,426.60 is wider than the column's usual 7rem at text-sm: the track is
+    // −12,602,426.60₸ is wider than the column's usual 7rem at text-sm: the track is
     // minmax(7rem, max-content) and the cell never wraps.
     const balance = moneyAmount(-1260242660, 2, 'KZT')
     const column = row(txn(), { balance, viewAccountId: id('Kaspi') }).find('[data-balance]')

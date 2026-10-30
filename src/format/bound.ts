@@ -2,9 +2,9 @@ import type { Relation } from '@/money/totals'
 
 /**
  * Where the comparison sign of a partly-known total goes (a device setting, 'layout.boundStyle'):
- * 'at-least' — "≥ −€10", the magnitude is at least this much, before the minus (default);
- * 'value' — "≤ −€10", the exact relation of the signed value, before the minus;
- * 'after-sign' — "−≥€10", the magnitude's relation after the minus.
+ * 'at-least' — "≥ −10.00€", the magnitude is at least this much, before the minus (default);
+ * 'value' — "≤ −10.00€", the exact relation of the signed value, before the minus;
+ * 'after-sign' — "−≥10.00€", the magnitude's relation after the minus.
  */
 export const BOUND_STYLES = ['at-least', 'value', 'after-sign'] as const
 export type BoundStyle = (typeof BOUND_STYLES)[number]
@@ -17,7 +17,7 @@ export function flipRelation(r: Relation): Relation {
 export interface BoundedParts {
   sign: '' | '−' | '+'
   symbol: Relation | undefined
-  /** The sign comes before the symbol (and the two touch the digits' currency with no space). */
+  /** The sign comes before the symbol (and the two touch the amount with no space). */
   signFirst: boolean
 }
 
@@ -42,7 +42,7 @@ export function boundedParts(
 /**
  * What stands before the digits: "≥ −", "−≥", "≈ ", "−". The sign is left out when `showSign` is
  * false (a hidden amount keeps it only when asked to). The space follows the symbol, except after
- * a sign that comes first ("−≥€10").
+ * a sign that comes first ("−≥10.00€").
  */
 export function boundLead(parts: BoundedParts, showSign: boolean): string {
   const sign = showSign ? parts.sign : ''

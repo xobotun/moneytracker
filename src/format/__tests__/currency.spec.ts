@@ -4,9 +4,11 @@ import {
   currencyName,
   currencySuggestions,
   currencySymbol,
+  decimalString,
   formatApprox,
   formatMoney,
   normaliseCurrencyCode,
+  unitFor,
 } from '../currency'
 import { setCurrencyFormats } from '../currencyFormats'
 import { moneyAmount } from '@/db/MoneyAmount'
@@ -133,7 +135,8 @@ describe('formatMoney', () => {
     expect(plain(formatMoney(moneyAmount(123456789012345, 8, 'BTC'), 'en-US'))).toBe(
       '1,234,567.89012345 BTC',
     )
-    expect(plain(formatMoney(moneyAmount(1, 8, 'BTC'), 'en-US'))).toBe('0.00000001 BTC')
+    // A tiny amount of a currency without units (a BTC one is written in sat, below).
+    expect(plain(formatMoney(moneyAmount(1, 8, 'USDT'), 'en-US'))).toBe('USDT 0.00000001')
     expect(formatMoney(moneyAmount(-5, 3, 'EUR'), 'en-US')).toBe('−0.005€')
   })
 
@@ -189,5 +192,89 @@ describe('formatApprox', () => {
     expect(plain(formatApprox({ value: 1234.5678, currency: 'EUR' }, 'en-US'))).toBe('1,234.57€')
     expect(plain(formatApprox({ value: 1234.5678, currency: 'JPY' }, 'en-US'))).toBe('¥1,235')
     expect(plain(formatApprox({ value: 0.123, currency: 'USDT' }, 'en-US'))).toBe('USDT 0.12')
+  })
+})
+
+describe('decimalString', () => {
+  it('writes an unscaled value at its scale, digit for digit', () => {
+    expect(decimalString(123450, 2)).toBe('1234.50')
+    expect(decimalString(-5, 3)).toBe('-0.005')
+    expect(decimalString(1, 8)).toBe('0.00000001')
+    expect(decimalString(7, 0)).toBe('7')
+    expect(decimalString(0, 0)).toBe('0')
+    expect(decimalString(0, 2)).toBe('0.00')
+    expect(decimalString(Number.MAX_SAFE_INTEGER, 4)).toBe('900719925474.0991')
+  })
+
+  it('takes a BigInt too, beyond what a number holds exactly', () => {
+    expect(decimalString(12345678901234567890123n, 3)).toBe('12345678901234567890.123')
+    expect(decimalString(-(10n ** 25n), 0)).toBe('-10000000000000000000000000')
+  })
+})
+
+describe('units', () => {
+  const btc = (value: number, scale = 8, locale = 'en-US') =>
+    plain(formatMoney(moneyAmount(value, scale, 'BTC'), locale))
+  const approx = (value: number, currency = 'BTC') =>
+    plain(formatApprox({ value, currency }, 'en-US'))
+
+  it('writes a small BTC amount in the unit that fits it', () => {
+    // Exact: every stored digit, trailing zeros dropped in a unit; the base unit keeps its 2 decimals.
+    expect(btc(150000000)).toBe('1.50 BTC')
+    expect(btc(100000)).toBe('1 mBTC') // 0.001
+    expect(btc(100)).toBe('100 sat') // 0.000001
+    expect(btc(50000)).toBe('50,000 sat') // 0.0005
+    expect(btc(1230000)).toBe('12.3 mBTC') // 0.0123
+    expect(btc(1)).toBe('1 sat')
+    expect(btc(0)).toBe('0.00 BTC')
+    expect(btc(-100000)).toBe('−1 mBTC')
+    expect(btc(123456789)).toBe('1.23456789 BTC')
+    expect(btc(99999999)).toBe('999.99999 mBTC') // 0.99999999: every stored digit, no rounding
+    expect(btc(5, 1)).toBe('500 mBTC') // 0.5 at scale 1: the digits gain zeros
+    expect(btc(5, 10)).toBe('0.05 sat') // below the smallest unit: in it, with its digits
+    expect(btc(1230000, 8, 'de-DE')).toBe('12,3 mBTC')
+
+    // Approximate: a unit shows at least three significant digits, never finer than a sat.
+    expect(approx(0.0012)).toBe('1.2 mBTC')
+    expect(approx(0.001234)).toBe('1.23 mBTC')
+    expect(approx(0.01234)).toBe('12.3 mBTC')
+    expect(approx(-0.0012)).toBe('−1.2 mBTC')
+    expect(approx(1.5)).toBe('1.50 BTC')
+    expect(approx(0.0005)).toBe('50,000 sat')
+    expect(approx(0.000000054)).toBe('5 sat') // 5.4 sat
+    expect(approx(0)).toBe('0.00 BTC')
+
+    // A currency without units is written as before; base units keep the row's decimals.
+    expect(approx(23.4, 'EUR')).toBe('23.40€')
+    expect(approx(0.0187, 'EUR')).toBe('0.02€')
+    expect(approx(5.43, 'JPY')).toBe('¥5')
+  })
+
+  it('promotes a sub-unit that rounds up to the next unit', () => {
+    expect(approx(0.99999)).toBe('1.00 BTC') // not 1,000 mBTC
+    expect(approx(0.0009999999)).toBe('1 mBTC') // 99,999.99 sat, not 100,000 sat
+    expect(approx(-0.99999)).toBe('−1.00 BTC')
+  })
+})
+
+describe('unitFor', () => {
+  const mBTC = { exponent: -3, symbol: 'mBTC' }
+  const sat = { exponent: -8, symbol: 'sat' }
+  const UNITS = [mBTC, sat]
+
+  it('picks the largest unit whose 1 the amount reaches', () => {
+    expect(unitFor(0, 8, UNITS)).toBeNull()
+    expect(unitFor(100000000, 8, UNITS)).toBeNull() // exactly 1 BTC: the base unit
+    expect(unitFor(1, 0, UNITS)).toBeNull()
+    expect(unitFor(100000, 8, UNITS)).toBe(mBTC) // exactly 0.001
+    expect(unitFor(99999, 8, UNITS)).toBe(sat) // just below
+    expect(unitFor(-100000, 8, UNITS)).toBe(mBTC) // by the magnitude
+    expect(unitFor(5, 1, UNITS)).toBe(mBTC) // 0.5, a scale short of the unit's exponent
+    expect(unitFor(5, 10, UNITS)).toBe(sat) // below the smallest unit's 1: the smallest
+  })
+
+  it('is the base unit for a currency without units', () => {
+    expect(unitFor(1, 8, [])).toBeNull()
+    expect(unitFor(0, 8, [])).toBeNull()
   })
 })

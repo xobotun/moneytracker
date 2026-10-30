@@ -10,7 +10,7 @@ import { useLayoutStore } from '@/stores/layout'
 /**
  * A read-only amount — every one the app shows goes through here. An exact
  * amount (a MoneyAmount) shows in full (formatMoney), a converted one rounded
- * to its currency's decimals (formatApprox).
+ * (formatApprox), each in the unit that fits its size (1.2 mBTC, 100 sat).
  *
  * With "Hide amounts" on (a device setting, see the layout store) it shows a
  * placeholder button instead, and neither the value nor its sign reaches the
