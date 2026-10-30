@@ -27,6 +27,8 @@ import { useLayoutStore } from '@/stores/layout'
 import type { ShortId } from '@/db/shortId'
 import { formatApprox, formatMoney } from '@/format/currency'
 import AccountsView from '../AccountsView.vue'
+import { PAGE_BAR } from '@/components/pageBar'
+import { ref } from 'vue'
 
 // Real store and repositories over an in-memory database; only the
 // module-level repository registry is replaced.
@@ -127,10 +129,10 @@ describe('AccountsView', () => {
     await db.close()
   })
 
-  async function mountView() {
+  async function mountView(provide: Record<symbol, unknown> = {}) {
     wrapper = mount(AccountsView, {
       attachTo: document.body,
-      global: { plugins: [pinia, [PrimeVue, { theme: { preset: Aura } }]] },
+      global: { plugins: [pinia, [PrimeVue, { theme: { preset: Aura } }]], provide },
     })
     await flushPromises()
     return wrapper
@@ -145,6 +147,12 @@ describe('AccountsView', () => {
   }
 
   const listedNames = (w: VueWrapper) => w.findAll('li .font-medium').map((n) => n.text())
+
+  function buttonByLabel(label: string): HTMLButtonElement {
+    const button = document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)
+    if (!button) throw new Error(`no button "${label}"`)
+    return button
+  }
 
   function buttonByText(text: string): HTMLButtonElement {
     const button = [...document.querySelectorAll('button')].find(
@@ -161,6 +169,24 @@ describe('AccountsView', () => {
       icon: chip.querySelector('[data-face]')?.className ?? '',
       archived: chip.hasAttribute('data-archived'),
     }))
+
+  it('keeps its heading and its buttons when the title is in the top bar', async () => {
+    await seed('Cash')
+    const bar = (inBar: boolean) => ({
+      [PAGE_BAR as symbol]: { inBar: ref(inBar), titleHidden: ref(false) },
+    })
+    const w = await mountView(bar(true))
+    const h1 = w.find('h1')
+    expect(h1.text()).toBe('Accounts')
+    expect(h1.classes()).toContain('sr-only')
+    const byCurrency = buttonByLabel('Show accounts by currency')
+    expect(byCurrency).toBeTruthy()
+    expect(h1.element.contains(byCurrency)).toBe(false)
+    w.unmount()
+    wrapper = null
+    const phoneless = await mountView(bar(false))
+    expect(phoneless.find('h1').classes()).not.toContain('sr-only')
+  })
 
   it('shows a renamed tag on the account', async () => {
     const tag = await tagsRepo.create({ kind: 'tag', name: 'daily' })

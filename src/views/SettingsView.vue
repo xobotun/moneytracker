@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, reactive } from 'vue'
 import Card from 'primevue/card'
+import PageTitle from '@/components/PageTitle.vue'
 import Select from 'primevue/select'
 import ToggleSwitch from 'primevue/toggleswitch'
 import Divider from 'primevue/divider'
@@ -163,7 +164,7 @@ async function onValidateS3(): Promise<void> {
 
 <template>
   <Card>
-    <template #title>Settings</template>
+    <template #title><PageTitle>Settings</PageTitle></template>
     <template #content>
       <Divider align="left" type="solid">
         <b>Visual</b>

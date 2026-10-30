@@ -150,6 +150,11 @@ export const useLayoutStore = defineStore('layout', () => {
     return windowWidth >= MOBILE_BREAKPOINT ? 'left' : 'top'
   }
 
+  /** The page puts its title and actions in the top bar: a narrow screen with the nav at the top. */
+  function pageInBar(windowWidth: number): boolean {
+    return effectivePosition(windowWidth) === 'top' && windowWidth < MOBILE_BREAKPOINT
+  }
+
   const isVertical = computed(() => {
     return navPosition.value === 'left' || navPosition.value === 'right'
   })
@@ -175,6 +180,7 @@ export const useLayoutStore = defineStore('layout', () => {
     setTransactionRows,
     setHideAmounts,
     effectivePosition,
+    pageInBar,
     isVertical,
   }
 })

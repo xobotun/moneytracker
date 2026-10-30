@@ -1,9 +1,19 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, onMounted, onUnmounted, useTemplateRef, watch } from 'vue'
+import {
+  computed,
+  nextTick,
+  provide,
+  ref,
+  onMounted,
+  onUnmounted,
+  useTemplateRef,
+  watch,
+} from 'vue'
 import { useRoute } from 'vue-router'
 import { useLayoutStore } from '@/stores/layout'
 import AppMenubar from './AppMenubar.vue'
 import AppSidebar from './AppSidebar.vue'
+import { PAGE_BAR } from './pageBar'
 
 const layoutStore = useLayoutStore()
 const route = useRoute()
@@ -37,6 +47,13 @@ const position = computed(() => layoutStore.effectivePosition(windowWidth.value)
 const isHorizontal = computed(() => position.value === 'top' || position.value === 'bottom')
 const isTop = computed(() => position.value === 'top')
 const isLeft = computed(() => position.value === 'left')
+
+// The top bar holds the page's title and actions on a phone with the nav at the top; a PC with
+// the nav at the top keeps the title in the page (its wide menubar has the items in it).
+provide(PAGE_BAR, {
+  inBar: computed(() => layoutStore.pageInBar(windowWidth.value)),
+  titleHidden: ref(false),
+})
 </script>
 
 <template>

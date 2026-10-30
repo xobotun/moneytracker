@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Card from 'primevue/card'
+import PageTitle from '@/components/PageTitle.vue'
 import Tabs from 'primevue/tabs'
 import TabList from 'primevue/tablist'
 import Tab from 'primevue/tab'
@@ -456,7 +457,7 @@ function onMerged() {
   <Card>
     <template #title>
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <span>Tags</span>
+        <PageTitle>Tags</PageTitle>
         <Button
           v-if="tree.length > 0"
           :label="`Add ${noun}`"

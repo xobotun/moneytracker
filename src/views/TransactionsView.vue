@@ -213,10 +213,10 @@ onMounted(async () => {
 // --- Opening at today ---
 
 const daysList = useTemplateRef<HTMLElement>('daysList')
-const toolbar = useTemplateRef<InstanceType<typeof TransactionFilterBar>>('toolbar')
-const toolbarElement = () => toolbar.value?.$el as HTMLElement | undefined
-// A control reached with Tab is scrolled to below the pinned toolbar, not under it.
-usePinnedHeader(toolbarElement)
+// The one pinned area: title, toolbar, chips. It stays at the top while the list scrolls.
+const pinned = useTemplateRef<HTMLElement>('pinned')
+// A control reached with Tab is scrolled to below the pinned area, not under it.
+usePinnedHeader(() => pinned.value)
 
 /**
  * Puts the first day from today back right under the pinned toolbar, with the
@@ -235,10 +235,10 @@ function openAtToday() {
       ? null
       : daysList.value?.querySelector<HTMLElement>(`section[data-day="${first}"]`)
   if (future.value.length > 0 && section) {
-    section.style.scrollMarginTop = `${toolbarElement()?.offsetHeight ?? 0}px`
+    section.style.scrollMarginTop = `${pinned.value?.offsetHeight ?? 0}px`
     section.scrollIntoView({ block: 'start', behavior: 'instant' })
   } else {
-    const main = toolbarElement()?.closest('main')
+    const main = pinned.value?.closest('main')
     if (main) main.scrollTop = 0
   }
 }
@@ -277,7 +277,7 @@ function onFilterPanel(open: boolean) {
   // Nor does the browser move it: the first pick adds the row of chips to the
   // toolbar, and scroll anchoring would scroll the list by its height.
   unanchored?.style.removeProperty('overflow-anchor')
-  unanchored = open ? (toolbarElement()?.closest('main') ?? null) : null
+  unanchored = open ? (pinned.value?.closest('main') ?? null) : null
   unanchored?.style.setProperty('overflow-anchor', 'none')
   if (open || !openPending) return
   openPending = false
@@ -336,44 +336,41 @@ async function setDensity(style: TransactionRowStyle) {
   }
 }
 
+async function setHideAmounts(on: boolean) {
+  actionError.value = null
+  try {
+    await layout.setHideAmounts(on)
+  } catch (e) {
+    actionError.value = `Could not change Hide amounts on this device. ${(e as Error).message}`
+  }
+}
+
 const isDev = import.meta.env.DEV
 </script>
 
 <template>
   <Card>
-    <template #title>Transactions</template>
-
     <template #content>
-      <div class="mx-auto flex w-full max-w-3xl flex-col gap-3">
-        <!-- Pinned to the top of the scroller while the list scrolls under it; the
-             negative margins keep the layout, the padding gives the pinned bar room. -->
-        <TransactionFilterBar
-          ref="toolbar"
-          data-pinned
-          class="sticky top-0 z-10 -my-2 bg-(--p-card-background) py-2"
-          :state="state"
-          :density="layout.transactionRows"
-          @change="changeFilter"
-          @density="setDensity"
-          @panel="onFilterPanel"
-        />
+      <div class="mx-auto flex w-full max-w-5xl flex-col gap-3">
+        <!-- Pinned to the top of the scroller while the list scrolls under it. Its rows
+             carry the vertical padding: with nothing in them it is 0 px high. -->
+        <div ref="pinned" data-pinned class="sticky top-0 z-10 bg-(--p-card-background)">
+          <TransactionFilterBar
+            :state="state"
+            :density="layout.transactionRows"
+            :hide-amounts="layout.hideAmounts"
+            @change="changeFilter"
+            @density="setDensity"
+            @hide-amounts="setHideAmounts"
+            @panel="onFilterPanel"
+          />
+        </div>
 
         <Message v-if="loadError" severity="error" :closable="false">{{ loadError }}</Message>
         <Message v-if="list.error.value" severity="error" :closable="false">{{
           list.error.value
         }}</Message>
         <Message v-if="actionError" severity="error" :closable="false">{{ actionError }}</Message>
-
-        <!-- While a date is set, also when nothing is on or before it. -->
-        <Button
-          v-if="ready && state.date !== null"
-          label="Back to today"
-          icon="pi pi-arrow-up"
-          severity="secondary"
-          size="small"
-          class="self-start"
-          @click="leaveWith($event, { ...state, date: null })"
-        />
 
         <!-- Also while a new list loads after an empty one (Clear filters): the
              old emptiness says nothing about the new list. -->

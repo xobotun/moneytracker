@@ -55,6 +55,20 @@ describe('useLayoutStore', () => {
     expect(store.effectivePosition(500)).toBe('bottom')
   })
 
+  it('puts the page header in the top bar only on a narrow screen with the nav at the top', () => {
+    const store = useLayoutStore()
+    for (const position of ['auto', 'top'] as const) {
+      store.navPosition = position
+      expect(store.pageInBar(390)).toBe(true)
+    }
+    for (const position of ['bottom', 'left', 'right'] as const) {
+      store.navPosition = position
+      expect(store.pageInBar(390)).toBe(false)
+    }
+    store.navPosition = 'top'
+    expect(store.pageInBar(1280)).toBe(false)
+  })
+
   it('computes isVertical correctly', () => {
     const store = useLayoutStore()
     store.navPosition = 'left'

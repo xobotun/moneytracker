@@ -15,6 +15,8 @@ import InputText from 'primevue/inputtext'
 import Popover from 'primevue/popover'
 import Select from 'primevue/select'
 import SelectButton from 'primevue/selectbutton'
+import PageTitle from '@/components/PageTitle.vue'
+import { PAGE_ACTIONS_ID, usePageBar } from '@/components/pageBar'
 import TagOptionLabel from '@/components/tags/TagOptionLabel.vue'
 import { focusScrollerOf } from '@/components/focusScroller'
 import type { ShortId } from '@/db/shortId'
@@ -38,14 +40,18 @@ import { activeFilterCount, type ListFilterState } from '@/transactions/filter'
 const props = defineProps<{
   state: ListFilterState
   density: TransactionRowStyle
+  /** The Hide amounts setting (per device): amounts show a placeholder until tapped. */
+  hideAmounts: boolean
 }>()
 const emit = defineEmits<{
   change: [state: ListFilterState]
   density: [style: TransactionRowStyle]
+  hideAmounts: [on: boolean]
   /** The Filter panel opened (true) or closed (false). */
   panel: [open: boolean]
 }>()
 
+const bar = usePageBar()
 const accounts = useAccountsStore()
 const tags = useTagsStore()
 
@@ -213,6 +219,12 @@ function removeChip(event: Event, key: Chip['key']) {
   change({ [key]: null })
 }
 
+/** Back to today: the button goes with the date, taking the focus away: the page's scroller keeps it. */
+function backToToday(event: Event) {
+  focusScrollerOf(event.currentTarget)
+  change({ date: null })
+}
+
 // --- Row density (per device, see the layout store) ---
 
 const DENSITIES: { value: TransactionRowStyle; label: string; icon: string }[] = [
@@ -225,32 +237,47 @@ function pickDensity(style: TransactionRowStyle | null) {
 </script>
 
 <template>
-  <div class="flex flex-col gap-2">
-    <div class="flex flex-wrap items-center gap-2">
-      <IconField class="min-w-0 flex-1 basis-48">
-        <InputIcon class="pi pi-search" />
-        <InputText
-          :model-value="text"
-          type="search"
-          placeholder="Find a transaction"
-          aria-label="Find transactions by description or by the name of a tag"
-          fluid
-          @update:model-value="typed"
+  <div class="flex flex-col">
+    <div class="flex flex-wrap items-center gap-2 py-2">
+      <PageTitle class="text-xl font-semibold">Transactions</PageTitle>
+      <!-- In the app's top bar on a phone with the nav at the top; disabled, it stays
+           here (the DOM moves, nothing remounts: typed text and the debounce survive). -->
+      <Teleport defer :to="'#' + PAGE_ACTIONS_ID" :disabled="!bar.inBar.value">
+        <IconField class="min-w-0 flex-1 basis-48">
+          <InputIcon class="pi pi-search" />
+          <InputText
+            :model-value="text"
+            type="search"
+            placeholder="Find a transaction"
+            aria-label="Find transactions by description or by the name of a tag"
+            fluid
+            @update:model-value="typed"
+          />
+        </IconField>
+        <Button
+          ref="filterButton"
+          label="Filter"
+          icon="pi pi-filter"
+          severity="secondary"
+          :outlined="count === 0"
+          :badge="count > 0 ? String(count) : undefined"
+          :aria-label="count > 0 ? `Filter, ${count} active` : 'Filter'"
+          aria-haspopup="dialog"
+          :aria-expanded="panelOpen"
+          :pt="{ label: { class: 'hidden sm:inline' } }"
+          @click="panel?.toggle($event)"
         />
-      </IconField>
-      <Button
-        ref="filterButton"
-        label="Filter"
-        icon="pi pi-filter"
-        severity="secondary"
-        :outlined="count === 0"
-        :badge="count > 0 ? String(count) : undefined"
-        :aria-label="count > 0 ? `Filter, ${count} active` : 'Filter'"
-        aria-haspopup="dialog"
-        :aria-expanded="panelOpen"
-        :pt="{ label: { class: 'hidden sm:inline' } }"
-        @click="panel?.toggle($event)"
-      />
+        <Button
+          label="Hide amounts"
+          :icon="hideAmounts ? 'pi pi-eye-slash' : 'pi pi-eye'"
+          severity="secondary"
+          :outlined="!hideAmounts"
+          :aria-pressed="hideAmounts"
+          aria-label="Hide amounts"
+          :pt="{ label: { class: 'hidden md:inline' } }"
+          @click="emit('hideAmounts', !hideAmounts)"
+        />
+      </Teleport>
       <SelectButton
         :model-value="density"
         :options="DENSITIES"
@@ -267,7 +294,17 @@ function pickDensity(style: TransactionRowStyle | null) {
       </SelectButton>
     </div>
 
-    <ul v-if="chips.length > 0" class="flex flex-wrap gap-2" aria-label="Active filters">
+    <ul v-if="chips.length > 0" class="flex flex-wrap gap-2 pb-2" aria-label="Active filters">
+      <!-- While a date is set, also when nothing is on or before it. -->
+      <li v-if="state.date !== null">
+        <Button
+          label="Back to today"
+          icon="pi pi-arrow-up"
+          severity="secondary"
+          size="small"
+          @click="backToToday($event)"
+        />
+      </li>
       <li v-for="chip in chips" :key="chip.key">
         <Button
           :label="chip.label"

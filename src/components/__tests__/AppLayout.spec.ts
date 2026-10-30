@@ -1,3 +1,4 @@
+import { h, inject } from 'vue'
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
@@ -7,6 +8,19 @@ import PrimeVue from 'primevue/config'
 import Aura from '@primevue/themes/aura'
 import AppLayout from '../AppLayout.vue'
 import { useLayoutStore } from '@/stores/layout'
+import { PAGE_BAR, type PageBar } from '../pageBar'
+
+// Stands for the page: shows what the layout tells it.
+const PageProbe = {
+  setup() {
+    const bar = inject(PAGE_BAR) as PageBar
+    return () =>
+      h('div', { class: 'stub-router-view' }, [
+        h('input'),
+        h('i', { class: 'probe' }, String(bar.inBar.value)),
+      ])
+  },
+}
 
 describe('AppLayout', () => {
   let pinia: Pinia
@@ -45,7 +59,7 @@ describe('AppLayout', () => {
         stubs: {
           AppMenubar: { template: '<div class="stub-menubar" />' },
           AppSidebar: { template: '<div class="stub-sidebar" />' },
-          RouterView: { template: '<div class="stub-router-view"><input /></div>' },
+          RouterView: PageProbe,
         },
       },
     }
@@ -65,6 +79,21 @@ describe('AppLayout', () => {
     wrapper = mount(AppLayout, getMountOptions())
     expect(wrapper.find('.stub-sidebar').exists()).toBe(true)
     expect(wrapper.find('.stub-menubar').exists()).toBe(false)
+  })
+
+  it('tells the page whether its header goes in the top bar', () => {
+    const probe = (position: 'top' | 'bottom', width: number) => {
+      window.innerWidth = width
+      useLayoutStore().navPosition = position
+      wrapper = mount(AppLayout, getMountOptions())
+      const text = wrapper.find('.probe').text()
+      wrapper.unmount()
+      wrapper = null
+      return text
+    }
+    expect(probe('top', 390)).toBe('true')
+    expect(probe('top', 1280)).toBe('false')
+    expect(probe('bottom', 390)).toBe('false')
   })
 
   it('renders content area', () => {

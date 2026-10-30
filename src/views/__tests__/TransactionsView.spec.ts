@@ -26,6 +26,8 @@ import { primeIcon } from '@/icons/sets'
 import { formatMoney } from '@/format/currency'
 import { addDays, todayLocal } from '@/money/dates'
 import { RateService } from '@/money/rateService'
+import { PAGE_BAR } from '@/components/pageBar'
+import { ref } from 'vue'
 import { LayoutKeys } from '@/stores/layout-types'
 import { useLayoutStore } from '@/stores/layout'
 import { button, choose, pageText, stubBrowser } from '@/components/tags/__tests__/dom'
@@ -147,12 +149,16 @@ describe('TransactionsView', () => {
     }
   }
 
-  async function mountView(query = '', attachTo: Element = document.body) {
+  async function mountView(
+    query = '',
+    attachTo: Element = document.body,
+    provide: Record<symbol, unknown> = {},
+  ) {
     await router.push(`/transactions${query}`)
     await router.isReady()
     wrapper = mount(TransactionsView, {
       attachTo,
-      global: { plugins: [pinia, router, [PrimeVue, { theme: { preset: Aura } }]] },
+      global: { plugins: [pinia, router, [PrimeVue, { theme: { preset: Aura } }]], provide },
     })
     await settle()
     return wrapper
@@ -224,7 +230,7 @@ describe('TransactionsView', () => {
     const height = vi
       .spyOn(HTMLElement.prototype, 'offsetHeight', 'get')
       .mockImplementation(function (this: HTMLElement) {
-        return this.classList.contains('sticky') ? 101 : 0
+        return this.hasAttribute('data-pinned') ? 101 : 0
       })
 
     await mountView()
@@ -238,12 +244,80 @@ describe('TransactionsView', () => {
     })
     expect(scrolls.some((s) => JSON.stringify(s.options).includes('smooth'))).toBe(false)
     // The toolbar stays pinned over the list; today's header lands right under it.
-    const toolbar = document.querySelector('input[type=search]')!.closest('.sticky')!
+    const toolbar = document.querySelector('input[type=search]')!.closest('[data-pinned]')!
     expect([...toolbar.classList]).toEqual(expect.arrayContaining(['sticky', 'top-0', 'z-10']))
     expect(toolbar.contains(button('Filter'))).toBe(true)
     expect(todaySection!.style.scrollMarginTop).toBe('101px')
     // Marked for main.css: what Tab reaches below it scrolls clear of it (usePinnedHeader).
     expect(toolbar.hasAttribute('data-pinned')).toBe(true)
+  })
+
+  it('pins the page title with the toolbar', async () => {
+    const eur = await account('Revolut EUR', 'EUR')
+    await add(eur, 'EUR', today, 100, await tag('Food'))
+    await mountView()
+
+    const pinned = document.querySelector('[data-pinned]')!
+    const h1 = pinned.querySelector('h1')!
+    expect(h1.textContent).toBe('Transactions')
+    expect(h1.classList).not.toContain('sr-only')
+    expect(pinned.contains(document.querySelector('input[type=search]'))).toBe(true)
+    expect(pinned.contains(button('Filter'))).toBe(true)
+    expect(pinned.contains(button('Hide amounts'))).toBe(true)
+  })
+
+  it('puts the actions in the top bar on a phone with the nav at the top', async () => {
+    const eur = await account('Revolut EUR', 'EUR')
+    await add(eur, 'EUR', today, 100, await tag('Food'))
+    const target = document.createElement('span')
+    target.id = 'page-actions'
+    document.body.append(target)
+    const inBar = ref(true)
+    await mountView('', document.body, {
+      [PAGE_BAR as symbol]: { inBar, titleHidden: ref(false) },
+    })
+
+    const search = document.querySelector('input[type=search]')!
+    for (const el of [search, button('Filter'), button('Hide amounts')]) {
+      expect(target.contains(el)).toBe(true)
+    }
+    expect(document.querySelector('h1')!.classList).toContain('sr-only')
+
+    inBar.value = false
+    await settle()
+    const pinned = document.querySelector('[data-pinned]')!
+    for (const el of [button('Filter'), button('Hide amounts')]) {
+      expect(pinned.contains(el)).toBe(true)
+    }
+    expect(document.querySelector('input[type=search]')).toBe(search)
+    expect(pinned.contains(search)).toBe(true)
+  })
+
+  it('flips Hide amounts from the page and keeps it on this device', async () => {
+    const eur = await account('Revolut EUR', 'EUR')
+    await add(eur, 'EUR', today, 100, await tag('Food'))
+    await mountView()
+    const HIDDEN = 'button[aria-label="Amount hidden, show it"]'
+    const toggle = button('Hide amounts')
+    expect(toggle.getAttribute('aria-pressed')).toBe('false')
+    expect(document.querySelector(HIDDEN)).toBeNull()
+
+    toggle.focus()
+    toggle.click()
+    await settle()
+    expect(button('Hide amounts')).toBe(toggle)
+    expect(toggle.getAttribute('aria-pressed')).toBe('true')
+    expect(document.querySelector(HIDDEN)).not.toBeNull()
+    expect(await settingsRepo.get(LayoutKeys.hideAmounts)).toBe(true)
+    expect(document.activeElement).toBe(toggle)
+
+    // A failed save puts it back and says so.
+    vi.spyOn(settingsRepo, 'set').mockRejectedValueOnce(new Error('disk full'))
+    toggle.click()
+    await settle()
+    expect(toggle.getAttribute('aria-pressed')).toBe('true')
+    expect(pageText()).toContain('Could not change Hide amounts on this device.')
+    expect(pageText()).toContain('disk full')
   })
 
   it('starts at the nearest earlier day when today has no transactions', async () => {
@@ -547,6 +621,7 @@ describe('TransactionsView', () => {
     await mountView(`?date=${addDays(today, -6)}`)
     expect(shownDays()).toEqual([addDays(today, -10)])
 
+    expect(button('Back to today').closest('[data-pinned]')).not.toBeNull()
     button('Back to today').click()
     await settle()
     expect(query()).toEqual({})

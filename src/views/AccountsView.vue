@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue'
 import Card from 'primevue/card'
+import PageTitle from '@/components/PageTitle.vue'
 import Button from 'primevue/button'
 import Message from 'primevue/message'
 import Tag from 'primevue/tag'
@@ -323,7 +324,7 @@ function tintStyle(grouping: AccountGrouping) {
   <Card>
     <template #title>
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <span>Accounts</span>
+        <PageTitle>Accounts</PageTitle>
         <div class="flex gap-2">
           <Button
             v-if="!isEmpty && !reordering"
