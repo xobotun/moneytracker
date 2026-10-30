@@ -21,6 +21,8 @@ defineProps<{
   deleted?: boolean
   /** Read before the icon by screen readers only, e.g. 'merchant: '. */
   srPrefix?: string
+  /** The path above the tag ('Food › Groceries' → 'Food'): lighter before the label on the PC, only read aloud on a phone. */
+  parents?: string
   inText?: boolean
   outlined?: boolean
 }>()
@@ -46,9 +48,14 @@ defineProps<{
       :class="inText ? 'mr-1 align-[-0.2em]' : undefined"
     />
     <!-- No spaces around the label: in text they would show inside the chip. -->
-    <span :class="[inText ? undefined : 'truncate', deleted ? 'line-through' : undefined]">{{
-      label
-    }}</span>
+    <span v-if="parents" class="sr-only md:not-sr-only md:opacity-70" data-parents>{{
+      parents + ' › '
+    }}</span
+    ><span
+      :class="[inText ? undefined : 'truncate', deleted ? 'line-through' : undefined]"
+      data-label
+      >{{ label }}</span
+    >
     <span v-if="deleted" class="shrink-0">{{ ' (deleted)' }}</span>
   </span>
 </template>

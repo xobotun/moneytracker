@@ -6,24 +6,16 @@ import TagChip from '@/components/tags/TagChip.vue'
 import { DERIVED_CLASS } from '@/components/derived'
 import type { MoneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
-import type { Tag, Transaction } from '@/db/types'
+import type { Transaction } from '@/db/types'
 import type { TransactionListOrder } from '@/db/repositories/TransactionsRepository'
 import { formatShortDate, formatTimeOfDay } from '@/format/date'
 import { primeIcon } from '@/icons/sets'
 import type { RateTable } from '@/money/rates'
-import { effectiveLook, type TagLook } from '@/tags/look'
-import { pathLabel, tagPath } from '@/tags/tree'
-import {
-  categorySummary,
-  liveTag,
-  notYetHappened,
-  overrideMarker,
-  rowLook,
-  rowText,
-} from '@/transactions/rowModel'
+import type { TagLook } from '@/tags/look'
+import { notYetHappened, overrideMarker, rowLook, rowText } from '@/transactions/rowModel'
 import TransactionAmounts from './TransactionAmounts.vue'
 import { GRID_CLASS, columnLayout, gridColumn } from './columns'
-import { MUTED, useRowContext } from './rowShared'
+import { MUTED, rowChips, useRowContext } from './rowShared'
 
 /**
  * A transaction in full (design §4): its badge; the title, then the time at
@@ -79,48 +71,7 @@ const line2 = computed(() =>
   [text.value.description, text.value.account].filter((x): x is string => x !== null),
 )
 
-interface Chip extends TagLook {
-  key: string
-  label: string
-  srPrefix: string
-  /** The focused part's amount ("Clothing €60"). */
-  part: MoneyAmount | null
-  /** How many other category parts there are ("+2"). */
-  extra: number
-}
-
-function chipOf(tag: Tag, role: string, byId: ReadonlyMap<ShortId, Tag>): Chip {
-  return {
-    key: `${role}:${tag.id}`,
-    label: pathLabel(tagPath(tag, byId)),
-    srPrefix: `${role}: `,
-    ...effectiveLook(tag, byId),
-    part: null,
-    extra: 0,
-  }
-}
-
-/** Line 3: deleted tags are left out, a merged one shows the tag it went into. */
-const chips = computed<Chip[]>(() => {
-  const t = props.transaction
-  const byId = ctx.value.tagsById
-  const result: Chip[] = []
-  const summary = categorySummary(t, props.focus)
-  const category = summary === null ? undefined : liveTag(summary.categoryId, byId)
-  if (summary && category) {
-    result.push({ ...chipOf(category, 'category', byId), part: summary.part, extra: summary.extra })
-  }
-  const journey = liveTag(t.journey_id, byId)
-  if (journey) result.push(chipOf(journey, 'journey', byId))
-  const seen = new Set<ShortId>()
-  for (const id of t.tags) {
-    const tag = liveTag(id, byId)
-    if (!tag || seen.has(tag.id)) continue
-    seen.add(tag.id)
-    result.push(chipOf(tag, 'tag', byId))
-  }
-  return result
-})
+const chips = computed(() => rowChips(props.transaction, props.focus, ctx.value.tagsById))
 
 const faded = computed(() => notYetHappened(props.transaction, props.now))
 </script>
@@ -160,6 +111,8 @@ const faded = computed(() => notYetHappened(props.transaction, props.now))
           <TagChip
             class="flex"
             :label="chip.label"
+            :parents="chip.parents"
+            :title="chip.title"
             :icon="chip.icon"
             :colour="chip.colour"
             :fallback="chip.fallback"

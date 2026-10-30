@@ -355,6 +355,32 @@ describe('TransactionRow', () => {
     expect(focused.find('[data-extra]').text()).toBe('+1')
   })
 
+  it("shows a category's own name, with its parents lighter on the PC and the full path on hover", () => {
+    seedStores(pinia, [tag('Food'), tag('Groceries', { parent_id: id('Food') })])
+    const w = row(txn({ categories: [part('Groceries', 1000000)] }))
+    const chip = w.find('[data-tag-chip]')
+    expect(chip.text()).toBe('category: Food › Groceries')
+    expect(chip.attributes('title')).toBe('Food › Groceries')
+    const parents = chip.find('[data-parents]')
+    expect(parents.element.textContent).toBe('Food › ')
+    expect(parents.classes()).toContain('sr-only')
+    expect(parents.classes()).toContain('md:not-sr-only')
+    expect(chip.find('[data-label]').text()).toBe('Groceries')
+  })
+
+  it('keeps the override marker on line 2, after the phone time', () => {
+    const t = txn({
+      transaction_at: localMoment('2026-10-28T09:00:00.000+04:00', 'Asia/Tbilisi'),
+      date_override: localMoment('2026-11-01T00:00:00.000+04:00', 'Asia/Tbilisi'),
+    })
+    const line = row(t).find('[data-line2]')
+    const marker = line.find('[data-override]')
+    expect(marker.exists()).toBe(true)
+    const kids = Array.from(line.element.children)
+    expect(kids.indexOf(line.find('time').element)).toBe(0)
+    expect(kids.indexOf(marker.element)).toBeGreaterThan(0)
+  })
+
   it('shows the running balance with its name, in the row and in compact', () => {
     const balance = moneyAmount(118080, 2, 'KZT')
     const full = row(txn(), { balance, viewAccountId: id('Kaspi') }).find('[data-balance]')
