@@ -14,6 +14,7 @@ import { useLayoutStore } from '@/stores/layout'
 import { merged, tag } from '@/tags/__tests__/fixtures'
 import TransactionRow from '../TransactionRow.vue'
 import TransactionRowCompact from '../TransactionRowCompact.vue'
+import { GRID_CLASS } from '../columns'
 import {
   DAY,
   DEVICE_ZONE,
@@ -246,13 +247,68 @@ describe('TransactionRow', () => {
     // The list reads the device's zone once and hands it to every row; never this machine's.
     const device = deviceZone() === 'Asia/Almaty' ? 'America/Lima' : 'Asia/Almaty'
     const t = txn({ transaction_at: localMoment(`${DAY}T14:30:00.000+04:00`, 'Asia/Tbilisi') })
-    const time = row(t, { deviceZone: device }).find('time')
-    expect(time.text()).toBe(formatTimeOfDay(`${DAY}T14:30:00.000+04:00`))
-    expect(time.attributes('title')).toBe('Asia/Tbilisi')
+    const times = row(t, { deviceZone: device }).findAll('time')
+    expect(times).toHaveLength(2)
+    for (const time of times) {
+      expect(time.text()).toBe(formatTimeOfDay(`${DAY}T14:30:00.000+04:00`))
+      expect(time.attributes('title')).toBe('Asia/Tbilisi')
+    }
     wrapper!.unmount()
 
     const here = txn({ transaction_at: localMoment(`${DAY}T14:30:00.000+04:00`, device) })
-    expect(row(here, { deviceZone: device }).find('time').attributes('title')).toBeUndefined()
+    for (const time of row(here, { deviceZone: device }).findAll('time')) {
+      expect(time.attributes('title')).toBeUndefined()
+    }
+  })
+
+  it('starts line 2 with the time on a phone and gives it a column on the PC', () => {
+    const t = txn()
+    const w = row(t)
+    const times = w.findAll('time')
+    expect(times).toHaveLength(2)
+    expect(times[0]!.text()).toBe(times[1]!.text())
+    expect(times[0]!.attributes('datetime')).toBe(t.transaction_at.local)
+    expect(times[1]!.attributes('datetime')).toBe(t.transaction_at.local)
+    expect(w.find('[data-line2]').element.contains(times[0]!.element)).toBe(true)
+    expect(times[0]!.classes()).toContain('md:hidden')
+    expect(times[1]!.classes()).toEqual(expect.arrayContaining(['hidden', 'md:block']))
+    expect(times[1]!.attributes('style')).toContain('grid-column: 1')
+    for (const time of times) {
+      expect(time.classes()).toEqual(expect.arrayContaining(['whitespace-nowrap', 'tabular-nums']))
+    }
+    // The phone's line 2 reads "17:10 · Kaspi", and a row with nothing else keeps only the time.
+    expect(w.find('[data-line2]').text()).toBe(`${times[0]!.text()} · Kaspi`)
+    wrapper!.unmount()
+    const bare = row(txn({ account_id__from: null, account_id__to: null }), {
+      viewAccountId: id('Kaspi'),
+    })
+    expect(bare.find('[data-line2]').classes()).toContain('md:hidden')
+    expect(bare.find('li').classes()).toContain('md:grid-flow-dense')
+  })
+
+  it('stacks the amounts on a phone and places them in their columns on the PC', () => {
+    const w = row(txn())
+    for (const c of GRID_CLASS.full.split(' ')) expect(w.find('li').classes()).toContain(c)
+    const pairs = w.findAll('[data-pair]')
+    expect(pairs).toHaveLength(2)
+    expect(pairs.map((p) => (p.element as HTMLElement).style.gridColumn)).toEqual(['4', '5'])
+    expect(pairs[0]!.find('[data-paid-label]').exists()).toBe(false)
+    const label = pairs[1]!.find('[data-paid-label]')
+    expect(label.text()).toBe('paid')
+    expect(label.classes()).toContain('md:sr-only')
+    expect(label.element.closest('[data-cell]')).toBeNull()
+    expect(w.find('[data-amounts]').classes()).toContain('md:contents')
+  })
+
+  it('adds the Balance column with one account', () => {
+    const balance = moneyAmount(118080, 2, 'KZT')
+    const w = row(txn(), { balance, viewAccountId: id('Kaspi') })
+    for (const c of GRID_CLASS['full-balance'].split(' '))
+      expect(w.find('li').classes()).toContain(c)
+    const cell = w.find('[data-balance]')
+    expect((cell.element as HTMLElement).style.gridColumn).toBe('6')
+    expect(cell.classes()).toContain('whitespace-nowrap')
+    expect(cell.text()).toBe(`balance ${formatMoney(balance)}`)
   })
 
   it('shows the categories, journey and plain tags as chips, a merged one as the tag it went into', () => {
@@ -274,7 +330,9 @@ describe('TransactionRow', () => {
     })
     const w = row(t)
     expect(w.text()).toContain('Rewe')
-    expect(w.find('[data-line2]').text()).toBe('weekly shop · Kaspi')
+    expect(w.find('[data-line2]').text()).toBe(
+      `${formatTimeOfDay(t.transaction_at.local)} · weekly shop · Kaspi`,
+    )
     const chips = w.find('[data-chips]')
     expect(chips.findAll('[data-tag-chip]').map((c) => c.text())).toEqual([
       'category: Food',
@@ -297,11 +355,11 @@ describe('TransactionRow', () => {
     expect(focused.find('[data-extra]').text()).toBe('+1')
   })
 
-  it('shows the running balance with its name, from sm up in full mode and always in compact', () => {
+  it('shows the running balance with its name, in the row and in compact', () => {
     const balance = moneyAmount(118080, 2, 'KZT')
-    const full = row(txn(), { balance }).find('[data-balance]')
+    const full = row(txn(), { balance, viewAccountId: id('Kaspi') }).find('[data-balance]')
     expect(full.text()).toBe(`balance ${formatMoney(balance)}`)
-    expect(full.classes()).toEqual(expect.arrayContaining(['hidden', 'md:block']))
+    expect(full.classes()).not.toContain('sm:block')
     wrapper!.unmount()
 
     const small = compact(txn(), { balance }).find('[data-balance]')
@@ -312,21 +370,24 @@ describe('TransactionRow', () => {
     expect(row(txn()).find('[data-balance]').exists()).toBe(false)
   })
 
-  it('widens the balance column for a balance too long for it, never spilling out of it', () => {
-    // −₸12,602,426.60 is wider than the column's usual 7rem at text-sm.
+  it('lets a balance too long for its column grow it, never spilling out of it', () => {
+    // −₸12,602,426.60 is wider than the column's usual 7rem at text-sm: the track is
+    // minmax(7rem, max-content) and the cell never wraps.
     const balance = moneyAmount(-1260242660, 2, 'KZT')
-    for (const render of [row, compact]) {
-      const column = render(txn(), { balance }).find('[data-balance]')
-      expect(column.classes()).toEqual(expect.arrayContaining(['min-w-28', 'shrink-0']))
-      expect(column.classes()).not.toContain('w-28')
-      wrapper!.unmount()
-    }
+    const column = row(txn(), { balance, viewAccountId: id('Kaspi') }).find('[data-balance]')
+    expect(column.classes()).toContain('whitespace-nowrap')
+    expect(column.classes().some((c) => /^(w|min-w)-/.test(c))).toBe(false)
+    expect(GRID_CLASS['full-balance']).toContain('minmax(7rem,max-content)')
+    wrapper!.unmount()
+
+    const small = compact(txn(), { balance }).find('[data-balance]')
+    expect(small.classes()).toEqual(expect.arrayContaining(['min-w-28', 'shrink-0']))
   })
 
   it('hides every amount with Hide amounts on', () => {
     useLayoutStore(pinia).hideAmounts = true
     const balance = moneyAmount(118080, 2, 'KZT')
-    const w = row(txn(), { balance })
+    const w = row(txn(), { balance, viewAccountId: id('Kaspi') })
     const html = w.html()
     for (const text of [
       formatMoney(moneyAmount(1250000, 2, 'KZT')),
@@ -352,12 +413,16 @@ describe('TransactionRow', () => {
     seedStores(pinia, [tag('Groceries')])
     const w = row(txn({ description__user: 'milk for Ann' }))
     expect(w.find('[data-title]').text()).toBe('milk for Ann')
-    expect(w.find('[data-line2]').text()).toBe('Kaspi')
+    expect(w.find('[data-line2]').text()).toBe(
+      `${formatTimeOfDay(txn().transaction_at.local)} · Kaspi`,
+    )
     wrapper!.unmount()
 
-    // One account shown: line 2 leaves it out.
+    // One account shown: line 2 leaves it out, keeping the phone's time.
     const one = row(txn({ description__user: 'milk for Ann' }), { viewAccountId: id('Kaspi') })
-    expect(one.find('[data-line2]').exists()).toBe(false)
+    const line = one.find('[data-line2]')
+    expect(line.text()).toBe(formatTimeOfDay(txn().transaction_at.local))
+    expect(line.classes()).toContain('md:hidden')
   })
 
   it('looks up the rates of the day it happened, not its override', () => {

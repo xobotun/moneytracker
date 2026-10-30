@@ -10,7 +10,8 @@ import type { Converted } from '@/money/totals'
 import { useMoneySettingsStore } from '@/stores/moneySettings'
 import { toBase } from '@/transactions/dayTotals'
 import { amountCells, happenedOn, transactionKind, type AmountCell } from '@/transactions/rowModel'
-import { KIND_COLOUR } from './rowShared'
+import { gridColumn, type ColumnLayout } from './columns'
+import { KIND_COLOUR, MUTED } from './rowShared'
 
 /**
  * The amounts on the right of a full row (design §4, §8): the amount from the
@@ -26,6 +27,8 @@ const props = defineProps<{
   /** The rates of a day: called with the day it happened, never its override. */
   tableFor: (day: string) => RateTable
   today: string
+  /** The row's PC layout: the pairs take its `from` and `paid` columns. */
+  layout: ColumnLayout
 }>()
 
 const settings = useMoneySettingsStore()
@@ -68,16 +71,28 @@ const colour = computed(() => KIND_COLOUR[transactionKind(props.transaction)])
 </script>
 
 <template>
-  <!-- Column by column: each amount over its ≈ line (an empty cell keeps the grid when there is none). -->
+  <!-- A phone stacks the pairs (each amount over its ≈ line); the PC lets them fall into the row's
+       grid, the first in the "from account" column, the second in "paid". -->
   <div
-    class="grid shrink-0 grid-flow-col grid-rows-[auto_auto] justify-end gap-x-4 text-right tabular-nums"
+    class="flex shrink-0 flex-col items-end text-right tabular-nums md:contents"
     :class="colour"
     data-amounts
   >
-    <template v-for="(cell, i) in cells" :key="i">
-      <span class="font-semibold whitespace-nowrap" data-cell
-        >{{ cell.sign }}<MoneyText v-model:revealed="revealed" :amount="cell.amount"
-      /></span>
+    <div
+      v-for="(cell, i) in cells"
+      :key="i"
+      class="flex flex-col items-end"
+      :style="{ gridColumn: gridColumn(layout, i === 0 ? 'from' : 'paid') }"
+      data-pair
+    >
+      <span class="flex items-baseline gap-1">
+        <span v-if="i > 0" class="text-xs md:sr-only" :class="MUTED" data-paid-label>{{
+          'paid '
+        }}</span>
+        <span class="font-semibold whitespace-nowrap" data-cell
+          >{{ cell.sign }}<MoneyText v-model:revealed="revealed" :amount="cell.amount"
+        /></span>
+      </span>
       <span
         v-if="cell.approx"
         class="text-xs whitespace-nowrap"
@@ -89,7 +104,6 @@ const colour = computed(() => KIND_COLOUR[transactionKind(props.transaction)])
           >{{ cell.approx.spoken }}</span
         ></span
       >
-      <span v-else />
-    </template>
+    </div>
   </div>
 </template>

@@ -32,6 +32,7 @@ import { ref } from 'vue'
 import { LayoutKeys } from '@/stores/layout-types'
 import { useLayoutStore } from '@/stores/layout'
 import { button, choose, pageText, stubBrowser } from '@/components/tags/__tests__/dom'
+import { GRID_CLASS } from '@/components/transactions/columns'
 import TransactionsView from '../TransactionsView.vue'
 
 // Real stores and repositories over an in-memory database; only the
@@ -267,6 +268,33 @@ describe('TransactionsView', () => {
     expect(pinned.contains(document.querySelector('input[type=search]'))).toBe(true)
     expect(pinned.contains(button('Filter'))).toBe(true)
     expect(pinned.contains(button('Hide amounts'))).toBe(true)
+  })
+
+  it('pins the column labels and switches them with one account', async () => {
+    const kaspi = await account('Kaspi KZT', 'KZT')
+    await add(kaspi, 'KZT', today, 100, await tag('Food'), { description__user: 'lunch' })
+    const classesOf = (el: Element) => [...el.classList]
+    await mountView()
+
+    let labels = document.querySelector('[data-pinned] [data-column-labels]')!
+    expect(labels.textContent).toContain('From account')
+    expect(labels.textContent).toContain('Paid')
+    expect(labels.textContent).not.toContain('Balance')
+    for (const c of GRID_CLASS.full.split(' ')) expect(classesOf(labels)).toContain(c)
+    expect(document.querySelector('[data-title]')!.closest('li')!.className).toContain(
+      GRID_CLASS.full,
+    )
+    expect(labels.className).toContain(GRID_CLASS.full)
+
+    wrapper!.unmount()
+    wrapper = null
+    await mountView(`?account=${kaspi}`)
+    labels = document.querySelector('[data-pinned] [data-column-labels]')!
+    expect(labels.textContent).toContain('Balance')
+    expect(labels.className).toContain(GRID_CLASS['full-balance'])
+    expect(document.querySelector('[data-title]')!.closest('li')!.className).toContain(
+      GRID_CLASS['full-balance'],
+    )
   })
 
   it('puts the actions in the top bar on a phone with the nav at the top', async () => {

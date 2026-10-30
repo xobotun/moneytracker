@@ -22,15 +22,17 @@ import {
   rowText,
 } from '@/transactions/rowModel'
 import TransactionAmounts from './TransactionAmounts.vue'
+import { GRID_CLASS, columnLayout, gridColumn } from './columns'
 import { MUTED, useRowContext } from './rowShared'
 
 /**
- * A transaction in full (design §4): its badge with the time at the place
- * under it; the title, then the override marker, description and account,
- * then the categories, journey and plain tags as chips; the amounts on the
- * right, and the running balance after them when one account is shown (only
- * from `sm` up: a phone sees it in compact mode). Read-only: nothing here is
- * clickable or looks it, but for the amounts Hide amounts covers.
+ * A transaction in full (design §4): its badge; the title, then the time at
+ * the place (a phone's line 2 starts with it, the PC has a column for it), the
+ * override marker, description and account, then the categories, journey and
+ * plain tags as chips; the amounts on the right, and the running balance after
+ * them when one account is shown (on a phone from Task 5 on). From `md` up the
+ * row is a grid (`columns.ts`). Read-only: nothing here is clickable or looks
+ * it, but for the amounts Hide amounts covers.
  */
 const props = defineProps<{
   transaction: Transaction
@@ -67,6 +69,11 @@ const zone = computed(() => {
 const text = computed(() => rowText(props.transaction, ctx.value))
 const marker = computed(() =>
   overrideMarker(props.transaction, props.order, (day) => formatShortDate(day, props.today)),
+)
+const columns = computed(() => columnLayout('full', props.viewAccountId !== null))
+const gridClass = computed(() => GRID_CLASS[columns.value])
+const balanceColumn = computed(() =>
+  columns.value === 'full-balance' ? gridColumn(columns.value, 'balance') : undefined,
 )
 const line2 = computed(() =>
   [text.value.description, text.value.account].filter((x): x is string => x !== null),
@@ -119,21 +126,29 @@ const faded = computed(() => notYetHappened(props.transaction, props.now))
 </script>
 
 <template>
-  <li class="flex items-start gap-3 py-2" :class="faded ? 'opacity-85' : undefined">
-    <div class="flex w-12 shrink-0 flex-col items-center gap-1">
+  <li
+    class="flex items-start gap-3 py-2 md:grid-flow-dense"
+    :class="[gridClass, faded ? 'opacity-85' : undefined]"
+  >
+    <div class="flex shrink-0 justify-center" :style="{ gridColumn: gridColumn(columns, 'icon') }">
       <IconBadge v-bind="badge" small />
-      <time
-        class="text-xs tabular-nums"
-        :class="MUTED"
-        :datetime="transaction.transaction_at.local"
-        :title="zone"
-        >{{ time }}</time
-      >
     </div>
-    <div class="min-w-0 flex-1">
+    <div class="min-w-0 flex-1" :style="{ gridColumn: gridColumn(columns, 'main') }">
       <p class="truncate font-medium" data-title>{{ text.title }}</p>
-      <p v-if="marker || line2.length > 0" class="truncate text-sm" :class="MUTED" data-line2>
-        <span v-if="marker" :class="DERIVED_CLASS" :title="marker.title" data-override
+      <p
+        class="truncate text-sm"
+        :class="[MUTED, marker || line2.length > 0 ? '' : 'md:hidden']"
+        data-line2
+      >
+        <time
+          class="whitespace-nowrap tabular-nums md:hidden"
+          :datetime="transaction.transaction_at.local"
+          :title="zone"
+          >{{ time }}</time
+        ><span v-if="marker || line2.length > 0" class="md:hidden" aria-hidden="true">{{
+          ' · '
+        }}</span
+        ><span v-if="marker" :class="DERIVED_CLASS" :title="marker.title" data-override
           ><span class="pi pi-calendar text-xs" aria-hidden="true" /> {{ marker.text }}</span
         ><template v-for="(part, i) in line2" :key="i"
           ><span v-if="marker || i > 0" aria-hidden="true">{{ ' · ' }}</span
@@ -158,18 +173,32 @@ const faded = computed(() => notYetHappened(props.transaction, props.now))
         </template>
       </div>
     </div>
-    <TransactionAmounts
-      :transaction="transaction"
-      :view-account-id="viewAccountId"
-      :table-for="tableFor"
-      :today="today"
-    />
-    <span
-      v-if="balance"
-      class="hidden min-w-28 shrink-0 text-right text-sm whitespace-nowrap tabular-nums md:block"
-      data-balance
-      ><span class="sr-only">{{ 'balance ' }}</span
-      ><MoneyText :amount="balance" signed
-    /></span>
+    <!-- After the title in the document (its phone twin is in line 2); the grid puts it first, so
+         the row packs densely: a cell placed before the cursor would else open a second row. -->
+    <time
+      class="hidden text-sm whitespace-nowrap tabular-nums md:block"
+      :class="MUTED"
+      :style="{ gridColumn: gridColumn(columns, 'time') }"
+      :datetime="transaction.transaction_at.local"
+      :title="zone"
+      >{{ time }}</time
+    >
+    <div class="flex shrink-0 flex-col items-end md:contents">
+      <TransactionAmounts
+        :transaction="transaction"
+        :view-account-id="viewAccountId"
+        :table-for="tableFor"
+        :today="today"
+        :layout="columns"
+      />
+      <span
+        v-if="balance"
+        class="hidden text-right text-sm whitespace-nowrap tabular-nums md:block"
+        :style="{ gridColumn: balanceColumn }"
+        data-balance
+        ><span class="sr-only">{{ 'balance ' }}</span
+        ><MoneyText :amount="balance" signed
+      /></span>
+    </div>
   </li>
 </template>

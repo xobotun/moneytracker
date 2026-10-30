@@ -13,7 +13,8 @@ import { useRoute, useRouter } from 'vue-router'
 import Button from 'primevue/button'
 import Card from 'primevue/card'
 import Message from 'primevue/message'
-import { TIME_VAR, timeColumnWidth } from '@/components/transactions/columns'
+import { TIME_VAR, columnLayout, timeColumnWidth } from '@/components/transactions/columns'
+import TransactionColumnLabels from '@/components/transactions/TransactionColumnLabels.vue'
 import TransactionDay from '@/components/transactions/TransactionDay.vue'
 import TransactionFilterBar from '@/components/transactions/TransactionFilterBar.vue'
 import TransactionLaterBar, {
@@ -431,6 +432,12 @@ const isDev = import.meta.env.DEV
             @density="setDensity"
             @hide-amounts="setHideAmounts"
             @panel="onFilterPanel"
+          />
+          <!-- Compact labels come with Task 6A. -->
+          <TransactionColumnLabels
+            v-if="layout.transactionRows === 'full'"
+            :layout="columnLayout(layout.transactionRows, state.accountId !== null)"
+            :base="money.baseCurrency"
           />
         </div>
 
