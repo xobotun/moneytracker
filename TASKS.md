@@ -32,7 +32,9 @@ When a feature lands, move its bullet from **To Do** to **Done** with a one-line
     - Chevron direction flips for right-positioned sidebar
 - Components: `AppLayout`, `AppMenubar`, `AppSidebar`
 - `useLayoutStore` (Pinia) — nav position, collapse mode, nav items, temporary toggle
-- Settings page: theme preset switcher, dark mode toggle, nav position, sidebar mode
+- Settings page: theme preset switcher, dark mode toggle, nav position, sidebar mode, time format (System / 24-hour / 12-hour) and date format (System / ISO 8601 / Day first / Month first), applied app-wide: day headers, markers, row times, journey dates, sync times, DatePickers (`src/format/date.ts`, a reactive preference the layout store sets)
+- One phone width on every page: below `md` (768 px, `MOBILE_BREAKPOINT`), where the nav switches too; no `sm:` classes (`src/__tests__/breakpoints.spec.ts`)
+- Phone with the nav at the top: the top bar shows the page's title (from the route) and the page's actions; the page keeps its heading for screen readers only (`pageBar.ts`, `PageTitle`)
 - Placeholder routed pages: Home, Page Two, About, Settings
 - Plans: [2026-03-08-nav-position-design](docs/plans/2026-03-08-nav-position-design.md), [2026-03-08-nav-position-plan](docs/plans/2026-03-08-nav-position-plan.md)
 
@@ -193,7 +195,9 @@ exercised end-to-end.
   like BTC allowed), icon (quick picks + the icon dialog: every pack icon,
   emoji, a word, a picture — see Icons), colour (presets + custom), free-form tags. New accounts
   start at a zero balance (no starting-balance field)
-- `src/format/currency.ts`: `currencySymbol` / `currencyName` via `Intl`
+- `src/format/currency.ts`: `currencySymbol` / `currencyName` via `Intl` (the
+  currency picker and the dialog); amounts themselves are written from the
+  `currency_formats` table (see Currency formats)
 - Delete with an inline confirmation; refused while live transactions use
   the account (a soft delete skips the FK check)
 - Reorder mode (all grouping is behind it): add / edit / delete groups (name,
@@ -235,6 +239,32 @@ exercised end-to-end.
   `src/format/currency.ts`), used by the account dialog too
 - Used by the Accounts page: ≈ amounts and mixed-currency totals are shown
   in it (see "Account balances")
+- Settings → Money → Partly-known totals (per device, `layout.boundStyle`):
+  where ≥ / ≤ goes when some amounts of a total have no rate — "≥ −10.00€"
+  (at least this much, the default), "≤ −10.00€" (the value's exact
+  relation), "−≥10.00€" (after the minus); applied in `MoneyText`
+  (`src/format/bound.ts`), so on the Transactions day headers and the
+  Accounts page's totals alike
+
+### Currency formats (Pavel, 2026-10-30)
+
+- Every amount in the app is written from its currency's row in the synced
+  `currency_formats` table (migration 005): placement (`10.50€`, `$10.50`),
+  symbol, a no-break space or none (`CHF 10.50`), decimals, and units picked
+  by size (`1.50 BTC`, `1 mBTC`, `100 sat`); the digits and separators follow
+  the locale (`1.234,50€` in German), the minus comes first (U+2212). One
+  row → string function, no per-currency branches (`formatMoney` /
+  `formatApprox`, `src/format/currency.ts`)
+- Seed: every ISO code the build's Intl knew on 2026-10-30, BTC (mBTC, sat)
+  and a `'*'` default for custom codes (`DEMO 12.00`), frozen literals with
+  fixed timestamps so every device's seed is identical; ids by
+  `nameBasedId`. Synced like any domain table (`SYNC_TABLES`); a soft-deleted
+  row falls back to `'*'`
+- `useCurrencyFormatsStore` (write-through; loaded before the app mounts and
+  after "Sync now"; the formatter reads its cache, `src/format/currencyFormats.ts`)
+  with the override API `setFormat(code, patch)` / `resetFormat(code)`; no UI
+- Design: §14 "Refresh (round 2)" of
+  [docs/plans/2026-10-28-transactions-list-design.md](docs/plans/2026-10-28-transactions-list-design.md)
 
 ### Account balances (cache)
 
@@ -388,7 +418,7 @@ Per [docs/plans/2026-10-25-exchange-rates-decisions.md](docs/plans/2026-10-25-ex
 ### Transactions list (read-only)
 
 - Design: [docs/plans/2026-10-28-transactions-list-design.md](docs/plans/2026-10-28-transactions-list-design.md) (see "As built"), plan: [docs/plans/2026-10-28-transactions-list-plan.md](docs/plans/2026-10-28-transactions-list-plan.md)
-- `/transactions` (nav item "Transactions", first): newest day first, opening at today with later days (future dates, date overrides) above it; endless scroll in pages of 50 rows, each page read to the end of its last day (`TransactionsRepository.listPage`, a keyset cursor, migration `004` list indexes). Rows sit under their date override; with one account, under the day they happened, in `transaction_at` order, matching the bank's statement
+- `/transactions` (nav item "Transactions", first): newest day first, days after today (future dates, date overrides) folded into the Later bar above Today (see the refresh below); endless scroll in pages of 50 rows, each page read to the end of its last day (`TransactionsRepository.listPage`, a keyset cursor, migration `004` list indexes). Rows sit under their date override; with one account, under the day they happened, in `transaction_at` order, matching the bank's statement
 - Full rows (badge, time at the place, merchant · location, description and account, category / journey / tag chips, the amount from the account and the amount paid, each over ≈ the base currency) and compact rows (one line, Pavel's neighbour rule); per device (`layout.transactionRows`). Override markers ("paid 28 Oct" / "accounted for 1 Nov"), rows not yet happened at 85 %, derived ≈ amounts with the rate's date on hover
 - Day headers: spent and earned in the base currency, a bound and the missing currency when a rate is missing (`src/transactions/dayTotals.ts`); rates for the days shown are resolved in the background, never for a day after today, and redraw only their own day (`useDayRates`)
 - One account: its running balance after each row, over all its live transactions whatever the other filters (`src/transactions/runningBalance.ts`), equal to the Accounts page for the newest row
@@ -396,6 +426,16 @@ Per [docs/plans/2026-10-25-exchange-rates-decisions.md](docs/plans/2026-10-25-ex
 - Hide amounts covers every amount on the page; read-only, no row is clickable
 - Dev builds: Settings → Developer → "Add demo transactions" (about 300 over three months, every case of the design; `src/transactions/demoData.ts`, a dynamic import)
 - App shell: only the content (`<main>`) scrolls, the navigation stays put; the Transactions toolbar and the Tags tabs and filter row are pinned, and a control reached with Tab is scrolled clear of them (`usePinnedHeader`); the bottom bar's menu opens upwards
+- Refresh, round 2 (Pavel's change plan, 2026-10-30; design §14 "Refresh (round 2)"):
+    - Top-bar title and actions: "Transactions" at the left of the one pinned toolbar row on the PC; on a phone with the nav at the top, the title and search, Filter and Hide amounts in the app's top bar. Phone search behind an icon button (stays open while a search is active; Close gives the focus back); the density switch in the Filter panel on the phone; one sideways-scrolling chip row with the selected account's balance beside its chip; Back to today pinned
+    - Hide amounts toggle on the page (icon on the phone, labelled on the PC, `aria-pressed`), the same per-device setting as Settings
+    - Sticky day headers named "Today" / "Yesterday", totals labelled "spent" / "earned"; with one account, the day's flow ("out" / "in", transfers included) and "end", the account's true end-of-day balance
+    - Later bar: days after today folded into "Later · N entries" above Today, closed by default, remembered per device; closed, the list opens at its top, open, at Today; folding keeps the bar in place
+    - Full rows: the time on line 2 (phone) or in its own column (PC); phone amounts stacked in one column; PC amounts in labelled columns "From account", "Paid", "Balance" (`columns.ts`); category chips lead with the leaf
+    - Statement mode on phones: the running balance in both densities ("= …"); on the PC a pinned statement header (account, "Statement · rows on the day they happened · balance after each row", balance now)
+    - PC columns in compact mode too (category and tags, account, amount, ≈ base, balance), a time column on every device, rows ≥ 44 px on phones, the neighbour rule drawn as a line; switching density keeps the first visible row in place
+    - Minus sign: negative amounts and balances print "−" (U+2212) everywhere, the Accounts page included
+    - Demo data: fixed showcase rows in every batch of 60 or more (the Settings button adds 300): an eight-digit KZT balance paying in GEL, the EUR card abroad, a date override inside the visible days, a row later today, a custom currency `DEMO` without a rate, BTC in each unit
 
 ### Follow-ups from the TASKS review (2026-10-28)
 
@@ -431,7 +471,7 @@ Items called out in [REQUIREMENTS.md](REQUIREMENTS.md) but not yet in the schema
 ### Pinia stores over repositories
 
 - One store per domain repository, mirroring the write-through pattern set by the layout store
-    - Transactions (accounts and account groupings: done, one store — see Accounts UI; tags of every kind, locations included: `useTagsStore`, see Tags page; exchange rates: `useRatesStore` holds today's applied rates)
+    - Transactions (accounts and account groupings: done, one store — see Accounts UI; tags of every kind, locations included: `useTagsStore`, see Tags page; exchange rates: `useRatesStore` holds today's applied rates; currency formats: `useCurrencyFormatsStore`, see Currency formats)
 - Hydration on bootstrap where the working set is small enough to keep in memory
 - Decide what stays repo-only vs. what gets reactive caching (transactions probably too large to fully cache; the read-only list reads pages straight from the repository, `useTransactionList`, with no store)
 
@@ -441,14 +481,27 @@ Items called out in [REQUIREMENTS.md](REQUIREMENTS.md) but not yet in the schema
 - Transactions
     - List with filters: built read-only (see Done, Transactions list). Not built: a date range filter (Jump to a date only); tap a row to edit (with the form)
     - Follow-ups from the list's build (design §14, "Limits found"):
-        - A split with two parts in the filtered category: the chip shows one part's amount, the day header both; compact rows ignore the filtered category
-        - Phone width: a chip's "+2" or part amount wraps onto its own line; the pinned toolbar with chips takes a quarter of the screen; 12-hour times take two lines
+        - A split with two parts in the filtered category: the chip shows one part's amount, the day header both; compact rows on the phone ignore the filtered category in their text (the PC tags column follows it)
+        - Phone width: a chip's "+2" or part amount wraps onto its own line
         - Search folds case, not accents ("cafe" does not find "Café")
         - Measure scrolling on a mid-range phone (three years of transactions) before deciding on virtualisation
         - Rates: a pair that failed or wrote nothing is not retried until the page is opened again; the ≈ title names no provider (no display names yet)
-        - Demo data: accounts end far below zero; runs fall back silently after 100 placement attempts
+        - Demo data: some accounts end below zero (the GEL card); runs fall back silently after 100 placement attempts
         - While a search matches nothing, the "Nothing matches" block swaps for the loading line on each typing pause; show the loading line only after Clear filters
         - A failed read of the descriptions (first search of a visit) leaves its error set for the visit, so the empty states stay hidden afterwards; clear it on the next successful load
+    - Follow-ups from the refresh (round 2; design §14 "Refresh (round 2)", "Limits, left open"):
+        - Decide with Pavel: CP 1.5 (a bottom search bar on the phone) and CP 5.3 (a PC filter panel that is always open), both skipped this round
+        - Before merging: on Safari and iOS a tap does not focus a button, so Close on an empty search field drops the focus to `<body>` (`onSearchBlur` reads `relatedTarget`, null there); `@mousedown.prevent` on Close or a re-check after the blur, with a test where `relatedTarget` is null
+        - iOS Safari has no native scroll anchoring: check the Later bar's and the density switch's hold there (checked in Chrome only)
+        - "balance now" (the phone's account chip, the PC statement header) counts rows not yet happened, as the Accounts page's balance does; decide whether a balance includes future rows
+        - A transfer between currencies writes what arrived under "Paid" (PC) or with "paid" (phone), the purchase's label
+        - Chrome draws its own clear button inside the open phone search field, beside Close
+        - Hide amounts: the phone's "= " before a hidden balance shows that one exists; a hidden Accounts total without its sign still shows its flipped relation
+        - The DatePickers' month names (Day first, Month first) come from PrimeVue's locale (English), not the browser's
+        - A tiny negative approximation that rounds to zero keeps its minus ("−0 sat", "−0.00€"); a sub-unit approximation shows at most two decimals ("≈ 1.23 mBTC")
+        - The rows' scroll margin under a sticky day header is a fixed 3.5rem (enough at 390 px, where a hidden one-account header takes two lines); measure the header if one ever wraps to three lines under Hide amounts
+        - A phone chip clipped at the end of the scrolling chip row sits right next to "balance now"; when a chip's parent path is ellipsised its " › " goes with it (give it a non-shrinking span)
+        - `TransactionsView.vue` has grown (the Later bar, the density hold, the panel deferral): move the hold logic (`HeldRow`, `listShowsFrom`, `topRow`, `holdRow`) into `scrollAnchor.ts` or a composable, and share the optimistic-save block of `setDensity` and `toggleLater`
     - Create — expense, income, transfer
     - Dual-currency input (account currency + purchase currency): the second amount is pre-filled from the applied rate of the transaction's date (see Exchange rates), and the user types over it with the real amount
     - A saved transaction's amounts are final (decided 2026-10-28): the user saw and approved them, so reopening it treats both as typed and never re-fills either from a newer or better rate. Only converted totals in reports follow rate improvements
@@ -466,6 +519,12 @@ Items called out in [REQUIREMENTS.md](REQUIREMENTS.md) but not yet in the schema
     - "On a journey" switch (per device): start a new journey or join an ongoing / recent one
     - Typed vs. derived values (the UI rule in CLAUDE.md)
     - Edit, soft-delete
+
+### Currency formats
+
+- A Settings UI for currency formats over `useCurrencyFormatsStore().setFormat` / `resetFormat` (the API exists; Pavel: overrides later)
+- The currency picker and the account dialog still show Intl's symbol, not an edited row's (and the split arithmetic takes decimals from Intl, `usualDecimals`)
+- Seed more currencies on demand (a new seed row needs a new migration; edits already sync); a code a newer ICU adds falls to the `'*'` default until then
 
 ### Exchange rates
 
