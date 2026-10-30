@@ -148,10 +148,11 @@ const jumpDay = computed(() => jumpTarget(jumpFromQuery(route.query), today.valu
 function jumpTo(day: string | null) {
   const target = jumpTarget(day, today.value)
   const others = queryWithout([JUMP_PARAM])
+  const sameDay = target === jumpDay.value
   const written = router.replace({
     query: target === null ? others : { ...others, [JUMP_PARAM]: target },
   })
-  return target === jumpDay.value ? Promise.all([written, list.reload()]) : written
+  return sameDay ? Promise.all([written, list.reload()]) : written
 }
 // Read once for every row, like today: a row names its zone when it is another.
 const zone = deviceZone()

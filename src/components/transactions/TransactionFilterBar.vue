@@ -118,11 +118,15 @@ async function collapseSearch(focusButton: boolean) {
   ;(searchButton.value?.$el as HTMLElement | undefined)?.focus()
 }
 
-/** The Close button: clears the text at once (no debounce wait) and collapses. */
+/**
+ * The Close button: clears the text at once (no debounce wait) and collapses.
+ * Nothing is emitted when no search is active: closing an empty field changes no
+ * filter, and a change would end a jump.
+ */
 function closeSearch() {
   clearTimeout(timer)
   text.value = ''
-  emit('change', { ...props.state, q: '' })
+  if (props.state.q !== '') emit('change', { ...props.state, q: '' })
   return collapseSearch(true)
 }
 

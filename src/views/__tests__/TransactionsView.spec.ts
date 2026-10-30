@@ -1221,6 +1221,23 @@ describe('TransactionsView', () => {
     expect(openingScrolls().slice(-1)[0]).toEqual(openedAt(today))
   })
 
+  it('keeps the jump when an empty search is opened and closed again', async () => {
+    const eur = await account('Revolut EUR', 'EUR')
+    const food = await tag('Food')
+    await add(eur, 'EUR', today, 200, food, { description__user: 'bread' })
+    await add(eur, 'EUR', addDays(today, -10), 300, food, { description__user: 'eggs' })
+    const main = scroller()
+    await mountView(`?at=${addDays(today, -6)}`, main)
+    const scrolls = openingScrolls().length
+
+    button('Search transactions').click()
+    await settle()
+    button('Close search').click()
+    await settle()
+    expect(query()).toEqual({ at: addDays(today, -6) })
+    expect(openingScrolls()).toHaveLength(scrolls)
+  })
+
   it('ends the jump with Clear filters too, like every change of the filters', async () => {
     const eur = await account('Revolut EUR', 'EUR')
     const food = await tag('Food')

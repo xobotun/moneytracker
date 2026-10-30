@@ -143,6 +143,26 @@ describe('TransactionFilterBar', () => {
     expect(document.activeElement).toBe(searchButton())
   })
 
+  it('emits no change when an empty search is closed, even with a keystroke still pending', async () => {
+    vi.useFakeTimers()
+    try {
+      const w = mountBar()
+      await open()
+      input().value = 'mi'
+      input().dispatchEvent(new Event('input'))
+      input().value = ''
+      input().dispatchEvent(new Event('input'))
+      closeButton().click()
+      await nextTick()
+      await nextTick()
+      vi.advanceTimersByTime(1000)
+      expect(hidden(field())).toBe(true)
+      expect(w.emitted('change')).toBeUndefined()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('collapses an empty search when the focus leaves for somewhere else', async () => {
     mountBar()
     await open()
