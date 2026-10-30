@@ -89,7 +89,7 @@ onBeforeUnmount(() => {
   bar.titleHidden.value = false
 })
 
-const titleClass = computed(() => ['text-xl font-semibold', expanded.value && 'hidden md:block'])
+const titleClass = computed(() => ['text-xl font-semibold', expanded.value && 'max-md:sr-only'])
 
 async function openSearch() {
   expanded.value = true
@@ -338,12 +338,15 @@ function pickDensity(style: TransactionRowStyle | null) {
               placeholder="Find a transaction"
               aria-label="Find transactions by description or by the name of a tag"
               fluid
+              class="max-md:[&::-webkit-search-cancel-button]:appearance-none"
               @update:model-value="typed"
               @blur="onSearchBlur"
               @keydown.escape="onSearchEscape"
             />
           </IconField>
-          <span class="md:hidden">
+          <!-- mousedown is cancelled so the field keeps the focus through the tap: Safari
+               does not focus a tapped button, and the blur would collapse the field first. -->
+          <span class="md:hidden" @mousedown.prevent>
             <Button
               icon="pi pi-times"
               severity="secondary"

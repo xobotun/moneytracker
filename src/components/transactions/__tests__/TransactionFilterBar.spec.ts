@@ -71,9 +71,35 @@ describe('TransactionFilterBar', () => {
     expect(hidden(field())).toBe(false)
     expect(searchButton()).toBeNull()
     expect(document.activeElement).toBe(input())
+    // Not display:none: the page keeps its heading for screen readers.
     const h1 = document.querySelector('h1')!
-    expect(h1.classList.contains('hidden')).toBe(true)
-    expect(h1.classList.contains('md:block')).toBe(true)
+    expect(h1.classList.contains('hidden')).toBe(false)
+    expect(h1.classList.contains('max-md:sr-only')).toBe(true)
+  })
+
+  it('keeps the focus in the field through a tap on Close (Safari does not focus buttons)', async () => {
+    mountBar()
+    await open()
+    const down = new MouseEvent('mousedown', { bubbles: true, cancelable: true })
+    closeButton().dispatchEvent(down)
+    expect(down.defaultPrevented).toBe(true)
+  })
+
+  it('hides the native clear button of the search input below md only', async () => {
+    mountBar()
+    await open()
+    expect(
+      input().classList.contains('max-md:[&::-webkit-search-cancel-button]:appearance-none'),
+    ).toBe(true)
+  })
+
+  it('opens for a q that arrives from the URL and collapses when it is cleared unfocused', async () => {
+    const w = mountBar()
+    expect(hidden(field())).toBe(true)
+    await w.setProps({ state: { ...EMPTY_FILTER, q: 'milk' } })
+    expect(hidden(field())).toBe(false)
+    await w.setProps({ state: { ...EMPTY_FILTER, q: '' } })
+    expect(hidden(field())).toBe(true)
   })
 
   it('closes the search, clearing it, back to its button', async () => {
@@ -108,6 +134,14 @@ describe('TransactionFilterBar', () => {
     mountBar()
     await open()
     input().dispatchEvent(new FocusEvent('blur', { relatedTarget: document.body }))
+    await nextTick()
+    expect(hidden(field())).toBe(true)
+  })
+
+  it('collapses an empty search when the blur has no target (a tap elsewhere on Safari)', async () => {
+    mountBar()
+    await open()
+    input().dispatchEvent(new FocusEvent('blur', { relatedTarget: null }))
     await nextTick()
     expect(hidden(field())).toBe(true)
   })
