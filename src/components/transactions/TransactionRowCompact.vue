@@ -99,6 +99,7 @@ const RAIL = '-my-1 self-stretch border-l border-gray-200 py-1 pl-3 dark:border-
       faded ? 'opacity-85' : undefined,
       above !== null && !continuation ? 'border-t border-gray-100 dark:border-gray-800' : undefined,
     ]"
+    :data-id="transaction.id"
     :data-continuation="continuation ? '' : undefined"
   >
     <time

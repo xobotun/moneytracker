@@ -1,7 +1,7 @@
 // Keeping an element still on screen while the content around it changes —
-// the Transactions list's Later bar as its rows fold and unfold. Measured
-// from the scroller's top edge, so it holds whatever the page around the
-// scroller does.
+// the Transactions list's Later bar as its rows fold and unfold, and the row
+// the reader sees first as the rows switch density. Measured from the
+// scroller's top edge, so it holds whatever the page around the scroller does.
 
 /** How far `el`'s top lies below `scroller`'s top edge, in px (getBoundingClientRect). */
 export function anchorOffset(scroller: HTMLElement, el: Element): number {
@@ -14,4 +14,17 @@ export function anchorOffset(scroller: HTMLElement, el: Element): number {
  */
 export function restoreAnchor(scroller: HTMLElement, el: Element, offset: number): void {
   scroller.scrollTop += anchorOffset(scroller, el) - offset
+}
+
+/**
+ * The first row (`li[data-id]`) in `list` whose top edge lies at or below `y` (a viewport y), or null.
+ * With `y` the bottom edge of what covers the list's top, the first row that starts in view: the one
+ * the reader sees first. A row partly covered is passed over: held by its top, it could slide out of
+ * sight as the rows shrink.
+ */
+export function firstRowBelow(list: HTMLElement, y: number): HTMLElement | null {
+  for (const row of list.querySelectorAll<HTMLElement>('li[data-id]')) {
+    if (row.getBoundingClientRect().top >= y) return row
+  }
+  return null
 }

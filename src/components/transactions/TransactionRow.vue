@@ -80,6 +80,7 @@ const faded = computed(() => notYetHappened(props.transaction, props.now))
   <li
     class="flex items-start gap-3 py-2 md:grid-flow-dense"
     :class="[gridClass, faded ? 'opacity-85' : undefined]"
+    :data-id="transaction.id"
   >
     <div class="flex shrink-0 justify-center" :style="{ gridColumn: gridColumn(columns, 'icon') }">
       <IconBadge v-bind="badge" small />

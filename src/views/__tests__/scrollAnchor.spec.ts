@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { anchorOffset, restoreAnchor } from '../scrollAnchor'
+import { anchorOffset, firstRowBelow, restoreAnchor } from '../scrollAnchor'
 
 /** Gives `el` a box whose top edge is `top()` px from the viewport's (jsdom has no layout). */
 function placeAt(el: Element, top: () => number) {
@@ -23,5 +23,21 @@ describe('scrollAnchor', () => {
     elTop = 410
     restoreAnchor(scroller, el, offset)
     expect(scroller.scrollTop).toBe(220)
+  })
+
+  it('finds the first row below a line', () => {
+    const list = document.createElement('ul')
+    const rows = [100, 180, 260].map((top, i) => {
+      const row = document.createElement('li')
+      row.dataset.id = `row-${i}`
+      placeAt(row, () => top)
+      list.append(row)
+      return row
+    })
+
+    // The first row whose top lies at or below the line: the one that starts in view under it.
+    expect(firstRowBelow(list, 150)).toBe(rows[1])
+    expect(firstRowBelow(list, 180)).toBe(rows[1])
+    expect(firstRowBelow(list, 300)).toBeNull()
   })
 })

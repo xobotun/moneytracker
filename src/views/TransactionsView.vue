@@ -47,7 +47,7 @@ import {
 import { happenedOn, liveTag } from '@/transactions/rowModel'
 import { useDayRates } from './useDayRates'
 import { usePinnedHeader } from './usePinnedHeader'
-import { anchorOffset, restoreAnchor } from './scrollAnchor'
+import { anchorOffset, firstRowBelow, restoreAnchor } from './scrollAnchor'
 import { useToday } from './useToday'
 import { useTransactionList, type TransactionListParams } from './useTransactionList'
 
@@ -297,9 +297,18 @@ function openAtToday() {
  * the panel closes (the focus stays with the Filter button, or wherever the
  * closing click put it). Only a new list too short for the old offset still
  * scrolls, and closes the panel: the Filter button then keeps the focus.
+ * A density switch made in the panel (a phone's switch lives there) waits the
+ * same way, and gives way to a new list's opening (`setDensity`).
  */
 let filterPanelOpen = false
 let openPending = false
+/** A row to keep on screen: its transaction, and how far its top lies below the scroller's top. */
+interface HeldRow {
+  id: string
+  offset: number
+}
+/** The row a density switch made in the open Filter panel holds in place once it closes. */
+let heldForPanel: HeldRow | null = null
 function openIfReady() {
   if (!ready.value) return
   if (filterPanelOpen) openPending = true
@@ -317,9 +326,16 @@ function onFilterPanel(open: boolean) {
   unanchored?.style.removeProperty('overflow-anchor')
   unanchored = open ? (pinned.value?.closest('main') ?? null) : null
   unanchored?.style.setProperty('overflow-anchor', 'none')
-  if (open || !openPending) return
-  openPending = false
-  openIfReady()
+  if (open) return
+  const held = heldForPanel
+  heldForPanel = null
+  if (openPending) {
+    // A new list opens at its own place: the row held belongs to the old one.
+    openPending = false
+    openIfReady()
+  } else if (held) {
+    void holdRow(held)
+  }
 }
 // Leaving with the panel open (Back, a link) never reports it closed: the
 // other pages keep their scroll anchoring. A pending opening goes with the page.
@@ -364,14 +380,77 @@ onBeforeUnmount(() => observer?.disconnect())
 
 // --- Row density (per device, see the layout store) ---
 
-const actionError = ref<string | null>(null)
-async function setDensity(style: TransactionRowStyle) {
-  actionError.value = null
-  try {
-    await layout.setTransactionRows(style)
-  } catch (e) {
-    actionError.value = `Could not keep the row style on this device. ${(e as Error).message}`
+/**
+ * Where the list comes into view, as a viewport y: below the pinned area and
+ * below the day header stuck under it (a day's header sticks while its rows
+ * scroll under it; one pushed out by the next day still covers a part). The
+ * headers come in order: after the first one clear of the pinned area, none is
+ * stuck. A px of slack: the headers stick at the pinned area's whole-px height.
+ */
+function listShowsFrom(area: HTMLElement, list: HTMLElement): number {
+  const pinnedBottom = area.getBoundingClientRect().bottom
+  let y = pinnedBottom
+  for (const header of list.querySelectorAll('[data-day-header]')) {
+    const box = header.getBoundingClientRect()
+    if (box.top > pinnedBottom + 1) break
+    y = Math.max(y, box.bottom)
   }
+  return y
+}
+
+/** The row the reader sees first: the first to start in view. Null with no rows. */
+function topRow(): HeldRow | null {
+  const area = pinned.value
+  const main = area?.closest('main')
+  const list = daysList.value
+  if (!area || !main || !list) return null
+  const row = firstRowBelow(list, listShowsFrom(area, list))
+  const id = row?.dataset.id
+  return row && id ? { id, offset: anchorOffset(main, row) } : null
+}
+
+/**
+ * Puts the row back where it was on screen once the rows have re-rendered —
+ * also when a switch and the Filter panel's closing land in one render (on the
+ * PC a click on the toolbar's switch closes the open panel). A row no longer
+ * listed is let go.
+ */
+async function holdRow({ id, offset }: HeldRow) {
+  await nextTick()
+  const main = pinned.value?.closest('main')
+  const row = daysList.value?.querySelector(`li[data-id="${id}"]`)
+  if (main && row) restoreAnchor(main, row, offset)
+}
+
+const actionError = ref<string | null>(null)
+/**
+ * Switches the rows between full and compact with the row the reader sees
+ * first held where it is on screen: every row changes height, and the list
+ * would jump to somewhere else. The choice shows at once (optimistic); a save
+ * that fails puts the rows back, the row again held, and then says so, with no
+ * hold after the message (as `toggleLater`). While the Filter panel is open the
+ * list holds still (see `openIfReady`): the row waits for the panel to close,
+ * and a new list's opening then wins. One row per panel session: after a first
+ * switch the list is not yet back in place, and a second would pick another.
+ */
+async function setDensity(style: TransactionRowStyle) {
+  const held = heldForPanel ?? topRow()
+  const hold = async () => {
+    if (!held) return
+    if (filterPanelOpen) heldForPanel = held
+    else await holdRow(held)
+  }
+  actionError.value = null
+  // A failure comes back as a value: the rows change, and the row is held, before the save settles.
+  const failed = layout.setTransactionRows(style).then(
+    () => null,
+    (e: unknown) => e as Error,
+  )
+  await hold()
+  const error = await failed
+  if (!error) return
+  await hold()
+  actionError.value = `Could not keep the row style on this device. ${error.message}`
 }
 
 async function setHideAmounts(on: boolean) {

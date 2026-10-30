@@ -1140,6 +1140,161 @@ describe('TransactionsView', () => {
     expect(await settingsRepo.get(LayoutKeys.transactionRows)).toBe('compact')
   })
 
+  /** The rows' transaction ids, top to bottom. */
+  const rowIds = () =>
+    [...document.querySelectorAll<HTMLElement>('li[data-id]')].map((li) => li.dataset.id)
+  const rowTop = (id: string | undefined) =>
+    document.querySelector(`li[data-id="${id}"]`)!.getBoundingClientRect().top
+  /** Where the density tests start: row 4 is the first to start under the pinned area. */
+  const ROW_4_TOP = 90
+  /**
+   * jsdom has no layout: plays the boxes of the density tests. `main`, the
+   * scroller, starts at the viewport's top; the pinned area ends 60 px down;
+   * the rows stack from the scroller's top, 80 px each in full (they hold a
+   * title) and 44 px in compact, and move up as `main` scrolls down. With
+   * `stuckHeader`, the day's header is stuck under the pinned area at that
+   * box. Every other element (PrimeVue's overlays) keeps jsdom's own box. On
+   * the prototype: a switch renders new rows.
+   */
+  function placeRows(main: HTMLElement, stuckHeader?: { top: number; bottom: number }) {
+    const own = Element.prototype.getBoundingClientRect
+    return vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: Element,
+    ) {
+      if (this === main) return { top: 0, bottom: 800 } as DOMRect
+      if (this.hasAttribute('data-pinned')) return { top: 0, bottom: 60 } as DOMRect
+      if (stuckHeader && this.hasAttribute('data-day-header')) return stuckHeader as DOMRect
+      if (this.matches('li[data-id]')) {
+        const index = [...document.querySelectorAll('li[data-id]')].indexOf(this)
+        const height = this.querySelector('[data-title]') ? 80 : 44
+        const top = index * height - main.scrollTop
+        return { top, bottom: top + height } as DOMRect
+      }
+      return own.call(this)
+    })
+  }
+  /** Ten rows today, the list in a scroller, scrolled so row 4's top lies ROW_4_TOP px down. */
+  async function tenRowsScrolled() {
+    const eur = await account('Revolut EUR', 'EUR')
+    const food = await tag('Food')
+    for (let i = 0; i < 10; i++) await add(eur, 'EUR', today, 100 + i, food)
+    const main = scroller()
+    await mountView('', main)
+    const ids = rowIds()
+    expect(ids).toHaveLength(10)
+    main.scrollTop = 4 * 80 - ROW_4_TOP
+    return { main, ids }
+  }
+  /** The toolbar's Rows control (the PC's; a phone's lives in the Filter panel). */
+  const toolbarDensity = (label: 'Full' | 'Compact') =>
+    [...document.querySelectorAll('[data-pinned] button')].find(
+      (b) => b.textContent?.trim() === label,
+    ) as HTMLButtonElement
+
+  it('keeps the top row in place when switching density', async () => {
+    const { main, ids } = await tenRowsScrolled()
+    const boxes = placeRows(main)
+    try {
+      expect(rowTop(ids[4])).toBe(ROW_4_TOP)
+      // Row 3 shows its lower part under the pinned area: the reader sees row 4 first.
+      expect(rowTop(ids[3])).toBeLessThan(60)
+
+      toolbarDensity('Compact').click()
+      await settle()
+      expect(document.querySelector('[data-title]')).toBeNull()
+      expect(rowIds()).toEqual(ids)
+      expect(main.scrollTop).toBe(4 * 44 - ROW_4_TOP)
+      expect(rowTop(ids[4])).toBe(ROW_4_TOP)
+
+      toolbarDensity('Full').click()
+      await settle()
+      expect(document.querySelector('[data-title]')).not.toBeNull()
+      expect(main.scrollTop).toBe(4 * 80 - ROW_4_TOP)
+      expect(rowTop(ids[4])).toBe(ROW_4_TOP)
+
+      // The device cannot keep the choice: the rows go back to full, the row again in place.
+      vi.spyOn(settingsRepo, 'set').mockRejectedValueOnce(new Error('disk full'))
+      toolbarDensity('Compact').click()
+      await settle()
+      expect(document.querySelector('[data-title]')).not.toBeNull()
+      expect(pageText()).toContain('Could not keep the row style on this device. disk full')
+      expect(main.scrollTop).toBe(4 * 80 - ROW_4_TOP)
+      expect(rowTop(ids[4])).toBe(ROW_4_TOP)
+    } finally {
+      boxes.mockRestore()
+    }
+  })
+
+  it('keeps the first row below the day header stuck under the pinned area in place', async () => {
+    const { main, ids } = await tenRowsScrolled()
+    // The day's header sticks under the pinned area while its rows scroll under it.
+    const boxes = placeRows(main, { top: 60, bottom: 100 })
+    try {
+      // Row 4 starts behind the header: the reader sees row 5 first.
+      expect(rowTop(ids[4])).toBe(ROW_4_TOP)
+      expect(rowTop(ids[5])).toBe(170)
+
+      toolbarDensity('Compact').click()
+      await settle()
+      expect(document.querySelector('[data-title]')).toBeNull()
+      expect(main.scrollTop).toBe(5 * 44 - 170)
+      expect(rowTop(ids[5])).toBe(170)
+    } finally {
+      boxes.mockRestore()
+    }
+  })
+
+  it('keeps the top row in place after a switch made in the Filter panel, once the panel closes', async () => {
+    const { main, ids } = await tenRowsScrolled()
+    const boxes = placeRows(main)
+    try {
+      // jsdom runs no transitions: the Popover's show and hide events are played here.
+      button('Filter').click()
+      await settle()
+      const popover = wrapper!.findComponent(Popover)
+      popover.vm.$emit('show')
+
+      // The panel's Rows control (button() looks in the open panel). The list holds
+      // still while the panel is open: a scroll would close it under the switch.
+      button('Compact').click()
+      await settle()
+      expect(document.querySelector('[data-title]')).toBeNull()
+      expect(main.scrollTop).toBe(4 * 80 - ROW_4_TOP)
+      popover.vm.$emit('hide')
+      await settle()
+      expect(main.scrollTop).toBe(4 * 44 - ROW_4_TOP)
+      expect(rowTop(ids[4])).toBe(ROW_4_TOP)
+
+      // Switched back and forth in one panel session: the row held is the one
+      // the reader saw first before the first switch.
+      popover.vm.$emit('show')
+      for (const label of ['Full', 'Compact', 'Full'] as const) {
+        button(label).click()
+        await settle()
+      }
+      expect(document.querySelector('[data-title]')).not.toBeNull()
+      expect(main.scrollTop).toBe(4 * 44 - ROW_4_TOP)
+      popover.vm.$emit('hide')
+      await settle()
+      expect(main.scrollTop).toBe(4 * 80 - ROW_4_TOP)
+      expect(rowTop(ids[4])).toBe(ROW_4_TOP)
+
+      // A filter picked in the same panel session: the new list opens at its own
+      // place once the panel closes (at the top, the Later rows folded), not at the row.
+      popover.vm.$emit('show')
+      button('Compact').click()
+      await settle()
+      await choose('transactions-filter-account', 'Revolut EUR')
+      await settle()
+      expect(main.scrollTop).toBe(4 * 80 - ROW_4_TOP)
+      popover.vm.$emit('hide')
+      await settle()
+      expect(main.scrollTop).toBe(0)
+    } finally {
+      boxes.mockRestore()
+    }
+  })
+
   it('loads older days at the end of the list', async () => {
     const eur = await account('Revolut EUR', 'EUR')
     // Sixty rows, one a day, straight into the table (60 checked writes are slow).
