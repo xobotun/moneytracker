@@ -437,6 +437,13 @@ Per [docs/plans/2026-10-25-exchange-rates-decisions.md](docs/plans/2026-10-25-ex
     - Minus sign: negative amounts and balances print "−" (U+2212) everywhere, the Accounts page included
     - Demo data: fixed showcase rows in every batch of 60 or more (the Settings button adds 300): an eight-digit KZT balance paying in GEL, the EUR card abroad, a date override inside the visible days, a row later today, a custom currency `DEMO` without a rate, BTC in each unit
 
+### Pavel's answers on the refresh (2026-10-30)
+
+- "balance now" (the phone's account chip, the PC statement header) stays the balance after today's last row; it shows only once its own account's balances have loaded (`endsFor`), never zero before a load or the previous account's figure
+- A transfer's second amount keeps the "Paid" label (PC) / "paid" (phone)
+- Transfer amounts are in normal text; grey and faded text stays for rows not yet happened and for approximate (≈) amounts
+- The "Before merging" Safari/iOS focus item was closed by the final fix wave (`172b964`)
+
 ### Follow-ups from the TASKS review (2026-10-28)
 
 - `accounts.location_id` dropped: no account needs a location (`002` edited in place; reset local IndexedDB), `833d055`
@@ -478,6 +485,7 @@ Items called out in [REQUIREMENTS.md](REQUIREMENTS.md) but not yet in the schema
 ### CRUD UI
 
 - Accounts (list, create, edit, delete, reorder: done, see Accounts UI)
+    - Accounts balance as of today: leave out rows that haven't happened yet everywhere (Pavel, 2026-10-30). The cached `accounts.balance_*` counts every live row; as-of-today needs a rebuild when the date changes (midnight / page shown again) or a display-side subtraction — decide in its own task
 - Transactions
     - List with filters: built read-only (see Done, Transactions list). Not built: a date range filter (Jump to a date only); tap a row to edit (with the form)
     - Follow-ups from the list's build (design §14, "Limits found"):
@@ -490,11 +498,8 @@ Items called out in [REQUIREMENTS.md](REQUIREMENTS.md) but not yet in the schema
         - While a search matches nothing, the "Nothing matches" block swaps for the loading line on each typing pause; show the loading line only after Clear filters
         - A failed read of the descriptions (first search of a visit) leaves its error set for the visit, so the empty states stay hidden afterwards; clear it on the next successful load
     - Follow-ups from the refresh (round 2; design §14 "Refresh (round 2)", "Limits, left open"):
-        - Decide with Pavel: CP 1.5 (a bottom search bar on the phone) and CP 5.3 (a PC filter panel that is always open), both skipped this round
-        - Before merging: on Safari and iOS a tap does not focus a button, so Close on an empty search field drops the focus to `<body>` (`onSearchBlur` reads `relatedTarget`, null there); `@mousedown.prevent` on Close or a re-check after the blur, with a test where `relatedTarget` is null
+        - CP 1.5 (a bottom search bar on the phone) and CP 5.3 (a PC filter panel that is always open): not built, stay here (Pavel, 2026-10-30)
         - iOS Safari has no native scroll anchoring: check the Later bar's and the density switch's hold there (checked in Chrome only)
-        - "balance now" (the phone's account chip, the PC statement header) counts rows not yet happened, as the Accounts page's balance does; decide whether a balance includes future rows
-        - A transfer between currencies writes what arrived under "Paid" (PC) or with "paid" (phone), the purchase's label
         - Chrome draws its own clear button inside the open phone search field, beside Close
         - Hide amounts: the phone's "= " before a hidden balance shows that one exists; a hidden Accounts total without its sign still shows its flipped relation
         - The DatePickers' month names (Day first, Month first) come from PrimeVue's locale (English), not the browser's
