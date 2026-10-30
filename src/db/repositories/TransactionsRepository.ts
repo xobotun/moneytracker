@@ -148,9 +148,15 @@ export interface TagMatch {
   ids: readonly ShortId[]
 }
 
+/**
+ * What the Transactions list selects; every part given is AND'ed with the
+ * others. An empty `accountIds`, or a match with no id, matches nothing.
+ */
 export interface TransactionListFilter {
-  accountId?: ShortId // either side
-  tag?: TagMatch // AND with the rest
+  accountIds?: readonly ShortId[] // a leg (either side) on any of them; a transfer between two counts once
+  // One match per tag kind, AND'ed: (category A or B) and (journey J). A match
+  // holds every selected tag of its kind with its sub-tags: any of them (OR).
+  tags?: readonly TagMatch[]
   search?: { ids: readonly UUID[]; tags: readonly TagMatch[] } // OR over all of them
   fromDay?: string // only rows whose day <= fromDay ('YYYY-MM-DD')
   afterDay?: string // only rows whose day > afterDay
@@ -337,11 +343,15 @@ export class TransactionsRepository {
     const { filter, before, after } = q
     const up = after !== undefined
     if (up && before !== undefined) throw new Error('listPage: a page goes up or down, not both')
-    if (filter.accountId !== undefined) {
-      where.push('(account_id__from = ? OR account_id__to = ?)')
-      params.push(filter.accountId, filter.accountId)
+    if (filter.accountIds !== undefined) {
+      const accounts = JSON.stringify(filter.accountIds)
+      where.push(
+        `(account_id__from IN (SELECT value FROM json_each(?))
+          OR account_id__to IN (SELECT value FROM json_each(?)))`,
+      )
+      params.push(accounts, accounts)
     }
-    if (filter.tag) where.push(tagMatchSql(filter.tag, params))
+    for (const match of filter.tags ?? []) where.push(tagMatchSql(match, params))
     if (filter.search) {
       const any = ['id IN (SELECT value FROM json_each(?))']
       params.push(JSON.stringify(filter.search.ids))

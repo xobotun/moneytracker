@@ -83,9 +83,9 @@ export function toListFilter(
   descriptions: readonly { id: UUID; description: string }[],
 ): TransactionListFilter {
   const filter: TransactionListFilter = {}
-  if (state.accountId !== null) filter.accountId = state.accountId
+  if (state.accountId !== null) filter.accountIds = [state.accountId]
   const tag = tagFilter(state.tagId, tags)
-  if (tag) filter.tag = tag
+  if (tag) filter.tags = [tag]
   const query = state.q.trim()
   if (query !== '') {
     const folded = foldCase(query)

@@ -64,9 +64,10 @@ describe('toListFilter', () => {
 
   it('includes sub-tags for the tag filter', () => {
     const f = toListFilter({ ...EMPTY_FILTER, tagId: food.id, accountId: asShortId('a') }, tags, [])
-    expect(f.accountId).toBe('a')
-    expect(f.tag?.kind).toBe('category')
-    expect([...(f.tag?.ids ?? [])].sort()).toEqual(['food', 'lunch'])
+    expect(f.accountIds).toEqual(['a'])
+    expect(f.tags).toHaveLength(1)
+    expect(f.tags?.[0]?.kind).toBe('category')
+    expect([...(f.tags?.[0]?.ids ?? [])].sort()).toEqual(['food', 'lunch'])
     expect(f.search).toBeUndefined()
   })
 

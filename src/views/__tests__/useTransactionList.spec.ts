@@ -139,7 +139,7 @@ describe('useTransactionList', () => {
     expect(l.past.value).toHaveLength(58)
 
     // A new filter starts the list over.
-    params.value = { ...params.value, filter: { accountId: revolut } }
+    params.value = { ...params.value, filter: { accountIds: [revolut] } }
     await vi.waitFor(() => expect(l.past.value).toHaveLength(0))
     expect(l.future.value).toHaveLength(2)
     expect(l.done.value).toBe(true)
@@ -253,7 +253,7 @@ describe('useTransactionList', () => {
       })),
     ])
     const { list: l } = list({
-      filter: { accountId: revolut },
+      filter: { accountIds: [revolut] },
       order: 'transaction_at',
       startDay: addDays(TODAY, -20),
     })
@@ -271,7 +271,7 @@ describe('useTransactionList', () => {
       Array.from({ length: 70 }, (_, i) => ({ day: addDays(TODAY, -i), account: revolut })),
     )
     const { list: l } = list({
-      filter: { accountId: revolut },
+      filter: { accountIds: [revolut] },
       order: 'transaction_at',
       accountId: revolut,
       startDay: addDays(TODAY, -60),
@@ -319,7 +319,7 @@ describe('useTransactionList', () => {
     ])
     const { params, list: l } = list()
     const first = l.reload()
-    params.value = { ...params.value, filter: { accountId: revolut } }
+    params.value = { ...params.value, filter: { accountIds: [revolut] } }
     await first
     await vi.waitFor(() => expect(l.loading.value).toBe(false))
     expect(l.past.value.map((r) => r.transaction.account_id__from)).toEqual([revolut])
@@ -368,7 +368,7 @@ describe('useTransactionList', () => {
     expect(all.list.balances.value.size).toBe(0)
     expect(all.list.dayEnds.value.size).toBe(0)
 
-    const one = list({ filter: { accountId: kaspi }, order: 'transaction_at', accountId: kaspi })
+    const one = list({ filter: { accountIds: [kaspi] }, order: 'transaction_at', accountId: kaspi })
     await one.list.reload()
     const balances = one.list.balances.value
     expect(balances.get(income.id)).toEqual(tenge(500000))

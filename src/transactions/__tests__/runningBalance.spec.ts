@@ -125,7 +125,7 @@ describe('runningBalances', () => {
       const stored = (await accounts.findById(account.id))!.balance
 
       const shown = await repo.listPage({
-        filter: { accountId: account.id },
+        filter: { accountIds: [account.id] },
         order: 'transaction_at',
         limit: 50,
       })
