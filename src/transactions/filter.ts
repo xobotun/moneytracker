@@ -53,6 +53,14 @@ export function jumpFromQuery(query: LocationQuery): string | null {
   return isCalendarDate(day) ? day : null
 }
 
+/**
+ * Where a jump to `day` moves the list: that day when it is before `today`;
+ * else null — today's list, the days after today in the future block (no jump).
+ */
+export function jumpTarget(day: string | null, today: string): string | null {
+  return day !== null && day < today ? day : null
+}
+
 /** The filters the "Filter" button counts: the search box is not one of them. */
 export function activeFilterCount(state: ListFilterState): number {
   return [state.accountId, state.tagId].filter((v) => v !== null).length

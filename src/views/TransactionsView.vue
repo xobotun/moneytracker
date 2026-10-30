@@ -44,6 +44,7 @@ import {
   focusCategories,
   JUMP_PARAM,
   jumpFromQuery,
+  jumpTarget,
   toListFilter,
   type ListFilterState,
 } from '@/transactions/filter'
@@ -68,6 +69,8 @@ const money = useMoneySettingsStore()
 // --- Filters: kept in the URL (account, tag, q) ---
 
 const FILTER_KEYS = ['account', 'tag', 'q']
+/** Parameters no longer used, dropped on the first change: `date`, Jump to a date while it filtered. */
+const RETIRED_KEYS = ['date']
 const state = computed(() => filterFromQuery(route.query))
 const filtering = computed(() => activeFilterCount(state.value) > 0 || state.value.q !== '')
 
@@ -77,22 +80,22 @@ function queryWithout(keys: readonly string[]) {
 }
 
 /**
- * Puts `next` in the URL at once, keeping any other query parameter. A change
- * of the filters ends a jump (Jump to a date is a one-off move): the list
- * opens at today. `keepJump` keeps it, for a change that is not the reader's
- * pick — the URL's repair — and for Clear filters, which leaves the jump be.
+ * Puts `next` in the URL at once, keeping any other query parameter but the
+ * retired ones. Every change of the filters, Clear filters included, ends a
+ * jump (Jump to a date is a one-off move): the list opens at today. `keepJump`
+ * keeps it for a change that is not the reader's pick, the URL's repair.
  * Never after an await: a snapshot held across one would undo a change made
  * in the meantime (a chip removed, more text typed).
  */
 function changeFilter(next: ListFilterState, keepJump = false) {
-  const others = queryWithout(keepJump ? FILTER_KEYS : [...FILTER_KEYS, JUMP_PARAM])
-  return router.replace({ query: { ...others, ...filterToQuery(next) } })
+  const dropped = [...FILTER_KEYS, ...RETIRED_KEYS, ...(keepJump ? [] : [JUMP_PARAM])]
+  return router.replace({ query: { ...queryWithout(dropped), ...filterToQuery(next) } })
 }
 
 /** Clear filters: the button goes with the empty list, taking the focus away; the page's scroller keeps it. */
 function clearFilters(event: Event) {
   focusScrollerOf(event.currentTarget)
-  return changeFilter(EMPTY_FILTER, true)
+  return changeFilter(EMPTY_FILTER)
 }
 
 // The descriptions, for the search: read once per visit, when first searched.
@@ -123,24 +126,27 @@ watch(searching, (on) => {
 const { today, now } = useToday()
 
 /**
- * Jump to a date moves the list; it filters nothing (no chip, not counted,
- * kept by Clear filters). The day stays in the URL (`at`), so a reload opens
- * there again. A day from today on is today's list: no jump.
+ * Jump to a date moves the list; it filters nothing (no chip, not counted).
+ * The day stays in the URL (`at`), so a reload opens there again, until Back
+ * to today or any change of the filters. A day from today on is today's list:
+ * no jump.
  */
-const jumpDay = computed(() => {
-  const day = jumpFromQuery(route.query)
-  return day !== null && day < today.value ? day : null
-})
+const jumpDay = computed(() => jumpTarget(jumpFromQuery(route.query), today.value))
 /**
  * Moves the list to `day` with the filters as they are, or back to today
- * (null, or a day from today on). The day already jumped to moves there
- * again: the URL stays the same, so the list is reloaded by hand.
+ * (null, or a day from today on), writing the URL clean of anything else
+ * (a day `at` held that was no jump). A move to where the list already is —
+ * the same day, or today when it is at today — changes no parameter of the
+ * list: it is reloaded by hand, and opens there again from wherever it was
+ * scrolled to.
  */
 function jumpTo(day: string | null) {
-  const target = day !== null && day < today.value ? day : null
-  if (target !== null && target === jumpDay.value) return list.reload()
+  const target = jumpTarget(day, today.value)
   const others = queryWithout([JUMP_PARAM])
-  return router.replace({ query: target === null ? others : { ...others, [JUMP_PARAM]: target } })
+  const written = router.replace({
+    query: target === null ? others : { ...others, [JUMP_PARAM]: target },
+  })
+  return target === jumpDay.value ? Promise.all([written, list.reload()]) : written
 }
 // Read once for every row, like today: a row names its zone when it is another.
 const zone = deviceZone()
@@ -266,7 +272,8 @@ function reportLoadError(e: unknown) {
 /**
  * A tag or account in the URL that is no more: a merged tag becomes the tag
  * it went into; a deleted tag or account, or an unknown id, is dropped — no
- * chip should claim a filter that does nothing.
+ * chip should claim a filter that does nothing. A retired parameter (an old
+ * `date` link) goes too; a jump stays.
  */
 async function repairUrl() {
   const s = state.value
@@ -278,7 +285,8 @@ async function repairUrl() {
   if (s.accountId !== null && !accounts.accounts.some((a) => a.id === s.accountId)) {
     next = { ...next, accountId: null }
   }
-  if (next !== s) await changeFilter(next, true)
+  const retired = RETIRED_KEYS.some((key) => key in route.query)
+  if (next !== s || retired) await changeFilter(next, true)
 }
 
 onMounted(async () => {
@@ -444,8 +452,10 @@ function observe(el: HTMLElement) {
     (entries) => {
       for (const entry of entries) {
         if (!entry.isIntersecting) continue
-        if (entry.target === topSentinel.value) void loadNewer()
-        else void list.loadMore()
+        // Told apart by their own mark: a late report may come for one already gone.
+        if (!(entry.target instanceof HTMLElement)) continue
+        if (entry.target.dataset.sentinel === 'newer') void loadNewer()
+        else if (entry.target.dataset.sentinel === 'older') void list.loadMore()
       }
     },
     { root: el.closest('main'), rootMargin: '600px 0px 600px 0px' },
@@ -708,7 +718,7 @@ const isDev = import.meta.env.DEV
               ref="topSentinel"
               class="pointer-events-none absolute inset-x-0 top-0 h-px"
               aria-hidden="true"
-              data-newer-sentinel
+              data-sentinel="newer"
             />
             <!-- The bar and, unfolded, the future days: one block on its own background, down to Today. -->
             <div
@@ -749,7 +759,7 @@ const isDev = import.meta.env.DEV
               :end="dayEnds.get(d.day) ?? null"
             />
           </div>
-          <div v-if="!done" ref="sentinel" class="h-px" aria-hidden="true" />
+          <div v-if="!done" ref="sentinel" class="h-px" aria-hidden="true" data-sentinel="older" />
           <p
             v-if="list.loading.value"
             role="status"

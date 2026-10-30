@@ -10,6 +10,7 @@ import type {
 import type { ShortId } from '@/db/shortId'
 import type { UUID } from '@/db/uuid'
 import { addDays } from '@/money/dates'
+import { jumpTarget } from '@/transactions/filter'
 import { endOfDayBalances, runningBalances } from '@/transactions/runningBalance'
 
 /** Rows per page, down or up (a page then runs on to the end of its last day, or the start of its first). */
@@ -131,11 +132,6 @@ export function useTransactionList(params: Ref<TransactionListParams>): {
     }
   }
 
-  /** The day a jump opens the list at: `startDay` when it is before today, else null (today). */
-  function startOf(p: TransactionListParams): string | null {
-    return p.startDay !== null && p.startDay < p.today ? p.startDay : null
-  }
-
   /**
    * The page of older rows below `before` (from `fromDay` down when there is
    * none), run on to the end of its last day; `last` when nothing is left.
@@ -189,7 +185,7 @@ export function useTransactionList(params: Ref<TransactionListParams>): {
   async function openingRows(
     p: TransactionListParams,
   ): Promise<{ rows: TransactionListRow[]; last: boolean; top: boolean }> {
-    const start = startOf(p)
+    const start = jumpTarget(p.startDay, p.today)
     const below = await firstPage(p, start)
     // Empty after a jump: nothing lies up to today at all.
     if (start === null || below.rows.length === 0) return { ...below, top: true }

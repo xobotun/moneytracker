@@ -9,6 +9,7 @@ import {
   filterToQuery,
   focusCategories,
   jumpFromQuery,
+  jumpTarget,
   toListFilter,
 } from '../filter'
 
@@ -39,6 +40,13 @@ describe('filter state', () => {
     expect(jumpFromQuery({ at: 'yesterday' })).toBeNull()
     expect(jumpFromQuery({ date: '2026-10-27' })).toBeNull()
     expect(jumpFromQuery({})).toBeNull()
+  })
+
+  it("moves a jump only to a day before today; from today on it is today's list", () => {
+    expect(jumpTarget('2026-10-29', '2026-10-30')).toBe('2026-10-29')
+    expect(jumpTarget('2026-10-30', '2026-10-30')).toBeNull()
+    expect(jumpTarget('2026-11-02', '2026-10-30')).toBeNull()
+    expect(jumpTarget(null, '2026-10-30')).toBeNull()
   })
 
   it('counts active filters', () => {
