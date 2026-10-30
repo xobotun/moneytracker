@@ -23,7 +23,7 @@ import TransactionLaterBar, {
 } from '@/components/transactions/TransactionLaterBar.vue'
 import { focusScrollerOf } from '@/components/focusScroller'
 import { getTransactionsRepository } from '@/db/init'
-import type { MoneyAmount } from '@/db/MoneyAmount'
+import { zeroMoney, type MoneyAmount } from '@/db/MoneyAmount'
 import type {
   TransactionListOrder,
   TransactionListRow,
@@ -133,6 +133,19 @@ const statementAccount = computed(() =>
     : accounts.accounts.find((a) => a.id === state.value.accountId),
 )
 const { future, past, balances, dayEnds, done } = list
+/**
+ * "Balance now": the account's balance after its last leg on or before today (zero if none),
+ * not the cached `account.balance`, which also counts the rows still to come.
+ */
+const balanceNow = computed<MoneyAmount | null>(() => {
+  const account = statementAccount.value
+  if (!account) return null
+  let latest: string | null = null
+  for (const day of dayEnds.value.keys()) {
+    if (day <= today.value && (latest === null || day > latest)) latest = day
+  }
+  return (latest && dayEnds.value.get(latest)) || zeroMoney(account.balance.currency)
+})
 const focus = computed(() => focusCategories(state.value, tags.tags))
 
 interface Day {
@@ -532,12 +545,17 @@ const isDev = import.meta.env.DEV
             :state="state"
             :density="layout.transactionRows"
             :hide-amounts="layout.hideAmounts"
+            :balance-now="balanceNow"
             @change="changeFilter"
             @density="setDensity"
             @hide-amounts="setHideAmounts"
             @panel="onFilterPanel"
           />
-          <TransactionStatementHeader v-if="statementAccount" :account="statementAccount" />
+          <TransactionStatementHeader
+            v-if="statementAccount && balanceNow"
+            :account="statementAccount"
+            :balance-now="balanceNow"
+          />
           <TransactionColumnLabels
             :layout="columnLayout(layout.transactionRows, state.accountId !== null)"
             :base="money.baseCurrency"

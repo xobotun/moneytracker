@@ -21,6 +21,7 @@ import PageTitle from '@/components/PageTitle.vue'
 import { PAGE_ACTIONS_ID, usePageBar } from '@/components/pageBar'
 import TagOptionLabel from '@/components/tags/TagOptionLabel.vue'
 import { focusScrollerOf } from '@/components/focusScroller'
+import type { MoneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
 import type { Tag, TagKind } from '@/db/types'
 import { formatDay, pickerDateFormat } from '@/format/date'
@@ -44,6 +45,8 @@ const props = defineProps<{
   density: TransactionRowStyle
   /** The Hide amounts setting (per device): amounts show a placeholder until tapped. */
   hideAmounts: boolean
+  /** The selected account's balance as of today (beside its chip on a phone); null without one. */
+  balanceNow: MoneyAmount | null
 }>()
 const emit = defineEmits<{
   change: [state: ListFilterState]
@@ -433,12 +436,12 @@ function pickDensity(style: TransactionRowStyle | null) {
       </ul>
       <!-- Beside the scrolling chips, never inside one: Hide amounts makes the amount a button. -->
       <span
-        v-if="selectedAccount"
+        v-if="selectedAccount && balanceNow"
         data-account-balance
         class="flex shrink-0 items-baseline gap-1 text-sm md:hidden"
       >
         <span class="text-muted-color">balance now</span>
-        <MoneyText :amount="selectedAccount.balance" signed />
+        <MoneyText :amount="balanceNow" signed />
       </span>
     </div>
 

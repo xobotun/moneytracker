@@ -1009,6 +1009,24 @@ describe('TransactionsView', () => {
     expect((await accountsRepo.findById(kaspi))!.balance).toEqual(moneyAmount(350000, 2, 'KZT'))
   })
 
+  it('shows the balance as of today, not the one with the rows still to come, as "balance now"', async () => {
+    const kaspi = await account('Kaspi KZT', 'KZT')
+    const salary = await tag('Salary')
+    const food = await tag('Food')
+    await add(kaspi, 'KZT', addDays(today, -1), 500000, salary, { income: true })
+    await add(kaspi, 'KZT', addDays(today, 2), 120000, food, { description__user: 'ahead' })
+    await mountView(`?account=${kaspi}`)
+    const cached = useAccountsStore(pinia).accounts.find((a) => a.id === kaspi)!.balance
+    expect(cached).toEqual(moneyAmount(380000, 2, 'KZT'))
+    const todays = formatMoney(moneyAmount(500000, 2, 'KZT'))
+    for (const selector of ['[data-statement-header]', '[data-account-balance]']) {
+      const text = document.querySelector(selector)!.textContent!
+      expect(text).toContain('balance now')
+      expect(text).toContain(todays)
+      expect(text).not.toContain(formatMoney(cached))
+    }
+  })
+
   it("ends each day at the account's true balance, also when a filter hides the day's newest row", async () => {
     const kaspi = await account('Kaspi KZT', 'KZT')
     const salary = await tag('Salary')

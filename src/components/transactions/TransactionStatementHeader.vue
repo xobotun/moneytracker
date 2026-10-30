@@ -1,14 +1,15 @@
 <script setup lang="ts">
+import type { MoneyAmount } from '@/db/MoneyAmount'
 import type { Account } from '@/db/types'
 import MoneyText from '@/components/MoneyText.vue'
 import { MUTED } from './rowShared'
 
 /**
  * The head of one account's statement, pinned over the list on the PC (`md` and up): the
- * account's name, how the rows are ordered, and its balance now. On a phone the account's chip
+ * account's name, how the rows are ordered, and its balance as of today (`balanceNow`: the rows still to come are not in it). On a phone the account's chip
  * with its balance beside it does this job.
  */
-defineProps<{ account: Account }>()
+defineProps<{ account: Account; balanceNow: MoneyAmount }>()
 </script>
 
 <template>
@@ -21,7 +22,7 @@ defineProps<{ account: Account }>()
     </div>
     <div class="flex shrink-0 flex-col items-end text-sm">
       <span :class="MUTED">balance now</span>
-      <MoneyText :amount="account.balance" signed class="text-base font-semibold" />
+      <MoneyText :amount="balanceNow" signed class="text-base font-semibold" />
     </div>
   </div>
 </template>

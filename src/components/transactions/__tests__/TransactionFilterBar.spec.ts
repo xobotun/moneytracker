@@ -43,7 +43,12 @@ describe('TransactionFilterBar', () => {
 
   function mountBar(state: Partial<ListFilterState> = {}, provide: Record<symbol, unknown> = {}) {
     wrapper = mount(TransactionFilterBar, {
-      props: { state: { ...EMPTY_FILTER, ...state }, density: 'full', hideAmounts: false },
+      props: {
+        state: { ...EMPTY_FILTER, ...state },
+        density: 'full',
+        hideAmounts: false,
+        balanceNow: moneyAmount(-1260242660, 2, 'KZT'),
+      },
       global: { plugins: [pinia, [PrimeVue, { theme: { preset: Aura } }]], provide },
       attachTo: document.body,
     })
@@ -244,8 +249,6 @@ describe('TransactionFilterBar', () => {
 
   it("shows the selected account's balance beside its chip, outside the chip's button", async () => {
     const balance = moneyAmount(-1260242660, 2, 'KZT')
-    const accounts = useAccountsStore(pinia)
-    accounts.accounts = accounts.accounts.map((a) => (a.id === id('Kaspi') ? { ...a, balance } : a))
     mountBar({ accountId: id('Kaspi') })
     const el = document.querySelector<HTMLElement>('[data-account-balance]')!
     expect(el.textContent).toContain(formatMoney(balance))
