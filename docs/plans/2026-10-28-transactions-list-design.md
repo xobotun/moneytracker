@@ -329,7 +329,7 @@ Known before it:
 - A sub-unit approximation shows at most two decimals (`≈ 1.23 mBTC`); a tiny negative approximation that rounds to zero keeps its minus (`−0 sat`, `−0.00€`).
 - The seed covers the ISO codes the build's Intl knew on 2026-10-30; a code added to ICU later falls to the `'*'` default until a migration seeds it.
 - A GitHub remote written before migration 005 is not handled: no remote exists yet, and the dev rule resets data after schema changes.
-- On Safari and iOS a tap does not focus a button, so Close on an empty search field (which checks where the focus went) drops the focus to `<body>`; checked in Chrome only. iOS Safari has no native scroll anchoring, so the Later bar's and the density switch's hold are unverified there.
+- On Safari and iOS a tap does not focus a button, so Close on an empty search field could drop the focus to `<body>`; fixed in `172b964` (`@mousedown.prevent` on Close), checked in Chrome only. iOS Safari has no native scroll anchoring, so the Later bar's and the density switch's hold are unverified there.
 - Hide amounts: the phone's "= " before a hidden balance shows that a balance exists; a hidden Accounts total without its sign still shows its (flipped) relation.
 - The DatePickers' month names in the Day first and Month first orders come from PrimeVue's locale (English), not the browser's.
 - The rows' scroll margin under a sticky day header is a fixed 3.5rem: a header that wraps to three lines under Hide amounts (a narrower phone, a long currency) could still cover part of a focused `•••`.

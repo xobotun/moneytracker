@@ -38,3 +38,6 @@ Thumbs.db
 
 # Screenshots and logs from the Playwright MCP browser
 /.playwright-mcp/
+
+# Playwright's default output directory (the e2e config writes there too)
+/test-results/

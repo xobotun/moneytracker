@@ -503,13 +503,14 @@ Items called out in [REQUIREMENTS.md](REQUIREMENTS.md) but not yet in the schema
         - A failed read of the descriptions (first search of a visit) leaves its error set for the visit, so the empty states stay hidden afterwards; clear it on the next successful load
     - Follow-ups from the refresh (round 2; design §14 "Refresh (round 2)", "Limits, left open"):
         - CP 1.5 (a bottom search bar on the phone) and CP 5.3 (a PC filter panel that is always open): not built, stay here (Pavel, 2026-10-30)
-        - iOS Safari has no native scroll anchoring: check the Later bar's and the density switch's hold there (checked in Chrome only)
+        - iOS Safari has no native scroll anchoring: check the Later bar's and the density switch's hold there, and the page-up hold above a jump (7J; it works through `restoreAnchor`) (checked in Chrome only)
         - Hide amounts: the phone's "= " before a hidden balance shows that one exists; a hidden Accounts total without its sign still shows its flipped relation
         - The DatePickers' month names (Day first, Month first) come from PrimeVue's locale (English), not the browser's
         - A tiny negative approximation that rounds to zero keeps its minus ("−0 sat", "−0.00€"); a sub-unit approximation shows at most two decimals ("≈ 1.23 mBTC")
         - The rows' scroll margin under a sticky day header is a fixed 3.5rem (enough at 390 px, where a hidden one-account header takes two lines); measure the header if one ever wraps to three lines under Hide amounts
         - A phone chip clipped at the end of the scrolling chip row sits right next to "balance now"; when a chip's parent path is ellipsised its " › " goes with it (give it a non-shrinking span)
-        - `TransactionsView.vue` has grown (the Later bar, the density hold, the panel deferral): move the hold logic (`HeldRow`, `listShowsFrom`, `topRow`, `holdRow`) into `scrollAnchor.ts` or a composable, and share the optimistic-save block of `setDensity` and `toggleLater`
+        - No "loading" sign while a page above a jump loads (the 600 px root margin usually hides it)
+        - `TransactionsView.vue` has grown (the Later bar, the density hold, the panel deferral; 7J added `loadNewer`, a second sentinel and a third hold path, 775 lines now): move the hold logic (`HeldRow`, `listShowsFrom`, `topRow`, `holdRow`) into `scrollAnchor.ts` or a composable, and share the optimistic-save block of `setDensity` and `toggleLater`
     - Create — expense, income, transfer
     - Dual-currency input (account currency + purchase currency): the second amount is pre-filled from the applied rate of the transaction's date (see Exchange rates), and the user types over it with the real amount
     - A saved transaction's amounts are final (decided 2026-10-28): the user saw and approved them, so reopening it treats both as typed and never re-fills either from a newer or better rate. Only converted totals in reports follow rate improvements
