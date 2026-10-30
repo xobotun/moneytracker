@@ -172,6 +172,8 @@ export interface TransactionListRow {
 /** One side of a transaction as it moves an account: + into, - out of it, in the leg's own currency. */
 export interface AccountLeg {
   id: UUID
+  /** 'YYYY-MM-DD': transaction_at's local date (the day the list groups by in transaction_at order), overrides ignored. */
+  day: string
   value: number
   scale: number
   currency: string
@@ -382,7 +384,7 @@ export class TransactionsRepository {
   async accountLegs(accountId: ShortId): Promise<AccountLeg[]> {
     return this.db
       .exec<AccountLeg & Record<string, unknown>>(
-        `SELECT id, value, scale, currency FROM (
+        `SELECT id, value, scale, currency, day FROM (
          SELECT id, -amount_value__from AS value, amount_scale__from AS scale,
                 amount_currency__from AS currency,
                 substr(transaction_at_local, 1, 10) AS day, julianday(transaction_at_local) AS jd
@@ -395,8 +397,9 @@ export class TransactionsRepository {
         [accountId, accountId],
       )
       .then((rows) =>
-        rows.map(({ id, value, scale, currency }) => ({
+        rows.map(({ id, value, scale, currency, day }) => ({
           id: uuidFromColumn(id),
+          day,
           value,
           scale,
           currency,

@@ -16,6 +16,11 @@
   main * {
     scroll-margin-top: var(--pinned-height, 0px);
   }
+  /* A day's rows sit under that day's sticky header too: a control reached with Tab is
+     scrolled below the pinned area and the header (3.5rem covers its tallest, stacked form). */
+  main section[data-day] ul * {
+    scroll-margin-top: calc(var(--pinned-height, 0px) + 3.5rem);
+  }
   main [data-pinned],
   main [data-pinned] * {
     scroll-margin-top: 0;

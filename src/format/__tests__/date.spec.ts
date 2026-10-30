@@ -1,5 +1,12 @@
 import { describe, it, expect, vi } from 'vitest'
-import { formatDay, formatDayHeader, formatShortDate, formatTimeOfDay, deviceZone } from '../date'
+import {
+  dayName,
+  formatDay,
+  formatDayHeader,
+  formatShortDate,
+  formatTimeOfDay,
+  deviceZone,
+} from '../date'
 
 describe('formatDay', () => {
   it('names a calendar day the same in every time zone', () => {
@@ -65,5 +72,17 @@ describe('formatters', () => {
     } finally {
       built.mockRestore()
     }
+  })
+})
+
+describe('dayName', () => {
+  it('names today and yesterday by the date it is asked on, never from a cache', () => {
+    expect(dayName('2026-10-30', '2026-10-30')).toBe('Today')
+    expect(dayName('2026-10-30', '2026-10-31')).toBe('Yesterday')
+    expect(dayName('2026-10-30', '2026-11-01')).toBeNull()
+    expect(dayName('2026-10-30', '2026-10-30')).toBe('Today')
+    expect(dayName('2026-12-31', '2027-01-01')).toBe('Yesterday')
+    expect(dayName('2026-10-31', '2026-11-01')).toBe('Yesterday')
+    expect(dayName('2026-10-31', '2026-10-30')).toBeNull()
   })
 })

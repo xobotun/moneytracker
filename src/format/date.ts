@@ -39,6 +39,12 @@ function sameYear(day: string, today: string): boolean {
   return day.slice(0, 4) === today.slice(0, 4)
 }
 
+/** 'Today' or 'Yesterday' for `day` seen on `today` (both 'YYYY-MM-DD', the device's date), else null. */
+export function dayName(day: string, today: string): 'Today' | 'Yesterday' | null {
+  if (day === today) return 'Today'
+  return utcDate(today).getTime() - utcDate(day).getTime() === 86_400_000 ? 'Yesterday' : null
+}
+
 /**
  * A day header such as "Mon, 26 Oct", with the year ("Mon, 26 Oct 2025") when it
  * is not the year of `today` (both 'YYYY-MM-DD'). The comma after the weekday is

@@ -6,19 +6,25 @@ import type { MoneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
 import type { Transaction } from '@/db/types'
 import type { TransactionListOrder } from '@/db/repositories/TransactionsRepository'
-import { formatDayHeader } from '@/format/date'
+import { dayName, formatDayHeader } from '@/format/date'
 import type { RateTable } from '@/money/rates'
 import type { BalanceView, Converted, Relation } from '@/money/totals'
+import { useAccountsStore } from '@/stores/accounts'
 import { useMoneySettingsStore } from '@/stores/moneySettings'
-import { dayTotals } from '@/transactions/dayTotals'
+import { accountDayFlow, dayTotals } from '@/transactions/dayTotals'
 import TransactionRow from './TransactionRow.vue'
 import TransactionRowCompact from './TransactionRowCompact.vue'
+import { GRID_CLASS, columnLayout, headerPlacement } from './columns'
 import { KIND_COLOUR, MUTED } from './rowShared'
 
 /**
  * One day of the Transactions list (design §8, §11): a section headed by the
- * day, then what was spent and earned that day in the base currency (earned
- * only when there was income; transfers count for neither), then its rows.
+ * day (named "Today" or "Yesterday" when it is), sticking under the page's
+ * pinned area while its rows scroll, with what was spent and earned that day
+ * in the base currency (earned only when there was income; transfers count for
+ * neither), then its rows. With one account the header shows that account's
+ * money out and in over the shown rows, exact, and `end`: its true balance at
+ * the end of the day, whatever the filters hide.
  * A total that could only partly be converted is a bound naming the
  * currencies without a rate; one with no rate at all shows its own amount and
  * names its currency (like the Accounts page's BalanceDisplay).
@@ -37,12 +43,21 @@ const props = defineProps<{
   now: Date
   /** The device's time zone, read once for the whole list. */
   deviceZone: string
+  /** The account's balance at the end of this day; null in the all-accounts list. */
+  end: MoneyAmount | null
 }>()
 
 const settings = useMoneySettingsStore()
+const accounts = useAccountsStore()
 
 const headingId = computed(() => `day-${props.day}`)
-const heading = computed(() => formatDayHeader(props.day, props.today))
+const name = computed(() => dayName(props.day, props.today))
+const date = computed(() => formatDayHeader(props.day, props.today))
+
+/** The PC grid of this layout and where the header's parts sit in it. */
+const layout = computed(() => columnLayout(props.mode, props.viewAccountId !== null))
+const gridClass = computed(() => GRID_CLASS[layout.value])
+const placement = computed(() => headerPlacement(layout.value))
 
 /** The source a converted total's title names. */
 const CONVERTED_TITLE = 'at the rates of the days the transactions happened'
@@ -87,37 +102,92 @@ const totals = computed<Total[]>(() => {
   if (earned) result.push(total('earned', earned, base))
   return result
 })
+
+/** One account's money out and in over the shown rows, in its own currency. */
+const flow = computed(() => {
+  const accountId = props.viewAccountId
+  const currency = accountId ? accounts.byId.get(accountId)?.balance.currency : undefined
+  if (!accountId || !currency) return null
+  return accountDayFlow(
+    props.rows.map((r) => r.transaction),
+    accountId,
+    currency,
+    props.focus,
+  )
+})
 </script>
 
 <template>
   <section :aria-labelledby="headingId" :data-day="day">
     <div
-      class="flex flex-wrap items-baseline justify-between gap-x-3 border-b border-gray-200 py-1.5 dark:border-gray-700"
+      data-day-header
+      class="sticky top-[var(--pinned-height,0px)] z-[5] flex flex-wrap items-baseline justify-between gap-x-3 border-b border-gray-200 bg-(--p-card-background) py-1.5 dark:border-gray-700"
+      :class="gridClass"
     >
-      <h3 :id="headingId" class="text-sm font-semibold">{{ heading }}</h3>
-      <p
-        v-if="totals.length > 0"
-        class="flex flex-wrap items-baseline justify-end gap-x-2 text-sm tabular-nums"
-      >
-        <template v-for="(t, i) in totals" :key="t.key">
-          <span v-if="i > 0" :class="MUTED" aria-hidden="true">·</span>
-          <span
-            class="flex flex-wrap items-baseline justify-end gap-x-1.5"
-            :class="t.colour"
-            v-bind="{ [`data-${t.key}`]: '' }"
-          >
+      <!-- With one account the name and the flow stack on the left of a phone, the end
+           balance on the right; on the PC the wrapper vanishes and each part takes its columns. -->
+      <div :class="viewAccountId ? 'flex flex-col md:contents' : 'contents'">
+        <h3 :id="headingId" class="text-sm font-semibold" :style="{ gridColumn: placement.name }">
+          <span v-if="name">{{ name }}</span
+          >{{ name ? ' ' : ''
+          }}<span :class="name ? ['font-normal', MUTED] : undefined">{{ date }}</span>
+        </h3>
+        <p
+          v-if="flow ? flow.outgoing || flow.incoming : totals.length > 0"
+          data-totals
+          class="flex flex-wrap items-baseline gap-x-2 text-sm tabular-nums"
+          :class="viewAccountId ? 'justify-start md:justify-end' : 'justify-end'"
+          :style="{ gridColumn: placement.totals }"
+        >
+          <template v-if="flow">
+            <span v-if="flow.outgoing" class="flex items-baseline gap-x-1.5" data-flow-out>
+              <span :class="MUTED" class="sr-only md:not-sr-only" data-label>{{ 'out ' }}</span>
+              <span>−<MoneyText :amount="flow.outgoing" /></span>
+            </span>
             <span
-              v-if="t.amount"
-              :class="t.converted ? DERIVED_CLASS : undefined"
-              :title="t.converted ? CONVERTED_TITLE : undefined"
-              data-total
-              >{{ t.sign }}<MoneyText :amount="t.amount" :prefix="t.relation"
-            /></span>
-            <span v-if="t.missing" class="text-xs" :class="MUTED" data-missing>{{
-              t.missing
-            }}</span>
-          </span>
-        </template>
+              v-if="flow.incoming"
+              class="flex items-baseline gap-x-1.5"
+              :class="KIND_COLOUR.income"
+              data-flow-in
+            >
+              <span class="sr-only md:not-sr-only" data-label>{{ 'in ' }}</span>
+              <span>+<MoneyText :amount="flow.incoming" /></span>
+            </span>
+          </template>
+          <template v-else>
+            <template v-for="(t, i) in totals" :key="t.key">
+              <span v-if="i > 0" :class="MUTED" aria-hidden="true">·</span>
+              <span
+                class="flex flex-wrap items-baseline justify-end gap-x-1.5"
+                :class="t.colour"
+                v-bind="{ [`data-${t.key}`]: '' }"
+              >
+                <span :class="MUTED" class="sr-only md:not-sr-only" data-label>{{
+                  `${t.key} `
+                }}</span>
+                <span
+                  v-if="t.amount"
+                  :class="t.converted ? DERIVED_CLASS : undefined"
+                  :title="t.converted ? CONVERTED_TITLE : undefined"
+                  data-total
+                  >{{ t.sign }}<MoneyText :amount="t.amount" :prefix="t.relation"
+                /></span>
+                <span v-if="t.missing" class="text-xs" :class="MUTED" data-missing>{{
+                  t.missing
+                }}</span>
+              </span>
+            </template>
+          </template>
+        </p>
+      </div>
+      <p
+        v-if="end"
+        data-end
+        class="flex items-baseline gap-x-1.5 self-center text-sm tabular-nums md:justify-end"
+        :style="{ gridColumn: placement.end ?? undefined }"
+      >
+        <span :class="MUTED">{{ 'end ' }}</span
+        ><MoneyText :amount="end" signed />
       </p>
     </div>
     <ul class="divide-y divide-gray-100 dark:divide-gray-800">

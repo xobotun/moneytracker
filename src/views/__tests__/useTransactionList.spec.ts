@@ -205,6 +205,7 @@ describe('useTransactionList', () => {
     await all.list.reload()
     expect(all.list.past.value).toHaveLength(3)
     expect(all.list.balances.value.size).toBe(0)
+    expect(all.list.dayEnds.value.size).toBe(0)
 
     const one = list({ filter: { accountId: kaspi }, order: 'transaction_at', accountId: kaspi })
     await one.list.reload()
@@ -214,10 +215,17 @@ describe('useTransactionList', () => {
     expect(balances.get(coffee.id)).toEqual(tenge(350000))
     // The newest row's balance is the account's own.
     expect((await accountsRepo.findById(kaspi))!.balance).toEqual(balances.get(coffee.id))
+    // One entry per day of its legs: the last balance of each.
+    expect([...one.list.dayEnds.value]).toEqual([
+      [addDays(TODAY, -3), tenge(500000)],
+      [addDays(TODAY, -2), tenge(380000)],
+      [addDays(TODAY, -1), tenge(350000)],
+    ])
 
     // Back to every account: no balances.
     one.params.value = { ...one.params.value, filter: {}, order: 'effective', accountId: null }
     await vi.waitFor(() => expect(one.list.balances.value.size).toBe(0))
+    expect(one.list.dayEnds.value.size).toBe(0)
   })
 
   it('reports a failed load', async () => {

@@ -3,10 +3,12 @@ import type { VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import { moneyAmount, type MoneyAmount } from '@/db/MoneyAmount'
 import { asUuid } from '@/db/uuid'
+import type { ShortId } from '@/db/shortId'
 import type { Transaction } from '@/db/types'
 import { DERIVED_CLASS } from '@/components/derived'
 import { formatApprox, formatMoney } from '@/format/currency'
 import { formatDayHeader } from '@/format/date'
+import { GRID_CLASS } from '../columns'
 import { RateTable } from '@/money/rates'
 import { useLayoutStore } from '@/stores/layout'
 import { tag } from '@/tags/__tests__/fixtures'
@@ -50,21 +52,29 @@ describe('TransactionDay', () => {
 
   function day(
     transactions: readonly Transaction[],
-    over: { mode?: 'full' | 'compact'; balances?: (MoneyAmount | null)[]; table?: RateTable } = {},
+    over: {
+      mode?: 'full' | 'compact'
+      balances?: (MoneyAmount | null)[]
+      table?: RateTable
+      today?: string
+      viewAccountId?: ShortId | null
+      end?: MoneyAmount | null
+    } = {},
   ) {
     const table = over.table ?? RateTable.fromApplied(ratesOn(DAY))
     wrapper = mountWith(
       TransactionDay,
       {
         day: DAY,
-        today: TODAY,
+        today: over.today ?? TODAY,
         rows: transactions.map((transaction, i) => ({
           transaction,
           balance: over.balances?.[i] ?? null,
         })),
         mode: over.mode ?? 'full',
         order: 'effective',
-        viewAccountId: null,
+        viewAccountId: over.viewAccountId ?? null,
+        end: over.end ?? null,
         focus: null,
         tableFor: () => table,
         deviceZone: DEVICE_ZONE,
@@ -105,14 +115,14 @@ describe('TransactionDay', () => {
   it('day header shows spent, earned when present, and a bound with the missing currency', () => {
     // Only expenses: no earned part.
     let w = day([euros('a', 2370), euros('b', 1750)])
-    expect(w.find('[data-spent]').text()).toBe(`−${formatMoney(money(4120))}`)
+    expect(w.find('[data-spent]').text()).toBe(`spent −${formatMoney(money(4120))}`)
     expect(w.find('[data-earned]').exists()).toBe(false)
     wrapper!.unmount()
 
     // With an income.
     w = day([euros('a', 2370), income('pay', 200000), euros('b', 1750)])
-    expect(w.find('[data-spent]').text()).toBe(`−${formatMoney(money(4120))}`)
-    expect(w.find('[data-earned]').text()).toBe(`+${formatMoney(money(200000))}`)
+    expect(w.find('[data-spent]').text()).toBe(`spent −${formatMoney(money(4120))}`)
+    expect(w.find('[data-earned]').text()).toBe(`earned +${formatMoney(money(200000))}`)
     wrapper!.unmount()
 
     // Some of it has no rate: a bound, naming the currency, faint as converted.
@@ -138,6 +148,111 @@ describe('TransactionDay', () => {
       `−≈ ${formatApprox({ value: 23.4, currency: 'EUR' })}`,
     )
     expect(w.find('[data-missing]').exists()).toBe(false)
+  })
+
+  it('names today and yesterday before the date', () => {
+    const named = (today: string) => day([euros('a', 100)], { today }).find('h3')
+    const squash = (text: string) => text.replace(/\s+/g, ' ')
+    expect(squash(named(DAY).text())).toBe(`Today ${formatDayHeader(DAY, DAY)}`)
+    wrapper!.unmount()
+    const next = named('2026-10-27')
+    expect(squash(next.text())).toBe(`Yesterday ${formatDayHeader(DAY, '2026-10-27')}`)
+    expect(next.findAll('span')[1]!.classes()).toContain('font-normal')
+    wrapper!.unmount()
+    // No name: the date itself in semibold, as before.
+    const plain = named(TODAY)
+    expect(plain.text()).toBe(formatDayHeader(DAY, TODAY))
+    expect(plain.classes()).toContain('font-semibold')
+  })
+
+  it('sticks under the pinned area while its rows scroll', () => {
+    const header = day([euros('a', 100)]).get('[data-day-header]')
+    expect(header.classes()).toEqual(
+      expect.arrayContaining([
+        'sticky',
+        'top-[var(--pinned-height,0px)]',
+        'bg-(--p-card-background)',
+      ]),
+    )
+  })
+
+  it('labels what was spent and earned', () => {
+    const w = day([euros('a', 2370), income('pay', 200000)])
+    for (const [key, text] of [
+      ['spent', `spent −${formatMoney(money(2370))}`],
+      ['earned', `earned +${formatMoney(money(200000))}`],
+    ] as const) {
+      const total = w.get(`[data-${key}]`)
+      expect(total.text()).toBe(text)
+      expect(total.get('[data-label]').text()).toBe(key)
+      expect(total.get('[data-label]').classes()).toEqual(
+        expect.arrayContaining(['sr-only', 'md:not-sr-only']),
+      )
+    }
+  })
+
+  describe('with one account', () => {
+    const transferOut = euros('away', 20000, {
+      account_id__to: id('Cash'),
+      categories: [],
+    })
+
+    it('shows its flow in its currency and the balance at the end of the day', () => {
+      const w = day([euros('a', 1437), income('pay', 226300)], {
+        viewAccountId: id('Revolut'),
+        balances: [money(491416), money(492853)],
+        end: money(480000),
+      })
+      expect(w.find('[data-spent]').exists()).toBe(false)
+      expect(w.get('[data-flow-out]').text()).toBe(`out −${formatMoney(money(1437))}`)
+      expect(w.get('[data-flow-in]').text()).toBe(`in +${formatMoney(money(226300))}`)
+      expect(w.get('[data-flow-in]').classes().join(' ')).toContain('green')
+      for (const key of ['out', 'in']) {
+        expect(w.get(`[data-flow-${key}] [data-label]`).classes()).toEqual(
+          expect.arrayContaining(['sr-only', 'md:not-sr-only']),
+        )
+      }
+      // The prop, not a row's balance.
+      expect(w.get('[data-end]').text()).toBe(`end ${formatMoney(money(480000))}`)
+      wrapper!.unmount()
+
+      // A transfer leaving the account counts out.
+      const t = day([transferOut], { viewAccountId: id('Revolut'), end: null })
+      expect(t.get('[data-flow-out]').text()).toBe(`out −${formatMoney(money(20000))}`)
+      expect(t.find('[data-flow-in]').exists()).toBe(false)
+      expect(t.find('[data-end]').exists()).toBe(false)
+    })
+
+    it('places the header on the PC grid', () => {
+      const w = day([euros('a', 1437)], {
+        viewAccountId: id('Revolut'),
+        end: money(480000),
+      })
+      const header = w.get('[data-day-header]')
+      for (const cls of GRID_CLASS['full-balance'].split(' '))
+        expect(header.classes()).toContain(cls)
+      expect((w.get('[data-totals]').element as HTMLElement).style.gridColumn).toBe('4 / 6')
+      expect((w.get('[data-end]').element as HTMLElement).style.gridColumn).toBe('6')
+      wrapper!.unmount()
+
+      const all = day([euros('a', 1437)])
+      for (const cls of GRID_CLASS['full'].split(' ')) {
+        expect(all.get('[data-day-header]').classes()).toContain(cls)
+      }
+      expect((all.get('[data-totals]').element as HTMLElement).style.gridColumn).toBe('4 / 6')
+    })
+
+    it('hides flow and end with Hide amounts on', () => {
+      useLayoutStore(pinia).hideAmounts = true
+      const w = day([euros('a', 1437), income('pay', 226300)], {
+        viewAccountId: id('Revolut'),
+        end: money(480000),
+      })
+      expect(w.get('[data-flow-out]').findAll(HIDDEN)).toHaveLength(1)
+      expect(w.get('[data-flow-in]').findAll(HIDDEN)).toHaveLength(1)
+      expect(w.get('[data-end]').findAll(HIDDEN)).toHaveLength(1)
+      expect(w.get('[data-day-header]').html()).not.toContain(formatMoney(money(480000)))
+    })
   })
 
   it('compact rows apply the neighbour rule within a day', () => {

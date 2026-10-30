@@ -731,6 +731,51 @@ describe('TransactionsView', () => {
     expect((await accountsRepo.findById(kaspi))!.balance).toEqual(moneyAmount(350000, 2, 'KZT'))
   })
 
+  it("ends each day at the account's true balance, also when a filter hides the day's newest row", async () => {
+    const kaspi = await account('Kaspi KZT', 'KZT')
+    const salary = await tag('Salary')
+    const food = await tag('Food')
+    const fun = await tag('Fun')
+    const yesterday = addDays(today, -1)
+    const at = (hhmm: string) => localMoment(`${yesterday}T${hhmm}:00.000+00:00`, 'UTC')
+    await add(kaspi, 'KZT', addDays(today, -2), 500000, salary, { income: true })
+    await add(kaspi, 'KZT', yesterday, 30000, food, {
+      transaction_at: at('12:00'),
+      description__user: 'lunch',
+    })
+    await add(kaspi, 'KZT', yesterday, 5000, fun, {
+      transaction_at: at('18:00'),
+      description__user: 'coffee',
+    })
+    const tenge = (cents: number) => formatMoney(moneyAmount(cents, 2, 'KZT'))
+    const text = (selector: string) =>
+      [...document.querySelectorAll(selector)].map((n) =>
+        n.textContent?.replace(/\s+/g, ' ').trim(),
+      )
+    const endOf = (day: string) =>
+      document.querySelector(`section[data-day="${day}"] [data-end]`)?.textContent
+
+    await mountView(`?account=${kaspi}&tag=${food}`)
+    expect(titles()).toEqual(['lunch'])
+    // The row's balance is the one after lunch; the day ends after the hidden coffee,
+    // the Accounts page's number.
+    expect(text(`section[data-day="${yesterday}"] [data-balance]`)).toEqual([
+      `balance ${tenge(470000)}`,
+    ])
+    expect(endOf(yesterday)?.replace(/\s+/g, ' ').trim()).toBe(`end ${tenge(465000)}`)
+    expect((await accountsRepo.findById(kaspi))!.balance).toEqual(moneyAmount(465000, 2, 'KZT'))
+
+    wrapper!.unmount()
+    wrapper = null
+    await mountView(`?account=${kaspi}`)
+    expect(text('[data-balance]')).toEqual([
+      `balance ${tenge(465000)}`,
+      `balance ${tenge(470000)}`,
+      `balance ${tenge(500000)}`,
+    ])
+    expect(endOf(yesterday)?.replace(/\s+/g, ' ').trim()).toBe(`end ${tenge(465000)}`)
+  })
+
   it('shows "No transactions yet" and "Nothing matches" with Clear filters', async () => {
     await mountView()
     expect(pageText()).toContain('No transactions yet')

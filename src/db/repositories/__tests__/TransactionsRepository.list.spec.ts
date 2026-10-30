@@ -278,10 +278,22 @@ describe('TransactionsRepository.listPage', () => {
     await repo.softDelete(gone.id)
 
     expect(await repo.accountLegs(usd)).toEqual([
-      { id: income.id, value: 2500, scale: 2, currency: 'USD' },
-      { id: later.id, value: -700, scale: 2, currency: 'USD' },
+      { id: income.id, day: '2026-10-20', value: 2500, scale: 2, currency: 'USD' },
+      { id: later.id, day: '2026-10-28', value: -700, scale: 2, currency: 'USD' },
     ])
     expect(await repo.accountLegs(eur)).toEqual([])
+  })
+
+  it('accountLegs carry the day at the place, overrides ignored', async () => {
+    const tbilisi = await add('2026-10-27T01:00:00.000+04:00', 'Asia/Tbilisi')
+    const overridden = await add('2026-10-28T10:00:00.000+00:00', 'UTC', {
+      date_override: localMoment('2026-11-05T00:00:00.000+00:00', 'UTC'),
+    })
+    const legs = await repo.accountLegs(usd)
+    expect(legs.map((l) => [l.id, l.day])).toEqual([
+      [tbilisi.id, '2026-10-27'],
+      [overridden.id, '2026-10-28'],
+    ])
   })
 
   it('descriptions lists live rows with a description', async () => {

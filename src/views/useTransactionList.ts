@@ -10,7 +10,7 @@ import type {
 import type { ShortId } from '@/db/shortId'
 import type { UUID } from '@/db/uuid'
 import { addDays } from '@/money/dates'
-import { runningBalances } from '@/transactions/runningBalance'
+import { endOfDayBalances, runningBalances } from '@/transactions/runningBalance'
 
 /** Rows per page of older days (a page then runs on to the end of its last day). */
 export const PAGE_SIZE = 50
@@ -35,7 +35,7 @@ export interface TransactionListParams {
  *
  * With one account, `balances` holds the running balance after each of its
  * transactions, computed over all its live legs whatever the other filters
- * (design §6).
+ * (design §6); `dayEnds` the balance at the end of each of its days, from the same legs.
  *
  * `reload` starts over, and so does any change of `params` (by value). Only
  * the newest load counts: results of one overtaken by a later reload are
@@ -46,6 +46,7 @@ export function useTransactionList(params: Ref<TransactionListParams>): {
   future: Ref<TransactionListRow[]>
   past: Ref<TransactionListRow[]>
   balances: Ref<ReadonlyMap<UUID, MoneyAmount>>
+  dayEnds: Ref<ReadonlyMap<string, MoneyAmount>>
   loading: Ref<boolean>
   done: Ref<boolean>
   error: Ref<string | null>
@@ -56,6 +57,7 @@ export function useTransactionList(params: Ref<TransactionListParams>): {
   const future = shallowRef<TransactionListRow[]>([])
   const past = shallowRef<TransactionListRow[]>([])
   const balances = shallowRef<ReadonlyMap<UUID, MoneyAmount>>(new Map())
+  const dayEnds = shallowRef<ReadonlyMap<string, MoneyAmount>>(new Map())
   const loading = ref(false)
   const done = ref(false)
   const error = ref<string | null>(null)
@@ -104,12 +106,18 @@ export function useTransactionList(params: Ref<TransactionListParams>): {
     return { rows: [...rows, ...restOfDay], last: false }
   }
 
-  async function balancesOf(accountId: ShortId | null): Promise<ReadonlyMap<UUID, MoneyAmount>> {
-    if (accountId === null) return new Map()
+  /** The running balance after each leg and the balance at the end of each day, from one read of the legs. */
+  async function balancesOf(accountId: ShortId | null): Promise<{
+    after: ReadonlyMap<UUID, MoneyAmount>
+    ends: ReadonlyMap<string, MoneyAmount>
+  }> {
+    const none = { after: new Map<UUID, MoneyAmount>(), ends: new Map<string, MoneyAmount>() }
+    if (accountId === null) return none
     const account = await getAccountsRepository().findById(accountId)
-    if (!account) return new Map()
+    if (!account) return none
     const legs = await getTransactionsRepository().accountLegs(accountId)
-    return runningBalances(legs, account.balance.currency)
+    const after = runningBalances(legs, account.balance.currency)
+    return { after, ends: endOfDayBalances(legs, after) }
   }
 
   function fail(e: unknown): void {
@@ -133,13 +141,15 @@ export function useTransactionList(params: Ref<TransactionListParams>): {
       future.value = ahead
       past.value = first.rows
       done.value = first.last
-      balances.value = sums
+      balances.value = sums.after
+      dayEnds.value = sums.ends
     } catch (e) {
       if (run !== generation) return
       // Rows of the previous filter would pass for this one's: clear them.
       future.value = []
       past.value = []
       balances.value = new Map()
+      dayEnds.value = new Map()
       fail(e)
     } finally {
       if (run === generation) loading.value = false
@@ -178,5 +188,5 @@ export function useTransactionList(params: Ref<TransactionListParams>): {
     () => void reload(),
   )
 
-  return { future, past, balances, loading, done, error, loadMore, reload }
+  return { future, past, balances, dayEnds, loading, done, error, loadMore, reload }
 }

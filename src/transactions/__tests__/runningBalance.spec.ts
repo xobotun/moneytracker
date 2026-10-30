@@ -8,10 +8,17 @@ import { moneyAmount } from '@/db/MoneyAmount'
 import { localMoment } from '@/db/LocalMoment'
 import { primeIcon } from '@/icons/sets'
 import type { UUID } from '@/db/uuid'
-import { runningBalances } from '../runningBalance'
+import { endOfDayBalances, runningBalances } from '../runningBalance'
 
-const leg = (id: string, value: number, scale: number, currency = 'EUR'): AccountLeg => ({
+const leg = (
+  id: string,
+  value: number,
+  scale: number,
+  currency = 'EUR',
+  day = '2026-10-01',
+): AccountLeg => ({
   id: id as UUID,
+  day,
   value,
   scale,
   currency,
@@ -140,5 +147,23 @@ describe('runningBalances', () => {
 
   it('empty legs give an empty map', () => {
     expect(runningBalances([], 'EUR').size).toBe(0)
+  })
+})
+
+describe('endOfDayBalances', () => {
+  it('ends each day at the balance after its last leg', () => {
+    const legs = [
+      leg('a', 500000, 2, 'EUR', '2026-10-01'),
+      leg('b', -30000, 2, 'EUR', '2026-10-02'),
+      leg('c', -120000, 2, 'EUR', '2026-10-02'),
+      leg('d', 1000, 2, 'EUR', '2026-10-04'),
+    ]
+    const ends = endOfDayBalances(legs, runningBalances(legs, 'EUR'))
+    expect([...ends.entries()].map(([day, m]) => [day, m.value])).toEqual([
+      ['2026-10-01', 500000],
+      ['2026-10-02', 350000],
+      ['2026-10-04', 351000],
+    ])
+    expect(endOfDayBalances([], new Map()).size).toBe(0)
   })
 })

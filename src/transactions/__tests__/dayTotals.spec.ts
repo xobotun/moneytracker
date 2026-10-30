@@ -5,7 +5,7 @@ import { localMoment } from '@/db/LocalMoment'
 import { asUuid } from '@/db/uuid'
 import type { AppliedRate, CategoryPart, Transaction } from '@/db/types'
 import { RateTable } from '@/money/rates'
-import { dayTotals, toBase } from '../dayTotals'
+import { accountDayFlow, dayTotals, toBase } from '../dayTotals'
 
 const id = asShortId
 const AT = new Date('2026-10-26T00:00:00.000Z')
@@ -134,5 +134,55 @@ describe('dayTotals', () => {
     expect(spent!.relation).toBe('≥')
     expect(spent!.missingRates).toEqual(['BTC'])
     expect(spent!.base).toEqual({ value: 10, currency: 'EUR' })
+  })
+})
+
+describe('accountDayFlow', () => {
+  const eur = (cents: number) => moneyAmount(cents, 2, 'EUR')
+  const row = (out: boolean | null, cents: number, over: Partial<Transaction> = {}): Transaction =>
+    txn({
+      account_id__from: out === false ? null : id('Revolut'),
+      account_id__to: out === true ? null : id('Revolut'),
+      amount__from: eur(cents),
+      amount__to: eur(cents),
+      categories: [part('Food', cents, cents, 'EUR')],
+      ...over,
+    })
+
+  it('adds up one account’s money out and in, transfers included', () => {
+    const rows = [
+      row(true, 1437),
+      row(false, 226300),
+      // Out of Revolut into Cash, and Cash into Revolut.
+      row(null, 20000, { account_id__to: id('Cash') }),
+      row(null, 5000, { account_id__from: id('Cash') }),
+    ]
+    expect(accountDayFlow(rows, id('Revolut'), 'EUR', null)).toEqual({
+      outgoing: eur(21437),
+      incoming: eur(231300),
+    })
+  })
+
+  it('skips a leg in another currency and a direction with nothing', () => {
+    const gel = moneyAmount(1000, 2, 'GEL')
+    const rows = [row(true, 500), row(true, 1000, { amount__from: gel, amount__to: gel })]
+    expect(accountDayFlow(rows, id('Revolut'), 'EUR', null)).toEqual({
+      outgoing: eur(500),
+      incoming: null,
+    })
+    expect(accountDayFlow([], id('Revolut'), 'EUR', null)).toEqual({
+      outgoing: null,
+      incoming: null,
+    })
+  })
+
+  it('counts only the focused parts of a split', () => {
+    const split = row(true, 3000, {
+      categories: [part('Food', 1000), part('Fun', 2000)],
+    })
+    expect(accountDayFlow([split], id('Revolut'), 'EUR', new Set([id('Fun')]))).toEqual({
+      outgoing: eur(2000),
+      incoming: null,
+    })
   })
 })

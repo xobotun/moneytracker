@@ -13,6 +13,7 @@ import { useRoute, useRouter } from 'vue-router'
 import Button from 'primevue/button'
 import Card from 'primevue/card'
 import Message from 'primevue/message'
+import { TIME_VAR, timeColumnWidth } from '@/components/transactions/columns'
 import TransactionDay from '@/components/transactions/TransactionDay.vue'
 import TransactionFilterBar from '@/components/transactions/TransactionFilterBar.vue'
 import { focusScrollerOf } from '@/components/focusScroller'
@@ -22,7 +23,6 @@ import type { TransactionListOrder } from '@/db/repositories/TransactionsReposit
 import type { Transaction } from '@/db/types'
 import type { UUID } from '@/db/uuid'
 import { deviceZone } from '@/format/date'
-import { todayLocal } from '@/money/dates'
 import { useAccountsStore } from '@/stores/accounts'
 import { useLayoutStore, type TransactionRowStyle } from '@/stores/layout'
 import { useMoneySettingsStore } from '@/stores/moneySettings'
@@ -39,6 +39,7 @@ import {
 import { happenedOn, liveTag } from '@/transactions/rowModel'
 import { useDayRates } from './useDayRates'
 import { usePinnedHeader } from './usePinnedHeader'
+import { useToday } from './useToday'
 import { useTransactionList, type TransactionListParams } from './useTransactionList'
 
 // The Transactions list (docs/plans/2026-10-28-transactions-list-design.md):
@@ -99,8 +100,8 @@ watch(searching, (on) => {
 
 // --- The list ---
 
-const today = ref(todayLocal())
-const now = ref(new Date())
+// The device's date and moment, kept current: a new date reloads the list and opens it at the new today.
+const { today, now } = useToday()
 // Read once for every row, like today: a row names its zone when it is another.
 const zone = deviceZone()
 // With one account, the order of its bank statement: when each transaction happened (§3).
@@ -115,7 +116,7 @@ const params = computed<TransactionListParams>(() => ({
   accountId: state.value.accountId,
 }))
 const list = useTransactionList(params)
-const { future, past, balances, done } = list
+const { future, past, balances, dayEnds, done } = list
 const focus = computed(() => focusCategories(state.value, tags.tags))
 
 interface Day {
@@ -351,7 +352,10 @@ const isDev = import.meta.env.DEV
 <template>
   <Card>
     <template #content>
-      <div class="mx-auto flex w-full max-w-5xl flex-col gap-3">
+      <div
+        class="mx-auto flex w-full max-w-5xl flex-col gap-3"
+        :style="{ [TIME_VAR]: timeColumnWidth() }"
+      >
         <!-- Pinned to the top of the scroller while the list scrolls under it. Its rows
              carry the vertical padding: with nothing in them it is 0 px high. -->
         <div ref="pinned" data-pinned class="sticky top-0 z-10 bg-(--p-card-background)">
@@ -427,6 +431,7 @@ const isDev = import.meta.env.DEV
               :table-for="tableFor"
               :now="now"
               :device-zone="zone"
+              :end="dayEnds.get(d.day) ?? null"
             />
           </div>
           <div v-if="!done" ref="sentinel" class="h-px" aria-hidden="true" />

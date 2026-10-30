@@ -32,3 +32,19 @@ export function runningBalances(
   }
   return result
 }
+
+/**
+ * The account's balance at the end of each day: the running balance after that
+ * day's last leg (`legs` oldest first, as `accountLegs` returns them).
+ */
+export function endOfDayBalances(
+  legs: readonly AccountLeg[],
+  balances: ReadonlyMap<UUID, MoneyAmount>,
+): Map<string, MoneyAmount> {
+  const result = new Map<string, MoneyAmount>()
+  for (const leg of legs) {
+    const balance = balances.get(leg.id)
+    if (balance) result.set(leg.day, balance)
+  }
+  return result
+}
