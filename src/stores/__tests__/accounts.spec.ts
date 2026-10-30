@@ -357,6 +357,55 @@ describe('useAccountsStore', () => {
           store.$dispose()
         }
       })
+
+      it('says when the re-read at a new date failed, and tries again when shown again', async () => {
+        vi.useFakeTimers({ toFake: ['Date'] })
+        vi.setSystemTime(new Date(2026, 9, 30, 23, 59, 30))
+        const store = useAccountsStore()
+        try {
+          const cash = await store.create(input('Cash'))
+          await income(cash.id, 2500, '2026-10-31')
+          await store.load()
+          expect(store.laterSumsError).toBeNull()
+
+          const failing = vi
+            .spyOn(accountsRepo, 'sumsAfter')
+            .mockRejectedValue(new Error('disk busy'))
+          vi.setSystemTime(new Date(2026, 9, 31, 0, 0, 30))
+          document.dispatchEvent(new Event('visibilitychange'))
+          await vi.waitFor(() => expect(store.laterSumsError).toContain('disk busy'))
+          // Still yesterday's sums: today's row is left out, and the error says so.
+          expect(store.shownBalance(store.accounts[0]!)).toEqual(eur(0))
+
+          failing.mockRestore()
+          vi.setSystemTime(new Date(2026, 9, 31, 8, 0, 0)) // the same date, shown again
+          document.dispatchEvent(new Event('visibilitychange'))
+          await vi.waitFor(() => expect(store.shownBalance(store.accounts[0]!)).toEqual(eur(2500)))
+          expect(store.laterSumsError).toBeNull()
+        } finally {
+          store.$dispose()
+        }
+      })
+    })
+
+    it('applies only the newest of overlapping loads', async () => {
+      const store = useAccountsStore()
+      await store.create(input('Cash'))
+      const stale = await accountsRepo.list()
+      let release!: () => void
+      const gate = new Promise<void>((resolve) => (release = resolve))
+      vi.spyOn(accountsRepo, 'list').mockImplementationOnce(async () => {
+        await gate
+        return stale
+      })
+      const first = store.load()
+      await accountsRepo.create(input('Bank'))
+      await store.load()
+      expect(names()).toEqual(['Cash', 'Bank'])
+
+      release()
+      await first
+      expect(names()).toEqual(['Cash', 'Bank'])
     })
 
     it('recalculateBalances() repairs a stale cache and reports it', async () => {

@@ -45,10 +45,10 @@ import {
   type ListFilterState,
 } from '@/transactions/filter'
 import { happenedOn, liveTag } from '@/transactions/rowModel'
+import { useToday } from '@/composables/useToday'
 import { useDayRates } from './useDayRates'
 import { usePinnedHeader } from './usePinnedHeader'
 import { anchorOffset, firstRowBelow, restoreAnchor } from './scrollAnchor'
-import { useToday } from './useToday'
 import { useTransactionList, type TransactionListParams } from './useTransactionList'
 
 // The Transactions list (docs/plans/2026-10-28-transactions-list-design.md):

@@ -18,6 +18,7 @@ import { GROUPING_ICON } from '@/components/accounts/groupingForm'
 import { usePointerDrag } from './usePointerDrag'
 import { useAccountsStore, type AccountSection } from '@/stores/accounts'
 import { useTagsStore } from '@/stores/tags'
+import { useLayoutStore } from '@/stores/layout'
 import { useMoneySettingsStore } from '@/stores/moneySettings'
 import { useRatesStore } from '@/stores/rates'
 import { formatDay } from '@/format/date'
@@ -54,6 +55,12 @@ const totalOf = (accounts: readonly Account[]) =>
 const pageTotal = computed(() => totalOf(store.active))
 const groupTotal = (section: AccountSection) => totalOf(section.accounts)
 const archivedTotal = computed(() => totalOf(store.archived))
+// A failed re-read of the rows after today, after the date moved on: the balances up to today
+// may leave out today's rows. Nothing is left out while every row is counted.
+const layout = useLayoutStore()
+const laterError = computed(() =>
+  layout.balanceRows === 'up-to-today' ? store.laterSumsError : null,
+)
 // The archived accounts' section starts collapsed.
 const showArchived = ref(false)
 
@@ -389,6 +396,9 @@ function tintStyle(grouping: AccountGrouping) {
         </p>
         <Message v-if="moveError" severity="error" :closable="false" class="mb-3">
           {{ moveError }}
+        </Message>
+        <Message v-if="laterError" severity="error" :closable="false" class="mb-3">
+          {{ laterError }}
         </Message>
 
         <div

@@ -1117,11 +1117,14 @@ describe('AccountsView', () => {
         expect(rowText(w, 'Cash')).toContain(eur(1500))
       })
 
-      it('says in the account dialog what the account holds as the page shows it', async () => {
+      // The dialog speaks of the cache, every live row counted, under either setting:
+      // planned rows are still money the account holds.
+      it('says in the account dialog what the account holds, rows still to come included', async () => {
         const cash = await accountIn('Cash', 'EUR')
         await income(cash.id, 1250, 'EUR')
         await income(cash.id, 500, 'EUR', tomorrow)
         const w = await mountSettled()
+        expect(rowText(w, 'Cash')).toContain(eur(1250))
         await w.find('button[aria-label="Edit Cash"]').trigger('click')
         await settle()
         const dialog = () => document.querySelector('.p-dialog')!.textContent!
@@ -1130,15 +1133,59 @@ describe('AccountsView', () => {
           .querySelector<HTMLButtonElement>('button[aria-label="Recalculate balance"]')!
           .click()
         await settle()
-        expect(dialog()).toContain(`The balance was already right: ${eur(1250)}.`)
+        expect(dialog()).toContain(
+          `The balance was already right: ${eur(1750)} (rows still to come included).`,
+        )
 
         document.querySelector<HTMLButtonElement>('button[aria-label="Archive Cash"]')!.click()
         await settle()
-        expect(dialog()).toContain(`It still holds ${eur(1250)}. Archive it anyway?`)
+        expect(dialog()).toContain(
+          `It still holds ${eur(1750)} (rows still to come included). Archive it anyway?`,
+        )
 
+        // Counted on the page too: no note needed.
         useLayoutStore(pinia).balanceRows = 'including-later'
         await settle()
         expect(dialog()).toContain(`It still holds ${eur(1750)}. Archive it anyway?`)
+      })
+
+      it('still asks before archiving an account at zero today with a row still to come', async () => {
+        const cash = await accountIn('Cash', 'EUR')
+        await income(cash.id, 500, 'EUR', tomorrow)
+        const w = await mountSettled()
+        expect(rowText(w, 'Cash')).toContain(eur(0))
+        await w.find('button[aria-label="Edit Cash"]').trigger('click')
+        await settle()
+
+        document.querySelector<HTMLButtonElement>('button[aria-label="Archive Cash"]')!.click()
+        await settle()
+        expect(document.querySelector('.p-dialog [role=alert]')!.textContent).toContain(
+          `It still holds ${eur(500)} (rows still to come included). Archive it anyway?`,
+        )
+        expect((await accountsRepo.findById(cash.id))!.archived_at_utc).toBeNull()
+      })
+
+      it('says when the rows after today could not be read again for a new day', async () => {
+        const cash = await accountIn('Cash', 'EUR')
+        await income(cash.id, 1250, 'EUR')
+        const w = await mountSettled()
+        vi.spyOn(accountsRepo, 'sumsAfter').mockRejectedValue(new Error('disk busy'))
+        vi.useFakeTimers({ toFake: ['Date'] })
+        try {
+          vi.setSystemTime(new Date(`${tomorrow}T12:00:00`))
+          document.dispatchEvent(new Event('visibilitychange'))
+          await settle()
+        } finally {
+          vi.useRealTimers()
+        }
+        expect(w.text()).toContain(
+          'Could not bring the balances up to the new day (disk busy). Rows dated today may be left out; it tries again when the page is shown again.',
+        )
+
+        // Nothing is left out with every row counted.
+        useLayoutStore(pinia).balanceRows = 'including-later'
+        await settle()
+        expect(w.text()).not.toContain('Could not bring the balances')
       })
     })
 

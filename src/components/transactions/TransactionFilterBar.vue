@@ -45,7 +45,7 @@ const props = defineProps<{
   density: TransactionRowStyle
   /** The Hide amounts setting (per device): amounts show a placeholder until tapped. */
   hideAmounts: boolean
-  /** The selected account's balance as of today (beside its chip on a phone); null without one. */
+  /** The selected account's "balance now" (beside its chip on a phone; by the Balances setting: as of today, or with the rows still to come); null without one or while it loads. */
   balanceNow: MoneyAmount | null
 }>()
 const emit = defineEmits<{
