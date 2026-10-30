@@ -502,7 +502,7 @@ function onMerged() {
               option-value="id"
               :aria-label="`Show only the ${nouns} of one ${linkSpec.noun}`"
               filter
-              class="order-last w-full sm:order-none sm:w-56"
+              class="order-last w-full md:order-none md:w-56"
             >
               <template #value="{ value }">
                 <TagOptionLabel :option="linkChoices.find((o) => o.id === value)" />
@@ -526,7 +526,7 @@ function onMerged() {
             >
               <template #option="{ option }">
                 <span :class="option.icon" aria-hidden="true" />
-                <span class="sr-only sm:not-sr-only">{{ option.label }}</span>
+                <span class="sr-only md:not-sr-only">{{ option.label }}</span>
               </template>
             </SelectButton>
           </div>
@@ -586,7 +586,7 @@ function onMerged() {
                 icon="pi pi-flag"
                 severity="secondary"
                 size="small"
-                :pt="{ label: { class: 'hidden sm:inline' } }"
+                :pt="{ label: { class: 'hidden md:inline' } }"
                 :aria-label="`End ${current.name} today`"
                 @click="endJourney(current)"
               />
@@ -668,7 +668,7 @@ function onMerged() {
                   text
                   size="small"
                   :aria-label="`Restore ${tag.name}`"
-                  :pt="{ label: { class: 'hidden sm:inline' } }"
+                  :pt="{ label: { class: 'hidden md:inline' } }"
                   @click="restore(tag)"
                 />
               </li>

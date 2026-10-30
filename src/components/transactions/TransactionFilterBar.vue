@@ -264,7 +264,7 @@ function pickDensity(style: TransactionRowStyle | null) {
           :aria-label="count > 0 ? `Filter, ${count} active` : 'Filter'"
           aria-haspopup="dialog"
           :aria-expanded="panelOpen"
-          :pt="{ label: { class: 'hidden sm:inline' } }"
+          :pt="{ label: { class: 'hidden md:inline' } }"
           @click="panel?.toggle($event)"
         />
         <Button
@@ -289,7 +289,7 @@ function pickDensity(style: TransactionRowStyle | null) {
       >
         <template #option="{ option }">
           <span :class="option.icon" aria-hidden="true" />
-          <span class="sr-only sm:not-sr-only">{{ option.label }}</span>
+          <span class="sr-only md:not-sr-only">{{ option.label }}</span>
         </template>
       </SelectButton>
     </div>

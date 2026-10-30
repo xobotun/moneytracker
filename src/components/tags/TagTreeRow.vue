@@ -78,7 +78,7 @@ const emit = defineEmits<{ toggle: []; add: []; edit: [] }>()
           :deleted="link.deleted"
           :sr-prefix="`${link.role}: `"
           class="shrink-[2]"
-          :class="detailed ? 'flex max-w-full' : 'hidden sm:flex'"
+          :class="detailed ? 'flex max-w-full' : 'hidden md:flex'"
           :title="`${capitalise(link.role)}: ${link.label}${link.deleted ? ' (deleted)' : ''}`"
         />
         <template v-if="!detailed">
@@ -140,7 +140,7 @@ const emit = defineEmits<{ toggle: []; add: []; edit: [] }>()
       text
       size="small"
       :aria-label="`Add a ${noun} under ${row.tag.name}`"
-      :pt="{ label: { class: 'hidden sm:inline' } }"
+      :pt="{ label: { class: 'hidden md:inline' } }"
       @click="emit('add')"
     />
     <Button
@@ -151,7 +151,7 @@ const emit = defineEmits<{ toggle: []; add: []; edit: [] }>()
       text
       size="small"
       :aria-label="`Edit ${row.tag.name}`"
-      :pt="{ label: { class: 'hidden sm:inline' } }"
+      :pt="{ label: { class: 'hidden md:inline' } }"
       @click="emit('edit')"
     />
   </div>

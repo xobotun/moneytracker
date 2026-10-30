@@ -433,7 +433,7 @@ async function setArchived(archived: boolean) {
           severity="danger"
           text
           aria-label="Delete account"
-          :pt="{ label: { class: 'hidden sm:inline' } }"
+          :pt="{ label: { class: 'hidden md:inline' } }"
           :disabled="saving"
           @click="confirmingDelete = true"
         />
@@ -445,7 +445,7 @@ async function setArchived(archived: boolean) {
           severity="secondary"
           text
           :aria-label="`Unarchive ${account.name}`"
-          :pt="{ label: { class: 'hidden sm:inline' } }"
+          :pt="{ label: { class: 'hidden md:inline' } }"
           :disabled="saving"
           @click="setArchived(false)"
         />
@@ -457,7 +457,7 @@ async function setArchived(archived: boolean) {
           severity="secondary"
           text
           :aria-label="`Archive ${account.name}`"
-          :pt="{ label: { class: 'hidden sm:inline' } }"
+          :pt="{ label: { class: 'hidden md:inline' } }"
           :disabled="saving"
           @click="askArchive"
         />
@@ -469,7 +469,7 @@ async function setArchived(archived: boolean) {
           severity="warn"
           :class="YELLOW_BUTTON"
           aria-label="Recalculate balance"
-          :pt="{ label: { class: 'hidden sm:inline' } }"
+          :pt="{ label: { class: 'hidden md:inline' } }"
           :loading="recalculating"
           :disabled="saving"
           @click="recalculate"

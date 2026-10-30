@@ -89,7 +89,7 @@ const TABS: { name: TabName; label: string; icon: string }[] = [
     modal
     header="Choose an icon"
     :draggable="false"
-    class="w-[42rem] max-w-[calc(100vw-2rem)] max-sm:m-0! max-sm:h-dvh! max-sm:max-h-dvh! max-sm:w-screen! max-sm:max-w-none! max-sm:rounded-none!"
+    class="w-[42rem] max-w-[calc(100vw-2rem)] max-md:m-0! max-md:h-dvh! max-md:max-h-dvh! max-md:w-screen! max-md:max-w-none! max-md:rounded-none!"
     :pt="{ content: { class: 'flex min-h-0 flex-1 flex-col' } }"
     @update:visible="visible = $event"
     @after-hide="emit('after-hide')"
@@ -98,11 +98,11 @@ const TABS: { name: TabName; label: string; icon: string }[] = [
       <TabList>
         <Tab v-for="t in TABS" :key="t.name" :value="t.name" class="flex items-center gap-2">
           <!-- Icons only where the four tabs fit with them (! beats PrimeIcons' display). -->
-          <span class="max-sm:hidden!" :class="t.icon" aria-hidden="true" />
+          <span class="max-md:hidden!" :class="t.icon" aria-hidden="true" />
           <span>{{ t.label }}</span>
         </Tab>
       </TabList>
-      <TabPanels class="min-h-0 flex-1 overflow-y-auto px-0! sm:h-[28rem] sm:flex-none">
+      <TabPanels class="min-h-0 flex-1 overflow-y-auto px-0! md:h-[28rem] md:flex-none">
         <TabPanel value="icons">
           <IconsTab :icon="icon" @pick="pick" />
         </TabPanel>

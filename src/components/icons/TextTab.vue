@@ -161,7 +161,7 @@ async function save() {
           </template>
         </SelectButton>
       </div>
-      <div class="flex items-center gap-2 sm:mt-8">
+      <div class="flex items-center gap-2 md:mt-8">
         <Checkbox v-model="word.bold" input-id="icon-word-bold" binary />
         <label for="icon-word-bold" class="text-sm font-medium">Bold</label>
       </div>

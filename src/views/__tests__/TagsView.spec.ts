@@ -376,7 +376,7 @@ describe('TagsView', () => {
       expect(row.querySelector('[data-description]')).toBeNull()
       expect(row.querySelector('[data-facts]')).toBeNull()
       // The link from sm up, the other names and description from md up.
-      expect(row.querySelector('[data-link]')!.className).toContain('hidden sm:flex')
+      expect(row.querySelector('[data-link]')!.className).toContain('hidden md:flex')
       const names = row.querySelector('[data-names]')!
       expect(names.className).toContain('hidden')
       expect(names.className).toContain('md:flex')

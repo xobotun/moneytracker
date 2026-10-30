@@ -950,7 +950,7 @@ async function setArchived(archived: boolean) {
           severity="danger"
           text
           :aria-label="`Delete ${tag.name}`"
-          :pt="{ label: { class: 'hidden sm:inline' } }"
+          :pt="{ label: { class: 'hidden md:inline' } }"
           :disabled="saving || loading"
           @click="askDelete"
         />
@@ -962,7 +962,7 @@ async function setArchived(archived: boolean) {
           severity="secondary"
           text
           :aria-label="`Merge ${tag.name} into another ${noun}`"
-          :pt="{ label: { class: 'hidden sm:inline' } }"
+          :pt="{ label: { class: 'hidden md:inline' } }"
           :disabled="saving || loading"
           @click="merge"
         />
@@ -974,7 +974,7 @@ async function setArchived(archived: boolean) {
           severity="secondary"
           text
           :aria-label="`Unarchive ${tag.name}`"
-          :pt="{ label: { class: 'hidden sm:inline' } }"
+          :pt="{ label: { class: 'hidden md:inline' } }"
           :disabled="saving || loading"
           @click="setArchived(false)"
         />
@@ -986,7 +986,7 @@ async function setArchived(archived: boolean) {
           severity="secondary"
           text
           :aria-label="`Archive ${tag.name}`"
-          :pt="{ label: { class: 'hidden sm:inline' } }"
+          :pt="{ label: { class: 'hidden md:inline' } }"
           :disabled="saving || loading"
           @click="setArchived(true)"
         />

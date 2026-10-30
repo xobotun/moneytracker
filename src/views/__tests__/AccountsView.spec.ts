@@ -519,7 +519,7 @@ describe('AccountsView', () => {
     const edit = w.find('button[aria-label="Edit Cash"]')
     expect(edit.text()).toBe('Edit')
     expect(edit.find('.p-button-label').classes()).toEqual(
-      expect.arrayContaining(['hidden', 'sm:inline']),
+      expect.arrayContaining(['hidden', 'md:inline']),
     )
   })
 

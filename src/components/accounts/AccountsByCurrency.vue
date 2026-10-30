@@ -114,7 +114,7 @@ const KINDS: Record<MoneyKind, { label: string; icon: string }> = {
                   severity="secondary"
                   text
                   :aria-label="`Edit ${account.name}`"
-                  :pt="{ label: { class: 'hidden sm:inline' } }"
+                  :pt="{ label: { class: 'hidden md:inline' } }"
                   @click="emit('edit', account)"
                 />
               </div>

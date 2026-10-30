@@ -301,7 +301,7 @@ describe('TransactionRow', () => {
     const balance = moneyAmount(118080, 2, 'KZT')
     const full = row(txn(), { balance }).find('[data-balance]')
     expect(full.text()).toBe(`balance ${formatMoney(balance)}`)
-    expect(full.classes()).toEqual(expect.arrayContaining(['hidden', 'sm:block']))
+    expect(full.classes()).toEqual(expect.arrayContaining(['hidden', 'md:block']))
     wrapper!.unmount()
 
     const small = compact(txn(), { balance }).find('[data-balance]')

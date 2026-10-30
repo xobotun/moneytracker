@@ -335,7 +335,7 @@ function tintStyle(grouping: AccountGrouping) {
             size="small"
             aria-label="Show accounts by currency"
             :aria-pressed="byCurrency"
-            :pt="{ label: { class: 'hidden sm:inline' } }"
+            :pt="{ label: { class: 'hidden md:inline' } }"
             @click="byCurrency = !byCurrency"
           />
           <Button
@@ -471,7 +471,7 @@ function tintStyle(grouping: AccountGrouping) {
                   severity="secondary"
                   text
                   :aria-label="`Edit group ${section.grouping.name}`"
-                  :pt="{ label: { class: 'hidden sm:inline' } }"
+                  :pt="{ label: { class: 'hidden md:inline' } }"
                   @click="openGrouping(section.grouping)"
                 />
                 <Button
@@ -559,7 +559,7 @@ function tintStyle(grouping: AccountGrouping) {
                     severity="secondary"
                     text
                     :aria-label="`Edit ${account.name}`"
-                    :pt="{ label: { class: 'hidden sm:inline' } }"
+                    :pt="{ label: { class: 'hidden md:inline' } }"
                     @click="openAccount(account)"
                   />
                   <template v-else>
@@ -660,7 +660,7 @@ function tintStyle(grouping: AccountGrouping) {
                   severity="secondary"
                   text
                   :aria-label="`Edit ${account.name}`"
-                  :pt="{ label: { class: 'hidden sm:inline' } }"
+                  :pt="{ label: { class: 'hidden md:inline' } }"
                   @click="openAccount(account)"
                 />
               </div>

@@ -26,6 +26,7 @@ describe('AppLayout', () => {
   let pinia: Pinia
   let router: Router
   let wrapper: VueWrapper | null = null
+  const originalWidth = window.innerWidth
 
   beforeEach(async () => {
     pinia = createPinia()
@@ -42,6 +43,7 @@ describe('AppLayout', () => {
   })
 
   afterEach(() => {
+    window.innerWidth = originalWidth
     wrapper?.unmount()
     wrapper = null
     document.body.innerHTML = ''
