@@ -249,7 +249,8 @@ describe('TransactionRow', () => {
         categories: [part('Groceries', 5000)],
       }),
     )
-    expect(transfer.find('[data-amounts]').classes()).toContain('text-gray-500')
+    expect(transfer.find('[data-amounts]').classes()).not.toContain('text-gray-500')
+    expect(transfer.find('[data-amounts]').classes()).not.toContain('text-green-600')
     expect(transfer.find('[data-cell]').text()).toBe(formatMoney(moved))
     expect(transfer.find('.pi-arrow-right-arrow-left').exists()).toBe(true)
     expect(transfer.text()).toContain('Revolut → Cash')

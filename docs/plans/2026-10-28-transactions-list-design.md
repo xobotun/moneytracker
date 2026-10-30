@@ -68,7 +68,7 @@ Reviewing a period (where the money went this month, this trip) belongs to repor
   - Examples (base EUR): a KZT account paying GEL shows `−₸12,500  ₾65.00` over `≈ €23.40  ≈ €23.10`; a EUR account paying GEL shows `−€23.40  ₾65.00` over `≈ €23.10` under the GEL amount only; a KZT account paying KZT shows `−₸12,500` over `≈ €23.40`.
   - An income: the amount into the account first (`+`), then what the payer sent if in another currency.
   - A transfer: the amount out of the first account, then the amount into the second when the currencies differ, each with its ≈ base.
-- **Kinds**: an expense is `−` in normal text; an income `+` in green; a transfer ⇄ in grey, without a sign. With one account selected, a transfer is seen from that account *(my call)*: its side first, `−` when money leaves it, `+` when it arrives (still grey), since that is what moves the balance. Hide amounts blurs the numbers but keeps the colours.
+- **Kinds**: an expense is `−` in normal text; an income `+` in green; a transfer in normal text too, marked by its ⇄ icon and without a sign (grey and faded text is kept for what is not yet committed or only approximate: rows still to come, ≈ conversions; Pavel, 2026-10-30). With one account selected, a transfer is seen from that account *(my call)*: its side first, `−` when money leaves it, `+` when it arrives (still in normal text), since that is what moves the balance. Hide amounts blurs the numbers but keeps the colours.
 - **Running balance**: see §6.
 
 ## 5. A row, compact mode

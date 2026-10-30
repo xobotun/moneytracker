@@ -31,11 +31,11 @@ export function useRowContext(viewAccountId: () => ShortId | null): ComputedRef<
   }))
 }
 
-/** The colour of a row's amounts (design §4): an expense in normal text, an income green, a transfer grey. */
+/** The colour of a row's amounts (design §4): an expense in normal text, an income green, a transfer in normal text too (its ⇄ icon marks it). */
 export const KIND_COLOUR: Record<TransactionKind, string | undefined> = {
   expense: undefined,
   income: 'text-green-600 dark:text-green-400',
-  transfer: 'text-gray-500 dark:text-gray-400',
+  transfer: undefined,
 }
 
 /** Secondary text: the time, line 2, the "+2" of a split, a missing rate. */
