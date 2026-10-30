@@ -167,9 +167,11 @@ export async function exportAllTables(
  * cleanly rather than leaving a partially-populated DB. Foreign keys are
  * checked at COMMIT: a tag's parent can sort after it, into a later file.
  *
- * The bundle replaces whatever the tables hold: it is the whole remote state.
- * The target is a freshly migrated database, which still holds the rows a
- * migration seeds (currency_formats); the bundle has its own copy of each.
+ * The target must be a freshly migrated database: its only rows are the ones a
+ * migration seeds (currency_formats), which no row references. Each table is
+ * cleared before its rows are imported, as the bundle has its own copy of
+ * every seeded row. A database with rows that others reference cannot be
+ * cleared (ON DELETE RESTRICT acts at once, deferred checks or not) and fails.
  */
 export async function importAllTables(db: Database, bundle: Map<string, string[]>): Promise<void> {
   await loadPapa() // before the lock — see exportAllTables

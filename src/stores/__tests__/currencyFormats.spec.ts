@@ -106,4 +106,15 @@ describe('useCurrencyFormatsStore', () => {
     expect(await repo.get('XYZ')).toBeNull()
     expect(store.formats.has('XYZ')).toBe(false)
   })
+
+  it('changes a reset currency from what it shows, not from the values reset', async () => {
+    const store = useCurrencyFormatsStore()
+    await store.load()
+    await store.setFormat('XYZ', { position: 'after', decimals: 4 })
+    await store.resetFormat('XYZ')
+
+    await store.setFormat('XYZ', { symbol: 'X' })
+
+    expect(currencyFormatOf('XYZ')).toEqual({ ...seedRow('*'), currency: 'XYZ', symbol: 'X' })
+  })
 })

@@ -6,7 +6,6 @@ import {
   DEFAULT_FORMAT_CURRENCY,
   SEED_AT_UTC,
 } from '@/db/migrations/005_currency_formats'
-import { usualDecimals } from '@/format/currency'
 import { formatFromDefault } from '@/format/currencyFormats'
 import type { CurrencyFormatPatch, CurrencyFormatSpec } from '@/db/types'
 import { CurrencyFormatsRepository, currencyFormatId } from '../CurrencyFormatsRepository'
@@ -36,8 +35,31 @@ const AFTER_LIST = [
   'RSD',
 ]
 
-// Intl.supportedValuesOf is ES2022, above the lib the app is checked against.
-const intl = Intl as typeof Intl & { supportedValuesOf: (key: 'currency') => string[] }
+/** Currencies people use, which the seed must hold whatever ICU it came from. */
+const COMMON_CURRENCIES = [
+  'EUR',
+  'USD',
+  'GBP',
+  'CHF',
+  'JPY',
+  'CNY',
+  'KZT',
+  'GEL',
+  'RUB',
+  'UAH',
+  'PLN',
+  'CZK',
+  'HUF',
+  'TRY',
+  'MXN',
+  'BRL',
+  'CLP',
+  'KWD',
+  'INR',
+  'ILS',
+  'AUD',
+  'CAD',
+]
 
 function seedRow(currency: string): CurrencyFormatSpec {
   const row = CURRENCY_FORMAT_SEED.find((r) => r.currency === currency)
@@ -92,22 +114,22 @@ describe('CurrencyFormatsRepository', () => {
     await late.close()
   })
 
-  it('seeds a row for every currency Intl knows', async () => {
-    const seeded = new Set(CURRENCY_FORMAT_SEED.map((r) => r.currency))
-    const stored = new Set((await repo.list()).map((r) => r.currency))
-    // A code this ICU knows and the seed lacks is named here; a later migration adds it.
-    expect(intl.supportedValuesOf('currency').filter((c) => !seeded.has(c))).toEqual([])
-    expect(intl.supportedValuesOf('currency').filter((c) => !stored.has(c))).toEqual([])
+  // The seed is frozen data from one ICU build (see migration 005); these
+  // checks never ask the running Intl, whose codes, symbols and decimals
+  // differ between builds.
+  it('seeds every ISO currency once, the ones people use among them', async () => {
+    const codes = CURRENCY_FORMAT_SEED.map((r) => r.currency)
+    expect(new Set(codes).size).toBe(codes.length)
+    expect(codes.filter((c) => c !== DEFAULT_FORMAT_CURRENCY && !/^[A-Z]{3}$/.test(c))).toEqual([])
+    expect(codes.filter((c) => /^[A-Z]{3}$/.test(c)).length).toBeGreaterThanOrEqual(160)
+    expect(codes).toEqual(expect.arrayContaining([...COMMON_CURRENCIES, 'BTC', '*']))
+    expect(new Set((await repo.list()).map((r) => r.currency))).toEqual(new Set(codes))
   })
 
-  it('seeds the decimals the app uses today and the spacing rule', () => {
-    const iso = new Set(intl.supportedValuesOf('currency'))
+  it('seeds the spacing rule and the after-list', () => {
     const codesWhere = (wrong: (row: CurrencyFormatSpec) => boolean) =>
       CURRENCY_FORMAT_SEED.filter(wrong).map((r) => r.currency)
 
-    expect(
-      codesWhere((r) => iso.has(r.currency) && r.decimals !== usualDecimals(r.currency)),
-    ).toEqual([])
     // A check of the seed data: the formatter applies no spacing rule.
     expect(
       codesWhere(
@@ -118,7 +140,7 @@ describe('CurrencyFormatsRepository', () => {
     expect(codesWhere((r) => r.position !== 'after' && r.position !== 'before')).toEqual([])
   })
 
-  it('seeds the symbols the app shows today for the common currencies', async () => {
+  it('seeds the symbols and decimals the app shows today for the common currencies', async () => {
     const pinned: [string, Partial<CurrencyFormatSpec>][] = [
       ['EUR', { symbol: '€', position: 'after', space: false, decimals: 2 }],
       ['USD', { symbol: '$', position: 'before', space: false, decimals: 2 }],
@@ -132,6 +154,8 @@ describe('CurrencyFormatsRepository', () => {
       ['MXN', { symbol: '$', position: 'before' }],
       ['CLP', { decimals: 0 }],
       ['KWD', { decimals: 3 }],
+      ['HUF', { decimals: 0 }],
+      ['COP', { decimals: 0 }],
     ]
     for (const [code, expected] of pinned) {
       expect(await repo.get(code), code).toMatchObject({ currency: code, ...expected })
@@ -203,6 +227,28 @@ describe('CurrencyFormatsRepository', () => {
     expect(back.deleted_at_utc).toBeNull()
     expect(specOf(back)).toEqual(specOf(seedRow('EUR')))
     expect(await repo.get('EUR')).toEqual(back)
+  })
+
+  it('brings a deleted format back from what was shown, not from what was deleted', async () => {
+    const xyz = await repo.save('XYZ', { position: 'after', decimals: 4 })
+    await repo.delete('XYZ')
+
+    const back = await repo.save('XYZ', { symbol: 'X' })
+
+    // While deleted, XYZ showed as the default row made into its own.
+    expect(specOf(back)).toEqual({
+      ...formatFromDefault('XYZ', specOf((await repo.get('*'))!)),
+      symbol: 'X',
+    })
+    expect(back.id).toBe(xyz.id)
+    expect(back.created_at_utc).toEqual(xyz.created_at_utc)
+
+    // A seeded currency comes back from its seed row.
+    await repo.save('EUR', { symbol: 'EUR', decimals: 3 })
+    await repo.delete('EUR')
+    const euro = await repo.save('EUR', { space: true })
+    expect(specOf(euro)).toEqual({ ...specOf(seedRow('EUR')), space: true })
+    expect(euro.created_at_utc.toISOString()).toBe(SEED_AT_UTC)
   })
 
   it('refuses to delete the default row', async () => {

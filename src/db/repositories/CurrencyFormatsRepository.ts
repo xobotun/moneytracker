@@ -17,7 +17,7 @@ import {
 } from '../columnMappers'
 import { nameBasedId, type UUID } from '../uuid'
 import { CURRENCY_FORMAT_SEED, DEFAULT_FORMAT_CURRENCY } from '../migrations/005_currency_formats'
-import { formatFromDefault } from '@/format/currencyFormats'
+import { SEED_DEFAULT_FORMAT, formatFromDefault } from '@/format/currencyFormats'
 
 type CurrencyFormatRow = {
   id: string
@@ -93,9 +93,6 @@ function setFields(patch: CurrencyFormatPatch): CurrencyFormatPatch {
   return Object.fromEntries(Object.entries(patch).filter(([, value]) => value !== undefined))
 }
 
-/** The seed's '*' row: a new row's base should the database lack a live one (the lookup does the same). */
-const SEED_DEFAULT = CURRENCY_FORMAT_SEED.find((r) => r.currency === DEFAULT_FORMAT_CURRENCY)!
-
 /**
  * How each currency is written: one synced row per currency, seeded by
  * migration 005; the '*' row is the default for a currency without a row.
@@ -119,10 +116,12 @@ export class CurrencyFormatsRepository {
   }
 
   /**
-   * Upsert by id: an existing row (also a soft-deleted one, which comes back)
-   * gets the patch; a new row starts from `formatFromDefault(code, <the live
-   * '*' row>)`. Bumps updated_at_utc. Throws, writing nothing, when the result
-   * is not a valid format.
+   * Upsert by id: a live row gets the patch. A currency without one starts
+   * from what it showed meanwhile, then gets the patch: its seed row if the
+   * seed has it, else `formatFromDefault(code, <the live '*' row>)`. A
+   * soft-deleted row comes back that way, keeping its id and creation time,
+   * never with the values it was deleted with. Bumps updated_at_utc. Throws,
+   * writing nothing, when the result is not a valid format.
    */
   async save(currency: string, patch: CurrencyFormatPatch): Promise<CurrencyFormat> {
     const code = currency.trim()
@@ -131,11 +130,13 @@ export class CurrencyFormatsRepository {
     return this.db.transaction(async (tx) => {
       const existing = await this.find(tx, code, { live: false })
       const { symbol, position, space, decimals, units } =
-        existing ??
-        formatFromDefault(
-          code,
-          (await this.find(tx, DEFAULT_FORMAT_CURRENCY, { live: true })) ?? SEED_DEFAULT,
-        )
+        existing !== null && existing.deleted_at_utc === null
+          ? existing
+          : (CURRENCY_FORMAT_SEED.find((r) => r.currency === code) ??
+            formatFromDefault(
+              code,
+              (await this.find(tx, DEFAULT_FORMAT_CURRENCY, { live: true })) ?? SEED_DEFAULT_FORMAT,
+            ))
       const format: CurrencyFormatSpec = {
         symbol,
         position,

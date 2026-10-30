@@ -8,8 +8,13 @@ import { CURRENCY_FORMAT_SEED, DEFAULT_FORMAT_CURRENCY } from '@/db/migrations/0
 // formats store loads (and every test) sees what a fresh database holds; the
 // store's load replaces it with the database's rows.
 
-/** The seed's default row: the lookup's single fallback when the rows lack one. */
-const SEED_DEFAULT = CURRENCY_FORMAT_SEED.find((r) => r.currency === DEFAULT_FORMAT_CURRENCY)!
+/**
+ * The seed's '*' row: the single fallback when the rows lack a live one (the
+ * lookup below, and the repository when it starts a currency's row).
+ */
+export const SEED_DEFAULT_FORMAT = CURRENCY_FORMAT_SEED.find(
+  (r) => r.currency === DEFAULT_FORMAT_CURRENCY,
+)!
 
 /** The rows by currency, each cut down to the format itself (a database row also carries its id and timestamps). */
 function byCurrency(rows: Iterable<CurrencyFormatSpec>): ReadonlyMap<string, CurrencyFormatSpec> {
@@ -31,7 +36,7 @@ export function setCurrencyFormats(rows: Iterable<CurrencyFormatSpec>): void {
 /**
  * The default row made into `code`'s: its look, with `code` as the currency and
  * as the symbol. The one place this substitution is written: the lookup below
- * and the repository's new-row path both call it.
+ * and the repository (for a currency without a live row) both call it.
  */
 export function formatFromDefault(
   code: string,
@@ -45,6 +50,7 @@ export function formatFromDefault(
 export function currencyFormatOf(code: string): CurrencyFormatSpec {
   const rows = formats.value
   return (
-    rows.get(code) ?? formatFromDefault(code, rows.get(DEFAULT_FORMAT_CURRENCY) ?? SEED_DEFAULT)
+    rows.get(code) ??
+    formatFromDefault(code, rows.get(DEFAULT_FORMAT_CURRENCY) ?? SEED_DEFAULT_FORMAT)
   )
 }

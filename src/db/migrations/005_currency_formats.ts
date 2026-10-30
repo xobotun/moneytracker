@@ -20,10 +20,15 @@ export const DEFAULT_FORMAT_CURRENCY = '*'
  * later goes in a new migration, which must also add its rows to the cache's
  * initial seed (src/format/currencyFormats.ts).
  *
- * Every ISO code Intl.supportedValuesOf('currency') listed (Node 26.12, ICU
- * 78.3), as the app showed it then at en-US: the narrow symbol, or the code
- * where there is none; the usual decimals; the symbol after the digits for the
- * currencies whose custom that is, before for every other one; a no-break space
+ * Source: generated once on Node 26.12 with ICU 78.3. Other ICU builds list
+ * other codes and give other symbols and decimals (ICU 75.1 differs for COP,
+ * HUF, IDR, PKR, RSD), so the rows are data and the tests pin them; nothing
+ * compares them with the running Intl.
+ *
+ * Every ISO code Intl.supportedValuesOf('currency') listed there, as the app
+ * showed it then at en-US: the narrow symbol, or the code where there is none;
+ * the usual decimals; the symbol after the digits for the currencies whose
+ * custom that is, before for every other one; a no-break space
  * when the symbol holds a letter (zł, CHF, R$, a code), none otherwise (€, $, ₸).
  * Then BTC, and the '*' default, now only for custom tags such as USDT.
  */
