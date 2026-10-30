@@ -335,12 +335,12 @@ describe('tagTreeOptions', () => {
       tag('rewe', { name: 'Rewe', kind: 'merchant' }),
     ]
     const options = tagTreeOptions(tags, 'category')
-    expect(options.map((o) => [o.id, o.depth, o.name, o.label])).toEqual([
-      ['drinks', 0, 'Drinks', 'Drinks'],
-      ['food', 0, 'Food', 'Food'],
-      ['bakery', 1, 'Bakery (archived)', 'Food › Bakery (archived)'],
-      ['bread', 2, 'Bread', 'Food › Bakery › Bread'],
-      ['groceries', 1, 'Groceries', 'Food › Groceries'],
+    expect(options.map((o) => [o.id, o.depth, o.name, o.parents, o.label])).toEqual([
+      ['drinks', 0, 'Drinks', '', 'Drinks'],
+      ['food', 0, 'Food', '', 'Food'],
+      ['bakery', 1, 'Bakery (archived)', 'Food', 'Food › Bakery (archived)'],
+      ['bread', 2, 'Bread', 'Food › Bakery', 'Food › Bakery › Bread'],
+      ['groceries', 1, 'Groceries', 'Food', 'Food › Groceries'],
     ])
     // The look the tag shows (inherited from Food here).
     expect(options[4]).toMatchObject({ icon: primeIcon('gift'), colour: '#ef4444' })

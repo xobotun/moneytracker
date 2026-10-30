@@ -182,7 +182,7 @@ describe('TransactionsRepository.listPage', () => {
     const late = await add('2026-10-29T10:00:00.000+00:00', 'UTC', { merchant_id: shop })
     const start = (await page({}, 'effective')).slice(-1)[0]!.cursor
 
-    const shops: TransactionListFilter = { tags: [{ kind: 'merchant', ids: [shop] }] }
+    const shops: TransactionListFilter = { tags: { merchant: [shop] } }
     // The merchant, up to the 28th: the shop row on the 29th is above that day.
     expect(ids(await up({ ...shops, fromDay: '2026-10-28' }, 'effective', 50, start))).toEqual([
       hit.id,
@@ -348,36 +348,32 @@ describe('TransactionsRepository.listPage', () => {
     })
     await add('2026-10-28T12:00:00.000+00:00') // Misc only, no trip
 
-    const categories = { kind: 'category', ids: [food, cafe, travel] } as const
-    const onTrip = { kind: 'journey', ids: [trip] } as const
+    const categories = [food, cafe, travel]
+    const onTrip = [trip]
     // (Food or Travel): every row in one of them.
-    expect(ids(await page({ tags: [categories] }))).toEqual([
+    expect(ids(await page({ tags: { category: categories } }))).toEqual([
       foodAtHome.id,
       travelOnTrip.id,
       splitOnTrip.id,
     ])
     // (Food or Travel) and the trip.
-    expect(ids(await page({ tags: [categories, onTrip] }))).toEqual([
+    expect(ids(await page({ tags: { category: categories, journey: onTrip } }))).toEqual([
       travelOnTrip.id,
       splitOnTrip.id,
     ])
     // Food alone (with Cafe) and the trip: the split, through its one Cafe part.
-    expect(ids(await page({ tags: [{ kind: 'category', ids: [food, cafe] }, onTrip] }))).toEqual([
+    expect(ids(await page({ tags: { category: [food, cafe], journey: onTrip } }))).toEqual([
       splitOnTrip.id,
     ])
     // Merchant, location and plain tag, all three at once.
     expect(
       ids(
         await page({
-          tags: [
-            { kind: 'merchant', ids: [shop] },
-            { kind: 'location', ids: [home] },
-            { kind: 'tag', ids: [gift] },
-          ],
+          tags: { merchant: [shop], location: [home], tag: [gift] },
         }),
       ),
     ).toEqual([foodAtHome.id])
-    expect(await page({ tags: [{ kind: 'merchant', ids: [shop] }, onTrip] })).toEqual([])
+    expect(await page({ tags: { merchant: [shop], journey: onTrip } })).toEqual([])
   })
 
   it('ANDs the tag kinds with the accounts and the search', async () => {
@@ -395,7 +391,7 @@ describe('TransactionsRepository.listPage', () => {
     await add('2026-10-28T11:00:00.000+00:00', 'UTC', { description__user: 'milk' })
     const filter: TransactionListFilter = {
       accountIds: [usd],
-      tags: [{ kind: 'category', ids: [food] }],
+      tags: { category: [food] },
       search: { ids: [milk.id], tags: [] },
     }
     expect(ids(await page(filter))).toEqual([milk.id])
@@ -410,10 +406,7 @@ describe('TransactionsRepository.listPage', () => {
     const [first] = await page({}, 'effective', 1)
     const filter: TransactionListFilter = {
       accountIds: [usd, eur],
-      tags: [
-        { kind: 'category', ids: [food] },
-        { kind: 'tag', ids: [gift] },
-      ],
+      tags: { category: [food], tag: [gift] },
     }
     /** The SQL a page down from the first row runs, and its plan. */
     const run = async (f: TransactionListFilter, order: TransactionListOrder) => {
@@ -436,10 +429,7 @@ describe('TransactionsRepository.listPage', () => {
       expect(plan.some((p) => p.includes('TEMP B-TREE'))).toBe(false)
       // A merchant, location or journey may seek its own column's index instead, as it did
       // before several could be picked: the rows of a few tags, sorted.
-      const { sql: withTrip } = await run(
-        { ...filter, tags: [{ kind: 'journey', ids: [trip] }] },
-        order,
-      )
+      const { sql: withTrip } = await run({ ...filter, tags: { journey: [trip] } }, order)
       expect(withTrip).not.toContain(trip)
     }
   })
@@ -459,36 +449,36 @@ describe('TransactionsRepository.listPage', () => {
     await add('2026-10-28T11:00:00.000+00:00', 'UTC', {
       categories: [{ category_id: category, amount__from: amount, amount__to: amount }],
     })
-    expect(ids(await page({ tags: [{ kind: 'category', ids: [food, sub] }] }))).toEqual([split.id])
-    expect(ids(await page({ tags: [{ kind: 'category', ids: [food] }] }))).toEqual([])
+    expect(ids(await page({ tags: { category: [food, sub] } }))).toEqual([split.id])
+    expect(ids(await page({ tags: { category: [food] } }))).toEqual([])
   })
 
   it('filters by a merchant', async () => {
     const shop = await tag('merchant', 'Shop')
     const hit = await add('2026-10-28T10:00:00.000+00:00', 'UTC', { merchant_id: shop })
     await add('2026-10-28T11:00:00.000+00:00')
-    expect(ids(await page({ tags: [{ kind: 'merchant', ids: [shop] }] }))).toEqual([hit.id])
+    expect(ids(await page({ tags: { merchant: [shop] } }))).toEqual([hit.id])
   })
 
   it('filters by a location', async () => {
     const home = await tag('location', 'Home')
     const hit = await add('2026-10-28T10:00:00.000+00:00', 'UTC', { location_id: home })
     await add('2026-10-28T11:00:00.000+00:00')
-    expect(ids(await page({ tags: [{ kind: 'location', ids: [home] }] }))).toEqual([hit.id])
+    expect(ids(await page({ tags: { location: [home] } }))).toEqual([hit.id])
   })
 
   it('filters by a journey', async () => {
     const trip = await tag('journey', 'Trip')
     const hit = await add('2026-10-28T10:00:00.000+00:00', 'UTC', { journey_id: trip })
     await add('2026-10-28T11:00:00.000+00:00')
-    expect(ids(await page({ tags: [{ kind: 'journey', ids: [trip] }] }))).toEqual([hit.id])
+    expect(ids(await page({ tags: { journey: [trip] } }))).toEqual([hit.id])
   })
 
   it('filters by a plain tag', async () => {
     const gift = await tag('tag', 'gift')
     const hit = await add('2026-10-28T10:00:00.000+00:00', 'UTC', { tags: [gift] })
     await add('2026-10-28T11:00:00.000+00:00')
-    expect(ids(await page({ tags: [{ kind: 'tag', ids: [gift] }] }))).toEqual([hit.id])
+    expect(ids(await page({ tags: { tag: [gift] } }))).toEqual([hit.id])
   })
 
   it('ORs the search ids and tag matches', async () => {

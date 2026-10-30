@@ -287,13 +287,26 @@ function pickTags(kind: TagKind, ids: ShortId[]) {
 
 // --- Chips: one per account and tag picked ---
 
+/**
+ * A chip, in parts: on a phone only `name` shows (the row stays short beside
+ * an account's balance, as the row chips lead with the leaf); from `md` up the
+ * kind and the path above the tag too. Its button is always named whole.
+ */
 interface Chip {
   key: string
-  /** "Account: Revolut EUR", "Category: Food › Groceries" */
-  label: string
+  /** "Account", "Category" */
+  kind: string
+  /** The path above the tag ("Food" for Food › Groceries); '' for an account or a top-level tag. */
+  parents: string
+  /** "Revolut EUR", "Groceries", with " (archived)" when it is */
+  name: string
   /** The filters without it. */
   without: Partial<ListFilterState>
 }
+
+/** "Category: Food › Groceries": what a chip says from `md` up, and its button's name after "Remove filter". */
+const chipLabel = (chip: Chip) =>
+  `${chip.kind}: ${chip.parents === '' ? '' : `${chip.parents} › `}${chip.name}`
 
 const chips = computed<Chip[]>(() => {
   const s = props.state
@@ -301,17 +314,21 @@ const chips = computed<Chip[]>(() => {
     const account = accounts.byId.get(id)
     return {
       key: `account:${id}`,
-      label: `Account: ${account ? accountLabel(account) : id}`,
+      kind: 'Account',
+      parents: '',
+      name: account ? accountLabel(account) : id,
       without: { accountIds: s.accountIds.filter((other) => other !== id) },
     }
   })
   for (const kind of FILTER_KINDS) {
     const options = tagOptions.value[kind]
     for (const id of s.tagIds[kind]) {
-      const label = options.find((o) => o.id === id)?.label ?? id
+      const option = options.find((o) => o.id === id)
       result.push({
         key: `${kind}:${id}`,
-        label: `${KIND_TITLES[kind]}: ${label}`,
+        kind: KIND_TITLES[kind],
+        parents: option?.parents ?? '',
+        name: option?.name ?? id,
         without: {
           tagIds: { ...s.tagIds, [kind]: s.tagIds[kind].filter((other) => other !== id) },
         },
@@ -476,15 +493,23 @@ function pickDensity(style: TransactionRowStyle | null) {
         >
           <li v-for="chip in chips" :key="chip.key" class="shrink-0">
             <Button
-              :label="chip.label"
-              icon="pi pi-times"
-              icon-pos="right"
               severity="secondary"
               size="small"
               rounded
-              :aria-label="`Remove filter ${chip.label}`"
+              :aria-label="`Remove filter ${chipLabel(chip)}`"
               @click="removeChip($event, chip)"
-            />
+            >
+              <!-- In the button's own slot: a PrimeVue label cannot hide a part of itself.
+                   A phone shows the name alone; the kind and the path join it from md up. -->
+              <span class="p-button-label">
+                <span class="hidden md:inline" data-chip-kind>{{ `${chip.kind}: ` }}</span>
+                <span v-if="chip.parents !== ''" class="hidden md:inline" data-chip-parents>{{
+                  `${chip.parents} › `
+                }}</span>
+                <span data-chip-name>{{ chip.name }}</span>
+              </span>
+              <span class="p-button-icon pi pi-times" aria-hidden="true" />
+            </Button>
           </li>
         </ul>
       </div>

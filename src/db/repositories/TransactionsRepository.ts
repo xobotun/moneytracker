@@ -150,13 +150,14 @@ export interface TagMatch {
 
 /**
  * What the Transactions list selects; every part given is AND'ed with the
- * others. An empty `accountIds`, or a match with no id, matches nothing.
+ * others. An empty `accountIds`, or a kind given with no id, matches nothing.
  */
 export interface TransactionListFilter {
   accountIds?: readonly ShortId[] // a leg (either side) on any of them; a transfer between two counts once
-  // One match per tag kind, AND'ed: (category A or B) and (journey J). A match
-  // holds every selected tag of its kind with its sub-tags: any of them (OR).
-  tags?: readonly TagMatch[]
+  // Per kind, the tags a row must carry one of (OR: every selected tag of the
+  // kind with its sub-tags); the kinds given are AND'ed: (category A or B) and
+  // (journey J). One entry per kind, so a kind is always one OR-group.
+  tags?: Partial<Record<TagKind, readonly ShortId[]>>
   search?: { ids: readonly UUID[]; tags: readonly TagMatch[] } // OR over all of them
   fromDay?: string // only rows whose day <= fromDay ('YYYY-MM-DD')
   afterDay?: string // only rows whose day > afterDay
@@ -351,7 +352,9 @@ export class TransactionsRepository {
       )
       params.push(accounts, accounts)
     }
-    for (const match of filter.tags ?? []) where.push(tagMatchSql(match, params))
+    for (const [kind, ids] of Object.entries(filter.tags ?? {}) as [TagKind, ShortId[]][]) {
+      where.push(tagMatchSql({ kind, ids }, params))
+    }
     if (filter.search) {
       const any = ['id IN (SELECT value FROM json_each(?))']
       params.push(JSON.stringify(filter.search.ids))

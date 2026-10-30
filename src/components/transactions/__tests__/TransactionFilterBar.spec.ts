@@ -546,6 +546,33 @@ describe('TransactionFilterBar', () => {
       expect(lastChange(w).accountIds).toEqual([id('Kaspi')])
     })
 
+    it('names a chip by its kind and path from md up, and by its own name alone on a phone', () => {
+      mountBar({
+        accountIds: [id('Kaspi')],
+        tagIds: { ...EMPTY_FILTER.tagIds, category: [id('bakery')] },
+      })
+      const part = (chip: Element, name: string) => chip.querySelector(`[data-chip-${name}]`)
+      const pcOnly = (el: Element | null) =>
+        el !== null && el.classList.contains('hidden') && el.classList.contains('md:inline')
+      // The accessible name keeps the kind and the whole path.
+      const tagChip = document.querySelector(
+        '[aria-label="Remove filter Category: Food › Groceries › Bakery (archived)"]',
+      )!
+      expect(part(tagChip, 'kind')!.textContent).toBe('Category: ')
+      expect(pcOnly(part(tagChip, 'kind'))).toBe(true)
+      expect(part(tagChip, 'parents')!.textContent).toBe('Food › Groceries › ')
+      expect(pcOnly(part(tagChip, 'parents'))).toBe(true)
+      // On a phone: the tag's own name and the remove icon.
+      expect(part(tagChip, 'name')!.textContent).toBe('Bakery (archived)')
+      expect(part(tagChip, 'name')!.classList.contains('hidden')).toBe(false)
+      expect(tagChip.querySelector('.pi-times')).not.toBeNull()
+
+      const accountChip = document.querySelector('[aria-label="Remove filter Account: Kaspi"]')!
+      expect(pcOnly(part(accountChip, 'kind'))).toBe(true)
+      expect(part(accountChip, 'parents')).toBeNull()
+      expect(part(accountChip, 'name')!.textContent).toBe('Kaspi')
+    })
+
     it('shows the account balance beside the chips only with exactly one account', async () => {
       const w = mountBar({ accountIds: [id('Kaspi'), id('Revolut')] })
       expect(document.querySelector('[data-account-balance]')).toBeNull()

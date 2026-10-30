@@ -151,17 +151,16 @@ describe('toListFilter', () => {
   const trip = tag('trip', { kind: 'journey' })
   const tags = [food, lunch, gone, fun, trip]
 
-  it('makes one match per kind with every selected tag and its sub-tags, and takes the accounts', () => {
+  it('gives each kind with a pick its ids, every selected tag with its sub-tags, and takes the accounts', () => {
     const f = toListFilter(
       state(['a', 'b'], { category: ['food', 'fun'], journey: ['trip'] }),
       tags,
       [],
     )
     expect(f.accountIds).toEqual(['a', 'b'])
-    expect(f.tags?.map((m) => [m.kind, [...m.ids].sort()])).toEqual([
-      ['category', ['food', 'fun', 'lunch']],
-      ['journey', ['trip']],
-    ])
+    expect(Object.keys(f.tags ?? {})).toEqual(['category', 'journey'])
+    expect([...(f.tags?.category ?? [])].sort()).toEqual(['food', 'fun', 'lunch'])
+    expect(f.tags?.journey).toEqual(['trip'])
     expect(f.search).toBeUndefined()
   })
 

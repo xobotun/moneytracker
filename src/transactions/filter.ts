@@ -1,5 +1,5 @@
 import type { LocationQuery } from 'vue-router'
-import type { TagMatch, TransactionListFilter } from '@/db/repositories/TransactionsRepository'
+import type { TransactionListFilter } from '@/db/repositories/TransactionsRepository'
 import { asShortId, type ShortId } from '@/db/shortId'
 import type { Tag, TagKind } from '@/db/types'
 import type { UUID } from '@/db/uuid'
@@ -151,8 +151,8 @@ function withSubtrees(ids: readonly ShortId[], tags: readonly Tag[]): ShortId[] 
 }
 
 /**
- * The repository filter for `state`: the accounts picked, and one match per
- * kind with a pick, holding every tag picked in it with its sub-tags. The
+ * The repository filter for `state`: the accounts picked, and for each kind
+ * with a pick the ids of every tag picked in it with its sub-tags. The
  * search finds descriptions containing the query and live tags whose own
  * names match it (not their sub-tags), and is left out for a blank query.
  * `fromDay` / `afterDay` are the list's own.
@@ -164,12 +164,12 @@ export function toListFilter(
 ): TransactionListFilter {
   const filter: TransactionListFilter = {}
   if (state.accountIds.length > 0) filter.accountIds = state.accountIds
-  const matches: TagMatch[] = []
+  const picked: Partial<Record<TagKind, ShortId[]>> = {}
   for (const kind of FILTER_KINDS) {
     const ids = withSubtrees(state.tagIds[kind], tags)
-    if (ids.length > 0) matches.push({ kind, ids })
+    if (ids.length > 0) picked[kind] = ids
   }
-  if (matches.length > 0) filter.tags = matches
+  if (Object.keys(picked).length > 0) filter.tags = picked
   const query = state.q.trim()
   if (query !== '') {
     const folded = foldCase(query)

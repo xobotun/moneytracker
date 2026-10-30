@@ -210,6 +210,8 @@ export function tagOptions(
 export interface TagTreeOption extends TagOption {
   /** Its own name, as the indented list shows it ("Groceries"); `label` is its path ("Food › Groceries"). */
   name: string
+  /** The path above it ("Food"); '' at the top level. */
+  parents: string
   /** How deep it sits: 0 at the top level. */
   depth: number
 }
@@ -223,10 +225,12 @@ export function tagTreeOptions(tags: readonly Tag[], kind: TagKind): TagTreeOpti
   const byId = new Map(tags.map((t) => [t.id, t]))
   return flattenTree(buildTree(tags, kind), () => true).map(({ tag, depth }) => {
     const mark = tag.archived_at_utc === null ? '' : ' (archived)'
+    const path = tagPath(tag, byId)
     return {
       id: tag.id,
-      label: pathLabel(tagPath(tag, byId)) + mark,
+      label: pathLabel(path) + mark,
       name: tag.name + mark,
+      parents: pathLabel(path.slice(0, -1)),
       depth,
       ...effectiveLook(tag, byId),
     }
