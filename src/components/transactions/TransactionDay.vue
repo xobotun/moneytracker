@@ -6,6 +6,7 @@ import type { MoneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
 import type { Transaction } from '@/db/types'
 import type { TransactionListOrder } from '@/db/repositories/TransactionsRepository'
+import { flipRelation } from '@/format/bound'
 import { dayName, formatDayHeader } from '@/format/date'
 import type { RateTable } from '@/money/rates'
 import type { BalanceView, Converted, Relation } from '@/money/totals'
@@ -64,9 +65,9 @@ const CONVERTED_TITLE = 'at the rates of the days the transactions happened'
 
 interface Total {
   key: 'spent' | 'earned'
-  sign: '−' | '+'
-  /** The exact amount, or the converted one with its relation; null when nothing can be said. */
+  /** The signed amount: negative for spent. Exact, or converted with its relation; null when nothing can be said. */
   amount: MoneyAmount | Converted | null
+  /** Relates the signed amount's true value to the shown one (dayTotals relates magnitudes). */
   relation: Relation | undefined
   converted: boolean
   /** "no BTC → EUR rate" */
@@ -76,11 +77,12 @@ interface Total {
 
 function total(key: Total['key'], view: BalanceView, base: string): Total {
   const exact = view.native !== null && view.base === null
+  const shown = exact ? view.native : view.base
+  const spent = key === 'spent'
   return {
     key,
-    sign: key === 'spent' ? '−' : '+',
-    amount: exact ? view.native : view.base,
-    relation: exact ? undefined : view.relation,
+    amount: shown && spent ? { ...shown, value: -shown.value } : shown,
+    relation: exact ? undefined : spent ? flipRelation(view.relation) : view.relation,
     converted: !exact && view.base !== null,
     missing:
       view.missingRates.length > 0 ? `no ${view.missingRates.join(', ')} → ${base} rate` : null,
@@ -170,7 +172,11 @@ const flow = computed(() => {
                   :class="t.converted ? DERIVED_CLASS : undefined"
                   :title="t.converted ? CONVERTED_TITLE : undefined"
                   data-total
-                  >{{ t.sign }}<MoneyText :amount="t.amount" :prefix="t.relation"
+                  ><MoneyText
+                    :amount="t.amount"
+                    :prefix="t.relation"
+                    :plus="t.key === 'earned'"
+                    keep-sign
                 /></span>
                 <span v-if="t.missing" class="text-xs" :class="MUTED" data-missing>{{
                   t.missing

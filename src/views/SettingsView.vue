@@ -32,6 +32,9 @@ const {
   onDarkModeChange,
   hideAmountsError,
   onHideAmountsChange,
+  boundStyleError,
+  boundStyleOptions,
+  selectedBoundStyle,
   navPositionOptions,
   selectedNavPosition,
   collapseModeOptions,
@@ -256,6 +259,24 @@ async function onValidateS3(): Promise<void> {
           </small>
           <Message v-if="hideAmountsError" severity="error" :closable="false" class="text-sm">
             {{ hideAmountsError }}
+          </Message>
+        </div>
+        <div class="flex flex-col gap-1">
+          <div class="flex flex-col gap-1 md:flex-row md:items-center md:justify-between">
+            <label for="bound-style">Partly-known totals</label>
+            <Select
+              id="bound-style"
+              v-model="selectedBoundStyle"
+              :options="boundStyleOptions"
+              optionLabel="name"
+              aria-describedby="bound-style-hint"
+            />
+          </div>
+          <small id="bound-style-hint" class="text-gray-500 md:text-right dark:text-gray-400">
+            Where ≥ or ≤ goes when some amounts of a total have no exchange rate; ≈ follows it.
+          </small>
+          <Message v-if="boundStyleError" severity="error" :closable="false" class="text-sm">
+            {{ boundStyleError }}
           </Message>
         </div>
       </div>

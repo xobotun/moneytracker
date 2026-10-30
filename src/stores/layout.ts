@@ -1,11 +1,13 @@
 import { type Ref, ref, computed } from 'vue'
 import { defineStore } from 'pinia'
 import { getSettingsRepository } from '@/db/init'
+import type { BoundStyle } from '@/format/bound'
 import { setDateTimeDisplay, type DateFormat, type TimeFormat } from '@/format/date'
 import type { SettingsKey } from '@/db/SettingsKey'
 import {
   LayoutKeys,
   isBoolean,
+  isBoundStyle,
   isCollapseMode,
   isDateFormat,
   isLocationsView,
@@ -97,6 +99,8 @@ export const useLayoutStore = defineStore('layout', () => {
   /** Time and date display (src/format/date.ts follows them); 'system' = the device's locale. */
   const timeFormat = ref<TimeFormat>('system')
   const dateFormat = ref<DateFormat>('system')
+  /** Where a partly-known total's comparison sign goes (MoneyText). */
+  const boundStyle = ref<BoundStyle>('at-least')
   const isTemporarilyToggled = ref(false)
 
   const navItems = ref([
@@ -121,6 +125,7 @@ export const useLayoutStore = defineStore('layout', () => {
       hydrateRef(LayoutKeys.transactionsLaterOpen, transactionsLaterOpen, isBoolean),
       hydrateRef(LayoutKeys.timeFormat, timeFormat, isTimeFormat),
       hydrateRef(LayoutKeys.dateFormat, dateFormat, isDateFormat),
+      hydrateRef(LayoutKeys.boundStyle, boundStyle, isBoundStyle),
     ])
     mirrorDateTimeDisplay()
   }
@@ -135,6 +140,10 @@ export const useLayoutStore = defineStore('layout', () => {
 
   async function setDateFormat(value: DateFormat): Promise<void> {
     await persistOptimistic(LayoutKeys.dateFormat, dateFormat, value, () => mirrorDateTimeDisplay())
+  }
+
+  async function setBoundStyle(value: BoundStyle): Promise<void> {
+    await persistOptimistic(LayoutKeys.boundStyle, boundStyle, value)
   }
 
   async function setNavPosition(value: NavPosition): Promise<void> {
@@ -201,6 +210,7 @@ export const useLayoutStore = defineStore('layout', () => {
     transactionsLaterOpen,
     timeFormat,
     dateFormat,
+    boundStyle,
     isTemporarilyToggled,
     navItems,
     hydrate,
@@ -215,6 +225,7 @@ export const useLayoutStore = defineStore('layout', () => {
     setTransactionsLaterOpen,
     setTimeFormat,
     setDateFormat,
+    setBoundStyle,
     effectivePosition,
     pageInBar,
     isVertical,

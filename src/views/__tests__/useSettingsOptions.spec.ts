@@ -34,6 +34,31 @@ describe('useSettingsOptions', () => {
 
   afterEach(() => setDateTimeDisplay({ time: 'system', date: 'system' }))
 
+  it('offers the three bound styles with a €10 example each', async () => {
+    const options = useSettingsOptions()
+    expect(options.boundStyleOptions.value.map((o) => o.name.split(' \u2014 ')[0])).toEqual([
+      '≥ −€10.00',
+      '≤ −€10.00',
+      '−≥€10.00',
+    ])
+    expect(options.boundStyleOptions.value.map((o) => o.value)).toEqual([
+      'at-least',
+      'value',
+      'after-sign',
+    ])
+    expect(options.selectedBoundStyle.value.value).toBe('at-least')
+    options.selectedBoundStyle.value = options.boundStyleOptions.value[2]!
+    await settle()
+    expect(options.layoutStore.boundStyle).toBe('after-sign')
+    expect(options.boundStyleError.value).toBeNull()
+
+    writeMode.value = 'fail'
+    options.selectedBoundStyle.value = options.boundStyleOptions.value[1]!
+    await settle()
+    expect(options.layoutStore.boundStyle).toBe('after-sign')
+    expect(options.boundStyleError.value).toContain('disk full')
+  })
+
   it('offers the time and date formats with an example each', async () => {
     const options = useSettingsOptions()
     const today = todayLocal()

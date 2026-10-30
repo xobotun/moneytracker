@@ -1551,6 +1551,12 @@ describe('TransactionsView', () => {
       )
       expect(cells.some((c) => c?.startsWith('−'))).toBe(true)
       expect(cells.some((c) => c?.startsWith('+'))).toBe(true)
+      // The day header keeps its sign before the •••; a bound would keep its comparison sign too
+      // (TransactionDay's spec), the one account's flow here is exact.
+      expect(
+        document.querySelector('[data-flow-out]')?.textContent?.replace(/\s+/g, ' ').trim(),
+        `${mode}: day flow`,
+      ).toMatch(/−•••$/)
       const text = pageText()
       // Full rows say "paid" and "= "; a compact row has one amount and spells its balance out.
       const words = mode === 'full' ? ['paid', '= '] : ['balance']

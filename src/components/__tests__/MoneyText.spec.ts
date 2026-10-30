@@ -7,6 +7,7 @@ import { moneyAmount } from '@/db/MoneyAmount'
 import { formatApprox, formatMoney } from '@/format/currency'
 import { useLayoutStore } from '@/stores/layout'
 import type { BalanceView } from '@/money/totals'
+import { BOUND_STYLES } from '@/format/bound'
 import MoneyText from '../MoneyText.vue'
 import BalanceDisplay from '../accounts/BalanceDisplay.vue'
 
@@ -44,6 +45,37 @@ describe('MoneyText', () => {
     )
   })
 
+  it('places the comparison sign by the chosen style', () => {
+    const amount = moneyAmount(-1000, 2, 'EUR')
+    const texts = (prefix: string) =>
+      BOUND_STYLES.map((style) => {
+        useLayoutStore(pinia).boundStyle = style
+        const w = mountWith(MoneyText, { amount, prefix })
+        const text = w.text()
+        w.unmount()
+        return text
+      })
+    expect(texts('≤')).toEqual(['≥ −€10.00', '≤ −€10.00', '−≥€10.00'])
+    const approx = { value: -23.4, currency: 'EUR' }
+    const approxTexts = BOUND_STYLES.map((style) => {
+      useLayoutStore(pinia).boundStyle = style
+      const w = mountWith(MoneyText, { amount: approx, prefix: '≈' })
+      const text = w.text()
+      w.unmount()
+      return text
+    })
+    expect(approxTexts).toEqual(['≈ −€23.40', '≈ −€23.40', '−≈€23.40'])
+    useLayoutStore(pinia).boundStyle = 'at-least'
+    expect(mountWith(MoneyText, { amount: moneyAmount(1000, 2, 'EUR'), plus: true }).text()).toBe(
+      '+€10.00',
+    )
+  })
+
+  it('renders an amount without prefix, plus or keepSign exactly as formatted', () => {
+    const amount = moneyAmount(-1000, 2, 'EUR')
+    expect(mountWith(MoneyText, { amount }).text()).toBe(formatMoney(amount))
+  })
+
   it('is red when negative only if asked to', () => {
     const negative = moneyAmount(-500, 2, 'EUR')
     expect(mountWith(MoneyText, { amount: negative }).classes()).not.toContain('text-red-600')
@@ -69,6 +101,23 @@ describe('MoneyText', () => {
       expect(w.text()).toBe('≈ •••')
       expect(w.find(HIDDEN).exists()).toBe(true)
       expect(w.find(HIDDEN).attributes('type')).toBe('button') // never submits a form around it
+    })
+
+    it('keeps the sign hidden or shown under Hide amounts as asked', () => {
+      const amount = moneyAmount(-1000, 2, 'EUR')
+      const text = (props: object) => {
+        const w = mountWith(MoneyText, { amount, prefix: '≤', ...props })
+        const t = w.text()
+        expect(w.find(HIDDEN).exists()).toBe(true)
+        expect(w.html()).not.toContain('€')
+        w.unmount()
+        return t
+      }
+      expect(text({ keepSign: true })).toBe('≥ −•••')
+      expect(text({})).toBe('≥ •••')
+      useLayoutStore(pinia).boundStyle = 'after-sign'
+      expect(text({ keepSign: true })).toBe('−≥•••')
+      expect(text({})).not.toContain('−')
     })
 
     it('shows the amount once the placeholder is pressed', async () => {

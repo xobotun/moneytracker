@@ -130,7 +130,7 @@ describe('TransactionDay', () => {
     w = day([euros('a', 4120), lone(100000)])
     const bound = w.find('[data-spent]')
     expect(bound.find('[data-total]').text()).toBe(
-      `−≥ ${formatApprox({ value: 41.2, currency: 'EUR' })}`,
+      `≥ −${formatApprox({ value: 41.2, currency: 'EUR' })}`,
     )
     expect(bound.find('[data-total]').classes()).toContain(DERIVED_CLASS)
     expect(bound.find('[data-missing]').text()).toBe('no BTC → EUR rate')
@@ -146,9 +146,45 @@ describe('TransactionDay', () => {
     // One other currency, converted: ≈ the base currency.
     w = day([txn({ amount__to: money(1250000, 'KZT') })])
     expect(w.find('[data-spent] [data-total]').text()).toBe(
-      `−≈ ${formatApprox({ value: 23.4, currency: 'EUR' })}`,
+      `≈ −${formatApprox({ value: 23.4, currency: 'EUR' })}`,
     )
     expect(w.find('[data-missing]').exists()).toBe(false)
+  })
+
+  it('writes the totals by the chosen bound style', () => {
+    const euro = (v: number) => formatApprox({ value: v, currency: 'EUR' })
+    const layout = useLayoutStore(pinia)
+    const btc = moneyAmount(5, 8, 'BTC')
+    const btcIncome = txn({
+      id: asUuid('coin-pay'),
+      account_id__from: null,
+      account_id__to: id('Ledger'),
+      amount__from: btc,
+      amount__to: btc,
+      categories: [part('Salary', 5, 5, 'BTC')],
+    })
+    const rows = [euros('a', 4120), lone(100000), income('pay', 200000), btcIncome]
+    layout.boundStyle = 'value'
+    let w = day(rows)
+    expect(w.find('[data-spent] [data-total]').text()).toBe(`≤ −${euro(41.2)}`)
+    expect(w.find('[data-earned] [data-total]').text()).toBe(`≥ +${euro(2000)}`)
+    wrapper!.unmount()
+    layout.boundStyle = 'after-sign'
+    w = day(rows)
+    expect(w.find('[data-spent] [data-total]').text()).toBe(`−≥${euro(41.2)}`)
+    expect(w.find('[data-earned] [data-total]').text()).toBe(`+≥${euro(2000)}`)
+    wrapper!.unmount()
+    layout.boundStyle = 'at-least'
+    w = day(rows)
+    expect(w.find('[data-spent] [data-total]').text()).toBe(`≥ −${euro(41.2)}`)
+    expect(w.find('[data-earned] [data-total]').text()).toBe(`≥ +${euro(2000)}`)
+    wrapper!.unmount()
+
+    // Hidden, the sign and the symbol stay.
+    layout.hideAmounts = true
+    w = day(rows)
+    expect(w.find('[data-spent]').text()).toContain('spent')
+    expect(w.find('[data-spent] [data-total]').text()).toBe('≥ −•••')
   })
 
   it('names today and yesterday before the date', () => {

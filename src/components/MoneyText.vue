@@ -2,7 +2,8 @@
 import { computed } from 'vue'
 import Button from 'primevue/button'
 import type { MoneyAmount } from '@/db/MoneyAmount'
-import type { Converted } from '@/money/totals'
+import type { Converted, Relation } from '@/money/totals'
+import { boundLead, boundedParts } from '@/format/bound'
 import { formatApprox, formatMoney } from '@/format/currency'
 import { useLayoutStore } from '@/stores/layout'
 
@@ -17,12 +18,21 @@ import { useLayoutStore } from '@/stores/layout'
  * page is left, the dialog closed). `v-model:revealed` lets several amounts
  * reveal together, like a balance and its ≈ base-currency amount.
  *
+ * With a `prefix` (the relation of a partly-known or approximate amount), `plus` or `keepSign`
+ * the sign and the relation are placed together, by the bound style device setting (see
+ * src/format/bound.ts): "≥ −€10.00", "≤ −€10.00" or "−≥€10.00". The digits are the magnitude then.
+ * Hidden, the relation stays, and the sign only with `keepSign`.
+ *
  * Fields where the user types an amount do not use it.
  */
 const props = defineProps<{
   amount: MoneyAmount | Converted
-  /** Before the amount, hidden or not: '≈', '≥', '≤'. */
-  prefix?: string
+  /** The relation of the true value to this amount, shown hidden or not: '≈', '≥', '≤'. */
+  prefix?: Relation
+  /** A positive amount shows "+". */
+  plus?: boolean
+  /** The sign stays visible under Hide amounts (a day header's); otherwise it hides with the value. */
+  keepSign?: boolean
   /** Red when negative (only while shown: the colour would give the sign away). */
   signed?: boolean
 }>()
@@ -31,9 +41,19 @@ const revealed = defineModel<boolean>('revealed', { default: false })
 
 const layout = useLayoutStore()
 const hidden = computed(() => layout.hideAmounts && !revealed.value)
-const text = computed(() =>
-  'scale' in props.amount ? formatMoney(props.amount) : formatApprox(props.amount),
+const placed = computed(() => Boolean(props.prefix || props.plus || props.keepSign))
+const parts = computed(() =>
+  boundedParts(props.amount.value, props.prefix, props.plus ?? false, layout.boundStyle),
 )
+/** The digits: in full for an exact amount, rounded for a converted one; the magnitude once the sign is placed. */
+const text = computed(() => {
+  const amount = placed.value
+    ? { ...props.amount, value: Math.abs(props.amount.value) }
+    : props.amount
+  return 'scale' in amount ? formatMoney(amount) : formatApprox(amount)
+})
+/** What stands before the digits, hidden or shown. */
+const lead = computed(() => boundLead(parts.value, !hidden.value || (props.keepSign ?? false)))
 const red = computed(() =>
   props.signed && props.amount.value < 0 ? 'text-red-600 dark:text-red-400' : undefined,
 )
@@ -41,7 +61,7 @@ const red = computed(() =>
 
 <template>
   <span v-if="hidden">
-    {{ prefix ? `${prefix} ` : ''
+    {{ placed ? lead : ''
     }}<Button
       type="button"
       label="•••"
@@ -53,5 +73,5 @@ const red = computed(() =>
       @click="revealed = true"
     />
   </span>
-  <span v-else :class="red">{{ prefix ? `${prefix} ${text}` : text }}</span>
+  <span v-else :class="red">{{ placed ? `${lead}${text}` : text }}</span>
 </template>

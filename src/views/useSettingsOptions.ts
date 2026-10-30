@@ -1,6 +1,9 @@
 import { ref, computed } from 'vue'
 import { usePreset } from '@primeuix/themes'
 import { useLayoutStore } from '@/stores/layout'
+import { useMoneySettingsStore } from '@/stores/moneySettings'
+import { BOUND_STYLES, boundLead, boundedParts, type BoundStyle } from '@/format/bound'
+import { formatApprox } from '@/format/currency'
 import { formatDay, formatTimeOfDay, type DateFormat, type TimeFormat } from '@/format/date'
 import { todayLocal } from '@/money/dates'
 import {
@@ -34,6 +37,7 @@ export function useSettingsOptions() {
   // sits with the money settings.
   const saveError = ref<string | null>(null)
   const hideAmountsError = ref<string | null>(null)
+  const boundStyleError = ref<string | null>(null)
 
   async function save(action: () => Promise<void>, error = saveError): Promise<void> {
     try {
@@ -79,6 +83,27 @@ export function useSettingsOptions() {
   async function onHideAmountsChange(value: boolean) {
     await save(() => layoutStore.setHideAmounts(value), hideAmountsError)
   }
+
+  // --- Partly-known totals ---
+  // Each label is the example of €10 spent whose total is only a lower bound, as the style writes it.
+  const moneySettings = useMoneySettingsStore()
+  const BOUND_MEANINGS: Record<BoundStyle, string> = {
+    'at-least': 'at least this much, before the minus',
+    value: 'mathematically exact, before the minus',
+    'after-sign': 'after the minus',
+  }
+  const boundStyleOptions = computed<SelectOption<BoundStyle>[]>(() =>
+    BOUND_STYLES.map((style) => {
+      // A spent total relates magnitudes ('≥'); the signed amount flips it, as in the day header.
+      const parts = boundedParts(-10, '≤', false, style)
+      const example = `${boundLead(parts, true)}${formatApprox({ value: 10, currency: moneySettings.baseCurrency })}`
+      return { name: `${example} \u2014 ${BOUND_MEANINGS[style]}`, value: style }
+    }),
+  )
+  const selectedBoundStyle = computed<SelectOption<BoundStyle>>({
+    get: () => findOrFirst(boundStyleOptions.value, (o) => o.value === layoutStore.boundStyle),
+    set: (option) => void save(() => layoutStore.setBoundStyle(option.value), boundStyleError),
+  })
 
   // --- Nav position ---
   const navPositionOptions: SelectOption<NavPosition>[] = [
@@ -150,6 +175,9 @@ export function useSettingsOptions() {
     onDarkModeChange,
     hideAmountsError,
     onHideAmountsChange,
+    boundStyleError,
+    boundStyleOptions,
+    selectedBoundStyle,
     navPositionOptions,
     selectedNavPosition,
     collapseModeOptions,

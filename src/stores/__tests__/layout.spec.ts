@@ -69,6 +69,30 @@ describe('useLayoutStore', () => {
     expect(other.timeFormat).toBe('12h')
   })
 
+  it('keeps the bound style on this device', async () => {
+    const store = useLayoutStore()
+    expect(store.boundStyle).toBe('at-least')
+
+    mockStore.set('layout.boundStyle', 'after-sign')
+    await store.hydrate()
+    expect(store.boundStyle).toBe('after-sign')
+
+    setActivePinia(createPinia())
+    const other = useLayoutStore()
+    mockStore.set('layout.boundStyle', 'sideways')
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    await other.hydrate()
+    expect(other.boundStyle).toBe('at-least')
+    vi.restoreAllMocks()
+
+    await other.setBoundStyle('value')
+    expect(mockStore.get('layout.boundStyle')).toBe('value')
+
+    writeMode.value = 'fail'
+    await expect(other.setBoundStyle('after-sign')).rejects.toThrow('disk full')
+    expect(other.boundStyle).toBe('value')
+  })
+
   it('has correct defaults', () => {
     const store = useLayoutStore()
     expect(store.navPosition).toBe('auto')

@@ -4,6 +4,7 @@ import Material from '@primevue/themes/material'
 import Lara from '@primevue/themes/lara'
 import Nora from '@primevue/themes/nora'
 import { settingsKey } from '@/db/SettingsKey'
+import { BOUND_STYLES, type BoundStyle } from '@/format/bound'
 import { DATE_FORMATS, TIME_FORMATS, type DateFormat, type TimeFormat } from '@/format/date'
 
 // --- Domain types ---
@@ -42,6 +43,8 @@ export const LayoutKeys = {
   timeFormat: settingsKey<TimeFormat>('layout.timeFormat'),
   /** The order and shape of dates: the system's, ISO 8601, day first or month first. */
   dateFormat: settingsKey<DateFormat>('layout.dateFormat'),
+  /** Where the comparison sign of a partly-known total goes (src/format/bound.ts). */
+  boundStyle: settingsKey<BoundStyle>('layout.boundStyle'),
 }
 
 // --- Theme presets map (used by bootstrap + settings UI) ---
@@ -83,6 +86,10 @@ export function isTimeFormat(value: unknown): value is TimeFormat {
 
 export function isDateFormat(value: unknown): value is DateFormat {
   return (DATE_FORMATS as readonly unknown[]).includes(value)
+}
+
+export function isBoundStyle(value: unknown): value is BoundStyle {
+  return (BOUND_STYLES as readonly unknown[]).includes(value)
 }
 
 export function isThemePreset(value: unknown): value is ThemePreset {
