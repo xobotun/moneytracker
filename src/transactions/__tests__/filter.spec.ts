@@ -8,6 +8,7 @@ import {
   filterFromQuery,
   filterToQuery,
   focusCategories,
+  jumpFromQuery,
   toListFilter,
 } from '../filter'
 
@@ -19,7 +20,6 @@ describe('filter state', () => {
     const state = {
       accountId: asShortId('acc'),
       tagId: asShortId('food'),
-      date: '2026-10-27',
       q: 'café',
     }
     expect(filterFromQuery(filterToQuery(state))).toEqual(state)
@@ -27,23 +27,24 @@ describe('filter state', () => {
     expect(filterFromQuery({})).toEqual(EMPTY_FILTER)
   })
 
-  it('drops a malformed date', () => {
-    expect(filterFromQuery({ date: '2026-02-30' }).date).toBeNull()
-    expect(filterFromQuery({ date: 'yesterday' }).date).toBeNull()
-    expect(filterFromQuery({ date: '2026-10-27' }).date).toBe('2026-10-27')
+  it('leaves the day jumped to out: it is no filter', () => {
+    expect(filterFromQuery({ at: '2026-10-27', date: '2026-10-27' })).toEqual(EMPTY_FILTER)
+    expect(filterToQuery({ ...EMPTY_FILTER, q: 'x' })).toEqual({ q: 'x' })
+  })
+
+  it('reads the day jumped to from `at`, dropping a malformed one', () => {
+    expect(jumpFromQuery({ at: '2026-10-27' })).toBe('2026-10-27')
+    expect(jumpFromQuery({ at: ['2026-10-26', '2026-10-27'] })).toBe('2026-10-26')
+    expect(jumpFromQuery({ at: '2026-02-30' })).toBeNull()
+    expect(jumpFromQuery({ at: 'yesterday' })).toBeNull()
+    expect(jumpFromQuery({ date: '2026-10-27' })).toBeNull()
+    expect(jumpFromQuery({})).toBeNull()
   })
 
   it('counts active filters', () => {
     expect(activeFilterCount(EMPTY_FILTER)).toBe(0)
     expect(activeFilterCount({ ...EMPTY_FILTER, q: 'x' })).toBe(0)
-    expect(
-      activeFilterCount({
-        accountId: asShortId('a'),
-        tagId: asShortId('t'),
-        date: '2026-10-27',
-        q: '',
-      }),
-    ).toBe(3)
+    expect(activeFilterCount({ accountId: asShortId('a'), tagId: asShortId('t'), q: '' })).toBe(2)
   })
 })
 

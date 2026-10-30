@@ -5,6 +5,7 @@ import { createMemoryHistory, createRouter, type Router } from 'vue-router'
 import PrimeVue from 'primevue/config'
 import Aura from '@primevue/themes/aura'
 import Popover from 'primevue/popover'
+import DatePicker from 'primevue/datepicker'
 import { newMigratedDb } from '@/sync/__tests__/helpers'
 import type { Database } from '@/db/Database'
 import { AccountsRepository } from '@/db/repositories/AccountsRepository'
@@ -81,8 +82,11 @@ class FakeObserver {
   disconnect() {
     this.targets = []
   }
-  fire() {
-    const entries = this.targets.map((target) => ({ target, isIntersecting: true }))
+  /** Plays the browser reporting the targets (or only `only`) in view. */
+  fire(only?: Element) {
+    const entries = this.targets
+      .filter((target) => only === undefined || target === only)
+      .map((target) => ({ target, isIntersecting: true }))
     if (entries.length > 0) {
       this.callback(entries as unknown as IntersectionObserverEntry[], this as never)
     }
@@ -559,7 +563,7 @@ describe('TransactionsView', () => {
     ])
   })
 
-  it('shows no Later bar without rows after today or after a jump', async () => {
+  it('shows no Later bar without rows after today, nor above a jump until the list reaches today', async () => {
     const eur = await account('Revolut EUR', 'EUR')
     const food = await tag('Food')
     await add(eur, 'EUR', today, 200, food)
@@ -567,15 +571,23 @@ describe('TransactionsView', () => {
     expect(shownDays()).toEqual([today])
     expect(laterBar()).toBeNull()
 
-    // A jump to a date has no days after it.
-    await add(eur, 'EUR', addDays(today, 2), 100, food)
-    await router.replace({ query: { date: today } })
+    // After a jump the days above it load a page at a time: the bar waits above them.
+    await bulkRows(eur, [
+      addDays(today, 2),
+      ...Array.from({ length: 60 }, (_, i) => addDays(today, -1 - i)),
+    ])
+    await router.replace({ query: { at: addDays(today, -55) } })
     await settle()
-    expect(shownDays()).toEqual([today])
+    expect(shownDays()[0]).toBe(addDays(today, -5))
     expect(laterBar()).toBeNull()
+    fireTop()
+    await settle()
+    expect(shownDays()[0]).toBe(today)
+    expect(barText()).toContain('Future transactions · 1')
 
     button('Back to today').click()
     await settle()
+    expect(query()).toEqual({})
     expect(barText()).toContain('Future transactions · 1')
   })
 
@@ -741,20 +753,25 @@ describe('TransactionsView', () => {
     expect(scrolls[3]).toEqual(atToday())
     expect(scrolls.some((s) => JSON.stringify(s.options).includes('smooth'))).toBe(false)
 
-    // A jump to a date: no days after it, the list starts at the top of the page.
+    // A jump to a date: the filters stay; the day it lands on (the nearest
+    // earlier one) opens right under the toolbar, the newer days above it.
     main.scrollTop = 700
-    await router.replace({ query: { ...query(), date: addDays(today, -1) } })
+    await router.replace({ query: { ...query(), at: addDays(today, -1) } })
     await settle()
-    expect(shownDays()).toEqual([addDays(today, -3)])
-    expect(main.scrollTop).toBe(0)
-    expect(scrolls).toHaveLength(4)
+    expect(shownDays()).toEqual([addDays(today, 2), today, addDays(today, -3)])
+    expect(scrolls).toHaveLength(5)
+    expect(scrolls[4]).toEqual({
+      element: document.querySelector(`section[data-day="${addDays(today, -3)}"]`),
+      options: { block: 'start', behavior: 'instant' },
+    })
 
     // Back to today: the list opens at today again.
     button('Back to today').click()
     await settle()
+    expect(query()).toEqual({ q: 'shop', tag: food, account: eur })
     expect(shownDays()).toEqual([addDays(today, 2), today, addDays(today, -3)])
-    expect(scrolls).toHaveLength(5)
-    expect(scrolls[4]).toEqual(atToday())
+    expect(scrolls).toHaveLength(6)
+    expect(scrolls[5]).toEqual(atToday())
 
     // Only older matches, read from further down: the newest one starts the
     // list at the top, not hidden above the view under the toolbar.
@@ -763,7 +780,7 @@ describe('TransactionsView', () => {
     await search('before')
     expect(titles()).toEqual(['shop before'])
     expect(main.scrollTop).toBe(0)
-    expect(scrolls).toHaveLength(5)
+    expect(scrolls).toHaveLength(6)
     expect(document.activeElement).toBe(box)
   })
 
@@ -924,62 +941,311 @@ describe('TransactionsView', () => {
     expect(titles()).toEqual(['crisps'])
   })
 
-  it('jumps to a date and back to today', async () => {
-    const eur = await account('Revolut EUR', 'EUR')
-    const food = await tag('Food')
-    for (const [day, description] of [
-      [addDays(today, 2), 'ahead'],
-      [today, 'today'],
-      [addDays(today, -5), 'five days ago'],
-      [addDays(today, -10), 'ten days ago'],
-    ] as const) {
-      await add(eur, 'EUR', day, 100, food, { description__user: description })
-    }
-    useLayoutStore(pinia).transactionsLaterOpen = true
-
-    // No transactions on the day asked for: the list starts at the nearest earlier one.
-    await mountView(`?date=${addDays(today, -6)}`)
-    expect(shownDays()).toEqual([addDays(today, -10)])
-
-    expect(button('Back to today').closest('[data-pinned]')).not.toBeNull()
-    button('Back to today').click()
+  /** A day ('YYYY-MM-DD') as the DatePicker gives it: a Date at local midnight. */
+  const pickerDate = (day: string) => {
+    const [y, m, d] = day.split('-').map(Number)
+    return new Date(y!, m! - 1, d!)
+  }
+  /** Picks `day` in Jump to a date, in the open Filter panel. */
+  const pickDay = (day: string) =>
+    wrapper!.findComponent(DatePicker).vm.$emit('update:modelValue', pickerDate(day))
+  /** Closes the open Filter panel (jsdom runs no transitions: its hide event is played). */
+  async function closePanel() {
+    const popover = wrapper!.findComponent(Popover)
+    ;(popover.vm as unknown as { hide(): void }).hide()
+    popover.vm.$emit('hide')
     await settle()
-    expect(query()).toEqual({})
-    expect(shownDays()).toEqual([addDays(today, 2), today, addDays(today, -5), addDays(today, -10)])
+  }
+  /** What the page asks the browser to watch above the list after a jump. */
+  const topSentinel = () => document.querySelector<HTMLElement>('[data-newer-sentinel]')
+  /** Plays the browser reporting the top of the list in view. */
+  function fireTop() {
+    const el = topSentinel()
+    if (!el) throw new Error('no top sentinel')
+    for (const o of observers) o.fire(el)
+  }
+  /** One row a day on each of `days`, at 12:00 UTC, straight into the table (checked writes are slow). */
+  async function bulkRows(accountId: ShortId, days: string[]) {
+    await db.run(
+      `INSERT INTO transactions (id, account_id__from, account_id__to,
+         amount_value__from, amount_scale__from, amount_currency__from,
+         amount_value__to, amount_scale__to, amount_currency__to,
+         transaction_at_local, transaction_at_zone, tags, categories,
+         created_at_utc, updated_at_utc)
+       SELECT json_extract(value, '$.id'), ?, NULL, 100, 2, 'EUR', 100, 2, 'EUR',
+              json_extract(value, '$.at'), 'UTC', '[]', '[]',
+              '2026-10-01T00:00:00.000Z', '2026-10-01T00:00:00.000Z'
+       FROM json_each(?)`,
+      [
+        accountId,
+        JSON.stringify(days.map((day) => ({ id: newId(), at: `${day}T12:00:00.000+00:00` }))),
+      ],
+    )
+  }
 
-    // Nothing on or before the date: still a way back.
-    await router.replace({ query: { date: addDays(today, -30) } })
-    await settle()
-    expect(pageText()).toContain('Nothing matches')
-    button('Back to today').click()
-    await settle()
-    expect(query()).toEqual({})
+  /** The opening scroll that puts `day` right under the pinned area. */
+  const openedAt = (day: string) => ({
+    element: daySection(day),
+    options: { block: 'start', behavior: 'instant' },
   })
 
-  it('opens at the top of the page when no days lie above, whatever the last list was scrolled to', async () => {
+  it('jumps to a date: the same list, moved there, with no chip and no filter badge', async () => {
+    const eur = await account('Revolut EUR', 'EUR')
+    const cash = await account('Cash EUR', 'EUR')
+    const food = await tag('Food')
+    for (const [from, day, description] of [
+      [eur, addDays(today, 2), 'ahead'],
+      [eur, today, 'today'],
+      [eur, addDays(today, -5), 'five days ago'],
+      [cash, addDays(today, -8), 'cash'],
+      [eur, addDays(today, -10), 'ten days ago'],
+    ] as const) {
+      await add(from, 'EUR', day, 100, food, { description__user: description })
+    }
+    useLayoutStore(pinia).transactionsLaterOpen = true
+    const main = scroller()
+    await mountView(`?account=${eur}`, main)
+    expect(openingScrolls()).toEqual([openedAt(today)])
+
+    // Picked in the Filter panel: the list holds still while the panel is open
+    // (a scroll would close it) and moves once it closes, as for every pick.
+    button('Filter, 1 active').click()
+    await settle()
+    const popover = wrapper!.findComponent(Popover)
+    popover.vm.$emit('show')
+    main.scrollTop = 300
+    pickDay(addDays(today, -6))
+    await settle()
+    expect(query()).toEqual({ account: eur, at: addDays(today, -6) })
+    expect(main.scrollTop).toBe(300)
+    expect(openingScrolls()).toHaveLength(1)
+    await closePanel()
+
+    // The account's list, whole: nothing on the 6th, so its nearest earlier day
+    // goes right under the pinned area, the newer days (here all of them, and
+    // the future ones) above it.
+    expect(shownDays()).toEqual([addDays(today, 2), today, addDays(today, -5), addDays(today, -10)])
+    expect(titles()).toEqual(['ahead', 'today', 'five days ago', 'ten days ago'])
+    expect(openingScrolls()).toEqual([openedAt(today), openedAt(addDays(today, -10))])
+    expect(topSentinel()).toBeNull()
+    // Not a filter: no chip, not counted; the way back is pinned.
+    expect(document.querySelectorAll('button[aria-label^="Remove filter"]')).toHaveLength(1)
+    expect(button('Remove filter Revolut EUR')).toBeTruthy()
+    expect(button('Filter, 1 active')).toBeTruthy()
+    expect(button('Back to today').closest('[data-pinned]')).not.toBeNull()
+
+    // Back to today: the list opens at today again, with the filters as they were.
+    button('Back to today').click()
+    await settle()
+    expect(query()).toEqual({ account: eur })
+    expect(openingScrolls()).toHaveLength(3)
+    expect(openingScrolls()[2]).toEqual(openedAt(today))
+    expect(document.querySelector('[data-chip-row]')!.textContent).not.toContain('Back to today')
+  })
+
+  /**
+   * 130 rows, one a day back from today, and one after today; the page opened
+   * at a jump 120 days back: the page down from it (10 rows) and the page above
+   * it (50 rows) are loaded, 70 newer rows are not yet.
+   */
+  async function jumpedFar() {
+    const eur = await account('Revolut EUR', 'EUR')
+    await bulkRows(eur, [
+      addDays(today, 2),
+      ...Array.from({ length: 130 }, (_, i) => addDays(today, -i)),
+    ])
+    const main = scroller()
+    await mountView(`?at=${addDays(today, -120)}`, main)
+    expect(shownDays()[0]).toBe(addDays(today, -70))
+    expect(rowIds()).toHaveLength(60)
+    expect(openingScrolls()).toEqual([openedAt(addDays(today, -120))])
+    return main
+  }
+
+  it('loads the newer days above a jump as its top comes into view, holding the row the reader sees first', async () => {
+    const main = await jumpedFar()
+    // Watched with the list's <main> as the root, a margin ahead.
+    expect(observers.map((o) => o.options?.root)).toEqual([main])
+    expect(observers[0]!.targets).toContain(topSentinel())
+    const boxes = placeRows(main)
+    try {
+      // In this play row 0 lies under the pinned area: the reader sees row 1 first.
+      const held = rowIds()[1]
+      const height = rowTop(held)
+
+      // A page up: 50 rows above, and the row stays where it was on screen.
+      fireTop()
+      await settle()
+      expect(shownDays()[0]).toBe(addDays(today, -20))
+      expect(rowIds()).toHaveLength(110)
+      expect(main.scrollTop).toBe(50 * height)
+      expect(rowTop(held)).toBe(height)
+      expect(laterBar()).toBeNull()
+
+      // Up to today, then the future bar above it; still no jump of the list.
+      fireTop()
+      await settle()
+      expect(shownDays()[0]).toBe(today)
+      expect(rowIds()).toHaveLength(130)
+      expect(main.scrollTop).toBe(70 * height)
+      expect(rowTop(held)).toBe(height)
+      expect(barText()).toContain('Future transactions · 1')
+      expect(topSentinel()).toBeNull()
+      expect(openingScrolls()).toHaveLength(1)
+    } finally {
+      boxes.mockRestore()
+    }
+  })
+
+  it('loads no newer days while the Filter panel is open, and puts a page that arrives then in place once it closes', async () => {
+    const main = await jumpedFar()
+    const boxes = placeRows(main)
+    try {
+      const held = rowIds()[1]
+      const height = rowTop(held)
+      button('Filter').click()
+      await settle()
+      const popover = wrapper!.findComponent(Popover)
+      popover.vm.$emit('show')
+      fireTop()
+      await settle()
+      expect(rowIds()).toHaveLength(60)
+      // Closed, the page looks at the top again (the browser then reports it in view).
+      const top = topSentinel()!
+      observers[0]!.targets = observers[0]!.targets.filter((t) => t !== top)
+      await closePanel()
+      expect(observers[0]!.targets).toContain(top)
+
+      // A page asked for just before the panel opened lands while it is open: the
+      // list holds still until it closes, then the row is put back in place.
+      fireTop()
+      popover.vm.$emit('show')
+      await settle()
+      expect(rowIds()).toHaveLength(110)
+      expect(main.scrollTop).toBe(0)
+      popover.vm.$emit('hide')
+      await settle()
+      expect(main.scrollTop).toBe(50 * height)
+      expect(rowTop(held)).toBe(height)
+    } finally {
+      boxes.mockRestore()
+    }
+  })
+
+  it('reopens at today when a filter changes after a jump', async () => {
     const eur = await account('Revolut EUR', 'EUR')
     const food = await tag('Food')
-    await add(eur, 'EUR', addDays(today, 2), 100, food, { description__user: 'ahead' })
-    await add(eur, 'EUR', today, 200, food, { description__user: 'today' })
+    await add(eur, 'EUR', addDays(today, 2), 100, food, { description__user: 'shop ahead' })
+    await add(eur, 'EUR', today, 200, food, { description__user: 'shop today' })
+    await add(eur, 'EUR', addDays(today, -10), 300, food, { description__user: 'shop before' })
+    useLayoutStore(pinia).transactionsLaterOpen = true
+    const main = scroller()
+    await mountView(`?tag=${food}&at=${addDays(today, -5)}`, main)
+    expect(openingScrolls()).toEqual([openedAt(addDays(today, -10))])
+
+    // The search: the jump was a one-off move.
+    await search('shop')
+    expect(query()).toEqual({ tag: food, q: 'shop' })
+    expect(titles()).toEqual(['shop ahead', 'shop today', 'shop before'])
+    expect(openingScrolls().slice(-1)[0]).toEqual(openedAt(today))
+
+    // A chip removed: the same.
+    await router.replace({ query: { ...query(), at: addDays(today, -5) } })
+    await settle()
+    expect(openingScrolls().slice(-1)[0]).toEqual(openedAt(addDays(today, -10)))
+    button('Remove filter Food').click()
+    await settle()
+    expect(query()).toEqual({ q: 'shop' })
+    expect(openingScrolls().slice(-1)[0]).toEqual(openedAt(today))
+  })
+
+  it('keeps the jump through Clear filters: it clears the filters only', async () => {
+    const eur = await account('Revolut EUR', 'EUR')
+    const food = await tag('Food')
+    await add(eur, 'EUR', today, 200, food, { description__user: 'bread' })
+    await add(eur, 'EUR', addDays(today, -10), 300, food, { description__user: 'eggs' })
+    const main = scroller()
+    await mountView(`?q=nowhere&at=${addDays(today, -6)}`, main)
+    expect(pageText()).toContain('Nothing matches')
+    expect(button('Back to today')).toBeTruthy()
+
+    const clear = button('Clear filters')
+    clear.focus()
+    clear.click()
+    await settle()
+    expect(query()).toEqual({ at: addDays(today, -6) })
+    expect(titles()).toEqual(['bread', 'eggs'])
+    expect(openingScrolls().slice(-1)[0]).toEqual(openedAt(addDays(today, -10)))
+    expect(button('Back to today')).toBeTruthy()
+    expect(document.activeElement).toBe(main)
+  })
+
+  it('keeps the jump in the URL as `at`, moving there again when the day is picked again', async () => {
+    const eur = await account('Revolut EUR', 'EUR')
+    const food = await tag('Food')
+    await add(eur, 'EUR', addDays(today, 2), 100, food)
+    await add(eur, 'EUR', today, 200, food)
+    await add(eur, 'EUR', addDays(today, -5), 300, food)
+    await add(eur, 'EUR', addDays(today, -10), 400, food)
+    const main = scroller()
+    await mountView(`?at=${addDays(today, -6)}`, main)
+    expect(shownDays()).toEqual([today, addDays(today, -5), addDays(today, -10)])
+    expect(openingScrolls()).toEqual([openedAt(addDays(today, -10))])
+
+    // The same day picked again: the URL stays, the list moves back there.
+    const pickInPanel = async (day: string) => {
+      button('Filter').click()
+      await settle()
+      const popover = wrapper!.findComponent(Popover)
+      popover.vm.$emit('show')
+      pickDay(day)
+      await settle()
+      await closePanel()
+    }
+    await pickInPanel(addDays(today, -6))
+    expect(query()).toEqual({ at: addDays(today, -6) })
+    expect(openingScrolls()).toEqual([openedAt(addDays(today, -10)), openedAt(addDays(today, -10))])
+
+    // A day from today on is today's list: no jump, no way back to show.
+    main.scrollTop = 300
+    await pickInPanel(addDays(today, 1))
+    expect(query()).toEqual({})
+    expect(shownDays()).toEqual([today, addDays(today, -5), addDays(today, -10)])
+    expect(main.scrollTop).toBe(0)
+    expect(document.querySelector('[data-chip-row]')).toBeNull()
+
+    // An old `date` link moves nothing and filters nothing.
+    wrapper!.unmount()
+    wrapper = null
+    await mountView(`?date=${addDays(today, -6)}`, main)
+    expect(shownDays()).toEqual([today, addDays(today, -5), addDays(today, -10)])
+    expect(button('Filter')).toBeTruthy()
+    expect(document.querySelector('[data-chip-row]')).toBeNull()
+  })
+
+  it('opens a jump at the top of the page when nothing lies above its day, whatever the last list was scrolled to', async () => {
+    const eur = await account('Revolut EUR', 'EUR')
+    const food = await tag('Food')
     await add(eur, 'EUR', addDays(today, -5), 300, food, { description__user: 'before' })
+    await add(eur, 'EUR', addDays(today, -8), 300, food, { description__user: 'older' })
     useLayoutStore(pinia).transactionsLaterOpen = true
     const main = scroller()
     await mountView('', main)
-    expect(scrolls).toHaveLength(1)
 
-    // Scrolled down, then a jump: the list starts at that day, at the top of the page.
+    // Scrolled down, then a jump: nothing newer than the day it lands on, so the
+    // list starts at the top of the page.
     main.scrollTop = 500
-    await router.replace({ query: { date: addDays(today, -1) } })
+    await router.replace({ query: { at: addDays(today, -1) } })
     await settle()
-    expect(shownDays()).toEqual([addDays(today, -5)])
+    expect(shownDays()).toEqual([addDays(today, -5), addDays(today, -8)])
     expect(main.scrollTop).toBe(0)
-    expect(scrolls).toHaveLength(1)
+    expect(openingScrolls()).toEqual([])
 
     // Opening the page, the scroller may still hold another page's offset.
     wrapper!.unmount()
     wrapper = null
     main.scrollTop = 400
-    await mountView(`?date=${addDays(today, -1)}`, main)
+    await mountView(`?at=${addDays(today, -1)}`, main)
     expect(main.scrollTop).toBe(0)
   })
 
@@ -988,19 +1254,19 @@ describe('TransactionsView', () => {
     const food = await tag('Food')
     await add(eur, 'EUR', today, 200, food, { description__user: 'bread' })
     const main = scroller()
-    await mountView(`?account=${eur}&date=${today}`, main)
+    await mountView(`?account=${eur}&at=${addDays(today, -1)}`, main)
 
     // Left to itself, the focus would drop to <body>: the keyboard would scroll nothing.
-    const chip = button('Remove filter Revolut EUR')
-    chip.focus()
-    chip.click()
-    await settle()
-    expect(query()).toEqual({ date: today })
-    expect(document.activeElement).toBe(main)
-
     const back = button('Back to today')
     back.focus()
     back.click()
+    await settle()
+    expect(query()).toEqual({ account: eur })
+    expect(document.activeElement).toBe(main)
+
+    const chip = button('Remove filter Revolut EUR')
+    chip.focus()
+    chip.click()
     await settle()
     expect(query()).toEqual({})
     expect(document.activeElement).toBe(main)

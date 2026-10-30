@@ -42,6 +42,8 @@ import {
   filterFromQuery,
   filterToQuery,
   focusCategories,
+  JUMP_PARAM,
+  jumpFromQuery,
   toListFilter,
   type ListFilterState,
 } from '@/transactions/filter'
@@ -63,28 +65,34 @@ const tags = useTagsStore()
 const layout = useLayoutStore()
 const money = useMoneySettingsStore()
 
-// --- Filters: kept in the URL (account, tag, date, q) ---
+// --- Filters: kept in the URL (account, tag, q) ---
 
-const FILTER_KEYS = ['account', 'tag', 'date', 'q']
+const FILTER_KEYS = ['account', 'tag', 'q']
 const state = computed(() => filterFromQuery(route.query))
 const filtering = computed(() => activeFilterCount(state.value) > 0 || state.value.q !== '')
 
+/** The URL's query without `keys`. */
+function queryWithout(keys: readonly string[]) {
+  return Object.fromEntries(Object.entries(route.query).filter(([key]) => !keys.includes(key)))
+}
+
 /**
- * Puts `next` in the URL at once, keeping any other query parameter. Never
- * after an await: a snapshot held across one would undo a change made in
- * the meantime (a chip removed, more text typed).
+ * Puts `next` in the URL at once, keeping any other query parameter. A change
+ * of the filters ends a jump (Jump to a date is a one-off move): the list
+ * opens at today. `keepJump` keeps it, for a change that is not the reader's
+ * pick — the URL's repair — and for Clear filters, which leaves the jump be.
+ * Never after an await: a snapshot held across one would undo a change made
+ * in the meantime (a chip removed, more text typed).
  */
-function changeFilter(next: ListFilterState) {
-  const others = Object.fromEntries(
-    Object.entries(route.query).filter(([key]) => !FILTER_KEYS.includes(key)),
-  )
+function changeFilter(next: ListFilterState, keepJump = false) {
+  const others = queryWithout(keepJump ? FILTER_KEYS : [...FILTER_KEYS, JUMP_PARAM])
   return router.replace({ query: { ...others, ...filterToQuery(next) } })
 }
 
-/** `changeFilter` from a button that the change takes away ("Back to today", "Clear filters"). */
-function leaveWith(event: Event, next: ListFilterState) {
+/** Clear filters: the button goes with the empty list, taking the focus away; the page's scroller keeps it. */
+function clearFilters(event: Event) {
   focusScrollerOf(event.currentTarget)
-  return changeFilter(next)
+  return changeFilter(EMPTY_FILTER, true)
 }
 
 // The descriptions, for the search: read once per visit, when first searched.
@@ -113,6 +121,27 @@ watch(searching, (on) => {
 
 // The device's date and moment, kept current: a new date reloads the list and opens it at the new today.
 const { today, now } = useToday()
+
+/**
+ * Jump to a date moves the list; it filters nothing (no chip, not counted,
+ * kept by Clear filters). The day stays in the URL (`at`), so a reload opens
+ * there again. A day from today on is today's list: no jump.
+ */
+const jumpDay = computed(() => {
+  const day = jumpFromQuery(route.query)
+  return day !== null && day < today.value ? day : null
+})
+/**
+ * Moves the list to `day` with the filters as they are, or back to today
+ * (null, or a day from today on). The day already jumped to moves there
+ * again: the URL stays the same, so the list is reloaded by hand.
+ */
+function jumpTo(day: string | null) {
+  const target = day !== null && day < today.value ? day : null
+  if (target !== null && target === jumpDay.value) return list.reload()
+  const others = queryWithout([JUMP_PARAM])
+  return router.replace({ query: target === null ? others : { ...others, [JUMP_PARAM]: target } })
+}
 // Read once for every row, like today: a row names its zone when it is another.
 const zone = deviceZone()
 // With one account, the order of its bank statement: when each transaction happened (§3).
@@ -123,7 +152,7 @@ const params = computed<TransactionListParams>(() => ({
   filter: toListFilter(state.value, tags.tags, descriptions.value ?? []),
   order: order.value,
   today: today.value,
-  startDay: state.value.date,
+  startDay: jumpDay.value,
   accountId: state.value.accountId,
 }))
 const list = useTransactionList(params)
@@ -181,7 +210,7 @@ const laterSpan = computed(() => {
   const [last, first] = [days[0], days[days.length - 1]]
   return showsFuture.value && last && first ? { first: first.day, last: last.day } : null
 })
-/** Today (or the day jumped to) and the older days. */
+/** Today and the older days; after a jump, the day jumped to, the older days and the newer ones loaded so far. */
 const pastDays = computed(() => byDay(past.value, balances.value))
 /** What every day of the list is shown with, folded or not. */
 const dayProps = computed(() => ({
@@ -249,7 +278,7 @@ async function repairUrl() {
   if (s.accountId !== null && !accounts.accounts.some((a) => a.id === s.accountId)) {
     next = { ...next, accountId: null }
   }
-  if (next !== s) await changeFilter(next)
+  if (next !== s) await changeFilter(next, true)
 }
 
 onMounted(async () => {
@@ -278,23 +307,40 @@ const pinned = useTemplateRef<HTMLElement>('pinned')
 usePinnedHeader(() => pinned.value)
 
 /**
+ * The day a new list opens at: today's (the first day up to today) — or after
+ * a jump the day it landed on: the day jumped to or the nearest earlier one
+ * with rows, else the list's oldest day (the page above it is loaded too).
+ */
+function openingDay(): string | undefined {
+  const rows = past.value
+  const jump = jumpDay.value
+  if (jump === null) return rows[0]?.day
+  return (rows.find((r) => r.day <= jump) ?? rows[rows.length - 1])?.day
+}
+
+/**
  * With the Later rows unfolded, puts the first day from today back right under
- * the pinned toolbar, with the later days above it, at once — no animation.
- * scrollIntoView moves whichever element scrolls (the layout's <main>); the
- * day's scroll margin, the toolbar's height as it is now (it wraps on a narrow
- * screen and grows with the chips), keeps the toolbar from covering it.
- * Otherwise nothing lies above to skip — folded, the later days are one row
- * (the Later bar), and a jump to a date has none — so the page opens at its
- * top: toolbar, the bar and the first day in view (call 5). The scroller may
- * still hold the last list's offset, which would hide them.
+ * the pinned toolbar, with the later days above it, at once — no animation;
+ * after a jump, the day it landed on, with whatever lies above it (the newer
+ * days, the future block). scrollIntoView moves whichever element scrolls (the
+ * layout's <main>); the day's scroll margin, the toolbar's height as it is now
+ * (it wraps on a narrow screen and grows with the chips), keeps the toolbar
+ * from covering it. Otherwise nothing lies above to skip — folded, the later
+ * days are one row (the Later bar) — so the page opens at its top: toolbar,
+ * the bar and the first day in view (call 5). The scroller may still hold the
+ * last list's offset, which would hide them.
  */
 function openAtToday() {
-  const first = past.value[0]?.day
+  const day = openingDay()
   const section =
-    first === undefined
+    day === undefined
       ? null
-      : daysList.value?.querySelector<HTMLElement>(`section[data-day="${first}"]`)
-  if (layout.transactionsLaterOpen && showsFuture.value && section) {
+      : daysList.value?.querySelector<HTMLElement>(`section[data-day="${day}"]`)
+  const above =
+    jumpDay.value === null
+      ? layout.transactionsLaterOpen && showsFuture.value
+      : past.value[0]?.day !== day || showsFuture.value
+  if (above && section) {
     section.style.scrollMarginTop = `${pinned.value?.offsetHeight ?? 0}px`
     section.scrollIntoView({ block: 'start', behavior: 'instant' })
   } else {
@@ -310,7 +356,8 @@ function openAtToday() {
  * newest matches above the view. The toolbar is pinned, so the box being typed
  * in stays put, and scrolling never moves the focus. Only reloads count:
  * loading older days (endless scroll) and rates filling in leave the
- * position alone.
+ * position alone, and newer days loaded above a jump hold the row in view
+ * (`loadNewer`).
  *
  * While the Filter panel is open the list stays where it is: PrimeVue closes
  * the panel whenever the page scrolls, which would take the focus away from
@@ -370,6 +417,8 @@ function onFilterPanel(open: boolean) {
   } else if (held) {
     void holdRow(held)
   }
+  // No newer days were asked for meanwhile: look at the top again.
+  lookAgain(topSentinel.value)
 }
 // Leaving with the panel open (Back, a link) never reports it closed: the
 // other pages keep their scroll anchoring. A pending opening goes with the page.
@@ -378,42 +427,72 @@ onBeforeUnmount(() => {
   unanchored?.removeEventListener('scroll', letGoOfHeldRow)
 })
 
-// --- Endless scroll: older days load as the end comes near ---
+// --- Endless scroll: older days load as the end comes near; after a jump, newer days as the top does ---
 
 const sentinel = useTemplateRef<HTMLElement>('sentinel')
+const topSentinel = useTemplateRef<HTMLElement>('topSentinel')
 let observer: IntersectionObserver | null = null
 /**
  * Watches `el` with the layout's <main>, the page's scroller, as the root, so
- * the margin reaches below its visible end: with the viewport as root, <main>
- * would clip the sentinel until it scrolled into sight. Outside the layout (in
- * a test) the root is the viewport.
+ * the margins reach beyond its visible ends: with the viewport as root, <main>
+ * would clip the sentinels until they scrolled into sight. Outside the layout
+ * (in a test) the root is the viewport.
  */
 function observe(el: HTMLElement) {
   if (typeof IntersectionObserver === 'undefined') return
   observer ??= new IntersectionObserver(
     (entries) => {
-      if (entries.some((e) => e.isIntersecting)) void list.loadMore()
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue
+        if (entry.target === topSentinel.value) void loadNewer()
+        else void list.loadMore()
+      }
     },
-    { root: el.closest('main'), rootMargin: '0px 0px 600px 0px' },
+    { root: el.closest('main'), rootMargin: '600px 0px 600px 0px' },
   )
   observer.observe(el)
 }
-watch(sentinel, (el, old) => {
-  if (old) observer?.unobserve(old)
-  if (el) observe(el)
-})
-// The browser reports changes only: after a load that leaves the end in view, look again.
+for (const target of [sentinel, topSentinel]) {
+  watch(target, (el, old) => {
+    if (old) observer?.unobserve(old)
+    if (el) observe(el)
+  })
+}
+/** The browser reports changes only: after a change that may leave `el` in view, look again. */
+function lookAgain(el: HTMLElement | null) {
+  if (!el || !observer) return
+  observer.unobserve(el)
+  observer.observe(el)
+}
 watch(
-  [past, done],
+  [past, done, atTop],
   () => {
-    const el = sentinel.value
-    if (!el || !observer) return
-    observer.unobserve(el)
-    observer.observe(el)
+    lookAgain(sentinel.value)
+    lookAgain(topSentinel.value)
   },
   { flush: 'post' },
 )
 onBeforeUnmount(() => observer?.disconnect())
+
+/**
+ * Loads the newer days above the top after a jump, with the row the reader
+ * sees first held where it is on screen: rows (and, at today, the future
+ * block) added above would push it down. It is measured right before they
+ * are added, so a scroll made while the page was read counts. While the
+ * Filter panel is open the list holds still (see `openIfReady`): no page is
+ * asked for — the panel's closing looks at the top again — and one already on
+ * its way parks its row for the closing to put back, as a density switch does.
+ */
+async function loadNewer() {
+  if (filterPanelOpen) return
+  let held = null as HeldRow | null
+  await list.loadNewer(() => {
+    held = topRow()
+  })
+  if (!held) return
+  if (filterPanelOpen) heldForPanel ??= held
+  else await holdRow(held)
+}
 
 // --- Row density (per device, see the layout store) ---
 
@@ -553,10 +632,12 @@ const isDev = import.meta.env.DEV
         <div ref="pinned" data-pinned class="sticky top-0 z-10 bg-(--p-card-background)">
           <TransactionFilterBar
             :state="state"
+            :jumped-to="jumpDay"
             :density="layout.transactionRows"
             :hide-amounts="layout.hideAmounts"
             :balance-now="balanceNow"
             @change="changeFilter"
+            @jump="jumpTo"
             @density="setDensity"
             @hide-amounts="setHideAmounts"
             @panel="onFilterPanel"
@@ -596,7 +677,7 @@ const isDev = import.meta.env.DEV
               label="Clear filters"
               icon="pi pi-filter-slash"
               severity="secondary"
-              @click="leaveWith($event, EMPTY_FILTER)"
+              @click="clearFilters"
             />
           </div>
           <div v-else class="flex flex-col items-center gap-3 py-10 text-center">
@@ -619,7 +700,16 @@ const isDev = import.meta.env.DEV
         </template>
 
         <template v-else-if="!isEmpty">
-          <div ref="daysList" class="flex flex-col gap-4">
+          <div ref="daysList" class="relative flex flex-col gap-4">
+            <!-- After a jump, until the list reaches today: the newer days load as it nears
+                 the view. Out of the flow, so it adds no gap above the first day. -->
+            <div
+              v-if="!atTop"
+              ref="topSentinel"
+              class="pointer-events-none absolute inset-x-0 top-0 h-px"
+              aria-hidden="true"
+              data-newer-sentinel
+            />
             <!-- The bar and, unfolded, the future days: one block on its own background, down to Today. -->
             <div
               v-if="laterSpan"

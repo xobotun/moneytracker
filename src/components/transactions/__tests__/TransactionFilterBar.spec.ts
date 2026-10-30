@@ -40,10 +40,15 @@ describe('TransactionFilterBar', () => {
     document.body.innerHTML = ''
   })
 
-  function mountBar(state: Partial<ListFilterState> = {}, provide: Record<symbol, unknown> = {}) {
+  function mountBar(
+    state: Partial<ListFilterState> = {},
+    provide: Record<symbol, unknown> = {},
+    jumpedTo: string | null = null,
+  ) {
     wrapper = mount(TransactionFilterBar, {
       props: {
         state: { ...EMPTY_FILTER, ...state },
+        jumpedTo,
         density: 'full',
         hideAmounts: false,
         balanceNow: moneyAmount(-1260242660, 2, 'KZT'),
@@ -238,12 +243,63 @@ describe('TransactionFilterBar', () => {
     expect(w.findComponent(DatePicker).props('dateFormat')).toBe('dd M yy')
   })
 
-  it('keeps the chips on one sideways-scrolling row on a phone', () => {
-    mountBar({ accountId: id('Kaspi') })
+  /** Opens the Filter panel (jsdom runs no transitions: its show event is played). */
+  async function openPanel(w: VueWrapper, label = 'Filter') {
+    ;(document.querySelector(`button[aria-label="${label}"]`) as HTMLButtonElement).click()
+    await nextTick()
+    await nextTick()
+    w.findComponent(Popover).vm.$emit('show')
+    await nextTick()
+  }
+  const backToToday = () =>
+    [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Back to today')
+
+  it('moves the list to a picked date without making it a filter', async () => {
+    const w = mountBar({}, {}, '2026-09-01')
+    // No chip and no count: the list is the same list, moved.
+    expect(document.querySelector('[aria-label^="Remove filter"]')).toBeNull()
+    expect(document.querySelector('ul[aria-label="Active filters"]')).toBeNull()
+    expect(document.querySelector('button[aria-label="Filter"]')).not.toBeNull()
+    // The way back, in the chip row, not one of the filters.
+    const back = backToToday()!
+    expect(back.closest('[data-chip-row]')).not.toBeNull()
+    expect(back.closest('ul')).toBeNull()
+
+    // The picker shows the day jumped to; a pick asks for a jump, not a filter change.
+    await openPanel(w)
+    const picker = w.findComponent(DatePicker)
+    expect(picker.props('modelValue')).toEqual(new Date(2026, 8, 1))
+    picker.vm.$emit('update:modelValue', new Date(2026, 8, 15))
+    expect(w.emitted('jump')).toEqual([['2026-09-15']])
+    expect(w.emitted('change')).toBeUndefined()
+
+    back.click()
+    expect(w.emitted('jump')!.slice(-1)[0]).toEqual([null])
+    expect(w.emitted('change')).toBeUndefined()
+  })
+
+  it('keeps the filters beside a jump, and shows no way back without one', async () => {
+    const w = mountBar({ accountId: id('Kaspi') }, {}, '2026-09-01')
+    expect(document.querySelector('[aria-label="Remove filter Kaspi"]')).not.toBeNull()
+    expect(document.querySelector('button[aria-label="Filter, 1 active"]')).not.toBeNull()
+    expect(backToToday()).toBeDefined()
+
+    await w.setProps({ jumpedTo: null })
+    expect(backToToday()).toBeUndefined()
+    await openPanel(w, 'Filter, 1 active')
+    expect(w.findComponent(DatePicker).props('modelValue')).toBeNull()
+  })
+
+  it('keeps Back to today and the chips on one sideways-scrolling row on a phone', () => {
+    mountBar({ accountId: id('Kaspi') }, {}, '2026-09-01')
     const ul = document.querySelector('ul[aria-label="Active filters"]')!
+    // One line for both: Back to today scrolls away with the chips, leaving them room.
+    const line = ul.parentElement!
+    expect(line.contains(backToToday()!)).toBe(true)
     for (const c of ['flex-nowrap', 'overflow-x-auto', 'md:flex-wrap']) {
-      expect(ul.classList.contains(c)).toBe(true)
+      expect(line.classList.contains(c)).toBe(true)
     }
+    expect(ul.classList.contains('md:flex-wrap')).toBe(true)
   })
 
   it("shows the account's chip while its balance is not known yet, without the balance", async () => {

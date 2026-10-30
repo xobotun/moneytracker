@@ -7,15 +7,20 @@ import { isCalendarDate } from '@/money/dates'
 import { foldCase, mergedNamesByTag } from '@/tags/otherNames'
 import { subtreeIds, tagMatches } from '@/tags/tree'
 
-/** What the list's filter bar holds; it lives in the URL (`account`, `tag`, `date`, `q`). */
+/** What the list's filter bar holds; it lives in the URL (`account`, `tag`, `q`). */
 export interface ListFilterState {
   accountId: ShortId | null
   tagId: ShortId | null
-  date: string | null // 'YYYY-MM-DD': the list starts at this day
   q: string
 }
 
-export const EMPTY_FILTER: ListFilterState = { accountId: null, tagId: null, date: null, q: '' }
+export const EMPTY_FILTER: ListFilterState = { accountId: null, tagId: null, q: '' }
+
+/**
+ * The URL parameter of Jump to a date: the day ('YYYY-MM-DD') the list was
+ * moved to. It filters nothing, so it is no part of the filter state.
+ */
+export const JUMP_PARAM = 'at'
 
 function first(query: LocationQuery, key: string): string {
   const value = query[key]
@@ -26,11 +31,9 @@ function first(query: LocationQuery, key: string): string {
 export function filterFromQuery(query: LocationQuery): ListFilterState {
   const account = first(query, 'account')
   const tag = first(query, 'tag')
-  const date = first(query, 'date')
   return {
     accountId: account === '' ? null : asShortId(account),
     tagId: tag === '' ? null : asShortId(tag),
-    date: isCalendarDate(date) ? date : null,
     q: first(query, 'q'),
   }
 }
@@ -40,14 +43,19 @@ export function filterToQuery(state: ListFilterState): Record<string, string> {
   const query: Record<string, string> = {}
   if (state.accountId !== null) query.account = state.accountId
   if (state.tagId !== null) query.tag = state.tagId
-  if (state.date !== null) query.date = state.date
   if (state.q !== '') query.q = state.q
   return query
 }
 
+/** The day jumped to (`JUMP_PARAM`), or null when there is none or it is no calendar date. */
+export function jumpFromQuery(query: LocationQuery): string | null {
+  const day = first(query, JUMP_PARAM)
+  return isCalendarDate(day) ? day : null
+}
+
 /** The filters the "Filter" button counts: the search box is not one of them. */
 export function activeFilterCount(state: ListFilterState): number {
-  return [state.accountId, state.tagId, state.date].filter((v) => v !== null).length
+  return [state.accountId, state.tagId].filter((v) => v !== null).length
 }
 
 /** The filter tag's kind and subtree (sub-tags are included), or undefined if there is no such tag. */

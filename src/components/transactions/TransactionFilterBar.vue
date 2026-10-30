@@ -24,7 +24,7 @@ import { focusScrollerOf } from '@/components/focusScroller'
 import type { MoneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
 import type { Tag, TagKind } from '@/db/types'
-import { formatDay, pickerDateFormat } from '@/format/date'
+import { pickerDateFormat } from '@/format/date'
 import { todayLocal } from '@/money/dates'
 import { useAccountsStore } from '@/stores/accounts'
 import type { TransactionRowStyle } from '@/stores/layout'
@@ -36,12 +36,15 @@ import { activeFilterCount, type ListFilterState } from '@/transactions/filter'
 /**
  * The Transactions page's filter bar (design §2, §7): the search box, the
  * Filter button with the number of active filters, which opens a panel with
- * the account, the tag and the date to jump to, and the row density beside
- * them; under it, each active filter as a chip that removes it. It holds no
- * filter of its own: `state` comes from the URL and every change is emitted.
+ * the account, the tag and Jump to a date (a move of the list, not a filter),
+ * and the row density beside them; under it, Back to today while the list is
+ * moved, and each active filter as a chip that removes it. It holds no filter
+ * of its own: `state` and `jumpedTo` come from the URL and every change is emitted.
  */
 const props = defineProps<{
   state: ListFilterState
+  /** The day the list was moved to (Jump to a date), shown in its picker; null while it is at today. */
+  jumpedTo: string | null
   density: TransactionRowStyle
   /** The Hide amounts setting (per device): amounts show a placeholder until tapped. */
   hideAmounts: boolean
@@ -50,6 +53,8 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{
   change: [state: ListFilterState]
+  /** Jump to a date: move the list to the day, or back to today (null). It filters nothing. */
+  jump: [day: string | null]
   density: [style: TransactionRowStyle]
   hideAmounts: [on: boolean]
   /** The Filter panel opened (true) or closed (false). */
@@ -237,14 +242,15 @@ const tagById = computed(
   () => new Map(tagGroups.value.flatMap((g) => g.items).map((o) => [o.id, o])),
 )
 
-// The DatePicker works in Dates at local midnight; the URL holds 'YYYY-MM-DD'.
+// Jump to a date: the DatePicker works in Dates at local midnight; the jump is 'YYYY-MM-DD'.
+// It shows the day jumped to until the list goes back to today (a filter change does that too).
 const date = computed<Date | null>({
   get: () => {
-    if (props.state.date === null) return null
-    const [y, m, d] = props.state.date.split('-').map(Number)
+    if (props.jumpedTo === null) return null
+    const [y, m, d] = props.jumpedTo.split('-').map(Number)
     return new Date(y!, m! - 1, d!)
   },
-  set: (value) => change({ date: value ? todayLocal(value) : null }),
+  set: (value) => emit('jump', value ? todayLocal(value) : null),
 })
 
 function change(patch: Partial<ListFilterState>) {
@@ -254,7 +260,7 @@ function change(patch: Partial<ListFilterState>) {
 // --- Chips: one per active filter ---
 
 interface Chip {
-  key: 'accountId' | 'tagId' | 'date'
+  key: 'accountId' | 'tagId'
   label: string
 }
 
@@ -269,7 +275,6 @@ const chips = computed<Chip[]>(() => {
     const label = tagById.value.get(s.tagId)?.label ?? s.tagId
     result.push({ key: 'tagId', label })
   }
-  if (s.date !== null) result.push({ key: 'date', label: formatDay(s.date) })
   return result
 })
 
@@ -279,10 +284,10 @@ function removeChip(event: Event, key: Chip['key']) {
   change({ [key]: null })
 }
 
-/** Back to today: the button goes with the date, taking the focus away: the page's scroller keeps it. */
+/** Back to today: the button goes with the jump, taking the focus away: the page's scroller keeps it. */
 function backToToday(event: Event) {
   focusScrollerOf(event.currentTarget)
-  change({ date: null })
+  emit('jump', null)
 }
 
 /** With exactly one account selected, its balance shows beside its chip (phone; the PC gets the statement header). */
@@ -403,16 +408,14 @@ function pickDensity(style: TransactionRowStyle | null) {
 
     <!-- The first row of the pinned area when the title row is empty: its own top padding. -->
     <div
-      v-if="chips.length > 0"
+      v-if="chips.length > 0 || jumpedTo !== null"
       :class="['flex items-center gap-2 pb-2', bar.inBar.value && 'pt-2']"
       data-chip-row
     >
-      <ul
-        class="flex min-w-0 flex-nowrap gap-2 overflow-x-auto md:flex-wrap md:overflow-visible"
-        aria-label="Active filters"
-      >
-        <!-- While a date is set, also when nothing is on or before it. -->
-        <li v-if="state.date !== null" class="shrink-0">
+      <!-- One line, scrolling sideways on a phone: Back to today while the list is moved to a
+           day (it is no filter, so not among them), then the chips. -->
+      <div class="flex min-w-0 flex-nowrap gap-2 overflow-x-auto md:flex-wrap md:overflow-visible">
+        <span v-if="jumpedTo !== null" class="shrink-0">
           <Button
             label="Back to today"
             icon="pi pi-arrow-up"
@@ -420,20 +423,26 @@ function pickDensity(style: TransactionRowStyle | null) {
             size="small"
             @click="backToToday($event)"
           />
-        </li>
-        <li v-for="chip in chips" :key="chip.key" class="shrink-0">
-          <Button
-            :label="chip.label"
-            icon="pi pi-times"
-            icon-pos="right"
-            severity="secondary"
-            size="small"
-            rounded
-            :aria-label="`Remove filter ${chip.label}`"
-            @click="removeChip($event, chip.key)"
-          />
-        </li>
-      </ul>
+        </span>
+        <ul
+          v-if="chips.length > 0"
+          class="flex shrink-0 gap-2 md:min-w-0 md:shrink md:flex-wrap"
+          aria-label="Active filters"
+        >
+          <li v-for="chip in chips" :key="chip.key" class="shrink-0">
+            <Button
+              :label="chip.label"
+              icon="pi pi-times"
+              icon-pos="right"
+              severity="secondary"
+              size="small"
+              rounded
+              :aria-label="`Remove filter ${chip.label}`"
+              @click="removeChip($event, chip.key)"
+            />
+          </li>
+        </ul>
+      </div>
       <!-- Beside the scrolling chips, never inside one: Hide amounts makes the amount a button. -->
       <span
         v-if="selectedAccount && balanceNow"
