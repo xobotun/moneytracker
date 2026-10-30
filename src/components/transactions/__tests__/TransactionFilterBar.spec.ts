@@ -1,0 +1,194 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { mount, type VueWrapper } from '@vue/test-utils'
+import { nextTick, ref } from 'vue'
+import { createPinia, setActivePinia, type Pinia } from 'pinia'
+import PrimeVue from 'primevue/config'
+import Aura from '@primevue/themes/aura'
+import Popover from 'primevue/popover'
+import { moneyAmount } from '@/db/MoneyAmount'
+import { stubBrowser } from '@/components/tags/__tests__/dom'
+import { PAGE_ACTIONS_ID, PAGE_BAR } from '@/components/pageBar'
+import { formatMoney } from '@/format/currency'
+import { useAccountsStore } from '@/stores/accounts'
+import { useLayoutStore } from '@/stores/layout'
+import { EMPTY_FILTER, type ListFilterState } from '@/transactions/filter'
+import TransactionFilterBar from '../TransactionFilterBar.vue'
+import { HIDDEN, id, seedStores } from './fixtures'
+
+const SEARCH_BUTTON = '[aria-label="Search transactions"]'
+const SEARCH_FIELD = '#transactions-search'
+const CLOSE = '[aria-label="Close search"]'
+const DENSITY = '[aria-label="Rows: full or compact (kept on this device)"]'
+
+describe('TransactionFilterBar', () => {
+  let pinia: Pinia
+  let wrapper: VueWrapper | null = null
+
+  beforeEach(() => {
+    pinia = createPinia()
+    setActivePinia(pinia)
+    stubBrowser()
+    seedStores(pinia)
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    wrapper?.unmount()
+    wrapper = null
+    document.body.innerHTML = ''
+  })
+
+  function mountBar(state: Partial<ListFilterState> = {}, provide: Record<symbol, unknown> = {}) {
+    wrapper = mount(TransactionFilterBar, {
+      props: { state: { ...EMPTY_FILTER, ...state }, density: 'full', hideAmounts: false },
+      global: { plugins: [pinia, [PrimeVue, { theme: { preset: Aura } }]], provide },
+      attachTo: document.body,
+    })
+    return wrapper
+  }
+
+  const field = () => document.querySelector<HTMLElement>(SEARCH_FIELD)!
+  const input = () => field().querySelector('input')!
+  const searchButton = () => document.querySelector<HTMLButtonElement>(SEARCH_BUTTON)
+  const closeButton = () => document.querySelector<HTMLButtonElement>(CLOSE)!
+  const hidden = (el: Element) => el.classList.contains('hidden')
+
+  async function open() {
+    searchButton()!.click()
+    await nextTick()
+    await nextTick()
+  }
+
+  it('opens the search from its button and gives the field the focus', async () => {
+    mountBar()
+    expect(hidden(field())).toBe(true)
+    expect(searchButton()!.getAttribute('aria-expanded')).toBe('false')
+    expect(searchButton()!.getAttribute('aria-controls')).toBe('transactions-search')
+    await open()
+    expect(hidden(field())).toBe(false)
+    expect(searchButton()).toBeNull()
+    expect(document.activeElement).toBe(input())
+    const h1 = document.querySelector('h1')!
+    expect(h1.classList.contains('hidden')).toBe(true)
+    expect(h1.classList.contains('md:block')).toBe(true)
+  })
+
+  it('closes the search, clearing it, back to its button', async () => {
+    const w = mountBar({ q: 'milk' })
+    expect(hidden(field())).toBe(false)
+    closeButton().click()
+    await nextTick()
+    await nextTick()
+    expect(w.emitted('change')!.slice(-1)[0]![0]).toMatchObject({ q: '' })
+    await w.setProps({ state: { ...EMPTY_FILTER, q: '' } })
+    expect(hidden(field())).toBe(true)
+    expect(document.activeElement).toBe(searchButton())
+  })
+
+  it('closes an empty search from its Close button, back to its button', async () => {
+    mountBar()
+    await open()
+    const close = closeButton()
+    input().focus()
+    input().dispatchEvent(new FocusEvent('blur', { relatedTarget: close }))
+    await nextTick()
+    expect(hidden(field())).toBe(false)
+    close.focus()
+    close.click()
+    await nextTick()
+    await nextTick()
+    expect(hidden(field())).toBe(true)
+    expect(document.activeElement).toBe(searchButton())
+  })
+
+  it('collapses an empty search when the focus leaves for somewhere else', async () => {
+    mountBar()
+    await open()
+    input().dispatchEvent(new FocusEvent('blur', { relatedTarget: document.body }))
+    await nextTick()
+    expect(hidden(field())).toBe(true)
+  })
+
+  it('closes an empty search on Escape, back to its button', async () => {
+    mountBar()
+    await open()
+    input().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await nextTick()
+    await nextTick()
+    expect(hidden(field())).toBe(true)
+    expect(document.activeElement).toBe(searchButton())
+  })
+
+  it('stays open while a search is active', () => {
+    mountBar({ q: 'milk' })
+    expect(hidden(field())).toBe(false)
+    expect(searchButton()).toBeNull()
+  })
+
+  it('asks the top bar to hide its title while the search is open', async () => {
+    const titleHidden = ref(false)
+    const target = document.createElement('div')
+    target.id = PAGE_ACTIONS_ID
+    document.body.append(target)
+    const w = mountBar({}, { [PAGE_BAR as symbol]: { inBar: ref(true), titleHidden } })
+    expect(titleHidden.value).toBe(false)
+    await open()
+    expect(titleHidden.value).toBe(true)
+    input().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await nextTick()
+    expect(titleHidden.value).toBe(false)
+    await open()
+    expect(titleHidden.value).toBe(true)
+    w.unmount()
+    wrapper = null
+    expect(titleHidden.value).toBe(false)
+  })
+
+  it('offers the row density in the Filter panel on a phone', async () => {
+    const w = mountBar()
+    const switches = () => [...document.querySelectorAll(DENSITY)]
+    expect(switches()).toHaveLength(1)
+    // Wrapped: a PrimeVue component's own display would beat the classes on it.
+    expect(switches()[0]!.parentElement!.className).toContain('hidden md:flex')
+    ;(document.querySelector('button[aria-label="Filter"]') as HTMLButtonElement).click()
+    await nextTick()
+    await nextTick()
+    w.findComponent(Popover).vm.$emit('show')
+    const dialog = document.querySelector('[role="dialog"]')!
+    const inPanel = dialog.querySelector(DENSITY)!
+    expect(inPanel.closest('.md\\:hidden')).not.toBeNull()
+    const compact = [
+      ...inPanel.querySelectorAll<HTMLElement>('[role="button"], button, .p-togglebutton'),
+    ].find((b) => b.textContent?.includes('Compact'))!
+    compact.click()
+    await nextTick()
+    expect(w.emitted('density')!.slice(-1)[0]).toEqual(['compact'])
+  })
+
+  it('keeps the chips on one sideways-scrolling row on a phone', () => {
+    mountBar({ accountId: id('Kaspi') })
+    const ul = document.querySelector('ul[aria-label="Active filters"]')!
+    for (const c of ['flex-nowrap', 'overflow-x-auto', 'md:flex-wrap']) {
+      expect(ul.classList.contains(c)).toBe(true)
+    }
+  })
+
+  it("shows the selected account's balance beside its chip, outside the chip's button", async () => {
+    const balance = moneyAmount(-1260242660, 2, 'KZT')
+    const accounts = useAccountsStore(pinia)
+    accounts.accounts = accounts.accounts.map((a) => (a.id === id('Kaspi') ? { ...a, balance } : a))
+    mountBar({ accountId: id('Kaspi') })
+    const el = document.querySelector<HTMLElement>('[data-account-balance]')!
+    expect(el.textContent).toContain(formatMoney(balance))
+    expect(el.textContent).toContain('balance now')
+    expect(el.classList.contains('md:hidden')).toBe(true)
+    expect(el.closest('button')).toBeNull()
+
+    useLayoutStore(pinia).hideAmounts = true
+    await nextTick()
+    const buttons = el.querySelectorAll(HIDDEN)
+    expect(buttons).toHaveLength(1)
+    expect(buttons[0]!.parentElement!.closest('button')).toBeNull()
+    expect(el.textContent).not.toContain(formatMoney(balance))
+  })
+})

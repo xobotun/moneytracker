@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {
   computed,
+  nextTick,
   onBeforeUnmount,
   ref,
   useTemplateRef,
@@ -15,6 +16,7 @@ import InputText from 'primevue/inputtext'
 import Popover from 'primevue/popover'
 import Select from 'primevue/select'
 import SelectButton from 'primevue/selectbutton'
+import MoneyText from '@/components/MoneyText.vue'
 import PageTitle from '@/components/PageTitle.vue'
 import { PAGE_ACTIONS_ID, usePageBar } from '@/components/pageBar'
 import TagOptionLabel from '@/components/tags/TagOptionLabel.vue'
@@ -60,13 +62,68 @@ const tags = useTagsStore()
 const SEARCH_DELAY_MS = 250
 const text = ref(props.state.q)
 let timer: ReturnType<typeof setTimeout> | undefined
-// A change from elsewhere (Clear filters, a link) shows in the box.
+// On a phone the field hides behind a search button until it is needed; from
+// `md` up it is always there (the classes), and this only keeps the title honest.
+const SEARCH_ID = 'transactions-search'
+const expanded = ref(props.state.q !== '')
+const searchField = useTemplateRef<HTMLElement>('searchField')
+const searchButton = useTemplateRef<ComponentPublicInstance>('searchButton')
+// A change from elsewhere (Clear filters, a link) shows in the box, and opens or closes it.
 watch(
   () => props.state.q,
   (q) => {
     if (q !== text.value.trim()) text.value = q
+    if (q !== '') expanded.value = true
+    else if (!searchField.value?.contains(document.activeElement)) expanded.value = false
   },
 )
+// The page's title (or the top bar's) gives way to the open field.
+watch(
+  expanded,
+  (open) => {
+    bar.titleHidden.value = open
+  },
+  { immediate: true },
+)
+onBeforeUnmount(() => {
+  bar.titleHidden.value = false
+})
+
+const titleClass = computed(() => ['text-xl font-semibold', expanded.value && 'hidden md:block'])
+
+async function openSearch() {
+  expanded.value = true
+  await nextTick()
+  searchField.value?.querySelector('input')?.focus()
+}
+
+/** Collapses the field; `focusButton` hands the focus to the search button (not when the user moved it). */
+async function collapseSearch(focusButton: boolean) {
+  expanded.value = false
+  if (!focusButton) return
+  await nextTick()
+  ;(searchButton.value?.$el as HTMLElement | undefined)?.focus()
+}
+
+/** The Close button: clears the text at once (no debounce wait) and collapses. */
+function closeSearch() {
+  clearTimeout(timer)
+  text.value = ''
+  emit('change', { ...props.state, q: '' })
+  return collapseSearch(true)
+}
+
+/** An empty field with the focus gone collapses; a move onto the Close button waits for its click. */
+function onSearchBlur(event: FocusEvent) {
+  if (text.value.trim() !== '') return
+  const to = event.relatedTarget
+  if (to instanceof Node && searchField.value?.contains(to)) return
+  void collapseSearch(false)
+}
+
+function onSearchEscape() {
+  if (text.value.trim() === '') void collapseSearch(true)
+}
 function typed(value: string | undefined) {
   text.value = value ?? ''
   clearTimeout(timer)
@@ -225,6 +282,13 @@ function backToToday(event: Event) {
   change({ date: null })
 }
 
+/** With exactly one account selected, its balance shows beside its chip (phone; the PC gets the statement header). */
+const selectedAccount = computed(() =>
+  props.state.accountId === null
+    ? undefined
+    : accounts.accounts.find((a) => a.id === props.state.accountId),
+)
+
 // --- Row density (per device, see the layout store) ---
 
 const DENSITIES: { value: TransactionRowStyle; label: string; icon: string }[] = [
@@ -239,21 +303,54 @@ function pickDensity(style: TransactionRowStyle | null) {
 <template>
   <div class="flex flex-col">
     <div class="flex flex-wrap items-center gap-2 py-2">
-      <PageTitle class="text-xl font-semibold">Transactions</PageTitle>
+      <PageTitle :class="titleClass">Transactions</PageTitle>
       <!-- In the app's top bar on a phone with the nav at the top; disabled, it stays
            here (the DOM moves, nothing remounts: typed text and the debounce survive). -->
       <Teleport defer :to="'#' + PAGE_ACTIONS_ID" :disabled="!bar.inBar.value">
-        <IconField class="min-w-0 flex-1 basis-48">
-          <InputIcon class="pi pi-search" />
-          <InputText
-            :model-value="text"
-            type="search"
-            placeholder="Find a transaction"
-            aria-label="Find transactions by description or by the name of a tag"
-            fluid
-            @update:model-value="typed"
+        <!-- Wrapped: a PrimeVue button's own display would beat a responsive class on it. -->
+        <span v-if="!expanded" class="md:hidden">
+          <Button
+            ref="searchButton"
+            icon="pi pi-search"
+            severity="secondary"
+            outlined
+            aria-label="Search transactions"
+            aria-expanded="false"
+            :aria-controls="SEARCH_ID"
+            @click="openSearch"
           />
-        </IconField>
+        </span>
+        <div
+          :id="SEARCH_ID"
+          ref="searchField"
+          :class="[
+            'min-w-0 flex-1 basis-48 items-center gap-1',
+            expanded ? 'flex' : 'hidden md:flex',
+          ]"
+        >
+          <IconField class="min-w-0 flex-1">
+            <InputIcon class="pi pi-search" />
+            <InputText
+              :model-value="text"
+              type="search"
+              placeholder="Find a transaction"
+              aria-label="Find transactions by description or by the name of a tag"
+              fluid
+              @update:model-value="typed"
+              @blur="onSearchBlur"
+              @keydown.escape="onSearchEscape"
+            />
+          </IconField>
+          <span class="md:hidden">
+            <Button
+              icon="pi pi-times"
+              severity="secondary"
+              text
+              aria-label="Close search"
+              @click="closeSearch"
+            />
+          </span>
+        </div>
         <Button
           ref="filterButton"
           label="Filter"
@@ -278,46 +375,62 @@ function pickDensity(style: TransactionRowStyle | null) {
           @click="emit('hideAmounts', !hideAmounts)"
         />
       </Teleport>
-      <SelectButton
-        :model-value="density"
-        :options="DENSITIES"
-        option-value="value"
-        option-label="label"
-        :allow-empty="false"
-        aria-label="Rows: full or compact (kept on this device)"
-        @update:model-value="pickDensity"
-      >
-        <template #option="{ option }">
-          <span :class="option.icon" aria-hidden="true" />
-          <span class="sr-only md:not-sr-only">{{ option.label }}</span>
-        </template>
-      </SelectButton>
+      <div class="hidden md:flex">
+        <SelectButton
+          :model-value="density"
+          :options="DENSITIES"
+          option-value="value"
+          option-label="label"
+          :allow-empty="false"
+          aria-label="Rows: full or compact (kept on this device)"
+          @update:model-value="pickDensity"
+        >
+          <template #option="{ option }">
+            <span :class="option.icon" aria-hidden="true" />
+            <span class="sr-only md:not-sr-only">{{ option.label }}</span>
+          </template>
+        </SelectButton>
+      </div>
     </div>
 
-    <ul v-if="chips.length > 0" class="flex flex-wrap gap-2 pb-2" aria-label="Active filters">
-      <!-- While a date is set, also when nothing is on or before it. -->
-      <li v-if="state.date !== null">
-        <Button
-          label="Back to today"
-          icon="pi pi-arrow-up"
-          severity="secondary"
-          size="small"
-          @click="backToToday($event)"
-        />
-      </li>
-      <li v-for="chip in chips" :key="chip.key">
-        <Button
-          :label="chip.label"
-          icon="pi pi-times"
-          icon-pos="right"
-          severity="secondary"
-          size="small"
-          rounded
-          :aria-label="`Remove filter ${chip.label}`"
-          @click="removeChip($event, chip.key)"
-        />
-      </li>
-    </ul>
+    <div v-if="chips.length > 0" class="flex items-center gap-2 pb-2">
+      <ul
+        class="flex min-w-0 flex-nowrap gap-2 overflow-x-auto md:flex-wrap md:overflow-visible"
+        aria-label="Active filters"
+      >
+        <!-- While a date is set, also when nothing is on or before it. -->
+        <li v-if="state.date !== null" class="shrink-0">
+          <Button
+            label="Back to today"
+            icon="pi pi-arrow-up"
+            severity="secondary"
+            size="small"
+            @click="backToToday($event)"
+          />
+        </li>
+        <li v-for="chip in chips" :key="chip.key" class="shrink-0">
+          <Button
+            :label="chip.label"
+            icon="pi pi-times"
+            icon-pos="right"
+            severity="secondary"
+            size="small"
+            rounded
+            :aria-label="`Remove filter ${chip.label}`"
+            @click="removeChip($event, chip.key)"
+          />
+        </li>
+      </ul>
+      <!-- Beside the scrolling chips, never inside one: Hide amounts makes the amount a button. -->
+      <span
+        v-if="selectedAccount"
+        data-account-balance
+        class="flex shrink-0 items-baseline gap-1 text-sm md:hidden"
+      >
+        <span class="text-muted-color">balance now</span>
+        <MoneyText :amount="selectedAccount.balance" signed />
+      </span>
+    </div>
 
     <Popover
       ref="panel"
@@ -381,6 +494,24 @@ function pickDensity(style: TransactionRowStyle | null) {
             placeholder="Today"
             fluid
           />
+        </div>
+        <!-- The toolbar's own switch is hidden on a phone: it lives here. -->
+        <div class="flex flex-col gap-1 md:hidden">
+          <span class="text-sm font-medium">Rows</span>
+          <SelectButton
+            :model-value="density"
+            :options="DENSITIES"
+            option-value="value"
+            option-label="label"
+            :allow-empty="false"
+            aria-label="Rows: full or compact (kept on this device)"
+            @update:model-value="pickDensity"
+          >
+            <template #option="{ option }">
+              <span :class="option.icon" aria-hidden="true" />
+              <span>{{ option.label }}</span>
+            </template>
+          </SelectButton>
         </div>
       </div>
     </Popover>
