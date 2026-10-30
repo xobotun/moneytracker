@@ -9,6 +9,8 @@ import { moneyAmount } from '@/db/MoneyAmount'
 import { stubBrowser } from '@/components/tags/__tests__/dom'
 import { PAGE_ACTIONS_ID, PAGE_BAR } from '@/components/pageBar'
 import { formatMoney } from '@/format/currency'
+import { setDateTimeDisplay } from '@/format/date'
+import DatePicker from 'primevue/datepicker'
 import { useAccountsStore } from '@/stores/accounts'
 import { useLayoutStore } from '@/stores/layout'
 import { EMPTY_FILTER, type ListFilterState } from '@/transactions/filter'
@@ -32,6 +34,7 @@ describe('TransactionFilterBar', () => {
   })
 
   afterEach(() => {
+    setDateTimeDisplay({ time: 'system', date: 'system' })
     vi.unstubAllGlobals()
     wrapper?.unmount()
     wrapper = null
@@ -163,6 +166,17 @@ describe('TransactionFilterBar', () => {
     compact.click()
     await nextTick()
     expect(w.emitted('density')!.slice(-1)[0]).toEqual(['compact'])
+  })
+
+  it("sets the date picker's format from the preference", async () => {
+    setDateTimeDisplay({ time: 'system', date: 'day-first' })
+    const w = mountBar()
+    ;(document.querySelector('button[aria-label="Filter"]') as HTMLButtonElement).click()
+    await nextTick()
+    await nextTick()
+    w.findComponent(Popover).vm.$emit('show')
+    await nextTick()
+    expect(w.findComponent(DatePicker).props('dateFormat')).toBe('dd M yy')
   })
 
   it('keeps the chips on one sideways-scrolling row on a phone', () => {

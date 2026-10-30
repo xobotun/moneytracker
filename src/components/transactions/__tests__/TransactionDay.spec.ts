@@ -7,7 +7,7 @@ import type { ShortId } from '@/db/shortId'
 import type { Transaction } from '@/db/types'
 import { DERIVED_CLASS } from '@/components/derived'
 import { formatApprox, formatMoney } from '@/format/currency'
-import { formatDayHeader } from '@/format/date'
+import { formatDayHeader, setDateTimeDisplay } from '@/format/date'
 import { GRID_CLASS } from '../columns'
 import { RateTable } from '@/money/rates'
 import { useLayoutStore } from '@/stores/layout'
@@ -46,6 +46,7 @@ describe('TransactionDay', () => {
   })
 
   afterEach(() => {
+    setDateTimeDisplay({ time: 'system', date: 'system' })
     wrapper?.unmount()
     wrapper = null
   })
@@ -308,6 +309,13 @@ describe('TransactionDay', () => {
       'milk for Ann',
       'Bonanza',
     ])
+  })
+
+  it('writes the day header in the chosen date format', () => {
+    const weekday = formatDayHeader(DAY, DAY).split(',')[0]
+    setDateTimeDisplay({ time: 'system', date: 'iso' })
+    const h3 = day([euros('a', 100)], { today: DAY }).find('h3')
+    expect(h3.text().replace(/\s+/g, ' ')).toBe(`Today ${weekday} ${DAY}`)
   })
 
   it('hides every amount, the header’s too, with Hide amounts on', () => {

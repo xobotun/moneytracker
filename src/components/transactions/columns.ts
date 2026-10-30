@@ -1,3 +1,4 @@
+import { effectiveClock } from '@/format/date'
 import type { TransactionRowStyle } from '@/stores/layout-types'
 
 /**
@@ -125,8 +126,5 @@ export const TIME_VAR = '--txn-time'
 
 /** A 12-hour clock ("11:00 PM") needs a wider time column than a 24-hour one ("23:00"). */
 export function timeColumnWidth(locale?: string): string {
-  const { hourCycle } = new Intl.DateTimeFormat(locale, {
-    hour: 'numeric',
-  }).resolvedOptions() as { hourCycle?: string }
-  return hourCycle === 'h11' || hourCycle === 'h12' ? '4.5rem' : '3.25rem'
+  return effectiveClock(locale) === '12h' ? '4.5rem' : '3.25rem'
 }

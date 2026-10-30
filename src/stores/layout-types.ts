@@ -4,6 +4,7 @@ import Material from '@primevue/themes/material'
 import Lara from '@primevue/themes/lara'
 import Nora from '@primevue/themes/nora'
 import { settingsKey } from '@/db/SettingsKey'
+import { DATE_FORMATS, TIME_FORMATS, type DateFormat, type TimeFormat } from '@/format/date'
 
 // --- Domain types ---
 
@@ -37,6 +38,10 @@ export const LayoutKeys = {
   hideAmounts: settingsKey<boolean>('layout.hideAmounts'),
   /** The Transactions list shows its rows dated after today, or keeps them folded in the Later bar. */
   transactionsLaterOpen: settingsKey<boolean>('layout.transactionsLaterOpen'),
+  /** The clock rows and times show: the system's, 24-hour or 12-hour. */
+  timeFormat: settingsKey<TimeFormat>('layout.timeFormat'),
+  /** The order and shape of dates: the system's, ISO 8601, day first or month first. */
+  dateFormat: settingsKey<DateFormat>('layout.dateFormat'),
 }
 
 // --- Theme presets map (used by bootstrap + settings UI) ---
@@ -70,6 +75,14 @@ export function isLocationsView(value: unknown): value is LocationsView {
 
 export function isTransactionRowStyle(value: unknown): value is TransactionRowStyle {
   return (TRANSACTION_ROW_STYLES as readonly unknown[]).includes(value)
+}
+
+export function isTimeFormat(value: unknown): value is TimeFormat {
+  return (TIME_FORMATS as readonly unknown[]).includes(value)
+}
+
+export function isDateFormat(value: unknown): value is DateFormat {
+  return (DATE_FORMATS as readonly unknown[]).includes(value)
 }
 
 export function isThemePreset(value: unknown): value is ThemePreset {

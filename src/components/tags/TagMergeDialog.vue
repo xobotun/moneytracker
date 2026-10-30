@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { pickerDateFormat } from '@/format/date'
 import { computed, ref, watch } from 'vue'
 import Dialog from 'primevue/dialog'
 import Select from 'primevue/select'
@@ -351,7 +352,7 @@ async function merge() {
           <DatePicker
             v-else
             v-model="answers[c.field]!.date"
-            date-format="yy-mm-dd"
+            :date-format="pickerDateFormat()"
             :aria-label="`Another ${FIELD_LABELS[c.field].toLowerCase()}`"
             fluid
           />

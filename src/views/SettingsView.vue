@@ -11,6 +11,7 @@ import RadioButton from 'primevue/radiobutton'
 import Button from 'primevue/button'
 import Message from 'primevue/message'
 import BaseCurrencySetting from '@/components/BaseCurrencySetting.vue'
+import { formatMoment } from '@/format/date'
 import { useSettingsOptions } from './useSettingsOptions'
 import { useSyncSettings } from './useSyncSettings'
 import { applyProviderConfig, getDatabase, getSyncBackend } from '@/db/init'
@@ -36,6 +37,10 @@ const {
   collapseModeOptions,
   selectedCollapseMode,
   showCollapseMode,
+  timeFormatOptions,
+  selectedTimeFormat,
+  dateFormatOptions,
+  selectedDateFormat,
 } = useSettingsOptions()
 
 // `getSyncBackend` is passed as a getter (not called) so the composable reads
@@ -63,8 +68,8 @@ function shortHash(hash: string | null | undefined): string {
 
 function formatInstant(iso: string | null | undefined): string {
   if (!iso) return '—'
-  // Display in the user's locale; the raw ISO string lives in the tooltip.
-  return new Date(iso).toLocaleString()
+  // Display by the time and date preferences; the raw ISO string lives in the tooltip.
+  return formatMoment(new Date(iso))
 }
 
 const localHashMatchesLastSync = computed(() => {
@@ -205,6 +210,24 @@ async function onValidateS3(): Promise<void> {
             id="collapse-mode"
             v-model="selectedCollapseMode"
             :options="collapseModeOptions"
+            optionLabel="name"
+          />
+        </div>
+        <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-1">
+          <label for="time-format">Time format</label>
+          <Select
+            id="time-format"
+            v-model="selectedTimeFormat"
+            :options="timeFormatOptions"
+            optionLabel="name"
+          />
+        </div>
+        <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-1">
+          <label for="date-format">Date format</label>
+          <Select
+            id="date-format"
+            v-model="selectedDateFormat"
+            :options="dateFormatOptions"
             optionLabel="name"
           />
         </div>

@@ -23,7 +23,7 @@ import TagOptionLabel from '@/components/tags/TagOptionLabel.vue'
 import { focusScrollerOf } from '@/components/focusScroller'
 import type { ShortId } from '@/db/shortId'
 import type { Tag, TagKind } from '@/db/types'
-import { formatDay } from '@/format/date'
+import { formatDay, pickerDateFormat } from '@/format/date'
 import { todayLocal } from '@/money/dates'
 import { useAccountsStore } from '@/stores/accounts'
 import type { TransactionRowStyle } from '@/stores/layout'
@@ -490,7 +490,7 @@ function pickDensity(style: TransactionRowStyle | null) {
           <DatePicker
             v-model="date"
             input-id="transactions-filter-date"
-            date-format="yy-mm-dd"
+            :date-format="pickerDateFormat()"
             placeholder="Today"
             fluid
           />

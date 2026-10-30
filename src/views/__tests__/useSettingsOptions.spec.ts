@@ -1,7 +1,9 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 import { useSettingsOptions } from '../useSettingsOptions'
 import { useLayoutStore } from '@/stores/layout'
+import { setDateTimeDisplay } from '@/format/date'
+import { todayLocal } from '@/money/dates'
 
 const writeMode = { value: 'ok' as 'ok' | 'fail' }
 vi.mock('@/db/init', () => ({
@@ -28,6 +30,36 @@ describe('useSettingsOptions', () => {
     setActivePinia(createPinia())
     writeMode.value = 'ok'
     appliedPresets.length = 0
+  })
+
+  afterEach(() => setDateTimeDisplay({ time: 'system', date: 'system' }))
+
+  it('offers the time and date formats with an example each', async () => {
+    const options = useSettingsOptions()
+    const today = todayLocal()
+    const iso = options.dateFormatOptions.value.find((o) => o.value === 'iso')!
+    expect(iso.name).toBe(`ISO 8601 \u2014 ${today}`)
+    expect(options.dateFormatOptions.value.map((o) => o.value)).toEqual([
+      'system',
+      'iso',
+      'day-first',
+      'month-first',
+    ])
+    expect(options.dateFormatOptions.value.find((o) => o.value === 'month-first')!.name).toMatch(
+      /^Month first \u2014 [A-Z][a-z]{2} \d{1,2}, \d{4}$/,
+    )
+    const twelve = options.timeFormatOptions.value.find((o) => o.value === '12h')!
+    expect(twelve.name).toMatch(/^12-hour \u2014 05:45\sPM$/)
+    expect(options.timeFormatOptions.value.find((o) => o.value === '24h')!.name).toBe(
+      '24-hour \u2014 17:45',
+    )
+
+    options.selectedDateFormat.value = iso
+    options.selectedTimeFormat.value = twelve
+    expect(useLayoutStore().dateFormat).toBe('iso')
+    expect(useLayoutStore().timeFormat).toBe('12h')
+    await settle()
+    expect(options.selectedDateFormat.value.value).toBe('iso')
   })
 
   it('selects reflect the store, including changes made elsewhere', async () => {

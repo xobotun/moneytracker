@@ -1,14 +1,17 @@
 import { type Ref, ref, computed } from 'vue'
 import { defineStore } from 'pinia'
 import { getSettingsRepository } from '@/db/init'
+import { setDateTimeDisplay, type DateFormat, type TimeFormat } from '@/format/date'
 import type { SettingsKey } from '@/db/SettingsKey'
 import {
   LayoutKeys,
   isBoolean,
   isCollapseMode,
+  isDateFormat,
   isLocationsView,
   isNavPosition,
   isTagRowStyle,
+  isTimeFormat,
   isThemePreset,
   isTransactionRowStyle,
   type NavPosition,
@@ -91,6 +94,9 @@ export const useLayoutStore = defineStore('layout', () => {
   const hideAmounts = ref(false)
   /** The Transactions list's rows after today are unfolded under the Later bar. */
   const transactionsLaterOpen = ref(false)
+  /** Time and date display (src/format/date.ts follows them); 'system' = the device's locale. */
+  const timeFormat = ref<TimeFormat>('system')
+  const dateFormat = ref<DateFormat>('system')
   const isTemporarilyToggled = ref(false)
 
   const navItems = ref([
@@ -113,7 +119,22 @@ export const useLayoutStore = defineStore('layout', () => {
       hydrateRef(LayoutKeys.transactionRows, transactionRows, isTransactionRowStyle),
       hydrateRef(LayoutKeys.hideAmounts, hideAmounts, isBoolean),
       hydrateRef(LayoutKeys.transactionsLaterOpen, transactionsLaterOpen, isBoolean),
+      hydrateRef(LayoutKeys.timeFormat, timeFormat, isTimeFormat),
+      hydrateRef(LayoutKeys.dateFormat, dateFormat, isDateFormat),
     ])
+    mirrorDateTimeDisplay()
+  }
+
+  function mirrorDateTimeDisplay(): void {
+    setDateTimeDisplay({ time: timeFormat.value, date: dateFormat.value })
+  }
+
+  async function setTimeFormat(value: TimeFormat): Promise<void> {
+    await persistOptimistic(LayoutKeys.timeFormat, timeFormat, value, () => mirrorDateTimeDisplay())
+  }
+
+  async function setDateFormat(value: DateFormat): Promise<void> {
+    await persistOptimistic(LayoutKeys.dateFormat, dateFormat, value, () => mirrorDateTimeDisplay())
   }
 
   async function setNavPosition(value: NavPosition): Promise<void> {
@@ -178,6 +199,8 @@ export const useLayoutStore = defineStore('layout', () => {
     transactionRows,
     hideAmounts,
     transactionsLaterOpen,
+    timeFormat,
+    dateFormat,
     isTemporarilyToggled,
     navItems,
     hydrate,
@@ -190,6 +213,8 @@ export const useLayoutStore = defineStore('layout', () => {
     setTransactionRows,
     setHideAmounts,
     setTransactionsLaterOpen,
+    setTimeFormat,
+    setDateFormat,
     effectivePosition,
     pageInBar,
     isVertical,

@@ -1,6 +1,7 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 import { useLayoutStore } from '../layout'
+import { formatDay, formatShortDate, setDateTimeDisplay } from '@/format/date'
 
 // Mock the db/init module — SettingsKey objects have a .key string property
 const mockStore = new Map<string, unknown>()
@@ -27,6 +28,45 @@ describe('useLayoutStore', () => {
     mockStore.clear()
     writeMode.value = 'ok'
     document.documentElement.classList.remove('dark')
+  })
+
+  afterEach(() => setDateTimeDisplay({ time: 'system', date: 'system' }))
+
+  it('keeps the time and date formats on this device and applies them', async () => {
+    const store = useLayoutStore()
+    expect(store.timeFormat).toBe('system')
+    expect(store.dateFormat).toBe('system')
+
+    mockStore.set('layout.timeFormat', '24h')
+    mockStore.set('layout.dateFormat', 'iso')
+    await store.hydrate()
+    expect(store.timeFormat).toBe('24h')
+    expect(store.dateFormat).toBe('iso')
+    expect(formatShortDate('2026-11-01', '2026-10-28', 'en-GB')).toBe('2026-11-01')
+
+    setActivePinia(createPinia())
+    const other = useLayoutStore()
+    mockStore.set('layout.timeFormat', 'weird')
+    mockStore.set('layout.dateFormat', 7)
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    await other.hydrate()
+    expect(other.timeFormat).toBe('system')
+    expect(other.dateFormat).toBe('system')
+    expect(formatDay('2026-10-30', 'en-GB')).toBe('30 Oct 2026')
+    vi.restoreAllMocks()
+
+    await other.setDateFormat('iso')
+    expect(mockStore.get('layout.dateFormat')).toBe('iso')
+    expect(formatDay('2026-10-30', 'en-GB')).toBe('2026-10-30')
+    await other.setTimeFormat('12h')
+    expect(mockStore.get('layout.timeFormat')).toBe('12h')
+
+    writeMode.value = 'fail'
+    await expect(other.setDateFormat('month-first')).rejects.toThrow('disk full')
+    expect(other.dateFormat).toBe('iso')
+    expect(formatDay('2026-10-30', 'en-GB')).toBe('2026-10-30')
+    await expect(other.setTimeFormat('24h')).rejects.toThrow('disk full')
+    expect(other.timeFormat).toBe('12h')
   })
 
   it('has correct defaults', () => {

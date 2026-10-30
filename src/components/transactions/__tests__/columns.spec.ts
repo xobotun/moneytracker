@@ -1,6 +1,7 @@
 import { mount } from '@vue/test-utils'
 import TransactionColumnLabels from '../TransactionColumnLabels.vue'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
+import { setDateTimeDisplay } from '@/format/date'
 import {
   COLUMNS,
   GRID_CLASS,
@@ -11,6 +12,8 @@ import {
   timeColumnWidth,
   type ColumnLayout,
 } from '../columns'
+
+afterEach(() => setDateTimeDisplay({ time: 'system', date: 'system' }))
 
 const LAYOUTS: ColumnLayout[] = ['full', 'full-balance', 'compact', 'compact-balance']
 
@@ -88,6 +91,10 @@ describe('transaction list columns', () => {
   it("sizes the time column for the locale's clock", () => {
     expect(timeColumnWidth('en-US')).toBe('4.5rem')
     expect(timeColumnWidth('en-GB')).toBe('3.25rem')
+    setDateTimeDisplay({ time: '24h', date: 'system' })
+    expect(timeColumnWidth('en-US')).toBe('3.25rem')
+    setDateTimeDisplay({ time: '12h', date: 'system' })
+    expect(timeColumnWidth('en-GB')).toBe('4.5rem')
   })
 })
 

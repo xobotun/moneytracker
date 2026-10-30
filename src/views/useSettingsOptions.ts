@@ -1,6 +1,8 @@
 import { ref, computed } from 'vue'
 import { usePreset } from '@primeuix/themes'
 import { useLayoutStore } from '@/stores/layout'
+import { formatDay, formatTimeOfDay, type DateFormat, type TimeFormat } from '@/format/date'
+import { todayLocal } from '@/money/dates'
 import {
   themePresets,
   type NavPosition,
@@ -102,6 +104,39 @@ export function useSettingsOptions() {
     set: (option) => void save(() => layoutStore.setCollapseMode(option.value)),
   })
 
+  // --- Time and date formats ---
+  // Each label carries its example: dates as today's, times at a fixed 17:45 (so 24- and 12-hour
+  // differ at any hour). Computed, so the 'System' examples follow nothing but the locale.
+  const timeFormatOptions = computed<SelectOption<TimeFormat>[]>(() => {
+    const example = (time: TimeFormat) =>
+      formatTimeOfDay('2026-01-01T17:45:00', undefined, { ...display(), time })
+    return [
+      { name: `System \u2014 ${example('system')}`, value: 'system' },
+      { name: `24-hour \u2014 ${example('24h')}`, value: '24h' },
+      { name: `12-hour \u2014 ${example('12h')}`, value: '12h' },
+    ]
+  })
+  const dateFormatOptions = computed<SelectOption<DateFormat>[]>(() => {
+    const example = (date: DateFormat) => formatDay(todayLocal(), undefined, { ...display(), date })
+    return [
+      { name: `System \u2014 ${example('system')}`, value: 'system' },
+      { name: `ISO 8601 \u2014 ${example('iso')}`, value: 'iso' },
+      { name: `Day first \u2014 ${example('day-first')}`, value: 'day-first' },
+      { name: `Month first \u2014 ${example('month-first')}`, value: 'month-first' },
+    ]
+  })
+  function display() {
+    return { time: layoutStore.timeFormat, date: layoutStore.dateFormat }
+  }
+  const selectedTimeFormat = computed<SelectOption<TimeFormat>>({
+    get: () => findOrFirst(timeFormatOptions.value, (o) => o.value === layoutStore.timeFormat),
+    set: (option) => void save(() => layoutStore.setTimeFormat(option.value)),
+  })
+  const selectedDateFormat = computed<SelectOption<DateFormat>>({
+    get: () => findOrFirst(dateFormatOptions.value, (o) => o.value === layoutStore.dateFormat),
+    set: (option) => void save(() => layoutStore.setDateFormat(option.value)),
+  })
+
   const showCollapseMode = computed(() => {
     const pos = layoutStore.navPosition
     return pos === 'left' || pos === 'right' || pos === 'auto'
@@ -120,5 +155,9 @@ export function useSettingsOptions() {
     collapseModeOptions,
     selectedCollapseMode,
     showCollapseMode,
+    timeFormatOptions,
+    selectedTimeFormat,
+    dateFormatOptions,
+    selectedDateFormat,
   }
 }
