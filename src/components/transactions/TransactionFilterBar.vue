@@ -302,7 +302,9 @@ function pickDensity(style: TransactionRowStyle | null) {
 
 <template>
   <div class="flex flex-col">
-    <div class="flex flex-wrap items-center gap-2 py-2">
+    <!-- With the actions in the top bar only the screen-reader heading stays here: no padding,
+         so the pinned area is 0 px high while no filter is on. -->
+    <div :class="['flex flex-wrap items-center gap-2', !bar.inBar.value && 'py-2']">
       <PageTitle :class="titleClass">Transactions</PageTitle>
       <!-- In the app's top bar on a phone with the nav at the top; disabled, it stays
            here (the DOM moves, nothing remounts: typed text and the debounce survive). -->
@@ -393,7 +395,12 @@ function pickDensity(style: TransactionRowStyle | null) {
       </div>
     </div>
 
-    <div v-if="chips.length > 0" class="flex items-center gap-2 pb-2">
+    <!-- The first row of the pinned area when the title row is empty: its own top padding. -->
+    <div
+      v-if="chips.length > 0"
+      :class="['flex items-center gap-2 pb-2', bar.inBar.value && 'pt-2']"
+      data-chip-row
+    >
       <ul
         class="flex min-w-0 flex-nowrap gap-2 overflow-x-auto md:flex-wrap md:overflow-visible"
         aria-label="Active filters"

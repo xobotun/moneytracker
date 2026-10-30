@@ -147,6 +147,27 @@ describe('TransactionFilterBar', () => {
     expect(titleHidden.value).toBe(false)
   })
 
+  it('leaves no padded empty row in the pinned area while the actions are in the top bar', async () => {
+    const inBar = ref(true)
+    const target = document.createElement('div')
+    target.id = PAGE_ACTIONS_ID
+    document.body.append(target)
+    mountBar(
+      { accountId: id('Kaspi') },
+      { [PAGE_BAR as symbol]: { inBar, titleHidden: ref(false) } },
+    )
+    // The title row: the heading's row, which keeps only the screen-reader heading then.
+    const row = () => document.querySelector('h1')!.parentElement!
+    // The chip row is then the first row: it pads its own top, off the top bar.
+    const chipRow = () => document.querySelector('[data-chip-row]')!
+    expect(row().classList.contains('py-2')).toBe(false)
+    expect(chipRow().classList.contains('pt-2')).toBe(true)
+    inBar.value = false
+    await nextTick()
+    expect(row().classList.contains('py-2')).toBe(true)
+    expect(chipRow().classList.contains('pt-2')).toBe(false)
+  })
+
   it('offers the row density in the Filter panel on a phone', async () => {
     const w = mountBar()
     const switches = () => [...document.querySelectorAll(DENSITY)]
