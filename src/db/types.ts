@@ -138,6 +138,40 @@ export interface AppliedRate {
   deleted_at_utc: Date | null
 }
 
+/** A sub-unit of a currency, such as mBTC or sat. */
+export interface CurrencyUnit {
+  exponent: number // a negative integer: the unit is 10^exponent of the base unit (mBTC −3, sat −8)
+  symbol: string // written with the amount: 'mBTC', 'sat'
+}
+
+/**
+ * How amounts in one currency are written: the symbol, which side of the digits
+ * it goes on, whether a no-break space separates them, the minimum decimals and
+ * any sub-units. One synced row per currency; '*' is the default for a currency
+ * without a row of its own (see src/format/currencyFormats.ts).
+ */
+export interface CurrencyFormat {
+  id: UUID // nameBasedId('currency_formats', currency): every device has the same id
+  currency: string // ISO 4217 or a custom tag; '*' = the default row
+  symbol: string // '€', '$', 'zł', 'CHF', 'BTC'; '*' on the default row = the currency's code
+  position: 'before' | 'after' // which side of the digits the symbol goes on
+  space: boolean // a no-break space between the symbol and the digits
+  decimals: number // the base unit's minimum decimals (EUR 2, JPY 0)
+  units: CurrencyUnit[] // sub-units, largest first; [] = none
+  created_at_utc: Date
+  updated_at_utc: Date
+  deleted_at_utc: Date | null
+}
+
+/** A currency's format without its id and timestamps: what the formatter reads. */
+export type CurrencyFormatSpec = Pick<
+  CurrencyFormat,
+  'currency' | 'symbol' | 'position' | 'space' | 'decimals' | 'units'
+>
+
+/** The fields an override changes; the rest stay as they are. */
+export type CurrencyFormatPatch = Partial<Omit<CurrencyFormatSpec, 'currency'>>
+
 /** What an image holds: WebP pixels (PNG where the browser cannot write WebP) or SVG markup. */
 export type ImageMediaType = 'image/webp' | 'image/png' | 'image/svg+xml'
 

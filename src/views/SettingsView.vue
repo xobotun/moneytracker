@@ -14,6 +14,7 @@ import BaseCurrencySetting from '@/components/BaseCurrencySetting.vue'
 import { formatMoment } from '@/format/date'
 import { useSettingsOptions } from './useSettingsOptions'
 import { useSyncSettings } from './useSyncSettings'
+import { useCurrencyFormatsStore } from '@/stores/currencyFormats'
 import { applyProviderConfig, getDatabase, getSyncBackend } from '@/db/init'
 import { GitHubTransport } from '@/sync/GitHubTransport'
 import { SupabaseStorageTransport } from '@/sync/SupabaseStorageTransport'
@@ -49,10 +50,14 @@ const {
 // `getSyncBackend` is passed as a getter (not called) so the composable reads
 // the live registry each time: saving the provider config rebuilds the
 // backend, and "Sync now" / availability follow it without a reload.
+// After a sync, the currency formats are read again: the merge may have
+// changed them.
+const currencyFormats = useCurrencyFormatsStore()
 const sync = useSyncSettings({
   db: getDatabase(),
   backend: getSyncBackend,
   onProviderConfigSaved: applyProviderConfig,
+  afterSync: () => currencyFormats.load(),
 })
 const backendAvailable = sync.backendAvailable
 

@@ -12,12 +12,13 @@ describe('SYNC_TABLES', () => {
         'merchant_details',
         'journey_details',
         'applied_rates',
+        'currency_formats',
         'account_groupings',
         'accounts',
         'transactions',
       ]),
     )
-    expect(names).toHaveLength(9)
+    expect(names).toHaveLength(10)
   })
 
   it('orders foreign-key parents before their children', () => {
@@ -43,6 +44,7 @@ describe('SYNC_TABLES', () => {
       merchant_details: 'tag_id',
       journey_details: 'tag_id',
       applied_rates: 'id',
+      currency_formats: 'id',
       account_groupings: 'id',
       accounts: 'id',
       transactions: 'id',

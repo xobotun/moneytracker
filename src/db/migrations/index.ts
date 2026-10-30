@@ -3,6 +3,7 @@ import { migration as settingsMigration } from './001_settings'
 import { migration as domainMigration } from './002_domain_schema'
 import { migration as syncBaseMigration } from './003_sync_base'
 import { migration as transactionListMigration } from './004_transaction_list'
+import { migration as currencyFormatsMigration } from './005_currency_formats'
 
 export interface Migration {
   version: number
@@ -21,6 +22,7 @@ export const ALL_MIGRATIONS: Migration[] = [
   domainMigration,
   syncBaseMigration,
   transactionListMigration,
+  currencyFormatsMigration,
 ]
 
 export async function runMigrations(db: Database, migrations: Migration[]): Promise<void> {

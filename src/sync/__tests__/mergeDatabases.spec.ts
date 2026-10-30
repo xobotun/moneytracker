@@ -1,12 +1,23 @@
-import { describe, it, expect, afterEach, beforeEach } from 'vitest'
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
+import { setActivePinia, createPinia } from 'pinia'
 import type { Database } from '../../db/Database'
 import { cutoffDetector } from '../changeDetection'
 import { mergeDatabases } from '../mergeEngine'
 import { readRows } from '../rows'
 import { ExchangeRatesRepository } from '../../db/repositories/ExchangeRatesRepository'
 import { AppliedRatesRepository } from '../../db/repositories/AppliedRatesRepository'
+import { CurrencyFormatsRepository } from '../../db/repositories/CurrencyFormatsRepository'
+import { CURRENCY_FORMAT_SEED } from '../../db/migrations/005_currency_formats'
+import { currencyFormatOf, setCurrencyFormats } from '../../format/currencyFormats'
+import { useCurrencyFormatsStore } from '../../stores/currencyFormats'
 import { hashDatabase } from '../hashDatabase'
 import { newMigratedDb, seedTag, seedAccount, seedTransaction } from './helpers'
+
+// The currency formats store reads its repository from the registry.
+let storeFormats: CurrencyFormatsRepository
+vi.mock('@/db/init', () => ({
+  getCurrencyFormatsRepository: () => storeFormats,
+}))
 
 const CUTOFF = '2026-05-01T00:00:00.000Z'
 
@@ -297,6 +308,40 @@ describe('mergeDatabases', () => {
       await mergeDatabases(local, remote, cutoffDetector(CUTOFF))
 
       expect((await new AppliedRatesRepository(local).find(D, 'EUR', 'USD'))!.rate).toBe(1.1)
+    })
+  })
+
+  describe('currency formats', () => {
+    const later = () => new Promise((r) => setTimeout(r, 5))
+    const seedRow = (currency: string) => CURRENCY_FORMAT_SEED.find((r) => r.currency === currency)!
+
+    beforeEach(() => setActivePinia(createPinia()))
+    afterEach(() => setCurrencyFormats(CURRENCY_FORMAT_SEED))
+
+    it('merges currency formats like any table', async () => {
+      local = await newMigratedDb()
+      remote = await newMigratedDb()
+      const localFormats = new CurrencyFormatsRepository(local)
+      const remoteFormats = new CurrencyFormatsRepository(remote)
+
+      // Two fresh databases hold the very same seed.
+      expect(await mergeDatabases(local, remote, cutoffDetector(CUTOFF))).toEqual([])
+
+      await remoteFormats.save('EUR', { symbol: 'EUR' })
+      await localFormats.delete('USD')
+      await later()
+      await localFormats.save('EUR', { space: true })
+      await remoteFormats.save('USD', { symbol: 'US$' })
+
+      await mergeDatabases(local, remote, cutoffDetector(CUTOFF))
+
+      // The later edit wins whole: the remote's symbol is gone with it.
+      expect(await localFormats.get('EUR')).toMatchObject({ ...seedRow('EUR'), space: true })
+      // Delete wins over an edit, even a later one.
+      expect(await localFormats.get('USD')).toBeNull()
+      storeFormats = localFormats
+      await useCurrencyFormatsStore().load()
+      expect(currencyFormatOf('USD')).toEqual({ ...seedRow('*'), currency: 'USD', symbol: 'USD' })
     })
   })
 

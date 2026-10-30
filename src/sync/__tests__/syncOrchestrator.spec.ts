@@ -8,6 +8,7 @@ import { newMigratedDb, nonEmpty, seedAccount, seedTag, seedTransaction } from '
 import type { SyncBackend } from '../SyncBackend'
 import { hashDatabase } from '../hashDatabase'
 import { readSchemaVersion } from '../schemaVersion'
+import { ALL_MIGRATIONS } from '../../db/migrations'
 import {
   readSyncBase,
   readSyncBaseInfo,
@@ -18,6 +19,9 @@ import {
   type Snapshot,
   type SyncBaseInfo,
 } from '../syncBase'
+
+// The schema version this build migrates to: what a base agreed now records.
+const CURRENT_SCHEMA = Math.max(...ALL_MIGRATIONS.map((m) => m.version))
 
 const META = (over: Partial<SyncMetadata> = {}): SyncMetadata => ({
   device: 'other-device',
@@ -337,7 +341,7 @@ describe('runSync keeps the sync base', () => {
       if (differs) {
         await writeMarkedBase({
           remoteId: 'memory',
-          schemaVersion: 4,
+          schemaVersion: CURRENT_SCHEMA,
           databaseHash: remoteHash,
           ...differs,
         })
@@ -356,7 +360,7 @@ describe('runSync keeps the sync base', () => {
     const remoteHash = await remoteOf(seedHome, 'dev-B')
     const marked = await writeMarkedBase({
       remoteId: 'memory',
-      schemaVersion: 4,
+      schemaVersion: CURRENT_SCHEMA,
       databaseHash: remoteHash,
     })
 
@@ -496,7 +500,7 @@ describe('changeDetectorFor', () => {
   })
 
   const TAGS = { name: 'tags', pk: 'id' }
-  const SOURCE: BaseSource = { remoteId: 'memory', schemaVersion: 4 }
+  const SOURCE: BaseSource = { remoteId: 'memory', schemaVersion: CURRENT_SCHEMA }
   const LAST_KNOWN: RemoteState = {
     device: 'dev-B',
     uploadedAtUtc: '2026-05-20T10:00:00.000Z',

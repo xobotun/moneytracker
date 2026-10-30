@@ -1,8 +1,6 @@
 import { describe, it, expect, afterEach } from 'vitest'
 import { Database } from '../../db/Database'
-import { runMigrations } from '../../db/migrations'
-import { migration as settingsMigration } from '../../db/migrations/001_settings'
-import { migration as domainMigration } from '../../db/migrations/002_domain_schema'
+import { ALL_MIGRATIONS, runMigrations } from '../../db/migrations'
 import { exportDatabaseToBlob, openDatabaseFromBlob } from '../sqliteBlobCodec'
 import { rowsEqual } from '../rows'
 import { SYNC_TABLES } from '../syncTables'
@@ -12,7 +10,7 @@ import { hashDatabase } from '../hashDatabase'
 async function migratedDb(): Promise<Database> {
   const db = new Database()
   await db.init()
-  await runMigrations(db, [settingsMigration, domainMigration])
+  await runMigrations(db, ALL_MIGRATIONS)
   return db
 }
 
