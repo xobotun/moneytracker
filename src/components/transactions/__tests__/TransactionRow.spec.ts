@@ -479,6 +479,9 @@ describe('TransactionRow', () => {
     expect(tags.find('[data-tag-chip]').text()).toBe('category: Clothing')
     expect(tags.find('[data-part]').text()).toBe(formatMoney(moneyAmount(6000, 2, 'EUR')))
     expect(tags.find('[data-extra]').text()).toBe('+1')
+    // A chip stays on one line and shortens its parents first.
+    const chip = tags.find('[data-tag-chip]')
+    expect(chip.classes()).toEqual(expect.arrayContaining(['whitespace-nowrap', 'max-w-full']))
     // The phone's compact text ignores the filter.
     expect(w.find('[data-text]').text()).toBe('Office +1')
   })

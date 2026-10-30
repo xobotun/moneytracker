@@ -1,3 +1,5 @@
+import { mount } from '@vue/test-utils'
+import TransactionColumnLabels from '../TransactionColumnLabels.vue'
 import { describe, expect, it } from 'vitest'
 import {
   COLUMNS,
@@ -86,5 +88,22 @@ describe('transaction list columns', () => {
   it("sizes the time column for the locale's clock", () => {
     expect(timeColumnWidth('en-US')).toBe('4.5rem')
     expect(timeColumnWidth('en-GB')).toBe('3.25rem')
+  })
+})
+
+describe('TransactionColumnLabels alignment', () => {
+  it('aligns text labels left and amount labels right', () => {
+    const w = mount(TransactionColumnLabels, { props: { layout: 'compact', base: 'EUR' } })
+    const align = Object.fromEntries(
+      w
+        .findAll('span')
+        .map((x) => [x.text(), x.classes().includes('text-left') ? 'left' : 'right']),
+    )
+    expect(align).toEqual({
+      'Category · tags': 'left',
+      Account: 'left',
+      Amount: 'right',
+      '≈ EUR': 'right',
+    })
   })
 })

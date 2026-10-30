@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { GRID_CLASS, columnLabels, gridColumn, type ColumnLayout } from './columns'
+import { COLUMN_ALIGN, GRID_CLASS, columnLabels, gridColumn, type ColumnLayout } from './columns'
 import { MUTED } from './rowShared'
 
 /**
@@ -26,8 +26,8 @@ const labels = computed(() => columnLabels(props.layout, props.base))
     <span
       v-for="item in labels"
       :key="item.key"
-      class="text-right text-xs whitespace-nowrap uppercase"
-      :class="MUTED"
+      class="text-xs whitespace-nowrap uppercase"
+      :class="[MUTED, COLUMN_ALIGN[item.key] === 'left' ? 'text-left' : 'text-right']"
       :style="{ gridColumn: gridColumn(layout, item.key) }"
       >{{ item.label }}</span
     >

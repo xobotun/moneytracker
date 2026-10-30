@@ -86,6 +86,20 @@ export function headerPlacement(layout: ColumnLayout): {
   }
 }
 
+/** The text columns are left-aligned, the amount columns right-aligned; the labels read this as well as the cells. */
+export const COLUMN_ALIGN: Record<ColumnKey, 'left' | 'right'> = {
+  time: 'left',
+  icon: 'left',
+  main: 'left',
+  tags: 'left',
+  account: 'left',
+  from: 'right',
+  paid: 'right',
+  amount: 'right',
+  base: 'right',
+  balance: 'right',
+}
+
 /** The labelled columns of a layout, in order; `base` is the currency amounts are shown in. */
 export function columnLabels(
   layout: ColumnLayout,
