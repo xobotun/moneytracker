@@ -1438,6 +1438,155 @@ describe('TransactionsView', () => {
     expect(document.querySelector('[data-approx]')?.textContent).toContain('23.40')
   })
 
+  it('hides every amount of the refreshed list, keeping signs, prefixes and labels', async () => {
+    const kaspi = await account('Kaspi KZT', 'KZT')
+    const cash = await account('Cash GEL', 'GEL')
+    const salary = await tag('Salary')
+    const food = await tag('Food')
+    const yesterday = addDays(today, -1)
+    const at = (hhmm: string) => localMoment(`${yesterday}T${hhmm}:00.000+00:00`, 'UTC')
+    await appliedRepo.setManual(yesterday, 'KZT', 'EUR', 0.002)
+    await appliedRepo.setManual(yesterday, 'GEL', 'EUR', 0.33)
+    await add(kaspi, 'KZT', addDays(today, -2), 500000, salary, { income: true })
+    // A KZT account paying GEL: the stored rate gives the second amount's pair.
+    await add(kaspi, 'KZT', yesterday, 123456, food, {
+      transaction_at: at('12:00'),
+      description__user: 'tbilisi lunch',
+      amount__to: moneyAmount(4321, 2, 'GEL'),
+      categories: [
+        {
+          category_id: food,
+          amount__from: moneyAmount(123456, 2, 'KZT'),
+          amount__to: moneyAmount(4321, 2, 'GEL'),
+        },
+      ],
+    })
+    await add(kaspi, 'KZT', yesterday, 77700, food, {
+      transaction_at: at('18:00'),
+      description__user: 'taxi',
+    })
+    await transactionsRepo.create({
+      account_id__from: kaspi,
+      account_id__to: cash,
+      amount__from: moneyAmount(250000, 2, 'KZT'),
+      amount__to: moneyAmount(1500, 2, 'GEL'),
+      transaction_at: at('20:00'),
+      date_override: null,
+      tags: [],
+      categories: [
+        {
+          category_id: food,
+          amount__from: moneyAmount(250000, 2, 'KZT'),
+          amount__to: moneyAmount(1500, 2, 'GEL'),
+        },
+      ],
+      location_lat: null,
+      location_lon: null,
+      location_id: null,
+      description__user: 'to cash',
+    })
+    await mountView(`?account=${kaspi}`)
+
+    // What the page shows with amounts visible: every formatted amount is collected from the
+    // cells themselves, so the guard cannot drift from the formatting.
+    const SHOWN = [
+      '[data-cell]',
+      '[data-approx]',
+      '[data-base]',
+      '[data-balance]',
+      '[data-end]',
+      '[data-flow-out]',
+      '[data-flow-in]',
+      '[data-account-balance]',
+      '[data-statement-header]',
+    ].join(',')
+    const MONEY = /\d[\d,. \u00a0\u202f]*[.,]\d\d/g
+    const shownAmounts = () => {
+      const found = new Set<string>()
+      for (const el of document.querySelectorAll(SHOWN)) {
+        for (const m of el.textContent?.match(MONEY) ?? []) found.add(m.trim())
+      }
+      return found
+    }
+    // Attribute text (titles, aria-labels) is searched too, on top of the whole markup.
+    const attributes = () =>
+      [...document.querySelectorAll('[title], [aria-label]')]
+        .map((el) => `${el.getAttribute('title')} ${el.getAttribute('aria-label')}`)
+        .join(' | ')
+    const tenge = (cents: number) => formatMoney(moneyAmount(cents, 2, 'KZT'))
+
+    for (const mode of ['full', 'compact'] as const) {
+      useLayoutStore(pinia).transactionRows = mode
+      useLayoutStore(pinia).hideAmounts = false
+      await settle()
+      const visible = shownAmounts()
+      // The guard has teeth only if the page really shows these.
+      for (const cents of [123456, 77700, 250000, 500000]) {
+        expect(document.body.textContent).toContain(tenge(cents))
+      }
+      expect(document.querySelector('[data-approx], [data-base]')?.textContent).toContain('≈')
+      expect(visible.size).toBeGreaterThan(8)
+
+      useLayoutStore(pinia).hideAmounts = true
+      await settle()
+      const html = document.body.innerHTML
+      const attrs = attributes()
+      for (const amount of visible) {
+        expect(html, `${mode}: ${amount} reached the DOM`).not.toContain(amount)
+        expect(attrs, `${mode}: ${amount} reached an attribute`).not.toContain(amount)
+      }
+      expect(
+        `${document.body.textContent} ${attrs}`.match(MONEY) ?? [],
+        `${mode}: an amount`,
+      ).toEqual([])
+      expect(
+        document.querySelectorAll('button[aria-label="Amount hidden, show it"]').length,
+      ).toBeGreaterThan(8)
+      // No hidden-amount button sits inside another button.
+      expect(document.querySelectorAll('button button')).toHaveLength(0)
+
+      // Signs, prefixes and labels stay.
+      const cells = [...document.querySelectorAll('[data-cell]')].map((c) =>
+        c.textContent?.replace(/\s+/g, ' ').trim(),
+      )
+      expect(cells.some((c) => c?.startsWith('−'))).toBe(true)
+      expect(cells.some((c) => c?.startsWith('+'))).toBe(true)
+      const text = pageText()
+      // Full rows say "paid" and "= "; a compact row has one amount and spells its balance out.
+      const words = mode === 'full' ? ['paid', '= '] : ['balance']
+      for (const word of [...words, 'end', 'out', 'in', '≈']) {
+        expect(text, `${mode}: ${word}`).toContain(word)
+      }
+      expect(document.querySelector('[data-end]')?.textContent).toContain('end')
+      expect(
+        document.querySelector('[data-account-balance], [data-statement-header]'),
+      ).not.toBeNull()
+      expect(button('Hide amounts').getAttribute('aria-pressed')).toBe('true')
+
+      // One press shows that row's amounts and leaves the next row's hidden.
+      const rows = [...document.querySelectorAll<HTMLElement>('li[data-id]')]
+      const first = rows[0]!
+      const second = rows[1]!
+      first.querySelector<HTMLButtonElement>('button[aria-label="Amount hidden, show it"]')!.click()
+      await settle()
+      expect(first.querySelector('[data-cell]')?.textContent?.match(MONEY)).not.toBeNull()
+      expect(first.textContent?.match(MONEY)?.length ?? 0).toBeGreaterThan(0)
+      expect(second.textContent?.match(MONEY) ?? []).toEqual([])
+      expect(second.querySelector('button[aria-label="Amount hidden, show it"]')).not.toBeNull()
+    }
+
+    // Every account: the day totals read "spent" and "earned", still without a value.
+    wrapper!.unmount()
+    wrapper = null
+    await mountView()
+    const all = pageText()
+    expect(all).toContain('spent')
+    expect(all).toContain('earned')
+    expect(all).toContain('≈')
+    expect(`${document.body.textContent} ${attributes()}`.match(MONEY) ?? []).toEqual([])
+    expect(document.querySelectorAll('button button')).toHaveLength(0)
+  })
+
   it('fills in the ≈ amounts from the stored rates', async () => {
     const kaspi = await account('Kaspi KZT', 'KZT')
     const food = await tag('Food')
