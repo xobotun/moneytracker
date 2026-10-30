@@ -345,12 +345,189 @@ const NOTES: Record<string, string[]> = {
   'Demo Books': ['Two paperbacks'],
 }
 
+// ---------- the showcase ----------
+
+/**
+ * How many days before `now`'s date at home lies the day whose only row is the
+ * showcase's DEMO expense. The mix and the runs keep off it, so its header
+ * shows the amount in DEMO and the missing rate.
+ */
+const TOKEN_ONLY_DAY = 4
+
+/** `hh:mm` in `zone` on the date `days` before `now`'s date at home (Berlin). */
+function dayAt(now: number, days: number, hh: number, mm: number, zone: Zone): LocalMoment {
+  const home = new Date(now + offsetMinutes('Europe/Berlin', now) * 60_000)
+  return momentFromWall(
+    Date.UTC(home.getUTCFullYear(), home.getUTCMonth(), home.getUTCDate() - days, hh, mm),
+    zone,
+  )
+}
+
+/** The instants of the day `days` before `now`'s date at home: [start, end). */
+function homeDay(now: number, days: number): [number, number] {
+  const start = (d: number) => Date.parse(dayAt(now, d, 0, 0, 'Europe/Berlin').local)
+  return [start(days), start(days - 1)]
+}
+
+/**
+ * Fixed rows for the cases the random mix may miss, on recent days so they show
+ * near the top: an eight-digit KZT balance paying in GEL, the EUR card abroad,
+ * a date override inside the visible days, a row later today, a currency no
+ * provider knows (DEMO) beside a EUR expense and alone on a day, and BTC
+ * amounts in each unit. Creates the two accounts they need when missing.
+ */
+async function showcaseRows(db: Database, demo: Demo, now: number) {
+  const accounts = new AccountsRepository(db)
+  const tokenWallet = await ensureAccount(accounts, 'Demo token wallet', 'DEMO', '#7c3aed', 'star')
+  const btcWallet = await ensureAccount(accounts, 'Demo BTC wallet', 'BTC', '#f59e0b', 'bitcoin')
+
+  const at = (days: number, hh: number, mm: number, zone: Zone = 'Europe/Berlin') =>
+    dayAt(now, days, hh, mm, zone)
+  const gel = (value: number) => moneyAmount(value, 2, 'GEL')
+  const token = (value: number) => moneyAmount(value, 2, 'DEMO')
+  const btc = (sats: number) => moneyAmount(sats, 8, 'BTC')
+  const khachapuri = gel(4800)
+  const dinner = gel(3650)
+
+  interface Showcase {
+    from?: ShortId
+    to?: ShortId
+    /** The account's side; also the paid side unless `paid` is given. */
+    amount: MoneyAmount
+    paid?: MoneyAmount
+    at: LocalMoment
+    accountedFor?: LocalMoment
+    category: string
+    description: string
+  }
+  const rows: Showcase[] = [
+    // ₸15,000,000.00 in, so the KZT card's balance has eight digits; then it pays in GEL.
+    {
+      to: demo.kztCard,
+      amount: moneyAmount(1_500_000_000, 2, 'KZT'),
+      at: at(6, 10, 0, 'Asia/Almaty'),
+      category: 'Demo Salary',
+      description: 'Year-end bonus',
+    },
+    {
+      from: demo.kztCard,
+      amount: convert(khachapuri, 'KZT'),
+      paid: khachapuri,
+      at: at(2, 12, 30, 'Asia/Tbilisi'),
+      category: 'Demo Restaurants',
+      description: 'Khachapuri',
+    },
+    // The EUR card abroad.
+    {
+      from: demo.eurCard,
+      amount: convert(dinner, 'EUR'),
+      paid: dinner,
+      at: at(1, 20, 15, 'Asia/Tbilisi'),
+      category: 'Demo Restaurants',
+      description: 'Dinner in Tbilisi',
+    },
+    // Paid three days ago, accounted for yesterday.
+    {
+      from: demo.eurCard,
+      amount: amountIn(64.9, 'EUR'),
+      at: at(3, 18, 45),
+      accountedFor: at(1, 0, 0),
+      category: 'Demo Cinema',
+      description: 'Concert tickets',
+    },
+    // Not yet happened: later today (tomorrow, late in the evening).
+    {
+      from: demo.eurCard,
+      amount: amountIn(18, 'EUR'),
+      at: momentAt(now + 2 * 3_600_000, 'Europe/Berlin'),
+      category: 'Demo Cinema',
+      description: 'Cinema tonight',
+    },
+    // DEMO: no provider has a rate, no currency format covers it.
+    {
+      to: tokenWallet,
+      amount: token(50_000),
+      at: at(20, 11, 0),
+      category: 'Demo Salary',
+      description: 'Token airdrop',
+    },
+    {
+      from: tokenWallet,
+      amount: token(1_200),
+      at: at(2, 14, 5),
+      category: 'Demo Books',
+      description: 'E-book paid in tokens',
+    },
+    {
+      from: demo.eurCard,
+      amount: amountIn(8.4, 'EUR'),
+      at: at(2, 14, 30),
+      category: 'Demo Books',
+      description: 'Paperback',
+    },
+    {
+      from: tokenWallet,
+      amount: token(300),
+      at: at(TOKEN_ONLY_DAY, 16, 20),
+      category: 'Demo Cinema',
+      description: 'Arcade tokens',
+    },
+    // BTC in each unit: 1.25 BTC, 4.2 mBTC, 5,000 sat.
+    {
+      to: btcWallet,
+      amount: btc(125_000_000),
+      at: at(10, 9, 30),
+      category: 'Demo Salary',
+      description: 'Paid in bitcoin',
+    },
+    {
+      from: btcWallet,
+      amount: btc(420_000),
+      at: at(3, 21, 10),
+      category: 'Demo Books',
+      description: 'Online course',
+    },
+    {
+      from: btcWallet,
+      amount: btc(5_000),
+      at: at(1, 8, 15),
+      category: 'Demo Restaurants',
+      description: 'Coffee tip',
+    },
+  ]
+  return rows.map(
+    (s): TransactionCreateInput => ({
+      account_id__from: s.from ?? null,
+      account_id__to: s.to ?? null,
+      amount__from: s.amount,
+      amount__to: s.paid ?? s.amount,
+      transaction_at: s.at,
+      date_override: s.accountedFor ?? null,
+      tags: [],
+      categories: [
+        {
+          category_id: demo.cat[s.category]!,
+          amount__from: s.amount,
+          amount__to: s.paid ?? s.amount,
+        },
+      ],
+      merchant_id: null,
+      location_lat: null,
+      location_lon: null,
+      location_id: null,
+      journey_id: null,
+      description__user: s.description,
+    }),
+  )
+}
+
 /**
  * Adds `count` (300) demo transactions over the 90 days before `now`,
  * creating the "Demo …" accounts and tags first when they are missing.
- * Every row goes through the repositories (rules and balances apply), one at
- * a time. Nothing is ever deleted: a second run adds another batch.
- * Returns how many rows were created.
+ * From 60 rows on, the batch holds the showcase (`showcaseRows`) and the
+ * neighbour-rule runs; the random mix fills the rest. Every row goes through
+ * the repositories (rules and balances apply), one at a time. Nothing is ever
+ * deleted: a second run adds another batch. Returns how many rows were created.
  */
 export async function addDemoTransactions(
   db: Database,
@@ -365,19 +542,27 @@ export async function addDemoTransactions(
 
   const runs = count >= 60 ? RUNS.slice(0, count >= 200 ? 6 : 4) : []
   const runRows = runs.reduce((n, r) => n + r.descriptions.length + 1, 0)
-  const mainCount = count - runRows
 
   const demo = await ensureDemo(db)
+  const showcase = count >= 60 ? await showcaseRows(db, demo, now) : []
+  const mainCount = count - runRows - showcase.length
   const transactions = new TransactionsRepository(db)
   const accountFor: Record<string, ShortId> = {
     EUR: demo.eurCard,
     KZT: demo.kztCard,
     GEL: demo.gelCard,
   }
+  // The showcase's lone DEMO day; recent rows of the mix are at home, so its date there.
+  const tokenDay: [number, number] | null =
+    showcase.length > 0 ? homeDay(now, TOKEN_ONLY_DAY) : null
+  const onTokenDay = (t: number) => tokenDay !== null && t >= tokenDay[0] && t < tokenDay[1]
 
   // The last two rows are not yet happened; the rest are spread over the 90 days.
   const past = Math.max(0, mainCount - 2)
-  const times: number[] = Array.from({ length: past }, () => now - random() * DEMO_DAYS * DAY_MS)
+  const times: number[] = Array.from({ length: past }, () => {
+    const t = now - random() * DEMO_DAYS * DAY_MS
+    return onTokenDay(t) ? t - DAY_MS : t
+  })
   times.sort((a, b) => a - b)
   for (let i = past; i < mainCount; i++)
     times.push(now + int(1, 5) * DAY_MS - random() * 6 * 3_600_000)
@@ -547,8 +732,15 @@ export async function addDemoTransactions(
     created++
   }
 
-  // The neighbour-rule runs: minutes apart on a day with no other row near them.
-  const windows: [number, number][] = []
+  // The neighbour-rule runs: minutes apart on a day with no other row near them,
+  // clear of the showcase's rows and of its lone DEMO day.
+  const windows: [number, number][] = [
+    ...(tokenDay ? [tokenDay] : []),
+    ...showcase.map((s): [number, number] => {
+      const t = Date.parse(s.transaction_at.local)
+      return [t, t]
+    }),
+  ]
   for (const run of runs) {
     const length = run.descriptions.length + 1
     const span = length * 10 * 60_000
@@ -590,6 +782,11 @@ export async function addDemoTransactions(
       created++
       at += int(4, 9) * 60_000
     }
+  }
+
+  for (const input of showcase) {
+    await transactions.create(input)
+    created++
   }
   return created
 }

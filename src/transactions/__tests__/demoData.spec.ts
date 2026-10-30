@@ -136,6 +136,78 @@ describe('addDemoTransactions', () => {
     }
   })
 
+  it('adds the rows the visual checks need', async () => {
+    await addDemoTransactions(db, { count: 300, seed: 42, now: NOW })
+    const all = await db.exec<Row & { amount_value__from: number; amount_scale__from: number }>(
+      'SELECT * FROM transactions WHERE deleted_at_utc IS NULL',
+    )
+    const accounts = await db.exec<{
+      id: string
+      name: string
+      currency: string
+      balance_value: number
+      balance_scale: number
+    }>('SELECT id, name, currency, balance_value, balance_scale FROM accounts')
+    const named = (name: string) => accounts.find((a) => a.name === name)!
+    const inCurrency = (code: string) => accounts.find((a) => a.currency === code)!
+    const expenseOf = (id: string) => (r: Row) =>
+      r.account_id__from === id && r.account_id__to === null
+
+    // An eight-digit KZT balance, the card paying in GEL.
+    const kzt = named('Demo KZT card')
+    expect(Math.abs(kzt.balance_value)).toBeGreaterThanOrEqual(10 ** 7 * 10 ** kzt.balance_scale)
+    expect(
+      all.some(
+        (r) =>
+          expenseOf(kzt.id)(r) &&
+          r.amount_currency__from === 'KZT' &&
+          r.amount_currency__to === 'GEL',
+      ),
+    ).toBe(true)
+
+    // The EUR card abroad, and paid three days ago (NOW is 28 Oct at home), accounted for yesterday.
+    const eur = named('Demo EUR card')
+    expect(all.some((r) => expenseOf(eur.id)(r) && r.amount_currency__to === 'GEL')).toBe(true)
+    expect(
+      all.some(
+        (r) =>
+          r.account_id__from === eur.id &&
+          r.transaction_at_local.startsWith('2026-10-25') &&
+          r.date_override_local?.startsWith('2026-10-27'),
+      ),
+    ).toBe(true)
+
+    expect(all.some((r) => Date.parse(r.transaction_at_local) > NOW.getTime())).toBe(true)
+
+    // DEMO: an expense on a day with a EUR expense, and one alone on its day.
+    const token = inCurrency('DEMO')
+    const dayOf = (r: Row) => (r.date_override_local ?? r.transaction_at_local).slice(0, 10)
+    const rowsOn = (day: string) => all.filter((r) => dayOf(r) === day)
+    const tokenExpenses = all.filter(expenseOf(token.id))
+    expect(
+      tokenExpenses.some((t) =>
+        rowsOn(dayOf(t)).some(
+          (r) =>
+            r.account_id__from !== null && !r.account_id__to && r.amount_currency__from === 'EUR',
+        ),
+      ),
+    ).toBe(true)
+    expect(tokenExpenses.some((t) => rowsOn(dayOf(t)).length === 1)).toBe(true)
+
+    // BTC in each unit: at least 1 BTC, mBTC, below 1 mBTC (sat).
+    const btc = inCurrency('BTC')
+    const sizes = all
+      .filter((r) => r.account_id__from === btc.id || r.account_id__to === btc.id)
+      .map((r) => Math.abs(r.amount_value__from) / 10 ** r.amount_scale__from)
+    expect(sizes.some((x) => x >= 1)).toBe(true)
+    expect(sizes.some((x) => x >= 0.001 && x < 1)).toBe(true)
+    expect(sizes.some((x) => x > 0 && x < 0.001)).toBe(true)
+
+    const tags = await db.exec<{ name: string }>('SELECT name FROM tags')
+    const names = [...accounts.map((a) => a.name), ...tags.map((t) => t.name)]
+    expect(names.filter((n) => !n.startsWith('Demo '))).toEqual([])
+  })
+
   it('is stable for a seed', async () => {
     await addDemoTransactions(db, { count: 20, seed: 5, now: NOW })
     const first = (await rows()).map((r) => r.transaction_at_local).sort()
