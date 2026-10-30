@@ -435,7 +435,7 @@ async function showcaseRows(db: Database, demo: Demo, now: number) {
       category: 'Demo Cinema',
       description: 'Concert tickets',
     },
-    // Not yet happened: later today (tomorrow, late in the evening).
+    // Not yet happened: two hours from now (still today, or tomorrow when it is late in the evening).
     {
       from: demo.eurCard,
       amount: amountIn(18, 'EUR'),

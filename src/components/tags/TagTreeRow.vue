@@ -13,7 +13,7 @@ import { DERIVED_CLASS } from '@/components/derived'
  * Detailed: its name and what it links to, then its other names as outlined
  * pills, then its description with its line breaks, then its details
  * (`facts`), each line only when it has any, wrapped rather than cut. Slim:
- * one line, adding the link from `sm` and the pills and description from
+ * one line, adding the link, the pills and the description from
  * `md`, cut to fit. An archived tag is faint and marked "Archived".
  */
 defineProps<{

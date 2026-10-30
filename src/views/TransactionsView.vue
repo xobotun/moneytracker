@@ -455,10 +455,11 @@ const actionError = ref<string | null>(null)
  * Switches the rows between full and compact with the row the reader sees
  * first held where it is on screen: every row changes height, and the list
  * would jump to somewhere else. The choice shows at once (optimistic); a save
- * that fails puts the rows back, the row again held, and then says so, with no
- * hold after the message (as `toggleLater`). While the Filter panel is open the
- * list holds still (see `openIfReady`): the row waits for the panel to close,
- * and a new list's opening then wins. One row per panel session: after a first
+ * that fails puts the rows back, the row again held, and then says so; nothing
+ * is held for the message itself (as `toggleLater`). While the Filter panel is
+ * open the list holds still (see `openIfReady`): `hold` only parks the row,
+ * and `onFilterPanel` puts it back when the panel closes, after the message
+ * (a new list's opening then wins). One row per panel session: after a first
  * switch the list is not yet back in place, and a second would pick another.
  */
 async function setDensity(style: TransactionRowStyle) {
