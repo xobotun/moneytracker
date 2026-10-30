@@ -311,6 +311,23 @@ describe('TransactionRow', () => {
     expect(cell.text()).toBe(`balance ${formatMoney(balance)}`)
   })
 
+  it('shows the running balance on a phone as the last line of the amounts', () => {
+    const balance = moneyAmount(-1260242660, 2, 'KZT')
+    const w = row(txn(), { balance, viewAccountId: id('Kaspi') })
+    const cell = w.find('[data-balance]')
+    expect(cell.classes()).not.toContain('hidden')
+    expect(cell.text()).toBe(`balance ${formatMoney(balance)}`)
+    expect(cell.text()).toContain('\u2212')
+    expect(cell.find('.text-red-600').exists()).toBe(true)
+    const line = w.find('[data-balance-line]')
+    expect(line.classes()).toContain('md:contents')
+    const before = cell.element.previousElementSibling!
+    expect(before.parentElement).toBe(line.element)
+    expect(before.classList.contains('md:hidden')).toBe(true)
+    expect(before.getAttribute('aria-hidden')).toBe('true')
+    expect(before.textContent!.trim()).toBe('=')
+  })
+
   it('shows the categories, journey and plain tags as chips, a merged one as the tag it went into', () => {
     seedStores(pinia, [
       tag('Clothing'),

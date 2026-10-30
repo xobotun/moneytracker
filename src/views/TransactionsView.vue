@@ -14,6 +14,7 @@ import Button from 'primevue/button'
 import Card from 'primevue/card'
 import Message from 'primevue/message'
 import { TIME_VAR, columnLayout, timeColumnWidth } from '@/components/transactions/columns'
+import TransactionStatementHeader from '@/components/transactions/TransactionStatementHeader.vue'
 import TransactionColumnLabels from '@/components/transactions/TransactionColumnLabels.vue'
 import TransactionDay from '@/components/transactions/TransactionDay.vue'
 import TransactionFilterBar from '@/components/transactions/TransactionFilterBar.vue'
@@ -125,6 +126,12 @@ const params = computed<TransactionListParams>(() => ({
   accountId: state.value.accountId,
 }))
 const list = useTransactionList(params)
+/** The one selected account, once it is known (the statement header). */
+const statementAccount = computed(() =>
+  state.value.accountId === null
+    ? undefined
+    : accounts.accounts.find((a) => a.id === state.value.accountId),
+)
 const { future, past, balances, dayEnds, done } = list
 const focus = computed(() => focusCategories(state.value, tags.tags))
 
@@ -433,6 +440,7 @@ const isDev = import.meta.env.DEV
             @hide-amounts="setHideAmounts"
             @panel="onFilterPanel"
           />
+          <TransactionStatementHeader v-if="statementAccount" :account="statementAccount" />
           <!-- Compact labels come with Task 6A. -->
           <TransactionColumnLabels
             v-if="layout.transactionRows === 'full'"

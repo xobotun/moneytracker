@@ -57,22 +57,33 @@ export function usualDecimals(currency: string): number {
   }
 }
 
+/** `formatter`'s output with a negative sign written as a real minus, U+2212, in every locale. */
+function withMinusSign(formatter: Intl.NumberFormat, value: number): string {
+  return formatter
+    .formatToParts(value)
+    .map((p) => (p.type === 'minusSign' ? '\u2212' : p.value))
+    .join('')
+}
+
 function format(value: number, currency: string, decimals: [number, number], locale?: string) {
   const [minimumFractionDigits, maximumFractionDigits] = decimals
   try {
-    return new Intl.NumberFormat(locale, {
-      style: 'currency',
-      currency,
-      currencyDisplay: currencySymbol(currency) ? 'narrowSymbol' : 'code',
-      minimumFractionDigits,
-      maximumFractionDigits,
-    }).format(value)
+    return withMinusSign(
+      new Intl.NumberFormat(locale, {
+        style: 'currency',
+        currency,
+        currencyDisplay: currencySymbol(currency) ? 'narrowSymbol' : 'code',
+        minimumFractionDigits,
+        maximumFractionDigits,
+      }),
+      value,
+    )
   } catch {
     // Not a code Intl accepts (USDT): the plain number, then the code.
-    const number = new Intl.NumberFormat(locale, {
-      minimumFractionDigits,
-      maximumFractionDigits,
-    }).format(value)
+    const number = withMinusSign(
+      new Intl.NumberFormat(locale, { minimumFractionDigits, maximumFractionDigits }),
+      value,
+    )
     return `${number} ${currency}`
   }
 }

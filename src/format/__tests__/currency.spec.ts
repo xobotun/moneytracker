@@ -72,7 +72,7 @@ describe('currencySuggestions', () => {
 describe('formatMoney', () => {
   it('uses the symbol and the currency’s usual decimals', () => {
     expect(plain(formatMoney(moneyAmount(123456, 2, 'EUR'), 'en-US'))).toBe('€1,234.56')
-    expect(plain(formatMoney(moneyAmount(-2550, 2, 'USD'), 'en-US'))).toBe('-$25.50')
+    expect(plain(formatMoney(moneyAmount(-2550, 2, 'USD'), 'en-US'))).toBe('−$25.50')
     expect(plain(formatMoney(moneyAmount(500, 0, 'RUB'), 'en-US'))).toBe('₽500.00')
   })
 
@@ -80,6 +80,20 @@ describe('formatMoney', () => {
     expect(plain(formatMoney(moneyAmount(1000, 2, 'JPY'), 'en-US'))).toBe('¥10')
     expect(plain(formatMoney(moneyAmount(1050, 2, 'JPY'), 'en-US'))).toBe('¥10.5')
     expect(plain(formatMoney(moneyAmount(150000001, 8, 'BTC'), 'en-US'))).toBe('BTC 1.50000001')
+  })
+
+  it('writes a negative amount with a minus sign', () => {
+    const texts = [
+      formatMoney(moneyAmount(-126024266, 2, 'KZT'), 'en-US'),
+      formatApprox({ value: -23.4, currency: 'EUR' }, 'de-DE'),
+      formatMoney(moneyAmount(-5, 1, 'USDT'), 'en-US'),
+      formatApprox({ value: -23.4, currency: 'USDT' }, 'de-DE'),
+    ]
+    for (const t of texts) {
+      expect(t).toContain('\u2212')
+      expect(t).not.toContain('-')
+    }
+    expect(texts[0]!.startsWith('\u2212')).toBe(true)
   })
 
   it('shows the code for a currency without a symbol, after the number for a custom one', () => {

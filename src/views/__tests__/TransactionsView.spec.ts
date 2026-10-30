@@ -24,6 +24,7 @@ import type { ShortId } from '@/db/shortId'
 import { newId } from '@/db/uuid'
 import { primeIcon } from '@/icons/sets'
 import { formatMoney } from '@/format/currency'
+import { useAccountsStore } from '@/stores/accounts'
 import { formatShortDate } from '@/format/date'
 import { addDays, todayLocal } from '@/money/dates'
 import { RateService } from '@/money/rateService'
@@ -295,6 +296,28 @@ describe('TransactionsView', () => {
     expect(document.querySelector('[data-title]')!.closest('li')!.className).toContain(
       GRID_CLASS['full-balance'],
     )
+  })
+
+  it("heads one account's statement on the PC", async () => {
+    const kaspi = await account('Kaspi KZT', 'KZT')
+    await add(kaspi, 'KZT', today, 100, await tag('Food'), { description__user: 'lunch' })
+    await mountView(`?account=${kaspi}`)
+    const balance = useAccountsStore(pinia).accounts.find((a) => a.id === kaspi)!.balance
+    const head = document.querySelector('[data-pinned] [data-statement-header]')!
+    expect(head).not.toBeNull()
+    expect(head.classList.contains('hidden')).toBe(true)
+    expect(head.classList.contains('md:flex')).toBe(true)
+    expect(head.querySelector('h2')!.textContent).toBe('Kaspi KZT')
+    expect(head.textContent).toContain(
+      'Statement · rows on the day they happened · balance after each row',
+    )
+    expect(head.textContent).toContain('balance now')
+    expect(head.textContent).toContain(formatMoney(balance))
+
+    wrapper!.unmount()
+    wrapper = null
+    await mountView()
+    expect(document.querySelector('[data-statement-header]')).toBeNull()
   })
 
   it('puts the actions in the top bar on a phone with the nav at the top', async () => {

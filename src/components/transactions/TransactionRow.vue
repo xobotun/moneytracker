@@ -144,14 +144,16 @@ const faded = computed(() => notYetHappened(props.transaction, props.now))
         :today="today"
         :layout="columns"
       />
-      <span
-        v-if="balance"
-        class="hidden text-right text-sm whitespace-nowrap tabular-nums md:block"
-        :style="{ gridColumn: balanceColumn }"
-        data-balance
-        ><span class="sr-only">{{ 'balance ' }}</span
-        ><MoneyText :amount="balance" signed
-      /></span>
+      <span v-if="balance" class="flex justify-end md:contents" data-balance-line>
+        <span class="mr-1 text-sm md:hidden" :class="MUTED" aria-hidden="true">= </span>
+        <span
+          class="text-right text-sm whitespace-nowrap tabular-nums"
+          :style="{ gridColumn: balanceColumn }"
+          data-balance
+          ><span class="sr-only">{{ 'balance ' }}</span
+          ><MoneyText :amount="balance" signed
+        /></span>
+      </span>
     </div>
   </li>
 </template>
