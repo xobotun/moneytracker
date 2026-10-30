@@ -246,6 +246,15 @@ describe('TransactionFilterBar', () => {
     }
   })
 
+  it("shows the account's chip while its balance is not known yet, without the balance", async () => {
+    const w = mountBar({ accountId: id('Kaspi') })
+    await w.setProps({ balanceNow: null })
+    const chip = document.querySelector('[aria-label="Remove filter Kaspi"]')
+    expect(chip).not.toBeNull()
+    expect(document.querySelector('[data-account-balance]')).toBeNull()
+    expect(document.body.textContent).not.toContain('balance now')
+  })
+
   it("shows the selected account's balance beside its chip, outside the chip's button", async () => {
     const balance = moneyAmount(-1260242660, 2, 'KZT')
     mountBar({ accountId: id('Kaspi') })

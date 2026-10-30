@@ -59,6 +59,29 @@ describe('useSettingsOptions', () => {
     expect(options.boundStyleError.value).toContain('disk full')
   })
 
+  it('offers whether balances count the rows after today, saying what each choice does', async () => {
+    const options = useSettingsOptions()
+    expect(options.balanceRowsOptions).toEqual([
+      { name: 'Up to today — rows dated after today are not counted yet', value: 'up-to-today' },
+      {
+        name: 'Including later rows — rows dated after today count too',
+        value: 'including-later',
+      },
+    ])
+    expect(options.selectedBalanceRows.value.value).toBe('up-to-today')
+    options.selectedBalanceRows.value = options.balanceRowsOptions[1]!
+    expect(options.layoutStore.balanceRows).toBe('including-later')
+    await settle()
+    expect(options.balanceRowsError.value).toBeNull()
+
+    writeMode.value = 'fail'
+    options.selectedBalanceRows.value = options.balanceRowsOptions[0]!
+    await settle()
+    expect(options.selectedBalanceRows.value.value).toBe('including-later')
+    expect(options.balanceRowsError.value).toContain('disk full')
+    expect(options.saveError.value).toBeNull()
+  })
+
   it('offers the time and date formats with an example each', async () => {
     const options = useSettingsOptions()
     const today = todayLocal()

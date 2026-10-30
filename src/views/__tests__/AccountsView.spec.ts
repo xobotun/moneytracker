@@ -16,7 +16,7 @@ import { moneyAmount, zeroMoney } from '@/db/MoneyAmount'
 import { localMoment } from '@/db/LocalMoment'
 import { AppliedRatesRepository } from '@/db/repositories/AppliedRatesRepository'
 import { ExchangeRatesRepository } from '@/db/repositories/ExchangeRatesRepository'
-import { todayLocal } from '@/money/dates'
+import { addDays, todayLocal } from '@/money/dates'
 import type { ExchangeRateInput } from '@/money/providers'
 import { RateService } from '@/money/rateService'
 import { formatDay } from '@/format/date'
@@ -823,14 +823,14 @@ describe('AccountsView', () => {
     })
 
     // Income: the transaction write refreshes the account's cached balance.
-    function income(to: ShortId, value: number, currency: string) {
+    function income(to: ShortId, value: number, currency: string, day = '2026-10-01') {
       const amount = moneyAmount(value, 2, currency)
       return transactionsRepo.create({
         account_id__from: null,
         account_id__to: to,
         amount__from: amount,
         amount__to: amount,
-        transaction_at: localMoment('2026-10-01T12:00:00.000+02:00', 'Europe/Berlin'),
+        transaction_at: localMoment(`${day}T12:00:00.000+02:00`, 'Europe/Berlin'),
         date_override: null,
         tags: [],
         categories: [{ category_id: salary, amount__from: amount, amount__to: amount }],
@@ -1039,6 +1039,107 @@ describe('AccountsView', () => {
       expect(document.body.textContent).toContain(
         `The balance was off; it is ${formatMoney(moneyAmount(1250, 2, 'EUR'))} now.`,
       )
+    })
+
+    describe('rows after today (the Balances setting)', () => {
+      const tomorrow = addDays(todayLocal(), 1)
+      const eur = (cents: number) => formatMoney(moneyAmount(cents, 2, 'EUR'))
+      const usd = (cents: number) => formatMoney(moneyAmount(cents, 2, 'USD'))
+      const approx = (value: number) => `≈ ${formatApprox({ value, currency: 'EUR' })}`
+      const text = (w: VueWrapper, selector: string) => w.find(selector).text()
+
+      // Cash €10 (cash), €5 more tomorrow; Trip's card $6, $4 more tomorrow;
+      // an archived wallet €3, €1 more tomorrow. USD → EUR at 2.
+      async function seedLater() {
+        await eurRates({ USD: 2 })
+        const trip = await groupingsRepo.create({
+          name: 'Trip',
+          colour: '#000000',
+          icon: primeIcon('car'),
+        })
+        const cash = await accountIn('Cash', 'EUR', null, true)
+        const card = await accountIn('Card', 'USD', trip.id)
+        const old = await accountIn('Old wallet', 'EUR')
+        await income(cash.id, 1000, 'EUR')
+        await income(cash.id, 500, 'EUR', tomorrow)
+        await income(card.id, 600, 'USD')
+        await income(card.id, 400, 'USD', tomorrow)
+        await income(old.id, 300, 'EUR')
+        await income(old.id, 100, 'EUR', tomorrow)
+        await accountsRepo.archive(old.id)
+      }
+
+      async function showArchivedAndByCurrency(w: VueWrapper) {
+        await w.find('section[aria-label="Archived accounts"] button').trigger('click')
+        await w.find('button[aria-label="Show accounts by currency"]').trigger('click')
+        await settle()
+      }
+
+      it('leaves the rows after today out of every balance by default', async () => {
+        await seedLater()
+        const w = await mountSettled()
+
+        expect(rowText(w, 'Cash')).toContain(eur(1000))
+        expect(rowText(w, 'Card')).toContain(usd(600))
+        expect(rowText(w, 'Card')).toContain(approx(3))
+        expect(text(w, 'section[aria-label="Trip"] > div')).toContain(usd(600))
+        expect(text(w, '[aria-label="Total of all accounts"]')).toContain(approx(13))
+        expect(text(w, '[data-archived-total]')).toContain(eur(300))
+
+        await showArchivedAndByCurrency(w)
+        expect(rowText(w, 'Old wallet')).toContain(eur(300))
+        expect(text(w, '[aria-label="Accounts in EUR"] [data-currency-total]')).toBe(eur(1000))
+        expect(text(w, '[aria-label="Cash in EUR"] [data-kind-total]')).toBe(eur(1000))
+        expect(text(w, '[aria-label="Accounts in USD"] [data-currency-total]')).toContain(usd(600))
+        expect(text(w, '[aria-label="Bank in USD"] [data-kind-total]')).toBe(usd(600))
+        expect(rowText(w, 'Cash')).toContain(eur(1000))
+      })
+
+      it('counts them too with "Including later rows"', async () => {
+        await seedLater()
+        const w = await mountSettled()
+        useLayoutStore(pinia).balanceRows = 'including-later'
+        await settle()
+
+        expect(rowText(w, 'Cash')).toContain(eur(1500))
+        expect(rowText(w, 'Card')).toContain(usd(1000))
+        expect(rowText(w, 'Card')).toContain(approx(5))
+        expect(text(w, 'section[aria-label="Trip"] > div')).toContain(usd(1000))
+        expect(text(w, '[aria-label="Total of all accounts"]')).toContain(approx(20))
+        expect(text(w, '[data-archived-total]')).toContain(eur(400))
+
+        await showArchivedAndByCurrency(w)
+        expect(rowText(w, 'Old wallet')).toContain(eur(400))
+        expect(text(w, '[aria-label="Accounts in EUR"] [data-currency-total]')).toBe(eur(1500))
+        expect(text(w, '[aria-label="Cash in EUR"] [data-kind-total]')).toBe(eur(1500))
+        expect(text(w, '[aria-label="Accounts in USD"] [data-currency-total]')).toContain(usd(1000))
+        expect(text(w, '[aria-label="Bank in USD"] [data-kind-total]')).toBe(usd(1000))
+        expect(rowText(w, 'Cash')).toContain(eur(1500))
+      })
+
+      it('says in the account dialog what the account holds as the page shows it', async () => {
+        const cash = await accountIn('Cash', 'EUR')
+        await income(cash.id, 1250, 'EUR')
+        await income(cash.id, 500, 'EUR', tomorrow)
+        const w = await mountSettled()
+        await w.find('button[aria-label="Edit Cash"]').trigger('click')
+        await settle()
+        const dialog = () => document.querySelector('.p-dialog')!.textContent!
+
+        document
+          .querySelector<HTMLButtonElement>('button[aria-label="Recalculate balance"]')!
+          .click()
+        await settle()
+        expect(dialog()).toContain(`The balance was already right: ${eur(1250)}.`)
+
+        document.querySelector<HTMLButtonElement>('button[aria-label="Archive Cash"]')!.click()
+        await settle()
+        expect(dialog()).toContain(`It still holds ${eur(1250)}. Archive it anyway?`)
+
+        useLayoutStore(pinia).balanceRows = 'including-later'
+        await settle()
+        expect(dialog()).toContain(`It still holds ${eur(1750)}. Archive it anyway?`)
+      })
     })
 
     describe('archived accounts', () => {

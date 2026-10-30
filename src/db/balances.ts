@@ -1,4 +1,6 @@
 import type { SqlExecutor } from './Database'
+import { moneyAmount, sumMoney, type MoneyAmount } from './MoneyAmount'
+import { shortIdFromColumn } from './columnMappers'
 import type { ShortId } from './shortId'
 
 // accounts.balance_value / balance_scale cache each account's balance, so the
@@ -6,6 +8,22 @@ import type { ShortId } from './shortId'
 // are the truth: the cache is for display and for adding up totals, never for
 // deciding anything about money. It is rebuilt from the transactions here —
 // on every transaction write, after every sync merge, and on demand.
+
+/**
+ * Every live leg of every transaction: what it brought to an account (+) or
+ * took from one (−), in the leg's currency and scale, on the day it happened
+ * there (the date of `transaction_at_local`, as `accountLegs` takes it).
+ */
+const LIVE_LEGS = `
+  SELECT account_id__to AS account_id, amount_currency__to AS currency,
+         amount_scale__to AS scale, amount_value__to AS value,
+         substr(transaction_at_local, 1, 10) AS day
+  FROM transactions WHERE deleted_at_utc IS NULL AND account_id__to IS NOT NULL
+  UNION ALL
+  SELECT account_id__from, amount_currency__from,
+         amount_scale__from, -amount_value__from,
+         substr(transaction_at_local, 1, 10)
+  FROM transactions WHERE deleted_at_utc IS NULL AND account_id__from IS NOT NULL`
 
 /**
  * Rebuilds the cached balance of `accountIds` (all accounts when omitted)
@@ -31,15 +49,7 @@ export async function recalculateBalances(
   const sums = await db.exec<{ account_id: string; scale: number; value: number }>(
     `SELECT a.id AS account_id, l.scale AS scale, SUM(l.value) AS value
      FROM accounts a
-     JOIN (
-       SELECT account_id__to AS account_id, amount_currency__to AS currency,
-              amount_scale__to AS scale, amount_value__to AS value
-       FROM transactions WHERE deleted_at_utc IS NULL AND account_id__to IS NOT NULL
-       UNION ALL
-       SELECT account_id__from, amount_currency__from,
-              amount_scale__from, -amount_value__from
-       FROM transactions WHERE deleted_at_utc IS NULL AND account_id__from IS NOT NULL
-     ) l ON l.account_id = a.id AND l.currency = a.currency
+     JOIN (${LIVE_LEGS}) l ON l.account_id = a.id AND l.currency = a.currency
      ${only}
      GROUP BY a.id, l.scale`,
     accountIds ? [...accountIds] : [],
@@ -73,4 +83,36 @@ export async function recalculateBalances(
     changed++
   }
   return changed
+}
+
+/**
+ * Each account's sum of the live legs dated after `day` ('YYYY-MM-DD', by the
+ * day each leg happened where it happened), over the same legs as the cache:
+ * in the account's own currency, transfers on both sides. Exact. Accounts with
+ * no such leg are left out. A balance shown "up to today" is the cached one
+ * minus this (see the accounts store's `shownBalance`); the cache itself keeps
+ * counting every row.
+ */
+export async function sumsAfter(db: SqlExecutor, day: string): Promise<Map<ShortId, MoneyAmount>> {
+  const rows = await db.exec<{
+    account_id: string
+    currency: string
+    scale: number
+    value: number
+  }>(
+    `SELECT a.id AS account_id, a.currency AS currency, l.scale AS scale, SUM(l.value) AS value
+     FROM accounts a
+     JOIN (${LIVE_LEGS}) l ON l.account_id = a.id AND l.currency = a.currency
+     WHERE l.day > ?
+     GROUP BY a.id, l.scale`,
+    [day],
+  )
+  const parts = new Map<ShortId, MoneyAmount[]>()
+  for (const row of rows) {
+    const id = shortIdFromColumn(row.account_id)
+    parts.set(id, [...(parts.get(id) ?? []), moneyAmount(row.value, row.scale, row.currency)])
+  }
+  return new Map(
+    [...parts].map(([id, amounts]) => [id, sumMoney(amounts, amounts[0]!.currency)] as const),
+  )
 }

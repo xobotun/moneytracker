@@ -93,6 +93,34 @@ describe('useLayoutStore', () => {
     expect(other.boundStyle).toBe('value')
   })
 
+  it('keeps on this device whether balances count the rows after today', async () => {
+    const store = useLayoutStore()
+    expect(store.balanceRows).toBe('up-to-today')
+
+    mockStore.set('layout.balanceRows', 'including-later')
+    await store.hydrate()
+    expect(store.balanceRows).toBe('including-later')
+
+    setActivePinia(createPinia())
+    const other = useLayoutStore()
+    mockStore.set('layout.balanceRows', 'tomorrow')
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    await other.hydrate()
+    expect(other.balanceRows).toBe('up-to-today')
+    vi.restoreAllMocks()
+
+    writeMode.value = 'hang'
+    void other.setBalanceRows('including-later')
+    expect(other.balanceRows).toBe('including-later') // shown before the save settles
+    writeMode.value = 'ok'
+    await other.setBalanceRows('including-later')
+    expect(mockStore.get('layout.balanceRows')).toBe('including-later')
+
+    writeMode.value = 'fail'
+    await expect(other.setBalanceRows('up-to-today')).rejects.toThrow('disk full')
+    expect(other.balanceRows).toBe('including-later')
+  })
+
   it('has correct defaults', () => {
     const store = useLayoutStore()
     expect(store.navPosition).toBe('auto')
@@ -296,6 +324,7 @@ describe('useLayoutStore', () => {
       ['layout.isDark', 'yes', 'isDark', false],
       ['layout.hideAmounts', 1, 'hideAmounts', false],
       ['layout.transactionsLaterOpen', 'open', 'transactionsLaterOpen', false],
+      ['layout.balanceRows', true, 'balanceRows', 'up-to-today'],
       ['layout.themePreset', 'RemovedTheme', 'themePreset', 'Aura'],
     ] as const)('%s = %j', async (storageKey, stored, field, expected) => {
       mockStore.set(storageKey, stored)

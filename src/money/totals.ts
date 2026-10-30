@@ -1,5 +1,4 @@
 import { moneyToNumber, sumMoney, type MoneyAmount } from '@/db/MoneyAmount'
-import type { Account } from '@/db/types'
 import type { RateTable } from './rates'
 
 /** An approximate amount, converted at an exchange rate: for display only. */
@@ -36,29 +35,36 @@ function inBase(amount: MoneyAmount, baseCurrency: string, rates: RateTable): Ba
     : { ...view, base: { value, currency: baseCurrency } }
 }
 
-/** An account: its balance, plus ≈ the base currency when it is in another. */
-export function balanceView(account: Account, baseCurrency: string, rates: RateTable): BalanceView {
-  return inBase(account.balance, baseCurrency, rates)
+/**
+ * An account's balance (as the accounts store's `shownBalance` gives it):
+ * the amount, plus ≈ the base currency when it is in another.
+ */
+export function balanceView(
+  balance: MoneyAmount,
+  baseCurrency: string,
+  rates: RateTable,
+): BalanceView {
+  return inBase(balance, baseCurrency, rates)
 }
 
 /**
- * Accounts together (a group, or the whole page). All in one currency: their
- * exact sum, plus ≈ the base currency when it is another. Mixed currencies:
- * only the base currency — ≈ the total, or, when some currencies have no
- * rate, the rest as a bound (≥ / ≤, see Relation) naming those currencies;
- * no amount at all when the left-out balances have both signs. No accounts:
- * null.
+ * Balances together (a group's accounts, or the whole page's). All in one
+ * currency: their exact sum, plus ≈ the base currency when it is another.
+ * Mixed currencies: only the base currency — ≈ the total, or, when some
+ * currencies have no rate, the rest as a bound (≥ / ≤, see Relation) naming
+ * those currencies; no amount at all when the left-out balances have both
+ * signs. No balances: null.
  */
 export function totalView(
-  accounts: readonly Account[],
+  balances: readonly MoneyAmount[],
   baseCurrency: string,
   rates: RateTable,
 ): BalanceView | null {
-  if (accounts.length === 0) return null
+  if (balances.length === 0) return null
   return sumConverted(
-    accounts.map((a) => ({
-      amount: a.balance,
-      inBase: rates.convert(moneyToNumber(a.balance), a.balance.currency, baseCurrency),
+    balances.map((amount) => ({
+      amount,
+      inBase: rates.convert(moneyToNumber(amount), amount.currency, baseCurrency),
     })),
     baseCurrency,
   )

@@ -397,7 +397,7 @@ Per [docs/plans/2026-10-25-exchange-rates-decisions.md](docs/plans/2026-10-25-ex
 - Synced `tags.archived_at_utc` and `accounts.archived_at_utc` (NULL = active; `002` edited in place). `archive` / `unarchive` in `TagsRepository` and `AccountsRepository`: live rows only, stamp `updated_at_utc`, a repeat changes nothing. A sync test covers both backends and a transaction recorded offline with an archived category and account (`cornerCases/archive.spec.ts`)
 - **A tag**: still live — on its transactions and accounts, in reports, found by name (typing it on an account reuses it), its names taken, a parent, a merge source or target (a merged-into tag stays archived). Not offered: `tagOptions` leaves it out (the "Under" picker, merchant and default-category pickers, the merge target), the map leaves it out, `nearestLocations` never matches it (a closed shop). A picker that already holds one shows "<name> (archived)" (`heldOption`, like "(deleted)")
 - Tags page: archived tags leave the tree, except as the faint parent of active ones, marked "Archived"; "Show archived <kind> (N)" per tab lists them all, faint and marked; the filter and the map follow it ("Every merchant is archived." when nothing else is left). Edit dialog: Archive (or Unarchive) in the footer, no confirmation, closes the dialog; an archived tag's dialog says "Archived on <date>: no longer offered in pickers."
-- **An account**: out of its group's block, the page and group totals and reorder mode; listed in a collapsed "Archived accounts (N)" section at the bottom with each balance and the section's own total. It keeps its group and place, so unarchiving puts it back. Account dialog: Archive / Unarchive next to Delete; one that still holds money asks first, inline ("It still holds €12.50. Archive it anyway?", from the cached balance). Store: `active`, `archived`, `archive`, `unarchive`
+- **An account**: out of its group's block, the page and group totals and reorder mode; listed in a collapsed "Archived accounts (N)" section at the bottom with each balance and the section's own total. It keeps its group and place, so unarchiving puts it back. Account dialog: Archive / Unarchive next to Delete; one that still holds money asks first, inline ("It still holds €12.50. Archive it anyway?", the balance as shown, by the Balances setting). Store: `active`, `archived`, `archive`, `unarchive`
 
 ### Places, journeys, renames and link dropdowns (ideas: must-haves 5, 7 reworked, 8; nice-to-haves 4, 6)
 
@@ -421,7 +421,7 @@ Per [docs/plans/2026-10-25-exchange-rates-decisions.md](docs/plans/2026-10-25-ex
 - `/transactions` (nav item "Transactions", first): newest day first, days after today (future dates, date overrides) folded into the Later bar above Today (see the refresh below); endless scroll in pages of 50 rows, each page read to the end of its last day (`TransactionsRepository.listPage`, a keyset cursor, migration `004` list indexes). Rows sit under their date override; with one account, under the day they happened, in `transaction_at` order, matching the bank's statement
 - Full rows (badge, time at the place, merchant · location, description and account, category / journey / tag chips, the amount from the account and the amount paid, each over ≈ the base currency) and compact rows (one line, Pavel's neighbour rule); per device (`layout.transactionRows`). Override markers ("paid 28 Oct" / "accounted for 1 Nov"), rows not yet happened at 85 %, derived ≈ amounts with the rate's date on hover
 - Day headers: spent and earned in the base currency, a bound and the missing currency when a rate is missing (`src/transactions/dayTotals.ts`); rates for the days shown are resolved in the background, never for a day after today, and redraw only their own day (`useDayRates`)
-- One account: its running balance after each row, over all its live transactions whatever the other filters (`src/transactions/runningBalance.ts`), equal to the Accounts page for the newest row
+- One account: its running balance after each row, over all its live transactions whatever the other filters (`src/transactions/runningBalance.ts`), equal to the cached balance for the newest row
 - Filters kept in the URL (`account`, `tag`, `date`, `q`; `src/transactions/filter.ts`): one account (archived ones marked), any tag with its sub-tags (a category filter adds up only its parts in the headers), Jump to a date with Back to today, search over descriptions and tag names folding case beyond ASCII; chips, Clear filters
 - Hide amounts covers every amount on the page; read-only, no row is clickable
 - Dev builds: Settings → Developer → "Add demo transactions" (about 300 over three months, every case of the design; `src/transactions/demoData.ts`, a dynamic import)
@@ -439,10 +439,11 @@ Per [docs/plans/2026-10-25-exchange-rates-decisions.md](docs/plans/2026-10-25-ex
 
 ### Pavel's answers on the refresh (2026-10-30)
 
-- "balance now" (the phone's account chip, the PC statement header) stays the balance after today's last row; it shows only once its own account's balances have loaded (`endsFor`), never zero before a load or the previous account's figure
+- "balance now" (the phone's account chip, the PC statement header) stays the balance after today's last row; it shows only once its own account's balances have loaded (`endsFor`), never zero before a load or the previous account's figure (by default; see the Balances setting below)
 - A transfer's second amount keeps the "Paid" label (PC) / "paid" (phone)
 - Transfer amounts are in normal text; grey and faded text stays for rows not yet happened and for approximate (≈) amounts
-- The "Before merging" Safari/iOS focus item was closed by the final fix wave (`172b964`)
+- The "Before merging" Safari/iOS focus item and the "Chrome draws its own clear button inside the open phone search field" follow-up were closed by the final fix wave (`172b964`)
+- **Balances setting** (Settings → Money → Balances, per device, default "Up to today"): every balance shown as the account's balance leaves out the rows dated after today, or counts them with "Including later rows" (a peek at where it is heading) — the Accounts page (each account, group, page, archived and by-currency totals, the account dialog) through the accounts store's `shownBalance` (the cache minus `sumsAfter(today)`), and "balance now" (the cached balance with later rows). The cache keeps counting every row; "today" moves at midnight and when the page is shown again. The statement header and the phone chip now show at once; only their balance waits for its figure
 
 ### Follow-ups from the TASKS review (2026-10-28)
 
@@ -485,7 +486,6 @@ Items called out in [REQUIREMENTS.md](REQUIREMENTS.md) but not yet in the schema
 ### CRUD UI
 
 - Accounts (list, create, edit, delete, reorder: done, see Accounts UI)
-    - Accounts balance as of today: leave out rows that haven't happened yet everywhere (Pavel, 2026-10-30). The cached `accounts.balance_*` counts every live row; as-of-today needs a rebuild when the date changes (midnight / page shown again) or a display-side subtraction — decide in its own task
 - Transactions
     - List with filters: built read-only (see Done, Transactions list). Not built: a date range filter (Jump to a date only); tap a row to edit (with the form)
     - Follow-ups from the list's build (design §14, "Limits found"):
@@ -500,7 +500,6 @@ Items called out in [REQUIREMENTS.md](REQUIREMENTS.md) but not yet in the schema
     - Follow-ups from the refresh (round 2; design §14 "Refresh (round 2)", "Limits, left open"):
         - CP 1.5 (a bottom search bar on the phone) and CP 5.3 (a PC filter panel that is always open): not built, stay here (Pavel, 2026-10-30)
         - iOS Safari has no native scroll anchoring: check the Later bar's and the density switch's hold there (checked in Chrome only)
-        - Chrome draws its own clear button inside the open phone search field, beside Close
         - Hide amounts: the phone's "= " before a hidden balance shows that one exists; a hidden Accounts total without its sign still shows its flipped relation
         - The DatePickers' month names (Day first, Month first) come from PrimeVue's locale (English), not the browser's
         - A tiny negative approximation that rounds to zero keeps its minus ("−0 sat", "−0.00€"); a sub-unit approximation shows at most two decimals ("≈ 1.23 mBTC")

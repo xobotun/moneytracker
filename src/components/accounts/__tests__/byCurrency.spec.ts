@@ -38,6 +38,8 @@ function grouping(name: string): AccountGrouping {
 }
 
 const names = (rows: { account: Account }[]) => rows.map((r) => r.account.name)
+/** Each account's cached balance, as the store's `shownBalance` gives it with every row counted. */
+const cached = (a: Account) => a.balance
 
 describe('byCurrency', () => {
   it('puts the base currency first, then the others by code', () => {
@@ -52,13 +54,23 @@ describe('byCurrency', () => {
         ],
       },
     ]
-    expect(byCurrency(sections, 'EUR').map((b) => b.currency)).toEqual(['EUR', 'AED', 'RUB', 'USD'])
-    expect(byCurrency(sections, 'USD').map((b) => b.currency)).toEqual(['USD', 'AED', 'EUR', 'RUB'])
+    expect(byCurrency(sections, 'EUR', cached).map((b) => b.currency)).toEqual([
+      'EUR',
+      'AED',
+      'RUB',
+      'USD',
+    ])
+    expect(byCurrency(sections, 'USD', cached).map((b) => b.currency)).toEqual([
+      'USD',
+      'AED',
+      'EUR',
+      'RUB',
+    ])
   })
 
   it('has no block for a base currency that no account uses', () => {
     const sections = [{ grouping: null, accounts: [account('Dollars', 100, 'USD')] }]
-    expect(byCurrency(sections, 'EUR').map((b) => b.currency)).toEqual(['USD'])
+    expect(byCurrency(sections, 'EUR', cached).map((b) => b.currency)).toEqual(['USD'])
   })
 
   it('splits each currency into cash then bank, keeping the page order and each group', () => {
@@ -79,7 +91,7 @@ describe('byCurrency', () => {
       },
       { grouping: null, accounts: [account('Old card', -300, 'EUR')] },
     ]
-    const [eur, usd] = byCurrency(sections, 'EUR')
+    const [eur, usd] = byCurrency(sections, 'EUR', cached)
 
     expect(eur!.kinds.map((k) => k.kind)).toEqual(['cash', 'bank'])
     const [cash, bank] = eur!.kinds
@@ -105,11 +117,20 @@ describe('byCurrency', () => {
   it('sums exactly across scales', () => {
     const btc = { ...account('Cold', 0, 'BTC'), balance: moneyAmount(150000000, 8, 'BTC') }
     const hot = { ...account('Hot', 0, 'BTC'), balance: moneyAmount(25, 2, 'BTC') }
-    const [block] = byCurrency([{ grouping: null, accounts: [btc, hot] }], 'EUR')
+    const [block] = byCurrency([{ grouping: null, accounts: [btc, hot] }], 'EUR', cached)
     expect(block!.kinds[0]!.total).toEqual(moneyAmount(175000000, 8, 'BTC'))
   })
 
+  it('adds up the balances it is given, not the cached ones', () => {
+    const wallet = account('Wallet', 250, 'EUR', true)
+    const coins = account('Coins', 50, 'EUR', true)
+    // As shown up to today: the wallet's rent tomorrow (−2.00) is not in it yet.
+    const shown = (a: Account) => (a === wallet ? moneyAmount(450, 2, 'EUR') : a.balance)
+    const [block] = byCurrency([{ grouping: null, accounts: [wallet, coins] }], 'EUR', shown)
+    expect(block!.kinds[0]!.total).toEqual(moneyAmount(500, 2, 'EUR'))
+  })
+
   it('is empty when there are no accounts', () => {
-    expect(byCurrency([{ grouping: grouping('Home'), accounts: [] }], 'EUR')).toEqual([])
+    expect(byCurrency([{ grouping: grouping('Home'), accounts: [] }], 'EUR', cached)).toEqual([])
   })
 })

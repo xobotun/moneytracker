@@ -1027,6 +1027,31 @@ describe('TransactionsView', () => {
     }
   })
 
+  it('shows the cached balance, rows still to come included, as "balance now" with "Including later rows"', async () => {
+    const kaspi = await account('Kaspi KZT', 'KZT')
+    const salary = await tag('Salary')
+    const food = await tag('Food')
+    await add(kaspi, 'KZT', addDays(today, -1), 500000, salary, { income: true })
+    await add(kaspi, 'KZT', addDays(today, 2), 120000, food, { description__user: 'ahead' })
+    useLayoutStore(pinia).balanceRows = 'including-later'
+    await mountView(`?account=${kaspi}`)
+    const cached = useAccountsStore(pinia).accounts.find((a) => a.id === kaspi)!.balance
+    expect(cached).toEqual(moneyAmount(380000, 2, 'KZT'))
+    for (const selector of ['[data-statement-header]', '[data-account-balance]']) {
+      const text = document.querySelector(selector)!.textContent!
+      expect(text).toContain('balance now')
+      expect(text).toContain(formatMoney(cached))
+      expect(text).not.toContain(formatMoney(moneyAmount(500000, 2, 'KZT')))
+    }
+
+    // Back to "Up to today": the balance after today's last row again.
+    useLayoutStore(pinia).balanceRows = 'up-to-today'
+    await settle()
+    const todays = formatMoney(moneyAmount(500000, 2, 'KZT'))
+    expect(document.querySelector('[data-statement-header]')!.textContent).toContain(todays)
+    expect(document.querySelector('[data-account-balance]')!.textContent).toContain(todays)
+  })
+
   describe('"balance now" waits for its own account\'s balances', () => {
     const balanceTexts = () =>
       ['[data-statement-header]', '[data-account-balance]']
@@ -1058,6 +1083,33 @@ describe('TransactionsView', () => {
       const todays = formatMoney(moneyAmount(500000, 2, 'KZT'))
       expect(balanceTexts().length).toBeGreaterThan(0)
       for (const text of balanceTexts()) expect(text).toContain(todays)
+    })
+
+    it('shows the statement header and the account chip at once; only their balance waits', async () => {
+      const kaspi = await account('Kaspi KZT', 'KZT')
+      const salary = await tag('Salary')
+      await add(kaspi, 'KZT', addDays(today, -1), 500000, salary, { income: true })
+      const release = holdLegsOf(kaspi)
+      await mountView(`?account=${kaspi}`)
+
+      const head = document.querySelector('[data-pinned] [data-statement-header]')!
+      expect(head).not.toBeNull()
+      expect(head.querySelector('h2')!.textContent).toBe('Kaspi KZT')
+      expect(head.textContent).toContain(
+        'Statement · rows on the day they happened · balance after each row',
+      )
+      expect(head.textContent).not.toContain('balance now')
+      expect(button('Remove filter Kaspi KZT')).toBeTruthy()
+      expect(document.querySelector('[data-account-balance]')).toBeNull()
+
+      release()
+      await settle()
+      // The same header, now with its balance.
+      expect(document.querySelector('[data-statement-header]')).toBe(head)
+      const todays = formatMoney(moneyAmount(500000, 2, 'KZT'))
+      expect(head.textContent).toContain('balance now')
+      expect(head.textContent).toContain(todays)
+      expect(document.querySelector('[data-account-balance]')!.textContent).toContain(todays)
     })
 
     it("never shows the previous account's figure after switching accounts", async () => {

@@ -134,14 +134,18 @@ const statementAccount = computed(() =>
 )
 const { future, past, balances, dayEnds, endsFor, done } = list
 /**
- * "Balance now": the account's balance after its last leg on or before today (zero if none),
- * not the cached `account.balance`, which also counts the rows still to come. Null until the
- * day ends of this very account have loaded: before the first load, right after switching
- * accounts (the old account's ends are still there) and after a failed load.
+ * "Balance now", by the device's Balances setting. Up to today (the default): the account's
+ * balance after its last leg on or before today (zero if none), not the cached
+ * `account.balance`, which also counts the rows still to come; null until the day ends of this
+ * very account have loaded: before the first load, right after switching accounts (the old
+ * account's ends are still there) and after a failed load. Including the later rows: the
+ * cached balance, as the Accounts page shows it then (`shownBalance`), known at once.
  */
 const balanceNow = computed<MoneyAmount | null>(() => {
   const account = statementAccount.value
-  if (!account || endsFor.value !== account.id) return null
+  if (!account) return null
+  if (layout.balanceRows === 'including-later') return accounts.shownBalance(account)
+  if (endsFor.value !== account.id) return null
   let latest: string | null = null
   for (const day of dayEnds.value.keys()) {
     if (day <= today.value && (latest === null || day > latest)) latest = day
@@ -555,7 +559,7 @@ const isDev = import.meta.env.DEV
             @panel="onFilterPanel"
           />
           <TransactionStatementHeader
-            v-if="statementAccount && balanceNow"
+            v-if="statementAccount"
             :account="statementAccount"
             :balance-now="balanceNow"
           />

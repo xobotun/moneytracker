@@ -8,6 +8,7 @@ import { formatDay, formatTimeOfDay, type DateFormat, type TimeFormat } from '@/
 import { todayLocal } from '@/money/dates'
 import {
   themePresets,
+  type BalanceRows,
   type NavPosition,
   type CollapseMode,
   type ThemePreset,
@@ -38,6 +39,7 @@ export function useSettingsOptions() {
   const saveError = ref<string | null>(null)
   const hideAmountsError = ref<string | null>(null)
   const boundStyleError = ref<string | null>(null)
+  const balanceRowsError = ref<string | null>(null)
 
   async function save(action: () => Promise<void>, error = saveError): Promise<void> {
     try {
@@ -103,6 +105,21 @@ export function useSettingsOptions() {
   const selectedBoundStyle = computed<SelectOption<BoundStyle>>({
     get: () => findOrFirst(boundStyleOptions.value, (o) => o.value === layoutStore.boundStyle),
     set: (option) => void save(() => layoutStore.setBoundStyle(option.value), boundStyleError),
+  })
+
+  // --- Balances: the rows after today, or not ---
+  // Each option says what it does; both apply to every balance shown as the account's balance
+  // (the Accounts page, "balance now"), never to the cache, day ends or running balances.
+  const balanceRowsOptions: SelectOption<BalanceRows>[] = [
+    { name: 'Up to today \u2014 rows dated after today are not counted yet', value: 'up-to-today' },
+    {
+      name: 'Including later rows \u2014 rows dated after today count too',
+      value: 'including-later',
+    },
+  ]
+  const selectedBalanceRows = computed<SelectOption<BalanceRows>>({
+    get: () => findOrFirst(balanceRowsOptions, (o) => o.value === layoutStore.balanceRows),
+    set: (option) => void save(() => layoutStore.setBalanceRows(option.value), balanceRowsError),
   })
 
   // --- Nav position ---
@@ -178,6 +195,9 @@ export function useSettingsOptions() {
     boundStyleError,
     boundStyleOptions,
     selectedBoundStyle,
+    balanceRowsError,
+    balanceRowsOptions,
+    selectedBalanceRows,
     navPositionOptions,
     selectedNavPosition,
     collapseModeOptions,

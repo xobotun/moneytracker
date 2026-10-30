@@ -1,4 +1,4 @@
-import { computed, ref } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { defineStore } from 'pinia'
 import {
   getAccountGroupingsRepository,
@@ -6,12 +6,15 @@ import {
   getTransactionsRepository,
 } from '@/db/init'
 import type { Account, AccountGrouping } from '@/db/types'
+import { moneyAmount, sumMoney, type MoneyAmount } from '@/db/MoneyAmount'
 import type { AccountCreateInput, AccountUpdateInput } from '@/db/repositories/AccountsRepository'
 import type {
   AccountGroupingCreateInput,
   AccountGroupingUpdateInput,
 } from '@/db/repositories/AccountGroupingsRepository'
 import type { ShortId } from '@/db/shortId'
+import { useToday } from '@/views/useToday'
+import { useLayoutStore } from './layout'
 
 /** One block of the accounts page: a group with its accounts, or (grouping null) the rest. */
 export interface AccountSection {
@@ -31,6 +34,14 @@ export const useAccountsStore = defineStore('accounts', () => {
   const accounts = ref<Account[]>([])
   const groupings = ref<AccountGrouping[]>([])
   const loaded = ref(false)
+
+  const layout = useLayoutStore()
+  // The device's date, kept current (midnight, the page shown again): what "after today" means.
+  const { today } = useToday()
+  /** Per account, the sum of its live rows dated after `today` (see `shownBalance`); none: no entry. */
+  const laterSums = shallowRef<ReadonlyMap<ShortId, MoneyAmount>>(new Map())
+  /** Bumped by every read of `laterSums`: a read overtaken by a newer one drops its result. */
+  let laterRead = 0
 
   /** The accounts that are not archived, in order: the ones the sections, totals and reorder see. */
   const active = computed(() => accounts.value.filter((a) => a.archived_at_utc === null))
@@ -69,14 +80,47 @@ export const useAccountsStore = defineStore('accounts', () => {
     ]
   })
 
+  /** The accounts and groups, with the later sums read alongside: the balances never show without them. */
   async function load(): Promise<void> {
-    const [accountList, groupingList] = await Promise.all([
+    const run = ++laterRead
+    const [accountList, groupingList, later] = await Promise.all([
       getAccountsRepository().list(),
       getAccountGroupingsRepository().list(),
+      getAccountsRepository().sumsAfter(today.value),
     ])
     accounts.value = accountList
     groupings.value = groupingList
+    if (run === laterRead) laterSums.value = later
     loaded.value = true
+  }
+
+  // A new date moves rows from "later" into the balances shown: read the sums again.
+  watch(today, async (day) => {
+    const run = ++laterRead
+    try {
+      const later = await getAccountsRepository().sumsAfter(day)
+      if (run === laterRead) laterSums.value = later
+    } catch (e) {
+      console.warn('Could not read the rows after today for the balances.', e)
+    }
+  })
+
+  /**
+   * The balance to show for `account`, the one rule every page that shows an
+   * account's balance reads (each account, the totals, the account dialog,
+   * "balance now" with every row counted). By the device's Balances setting:
+   * up to today (the default), the cached balance minus its rows dated after
+   * today; or including the later rows, the cached balance itself. Exact.
+   * The cache always counts every row (see `recalculateBalances`).
+   */
+  function shownBalance(account: Account): MoneyAmount {
+    const later = laterSums.value.get(account.id)
+    if (layout.balanceRows === 'including-later' || !later) return account.balance
+    const { currency } = account.balance
+    return sumMoney(
+      [account.balance, moneyAmount(-later.value, later.scale, later.currency)],
+      currency,
+    )
   }
 
   // --- Accounts ---
@@ -239,6 +283,7 @@ export const useAccountsStore = defineStore('accounts', () => {
     archived,
     sections,
     load,
+    shownBalance,
     create,
     update,
     recalculateBalances,

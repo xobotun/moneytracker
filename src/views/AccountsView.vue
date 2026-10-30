@@ -44,12 +44,16 @@ const isEmpty = computed(() => store.accounts.length === 0 && store.groupings.le
 const money = useMoneySettingsStore()
 const baseCurrency = computed(() => money.baseCurrency)
 const rates = useRatesStore()
-// Archived accounts are out of the page and group totals; their own section
-// shows theirs.
-const pageTotal = computed(() => totalView(store.active, baseCurrency.value, rates.table))
-const groupTotal = (section: AccountSection) =>
-  totalView(section.accounts, baseCurrency.value, rates.table)
-const archivedTotal = computed(() => totalView(store.archived, baseCurrency.value, rates.table))
+// Every balance as the store shows it (`shownBalance`: up to today, or with the
+// later rows too, by the device's setting). Archived accounts are out of the
+// page and group totals; their own section shows theirs.
+const shown = (account: Account) =>
+  balanceView(store.shownBalance(account), baseCurrency.value, rates.table)
+const totalOf = (accounts: readonly Account[]) =>
+  totalView(accounts.map(store.shownBalance), baseCurrency.value, rates.table)
+const pageTotal = computed(() => totalOf(store.active))
+const groupTotal = (section: AccountSection) => totalOf(section.accounts)
+const archivedTotal = computed(() => totalOf(store.archived))
 // The archived accounts' section starts collapsed.
 const showArchived = ref(false)
 
@@ -549,7 +553,7 @@ function tintStyle(grouping: AccountGrouping) {
                   </span>
                   <BalanceDisplay
                     v-if="!reordering"
-                    :view="balanceView(account, baseCurrency, rates.table)"
+                    :view="shown(account)"
                     :base-currency="baseCurrency"
                   />
                   <Button
@@ -650,10 +654,7 @@ function tintStyle(grouping: AccountGrouping) {
                     <AccountTagChips :tags="account.tags" />
                   </span>
                 </span>
-                <BalanceDisplay
-                  :view="balanceView(account, baseCurrency, rates.table)"
-                  :base-currency="baseCurrency"
-                />
+                <BalanceDisplay :view="shown(account)" :base-currency="baseCurrency" />
                 <Button
                   label="Edit"
                   icon="pi pi-pencil"

@@ -36,6 +36,9 @@ const {
   boundStyleError,
   boundStyleOptions,
   selectedBoundStyle,
+  balanceRowsError,
+  balanceRowsOptions,
+  selectedBalanceRows,
   navPositionOptions,
   selectedNavPosition,
   collapseModeOptions,
@@ -282,6 +285,25 @@ async function onValidateS3(): Promise<void> {
           </small>
           <Message v-if="boundStyleError" severity="error" :closable="false" class="text-sm">
             {{ boundStyleError }}
+          </Message>
+        </div>
+        <div class="flex flex-col gap-1">
+          <div class="flex flex-col gap-1 md:flex-row md:items-center md:justify-between">
+            <label for="balance-rows">Balances</label>
+            <Select
+              id="balance-rows"
+              v-model="selectedBalanceRows"
+              :options="balanceRowsOptions"
+              optionLabel="name"
+              aria-describedby="balance-rows-hint"
+            />
+          </div>
+          <small id="balance-rows-hint" class="text-gray-500 md:text-right dark:text-gray-400">
+            For the Accounts page and "balance now". Rows after today are the planned ones; counting
+            them gives a peek at where a balance is heading.
+          </small>
+          <Message v-if="balanceRowsError" severity="error" :closable="false" class="text-sm">
+            {{ balanceRowsError }}
           </Message>
         </div>
       </div>

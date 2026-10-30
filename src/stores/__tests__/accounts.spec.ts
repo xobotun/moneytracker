@@ -10,7 +10,9 @@ import { TagsRepository } from '@/db/repositories/TagsRepository'
 import { moneyAmount, zeroMoney } from '@/db/MoneyAmount'
 import { localMoment } from '@/db/LocalMoment'
 import type { ShortId } from '@/db/shortId'
+import { addDays, todayLocal } from '@/money/dates'
 import { useAccountsStore } from '../accounts'
+import { useLayoutStore } from '../layout'
 
 // Real repositories over an in-memory database, so the store is tested
 // against the real write-through behaviour rather than a hand-written fake.
@@ -281,13 +283,13 @@ describe('useAccountsStore', () => {
   })
 
   describe('balances', () => {
-    const income = (to: ShortId, cents: number) =>
+    const income = (to: ShortId, cents: number, day = '2026-10-01') =>
       transactionsRepo.create({
         account_id__from: null,
         account_id__to: to,
         amount__from: moneyAmount(cents, 2, 'EUR'),
         amount__to: moneyAmount(cents, 2, 'EUR'),
-        transaction_at: localMoment('2026-10-01T12:00:00.000+02:00', 'Europe/Berlin'),
+        transaction_at: localMoment(`${day}T12:00:00.000+02:00`, 'Europe/Berlin'),
         date_override: null,
         tags: [],
         categories: [
@@ -308,6 +310,53 @@ describe('useAccountsStore', () => {
       await income(cash.id, 1250)
       await store.load()
       expect(store.accounts[0]!.balance).toEqual(moneyAmount(1250, 2, 'EUR'))
+    })
+
+    describe('shownBalance', () => {
+      const eur = (cents: number) => moneyAmount(cents, 2, 'EUR')
+
+      afterEach(() => {
+        vi.useRealTimers()
+      })
+
+      it('leaves out the rows after today, or counts them too, by the device setting', async () => {
+        const store = useAccountsStore()
+        const cash = await store.create(input('Cash'))
+        const bank = await store.create(input('Bank'))
+        const today = todayLocal()
+        await income(cash.id, 10000, today)
+        await income(cash.id, 2500, addDays(today, 1)) // planned for tomorrow
+        await income(bank.id, 700)
+        await store.load()
+        const [shownCash, shownBank] = store.accounts
+        expect(shownCash!.balance).toEqual(eur(12500)) // the cache: every live row
+        expect(store.shownBalance(shownCash!)).toEqual(eur(10000))
+        expect(store.shownBalance(shownBank!)).toEqual(eur(700))
+
+        useLayoutStore().balanceRows = 'including-later'
+        expect(store.shownBalance(shownCash!)).toEqual(eur(12500))
+        expect(store.shownBalance(shownBank!)).toEqual(eur(700))
+      })
+
+      it("counts tomorrow's row once the date moves on with the app open", async () => {
+        vi.useFakeTimers({ toFake: ['Date'] })
+        vi.setSystemTime(new Date(2026, 9, 30, 23, 59, 30))
+        const store = useAccountsStore()
+        try {
+          const cash = await store.create(input('Cash'))
+          await income(cash.id, 2500, '2026-10-31')
+          await store.load()
+          expect(store.shownBalance(store.accounts[0]!)).toEqual(eur(0))
+
+          // Past midnight; the page shown again (useToday also re-reads at midnight itself).
+          vi.setSystemTime(new Date(2026, 9, 31, 0, 0, 30))
+          document.dispatchEvent(new Event('visibilitychange'))
+          await vi.waitFor(() => expect(store.shownBalance(store.accounts[0]!)).toEqual(eur(2500)))
+        } finally {
+          // Its midnight timer runs on real time: stop it with the store.
+          store.$dispose()
+        }
+      })
     })
 
     it('recalculateBalances() repairs a stale cache and reports it', async () => {

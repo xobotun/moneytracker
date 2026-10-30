@@ -6,7 +6,7 @@ import { AccountsRepository } from '../repositories/AccountsRepository'
 import { moneyAmount, zeroMoney, type MoneyAmount } from '../MoneyAmount'
 import { newId } from '../uuid'
 import type { ShortId } from '../shortId'
-import { recalculateBalances } from '../balances'
+import { recalculateBalances, sumsAfter } from '../balances'
 
 describe('recalculateBalances', () => {
   let db: Database
@@ -42,6 +42,7 @@ describe('recalculateBalances', () => {
     out: MoneyAmount,
     in_: MoneyAmount,
     deleted = false,
+    at = '2026-10-25T12:00:00.000+02:00',
   ) {
     const now = '2026-10-25T10:00:00.000Z'
     await db.run(
@@ -49,7 +50,7 @@ describe('recalculateBalances', () => {
          amount_value__from, amount_scale__from, amount_currency__from,
          amount_value__to, amount_scale__to, amount_currency__to,
          transaction_at_local, transaction_at_zone, created_at_utc, updated_at_utc, deleted_at_utc)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '2026-10-25T12:00:00.000+02:00', 'Europe/Berlin', ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Europe/Berlin', ?, ?, ?)`,
       [
         newId(),
         from,
@@ -60,6 +61,7 @@ describe('recalculateBalances', () => {
         in_.value,
         in_.scale,
         in_.currency,
+        at,
         now,
         now,
         deleted ? now : null,
@@ -121,5 +123,62 @@ describe('recalculateBalances', () => {
     await tx(null, cash.id, moneyAmount(100, 2, 'EUR'), moneyAmount(100, 2, 'EUR'))
     await recalculateBalances(db)
     expect((await accounts.findById(cash.id))!.updated_at_utc).toEqual(cash.updated_at_utc)
+  })
+
+  // What a balance shown "up to today" leaves out of the cached one.
+  describe('sumsAfter', () => {
+    const today = '2026-10-30'
+    const eur = (cents: number) => moneyAmount(cents, 2, 'EUR')
+    const on = (day: string) => `${day}T12:00:00.000+01:00`
+
+    it("sums each account's legs dated after the day, in its own currency", async () => {
+      const cash = await account('Cash')
+      const bank = await account('Bank')
+      await tx(cash.id, null, eur(2550), eur(2550), false, on('2026-10-31')) // rent tomorrow
+      await tx(cash.id, bank.id, eur(1000), eur(1000), false, on('2026-11-02')) // a transfer out…
+      await tx(bank.id, cash.id, eur(300), eur(300), false, on('2026-11-03')) // …and one back in
+      await tx(null, cash.id, eur(9900), eur(9900), false, on(today)) // today counts already
+      await tx(null, cash.id, eur(5000), eur(5000), false, on('2026-10-29'))
+      expect(await sumsAfter(db, today)).toEqual(
+        new Map([
+          [cash.id, eur(-2550 - 1000 + 300)],
+          [bank.id, eur(1000 - 300)],
+        ]),
+      )
+    })
+
+    it('leaves out deleted rows, legs in another currency and accounts with nothing later', async () => {
+      const cash = await account('Cash')
+      const card = await account('Card')
+      await tx(cash.id, null, eur(100), eur(100), true, on('2026-10-31'))
+      await tx(
+        null,
+        cash.id,
+        moneyAmount(700, 2, 'USD'),
+        moneyAmount(700, 2, 'USD'),
+        false,
+        on('2026-10-31'),
+      )
+      await tx(null, card.id, eur(400), eur(400), false, on('2026-10-30'))
+      expect(await sumsAfter(db, today)).toEqual(new Map())
+    })
+
+    it('adds legs of different scales exactly', async () => {
+      const btc = await account('Cold wallet', 'BTC')
+      const sat = moneyAmount(1, 8, 'BTC')
+      const oneAndAHalf = moneyAmount(15, 1, 'BTC')
+      await tx(null, btc.id, sat, sat, false, on('2026-11-01'))
+      await tx(null, btc.id, oneAndAHalf, oneAndAHalf, false, on('2026-11-05'))
+      expect((await sumsAfter(db, today)).get(btc.id)).toEqual(moneyAmount(150000001, 8, 'BTC'))
+    })
+
+    it("takes each row's day where it happened, not in UTC", async () => {
+      const cash = await account('Cash')
+      // 20:00 UTC on the 30th, but already the 31st in Almaty: after today.
+      await tx(cash.id, null, eur(100), eur(100), false, '2026-10-31T01:00:00.000+05:00')
+      // 04:00 UTC on the 31st, but still the 30th in New York: today.
+      await tx(cash.id, null, eur(200), eur(200), false, '2026-10-30T23:00:00.000-05:00')
+      expect(await sumsAfter(db, today)).toEqual(new Map([[cash.id, eur(-100)]]))
+    })
   })
 })

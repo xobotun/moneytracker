@@ -180,7 +180,9 @@ async function recalculate() {
   error.value = null
   try {
     const changed = await store.recalculateBalance(id)
-    const balance = store.accounts.find((a) => a.id === id)?.balance ?? null
+    // Said as the page shows it (up to today, or with the later rows, by the setting).
+    const account = store.accounts.find((a) => a.id === id)
+    const balance = account ? store.shownBalance(account) : null
     recalculated.value = { changed, balance }
   } catch (e) {
     error.value = `Could not recalculate the balance. ${(e as Error).message}`
@@ -211,9 +213,9 @@ const current = computed(() =>
   props.account ? (store.accounts.find((a) => a.id === props.account!.id) ?? props.account) : null,
 )
 const isArchived = computed(() => current.value?.archived_at_utc != null)
-/** What the account still holds, when that is not zero (the cached balance is enough here). */
+/** What the account still holds, when that is not zero: its balance as the page shows it. */
 const heldAmount = computed(() => {
-  const balance = current.value?.balance
+  const balance = current.value ? store.shownBalance(current.value) : null
   return balance && balance.value !== 0 ? balance : null
 })
 

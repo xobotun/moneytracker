@@ -17,12 +17,19 @@ export const TAG_ROW_STYLES = ['slim', 'detailed'] as const
 export const LOCATIONS_VIEWS = ['list', 'map'] as const
 /** How the Transactions page lists transactions: every detail over a few lines, or one line each. */
 export const TRANSACTION_ROW_STYLES = ['full', 'compact'] as const
+/**
+ * Which rows an account's balance counts where the app shows it (the Accounts page, "balance now"):
+ * those up to today, or every row, the ones dated after today included. The cached balance counts
+ * every row either way.
+ */
+export const BALANCE_ROWS = ['up-to-today', 'including-later'] as const
 
 export type NavPosition = (typeof NAV_POSITIONS)[number]
 export type CollapseMode = (typeof COLLAPSE_MODES)[number]
 export type TagRowStyle = (typeof TAG_ROW_STYLES)[number]
 export type LocationsView = (typeof LOCATIONS_VIEWS)[number]
 export type TransactionRowStyle = (typeof TRANSACTION_ROW_STYLES)[number]
+export type BalanceRows = (typeof BALANCE_ROWS)[number]
 export type ThemePreset = 'Aura' | 'Material' | 'Lara' | 'Nora'
 
 // --- Typed settings keys ---
@@ -45,6 +52,8 @@ export const LayoutKeys = {
   dateFormat: settingsKey<DateFormat>('layout.dateFormat'),
   /** Where the comparison sign of a partly-known total goes (src/format/bound.ts). */
   boundStyle: settingsKey<BoundStyle>('layout.boundStyle'),
+  /** Whether the balances shown count the rows dated after today. */
+  balanceRows: settingsKey<BalanceRows>('layout.balanceRows'),
 }
 
 // --- Theme presets map (used by bootstrap + settings UI) ---
@@ -90,6 +99,10 @@ export function isDateFormat(value: unknown): value is DateFormat {
 
 export function isBoundStyle(value: unknown): value is BoundStyle {
   return (BOUND_STYLES as readonly unknown[]).includes(value)
+}
+
+export function isBalanceRows(value: unknown): value is BalanceRows {
+  return (BALANCE_ROWS as readonly unknown[]).includes(value)
 }
 
 export function isThemePreset(value: unknown): value is ThemePreset {
