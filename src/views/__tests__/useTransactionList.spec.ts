@@ -125,6 +125,7 @@ describe('useTransactionList', () => {
     // A page of 50 rows, then the rest of the day it ended on: a day is never cut in two.
     expect(l.past.value).toHaveLength(53)
     expect(l.past.value[0]!.day).toBe(TODAY)
+    expect(l.atTop.value).toBe(true)
     expect(l.past.value.filter((r) => r.day === addDays(TODAY, -49))).toHaveLength(4)
     expect(l.done.value).toBe(false)
     expect(l.error.value).toBeNull()
@@ -143,12 +144,129 @@ describe('useTransactionList', () => {
     expect(l.future.value).toHaveLength(2)
     expect(l.done.value).toBe(true)
 
-    // A start day: the list starts there, with no future block.
+    // A start day: the list starts there; the days above it, the future block's
+    // included, wait until the list reaches today.
     params.value = { ...params.value, filter: {}, startDay: addDays(TODAY, -10) }
     await vi.waitFor(() => expect(l.past.value[0]?.day).toBe(addDays(TODAY, -10)))
-    expect(l.future.value).toEqual([])
+    expect(l.future.value).toHaveLength(2)
+    expect(l.atTop.value).toBe(false)
     expect(l.past.value).toHaveLength(48)
     expect(l.done.value).toBe(true)
+  })
+
+  /** Every row from today down, newest first: the list without a start day, read whole. */
+  async function wholeList(filter: TransactionListFilter = {}) {
+    return transactionsRepo.listPage({
+      filter: { ...filter, fromDay: TODAY },
+      order: 'effective',
+      limit: 10000,
+    })
+  }
+  const ids = (rows: { transaction: { id: string } }[]) => rows.map((r) => r.transaction.id)
+
+  it('opens at a start day and loads the newer days above it, a page at a time, up to today', async () => {
+    // One Kaspi row a day from today back 160 days, three more on the day the
+    // first page up ends on (the 50th row above the start day's), two after today.
+    await bulk([
+      ...Array.from({ length: 161 }, (_, i) => ({ day: addDays(TODAY, -i), account: kaspi })),
+      ...[1, 2, 3].map((minute) => ({ day: addDays(TODAY, -51), account: kaspi, minute })),
+      { day: addDays(TODAY, 1), account: revolut },
+      { day: addDays(TODAY, 3), account: revolut },
+    ])
+    const { list: l } = list({ startDay: addDays(TODAY, -101) })
+    await l.reload()
+    expect(l.past.value[0]!.day).toBe(addDays(TODAY, -101))
+    expect(l.past.value).toHaveLength(50)
+    expect(l.atTop.value).toBe(false)
+    expect(days(l.future.value)).toEqual([addDays(TODAY, 3), addDays(TODAY, 1)])
+
+    // Each page up runs on to the start of its newest day: today−51 comes whole.
+    const before: number[] = []
+    await l.loadNewer(() => before.push(l.past.value.length))
+    expect(before).toEqual([50])
+    expect(l.past.value).toHaveLength(103)
+    expect(l.past.value[0]!.day).toBe(addDays(TODAY, -51))
+    expect(l.past.value.filter((r) => r.day === addDays(TODAY, -51))).toHaveLength(4)
+    expect(l.atTop.value).toBe(false)
+
+    // Up to today, and no further: the future block is not part of the pages.
+    while (!l.atTop.value) await l.loadNewer(() => before.push(l.past.value.length))
+    expect(l.past.value[0]!.day).toBe(TODAY)
+    await l.loadNewer(() => before.push(-1)) // at the top: a no-op
+    expect(before).toEqual([50, 103, 153])
+
+    // Downwards as before; together, the list without a start day, each row once.
+    while (!l.done.value) await l.loadMore()
+    expect(ids(l.past.value)).toEqual(ids(await wholeList()))
+    expect(l.error.value).toBeNull()
+  })
+
+  it('applies the filter and the order to the pages up', async () => {
+    await bulk([
+      ...Array.from({ length: 30 }, (_, i) => ({ day: addDays(TODAY, -i), account: kaspi })),
+      ...Array.from({ length: 30 }, (_, i) => ({
+        day: addDays(TODAY, -i),
+        account: revolut,
+        minute: 30,
+      })),
+    ])
+    const { list: l } = list({
+      filter: { accountId: revolut },
+      order: 'transaction_at',
+      startDay: addDays(TODAY, -20),
+    })
+    await l.reload()
+    while (!l.atTop.value) await l.loadNewer()
+    expect(l.past.value).toHaveLength(30)
+    expect(new Set(l.past.value.map((r) => r.transaction.account_id__from))).toEqual(
+      new Set([revolut]),
+    )
+    expect(l.past.value[0]!.day).toBe(TODAY)
+  })
+
+  it('keeps the running balances and day ends for the days loaded above', async () => {
+    await bulk(
+      Array.from({ length: 70 }, (_, i) => ({ day: addDays(TODAY, -i), account: revolut })),
+    )
+    const { list: l } = list({
+      filter: { accountId: revolut },
+      order: 'transaction_at',
+      accountId: revolut,
+      startDay: addDays(TODAY, -60),
+    })
+    await l.reload()
+    while (!l.atTop.value) await l.loadNewer()
+    expect(l.past.value[0]!.day).toBe(TODAY)
+    for (const row of l.past.value) {
+      expect(l.balances.value.get(row.transaction.id)).toBeDefined()
+      expect(l.dayEnds.value.get(row.day)).toBeDefined()
+    }
+    // −€1.00 a day for 70 days: −€70.00 after today's row.
+    expect(l.balances.value.get(l.past.value[0]!.transaction.id)).toEqual(
+      moneyAmount(-7000, 2, 'EUR'),
+    )
+  })
+
+  it('drops a page up that a reload overtook, and waits for the first page before loading one', async () => {
+    await bulk(Array.from({ length: 10 }, (_, i) => ({ day: addDays(TODAY, -i), account: kaspi })))
+    const { list: l } = list({ startDay: addDays(TODAY, -5) })
+    // Before the first page arrives, the top row is not this list's yet.
+    const first = l.reload()
+    await l.loadNewer()
+    await first
+    expect(l.past.value[0]!.day).toBe(addDays(TODAY, -5))
+
+    const newer = l.loadNewer()
+    const again = l.reload()
+    await Promise.all([newer, again])
+    expect(l.past.value[0]!.day).toBe(addDays(TODAY, -5))
+    expect(l.past.value).toHaveLength(5)
+    expect(l.atTop.value).toBe(false)
+
+    // The reloaded list loads its own page up.
+    await l.loadNewer()
+    expect(ids(l.past.value)).toEqual(ids(await wholeList()))
+    expect(l.atTop.value).toBe(true)
   })
 
   it('keeps only the newest results when the filter changes during a load', async () => {

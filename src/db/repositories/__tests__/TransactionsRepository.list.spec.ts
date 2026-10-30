@@ -85,7 +85,116 @@ describe('TransactionsRepository.listPage', () => {
     before: TransactionListCursor | null = null,
   ): Promise<TransactionListRow[]> => repo.listPage({ filter, order, before, limit })
 
+  /** A page up: the rows nearest above `after` (newer), from the oldest when null. */
+  const up = (
+    filter: TransactionListFilter,
+    order: TransactionListOrder,
+    limit: number,
+    after: TransactionListCursor | null,
+  ): Promise<TransactionListRow[]> => repo.listPage({ filter, order, after, limit })
+
   const ids = (rows: TransactionListRow[]) => rows.map((r) => r.transaction.id)
+
+  it('pages up from a cursor: the nearest newer rows, still newest first', async () => {
+    const created = [
+      await add('2026-10-26T09:00:00.000+00:00'),
+      await add('2026-10-27T09:00:00.000+00:00'),
+      await add('2026-10-27T18:00:00.000+00:00'),
+      await add('2026-10-28T08:00:00.000+00:00'),
+      await add('2026-10-28T20:00:00.000+00:00'),
+    ]
+    const [a, b, c, d, e] = created.map((t) => t.id)
+    const all = await page()
+    const oldest = all[all.length - 1]!
+
+    const first = await up({}, 'effective', 2, oldest.cursor)
+    expect(ids(first)).toEqual([c, b])
+    expect(first.map((r) => r.day)).toEqual(['2026-10-27', '2026-10-27'])
+    const second = await up({}, 'effective', 2, first[0]!.cursor)
+    expect(ids(second)).toEqual([e, d])
+    expect(await up({}, 'effective', 2, second[0]!.cursor)).toEqual([])
+    // No cursor: from the oldest row up.
+    expect(ids(await up({}, 'effective', 2, null))).toEqual([b, a])
+    // One direction per page.
+    await expect(
+      repo.listPage({
+        filter: {},
+        order: 'effective',
+        before: all[0]!.cursor,
+        after: oldest.cursor,
+        limit: 2,
+      }),
+    ).rejects.toThrow()
+  })
+
+  it('seeks above the cursor through the list index, reading it upwards', async () => {
+    await add('2026-10-27T08:00:00.000+00:00')
+    await add('2026-10-28T08:00:00.000+00:00')
+    for (const [order, index] of [
+      ['effective', 'idx_transactions_list_effective'],
+      ['transaction_at', 'idx_transactions_list_at'],
+    ] as const) {
+      const rows = await page({}, order)
+      const planOf = async (after: TransactionListCursor | null) => {
+        const exec = vi.spyOn(db, 'exec')
+        await up({}, order, 50, after)
+        const [sql, params] = exec.mock.calls[0]!
+        exec.mockRestore()
+        const plan = await db.exec<{ detail: string }>(`EXPLAIN QUERY PLAN ${sql}`, params)
+        return plan.map((p) => p.detail)
+      }
+      // No temporary sort: the index already holds the order, read the other way.
+      expect(await planOf(rows[rows.length - 1]!.cursor)).toEqual([
+        `SEARCH transactions USING INDEX ${index} (<expr>>?)`,
+      ])
+      expect(await planOf(null)).toEqual([`SCAN transactions USING INDEX ${index}`])
+    }
+  })
+
+  it('pages up in either order: under the override, or under the day it happened', async () => {
+    const a = await add('2026-10-26T10:00:00.000+00:00')
+    const b = await add('2026-10-27T10:00:00.000+00:00', 'UTC', {
+      date_override: localMoment('2026-10-29T00:00:00.000+00:00', 'UTC'),
+    })
+    const c = await add('2026-10-28T10:00:00.000+00:00')
+    const effective = await page({}, 'effective')
+    const happened = await page({}, 'transaction_at')
+    expect(ids(effective)).toEqual([b.id, c.id, a.id])
+    expect(ids(happened)).toEqual([c.id, b.id, a.id])
+
+    expect(ids(await up({}, 'effective', 1, effective[2]!.cursor))).toEqual([c.id])
+    expect(ids(await up({}, 'transaction_at', 1, happened[2]!.cursor))).toEqual([b.id])
+    expect((await up({}, 'effective', 5, effective[2]!.cursor)).map((r) => r.day)).toEqual([
+      '2026-10-29',
+      '2026-10-28',
+    ])
+    expect((await up({}, 'transaction_at', 5, happened[2]!.cursor)).map((r) => r.day)).toEqual([
+      '2026-10-28',
+      '2026-10-27',
+    ])
+  })
+
+  it('applies the filters to a page up', async () => {
+    const shop = await tag('merchant', 'Shop')
+    await add('2026-10-20T10:00:00.000+00:00', 'UTC', { merchant_id: shop })
+    const hit = await add('2026-10-22T10:00:00.000+00:00', 'UTC', { merchant_id: shop })
+    const other = await add('2026-10-23T10:00:00.000+00:00')
+    const late = await add('2026-10-29T10:00:00.000+00:00', 'UTC', { merchant_id: shop })
+    const start = (await page({}, 'effective')).slice(-1)[0]!.cursor
+
+    const shops: TransactionListFilter = { tag: { kind: 'merchant', ids: [shop] } }
+    // The merchant, up to the 28th: the shop row on the 29th is above that day.
+    expect(ids(await up({ ...shops, fromDay: '2026-10-28' }, 'effective', 50, start))).toEqual([
+      hit.id,
+    ])
+    expect(
+      ids(await up({ search: { ids: [other.id], tags: [] } }, 'effective', 50, start)),
+    ).toEqual([other.id])
+    expect(await up({ accountId: eur }, 'effective', 50, start)).toEqual([])
+    expect(
+      ids(await up({ accountId: usd, afterDay: '2026-10-22' }, 'effective', 2, start)),
+    ).toEqual([late.id, other.id])
+  })
 
   it('pages newest first and continues from the cursor', async () => {
     const created = [

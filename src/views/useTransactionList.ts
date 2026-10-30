@@ -12,15 +12,18 @@ import type { UUID } from '@/db/uuid'
 import { addDays } from '@/money/dates'
 import { endOfDayBalances, runningBalances } from '@/transactions/runningBalance'
 
-/** Rows per page of older days (a page then runs on to the end of its last day). */
+/** Rows per page, down or up (a page then runs on to the end of its last day, or the start of its first). */
 export const PAGE_SIZE = 50
 
 export interface TransactionListParams {
   filter: TransactionListFilter
   order: TransactionListOrder
-  /** 'YYYY-MM-DD': the list opens at this day; later days form the future block above it. */
+  /** 'YYYY-MM-DD': the list's top is this day; later days form the future block above it. */
   today: string
-  /** 'YYYY-MM-DD' to start the list at instead (Jump to a date), with no future block; null for today. */
+  /**
+   * 'YYYY-MM-DD' to open the list at instead of today (Jump to a date): the
+   * same list, its newer days loaded above as `loadNewer` asks; null for today.
+   */
   startDay: string | null
   /** The one account the list shows, for its running balance; null for all accounts. */
   accountId: ShortId | null
@@ -28,14 +31,18 @@ export interface TransactionListParams {
 
 /**
  * The rows of the Transactions list (design §3, §6, §10), loaded in pages:
- * `future` holds every row after `today` (none while `startDay` is set),
- * `past` the rows from `startDay ?? today` back, a page at a time —
- * `loadMore` adds the next. A page never ends inside a day: its last day is
- * read to the end, so a day header always adds up the whole day.
+ * `future` holds every row after `today`, `past` the rows from today back, a
+ * page at a time — `loadMore` adds the next older one. After a jump
+ * (`startDay`) `past` starts at that day instead, and `loadNewer` adds the
+ * pages above it until it reaches today (`atTop`); only then does the future
+ * block sit right above it. A page never cuts a day in two: a page down reads
+ * its last day to the end, a page up its first day to the start, so a day
+ * header always adds up the whole day.
  *
  * With one account, `balances` holds the running balance after each of its
  * transactions, computed over all its live legs whatever the other filters
- * (design §6); `dayEnds` the balance at the end of each of its days, from the same legs.
+ * and however far the pages reach (design §6); `dayEnds` the balance at the
+ * end of each of its days, from the same legs.
  *
  * `reload` starts over, and so does any change of `params` (by value). Only
  * the newest load counts: results of one overtaken by a later reload are
@@ -50,9 +57,18 @@ export function useTransactionList(params: Ref<TransactionListParams>): {
   /** The account `dayEnds` belong to; null while none are loaded (before the first load, after a failed one, with no account). */
   endsFor: Ref<ShortId | null>
   loading: Ref<boolean>
+  /** Nothing older is left to load (or a load failed). */
   done: Ref<boolean>
+  /** The top of `past` is the newest row up to today: nothing lies between it and the future block. */
+  atTop: Ref<boolean>
   error: Ref<string | null>
   loadMore(): Promise<void>
+  /**
+   * Adds the page of newer rows above the top (after a jump); `beforeAdding`
+   * runs right before they are added — and before the future block joins them
+   * at the top — so the caller can measure what must stay put on screen.
+   */
+  loadNewer(beforeAdding?: () => void): Promise<void>
   reload(): Promise<void>
 } {
   // Shallow: rows are replaced, never changed in place, and may be many.
@@ -63,14 +79,19 @@ export function useTransactionList(params: Ref<TransactionListParams>): {
   const endsFor = ref<ShortId | null>(null)
   const loading = ref(false)
   const done = ref(false)
+  const atTop = ref(true)
   const error = ref<string | null>(null)
 
   /** Bumped by every reload; a load whose number is no longer current drops its results. */
   let generation = 0
   let latest: Promise<void> = Promise.resolve()
+  /** The reload whose first page has arrived: until then `past` holds the previous list's rows. */
+  let opened = -1
+  /** The reload whose page up is being read; -1 while none is. */
+  let newerRun = -1
 
-  /** Every row `filter` selects after `before`, page by page. */
-  async function allRows(
+  /** Every row `filter` selects below `before`, page by page. */
+  async function allBelow(
     filter: TransactionListFilter,
     order: TransactionListOrder,
     before: TransactionListCursor | null,
@@ -88,8 +109,27 @@ export function useTransactionList(params: Ref<TransactionListParams>): {
     }
   }
 
-  /** The page of older rows after `before`, run on to the end of its last day; `last` when nothing is left. */
-  async function pageAfter(
+  /** Every row `filter` selects above `after`, page by page, in the list's order. */
+  async function allAbove(
+    filter: TransactionListFilter,
+    order: TransactionListOrder,
+    after: TransactionListCursor,
+  ): Promise<TransactionListRow[]> {
+    let rows: TransactionListRow[] = []
+    for (;;) {
+      const page = await getTransactionsRepository().listPage({
+        filter,
+        order,
+        after: rows[0]?.cursor ?? after,
+        limit: PAGE_SIZE,
+      })
+      rows = [...page, ...rows]
+      if (page.length < PAGE_SIZE) return rows
+    }
+  }
+
+  /** The page of older rows below `before`, run on to the end of its last day; `last` when nothing is left. */
+  async function pageBelow(
     p: TransactionListParams,
     before: TransactionListCursor | null,
   ): Promise<{ rows: TransactionListRow[]; last: boolean }> {
@@ -101,12 +141,32 @@ export function useTransactionList(params: Ref<TransactionListParams>): {
     })
     if (rows.length < PAGE_SIZE) return { rows, last: true }
     const end = rows[rows.length - 1]!
-    const restOfDay = await allRows(
+    const restOfDay = await allBelow(
       { ...p.filter, fromDay: end.day, afterDay: addDays(end.day, -1) },
       p.order,
       end.cursor,
     )
     return { rows: [...rows, ...restOfDay], last: false }
+  }
+
+  /**
+   * The page of newer rows above `after`, up to today, run on to the start of
+   * its first (newest) day; `last` when nothing newer up to today is left.
+   */
+  async function pageAbove(
+    p: TransactionListParams,
+    after: TransactionListCursor | null,
+  ): Promise<{ rows: TransactionListRow[]; last: boolean }> {
+    const rows = await getTransactionsRepository().listPage({
+      filter: { ...p.filter, fromDay: p.today },
+      order: p.order,
+      after,
+      limit: PAGE_SIZE,
+    })
+    if (rows.length < PAGE_SIZE) return { rows, last: true }
+    const top = rows[0]!
+    const restOfDay = await allAbove({ ...p.filter, fromDay: top.day }, p.order, top.cursor)
+    return { rows: [...restOfDay, ...rows], last: false }
   }
 
   /** The running balance after each leg and the balance at the end of each day, from one read of the legs. */
@@ -134,19 +194,19 @@ export function useTransactionList(params: Ref<TransactionListParams>): {
     error.value = null
     try {
       const [ahead, first, sums] = await Promise.all([
-        p.startDay === null
-          ? allRows({ ...p.filter, afterDay: p.today }, p.order, null)
-          : Promise.resolve([]),
-        pageAfter(p, null),
+        allBelow({ ...p.filter, afterDay: p.today }, p.order, null),
+        pageBelow(p, null),
         balancesOf(p.accountId),
       ])
       if (run !== generation) return
       future.value = ahead
       past.value = first.rows
       done.value = first.last
+      atTop.value = p.startDay === null
       balances.value = sums.after
       dayEnds.value = sums.ends
       endsFor.value = p.accountId
+      opened = run
     } catch (e) {
       if (run !== generation) return
       // Rows of the previous filter would pass for this one's: clear them.
@@ -176,7 +236,7 @@ export function useTransactionList(params: Ref<TransactionListParams>): {
     const run = generation
     loading.value = true
     try {
-      const next = await pageAfter(params.value, past.value[past.value.length - 1]?.cursor ?? null)
+      const next = await pageBelow(params.value, past.value[past.value.length - 1]?.cursor ?? null)
       if (run !== generation) return
       past.value = [...past.value, ...next.rows]
       done.value = next.last
@@ -187,11 +247,44 @@ export function useTransactionList(params: Ref<TransactionListParams>): {
     }
   }
 
+  // Up and down are separate ends of `past`: a page up may run beside a page down.
+  async function loadNewer(beforeAdding?: () => void): Promise<void> {
+    if (atTop.value || error.value !== null || opened !== generation || newerRun === generation) {
+      return
+    }
+    const run = generation
+    newerRun = run
+    try {
+      const next = await pageAbove(params.value, past.value[0]?.cursor ?? null)
+      if (run !== generation) return
+      beforeAdding?.()
+      past.value = [...next.rows, ...past.value]
+      atTop.value = next.last
+    } catch (e) {
+      if (run === generation) fail(e)
+    } finally {
+      if (newerRun === run) newerRun = -1
+    }
+  }
+
   // By value: a recomputed but equal filter is no reason to start over.
   watch(
     () => JSON.stringify(params.value),
     () => void reload(),
   )
 
-  return { future, past, balances, dayEnds, endsFor, loading, done, error, loadMore, reload }
+  return {
+    future,
+    past,
+    balances,
+    dayEnds,
+    endsFor,
+    loading,
+    done,
+    atTop,
+    error,
+    loadMore,
+    loadNewer,
+    reload,
+  }
 }

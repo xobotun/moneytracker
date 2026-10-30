@@ -316,21 +316,27 @@ export class TransactionsRepository {
   }
 
   /**
-   * One page of the Transactions list, newest first by (day, moment, id), the
-   * rows after `before` when given. `day` is the date at the place, so rows
-   * group by it even when moments of different zones cross.
+   * One page of the Transactions list, newest first by (day, moment, id). A
+   * page down: the rows after `before` in the list (older), from the newest
+   * when there is none. A page up: the `limit` rows nearest above `after`
+   * (newer), read upwards — from the oldest row when `after` is null — and
+   * returned newest first like every page. `day` is the date at the place, so
+   * rows group by it even when moments of different zones cross.
    */
   async listPage(q: {
     filter: TransactionListFilter
     order: TransactionListOrder
     before?: TransactionListCursor | null
+    after?: TransactionListCursor | null
     limit: number
   }): Promise<TransactionListRow[]> {
     const day = LIST_DAY[q.order]
     const moment = LIST_MOMENT[q.order]
     const where = ['deleted_at_utc IS NULL']
     const params: unknown[] = []
-    const { filter, before } = q
+    const { filter, before, after } = q
+    const up = after !== undefined
+    if (up && before !== undefined) throw new Error('listPage: a page goes up or down, not both')
     if (filter.accountId !== undefined) {
       where.push('(account_id__from = ? OR account_id__to = ?)')
       params.push(filter.accountId, filter.accountId)
@@ -356,14 +362,22 @@ export class TransactionsRepository {
       where.push(`(${day}, ${moment}, id) < (?, ?, ?) AND ${day} <= ?`)
       params.push(before.day, before.jd, before.id, before.day)
     }
+    if (after) {
+      // The same seek, upwards.
+      where.push(`(${day}, ${moment}, id) > (?, ?, ?) AND ${day} >= ?`)
+      params.push(after.day, after.jd, after.id, after.day)
+    }
     params.push(q.limit)
+    // Upwards the index is read the other way: the same expressions, ascending.
+    const direction = up ? 'ASC' : 'DESC'
     const rows = await this.db.exec<TransactionRow & { list_day: string; list_jd: number }>(
       `SELECT *, ${day} AS list_day, ${moment} AS list_jd FROM transactions
        WHERE ${where.join(' AND ')}
-       ORDER BY ${day} DESC, ${moment} DESC, id DESC
+       ORDER BY ${day} ${direction}, ${moment} ${direction}, id ${direction}
        LIMIT ?`,
       params,
     )
+    if (up) rows.reverse()
     return rows.map((row) => {
       const transaction = rowToTransaction(row)
       return {

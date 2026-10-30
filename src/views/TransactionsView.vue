@@ -133,7 +133,7 @@ const statementAccount = computed(() =>
     ? undefined
     : accounts.accounts.find((a) => a.id === state.value.accountId),
 )
-const { future, past, balances, dayEnds, endsFor, done } = list
+const { future, past, balances, dayEnds, endsFor, done, atTop } = list
 /**
  * "Balance now", by the device's Balances setting. Up to today (the default): the account's
  * balance after its last leg on or before today (zero if none), not the cached
@@ -171,13 +171,15 @@ function byDay(rows: readonly TransactionListRow[], sums: ReadonlyMap<UUID, Mone
   }
   return result
 }
+/** Rows after today, above the list: only once it reaches today (after a jump, not until then). */
+const showsFuture = computed(() => atTop.value && future.value.length > 0)
 /** The days after today, newest first: behind the Later bar. */
 const laterDays = computed(() => byDay(future.value, balances.value))
-/** The first and the last of them, for the bar; null when there are none (and no bar). */
+/** The first and the last of them, for the bar; null when there are none or they wait for the top (no bar). */
 const laterSpan = computed(() => {
   const days = laterDays.value
   const [last, first] = [days[0], days[days.length - 1]]
-  return last && first ? { first: first.day, last: last.day } : null
+  return showsFuture.value && last && first ? { first: first.day, last: last.day } : null
 })
 /** Today (or the day jumped to) and the older days. */
 const pastDays = computed(() => byDay(past.value, balances.value))
@@ -192,7 +194,7 @@ const dayProps = computed(() => ({
   now: now.value,
   deviceZone: zone,
 }))
-const isEmpty = computed(() => future.value.length === 0 && past.value.length === 0)
+const isEmpty = computed(() => !showsFuture.value && past.value.length === 0)
 
 // --- Rates: each shown day's, resolved in the background (§8) ---
 
@@ -292,7 +294,7 @@ function openAtToday() {
     first === undefined
       ? null
       : daysList.value?.querySelector<HTMLElement>(`section[data-day="${first}"]`)
-  if (layout.transactionsLaterOpen && future.value.length > 0 && section) {
+  if (layout.transactionsLaterOpen && showsFuture.value && section) {
     section.style.scrollMarginTop = `${pinned.value?.offsetHeight ?? 0}px`
     section.scrollIntoView({ block: 'start', behavior: 'instant' })
   } else {
