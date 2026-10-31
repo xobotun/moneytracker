@@ -109,22 +109,38 @@ function transferText(t: Transaction, ctx: RowContext): string {
 }
 
 export interface RowText {
-  title: string
+  /** Line 1; null for none (a continuation whose description is in line 2). */
+  title: string | null
   description: string | null
   account: string | null
 }
 
-/** Lines 1 and 2 of a full row. A `continuation` (the neighbour rule) shows its description as the title, none in line 2. */
-export function rowText(t: Transaction, ctx: RowContext, continuation = false): RowText {
+/** The account a row's amount is from: the receiving one of an income, the paying one of an expense or transfer. */
+function accountSideId(t: Transaction): ShortId | null {
+  return transactionKind(t) === 'income' ? t.account_id__to : t.account_id__from
+}
+
+/**
+ * Lines 1 and 2 of a full row. A continuation (the neighbour rule) shows its
+ * description by its group's `look` (`continuationLooks`): in line 2 under no
+ * title, or as its title; and its account only when the group is on more than one.
+ */
+export function rowText(t: Transaction, ctx: RowContext): RowText & { title: string }
+export function rowText(t: Transaction, ctx: RowContext, look: ContinuationLook | null): RowText
+export function rowText(t: Transaction, ctx: RowContext, look: ContinuationLook | null = null) {
   const kind = transactionKind(t)
   const description = descriptionOf(t)
-  const accountId = kind === 'income' ? t.account_id__to : t.account_id__from
+  const accountId = accountSideId(t)
   const account =
     kind === 'transfer' || accountId === null || accountId === ctx.viewAccountId
       ? null
       : (ctx.accountsById.get(accountId)?.name ?? null)
-  if (continuation && description !== null)
-    return { title: description, description: null, account }
+  if (look && description !== null) {
+    const named = look.account ? account : null
+    return look.description === 'title'
+      ? { title: description, description: null, account: named }
+      : { title: null, description, account: named }
+  }
   if (kind === 'transfer') return { title: transferText(t, ctx), description, account: null }
   const place = placeText(t, ctx.tagsById)
   if (place !== null) return { title: place, description, account }
@@ -234,6 +250,53 @@ export function isContinuation(
 ): boolean {
   if (above === null || descriptionOf(t) === null) return false
   return categoryTagKey(above, ctx.tagsById) === categoryTagKey(t, ctx.tagsById)
+}
+
+/**
+ * Where the continuations of a group led by `first` show their descriptions:
+ * where `first` shows its own. In line 2 (the subtext, under no title) when
+ * `first`'s title is something else — a merchant, a place, a transfer's
+ * accounts, a category —, as their title when its title is its description.
+ */
+export function descriptionSlot(first: Transaction, ctx: RowContext): 'line2' | 'title' {
+  return descriptionOf(first) !== null && rowText(first, ctx).description === null
+    ? 'title'
+    : 'line2'
+}
+
+/** How a full row that continues the one above (the neighbour rule) shows, by its group. */
+export interface ContinuationLook {
+  /** Its description: in line 2 under no title, or as the title (`descriptionSlot`). */
+  readonly description: 'line2' | 'title'
+  /** Its account is named: false when every row of the group is on the same account. */
+  readonly account: boolean
+}
+
+/**
+ * The look of each of a day's `rows` (in order) that continues the row above
+ * it (`isContinuation`), null for every other row. A group is a row that
+ * continues none and the run of rows below it that continue it; its
+ * continuations show their descriptions as its first row does, and name
+ * their account only when the group is on more than one.
+ */
+export function continuationLooks(
+  rows: readonly Transaction[],
+  ctx: RowContext,
+): (ContinuationLook | null)[] {
+  const looks: (ContinuationLook | null)[] = []
+  let start = 0
+  while (start < rows.length) {
+    let end = start + 1
+    while (end < rows.length && isContinuation(rows[end]!, rows[end - 1]!, ctx)) end++
+    const group = rows.slice(start, end)
+    const look: ContinuationLook = {
+      description: descriptionSlot(group[0]!, ctx),
+      account: group.some((t) => accountSideId(t) !== accountSideId(group[0]!)),
+    }
+    looks.push(null, ...group.slice(1).map(() => look))
+    start = end
+  }
+  return looks
 }
 
 /**

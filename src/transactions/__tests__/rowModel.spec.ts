@@ -10,6 +10,8 @@ import {
   categorySummary,
   compactText,
   compactWideText,
+  continuationLooks,
+  descriptionSlot,
   groupsNeighbours,
   isContinuation,
   notYetHappened,
@@ -387,10 +389,88 @@ describe('rowText of a continuation', () => {
   const groceries = tag('Groceries')
   const rewe = tag('rewe', { kind: 'merchant', name: 'Rewe' })
   const c = ctx(byId(groceries, rewe))
+  const t = txn({ merchant_id: id('rewe'), description__user: 'sugar' })
 
-  it('puts the description in the title and leaves line 2 without it', () => {
-    const t = txn({ merchant_id: id('rewe'), description__user: 'sugar' })
-    expect(rowText(t, c, true)).toEqual({ title: 'sugar', description: null, account: 'Kaspi' })
+  it('shows the description where the group shows it: line 2 under no title, or the title', () => {
+    expect(rowText(t, c, { description: 'line2', account: true })).toEqual({
+      title: null,
+      description: 'sugar',
+      account: 'Kaspi',
+    })
+    expect(rowText(t, c, { description: 'title', account: true })).toEqual({
+      title: 'sugar',
+      description: null,
+      account: 'Kaspi',
+    })
     expect(rowText(t, c)).toEqual({ title: 'Rewe', description: 'sugar', account: 'Kaspi' })
+  })
+
+  it('leaves the account out when the whole group is on it', () => {
+    expect(rowText(t, c, { description: 'line2', account: false }).account).toBeNull()
+    expect(rowText(t, c, { description: 'title', account: false }).account).toBeNull()
+  })
+})
+
+describe('descriptionSlot and continuationLooks', () => {
+  const groceries = tag('Groceries')
+  const market = tag('market', { kind: 'merchant', name: 'Demo Market' })
+  const mitte = tag('mitte', { kind: 'location', name: 'Mitte' })
+  const c = ctx(byId(groceries, market, mitte))
+  const sugar = txn({ description__user: 'sugar' })
+  const beans = txn({ description__user: 'coffee beans' })
+
+  it("puts the continuations' descriptions in line 2 when the first row's title is something else", () => {
+    // A merchant, a place, a transfer's accounts, a category: the description is in line 2.
+    expect(descriptionSlot(txn({ merchant_id: id('market') }), c)).toBe('line2')
+    expect(descriptionSlot(txn({ merchant_id: id('market'), description__user: 'x' }), c)).toBe(
+      'line2',
+    )
+    expect(descriptionSlot(txn({ location_id: id('mitte') }), c)).toBe('line2')
+    const transfer = txn({
+      account_id__from: id('Revolut'),
+      account_id__to: id('Cash'),
+      description__user: 'cash out',
+    })
+    expect(descriptionSlot(transfer, c)).toBe('line2')
+    expect(descriptionSlot(txn(), c)).toBe('line2')
+    // Its title is its description: so are theirs.
+    expect(descriptionSlot(txn({ description__user: 'weekly shop' }), c)).toBe('title')
+  })
+
+  it('gives each continuation its group’s look, and none to the other rows', () => {
+    const lead = txn({ merchant_id: id('market') })
+    const other = txn({ description__user: 'bus', categories: [part('Transport', 100)] })
+    const tram = txn({ description__user: 'tram', categories: [part('Transport', 100)] })
+    expect(continuationLooks([lead, sugar, beans, other, tram], c)).toEqual([
+      null,
+      { description: 'line2', account: false },
+      { description: 'line2', account: false },
+      null,
+      { description: 'title', account: false },
+    ])
+  })
+
+  it('names the account on every continuation unless the whole group shares it', () => {
+    const lead = txn({ merchant_id: id('market') })
+    const fromCash = txn({ description__user: 'coffee beans', account_id__from: id('Cash') })
+    expect(continuationLooks([lead, sugar, fromCash], c)).toEqual([
+      null,
+      { description: 'line2', account: true },
+      { description: 'line2', account: true },
+    ])
+    // The group's first row counts too: a run on one account led by another names it.
+    const leadFromCash = txn({ merchant_id: id('market'), account_id__from: id('Cash') })
+    expect(continuationLooks([leadFromCash, sugar, beans], c)).toEqual([
+      null,
+      { description: 'line2', account: true },
+      { description: 'line2', account: true },
+    ])
+    // An income is on the account it went to.
+    const pay = (to: string, description: string | null) =>
+      txn({ account_id__from: null, account_id__to: id(to), description__user: description })
+    expect(continuationLooks([pay('Cash', null), pay('Cash', 'tips')], c)[1]).toEqual({
+      description: 'line2',
+      account: false,
+    })
   })
 })

@@ -9,7 +9,7 @@ import { DERIVED_CLASS } from '@/components/derived'
 import { formatApprox, formatMoney } from '@/format/currency'
 import { formatDayHeader, setDateTimeDisplay } from '@/format/date'
 import { GRID_CLASS } from '../columns'
-import { FUTURE_HEADER_BG } from '../rowShared'
+import { FUTURE_HEADER_BG, MUTED } from '../rowShared'
 import { RateTable } from '@/money/rates'
 import { useLayoutStore } from '@/stores/layout'
 import { tag } from '@/tags/__tests__/fixtures'
@@ -390,14 +390,20 @@ describe('TransactionDay', () => {
       }
     })
 
-    it('shows a continuation full row as its description, a rail, no icon, chips for screen readers only', () => {
+    it("shows a continuation full row like its group's first: description in line 2, a rail, no icon, chips for screen readers only", () => {
       for (const value of ['always', 'full'] as const) {
         setting(value)
         const w = day([shop, milk, coffee], { mode: 'full' })
         expect(kept(w)).toEqual([false, true, false])
         const [first, second, third] = w.findAll('li')
-        expect(second!.find('[data-title]').text()).toBe('milk for Ann')
-        expect(second!.find('[data-line2]').text()).not.toContain('milk for Ann')
+        // Led by a merchant, whose description is in line 2: so is the continuation's,
+        // with no title of its own; the whole group is on Revolut, so it is not named again.
+        expect(second!.find('[data-title]').exists()).toBe(false)
+        expect(second!.find('[data-line2]').text()).toContain('milk for Ann')
+        expect(second!.find('[data-line2]').classes()).toEqual(
+          expect.arrayContaining(['text-sm', ...MUTED.split(' ')]),
+        )
+        expect(second!.find('[data-line2]').text()).not.toContain('Revolut')
         expect(second!.find('[data-icon]').exists()).toBe(false)
         expect(second!.find('[data-rail]').exists()).toBe(true)
         expect(second!.find('[data-chips]').classes()).toContain('sr-only')
@@ -408,10 +414,12 @@ describe('TransactionDay', () => {
         // The first row of a group, and a row of another group, are as before.
         expect(first!.find('[data-title]').text()).toBe('Bonanza')
         expect(first!.find('[data-line2]').text()).toContain('weekly shop')
+        expect(first!.find('[data-line2]').text()).toContain('Revolut')
         expect(first!.find('[data-icon]').exists()).toBe(true)
         expect(first!.find('[data-rail]').exists()).toBe(false)
         expect(first!.find('[data-chips]').classes()).not.toContain('sr-only')
         expect(third!.find('[data-icon]').exists()).toBe(true)
+        expect(third!.find('[data-line2]').text()).toContain('Revolut')
         // A rule above each group, none inside one.
         expect(w.findAll('li').map((li) => li.classes().includes('border-t'))).toEqual([
           false,
@@ -421,6 +429,54 @@ describe('TransactionDay', () => {
         expect(w.find('ul').classes()).not.toContain('divide-y')
         w.unmount()
       }
+    })
+
+    it('runs the rail down the right edge of the icon column, through the smaller gap above a continuation', () => {
+      setting('always')
+      const w = day([shop, milk, coffee], { mode: 'full' })
+      const [first, second, third] = w.findAll('li')
+      // The icon column's right edge, not its middle.
+      const column = second!.find('[data-rail]').element.parentElement!
+      expect(column.classList).toContain('justify-end')
+      expect(column.classList).not.toContain('justify-center')
+      expect(first!.find('[data-icon]').element.parentElement!.classList).toContain(
+        'justify-center',
+      )
+      // Ordinary rows: py-2, 16 px between two. Above a continuation 75 % of it, 12 px:
+      // its top padding is pt-1, and the rail reaches out over its padding exactly.
+      for (const li of [first!, third!]) expect(li.classes()).toContain('py-2')
+      expect(second!.classes()).toEqual(expect.arrayContaining(['pt-1', 'pb-2']))
+      expect(second!.classes()).not.toContain('py-2')
+      expect([...column.classList]).toEqual(
+        expect.arrayContaining(['-mt-1', '-mb-2', 'self-stretch']),
+      )
+    })
+
+    it("shows the continuations' descriptions as titles when the first row's title is its description", () => {
+      setting('always')
+      const plain = euros('plain', 2370, { description__user: 'weekly shop' })
+      const w = day([plain, milk], { mode: 'full' })
+      expect(kept(w)).toEqual([false, true])
+      const [first, second] = w.findAll('li')
+      expect(first!.find('[data-title]').text()).toBe('weekly shop')
+      expect(second!.find('[data-title]').text()).toBe('milk for Ann')
+      expect(second!.find('[data-line2]').text()).not.toContain('milk for Ann')
+      expect(second!.find('[data-line2]').text()).not.toContain('Revolut')
+    })
+
+    it('names the account on every continuation when the group is on more than one', () => {
+      setting('always')
+      const fromCash = euros('cash', 300, {
+        merchant_id: id('Bonanza'),
+        description__user: 'eggs',
+        account_id__from: id('Cash'),
+      })
+      const w = day([shop, milk, fromCash], { mode: 'full' })
+      expect(kept(w)).toEqual([false, true, true])
+      const [first, second, third] = w.findAll('li')
+      expect(first!.find('[data-line2]').text()).toContain('Revolut')
+      expect(second!.find('[data-line2]').text()).toContain('Revolut')
+      expect(third!.find('[data-line2]').text()).toContain('Cash')
     })
 
     it('leaves full rows as they were under Compact rows only and Never', () => {

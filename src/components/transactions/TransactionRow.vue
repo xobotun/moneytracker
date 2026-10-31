@@ -15,11 +15,11 @@ import type { TagLook } from '@/tags/look'
 import { useLayoutStore } from '@/stores/layout'
 import {
   groupsNeighbours,
-  isContinuation,
   notYetHappened,
   overrideMarker,
   rowLook,
   rowText,
+  type ContinuationLook,
 } from '@/transactions/rowModel'
 import TransactionAmounts from './TransactionAmounts.vue'
 import { GRID_CLASS, columnLayout, gridColumn } from './columns'
@@ -38,8 +38,10 @@ const props = defineProps<{
   transaction: Transaction
   /** The account's balance after it, when the list shows one account. */
   balance: MoneyAmount | null
-  /** The row directly above in the same day, null at the day's first row (the neighbour rule). */
+  /** The row directly above in the same day, null at the day's first row (no rule above it). */
   above: Transaction | null
+  /** How it shows when it continues the row above (the neighbour rule, `continuationLooks`); none otherwise. */
+  continues?: ContinuationLook | null
   today: string
   order: TransactionListOrder
   viewAccountId: ShortId | null
@@ -54,12 +56,16 @@ const props = defineProps<{
 const ctx = useRowContext(() => props.viewAccountId)
 const layout = useLayoutStore()
 
-/** The neighbour rule, when the setting applies it to full rows: the row's description leads, a rail takes the icon's place, the chips are for screen readers only. */
-const continuation = computed(
-  () =>
-    groupsNeighbours(layout.groupNeighbours, 'full') &&
-    isContinuation(props.transaction, props.above, ctx.value),
+/**
+ * The neighbour rule, when the setting applies it to full rows: the row shows
+ * its description as its group's first row does (`rowText`), a rail on the
+ * icon column's right edge joins it to the row above, the chips are for screen
+ * readers only, and it sits closer to the row above (no rule between them).
+ */
+const look = computed(() =>
+  groupsNeighbours(layout.groupNeighbours, 'full') ? (props.continues ?? null) : null,
 )
+const continuation = computed(() => look.value !== null)
 
 const TRANSFER_ICON = primeIcon('arrow-right-arrow-left')
 const TRANSFER_LOOK: TagLook = { icon: TRANSFER_ICON, colour: '#64748b', fallback: TRANSFER_ICON }
@@ -76,7 +82,7 @@ const zone = computed(() => {
   return z === props.deviceZone ? undefined : z
 })
 
-const text = computed(() => rowText(props.transaction, ctx.value, continuation.value))
+const text = computed(() => rowText(props.transaction, ctx.value, look.value))
 const marker = computed(() =>
   overrideMarker(props.transaction, props.order, (day) => formatShortDate(day, props.today)),
 )
@@ -95,22 +101,30 @@ const faded = computed(() => notYetHappened(props.transaction, props.now))
 </script>
 
 <template>
+  <!-- Rows are py-2: 16 px between two, across their rule. Above a continuation, with no rule,
+       that would look doubled: 75 % of it, 12 px (pt-1), and the rail reaches over exactly
+       its padding (-mt-1 -mb-2) to meet the next. -->
   <li
-    class="flex items-start gap-3 py-2 md:grid-flow-dense"
-    :class="[gridClass, faded ? 'opacity-85' : undefined, ruleAbove(above, continuation)]"
+    class="flex items-start gap-3 md:grid-flow-dense"
+    :class="[
+      gridClass,
+      continuation ? 'pt-1 pb-2' : 'py-2',
+      faded ? 'opacity-85' : undefined,
+      ruleAbove(above, continuation),
+    ]"
     :data-id="transaction.id"
     :data-continuation="continuation ? '' : undefined"
   >
     <div
-      class="flex w-8 shrink-0 justify-center"
-      :class="continuation ? '-my-2 self-stretch' : undefined"
+      class="flex w-8 shrink-0"
+      :class="continuation ? '-mt-1 -mb-2 justify-end self-stretch' : 'justify-center'"
       :style="{ gridColumn: gridColumn(columns, 'icon') }"
     >
       <span v-if="continuation" class="w-px bg-gray-200 dark:bg-gray-700" data-rail />
       <IconBadge v-else v-bind="badge" small data-icon />
     </div>
     <div class="min-w-0 flex-1" :style="{ gridColumn: gridColumn(columns, 'main') }">
-      <p class="truncate font-medium" data-title>{{ text.title }}</p>
+      <p v-if="text.title !== null" class="truncate font-medium" data-title>{{ text.title }}</p>
       <p
         class="truncate text-sm"
         :class="[MUTED, marker || line2.length > 0 ? '' : 'md:hidden']"

@@ -13,10 +13,11 @@ import type { BalanceView, Converted, Relation } from '@/money/totals'
 import { useAccountsStore } from '@/stores/accounts'
 import { useMoneySettingsStore } from '@/stores/moneySettings'
 import { accountDayFlow, dayTotals } from '@/transactions/dayTotals'
+import { continuationLooks } from '@/transactions/rowModel'
 import TransactionRow from './TransactionRow.vue'
 import TransactionRowCompact from './TransactionRowCompact.vue'
 import { GRID_CLASS, columnLayout, headerPlacement } from './columns'
-import { FUTURE_HEADER_BG, KIND_COLOUR, MUTED } from './rowShared'
+import { FUTURE_HEADER_BG, KIND_COLOUR, MUTED, useRowContext } from './rowShared'
 
 /**
  * One day of the Transactions list (design §8, §11): a section headed by the
@@ -106,6 +107,17 @@ const totals = computed<Total[]>(() => {
   if (earned) result.push(total('earned', earned, base))
   return result
 })
+
+const ctx = useRowContext(() => props.viewAccountId)
+/** How each full row that continues the one above shows, by its group (the neighbour rule); compact rows read their own. */
+const looks = computed(() =>
+  props.mode === 'full'
+    ? continuationLooks(
+        props.rows.map((r) => r.transaction),
+        ctx.value,
+      )
+    : [],
+)
 
 /** One account's money out and in over the shown rows, in its own currency. */
 const flow = computed(() => {
@@ -219,6 +231,7 @@ const flow = computed(() => {
           :transaction="row.transaction"
           :balance="row.balance"
           :above="rows[i - 1]?.transaction ?? null"
+          :continues="looks[i] ?? null"
           :today="today"
           :order="order"
           :view-account-id="viewAccountId"
