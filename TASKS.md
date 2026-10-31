@@ -684,8 +684,20 @@ Known sync defects, postponed (review 2026-10-18; the blob ones until Supabase o
 - PWA update UX (not a priority yet): `registerType: 'prompt'` with no prompt UI, so a new version waits until every tab is closed
 - App shell: a new page keeps the scroll offset `<main>` had on the last one (the Transactions page resets its own; others may open scrolled down). Keyboard focus and scrolling in the new shell were checked in Chromium only (Safari, Firefox)
 
+### Performance follow-ups
+
+Measured after the covering indexes of migration `006` (Chrome desktop, persisted database; `.superpowers/sdd/2026-10-30-transactions-refresh/perf/findings.md` §5):
+
+- Beyond ~60k rows a transaction save still grows linearly (~80–185 ms desktop at 60k, ~0.3–0.9 s on a phone). Next step: incremental balance updates on write (add the new legs, subtract the old), keeping the full rebuild for sync merges and the manual button
+- A transfer save rebuilds both accounts in one call, and the planner falls back to a range scan plus an automatic index (~4× a one-account rebuild): call `recalculateBalances` once per account
+- Tag and text filters that match few rows still read every row (~120 ms at 15k, ~470 ms at 60k)
+- `descriptions()` (the search's first read) takes ~82 ms at 15k and ~333 ms at 60k, once per visit
+- The wider indexes made a bulk insert into the persisted database ~6× slower (60k rows: 2.5 s → ~16 s); matters only for a future big import (a sync download builds an in-memory database first)
+- None of this was measured on a phone (estimate ×3–5)
+
 ### Known defects / open decisions
 
+- PrimeVue's DatePicker rewrites its own field while an ISO date is typed ("2026-10-15" becomes "2026-10-051", and Enter then goes to 1 Oct); picking in the calendar works. Predates the Transactions list; fix with a custom input mask or parser, or by typing into a plain field
 - `accounts.balance_*` is a cache now (see "Account balances" under Done); the currency column is still named `currency` rather than `balance_currency`
 - A sync conflict on an `accounts` row (edited on two devices) captures both sides' cached balance in its snapshot; the two may differ for no data reason. Cosmetic — matters only once a conflict viewer exists (strip `DERIVED_COLUMNS` from the snapshots then)
 - Transactions list, known limit: on the PC (and a phone with the nav at the bottom), a pick in the Filter panel that makes the list shorter than the scroll offset closes the panel — the browser clamps the scroll, and PrimeVue closes a popover when its button's scroller scrolls; the list then opens at the reader's day. Seen in the 7N browser check two months down; a phone with the Filter button in the top bar keeps the panel open
