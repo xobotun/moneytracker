@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { newMigratedDb } from '@/sync/__tests__/helpers'
-import type { Database, SqlExecutor } from '../Database'
+import type { Database } from '../Database'
 import { recalculateBalances, sumsAfter } from '../balances'
 import { TransactionsRepository } from '../repositories/TransactionsRepository'
 import { asShortId } from '../shortId'
@@ -31,18 +31,6 @@ describe('covering indexes for balances and legs', () => {
             seen.push({ sql, params })
             return target.exec(sql, params)
           }
-        }
-        if (prop === 'transaction') {
-          return (fn: (tx: SqlExecutor) => Promise<unknown>) =>
-            target.transaction((tx) =>
-              fn({
-                exec: (sql, params = []) => {
-                  seen.push({ sql, params })
-                  return tx.exec(sql, params)
-                },
-                run: (sql, params) => tx.run(sql, params),
-              }),
-            )
         }
         const value = Reflect.get(target, prop, target)
         return typeof value === 'function' ? value.bind(target) : value
@@ -88,11 +76,11 @@ describe('covering indexes for balances and legs', () => {
     expect(notCovered(await plan(sums))).toEqual([])
   })
 
-  it('sumsAfter stays an index range seek', async () => {
+  it('sumsAfter stays a range seek on the list index', async () => {
     const seen = await sqlOf((spy) => sumsAfter(spy, '2026-10-31'))
     const p = await plan(seen[0]!)
     expect(reads(p).length).toBeGreaterThan(0)
-    for (const line of reads(p)) expect(line).toMatch(/USING (COVERING )?INDEX idx_/)
+    for (const line of reads(p)) expect(line).toMatch(/^SEARCH .*idx_transactions_list_at/)
   })
 
   it('accountLegs reads one account from covering indexes', async () => {
