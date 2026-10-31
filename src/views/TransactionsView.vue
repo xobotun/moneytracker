@@ -55,7 +55,7 @@ import { happenedOn } from '@/transactions/rowModel'
 import { useToday } from '@/composables/useToday'
 import { useDayRates } from './useDayRates'
 import { usePinnedHeader } from './usePinnedHeader'
-import { anchorOffset, firstRowBelow, restoreAnchor } from './scrollAnchor'
+import { anchorOffset, firstRowBelow, firstRowEndingBelow, restoreAnchor } from './scrollAnchor'
 import { useTransactionList, type TransactionListParams } from './useTransactionList'
 
 // The Transactions list (docs/plans/2026-10-28-transactions-list-design.md):
@@ -432,9 +432,14 @@ watch(future, openIfReady, { flush: 'post' })
  * (or a clamp to a shorter list): the list is where they took it, and the row
  * a density switch held goes. On the PC, or a phone with the nav at the
  * bottom, that scroll also closes the panel: the list must not jump back.
+ * With the Filter button in a phone's top bar the panel stays open, and the
+ * reader's place follows the scroll (`panelPlace`) until a pick's list waits
+ * for the closing: the rows at the old offset are then that list's, not yet
+ * opened anywhere, and no place of the reader's.
  */
-function letGoOfHeldRow() {
+function onPanelScroll() {
   heldForPanel = null
+  if (!openPending) panelPlace = readerPlace()
 }
 // The layout's <main> while the panel is open, scroll anchoring off and its scrolls
 // watched: it outlives this page.
@@ -444,10 +449,10 @@ function onFilterPanel(open: boolean) {
   // Nor does the browser move it: the first pick adds the row of chips to the
   // toolbar, and scroll anchoring would scroll the list by its height.
   unanchored?.style.removeProperty('overflow-anchor')
-  unanchored?.removeEventListener('scroll', letGoOfHeldRow)
+  unanchored?.removeEventListener('scroll', onPanelScroll)
   unanchored = open ? (pinned.value?.closest('main') ?? null) : null
   unanchored?.style.setProperty('overflow-anchor', 'none')
-  unanchored?.addEventListener('scroll', letGoOfHeldRow)
+  unanchored?.addEventListener('scroll', onPanelScroll)
   if (open) {
     panelPlace = readerPlace()
     return
@@ -468,14 +473,18 @@ function onFilterPanel(open: boolean) {
 // other pages keep their scroll anchoring. A pending opening goes with the page.
 onBeforeUnmount(() => {
   unanchored?.style.removeProperty('overflow-anchor')
-  unanchored?.removeEventListener('scroll', letGoOfHeldRow)
+  unanchored?.removeEventListener('scroll', onPanelScroll)
 })
 
 // --- The reader's place: where a list changed by a filter opens (7N) ---
 
+/** The day `row` is listed under; undefined with no row. */
+const dayOf = (row: HTMLElement | null) =>
+  row?.closest<HTMLElement>('section[data-day]')?.dataset.day
+
 /** The day of the row the reader sees first (`firstRowInView`); undefined with none. */
 function dayOnScreen(): string | undefined {
-  return firstRowInView()?.closest<HTMLElement>('section[data-day]')?.dataset.day
+  return dayOf(firstRowInView())
 }
 
 /** The day on screen right after the page last put the list in place (`openAtToday`). */
@@ -485,26 +494,33 @@ let shownWhenPlaced: string | undefined
  * Where the reader is, for a list changed by a filter to open at: the day on
  * screen, as a jump; null at today's position — today or a day after it on
  * screen, or the top of a list that reaches today (its newest day, when today
- * has no row) — where the list opens at today as before.
- * While the list still shows the day it showed when the page put it in place,
- * or shows no day (nothing matches), the reader has not moved it: the place
- * is the one it was put at, the URL's day, not the nearest earlier day the
- * list landed on — so a run of changes (typing on) never drifts a day down
- * each time, and one made right after a jump keeps the day jumped to. Once
- * the list shows another day (the reader scrolled), that day wins.
+ * has no row) — where the list opens at today as before. Today's position is
+ * told by the row at the top edge of the view, even partly hidden: nudged a
+ * little, today's only row slides under its stuck header while the next
+ * day's is the first to start in view, and the reader is still at today.
+ * While a move is loading (a jump, Back to today, a change of the filters),
+ * the old list is still on screen: the place is where the move goes, the
+ * URL's day. So it is while the list still shows the day it showed when the
+ * page put it in place, or shows no day (nothing matches): the reader has not
+ * moved it, and the place is the one it was put at, not the nearest earlier
+ * day the list landed on — so a run of changes (typing on) never drifts a
+ * day down each time, and one made right after a jump keeps the day jumped
+ * to. Once the list shows another day (the reader scrolled), that day wins.
  */
 function readerPlace(): string | null {
+  if (movedTo.value !== jumpDay.value) return jumpDay.value
   const shown = dayOnScreen()
   if (shown === undefined || shown === shownWhenPlaced) return jumpDay.value
-  const newest = atTop.value ? past.value[0]?.day : undefined
-  if (newest !== undefined && shown >= newest) return null
-  return jumpTarget(shown, today.value)
+  const atEdge = dayOf(rowInView(firstRowEndingBelow)) ?? shown
+  const newest = (atTop.value ? past.value[0]?.day : undefined) ?? today.value
+  return atEdge >= newest ? null : jumpTarget(shown, today.value)
 }
 
 /**
- * The reader's place as the Filter panel opened. The list holds still while
- * the panel is open, and a pick changes the rows under it at the old offset,
- * so every change made meanwhile opens at this one.
+ * The reader's place as the Filter panel opened, or as the reader scrolled
+ * the list with it open before the first pick (`onPanelScroll`). The list
+ * holds still while the panel is open, and a pick changes the rows under it
+ * at the old offset, so every change made meanwhile opens at this one.
  */
 let panelPlace: string | null = null
 
@@ -602,11 +618,16 @@ function listShowsFrom(area: HTMLElement, list: HTMLElement): number {
   return y
 }
 
-/** The row the reader sees first: the first to start in view. Null with no rows. */
-function firstRowInView(): HTMLElement | null {
+/** The row `find` picks against where the list comes into view (`listShowsFrom`). Null with no rows. */
+function rowInView(find: (list: HTMLElement, y: number) => HTMLElement | null): HTMLElement | null {
   const area = pinned.value
   const list = daysList.value
-  return area && list ? firstRowBelow(list, listShowsFrom(area, list)) : null
+  return area && list ? find(list, listShowsFrom(area, list)) : null
+}
+
+/** The row the reader sees first: the first to start in view. Null with no rows. */
+function firstRowInView(): HTMLElement | null {
+  return rowInView(firstRowBelow)
 }
 
 /** The row the reader sees first, and how far below the scroller's top it lies. Null with no rows. */

@@ -1597,13 +1597,19 @@ describe('TransactionsView', () => {
       expect(openingScrolls().slice(-1)[0]).toEqual(openedAt(addDays(today, -60)))
     })
 
-    it('reopens at today with today or a day after it on screen, as before', async () => {
+    it('reopens at today with today on screen, its only row nudged partly under the pinned area too, or a day after it, as before', async () => {
       const { eur, food, main } = await monthsOfRows()
-      await add(eur, 'EUR', today, 200, food, { description__user: 'shop again' })
       await add(eur, 'EUR', addDays(today, 2), 100, food, { description__user: 'shop ahead' })
-      await mountView('', main)
-      // Today's second row is the first in view (its first shows its lower part under the pinned area).
-      main.scrollTop = ROW - 30
+      // Moved to a day first: the list is no longer where the page put it, so the day on screen is read.
+      await mountView(`?at=${addDays(today, -30)}`, main)
+      expect(openingScrolls()).toEqual([openedAt(addDays(today, -30))])
+
+      // Back up at today, nudged a little: today's only row shows its lower part under the
+      // pinned area (on a phone, under the stuck Today header), and the first row to start
+      // in view is the next day's, ten days back. Still today's position.
+      main.scrollTop = 50
+      const todayRow = daySection(today)!.querySelector('li[data-id]')!
+      expect(todayRow.getBoundingClientRect()).toEqual({ top: 10, bottom: 90 })
 
       button('Filter').click()
       await settle()
@@ -1626,6 +1632,72 @@ describe('TransactionsView', () => {
       await search('shop')
       expect(query()).toEqual({ category: food, q: 'shop' })
       expect(openingScrolls().slice(-1)[0]).toEqual(openedAt(today))
+    })
+
+    it("opens at the day a move still loading goes to, not at the old list's day on screen", async () => {
+      const { eur, food, main } = await monthsOfRows()
+      await mountView(`?account=${eur}&category=${food}&at=${addDays(today, -25)}`, main)
+      readFrom(main, addDays(today, -50))
+      // The list's reads wait, as a slow database's would: the old list stays on screen.
+      let release!: () => void
+      let held = new Promise<void>((resolve) => (release = resolve))
+      const listPage = transactionsRepo.listPage.bind(transactionsRepo)
+      transactionsRepo.listPage = async (q) => {
+        await held
+        return listPage(q)
+      }
+
+      // Back to today, then a chip removed before the list at today arrives: still at today.
+      button('Back to today').click()
+      await settle()
+      expect(query()).toEqual({ account: eur, category: food })
+      button('Remove filter Category: Food').click()
+      await settle()
+      expect(query()).toEqual({ account: eur })
+      release()
+      await settle()
+      expect(main.scrollTop).toBe(0)
+
+      // A day picked, then a chip removed before the moved list arrives: at the day picked.
+      readFrom(main, addDays(today, -50))
+      held = new Promise<void>((resolve) => (release = resolve))
+      button('Filter, 1 active').click()
+      await settle()
+      wrapper!.findComponent(Popover).vm.$emit('show')
+      pickDay(addDays(today, -20))
+      await settle()
+      expect(query()).toEqual({ account: eur, at: addDays(today, -20) })
+      button('Remove filter Account: Revolut EUR').click()
+      await settle()
+      expect(query()).toEqual({ at: addDays(today, -20) })
+      release()
+      await settle()
+      expect(openingScrolls().slice(-1)[0]).toEqual(openedAt(addDays(today, -20)))
+    })
+
+    it('follows a scroll made with the Filter panel open, until a pick reloads the list under it', async () => {
+      const { eur, food, main } = await monthsOfRows()
+      await mountView('', main)
+      button('Filter').click()
+      await settle()
+      const popover = wrapper!.findComponent(Popover)
+      popover.vm.$emit('show')
+
+      // With the Filter button in a phone's top bar the panel stays open as the list scrolls:
+      // the scroll is the reader's, and the place follows it.
+      readFrom(main, addDays(today, -40))
+      main.dispatchEvent(new Event('scroll'))
+      await tick('transactions-filter-category', 'Food')
+      expect(query()).toEqual({ category: food, at: addDays(today, -40) })
+
+      // After a pick the rows under the panel are the new list's, at the old offset (and the
+      // browser may clamp it to a shorter one): a scroll then is no new place.
+      main.scrollTop = 0
+      main.dispatchEvent(new Event('scroll'))
+      await tick('transactions-filter-account', 'Revolut EUR')
+      expect(query()).toEqual({ account: eur, category: food, at: addDays(today, -40) })
+      await closePanel()
+      expect(openingScrolls()).toEqual([openedAt(addDays(today, -50))])
     })
 
     it("reopens at today from the top of a list moved to a day once it is scrolled up to today's rows (the list's top area)", async () => {

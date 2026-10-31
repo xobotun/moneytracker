@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { anchorOffset, firstRowBelow, restoreAnchor } from '../scrollAnchor'
+import { anchorOffset, firstRowBelow, firstRowEndingBelow, restoreAnchor } from '../scrollAnchor'
 
 /** Gives `el` a box whose top edge is `top()` px from the viewport's (jsdom has no layout). */
 function placeAt(el: Element, top: () => number) {
@@ -39,5 +39,21 @@ describe('scrollAnchor', () => {
     expect(firstRowBelow(list, 150)).toBe(rows[1])
     expect(firstRowBelow(list, 180)).toBe(rows[1])
     expect(firstRowBelow(list, 300)).toBeNull()
+  })
+
+  it('finds the row a line crosses, partly hidden above it or not', () => {
+    const list = document.createElement('ul')
+    const rows = [100, 180, 260].map((top, i) => {
+      const row = document.createElement('li')
+      row.dataset.id = `row-${i}`
+      row.getBoundingClientRect = () => ({ top, bottom: top + 80 }) as DOMRect
+      list.append(row)
+      return row
+    })
+
+    // The first row whose bottom lies below the line: the one it cuts, its lower part showing.
+    expect(firstRowEndingBelow(list, 150)).toBe(rows[0])
+    expect(firstRowEndingBelow(list, 180)).toBe(rows[1])
+    expect(firstRowEndingBelow(list, 340)).toBeNull()
   })
 })

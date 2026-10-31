@@ -28,3 +28,15 @@ export function firstRowBelow(list: HTMLElement, y: number): HTMLElement | null 
   }
   return null
 }
+
+/**
+ * The first row (`li[data-id]`) in `list` whose bottom edge lies below `y` (a viewport y), or null:
+ * the row `y` crosses, its lower part showing under what covers the list's top — or, when `y` falls
+ * between rows, the first row below it. With `y` that bottom edge, the row at the top edge of the view.
+ */
+export function firstRowEndingBelow(list: HTMLElement, y: number): HTMLElement | null {
+  for (const row of list.querySelectorAll<HTMLElement>('li[data-id]')) {
+    if (row.getBoundingClientRect().bottom > y) return row
+  }
+  return null
+}
