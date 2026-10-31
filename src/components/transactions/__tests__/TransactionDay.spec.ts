@@ -455,7 +455,8 @@ describe('TransactionDay', () => {
     it("shows the continuations' descriptions as titles when the first row's title is its description", () => {
       setting('always')
       const plain = euros('plain', 2370, { description__user: 'weekly shop' })
-      const w = day([plain, milk], { mode: 'full' })
+      const eggs = euros('eggs', 210, { description__user: 'milk for Ann' })
+      const w = day([plain, eggs], { mode: 'full' })
       expect(kept(w)).toEqual([false, true])
       const [first, second] = w.findAll('li')
       expect(first!.find('[data-title]').text()).toBe('weekly shop')

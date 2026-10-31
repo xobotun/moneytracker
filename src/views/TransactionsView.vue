@@ -143,9 +143,13 @@ const jumpDay = computed(() => jumpTarget(jumpFromQuery(route.query), today.valu
  * (a day `at` held that was no jump). A move to where the list already is —
  * the same day, or today when it is at today — changes no parameter of the
  * list: it is reloaded by hand, and opens there again from wherever it was
- * scrolled to.
+ * scrolled to. Either way the move is the list's next opening: one the Filter
+ * panel held back for its closing (a filter picked first in it), or a row it
+ * kept in place, goes — the list moves once, to where the jump puts it.
  */
 function jumpTo(day: string | null) {
+  openPending = false
+  heldForPanel = null
   const target = jumpTarget(day, today.value)
   const others = queryWithout([JUMP_PARAM])
   const sameDay = target === jumpDay.value

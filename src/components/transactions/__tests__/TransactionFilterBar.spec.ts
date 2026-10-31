@@ -331,8 +331,9 @@ describe('TransactionFilterBar', () => {
     await pickInCalendar('9')
     const now = new Date()
     const day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-09`
-    // The page hears the panel close before the jump: it moves the list at once.
-    expect(heard).toEqual(['panel true', 'panel false', `jump ${day}`])
+    // The page hears the jump before the panel's close: the jump wins over an opening that
+    // was waiting for the close (a filter picked first), and the list moves once, at once.
+    expect(heard).toEqual(['panel true', `jump ${day}`, 'panel false'])
     expect(filtersDialog()).toBeNull()
     // The calendar takes the focus back into the panel after the pick; the panel's own
     // closing (played: jsdom runs no transitions) hands it to the Filter button.
@@ -369,14 +370,29 @@ describe('TransactionFilterBar', () => {
     expect(filtersDialog()).toBeNull()
     expect(document.activeElement).toBe(filterButton())
 
-    // Typed, then the panel closed another way (Escape, a tap outside): the list moves then.
+    // Typed, then the panel closed by a tap outside: the list moves then.
     await openPanel(w, 'Filter')
     const again = w.findComponent(DatePicker)
     again.vm.$emit('update:modelValue', new Date(2026, 8, 3))
     expect(w.emitted('jump')).toHaveLength(1)
-    w.findComponent(Popover).vm.$emit('hide')
+    const popover = w.findComponent(Popover)
+    ;(popover.vm as unknown as { hide(): void }).hide()
+    popover.vm.$emit('hide')
     expect(w.emitted('jump')!.slice(-1)[0]).toEqual(['2026-09-03'])
     expect(w.emitted('panel')!.slice(-1)[0]).toEqual([false])
+
+    // Typed, then Escape: the panel closes and the typed day goes with it — no move.
+    await openPanel(w, 'Filter')
+    w.findComponent(DatePicker).vm.$emit('update:modelValue', new Date(2026, 8, 20))
+    document
+      .querySelector<HTMLInputElement>('#transactions-filter-date')!
+      .dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))
+    await nextTick()
+    expect(filtersDialog()).toBeNull()
+    expect(w.emitted('panel')!.slice(-1)[0]).toEqual([false])
+    expect(w.emitted('jump')).toHaveLength(2)
+    w.findComponent(Popover).vm.$emit('hide')
+    expect(w.emitted('jump')).toHaveLength(2)
 
     // Opened and closed with nothing typed: no move.
     await openPanel(w, 'Filter')

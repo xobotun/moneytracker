@@ -1096,6 +1096,37 @@ describe('TransactionsView', () => {
     expect(document.querySelector('[data-chip-row]')!.textContent).not.toContain('Back to today')
   })
 
+  it('moves once, to the day, when a date is picked after a filter pick in the same panel visit', async () => {
+    const eur = await account('Revolut EUR', 'EUR')
+    const food = await tag('Food')
+    await add(eur, 'EUR', addDays(today, 2), 100, food, { description__user: 'ahead' })
+    await add(eur, 'EUR', today, 200, food, { description__user: 'today' })
+    await add(eur, 'EUR', addDays(today, -5), 300, food, { description__user: 'before' })
+    useLayoutStore(pinia).transactionsLaterOpen = true
+    const main = scroller()
+    await mountView('', main)
+    expect(openingScrolls()).toEqual([openedAt(today)])
+
+    // An account picked: the list reloads and waits, held still, for the panel to close.
+    button('Filter').click()
+    await settle()
+    const popover = wrapper!.findComponent(Popover)
+    popover.vm.$emit('show')
+    await tick('transactions-filter-account', 'Revolut EUR')
+    await settle()
+    expect(query()).toEqual({ account: eur })
+    expect(openingScrolls()).toHaveLength(1)
+
+    // Then a day: the jump wins over the waiting opening — one move, to the day, none to today first.
+    pickDay(addDays(today, -3))
+    await settle()
+    expect(query()).toEqual({ account: eur, at: addDays(today, -3) })
+    expect(openingScrolls()).toEqual([openedAt(today), openedAt(addDays(today, -5))])
+    popover.vm.$emit('hide')
+    await settle()
+    expect(openingScrolls()).toHaveLength(2)
+  })
+
   it('shows Back to today with the moved list, not before it: the pinned area and the rows change at once', async () => {
     const eur = await account('Revolut EUR', 'EUR')
     const food = await tag('Food')
@@ -2079,6 +2110,41 @@ describe('TransactionsView', () => {
       await settle()
       expect(main.scrollTop).toBe(0)
     } finally {
+      boxes.mockRestore()
+    }
+  })
+
+  it('lets a date picked after a switch in the Filter panel move the list, not put the kept row back first', async () => {
+    const { main } = await tenRowsScrolled()
+    const boxes = placeRows(main)
+    // Every offset the page gives the scroller, in order.
+    const offsets: number[] = []
+    const own = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop')!
+    Object.defineProperty(main, 'scrollTop', {
+      configurable: true,
+      get: () => own.get!.call(main) as number,
+      set: (value: number) => {
+        offsets.push(value)
+        own.set!.call(main, value)
+      },
+    })
+    try {
+      button('Filter').click()
+      await settle()
+      wrapper!.findComponent(Popover).vm.$emit('show')
+      button('Compact').click()
+      await settle()
+      // Held still, the row kept for the panel's closing.
+      expect(offsets).toEqual([])
+
+      // A day picked: the jump's opening is the one move (nothing lies on or before the
+      // day but today's rows, so the list opens at its top), with no stop at the kept row.
+      pickDay(addDays(today, -1))
+      await settle()
+      expect(query()).toEqual({ at: addDays(today, -1) })
+      expect(offsets).toEqual([0])
+    } finally {
+      delete (main as { scrollTop?: number }).scrollTop
       boxes.mockRestore()
     }
   })

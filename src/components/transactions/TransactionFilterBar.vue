@@ -200,20 +200,25 @@ function focusFilterButton() {
   ;(filterButton.value?.$el as HTMLElement | undefined)?.focus()
 }
 
-/** Tells the page the panel closed, once; a day typed in Jump to a date and not yet taken moves the list now. */
+/**
+ * Tells the page the panel closed, once. A day picked or typed in Jump to a
+ * date and not yet taken moves the list now, told first: a jump wins over
+ * whatever the page held back for the closing (a filter picked earlier in the
+ * panel waits to open the list), so the list moves once, to the day.
+ */
 function closed() {
   if (!panelOpen.value) return
   panelOpen.value = false
-  emit('panel', false)
-  if (typedDay !== undefined) emit('jump', typedDay)
+  const day = typedDay
   typedDay = undefined
+  if (day !== undefined) emit('jump', day)
+  emit('panel', false)
 }
 
 /**
- * Closes the panel from inside it, back to the Filter button: Escape, or a
- * day picked. The page hears it closed at once — before a jump the closing
- * brings, which then moves the list straight away — not a render later, when
- * the panel leaves the screen.
+ * Closes the panel from inside it, back to the Filter button: Escape, Enter
+ * on a typed day, or a day picked. The page hears it closed at once (after
+ * the jump it brings), not a render later, when the panel leaves the screen.
  */
 function closePanel() {
   panel.value?.hide()
@@ -226,10 +231,13 @@ function closePanel() {
  * it: PrimeVue's MultiSelect keeps every Escape to itself, and as a filter
  * pick never closes the panel (nor a multi-select's list), Escape is the
  * keyboard's way out. A field with its own list open closes that first.
+ * Escape cancels: a day typed and not yet taken goes with the panel (Enter,
+ * or a tap outside, takes it).
  */
 function onPanelKeydown(event: KeyboardEvent) {
   if (event.key !== 'Escape') return
   if ((event.target as Element).getAttribute('aria-expanded') === 'true') return
+  typedDay = undefined
   closePanel()
 }
 
@@ -310,8 +318,9 @@ const date = computed<Date | null>(() => {
  * The day in Jump to a date not yet taken: undefined while there is none, null
  * for an emptied field (today). A jump is one move, not a filter: a day picked
  * in the calendar closes the panel and moves the list at once (`pickDay`). A
- * typed one waits for Enter or the panel's closing, as typing passes through
- * days that read as dates ("2026-10-1" is 1 Oct, on the way to "2026-10-15").
+ * typed one waits for Enter or a tap outside the panel (Escape drops it), as
+ * typing passes through days that read as dates ("2026-10-1" is 1 Oct, on the
+ * way to "2026-10-15").
  */
 let typedDay: string | null | undefined
 // One day at a time: the picker is in single mode (PrimeVue's type also allows its other modes' lists).

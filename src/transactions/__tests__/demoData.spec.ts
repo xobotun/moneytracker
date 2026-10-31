@@ -97,18 +97,31 @@ describe('addDemoTransactions', () => {
     expect(oldest).toBeGreaterThanOrEqual(NOW.getTime() - 91 * 86_400_000)
   })
 
-  it('has neighbouring rows that differ only by description (the compact neighbour rule)', async () => {
+  it('has neighbouring rows that differ only by description (the neighbour rule)', async () => {
     for (const count of [60, 300]) {
       const fresh = await newMigratedDb()
       await addDemoTransactions(fresh, { count, seed: 42, now: NOW })
-      const all = await fresh.exec<Row & { tags: string }>(
+      type Grouped = Row & {
+        tags: string
+        merchant_id: string | null
+        location_id: string | null
+        journey_id: string | null
+      }
+      const all = await fresh.exec<Grouped>(
         'SELECT * FROM transactions WHERE deleted_at_utc IS NULL',
       )
       await fresh.close()
       const categoriesOf = (r: Row) =>
         (JSON.parse(r.categories) as { category_id: string }[]).map((c) => c.category_id).sort()
-      const key = (r: Row & { tags: string }) =>
-        JSON.stringify([categoriesOf(r), (JSON.parse(r.tags) as string[]).sort()])
+      // What groups neighbours: the categories, the plain tags, the merchant, the location, the journey.
+      const key = (r: Grouped) =>
+        JSON.stringify([
+          categoriesOf(r),
+          (JSON.parse(r.tags) as string[]).sort(),
+          r.merchant_id,
+          r.location_id,
+          r.journey_id,
+        ])
       const byDay = new Map<string, (typeof all)[number][]>()
       for (const r of all) {
         const day = (r.date_override_local ?? r.transaction_at_local).slice(0, 10)

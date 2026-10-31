@@ -226,11 +226,22 @@ function tagNames(t: Transaction, byId: ReadonlyMap<ShortId, Tag>): string | nul
   return names.length > 0 ? names.join(' ') : null
 }
 
-/** The categories and tags of a row as ids, for telling whether two rows share them. */
-function categoryTagKey(t: Transaction, byId: ReadonlyMap<ShortId, Tag>): string {
+/**
+ * Every tag of a row as ids — its categories, plain tags, merchant, location
+ * and journey, a merged one as the tag it went into — for telling whether two
+ * rows share them all (the neighbour rule).
+ */
+function tagsKey(t: Transaction, byId: ReadonlyMap<ShortId, Tag>): string {
   const resolve = (id: ShortId) => liveTag(id, byId)?.id ?? id
   const ids = (list: readonly ShortId[]) => list.map(resolve).sort().join(',')
-  return `${ids(t.categories.map((p) => p.category_id))}|${ids(t.tags)}`
+  const one = (id: ShortId | null) => (id === null ? '' : resolve(id))
+  return [
+    ids(t.categories.map((p) => p.category_id)),
+    ids(t.tags),
+    one(t.merchant_id),
+    one(t.location_id),
+    one(t.journey_id),
+  ].join('|')
 }
 
 function descriptionOf(t: Transaction): string | null {
@@ -242,14 +253,19 @@ export function groupsNeighbours(setting: GroupNeighbours, density: TransactionR
   return setting === 'always' || setting === density
 }
 
-/** Pavel's neighbour rule: `t` has a description and the row directly above (same day) has the same categories and tags. compactText shows such a row's description alone. */
+/**
+ * Pavel's neighbour rule: `t` has a description and the row directly above
+ * (same day) has the same tags of every kind — categories, plain tags,
+ * merchant, location and journey (merchants, places and journeys are tags
+ * too; controller, 7L). compactText shows such a row's description alone.
+ */
 export function isContinuation(
   t: Transaction,
   above: Transaction | null,
   ctx: RowContext,
 ): boolean {
   if (above === null || descriptionOf(t) === null) return false
-  return categoryTagKey(above, ctx.tagsById) === categoryTagKey(t, ctx.tagsById)
+  return tagsKey(above, ctx.tagsById) === tagsKey(t, ctx.tagsById)
 }
 
 /**
@@ -301,7 +317,8 @@ export function continuationLooks(
 
 /**
  * The one line of a compact row (§5). A description leads, followed by the
- * categories and tags unless the row `above` has the same ones; without a
+ * categories and tags unless the row `above` has the same tags of every kind
+ * (`isContinuation`); without a
  * description the merchant (or location, or both accounts of a transfer)
  * leads. `above` is the row directly above in the same day, null at the day's first row.
  */

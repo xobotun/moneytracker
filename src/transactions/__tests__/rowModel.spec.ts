@@ -339,6 +339,28 @@ describe('isContinuation and compactWideText', () => {
     expect(isContinuation(shop, null, c)).toBe(false)
   })
 
+  it('groups only rows with the same merchant, location and journey too: they are tags as well', () => {
+    const trip = tag('trip', { kind: 'journey', name: 'Tbilisi' })
+    const old = merged('oldspar', 'spar', { kind: 'merchant', name: 'Spar Old' })
+    const cc = ctx(byId(groceries, home, spar, vake, trip, old))
+    const at = (over: Partial<Transaction>) =>
+      txn({ description__user: 'weekly shop', tags: [id('home')], ...over })
+    const above = (over: Partial<Transaction>) =>
+      txn({ description__user: 'other', tags: [id('home')], ...over })
+    // Each kind told apart: one differs, no group.
+    expect(isContinuation(at({ merchant_id: id('spar') }), above({}), cc)).toBe(false)
+    expect(isContinuation(at({}), above({ location_id: id('vake') }), cc)).toBe(false)
+    expect(isContinuation(at({ journey_id: id('trip') }), above({}), cc)).toBe(false)
+    // All the same: a group — a merged merchant counts as the one it went into.
+    const all = { merchant_id: id('spar'), location_id: id('vake'), journey_id: id('trip') }
+    expect(isContinuation(at(all), above(all), cc)).toBe(true)
+    expect(isContinuation(at(all), above({ ...all, merchant_id: id('oldspar') }), cc)).toBe(true)
+    // Compact rows follow the same rule: another merchant's row keeps its categories.
+    expect(compactText(at({ merchant_id: id('spar') }), above({}), cc)).toBe(
+      'weekly shop · Groceries · #home',
+    )
+  })
+
   it('gives a PC compact row its title and description, or the description alone', () => {
     const t = txn({
       merchant_id: id('spar'),
@@ -350,7 +372,7 @@ describe('isContinuation and compactWideText', () => {
       description: 'Mixed basket',
       continuation: false,
     })
-    const above = txn({ tags: [] })
+    const above = txn({ merchant_id: id('spar'), location_id: id('vake') })
     expect(compactWideText(t, above, c)).toEqual({
       title: 'Mixed basket',
       description: null,
@@ -416,8 +438,9 @@ describe('descriptionSlot and continuationLooks', () => {
   const market = tag('market', { kind: 'merchant', name: 'Demo Market' })
   const mitte = tag('mitte', { kind: 'location', name: 'Mitte' })
   const c = ctx(byId(groceries, market, mitte))
-  const sugar = txn({ description__user: 'sugar' })
-  const beans = txn({ description__user: 'coffee beans' })
+  // A group shares every tag, the merchant too.
+  const sugar = txn({ merchant_id: id('market'), description__user: 'sugar' })
+  const beans = txn({ merchant_id: id('market'), description__user: 'coffee beans' })
 
   it("puts the continuations' descriptions in line 2 when the first row's title is something else", () => {
     // A merchant, a place, a transfer's accounts, a category: the description is in line 2.
@@ -452,7 +475,11 @@ describe('descriptionSlot and continuationLooks', () => {
 
   it('names the account on every continuation unless the whole group shares it', () => {
     const lead = txn({ merchant_id: id('market') })
-    const fromCash = txn({ description__user: 'coffee beans', account_id__from: id('Cash') })
+    const fromCash = txn({
+      merchant_id: id('market'),
+      description__user: 'coffee beans',
+      account_id__from: id('Cash'),
+    })
     expect(continuationLooks([lead, sugar, fromCash], c)).toEqual([
       null,
       { description: 'line2', account: true },
