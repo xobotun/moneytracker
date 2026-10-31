@@ -86,15 +86,27 @@ function queryWithout(keys: readonly string[]) {
 
 /**
  * Puts `next` in the URL at once, keeping any other query parameter but the
- * retired ones. Every change of the filters, Clear filters included, ends a
- * jump (Jump to a date is a one-off move): the list opens at today. `keepJump`
- * keeps it for a change that is not the reader's pick, the URL's repair.
- * Never after an await: a snapshot held across one would undo a change made
- * in the meantime (a chip removed, more text typed).
+ * retired ones, with the list to open at `place`: a day (a jump, `at`), or
+ * null for today (no `at`). Left out, the URL's `at` stays as it is: a change
+ * that is not the reader's, the URL's repair. Never after an await: a
+ * snapshot held across one would undo a change made in the meantime (a chip
+ * removed, more text typed).
  */
-function changeFilter(next: ListFilterState, keepJump = false) {
-  const dropped = [...FILTER_KEYS, ...RETIRED_KEYS, ...(keepJump ? [] : [JUMP_PARAM])]
-  return router.replace({ query: { ...queryWithout(dropped), ...filterToQuery(next) } })
+function writeFilter(next: ListFilterState, place?: string | null) {
+  const dropped = [...FILTER_KEYS, ...RETIRED_KEYS, ...(place === undefined ? [] : [JUMP_PARAM])]
+  const at = typeof place === 'string' ? { [JUMP_PARAM]: place } : {}
+  return router.replace({ query: { ...queryWithout(dropped), ...filterToQuery(next), ...at } })
+}
+
+/**
+ * A change of the filters made by the reader — the search, an account or a
+ * tag picked or removed, Clear filters: the new list opens where they are
+ * (`placeForChange`), at the day on screen as a jump, or at today from
+ * today's position (7N) — after a jump too, once the list is scrolled from
+ * the day it landed on.
+ */
+function changeFilter(next: ListFilterState) {
+  return writeFilter(next, placeForChange())
 }
 
 /** Clear filters: the button goes with the empty list, taking the focus away; the page's scroller keeps it. */
@@ -133,8 +145,8 @@ const { today, now } = useToday()
 /**
  * Jump to a date moves the list; it filters nothing (no chip, not counted).
  * The day stays in the URL (`at`), so a reload opens there again, until Back
- * to today or any change of the filters. A day from today on is today's list:
- * no jump.
+ * to today; a change of the filters writes the reader's place there instead
+ * (`changeFilter`). A day from today on is today's list: no jump.
  */
 const jumpDay = computed(() => jumpTarget(jumpFromQuery(route.query), today.value))
 /**
@@ -299,7 +311,7 @@ async function repairUrl() {
   const query = filterToQuery(next)
   const written = FILTER_KEYS.every((key) => route.query[key] === query[key])
   const retired = RETIRED_KEYS.some((key) => key in route.query)
-  if (!written || retired) await changeFilter(next, true)
+  if (!written || retired) await writeFilter(next)
 }
 
 onMounted(async () => {
@@ -368,28 +380,33 @@ function openAtToday() {
     const main = pinned.value?.closest('main')
     if (main) main.scrollTop = 0
   }
+  shownWhenPlaced = dayOnScreen()
 }
 
 /**
- * Every new list opens like the page: on the first render and after each
- * reload — the search, an account or a tag picked or removed, a new start day
- * (a jump, Back to today). The old offset belongs to the old list: kept, it
- * would hide the newest matches above the view. The toolbar is pinned, so the
- * box being typed in stays put, and scrolling never moves the focus. Only reloads count:
- * loading older days (endless scroll) and rates filling in leave the
- * position alone, and newer days loaded above a jump hold the row in view
- * (`loadNewer`).
+ * Every new list opens like the page — at today, or after a jump at its day:
+ * on the first render and after each reload — the search, an account or a tag
+ * picked or removed (each opening at the reader's place, `changeFilter`), a
+ * new start day (a jump, Back to today). The old offset belongs to the old
+ * list: kept, it would hide the newest matches above the view. The toolbar is
+ * pinned, so the box being typed in stays put, and scrolling never moves the
+ * focus. Only reloads count: loading older days (endless scroll) and rates
+ * filling in leave the position alone, and newer days loaded above a jump
+ * hold the row in view (`loadNewer`).
  *
  * While the Filter panel is open the list stays where it is: PrimeVue closes
  * the panel whenever the page scrolls, which would take the focus away from
  * the field picked in. The panel holds the accounts and the tags of each kind
- * together, so filter picks keep it open; the list opens at its new
- * position once the panel closes (the focus stays with the Filter button, or wherever the
- * closing click put it). Only a new list too short for the old offset still
- * scrolls, and closes the panel: the Filter button then keeps the focus.
+ * together, so filter picks keep it open; each pick puts the reader's place
+ * as the panel opened in the URL (`panelPlace`), and the list opens there
+ * once the panel closes (the focus stays with the Filter button, or wherever
+ * the closing click put it). Only a new list too short for the old offset
+ * still scrolls, and closes the panel: the Filter button then keeps the focus.
  * A day picked in Jump to a date is one move, not a filter: the pick closes
- * the panel, and the page hears it closed before the jump, so the moved list
- * renders and opens at the day in one go, with no stop at the old offset.
+ * the panel, and the bar tells the jump before the closing; `jumpTo` drops an
+ * opening held back for the closing (a filter picked first in the same visit)
+ * and a row kept by a density switch, so the moved list renders and opens at
+ * the day in one go, with no stop at the old offset or at the filters' place.
  * A density switch made in the panel (a phone's switch lives there) waits the
  * same way, and gives way to a new list's opening (`setDensity`).
  */
@@ -431,7 +448,10 @@ function onFilterPanel(open: boolean) {
   unanchored = open ? (pinned.value?.closest('main') ?? null) : null
   unanchored?.style.setProperty('overflow-anchor', 'none')
   unanchored?.addEventListener('scroll', letGoOfHeldRow)
-  if (open) return
+  if (open) {
+    panelPlace = readerPlace()
+    return
+  }
   const held = heldForPanel
   heldForPanel = null
   if (openPending) {
@@ -450,6 +470,48 @@ onBeforeUnmount(() => {
   unanchored?.style.removeProperty('overflow-anchor')
   unanchored?.removeEventListener('scroll', letGoOfHeldRow)
 })
+
+// --- The reader's place: where a list changed by a filter opens (7N) ---
+
+/** The day of the row the reader sees first (`firstRowInView`); undefined with none. */
+function dayOnScreen(): string | undefined {
+  return firstRowInView()?.closest<HTMLElement>('section[data-day]')?.dataset.day
+}
+
+/** The day on screen right after the page last put the list in place (`openAtToday`). */
+let shownWhenPlaced: string | undefined
+
+/**
+ * Where the reader is, for a list changed by a filter to open at: the day on
+ * screen, as a jump; null at today's position — today or a day after it on
+ * screen, or the top of a list that reaches today (its newest day, when today
+ * has no row) — where the list opens at today as before.
+ * While the list still shows the day it showed when the page put it in place,
+ * or shows no day (nothing matches), the reader has not moved it: the place
+ * is the one it was put at, the URL's day, not the nearest earlier day the
+ * list landed on — so a run of changes (typing on) never drifts a day down
+ * each time, and one made right after a jump keeps the day jumped to. Once
+ * the list shows another day (the reader scrolled), that day wins.
+ */
+function readerPlace(): string | null {
+  const shown = dayOnScreen()
+  if (shown === undefined || shown === shownWhenPlaced) return jumpDay.value
+  const newest = atTop.value ? past.value[0]?.day : undefined
+  if (newest !== undefined && shown >= newest) return null
+  return jumpTarget(shown, today.value)
+}
+
+/**
+ * The reader's place as the Filter panel opened. The list holds still while
+ * the panel is open, and a pick changes the rows under it at the old offset,
+ * so every change made meanwhile opens at this one.
+ */
+let panelPlace: string | null = null
+
+/** Where a change of the filters made now opens the list (`changeFilter`). */
+function placeForChange(): string | null {
+  return filterPanelOpen ? panelPlace : readerPlace()
+}
 
 // --- Endless scroll: older days load as the end comes near; after a jump, newer days as the top does ---
 
@@ -541,14 +603,18 @@ function listShowsFrom(area: HTMLElement, list: HTMLElement): number {
 }
 
 /** The row the reader sees first: the first to start in view. Null with no rows. */
-function topRow(): HeldRow | null {
+function firstRowInView(): HTMLElement | null {
   const area = pinned.value
-  const main = area?.closest('main')
   const list = daysList.value
-  if (!area || !main || !list) return null
-  const row = firstRowBelow(list, listShowsFrom(area, list))
+  return area && list ? firstRowBelow(list, listShowsFrom(area, list)) : null
+}
+
+/** The row the reader sees first, and how far below the scroller's top it lies. Null with no rows. */
+function topRow(): HeldRow | null {
+  const main = pinned.value?.closest('main')
+  const row = firstRowInView()
   const id = row?.dataset.id
-  return row && id ? { id, offset: anchorOffset(main, row) } : null
+  return main && row && id ? { id, offset: anchorOffset(main, row) } : null
 }
 
 /**

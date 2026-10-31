@@ -63,6 +63,10 @@ vi.mock('@/db/init', () => ({
 
 // jsdom has no layout: the opening scroll is checked by the call it makes.
 const scrolls: { element: Element; options: unknown }[] = []
+/** Plays where a scrollIntoView call moves the scroller, in a test that lays the list out (`layOutList`). */
+let scrollPlay: ((element: Element) => void) | null = null
+/** Undoes the layout a test played; run after each test. */
+let undoLayout: (() => void) | null = null
 // jsdom has no IntersectionObserver: `scrollToEnd` plays the browser telling
 // every observer that its targets came into view.
 const observers: FakeObserver[] = []
@@ -112,6 +116,7 @@ describe('TransactionsView', () => {
     vi.stubGlobal('IntersectionObserver', FakeObserver)
     Element.prototype.scrollIntoView = function (this: Element, options?: unknown) {
       scrolls.push({ element: this, options })
+      scrollPlay?.(this)
     } as Element['scrollIntoView']
   })
 
@@ -152,6 +157,8 @@ describe('TransactionsView', () => {
   afterEach(async () => {
     wrapper?.unmount()
     wrapper = null
+    undoLayout?.()
+    undoLayout = null
     document.body.innerHTML = ''
     await db.close()
   })
@@ -719,7 +726,10 @@ describe('TransactionsView', () => {
     await settle()
   }
 
-  it('opens again after every change of the filters: at today, or at the top without later days', async () => {
+  // jsdom has no layout: every row's box is at the top, so the day on screen is the
+  // first row's, a day after today — today's position. Read from a past day, a
+  // change opens at that day instead (7N, the tests below the jump's).
+  it("opens again after every change of the filters made at today's position: at today, or at the top without later days (7N: from a past day it opens at that day)", async () => {
     const eur = await account('Revolut EUR', 'EUR')
     const cash = await account('Cash EUR', 'EUR')
     const food = await tag('Food')
@@ -779,8 +789,9 @@ describe('TransactionsView', () => {
     expect(scrolls).toHaveLength(6)
     expect(scrolls[5]).toEqual(atToday())
 
-    // Only older matches, read from further down: the newest one starts the
-    // list at the top, not hidden above the view under the toolbar.
+    // Only older matches, the scroller still at the last list's offset (today,
+    // below the unfolded later rows): the newest one starts the list at the
+    // top, not hidden above the view under the toolbar.
     box.focus()
     main.scrollTop = 700
     await search('before')
@@ -1281,31 +1292,92 @@ describe('TransactionsView', () => {
     expect(pages).not.toHaveBeenCalled()
   })
 
-  it('reopens at today when a filter changes after a jump', async () => {
+  /** A full row's height in `layOutList`'s play. */
+  const ROW = 80
+  /**
+   * jsdom has no layout: plays the boxes of a list read from further down
+   * (7N). `main`, the scroller, starts at the viewport's top and the pinned
+   * area ends 60 px down; the rows, ROW px each (the day headers take no
+   * room), stack from there and move up as `main` scrolls down. The opening's
+   * scrollIntoView of a day puts the day's first row right under the pinned
+   * area, as its scroll margin does in the browser. Undone after the test.
+   */
+  function layOutList(main: HTMLElement) {
+    const own = Element.prototype.getBoundingClientRect
+    const rows = () => [...document.querySelectorAll('li[data-id]')]
+    const boxes = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: Element,
+    ) {
+      if (this === main) return { top: 0, bottom: 800 } as DOMRect
+      if (this.hasAttribute('data-pinned')) return { top: 0, bottom: 60 } as DOMRect
+      if (this.matches('li[data-id]')) {
+        const top = 60 + rows().indexOf(this) * ROW - main.scrollTop
+        return { top, bottom: top + ROW } as DOMRect
+      }
+      return own.call(this)
+    })
+    scrollPlay = (element) => {
+      const first = element.matches('section[data-day]')
+        ? element.querySelector('li[data-id]')
+        : null
+      if (first) main.scrollTop = rows().indexOf(first) * ROW
+    }
+    undoLayout = () => {
+      boxes.mockRestore()
+      scrollPlay = null
+    }
+  }
+  /**
+   * Scrolls by hand (in `layOutList`'s play) so `day`'s first row is the first
+   * to start under the pinned area, 30 px below it; the row above it shows its
+   * lower part under the pinned area.
+   */
+  function readFrom(main: HTMLElement, day: string) {
+    const first = daySection(day)!.querySelector('li[data-id]')!
+    main.scrollTop = [...document.querySelectorAll('li[data-id]')].indexOf(first) * ROW - 30
+  }
+  /**
+   * One row every ten days, from today back two months: "shop" ones in Food,
+   * "cinema" ones (20 and 40 days back) in Fun; the list laid out in a scroller.
+   */
+  async function monthsOfRows() {
     const eur = await account('Revolut EUR', 'EUR')
     const food = await tag('Food')
-    await add(eur, 'EUR', addDays(today, 2), 100, food, { description__user: 'shop ahead' })
-    await add(eur, 'EUR', today, 200, food, { description__user: 'shop today' })
-    await add(eur, 'EUR', addDays(today, -10), 300, food, { description__user: 'shop before' })
-    useLayoutStore(pinia).transactionsLaterOpen = true
+    const fun = await tag('Fun')
+    for (const [days, category, description] of [
+      [0, food, 'shop'],
+      [-10, food, 'shop'],
+      [-20, fun, 'cinema'],
+      [-30, food, 'shop'],
+      [-40, fun, 'cinema'],
+      [-50, food, 'shop'],
+      [-60, food, 'shop'],
+    ] as const) {
+      await add(eur, 'EUR', addDays(today, days), 100, category, { description__user: description })
+    }
     const main = scroller()
-    await mountView(`?category=${food}&at=${addDays(today, -5)}`, main)
-    expect(openingScrolls()).toEqual([openedAt(addDays(today, -10))])
+    layOutList(main)
+    return { eur, food, fun, main }
+  }
 
-    // The search: the jump was a one-off move.
+  it('keeps the day jumped to through a filter change while the list shows where it landed, and the day on screen once scrolled on (7N: no longer reopens at today)', async () => {
+    const { food, main } = await monthsOfRows()
+    await mountView(`?category=${food}&at=${addDays(today, -25)}`, main)
+    // Nothing on the 25th: the list landed on the nearest earlier day.
+    expect(openingScrolls()).toEqual([openedAt(addDays(today, -30))])
+
+    // Not scrolled since: the day jumped to stays the reader's place, not the day it landed on.
     await search('shop')
-    expect(query()).toEqual({ category: food, q: 'shop' })
-    expect(titles()).toEqual(['shop ahead', 'shop today', 'shop before'])
-    expect(openingScrolls().slice(-1)[0]).toEqual(openedAt(today))
+    expect(query()).toEqual({ category: food, q: 'shop', at: addDays(today, -25) })
+    expect(openingScrolls().slice(-1)[0]).toEqual(openedAt(addDays(today, -30)))
 
-    // A chip removed: the same.
-    await router.replace({ query: { ...query(), at: addDays(today, -5) } })
-    await settle()
-    expect(openingScrolls().slice(-1)[0]).toEqual(openedAt(addDays(today, -10)))
+    // Scrolled on to an older day: the day on screen wins over the one in the URL.
+    readFrom(main, addDays(today, -50))
     button('Remove filter Category: Food').click()
     await settle()
-    expect(query()).toEqual({ q: 'shop' })
-    expect(openingScrolls().slice(-1)[0]).toEqual(openedAt(today))
+    expect(query()).toEqual({ q: 'shop', at: addDays(today, -50) })
+    expect(openingScrolls().slice(-1)[0]).toEqual(openedAt(addDays(today, -50)))
+    expect(button('Back to today')).toBeTruthy()
   })
 
   it('keeps the jump when an empty search is opened and closed again', async () => {
@@ -1325,7 +1397,7 @@ describe('TransactionsView', () => {
     expect(openingScrolls()).toHaveLength(scrolls)
   })
 
-  it('ends the jump with Clear filters too, like every change of the filters', async () => {
+  it('keeps the jump through Clear filters: the empty list shows no day, so the day it was moved to stays (7N: Clear filters no longer ends it)', async () => {
     const eur = await account('Revolut EUR', 'EUR')
     const food = await tag('Food')
     await add(eur, 'EUR', today, 200, food, { description__user: 'bread' })
@@ -1339,11 +1411,11 @@ describe('TransactionsView', () => {
     clear.focus()
     clear.click()
     await settle()
-    // The list opens at today, with no way back to show.
-    expect(query()).toEqual({})
+    // The list opens at the day (the nearest earlier one with rows), the way back still pinned.
+    expect(query()).toEqual({ at: addDays(today, -6) })
     expect(titles()).toEqual(['bread', 'eggs'])
-    expect(main.scrollTop).toBe(0)
-    expect(document.querySelector('[data-chip-row]')).toBeNull()
+    expect(openingScrolls()).toEqual([openedAt(addDays(today, -10))])
+    expect(button('Back to today')).toBeTruthy()
     expect(document.activeElement).toBe(main)
   })
 
@@ -1432,6 +1504,149 @@ describe('TransactionsView', () => {
     main.scrollTop = 400
     await mountView(`?at=${addDays(today, -1)}`, main)
     expect(main.scrollTop).toBe(0)
+  })
+
+  describe('a filter change keeps the day on screen (7N)', () => {
+    it('opens a list filtered in the Filter panel at the day on screen when the panel opened, or the nearest earlier day it has, once it closes', async () => {
+      const { eur, food, main } = await monthsOfRows()
+      await mountView('', main)
+      readFrom(main, addDays(today, -40))
+
+      button('Filter').click()
+      await settle()
+      const popover = wrapper!.findComponent(Popover)
+      popover.vm.$emit('show')
+      // The day goes into the URL with the pick; the list holds still while the panel is open.
+      await tick('transactions-filter-category', 'Food')
+      expect(query()).toEqual({ category: food, at: addDays(today, -40) })
+      expect(openingScrolls()).toEqual([])
+      // The list behind the panel has changed, at the old offset: the day remembered
+      // when the panel opened stays.
+      await tick('transactions-filter-account', 'Revolut EUR')
+      expect(query()).toEqual({ account: eur, category: food, at: addDays(today, -40) })
+      expect(openingScrolls()).toEqual([])
+
+      // Closed: no Food on the 40th, so the nearest earlier day it has goes right
+      // under the pinned area, the newer days above it, with the way back.
+      await closePanel()
+      expect(shownDays()).toEqual([
+        today,
+        addDays(today, -10),
+        addDays(today, -30),
+        addDays(today, -50),
+        addDays(today, -60),
+      ])
+      expect(openingScrolls()).toEqual([openedAt(addDays(today, -50))])
+      expect(button('Back to today')).toBeTruthy()
+    })
+
+    it('keeps the day on screen through a search, a removed chip and Clear filters', async () => {
+      const { food, main } = await monthsOfRows()
+      await mountView(`?category=${food}`, main)
+
+      // A chip removed: the whole list opens at the day read.
+      readFrom(main, addDays(today, -50))
+      const chip = button('Remove filter Category: Food')
+      chip.focus()
+      chip.click()
+      await settle()
+      expect(query()).toEqual({ at: addDays(today, -50) })
+      expect(openingScrolls()).toEqual([openedAt(addDays(today, -50))])
+      expect(document.activeElement).toBe(main)
+
+      // A search, read from another day: what matches opens there, the newer matches above it.
+      readFrom(main, addDays(today, -40))
+      await search('cinema')
+      expect(query()).toEqual({ q: 'cinema', at: addDays(today, -40) })
+      expect(shownDays()).toEqual([addDays(today, -20), addDays(today, -40)])
+      expect(openingScrolls().slice(-1)[0]).toEqual(openedAt(addDays(today, -40)))
+
+      // Nothing matches, then Clear filters: the list opens at that day again.
+      await search('nowhere')
+      expect(query()).toEqual({ q: 'nowhere', at: addDays(today, -40) })
+      expect(pageText()).toContain('Nothing matches')
+      const clear = button('Clear filters')
+      clear.focus()
+      clear.click()
+      await settle()
+      expect(query()).toEqual({ at: addDays(today, -40) })
+      expect(openingScrolls().slice(-1)[0]).toEqual(openedAt(addDays(today, -40)))
+      expect(document.activeElement).toBe(main)
+    })
+
+    it('keeps the day a search started from while the text is typed on, until the list is scrolled', async () => {
+      const { main } = await monthsOfRows()
+      await mountView('', main)
+      readFrom(main, addDays(today, -40))
+
+      // No "s" on the 40th: the list lands on the 50th…
+      await search('s')
+      expect(query()).toEqual({ q: 's', at: addDays(today, -40) })
+      expect(openingScrolls().slice(-1)[0]).toEqual(openedAt(addDays(today, -50)))
+      // … and typing on starts from the 40th again, not from where the last list landed.
+      await search('sh')
+      expect(query()).toEqual({ q: 'sh', at: addDays(today, -40) })
+      await search('sho')
+      expect(query()).toEqual({ q: 'sho', at: addDays(today, -40) })
+      expect(openingScrolls().slice(-1)[0]).toEqual(openedAt(addDays(today, -50)))
+
+      // Scrolled by hand: the next change starts from the day on screen.
+      readFrom(main, addDays(today, -60))
+      await search('shop')
+      expect(query()).toEqual({ q: 'shop', at: addDays(today, -60) })
+      expect(openingScrolls().slice(-1)[0]).toEqual(openedAt(addDays(today, -60)))
+    })
+
+    it('reopens at today with today or a day after it on screen, as before', async () => {
+      const { eur, food, main } = await monthsOfRows()
+      await add(eur, 'EUR', today, 200, food, { description__user: 'shop again' })
+      await add(eur, 'EUR', addDays(today, 2), 100, food, { description__user: 'shop ahead' })
+      await mountView('', main)
+      // Today's second row is the first in view (its first shows its lower part under the pinned area).
+      main.scrollTop = ROW - 30
+
+      button('Filter').click()
+      await settle()
+      const popover = wrapper!.findComponent(Popover)
+      popover.vm.$emit('show')
+      await tick('transactions-filter-category', 'Food')
+      expect(query()).toEqual({ category: food })
+      popover.vm.$emit('hide')
+      await settle()
+      expect(main.scrollTop).toBe(0)
+      expect(document.querySelector('[data-chip-row]')!.textContent).not.toContain('Back to today')
+
+      // The future rows unfolded and read: still today's position.
+      laterBar()!.click()
+      await settle()
+      main.scrollTop = 0
+      expect(
+        daySection(addDays(today, 2))!.querySelector('li[data-id]')!.getBoundingClientRect().top,
+      ).toBe(60)
+      await search('shop')
+      expect(query()).toEqual({ category: food, q: 'shop' })
+      expect(openingScrolls().slice(-1)[0]).toEqual(openedAt(today))
+    })
+
+    it("reopens at today from the top of a list moved to a day once it is scrolled up to today's rows (the list's top area)", async () => {
+      const eur = await account('Revolut EUR', 'EUR')
+      const food = await tag('Food')
+      // No row today: the newest day up to today heads the list.
+      for (const days of [2, -10, -20, -30, -40]) {
+        await add(eur, 'EUR', addDays(today, days), 100, food, { description__user: 'shop' })
+      }
+      const main = scroller()
+      layOutList(main)
+      await mountView(`?at=${addDays(today, -30)}`, main)
+      expect(openingScrolls()).toEqual([openedAt(addDays(today, -30))])
+
+      // Scrolled up to the top: the Future transactions bar and the newest day.
+      main.scrollTop = 0
+      await search('shop')
+      expect(query()).toEqual({ q: 'shop' })
+      expect(main.scrollTop).toBe(0)
+      expect(document.querySelector('[data-chip-row]')).toBeNull()
+    })
   })
 
   it('keeps the focus in the page when a button goes away with its filter', async () => {

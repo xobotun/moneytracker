@@ -123,7 +123,7 @@ async function collapseSearch(focusButton: boolean) {
 /**
  * The Close button: clears the text at once (no debounce wait) and collapses.
  * Nothing is emitted when no search is active: closing an empty field changes no
- * filter, and a change would end a jump.
+ * filter, and a change would open the list again (at the day on screen).
  */
 function closeSearch() {
   clearTimeout(timer)
@@ -307,7 +307,8 @@ function shownOption(kind: TagKind, option: TagTreeOption) {
 }
 
 // Jump to a date: the DatePicker works in Dates at local midnight; the jump is 'YYYY-MM-DD'.
-// It shows the day jumped to until the list goes back to today (a filter change does that too).
+// It shows the day the list is moved to until it goes back to today; a filter change moves it to
+// the day on screen (or back to today, from today's position).
 const date = computed<Date | null>(() => {
   if (props.jumpedTo === null) return null
   const [y, m, d] = props.jumpedTo.split('-').map(Number)
