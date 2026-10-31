@@ -976,9 +976,12 @@ describe('TransactionsView', () => {
     const [y, m, d] = day.split('-').map(Number)
     return new Date(y!, m! - 1, d!)
   }
-  /** Picks `day` in Jump to a date, in the open Filter panel. */
-  const pickDay = (day: string) =>
-    wrapper!.findComponent(DatePicker).vm.$emit('update:modelValue', pickerDate(day))
+  /** Picks `day` in Jump to a date's calendar, in the open Filter panel (as PrimeVue reports a pick). */
+  const pickDay = (day: string) => {
+    const picker = wrapper!.findComponent(DatePicker)
+    picker.vm.$emit('update:modelValue', pickerDate(day))
+    picker.vm.$emit('date-select', pickerDate(day))
+  }
   /** Closes the open Filter panel (jsdom runs no transitions: its hide event is played). */
   async function closePanel() {
     const popover = wrapper!.findComponent(Popover)
@@ -1046,8 +1049,10 @@ describe('TransactionsView', () => {
     await mountView(`?account=${eur}`, main)
     expect(openingScrolls()).toEqual([openedAt(today)])
 
-    // Picked in the Filter panel: the list holds still while the panel is open
-    // (a scroll would close it) and moves once it closes, as for every pick.
+    // Picked in the Filter panel: a jump is one move, not a filter, so the pick
+    // closes the panel and the list goes straight to the day — one opening
+    // scroll, there, and none to anywhere else first (the list is not put back
+    // at the top, nor left at its old offset to wait for the panel to close).
     button('Filter, 1 active').click()
     await settle()
     const popover = wrapper!.findComponent(Popover)
@@ -1055,10 +1060,19 @@ describe('TransactionsView', () => {
     main.scrollTop = 300
     pickDay(addDays(today, -6))
     await settle()
+    expect(document.querySelector('[role=dialog][aria-label=Filters]')).toBeNull()
     expect(query()).toEqual({ account: eur, at: addDays(today, -6) })
     expect(main.scrollTop).toBe(300)
-    expect(openingScrolls()).toHaveLength(1)
-    await closePanel()
+    expect(openingScrolls()).toEqual([openedAt(today), openedAt(addDays(today, -10))])
+    // The focus goes where the panel's closing puts it, the Filter button; the
+    // panel's own closing (played: jsdom runs no transitions) moves nothing again.
+    const filterButton = document.querySelector('button[aria-haspopup=dialog]')
+    expect(document.activeElement).toBe(filterButton)
+    expect(main.style.overflowAnchor).toBe('')
+    popover.vm.$emit('hide')
+    await settle()
+    expect(document.activeElement).toBe(filterButton)
+    expect(openingScrolls()).toHaveLength(2)
 
     // The account's list, whole: nothing on the 6th, so its nearest earlier day
     // goes right under the pinned area, the newer days (here all of them, and
@@ -1080,6 +1094,48 @@ describe('TransactionsView', () => {
     expect(openingScrolls()).toHaveLength(3)
     expect(openingScrolls()[2]).toEqual(openedAt(today))
     expect(document.querySelector('[data-chip-row]')!.textContent).not.toContain('Back to today')
+  })
+
+  it('shows Back to today with the moved list, not before it: the pinned area and the rows change at once', async () => {
+    const eur = await account('Revolut EUR', 'EUR')
+    const food = await tag('Food')
+    await add(eur, 'EUR', today, 200, food, { description__user: 'today' })
+    await add(eur, 'EUR', addDays(today, -10), 300, food, { description__user: 'before' })
+    const main = scroller()
+    await mountView('', main)
+
+    // The list's reads wait, as a slow database's would: the URL has the day, the list not yet.
+    let release!: () => void
+    let held = new Promise<void>((resolve) => (release = resolve))
+    const listPage = transactionsRepo.listPage.bind(transactionsRepo)
+    transactionsRepo.listPage = async (q) => {
+      await held
+      return listPage(q)
+    }
+    button('Filter').click()
+    await settle()
+    wrapper!.findComponent(Popover).vm.$emit('show')
+    pickDay(addDays(today, -6))
+    await settle()
+    expect(query()).toEqual({ at: addDays(today, -6) })
+    // The way back would grow the pinned area over the old list, a frame before the move.
+    expect(document.querySelector('[data-chip-row]')).toBeNull()
+    expect(openingScrolls()).toHaveLength(0)
+    release()
+    await settle()
+    expect(button('Back to today')).toBeTruthy()
+    expect(openingScrolls()).toEqual([openedAt(addDays(today, -10))])
+
+    // Back again: the button stays until the list is back at today, then goes with the move.
+    held = new Promise<void>((resolve) => (release = resolve))
+    button('Back to today').click()
+    await settle()
+    expect(query()).toEqual({})
+    expect(button('Back to today')).toBeTruthy()
+    release()
+    await settle()
+    expect(document.querySelector('[data-chip-row]')).toBeNull()
+    expect(main.scrollTop).toBe(0)
   })
 
   /**

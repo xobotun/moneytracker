@@ -176,6 +176,13 @@ const statementAccount = computed(() =>
 )
 const { future, past, balances, dayEnds, endsFor, done, atTop } = list
 /**
+ * The day the list on screen is moved to, null at today: the URL's (`jumpDay`)
+ * once its list has loaded. Back to today shows by it, so the pinned area
+ * grows or shrinks in the same render as the rows change and the list opens,
+ * not a frame early over the old rows.
+ */
+const movedTo = list.startDay
+/**
  * "Balance now", by the device's Balances setting. Up to today (the default): the account's
  * balance after its last leg on or before today (zero if none), not the cached
  * `account.balance`, which also counts the rows still to come; null until the day ends of this
@@ -371,11 +378,14 @@ function openAtToday() {
  *
  * While the Filter panel is open the list stays where it is: PrimeVue closes
  * the panel whenever the page scrolls, which would take the focus away from
- * the field picked in. The panel holds the accounts, the tags of each kind
- * and the date together, so picks keep it open; the list opens at its new
+ * the field picked in. The panel holds the accounts and the tags of each kind
+ * together, so filter picks keep it open; the list opens at its new
  * position once the panel closes (the focus stays with the Filter button, or wherever the
  * closing click put it). Only a new list too short for the old offset still
  * scrolls, and closes the panel: the Filter button then keeps the focus.
+ * A day picked in Jump to a date is one move, not a filter: the pick closes
+ * the panel, and the page hears it closed before the jump, so the moved list
+ * renders and opens at the day in one go, with no stop at the old offset.
  * A density switch made in the panel (a phone's switch lives there) waits the
  * same way, and gives way to a new list's opening (`setDensity`).
  */
@@ -644,7 +654,7 @@ const isDev = import.meta.env.DEV
         <div ref="pinned" data-pinned class="sticky top-0 z-10 bg-(--p-card-background)">
           <TransactionFilterBar
             :state="state"
-            :jumped-to="jumpDay"
+            :jumped-to="movedTo"
             :density="layout.transactionRows"
             :hide-amounts="layout.hideAmounts"
             :balance-now="balanceNow"

@@ -65,6 +65,11 @@ export function useTransactionList(params: Ref<TransactionListParams>): {
   done: Ref<boolean>
   /** The top of `past` is the newest row up to today: nothing lies between it and the future block. */
   atTop: Ref<boolean>
+  /**
+   * The day the list shown was opened at (`startDay` as a jump), null at today:
+   * set with its rows, so what shows it (Back to today) changes with them.
+   */
+  startDay: Ref<string | null>
   error: Ref<string | null>
   loadMore(): Promise<void>
   /**
@@ -84,6 +89,7 @@ export function useTransactionList(params: Ref<TransactionListParams>): {
   const loading = ref(false)
   const done = ref(false)
   const atTop = ref(true)
+  const startDay = ref<string | null>(null)
   const error = ref<string | null>(null)
 
   /** Bumped by every reload; a load whose number is no longer current drops its results. */
@@ -247,6 +253,7 @@ export function useTransactionList(params: Ref<TransactionListParams>): {
       past.value = first.rows
       done.value = first.last
       atTop.value = first.top
+      startDay.value = jumpTarget(p.startDay, p.today)
       balances.value = sums.after
       dayEnds.value = sums.ends
       endsFor.value = p.accountId
@@ -259,6 +266,7 @@ export function useTransactionList(params: Ref<TransactionListParams>): {
       balances.value = new Map()
       dayEnds.value = new Map()
       endsFor.value = null
+      startDay.value = jumpTarget(p.startDay, p.today)
       fail(e)
     } finally {
       if (run === generation) loading.value = false
@@ -326,6 +334,7 @@ export function useTransactionList(params: Ref<TransactionListParams>): {
     loading,
     done,
     atTop,
+    startDay,
     error,
     loadMore,
     loadNewer,

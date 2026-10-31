@@ -41,10 +41,12 @@ import {
  * The Transactions page's filter bar (design §2, §7): the search box, the
  * Filter button with the number of accounts and tags picked, which opens a
  * panel with the accounts, one picker per tag kind (several of each may be
- * picked) and Jump to a date (a move of the list, not a filter), and the row
+ * picked) and Jump to a date (a move of the list, not a filter: a day picked
+ * closes the panel), and the row
  * density beside them; under it, Back to today while the list is moved, and
  * each account and tag picked as a chip that removes it. It holds no filter
- * of its own: `state` and `jumpedTo` come from the URL and every change is emitted.
+ * of its own: `state` comes from the URL, `jumpedTo` from the list on screen,
+ * and every change is emitted.
  */
 const props = defineProps<{
   state: ListFilterState
@@ -164,45 +166,71 @@ const count = computed(() => activeFilterCount(props.state))
  * Tells the page when the panel opens and closes: the page holds the list
  * still meanwhile, as PrimeVue closes a popover whenever its button's
  * scroller scrolls. The panel can still close with the focus in it (the page
- * scrolled by hand, or clamped to a shorter list), and PrimeVue hands the
- * focus back to the Filter button on Escape only: the Filter button takes it
- * then, so it never drops to <body>.
+ * scrolled by hand, or clamped to a shorter list, or the calendar took it back
+ * after a pick), and PrimeVue hands the focus back to the Filter button on
+ * Escape only: the Filter button takes it then, so it never drops to <body>.
+ * A panel closed from inside (`closePanel`) has told the page already; its
+ * closing on screen only looks after the focus.
  */
 // Kept from opening: by the time the panel says it hides, its template ref is
 // already cleared, while its content is still on screen, leaving.
 let panelElement: HTMLElement | null = null
 function onPanel(open: boolean) {
-  panelOpen.value = open
   if (open) {
     panelElement = panelBody.value
     // The fields are new, their searches empty: the last panel's went with it.
     searching.value = new Set()
-  } else {
-    const active = document.activeElement
-    const inPanel =
-      active !== null &&
-      (panelElement?.contains(active) ||
-        // A field's own list (MultiSelect, DatePicker) is drawn outside the panel.
-        active.closest('.p-multiselect-overlay, .p-datepicker-panel') !== null)
-    if (active === null || active === document.body || inPanel) {
-      ;(filterButton.value?.$el as HTMLElement | undefined)?.focus()
-    }
-    panelElement = null
+    typedDay = undefined
+    panelOpen.value = true
+    emit('panel', true)
+    return
   }
-  emit('panel', open)
+  const active = document.activeElement
+  const inPanel =
+    active !== null &&
+    (panelElement?.contains(active) ||
+      // A field's own list (MultiSelect, DatePicker) is drawn outside the panel.
+      active.closest('.p-multiselect-overlay, .p-datepicker-panel') !== null)
+  if (active === null || active === document.body || inPanel) focusFilterButton()
+  panelElement = null
+  closed()
+}
+
+function focusFilterButton() {
+  ;(filterButton.value?.$el as HTMLElement | undefined)?.focus()
+}
+
+/** Tells the page the panel closed, once; a day typed in Jump to a date and not yet taken moves the list now. */
+function closed() {
+  if (!panelOpen.value) return
+  panelOpen.value = false
+  emit('panel', false)
+  if (typedDay !== undefined) emit('jump', typedDay)
+  typedDay = undefined
+}
+
+/**
+ * Closes the panel from inside it, back to the Filter button: Escape, or a
+ * day picked. The page hears it closed at once — before a jump the closing
+ * brings, which then moves the list straight away — not a render later, when
+ * the panel leaves the screen.
+ */
+function closePanel() {
+  panel.value?.hide()
+  focusFilterButton()
+  closed()
 }
 
 /**
  * Escape closes the panel, back to the Filter button, also from a field in
- * it: PrimeVue's MultiSelect keeps every Escape to itself, and as a pick
- * never closes the panel (nor a multi-select's list), Escape is the
+ * it: PrimeVue's MultiSelect keeps every Escape to itself, and as a filter
+ * pick never closes the panel (nor a multi-select's list), Escape is the
  * keyboard's way out. A field with its own list open closes that first.
  */
 function onPanelKeydown(event: KeyboardEvent) {
   if (event.key !== 'Escape') return
   if ((event.target as Element).getAttribute('aria-expanded') === 'true') return
-  panel.value?.hide()
-  ;(filterButton.value?.$el as HTMLElement | undefined)?.focus()
+  closePanel()
 }
 
 const archivedMark = (archived: boolean) => (archived ? ' (archived)' : '')
@@ -272,14 +300,38 @@ function shownOption(kind: TagKind, option: TagTreeOption) {
 
 // Jump to a date: the DatePicker works in Dates at local midnight; the jump is 'YYYY-MM-DD'.
 // It shows the day jumped to until the list goes back to today (a filter change does that too).
-const date = computed<Date | null>({
-  get: () => {
-    if (props.jumpedTo === null) return null
-    const [y, m, d] = props.jumpedTo.split('-').map(Number)
-    return new Date(y!, m! - 1, d!)
-  },
-  set: (value) => emit('jump', value ? todayLocal(value) : null),
+const date = computed<Date | null>(() => {
+  if (props.jumpedTo === null) return null
+  const [y, m, d] = props.jumpedTo.split('-').map(Number)
+  return new Date(y!, m! - 1, d!)
 })
+
+/**
+ * The day in Jump to a date not yet taken: undefined while there is none, null
+ * for an emptied field (today). A jump is one move, not a filter: a day picked
+ * in the calendar closes the panel and moves the list at once (`pickDay`). A
+ * typed one waits for Enter or the panel's closing, as typing passes through
+ * days that read as dates ("2026-10-1" is 1 Oct, on the way to "2026-10-15").
+ */
+let typedDay: string | null | undefined
+// One day at a time: the picker is in single mode (PrimeVue's type also allows its other modes' lists).
+function dayTyped(value: Date | Date[] | (Date | null)[] | null | undefined) {
+  typedDay = value instanceof Date ? todayLocal(value) : null
+}
+function pickDay(value: Date) {
+  dayTyped(value)
+  closePanel()
+}
+/**
+ * Enter in the date's field takes a typed day (a day picked with Enter in the
+ * calendar is a pick). The key does no more: the Filter button has the focus
+ * by then, and the key's press would open the panel again.
+ */
+function takeTypedDay(event: KeyboardEvent) {
+  if (typedDay === undefined) return
+  event.preventDefault()
+  closePanel()
+}
 
 function change(patch: Partial<ListFilterState>) {
   emit('change', { ...props.state, ...patch })
@@ -590,14 +642,18 @@ function pickDensity(style: TransactionRowStyle | null) {
             </template>
           </MultiSelect>
         </div>
-        <div class="flex flex-col gap-1">
+        <!-- A move, not a filter: a day picked in the calendar (a new value, then
+             date-select) closes the panel; a typed one (a new value only) waits for Enter. -->
+        <div class="flex flex-col gap-1" @keydown.enter="takeTypedDay">
           <label for="transactions-filter-date" class="text-sm font-medium">Jump to a date</label>
           <DatePicker
-            v-model="date"
+            :model-value="date"
             input-id="transactions-filter-date"
             :date-format="pickerDateFormat()"
             placeholder="Today"
             fluid
+            @update:model-value="dayTyped"
+            @date-select="pickDay"
           />
         </div>
         <!-- The toolbar's own switch is hidden on a phone: it lives here. -->

@@ -48,6 +48,8 @@ describe('TransactionFilterBar', () => {
     state: Partial<ListFilterState> = {},
     provide: Record<symbol, unknown> = {},
     jumpedTo: string | null = null,
+    /** Listeners, to tell the order of different events apart (`emitted()` keeps each name apart). */
+    listeners: Record<string, (...args: never[]) => void> = {},
   ) {
     wrapper = mount(TransactionFilterBar, {
       props: {
@@ -56,6 +58,7 @@ describe('TransactionFilterBar', () => {
         density: 'full',
         hideAmounts: false,
         balanceNow: moneyAmount(-1260242660, 2, 'KZT'),
+        ...listeners,
       },
       global: { plugins: [pinia, [PrimeVue, { theme: { preset: Aura } }]], provide },
       attachTo: document.body,
@@ -293,13 +296,92 @@ describe('TransactionFilterBar', () => {
     await openPanel(w)
     const picker = w.findComponent(DatePicker)
     expect(picker.props('modelValue')).toEqual(new Date(2026, 8, 1))
-    picker.vm.$emit('update:modelValue', new Date(2026, 8, 15))
+    await pickInCalendar('15')
     expect(w.emitted('jump')).toEqual([['2026-09-15']])
     expect(w.emitted('change')).toBeUndefined()
 
     back.click()
     expect(w.emitted('jump')!.slice(-1)[0]).toEqual([null])
     expect(w.emitted('change')).toBeUndefined()
+  })
+
+  /** Clicks day `day` of the month the open calendar shows, as the reader does. */
+  async function pickInCalendar(day: string) {
+    document.querySelector<HTMLInputElement>('#transactions-filter-date')!.focus()
+    await nextTick()
+    const cell = [
+      ...document.querySelectorAll<HTMLElement>(
+        '.p-datepicker-panel td:not(.p-datepicker-other-month) .p-datepicker-day',
+      ),
+    ].find((c) => c.textContent?.trim() === day)
+    if (!cell) throw new Error(`no day ${day} in the calendar`)
+    cell.click()
+    await nextTick()
+  }
+  const filtersDialog = () => document.querySelector('[role="dialog"][aria-label="Filters"]')
+  const filterButton = () => document.querySelector('button[aria-haspopup=dialog]')
+
+  it('closes the panel at once when a day is picked in the calendar: one action, one move', async () => {
+    const heard: string[] = []
+    const w = mountBar({}, {}, null, {
+      onPanel: (open: boolean) => heard.push(`panel ${open}`),
+      onJump: (day: string | null) => heard.push(`jump ${day}`),
+    })
+    await openPanel(w)
+    await pickInCalendar('9')
+    const now = new Date()
+    const day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-09`
+    // The page hears the panel close before the jump: it moves the list at once.
+    expect(heard).toEqual(['panel true', 'panel false', `jump ${day}`])
+    expect(filtersDialog()).toBeNull()
+    // The calendar takes the focus back into the panel after the pick; the panel's own
+    // closing (played: jsdom runs no transitions) hands it to the Filter button.
+    w.findComponent(Popover).vm.$emit('hide')
+    expect(document.activeElement).toBe(filterButton())
+    expect(w.emitted('panel')).toEqual([[true], [false]])
+    expect(w.emitted('jump')).toHaveLength(1)
+  })
+
+  it('waits for Enter or the panel closing before a typed day moves the list', async () => {
+    const w = mountBar()
+    await openPanel(w)
+    const picker = w.findComponent(DatePicker)
+    const field = document.querySelector<HTMLInputElement>('#transactions-filter-date')!
+    // Typing "2026-10-15" passes through "2026-10-1", which reads as 1 Oct: no move yet.
+    picker.vm.$emit('update:modelValue', new Date(2026, 9, 1))
+    picker.vm.$emit('update:modelValue', new Date(2026, 9, 15))
+    await nextTick()
+    expect(w.emitted('jump')).toBeUndefined()
+    expect(filtersDialog()).not.toBeNull()
+    const enter = new KeyboardEvent('keydown', {
+      key: 'Enter',
+      code: 'Enter',
+      bubbles: true,
+      cancelable: true,
+    })
+    field.dispatchEvent(enter)
+    await nextTick()
+    // Taken: the key does no more — else it would press the Filter button, which has the
+    // focus by then, and open the panel again.
+    expect(enter.defaultPrevented).toBe(true)
+    expect(w.emitted('jump')).toEqual([['2026-10-15']])
+    expect(w.emitted('panel')).toEqual([[true], [false]])
+    expect(filtersDialog()).toBeNull()
+    expect(document.activeElement).toBe(filterButton())
+
+    // Typed, then the panel closed another way (Escape, a tap outside): the list moves then.
+    await openPanel(w, 'Filter')
+    const again = w.findComponent(DatePicker)
+    again.vm.$emit('update:modelValue', new Date(2026, 8, 3))
+    expect(w.emitted('jump')).toHaveLength(1)
+    w.findComponent(Popover).vm.$emit('hide')
+    expect(w.emitted('jump')!.slice(-1)[0]).toEqual(['2026-09-03'])
+    expect(w.emitted('panel')!.slice(-1)[0]).toEqual([false])
+
+    // Opened and closed with nothing typed: no move.
+    await openPanel(w, 'Filter')
+    w.findComponent(Popover).vm.$emit('hide')
+    expect(w.emitted('jump')).toHaveLength(2)
   })
 
   it('keeps the filters beside a jump, and shows no way back without one', async () => {

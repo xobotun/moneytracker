@@ -181,6 +181,7 @@ describe('useTransactionList', () => {
     expect(l.past.value[0]!.day).toBe(addDays(TODAY, -51))
     expect(l.past.value.filter((r) => r.day === addDays(TODAY, -51))).toHaveLength(4)
     expect(l.past.value[53]!.day).toBe(addDays(TODAY, -101))
+    expect(l.startDay.value).toBe(addDays(TODAY, -101))
     expect(l.atTop.value).toBe(false)
     expect(l.done.value).toBe(false)
     expect(days(l.future.value)).toEqual([addDays(TODAY, 3), addDays(TODAY, 1)])
@@ -239,6 +240,7 @@ describe('useTransactionList', () => {
       await l.reload()
       expect(days(l.past.value)).toEqual([TODAY, addDays(TODAY, -1)])
       expect(l.atTop.value).toBe(true)
+      expect(l.startDay.value).toBeNull()
       expect(days(l.future.value)).toEqual([addDays(TODAY, 2)])
     }
   })
