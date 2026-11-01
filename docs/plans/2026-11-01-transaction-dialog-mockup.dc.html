@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<meta name="design_doc_mode" content="canvas">
+<link rel="stylesheet" href="_ds/nocturne-4dcfaa61-aa7f-4e8d-9c38-9c0c20f274ad/styles.css">
+<script src="_ds/nocturne-4dcfaa61-aa7f-4e8d-9c38-9c0c20f274ad/_ds_bundle.js"></script>
+<script src="https://unpkg.com/@phosphor-icons/web@2.1.1"></script>
+<style>
+body{margin:0;background:var(--color-bg);color:var(--color-text);font-family:var(--font-body);}
+a{color:var(--color-accent-300);} a:hover{color:var(--color-accent-200);}
+</style>
+</helmet>
+<section style="padding:48px;display:flex;flex-direction:column;gap:28px;">
+<div style="display:flex;flex-direction:column;gap:8px;max-width:920px;">
+<div style="font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--color-neutral-400);">MoneyTracker · Transaction dialog · round 1</div>
+<div style="font-size:30px;font-weight:500;line-height:1.15;">Add and edit a transaction</div>
+<div style="font-size:15px;color:var(--color-neutral-300);line-height:1.5;text-wrap:pretty;">Five states: three on the phone (390 × 844), two on the PC (1280 × 800). Faint text is a pre-filled value; normal text is typed. Each frame lists the changes it shows compared with the design doc. The full list is in <a href="Transaction Dialog UX changes.md">Transaction Dialog UX changes.md</a>.</div>
+</div>
+
+<div style="display:flex;flex-wrap:wrap;gap:48px;align-items:flex-start;">
+
+<!-- ============ 2a phone: at the till ============ -->
+<div id="2a" style="display:flex;flex-direction:column;gap:14px;width:390px;">
+<div style="display:flex;align-items:baseline;gap:10px;"><span class="tag tag-outline" style="font-size:13px;">2a</span><span style="font-size:20px;font-weight:500;">At the till</span></div>
+<div data-screen-label="2a phone till" style="width:390px;height:844px;border-radius:28px;border:1px solid var(--color-neutral-800);background:var(--color-bg);overflow:hidden;display:flex;flex-direction:column;box-shadow:var(--shadow-lg);">
+<div style="display:flex;align-items:center;gap:8px;padding:14px 12px 6px;">
+<button class="btn btn-ghost btn-icon" aria-label="Close" style="color:var(--color-text);width:44px;height:44px;"><i class="ph ph-x" style="font-size:20px;"></i></button>
+<div class="seg" style="flex:1;"><label class="seg-opt" style="flex:1;justify-content:center;"><input type="radio" name="k2a" checked="{{ true }}" readOnly="{{ true }}" style="display:none;">Expense</label><label class="seg-opt" style="flex:1;justify-content:center;"><input type="radio" name="k2a" style="display:none;">Income</label><label class="seg-opt" style="flex:1;justify-content:center;"><input type="radio" name="k2a" style="display:none;">Transfer</label></div>
+<div style="width:44px;"></div>
+</div>
+<div style="padding:0 20px;display:flex;flex-direction:column;">
+<div style="display:flex;align-items:center;gap:10px;padding:22px 0 4px;">
+<div style="font-size:46px;font-weight:500;font-variant-numeric:tabular-nums;letter-spacing:-.01em;flex:1;display:flex;align-items:center;"><span style="color:var(--color-neutral-500);margin-right:4px;">−</span>12.50<span style="display:inline-block;width:2px;height:40px;background:var(--color-accent);margin-left:3px;"></span></div>
+<button class="btn btn-secondary" style="padding:6px 12px;font-size:15px;color:var(--color-neutral-400);">EUR<i class="ph ph-caret-down"></i></button>
+</div>
+<button class="btn btn-ghost" style="justify-content:flex-start;gap:8px;padding:6px 0;color:var(--color-neutral-400);font-size:14px;"><i class="ph ph-wallet" style="font-size:16px;"></i>from Revolut EUR<span style="color:var(--color-neutral-500);font-size:12px;">· last used</span></button>
+<div style="display:flex;flex-direction:column;margin-top:10px;">
+<div style="display:flex;align-items:center;gap:12px;min-height:56px;border-top:1px solid color-mix(in srgb,var(--color-text) 7%,transparent);">
+<i class="ph ph-storefront" style="font-size:18px;color:var(--color-neutral-400);width:20px;"></i>
+<div style="flex:1;display:flex;flex-direction:column;gap:2px;"><span style="font-size:16px;color:var(--color-neutral-400);">Rewe</span><span style="font-size:12px;color:var(--color-neutral-500);">from the place</span></div>
+</div>
+<div style="display:flex;align-items:center;gap:12px;min-height:56px;border-top:1px solid color-mix(in srgb,var(--color-text) 7%,transparent);">
+<i class="ph ph-tag" style="font-size:18px;color:var(--color-neutral-400);width:20px;"></i>
+<div style="flex:1;display:flex;flex-direction:column;gap:2px;"><span style="font-size:16px;color:var(--color-neutral-400);">Groceries</span><span style="font-size:12px;color:var(--color-neutral-500);">Rewe's default</span></div>
+<button class="btn btn-secondary" style="font-size:13px;min-height:36px;"><i class="ph ph-arrows-split"></i>Split</button>
+</div>
+</div>
+<div style="display:flex;flex-wrap:wrap;gap:6px;padding:12px 0 4px;border-top:1px solid color-mix(in srgb,var(--color-text) 7%,transparent);">
+<button class="tag tag-neutral" style="gap:6px;padding:8px 10px;font-size:13px;color:var(--color-neutral-300);border:0;"><i class="ph ph-clock"></i>Now, 14:32</button>
+<button class="tag tag-neutral" style="gap:6px;padding:8px 10px;font-size:13px;color:var(--color-neutral-300);border:0;"><i class="ph ph-map-pin"></i>Rewe Alexanderplatz</button>
+<button class="tag tag-outline" style="gap:6px;padding:7px 10px;font-size:13px;background:transparent;"><i class="ph ph-hash"></i>Tags</button>
+<button class="tag tag-outline" style="gap:6px;padding:7px 10px;font-size:13px;background:transparent;"><i class="ph ph-text-align-left"></i>Note</button>
+<button class="tag tag-outline" style="gap:6px;padding:7px 10px;font-size:13px;background:transparent;"><i class="ph ph-calendar-blank"></i>Accounted for…</button>
+</div>
+</div>
+<div style="flex:1;"></div>
+<div style="padding:8px 16px 10px;"><button class="btn btn-primary" style="width:100%;min-height:48px;font-size:16px;">Save</button></div>
+<div style="height:290px;background:var(--color-neutral-900);display:grid;place-items:center;color:var(--color-neutral-500);font-size:13px;">System number pad</div>
+</div>
+<div style="display:flex;flex-direction:column;gap:6px;font-size:13px;line-height:1.45;color:var(--color-neutral-300);text-wrap:pretty;">
+<div>Everything fits above the keyboard: type the amount, press Save.</div>
+<div>· Save sits at the bottom, above the keyboard. ✕ is top left.</div>
+<div>· The kind switch takes the place of the title.</div>
+<div>· The amount is large, typed without a sign; the kind shows a faint − or +.</div>
+<div>· When, Place, Tags, Note and Accounted for are chips with their current values; tap one to open it.</div>
+</div>
+</div>
+
+<!-- ============ 2b phone: abroad, unknown place ============ -->
+<div id="2b" style="display:flex;flex-direction:column;gap:14px;width:390px;">
+<div style="display:flex;align-items:baseline;gap:10px;"><span class="tag tag-outline" style="font-size:13px;">2b</span><span style="font-size:20px;font-weight:500;">Abroad, at a new place</span></div>
+<div data-screen-label="2b phone abroad" style="width:390px;height:844px;border-radius:28px;border:1px solid var(--color-neutral-800);background:var(--color-bg);overflow:hidden;display:flex;flex-direction:column;box-shadow:var(--shadow-lg);">
+<div style="display:flex;align-items:center;gap:8px;padding:14px 12px 6px;">
+<button class="btn btn-ghost btn-icon" aria-label="Close" style="color:var(--color-text);width:44px;height:44px;"><i class="ph ph-x" style="font-size:20px;"></i></button>
+<div class="seg" style="flex:1;"><label class="seg-opt" style="flex:1;justify-content:center;"><input type="radio" name="k2b" checked="{{ true }}" readOnly="{{ true }}" style="display:none;">Expense</label><label class="seg-opt" style="flex:1;justify-content:center;"><input type="radio" name="k2b" style="display:none;">Income</label><label class="seg-opt" style="flex:1;justify-content:center;"><input type="radio" name="k2b" style="display:none;">Transfer</label></div>
+<div style="width:44px;"></div>
+</div>
+<div style="flex:1;overflow:hidden;padding:0 20px;display:flex;flex-direction:column;">
+<div style="display:flex;align-items:center;gap:10px;padding:22px 0 4px;">
+<div style="font-size:46px;font-weight:500;font-variant-numeric:tabular-nums;flex:1;"><span style="color:var(--color-neutral-500);margin-right:4px;">−</span>18.00</div>
+<button class="btn btn-secondary" style="padding:6px 12px;font-size:15px;">GEL<i class="ph ph-caret-down"></i></button>
+</div>
+<div style="display:flex;align-items:center;gap:8px;padding:6px 0;">
+<button class="btn btn-ghost" style="gap:8px;padding:6px 0;color:var(--color-neutral-400);font-size:14px;margin-right:auto;"><i class="ph ph-wallet" style="font-size:16px;"></i>from Kaspi KZT</button>
+<button class="btn btn-secondary" style="flex-direction:column;align-items:flex-end;gap:1px;padding:5px 10px;border-style:dashed;"><span style="font-size:15px;color:var(--color-neutral-400);font-variant-numeric:tabular-nums;">≈ 3,412.50 ₸</span><span style="font-size:11px;color:var(--color-neutral-500);">rate of 1 Nov · tap to type</span></button>
+</div>
+<div style="display:flex;flex-direction:column;margin-top:8px;">
+<div style="display:flex;flex-direction:column;gap:6px;padding:10px 0;border-top:1px solid color-mix(in srgb,var(--color-text) 7%,transparent);position:relative;">
+<div style="display:flex;align-items:center;gap:12px;"><i class="ph ph-storefront" style="font-size:18px;color:var(--color-neutral-400);width:20px;"></i>
+<div class="input" style="flex:1;font-size:16px;border-color:var(--color-accent);display:flex;align-items:center;min-height:40px;box-sizing:border-box;">Lolita<span style="display:inline-block;width:2px;height:18px;background:var(--color-accent);margin-left:1px;"></span></div></div>
+<div style="margin-left:32px;border:1px solid var(--color-divider);border-radius:var(--radius-md);background:var(--color-surface);box-shadow:var(--shadow-md);overflow:hidden;">
+<div style="display:flex;align-items:center;gap:10px;padding:10px 12px;min-height:44px;box-sizing:border-box;background:color-mix(in srgb,var(--color-accent) 10%,transparent);"><i class="ph ph-plus" style="color:var(--color-accent);"></i><div style="display:flex;flex-direction:column;gap:2px;"><span style="font-size:14px;">Create “Lolita”</span><span style="font-size:12px;color:var(--color-neutral-400);">New merchant, saved with this transaction</span></div></div>
+</div>
+</div>
+<div style="display:flex;align-items:center;gap:12px;min-height:52px;border-top:1px solid color-mix(in srgb,var(--color-text) 7%,transparent);">
+<i class="ph ph-tag" style="font-size:18px;color:var(--color-neutral-400);width:20px;"></i>
+<span style="flex:1;font-size:16px;color:var(--color-neutral-500);">Category</span>
+<button class="btn btn-secondary" style="font-size:13px;min-height:36px;"><i class="ph ph-arrows-split"></i>Split</button>
+</div>
+<div style="display:flex;flex-direction:column;gap:8px;padding:10px 0;border-top:1px solid color-mix(in srgb,var(--color-text) 7%,transparent);">
+<div style="display:flex;align-items:center;gap:12px;"><i class="ph ph-map-pin" style="font-size:18px;color:var(--color-neutral-400);width:20px;"></i><span style="font-size:15px;color:var(--color-neutral-400);flex:1;">No saved place here</span><span style="font-size:12px;color:var(--color-neutral-500);">position ±12 m</span></div>
+<div style="display:flex;flex-wrap:wrap;gap:6px;margin-left:32px;">
+<button class="tag tag-neutral" style="gap:6px;padding:8px 10px;font-size:13px;border:0;">Stamba Café<span style="color:var(--color-neutral-400);">40 m</span></button>
+<button class="tag tag-neutral" style="gap:6px;padding:8px 10px;font-size:13px;border:0;">Fabrika<span style="color:var(--color-neutral-400);">120 m</span></button>
+<button class="tag tag-neutral" style="gap:6px;padding:8px 10px;font-size:13px;border:0;">Dezerter Bazaar<span style="color:var(--color-neutral-400);">310 m</span></button>
+<button class="tag tag-outline" style="gap:6px;padding:7px 10px;font-size:13px;background:transparent;"><i class="ph ph-plus"></i>New place here</button>
+</div>
+</div>
+</div>
+<div style="display:flex;flex-wrap:wrap;gap:6px;padding:12px 0 4px;border-top:1px solid color-mix(in srgb,var(--color-text) 7%,transparent);">
+<button class="tag tag-neutral" style="gap:6px;padding:8px 10px;font-size:13px;color:var(--color-neutral-300);border:0;"><i class="ph ph-clock"></i>Now, 14:32</button>
+<button class="tag tag-outline" style="gap:6px;padding:7px 10px;font-size:13px;background:transparent;"><i class="ph ph-hash"></i>Tags</button>
+<button class="tag tag-outline" style="gap:6px;padding:7px 10px;font-size:13px;background:transparent;"><i class="ph ph-text-align-left"></i>Note</button>
+<button class="tag tag-outline" style="gap:6px;padding:7px 10px;font-size:13px;background:transparent;"><i class="ph ph-calendar-blank"></i>Accounted for…</button>
+</div>
+</div>
+<div style="margin:0 16px;padding:10px 12px;border-radius:var(--radius-md);background:var(--color-neutral-900);display:flex;align-items:center;gap:10px;">
+<i class="ph ph-airplane-tilt" style="color:var(--color-accent-300);font-size:18px;"></i>
+<span style="flex:1;font-size:13px;line-height:1.35;color:var(--color-neutral-200);">Georgia 2026 is under way. Join it on this device?</span>
+<button class="btn btn-ghost" style="font-size:13px;min-height:40px;color:var(--color-neutral-300);">Not now</button>
+<button class="btn btn-primary" style="font-size:13px;min-height:40px;">Join</button>
+</div>
+<div style="padding:10px 16px 26px;display:flex;flex-direction:column;gap:6px;">
+<div style="font-size:12px;color:var(--color-neutral-400);text-align:center;">Pick a category to save</div>
+<button class="btn btn-primary" disabled="{{ true }}" style="width:100%;min-height:48px;font-size:16px;">Save</button>
+</div>
+</div>
+<div style="display:flex;flex-direction:column;gap:6px;font-size:13px;line-height:1.45;color:var(--color-neutral-300);text-wrap:pretty;">
+<div>A KZT card paying in GEL, at a place the app doesn't know yet.</div>
+<div>· The account amount is a dashed button: tap it to type the bank's charge.</div>
+<div>· The Place chip opens by itself when no place matched and places are nearby. Chips show the distance; "New place here" uses the position.</div>
+<div>· "Create" says what it makes and when.</div>
+<div>· The journey offer sits above Save and doesn't push the amount down.</div>
+<div>· When Save is blocked, the reason shows above it.</div>
+</div>
+</div>
+
+<!-- ============ 2c phone: split ============ -->
+<div id="2c" style="display:flex;flex-direction:column;gap:14px;width:390px;">
+<div style="display:flex;align-items:baseline;gap:10px;"><span class="tag tag-outline" style="font-size:13px;">2c</span><span style="font-size:20px;font-weight:500;">Split that doesn't add up</span></div>
+<div data-screen-label="2c phone split" style="width:390px;height:844px;border-radius:28px;border:1px solid var(--color-neutral-800);background:var(--color-bg);overflow:hidden;display:flex;flex-direction:column;box-shadow:var(--shadow-lg);">
+<div style="display:flex;align-items:center;gap:8px;padding:14px 12px 6px;">
+<button class="btn btn-ghost btn-icon" aria-label="Close" style="color:var(--color-text);width:44px;height:44px;"><i class="ph ph-x" style="font-size:20px;"></i></button>
+<div class="seg" style="flex:1;"><label class="seg-opt" style="flex:1;justify-content:center;"><input type="radio" name="k2c" checked="{{ true }}" readOnly="{{ true }}" style="display:none;">Expense</label><label class="seg-opt" style="flex:1;justify-content:center;"><input type="radio" name="k2c" style="display:none;">Income</label><label class="seg-opt" style="flex:1;justify-content:center;"><input type="radio" name="k2c" style="display:none;">Transfer</label></div>
+<div style="width:44px;"></div>
+</div>
+<div style="flex:1;padding:0 20px;display:flex;flex-direction:column;">
+<div style="display:flex;align-items:center;gap:10px;padding:22px 0 4px;">
+<div style="font-size:46px;font-weight:500;font-variant-numeric:tabular-nums;flex:1;"><span style="color:var(--color-neutral-500);margin-right:4px;">−</span>140.00</div>
+<button class="btn btn-secondary" style="padding:6px 12px;font-size:15px;color:var(--color-neutral-400);">EUR<i class="ph ph-caret-down"></i></button>
+</div>
+<button class="btn btn-ghost" style="justify-content:flex-start;gap:8px;padding:6px 0;color:var(--color-neutral-400);font-size:14px;"><i class="ph ph-wallet" style="font-size:16px;"></i>from Revolut EUR<span style="color:var(--color-neutral-500);font-size:12px;">· last used</span></button>
+<div style="display:flex;align-items:center;gap:12px;min-height:56px;margin-top:10px;border-top:1px solid color-mix(in srgb,var(--color-text) 7%,transparent);">
+<i class="ph ph-storefront" style="font-size:18px;color:var(--color-neutral-400);width:20px;"></i>
+<span style="flex:1;font-size:16px;">Amazon</span>
+</div>
+<div style="display:flex;flex-direction:column;gap:4px;padding:10px 0;border-top:1px solid color-mix(in srgb,var(--color-text) 7%,transparent);">
+<div style="display:flex;align-items:center;gap:12px;min-height:36px;"><i class="ph ph-arrows-split" style="font-size:18px;color:var(--color-neutral-400);width:20px;"></i><span style="font-size:14px;color:var(--color-neutral-300);flex:1;">Split into 2 categories</span></div>
+<div style="display:flex;align-items:center;gap:10px;margin-left:32px;min-height:48px;">
+<span style="flex:1;font-size:16px;">Clothing</span><div class="input" style="width:108px;text-align:right;font-size:16px;font-variant-numeric:tabular-nums;box-sizing:border-box;">60.00</div>
+<button class="btn btn-ghost btn-icon" aria-label="Remove Clothing" style="color:var(--color-neutral-400);width:40px;height:40px;"><i class="ph ph-x"></i></button>
+</div>
+<div style="display:flex;align-items:center;gap:10px;margin-left:32px;min-height:48px;">
+<span style="flex:1;font-size:16px;">Office</span><div class="input" style="width:108px;text-align:right;font-size:16px;font-variant-numeric:tabular-nums;box-sizing:border-box;border-color:var(--color-accent);">78.00</div>
+<button class="btn btn-ghost btn-icon" aria-label="Remove Office" style="color:var(--color-neutral-400);width:40px;height:40px;"><i class="ph ph-x"></i></button>
+</div>
+<button class="btn btn-ghost" style="margin-left:32px;align-self:flex-start;font-size:14px;min-height:40px;"><i class="ph ph-plus"></i>Add a category</button>
+<div style="margin:6px 0 0 32px;padding:10px 12px;border-radius:var(--radius-md);border:1px solid var(--color-accent-700);display:flex;flex-direction:column;gap:8px;">
+<div style="display:flex;align-items:center;gap:8px;font-size:14px;"><i class="ph ph-warning" style="color:var(--color-accent-300);"></i><span style="flex:1;">Parts are 2.00 € short of 140.00 €</span></div>
+<div style="display:flex;gap:6px;flex-wrap:wrap;">
+<button class="btn btn-secondary" style="font-size:13px;min-height:40px;">Add 2.00 € to Office</button>
+<button class="btn btn-secondary" style="font-size:13px;min-height:40px;">Add to Clothing</button>
+</div>
+</div>
+</div>
+<div style="display:flex;flex-wrap:wrap;gap:6px;padding:12px 0 4px;border-top:1px solid color-mix(in srgb,var(--color-text) 7%,transparent);">
+<button class="tag tag-neutral" style="gap:6px;padding:8px 10px;font-size:13px;color:var(--color-neutral-300);border:0;"><i class="ph ph-clock"></i>Now, 20:15</button>
+<button class="tag tag-outline" style="gap:6px;padding:7px 10px;font-size:13px;background:transparent;"><i class="ph ph-map-pin"></i>Place</button>
+<button class="tag tag-outline" style="gap:6px;padding:7px 10px;font-size:13px;background:transparent;"><i class="ph ph-hash"></i>Tags</button>
+<button class="tag tag-outline" style="gap:6px;padding:7px 10px;font-size:13px;background:transparent;"><i class="ph ph-text-align-left"></i>Note</button>
+</div>
+</div>
+<div style="padding:10px 16px 26px;display:flex;flex-direction:column;gap:6px;">
+<div style="font-size:12px;color:var(--color-neutral-400);text-align:center;">Parts must add up to 140.00 €</div>
+<button class="btn btn-primary" disabled="{{ true }}" style="width:100%;min-height:48px;font-size:16px;">Save</button>
+</div>
+</div>
+<div style="display:flex;flex-direction:column;gap:6px;font-size:13px;line-height:1.45;color:var(--color-neutral-300);text-wrap:pretty;">
+<div>Amazon 140 € = Clothing 60 + Office, with Office typed short.</div>
+<div>· Save stays blocked, as in the doc. The gap comes with one-tap fixes: put it on the part edited last, or on another part.</div>
+<div>· The same fixes appear in edit mode after a total is changed.</div>
+<div>· Other warnings (negative part, rates no longer matching) go in the same box, one line each.</div>
+</div>
+</div>
+
+</div>
+
+<div style="display:flex;flex-wrap:wrap;gap:48px;align-items:flex-start;">
+
+<!-- ============ 2d PC: statement work ============ -->
+<div id="2d" style="display:flex;flex-direction:column;gap:14px;width:1280px;">
+<div style="display:flex;align-items:baseline;gap:10px;"><span class="tag tag-outline" style="font-size:13px;">2d</span><span style="font-size:20px;font-weight:500;">PC: adding a row from a bank statement</span></div>
+<div data-screen-label="2d PC statement" style="width:1280px;height:800px;border-radius:12px;border:1px solid var(--color-neutral-800);background:var(--color-bg);overflow:hidden;position:relative;box-shadow:var(--shadow-lg);">
+<div style="display:flex;align-items:center;gap:10px;padding:16px 40px 12px 104px;">
+<div style="font-size:20px;font-weight:500;margin-right:auto;">Transactions</div>
+<button class="btn btn-primary"><i class="ph ph-plus"></i>Add<span style="font-size:11px;color:var(--color-neutral-400);margin-left:4px;">N</span></button>
+</div>
+<div style="position:absolute;inset:0;display:grid;place-items:center;background:color-mix(in srgb,var(--color-neutral-900) 70%,transparent);">
+<div class="dialog" style="width:620px;gap:0;padding:0;">
+<div style="display:flex;align-items:center;gap:12px;padding:18px 20px 14px;">
+<div class="seg"><label class="seg-opt"><input type="radio" name="k2d" checked="{{ true }}" readOnly="{{ true }}" style="display:none;">Expense</label><label class="seg-opt"><input type="radio" name="k2d" style="display:none;">Income</label><label class="seg-opt"><input type="radio" name="k2d" style="display:none;">Transfer</label></div>
+<div style="flex:1;"></div>
+<button class="btn btn-ghost btn-icon" aria-label="Close" style="color:var(--color-neutral-300);"><i class="ph ph-x" style="font-size:18px;"></i></button>
+</div>
+<div style="display:grid;grid-template-columns:96px minmax(0,1fr);gap:12px 16px;align-items:center;padding:4px 20px 16px;font-size:14px;">
+<label style="color:var(--color-neutral-400);">Amount</label>
+<div style="display:flex;gap:8px;"><div class="input" style="font-size:22px;font-variant-numeric:tabular-nums;min-height:44px;box-sizing:border-box;display:flex;align-items:center;"><span style="color:var(--color-neutral-500);margin-right:4px;">−</span>800</div><button class="btn btn-secondary" style="min-width:76px;">AMD<i class="ph ph-caret-down"></i></button></div>
+<label style="color:var(--color-neutral-400);align-self:start;padding-top:8px;">Account</label>
+<div style="display:flex;flex-direction:column;gap:6px;">
+<div style="display:flex;gap:8px;"><button class="btn btn-secondary" style="flex:1;justify-content:space-between;color:var(--color-neutral-400);">Revolut EUR<span style="display:flex;gap:6px;align-items:center;font-size:12px;color:var(--color-neutral-500);">last used<i class="ph ph-caret-down"></i></span></button><div class="input" style="width:150px;text-align:right;font-variant-numeric:tabular-nums;box-sizing:border-box;border-color:var(--color-accent);">1.89 €</div></div>
+<div style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--color-neutral-400);"><span style="flex:1;">423.28 AMD per € · <span style="color:var(--color-accent-300);">+1.8% over the rate of 24 Oct</span></span><button class="btn btn-ghost" style="font-size:12px;padding:2px 4px;"><i class="ph ph-arrow-counter-clockwise"></i>Use the rate: 1.86 €</button></div>
+</div>
+<label style="color:var(--color-neutral-400);">Merchant</label>
+<div class="input" style="box-sizing:border-box;">Tashir Pizza</div>
+<label style="color:var(--color-neutral-400);">Category</label>
+<div style="display:flex;gap:8px;align-items:center;"><div class="input" style="box-sizing:border-box;color:var(--color-neutral-400);display:flex;justify-content:space-between;">Eating out<span style="font-size:12px;color:var(--color-neutral-500);">Tashir Pizza's default</span></div><button class="btn btn-secondary"><i class="ph ph-arrows-split"></i>Split</button></div>
+<label style="color:var(--color-neutral-400);">When</label>
+<div style="display:flex;gap:8px;"><div class="input" style="width:150px;box-sizing:border-box;font-variant-numeric:tabular-nums;">2026-10-24</div><div class="input" style="width:90px;box-sizing:border-box;font-variant-numeric:tabular-nums;">19:05</div><button class="btn btn-ghost" style="font-size:13px;margin-left:auto;"><i class="ph ph-calendar-blank"></i>Accounted for another day</button></div>
+<label style="color:var(--color-neutral-400);">Place</label>
+<div style="display:flex;align-items:center;gap:10px;"><div class="input" style="box-sizing:border-box;color:var(--color-neutral-500);">Place</div></div>
+<label style="color:var(--color-neutral-400);">Journey</label>
+<div class="input" style="box-sizing:border-box;color:var(--color-neutral-500);">Journey</div>
+<label style="color:var(--color-neutral-400);">Tags</label>
+<div class="input" style="box-sizing:border-box;color:var(--color-neutral-500);">#tags</div>
+<label style="color:var(--color-neutral-400);">Note</label>
+<div class="input" style="box-sizing:border-box;color:var(--color-neutral-500);">Description</div>
+</div>
+<div style="display:flex;align-items:center;gap:8px;padding:14px 20px;border-top:1px solid var(--color-divider);">
+<span style="font-size:12px;color:var(--color-neutral-500);margin-right:auto;">Enter saves · Esc closes</span>
+<button class="btn btn-secondary">Cancel</button>
+<button class="btn btn-primary">Save</button>
+</div>
+</div>
+</div>
+</div>
+<div style="display:flex;flex-direction:column;gap:6px;font-size:13px;line-height:1.45;color:var(--color-neutral-300);max-width:760px;text-wrap:pretty;">
+<div>800 AMD on a EUR card, with the bank's 1.89 € typed over the converted amount.</div>
+<div>· On the PC every field is open in tab order: statement work is all keyboard.</div>
+<div>· The account amount sits next to the account it belongs to. Once typed, the transaction's rate and its gap to the day's rate show underneath, with a button to go back to the day's rate.</div>
+<div>· Enter selects in an open picker and saves otherwise; Ctrl/⌘ + Enter saves from any field. N in the list opens a new expense; the Add button shows the key.</div>
+<div>· No position on this PC: Place is simply empty, with no message.</div>
+</div>
+</div>
+
+<!-- ============ 2e PC: edit + delete ============ -->
+<div id="2e" style="display:flex;flex-direction:column;gap:14px;width:1280px;">
+<div style="display:flex;align-items:baseline;gap:10px;"><span class="tag tag-outline" style="font-size:13px;">2e</span><span style="font-size:20px;font-weight:500;">PC: editing a transfer, deleting it</span></div>
+<div data-screen-label="2e PC edit delete" style="width:1280px;height:800px;border-radius:12px;border:1px solid var(--color-neutral-800);background:var(--color-bg);overflow:hidden;position:relative;box-shadow:var(--shadow-lg);">
+<div style="display:flex;align-items:center;gap:10px;padding:16px 40px 12px 104px;">
+<div style="font-size:20px;font-weight:500;margin-right:auto;">Transactions</div>
+<button class="btn btn-primary"><i class="ph ph-plus"></i>Add<span style="font-size:11px;color:var(--color-neutral-400);margin-left:4px;">N</span></button>
+</div>
+<div style="position:absolute;inset:0;display:grid;place-items:center;background:color-mix(in srgb,var(--color-neutral-900) 70%,transparent);">
+<div class="dialog" style="width:620px;gap:0;padding:0;">
+<div style="display:flex;align-items:center;gap:12px;padding:18px 20px 14px;">
+<div style="display:flex;flex-direction:column;gap:2px;"><div class="dialog-title" style="font-size:18px;">Edit transfer</div><span style="font-size:12px;color:var(--color-neutral-400);">Fri 30 Oct, 09:12</span></div>
+<div style="flex:1;"></div>
+<div class="seg"><label class="seg-opt"><input type="radio" name="k2e" style="display:none;">Expense</label><label class="seg-opt"><input type="radio" name="k2e" style="display:none;">Income</label><label class="seg-opt"><input type="radio" name="k2e" checked="{{ true }}" readOnly="{{ true }}" style="display:none;">Transfer</label></div>
+<button class="btn btn-ghost btn-icon" aria-label="Close" style="color:var(--color-neutral-300);"><i class="ph ph-x" style="font-size:18px;"></i></button>
+</div>
+<div style="display:grid;grid-template-columns:96px minmax(0,1fr);gap:12px 16px;align-items:center;padding:4px 20px 16px;font-size:14px;">
+<label style="color:var(--color-neutral-400);">From</label>
+<div style="display:flex;gap:8px;"><button class="btn btn-secondary" style="flex:1;justify-content:space-between;">Revolut EUR<i class="ph ph-caret-down"></i></button><div class="input" style="width:150px;text-align:right;font-variant-numeric:tabular-nums;box-sizing:border-box;">200.00 €</div></div>
+<label style="color:var(--color-neutral-400);align-self:start;padding-top:8px;">To</label>
+<div style="display:flex;flex-direction:column;gap:6px;">
+<div style="display:flex;gap:8px;"><button class="btn btn-secondary" style="flex:1;justify-content:space-between;">TBC Travel GEL<i class="ph ph-caret-down"></i></button><div class="input" style="width:150px;text-align:right;font-variant-numeric:tabular-nums;box-sizing:border-box;">620.00 ₾</div></div>
+<span style="font-size:12px;color:var(--color-neutral-400);">3.10 GEL per €</span>
+</div>
+<label style="color:var(--color-neutral-400);">Category</label>
+<div style="display:flex;gap:8px;"><div class="input" style="box-sizing:border-box;">Travel money</div><button class="btn btn-secondary"><i class="ph ph-arrows-split"></i>Split</button></div>
+<label style="color:var(--color-neutral-400);align-self:start;padding-top:8px;">When</label>
+<div style="display:flex;flex-direction:column;gap:6px;">
+<div style="display:flex;gap:8px;"><div class="input" style="width:150px;box-sizing:border-box;font-variant-numeric:tabular-nums;">2026-10-30</div><div class="input" style="width:90px;box-sizing:border-box;font-variant-numeric:tabular-nums;">09:12</div><button class="btn btn-ghost" style="font-size:13px;margin-left:auto;"><i class="ph ph-calendar-blank"></i>Accounted for another day</button></div>
+<span style="font-size:12px;color:var(--color-neutral-400);">Tbilisi time (UTC+4), kept as saved</span>
+</div>
+<label style="color:var(--color-neutral-400);">Tags</label>
+<div class="input" style="box-sizing:border-box;color:var(--color-neutral-500);">#tags</div>
+<label style="color:var(--color-neutral-400);">Note</label>
+<div class="input" style="box-sizing:border-box;">For the trip</div>
+<span></span>
+<div><button class="btn btn-ghost" style="font-size:13px;padding-left:0;"><i class="ph ph-storefront"></i>Merchant</button></div>
+</div>
+<div style="display:flex;align-items:center;gap:8px;padding:14px 20px;border-top:1px solid var(--color-divider);background:color-mix(in srgb,var(--color-accent) 6%,transparent);border-radius:0 0 var(--radius-lg) var(--radius-lg);">
+<i class="ph ph-trash" style="color:var(--color-accent-300);"></i>
+<span style="font-size:14px;margin-right:auto;">Delete this transaction?</span>
+<button class="btn btn-secondary" style="box-shadow:0 0 0 2px var(--color-accent);">Keep</button>
+<button class="btn btn-primary">Delete</button>
+</div>
+</div>
+</div>
+<div style="position:absolute;left:104px;bottom:28px;display:flex;align-items:center;gap:14px;padding:10px 12px 10px 16px;border-radius:var(--radius-md);background:var(--color-surface);box-shadow:var(--shadow-lg);font-size:14px;">
+<span>Transaction deleted</span>
+<button class="btn btn-ghost" style="font-size:14px;">Undo</button>
+<span style="font-size:12px;color:var(--color-neutral-500);font-variant-numeric:tabular-nums;">8 s</span>
+</div>
+</div>
+<div style="display:flex;flex-direction:column;gap:6px;font-size:13px;line-height:1.45;color:var(--color-neutral-300);max-width:760px;text-wrap:pretty;">
+<div>Edit mode: every value is typed, so nothing is faint. The toast in the corner shows what comes after Delete.</div>
+<div>· The title says what it is and when it happened; the kind switch stays available.</div>
+<div>· The time zone is named because it differs from the device's.</div>
+<div>· Merchant on a transfer hides behind a button, as in the doc.</div>
+<div>· The delete question replaces the footer in place, and focus goes to Keep. The toast appears bottom left, above the floating button's corner on the phone, and shows the seconds left.</div>
+</div>
+</div>
+
+</div>
+</section>
+</x-dc>
+</body>
+</html>

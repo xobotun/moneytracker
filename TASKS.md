@@ -531,6 +531,7 @@ Items called out in [REQUIREMENTS.md](REQUIREMENTS.md) but not yet in the schema
     - "On a journey" switch (per device): start a new journey or join an ongoing / recent one
     - Typed vs. derived values (the UI rule in CLAUDE.md)
     - Edit, soft-delete
+    - Later: a sync that changes or deletes a transaction while its dialog is open (another device edited it). Not handled by the first dialog; decide how the open dialog learns of it and what Save does then (Pavel, 2026-11-01)
 
 ### Currency formats
 
