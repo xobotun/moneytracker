@@ -79,6 +79,16 @@ const optionText = (option: string | PickerOption): string => {
     : option.option.label
 }
 
+/** Opening on focus or the dropdown Button with nothing typed lists every option. */
+function browse(event: Event): void {
+  if ((textInput()?.value ?? '') !== '') return
+  ;(field.value as unknown as { search(e: Event, q: string, s: string): void }).search(
+    event,
+    '',
+    'focus',
+  )
+}
+
 const textInput = () => field.value?.$el.querySelector('input') ?? null
 
 function complete(event: AutoCompleteCompleteEvent): void {
@@ -157,12 +167,16 @@ defineExpose({ focus })
       :placeholder="placeholder"
       :invalid="invalid"
       :delay="0"
+      :min-length="0"
+      dropdown
+      dropdown-mode="blank"
       :show-empty-message="false"
       auto-option-focus
       :pt="passThrough"
       @update:model-value="onUpdate"
       @complete="complete"
       @keydown="onKeydown"
+      @focus="browse"
       @blur="typed = null"
       @before-show="emit('open-change', true)"
       @before-hide="emit('open-change', false)"
@@ -172,7 +186,11 @@ defineExpose({ focus })
           <span class="truncate">Create “{{ option.name }}”</span>{{ ' ' }}
           <span class="text-xs text-gray-500 dark:text-gray-400">{{ CREATE_NOTE }}</span>
         </span>
-        <TagOptionLabel v-else :option="option.option" />
+        <TagOptionLabel
+          v-else
+          :option="option.depth ? { ...option.option, label: option.option.name } : option.option"
+          :style="{ paddingLeft: `${(option.depth ?? 0) * 1.25}rem` }"
+        />
       </template>
       <template #chip="{ value, removeCallback }">
         <Chip class="p-autocomplete-chip" :label="optionText(value)" removable @remove="removeCallback">

@@ -89,11 +89,27 @@ describe('pickerOptions', () => {
 
   it('ignores a blank query and trims the name', () => {
     const tags = [merchant('rewe', 'Rewe')]
-    expect(pickerOptions(tags, 'merchant', '', none, [])).toEqual([])
-    expect(pickerOptions(tags, 'merchant', '   ', none, [])).toEqual([])
+    // A blank query lists the kind's options instead (no Create).
+    expect(shown(pickerOptions(tags, 'merchant', '   ', none, []))).toEqual(['Rewe'])
     expect(pickerOptions([], 'merchant', '  Lolita  ', none, [])).toEqual([
       { type: 'create', name: 'Lolita' },
     ])
+  })
+})
+
+describe('pickerOptions with a blank query', () => {
+  it('lists the live, active tags of the kind in tree order with their depth', () => {
+    const tags = [
+      tag('food', { name: 'Food' }),
+      tag('groceries', { name: 'Groceries', parent_id: asShortId('food') }),
+      tag('car', { name: 'Car' }),
+      tag('old', { name: 'Old', archived_at_utc: ARCHIVED }),
+      tag('gone', { name: 'Gone', deleted_at_utc: ARCHIVED }),
+      merchant('rewe', 'Rewe'),
+    ]
+    const options = pickerOptions(tags, 'category', '', none, [])
+    expect(shown(options)).toEqual(['Car', 'Food', 'Food › Groceries'])
+    expect(options.map((o) => o.type === 'tag' && o.depth)).toEqual([0, 0, 1])
   })
 })
 

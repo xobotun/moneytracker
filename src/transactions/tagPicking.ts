@@ -27,7 +27,7 @@ export const KIND_NOUNS: Record<TagKind, string> = {
  * the name typed.
  */
 export type PickerOption =
-  | { type: 'tag'; option: TagSuggestion; archived: boolean; pending: boolean }
+  | { type: 'tag'; option: TagSuggestion; archived: boolean; pending: boolean; depth?: number }
   | { type: 'create'; name: string }
 
 /** What a pending tag shows: its kind's icon in the first preset colour, until Save gives it a random one. */
@@ -52,7 +52,9 @@ function pendingSuggestion(tag: NewTag): TagSuggestion {
  *   marked "(archived)";
  * - Create, only when no live tag of the kind (under any parent, archived
  *   too) and no pending one is called that.
- * `exclude` leaves out tags already chosen. A blank query offers nothing.
+ * `exclude` leaves out tags already chosen. A blank query offers every live,
+ * active tag of the kind in tree order (`depth` says how far to indent), then
+ * the pending ones, and no Create: for choosing by looking.
  */
 export function pickerOptions(
   tags: readonly Tag[],
@@ -63,7 +65,7 @@ export function pickerOptions(
   exclude: ReadonlySet<ShortId> = new Set(),
 ): PickerOption[] {
   const name = query.trim()
-  if (name === '') return []
+  if (name === '') return browseOptions(tags, kind, pending, exclude)
   const key = foldCase(name)
   const byId = new Map(tags.map((t) => [t.id, t]))
   const live = tags.filter((t) => t.kind === kind && t.deleted_at_utc === null)
@@ -122,4 +124,30 @@ export function heldPickerOption(
     name: tag.name,
     ...effectiveLook(tag, byId),
   }
+}
+
+/** Every live, active tag of `kind` as `tagOptions` lists it (by path, so a parent comes before its children), with its depth. */
+function browseOptions(
+  tags: readonly Tag[],
+  kind: TagKind,
+  pending: readonly NewTag[],
+  exclude: ReadonlySet<ShortId>,
+): PickerOption[] {
+  const byId = new Map(tags.map((t) => [t.id, t]))
+  const options: PickerOption[] = tagOptions(tags, kind, exclude).map((option) => {
+    const tag = byId.get(option.id)!
+    return {
+      type: 'tag',
+      option: { ...option, name: tag.name },
+      archived: false,
+      pending: false,
+      depth: tagPath(tag, byId).length - 1,
+    }
+  })
+  for (const p of pending) {
+    if (p.kind === kind && !exclude.has(p.id)) {
+      options.push({ type: 'tag', option: pendingSuggestion(p), archived: false, pending: true })
+    }
+  }
+  return options
 }

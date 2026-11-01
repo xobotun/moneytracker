@@ -114,6 +114,21 @@ describe('TagPicker', () => {
     expect(value.value).toBeNull()
   })
 
+  it('focusing an empty Category picker lists the categories', async () => {
+    useTagsStore().tags = [
+      tag('food', { name: 'Food' }),
+      tag('groceries', { name: 'Groceries', parent_id: asShortId('food') }),
+      tag('old', { name: 'Old', archived_at_utc: ARCHIVED }),
+    ]
+    await mountPicker(null, { kind: 'category' })
+    input().focus()
+    input().dispatchEvent(new Event('focus'))
+    await settle()
+    expect(options()).toEqual(['Food', 'Groceries'])
+    await typeText('gro')
+    expect(options()).toEqual(['Food › Groceries', 'Create “gro” New category, saved with this transaction'])
+  })
+
   it('says place for a location', async () => {
     await mountPicker(null, { kind: 'location' })
     await typeText('Café')
