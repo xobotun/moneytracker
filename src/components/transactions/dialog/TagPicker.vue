@@ -1,0 +1,199 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import AutoComplete, { type AutoCompleteCompleteEvent } from 'primevue/autocomplete'
+import Button from 'primevue/button'
+import Chip from 'primevue/chip'
+import { DERIVED_CLASS } from '@/components/derived'
+import IconBadge from '@/components/icons/IconBadge.vue'
+import TagOptionLabel from '@/components/tags/TagOptionLabel.vue'
+import type { ShortId } from '@/db/shortId'
+import type { TagKind } from '@/db/types'
+import { useTagsStore } from '@/stores/tags'
+import { mergedNamesByTag } from '@/tags/otherNames'
+import type { NewTag } from '@/transactions/draft'
+import {
+  KIND_NOUNS,
+  heldPickerOption,
+  pickerOptions,
+  type PickerOption,
+} from '@/transactions/tagPicking'
+
+/**
+ * Picks a merchant, place, category, journey or #tags by typing (§7). Beside
+ * the tags it offers "Create “name”", which only asks the dialog to make the
+ * tag on Save (`create`; nothing is written here); an archived namesake is
+ * offered, marked, instead. `pending` are the tags made so far in this
+ * dialog. Enter picks the highlighted option (the first one on opening) and
+ * never submits the form. A `source` marks the value as derived: faint, with
+ * the source as its title; `resettable` adds a Button that brings the derived
+ * value back (`reset`). Other attributes go to the wrapper.
+ */
+const props = defineProps<{
+  kind: TagKind
+  modelValue: ShortId | null | ShortId[]
+  multiple?: boolean
+  pending: readonly NewTag[]
+  /** What the value is derived from; set while it is derived. */
+  source?: string | null
+  resettable?: boolean
+  placeholder?: string
+  inputId?: string
+  invalid?: boolean
+}>()
+const emit = defineEmits<{
+  'update:modelValue': [value: ShortId | null | ShortId[]]
+  create: [name: string]
+  reset: []
+  'open-change': [open: boolean]
+}>()
+
+const tagsStore = useTagsStore()
+const merged = computed(() => mergedNamesByTag(tagsStore.tags))
+const noun = computed(() => KIND_NOUNS[props.kind])
+const CREATE_NOTE = computed(() => `New ${noun.value}, saved with this transaction`)
+
+const field = ref<{ $el: HTMLElement } | null>(null)
+const found = ref<PickerOption[]>([])
+/** The text typed into a one-value picker, until a tag is picked or the field loses focus. */
+const typed = ref<string | null>(null)
+
+const heldIds = computed<ShortId[]>(() =>
+  Array.isArray(props.modelValue) ? props.modelValue : props.modelValue ? [props.modelValue] : [],
+)
+/** The tags held, as options (a tag the list no longer offers stays shown, marked). */
+const held = computed<PickerOption[]>(() =>
+  heldIds.value.flatMap((id) => {
+    const option = heldPickerOption(id, tagsStore.tags, props.pending)
+    return option ? [{ type: 'tag', option, archived: false, pending: false } as const] : []
+  }),
+)
+const shownValue = computed(() => {
+  if (props.multiple) return held.value
+  return typed.value ?? held.value[0] ?? null
+})
+
+const optionText = (option: string | PickerOption): string => {
+  if (typeof option === 'string') return option
+  return option.type === 'create'
+    ? `Create “${option.name}”, ${CREATE_NOTE.value}`
+    : option.option.label
+}
+
+const textInput = () => field.value?.$el.querySelector('input') ?? null
+
+function complete(event: AutoCompleteCompleteEvent): void {
+  const exclude = new Set<ShortId>(props.multiple ? heldIds.value : [])
+  found.value = pickerOptions(
+    tagsStore.tags,
+    props.kind,
+    event.query,
+    merged.value,
+    props.pending,
+    exclude,
+  )
+}
+
+function onUpdate(next: unknown): void {
+  if (props.multiple) {
+    const picks = (next as unknown[]).filter((v): v is PickerOption => typeof v === 'object')
+    const made = picks.find((p) => p.type === 'create')
+    if (made?.type === 'create') emit('create', made.name)
+    const ids = picks.flatMap((p) => (p.type === 'tag' ? [p.option.id] : []))
+    if (ids.join() !== heldIds.value.join()) emit('update:modelValue', ids)
+    return
+  }
+  if (typeof next === 'string') {
+    typed.value = next
+    if (next.trim() === '' && props.modelValue !== null) emit('update:modelValue', null)
+    return
+  }
+  typed.value = null
+  const pick = next as PickerOption | null
+  if (pick?.type === 'create') emit('create', pick.name)
+  else if (pick) emit('update:modelValue', pick.option.id)
+}
+
+// Enter only ever picks: with the list shut it would submit the form.
+function onKeydown(event: KeyboardEvent): void {
+  if (event.key === 'Enter' && !event.isComposing && event.target === textInput()) {
+    event.preventDefault()
+  }
+}
+
+function focus(query?: string): void {
+  const input = textInput()
+  if (!input) return
+  input.focus()
+  if (!query) return
+  input.value = query
+  input.setSelectionRange(query.length, query.length)
+  input.dispatchEvent(new Event('input', { bubbles: true }))
+}
+
+/** A press on an option keeps the focus in the input, so blurring does not drop the text first. */
+const keepFocus = (e: MouseEvent) => e.preventDefault()
+
+const inputClass = computed(() => (props.source ? DERIVED_CLASS : undefined))
+const passThrough = computed(() => ({
+  overlay: { onMousedown: keepFocus },
+  pcInputText: { root: { class: inputClass.value } },
+  input: { class: inputClass.value },
+}))
+
+defineExpose({ focus })
+</script>
+
+<template>
+  <div class="flex items-center gap-1" :title="source ?? undefined">
+    <AutoComplete
+      ref="field"
+      class="min-w-0 flex-1"
+      fluid
+      :model-value="shownValue"
+      :multiple="multiple"
+      :suggestions="found"
+      :option-label="optionText"
+      :input-id="inputId"
+      :placeholder="placeholder"
+      :invalid="invalid"
+      :delay="0"
+      :show-empty-message="false"
+      auto-option-focus
+      :pt="passThrough"
+      @update:model-value="onUpdate"
+      @complete="complete"
+      @keydown="onKeydown"
+      @blur="typed = null"
+      @before-show="emit('open-change', true)"
+      @before-hide="emit('open-change', false)"
+    >
+      <template #option="{ option }">
+        <span v-if="option.type === 'create'" class="flex min-w-0 flex-col">
+          <span class="truncate">Create “{{ option.name }}”</span>{{ ' ' }}
+          <span class="text-xs text-gray-500 dark:text-gray-400">{{ CREATE_NOTE }}</span>
+        </span>
+        <TagOptionLabel v-else :option="option.option" />
+      </template>
+      <template #chip="{ value, removeCallback }">
+        <Chip class="p-autocomplete-chip" :label="optionText(value)" removable @remove="removeCallback">
+          <template v-if="value.type === 'tag'" #default>
+            <IconBadge inline v-bind="value.option" />
+            <div class="p-chip-label">{{ value.option.label }}</div>
+          </template>
+        </Chip>
+      </template>
+    </AutoComplete>
+    <Button
+      v-if="resettable"
+      type="button"
+      icon="pi pi-undo"
+      label="Reset"
+      text
+      size="small"
+      severity="secondary"
+      :aria-label="`Reset ${noun}`"
+      :pt="{ label: { class: 'hidden md:inline' } }"
+      @click="emit('reset')"
+    />
+  </div>
+</template>

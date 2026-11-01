@@ -1,0 +1,214 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { defineComponent, h, ref } from 'vue'
+import { mount, type VueWrapper } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import PrimeVue from 'primevue/config'
+import Aura from '@primevue/themes/aura'
+import { settle, stubBrowser } from '@/components/tags/__tests__/dom'
+import { DERIVED_CLASS } from '@/components/derived'
+import { asShortId, type ShortId } from '@/db/shortId'
+import { useTagsStore } from '@/stores/tags'
+import { tag } from '@/tags/__tests__/fixtures'
+import type { NewTag } from '@/transactions/draft'
+import TagPicker from '../TagPicker.vue'
+
+const ARCHIVED = new Date('2026-10-28T00:00:00.000Z')
+const merchant = (id: string, name: string, over = {}) => tag(id, { kind: 'merchant', name, ...over })
+
+describe('TagPicker', () => {
+  let wrapper: VueWrapper | null = null
+  const value = ref<ShortId | null | ShortId[]>(null)
+  const events = { create: [] as string[], reset: 0, open: [] as boolean[], submitted: 0 }
+  const picker = ref<InstanceType<typeof TagPicker> | null>(null)
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    stubBrowser()
+    useTagsStore().tags = [
+      merchant('rewe', 'Rewe'),
+      merchant('lolita', 'Lolita Bar'),
+      merchant('old', 'Old Shop', { archived_at_utc: ARCHIVED }),
+      tag('a', { kind: 'tag', name: 'trip' }),
+      tag('b', { kind: 'tag', name: 'tripod' }),
+    ]
+    events.create = []
+    events.reset = 0
+    events.open = []
+    events.submitted = 0
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    wrapper?.unmount()
+    wrapper = null
+    document.body.innerHTML = ''
+  })
+
+  async function mountPicker(
+    start: ShortId | null | ShortId[],
+    props: Record<string, unknown> = {},
+    pending: NewTag[] = [],
+  ) {
+    value.value = start
+    const Host = defineComponent({
+      setup: () => () =>
+        h(
+          'form',
+          {
+            onSubmit: (e: Event) => {
+              e.preventDefault()
+              events.submitted++
+            },
+          },
+          [
+            h(TagPicker, {
+              ref: picker,
+              kind: 'merchant',
+              pending,
+              inputId: 'p',
+              modelValue: value.value,
+              'onUpdate:modelValue': (next: ShortId | null | ShortId[]) => (value.value = next),
+              onCreate: (name: string) => events.create.push(name),
+              onReset: () => events.reset++,
+              'onOpen-change': (open: boolean) => events.open.push(open),
+              ...props,
+            }),
+          ],
+        ),
+    })
+    wrapper = mount(Host, {
+      attachTo: document.body,
+      global: { plugins: [[PrimeVue, { theme: { preset: Aura } }]] },
+    })
+    await settle()
+  }
+
+  const input = () => document.getElementById('p') as HTMLInputElement
+  async function typeText(text: string) {
+    input().value = text
+    input().dispatchEvent(new Event('input'))
+    await settle()
+  }
+  const options = () =>
+    [...document.querySelectorAll<HTMLElement>('.p-autocomplete-overlay [role=option]')].map((o) =>
+      (o.textContent ?? '').replace(/\s+/g, ' ').trim(),
+    )
+  async function press(key: string) {
+    input().dispatchEvent(new KeyboardEvent('keydown', { key, code: key, bubbles: true, cancelable: true }))
+    await settle()
+  }
+
+  it('picking Create emits create with the name', async () => {
+    await mountPicker(null)
+    await typeText('  Lolita ')
+    expect(options()).toEqual([
+      'Lolita Bar',
+      'Create “Lolita” New merchant, saved with this transaction',
+    ])
+    const create = document.querySelector<HTMLElement>('.p-autocomplete-overlay [role=option]:last-child')!
+    expect(create.getAttribute('aria-label')).toBe(
+      'Create “Lolita”, New merchant, saved with this transaction',
+    )
+    create.click()
+    await settle()
+    expect(events.create).toEqual(['Lolita'])
+    expect(value.value).toBeNull()
+  })
+
+  it('says place for a location', async () => {
+    await mountPicker(null, { kind: 'location' })
+    await typeText('Café')
+    expect(options()).toEqual(['Create “Café” New place, saved with this transaction'])
+  })
+
+  it('offers the archived namesake marked, and picking it holds it', async () => {
+    await mountPicker(null)
+    await typeText('old shop')
+    expect(options()).toEqual(['Old Shop (archived)'])
+    document.querySelector<HTMLElement>('.p-autocomplete-overlay [role=option]')!.click()
+    await settle()
+    expect(value.value).toBe('old')
+    expect(events.create).toEqual([])
+  })
+
+  it('shows the held tag, one it does not offer marked, and a pending one by name', async () => {
+    await mountPicker(asShortId('old'))
+    expect(input().value).toBe('Old Shop (archived)')
+    wrapper?.unmount()
+    await mountPicker(asShortId('new-1'), {}, [
+      { id: asShortId('new-1'), kind: 'merchant', name: 'Lolita' },
+    ])
+    expect(input().value).toBe('Lolita')
+  })
+
+  it('shows a derived value faint with its source and a reset Button', async () => {
+    await mountPicker(asShortId('rewe'), { source: 'the place Rewe', resettable: true })
+    expect(input().className).toContain(DERIVED_CLASS)
+    expect(input().closest('[title]')?.getAttribute('title')).toBe('the place Rewe')
+    const reset = document.querySelector<HTMLButtonElement>('button[aria-label="Reset merchant"]')!
+    reset.click()
+    await settle()
+    expect(events.reset).toBe(1)
+  })
+
+  it('shows a typed value plain, with no reset Button unless resettable', async () => {
+    await mountPicker(asShortId('rewe'))
+    expect(input().className).not.toContain(DERIVED_CLASS)
+    expect(document.querySelector('button[aria-label="Reset merchant"]')).toBeNull()
+  })
+
+  it('Enter picks the highlighted option without submitting', async () => {
+    await mountPicker(null)
+    await typeText('rew')
+    await press('Enter')
+    expect(value.value).toBe('rewe')
+    expect(events.submitted).toBe(0)
+    // With nothing to pick, Enter still does not submit.
+    await press('Enter')
+    expect(events.submitted).toBe(0)
+  })
+
+  it('reports the list opening and closing', async () => {
+    await mountPicker(null)
+    await typeText('rew')
+    expect(events.open).toContain(true)
+    await press('Escape')
+    expect(events.open[events.open.length - 1]).toBe(false)
+  })
+
+  it('multiple holds several plain tags', async () => {
+    await mountPicker([asShortId('a')], { kind: 'tag', multiple: true })
+    const chips = () =>
+      [...document.querySelectorAll('.p-autocomplete-chip-item')].map((c) => c.textContent?.trim())
+    expect(chips()).toEqual(['trip'])
+    await typeText('trip')
+    // The held one is not offered again.
+    expect(options()).toEqual(['tripod'])
+    document.querySelector<HTMLElement>('.p-autocomplete-overlay [role=option]')!.click()
+    await settle()
+    expect(value.value).toEqual(['a', 'b'])
+    expect(chips()).toEqual(['trip', 'tripod'])
+    ;(document.querySelectorAll('.p-chip-remove-icon')[0] as HTMLElement).dispatchEvent(
+      new MouseEvent('click', { bubbles: true }),
+    )
+    await settle()
+    expect(value.value).toEqual(['b'])
+  })
+
+  it('multiple creates by name too', async () => {
+    await mountPicker([], { kind: 'tag', multiple: true })
+    await typeText('lunch')
+    await press('Enter')
+    expect(events.create).toEqual(['lunch'])
+    expect(events.submitted).toBe(0)
+  })
+
+  it('focus with a query types it in and offers Create', async () => {
+    await mountPicker(null)
+    picker.value!.focus('Café Lisboa')
+    await settle()
+    expect(document.activeElement).toBe(input())
+    expect(input().value).toBe('Café Lisboa')
+    expect(input().selectionStart).toBe('Café Lisboa'.length)
+    expect(options()).toEqual(['Create “Café Lisboa” New merchant, saved with this transaction'])
+  })
+})
