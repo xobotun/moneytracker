@@ -9,7 +9,8 @@ import {
   TransactionsRepository,
   type TransactionCreateInput,
 } from '@/db/repositories/TransactionsRepository'
-import { localMoment, type LocalMoment } from '@/db/LocalMoment'
+import { momentAt, momentFromWall, wallOf, type LocalMoment } from '@/db/LocalMoment'
+import { addDays } from '@/money/dates'
 import { moneyAmount, type MoneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
 import type { CategoryPart, TagDetailValues, TagKind } from '@/db/types'
@@ -37,49 +38,6 @@ const LOCAL_CURRENCY: Record<Zone, string> = {
   'Europe/Berlin': 'EUR',
   'Asia/Tbilisi': 'GEL',
   'Asia/Almaty': 'KZT',
-}
-
-// ---------- time zones ----------
-
-const offsetFormats = new Map<string, Intl.DateTimeFormat>()
-
-/** The zone's UTC offset in minutes at instant `t` (ms). */
-function offsetMinutes(zone: string, t: number): number {
-  let format = offsetFormats.get(zone)
-  if (!format) {
-    format = new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'longOffset' })
-    offsetFormats.set(zone, format)
-  }
-  const name = format.formatToParts(new Date(t)).find((p) => p.type === 'timeZoneName')?.value
-  const match = /^GMT(?:([+-])(\d{2}):(\d{2}))?$/.exec(name ?? '')
-  if (!match) throw new Error(`Cannot read the offset of ${zone}: ${name}`)
-  if (!match[1]) return 0
-  return (match[1] === '-' ? -1 : 1) * (Number(match[2]) * 60 + Number(match[3]))
-}
-
-function offsetText(minutes: number): string {
-  const abs = Math.abs(minutes)
-  const hh = String(Math.floor(abs / 60)).padStart(2, '0')
-  const mm = String(abs % 60).padStart(2, '0')
-  return `${minutes < 0 ? '-' : '+'}${hh}:${mm}`
-}
-
-/** The wall clock `wallMs` (as if UTC) in `zone`, as an offset-bearing moment. */
-function momentFromWall(wallMs: number, zone: string): LocalMoment {
-  const instant = wallMs - offsetMinutes(zone, wallMs) * 60_000
-  const offset = offsetMinutes(zone, instant)
-  return localMoment(`${new Date(wallMs).toISOString().slice(0, -1)}${offsetText(offset)}`, zone)
-}
-
-/** The instant `t` as the wall clock of `zone`. */
-function momentAt(t: number, zone: string): LocalMoment {
-  return momentFromWall(t + offsetMinutes(zone, t) * 60_000, zone)
-}
-
-/** Midnight on the 1st of the month after the one `t` falls in, in `zone`. */
-function firstOfNextMonth(t: number, zone: string): LocalMoment {
-  const wall = new Date(t + offsetMinutes(zone, t) * 60_000)
-  return momentFromWall(Date.UTC(wall.getUTCFullYear(), wall.getUTCMonth() + 1, 1), zone)
 }
 
 // ---------- randomness and money ----------
@@ -356,11 +314,16 @@ const TOKEN_ONLY_DAY = 4
 
 /** `hh:mm` in `zone` on the date `days` before `now`'s date at home (Berlin). */
 function dayAt(now: number, days: number, hh: number, mm: number, zone: Zone): LocalMoment {
-  const home = new Date(now + offsetMinutes('Europe/Berlin', now) * 60_000)
-  return momentFromWall(
-    Date.UTC(home.getUTCFullYear(), home.getUTCMonth(), home.getUTCDate() - days, hh, mm),
-    zone,
-  )
+  const home = wallOf(momentAt(new Date(now), 'Europe/Berlin')).day
+  const time = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`
+  return momentFromWall(addDays(home, -days), time, zone)
+}
+
+/** Midnight on the 1st of the month after the one `t` falls in, in `zone`. */
+function firstOfNextMonth(t: number, zone: string): LocalMoment {
+  const [year, month] = wallOf(momentAt(new Date(t), zone)).day.split('-').map(Number)
+  const first = new Date(Date.UTC(year!, month!, 1)).toISOString().slice(0, 10)
+  return momentFromWall(first, '00:00', zone)
 }
 
 /** The instants of the day `days` before `now`'s date at home: [start, end). */
@@ -439,7 +402,7 @@ async function showcaseRows(db: Database, demo: Demo, now: number) {
     {
       from: demo.eurCard,
       amount: amountIn(18, 'EUR'),
-      at: momentAt(now + 2 * 3_600_000, 'Europe/Berlin'),
+      at: momentAt(new Date(now + 2 * 3_600_000), 'Europe/Berlin'),
       category: 'Demo Cinema',
       description: 'Cinema tonight',
     },
@@ -704,7 +667,7 @@ export async function addDemoTransactions(
       account_id__to: accountTo,
       amount__from: from,
       amount__to: to,
-      transaction_at: momentAt(t, tz),
+      transaction_at: momentAt(new Date(t), tz),
       date_override: isRent ? firstOfNextMonth(t, tz) : null,
       tags: spends && chance(0.15) ? [pick(demo.tags)] : [],
       categories,
@@ -766,7 +729,7 @@ export async function addDemoTransactions(
         account_id__to: null,
         amount__from: amount,
         amount__to: amount,
-        transaction_at: momentAt(at, 'Europe/Berlin'),
+        transaction_at: momentAt(new Date(at), 'Europe/Berlin'),
         date_override: null,
         tags: tag === null ? [] : [demo.tagByName[tag]!],
         categories: [
