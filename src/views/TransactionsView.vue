@@ -9,12 +9,19 @@ import {
   useTemplateRef,
   watch,
 } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import {
+  onBeforeRouteLeave,
+  onBeforeRouteUpdate,
+  useRoute,
+  useRouter,
+  type LocationQuery,
+} from 'vue-router'
 import Button from 'primevue/button'
 import Card from 'primevue/card'
 import Message from 'primevue/message'
 import { TIME_VAR, columnLayout, timeColumnWidth } from '@/components/transactions/columns'
 import TransactionStatementHeader from '@/components/transactions/TransactionStatementHeader.vue'
+import TransactionDialog from '@/components/transactions/dialog/TransactionDialog.vue'
 import TransactionColumnLabels from '@/components/transactions/TransactionColumnLabels.vue'
 import TransactionDay from '@/components/transactions/TransactionDay.vue'
 import TransactionFilterBar from '@/components/transactions/TransactionFilterBar.vue'
@@ -51,9 +58,11 @@ import {
   toListFilter,
   type ListFilterState,
 } from '@/transactions/filter'
-import { happenedOn } from '@/transactions/rowModel'
+import { DIALOG_PARAMS, dialogQuery, dialogTargetFromQuery } from '@/transactions/dialogUrl'
+import { happenedOn, type TransactionKind } from '@/transactions/rowModel'
 import { useToday } from '@/composables/useToday'
 import { useDayRates } from './useDayRates'
+import type { DialogTarget } from './useTransactionDialog'
 import { usePinnedHeader } from './usePinnedHeader'
 import { anchorOffset, firstRowBelow, firstRowEndingBelow, restoreAnchor } from './scrollAnchor'
 import { useTransactionList, type TransactionListParams } from './useTransactionList'
@@ -730,6 +739,72 @@ async function toggleLater(event: MouseEvent) {
   actionError.value = `Could not keep the future transactions ${open ? 'open' : 'folded'} on this device. ${error.message}`
 }
 
+// --- The transaction dialog, kept in the URL (design §4) ---
+//
+// `?new=<kind>` / `?edit=<id>` open it; the list's other parameters stay. An opener pushes an
+// entry, so the phone's Back closes the dialog; the dialog's own closing takes that entry back,
+// or, for a deep link (a reload, the home-screen shortcut: nothing of ours to go back to),
+// replaces the URL without the dialog's parameters, so it never leaves the app.
+
+const dialogTarget = computed(() => dialogTargetFromQuery(route.query))
+const dialog = useTemplateRef<InstanceType<typeof TransactionDialog>>('dialog')
+/** Whether this page pushed the history entry the dialog is open on. */
+let pushedDialogEntry = false
+
+watch(dialogTarget, (now) => {
+  if (now === null) pushedDialogEntry = false
+})
+
+/** Opens the dialog for `target` on a new history entry. */
+async function openDialog(target: DialogTarget) {
+  pushedDialogEntry = true
+  const failure = await router.push({
+    query: { ...queryWithout(DIALOG_PARAMS), ...dialogQuery(target) },
+  })
+  if (failure) pushedDialogEntry = false
+}
+defineExpose({ openDialog })
+
+/** The dialog is done (✕, Cancel, Save, Delete, Discard): no entry of its own is left behind. */
+function closeDialog() {
+  if (dialogTarget.value === null) return
+  if (pushedDialogEntry) {
+    pushedDialogEntry = false
+    router.back()
+  } else {
+    router.replace({ query: queryWithout(DIALOG_PARAMS) })
+  }
+}
+
+/** A kind switch in a new dialog rewrites `new=`, with no history entry. In a saved one the kind is only news. */
+function onDialogKind(kind: TransactionKind) {
+  const target = dialogTarget.value
+  if (target?.mode !== 'new' || target.kind === kind) return
+  router.replace({
+    query: { ...queryWithout(DIALOG_PARAMS), ...dialogQuery({ mode: 'new', kind }) },
+  })
+}
+
+/**
+ * Leaving the dialog's parameters (Back, another page) while something was typed asks first and
+ * stays; Discard closes the dialog, which navigates again. Moving to another kind of a new dialog
+ * (or filtering the list underneath) is not leaving.
+ */
+function mayLeaveDialog(from: LocationQuery, to: { path: string; query: LocationQuery }) {
+  const was = dialogTargetFromQuery(from)
+  if (was === null || dialog.value === null) return true
+  const next = to.path === route.path ? dialogTargetFromQuery(to.query) : null
+  const same =
+    next !== null &&
+    next.mode === was.mode &&
+    (was.mode === 'new' || (next.mode === 'edit' && next.id === was.id))
+  if (same || !dialog.value.hasChanges) return true
+  dialog.value.askDiscard()
+  return false
+}
+onBeforeRouteUpdate((to, from) => mayLeaveDialog(from.query, to))
+onBeforeRouteLeave((to, from) => mayLeaveDialog(from.query, to))
+
 const isDev = import.meta.env.DEV
 </script>
 
@@ -872,6 +947,13 @@ const isDev = import.meta.env.DEV
           </p>
         </template>
       </div>
+      <TransactionDialog
+        ref="dialog"
+        :target="dialogTarget"
+        :list-account-id="oneAccountId"
+        @close="closeDialog"
+        @kind="onDialogKind"
+      />
     </template>
   </Card>
 </template>

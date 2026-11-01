@@ -48,6 +48,15 @@ export default defineConfig({
         short_name: 'MoneyTracker',
         description: 'Personal money tracker',
         theme_color: '#ffffff',
+        shortcuts: [
+          {
+            name: 'New expense',
+            short_name: 'Expense',
+            // Relative, so it holds under the base `/moneytracker/`.
+            url: 'transactions?new=expense',
+            icons: [{ src: 'pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+          },
+        ],
         icons: [
           {
             src: 'pwa-192x192.png',
