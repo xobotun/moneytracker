@@ -161,10 +161,15 @@ export interface ResolvedDraft {
 // --- sides (SIDES, PRICE_SIDE and mainSide are draftAmounts.ts's) ----------------------------
 
 /** The sides that are the user's accounts, the kind's own account side first (decisions §2.8). */
-const ACCOUNT_SIDES: Record<TransactionKind, readonly Side[]> = {
+export const ACCOUNT_SIDES: Record<TransactionKind, readonly Side[]> = {
   expense: ['from'],
   income: ['to'],
   transfer: ['from', 'to'],
+}
+
+/** The day whose rate a new draft's second amount uses: the transaction's, never after today. */
+export function rateDayOf(day: string, today: string): string {
+  return day < today ? day : today
 }
 
 function swapped<T>(r: Record<Side, T>): Record<Side, T> {
@@ -596,7 +601,7 @@ export function resolveDraft(d: TransactionDraft, ctx: DraftContext): ResolvedDr
     derive && d.when === null
       ? ctx.openedAt
       : momentFromWall(when.value.day, when.value.time, d.zone)
-  const rateDay = when.value.day < ctx.today ? when.value.day : ctx.today
+  const rateDay = rateDayOf(when.value.day, ctx.today)
 
   // Amounts. One currency: one amount, never through a rate. Two: an untyped side at the
   // day's rate, in a new draft.

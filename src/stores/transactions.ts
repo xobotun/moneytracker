@@ -1,0 +1,80 @@
+import { ref } from 'vue'
+import { defineStore } from 'pinia'
+import { getTransactionsRepository } from '@/db/init'
+import type {
+  NewTagInput,
+  TransactionCreateInput,
+  TransactionUpdateInput,
+} from '@/db/repositories/TransactionsRepository'
+import type { Transaction } from '@/db/types'
+import type { UUID } from '@/db/uuid'
+import { useAccountsStore } from './accounts'
+import { useTagsStore } from './tags'
+
+/**
+ * Writing one transaction, for the transaction dialog. The rows themselves
+ * are read by the Transactions list (`useTransactionList`), page by page, so
+ * this store holds none: it tells the list that something changed by bumping
+ * `revision`.
+ *
+ * Write-through, like all financial data: each write goes to the repository
+ * first (new tags in the same database transaction, the balances rebuilt in
+ * it), then the accounts are re-read for their balances, the tags too when
+ * the write made new ones, and then `revision` goes up. A failed write
+ * rethrows and changes nothing.
+ */
+export const useTransactionsStore = defineStore('transactions', () => {
+  /** Bumped after every write that landed: the list re-reads what it shows. */
+  const revision = ref(0)
+
+  const accounts = useAccountsStore()
+  const tags = useTagsStore()
+
+  /** The live transaction `id`; null when there is none (deleted, or never there). */
+  function find(id: UUID): Promise<Transaction | null> {
+    return getTransactionsRepository().findById(id)
+  }
+
+  /**
+   * Re-reads what a landed write changed. The list is told even if a re-read
+   * fails: the row is written either way.
+   */
+  async function written(madeTags: boolean): Promise<void> {
+    try {
+      await Promise.all([accounts.load(), madeTags ? tags.load() : undefined])
+    } finally {
+      revision.value++
+    }
+  }
+
+  async function create(
+    input: TransactionCreateInput,
+    newTags: readonly NewTagInput[] = [],
+  ): Promise<Transaction> {
+    const transaction = await getTransactionsRepository().create(input, newTags)
+    await written(newTags.length > 0)
+    return transaction
+  }
+
+  async function update(
+    id: UUID,
+    patch: TransactionUpdateInput,
+    newTags: readonly NewTagInput[] = [],
+  ): Promise<void> {
+    await getTransactionsRepository().update(id, patch, newTags)
+    await written(newTags.length > 0)
+  }
+
+  /** Soft-deletes the transaction; `restore` brings it back (Undo). */
+  async function remove(id: UUID): Promise<void> {
+    await getTransactionsRepository().softDelete(id)
+    await written(false)
+  }
+
+  async function restore(id: UUID): Promise<void> {
+    await getTransactionsRepository().restore(id)
+    await written(false)
+  }
+
+  return { revision, find, create, update, remove, restore }
+})
