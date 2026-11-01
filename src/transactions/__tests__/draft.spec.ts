@@ -509,7 +509,8 @@ describe('the transaction draft', () => {
     expect(r.amount.from).toMatchObject({ value: amd(800), typed: true })
     expect(r.amount.to).toMatchObject({ value: eur(189), typed: true })
     expect(r.category.value).toBe(gifts.id)
-    expect(switchKind(income, 'expense')).toEqual(d)
+    // Back again: the same draft, but the last amount edit (on the old sides) is no longer undone.
+    expect(switchKind(income, 'expense')).toEqual({ ...d, lastEdit: null, undo: null })
 
     // The parts' sides swap with the totals.
     const split = switchKind(draftFromTransaction(splitRow()), 'income')

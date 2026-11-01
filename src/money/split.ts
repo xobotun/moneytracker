@@ -8,7 +8,7 @@
  * values and rounded half-to-even; only the market rate is a float.
  */
 import { moneyAmount, type MoneyAmount } from '@/db/MoneyAmount'
-import { usualDecimals } from '@/format/currency'
+import { finestDecimals, usualDecimals } from '@/format/currency'
 
 export type Side = 'from' | 'to'
 
@@ -41,7 +41,7 @@ export type SplitWarning =
   /** Every part is typed on this side and they do not add up to the total. */
   | { kind: 'sum-mismatch'; side: Side; difference: MoneyAmount }
 
-/** Parts are kept at the currency's usual decimals plus this many, so shares do not lose cents. */
+/** Parts are kept at the currency's finest decimals plus this many, so shares do not lose cents. */
 export const PART_EXTRA_SCALE = 4
 
 const SIDES: readonly Side[] = ['from', 'to']
@@ -57,8 +57,8 @@ function zeroAt(currency: string, scale: number): MoneyAmount {
 export function emptySplit(currencyFrom: string, currencyTo: string): SplitState {
   return {
     total: {
-      from: zeroAt(currencyFrom, usualDecimals(currencyFrom)),
-      to: zeroAt(currencyTo, usualDecimals(currencyTo)),
+      from: zeroAt(currencyFrom, finestDecimals(currencyFrom)),
+      to: zeroAt(currencyTo, finestDecimals(currencyTo)),
     },
     totalTyped: { from: false, to: false },
     parts: [],
@@ -122,7 +122,7 @@ export function displayAmount(amount: MoneyAmount): MoneyAmount {
 // --- exact arithmetic ---------------------------------------------------------------------
 
 function partScale(currency: string): number {
-  return usualDecimals(currency) + PART_EXTRA_SCALE
+  return finestDecimals(currency) + PART_EXTRA_SCALE
 }
 
 /** Array element that is known to exist (the arrays here are index-aligned with the parts). */
@@ -166,7 +166,7 @@ function rateFraction(rate: number | null): { num: bigint; den: bigint } | null 
     : { num: digits, den: 10n ** BigInt(-power) }
 }
 
-/** Fills the untyped total side: the typed side at the market rate, rounded to usual decimals. */
+/** Fills the untyped total side: the typed side at the market rate, at its finest decimals. */
 function deriveTotal(s: SplitState, marketRate: number | null): SplitAmounts {
   const total = { ...s.total }
   const typed = s.totalTyped
@@ -175,7 +175,7 @@ function deriveTotal(s: SplitState, marketRate: number | null): SplitAmounts {
     if (typed[side]) continue
     const src = other(side)
     const currency = total[side].currency
-    const scale = usualDecimals(currency)
+    const scale = finestDecimals(currency)
     const fraction = rateFraction(marketRate)
     if (!typed[src] || fraction === null) {
       total[side] = zeroAt(currency, scale)
@@ -252,7 +252,7 @@ export function recompute(
     } else if (anchoredIdx.length > 0) {
       // Rule 5: the sums win; the anchored parts share the difference in proportion to their ideals.
       share(values, anchoredIdx, remainder, (i) => (idealSum === 0n ? 1n : at(ideal, i)))
-      const half = 10n ** BigInt(scales[side] - usualDecimals(total[side].currency))
+      const half = 10n ** BigInt(scales[side] - finestDecimals(total[side].currency))
       s.parts.forEach((p, i) => {
         if (kinds[i] === 'anchored' && 2n * abs(at(values, i) - at(ideal, i)) >= half) {
           mismatched.add(p.key)

@@ -18,10 +18,12 @@ import type {
   TransactionCreateInput,
   TransactionUpdateInput,
 } from '@/db/repositories/TransactionsRepository'
+import { formatMoney } from '@/format/currency'
 import { formatShortDate } from '@/format/date'
 import { emptySplit, recompute, typeTotal, type Side } from '@/money/split'
 import { effectiveCurrency } from '@/tags/journeys'
 import { newTagLook } from '@/tags/look'
+import { recordEdit, splitView, typedOn, type SplitView } from './draftSplit'
 import { liveTag, transactionKind, type TransactionKind } from './rowModel'
 
 /** A value the user typed (null inside included: "none"); null when not typed, and the app's value shows. */
@@ -64,7 +66,11 @@ export interface TransactionDraft {
   overrideDay: string | null
   position: { lat: number; lon: number } | null
   newTags: NewTag[]
-  /** Set by the split (Task 5); `undo.undo` is always null. `hasChanges` and `toPatch` ignore both. */
+  /**
+   * The last amount edit (a total: key null; a part: its key) and the draft before it, for
+   * "Undo last edit" (draftSplit.ts). `undo.undo` is always null. `hasChanges` and `toPatch`
+   * ignore both.
+   */
   lastEdit: { key: string | null; side: Side } | null
   undo: TransactionDraft | null
 }
@@ -133,7 +139,12 @@ export interface ResolvedDraft {
   when: Shown<{ day: string; time: string }>
   /** What Save writes as transaction_at. */
   moment: LocalMoment
-  /** What keeps Save from writing, first that applies; side: which account or amount, null for a category. */
+  /** The split's parts, notes and gap fixes, while the category is split. */
+  split: SplitView | null
+  /**
+   * What keeps Save from writing, first that applies; side: which account or amount (parts: the
+   * side with the gap), null for a category.
+   */
   blocked: { field: DraftField; side: Side | null; reason: string } | null
 }
 
@@ -253,13 +264,16 @@ export function draftFromTransaction(t: Transaction): TransactionDraft {
  * - from a transfer, the other account goes, its side becomes the world's, and its amount is
  *   the price, in the currency it was typed in (a typed price currency); a lone amount on the
  *   account that stays moves there.
- * Amounts that both stay keep their sides, so nothing is relabelled.
+ * Amounts that both stay keep their sides, so nothing is relabelled. The last amount edit can no
+ * longer be undone: its amounts were on the old sides.
  */
 export function switchKind(d: TransactionDraft, kind: TransactionKind): TransactionDraft {
   if (kind === d.kind) return d
+  const noUndo = { lastEdit: null, undo: null }
   if (kind !== 'transfer' && d.kind !== 'transfer') {
     return {
       ...d,
+      ...noUndo,
       kind,
       account: swapped(d.account),
       amount: swapped(d.amount),
@@ -268,7 +282,7 @@ export function switchKind(d: TransactionDraft, kind: TransactionKind): Transact
   }
   if (kind === 'transfer') {
     const kept = ACCOUNT_SIDES[d.kind][0]!
-    return { ...d, kind, ...withLoneMoved(d, other(kept), kept) }
+    return { ...d, ...noUndo, kind, ...withLoneMoved(d, other(kept), kept) }
   }
   const kept = ACCOUNT_SIDES[kind][0]!
   const world = other(kept)
@@ -276,6 +290,7 @@ export function switchKind(d: TransactionDraft, kind: TransactionKind): Transact
   const price = moved.amount[world]
   return {
     ...d,
+    ...noUndo,
     kind,
     account: { ...d.account, [world]: null },
     ...moved,
@@ -308,26 +323,15 @@ export function resetAccount(d: TransactionDraft, side: Side): TransactionDraft 
 /**
  * Types a total; null clears it, and the derived value (if any) shows again. In a new draft,
  * typing the price (a transfer's From) drops an amount typed on the other side in the same
- * currency: one currency hid it, and it belonged to the price it was typed against. (The
- * other side is an account side, so its currency is its account's; an edit leaves the
- * other side as it is, §5.)
+ * currency (`typedOn`). An amount edit: "Undo last edit" can take it back.
  */
 export function typeAmount(
   d: TransactionDraft,
   side: Side,
   amount: MoneyAmount | null,
 ): TransactionDraft {
-  const next = { ...d.amount, [side]: amount }
-  const second = other(side)
-  if (
-    d.mode === 'new' &&
-    amount !== null &&
-    side === mainSide(d.kind) &&
-    next[second]?.currency === amount.currency
-  ) {
-    next[second] = null
-  }
-  return { ...d, amount: next }
+  const next = typedOn(d.amount, side, amount, mainSide(d.kind), d.mode)
+  return recordEdit(d, { ...d, amount: next }, null, side)
 }
 
 export function resetAmount(d: TransactionDraft, side: Side): TransactionDraft {
@@ -646,6 +650,25 @@ export function resolveDraft(d: TransactionDraft, ctx: DraftContext): ResolvedDr
     }
   }
 
+  // The split: each part's typed amounts as they stand, like the totals'; the rest derived.
+  const split = d.split
+    ? splitView({
+        parts: d.parts.map((p) => ({
+          key: p.key,
+          categoryId: p.categoryId,
+          typed: typedSides(p.amount, currency, priceSide, d.mode),
+        })),
+        totals: { from: amount.from.value, to: amount.to.value },
+        currency,
+        main,
+        twoCurrencies,
+        derive,
+        lastEditKey: d.lastEdit?.key ?? null,
+        nameOf: (id) =>
+          liveTag(id, ctx.tagsById)?.name ?? d.newTags.find((t) => t.id === id)?.name ?? id,
+      })
+    : null
+
   return {
     account,
     currency,
@@ -661,7 +684,8 @@ export function resolveDraft(d: TransactionDraft, ctx: DraftContext): ResolvedDr
     journey,
     when,
     moment,
-    blocked: blockedBy(d, account, amount, currency, category.value),
+    split,
+    blocked: blockedBy(d, account, amount, currency, category.value, split),
   }
 }
 
@@ -671,6 +695,7 @@ function blockedBy(
   amount: Record<Side, Shown<MoneyAmount | null>>,
   currency: Record<Side, string>,
   category: ShortId | null,
+  split: SplitView | null,
 ): ResolvedDraft['blocked'] {
   const transfer = d.kind === 'transfer'
   for (const side of ACCOUNT_SIDES[d.kind]) {
@@ -695,8 +720,16 @@ function blockedBy(
       reason: `Type the amount in ${currency[second]} to save`,
     }
   }
-  if (!d.split && category === null) {
+  if (split === null ? category === null : split.parts.length === 0) {
     return { field: 'category', side: null, reason: 'Pick a category to save' }
+  }
+  const gap = split?.notes.find((n) => n.kind === 'gap')
+  if (split && gap?.kind === 'gap') {
+    return {
+      field: 'parts',
+      side: gap.side,
+      reason: `Parts must add up to ${formatMoney(split.total[gap.side])}`,
+    }
   }
   return null
 }
@@ -755,7 +788,7 @@ function sameWall(
 // --- saving --------------------------------------------------------------------------------
 
 const NO_CATEGORIES =
-  'The transaction cannot be saved yet: no category, or a part without an amount'
+  'The transaction cannot be saved yet: no category, or parts that do not add up'
 
 /** The totals Save writes; throws while something blocks it. */
 function savedTotals(r: ResolvedDraft): Record<Side, MoneyAmount> {
@@ -770,26 +803,23 @@ function savedTotals(r: ResolvedDraft): Record<Side, MoneyAmount> {
 }
 
 /**
- * One category takes both totals; a split writes its parts as they are. Null while it cannot
- * be written: no category, or a part without an amount.
+ * One category takes both totals, and so does a split of one part; a split of more writes its
+ * parts as `r.split` shows them, derived ones at their full precision. Null while it cannot be
+ * written: no category, or parts that do not add up.
  */
-function categoriesOf(
-  d: TransactionDraft,
-  r: ResolvedDraft,
-  totals: Record<Side, MoneyAmount>,
-): CategoryPart[] | null {
-  if (!d.split) {
-    const category = r.category.value
-    if (category === null) return null
-    return [{ category_id: category, amount__from: totals.from, amount__to: totals.to }]
-  }
-  const parts: CategoryPart[] = []
-  for (const part of d.parts) {
-    const { from, to } = typedSides(part.amount, r.currency, r.priceSide, d.mode)
-    if (from === null || to === null) return null
-    parts.push({ category_id: part.categoryId, amount__from: from, amount__to: to })
-  }
-  return parts
+function categoriesOf(r: ResolvedDraft, totals: Record<Side, MoneyAmount>): CategoryPart[] | null {
+  const whole = (category: ShortId): CategoryPart[] => [
+    { category_id: category, amount__from: totals.from, amount__to: totals.to },
+  ]
+  if (r.split === null) return r.category.value === null ? null : whole(r.category.value)
+  const { parts, notes } = r.split
+  if (parts.length === 0 || notes.some((n) => n.kind === 'gap')) return null
+  if (parts.length === 1) return whole(parts[0]!.categoryId)
+  return parts.map((p) => ({
+    category_id: p.categoryId,
+    amount__from: p.amount.from.value,
+    amount__to: p.amount.to.value,
+  }))
 }
 
 function sameCategories(a: readonly CategoryPart[], b: readonly CategoryPart[]): boolean {
@@ -865,7 +895,7 @@ export function toCreate(
   r: ResolvedDraft,
 ): { input: TransactionCreateInput; newTags: NewTagInput[] } {
   const totals = savedTotals(r)
-  const categories = categoriesOf(d, r, totals)
+  const categories = categoriesOf(r, totals)
   if (categories === null) throw new Error(NO_CATEGORIES)
   const expense = d.kind === 'expense'
   return {
@@ -928,7 +958,7 @@ function editPatch(
   } else {
     if (!sameAmount(from, stored.amount__from)) patch.amount__from = from
     if (!sameAmount(to, stored.amount__to)) patch.amount__to = to
-    const categories = categoriesOf(d, r, { from, to })
+    const categories = categoriesOf(r, { from, to })
     if (categories === null) complete = false
     else if (!sameCategories(categories, stored.categories)) patch.categories = categories
   }

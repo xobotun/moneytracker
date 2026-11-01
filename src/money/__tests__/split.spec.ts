@@ -201,6 +201,17 @@ describe('split calculator', () => {
     expect(warnings).toEqual([])
   })
 
+  it('derives a BTC amount to the satoshi', () => {
+    // 250.00 € at 0.00001234 BTC/€ is 0.003085 BTC, which BTC's usual 2 decimals would round to 0.00.
+    let s = typeTotal(emptySplit('EUR', 'BTC'), 'from', eur(25000))
+    s = addPart(addPart(s, 'a'), 'b')
+    const { state } = recompute(s, 0.00001234)
+    expect(state.total.to).toEqual(moneyAmount(308500, 8, 'BTC'))
+    // Parts at the satoshi's 8 decimals plus the extra 4, adding up exactly.
+    expect(vs(part(state, 'a').amounts.to)).toEqual([1542500000, 12])
+    expect(partSums(state)[1]).toEqual([3085000000, 12])
+  })
+
   it('resetPart makes a typed value derived again', () => {
     let s = typeTotal(emptySplit('EUR', 'AMD'), 'to', amd(80000))
     s = addPart(addPart(s, 'groceries'), 'gifts')
