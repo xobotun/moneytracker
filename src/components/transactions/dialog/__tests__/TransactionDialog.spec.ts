@@ -1,0 +1,545 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { defineComponent, h, ref } from 'vue'
+import { mount, type VueWrapper } from '@vue/test-utils'
+import { createPinia, setActivePinia, type Pinia } from 'pinia'
+import PrimeVue from 'primevue/config'
+import Aura from '@primevue/themes/aura'
+import { button, input, pageText, settle, stubBrowser } from '@/components/tags/__tests__/dom'
+import type { Database } from '@/db/Database'
+import { localMoment } from '@/db/LocalMoment'
+import { moneyAmount, zeroMoney } from '@/db/MoneyAmount'
+import { AccountsRepository } from '@/db/repositories/AccountsRepository'
+import { AccountGroupingsRepository } from '@/db/repositories/AccountGroupingsRepository'
+import { AppliedRatesRepository } from '@/db/repositories/AppliedRatesRepository'
+import { SettingsRepository } from '@/db/repositories/SettingsRepository'
+import { TagDetailsRepository, noDetails } from '@/db/repositories/TagDetailsRepository'
+import { TagsRepository } from '@/db/repositories/TagsRepository'
+import { TransactionsRepository } from '@/db/repositories/TransactionsRepository'
+import type { ShortId } from '@/db/shortId'
+import type { TagDetailValues, TagKind } from '@/db/types'
+import type { UUID } from '@/db/uuid'
+import { primeIcon } from '@/icons/sets'
+import { useLayoutStore } from '@/stores/layout'
+import { newMigratedDb } from '@/sync/__tests__/helpers'
+import type { TransactionKind } from '@/transactions/rowModel'
+import type { DialogTarget } from '@/views/useTransactionDialog'
+import TransactionDialog from '../TransactionDialog.vue'
+
+// Real stores and repositories over an in-memory database; the rate service
+// never answers (one currency needs no rate). jsdom has no geolocation, so a
+// new expense's position is "unavailable" at once.
+let transactionsRepo: TransactionsRepository
+let accountsRepo: AccountsRepository
+let groupingsRepo: AccountGroupingsRepository
+let tagsRepo: TagsRepository
+let detailsRepo: TagDetailsRepository
+let settingsRepo: SettingsRepository
+let appliedRepo: AppliedRatesRepository
+const rateService = { ensure: vi.fn(() => new Promise<number>(() => {})) }
+vi.mock('@/db/init', () => ({
+  getTransactionsRepository: () => transactionsRepo,
+  getAccountsRepository: () => accountsRepo,
+  getAccountGroupingsRepository: () => groupingsRepo,
+  getTagsRepository: () => tagsRepo,
+  getTagDetailsRepository: () => detailsRepo,
+  getSettingsRepository: () => settingsRepo,
+  getAppliedRatesRepository: () => appliedRepo,
+  getRateService: () => rateService,
+}))
+
+const eur = (cents: number) => moneyAmount(cents, 2, 'EUR')
+
+describe('TransactionDialog on the PC', () => {
+  let db: Database
+  let pinia: Pinia
+  let wrapper: VueWrapper | null = null
+  const target = ref<DialogTarget | null>(null)
+  const dialog = ref<{ hasChanges: boolean; askDiscard(): void } | null>(null)
+  const events = { close: 0, saved: [] as UUID[], kind: [] as TransactionKind[] }
+  let revolut: ShortId
+  let cash: ShortId
+  let groceries: ShortId
+
+  const tag = async (kind: TagKind, name: string, details?: Partial<TagDetailValues>) =>
+    (await tagsRepo.create({ kind, name, details: details && { ...noDetails(), ...details } })).id
+  const account = async (name: string, currency: string) =>
+    (
+      await accountsRepo.create({
+        name,
+        balance: zeroMoney(currency),
+        tags: [],
+        colour: '#000000',
+        icon: primeIcon('wallet'),
+        grouping_id: null,
+      })
+    ).id
+  const rows = () => transactionsRepo.list()
+
+  beforeEach(async () => {
+    pinia = createPinia()
+    setActivePinia(pinia)
+    stubBrowser()
+    db = await newMigratedDb()
+    transactionsRepo = new TransactionsRepository(db)
+    accountsRepo = new AccountsRepository(db)
+    groupingsRepo = new AccountGroupingsRepository(db)
+    tagsRepo = new TagsRepository(db)
+    detailsRepo = new TagDetailsRepository(db)
+    settingsRepo = new SettingsRepository(db)
+    appliedRepo = new AppliedRatesRepository(db)
+
+    revolut = await account('Revolut', 'EUR')
+    cash = await account('Cash', 'EUR')
+    groceries = await tag('category', 'Groceries')
+    await tag('category', 'Drugstore')
+    await tag('merchant', 'Rewe', { default_category_id: groceries })
+    // The last account used on this device: a new expense fills it in.
+    useLayoutStore().lastAccounts = { from: revolut, to: null }
+
+    target.value = null
+    events.close = 0
+    events.saved = []
+    events.kind = []
+    const Host = defineComponent({
+      setup: () => () =>
+        h(TransactionDialog, {
+          ref: dialog,
+          target: target.value,
+          listAccountId: null,
+          onClose: () => events.close++,
+          onSaved: (id: UUID) => events.saved.push(id),
+          // As the page does (Task 10): the kind goes into the target.
+          onKind: (kind: TransactionKind) => {
+            events.kind.push(kind)
+            target.value = { mode: 'new', kind }
+          },
+        }),
+    })
+    wrapper = mount(Host, {
+      attachTo: document.body,
+      global: { plugins: [pinia, [PrimeVue, { theme: { preset: Aura } }]] },
+    })
+  })
+
+  afterEach(async () => {
+    wrapper?.unmount()
+    wrapper = null
+    document.body.innerHTML = ''
+    vi.unstubAllGlobals()
+    await db.close()
+  })
+
+  async function open(next: DialogTarget) {
+    target.value = next
+    await vi.waitFor(() => expect(input('transaction-amount')).not.toBeNull())
+    await settle()
+  }
+  const openNew = (kind: TransactionKind = 'expense') => open({ mode: 'new', kind })
+
+  /** Moves the focus as Tab would: the field left behind gets its blur. */
+  async function focus(id: string) {
+    input(id).focus()
+    await settle()
+  }
+  /** Types into the focused-or-not field, as keystrokes do: an input event, no blur. */
+  async function typeInto(id: string, text: string) {
+    const field = input(id)
+    field.value = text
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+    await settle()
+  }
+  /** Presses a key in the focused element. */
+  async function press(key: string, modifiers: { ctrlKey?: boolean; metaKey?: boolean } = {}) {
+    const at = document.activeElement ?? document.body
+    at.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key,
+        code: key,
+        bubbles: true,
+        cancelable: true,
+        ...modifiers,
+      }),
+    )
+    await settle()
+  }
+  /** Picks `option` in the picker `id` by typing `query` and Enter. */
+  async function pick(id: string, query: string) {
+    await focus(id)
+    await typeInto(id, query)
+    await press('Enter')
+  }
+  /** The amount typed and left, the category picked: everything a new expense needs. */
+  async function fillExpense(amount = '12,50') {
+    await focus('transaction-amount')
+    await typeInto('transaction-amount', amount)
+    await pick('transaction-category', 'gro')
+  }
+  const reasonLine = () => document.getElementById('transaction-save-reason')
+  const dialogEl = () => document.querySelector<HTMLElement>('[role=dialog]')!
+  const activeId = () => document.activeElement?.id
+
+  it('adds an expense with the keyboard alone', async () => {
+    await openNew()
+    expect(activeId()).toBe('transaction-amount')
+    await typeInto('transaction-amount', '12,50')
+    await pick('transaction-category', 'gro')
+    expect(input('transaction-category').value).toBe('Groceries')
+    expect(events.saved).toEqual([])
+
+    await press('Enter')
+
+    expect(events.saved).toHaveLength(1)
+    const [row] = await rows()
+    expect(row!.id).toBe(events.saved[0])
+    expect(row!.account_id__from).toBe(revolut)
+    expect(row!.amount__from).toEqual(eur(1250))
+    expect(row!.amount__to).toEqual(eur(1250))
+    expect(row!.categories.map((p) => p.category_id)).toEqual([groceries])
+    expect(events.close).toBe(1)
+  })
+
+  it('Enter in an open picker picks, not saves', async () => {
+    await openNew()
+    await fillExpense()
+    await focus('transaction-merchant')
+    await typeInto('transaction-merchant', 'rew')
+
+    await press('Enter')
+
+    expect(input('transaction-merchant').value).toBe('Rewe')
+    expect(events.saved).toEqual([])
+    expect(await rows()).toEqual([])
+    await press('Enter')
+    expect(events.saved).toHaveLength(1)
+  })
+
+  it('Ctrl+Enter saves from the Note', async () => {
+    await openNew()
+    await fillExpense()
+    await focus('transaction-note')
+    await typeInto('transaction-note', 'Lunch')
+
+    await press('Enter', { ctrlKey: true })
+
+    expect(events.saved).toHaveLength(1)
+    expect((await rows())[0]!.description__user).toBe('Lunch')
+  })
+
+  it('nothing says Save is blocked before it is pressed', async () => {
+    await openNew()
+    expect(button('Save').disabled).toBe(false)
+    expect(reasonLine()).toBeNull()
+    expect(dialogEl().querySelector('[aria-invalid=true]')).toBeNull()
+    expect(dialogEl().querySelector('.p-invalid')).toBeNull()
+  })
+
+  it('pressing Save with no category writes nothing and says so above Save and at the field', async () => {
+    await openNew()
+    await focus('transaction-amount')
+    await typeInto('transaction-amount', '12,50')
+
+    button('Save').click()
+    await settle()
+
+    expect(await rows()).toEqual([])
+    expect(events.saved).toEqual([])
+    expect(reasonLine()?.textContent?.trim()).toBe('Pick a category to save')
+    expect(activeId()).toBe('transaction-category')
+    expect(input('transaction-category').getAttribute('aria-invalid')).toBe('true')
+    expect(document.getElementById('transaction-category-error')?.textContent?.trim()).toBe(
+      'Pick a category to save',
+    )
+  })
+
+  it('Enter and Ctrl+Enter refuse like Save', async () => {
+    await openNew()
+    await focus('transaction-amount')
+    await typeInto('transaction-amount', '12,50')
+
+    await press('Enter')
+    expect(reasonLine()?.textContent?.trim()).toBe('Pick a category to save')
+    expect(activeId()).toBe('transaction-category')
+
+    await focus('transaction-note')
+    await press('Enter', { ctrlKey: true })
+    expect(activeId()).toBe('transaction-category')
+    expect(await rows()).toEqual([])
+    expect(events.saved).toEqual([])
+  })
+
+  it('Enter on an unparsed amount refuses and says why', async () => {
+    await openNew()
+    await fillExpense('12,50')
+    await focus('transaction-amount')
+    await typeInto('transaction-amount', '12a')
+
+    await press('Enter')
+
+    expect(document.getElementById('transaction-amount-error')?.textContent?.trim()).toBe(
+      'Not an amount',
+    )
+    expect(reasonLine()?.textContent?.trim()).toBe('Not an amount')
+    expect(activeId()).toBe('transaction-amount')
+    expect(input('transaction-amount').value).toBe('12a')
+    expect(await rows()).toEqual([])
+    expect(dialog.value!.hasChanges).toBe(true)
+  })
+
+  it('a currency that is not a code refuses Save, until the field is gone', async () => {
+    await openNew()
+    await fillExpense()
+    await focus('transaction-currency')
+    await typeInto('transaction-currency', '')
+    await focus('transaction-note')
+
+    button('Save').click()
+    await settle()
+
+    const reason = 'Enter a currency code, e.g. EUR or BTC.'
+    expect(reasonLine()?.textContent?.trim()).toBe(reason)
+    expect(document.getElementById('transaction-currency-error')?.textContent?.trim()).toBe(reason)
+    expect(activeId()).toBe('transaction-currency')
+    expect(await rows()).toEqual([])
+
+    // A transfer has no currency field: its reason goes with it.
+    button('Transfer').click()
+    await settle()
+    expect(reasonLine()?.textContent?.trim()).toBe('Pick the account to transfer to')
+    // Back to an expense, the field shows the currency again, and Save writes.
+    button('Expense').click()
+    await settle()
+    expect(input('transaction-currency').value).toBe('EUR')
+    button('Save').click()
+    await settle()
+    expect(events.saved).toHaveLength(1)
+  })
+
+  it('a missing To account gets the focus', async () => {
+    await openNew('transfer')
+    expect(pageText()).toContain('From')
+    await fillExpense()
+
+    button('Save').click()
+    await settle()
+
+    expect(activeId()).toBe('transaction-account-to')
+    expect(reasonLine()?.textContent?.trim()).toBe('Pick the account to transfer to')
+    expect(await rows()).toEqual([])
+  })
+
+  it('the reason line follows what is still missing and goes once nothing is', async () => {
+    await openNew()
+    button('Save').click()
+    await settle()
+    expect(reasonLine()?.textContent?.trim()).toBe('Type the amount to save')
+    expect(activeId()).toBe('transaction-amount')
+
+    await typeInto('transaction-amount', '12,50')
+    await focus('transaction-category')
+    expect(reasonLine()?.textContent?.trim()).toBe('Pick a category to save')
+
+    await typeInto('transaction-category', 'gro')
+    await press('Enter')
+    expect(reasonLine()).toBeNull()
+    expect(dialogEl().querySelector('[aria-invalid=true]')).toBeNull()
+  })
+
+  it('a refused write says why above Save', async () => {
+    await openNew()
+    await fillExpense()
+    await pick('transaction-merchant', 'Lolita')
+    expect(input('transaction-merchant').value).toBe('Lolita')
+    // Meanwhile another tab makes a merchant of that name.
+    await tag('merchant', 'Lolita')
+
+    button('Save').click()
+    await settle()
+
+    const alert = dialogEl().querySelector('[role=alert]')
+    expect(alert?.textContent).toMatch(/Could not save\. /)
+    expect(events.saved).toEqual([])
+    expect(events.close).toBe(0)
+    expect(input('transaction-amount')).not.toBeNull()
+    expect(await rows()).toEqual([])
+  })
+
+  it('Escape with typed input asks before closing', async () => {
+    await openNew()
+    await typeInto('transaction-amount', '12,50')
+
+    await press('Escape')
+
+    expect(events.close).toBe(0)
+    expect(pageText()).toContain('Discard changes?')
+    expect(document.activeElement?.textContent?.trim()).toBe('Keep editing')
+    // The question stands in for the footer.
+    expect(() => button('Save')).toThrow()
+
+    // Escape again keeps editing; a third asks again.
+    await press('Escape')
+    expect(pageText()).not.toContain('Discard changes?')
+    expect(events.close).toBe(0)
+    await press('Escape')
+    expect(pageText()).toContain('Discard changes?')
+
+    button('Discard').click()
+    await settle()
+    expect(events.close).toBe(1)
+  })
+
+  it('Keep editing keeps it', async () => {
+    await openNew()
+    await typeInto('transaction-amount', '12,50')
+    await press('Escape')
+
+    button('Keep editing').click()
+    await settle()
+
+    expect(events.close).toBe(0)
+    expect(pageText()).not.toContain('Discard changes?')
+    expect(input('transaction-amount').value).toBe('12,50')
+    expect(activeId()).toBe('transaction-amount')
+    expect(button('Save')).toBeTruthy()
+  })
+
+  it('Escape with only pre-filled values closes', async () => {
+    await openNew()
+    // The account is filled in (last used) and the time is now: nothing typed.
+    expect(dialogEl().textContent).toContain('Revolut')
+
+    await press('Escape')
+
+    expect(events.close).toBe(1)
+    expect(pageText()).not.toContain('Discard changes?')
+  })
+
+  it('Escape in an open picker closes the picker only', async () => {
+    await openNew()
+    await focus('transaction-category')
+    expect(input('transaction-category').getAttribute('aria-expanded')).toBe('true')
+
+    await press('Escape')
+
+    expect(input('transaction-category').getAttribute('aria-expanded')).toBe('false')
+    expect(events.close).toBe(0)
+    expect(pageText()).not.toContain('Discard changes?')
+    // With the list shut, Escape is the dialog's again.
+    await press('Escape')
+    expect(events.close).toBe(1)
+  })
+
+  it('a click on ✕ or Cancel asks too', async () => {
+    await openNew()
+    await focus('transaction-note')
+    await typeInto('transaction-note', 'Lunch')
+
+    button('Close').click()
+    await settle()
+    expect(pageText()).toContain('Discard changes?')
+    button('Keep editing').click()
+    await settle()
+
+    button('Cancel').click()
+    await settle()
+    expect(pageText()).toContain('Discard changes?')
+    expect(events.close).toBe(0)
+  })
+
+  it('hasChanges is false once saved or discarded', async () => {
+    await openNew()
+    await typeInto('transaction-amount', '12,50')
+    expect(dialog.value!.hasChanges).toBe(true)
+    dialog.value!.askDiscard()
+    await settle()
+    button('Discard').click()
+    await settle()
+    expect(events.close).toBe(1)
+    expect(dialog.value!.hasChanges).toBe(false)
+
+    target.value = null
+    await settle()
+    await openNew()
+    expect(dialog.value!.hasChanges).toBe(false)
+    await fillExpense()
+    expect(dialog.value!.hasChanges).toBe(true)
+    button('Save').click()
+    await settle()
+    expect(events.saved).toHaveLength(1)
+    expect(dialog.value!.hasChanges).toBe(false)
+  })
+
+  it('tab order follows the form', async () => {
+    const order = () =>
+      [...dialogEl().querySelectorAll<HTMLElement>('input, [role=combobox], textarea')]
+        .filter((el) => el.id !== '' && el.tabIndex >= 0)
+        .map((el) => el.id)
+        .filter((id, i, all) => all.indexOf(id) === i)
+    await openNew()
+    expect(order()).toEqual([
+      'transaction-amount',
+      'transaction-currency',
+      'transaction-account',
+      'transaction-merchant',
+      'transaction-category',
+      'transaction-tags',
+      'transaction-note',
+    ])
+
+    // A transfer: no currency (each amount is its account's), From then To.
+    button('Transfer').click()
+    await settle()
+    expect(events.kind).toEqual(['transfer'])
+    expect(order()).toEqual([
+      'transaction-amount',
+      'transaction-account-from',
+      'transaction-account-to',
+      'transaction-category',
+      'transaction-tags',
+      'transaction-note',
+    ])
+  })
+
+  it('Merchant on an income hides behind a Button', async () => {
+    await openNew('income')
+    expect(input('transaction-merchant')).toBeNull()
+    const merchant = button('Merchant')
+    // At the end of the form, after the note.
+    expect(
+      input('transaction-note').compareDocumentPosition(merchant) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+
+    merchant.click()
+    await settle()
+
+    expect(activeId()).toBe('transaction-merchant')
+    expect(() => button('Merchant')).toThrow()
+  })
+
+  it('a fee in one currency shows both amounts, so it reopens as saved', async () => {
+    const saved = await transactionsRepo.create({
+      account_id__from: revolut,
+      account_id__to: cash,
+      amount__from: eur(10000),
+      amount__to: eur(9950),
+      transaction_at: localMoment('2026-10-30T09:12:00.000+01:00', 'Europe/Berlin'),
+      date_override: null,
+      tags: [],
+      categories: [{ category_id: groceries, amount__from: eur(10000), amount__to: eur(9950) }],
+      location_lat: null,
+      location_lon: null,
+      location_id: null,
+    })
+    await open({ mode: 'edit', id: saved.id })
+    expect(input('transaction-amount').value).toBe('100.00')
+    expect(input('transaction-second-amount').value).toBe('99.50')
+    expect(dialog.value!.hasChanges).toBe(false)
+
+    button('Save').click()
+    await settle()
+
+    expect(events.saved).toEqual([saved.id])
+    const row = (await transactionsRepo.findById(saved.id))!
+    expect(row.updated_at_utc).toEqual(saved.updated_at_utc)
+  })
+})

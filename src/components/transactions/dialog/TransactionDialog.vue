@@ -1,0 +1,335 @@
+<script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, reactive, ref, toRef, watch } from 'vue'
+import Button from 'primevue/button'
+import Dialog from 'primevue/dialog'
+import Message from 'primevue/message'
+import SelectButton from 'primevue/selectbutton'
+import type { ShortId } from '@/db/shortId'
+import type { UUID } from '@/db/uuid'
+import { switchKind } from '@/transactions/draft'
+import type { TransactionKind } from '@/transactions/rowModel'
+import { useTransactionDialog, type DialogTarget } from '@/views/useTransactionDialog'
+import DialogFieldsPc from './DialogFieldsPc.vue'
+import FooterQuestion from './FooterQuestion.vue'
+import { INPUT_IDS, blockedInputId, type SaveBlock } from './inputIds'
+
+/**
+ * Adds or edits one transaction (docs/plans/2026-11-01-transaction-dialog-design.md; UX round 1).
+ * Open while `target` is set; the page closes it on `close`, which follows every way out: ✕,
+ * Cancel, Escape and a click outside (asking "Discard changes?" first when anything was typed),
+ * and a landed Save (`saved` first) or Delete (`deleted` first, Task 18). `kind`: the kind
+ * switch, for the page's URL; the draft has switched already, keeping what was typed.
+ *
+ * Save is never disabled (Rulings on UX round 1, UX13 vs §8). Save, Enter in a one-line field
+ * (unless a picker handled it) and Ctrl/⌘ + Enter take one path: typed text is committed, then a
+ * field whose text does not parse refuses (in tab order), then what the draft still misses; a
+ * refusal writes nothing, focuses that field and says why there and right above Save, live,
+ * from the first press on. Escape closes an open picker, else the dialog; while the footer asks,
+ * it keeps editing.
+ *
+ * Exposes `hasChanges` (false once closing: saved, deleted or discarded; true while a field
+ * holds text not committed or not parsing) and `askDiscard()`, for the page's route guard.
+ */
+const props = defineProps<{ target: DialogTarget | null; listAccountId: ShortId | null }>()
+const emit = defineEmits<{
+  close: []
+  saved: [id: UUID]
+  deleted: [id: UUID]
+  kind: [kind: TransactionKind]
+}>()
+
+const dialog = useTransactionDialog(toRef(props, 'target'), toRef(props, 'listAccountId'))
+const { draft, resolved, stored, loadError, saving, saveError } = dialog
+
+const visible = computed(
+  () => props.target !== null && (draft.value !== null || loadError.value !== null),
+)
+
+const KINDS: { label: string; value: TransactionKind }[] = [
+  { label: 'Expense', value: 'expense' },
+  { label: 'Income', value: 'income' },
+  { label: 'Transfer', value: 'transfer' },
+]
+const TITLE_ID = 'transaction-dialog-title'
+const title = computed(() => {
+  const d = draft.value
+  if (d === null) return 'Transaction'
+  return `${d.mode === 'new' ? 'New' : 'Edit'} ${d.kind}`
+})
+
+function pickKind(kind: TransactionKind): void {
+  if (draft.value === null || kind === draft.value.kind) return
+  dialog.change((d) => switchKind(d, kind))
+  emit('kind', kind)
+}
+
+// --- what the fields report -----------------------------------------------------------------
+
+const fields = ref<InstanceType<typeof DialogFieldsPc> | null>(null)
+/** Fields whose text does not parse, by input id: the reason. */
+const inputErrors = reactive(new Map<string, string>())
+/** Fields holding typed text not committed yet. */
+const pendingInputs = reactive(new Set<string>())
+
+function onInputError(inputId: string, reason: string | null): void {
+  if (reason === null) inputErrors.delete(inputId)
+  else inputErrors.set(inputId, reason)
+}
+function onInputPending(inputId: string, pending: boolean): void {
+  if (pending) pendingInputs.add(inputId)
+  else pendingInputs.delete(inputId)
+}
+
+// --- refusing Save ----------------------------------------------------------------------------
+
+/** Ids in the order their inputs come in the dialog (= tab order). */
+function inDialogOrder(ids: string[]): string[] {
+  return [...ids].sort((a, b) => {
+    const x = document.getElementById(a)
+    const y = document.getElementById(b)
+    if (x === null || y === null) return 0
+    return x.compareDocumentPosition(y) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1
+  })
+}
+
+/** What keeps Save from writing now: a field's text first, then what the draft misses. */
+const block = computed<SaveBlock | null>(() => {
+  const [inputId] = inDialogOrder([...inputErrors.keys()])
+  if (inputId !== undefined) return { inputId, reason: inputErrors.get(inputId)!, own: true }
+  const d = draft.value
+  const blocked = resolved.value?.blocked ?? null
+  if (d === null || blocked === null) return null
+  return { inputId: blockedInputId(d.kind, blocked), reason: blocked.reason, own: false }
+})
+/** Shown from the first press of Save on, and live: it names what is still missing. */
+const submitted = ref(false)
+const shownBlock = computed(() => (submitted.value ? block.value : null))
+
+// --- closing ----------------------------------------------------------------------------------
+
+/** Saved, deleted or discarded: nothing left to lose, so nothing asks again. */
+const closing = ref(false)
+const hasChanges = computed(
+  () =>
+    !closing.value && (dialog.hasChanges.value || inputErrors.size > 0 || pendingInputs.size > 0),
+)
+
+/** The question standing in for the footer. */
+const question = ref<'discard' | null>(null)
+/** Where the focus was when the question came, for Keep editing to go back to. */
+let focusBefore: HTMLElement | null = null
+
+function close(): void {
+  closing.value = true
+  question.value = null
+  emit('close')
+}
+
+/** ✕, Cancel, Escape, a click outside, the page's Back: asks first when anything was typed. */
+function requestClose(): void {
+  if (closing.value || question.value !== null) return
+  if (!hasChanges.value) {
+    close()
+    return
+  }
+  focusBefore = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  question.value = 'discard'
+}
+
+function keepEditing(): void {
+  question.value = null
+  const back = focusBefore
+  focusBefore = null
+  void nextTick(() => back?.focus())
+}
+
+// --- saving -----------------------------------------------------------------------------------
+
+async function submit(): Promise<void> {
+  if (closing.value || question.value !== null || draft.value === null || saving.value) return
+  fields.value?.commit()
+  submitted.value = true
+  const refusal = block.value
+  if (refusal !== null) {
+    if (refusal.inputId !== null) document.getElementById(refusal.inputId)?.focus()
+    return
+  }
+  let id: UUID
+  try {
+    id = await dialog.save()
+  } catch {
+    return // the reason is in saveError, shown above Save
+  }
+  closing.value = true
+  emit('saved', id)
+  emit('close')
+}
+
+// --- keys -------------------------------------------------------------------------------------
+
+const NOT_ONE_LINE = new Set([
+  'button',
+  'checkbox',
+  'color',
+  'file',
+  'radio',
+  'range',
+  'reset',
+  'submit',
+])
+const isOneLineField = (target: EventTarget | null): boolean =>
+  target instanceof HTMLInputElement && !NOT_ONE_LINE.has(target.type)
+/** A picker whose list is open: Escape and Enter are its own. */
+const isOpenPicker = (target: EventTarget | null): boolean =>
+  target instanceof Element && target.getAttribute('aria-expanded') === 'true'
+
+// Before the pickers see it: they prevent Escape whether their list is open or not, and the
+// account picker stops it.
+function onEscape(event: KeyboardEvent): void {
+  if (event.key !== 'Escape' || event.isComposing || isOpenPicker(event.target)) return
+  event.preventDefault()
+  if (question.value !== null) keepEditing()
+  else requestClose()
+}
+
+// After the fields saw it: a picker that picked prevented it.
+function onEnter(event: KeyboardEvent): void {
+  if (event.key !== 'Enter' || event.isComposing) return
+  if (event.ctrlKey || event.metaKey) {
+    event.preventDefault()
+    void submit()
+    return
+  }
+  if (event.defaultPrevented || !isOneLineField(event.target)) return
+  event.preventDefault()
+  void submit()
+}
+
+function listen(on: boolean): void {
+  if (on) {
+    document.addEventListener('keydown', onEscape, true)
+    document.addEventListener('keydown', onEnter)
+  } else {
+    document.removeEventListener('keydown', onEscape, true)
+    document.removeEventListener('keydown', onEnter)
+  }
+}
+watch(visible, listen, { immediate: true })
+onBeforeUnmount(() => listen(false))
+
+// --- each opening -----------------------------------------------------------------------------
+
+watch(draft, (next, previous) => {
+  if (next === null || previous !== null) return
+  submitted.value = false
+  closing.value = false
+  question.value = null
+  inputErrors.clear()
+  pendingInputs.clear()
+})
+
+// The amount has the focus on open (the fields come once the draft is there).
+watch(
+  fields,
+  (shown) => {
+    if (shown !== null) document.getElementById(INPUT_IDS.amount)?.focus()
+  },
+  { flush: 'post' },
+)
+
+defineExpose({ hasChanges, askDiscard: requestClose })
+</script>
+
+<template>
+  <Dialog
+    :visible="visible"
+    modal
+    dismissable-mask
+    :closable="false"
+    :close-on-escape="false"
+    :draggable="false"
+    class="w-[40rem] max-w-[calc(100vw-2rem)]"
+    :pt="{ root: { 'aria-labelledby': TITLE_ID } }"
+    @update:visible="(open: boolean) => open || requestClose()"
+  >
+    <template #header>
+      <div class="flex w-full min-w-0 items-center gap-3">
+        <h2 :id="TITLE_ID" :class="draft?.mode === 'new' ? 'sr-only' : 'text-lg font-medium'">
+          {{ title }}
+        </h2>
+        <SelectButton
+          v-if="draft"
+          :model-value="draft.kind"
+          :options="KINDS"
+          option-label="label"
+          option-value="value"
+          :allow-empty="false"
+          aria-label="Kind"
+          @update:model-value="pickKind"
+        />
+        <Button
+          type="button"
+          class="ml-auto"
+          icon="pi pi-times"
+          label="Close"
+          text
+          severity="secondary"
+          aria-label="Close"
+          :pt="{ label: { class: 'hidden md:inline' } }"
+          @click="requestClose"
+        />
+      </div>
+    </template>
+
+    <Message v-if="loadError" severity="error" :closable="false">{{ loadError }}</Message>
+    <form v-else-if="draft && resolved" novalidate @submit.prevent="submit">
+      <DialogFieldsPc
+        ref="fields"
+        :draft="draft"
+        :resolved="resolved"
+        :stored="stored"
+        :block="shownBlock"
+        @change="dialog.change"
+        @input-error="onInputError"
+        @input-pending="onInputPending"
+      />
+    </form>
+
+    <template #footer>
+      <div class="flex w-full flex-col">
+        <div aria-live="polite">
+          <p
+            v-if="shownBlock"
+            id="transaction-save-reason"
+            class="mb-2 text-right text-sm text-red-600 dark:text-red-400"
+          >
+            {{ shownBlock.reason }}
+          </p>
+        </div>
+        <Message v-if="saveError" class="mb-2" severity="error" :closable="false">{{
+          saveError
+        }}</Message>
+        <div v-if="loadError" class="flex justify-end">
+          <Button type="button" label="Close" severity="secondary" @click="close" />
+        </div>
+        <FooterQuestion
+          v-else-if="question === 'discard'"
+          question="Discard changes?"
+          keep-label="Keep editing"
+          confirm-label="Discard"
+          @keep="keepEditing"
+          @confirm="close"
+        />
+        <div v-else class="flex items-center gap-2">
+          <span class="hidden text-sm text-gray-500 md:inline dark:text-gray-400"
+            >Enter saves · Esc closes</span
+          >
+          <div class="ml-auto flex gap-2">
+            <Button type="button" label="Cancel" severity="secondary" text @click="requestClose" />
+            <Button type="button" label="Save" :loading="saving" @click="submit" />
+          </div>
+        </div>
+      </div>
+    </template>
+  </Dialog>
+</template>

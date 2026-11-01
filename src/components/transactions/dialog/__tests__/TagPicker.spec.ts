@@ -92,9 +92,12 @@ describe('TagPicker', () => {
     [...document.querySelectorAll<HTMLElement>('.p-autocomplete-overlay [role=option]')].map((o) =>
       (o.textContent ?? '').replace(/\s+/g, ' ').trim(),
     )
-  async function press(key: string) {
-    input().dispatchEvent(new KeyboardEvent('keydown', { key, code: key, bubbles: true, cancelable: true }))
+  /** Presses `key` in the input; whether the picker handled it (prevented its default). */
+  async function press(key: string): Promise<boolean> {
+    const event = new KeyboardEvent('keydown', { key, code: key, bubbles: true, cancelable: true })
+    input().dispatchEvent(event)
     await settle()
+    return event.defaultPrevented
   }
 
   it('picking Create emits create with the name', async () => {
@@ -128,6 +131,32 @@ describe('TagPicker', () => {
     expect(document.querySelector('button[aria-label="Show categories"]')).not.toBeNull()
     await typeText('gro')
     expect(options()).toEqual(['Food › Groceries', 'Create “gro” New category, saved with this transaction'])
+  })
+
+  it('Tab through a picker that only lists its options leaves it as it was', async () => {
+    await mountPicker(null)
+    input().focus()
+    input().dispatchEvent(new Event('focus'))
+    await settle()
+    expect(options()).toEqual(['Lolita Bar', 'Rewe'])
+    await press('Tab')
+    expect(value.value).toBeNull()
+    expect(events.create).toEqual([])
+
+    // Typed, the first match is highlighted, and Enter picks it.
+    await typeText('rew')
+    await press('Enter')
+    expect(value.value).toBe('rewe')
+  })
+
+  it('Tab through the plain tags adds none', async () => {
+    await mountPicker([], { kind: 'tag', multiple: true })
+    input().focus()
+    input().dispatchEvent(new Event('focus'))
+    await settle()
+    expect(options()).toEqual(['trip', 'tripod'])
+    await press('Tab')
+    expect(value.value).toEqual([])
   })
 
   it('says place for a location', async () => {
@@ -175,12 +204,11 @@ describe('TagPicker', () => {
   it('Enter picks the highlighted option without submitting', async () => {
     await mountPicker(null)
     await typeText('rew')
-    await press('Enter')
+    expect(await press('Enter')).toBe(true)
     expect(value.value).toBe('rewe')
     expect(events.submitted).toBe(0)
-    // With nothing to pick, Enter still does not submit.
-    await press('Enter')
-    expect(events.submitted).toBe(0)
+    // With the list shut there is nothing to pick: Enter is the form's (the dialog saves).
+    expect(await press('Enter')).toBe(false)
   })
 
   it('reports the list opening and closing', async () => {

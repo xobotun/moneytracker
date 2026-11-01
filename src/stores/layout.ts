@@ -97,7 +97,7 @@ function applyDarkClass(isDark: boolean): void {
 
 // Phone is below this width. Must equal Tailwind's `md` breakpoint (48rem): every class that tells
 // phone from PC uses `md:`, so the nav and the pages switch at the same width.
-const MOBILE_BREAKPOINT = 768
+export const MOBILE_BREAKPOINT = 768
 
 export const useLayoutStore = defineStore('layout', () => {
   const navPosition = ref<NavPosition>('auto')

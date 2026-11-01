@@ -23,10 +23,13 @@ import {
  * the tags it offers "Create “name”", which only asks the dialog to make the
  * tag on Save (`create`; nothing is written here); an archived namesake is
  * offered, marked, instead. `pending` are the tags made so far in this
- * dialog. Enter picks the highlighted option (the first one on opening) and
- * never submits the form. A `source` marks the value as derived: faint, with
- * the source as its title; `resettable` adds a Button that brings the derived
- * value back (`reset`). Other attributes go to the wrapper.
+ * dialog. Enter in the open list picks the highlighted option (the first match
+ * once something is typed; none while the list only browses, so Tab through an
+ * empty picker leaves it empty) and is prevented, so it never also submits the
+ * form; with the list shut it is left to the form. A `source` marks the value
+ * as derived: faint, with the source as its title; `resettable` adds a Button
+ * that brings the derived value back (`reset`). Other attributes go to the
+ * wrapper.
  */
 const props = defineProps<{
   kind: TagKind
@@ -104,7 +107,15 @@ function browse(event: Event): void {
 
 const textInput = () => field.value?.$el.querySelector('input') ?? null
 
+/**
+ * The list shows every option because nothing is typed: it only browses, so no option is
+ * highlighted and Tab or Enter picks none (an arrow key highlights one). Typed, the first match
+ * is highlighted, for Enter. Without this, tabbing through an empty picker would fill it in.
+ */
+const browsing = ref(false)
+
 function complete(event: AutoCompleteCompleteEvent): void {
+  browsing.value = event.query.trim() === ''
   const exclude = new Set<ShortId>(props.multiple ? heldIds.value : [])
   found.value = pickerOptions(
     tagsStore.tags,
@@ -136,9 +147,20 @@ function onUpdate(next: unknown): void {
   else if (pick) emit('update:modelValue', pick.option.id)
 }
 
-// Enter only ever picks: with the list shut it would submit the form.
+/**
+ * Whether the list is open. Still true while the key that closes it is handled: the
+ * AutoComplete hides its list a tick later.
+ */
+const open = ref(false)
+function setOpen(next: boolean): void {
+  open.value = next
+  emit('open-change', next)
+}
+
+// Enter in the open list picks, and is handled here (prevented): it must not also save the
+// form. With the list shut there is nothing to pick, and Enter is the form's.
 function onKeydown(event: KeyboardEvent): void {
-  if (event.key === 'Enter' && !event.isComposing && event.target === textInput()) {
+  if (event.key === 'Enter' && !event.isComposing && event.target === textInput() && open.value) {
     event.preventDefault()
   }
 }
@@ -185,15 +207,15 @@ defineExpose({ focus })
       dropdown
       dropdown-mode="blank"
       :show-empty-message="false"
-      auto-option-focus
+      :auto-option-focus="!browsing"
       :pt="passThrough"
       @update:model-value="onUpdate"
       @complete="complete"
       @keydown="onKeydown"
       @focus="browse"
       @blur="typed = null"
-      @before-show="emit('open-change', true)"
-      @before-hide="emit('open-change', false)"
+      @before-show="setOpen(true)"
+      @before-hide="setOpen(false)"
     >
       <template #option="{ option }">
         <span v-if="option.type === 'create'" class="flex min-w-0 flex-col">

@@ -1,0 +1,150 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import Button from 'primevue/button'
+import InputText from 'primevue/inputtext'
+import { DERIVED_CLASS } from '@/components/derived'
+import type { MoneyAmount } from '@/db/MoneyAmount'
+import { useLayoutStore } from '@/stores/layout'
+import { sameAmount } from '@/transactions/draftAmounts'
+import { amountInputText, parseAmountInput } from '@/transactions/entryInput'
+
+/**
+ * An amount, typed with "." or "," as the decimal point (§6.2). The text is committed on blur and
+ * on Enter, not on every keystroke, so "Undo last edit" takes back a whole amount; `commit()`
+ * does it at once (Save). The model is null while the text is empty or does not parse. Text that
+ * does not parse stays as typed, says why under the field and reports it (`error`); a model value
+ * that arrives meanwhile (a rate filling a derived amount) does not rewrite it, nor one that
+ * arrives while the text is being typed (`pending`: typed, not committed yet). A `source` marks
+ * the value as derived: faint, with the source as its title; `resettable` adds a Button that
+ * brings the derived value back (`reset`). The keyboard follows the per-device setting.
+ */
+const model = defineModel<MoneyAmount | null>({ required: true })
+const props = defineProps<{
+  currency: string
+  /** A faint − or + before the amount, from the kind (UX3); none for a transfer. */
+  sign: '−' | '+' | ''
+  /** What the value is derived from; set while it is derived. */
+  source?: string | null
+  resettable?: boolean
+  /** The largest text on screen (the phone's amount). */
+  big?: boolean
+  inputId: string
+  invalid?: boolean
+  /** Names the input when no label points at it. */
+  ariaLabel?: string
+}>()
+const emit = defineEmits<{
+  error: [reason: string | null]
+  pending: [pending: boolean]
+  reset: []
+}>()
+
+const layout = useLayoutStore()
+const inputmode = computed(() => (layout.amountKeyboard === 'full' ? 'text' : 'decimal'))
+
+const textOf = (amount: MoneyAmount | null) => (amount === null ? '' : amountInputText(amount))
+const text = ref(textOf(model.value))
+/** The text as last committed or shown: typing past it is pending. */
+const settled = ref(text.value)
+const pending = computed(() => text.value !== settled.value)
+const error = ref<string | null>(null)
+
+watch(pending, (now) => emit('pending', now))
+
+function setError(next: string | null): void {
+  if (next === error.value) return
+  error.value = next
+  emit('error', next)
+}
+
+/** Whether the text already says `amount` ("12,5" for 12.5 stays as typed). */
+function textSays(amount: MoneyAmount | null): boolean {
+  const parsed = parseAmountInput(text.value, props.currency)
+  if ('empty' in parsed) return amount === null
+  if ('error' in parsed || amount === null) return false
+  return parsed.amount.value === amount.value && parsed.amount.scale === amount.scale
+}
+
+watch(model, (next) => {
+  if (pending.value || error.value !== null || textSays(next)) return
+  text.value = settled.value = textOf(next)
+})
+
+function commit(): void {
+  if (!pending.value) return
+  settled.value = text.value
+  const parsed = parseAmountInput(text.value, props.currency)
+  setError('error' in parsed ? parsed.error : null)
+  const next = 'amount' in parsed ? parsed.amount : null
+  // Typed over a derived value, the same amount becomes typed too.
+  if (props.source || !sameAmount(next, model.value)) model.value = next
+}
+
+function onEnter(event: KeyboardEvent): void {
+  if (!event.isComposing) commit()
+}
+
+function reset(): void {
+  setError(null)
+  text.value = settled.value = textOf(model.value)
+  emit('reset')
+}
+
+onBeforeUnmount(() => {
+  if (error.value !== null) emit('error', null)
+  if (pending.value) emit('pending', false)
+})
+
+defineExpose({ commit })
+</script>
+
+<template>
+  <div class="flex min-w-0 flex-col gap-1">
+    <div class="flex items-center gap-1" :title="source ?? undefined">
+      <div class="relative min-w-0 flex-1">
+        <span
+          v-if="sign"
+          aria-hidden="true"
+          :class="[
+            'pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-gray-400 dark:text-gray-500',
+            big ? 'text-4xl' : 'text-xl',
+          ]"
+          >{{ sign }}</span
+        >
+        <InputText
+          :id="inputId"
+          v-model="text"
+          :inputmode="inputmode"
+          autocomplete="off"
+          fluid
+          :invalid="invalid || error !== null"
+          :aria-label="ariaLabel"
+          :aria-describedby="error ? `${inputId}-error` : undefined"
+          :class="[
+            'tabular-nums',
+            big ? 'text-4xl! font-medium' : 'text-xl!',
+            sign && (big ? 'pl-10!' : 'pl-8!'),
+            source && DERIVED_CLASS,
+          ]"
+          @blur="commit"
+          @keydown.enter="onEnter"
+        />
+      </div>
+      <Button
+        v-if="resettable"
+        type="button"
+        icon="pi pi-undo"
+        label="Reset"
+        text
+        size="small"
+        severity="secondary"
+        aria-label="Reset the amount"
+        :pt="{ label: { class: 'hidden md:inline' } }"
+        @click="reset"
+      />
+    </div>
+    <small v-if="error" :id="`${inputId}-error`" class="text-red-600 dark:text-red-400">{{
+      error
+    }}</small>
+  </div>
+</template>
