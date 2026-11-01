@@ -181,5 +181,35 @@ describe('transactions under sync', () => {
       }
       await expectSound([a, b])
     })
+
+    it('brings back on the other device a delete undone after it synced', async () => {
+      await seedTransfer()
+      at(minute(1))
+      await a.transactions.softDelete(t)
+      at(minute(2))
+      await a.sync()
+      at(minute(3))
+      await b.sync()
+      expect(await b.transactions.findById(t)).toBeNull()
+
+      at(minute(4))
+      await a.transactions.restore(t)
+      at(minute(5))
+      await a.sync()
+      at(minute(6))
+      await b.sync()
+
+      await settle([a, b], 7)
+      for (const d of [a, b]) {
+        expect(await d.transactions.findById(t)).not.toBeNull()
+        expect(await balances(d)).toEqual({
+          [w1]: [-10000, 2],
+          [w2]: [10000, 2],
+          [w3]: [0, 2],
+          [w4]: [0, 2],
+        })
+      }
+      await expectSound([a, b])
+    })
   })
 })
