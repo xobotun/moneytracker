@@ -19,6 +19,9 @@ export const INPUT_IDS = {
   secondAmount: 'transaction-second-amount',
   merchant: 'transaction-merchant',
   category: 'transaction-category',
+  /** The place and the journey (the phone opens them from their chips). */
+  place: 'transaction-place',
+  journey: 'transaction-journey',
   tags: 'transaction-tags',
   note: 'transaction-note',
 } as const
@@ -36,6 +39,8 @@ export const INPUT_ORDER: readonly string[] = [
   INPUT_IDS.secondAmount,
   INPUT_IDS.merchant,
   INPUT_IDS.category,
+  INPUT_IDS.place,
+  INPUT_IDS.journey,
   INPUT_IDS.tags,
   INPUT_IDS.note,
 ]
@@ -69,6 +74,17 @@ export function blockedInputId(
     case 'parts':
       return null
   }
+}
+
+/**
+ * What the dialog asks of its fields, the PC's and the phone's alike: `commit` commits the text
+ * typed and not committed yet (Save reads the draft right after); `reveal` shows the input a
+ * refused Save is about to focus (the phone opens the chip's field that holds it; on the PC every
+ * field is open).
+ */
+export interface DialogFields {
+  commit(): void
+  reveal?(inputId: string): Promise<void>
 }
 
 /**

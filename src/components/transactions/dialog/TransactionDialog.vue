@@ -4,14 +4,23 @@ import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
 import Message from 'primevue/message'
 import SelectButton from 'primevue/selectbutton'
+import { useIsPhone } from '@/composables/useIsPhone'
+import { useVisualViewport } from '@/composables/useVisualViewport'
 import type { ShortId } from '@/db/shortId'
 import type { UUID } from '@/db/uuid'
 import { switchKind } from '@/transactions/draft'
 import type { TransactionKind } from '@/transactions/rowModel'
 import { useTransactionDialog, type DialogTarget } from '@/views/useTransactionDialog'
 import DialogFieldsPc from './DialogFieldsPc.vue'
+import DialogFieldsPhone from './DialogFieldsPhone.vue'
 import FooterQuestion from './FooterQuestion.vue'
-import { INPUT_IDS, blockedInputId, firstInOrder, type SaveBlock } from './inputIds'
+import {
+  INPUT_IDS,
+  blockedInputId,
+  firstInOrder,
+  type DialogFields,
+  type SaveBlock,
+} from './inputIds'
 
 /**
  * Adds or edits one transaction (docs/plans/2026-11-01-transaction-dialog-design.md; UX round 1).
@@ -29,6 +38,11 @@ import { INPUT_IDS, blockedInputId, firstInOrder, type SaveBlock } from './input
  *
  * Exposes `hasChanges` (false once closing: saved, deleted or discarded; true while a field
  * holds text not committed or not parsing) and `askDiscard()`, for the page's route guard.
+ *
+ * On the phone (below `md`, 2a, UX1–6) it fills the screen the user sees: its height and top
+ * follow the visual viewport, so the footer, Save alone and full width, sits on the keyboard; ✕
+ * is at the top left and the kind switch stands in for the title; the fields are the phone's
+ * (`DialogFieldsPhone`), with the same input ids.
  */
 const props = defineProps<{ target: DialogTarget | null; listAccountId: ShortId | null }>()
 const emit = defineEmits<{
@@ -45,12 +59,38 @@ const visible = computed(
   () => props.target !== null && (draft.value !== null || loadError.value !== null),
 )
 
+/** Phone and PC differ in their DOM (the fields, the header's order, the footer), not only in CSS. */
+const phone = useIsPhone()
+// The phone's height and top: CSS variables, as the phone classes' `!important` would beat an
+// inline height. Without a visual viewport the height falls back to 100dvh.
+const viewport = useVisualViewport()
+const viewportVars = computed(() => ({
+  '--vv-height': viewport.height.value === null ? undefined : `${viewport.height.value}px`,
+  '--vv-top': `${viewport.offsetTop.value}px`,
+}))
+/** Full screen below `md` (as `IconDialog`), as tall as the part of the page the user sees. */
+const PHONE_CLASSES = [
+  'max-md:absolute! max-md:top-[var(--vv-top,0px)]! max-md:left-0! max-md:m-0!',
+  'max-md:h-[var(--vv-height,100dvh)]! max-md:max-h-[var(--vv-height,100dvh)]!',
+  'max-md:w-screen! max-md:max-w-none! max-md:rounded-none! max-md:border-0!',
+]
+
 const KINDS: { label: string; value: TransactionKind }[] = [
   { label: 'Expense', value: 'expense' },
   { label: 'Income', value: 'income' },
   { label: 'Transfer', value: 'transfer' },
 ]
 const TITLE_ID = 'transaction-dialog-title'
+/** ✕: at the top right on the PC, the top left on the phone (UX1). */
+const CLOSE_BUTTON = {
+  type: 'button',
+  icon: 'pi pi-times',
+  label: 'Close',
+  text: true,
+  severity: 'secondary',
+  'aria-label': 'Close',
+  pt: { label: { class: 'hidden md:inline' } },
+} as const
 const title = computed(() => {
   const d = draft.value
   if (d === null) return 'Transaction'
@@ -67,7 +107,7 @@ function pickKind(kind: TransactionKind): void {
 
 // --- what the fields report -----------------------------------------------------------------
 
-const fields = ref<InstanceType<typeof DialogFieldsPc> | null>(null)
+const fields = ref<DialogFields | null>(null)
 /** Fields whose text does not parse, by input id: the reason. */
 const inputErrors = reactive(new Map<string, string>())
 /** Fields holding typed text not committed yet. */
@@ -151,7 +191,10 @@ async function submit(): Promise<void> {
   const refusal = block.value
   if (refusal !== null) {
     saveError.value = null
-    if (refusal.inputId !== null) document.getElementById(refusal.inputId)?.focus()
+    if (refusal.inputId !== null) {
+      await fields.value?.reveal?.(refusal.inputId)
+      document.getElementById(refusal.inputId)?.focus()
+    }
     return
   }
   let id: UUID
@@ -248,42 +291,49 @@ defineExpose({ hasChanges, askDiscard: requestClose })
     :closable="false"
     :close-on-escape="false"
     :draggable="false"
-    class="w-[40rem] max-w-[calc(100vw-2rem)]"
+    :class="['w-[40rem] max-w-[calc(100vw-2rem)]', PHONE_CLASSES]"
+    :style="viewportVars"
     :pt="{ root: { 'aria-labelledby': TITLE_ID } }"
     @update:visible="(open: boolean) => open || requestClose()"
   >
     <template #header>
-      <div class="flex w-full min-w-0 items-center gap-3">
+      <!-- The phone: ✕ at the top left, then the kind switch across the rest (UX1–2). -->
+      <div :class="['flex w-full min-w-0 items-center gap-3', phone && 'flex-wrap']">
+        <Button v-if="phone" v-bind="CLOSE_BUTTON" @click="requestClose" />
         <h2 :id="TITLE_ID" :class="draft?.mode === 'new' ? 'sr-only' : 'text-lg font-medium'">
           {{ title }}
         </h2>
         <SelectButton
           v-if="draft"
+          :class="{ 'flex-1': phone }"
           :model-value="draft.kind"
           :options="KINDS"
           option-label="label"
           option-value="value"
           :allow-empty="false"
           aria-label="Kind"
+          :pt="phone ? { pcToggleButton: { root: { class: 'flex-1' } } } : undefined"
           @update:model-value="pickKind"
         />
-        <Button
-          type="button"
-          class="ml-auto"
-          icon="pi pi-times"
-          label="Close"
-          text
-          severity="secondary"
-          aria-label="Close"
-          :pt="{ label: { class: 'hidden md:inline' } }"
-          @click="requestClose"
-        />
+        <Button v-if="!phone" v-bind="CLOSE_BUTTON" class="ml-auto" @click="requestClose" />
       </div>
     </template>
 
     <Message v-if="loadError" severity="error" :closable="false">{{ loadError }}</Message>
     <form v-else-if="draft && resolved" novalidate @submit.prevent="submit">
+      <DialogFieldsPhone
+        v-if="phone"
+        ref="fields"
+        :draft="draft"
+        :resolved="resolved"
+        :stored="stored"
+        :block="shownBlock"
+        @change="dialog.change"
+        @input-error="onInputError"
+        @input-pending="onInputPending"
+      />
       <DialogFieldsPc
+        v-else
         ref="fields"
         :draft="draft"
         :resolved="resolved"
@@ -297,11 +347,12 @@ defineExpose({ hasChanges, askDiscard: requestClose })
 
     <template #footer>
       <div class="flex w-full flex-col">
+        <!-- Task 17: the journey offer, one line above the reason line (UX12). -->
         <div aria-live="polite">
           <p
             v-if="shownBlock"
             id="transaction-save-reason"
-            class="mb-2 text-right text-sm text-red-600 dark:text-red-400"
+            class="mb-2 text-center text-sm text-red-600 md:text-right dark:text-red-400"
           >
             {{ shownBlock.reason }}
           </p>
@@ -320,13 +371,24 @@ defineExpose({ hasChanges, askDiscard: requestClose })
           @keep="keepEditing"
           @confirm="close"
         />
+        <!-- Never disabled, not even while saving (a press then is ignored): a spinner says it. -->
+        <!-- The phone: Save alone, full width, where the thumb is (UX1); ✕ is the way out. -->
+        <Button
+          v-else-if="phone"
+          type="button"
+          label="Save"
+          size="large"
+          class="w-full"
+          :icon="saving ? 'pi pi-spinner pi-spin' : undefined"
+          :aria-busy="saving"
+          @click="submit"
+        />
         <div v-else class="flex items-center gap-2">
           <span class="hidden text-sm text-gray-500 md:inline dark:text-gray-400"
             >Enter saves · Esc closes</span
           >
           <div class="ml-auto flex gap-2">
             <Button type="button" label="Cancel" severity="secondary" text @click="requestClose" />
-            <!-- Never disabled, not even while saving (a press then is ignored): a spinner says it. -->
             <Button
               type="button"
               label="Save"

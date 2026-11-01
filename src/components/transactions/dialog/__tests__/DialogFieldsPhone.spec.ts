@@ -1,0 +1,399 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { defineComponent, h, ref } from 'vue'
+import { mount, type VueWrapper } from '@vue/test-utils'
+import { createPinia, setActivePinia, type Pinia } from 'pinia'
+import PrimeVue from 'primevue/config'
+import Aura from '@primevue/themes/aura'
+import { button, input, settle, stubBrowser } from '@/components/tags/__tests__/dom'
+import type { Database } from '@/db/Database'
+import { localMoment } from '@/db/LocalMoment'
+import { moneyAmount, zeroMoney } from '@/db/MoneyAmount'
+import { AccountsRepository } from '@/db/repositories/AccountsRepository'
+import { AccountGroupingsRepository } from '@/db/repositories/AccountGroupingsRepository'
+import { AppliedRatesRepository } from '@/db/repositories/AppliedRatesRepository'
+import { SettingsRepository } from '@/db/repositories/SettingsRepository'
+import { TagDetailsRepository, noDetails } from '@/db/repositories/TagDetailsRepository'
+import { TagsRepository } from '@/db/repositories/TagsRepository'
+import { TransactionsRepository } from '@/db/repositories/TransactionsRepository'
+import type { ShortId } from '@/db/shortId'
+import type { TagDetailValues, TagKind } from '@/db/types'
+import type { UUID } from '@/db/uuid'
+import { primeIcon } from '@/icons/sets'
+import { useLayoutStore } from '@/stores/layout'
+import { newMigratedDb } from '@/sync/__tests__/helpers'
+import { newDraft, resolveDraft } from '@/transactions/draft'
+import type { TransactionKind } from '@/transactions/rowModel'
+import type { DialogTarget } from '@/views/useTransactionDialog'
+import { ACCOUNTS, mountWith, seedStores } from '../../__tests__/fixtures'
+import DialogFieldsPhone from '../DialogFieldsPhone.vue'
+import TransactionDialog from '../TransactionDialog.vue'
+
+// The phone layout (2a, UX1–6) over real stores and repositories, as the PC spec has them.
+let transactionsRepo: TransactionsRepository
+let accountsRepo: AccountsRepository
+let groupingsRepo: AccountGroupingsRepository
+let tagsRepo: TagsRepository
+let detailsRepo: TagDetailsRepository
+let settingsRepo: SettingsRepository
+let appliedRepo: AppliedRatesRepository
+const rateService = { ensure: vi.fn(() => new Promise<number>(() => {})) }
+vi.mock('@/db/init', () => ({
+  getTransactionsRepository: () => transactionsRepo,
+  getAccountsRepository: () => accountsRepo,
+  getAccountGroupingsRepository: () => groupingsRepo,
+  getTagsRepository: () => tagsRepo,
+  getTagDetailsRepository: () => detailsRepo,
+  getSettingsRepository: () => settingsRepo,
+  getAppliedRatesRepository: () => appliedRepo,
+  getRateService: () => rateService,
+}))
+
+const PHONE_QUERY = '(max-width: 767.98px)'
+const eur = (cents: number) => moneyAmount(cents, 2, 'EUR')
+
+/** A phone-wide window: only the phone query matches. */
+function stubPhone(): void {
+  vi.stubGlobal(
+    'matchMedia',
+    (query: string) =>
+      ({
+        matches: query === PHONE_QUERY,
+        media: query,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }) as unknown as MediaQueryList,
+  )
+}
+
+/** A visualViewport `height` tall, as a phone reports it with its keyboard open. */
+function stubViewport(height: number) {
+  const listeners = new Set<() => void>()
+  const viewport = {
+    height,
+    offsetTop: 0,
+    addEventListener: (type: string, l: () => void) => type === 'resize' && listeners.add(l),
+    removeEventListener: (_: string, l: () => void) => listeners.delete(l),
+  }
+  vi.stubGlobal('visualViewport', viewport)
+  return {
+    resize(next: number) {
+      viewport.height = next
+      for (const l of listeners) l()
+    },
+  }
+}
+
+describe('TransactionDialog on the phone', () => {
+  let db: Database
+  let pinia: Pinia
+  let wrapper: VueWrapper | null = null
+  const target = ref<DialogTarget | null>(null)
+  const dialog = ref<{ hasChanges: boolean; askDiscard(): void } | null>(null)
+  const events = { close: 0, saved: [] as UUID[] }
+  let revolut: ShortId
+  let cash: ShortId
+  let groceries: ShortId
+  let viewport: ReturnType<typeof stubViewport>
+
+  const tag = async (kind: TagKind, name: string, details?: Partial<TagDetailValues>) =>
+    (await tagsRepo.create({ kind, name, details: details && { ...noDetails(), ...details } })).id
+  const account = async (name: string, currency: string) =>
+    (
+      await accountsRepo.create({
+        name,
+        balance: zeroMoney(currency),
+        tags: [],
+        colour: '#000000',
+        icon: primeIcon('wallet'),
+        grouping_id: null,
+      })
+    ).id
+
+  beforeEach(async () => {
+    pinia = createPinia()
+    setActivePinia(pinia)
+    stubBrowser()
+    stubPhone()
+    // The number pad is open: 500 px of the window show above it.
+    viewport = stubViewport(500)
+    db = await newMigratedDb()
+    transactionsRepo = new TransactionsRepository(db)
+    accountsRepo = new AccountsRepository(db)
+    groupingsRepo = new AccountGroupingsRepository(db)
+    tagsRepo = new TagsRepository(db)
+    detailsRepo = new TagDetailsRepository(db)
+    settingsRepo = new SettingsRepository(db)
+    appliedRepo = new AppliedRatesRepository(db)
+
+    revolut = await account('Revolut', 'EUR')
+    cash = await account('Cash', 'EUR')
+    groceries = await tag('category', 'Groceries')
+    await tag('merchant', 'Rewe', { default_category_id: groceries })
+    useLayoutStore().lastAccounts = { from: revolut, to: null }
+
+    target.value = null
+    events.close = 0
+    events.saved = []
+    const Host = defineComponent({
+      setup: () => () =>
+        h(TransactionDialog, {
+          ref: dialog,
+          target: target.value,
+          listAccountId: null,
+          onClose: () => events.close++,
+          onSaved: (id: UUID) => events.saved.push(id),
+          onKind: (kind: TransactionKind) => {
+            target.value = { mode: 'new', kind }
+          },
+        }),
+    })
+    wrapper = mount(Host, {
+      attachTo: document.body,
+      global: { plugins: [pinia, [PrimeVue, { theme: { preset: Aura } }]] },
+    })
+  })
+
+  afterEach(async () => {
+    wrapper?.unmount()
+    wrapper = null
+    document.body.innerHTML = ''
+    vi.unstubAllGlobals()
+    await db.close()
+  })
+
+  async function open(next: DialogTarget) {
+    target.value = next
+    await vi.waitFor(() => expect(input('transaction-amount')).not.toBeNull())
+    await settle()
+  }
+  const openNew = (kind: TransactionKind = 'expense') => open({ mode: 'new', kind })
+  const dialogEl = () => document.querySelector<HTMLElement>('[role=dialog]')!
+  const activeId = () => document.activeElement?.id
+  /** The faint − or + before the amount; null for none. */
+  const sign = () =>
+    input('transaction-amount').parentElement!.querySelector('[aria-hidden=true]')?.textContent ??
+    null
+  const reasonLine = () => document.getElementById('transaction-save-reason')
+
+  it('puts Save above the keyboard', async () => {
+    await openNew()
+
+    const root = dialogEl()
+    expect(root.style.getPropertyValue('--vv-height')).toBe('500px')
+    expect(root.style.getPropertyValue('--vv-top')).toBe('0px')
+    // An important height would beat the variable: the dialog is as tall as the viewport.
+    expect(root.className).not.toContain('h-dvh!')
+    expect(root.className).toContain('max-md:h-[var(--vv-height,100dvh)]!')
+
+    viewport.resize(320)
+    await settle()
+    expect(root.style.getPropertyValue('--vv-height')).toBe('320px')
+
+    // Save alone in the footer, full width; ✕ is the way out.
+    expect(button('Save').classList).toContain('w-full')
+    expect(() => button('Cancel')).toThrow()
+  })
+
+  it('the number pad by default, the full keyboard by the setting', async () => {
+    await openNew()
+    expect(input('transaction-amount').getAttribute('inputmode')).toBe('decimal')
+
+    useLayoutStore().amountKeyboard = 'full'
+    await settle()
+
+    expect(input('transaction-amount').getAttribute('inputmode')).toBe('text')
+  })
+
+  it('the amount has the focus and the sign of the kind', async () => {
+    await openNew()
+    expect(activeId()).toBe('transaction-amount')
+    // The largest text on screen.
+    expect(input('transaction-amount').className).toContain('text-4xl')
+    expect(sign()).toBe('−')
+
+    button('Income').click()
+    await settle()
+    expect(sign()).toBe('+')
+
+    button('Transfer').click()
+    await settle()
+    expect(sign()).toBeNull()
+  })
+
+  it('the kind switch stands in for the title, which stays for screen readers', async () => {
+    await openNew()
+
+    const title = dialogEl().querySelector('h2')!
+    expect(title.textContent?.trim()).toBe('New expense')
+    expect(title.classList).toContain('sr-only')
+    expect(dialogEl().getAttribute('aria-labelledby')).toBe(title.id)
+    // ✕ at the top left, then the switch.
+    const header = dialogEl().querySelector('.p-dialog-header')!
+    expect([...header.querySelectorAll('button')].map((b) => b.textContent?.trim())).toEqual([
+      'Close',
+      'Expense',
+      'Income',
+      'Transfer',
+    ])
+  })
+
+  it('the fields in the order of 2a: amount, account, merchant, category, chips', async () => {
+    await openNew()
+
+    const at = (el: Element) => [...dialogEl().querySelectorAll('*')].indexOf(el)
+    const chipRow = dialogEl().querySelector('[data-chips]')!
+    const order = [
+      input('transaction-amount'),
+      input('transaction-currency'),
+      dialogEl().querySelector('#transaction-account')!,
+      input('transaction-merchant'),
+      input('transaction-category'),
+      chipRow,
+    ].map(at)
+    expect(order).toEqual([...order].sort((a, b) => a - b))
+    // The account as a line: "from Revolut · last used".
+    expect(dialogEl().querySelector('#transaction-account')!.textContent).toMatch(
+      /from\s*Revolut\s*· last used/,
+    )
+  })
+
+  it('a tapped chip opens its field, focused, and leaves the row', async () => {
+    await openNew()
+    expect(input('transaction-tags')).toBeNull()
+
+    button('Tags').click()
+    await settle()
+
+    expect(activeId()).toBe('transaction-tags')
+    expect(() => button('Tags')).toThrow()
+    // Above the chip row.
+    const chipRow = dialogEl().querySelector('[data-chips]')!
+    expect(
+      input('transaction-tags').compareDocumentPosition(chipRow) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+
+    // It stays open while another opens.
+    button('Note').click()
+    await settle()
+    expect(activeId()).toBe('transaction-note')
+    expect(input('transaction-tags')).not.toBeNull()
+  })
+
+  it('a refused Save focuses the field and says why right above Save', async () => {
+    await openNew()
+    await vi.waitFor(() => expect(activeId()).toBe('transaction-amount'))
+    const amount = input('transaction-amount')
+    amount.value = '12,50'
+    amount.dispatchEvent(new Event('input', { bubbles: true }))
+    await settle()
+
+    button('Save').click()
+    await settle()
+
+    expect(await transactionsRepo.list()).toEqual([])
+    expect(activeId()).toBe('transaction-category')
+    expect(reasonLine()?.textContent?.trim()).toBe('Pick a category to save')
+    // The reason line sits right above Save.
+    expect(reasonLine()!.compareDocumentPosition(button('Save'))).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    )
+  })
+
+  it('an income: Merchant behind a Button, the account "to"', async () => {
+    await openNew('income')
+    expect(input('transaction-merchant')).toBeNull()
+    // No account used for incomes yet: the line still says which side it is.
+    expect(dialogEl().querySelector('#transaction-account')!.textContent?.trim()).toBe(
+      'To which account?',
+    )
+    useLayoutStore().lastAccounts = { from: revolut, to: cash }
+    await settle()
+    expect(dialogEl().querySelector('#transaction-account')!.textContent).toMatch(
+      /^\s*to\s*Cash\s*· last used/,
+    )
+
+    button('Merchant').click()
+    await settle()
+
+    expect(activeId()).toBe('transaction-merchant')
+  })
+
+  it('a transfer: from and to, no currency, no Journey chip', async () => {
+    await openNew('transfer')
+
+    expect(dialogEl().querySelector('#transaction-account-from')!.textContent).toMatch(
+      /^\s*from\s*Revolut/,
+    )
+    expect(dialogEl().querySelector('#transaction-account-to')!.textContent?.trim()).toBe(
+      'To which account?',
+    )
+    expect(input('transaction-currency')).toBeNull()
+    const chips = [...dialogEl().querySelectorAll('[data-chips] button')].map((b) =>
+      b.textContent?.trim(),
+    )
+    expect(chips).not.toContain('Journey')
+    expect(chips).toContain('Tags')
+  })
+
+  it('a fee in one currency shows both amounts, so it reopens as saved', async () => {
+    const saved = await transactionsRepo.create({
+      account_id__from: revolut,
+      account_id__to: cash,
+      amount__from: eur(10000),
+      amount__to: eur(9950),
+      transaction_at: localMoment('2026-10-30T09:12:00.000+01:00', 'Europe/Berlin'),
+      date_override: null,
+      tags: [],
+      categories: [{ category_id: groceries, amount__from: eur(10000), amount__to: eur(9950) }],
+      location_lat: null,
+      location_lon: null,
+      location_id: null,
+    })
+    await open({ mode: 'edit', id: saved.id })
+
+    expect(input('transaction-amount').value).toBe('100.00')
+    expect(input('transaction-second-amount').value).toBe('99.50')
+    expect(dialog.value!.hasChanges).toBe(false)
+  })
+})
+
+describe('DialogFieldsPhone', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    document.body.innerHTML = ''
+  })
+
+  it('a refusal at a field behind a chip opens it first', async () => {
+    const pinia = createPinia()
+    seedStores(pinia)
+    stubBrowser()
+    const draft = newDraft('expense', localMoment('2026-11-01T14:32:00.000+01:00', 'Europe/Berlin'))
+    const resolved = resolveDraft(draft, {
+      accountsById: new Map(ACCOUNTS.map((a) => [a.id, a])),
+      tagsById: new Map(),
+      details: new Map(),
+      listAccountId: null,
+      lastAccounts: { from: null, to: null },
+      openedAt: localMoment('2026-11-01T14:32:00.000+01:00', 'Europe/Berlin'),
+      today: '2026-11-01',
+      baseCurrency: 'EUR',
+      matchedPlace: null,
+      journey: null,
+      rate: () => null,
+    })
+    const wrapper = mountWith(
+      DialogFieldsPhone,
+      { draft, resolved, stored: null, block: null },
+      pinia,
+    )
+    expect(wrapper.find('#transaction-note').exists()).toBe(false)
+
+    await (wrapper.vm as unknown as { reveal(id: string): Promise<void> }).reveal(
+      'transaction-note',
+    )
+
+    expect(wrapper.find('#transaction-note').exists()).toBe(true)
+    expect(wrapper.findAll('[data-chips] button').map((b) => b.text())).not.toContain('Note')
+    wrapper.unmount()
+  })
+})

@@ -13,7 +13,8 @@ import { useAccountsStore } from '@/stores/accounts'
  * marked "(archived)". `exclude`: the account the other side of a transfer uses. A `source`
  * marks the value as derived: faint, the source said after it ("· last used") and as its title;
  * `resettable` adds a Button that brings the derived account back (`reset`). `variant`: a field
- * (the PC's labelled row) or a line of text (the phone's "from Revolut EUR"; `prefix`).
+ * (the PC's labelled row) or a line of text (the phone's "from Revolut EUR"; `prefix`, which an
+ * empty line asks with: "To which account?").
  */
 const model = defineModel<ShortId | null>({ required: true })
 const props = defineProps<{
@@ -62,6 +63,11 @@ const labelOf = (id: ShortId) => {
   return account ? account.name + archivedMark(account) : id
 }
 
+/** A line with no account still says which side it is: "To which account?". */
+const placeholder = computed(() =>
+  props.prefix ? `${props.prefix === 'from' ? 'From' : 'To'} which account?` : 'Pick an account',
+)
+
 const LINE_PT = {
   root: { class: 'border-0! bg-transparent! shadow-none!' },
   label: { class: 'px-0!' },
@@ -85,7 +91,7 @@ const passThrough = computed(() => {
       option-group-children="items"
       option-label="label"
       option-value="id"
-      placeholder="Pick an account"
+      :placeholder="placeholder"
       :invalid="invalid"
       :aria-labelledby="labelledby"
       :pt="passThrough"
