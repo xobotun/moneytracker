@@ -15,7 +15,11 @@ import {
   draftFromTransaction,
   hasChanges,
   newDraft,
+  resetAccount,
   resetAmount,
+  resetPriceCurrency,
+  resetTag,
+  resetWhen,
   resolveDraft,
   setAccount,
   setDescription,
@@ -315,7 +319,7 @@ describe('the transaction draft', () => {
   it('shows the own rate and its gap once both are typed', () => {
     const r = resolveDraft(typeAmount(payingAmd(), 'from', eur(189)), ctx({ rate: rate430 }))
     expect(r.amount.from).toEqual({ value: eur(189), typed: true, source: null, resettable: true })
-    expect(r.amount.to).toEqual({ value: amd(800), typed: true, source: null, resettable: true })
+    expect(r.amount.to).toEqual({ value: amd(800), typed: true, source: null, resettable: false })
     expect(r.rate.own).toBeCloseTo(423.28, 2)
     expect(r.rate.gapPercent).toBe(1.6)
     expect(r.rate.dayAmount).toEqual(eur(186))
@@ -414,6 +418,64 @@ describe('the transaction draft', () => {
     const late = resolveDraft(d, ctx({ matchedPlace: reweAlex.id }))
     expect(late.merchant).toMatchObject({ value: rewe.id, typed: false })
     expect(late.category).toEqual({ value: gifts.id, typed: true, source: null, resettable: true })
+  })
+
+  it('a reset brings the derived value back', () => {
+    const busy = ctx({
+      matchedPlace: reweAlex.id,
+      journey: lisbon.id,
+      lastAccounts: { from: id('Revolut'), to: null },
+      rate: rate430,
+    })
+    let d = newDraft('expense', OPENED)
+    d = setAccount(d, 'from', id('Cash'))
+    d = setTag(d, 'place', dmAlexa.id)
+    d = setTag(d, 'merchant', tashir.id)
+    d = setTag(d, 'category', gifts.id)
+    d = setTag(d, 'journey', null)
+    d = setPriceCurrency(d, 'AMD')
+    d = setWhen(d, { day: '2026-10-31', time: '20:15' })
+    d = typeAmount(typeAmount(d, 'to', amd(800)), 'from', eur(189))
+    const typed = resolveDraft(d, busy)
+    for (const field of [typed.account.from, typed.place, typed.merchant, typed.category]) {
+      expect(field).toMatchObject({ typed: true, resettable: true })
+    }
+    expect(typed.journey).toMatchObject({ value: null, typed: true, resettable: true })
+    expect(typed.priceCurrency).toMatchObject({ typed: true, resettable: true })
+    expect(typed.when).toMatchObject({ typed: true, resettable: true })
+    expect(typed.amount.from).toMatchObject({ typed: true, resettable: true })
+
+    d = resetAccount(d, 'from')
+    d = resetTag(resetTag(resetTag(resetTag(d, 'place'), 'merchant'), 'category'), 'journey')
+    d = resetWhen(resetPriceCurrency(d))
+    d = resetAmount(d, 'from')
+    const r = resolveDraft(d, busy)
+    expect(r.account.from).toMatchObject({
+      value: id('Revolut'),
+      typed: false,
+      source: 'last used',
+    })
+    expect(r.place).toMatchObject({
+      value: reweAlex.id,
+      typed: false,
+      source: 'from your position',
+    })
+    expect(r.merchant).toMatchObject({ value: rewe.id, typed: false, source: 'from the place' })
+    expect(r.category).toMatchObject({
+      value: groceries.id,
+      typed: false,
+      source: "Rewe's default",
+    })
+    expect(r.journey).toMatchObject({ value: lisbon.id, typed: false, source: 'under way' })
+    expect(r.priceCurrency).toMatchObject({ value: 'AMD', typed: false, source: 'from Lisbon' })
+    expect(r.when).toMatchObject({ value: { day: '2026-11-01', time: '14:32' }, source: 'now' })
+    expect(r.moment).toBe(OPENED)
+    expect(r.amount.from).toEqual({
+      value: eur(186),
+      typed: false,
+      source: rateOf('2026-11-01'),
+      resettable: false,
+    })
   })
 
   it('switching expense to income swaps the sides', () => {

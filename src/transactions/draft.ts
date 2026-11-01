@@ -275,6 +275,10 @@ export function setAccount(d: TransactionDraft, side: Side, id: ShortId | null):
   return { ...d, account: { ...d.account, [side]: { value: id } } }
 }
 
+export function resetAccount(d: TransactionDraft, side: Side): TransactionDraft {
+  return { ...d, account: { ...d.account, [side]: null } }
+}
+
 /** Types a total; null clears it, and the derived value (if any) shows again. */
 export function typeAmount(
   d: TransactionDraft,
@@ -535,8 +539,8 @@ export function resolveDraft(d: TransactionDraft, ctx: DraftContext): ResolvedDr
         ? { value: ownAccountCurrency, source: "the account's currency" }
         : { value: ctx.baseCurrency, source: 'the base currency' }
   const priceCurrency = shown(derive, d.priceCurrency, priceOffer, priceOffer.value)
-  // An account side's: its account's; with no known account (none picked yet, or one no longer
-  // loaded) the currency of the amount typed there, so it is not dropped, else the base.
+  // An account side's: its account's; with no account known (none picked yet) the currency of
+  // the amount typed there, so it is not dropped, else the base.
   const currency = {} as Record<Side, string>
   for (const side of SIDES) {
     currency[side] =
@@ -579,6 +583,9 @@ export function resolveDraft(d: TransactionDraft, ctx: DraftContext): ResolvedDr
       from: shown(derive, typedValue(typed.from), offerFrom('to'), null),
       to: shown(derive, typedValue(typed.to), offerFrom('from'), null),
     }
+    // Only the second amount resets ("Use the rate", UX8): the price, typed from the receipt
+    // (a transfer's From), never offers to become the second amount at the rate.
+    amount[main] = { ...amount[main], resettable: false }
     rate.day = day
     rate.dayAmount = offerFrom(main)?.value ?? null
     const [over, under] = priceSide === null ? [typed.to, typed.from] : [typed[main], typed[second]]
