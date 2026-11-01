@@ -458,6 +458,16 @@ describe('TransactionDialog on the phone', () => {
     expect(input('transaction-second-amount').getAttribute('aria-invalid')).toBe('true')
     expect(dialogEl().querySelector('button.border-dashed\\!')).toBeNull()
     expect(await transactionsRepo.list()).toEqual([])
+
+    // Left empty, it is the Button again, still marked; the next Save opens it again.
+    await focusOn('transaction-category')
+    expect(input('transaction-second-amount')).toBeNull()
+    expect(dialogEl().querySelector('button.border-dashed\\!')!.classList).toContain(
+      'border-red-500!',
+    )
+    button('Save').click()
+    await settle()
+    expect(activeId()).toBe('transaction-second-amount')
   })
 
   it('a fee in one currency shows both amounts, so it reopens as saved', async () => {

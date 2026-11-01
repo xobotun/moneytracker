@@ -158,6 +158,48 @@ describe('AccountAmount', () => {
       expect(draft.value!.amount).toEqual({ from: moneyAmount(3650, 0, 'KZT'), to: gel(1800) })
     })
 
+    it('an opened field goes back to the dashed Button when left while derived', async () => {
+      await mountLayout(DialogFieldsPhone, expense(gel(1800)), atRate)
+      const leave = async () => {
+        document.getElementById('transaction-merchant')!.focus()
+        await settle()
+      }
+      const typeIn = async (value: string) => {
+        field()!.value = value
+        field()!.dispatchEvent(new Event('input', { bubbles: true }))
+        await settle()
+      }
+
+      // Tapped and left untouched: still derived, so the Button again.
+      dashed()!.click()
+      await settle()
+      await leave()
+      expect(field()).toBeNull()
+      expect(dashed()!.textContent).toContain(formatMoney(derived))
+
+      // Typed, it stays a field; cleared, it is derived again.
+      dashed()!.click()
+      await settle()
+      await typeIn('3650')
+      await leave()
+      expect(field()!.value).toBe('3650')
+      field()!.focus()
+      await typeIn('')
+      await leave()
+      expect(field()).toBeNull()
+      expect(dashed()!.textContent).toContain(formatMoney(derived))
+
+      // Text that does not parse stays, with its reason under it.
+      dashed()!.click()
+      await settle()
+      await typeIn('12a')
+      await leave()
+      expect(field()!.value).toBe('12a')
+      expect(document.getElementById('transaction-second-amount-error')?.textContent).toBe(
+        'Not an amount',
+      )
+    })
+
     it('on the PC the derived amount is a faint field named by its rate', async () => {
       await mountLayout(DialogFieldsPc, expense(gel(1800)), atRate)
 
@@ -233,6 +275,8 @@ describe('AccountAmount', () => {
       expect(text()).toContain(`${ownRate} · ${gapLine}`)
       const use = button(useTheRate)
       expect(use.querySelector('.pi-replay')).not.toBeNull()
+      // Its name says what it sets, after the label it shows.
+      expect(use.getAttribute('aria-label')).toBe(`${useTheRate} for the amount in EUR`)
       // "Use the rate" is the reset: no second one.
       expect(() => button('Reset the account amount')).toThrow()
       // Under the account and its amount.
@@ -250,6 +294,20 @@ describe('AccountAmount', () => {
       expect(() => button(useTheRate)).toThrow()
       // The focus stays in the field, not lost with the Button.
       expect(document.activeElement).toBe(field())
+    })
+
+    it('a charge typed as 0 can go back to the rate too', async () => {
+      // 0 is a fine amount (§6.1), but there is no rate per 0: no own rate, still a reset.
+      await mountLayout(DialogFieldsPc, typeAmount(expense(price), 'from', eur(0)), atRate)
+
+      expect(field()!.value).toBe('0.00')
+      expect(text()).not.toContain('AMD per')
+
+      button(useTheRate).click()
+      await settle()
+
+      expect(draft.value!.amount.from).toBeNull()
+      expect(field()!.value).toBe('1.86')
     })
 
     it('on the phone, Use the rate brings the dashed Button back', async () => {

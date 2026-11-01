@@ -22,7 +22,9 @@ import { INPUT_IDS } from './inputIds'
  *
  * `variant`: the phone's line shows an amount not typed as a dashed Button — "≈ 3,412.50 ₸" over
  * "rate of 1 Nov · tap to type", or "Amount in KZT" over "no rate · type it" — and a tap turns it
- * into the field, focused (as does `open()`, for a refused Save); once typed it stays a field. The
+ * into the field, focused (as does `open()`, for a refused Save). Left while the amount is still
+ * derived (not typed, or cleared), the field is the Button again, red while a refused Save
+ * points at it; typed, or holding text that does not parse, it stays a field. The
  * PC's field is always the input: faint while derived with the rate as its title, empty with "no
  * rate · type it" without one. It renders two siblings for the account row, a flex row that wraps:
  * the amount, beside the account, and the rate line, on a line of its own under both, once both
@@ -74,6 +76,23 @@ watch(
   { immediate: true },
 )
 const asButton = computed(() => props.variant === 'line' && !opened.value)
+/** The field holds text that does not parse: it stays, to say why. */
+const unparsed = ref(false)
+
+function onError(reason: string | null): void {
+  unparsed.value = reason !== null
+  emit('error', reason)
+}
+
+/**
+ * Left while the amount is still derived (not typed, or cleared), the field is the dashed Button
+ * again: on a phone only the Button says where the amount comes from. After the field's own
+ * commit on blur, which may have typed it.
+ */
+async function onLeave(): Promise<void> {
+  await nextTick()
+  if (props.variant === 'line' && !shown.value.typed && !unparsed.value) opened.value = false
+}
 
 const button = ref<{ $el: HTMLElement } | null>(null)
 const input = ref<{ commit(): void } | null>(null)
@@ -120,7 +139,10 @@ defineExpose({ commit, open })
     type="button"
     outlined
     severity="secondary"
-    class="shrink-0 flex-col! items-end! gap-0! border-dashed! px-2! py-1! text-right"
+    :class="[
+      'shrink-0 flex-col! items-end! gap-0! border-dashed! px-2! py-1! text-right',
+      invalid && 'border-red-500! dark:border-red-400!',
+    ]"
     @click="tap"
   >
     <span class="text-base tabular-nums">
@@ -147,8 +169,9 @@ defineExpose({ commit, open })
     :invalid="invalid"
     :reason="reason"
     @update:model-value="type"
-    @error="emit('error', $event)"
+    @error="onError"
     @pending="emit('pending', $event)"
+    @focusout="onLeave"
   />
   <RateLine class="basis-full" :resolved="resolved" @reset="useTheRate" />
 </template>
