@@ -610,6 +610,35 @@ describe('TransactionDialog on the PC', () => {
     expect(() => button('Merchant')).toThrow()
   })
 
+  it('a refused save opens and focuses the second amount', async () => {
+    // A KZT card paying GEL, with no rate known: the account amount must be typed.
+    useLayoutStore().lastAccounts = { from: await account('Kaspi', 'KZT'), to: null }
+    await openNew()
+    await fillExpense('18')
+    await focus('transaction-currency')
+    await typeInto('transaction-currency', 'GEL')
+    await focus('transaction-note')
+    expect(input('transaction-second-amount').value).toBe('')
+
+    button('Save').click()
+    await settle()
+
+    const reason = 'Type the amount in KZT to save'
+    expect(reasonLine()?.textContent?.trim()).toBe(reason)
+    expect(activeId()).toBe('transaction-second-amount')
+    expect(reasonUnder('transaction-second-amount')).toBe(reason)
+    expect(input('transaction-second-amount').getAttribute('aria-invalid')).toBe('true')
+    expect(await rows()).toEqual([])
+
+    await typeInto('transaction-second-amount', '3650')
+    await press('Enter')
+    expect(events.saved).toHaveLength(1)
+    const [row] = await rows()
+    // Kept as typed.
+    expect(row!.amount__from).toEqual(moneyAmount(3650, 0, 'KZT'))
+    expect(row!.amount__to).toEqual(moneyAmount(18, 0, 'GEL'))
+  })
+
   it('a fee in one currency shows both amounts, so it reopens as saved', async () => {
     const saved = await transactionsRepo.create({
       account_id__from: revolut,

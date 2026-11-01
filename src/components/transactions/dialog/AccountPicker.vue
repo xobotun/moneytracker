@@ -71,6 +71,8 @@ const placeholder = computed(() =>
 const LINE_PT = {
   root: { class: 'border-0! bg-transparent! shadow-none!' },
   label: { class: 'px-0!' },
+  // A narrow chevron: the line shares its row with the second amount.
+  dropdown: { class: 'w-7!' },
 }
 /** `label` is the Select's focusable element, where the description belongs. */
 const passThrough = computed(() => {
@@ -97,13 +99,15 @@ const passThrough = computed(() => {
       :pt="passThrough"
       class="min-w-0 flex-1"
     >
+      <!-- One run of text, cut at its end when narrow: the source gives way before the name
+           (the phone's line beside the second amount). -->
       <template #value="{ value, placeholder }">
-        <span v-if="value" class="flex min-w-0 items-baseline gap-1">
-          <span v-if="prefix" class="shrink-0">{{ prefix }}</span>
-          <span :class="['truncate', source && DERIVED_CLASS]">{{ labelOf(value) }}</span>
-          <span v-if="source" class="shrink-0 text-sm text-gray-500 dark:text-gray-400"
-            >· {{ source }}</span
-          >
+        <span v-if="value" class="block truncate">
+          <span v-if="prefix">{{ `${prefix} ` }}</span>
+          <span :class="source && DERIVED_CLASS">{{ labelOf(value) }}</span>
+          <span v-if="source" class="text-sm text-gray-500 dark:text-gray-400">{{
+            ` · ${source}`
+          }}</span>
         </span>
         <span v-else>{{ placeholder }}</span>
       </template>

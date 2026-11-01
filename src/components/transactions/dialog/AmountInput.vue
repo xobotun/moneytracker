@@ -17,8 +17,9 @@ import { amountInputText, parseAmountInput } from '@/transactions/entryInput'
  * arrives while the text is being typed (`pending`: typed, not committed yet). A `source` marks
  * the value as derived: faint, with the source as its title; `resettable` adds a Button that
  * brings the derived value back (`reset`). `reason`: why Save is refused here (the amount is
- * missing), said under the field like a parse error, which comes first. The keyboard follows the
- * per-device setting.
+ * missing), said under the field like a parse error, which comes first. A `placeholder` is
+ * written smaller than the digits, to fit a narrow field ("Amount in KZT"); `hint` is the title
+ * while nothing is derived. The keyboard follows the per-device setting.
  */
 const model = defineModel<MoneyAmount | null>({ required: true })
 const props = defineProps<{
@@ -27,6 +28,9 @@ const props = defineProps<{
   sign: '−' | '+' | ''
   /** What the value is derived from; set while it is derived. */
   source?: string | null
+  /** The title while nothing is derived: why the field is empty ("no rate · type it"). */
+  hint?: string | null
+  placeholder?: string
   resettable?: boolean
   /** The largest text on screen (the phone's amount). */
   big?: boolean
@@ -108,7 +112,7 @@ defineExpose({ commit })
 
 <template>
   <div class="flex min-w-0 flex-col gap-1">
-    <div class="flex items-center gap-1" :title="source ?? undefined">
+    <div class="flex items-center gap-1" :title="source ?? hint ?? undefined">
       <div class="relative min-w-0 flex-1">
         <span
           v-if="sign"
@@ -127,10 +131,11 @@ defineExpose({ commit })
           fluid
           :invalid="invalid || error !== null"
           :aria-label="ariaLabel"
+          :placeholder="placeholder"
           :aria-describedby="said ? `${inputId}-error` : undefined"
           :class="[
             'tabular-nums',
-            big ? 'text-4xl! font-medium' : 'text-xl!',
+            big ? 'text-4xl! font-medium' : 'text-xl! placeholder:text-base',
             sign && (big ? 'pl-10!' : 'pl-8!'),
             source && DERIVED_CLASS,
           ]"

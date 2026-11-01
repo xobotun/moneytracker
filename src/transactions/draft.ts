@@ -135,6 +135,8 @@ export interface ResolvedDraft {
   rate: {
     /** The day's applied rate (new drafts only). */
     day: { rate: number; date: string } | null
+    /** The day's rate as a source names it: "rate of 1 Nov" (new drafts with a day rate only). */
+    source: string | null
     /** Price ÷ account amount (transfer: to ÷ from), once both are typed. */
     own: number | null
     /** The typed second amount over `dayAmount`, in percent to one decimal (new drafts only). */
@@ -606,7 +608,13 @@ export function resolveDraft(d: TransactionDraft, ctx: DraftContext): ResolvedDr
   // Amounts. One currency: one amount, never through a rate. Two: an untyped side at the
   // day's rate, in a new draft.
   const typed = typedSides(d.amount, currency, priceSide, d.mode)
-  const rate: ResolvedDraft['rate'] = { day: null, own: null, gapPercent: null, dayAmount: null }
+  const rate: ResolvedDraft['rate'] = {
+    day: null,
+    source: null,
+    own: null,
+    gapPercent: null,
+    dayAmount: null,
+  }
   let amount: Record<Side, Shown<MoneyAmount | null>>
   if (!twoCurrencies) {
     amount = {
@@ -631,6 +639,7 @@ export function resolveDraft(d: TransactionDraft, ctx: DraftContext): ResolvedDr
     // (a transfer's From), never offers to become the second amount at the rate.
     amount[main] = { ...amount[main], resettable: false }
     rate.day = day
+    rate.source = source
     rate.dayAmount = offerFrom(main)?.value ?? null
     const [over, under] = priceSide === null ? [typed.to, typed.from] : [typed[main], typed[second]]
     if (over && under && under.value !== 0) rate.own = moneyToNumber(over) / moneyToNumber(under)

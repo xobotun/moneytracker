@@ -15,6 +15,7 @@ import {
   setTags,
   type TransactionDraft,
 } from '@/transactions/draft'
+import AccountAmount from './AccountAmount.vue'
 import AccountPicker from './AccountPicker.vue'
 import AmountInput from './AmountInput.vue'
 import CurrencyField from './CurrencyField.vue'
@@ -86,7 +87,7 @@ const REASON = 'text-sm text-red-600 dark:text-red-400'
         :sign="SIGNS[kind]"
         :source="resolved.amount[main].source"
         :resettable="resolved.amount[main].resettable"
-        :target-name="amountName(main)"
+        :target-name="amountName"
         :invalid="marked(INPUT_IDS.amount)"
         :reason="reasonAt(INPUT_IDS.amount)"
         @update:model-value="typeOn(main, $event)"
@@ -109,7 +110,7 @@ const REASON = 'text-sm text-red-600 dark:text-red-400'
       />
     </div>
 
-    <!-- The account(s); the second amount beside the account it is in. -->
+    <!-- The account(s); the second amount beside the account it is in, its rate under both. -->
     <template v-for="side in ACCOUNT_SIDES[kind]" :key="side">
       <label
         :id="`${accountInputId(kind, side)}-label`"
@@ -117,7 +118,7 @@ const REASON = 'text-sm text-red-600 dark:text-red-400'
         :class="LABEL"
         >{{ accountLabel(side) }}</label
       >
-      <div class="flex min-w-0 items-start gap-2">
+      <div class="flex min-w-0 flex-wrap items-start gap-x-2 gap-y-1.5">
         <div class="flex min-w-0 flex-1 flex-col gap-1">
           <AccountPicker
             variant="field"
@@ -141,22 +142,14 @@ const REASON = 'text-sm text-red-600 dark:text-red-400'
             >{{ reasonAt(accountInputId(kind, side)) }}</small
           >
         </div>
-        <AmountInput
+        <AccountAmount
           v-if="showSecond && side === second"
           ref="secondField"
-          class="w-40 shrink-0"
-          :input-id="INPUT_IDS.secondAmount"
-          :aria-label="`Amount in ${resolved.currency[second]}`"
-          :model-value="resolved.amount[second].value"
-          :currency="resolved.currency[second]"
-          sign=""
-          :source="resolved.amount[second].source"
-          :resettable="resolved.amount[second].resettable"
-          :target-name="amountName(second)"
+          variant="field"
+          :resolved="resolved"
           :invalid="marked(INPUT_IDS.secondAmount)"
           :reason="reasonAt(INPUT_IDS.secondAmount)"
-          @update:model-value="typeOn(second, $event)"
-          @reset="change((d) => resetAmount(d, second))"
+          @change="change"
           @error="emit('input-error', INPUT_IDS.secondAmount, $event)"
           @pending="emit('input-pending', INPUT_IDS.secondAmount, $event)"
         />

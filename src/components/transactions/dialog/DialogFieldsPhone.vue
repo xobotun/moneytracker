@@ -19,6 +19,7 @@ import {
   setTags,
   type TransactionDraft,
 } from '@/transactions/draft'
+import AccountAmount from './AccountAmount.vue'
 import AccountPicker from './AccountPicker.vue'
 import AmountInput from './AmountInput.vue'
 import CurrencyField from './CurrencyField.vue'
@@ -35,7 +36,7 @@ import { ACCOUNT_LABELS, SIGNS, useDialogFields, type DialogFieldsProps } from '
  * phone has no hover, so a derived Merchant or Category says its source in a faint line under it
  * ("from the place", "Rewe's default"), which also describes the input. A tapped chip opens its
  * field above the row, focused, and it stays open; `reveal(inputId)` opens the one a refused Save
- * is about to focus. The inputs keep the PC's ids (`INPUT_IDS`), so one focus map serves both.
+ * is about to focus (the second amount's dashed Button turns into its field). The inputs keep the PC's ids (`INPUT_IDS`), so one focus map serves both.
  * Like the PC's: edits go up as draft changes (`change`), fields report text not committed or not
  * parsing (`input-pending`, `input-error`), `commit()` commits it, and `block` marks the input
  * that keeps Save from writing, with the reason under it. What it shares with the PC's layout is
@@ -107,8 +108,15 @@ async function openChip(field: ChipField): Promise<void> {
   document.getElementById(inputId)?.focus()
 }
 
-/** Opens the chip whose field holds `inputId`, for a refused Save to focus it. */
+/**
+ * Shows the input a refused Save is about to focus: the second amount's dashed Button turns into
+ * the field (F4); a field behind a chip opens the chip.
+ */
 async function reveal(inputId: string): Promise<void> {
+  if (inputId === INPUT_IDS.secondAmount) {
+    await secondField.value[0]?.open()
+    return
+  }
   const field = (Object.keys(CHIP_INPUTS) as ChipField[]).find((f) => CHIP_INPUTS[f] === inputId)
   if (field === undefined || opened.has(field)) return
   opened.add(field)
@@ -141,7 +149,7 @@ const SOURCE = 'text-xs text-gray-500 dark:text-gray-400'
         :sign="SIGNS[kind]"
         :source="resolved.amount[main].source"
         :resettable="resolved.amount[main].resettable"
-        :target-name="amountName(main)"
+        :target-name="amountName"
         :invalid="marked(INPUT_IDS.amount)"
         :reason="reasonAt(INPUT_IDS.amount)"
         @update:model-value="typeOn(main, $event)"
@@ -166,7 +174,7 @@ const SOURCE = 'text-xs text-gray-500 dark:text-gray-400'
     </div>
 
     <div class="grid grid-cols-[1.25rem_minmax(0,1fr)] items-start gap-x-3 gap-y-2">
-      <!-- The account(s) as a line each; the second amount beside the account it is in. -->
+      <!-- The account(s) as a line each; the second amount beside its account, its rate under. -->
       <template v-for="side in ACCOUNT_SIDES[kind]" :key="side">
         <label
           :id="`${accountInputId(kind, side)}-label`"
@@ -176,7 +184,7 @@ const SOURCE = 'text-xs text-gray-500 dark:text-gray-400'
             accountLabel(side)
           }}</span></label
         >
-        <div class="flex min-w-0 items-start gap-2">
+        <div class="flex min-w-0 flex-wrap items-start gap-x-2 gap-y-1">
           <div class="flex min-w-0 flex-1 flex-col gap-1">
             <AccountPicker
               variant="line"
@@ -201,22 +209,14 @@ const SOURCE = 'text-xs text-gray-500 dark:text-gray-400'
               >{{ reasonAt(accountInputId(kind, side)) }}</small
             >
           </div>
-          <AmountInput
+          <AccountAmount
             v-if="showSecond && side === second"
             ref="secondField"
-            class="w-36 shrink-0"
-            :input-id="INPUT_IDS.secondAmount"
-            :aria-label="`Amount in ${resolved.currency[second]}`"
-            :model-value="resolved.amount[second].value"
-            :currency="resolved.currency[second]"
-            sign=""
-            :source="resolved.amount[second].source"
-            :resettable="resolved.amount[second].resettable"
-            :target-name="amountName(second)"
+            variant="line"
+            :resolved="resolved"
             :invalid="marked(INPUT_IDS.secondAmount)"
             :reason="reasonAt(INPUT_IDS.secondAmount)"
-            @update:model-value="typeOn(second, $event)"
-            @reset="change((d) => resetAmount(d, second))"
+            @change="change"
             @error="emit('input-error', INPUT_IDS.secondAmount, $event)"
             @pending="emit('input-pending', INPUT_IDS.secondAmount, $event)"
           />

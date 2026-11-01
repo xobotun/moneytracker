@@ -56,6 +56,11 @@ interface Committable {
   commit(): void
 }
 
+/** The second amount (`AccountAmount`): `open()` turns the phone's dashed Button into the field. */
+interface SecondAmountField extends Committable {
+  open(): Promise<void>
+}
+
 /**
  * The shared part of a layout's fields over `props`; `change` sends an edit up. The refs
  * `amountField`, `secondField` and `currencyField` are the layout's template refs (by those
@@ -80,7 +85,7 @@ export function useDialogFields(props: DialogFieldsProps, change: (edit: Edit) =
 
   const amountField = ref<Committable | null>(null)
   /** The second amount; a list, as it sits in the accounts' v-for (it is in one of them). */
-  const secondField = ref<Committable[]>([])
+  const secondField = ref<SecondAmountField[]>([])
 
   /**
    * The second amount shows with two currencies, and whenever the sides differ: a fee in one
@@ -92,13 +97,8 @@ export function useDialogFields(props: DialogFieldsProps, change: (edit: Edit) =
       !sameAmount(props.resolved.amount.from.value, props.resolved.amount.to.value),
   )
 
-  /** What each amount is, for its reset Button. */
-  const amountName = (side: Side) =>
-    kind.value === 'transfer'
-      ? `${side === 'from' ? 'From' : 'To'} amount`
-      : side === main.value
-        ? 'price'
-        : 'account amount'
+  /** What the first amount is, for its reset Button (the second's reset is "Use the rate"). */
+  const amountName = computed(() => (kind.value === 'transfer' ? 'From amount' : 'price'))
 
   function typeOn(side: Side, amount: MoneyAmount | null): void {
     change((d) => typeAmount(d, side, amount))

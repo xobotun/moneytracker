@@ -284,7 +284,13 @@ describe('the transaction draft', () => {
       resettable: false,
     })
     expect(r.amount.from.value).toEqual(money(12505, 3, 'EUR'))
-    expect(r.rate).toEqual({ day: null, own: null, gapPercent: null, dayAmount: null })
+    expect(r.rate).toEqual({
+      day: null,
+      source: null,
+      own: null,
+      gapPercent: null,
+      dayAmount: null,
+    })
     expect(r.blocked).toBeNull()
 
     const { input } = toCreate(d, r)
@@ -308,6 +314,7 @@ describe('the transaction draft', () => {
       resettable: false,
     })
     expect(r.rate.day).toEqual({ rate: 430.1, date: '2026-11-01' })
+    expect(r.rate.source).toBe(rateOf('2026-11-01'))
     expect(r.rate.dayAmount).toEqual(eur(186))
     expect(r.rate.own).toBeNull()
     expect(r.rate.gapPercent).toBeNull()
@@ -325,7 +332,13 @@ describe('the transaction draft', () => {
   it('leaves the second amount empty without a rate and asks for it', () => {
     const r = resolveDraft(payingAmd(), ctx())
     expect(r.amount.from).toEqual({ value: null, typed: false, source: null, resettable: false })
-    expect(r.rate).toEqual({ day: null, own: null, gapPercent: null, dayAmount: null })
+    expect(r.rate).toEqual({
+      day: null,
+      source: null,
+      own: null,
+      gapPercent: null,
+      dayAmount: null,
+    })
     expect(r.blocked).toEqual({
       field: 'amount',
       side: 'from',

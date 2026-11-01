@@ -433,6 +433,33 @@ describe('TransactionDialog on the phone', () => {
     expect(chips).toContain('Tags')
   })
 
+  it('a refused save opens and focuses the second amount', async () => {
+    // A KZT card paying GEL, with no rate known: the account amount must be typed.
+    useLayoutStore().lastAccounts = { from: await account('Kaspi', 'KZT'), to: null }
+    await openNew()
+    await typeInto('transaction-amount', '18')
+    await focusOn('transaction-currency')
+    await typeInto('transaction-currency', 'GEL')
+    await focusOn('transaction-category')
+    await typeInto('transaction-category', 'gro')
+    await press('Enter')
+    // Not typed: the dashed Button stands for it.
+    expect(input('transaction-second-amount')).toBeNull()
+    expect(dialogEl().querySelector('button.border-dashed\\!')?.textContent).toContain(
+      'no rate · type it',
+    )
+
+    button('Save').click()
+    await settle()
+
+    const reason = 'Type the amount in KZT to save'
+    expect(reasonLine()?.textContent?.trim()).toBe(reason)
+    expect(activeId()).toBe('transaction-second-amount')
+    expect(input('transaction-second-amount').getAttribute('aria-invalid')).toBe('true')
+    expect(dialogEl().querySelector('button.border-dashed\\!')).toBeNull()
+    expect(await transactionsRepo.list()).toEqual([])
+  })
+
   it('a fee in one currency shows both amounts, so it reopens as saved', async () => {
     const saved = await transactionsRepo.create({
       account_id__from: revolut,
