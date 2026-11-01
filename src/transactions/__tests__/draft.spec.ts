@@ -190,6 +190,23 @@ function tbilisiRow(): Transaction {
   })
 }
 
+/** 100.00 € from Revolut arriving as 99.50 € in Cash: one currency, a fee between the sides. */
+function feeRow(): Transaction {
+  return txn({
+    id: asUuid('fee'),
+    account_id__from: id('Revolut'),
+    account_id__to: id('Cash'),
+    amount__from: eur(10000),
+    amount__to: eur(9950),
+    categories: [categoryPart(savings.id, eur(10000), eur(9950))],
+  })
+}
+
+/** The BTC transfer, saved with a journey (made elsewhere: the dialog saves none on a transfer). */
+function journeyTransferRow(): Transaction {
+  return { ...btcTransferRow(), id: asUuid('btc-journey'), journey_id: lisbon.id }
+}
+
 /** The demo rent: 850.00 € paid on 28 Oct, accounted for 1 Nov at 00:00. */
 function rentRow(): Transaction {
   return txn({
@@ -517,6 +534,106 @@ describe('the transaction draft', () => {
     expect(switchKind(d, 'income').account).toEqual({ from: null, to: { value: id('Cash') } })
   })
 
+  it('switching to a transfer keeps a lone typed amount on the account that stays', () => {
+    // 50.00 € typed in a new expense from Revolut; the transfer goes to the last-used Kaspi (KZT).
+    const d = typeAmount(
+      setAccount(newDraft('expense', OPENED), 'from', id('Revolut')),
+      'to',
+      eur(5000),
+    )
+    const transfer = switchKind(d, 'transfer')
+    expect(transfer.amount).toEqual({ from: eur(5000), to: null })
+    const toKzt = (_day: string, from: string, to: string) =>
+      from === 'EUR' && to === 'KZT' ? { rate: 500, date: TODAY } : null
+    const r = resolveDraft(
+      transfer,
+      ctx({ lastAccounts: { from: null, to: id('Kaspi') }, rate: toKzt }),
+    )
+    expect(r.account.to).toMatchObject({ value: id('Kaspi'), source: 'last used' })
+    expect(r.amount.from).toMatchObject({ value: eur(5000), typed: true })
+    expect(r.amount.to).toMatchObject({ value: money(2500000, 2, 'KZT'), typed: false })
+
+    // To Cash first, Kaspi picked afterwards.
+    const viaCash = setAccount(transfer, 'to', id('Cash'))
+    expect(resolveDraft(viaCash, ctx()).amount.to.value).toEqual(eur(5000))
+    const kaspi = resolveDraft(setAccount(viaCash, 'to', id('Kaspi')), ctx())
+    expect(kaspi.amount.from).toMatchObject({ value: eur(5000), typed: true })
+    expect(kaspi.blocked).toEqual({
+      field: 'amount',
+      side: 'to',
+      reason: 'Type the amount in KZT to save',
+    })
+
+    // An income's amount goes onto To, its account.
+    const income = typeAmount(
+      setAccount(newDraft('income', OPENED), 'to', id('Revolut')),
+      'from',
+      eur(5000),
+    )
+    expect(switchKind(income, 'transfer').amount).toEqual({ from: null, to: eur(5000) })
+    expect(
+      resolveDraft(
+        switchKind(income, 'transfer'),
+        ctx({ lastAccounts: { from: id('Kaspi'), to: null } }),
+      ).amount.to,
+    ).toMatchObject({ value: eur(5000), typed: true })
+  })
+
+  it('switching from a transfer keeps each amount in its own currency', () => {
+    let t = setAccount(
+      setAccount(newDraft('transfer', OPENED), 'from', id('Revolut')),
+      'to',
+      id('Kaspi'),
+    )
+    t = typeAmount(typeAmount(t, 'from', eur(10000)), 'to', money(5000000, 2, 'KZT'))
+    t = setTag(t, 'category', gifts.id)
+
+    // To an expense, the To amount is the price, in tenge.
+    const expense = switchKind(t, 'expense')
+    expect(expense.priceCurrency).toEqual({ value: 'KZT' })
+    const e = resolveDraft(expense, ctx())
+    expect(e.twoCurrencies).toBe(true)
+    expect(e.amount.from).toMatchObject({ value: eur(10000), typed: true })
+    expect(e.amount.to).toMatchObject({ value: money(5000000, 2, 'KZT'), typed: true })
+    const created = toCreate(expense, e).input
+    expect([created.amount__from, created.amount__to]).toEqual([
+      eur(10000),
+      money(5000000, 2, 'KZT'),
+    ])
+
+    // To an income, the From amount is the price, in euros, and To keeps its tenge.
+    const income = switchKind(t, 'income')
+    expect(income.account).toEqual({ from: null, to: { value: id('Kaspi') } })
+    expect(income.priceCurrency).toEqual({ value: 'EUR' })
+    const i = resolveDraft(income, ctx())
+    expect(i.amount.from).toMatchObject({ value: eur(10000), typed: true })
+    expect(i.amount.to).toMatchObject({ value: money(5000000, 2, 'KZT'), typed: true })
+
+    // A lone amount on the account that stays moves to the price, in its own currency.
+    const lone = switchKind(typeAmount(t, 'to', null), 'expense')
+    expect(lone.amount).toEqual({ from: null, to: eur(10000) })
+    expect(lone.priceCurrency).toEqual({ value: 'EUR' })
+    expect(switchKind(lone, 'transfer').amount).toEqual({ from: eur(10000), to: null })
+    // Both typed: back to a transfer, the sides are as they were.
+    expect(switchKind(expense, 'transfer').amount).toEqual(t.amount)
+  })
+
+  it('retyping the price drops a bank charge hidden under one currency', () => {
+    const charged = typeAmount(payingAmd(), 'from', eur(189))
+    const euros = setPriceCurrency(charged, 'EUR')
+    expect(resolveDraft(euros, ctx()).amount.from.value).toEqual(money(800, 0, 'EUR'))
+    // Untouched, the charge comes back with its price.
+    expect(resolveDraft(setPriceCurrency(euros, 'AMD'), ctx()).amount.from).toMatchObject({
+      value: eur(189),
+      typed: true,
+    })
+    // Retyped, the price takes the charge with it.
+    const retyped = setPriceCurrency(typeAmount(euros, 'to', eur(1200)), 'GEL')
+    const r = resolveDraft(retyped, ctx())
+    expect(r.amount.to).toMatchObject({ value: money(1200, 2, 'GEL'), typed: true })
+    expect(r.amount.from).toEqual({ value: null, typed: false, source: null, resettable: false })
+  })
+
   it('keeps the typed price when its derived currency moves', () => {
     let d = newDraft('expense', OPENED)
     d = setAccount(d, 'from', id('Revolut'))
@@ -732,13 +849,13 @@ describe('the transaction draft', () => {
       btcTransferRow(),
       tbilisiRow(),
       rentRow(),
+      feeRow(),
+      journeyTransferRow(),
     ]) {
       const d = draftFromTransaction(stored)
-      expect(toPatch(d, resolveDraft(d, berlinDevice), stored), stored.id).toEqual({
-        patch: {},
-        newTags: [],
-      })
-      expect(hasChanges(d, stored), stored.id).toBe(false)
+      const r = resolveDraft(d, berlinDevice)
+      expect(toPatch(d, r, stored), stored.id).toEqual({ patch: {}, newTags: [] })
+      expect(hasChanges(d, r, stored), stored.id).toBe(false)
     }
 
     const stored = threeDecimalRow()
@@ -751,6 +868,33 @@ describe('the transaction draft', () => {
       },
       newTags: [],
     })
+
+    // A fee between one currency's sides opens as saved, and an edit of one side keeps the other.
+    const fee = feeRow()
+    const feeDraft = draftFromTransaction(fee)
+    const feeShown = resolveDraft(feeDraft, berlinDevice)
+    expect([feeShown.amount.from.value, feeShown.amount.to.value]).toEqual([eur(10000), eur(9950)])
+    const moreFee = typeAmount(feeDraft, 'from', eur(10100))
+    expect(toPatch(moreFee, resolveDraft(moreFee, berlinDevice), fee).patch).toEqual({
+      amount__from: eur(10100),
+      categories: [categoryPart(savings.id, eur(10100), eur(9950))],
+    })
+
+    // A saved transfer's journey is left alone unless the kind changes.
+    const journeyed = journeyTransferRow()
+    const asExpense = switchKind(draftFromTransaction(journeyed), 'expense')
+    expect(toPatch(asExpense, resolveDraft(asExpense, berlinDevice), journeyed).patch).toEqual({
+      account_id__to: null,
+    })
+    const plain = tbilisiRow()
+    const asTransfer = setAccount(
+      switchKind(draftFromTransaction(plain), 'transfer'),
+      'to',
+      GEL_CARD.id,
+    )
+    expect(
+      toPatch(asTransfer, resolveDraft(asTransfer, berlinDevice), plain).patch.journey_id,
+    ).toBeNull()
   })
 
   it('a single category holds the whole amount after an edit', () => {
@@ -790,24 +934,33 @@ describe('the transaction draft', () => {
   })
 
   it('hasChanges ignores pre-filled values', () => {
+    const busy = ctx({
+      matchedPlace: reweAlex.id,
+      journey: lisbon.id,
+      lastAccounts: { from: id('Revolut'), to: null },
+    })
+    const changed = (d: TransactionDraft, stored: Transaction | null = null) =>
+      hasChanges(d, resolveDraft(d, busy), stored)
     const d = newDraft('expense', OPENED)
-    expect(hasChanges(d, null)).toBe(false)
-    expect(hasChanges(setPosition(d, { lat: 52.5, lon: 13.4 }), null)).toBe(false)
-    expect(hasChanges(switchKind(d, 'income'), null)).toBe(false)
-    expect(hasChanges(typeAmount(d, 'to', eur(0)), null)).toBe(true)
-    expect(hasChanges(setTag(d, 'merchant', null), null)).toBe(true)
-    expect(hasChanges(setTags(d, [weekly.id]), null)).toBe(true)
-    expect(hasChanges(setDescription(d, 'Lunch'), null)).toBe(true)
-    expect(hasChanges(setOverride(d, '2026-11-02'), null)).toBe(true)
+    expect(changed(d)).toBe(false)
+    expect(changed(setPosition(d, { lat: 52.5, lon: 13.4 }))).toBe(false)
+    expect(changed(switchKind(d, 'income'))).toBe(false)
+    expect(changed(typeAmount(d, 'to', eur(0)))).toBe(true)
+    expect(changed(setTag(d, 'merchant', null))).toBe(true)
+    expect(changed(setTags(d, [weekly.id]))).toBe(true)
+    expect(changed(setDescription(d, 'Lunch'))).toBe(true)
+    expect(changed(setOverride(d, '2026-11-02'))).toBe(true)
 
-    // Edit: only what differs from the saved row.
+    // Edit: whatever toPatch would write; something that keeps it from saving counts too.
     const stored = tbilisiRow()
     const e = draftFromTransaction(stored)
-    expect(hasChanges(e, stored)).toBe(false)
-    expect(hasChanges(setDescription(e, 'Lunch'), stored)).toBe(true)
-    expect(hasChanges(setDescription(setDescription(e, 'Lunch'), 'Khachapuri'), stored)).toBe(false)
-    expect(hasChanges(switchKind(switchKind(e, 'income'), 'expense'), stored)).toBe(false)
-    expect(hasChanges({ ...e, lastEdit: { key: null, side: 'from' }, undo: e }, stored)).toBe(false)
+    expect(changed(e, stored)).toBe(false)
+    expect(changed(setDescription(e, 'Lunch'), stored)).toBe(true)
+    expect(changed(setDescription(setDescription(e, 'Lunch'), 'Khachapuri'), stored)).toBe(false)
+    expect(changed(switchKind(switchKind(e, 'income'), 'expense'), stored)).toBe(false)
+    expect(changed({ ...e, lastEdit: { key: null, side: 'from' }, undo: e }, stored)).toBe(false)
+    expect(changed(setAccount(e, 'from', null), stored)).toBe(true)
+    expect(changed(resetAmount(e, 'from'), stored)).toBe(true)
   })
 
   it("new tags carry the place's position and merchant and the merchant's category", () => {
