@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 import { useLayoutStore } from '../layout'
+import type { ShortId } from '@/db/shortId'
 import { formatDay, formatShortDate, setDateTimeDisplay } from '@/format/date'
 
 // Mock the db/init module — SettingsKey objects have a .key string property
@@ -119,6 +120,81 @@ describe('useLayoutStore', () => {
     writeMode.value = 'fail'
     await expect(other.setBalanceRows('up-to-today')).rejects.toThrow('disk full')
     expect(other.balanceRows).toBe('including-later')
+  })
+
+  it('hydrates, validates and persists the transaction prefs', async () => {
+    const store = useLayoutStore()
+    expect(store.amountKeyboard).toBe('number-pad')
+    expect(store.lastAccounts).toEqual({ from: null, to: null })
+    expect(store.onJourney).toBe(false)
+    expect(store.offeredJourneys).toEqual([])
+
+    mockStore.set('transactions.amountKeyboard', 'full')
+    mockStore.set('transactions.lastAccounts', { from: 'aaaaaaaaaaaa', to: null })
+    mockStore.set('transactions.onJourney', true)
+    mockStore.set('transactions.offeredJourneys', ['bbbbbbbbbbbb', 'cccccccccccc'])
+    await store.hydrate()
+    expect(store.amountKeyboard).toBe('full')
+    expect(store.lastAccounts).toEqual({ from: 'aaaaaaaaaaaa', to: null })
+    expect(store.onJourney).toBe(true)
+    expect(store.offeredJourneys).toEqual(['bbbbbbbbbbbb', 'cccccccccccc'])
+
+    for (const bad of [
+      { from: 3 },
+      { from: 'x' },
+      { from: null, to: null, extra: null },
+      { from: 'aaaaaaaaaaaa', to: 'short' },
+      'x',
+    ]) {
+      setActivePinia(createPinia())
+      const other = useLayoutStore()
+      mockStore.set('transactions.lastAccounts', bad)
+      mockStore.set('transactions.offeredJourneys', 'x')
+      mockStore.set('transactions.amountKeyboard', 'qwerty')
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      await other.hydrate()
+      expect(warn).toHaveBeenCalledTimes(3)
+      warn.mockRestore()
+      expect(other.lastAccounts).toEqual({ from: null, to: null })
+      expect(other.offeredJourneys).toEqual([])
+      expect(other.amountKeyboard).toBe('number-pad')
+    }
+    mockStore.set('transactions.offeredJourneys', ['bbbbbbbbbbbb', 7])
+    setActivePinia(createPinia())
+    const third = useLayoutStore()
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    await third.hydrate()
+    vi.restoreAllMocks()
+    expect(third.offeredJourneys).toEqual([])
+
+    await third.setAmountKeyboard('full')
+    await third.setOnJourney(true)
+    expect(mockStore.get('transactions.amountKeyboard')).toBe('full')
+    expect(mockStore.get('transactions.onJourney')).toBe(true)
+
+    writeMode.value = 'fail'
+    await expect(third.setAmountKeyboard('number-pad')).rejects.toThrow('disk full')
+    expect(third.amountKeyboard).toBe('full')
+  })
+
+  it('rememberAccounts keeps the other side', async () => {
+    const store = useLayoutStore()
+    await store.rememberAccounts({ from: 'aaaaaaaaaaaa' as ShortId })
+    await store.rememberAccounts({ to: 'bbbbbbbbbbbb' as ShortId })
+    expect(store.lastAccounts).toEqual({ from: 'aaaaaaaaaaaa', to: 'bbbbbbbbbbbb' })
+    expect(mockStore.get('transactions.lastAccounts')).toEqual({
+      from: 'aaaaaaaaaaaa',
+      to: 'bbbbbbbbbbbb',
+    })
+  })
+
+  it('markJourneyOffered adds once', async () => {
+    const store = useLayoutStore()
+    await store.markJourneyOffered('bbbbbbbbbbbb' as ShortId)
+    await store.markJourneyOffered('bbbbbbbbbbbb' as ShortId)
+    await store.markJourneyOffered('cccccccccccc' as ShortId)
+    expect(store.offeredJourneys).toEqual(['bbbbbbbbbbbb', 'cccccccccccc'])
+    expect(mockStore.get('transactions.offeredJourneys')).toEqual(['bbbbbbbbbbbb', 'cccccccccccc'])
   })
 
   it('keeps on this device which rows group with their neighbours', async () => {

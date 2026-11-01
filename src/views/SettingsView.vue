@@ -39,6 +39,10 @@ const {
   balanceRowsError,
   balanceRowsOptions,
   selectedBalanceRows,
+  amountKeyboardError,
+  amountKeyboardOptions,
+  amountKeyboardHint,
+  selectedAmountKeyboard,
   groupNeighboursError,
   groupNeighboursOptions,
   groupNeighboursHint,
@@ -326,6 +330,24 @@ async function onValidateS3(): Promise<void> {
           </small>
           <Message v-if="balanceRowsError" severity="error" :closable="false" class="text-sm">
             {{ balanceRowsError }}
+          </Message>
+        </div>
+        <div class="flex flex-col gap-1">
+          <div class="flex flex-col gap-1 md:flex-row md:items-center md:justify-between">
+            <label for="amount-keyboard">Amount keyboard</label>
+            <Select
+              id="amount-keyboard"
+              v-model="selectedAmountKeyboard"
+              :options="amountKeyboardOptions"
+              optionLabel="name"
+              aria-describedby="amount-keyboard-hint"
+            />
+          </div>
+          <small id="amount-keyboard-hint" class="text-gray-500 md:text-right dark:text-gray-400">
+            {{ amountKeyboardHint }}
+          </small>
+          <Message v-if="amountKeyboardError" severity="error" :closable="false" class="text-sm">
+            {{ amountKeyboardError }}
           </Message>
         </div>
       </div>

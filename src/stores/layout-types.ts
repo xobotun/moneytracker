@@ -4,6 +4,7 @@ import Material from '@primevue/themes/material'
 import Lara from '@primevue/themes/lara'
 import Nora from '@primevue/themes/nora'
 import { settingsKey } from '@/db/SettingsKey'
+import { SHORT_ID_LENGTH, type ShortId } from '@/db/shortId'
 import { BOUND_STYLES, type BoundStyle } from '@/format/bound'
 import { DATE_FORMATS, TIME_FORMATS, type DateFormat, type TimeFormat } from '@/format/date'
 
@@ -30,6 +31,16 @@ export const BALANCE_ROWS = ['up-to-today', 'including-later'] as const
  */
 export const GROUP_NEIGHBOURS = ['always', 'compact', 'full', 'never'] as const
 
+/** The keyboard a phone opens for an amount: the number pad, or the full one (a pad may lack the comma). */
+export const AMOUNT_KEYBOARDS = ['number-pad', 'full'] as const
+
+/** The accounts the transaction dialog last used, per side; null = none yet. */
+export interface LastAccounts {
+  from: ShortId | null
+  to: ShortId | null
+}
+
+export type AmountKeyboard = (typeof AMOUNT_KEYBOARDS)[number]
 export type NavPosition = (typeof NAV_POSITIONS)[number]
 export type CollapseMode = (typeof COLLAPSE_MODES)[number]
 export type TagRowStyle = (typeof TAG_ROW_STYLES)[number]
@@ -63,6 +74,14 @@ export const LayoutKeys = {
   balanceRows: settingsKey<BalanceRows>('layout.balanceRows'),
   /** Which row densities group neighbouring rows of the Transactions list. */
   groupNeighbours: settingsKey<GroupNeighbours>('layout.groupNeighbours'),
+  /** The keyboard a phone opens for the transaction dialog's amounts. */
+  amountKeyboard: settingsKey<AmountKeyboard>('transactions.amountKeyboard'),
+  /** The accounts the dialog last used, to start the next one with. */
+  lastAccounts: settingsKey<LastAccounts>('transactions.lastAccounts'),
+  /** The dialog's "On this journey on this device" switch. */
+  onJourney: settingsKey<boolean>('transactions.onJourney'),
+  /** Journeys the dialog has already offered to join, so each is offered once. */
+  offeredJourneys: settingsKey<ShortId[]>('transactions.offeredJourneys'),
 }
 
 // --- Theme presets map (used by bootstrap + settings UI) ---
@@ -116,6 +135,28 @@ export function isBalanceRows(value: unknown): value is BalanceRows {
 
 export function isGroupNeighbours(value: unknown): value is GroupNeighbours {
   return (GROUP_NEIGHBOURS as readonly unknown[]).includes(value)
+}
+
+export function isAmountKeyboard(value: unknown): value is AmountKeyboard {
+  return (AMOUNT_KEYBOARDS as readonly unknown[]).includes(value)
+}
+
+const SHORT_ID_SHAPE = new RegExp(`^[0-9A-Za-z]{${SHORT_ID_LENGTH}}$`)
+
+function isShortId(value: unknown): value is ShortId {
+  return typeof value === 'string' && SHORT_ID_SHAPE.test(value)
+}
+
+export function isLastAccounts(value: unknown): value is LastAccounts {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
+  const keys = Object.keys(value)
+  if (keys.length !== 2 || !keys.includes('from') || !keys.includes('to')) return false
+  const { from, to } = value as Record<string, unknown>
+  return (from === null || isShortId(from)) && (to === null || isShortId(to))
+}
+
+export function isShortIdArray(value: unknown): value is ShortId[] {
+  return Array.isArray(value) && value.every(isShortId)
 }
 
 export function isThemePreset(value: unknown): value is ThemePreset {

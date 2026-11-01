@@ -8,6 +8,7 @@ import { formatDay, formatTimeOfDay, type DateFormat, type TimeFormat } from '@/
 import { todayLocal } from '@/money/dates'
 import {
   themePresets,
+  type AmountKeyboard,
   type BalanceRows,
   type GroupNeighbours,
   type NavPosition,
@@ -42,6 +43,7 @@ export function useSettingsOptions() {
   const boundStyleError = ref<string | null>(null)
   const balanceRowsError = ref<string | null>(null)
   const groupNeighboursError = ref<string | null>(null)
+  const amountKeyboardError = ref<string | null>(null)
 
   async function save(action: () => Promise<void>, error = saveError): Promise<void> {
     try {
@@ -139,6 +141,19 @@ export function useSettingsOptions() {
       void save(() => layoutStore.setGroupNeighbours(option.value), groupNeighboursError),
   })
 
+  // --- Transactions: the amount keyboard ---
+  const amountKeyboardOptions: SelectOption<AmountKeyboard>[] = [
+    { name: 'Number pad', value: 'number-pad' },
+    { name: 'Full keyboard', value: 'full' },
+  ]
+  const amountKeyboardHint =
+    'The keyboard a phone opens for amounts. Pick Full keyboard if the number pad has no comma or point.'
+  const selectedAmountKeyboard = computed<SelectOption<AmountKeyboard>>({
+    get: () => findOrFirst(amountKeyboardOptions, (o) => o.value === layoutStore.amountKeyboard),
+    set: (option) =>
+      void save(() => layoutStore.setAmountKeyboard(option.value), amountKeyboardError),
+  })
+
   // --- Nav position ---
   const navPositionOptions: SelectOption<NavPosition>[] = [
     { name: 'Auto (responsive)', value: 'auto' },
@@ -219,6 +234,10 @@ export function useSettingsOptions() {
     groupNeighboursOptions,
     groupNeighboursHint,
     selectedGroupNeighbours,
+    amountKeyboardError,
+    amountKeyboardOptions,
+    amountKeyboardHint,
+    selectedAmountKeyboard,
     navPositionOptions,
     selectedNavPosition,
     collapseModeOptions,
