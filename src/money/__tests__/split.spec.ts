@@ -210,6 +210,8 @@ describe('split calculator', () => {
     // Parts at the satoshi's 8 decimals plus the extra 4, adding up exactly.
     expect(vs(part(state, 'a').amounts.to)).toEqual([1542500000, 12])
     expect(partSums(state)[1]).toEqual([3085000000, 12])
+    // Shown to the satoshi too, not as 0.00 BTC.
+    expect(displayAmount(part(state, 'a').amounts.to)).toEqual(moneyAmount(154250, 8, 'BTC'))
   })
 
   it('resetPart makes a typed value derived again', () => {

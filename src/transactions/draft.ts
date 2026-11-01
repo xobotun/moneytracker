@@ -23,7 +23,17 @@ import { formatShortDate } from '@/format/date'
 import { emptySplit, recompute, typeTotal, type Side } from '@/money/split'
 import { effectiveCurrency } from '@/tags/journeys'
 import { newTagLook } from '@/tags/look'
-import { recordEdit, splitView, typedOn, type SplitView } from './draftSplit'
+import {
+  amountEdit,
+  mainSide,
+  other,
+  PRICE_SIDE,
+  sameAmount,
+  savedSides,
+  SIDES,
+  zeroIn,
+} from './draftAmounts'
+import { splitView, type SplitView } from './draftSplit'
 import { liveTag, transactionKind, type TransactionKind } from './rowModel'
 
 /** A value the user typed (null inside included: "none"); null when not typed, and the app's value shows. */
@@ -148,30 +158,13 @@ export interface ResolvedDraft {
   blocked: { field: DraftField; side: Side | null; reason: string } | null
 }
 
-// --- sides ---------------------------------------------------------------------------------
-
-const SIDES: readonly Side[] = ['from', 'to']
-
-function other(side: Side): Side {
-  return side === 'from' ? 'to' : 'from'
-}
+// --- sides (SIDES, PRICE_SIDE and mainSide are draftAmounts.ts's) ----------------------------
 
 /** The sides that are the user's accounts, the kind's own account side first (decisions §2.8). */
 const ACCOUNT_SIDES: Record<TransactionKind, readonly Side[]> = {
   expense: ['from'],
   income: ['to'],
   transfer: ['from', 'to'],
-}
-
-const PRICE_SIDE: Record<TransactionKind, Side | null> = {
-  expense: 'to',
-  income: 'from',
-  transfer: null,
-}
-
-/** The amount typed first: the price, a transfer's From. The other side is the second amount. */
-function mainSide(kind: TransactionKind): Side {
-  return PRICE_SIDE[kind] ?? 'from'
 }
 
 function swapped<T>(r: Record<Side, T>): Record<Side, T> {
@@ -210,13 +203,7 @@ export function draftFromTransaction(t: Transaction): TransactionDraft {
   const kind = transactionKind(t)
   const priceSide = PRICE_SIDE[kind]
   const main = mainSide(kind)
-  // One amount on both sides is one typed amount: the other side's copy is not kept, so it
-  // drops out once the currencies part, as in a new draft. Sides that differ (two currencies,
-  // or a fee in one) are both kept, as saved.
-  const sides = (from: MoneyAmount, to: MoneyAmount): Record<Side, MoneyAmount | null> => {
-    if (!sameAmount(from, to)) return { from, to }
-    return main === 'from' ? { from, to: null } : { from: null, to }
-  }
+  const sides = (from: MoneyAmount, to: MoneyAmount) => savedSides(from, to, main)
   const split = t.categories.length > 1
   return {
     mode: 'edit',
@@ -323,15 +310,14 @@ export function resetAccount(d: TransactionDraft, side: Side): TransactionDraft 
 /**
  * Types a total; null clears it, and the derived value (if any) shows again. In a new draft,
  * typing the price (a transfer's From) drops an amount typed on the other side in the same
- * currency (`typedOn`). An amount edit: "Undo last edit" can take it back.
+ * currency. An amount edit (`amountEdit`): "Undo last edit" can take it back.
  */
 export function typeAmount(
   d: TransactionDraft,
   side: Side,
   amount: MoneyAmount | null,
 ): TransactionDraft {
-  const next = typedOn(d.amount, side, amount, mainSide(d.kind), d.mode)
-  return recordEdit(d, { ...d, amount: next }, null, side)
+  return amountEdit(d, null, side, d.amount, amount, (typed) => ({ ...d, amount: typed }))
 }
 
 export function resetAmount(d: TransactionDraft, side: Side): TransactionDraft {
@@ -768,11 +754,6 @@ function typedAnything(d: TransactionDraft): boolean {
   )
 }
 
-function sameAmount(a: MoneyAmount | null, b: MoneyAmount | null): boolean {
-  if (a === null || b === null) return a === b
-  return a.value === b.value && a.scale === b.scale && a.currency === b.currency
-}
-
 function sameIds(a: readonly ShortId[], b: readonly ShortId[]): boolean {
   return a.length === b.length && a.every((x, i) => x === b[i])
 }
@@ -804,8 +785,9 @@ function savedTotals(r: ResolvedDraft): Record<Side, MoneyAmount> {
 
 /**
  * One category takes both totals, and so does a split of one part; a split of more writes its
- * parts as `r.split` shows them, derived ones at their full precision. Null while it cannot be
- * written: no category, or parts that do not add up.
+ * parts as `r.split` shows them, derived ones at their full precision, an empty side (an edit's
+ * part not typed there) as the zero it counts as. Null while it cannot be written: no category,
+ * or parts that do not add up.
  */
 function categoriesOf(r: ResolvedDraft, totals: Record<Side, MoneyAmount>): CategoryPart[] | null {
   const whole = (category: ShortId): CategoryPart[] => [
@@ -817,8 +799,8 @@ function categoriesOf(r: ResolvedDraft, totals: Record<Side, MoneyAmount>): Cate
   if (parts.length === 1) return whole(parts[0]!.categoryId)
   return parts.map((p) => ({
     category_id: p.categoryId,
-    amount__from: p.amount.from.value,
-    amount__to: p.amount.to.value,
+    amount__from: p.amount.from.value ?? zeroIn(r.currency.from),
+    amount__to: p.amount.to.value ?? zeroIn(r.currency.to),
   }))
 }
 

@@ -121,6 +121,17 @@ function amazonRow(): Transaction {
   })
 }
 
+/** A saved Rewe purchase from Revolut: 84.30 € of Groceries. */
+function reweRow(): Transaction {
+  return txn({
+    id: asUuid('rewe'),
+    account_id__from: id('Revolut'),
+    amount__from: eur(8430),
+    amount__to: eur(8430),
+    categories: [categoryPart(groceries.id, eur(8430), eur(8430))],
+  })
+}
+
 /** An amount as the decisions doc's table writes it: rounded for display, **bold** when typed. */
 function cell(s: Shown<MoneyAmount | null>): string {
   const text = s.value === null ? '' : fmt(displayAmount(s.value))
@@ -236,9 +247,9 @@ describe('splits in the transaction draft', () => {
     expect(() => toCreate(d, r)).toThrow(`Parts must add up to ${fmt(eur(14000))}`)
 
     // Clothing edited last leads instead.
-    const other = typePartAmount(d, clothing.id, 'to', eur(6000))
+    const other = typePartAmount(d, clothing.id, 'to', eur(6100))
     expect(resolve(other).split!.fixes.map((f) => f.label)).toEqual([
-      `Add ${fmt(eur(200))} to Clothing`,
+      `Add ${fmt(eur(100))} to Clothing`,
       'Add to Office',
     ])
 
@@ -267,6 +278,49 @@ describe('splits in the transaction draft', () => {
       side: 'from',
       reason: 'Type the amount in EUR to save',
     })
+    // Nor a part below zero there: an untyped one shares the empty total's zero with the typed.
+    const third = resolve(addPart(noRate, gifts.id))
+    expect(third.split!.parts[2]!.amount.from.value).toEqual(money(-2000000, 6, 'EUR'))
+    expect(third.split!.notes).toEqual([])
+  })
+
+  it('types a part in an income and a transfer on their main side, From', () => {
+    let income = setAccount(newDraft('income', OPENED), 'to', id('Revolut'))
+    income = typeAmount(income, 'from', eur(14000))
+    let transfer = setAccount(newDraft('transfer', OPENED), 'from', id('Revolut'))
+    transfer = typeAmount(setAccount(transfer, 'to', id('Cash')), 'from', eur(14000))
+    for (const d of [income, transfer]) {
+      const split = addPart(addPart(startSplit(d, resolve(d)), clothing.id), office.id)
+      // One currency: a copy typed on the account side, To, goes when From is typed.
+      let typed = typePartAmount(split, clothing.id, 'to', eur(100))
+      typed = typePartAmount(typed, clothing.id, 'from', eur(6000))
+      expect(typed.parts[0]!.amount, d.kind).toEqual({ from: eur(6000), to: null })
+      const r = resolve(typed)
+      expect(
+        r.split!.parts.map((p) => [p.amount.from.value, p.amount.to.value]),
+        d.kind,
+      ).toEqual([
+        [eur(6000), eur(6000)],
+        [money(80000000, 6, 'EUR'), money(80000000, 6, 'EUR')],
+      ])
+    }
+  })
+
+  it('an amount edit that changes nothing keeps the undo of the last real one', () => {
+    const d = typePartAmount(
+      splitExpense(eur(14000), clothing.id, office.id),
+      clothing.id,
+      'to',
+      eur(6000),
+    )
+    expect(typeAmount(d, 'to', eur(14000))).toBe(d)
+    expect(resetAmount(d, 'from')).toBe(d)
+    expect(typePartAmount(d, clothing.id, 'to', eur(6000))).toBe(d)
+    expect(resetPartAmount(d, office.id, 'to')).toBe(d)
+    // So Undo still takes back Clothing's 60.00 €.
+    expect(resolve(undoLastEdit(d)).split!.parts[0]!.amount.to.typed).toBe(false)
+    // Another scale is another amount typed.
+    expect(typeAmount(d, 'to', money(140000, 3, 'EUR'))).not.toBe(d)
   })
 
   it('a fix closes the gap', () => {
@@ -330,22 +384,32 @@ describe('splits in the transaction draft', () => {
       { label: `Add ${fmt(eur(500))} to Clothing`, key: clothing.id, side: 'to' },
       { label: 'Add to Office', key: office.id, side: 'to' },
     ])
-    expect(r.blocked).toEqual({
+    const gap = {
       field: 'parts',
       side: 'to',
       reason: `Parts must add up to ${fmt(eur(14500))}`,
-    })
+    }
+    expect(r.blocked).toEqual(gap)
     expect(hasChanges(d, r, stored)).toBe(true)
 
-    // A part added in an edit takes what is left, derived, with no reset.
-    const added = resolve(addPart(d, gifts.id))
-    expect(added.split!.parts[2]!.amount.to).toEqual({
-      value: money(5000000, 6, 'EUR'),
-      typed: false,
-      source: 'what is left',
-      resettable: false,
-    })
-    expect(added.blocked).toBeNull()
+    // A part added in an edit starts empty and counts as 0: it takes nothing, and the gap stays.
+    const withGifts = addPart(d, gifts.id)
+    const added = resolve(withGifts)
+    const empty = { value: null, typed: true, source: null, resettable: false }
+    expect(added.split!.parts[2]!.amount).toEqual({ from: empty, to: empty })
+    expect(added.blocked).toEqual(gap)
+    expect(added.split!.fixes.map((f) => f.label)).toEqual([
+      `Add ${fmt(eur(500))} to Clothing`,
+      'Add to Office',
+      'Add to Gifts',
+    ])
+    // Its fix types the whole gap into it.
+    const filled = applyGapFix(withGifts, added, added.split!.fixes[2]!)
+    expect(toPatch(filled, resolve(filled), stored).patch.categories).toEqual([
+      categoryPart(clothing.id, eur(6000), eur(6000)),
+      categoryPart(office.id, eur(8000), eur(8000)),
+      categoryPart(gifts.id, eur(500), eur(500)),
+    ])
 
     d = applyGapFix(d, r, r.split!.fixes[1]!)
     r = resolve(d)
@@ -357,16 +421,10 @@ describe('splits in the transaction draft', () => {
         categoryPart(office.id, eur(8500), eur(8500)),
       ],
     })
+  })
 
-    // Two currencies at six decimals: only the edited side is short, in the currency's decimals.
-    const kaspi = txn({
-      id: asUuid('kaspi-split'),
-      categories: [
-        categoryPart(groceries.id, money(7812345678, 6, 'KZT'), money(40625000, 6, 'GEL')),
-        categoryPart(gifts.id, money(4687654322, 6, 'KZT'), money(24375000, 6, 'GEL')),
-      ],
-    })
-    // One currency with a fee between the sides (a saved transfer): each side has its own gap.
+  it("a fee between one currency's sides gives each side its own gap", () => {
+    // A saved transfer: 100.00 € from Revolut arriving as 99.50 € in Cash, split.
     const fee = txn({
       id: asUuid('fee-split'),
       account_id__from: id('Revolut'),
@@ -378,15 +436,25 @@ describe('splits in the transaction draft', () => {
         categoryPart(office.id, eur(4000), eur(3980)),
       ],
     })
-    let both = typeAmount(draftFromTransaction(fee), 'from', eur(10100))
-    both = typeAmount(both, 'to', eur(10000))
-    expect(resolve(both).split!.notes.map((n) => n.text)).toEqual([
+    let d = typeAmount(draftFromTransaction(fee), 'from', eur(10100))
+    d = typeAmount(d, 'to', eur(10000))
+    expect(resolve(d).split!.notes.map((n) => n.text)).toEqual([
       `Parts are ${fmt(eur(100))} short of ${fmt(eur(10100))}`,
       `Parts are ${fmt(eur(50))} short of ${fmt(eur(10000))}`,
     ])
+  })
 
-    const e = typeAmount(draftFromTransaction(kaspi), 'to', gel(6700))
-    expect(resolve(e).split!.notes).toEqual([
+  it("two currencies show only the edited side's gap, in the currency's decimals", () => {
+    // Kaspi (KZT) paying 65.00 GEL, its parts saved at six decimals.
+    const kaspi = txn({
+      id: asUuid('kaspi-split'),
+      categories: [
+        categoryPart(groceries.id, money(7812345678, 6, 'KZT'), money(40625000, 6, 'GEL')),
+        categoryPart(gifts.id, money(4687654322, 6, 'KZT'), money(24375000, 6, 'GEL')),
+      ],
+    })
+    const d = typeAmount(draftFromTransaction(kaspi), 'to', gel(6700))
+    expect(resolve(d).split!.notes).toEqual([
       {
         kind: 'gap',
         side: 'to',
@@ -394,6 +462,42 @@ describe('splits in the transaction draft', () => {
         text: `Parts are ${fmt(gel(200))} short of ${fmt(gel(6700))}`,
       },
     ])
+  })
+
+  it('Split on a saved row keeps its amount, and a part typed over it offers to take it back', () => {
+    const stored = reweRow()
+    const opened = draftFromTransaction(stored)
+    let d = startSplit(opened, resolve(opened))
+    // The category holds the whole amount, typed, as saved; nothing derives in an edit.
+    expect(d.parts).toEqual([
+      { key: groceries.id, categoryId: groceries.id, amount: { from: null, to: eur(8430) } },
+    ])
+    d = addPart(d, drugstore.id)
+    let r = resolve(d)
+    expect(r.split!.parts.map((p) => p.amount.to)).toEqual([
+      { value: eur(8430), typed: true, source: null, resettable: false },
+      { value: null, typed: true, source: null, resettable: false },
+    ])
+    expect(r.split!.notes).toEqual([])
+
+    d = typePartAmount(d, drugstore.id, 'to', eur(1000))
+    r = resolve(d)
+    expect(r.split!.parts[0]!.amount.to.value).toEqual(eur(8430))
+    expect(r.split!.notes.map((n) => n.text)).toEqual([
+      `Parts are ${fmt(eur(1000))} over ${fmt(eur(8430))}`,
+    ])
+    expect(r.split!.fixes.map((f) => f.label)).toEqual([
+      `Take ${fmt(eur(1000))} from Drugstore`,
+      'Take from Groceries',
+    ])
+    d = applyGapFix(d, r, r.split!.fixes[1]!)
+    r = resolve(d)
+    expect(toPatch(d, r, stored).patch).toEqual({
+      categories: [
+        categoryPart(groceries.id, eur(7430), eur(7430)),
+        categoryPart(drugstore.id, eur(1000), eur(1000)),
+      ],
+    })
   })
 
   it('Split moves a derived category into the first part', () => {
@@ -462,13 +566,7 @@ describe('splits in the transaction draft', () => {
     ])
 
     // Split on a saved single-category row changes nothing until a part does.
-    const stored = txn({
-      id: asUuid('rewe'),
-      account_id__from: id('Revolut'),
-      amount__from: eur(8430),
-      amount__to: eur(8430),
-      categories: [categoryPart(groceries.id, eur(8430), eur(8430))],
-    })
+    const stored = reweRow()
     const opened = draftFromTransaction(stored)
     const e = startSplit(opened, resolve(opened))
     const s = resolve(e)

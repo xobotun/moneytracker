@@ -8,7 +8,7 @@
  * values and rounded half-to-even; only the market rate is a float.
  */
 import { moneyAmount, type MoneyAmount } from '@/db/MoneyAmount'
-import { finestDecimals, usualDecimals } from '@/format/currency'
+import { finestDecimals } from '@/format/currency'
 
 export type Side = 'from' | 'to'
 
@@ -111,12 +111,12 @@ export function resetPart(s: SplitState, key: string, side: Side): SplitState {
   return mapPart(s, key, (p) => ({ ...p, typed: { ...p.typed, [side]: false } }))
 }
 
-/** Rounded to the currency's usual decimals (half-to-even), for display only. */
+/** Rounded to the currency's finest decimals (half-to-even; BTC 8), for display only. */
 export function displayAmount(amount: MoneyAmount): MoneyAmount {
-  const usual = usualDecimals(amount.currency)
-  if (amount.scale <= usual) return amount
-  const value = roundDiv(BigInt(amount.value), 10n ** BigInt(amount.scale - usual))
-  return moneyAmount(Number(value), usual, amount.currency)
+  const finest = finestDecimals(amount.currency)
+  if (amount.scale <= finest) return amount
+  const value = roundDiv(BigInt(amount.value), 10n ** BigInt(amount.scale - finest))
+  return moneyAmount(Number(value), finest, amount.currency)
 }
 
 // --- exact arithmetic ---------------------------------------------------------------------

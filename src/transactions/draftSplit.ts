@@ -16,14 +16,15 @@ import {
   type Side,
 } from '@/money/split'
 import type { DraftPart, ResolvedDraft, Shown, TransactionDraft } from './draft'
-import type { TransactionKind } from './rowModel'
+import { amountEdit, mainSide, other, savedSides, SIDES, zeroIn } from './draftAmounts'
 
 export interface SplitView {
   /**
-   * Each part on both sides: typed, or derived (what is left, or its other side at the
-   * transaction's rate). Exact: a derived amount keeps its extra decimals; rounding is display's.
+   * Each part on both sides: typed, or in a new draft derived (what is left, or its other side
+   * at the transaction's rate). Exact: a derived amount keeps its extra decimals; rounding is
+   * display's. An edit derives nothing: a side not typed is empty (null) and counts as 0.
    */
-  parts: { key: string; categoryId: ShortId; amount: Record<Side, Shown<MoneyAmount>> }[]
+  parts: { key: string; categoryId: ShortId; amount: Record<Side, Shown<MoneyAmount | null>> }[]
   /** The transaction's own amounts (zero where a total is still empty). */
   total: Record<Side, MoneyAmount>
   /** One line each: the gaps, the negative parts, then the rates. */
@@ -46,60 +47,13 @@ export interface GapFix {
   side: Side
 }
 
-const SIDES: readonly Side[] = ['from', 'to']
-
-function other(side: Side): Side {
-  return side === 'from' ? 'to' : 'from'
-}
-
-/**
- * The amount typed first: the price, a transfer's From (draft.ts `mainSide`; repeated here so
- * this module needs only draft.ts's types).
- */
-const MAIN_SIDE: Record<TransactionKind, Side> = { expense: 'to', income: 'from', transfer: 'from' }
-
 // --- amount edits --------------------------------------------------------------------------
 
 /**
- * `amounts` with `amount` typed on `side` (null clears it). In a new draft, typing the main side
- * drops an amount typed on the other side in the same currency: one currency hid it, and it
- * belonged to the amount it was typed against. (The other side is an account side, so its
- * currency is its account's; an edit leaves the other side as it is, §5.)
+ * Types a part's amount; null clears it (a new draft derives it again, an edit shows it empty).
+ * Typed like a total (`amountEdit`): one currency's price drops a hidden copy, and Undo can take
+ * it back.
  */
-export function typedOn(
-  amounts: Record<Side, MoneyAmount | null>,
-  side: Side,
-  amount: MoneyAmount | null,
-  main: Side,
-  mode: TransactionDraft['mode'],
-): Record<Side, MoneyAmount | null> {
-  const next = { ...amounts, [side]: amount }
-  const second = other(side)
-  if (
-    mode === 'new' &&
-    amount !== null &&
-    side === main &&
-    next[second]?.currency === amount.currency
-  ) {
-    next[second] = null
-  }
-  return next
-}
-
-/**
- * `next`, an amount edit of `d` on `side` of the part `key` (null: the totals). Undo keeps `d`
- * without its own undo, so undos never chain.
- */
-export function recordEdit(
-  d: TransactionDraft,
-  next: TransactionDraft,
-  key: string | null,
-  side: Side,
-): TransactionDraft {
-  return { ...next, lastEdit: { key, side }, undo: { ...d, undo: null } }
-}
-
-/** Types a part's amount; null clears it, and the derived value shows again. */
 export function typePartAmount(
   d: TransactionDraft,
   key: string,
@@ -108,9 +62,10 @@ export function typePartAmount(
 ): TransactionDraft {
   const part = d.parts.find((p) => p.key === key)
   if (part === undefined) return d
-  const typed = typedOn(part.amount, side, amount, MAIN_SIDE[d.kind], d.mode)
-  const parts = d.parts.map((p) => (p === part ? { ...p, amount: typed } : p))
-  return recordEdit(d, { ...d, parts }, key, side)
+  return amountEdit(d, key, side, part.amount, amount, (typed) => ({
+    ...d,
+    parts: d.parts.map((p) => (p === part ? { ...p, amount: typed } : p)),
+  }))
 }
 
 export function resetPartAmount(d: TransactionDraft, key: string, side: Side): TransactionDraft {
@@ -134,13 +89,14 @@ export function undoLastEdit(d: TransactionDraft): TransactionDraft {
   }
 }
 
-/** Closes a gap: the fix's part takes the difference on its side. */
+/** Closes a gap: the fix's part takes the difference on its side (an empty part, all of it). */
 export function applyGapFix(d: TransactionDraft, r: ResolvedDraft, fix: GapFix): TransactionDraft {
   const gap = r.split?.notes.find((n) => n.kind === 'gap' && n.side === fix.side)
   const part = r.split?.parts.find((p) => p.key === fix.key)
   if (gap?.kind !== 'gap' || part === undefined) return d
   const now = part.amount[fix.side].value
-  return typePartAmount(d, fix.key, fix.side, sumMoney([now, gap.difference], now.currency))
+  const fixed = now === null ? gap.difference : sumMoney([now, gap.difference], now.currency)
+  return typePartAmount(d, fix.key, fix.side, fixed)
 }
 
 // --- parts ---------------------------------------------------------------------------------
@@ -150,11 +106,20 @@ function newPart(categoryId: ShortId): DraftPart {
   return { key: categoryId, categoryId, amount: { from: null, to: null } }
 }
 
-/** Turns the category into a split: the category shown, a derived one too, is the first part. */
+/**
+ * Turns the category into a split: the category shown, a derived one too, is the first part.
+ * New: its amount is derived (all of it, until other parts take some). Edit: it keeps the amount
+ * it holds, the whole one, typed, since an edit derives nothing (§5).
+ */
 export function startSplit(d: TransactionDraft, r: ResolvedDraft): TransactionDraft {
   if (d.split) return d
   const shown = r.category.value
-  return { ...d, split: true, category: null, parts: shown === null ? [] : [newPart(shown)] }
+  if (shown === null) return { ...d, split: true, category: null, parts: [] }
+  const amount =
+    d.mode === 'edit'
+      ? savedSides(r.amount.from.value, r.amount.to.value, mainSide(d.kind))
+      : { from: null, to: null }
+  return { ...d, split: true, category: null, parts: [{ ...newPart(shown), amount }] }
 }
 
 /** A part for `categoryId`, untyped; none when the split already has it (or there is no split). */
@@ -188,7 +153,10 @@ export interface SplitInput {
   currency: Record<Side, string>
   main: Side
   twoCurrencies: boolean
-  /** A new draft: typed parts can be reset. */
+  /**
+   * A new draft: untyped parts are derived, typed ones can be reset. An edit derives nothing: a
+   * side not typed is empty and counts as 0, so a changed total leaves a gap.
+   */
   derive: boolean
   /** The part edited last (`lastEdit.key`), whose fix comes first. */
   lastEditKey: string | null
@@ -233,7 +201,7 @@ export function splitView(input: SplitInput): SplitView {
   for (const part of input.parts) {
     state = addSplitPart(state, part.key)
     for (const side of SIDES) {
-      const typed = part.typed[side]
+      const typed = part.typed[side] ?? (input.derive ? null : zeroIn(input.currency[side]))
       if (typed !== null) state = typePart(state, part.key, side, typed)
     }
   }
@@ -244,8 +212,12 @@ export function splitView(input: SplitInput): SplitView {
 
   const parts = input.parts.map((part, i) => {
     const solvedPart = solved.parts[i]!
-    const amount = {} as Record<Side, Shown<MoneyAmount>>
+    const amount = {} as Record<Side, Shown<MoneyAmount | null>>
     for (const side of SIDES) {
+      if (!input.derive && part.typed[side] === null) {
+        amount[side] = { value: null, typed: true, source: null, resettable: false }
+        continue
+      }
       const typed = solvedPart.typed[side]
       const atRate = solvedPart.typed[other(side)] && hasRate && !mismatched.has(part.key)
       amount[side] = {
@@ -291,8 +263,12 @@ export function splitView(input: SplitInput): SplitView {
       })
     })
   }
+  // Not on a side whose total is still empty: its parts share a zero, so one typed makes another
+  // negative, and the missing total already keeps Save back.
+  const below = (part: SplitView['parts'][number], side: Side) =>
+    input.totals[side] !== null && (part.amount[side].value?.value ?? 0) < 0
   for (const part of parts) {
-    if (SIDES.some((side) => part.amount[side].value.value < 0)) {
+    if (SIDES.some((side) => below(part, side))) {
       notes.push({
         kind: 'negative',
         key: part.key,
