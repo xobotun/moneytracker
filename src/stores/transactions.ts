@@ -21,7 +21,7 @@ import { useTagsStore } from './tags'
  * first (new tags in the same database transaction, the balances rebuilt in
  * it), then the accounts are re-read for their balances, the tags too when
  * the write made new ones, and then `revision` goes up. A failed write
- * rethrows and changes nothing.
+ * rethrows and changes nothing; once the write landed, the call resolves.
  */
 export const useTransactionsStore = defineStore('transactions', () => {
   /** Bumped after every write that landed: the list re-reads what it shows. */
@@ -36,15 +36,17 @@ export const useTransactionsStore = defineStore('transactions', () => {
   }
 
   /**
-   * Re-reads what a landed write changed. The list is told even if a re-read
-   * fails: the row is written either way.
+   * Re-reads what a landed write changed, then tells the list. A re-read that
+   * fails is logged, not thrown: the row is written, and a caller told
+   * otherwise would write it again.
    */
   async function written(madeTags: boolean): Promise<void> {
     try {
       await Promise.all([accounts.load(), madeTags ? tags.load() : undefined])
-    } finally {
-      revision.value++
+    } catch (e) {
+      console.warn('The transaction is saved, but the balances or tags could not be read again.', e)
     }
+    revision.value++
   }
 
   async function create(

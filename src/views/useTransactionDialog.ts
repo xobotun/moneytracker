@@ -45,7 +45,14 @@ import {
   type ResolvedDraft,
   type TransactionDraft,
 } from '@/transactions/draft'
-import { matchPlace, NEARBY_COUNT, NEARBY_METRES, type Nearby } from '@/transactions/placeMatch'
+import {
+  matchPlace,
+  NEARBY_COUNT,
+  NEARBY_METRES,
+  nearbyPlaces,
+  type FoundPlace,
+  type Nearby,
+} from '@/transactions/placeMatch'
 import type { TransactionKind } from '@/transactions/rowModel'
 import { useDayRates } from './useDayRates'
 
@@ -60,13 +67,13 @@ export interface TransactionDialog {
   stored: Ref<Transaction | null>
   loadError: Ref<string | null>
   saving: Ref<boolean>
-  /** Why the last Save (or Delete) was refused; cleared by the next one. */
+  /** Why the last Save (or Delete) was refused; cleared by the next one and by a kind switch. */
   saveError: Ref<string | null>
   /** This opening's position; `request` asks for it again (the Place field of an income). */
   position: {
     status: Readonly<Ref<PositionStatus>>
     fix: Readonly<Ref<Fix | null>>
-    /** The places near the fix, the one filled in left out (`matchPlace`). */
+    /** The places near the fix to offer: all but the one the place field shows (`nearbyPlaces`). */
     nearby: Readonly<Ref<Nearby[]>>
     request(): void
   }
@@ -94,6 +101,15 @@ function messageOf(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
 }
 
+/** `run`, called again while it is still running, answers with the run under way. */
+function once<T>(run: () => Promise<T>): () => Promise<T> {
+  let inFlight: Promise<T> | null = null
+  return () =>
+    (inFlight ??= run().finally(() => {
+      inFlight = null
+    }))
+}
+
 /**
  * The dialog for `target` (null: closed). A target that differs from the last only in its kind
  * (new → new: the kind switch rewrites `?new=`) switches the draft's kind, keeping what was typed
@@ -109,7 +125,6 @@ export function useTransactionDialog(
   const tags = useTagsStore()
   const layout = useLayoutStore()
   const money = useMoneySettingsStore()
-  const rates = useDayRates()
   const { today } = useToday()
 
   // Drafts are immutable: shallow refs, replaced on every change.
@@ -127,39 +142,41 @@ export function useTransactionDialog(
   const openedAt = shallowRef<LocalMoment>(momentAt(new Date(), deviceZone()))
   /** The journeys offered on this device as the draft opened (`journeyOffer`). */
   const offeredAtOpen = shallowRef<ReadonlySet<ShortId>>(new Set())
-  const matchedPlace = ref<ShortId | null>(null)
-  /** Every place near the fix, in `nearestLocations`' order: the one that fills in first. */
-  const found = shallowRef<Nearby[]>([])
+  /** The places around this opening's fix, as `nearestLocations` gave them. */
+  const found = shallowRef<readonly FoundPlace[]>([])
+  const matchedPlace = computed(() => matchPlace(found.value))
 
-  // Each opening asks for its own position: a fix from an earlier one is not this one's, and an
-  // answer that comes after its opening closed is dropped (useGeolocation stops with its scope).
-  let positionScope: EffectScope | null = null
+  // Each opening has its own position and day rates, made in its own scope and stopped with it:
+  // - a fix from an earlier opening is not this one's, and an answer that comes after its
+  //   opening closed is dropped;
+  // - the rates are read afresh, so a rate stored since the last opening (online again, the
+  //   list's rates or a sync) shows, and a pair asked for then is asked for again.
+  let openingScope: EffectScope | null = null
   const geo = shallowRef<ReturnType<typeof useGeolocation> | null>(null)
+  const rates = shallowRef<ReturnType<typeof useDayRates> | null>(null)
 
-  function dropPosition(): void {
-    positionScope?.stop()
-    positionScope = null
+  function endOpening(): void {
+    openingScope?.stop()
+    openingScope = null
     geo.value = null
-    matchedPlace.value = null
+    rates.value = null
     found.value = []
   }
 
-  function freshPosition(): void {
-    dropPosition()
-    positionScope = effectScope(true)
-    geo.value = positionScope.run(useGeolocation) ?? null
+  function startOpening(): void {
+    endOpening()
+    openingScope = effectScope(true)
+    openingScope.run(() => {
+      geo.value = useGeolocation()
+      rates.value = useDayRates()
+    })
   }
-  onScopeDispose(dropPosition)
+  onScopeDispose(endOpening)
 
   const position: TransactionDialog['position'] = {
     status: computed(() => geo.value?.status.value ?? 'idle'),
     fix: computed(() => geo.value?.fix.value ?? null),
-    // Every place but the one the field shows. Where the place is not filled in from the position
-    // (an income, a transfer, an edit) the one whose circle holds it is offered first.
-    nearby: computed(() => {
-      const shown = resolved.value?.place.value ?? null
-      return found.value.filter((p) => p.id !== shown).slice(0, NEARBY_COUNT)
-    }),
+    nearby: computed(() => nearbyPlaces(found.value, resolved.value?.place.value ?? null)),
     request: () => geo.value?.request(),
   }
 
@@ -183,11 +200,9 @@ export function useTransactionDialog(
         fix.lat,
         fix.lon,
         NEARBY_METRES,
-        NEARBY_COUNT + 1, // the one that fills in, and the ones offered
+        NEARBY_COUNT + 1, // the one the field shows, and the ones offered
       )
-      if (at !== opening) return
-      matchedPlace.value = matchPlace(places).place
-      found.value = places.map((p) => ({ id: p.tag.id, name: p.tag.name, metres: p.metres }))
+      if (at === opening) found.value = places
     } catch (e) {
       console.warn('Could not look for the places near the position.', e)
     }
@@ -203,11 +218,11 @@ export function useTransactionDialog(
     loadError.value = null
     saveError.value = null
     if (next === null) {
-      dropPosition()
+      endOpening()
       return
     }
     const now = momentAt(new Date(), deviceZone())
-    freshPosition()
+    startOpening()
     try {
       // A derived account that came later, in another currency, would drop a typed amount.
       await Promise.all([
@@ -247,6 +262,7 @@ export function useTransactionDialog(
       const d = draft.value
       if (next?.mode === 'new' && last?.mode === 'new' && d?.mode === 'new') {
         draft.value = switchKind(d, next.kind)
+        saveError.value = null
         askForPositionIfExpense()
         return
       }
@@ -261,9 +277,10 @@ export function useTransactionDialog(
     currentJourney(buildTree(tags.tags, 'journey'), tags.journeyDatesById, today.value),
   )
 
-  /** The applied rate of `day` (or the newest before it) as the day's table holds it. */
+  /** The applied rate of `day` (or the newest before it) as this opening's table holds it. */
   function rateOn(day: string, from: string, to: string): { rate: number; date: string } | null {
-    const table = rates.tableFor(day)
+    const table = rates.value?.tableFor(day)
+    if (table === undefined) return null
     const rate = table.convert(1, from, to)
     const source = table.source(from, to)
     return rate === null || source === null ? null : { rate, date: source.date }
@@ -295,12 +312,13 @@ export function useTransactionDialog(
     if (draft.value?.mode !== 'new' || r === null || !r.twoCurrencies) return null
     return [rateDayOf(r.when.value.day, today.value), r.currency.from, r.currency.to].join('|')
   })
+  // Watching the rates too: a new opening asks again even for the same day and pair.
   watch(
-    neededRate,
-    (key) => {
-      if (key === null) return
+    [rates, neededRate],
+    ([dayRates, key]) => {
+      if (dayRates === null || key === null) return
       const [day, from, to] = key.split('|') as [string, string, string]
-      rates.need(day, [[from, to]])
+      dayRates.need(day, [[from, to]])
     },
     { immediate: true },
   )
@@ -391,17 +409,7 @@ export function useTransactionDialog(
     }
   }
 
-  let inFlight: Promise<UUID> | null = null
-
-  /** Save is never disabled (Task 9's ruling): a second press while saving gets the first's answer. */
-  function save(): Promise<UUID> {
-    inFlight ??= write().finally(() => {
-      inFlight = null
-    })
-    return inFlight
-  }
-
-  async function remove(): Promise<UUID> {
+  async function deleteRow(): Promise<UUID> {
     const row = stored.value
     if (draft.value?.mode !== 'edit' || row === null) {
       throw new Error('Only a saved transaction can be deleted.')
@@ -415,6 +423,11 @@ export function useTransactionDialog(
     }
     return row.id
   }
+
+  // Save and Delete are never disabled (Task 9's ruling): a second press while one runs gets
+  // the first press's answer, so it writes once.
+  const save = once(write)
+  const remove = once(deleteRow)
 
   return {
     draft,

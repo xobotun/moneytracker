@@ -306,6 +306,28 @@ describe('useTransactionDialog', () => {
     expect(resolved().amount.from).toMatchObject({ value: gel(2700), typed: true })
   })
 
+  it('a rate stored since the last opening fills in the next one', async () => {
+    useLayoutStore().lastAccounts = { from: tbc, to: null }
+    const payEuros = async () => {
+      await openNew()
+      dialog.change((d) => setPriceCurrency(d, 'EUR'))
+      typePrice(eur(1000))
+    }
+
+    // Offline: the service never answers, and nothing is stored.
+    await payEuros()
+    await vi.waitFor(() => expect(ensureCalls).toHaveLength(1))
+    expect(resolved().amount.from.value).toBeNull()
+    target.value = null
+
+    // Online later; the list (or a sync) stored the rate.
+    await appliedRepo.setManual(today, 'EUR', 'GEL', 2)
+    await payEuros()
+    await vi.waitFor(() => expect(resolved().amount.from.value).toEqual(gel(2000)))
+    expect(ensureCalls).toHaveLength(2)
+    expect(ensureCalls[1]!.pairs).toEqual([['GEL', 'EUR']])
+  })
+
   it('saving does not wait for the network', async () => {
     await appliedRepo.setManual(today, 'EUR', 'GEL', 2)
     useLayoutStore().lastAccounts = { from: tbc, to: null }
@@ -506,6 +528,11 @@ describe('useTransactionDialog', () => {
     expect(useTagsStore().byId.get(taken)?.name).toBe('Lolita')
     expect(dialog.draft.value?.newTags.map((t) => t.name)).toEqual(['Lolita'])
     expect(await count('transactions')).toBe(0)
+
+    // The reason was about the expense: another kind starts without it.
+    target.value = { mode: 'new', kind: 'income' }
+    expect(dialog.draft.value?.kind).toBe('income')
+    expect(dialog.saveError.value).toBeNull()
   })
 
   it('a second press while saving saves once', async () => {
@@ -526,7 +553,8 @@ describe('useTransactionDialog', () => {
 
     target.value = { mode: 'edit', id }
     await vi.waitFor(() => expect(dialog.stored.value?.id).toBe(id))
-    expect(await dialog.remove()).toBe(id)
+    // A second press while deleting deletes once.
+    expect(await Promise.all([dialog.remove(), dialog.remove()])).toEqual([id, id])
     expect(await transactionsRepo.findById(id)).toBeNull()
     expect(useTransactionsStore().revision).toBe(2)
   })

@@ -139,6 +139,18 @@ describe('useTransactionsStore', () => {
     expect(balance()).toEqual(eur(-900))
   })
 
+  it('a re-read that fails after the write still resolves and tells the list', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.spyOn(accountsRepo, 'list').mockRejectedValueOnce(new Error('disk busy'))
+    const store = useTransactionsStore()
+
+    const row = await store.create(input(1250))
+    expect(await transactionsRepo.findById(row.id)).not.toBeNull()
+    expect(store.revision).toBe(1)
+    expect(warn).toHaveBeenCalledOnce()
+    warn.mockRestore()
+  })
+
   it('reloads the tags when the write made new ones', async () => {
     const tags = useTagsStore()
     await tags.load()
