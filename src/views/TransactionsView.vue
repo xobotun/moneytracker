@@ -43,6 +43,7 @@ import { useAccountsStore } from '@/stores/accounts'
 import { useLayoutStore, type TransactionRowStyle } from '@/stores/layout'
 import { useMoneySettingsStore } from '@/stores/moneySettings'
 import { useTagsStore } from '@/stores/tags'
+import { useTransactionsStore } from '@/stores/transactions'
 import {
   activeFilterCount,
   EMPTY_FILTER,
@@ -433,8 +434,8 @@ function openIfReady() {
   if (filterPanelOpen) openPending = true
   else openAtToday()
 }
-// Each reload brings a new future block (loadMore never does).
-watch(future, openIfReady, { flush: 'post' })
+// Each reload that lands is a new list; paging and a refresh after a write are not.
+watch(list.openings, openIfReady, { flush: 'post' })
 
 /**
  * With scroll anchoring off, a scroll while the panel is open is the reader's
@@ -739,6 +740,32 @@ async function toggleLater(event: MouseEvent) {
   actionError.value = `Could not keep the future transactions ${open ? 'open' : 'folded'} on this device. ${error.message}`
 }
 
+// --- After a save or an undo: the rows read again where they are (design §4) ---
+
+const transactions = useTransactionsStore()
+/** The re-read after the latest write: the focus going back to a row waits for it. */
+let rewritten: Promise<void> = Promise.resolve()
+/**
+ * A write (a save in the dialog, an undo) changes rows on screen, or adds one: the rows on
+ * screen are read again in place (`refresh`), the pages loaded and a jump kept, with the row the
+ * reader sees first held where it is — a row saved on a day above it would push it down. The
+ * list neither moves to today nor anywhere else. While the Filter panel is open the list holds
+ * still (see `openIfReady`): the row waits for its closing, as a density switch's does.
+ */
+async function refreshInPlace() {
+  const held = heldForPanel ?? topRow()
+  await list.refresh()
+  if (!held) return
+  if (filterPanelOpen) heldForPanel = held
+  else await holdRow(held)
+}
+watch(
+  () => transactions.revision,
+  () => {
+    rewritten = refreshInPlace()
+  },
+)
+
 // --- The transaction dialog, kept in the URL (design §4) ---
 //
 // `?new=<kind>` / `?edit=<id>` open it; the list's other parameters stay. An opener pushes an
@@ -755,8 +782,49 @@ watch(dialogTarget, (now) => {
   if (now === null) pushedDialogEntry = false
 })
 
-/** Opens the dialog for `target` on a new history entry. */
-async function openDialog(target: DialogTarget) {
+/**
+ * What opened the dialog, for the focus to go back to once it closes: a button (Add, the
+ * floating button, whatever had the focus when N was pressed), or a row by its id — a save may
+ * draw the row anew elsewhere, so its Button is looked up then. Null for a deep link.
+ */
+type Opener = HTMLElement | { row: UUID }
+let opener: Opener | null = null
+
+/** The element `opener` stands for now, while it is on the page. */
+function openerElement(from: Opener): HTMLElement | null {
+  const el =
+    from instanceof HTMLElement
+      ? from
+      : (daysList.value?.querySelector<HTMLElement>(
+          `li[data-id="${from.row}"] [data-row-button]`,
+        ) ?? null)
+  return el?.isConnected ? el : null
+}
+
+/**
+ * Once the dialog has closed, the focus goes back to its opener — after PrimeVue's own return,
+ * which knows only what had the focus (not a row clicked on its content, nor a button Safari did
+ * not focus), and after the re-read a save brings. With the opener gone (the row deleted), the
+ * page's scroller keeps it. Without scrolling: the list keeps its place.
+ */
+watch(
+  dialogTarget,
+  async (now, was) => {
+    const from = opener
+    if (now !== null || was === null || from === null) return
+    await rewritten
+    await nextTick()
+    if (dialogTarget.value !== null) return
+    opener = null
+    const back = openerElement(from) ?? pinned.value?.closest('main')
+    back?.focus({ preventScroll: true })
+  },
+  { flush: 'post' },
+)
+
+/** Opens the dialog for `target` on a new history entry; the focus goes back to `from` on close. */
+async function openDialog(target: DialogTarget, from: Opener | null = null) {
+  opener = from
   pushedDialogEntry = true
   const failure = await router.push({
     query: { ...queryWithout(DIALOG_PARAMS), ...dialogQuery(target) },
@@ -764,6 +832,45 @@ async function openDialog(target: DialogTarget) {
   if (failure) pushedDialogEntry = false
 }
 defineExpose({ openDialog })
+
+// --- Its openers (design §4, UX17): Add, the floating button, N, a row ---
+
+const NEW_EXPENSE: DialogTarget = { mode: 'new', kind: 'expense' }
+
+/** Add, the floating button, N: a new expense; the focus comes back to `from` (an element). */
+function openNew(from: EventTarget | null) {
+  return openDialog(
+    NEW_EXPENSE,
+    from instanceof HTMLElement && from !== document.body ? from : null,
+  )
+}
+/** A row, clicked or pressed: edit it; the focus comes back to the row. */
+function openRow(id: UUID) {
+  return openDialog({ mode: 'edit', id }, { row: id })
+}
+
+/** A field that takes typed letters: N is its own there. */
+const isTyping = (target: EventTarget | null) =>
+  target instanceof HTMLElement &&
+  (target.isContentEditable || target.closest('input, textarea, select') !== null)
+
+/**
+ * N opens a new expense (UX17): with no modifier, nothing editable focused, and nothing open
+ * over the list — the dialog, the Filter panel, any other dialog, or an open menu or list that
+ * has the focus. The letter N on a Latin layout; on another (Cyrillic), the key where N is.
+ */
+function onKeydown(event: KeyboardEvent) {
+  const isN = /^n$/i.test(event.key) || (!/^[a-z]$/i.test(event.key) && event.code === 'KeyN')
+  if (!isN || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
+  if (event.repeat || event.isComposing || event.defaultPrevented || isTyping(event.target)) return
+  if (dialogTarget.value !== null || filterPanelOpen) return
+  if (document.querySelector('[role="dialog"], [aria-modal="true"]') !== null) return
+  if (event.target instanceof Element && event.target.closest('[aria-expanded="true"]')) return
+  event.preventDefault()
+  void openNew(document.activeElement)
+}
+onMounted(() => document.addEventListener('keydown', onKeydown))
+onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
 
 /** The dialog is done (✕, Cancel, Save, Delete, Discard): no entry of its own is left behind. */
 function closeDialog() {
@@ -809,7 +916,12 @@ const isDev = import.meta.env.DEV
 </script>
 
 <template>
-  <Card>
+  <!-- As tall as the scroller at least, its content too: the floating button's row, at the end,
+       then reaches the screen's bottom corner even on a short list. -->
+  <Card
+    class="flex min-h-full flex-col"
+    :pt="{ body: { class: 'flex-1' }, content: { class: 'flex flex-1 flex-col' } }"
+  >
     <template #content>
       <div
         class="mx-auto flex w-full max-w-5xl flex-col gap-3"
@@ -829,6 +941,7 @@ const isDev = import.meta.env.DEV
             @density="setDensity"
             @hide-amounts="setHideAmounts"
             @panel="onFilterPanel"
+            @add="openNew($event.currentTarget)"
           />
           <TransactionStatementHeader
             v-if="statementAccount"
@@ -925,6 +1038,7 @@ const isDev = import.meta.env.DEV
                   :day="d.day"
                   :rows="d.rows"
                   :end="dayEnds.get(d.day) ?? null"
+                  @open="openRow"
                 />
               </div>
             </div>
@@ -935,6 +1049,7 @@ const isDev = import.meta.env.DEV
               :day="d.day"
               :rows="d.rows"
               :end="dayEnds.get(d.day) ?? null"
+              @open="openRow"
             />
           </div>
           <div v-if="!done" ref="sentinel" class="h-px" aria-hidden="true" data-sentinel="older" />
@@ -946,6 +1061,21 @@ const isDev = import.meta.env.DEV
             Loading…
           </p>
         </template>
+      </div>
+      <!-- The phone's Add (§4): a round button in the bottom corner. Sticky in <main>, the page's
+           scroller, it sits above a bottom navigation with nothing measured. The row lets taps
+           through to the list under it, but on the button. -->
+      <div
+        class="pointer-events-none sticky bottom-4 z-10 mt-auto flex justify-end md:hidden"
+        data-add-corner
+      >
+        <Button
+          icon="pi pi-plus"
+          rounded
+          aria-label="New expense"
+          class="pointer-events-auto h-14! w-14! shadow-lg"
+          @click="openNew($event.currentTarget)"
+        />
       </div>
       <TransactionDialog
         ref="dialog"

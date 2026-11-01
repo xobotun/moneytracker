@@ -6,6 +6,7 @@ import type { MoneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
 import type { Transaction } from '@/db/types'
 import type { TransactionListOrder } from '@/db/repositories/TransactionsRepository'
+import type { UUID } from '@/db/uuid'
 import { flipRelation } from '@/format/bound'
 import { dayName, formatDayHeader } from '@/format/date'
 import type { RateTable } from '@/money/rates'
@@ -48,6 +49,8 @@ const props = defineProps<{
   /** The account's balance at the end of this day; null in the all-accounts list. */
   end: MoneyAmount | null
 }>()
+/** A row was clicked or pressed: open it. */
+const emit = defineEmits<{ open: [id: UUID] }>()
 
 const settings = useMoneySettingsStore()
 const accounts = useAccountsStore()
@@ -225,6 +228,7 @@ const flow = computed(() => {
           :table-for="tableFor"
           :now="now"
           :device-zone="deviceZone"
+          @open="emit('open', $event)"
         />
         <TransactionRow
           v-else
@@ -239,6 +243,7 @@ const flow = computed(() => {
           :table-for="tableFor"
           :now="now"
           :device-zone="deviceZone"
+          @open="emit('open', $event)"
         />
       </template>
     </ul>

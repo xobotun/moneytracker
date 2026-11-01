@@ -114,6 +114,8 @@ describe('TransactionRow', () => {
 
   /** The amounts on the right, top and ≈ lines, in document order. */
   const amounts = (w: VueWrapper) => w.findAll('[data-cell], [data-approx]').map((x) => x.text())
+  /** The row's content, which the PC lays out in the list's grid (the row's Button lies under it). */
+  const content = (w: VueWrapper) => w.find('[data-row-content]')
 
   it('renders the three §4 amount layouts', () => {
     const kzt = moneyAmount(1250000, 2, 'KZT')
@@ -297,12 +299,12 @@ describe('TransactionRow', () => {
       viewAccountId: id('Kaspi'),
     })
     expect(bare.find('[data-line2]').classes()).toContain('md:hidden')
-    expect(bare.find('li').classes()).toContain('md:grid-flow-dense')
+    expect(content(bare).classes()).toContain('md:grid-flow-dense')
   })
 
   it('stacks the amounts on a phone and places them in their columns on the PC', () => {
     const w = row(txn())
-    for (const c of GRID_CLASS.full.split(' ')) expect(w.find('li').classes()).toContain(c)
+    for (const c of GRID_CLASS.full.split(' ')) expect(content(w).classes()).toContain(c)
     const pairs = w.findAll('[data-pair]')
     expect(pairs).toHaveLength(2)
     expect(pairs.map((p) => (p.element as HTMLElement).style.gridColumn)).toEqual(['4', '5'])
@@ -317,8 +319,7 @@ describe('TransactionRow', () => {
   it('adds the Balance column with one account', () => {
     const balance = moneyAmount(118080, 2, 'KZT')
     const w = row(txn(), { balance, viewAccountId: id('Kaspi') })
-    for (const c of GRID_CLASS['full-balance'].split(' '))
-      expect(w.find('li').classes()).toContain(c)
+    for (const c of GRID_CLASS['full-balance'].split(' ')) expect(content(w).classes()).toContain(c)
     const cell = w.find('[data-balance]')
     expect((cell.element as HTMLElement).style.gridColumn).toBe('6')
     expect(cell.classes()).toContain('whitespace-nowrap')
@@ -415,7 +416,7 @@ describe('TransactionRow', () => {
   it('gives the time its own column and the row a 44 px height on a phone', () => {
     const t = txn()
     const li = compact(t).find('li')
-    const first = li.element.firstElementChild as HTMLElement
+    const first = li.find('[data-row-content]').element.firstElementChild as HTMLElement
     expect(first.tagName).toBe('TIME')
     expect(first.textContent).toBe(formatTimeOfDay(t.transaction_at.local))
     expect(first.classList).toContain('whitespace-nowrap')
@@ -427,7 +428,7 @@ describe('TransactionRow', () => {
   it('lays a PC compact row out in columns', () => {
     seedStores(pinia, [tag('Groceries')])
     const w = compact(txn())
-    for (const c of GRID_CLASS.compact.split(' ')) expect(w.find('li').classes()).toContain(c)
+    for (const c of GRID_CLASS.compact.split(' ')) expect(content(w).classes()).toContain(c)
     const at = (selector: string) => (w.find(selector).element as HTMLElement).style.gridColumn
     expect(at('time')).toBe('1')
     expect(at('[data-wide-text]')).toBe('2')
@@ -450,7 +451,7 @@ describe('TransactionRow', () => {
     const balance = moneyAmount(118080, 2, 'KZT')
     const one = compact(txn(), { balance, viewAccountId: id('Kaspi') })
     for (const c of GRID_CLASS['compact-balance'].split(' '))
-      expect(one.find('li').classes()).toContain(c)
+      expect(content(one).classes()).toContain(c)
     expect(one.find('[data-account]').exists()).toBe(false)
     expect((one.find('[data-balance]').element as HTMLElement).style.gridColumn).toBe('6')
     expect(one.find('[data-balance]').classes()).toContain('whitespace-nowrap')
@@ -558,6 +559,49 @@ describe('TransactionRow', () => {
     const line = one.find('[data-line2]')
     expect(line.text()).toBe(formatTimeOfDay(txn().transaction_at.local))
     expect(line.classes()).toContain('md:hidden')
+  })
+
+  it("the content stacks above the row's Button and keeps its pointer events", () => {
+    const t = txn({ description__user: 'milk for Ann' })
+    for (const mountRow of [row, compact]) {
+      const li = mountRow(t).find('li').element
+      const [overlay, content] = [...li.children] as HTMLElement[]
+      // The Button comes first and fills the row, with no z-index of its own…
+      expect(li.children).toHaveLength(2)
+      expect(li.classList).toContain('relative')
+      expect(overlay!.tagName).toBe('BUTTON')
+      expect(overlay!.getAttribute('aria-label')).toBe(
+        `Edit milk for Ann, ${formatTimeOfDay(t.transaction_at.local)}`,
+      )
+      expect([...overlay!.classList]).toEqual(expect.arrayContaining(['absolute!', 'inset-0']))
+      expect([...overlay!.classList].some((c) => /(^|:)-?z-/.test(c))).toBe(false)
+      expect(overlay!.children).toHaveLength(0)
+      // …so the content, a wrapper of its own stacked above it (jsdom has no stacking: the
+      // classes say it), keeps the pointer: hover titles and Hide amounts' button work.
+      expect(content!.hasAttribute('data-row-content')).toBe(true)
+      expect([...content!.classList]).toEqual(expect.arrayContaining(['relative', 'z-[1]']))
+      for (const el of [content!, ...content!.querySelectorAll('*')]) {
+        expect(el.classList).not.toContain('pointer-events-none')
+      }
+      wrapper!.unmount()
+    }
+  })
+
+  it('opens from a click on its content or its Button, not from an amount revealed in it', async () => {
+    useLayoutStore(pinia).hideAmounts = true
+    const t = txn()
+    for (const mountRow of [row, compact]) {
+      const w = mountRow(t)
+      await w.find('[data-row-content] time').trigger('click')
+      // Enter and Space press a native button: a click (a browser check covers the keys).
+      ;(w.find('[data-row-button]').element as HTMLButtonElement).click()
+      expect(w.emitted('open')).toEqual([[t.id], [t.id]])
+      const hidden = w.findAll(HIDDEN).length
+      await w.find(HIDDEN).trigger('click')
+      expect(w.findAll(HIDDEN).length).toBeLessThan(hidden)
+      expect(w.emitted('open')).toHaveLength(2)
+      wrapper!.unmount()
+    }
   })
 
   it('looks up the rates of the day it happened, not its override', () => {

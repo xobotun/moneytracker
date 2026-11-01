@@ -391,6 +391,110 @@ describe('useTransactionList', () => {
     expect(one.list.dayEnds.value.size).toBe(0)
   })
 
+  it('refresh keeps the pages loaded and the jump', async () => {
+    // One row a day from today back 229 days. Jumped to today−100: the page down
+    // from it and the page above (today−50 … today−149), then one more page down
+    // (… today−199); today−200 and older, and today−49 and newer, are not loaded.
+    await bulk(Array.from({ length: 230 }, (_, i) => ({ day: addDays(TODAY, -i), account: kaspi })))
+    const { list: l } = list({ startDay: addDays(TODAY, -100) })
+    await l.reload()
+    await l.loadMore()
+    const before = ids(l.past.value)
+    expect(days(l.past.value)[0]).toBe(addDays(TODAY, -50))
+    expect(days(l.past.value).slice(-1)[0]).toBe(addDays(TODAY, -199))
+    expect(l.done.value).toBe(false)
+    expect(l.atTop.value).toBe(false)
+    const openings = l.openings.value
+
+    // New rows: one inside the span, one above it, one below it, one after today.
+    await bulk([
+      { day: addDays(TODAY, -120), account: kaspi, minute: 30 },
+      { day: addDays(TODAY, -10), account: kaspi, minute: 30 },
+      { day: addDays(TODAY, -220), account: kaspi, minute: 30 },
+      { day: addDays(TODAY, 2), account: revolut },
+    ])
+    await l.refresh()
+
+    // The same span, plus the row saved inside it, in the list's order.
+    const span = (await wholeList()).filter(
+      (r) => r.day <= addDays(TODAY, -50) && r.day >= addDays(TODAY, -199),
+    )
+    expect(ids(l.past.value)).toEqual(ids(span))
+    expect(l.past.value).toHaveLength(before.length + 1)
+    expect(days(l.future.value)).toEqual([addDays(TODAY, 2)])
+    expect(l.startDay.value).toBe(addDays(TODAY, -100))
+    expect(l.atTop.value).toBe(false)
+    expect(l.done.value).toBe(false)
+    expect(l.openings.value).toBe(openings)
+    expect(l.error.value).toBeNull()
+
+    // Paging goes on from where it was, each row once.
+    while (!l.atTop.value) await l.loadNewer()
+    while (!l.done.value) await l.loadMore()
+    expect(ids(l.past.value)).toEqual(ids(await wholeList()))
+  })
+
+  it('refresh reads from today at the top, and to the end once everything is loaded', async () => {
+    await bulk([
+      { day: addDays(TODAY, -1), account: kaspi },
+      { day: addDays(TODAY, -3), account: kaspi },
+    ])
+    const { list: l } = list()
+    await l.reload()
+    expect(l.done.value).toBe(true)
+    const openings = l.openings.value
+    await bulk([
+      { day: TODAY, account: kaspi },
+      { day: addDays(TODAY, -9), account: kaspi },
+    ])
+    await l.refresh()
+    expect(ids(l.past.value)).toEqual(ids(await wholeList()))
+    expect(days(l.past.value)).toEqual([
+      TODAY,
+      addDays(TODAY, -1),
+      addDays(TODAY, -3),
+      addDays(TODAY, -9),
+    ])
+    expect(l.openings.value).toBe(openings)
+
+    // The first row of an empty list shows too.
+    const empty = list({ filter: { accountIds: [revolut] } })
+    await empty.list.reload()
+    expect(empty.list.past.value).toEqual([])
+    await bulk([{ day: addDays(TODAY, -2), account: revolut }])
+    await empty.list.refresh()
+    expect(days(empty.list.past.value)).toEqual([addDays(TODAY, -2)])
+  })
+
+  it('refresh keeps a page down that lands while it reads', async () => {
+    await bulk(Array.from({ length: 120 }, (_, i) => ({ day: addDays(TODAY, -i), account: kaspi })))
+    const { list: l } = list()
+    await l.reload()
+    expect(l.past.value).toHaveLength(50)
+    await Promise.all([l.loadMore(), l.refresh()])
+    expect(ids(l.past.value)).toEqual(ids((await wholeList()).slice(0, 100)))
+  })
+
+  it('counts each reload that lands as an opening', async () => {
+    await bulk([{ day: TODAY, account: kaspi }])
+    const { list: l } = list()
+    expect(l.openings.value).toBe(0)
+    // Before the list has loaded, a refresh reads nothing: the first load will.
+    const pages = vi.spyOn(transactionsRepo, 'listPage')
+    await l.refresh()
+    expect(pages).not.toHaveBeenCalled()
+    expect(l.past.value).toEqual([])
+    pages.mockRestore()
+    await l.reload()
+    expect(l.openings.value).toBe(1)
+    await l.loadMore()
+    await l.refresh()
+    expect(l.openings.value).toBe(1)
+    // Overtaken: only the newest lands.
+    await Promise.all([l.reload(), l.reload()])
+    expect(l.openings.value).toBe(2)
+  })
+
   it('reports a failed load', async () => {
     transactionsRepo = {
       listPage: async () => {
@@ -401,5 +505,7 @@ describe('useTransactionList', () => {
     await l.reload()
     expect(l.error.value).toBe('Could not load the transactions. disk gone')
     expect(l.loading.value).toBe(false)
+    // A failed load lands too: the cleared list opens like any other.
+    expect(l.openings.value).toBe(1)
   })
 })

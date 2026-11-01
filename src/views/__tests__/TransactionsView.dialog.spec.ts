@@ -4,6 +4,7 @@ import { mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import { RouterView, createMemoryHistory, createRouter, type Router } from 'vue-router'
 import PrimeVue from 'primevue/config'
+import Popover from 'primevue/popover'
 import Aura from '@primevue/themes/aura'
 import { button, input, pageText, settle, stubBrowser } from '@/components/tags/__tests__/dom'
 import type { Database } from '@/db/Database'
@@ -19,6 +20,7 @@ import { TransactionsRepository } from '@/db/repositories/TransactionsRepository
 import type { ShortId } from '@/db/shortId'
 import { newId, type UUID } from '@/db/uuid'
 import { primeIcon } from '@/icons/sets'
+import { addDays, todayLocal } from '@/money/dates'
 import { useLayoutStore } from '@/stores/layout'
 import { newMigratedDb } from '@/sync/__tests__/helpers'
 import type { DialogTarget } from '../useTransactionDialog'
@@ -51,6 +53,12 @@ class FakeObserver {
   disconnect() {}
 }
 
+// jsdom has no layout: a scroll that brings a day to the top is checked by the call it makes.
+const scrolls: Element[] = []
+/** A full row's height in `placeRows`' play. */
+const ROW = 80
+const today = todayLocal()
+
 describe('TransactionsView: the dialog in the URL', () => {
   let db: Database
   let pinia: Pinia
@@ -61,7 +69,9 @@ describe('TransactionsView: the dialog in the URL', () => {
   beforeAll(() => {
     stubBrowser()
     vi.stubGlobal('IntersectionObserver', FakeObserver)
-    Element.prototype.scrollIntoView = function () {} as Element['scrollIntoView']
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolls.push(this)
+    } as Element['scrollIntoView']
   })
   afterAll(() => {
     vi.unstubAllGlobals()
@@ -69,6 +79,7 @@ describe('TransactionsView: the dialog in the URL', () => {
   })
 
   beforeEach(async () => {
+    scrolls.length = 0
     pinia = createPinia()
     setActivePinia(pinia)
     db = await newMigratedDb()
@@ -108,12 +119,12 @@ describe('TransactionsView: the dialog in the URL', () => {
     await db.close()
   })
 
-  async function mountView(query = '') {
+  async function mountView(query = '', attachTo: Element = document.body) {
     await router.push(`/transactions${query}`)
     await router.isReady()
     // Under a RouterView, as in the app: the route guards belong to the routed component.
     wrapper = mount(defineComponent({ render: () => h(RouterView) }), {
-      attachTo: document.body,
+      attachTo,
       global: { plugins: [pinia, router, [PrimeVue, { theme: { preset: Aura } }]] },
     })
     await settle()
@@ -158,8 +169,8 @@ describe('TransactionsView: the dialog in the URL', () => {
     await settle()
     await settle()
   }
-  /** A saved expense, for the edit tests. */
-  async function savedExpense(): Promise<UUID> {
+  /** A saved expense at noon UTC on `day`, for the edit tests. */
+  async function savedExpense(day = '2026-10-01'): Promise<UUID> {
     const groceries = (await tagsRepo.list()).find((t) => t.name === 'Groceries')!.id
     const amount = moneyAmount(1250, 2, 'EUR')
     return (
@@ -168,7 +179,7 @@ describe('TransactionsView: the dialog in the URL', () => {
         account_id__to: null,
         amount__from: amount,
         amount__to: amount,
-        transaction_at: localMoment('2026-10-01T12:00:00.000+00:00', 'UTC'),
+        transaction_at: localMoment(`${day}T12:00:00.000+00:00`, 'UTC'),
         date_override: null,
         tags: [],
         categories: [{ category_id: groceries, amount__from: amount, amount__to: amount }],
@@ -307,5 +318,205 @@ describe('TransactionsView: the dialog in the URL', () => {
     await settle()
     expect(query().edit).toBe(id)
     expect(query().new).toBeUndefined()
+  })
+
+  // --- Opening from the list (Task 12) ---
+
+  /** The row of transaction `id`, and its own Button. */
+  const rowOf = (id: UUID) => document.querySelector<HTMLElement>(`li[data-id="${id}"]`)!
+  const rowButton = (id: UUID) => rowOf(id).querySelector<HTMLButtonElement>('[data-row-button]')!
+  const rowIds = () =>
+    [...document.querySelectorAll<HTMLElement>('li[data-id]')].map((li) => li.dataset.id!)
+  /** Closes the dialog with ✕ and waits for it to go. */
+  async function closeWithX() {
+    button('Close').click()
+    await settle()
+    await settle()
+    expect(dialogEl()).toBeNull()
+  }
+  function pressN(target: EventTarget = document.body, init: KeyboardEventInit = {}) {
+    target.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'n',
+        code: 'KeyN',
+        bubbles: true,
+        cancelable: true,
+        ...init,
+      }),
+    )
+  }
+  /** The layout's scroller, which the page finds as its closest <main>. */
+  function scroller(): HTMLElement {
+    const main = document.createElement('main')
+    main.tabIndex = -1
+    document.body.append(main)
+    return main
+  }
+  /**
+   * jsdom has no layout: plays the boxes. `main` spans the viewport's top 800 px, the pinned
+   * area its top 60; the rows, ROW px each, stack from there and move up as `main` scrolls.
+   */
+  function placeRows(main: HTMLElement) {
+    const own = Element.prototype.getBoundingClientRect
+    return vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: Element,
+    ) {
+      if (this === main) return { top: 0, bottom: 800 } as DOMRect
+      if (this.hasAttribute('data-pinned')) return { top: 0, bottom: 60 } as DOMRect
+      if (this.matches('li[data-id]')) {
+        const top = 60 + [...document.querySelectorAll('li[data-id]')].indexOf(this) * ROW
+        return { top: top - main.scrollTop, bottom: top + ROW - main.scrollTop } as DOMRect
+      }
+      return own.call(this)
+    })
+  }
+  const rowTop = (id: string) =>
+    document.querySelector(`li[data-id="${id}"]`)!.getBoundingClientRect().top
+
+  it('Add opens a new expense', async () => {
+    await mountView()
+    const add = button('Add transaction')
+    expect(add.getAttribute('aria-keyshortcuts')).toBe('N')
+    expect(add.querySelector('kbd')?.textContent).toBe('N')
+    add.click()
+    await vi.waitFor(() => expect(title()).toBe('New expense'))
+    expect(query()).toEqual({ new: 'expense' })
+    // On an entry of its own: Back closes it.
+    await back()
+    expect(dialogEl()).toBeNull()
+    expect(router.currentRoute.value.path).toBe('/transactions')
+  })
+
+  it('N opens a new expense, not while typing', async () => {
+    await mountView()
+    // Typing in the search box, or N with a modifier: nothing.
+    const search = document.querySelector<HTMLInputElement>('input[type=search]')!
+    search.focus()
+    pressN(search)
+    search.blur()
+    for (const modifier of ['ctrlKey', 'metaKey', 'altKey', 'shiftKey'] as const) {
+      pressN(document.body, { [modifier]: true })
+    }
+    // Nor while the Filter panel is open.
+    const panel = wrapper!.findComponent(Popover)
+    panel.vm.$emit('show')
+    pressN()
+    panel.vm.$emit('hide')
+    await settle()
+    expect(query().new).toBeUndefined()
+    expect(dialogEl()).toBeNull()
+
+    pressN()
+    await vi.waitFor(() => expect(title()).toBe('New expense'))
+    expect(query()).toEqual({ new: 'expense' })
+    // In the open dialog N is a letter, never a second dialog: one Back leaves it.
+    pressN()
+    await settle()
+    await back()
+    expect(query().new).toBeUndefined()
+    expect(dialogEl()).toBeNull()
+
+    // A Latin layout goes by the letter (Dvorak's B sits where N is); another by the key's place.
+    pressN(document.body, { key: 'b' })
+    await settle()
+    expect(query().new).toBeUndefined()
+    pressN(document.body, { key: 'т' })
+    await vi.waitFor(() => expect(query()).toEqual({ new: 'expense' }))
+  })
+
+  it('a row opens its edit dialog by click and by Enter', async () => {
+    const id = await savedExpense()
+    await mountView()
+    // A click anywhere on the row, its content included.
+    rowOf(id).querySelector<HTMLElement>('[data-title]')!.click()
+    await vi.waitFor(() => expect(title()).toBe('Edit expense'))
+    expect(query()).toEqual({ edit: id })
+    await closeWithX()
+
+    // Its own Button, which the keyboard reaches: a native button, so Enter presses it
+    // (jsdom does not turn the key into a click; the browser check covers the key).
+    const own = rowButton(id)
+    expect(own.tagName).toBe('BUTTON')
+    expect(own.tabIndex).toBe(0)
+    expect(own.getAttribute('aria-label')).toMatch(/^Edit Groceries, /)
+    own.focus()
+    own.click()
+    await vi.waitFor(() => expect(query()).toEqual({ edit: id }))
+  })
+
+  it('after a save the row in view stays where it was', async () => {
+    // Thirty days of rows from yesterday back, read from the 11th row down.
+    for (let i = 1; i <= 30; i++) await savedExpense(addDays(today, -i))
+    const main = scroller()
+    await mountView('', main)
+    const boxes = placeRows(main)
+    try {
+      main.scrollTop = 10 * ROW
+      const held = rowIds()[10]!
+      expect(rowTop(held)).toBe(60)
+      const scrolled = scrolls.length
+
+      // A new expense, today: a row above the one read.
+      button('Add transaction').click()
+      await vi.waitFor(() => expect(input('transaction-amount')).not.toBeNull())
+      await settle()
+      await typeInto('transaction-amount', '12,50')
+      await pickCategory()
+      button('Save').click()
+      await vi.waitFor(() => expect(rowIds()).toHaveLength(31))
+      await settle()
+
+      expect(rowOf(rowIds()[0] as UUID).closest('section')!.dataset.day).toBe(today)
+      expect(rowTop(held)).toBe(60)
+      expect(main.scrollTop).toBe(11 * ROW)
+      // No scroll back to today.
+      expect(scrolls).toHaveLength(scrolled)
+    } finally {
+      boxes.mockRestore()
+    }
+  })
+
+  it('the floating button is for phones only', async () => {
+    await mountView()
+    const fab = button('New expense')
+    const corner = fab.closest('[data-add-corner]')!
+    expect([...corner.classList]).toEqual(
+      expect.arrayContaining(['md:hidden', 'sticky', 'bottom-4', 'mt-auto']),
+    )
+    // The page fills the scroller, so the corner is the screen's even on a short list.
+    expect([...fab.closest('.p-card')!.classList]).toEqual(
+      expect.arrayContaining(['min-h-full', 'flex', 'flex-col']),
+    )
+    // The PC's Add is in the toolbar, from md up.
+    const pc = button('Add transaction').parentElement!
+    expect([...pc.classList]).toEqual(expect.arrayContaining(['hidden', 'md:flex']))
+    expect(pc.closest('[data-pinned]')).not.toBeNull()
+
+    fab.click()
+    await vi.waitFor(() => expect(title()).toBe('New expense'))
+    expect(query()).toEqual({ new: 'expense' })
+  })
+
+  it('closing gives the focus back to what opened it', async () => {
+    const id = await savedExpense()
+    await mountView()
+    const add = button('Add transaction')
+    add.click()
+    await vi.waitFor(() => expect(document.activeElement).toBe(input('transaction-amount')))
+    await closeWithX()
+    expect(document.activeElement).toBe(add)
+
+    // A row opened by a click on its content: the focus goes to the row's Button.
+    rowOf(id).querySelector<HTMLElement>('[data-title]')!.click()
+    await vi.waitFor(() => expect(document.activeElement).toBe(input('transaction-amount')))
+    await closeWithX()
+    expect(document.activeElement).toBe(rowButton(id))
+
+    // The floating button, too.
+    const fab = button('New expense')
+    fab.click()
+    await vi.waitFor(() => expect(document.activeElement).toBe(input('transaction-amount')))
+    await closeWithX()
+    expect(document.activeElement).toBe(fab)
   })
 })

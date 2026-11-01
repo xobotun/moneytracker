@@ -43,7 +43,7 @@ import {
  * panel with the accounts, one picker per tag kind (several of each may be
  * picked) and Jump to a date (a move of the list, not a filter: a day picked
  * closes the panel), and the row
- * density beside them; under it, Back to today while the list is moved, and
+ * density beside them, then on the PC Add; under it, Back to today while the list is moved, and
  * each account and tag picked as a chip that removes it. It holds no filter
  * of its own: `state` comes from the URL, `jumpedTo` from the list on screen,
  * and every change is emitted.
@@ -66,6 +66,8 @@ const emit = defineEmits<{
   hideAmounts: [on: boolean]
   /** The Filter panel opened (true) or closed (false). */
   panel: [open: boolean]
+  /** The Add button: a new transaction (the event's target, for the focus to come back to). */
+  add: [event: MouseEvent]
 }>()
 
 const bar = usePageBar()
@@ -531,6 +533,19 @@ function pickDensity(style: TransactionRowStyle | null) {
             <span class="sr-only md:not-sr-only">{{ option.label }}</span>
           </template>
         </SelectButton>
+      </div>
+      <!-- The PC's Add (§4, UX17), showing its key; a phone has the page's floating button. In the
+           button's own slot, as a PrimeVue label has no room for the key after it. -->
+      <div class="hidden md:flex">
+        <Button aria-label="Add transaction" aria-keyshortcuts="N" @click="emit('add', $event)">
+          <span class="p-button-icon pi pi-plus" aria-hidden="true" />
+          <span class="p-button-label">Add</span>
+          <kbd
+            class="rounded border border-current px-1 font-sans text-xs leading-4 opacity-70"
+            aria-hidden="true"
+            >N</kbd
+          >
+        </Button>
       </div>
     </div>
 

@@ -2,7 +2,7 @@ import { computed, type ComputedRef } from 'vue'
 import type { MoneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
 import type { Tag, Transaction } from '@/db/types'
-import { formatShortDate } from '@/format/date'
+import { formatShortDate, formatTimeOfDay } from '@/format/date'
 import type { RateTable } from '@/money/rates'
 import type { Converted } from '@/money/totals'
 import { useAccountsStore } from '@/stores/accounts'
@@ -13,6 +13,8 @@ import { toBase } from '@/transactions/dayTotals'
 import {
   categorySummary,
   liveTag,
+  rowText,
+  transactionKind,
   type AmountCell,
   type RowContext,
   type TransactionKind,
@@ -50,6 +52,34 @@ export const MUTED = 'text-gray-500 dark:text-gray-400'
 export const FUTURE_BG = 'bg-(--p-button-outlined-secondary-hover-background)'
 export const FUTURE_HEADER_BG =
   '[background-image:linear-gradient(var(--p-button-outlined-secondary-hover-background),var(--p-button-outlined-secondary-hover-background))]'
+
+/**
+ * A row is one target that opens it (design §4, CLAUDE.md UI rules): its own Button, the row's
+ * first child and filling it, gives the hover, the focus ring and Enter. `absolute!`: PrimeVue's
+ * own `position: relative` beats a plain utility. No z-index: the content (`ROW_CONTENT_CLASS`)
+ * lies above it and keeps its pointer events, so the hover titles and Hide amounts' button
+ * inside still work; the row (`group`) shows the Button's hover wherever the pointer is in it.
+ */
+export const ROW_BUTTON_CLASS = [
+  'absolute! inset-0',
+  'group-hover:bg-(--p-button-text-secondary-hover-background)!',
+  'group-active:bg-(--p-button-text-secondary-active-background)!',
+]
+/** A row's content, above its Button. */
+export const ROW_CONTENT_CLASS = 'relative z-[1]'
+
+/** What a row's Button is called: "Edit Rewe, 14:30" — the full row's title, whatever the neighbour rule shows. */
+export function editLabel(t: Transaction, ctx: RowContext): string {
+  const title = rowText(t, ctx).title || transactionKind(t)
+  return `Edit ${title}, ${formatTimeOfDay(t.transaction_at.local)}`
+}
+
+/** A click on a row opens it, unless it pressed a button of the content (Hide amounts' reveal). */
+export function opensRow(event: MouseEvent): boolean {
+  const target = event.target
+  const button = target instanceof Element ? target.closest('button') : null
+  return button === null || button.hasAttribute('data-row-button')
+}
 
 /** The rule above a row: every row but the day's first, and but one that continues the row above (the neighbour rule). */
 export function ruleAbove(above: unknown, continuation: boolean): string | undefined {
