@@ -59,18 +59,34 @@ vi.mock('@/db/init', () => ({
 const PHONE_QUERY = '(max-width: 767.98px)'
 const eur = (cents: number) => moneyAmount(cents, 2, 'EUR')
 
-/** A phone-wide window: only the phone query matches. */
-function stubPhone(): void {
+/**
+ * A phone-wide window: only the phone query matches. `rotate(false)` turns it wide (a phone in
+ * landscape crosses `md`), telling the query's listeners as a browser does.
+ */
+function stubPhone() {
+  const listeners = new Set<(e: { matches: boolean }) => void>()
+  let phone = true
   vi.stubGlobal(
     'matchMedia',
     (query: string) =>
       ({
-        matches: query === PHONE_QUERY,
+        get matches() {
+          return query === PHONE_QUERY && phone
+        },
         media: query,
-        addEventListener: () => {},
-        removeEventListener: () => {},
+        addEventListener: (_: string, l: (e: { matches: boolean }) => void) => {
+          if (query === PHONE_QUERY) listeners.add(l)
+        },
+        removeEventListener: (_: string, l: (e: { matches: boolean }) => void) =>
+          listeners.delete(l),
       }) as unknown as MediaQueryList,
   )
+  return {
+    rotate(matches: boolean) {
+      phone = matches
+      for (const l of listeners) l({ matches })
+    },
+  }
 }
 
 /** A visualViewport `height` tall, as a phone reports it with its keyboard open. */
@@ -102,6 +118,7 @@ describe('TransactionDialog on the phone', () => {
   let cash: ShortId
   let groceries: ShortId
   let viewport: ReturnType<typeof stubViewport>
+  let media: ReturnType<typeof stubPhone>
 
   const tag = async (kind: TagKind, name: string, details?: Partial<TagDetailValues>) =>
     (await tagsRepo.create({ kind, name, details: details && { ...noDetails(), ...details } })).id
@@ -121,7 +138,7 @@ describe('TransactionDialog on the phone', () => {
     pinia = createPinia()
     setActivePinia(pinia)
     stubBrowser()
-    stubPhone()
+    media = stubPhone()
     // The number pad is open: 500 px of the window show above it.
     viewport = stubViewport(500)
     db = await newMigratedDb()
@@ -182,6 +199,79 @@ describe('TransactionDialog on the phone', () => {
     input('transaction-amount').parentElement!.querySelector('[aria-hidden=true]')?.textContent ??
     null
   const reasonLine = () => document.getElementById('transaction-save-reason')
+  /** Types into the field `id`, as keystrokes do: an input event, no blur. */
+  async function typeInto(id: string, text: string) {
+    const field = input(id)
+    field.value = text
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+    await settle()
+  }
+  /** Moves the focus as a tap would: the field left behind gets its blur. */
+  async function focusOn(id: string) {
+    input(id).focus()
+    await settle()
+  }
+  /** Presses a key in the focused element. */
+  async function press(key: string) {
+    const at = document.activeElement ?? document.body
+    at.dispatchEvent(
+      new KeyboardEvent('keydown', { key, code: key, bubbles: true, cancelable: true }),
+    )
+    await settle()
+  }
+
+  it('turning the phone wide keeps an amount typed and not committed yet', async () => {
+    await openNew()
+    await typeInto('transaction-amount', '12,50')
+
+    // Landscape crosses md: the PC's fields replace the phone's, with no blur on the way out.
+    media.rotate(false)
+    await settle()
+
+    expect(dialogEl().querySelector('[data-chips]')).toBeNull()
+    expect(input('transaction-amount').value).toBe('12.50')
+    await focusOn('transaction-category')
+    await typeInto('transaction-category', 'gro')
+    await press('Enter')
+    button('Save').click()
+    await settle()
+    const [row] = await transactionsRepo.list()
+    expect(row!.amount__from).toEqual(eur(1250))
+  })
+
+  it('the Place and Journey chips give one row a place and a journey', async () => {
+    await tag('location', 'Rewe Alexanderplatz')
+    const lisbon = await tag('journey', 'Lisbon')
+    await openNew()
+    await typeInto('transaction-amount', '12,50')
+
+    // A tapped chip opens its picker, focused; it stays open with the pick, as the value.
+    button('Add a place').click()
+    await settle()
+    expect(activeId()).toBe('transaction-place')
+    await typeInto('transaction-place', 'rewe a')
+    await press('Enter')
+    expect(input('transaction-place').value).toBe('Rewe Alexanderplatz')
+
+    button('Add a journey').click()
+    await settle()
+    expect(activeId()).toBe('transaction-journey')
+    await typeInto('transaction-journey', 'lis')
+    await press('Enter')
+    expect(input('transaction-journey').value).toBe('Lisbon')
+
+    await focusOn('transaction-category')
+    await typeInto('transaction-category', 'gro')
+    await press('Enter')
+    button('Save').click()
+    await settle()
+
+    const [row] = await transactionsRepo.list()
+    expect(row!.location_id).not.toBeNull()
+    expect(row!.journey_id).toBe(lisbon)
+    // One row, not "from now on": the device's journey switch stays off.
+    expect(useLayoutStore().onJourney).toBe(false)
+  })
 
   it('puts Save above the keyboard', async () => {
     await openNew()

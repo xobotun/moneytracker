@@ -14,13 +14,8 @@ import { useTransactionDialog, type DialogTarget } from '@/views/useTransactionD
 import DialogFieldsPc from './DialogFieldsPc.vue'
 import DialogFieldsPhone from './DialogFieldsPhone.vue'
 import FooterQuestion from './FooterQuestion.vue'
-import {
-  INPUT_IDS,
-  blockedInputId,
-  firstInOrder,
-  type DialogFields,
-  type SaveBlock,
-} from './inputIds'
+import { INPUT_IDS, blockedInputId, firstInOrder, type SaveBlock } from './inputIds'
+import type { DialogFields } from './useDialogFields'
 
 /**
  * Adds or edits one transaction (docs/plans/2026-11-01-transaction-dialog-design.md; UX round 1).
@@ -114,6 +109,9 @@ function pickKind(kind: TransactionKind): void {
 // --- what the fields report -----------------------------------------------------------------
 
 const fields = ref<DialogFields | null>(null)
+// A phone turned wide (or a window narrowed) swaps the layouts, and the inputs going away get no
+// blur: the outgoing layout commits its typed text first, while its refs are still there.
+watch(phone, () => fields.value?.commit(), { flush: 'sync' })
 /** Fields whose text does not parse, by input id: the reason. */
 const inputErrors = reactive(new Map<string, string>())
 /** Fields holding typed text not committed yet. */

@@ -77,17 +77,6 @@ export function blockedInputId(
 }
 
 /**
- * What the dialog asks of its fields, the PC's and the phone's alike: `commit` commits the text
- * typed and not committed yet (Save reads the draft right after); `reveal` shows the input a
- * refused Save is about to focus (the phone opens the chip's field that holds it; on the PC every
- * field is open).
- */
-export interface DialogFields {
-  commit(): void
-  reveal?(inputId: string): Promise<void>
-}
-
-/**
  * What refuses Save, as the dialog shows it once Save was pressed: the input it marks and
  * focuses, and why. `own`: the input says the reason under itself (text that does not parse).
  */

@@ -33,22 +33,27 @@ const emit = defineEmits<{ open: [field: ChipField] }>()
 const tags = useTagsStore()
 const { today } = useToday()
 
-interface Chip {
-  field: ChipField
-  /** The value shown; null while the field is empty. */
-  value: string | null
-  /** What a derived value comes from; null for a typed one. */
-  source: string | null
-}
+/** The fields whose chip can be empty: all but When, which always has a time. */
+type OptionalField = Exclude<ChipField, 'when'>
+
+/** A chip: a value, with its source while derived; or an empty field to fill. */
+type Chip =
+  | { field: ChipField; value: string; source: string | null }
+  | { field: OptionalField; value: null; source: null }
 
 /** A tag's name, a new one (made on Save) included. */
 const nameOf = (id: ShortId) =>
   tags.byId.get(id)?.name ?? props.draft.newTags.find((t) => t.id === id)?.name ?? ''
 
-const tagChip = (field: ChipField, shown: Shown<ShortId | null>): Chip =>
-  shown.value === null
-    ? { field, value: null, source: null }
-    : { field, value: nameOf(shown.value), source: shown.source }
+/** An optional field's chip: empty while `value` is null. */
+const optional = (
+  field: OptionalField,
+  value: string | null,
+  source: string | null = null,
+): Chip => (value === null ? { field, value, source: null } : { field, value, source })
+
+const tagChip = (field: 'place' | 'journey', shown: Shown<ShortId | null>): Chip =>
+  optional(field, shown.value === null ? null : nameOf(shown.value), shown.source)
 
 /** "Now, 14:32" while derived; typed, "Today, 14:32" or "24 Oct, 19:05". */
 function whenText(): string {
@@ -65,20 +70,14 @@ const chips = computed<Chip[]>(() => {
     { field: 'when', value: whenText(), source: r.when.source },
     tagChip('place', r.place),
     ...(d.kind === 'transfer' ? [] : [tagChip('journey', r.journey)]),
-    {
-      field: 'tags',
-      value: d.tags.length === 0 ? null : d.tags.map((id) => `#${nameOf(id)}`).join(' '),
-      source: null,
-    },
-    { field: 'note', value: d.description.trim() === '' ? null : d.description, source: null },
-    {
-      field: 'override',
-      value:
-        d.overrideDay === null
-          ? null
-          : `Accounted for ${formatShortDate(d.overrideDay, today.value)}`,
-      source: null,
-    },
+    optional('tags', d.tags.length === 0 ? null : d.tags.map((id) => `#${nameOf(id)}`).join(' ')),
+    optional('note', d.description.trim() === '' ? null : d.description),
+    optional(
+      'override',
+      d.overrideDay === null
+        ? null
+        : `Accounted for ${formatShortDate(d.overrideDay, today.value)}`,
+    ),
   ]
   return all.filter((c) => !props.open.has(c.field))
 })
@@ -92,6 +91,7 @@ const ICONS: Record<ChipField, string | undefined> = {
   note: 'pi pi-align-left',
   override: 'pi pi-calendar',
 }
+/** Each field's name: an empty chip's label, and what a filled one's accessible name starts with. */
 const NAMES: Record<ChipField, string> = {
   when: 'When',
   place: 'Place',
@@ -101,8 +101,7 @@ const NAMES: Record<ChipField, string> = {
   override: 'Accounted for…',
 }
 /** What an empty chip does, for its accessible name. */
-const ADD: Record<ChipField, string> = {
-  when: 'Set the time',
+const ADD: Record<OptionalField, string> = {
   place: 'Add a place',
   journey: 'Add a journey',
   tags: 'Add tags',

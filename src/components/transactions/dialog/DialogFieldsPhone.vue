@@ -117,7 +117,8 @@ async function reveal(inputId: string): Promise<void> {
 
 defineExpose({ commit, reveal })
 
-const ICON = (kind: TagKind) => setIconClass(KIND_ICONS[kind])
+/** The icon of a tag kind, as the Tags page draws it: a row's label. */
+const kindIcon = (kind: TagKind) => setIconClass(KIND_ICONS[kind])
 /** A row's label: its field's icon, the name for screen readers. */
 const ROW_LABEL = 'flex justify-center pt-2.5 text-gray-500 dark:text-gray-400'
 const REASON = 'text-sm text-red-600 dark:text-red-400'
@@ -224,7 +225,7 @@ const SOURCE = 'text-xs text-gray-500 dark:text-gray-400'
 
       <template v-if="merchantShown">
         <label :for="INPUT_IDS.merchant" :class="ROW_LABEL"
-          ><span :class="ICON('merchant')" aria-hidden="true" /><span class="sr-only"
+          ><span :class="kindIcon('merchant')" aria-hidden="true" /><span class="sr-only"
             >Merchant</span
           ></label
         >
@@ -264,7 +265,7 @@ const SOURCE = 'text-xs text-gray-500 dark:text-gray-400'
       </div>
 
       <label :for="INPUT_IDS.category" :class="ROW_LABEL"
-        ><span :class="ICON('category')" aria-hidden="true" /><span class="sr-only"
+        ><span :class="kindIcon('category')" aria-hidden="true" /><span class="sr-only"
           >Category</span
         ></label
       >
@@ -300,7 +301,7 @@ const SOURCE = 'text-xs text-gray-500 dark:text-gray-400'
       <!-- The fields opened from their chips, in the chips' order. -->
       <template v-if="opened.has('place')">
         <label :for="INPUT_IDS.place" :class="ROW_LABEL"
-          ><span :class="ICON('location')" aria-hidden="true" /><span class="sr-only"
+          ><span :class="kindIcon('location')" aria-hidden="true" /><span class="sr-only"
             >Place</span
           ></label
         >
@@ -319,7 +320,7 @@ const SOURCE = 'text-xs text-gray-500 dark:text-gray-400'
       </template>
       <template v-if="opened.has('journey') && kind !== 'transfer'">
         <label :for="INPUT_IDS.journey" :class="ROW_LABEL"
-          ><span :class="ICON('journey')" aria-hidden="true" /><span class="sr-only"
+          ><span :class="kindIcon('journey')" aria-hidden="true" /><span class="sr-only"
             >Journey</span
           ></label
         >
@@ -338,7 +339,9 @@ const SOURCE = 'text-xs text-gray-500 dark:text-gray-400'
       </template>
       <template v-if="opened.has('tags')">
         <label :for="INPUT_IDS.tags" :class="ROW_LABEL"
-          ><span :class="ICON('tag')" aria-hidden="true" /><span class="sr-only">Tags</span></label
+          ><span :class="kindIcon('tag')" aria-hidden="true" /><span class="sr-only"
+            >Tags</span
+          ></label
         >
         <TagPicker
           kind="tag"
