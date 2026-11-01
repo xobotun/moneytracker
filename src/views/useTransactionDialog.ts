@@ -71,6 +71,7 @@ export interface TransactionDialog {
   saveError: Ref<string | null>
   /** This opening's position; `request` asks for it again (the Place field of an income). */
   position: {
+    /** 'fixed' once the places around the fix are looked up too; 'locating' until then. */
     status: Readonly<Ref<PositionStatus>>
     fix: Readonly<Ref<Fix | null>>
     /** The places near the fix to offer: all but the one the place field shows (`nearbyPlaces`). */
@@ -144,6 +145,8 @@ export function useTransactionDialog(
   const offeredAtOpen = shallowRef<ReadonlySet<ShortId>>(new Set())
   /** The places around this opening's fix, as `nearestLocations` gave them. */
   const found = shallowRef<readonly FoundPlace[]>([])
+  /** The fix whose places were looked up (`found`, or none when the lookup failed). */
+  const lookedUpAt = shallowRef<Fix | null>(null)
   const matchedPlace = computed(() => matchPlace(found.value))
 
   // Each opening has its own position and day rates, made in its own scope and stopped with it:
@@ -161,6 +164,7 @@ export function useTransactionDialog(
     geo.value = null
     rates.value = null
     found.value = []
+    lookedUpAt.value = null
   }
 
   function startOpening(): void {
@@ -174,7 +178,12 @@ export function useTransactionDialog(
   onScopeDispose(endOpening)
 
   const position: TransactionDialog['position'] = {
-    status: computed(() => geo.value?.status.value ?? 'idle'),
+    // A fix is only half the answer: until the places around it are looked up, nothing is known
+    // about them, so the dialog must not say "No saved place here" yet.
+    status: computed(() => {
+      const status = geo.value?.status.value ?? 'idle'
+      return status === 'fixed' && lookedUpAt.value !== geo.value?.fix.value ? 'locating' : status
+    }),
     fix: computed(() => geo.value?.fix.value ?? null),
     nearby: computed(() => nearbyPlaces(found.value, resolved.value?.place.value ?? null)),
     request: () => geo.value?.request(),
@@ -205,6 +214,8 @@ export function useTransactionDialog(
       if (at === opening) found.value = places
     } catch (e) {
       console.warn('Could not look for the places near the position.', e)
+    } finally {
+      if (at === opening) lookedUpAt.value = fix
     }
   }
   watch(position.fix, (fix) => {

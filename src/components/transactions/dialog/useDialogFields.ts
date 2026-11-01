@@ -3,6 +3,7 @@
 // once, so a field added to both layouts (Tasks 13–17) cannot drift between them; what differs
 // (labels, chips, the order on screen) stays in the layout.
 import { computed, nextTick, ref } from 'vue'
+import type { PositionStatus } from '@/composables/useGeolocation'
 import type { MoneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
 import type { TagKind, Transaction } from '@/db/types'
@@ -17,7 +18,20 @@ import {
   type TransactionDraft,
 } from '@/transactions/draft'
 import { mainSide, other, sameAmount } from '@/transactions/draftAmounts'
+import type { Nearby } from '@/transactions/placeMatch'
 import { INPUT_IDS, type SaveBlock } from './inputIds'
+
+/** This opening's position as the fields show it: `useTransactionDialog`'s `position`, read. */
+export interface FieldsPosition {
+  status: PositionStatus
+  /** The fix's accuracy in metres; null without a fix. */
+  accuracy: number | null
+  /** The places offered under the Place field. */
+  nearby: readonly Nearby[]
+}
+
+/** No position asked for (an edit; an income before its Place field opens). */
+export const NO_POSITION: FieldsPosition = { status: 'idle', accuracy: null, nearby: [] }
 
 /** The props both layouts take. */
 export interface DialogFieldsProps {
@@ -25,6 +39,8 @@ export interface DialogFieldsProps {
   resolved: ResolvedDraft
   stored: Transaction | null
   block: SaveBlock | null
+  /** Left out: no position asked for (`NO_POSITION`). */
+  position?: FieldsPosition
 }
 
 /**
@@ -51,6 +67,14 @@ const KIND_OF: Record<DraftTagField, TagKind> = {
   journey: 'journey',
 }
 
+/** The edit that puts a tag typed by name into `field`; the tag is created on Save (§7). */
+export const createdIn =
+  (field: DraftTagField, name: string): Edit =>
+  (d) => {
+    const made = createTag(d, KIND_OF[field], name)
+    return setTag(made.draft, field, made.id)
+  }
+
 /** Something whose typed text can be committed at once (an amount, the currency). */
 interface Committable {
   commit(): void
@@ -70,6 +94,7 @@ export function useDialogFields(props: DialogFieldsProps, change: (edit: Edit) =
   const kind = computed(() => props.draft.kind)
   const main = computed(() => mainSide(kind.value))
   const second = computed(() => other(main.value))
+  const position = computed(() => props.position ?? NO_POSITION)
 
   // --- the refused Save ----------------------------------------------------------------------
 
@@ -123,10 +148,7 @@ export function useDialogFields(props: DialogFieldsProps, change: (edit: Edit) =
 
   /** A tag typed by name goes into `field`; it is created on Save (§7). */
   function createIn(field: DraftTagField, name: string): void {
-    change((d) => {
-      const made = createTag(d, KIND_OF[field], name)
-      return setTag(made.draft, field, made.id)
-    })
+    change(createdIn(field, name))
   }
 
   function createPlainTag(name: string): void {
@@ -166,6 +188,7 @@ export function useDialogFields(props: DialogFieldsProps, change: (edit: Edit) =
     kind,
     main,
     second,
+    position,
     marked,
     reasonAt,
     reasonId,

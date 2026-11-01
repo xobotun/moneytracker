@@ -218,6 +218,19 @@ describe('useTransactionDialog', () => {
     expect(useTransactionsStore().revision).toBe(1)
   })
 
+  it('the position reads as locating until the places around it are looked up', async () => {
+    await openNew()
+    fixAt(AT_REWE)
+
+    // The fix is in, the places are not: nothing may say "No saved place here" yet.
+    expect(dialog.position.fix.value).not.toBeNull()
+    expect(dialog.position.status.value).toBe('locating')
+    expect(resolved().place.value).toBeNull()
+
+    await vi.waitFor(() => expect(dialog.position.status.value).toBe('fixed'))
+    expect(resolved().place.value).toBe(reweAlex)
+  })
+
   it('offers five places nearby besides the one it fills in', async () => {
     // Five more places, 20 to 100 m east of Rewe Alexanderplatz's circle.
     const others: ShortId[] = []

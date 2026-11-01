@@ -19,6 +19,7 @@ import AccountAmount from './AccountAmount.vue'
 import AccountPicker from './AccountPicker.vue'
 import AmountInput from './AmountInput.vue'
 import CurrencyField from './CurrencyField.vue'
+import PlaceField from './PlaceField.vue'
 import TagPicker from './TagPicker.vue'
 import { INPUT_IDS, accountInputId } from './inputIds'
 import { ACCOUNT_LABELS, SIGNS, useDialogFields, type DialogFieldsProps } from './useDialogFields'
@@ -26,8 +27,8 @@ import { ACCOUNT_LABELS, SIGNS, useDialogFields, type DialogFieldsProps } from '
 /**
  * The dialog's fields on the PC (2d, UX16): every field open, labelled, in tab order — Amount and
  * its currency, the account(s) with the second amount beside its account, Merchant, Category,
- * Tags, Note. On an income or transfer Merchant waits behind a Button at the end while empty
- * (§6.4). Edits go up as draft changes (`change`); a field whose text is not committed or does not
+ * Place, Tags, Note. On an income or transfer Merchant waits behind a Button at the end while
+ * empty (§6.4). The Place field (`PlaceField`) asks for the position through `locate`. Edits go up as draft changes (`change`); a field whose text is not committed or does not
  * parse says so (`input-pending`, `input-error`), and `commit()` commits typed text at once.
  * `block` marks the input that keeps Save from writing, with the reason under it. What it shares
  * with the phone's layout is `useDialogFields`.
@@ -37,6 +38,7 @@ const emit = defineEmits<{
   change: [edit: (d: TransactionDraft) => TransactionDraft]
   'input-error': [inputId: string, reason: string | null]
   'input-pending': [inputId: string, pending: boolean]
+  locate: []
 }>()
 
 const change = (edit: (d: TransactionDraft) => TransactionDraft) => emit('change', edit)
@@ -44,6 +46,7 @@ const {
   kind,
   main,
   second,
+  position,
   marked,
   reasonAt,
   reasonId,
@@ -195,6 +198,16 @@ const REASON = 'text-sm text-red-600 dark:text-red-400'
         >{{ reasonAt(INPUT_IDS.category) }}</small
       >
     </div>
+
+    <label :for="INPUT_IDS.place" :class="LABEL">Place</label>
+    <PlaceField
+      variant="field"
+      :draft="draft"
+      :resolved="resolved"
+      :position="position"
+      @change="change"
+      @locate="emit('locate')"
+    />
 
     <label :for="INPUT_IDS.tags" :class="LABEL">Tags</label>
     <TagPicker

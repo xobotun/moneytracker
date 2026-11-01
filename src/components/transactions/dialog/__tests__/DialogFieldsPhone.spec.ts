@@ -245,8 +245,9 @@ describe('TransactionDialog on the phone', () => {
     await openNew()
     await typeInto('transaction-amount', '12,50')
 
-    // A tapped chip opens its picker, focused; it stays open with the pick, as the value.
-    button('Add a place').click()
+    // A tapped chip opens its picker, focused; it stays open with the pick, as the value. (jsdom
+    // has no geolocation: the chip says the position is not available.)
+    button('Place: Position not available').click()
     await settle()
     expect(activeId()).toBe('transaction-place')
     await typeInto('transaction-place', 'rewe a')

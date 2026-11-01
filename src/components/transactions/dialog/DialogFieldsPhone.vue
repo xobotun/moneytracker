@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, reactive } from 'vue'
+import { nextTick, reactive, watch } from 'vue'
 import Button from 'primevue/button'
 import InputText from 'primevue/inputtext'
 import type { ShortId } from '@/db/shortId'
@@ -24,6 +24,7 @@ import AccountPicker from './AccountPicker.vue'
 import AmountInput from './AmountInput.vue'
 import CurrencyField from './CurrencyField.vue'
 import EntryChips, { type ChipField } from './EntryChips.vue'
+import PlaceField from './PlaceField.vue'
 import TagPicker from './TagPicker.vue'
 import { INPUT_IDS, accountInputId } from './inputIds'
 import { ACCOUNT_LABELS, SIGNS, useDialogFields, type DialogFieldsProps } from './useDialogFields'
@@ -40,13 +41,15 @@ import { ACCOUNT_LABELS, SIGNS, useDialogFields, type DialogFieldsProps } from '
  * Like the PC's: edits go up as draft changes (`change`), fields report text not committed or not
  * parsing (`input-pending`, `input-error`), `commit()` commits it, and `block` marks the input
  * that keeps Save from writing, with the reason under it. What it shares with the PC's layout is
- * `useDialogFields`.
+ * `useDialogFields`. The Place field (`PlaceField`) asks for the position through `locate`, and
+ * opens by itself when nothing matched the position and places are nearby (UX9).
  */
 const props = defineProps<DialogFieldsProps>()
 const emit = defineEmits<{
   change: [edit: (d: TransactionDraft) => TransactionDraft]
   'input-error': [inputId: string, reason: string | null]
   'input-pending': [inputId: string, pending: boolean]
+  locate: []
 }>()
 
 const change = (edit: (d: TransactionDraft) => TransactionDraft) => emit('change', edit)
@@ -54,6 +57,7 @@ const {
   kind,
   main,
   second,
+  position,
   marked,
   reasonAt,
   reasonId,
@@ -122,6 +126,21 @@ async function reveal(inputId: string): Promise<void> {
   opened.add(field)
   await nextTick()
 }
+
+// UX9: at a place the app does not know, with places nearby, the Place field opens by itself —
+// below Category, so nothing the user types in moves, and without the focus (the amount keeps it).
+// Only a new expense matches a place to the position.
+watch(
+  () =>
+    props.draft.mode === 'new' &&
+    kind.value === 'expense' &&
+    props.resolved.place.value === null &&
+    position.value.nearby.length > 0,
+  (unmatched) => {
+    if (unmatched) opened.add('place')
+  },
+  { immediate: true },
+)
 
 defineExpose({ commit, reveal })
 
@@ -305,17 +324,13 @@ const SOURCE = 'text-xs text-gray-500 dark:text-gray-400'
             >Place</span
           ></label
         >
-        <TagPicker
-          kind="location"
-          :model-value="resolved.place.value"
-          :pending="draft.newTags"
-          :source="resolved.place.source"
-          :resettable="resolved.place.resettable"
-          :input-id="INPUT_IDS.place"
-          placeholder="Place"
-          @update:model-value="pickTag('place')($event)"
-          @create="createIn('place', $event)"
-          @reset="change((d) => resetTag(d, 'place'))"
+        <PlaceField
+          variant="line"
+          :draft="draft"
+          :resolved="resolved"
+          :position="position"
+          @change="change"
+          @locate="emit('locate')"
         />
       </template>
       <template v-if="opened.has('journey') && kind !== 'transfer'">
@@ -371,6 +386,12 @@ const SOURCE = 'text-xs text-gray-500 dark:text-gray-400'
       </template>
     </div>
 
-    <EntryChips :resolved="resolved" :draft="draft" :open="opened" @open="openChip" />
+    <EntryChips
+      :resolved="resolved"
+      :draft="draft"
+      :open="opened"
+      :position-status="position.status"
+      @open="openChip"
+    />
   </div>
 </template>

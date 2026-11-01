@@ -574,6 +574,7 @@ describe('TransactionDialog on the PC', () => {
       'transaction-account',
       'transaction-merchant',
       'transaction-category',
+      'transaction-place',
       'transaction-tags',
       'transaction-note',
     ])
@@ -587,6 +588,7 @@ describe('TransactionDialog on the PC', () => {
       'transaction-account-from',
       'transaction-account-to',
       'transaction-category',
+      'transaction-place',
       'transaction-tags',
       'transaction-note',
     ])

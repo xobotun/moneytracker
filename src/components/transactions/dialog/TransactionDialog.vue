@@ -15,7 +15,7 @@ import DialogFieldsPc from './DialogFieldsPc.vue'
 import DialogFieldsPhone from './DialogFieldsPhone.vue'
 import FooterQuestion from './FooterQuestion.vue'
 import { INPUT_IDS, blockedInputId, firstInOrder, type SaveBlock } from './inputIds'
-import type { DialogFields } from './useDialogFields'
+import type { DialogFields, FieldsPosition } from './useDialogFields'
 
 /**
  * Adds or edits one transaction (docs/plans/2026-11-01-transaction-dialog-design.md; UX round 1).
@@ -107,6 +107,13 @@ function pickKind(kind: TransactionKind): void {
 }
 
 // --- what the fields report -----------------------------------------------------------------
+
+/** This opening's position, for the Place field; it asks for one through `locate`. */
+const position = computed<FieldsPosition>(() => ({
+  status: dialog.position.status.value,
+  accuracy: dialog.position.fix.value?.accuracy ?? null,
+  nearby: dialog.position.nearby.value,
+}))
 
 const fields = ref<DialogFields | null>(null)
 // A phone turned wide (or a window narrowed) swaps the layouts, and the inputs going away get no
@@ -337,9 +344,11 @@ defineExpose({ hasChanges, askDiscard: requestClose })
         :resolved="resolved"
         :stored="stored"
         :block="shownBlock"
+        :position="position"
         @change="dialog.change"
         @input-error="onInputError"
         @input-pending="onInputPending"
+        @locate="dialog.position.request()"
       />
       <DialogFieldsPc
         v-else
@@ -348,9 +357,11 @@ defineExpose({ hasChanges, askDiscard: requestClose })
         :resolved="resolved"
         :stored="stored"
         :block="shownBlock"
+        :position="position"
         @change="dialog.change"
         @input-error="onInputError"
         @input-pending="onInputPending"
+        @locate="dialog.position.request()"
       />
     </form>
 
