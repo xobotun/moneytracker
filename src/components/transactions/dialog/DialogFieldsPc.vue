@@ -1,14 +1,10 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
 import Button from 'primevue/button'
 import InputText from 'primevue/inputtext'
-import type { MoneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
-import type { TagKind, Transaction } from '@/db/types'
 import type { Side } from '@/money/split'
 import {
   ACCOUNT_SIDES,
-  createTag,
   resetAccount,
   resetAmount,
   resetPriceCurrency,
@@ -16,19 +12,15 @@ import {
   setAccount,
   setDescription,
   setPriceCurrency,
-  setTag,
   setTags,
-  typeAmount,
-  type DraftTagField,
-  type ResolvedDraft,
   type TransactionDraft,
 } from '@/transactions/draft'
-import { mainSide, other, sameAmount } from '@/transactions/draftAmounts'
 import AccountPicker from './AccountPicker.vue'
 import AmountInput from './AmountInput.vue'
 import CurrencyField from './CurrencyField.vue'
 import TagPicker from './TagPicker.vue'
-import { INPUT_IDS, accountInputId, type SaveBlock } from './inputIds'
+import { INPUT_IDS, accountInputId } from './inputIds'
+import { ACCOUNT_LABELS, SIGNS, useDialogFields, type DialogFieldsProps } from './useDialogFields'
 
 /**
  * The dialog's fields on the PC (2d, UX16): every field open, labelled, in tab order — Amount and
@@ -36,14 +28,10 @@ import { INPUT_IDS, accountInputId, type SaveBlock } from './inputIds'
  * Tags, Note. On an income or transfer Merchant waits behind a Button at the end while empty
  * (§6.4). Edits go up as draft changes (`change`); a field whose text is not committed or does not
  * parse says so (`input-pending`, `input-error`), and `commit()` commits typed text at once.
- * `block` marks the input that keeps Save from writing, with the reason under it.
+ * `block` marks the input that keeps Save from writing, with the reason under it. What it shares
+ * with the phone's layout is `useDialogFields`.
  */
-const props = defineProps<{
-  draft: TransactionDraft
-  resolved: ResolvedDraft
-  stored: Transaction | null
-  block: SaveBlock | null
-}>()
+const props = defineProps<DialogFieldsProps>()
 const emit = defineEmits<{
   change: [edit: (d: TransactionDraft) => TransactionDraft]
   'input-error': [inputId: string, reason: string | null]
@@ -51,113 +39,32 @@ const emit = defineEmits<{
 }>()
 
 const change = (edit: (d: TransactionDraft) => TransactionDraft) => emit('change', edit)
+const {
+  kind,
+  main,
+  second,
+  marked,
+  reasonAt,
+  reasonId,
+  amountField,
+  secondField,
+  currencyField,
+  showSecond,
+  amountName,
+  typeOn,
+  accountName,
+  heldAccount,
+  excluded,
+  createIn,
+  createPlainTag,
+  pickTag,
+  merchantShown,
+  openMerchant,
+  commit,
+} = useDialogFields(props, change)
 
-const kind = computed(() => props.draft.kind)
-const main = computed(() => mainSide(kind.value))
-const second = computed(() => other(main.value))
-const SIGNS = { expense: '−', income: '+', transfer: '' } as const
-
-/** Whether `inputId` is the one keeping Save from writing. */
-const marked = (inputId: string) => props.block?.inputId === inputId
-/** The reason said under `inputId`, unless the input says it itself. */
-const reasonAt = (inputId: string) =>
-  props.block?.inputId === inputId && !props.block.own ? props.block.reason : null
-/** The id of the reason under `inputId`, while one shows, for its `aria-describedby`. */
-const reasonId = (inputId: string) => (reasonAt(inputId) ? `${inputId}-error` : undefined)
-
-// --- amounts ---------------------------------------------------------------------------------
-
-const amountField = ref<InstanceType<typeof AmountInput> | null>(null)
-/** The second amount; a list, as it sits in the accounts' v-for (it is in one of them). */
-const secondField = ref<InstanceType<typeof AmountInput>[]>([])
-
-/**
- * The second amount shows with two currencies, and whenever the sides differ: a fee in one
- * currency (100.00 € → 99.50 €) must reopen as saved.
- */
-const showSecond = computed(
-  () =>
-    props.resolved.twoCurrencies ||
-    !sameAmount(props.resolved.amount.from.value, props.resolved.amount.to.value),
-)
-
-/** What each amount is, for its reset Button. */
-const amountName = (side: Side) =>
-  kind.value === 'transfer'
-    ? `${side === 'from' ? 'From' : 'To'} amount`
-    : side === main.value
-      ? 'price'
-      : 'account amount'
-
-function typeOn(side: Side, amount: MoneyAmount | null): void {
-  change((d) => typeAmount(d, side, amount))
-}
-
-// --- accounts --------------------------------------------------------------------------------
-
-const ACCOUNT_LABELS: Record<Side, string> = { from: 'From', to: 'To' }
+/** The account's label: "Account"; a transfer's "From" and "To". */
 const accountLabel = (side: Side) => (kind.value === 'transfer' ? ACCOUNT_LABELS[side] : 'Account')
-const accountName = (side: Side) =>
-  kind.value === 'transfer' ? `${ACCOUNT_LABELS[side]} account` : 'account'
-const heldAccount = (side: Side) =>
-  props.stored === null
-    ? null
-    : side === 'from'
-      ? props.stored.account_id__from
-      : props.stored.account_id__to
-/** A transfer's other account, not offered twice. */
-const excluded = (side: Side) =>
-  kind.value === 'transfer' ? props.resolved.account[other(side)].value : null
-
-// --- tags --------------------------------------------------------------------------------------
-
-const KIND_OF: Record<DraftTagField, TagKind> = {
-  category: 'category',
-  merchant: 'merchant',
-  place: 'location',
-  journey: 'journey',
-}
-
-/** A tag typed by name goes into `field`; it is created on Save (§7). */
-function createIn(field: DraftTagField, name: string): void {
-  change((d) => {
-    const made = createTag(d, KIND_OF[field], name)
-    return setTag(made.draft, field, made.id)
-  })
-}
-
-function createPlainTag(name: string): void {
-  change((d) => {
-    const made = createTag(d, 'tag', name)
-    return setTags(made.draft, [...made.draft.tags, made.id])
-  })
-}
-
-const pickTag = (field: DraftTagField) => (id: ShortId | null | ShortId[]) =>
-  change((d) => setTag(d, field, id as ShortId | null))
-
-/** On an income or transfer, Merchant shows once it has a value or the Button opened it. */
-const merchantOpened = ref(false)
-const merchantShown = computed(
-  () => kind.value === 'expense' || merchantOpened.value || props.resolved.merchant.value !== null,
-)
-const merchantPicker = ref<InstanceType<typeof TagPicker> | null>(null)
-async function openMerchant(): Promise<void> {
-  merchantOpened.value = true
-  await nextTick()
-  merchantPicker.value?.focus()
-}
-
-// --- committing --------------------------------------------------------------------------------
-
-const currencyField = ref<InstanceType<typeof CurrencyField> | null>(null)
-
-/** Commits the text typed and not yet committed: Save reads the draft right after. */
-function commit(): void {
-  amountField.value?.commit()
-  for (const field of secondField.value) field.commit()
-  currencyField.value?.commit()
-}
 
 defineExpose({ commit })
 
@@ -259,7 +166,6 @@ const REASON = 'text-sm text-red-600 dark:text-red-400'
     <template v-if="merchantShown">
       <label :for="INPUT_IDS.merchant" :class="LABEL">Merchant</label>
       <TagPicker
-        ref="merchantPicker"
         kind="merchant"
         :model-value="resolved.merchant.value"
         :pending="draft.newTags"

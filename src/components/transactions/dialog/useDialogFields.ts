@@ -1,0 +1,177 @@
+// What the dialog's two layouts share (DialogFieldsPc.vue, 2d; DialogFieldsPhone.vue, 2a): how a
+// field reads the draft and the refused Save, and the edits it sends up. Each helper lives here
+// once, so a field added to both layouts (Tasks 13–17) cannot drift between them; what differs
+// (labels, chips, the order on screen) stays in the layout.
+import { computed, nextTick, ref } from 'vue'
+import type { MoneyAmount } from '@/db/MoneyAmount'
+import type { ShortId } from '@/db/shortId'
+import type { TagKind, Transaction } from '@/db/types'
+import type { Side } from '@/money/split'
+import {
+  createTag,
+  setTag,
+  setTags,
+  typeAmount,
+  type DraftTagField,
+  type ResolvedDraft,
+  type TransactionDraft,
+} from '@/transactions/draft'
+import { mainSide, other, sameAmount } from '@/transactions/draftAmounts'
+import { INPUT_IDS, type SaveBlock } from './inputIds'
+
+/** The props both layouts take. */
+export interface DialogFieldsProps {
+  draft: TransactionDraft
+  resolved: ResolvedDraft
+  stored: Transaction | null
+  block: SaveBlock | null
+}
+
+type Edit = (d: TransactionDraft) => TransactionDraft
+
+/** A faint − or + before the amount, from the kind (UX3); none for a transfer. */
+export const SIGNS = { expense: '−', income: '+', transfer: '' } as const
+export const ACCOUNT_LABELS: Record<Side, string> = { from: 'From', to: 'To' }
+
+const KIND_OF: Record<DraftTagField, TagKind> = {
+  category: 'category',
+  merchant: 'merchant',
+  place: 'location',
+  journey: 'journey',
+}
+
+/** Something whose typed text can be committed at once (an amount, the currency). */
+interface Committable {
+  commit(): void
+}
+
+/**
+ * The shared part of a layout's fields over `props`; `change` sends an edit up. The refs
+ * `amountField`, `secondField` and `currencyField` are the layout's template refs (by those
+ * names), which `commit()` commits.
+ */
+export function useDialogFields(props: DialogFieldsProps, change: (edit: Edit) => void) {
+  const kind = computed(() => props.draft.kind)
+  const main = computed(() => mainSide(kind.value))
+  const second = computed(() => other(main.value))
+
+  // --- the refused Save ----------------------------------------------------------------------
+
+  /** Whether `inputId` is the one keeping Save from writing. */
+  const marked = (inputId: string) => props.block?.inputId === inputId
+  /** The reason said under `inputId`, unless the input says it itself. */
+  const reasonAt = (inputId: string) =>
+    props.block?.inputId === inputId && !props.block.own ? props.block.reason : null
+  /** The id of the reason under `inputId`, while one shows, for its `aria-describedby`. */
+  const reasonId = (inputId: string) => (reasonAt(inputId) ? `${inputId}-error` : undefined)
+
+  // --- amounts -------------------------------------------------------------------------------
+
+  const amountField = ref<Committable | null>(null)
+  /** The second amount; a list, as it sits in the accounts' v-for (it is in one of them). */
+  const secondField = ref<Committable[]>([])
+
+  /**
+   * The second amount shows with two currencies, and whenever the sides differ: a fee in one
+   * currency (100.00 € → 99.50 €) must reopen as saved.
+   */
+  const showSecond = computed(
+    () =>
+      props.resolved.twoCurrencies ||
+      !sameAmount(props.resolved.amount.from.value, props.resolved.amount.to.value),
+  )
+
+  /** What each amount is, for its reset Button. */
+  const amountName = (side: Side) =>
+    kind.value === 'transfer'
+      ? `${side === 'from' ? 'From' : 'To'} amount`
+      : side === main.value
+        ? 'price'
+        : 'account amount'
+
+  function typeOn(side: Side, amount: MoneyAmount | null): void {
+    change((d) => typeAmount(d, side, amount))
+  }
+
+  // --- accounts ------------------------------------------------------------------------------
+
+  /** What the account is, for its reset Button: "Reset the account", "Reset the From account". */
+  const accountName = (side: Side) =>
+    kind.value === 'transfer' ? `${ACCOUNT_LABELS[side]} account` : 'account'
+  const heldAccount = (side: Side) =>
+    props.stored === null
+      ? null
+      : side === 'from'
+        ? props.stored.account_id__from
+        : props.stored.account_id__to
+  /** A transfer's other account, not offered twice. */
+  const excluded = (side: Side) =>
+    kind.value === 'transfer' ? props.resolved.account[other(side)].value : null
+
+  // --- tags ----------------------------------------------------------------------------------
+
+  /** A tag typed by name goes into `field`; it is created on Save (§7). */
+  function createIn(field: DraftTagField, name: string): void {
+    change((d) => {
+      const made = createTag(d, KIND_OF[field], name)
+      return setTag(made.draft, field, made.id)
+    })
+  }
+
+  function createPlainTag(name: string): void {
+    change((d) => {
+      const made = createTag(d, 'tag', name)
+      return setTags(made.draft, [...made.draft.tags, made.id])
+    })
+  }
+
+  const pickTag = (field: DraftTagField) => (id: ShortId | null | ShortId[]) =>
+    change((d) => setTag(d, field, id as ShortId | null))
+
+  /** On an income or transfer, Merchant shows once it has a value or the Button opened it. */
+  const merchantOpened = ref(false)
+  const merchantShown = computed(
+    () =>
+      kind.value === 'expense' || merchantOpened.value || props.resolved.merchant.value !== null,
+  )
+  async function openMerchant(): Promise<void> {
+    merchantOpened.value = true
+    await nextTick()
+    document.getElementById(INPUT_IDS.merchant)?.focus()
+  }
+
+  // --- committing ----------------------------------------------------------------------------
+
+  const currencyField = ref<Committable | null>(null)
+
+  /** Commits the text typed and not yet committed: Save reads the draft right after. */
+  function commit(): void {
+    amountField.value?.commit()
+    for (const field of secondField.value) field.commit()
+    currencyField.value?.commit()
+  }
+
+  return {
+    kind,
+    main,
+    second,
+    marked,
+    reasonAt,
+    reasonId,
+    amountField,
+    secondField,
+    currencyField,
+    showSecond,
+    amountName,
+    typeOn,
+    accountName,
+    heldAccount,
+    excluded,
+    createIn,
+    createPlainTag,
+    pickTag,
+    merchantShown,
+    openMerchant,
+    commit,
+  }
+}

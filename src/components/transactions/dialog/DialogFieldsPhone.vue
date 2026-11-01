@@ -1,16 +1,14 @@
 <script setup lang="ts">
-import { computed, nextTick, reactive, ref } from 'vue'
+import { nextTick, reactive } from 'vue'
 import Button from 'primevue/button'
 import InputText from 'primevue/inputtext'
-import type { MoneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
-import type { TagKind, Transaction } from '@/db/types'
+import type { TagKind } from '@/db/types'
 import { setIconClass } from '@/icons/sets'
 import type { Side } from '@/money/split'
 import { KIND_ICONS } from '@/tags/look'
 import {
   ACCOUNT_SIDES,
-  createTag,
   resetAccount,
   resetAmount,
   resetPriceCurrency,
@@ -18,38 +16,32 @@ import {
   setAccount,
   setDescription,
   setPriceCurrency,
-  setTag,
   setTags,
-  typeAmount,
-  type DraftTagField,
-  type ResolvedDraft,
   type TransactionDraft,
 } from '@/transactions/draft'
-import { mainSide, other, sameAmount } from '@/transactions/draftAmounts'
 import AccountPicker from './AccountPicker.vue'
 import AmountInput from './AmountInput.vue'
 import CurrencyField from './CurrencyField.vue'
 import EntryChips, { type ChipField } from './EntryChips.vue'
 import TagPicker from './TagPicker.vue'
-import { INPUT_IDS, accountInputId, type SaveBlock } from './inputIds'
+import { INPUT_IDS, accountInputId } from './inputIds'
+import { ACCOUNT_LABELS, SIGNS, useDialogFields, type DialogFieldsProps } from './useDialogFields'
 
 /**
  * The dialog's fields on the phone (2a, UX1–6): what the till needs fits above the keyboard —
  * the amount (the largest text on screen, a faint − or + from the kind) and its currency, the
  * account as a line ("from Revolut · last used"), Merchant (on an income or transfer a Button
  * while empty, §6.4), Category — and the rest waits behind a row of chips (`EntryChips`). A
- * tapped chip opens its field above the row, focused, and it stays open; `reveal(inputId)` opens
- * the one a refused Save is about to focus. The inputs keep the PC's ids (`INPUT_IDS`), so one
- * focus map serves both. Like the PC's: edits go up as draft changes (`change`), fields report
- * text not committed or not parsing (`input-pending`, `input-error`), `commit()` commits it, and
- * `block` marks the input that keeps Save from writing, with the reason under it.
+ * phone has no hover, so a derived Merchant or Category says its source in a faint line under it
+ * ("from the place", "Rewe's default"), which also describes the input. A tapped chip opens its
+ * field above the row, focused, and it stays open; `reveal(inputId)` opens the one a refused Save
+ * is about to focus. The inputs keep the PC's ids (`INPUT_IDS`), so one focus map serves both.
+ * Like the PC's: edits go up as draft changes (`change`), fields report text not committed or not
+ * parsing (`input-pending`, `input-error`), `commit()` commits it, and `block` marks the input
+ * that keeps Save from writing, with the reason under it. What it shares with the PC's layout is
+ * `useDialogFields`.
  */
-const props = defineProps<{
-  draft: TransactionDraft
-  resolved: ResolvedDraft
-  stored: Transaction | null
-  block: SaveBlock | null
-}>()
+const props = defineProps<DialogFieldsProps>()
 const emit = defineEmits<{
   change: [edit: (d: TransactionDraft) => TransactionDraft]
   'input-error': [inputId: string, reason: string | null]
@@ -57,101 +49,40 @@ const emit = defineEmits<{
 }>()
 
 const change = (edit: (d: TransactionDraft) => TransactionDraft) => emit('change', edit)
+const {
+  kind,
+  main,
+  second,
+  marked,
+  reasonAt,
+  reasonId,
+  amountField,
+  secondField,
+  currencyField,
+  showSecond,
+  amountName,
+  typeOn,
+  accountName,
+  heldAccount,
+  excluded,
+  createIn,
+  createPlainTag,
+  pickTag,
+  merchantShown,
+  openMerchant,
+  commit,
+} = useDialogFields(props, change)
 
-const kind = computed(() => props.draft.kind)
-const main = computed(() => mainSide(kind.value))
-const second = computed(() => other(main.value))
-const SIGNS = { expense: '−', income: '+', transfer: '' } as const
-
-/** Whether `inputId` is the one keeping Save from writing. */
-const marked = (inputId: string) => props.block?.inputId === inputId
-/** The reason said under `inputId`, unless the input says it itself. */
-const reasonAt = (inputId: string) =>
-  props.block?.inputId === inputId && !props.block.own ? props.block.reason : null
-/** The id of the reason under `inputId`, while one shows, for its `aria-describedby`. */
-const reasonId = (inputId: string) => (reasonAt(inputId) ? `${inputId}-error` : undefined)
-
-// --- amounts ---------------------------------------------------------------------------------
-
-const amountField = ref<InstanceType<typeof AmountInput> | null>(null)
-/** The second amount; a list, as it sits in the accounts' v-for (it is in one of them). */
-const secondField = ref<InstanceType<typeof AmountInput>[]>([])
-
-/** As on the PC: with two currencies, and whenever the sides differ (a fee in one currency). */
-const showSecond = computed(
-  () =>
-    props.resolved.twoCurrencies ||
-    !sameAmount(props.resolved.amount.from.value, props.resolved.amount.to.value),
-)
-
-/** What each amount is, for its reset Button. */
-const amountName = (side: Side) =>
-  kind.value === 'transfer'
-    ? `${side === 'from' ? 'From' : 'To'} amount`
-    : side === main.value
-      ? 'price'
-      : 'account amount'
-
-function typeOn(side: Side, amount: MoneyAmount | null): void {
-  change((d) => typeAmount(d, side, amount))
-}
-
-// --- accounts --------------------------------------------------------------------------------
-
-const ACCOUNT_LABELS: Record<Side, string> = { from: 'From', to: 'To' }
-/** The account's name, read out for its line. */
+/** The account's name, read out for its line: "Account", "From account". */
 const accountLabel = (side: Side) =>
   kind.value === 'transfer' ? `${ACCOUNT_LABELS[side]} account` : 'Account'
-/** What the account is, for its reset Button: "Reset the account". */
-const accountName = (side: Side) =>
-  kind.value === 'transfer' ? `${ACCOUNT_LABELS[side]} account` : 'account'
-const heldAccount = (side: Side) =>
-  props.stored === null
-    ? null
-    : side === 'from'
-      ? props.stored.account_id__from
-      : props.stored.account_id__to
-/** A transfer's other account, not offered twice. */
-const excluded = (side: Side) =>
-  kind.value === 'transfer' ? props.resolved.account[other(side)].value : null
 
-// --- tags --------------------------------------------------------------------------------------
-
-const KIND_OF: Record<DraftTagField, TagKind> = {
-  category: 'category',
-  merchant: 'merchant',
-  place: 'location',
-  journey: 'journey',
-}
-
-/** A tag typed by name goes into `field`; it is created on Save (§7). */
-function createIn(field: DraftTagField, name: string): void {
-  change((d) => {
-    const made = createTag(d, KIND_OF[field], name)
-    return setTag(made.draft, field, made.id)
-  })
-}
-
-function createPlainTag(name: string): void {
-  change((d) => {
-    const made = createTag(d, 'tag', name)
-    return setTags(made.draft, [...made.draft.tags, made.id])
-  })
-}
-
-const pickTag = (field: DraftTagField) => (id: ShortId | null | ShortId[]) =>
-  change((d) => setTag(d, field, id as ShortId | null))
-
-/** On an income or transfer, Merchant shows once it has a value or the Button opened it. */
-const merchantOpened = ref(false)
-const merchantShown = computed(
-  () => kind.value === 'expense' || merchantOpened.value || props.resolved.merchant.value !== null,
-)
-async function openMerchant(): Promise<void> {
-  merchantOpened.value = true
-  await nextTick()
-  document.getElementById(INPUT_IDS.merchant)?.focus()
-}
+/** The id of the source line under a derived `inputId`, while one shows. */
+const sourceId = (inputId: string, source: string | null) =>
+  source ? `${inputId}-source` : undefined
+/** What describes `inputId`: the reason under it, then its source. */
+const describedBy = (inputId: string, source: string | null) =>
+  [reasonId(inputId), sourceId(inputId, source)].filter(Boolean).join(' ') || undefined
 
 // --- chips -------------------------------------------------------------------------------------
 
@@ -184,23 +115,14 @@ async function reveal(inputId: string): Promise<void> {
   await nextTick()
 }
 
-// --- committing --------------------------------------------------------------------------------
-
-const currencyField = ref<InstanceType<typeof CurrencyField> | null>(null)
-
-/** Commits the text typed and not yet committed: Save reads the draft right after. */
-function commit(): void {
-  amountField.value?.commit()
-  for (const field of secondField.value) field.commit()
-  currencyField.value?.commit()
-}
-
 defineExpose({ commit, reveal })
 
 const ICON = (kind: TagKind) => setIconClass(KIND_ICONS[kind])
 /** A row's label: its field's icon, the name for screen readers. */
 const ROW_LABEL = 'flex justify-center pt-2.5 text-gray-500 dark:text-gray-400'
 const REASON = 'text-sm text-red-600 dark:text-red-400'
+/** A derived value's source, said under it (as the account line's "· last used"). */
+const SOURCE = 'text-xs text-gray-500 dark:text-gray-400'
 </script>
 
 <template>
@@ -306,18 +228,27 @@ const REASON = 'text-sm text-red-600 dark:text-red-400'
             >Merchant</span
           ></label
         >
-        <TagPicker
-          kind="merchant"
-          :model-value="resolved.merchant.value"
-          :pending="draft.newTags"
-          :source="resolved.merchant.source"
-          :resettable="resolved.merchant.resettable"
-          :input-id="INPUT_IDS.merchant"
-          placeholder="Merchant"
-          @update:model-value="pickTag('merchant')($event)"
-          @create="createIn('merchant', $event)"
-          @reset="change((d) => resetTag(d, 'merchant'))"
-        />
+        <div class="flex min-w-0 flex-col gap-0.5">
+          <TagPicker
+            kind="merchant"
+            :model-value="resolved.merchant.value"
+            :pending="draft.newTags"
+            :source="resolved.merchant.source"
+            :resettable="resolved.merchant.resettable"
+            :input-id="INPUT_IDS.merchant"
+            :describedby="describedBy(INPUT_IDS.merchant, resolved.merchant.source)"
+            placeholder="Merchant"
+            @update:model-value="pickTag('merchant')($event)"
+            @create="createIn('merchant', $event)"
+            @reset="change((d) => resetTag(d, 'merchant'))"
+          />
+          <small
+            v-if="resolved.merchant.source"
+            :id="sourceId(INPUT_IDS.merchant, resolved.merchant.source)"
+            :class="SOURCE"
+            >{{ resolved.merchant.source }}</small
+          >
+        </div>
       </template>
       <div v-else class="col-start-2">
         <Button
@@ -337,7 +268,7 @@ const REASON = 'text-sm text-red-600 dark:text-red-400'
           >Category</span
         ></label
       >
-      <div class="flex min-w-0 flex-col gap-1">
+      <div class="flex min-w-0 flex-col gap-0.5">
         <TagPicker
           kind="category"
           :model-value="resolved.category.value"
@@ -345,13 +276,19 @@ const REASON = 'text-sm text-red-600 dark:text-red-400'
           :source="resolved.category.source"
           :resettable="resolved.category.resettable"
           :input-id="INPUT_IDS.category"
-          :describedby="reasonId(INPUT_IDS.category)"
+          :describedby="describedBy(INPUT_IDS.category, resolved.category.source)"
           :invalid="marked(INPUT_IDS.category)"
           placeholder="Category"
           @update:model-value="pickTag('category')($event)"
           @create="createIn('category', $event)"
           @reset="change((d) => resetTag(d, 'category'))"
         />
+        <small
+          v-if="resolved.category.source"
+          :id="sourceId(INPUT_IDS.category, resolved.category.source)"
+          :class="SOURCE"
+          >{{ resolved.category.source }}</small
+        >
         <small
           v-if="reasonAt(INPUT_IDS.category)"
           :id="`${INPUT_IDS.category}-error`"

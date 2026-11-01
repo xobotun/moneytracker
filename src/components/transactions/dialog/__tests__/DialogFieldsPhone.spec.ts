@@ -21,10 +21,18 @@ import type { UUID } from '@/db/uuid'
 import { primeIcon } from '@/icons/sets'
 import { useLayoutStore } from '@/stores/layout'
 import { newMigratedDb } from '@/sync/__tests__/helpers'
-import { newDraft, resolveDraft } from '@/transactions/draft'
+import { byId, tag as tagFixture } from '@/tags/__tests__/fixtures'
+import {
+  newDraft,
+  resolveDraft,
+  setTag,
+  type DraftContext,
+  type TransactionDraft,
+} from '@/transactions/draft'
 import type { TransactionKind } from '@/transactions/rowModel'
 import type { DialogTarget } from '@/views/useTransactionDialog'
 import { ACCOUNTS, mountWith, seedStores } from '../../__tests__/fixtures'
+import DialogFieldsPc from '../DialogFieldsPc.vue'
 import DialogFieldsPhone from '../DialogFieldsPhone.vue'
 import TransactionDialog from '../TransactionDialog.vue'
 
@@ -358,42 +366,95 @@ describe('TransactionDialog on the phone', () => {
 })
 
 describe('DialogFieldsPhone', () => {
+  const OPENED = localMoment('2026-11-01T14:32:00.000+01:00', 'Europe/Berlin')
+  const rewe = tagFixture('Rewe', { kind: 'merchant' })
+  const reweAlex = tagFixture('Rewe Alexanderplatz', { kind: 'location' })
+  const groceries = tagFixture('Groceries')
+  const TAGS = [rewe, reweAlex, groceries]
+  /** At Rewe Alexanderplatz: the place from the position, Rewe from the place, its category. */
+  const atRewe: DraftContext = {
+    accountsById: new Map(ACCOUNTS.map((a) => [a.id, a])),
+    tagsById: byId(...TAGS),
+    details: new Map<ShortId, TagDetailValues>([
+      [reweAlex.id, { ...noDetails(), merchant_id: rewe.id }],
+      [rewe.id, { ...noDetails(), default_category_id: groceries.id }],
+    ]),
+    listAccountId: null,
+    lastAccounts: { from: null, to: null },
+    openedAt: OPENED,
+    today: '2026-11-01',
+    baseCurrency: 'EUR',
+    matchedPlace: reweAlex.id,
+    journey: null,
+    rate: () => null,
+  }
+  let wrapper: VueWrapper | null = null
+
+  beforeEach(() => {
+    stubBrowser()
+  })
   afterEach(() => {
+    wrapper?.unmount()
+    wrapper = null
     vi.unstubAllGlobals()
     document.body.innerHTML = ''
   })
 
-  it('a refusal at a field behind a chip opens it first', async () => {
+  function mountFields(component: object, draft: TransactionDraft) {
     const pinia = createPinia()
-    seedStores(pinia)
-    stubBrowser()
-    const draft = newDraft('expense', localMoment('2026-11-01T14:32:00.000+01:00', 'Europe/Berlin'))
-    const resolved = resolveDraft(draft, {
-      accountsById: new Map(ACCOUNTS.map((a) => [a.id, a])),
-      tagsById: new Map(),
-      details: new Map(),
-      listAccountId: null,
-      lastAccounts: { from: null, to: null },
-      openedAt: localMoment('2026-11-01T14:32:00.000+01:00', 'Europe/Berlin'),
-      today: '2026-11-01',
-      baseCurrency: 'EUR',
-      matchedPlace: null,
-      journey: null,
-      rate: () => null,
-    })
-    const wrapper = mountWith(
-      DialogFieldsPhone,
-      { draft, resolved, stored: null, block: null },
+    seedStores(pinia, TAGS)
+    wrapper = mountWith(
+      component,
+      { draft, resolved: resolveDraft(draft, atRewe), stored: null, block: null },
       pinia,
     )
-    expect(wrapper.find('#transaction-note').exists()).toBe(false)
+    return wrapper
+  }
+  /** The source line under the input `id`, as the input's description names it. */
+  const sourceOf = (id: string) => {
+    const described = wrapper!.find(`#${id}`).attributes('aria-describedby')
+    return described === undefined ? null : wrapper!.find(`#${described}`).text()
+  }
 
-    await (wrapper.vm as unknown as { reveal(id: string): Promise<void> }).reveal(
+  it('a refusal at a field behind a chip opens it first', async () => {
+    mountFields(DialogFieldsPhone, newDraft('expense', OPENED))
+    expect(wrapper!.find('#transaction-note').exists()).toBe(false)
+
+    await (wrapper!.vm as unknown as { reveal(id: string): Promise<void> }).reveal(
       'transaction-note',
     )
 
-    expect(wrapper.find('#transaction-note').exists()).toBe(true)
-    expect(wrapper.findAll('[data-chips] button').map((b) => b.text())).not.toContain('Note')
-    wrapper.unmount()
+    expect(wrapper!.find('#transaction-note').exists()).toBe(true)
+    expect(wrapper!.findAll('[data-chips] button').map((b) => b.text())).not.toContain('Note')
+  })
+
+  it('a derived merchant and category say their source in a line under them', () => {
+    mountFields(DialogFieldsPhone, newDraft('expense', OPENED))
+
+    expect((wrapper!.find('#transaction-merchant').element as HTMLInputElement).value).toBe('Rewe')
+    expect(sourceOf('transaction-merchant')).toBe('from the place')
+    expect((wrapper!.find('#transaction-category').element as HTMLInputElement).value).toBe(
+      'Groceries',
+    )
+    expect(sourceOf('transaction-category')).toBe("Rewe's default")
+    // Faint, like the account line's "· last used"; the title stays for a mouse.
+    expect(wrapper!.find('#transaction-category-source').classes()).toContain('text-gray-500')
+    expect(wrapper!.find('[title="from the place"]').exists()).toBe(true)
+  })
+
+  it('a typed merchant has no source line; the category it gives still has', () => {
+    mountFields(DialogFieldsPhone, setTag(newDraft('expense', OPENED), 'merchant', rewe.id))
+
+    expect(sourceOf('transaction-merchant')).toBeNull()
+    expect(wrapper!.find('#transaction-merchant-source').exists()).toBe(false)
+    expect(sourceOf('transaction-category')).toBe("Rewe's default")
+  })
+
+  it('the PC names the source in the title only', () => {
+    mountFields(DialogFieldsPc, newDraft('expense', OPENED))
+
+    expect(wrapper!.find('[title="from the place"]').exists()).toBe(true)
+    expect(wrapper!.find('#transaction-merchant-source').exists()).toBe(false)
+    expect(wrapper!.text()).not.toContain("Rewe's default")
   })
 })

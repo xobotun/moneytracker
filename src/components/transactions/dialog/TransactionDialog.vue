@@ -74,6 +74,12 @@ const PHONE_CLASSES = [
   'max-md:h-[var(--vv-height,100dvh)]! max-md:max-h-[var(--vv-height,100dvh)]!',
   'max-md:w-screen! max-md:max-w-none! max-md:rounded-none! max-md:border-0!',
 ]
+/** Tighter edges on the phone (2a), so the till case fits above the number pad at 520 px. */
+const PHONE_PADDING = {
+  header: 'max-md:px-4! max-md:pt-3! max-md:pb-2!',
+  content: 'max-md:px-4! max-md:pb-2!',
+  footer: 'max-md:px-4! max-md:pb-3!',
+}
 
 const KINDS: { label: string; value: TransactionKind }[] = [
   { label: 'Expense', value: 'expense' },
@@ -293,7 +299,12 @@ defineExpose({ hasChanges, askDiscard: requestClose })
     :draggable="false"
     :class="['w-[40rem] max-w-[calc(100vw-2rem)]', PHONE_CLASSES]"
     :style="viewportVars"
-    :pt="{ root: { 'aria-labelledby': TITLE_ID } }"
+    :pt="{
+      root: { 'aria-labelledby': TITLE_ID },
+      header: { class: PHONE_PADDING.header },
+      content: { class: PHONE_PADDING.content },
+      footer: { class: PHONE_PADDING.footer },
+    }"
     @update:visible="(open: boolean) => open || requestClose()"
   >
     <template #header>
