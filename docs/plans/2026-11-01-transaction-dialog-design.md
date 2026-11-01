@@ -1,7 +1,7 @@
 # Transaction dialog: design
 
 **Status:** Agreed with Pavel, 2026-11-01, after a builder check. Points marked *(my call)* were decided by Claude while writing this and can be vetoed.
-**UX round 1 (2026-11-01):** [the UX changes](2026-11-01-transaction-dialog-ux-changes.md) and [the mockup](2026-11-01-transaction-dialog-mockup.dc.html) (frames 2a–2e) change the layout, the keys and some wording; where they differ from this doc, they win. Use the app's theme and icons, not the mockup's.
+**UX round 1 (2026-11-01):** [the UX changes](2026-11-01-transaction-dialog-ux-changes.md) and [the mockup](2026-11-01-transaction-dialog-mockup.dc.html) (frames 2a–2e) change the layout, the keys and some wording. Layout, wording and keys follow them; where one differs significantly from this doc's behaviour, neither wins by default: it is thought through and the call recorded (Pavel). Use the app's theme and icons, not the mockup's.
 **Builds on:** [category-vs-tag decisions](2026-10-26-category-vs-tag-decisions.md) (§2.3 typed and derived values, §2.4 amounts and splits, §2.6 places and merchants, §2.7 journeys, §2.8 kinds), [exchange-rates decisions](2026-10-25-exchange-rates-decisions.md) ("The transaction form pre-fills"), [transactions list design](2026-10-28-transactions-list-design.md) (where the new row shows up), TASKS.md "CRUD UI → Transactions".
 
 ## 1. Why
