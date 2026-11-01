@@ -1,4 +1,4 @@
-import { computed, ref } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { defineStore } from 'pinia'
 import {
   getAccountGroupingsRepository,
@@ -6,12 +6,15 @@ import {
   getTransactionsRepository,
 } from '@/db/init'
 import type { Account, AccountGrouping } from '@/db/types'
+import { moneyAmount, sumMoney, type MoneyAmount } from '@/db/MoneyAmount'
 import type { AccountCreateInput, AccountUpdateInput } from '@/db/repositories/AccountsRepository'
 import type {
   AccountGroupingCreateInput,
   AccountGroupingUpdateInput,
 } from '@/db/repositories/AccountGroupingsRepository'
 import type { ShortId } from '@/db/shortId'
+import { useToday } from '@/composables/useToday'
+import { useLayoutStore } from './layout'
 
 /** One block of the accounts page: a group with its accounts, or (grouping null) the rest. */
 export interface AccountSection {
@@ -25,15 +28,34 @@ export interface AccountSection {
  * Write-through, like all financial data: every change is persisted first and
  * the lists are then re-read from SQLite, so the state never shows something
  * the database does not hold. A failed write rethrows and leaves the state as
- * it was. Re-reading everything is fine at this scale (a handful of rows).
+ * it was. Re-reading the accounts is cheap (a handful of rows), and so is the `sumsAfter` in each `load()`: it is an index range seek over only the rows dated after today (idx_transactions_list_at), however many transactions there are (measured: flat, 0.4 ms at 15,000 to 60,000 rows).
  */
 export const useAccountsStore = defineStore('accounts', () => {
   const accounts = ref<Account[]>([])
   const groupings = ref<AccountGrouping[]>([])
   const loaded = ref(false)
 
+  const layout = useLayoutStore()
+  // The device's date and moment, kept current (midnight, the page shown again): what
+  // "after today" means, and when to try a failed re-read again.
+  const { today, now } = useToday()
+  /** Per account, the sum of its live rows dated after `laterSumsDay` (see `shownBalance`); none: no entry. */
+  const laterSums = shallowRef<ReadonlyMap<ShortId, MoneyAmount>>(new Map())
+  /** The day `laterSums` count the rows after; null before the first read. */
+  let laterSumsDay: string | null = null
+  /** Why the later sums could not be read again for a new date; null when they are current. */
+  const laterSumsError = ref<string | null>(null)
+  /** Bumped by every load: an overtaken load drops its rows. */
+  let loadRun = 0
+  let latestLoad: Promise<void> = Promise.resolve()
+  /** Bumped by every read of `laterSums` (a load's included): an overtaken read drops its sums. */
+  let laterRun = 0
+
   /** The accounts that are not archived, in order: the ones the sections, totals and reorder see. */
   const active = computed(() => accounts.value.filter((a) => a.archived_at_utc === null))
+
+  /** Every account by id, archived ones too: one map, shared by every reader. */
+  const byId = computed(() => new Map<ShortId, Account>(accounts.value.map((a) => [a.id, a])))
 
   /** The archived accounts, by name: listed apart, out of the page and group totals. */
   const archived = computed(() =>
@@ -66,14 +88,86 @@ export const useAccountsStore = defineStore('accounts', () => {
     ]
   })
 
-  async function load(): Promise<void> {
-    const [accountList, groupingList] = await Promise.all([
+  /** Takes the later sums read for `day` by read `run`, unless a newer read has started. */
+  function applyLaterSums(run: number, day: string, sums: ReadonlyMap<ShortId, MoneyAmount>) {
+    if (run !== laterRun) return
+    laterSums.value = sums
+    laterSumsDay = day
+    laterSumsError.value = null
+  }
+
+  /** One read of everything, applied only while no newer load has started. */
+  async function readAll(run: number): Promise<void> {
+    const day = today.value
+    const later = ++laterRun
+    const [accountList, groupingList, sums] = await Promise.all([
       getAccountsRepository().list(),
       getAccountGroupingsRepository().list(),
+      getAccountsRepository().sumsAfter(day),
     ])
+    if (run !== loadRun) return
     accounts.value = accountList
     groupings.value = groupingList
+    applyLaterSums(later, day, sums)
     loaded.value = true
+  }
+
+  /**
+   * Reads the accounts and groups, with the later sums alongside: the balances
+   * never show without them. Only the newest of overlapping loads is applied
+   * (one state from one moment); resolves once the newest load has finished,
+   * so a caller sees its own write.
+   */
+  async function load(): Promise<void> {
+    latestLoad = readAll(++loadRun)
+    let current: Promise<void>
+    do {
+      current = latestLoad
+      await current
+    } while (current !== latestLoad)
+  }
+
+  /**
+   * A new date moves rows from "later" into the balances shown: read the sums
+   * again. A failed read leaves the old day's sums in place (they then leave
+   * out today's rows), says so in `laterSumsError`, and is tried again at the
+   * next tick of `now`: when the page is shown again, or at midnight.
+   */
+  watch(now, async () => {
+    const day = today.value
+    if (!loaded.value || laterSumsDay === day) return
+    const run = ++laterRun
+    try {
+      applyLaterSums(run, day, await getAccountsRepository().sumsAfter(day))
+    } catch (e) {
+      if (run !== laterRun) return
+      const reason = e instanceof Error ? e.message : String(e)
+      laterSumsError.value = `Could not bring the balances up to the new day (${reason}). Rows dated today may be left out; it tries again when the page is shown again.`
+    }
+  })
+
+  /**
+   * The balance to show for `account`, the one rule every page that shows an
+   * account's balance reads (each account and the totals on the Accounts page,
+   * "balance now" with every row counted). By the device's Balances setting:
+   * up to today (the default), the cached balance minus its rows dated after
+   * today; or including the later rows, the cached balance itself. Exact.
+   * The cache always counts every row (see `recalculateBalances`), and what an
+   * account holds for archiving or recalculating is the cache.
+   */
+  function shownBalance(account: Account): MoneyAmount {
+    const later = laterSums.value.get(account.id)
+    if (layout.balanceRows === 'including-later' || !later) return account.balance
+    const { currency } = account.balance
+    return sumMoney(
+      [account.balance, moneyAmount(-later.value, later.scale, later.currency)],
+      currency,
+    )
+  }
+
+  /** Whether `shownBalance(account)` leaves out rows still to come, so the cache differs from it. */
+  function leavesOutLaterRows(account: Account): boolean {
+    return layout.balanceRows === 'up-to-today' && laterSums.value.has(account.id)
   }
 
   // --- Accounts ---
@@ -232,9 +326,13 @@ export const useAccountsStore = defineStore('accounts', () => {
     groupings,
     loaded,
     active,
+    byId,
     archived,
     sections,
     load,
+    shownBalance,
+    leavesOutLaterRows,
+    laterSumsError,
     create,
     update,
     recalculateBalances,

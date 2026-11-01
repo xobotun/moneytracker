@@ -1,5 +1,6 @@
 import type { Database, SqlExecutor } from '../Database'
-import { recalculateBalances } from '../balances'
+import { recalculateBalances, sumsAfter } from '../balances'
+import type { MoneyAmount } from '../MoneyAmount'
 import type { Account } from '../types'
 import { assertListedOnce, assertTagReferences, plainTagReferences } from './transactionRules'
 import {
@@ -236,6 +237,14 @@ export class AccountsRepository {
    */
   async recalculateBalances(ids?: readonly ShortId[]): Promise<number> {
     return this.db.transaction((tx) => recalculateBalances(tx, ids))
+  }
+
+  /**
+   * Each account's sum of its live rows dated after `day` ('YYYY-MM-DD'), in its own currency;
+   * none for an account without any. See `sumsAfter`.
+   */
+  async sumsAfter(day: string): Promise<Map<ShortId, MoneyAmount>> {
+    return sumsAfter(this.db, day)
   }
 
   /**

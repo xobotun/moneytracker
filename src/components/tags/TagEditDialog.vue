@@ -34,7 +34,7 @@ import {
   withOtherName,
 } from '@/tags/otherNames'
 import { heldOption, pathLabel, subtreeIds, tagOptions, tagPath } from '@/tags/tree'
-import { formatDay } from '@/format/date'
+import { formatDay, pickerDateFormat } from '@/format/date'
 import { todayLocal } from '@/money/dates'
 import {
   KIND_NOUNS,
@@ -790,7 +790,7 @@ async function setArchived(archived: boolean) {
               <DatePicker
                 v-model="startDate"
                 input-id="tag-start-date"
-                date-format="yy-mm-dd"
+                :date-format="pickerDateFormat()"
                 placeholder="Start"
                 aria-label="Start date"
                 :invalid="!!shownErrors.dates"
@@ -819,7 +819,7 @@ async function setArchived(archived: boolean) {
               <DatePicker
                 v-model="endDate"
                 input-id="tag-end-date"
-                date-format="yy-mm-dd"
+                :date-format="pickerDateFormat()"
                 placeholder="End"
                 aria-label="End date"
                 :invalid="!!shownErrors.dates"
@@ -950,7 +950,7 @@ async function setArchived(archived: boolean) {
           severity="danger"
           text
           :aria-label="`Delete ${tag.name}`"
-          :pt="{ label: { class: 'hidden sm:inline' } }"
+          :pt="{ label: { class: 'hidden md:inline' } }"
           :disabled="saving || loading"
           @click="askDelete"
         />
@@ -962,7 +962,7 @@ async function setArchived(archived: boolean) {
           severity="secondary"
           text
           :aria-label="`Merge ${tag.name} into another ${noun}`"
-          :pt="{ label: { class: 'hidden sm:inline' } }"
+          :pt="{ label: { class: 'hidden md:inline' } }"
           :disabled="saving || loading"
           @click="merge"
         />
@@ -974,7 +974,7 @@ async function setArchived(archived: boolean) {
           severity="secondary"
           text
           :aria-label="`Unarchive ${tag.name}`"
-          :pt="{ label: { class: 'hidden sm:inline' } }"
+          :pt="{ label: { class: 'hidden md:inline' } }"
           :disabled="saving || loading"
           @click="setArchived(false)"
         />
@@ -986,7 +986,7 @@ async function setArchived(archived: boolean) {
           severity="secondary"
           text
           :aria-label="`Archive ${tag.name}`"
-          :pt="{ label: { class: 'hidden sm:inline' } }"
+          :pt="{ label: { class: 'hidden md:inline' } }"
           :disabled="saving || loading"
           @click="setArchived(true)"
         />

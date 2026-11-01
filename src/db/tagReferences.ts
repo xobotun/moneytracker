@@ -35,7 +35,7 @@ const TAG_LIST_TABLES = ['transactions', 'accounts'] as const
  * A value that is not an array has none — json_each would walk an object's
  * members as if they were the list.
  */
-function arrayHas(column: string, test: string): string {
+export function arrayHas(column: string, test: string): string {
   return `(json_type(${column}) = 'array'
            AND EXISTS (SELECT 1 FROM json_each(${column}) AS element WHERE ${test}))`
 }
@@ -44,7 +44,7 @@ function arrayHas(column: string, test: string): string {
  * SQL: the category id of the part `element`; NULL when the element is not an
  * object (json_extract on a bare string fails the whole statement).
  */
-const PART_CATEGORY_ID = `CASE element.type WHEN 'object' THEN json_extract(element.value, '$.category_id') END`
+export const PART_CATEGORY_ID = `CASE element.type WHEN 'object' THEN json_extract(element.value, '$.category_id') END`
 
 /** Where references move: each tag id to the id that replaces it. */
 export type TagRedirects = ReadonlyMap<ShortId, ShortId>

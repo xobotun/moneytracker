@@ -7,6 +7,7 @@ import { TagDetailsRepository } from './repositories/TagDetailsRepository'
 import { AccountsRepository } from './repositories/AccountsRepository'
 import { ExchangeRatesRepository } from './repositories/ExchangeRatesRepository'
 import { AppliedRatesRepository } from './repositories/AppliedRatesRepository'
+import { CurrencyFormatsRepository } from './repositories/CurrencyFormatsRepository'
 import { AccountGroupingsRepository } from './repositories/AccountGroupingsRepository'
 import { TransactionsRepository } from './repositories/TransactionsRepository'
 import { ImagesRepository } from './repositories/ImagesRepository'
@@ -28,6 +29,7 @@ let tagDetailsRepository: TagDetailsRepository | null = null
 let accountsRepository: AccountsRepository | null = null
 let exchangeRatesRepository: ExchangeRatesRepository | null = null
 let appliedRatesRepository: AppliedRatesRepository | null = null
+let currencyFormatsRepository: CurrencyFormatsRepository | null = null
 let accountGroupingsRepository: AccountGroupingsRepository | null = null
 let transactionsRepository: TransactionsRepository | null = null
 let imagesRepository: ImagesRepository | null = null
@@ -43,6 +45,7 @@ export async function initDatabase(): Promise<void> {
   accountsRepository = new AccountsRepository(database)
   exchangeRatesRepository = new ExchangeRatesRepository(database)
   appliedRatesRepository = new AppliedRatesRepository(database)
+  currencyFormatsRepository = new CurrencyFormatsRepository(database)
   accountGroupingsRepository = new AccountGroupingsRepository(database)
   transactionsRepository = new TransactionsRepository(database)
   imagesRepository = new ImagesRepository(database)
@@ -138,6 +141,12 @@ export function getAppliedRatesRepository(): AppliedRatesRepository {
   return appliedRatesRepository
 }
 
+export function getCurrencyFormatsRepository(): CurrencyFormatsRepository {
+  if (!currencyFormatsRepository)
+    throw new Error('Database not initialized. Call initDatabase() first.')
+  return currencyFormatsRepository
+}
+
 export function getAccountGroupingsRepository(): AccountGroupingsRepository {
   if (!accountGroupingsRepository)
     throw new Error('Database not initialized. Call initDatabase() first.')
@@ -174,6 +183,7 @@ export async function closeDatabase(): Promise<void> {
   accountsRepository = null
   exchangeRatesRepository = null
   appliedRatesRepository = null
+  currencyFormatsRepository = null
   accountGroupingsRepository = null
   transactionsRepository = null
   imagesRepository = null

@@ -1,28 +1,42 @@
 import { type Ref, ref, computed } from 'vue'
 import { defineStore } from 'pinia'
 import { getSettingsRepository } from '@/db/init'
+import type { BoundStyle } from '@/format/bound'
+import { setDateTimeDisplay, type DateFormat, type TimeFormat } from '@/format/date'
 import type { SettingsKey } from '@/db/SettingsKey'
 import {
   LayoutKeys,
+  isBalanceRows,
   isBoolean,
+  isBoundStyle,
+  isGroupNeighbours,
   isCollapseMode,
+  isDateFormat,
   isLocationsView,
   isNavPosition,
   isTagRowStyle,
+  isTimeFormat,
   isThemePreset,
+  isTransactionRowStyle,
+  type BalanceRows,
+  type GroupNeighbours,
   type NavPosition,
   type CollapseMode,
   type LocationsView,
   type TagRowStyle,
   type ThemePreset,
+  type TransactionRowStyle,
 } from './layout-types'
 
 export {
+  type BalanceRows,
+  type GroupNeighbours,
   type NavPosition,
   type CollapseMode,
   type LocationsView,
   type TagRowStyle,
   type ThemePreset,
+  type TransactionRowStyle,
 } from './layout-types'
 
 /**
@@ -72,6 +86,8 @@ function applyDarkClass(isDark: boolean): void {
   document.documentElement.classList.toggle('dark', isDark)
 }
 
+// Phone is below this width. Must equal Tailwind's `md` breakpoint (48rem): every class that tells
+// phone from PC uses `md:`, so the nav and the pages switch at the same width.
 const MOBILE_BREAKPOINT = 768
 
 export const useLayoutStore = defineStore('layout', () => {
@@ -81,11 +97,24 @@ export const useLayoutStore = defineStore('layout', () => {
   const themePreset = ref<ThemePreset>('Aura')
   const tagRows = ref<TagRowStyle>('detailed')
   const locationsView = ref<LocationsView>('list')
+  const transactionRows = ref<TransactionRowStyle>('full')
   /** Read-only amounts show a placeholder until tapped (MoneyText). */
   const hideAmounts = ref(false)
+  /** The Transactions list's rows after today are unfolded under the Later bar. */
+  const transactionsLaterOpen = ref(false)
+  /** Time and date display (src/format/date.ts follows them); 'system' = the device's locale. */
+  const timeFormat = ref<TimeFormat>('system')
+  const dateFormat = ref<DateFormat>('system')
+  /** Where a partly-known total's comparison sign goes (MoneyText). */
+  const boundStyle = ref<BoundStyle>('at-least')
+  /** Whether the balances shown count the rows dated after today (the accounts store's shownBalance). */
+  const balanceRows = ref<BalanceRows>('up-to-today')
+  /** Which row densities group neighbouring rows of the Transactions list (rowModel's groupsNeighbours). */
+  const groupNeighbours = ref<GroupNeighbours>('compact')
   const isTemporarilyToggled = ref(false)
 
   const navItems = ref([
+    { label: 'Transactions', icon: 'pi pi-list', route: '/transactions' },
     { label: 'Home', icon: 'pi pi-home', route: '/' },
     { label: 'Accounts', icon: 'pi pi-wallet', route: '/accounts' },
     { label: 'Tags', icon: 'pi pi-tags', route: '/tags' },
@@ -101,8 +130,40 @@ export const useLayoutStore = defineStore('layout', () => {
       hydrateRef(LayoutKeys.themePreset, themePreset, isThemePreset),
       hydrateRef(LayoutKeys.tagRows, tagRows, isTagRowStyle),
       hydrateRef(LayoutKeys.locationsView, locationsView, isLocationsView),
+      hydrateRef(LayoutKeys.transactionRows, transactionRows, isTransactionRowStyle),
       hydrateRef(LayoutKeys.hideAmounts, hideAmounts, isBoolean),
+      hydrateRef(LayoutKeys.transactionsLaterOpen, transactionsLaterOpen, isBoolean),
+      hydrateRef(LayoutKeys.timeFormat, timeFormat, isTimeFormat),
+      hydrateRef(LayoutKeys.dateFormat, dateFormat, isDateFormat),
+      hydrateRef(LayoutKeys.boundStyle, boundStyle, isBoundStyle),
+      hydrateRef(LayoutKeys.balanceRows, balanceRows, isBalanceRows),
+      hydrateRef(LayoutKeys.groupNeighbours, groupNeighbours, isGroupNeighbours),
     ])
+    mirrorDateTimeDisplay()
+  }
+
+  function mirrorDateTimeDisplay(): void {
+    setDateTimeDisplay({ time: timeFormat.value, date: dateFormat.value })
+  }
+
+  async function setTimeFormat(value: TimeFormat): Promise<void> {
+    await persistOptimistic(LayoutKeys.timeFormat, timeFormat, value, () => mirrorDateTimeDisplay())
+  }
+
+  async function setDateFormat(value: DateFormat): Promise<void> {
+    await persistOptimistic(LayoutKeys.dateFormat, dateFormat, value, () => mirrorDateTimeDisplay())
+  }
+
+  async function setBoundStyle(value: BoundStyle): Promise<void> {
+    await persistOptimistic(LayoutKeys.boundStyle, boundStyle, value)
+  }
+
+  async function setBalanceRows(value: BalanceRows): Promise<void> {
+    await persistOptimistic(LayoutKeys.balanceRows, balanceRows, value)
+  }
+
+  async function setGroupNeighbours(value: GroupNeighbours): Promise<void> {
+    await persistOptimistic(LayoutKeys.groupNeighbours, groupNeighbours, value)
   }
 
   async function setNavPosition(value: NavPosition): Promise<void> {
@@ -129,8 +190,16 @@ export const useLayoutStore = defineStore('layout', () => {
     await persistOptimistic(LayoutKeys.locationsView, locationsView, value)
   }
 
+  async function setTransactionRows(value: TransactionRowStyle): Promise<void> {
+    await persistOptimistic(LayoutKeys.transactionRows, transactionRows, value)
+  }
+
   async function setHideAmounts(value: boolean): Promise<void> {
     await persistOptimistic(LayoutKeys.hideAmounts, hideAmounts, value)
+  }
+
+  async function setTransactionsLaterOpen(open: boolean): Promise<void> {
+    await persistOptimistic(LayoutKeys.transactionsLaterOpen, transactionsLaterOpen, open)
   }
 
   function effectivePosition(windowWidth: number): Exclude<NavPosition, 'auto'> {
@@ -138,6 +207,11 @@ export const useLayoutStore = defineStore('layout', () => {
       return navPosition.value
     }
     return windowWidth >= MOBILE_BREAKPOINT ? 'left' : 'top'
+  }
+
+  /** The page puts its title and actions in the top bar: a narrow screen with the nav at the top. */
+  function pageInBar(windowWidth: number): boolean {
+    return effectivePosition(windowWidth) === 'top' && windowWidth < MOBILE_BREAKPOINT
   }
 
   const isVertical = computed(() => {
@@ -151,7 +225,14 @@ export const useLayoutStore = defineStore('layout', () => {
     themePreset,
     tagRows,
     locationsView,
+    transactionRows,
     hideAmounts,
+    transactionsLaterOpen,
+    timeFormat,
+    dateFormat,
+    boundStyle,
+    balanceRows,
+    groupNeighbours,
     isTemporarilyToggled,
     navItems,
     hydrate,
@@ -161,8 +242,16 @@ export const useLayoutStore = defineStore('layout', () => {
     setThemePreset,
     setTagRows,
     setLocationsView,
+    setTransactionRows,
     setHideAmounts,
+    setTransactionsLaterOpen,
+    setTimeFormat,
+    setDateFormat,
+    setBoundStyle,
+    setBalanceRows,
+    setGroupNeighbours,
     effectivePosition,
+    pageInBar,
     isVertical,
   }
 })

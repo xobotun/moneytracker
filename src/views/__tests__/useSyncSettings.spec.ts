@@ -6,7 +6,6 @@ import type { SyncBackend } from '../../sync/SyncBackend'
 import { ALL_MIGRATIONS, runMigrations } from '../../db/migrations'
 import { FakeSyncBackend } from '../../sync/__tests__/fakes'
 import { seedTag } from '../../sync/__tests__/helpers'
-import { hashDatabase } from '../../sync/hashDatabase'
 import { readSchemaVersion } from '../../sync/schemaVersion'
 import {
   saveLastKnownRemoteState,
@@ -249,7 +248,9 @@ describe('useSyncSettings — sync outcome, live backend, shared guard', () => {
     await backend.setRemote(old, {
       device: 'older app',
       uploadedAtUtc: at,
-      hash: await hashDatabase(old),
+      // Hashed by the older app over its own tables; this build hashes tables
+      // the old schema lacks, so the value stands in for that hash.
+      hash: 'sha256:hashed-by-the-older-app',
       migrationVersion: 2,
     })
     // The schema version of the downloaded copy as downloaded, and when the
@@ -287,6 +288,40 @@ describe('useSyncSettings — sync outcome, live backend, shared guard', () => {
     const s = useSyncSettings({ db, backend })
     await s.syncNow()
     expect(s.lastSyncOutcome.value).toMatchObject({ decision: 'first-sync-upload', conflicts: 0 })
+    await db.close()
+    await backend.close()
+  })
+
+  it('runs afterSync after a successful sync only', async () => {
+    const db = await migratedDb()
+    const backend = new FakeSyncBackend()
+    const failingBackend: SyncBackend = {
+      ...fakeBackend('sha256:0'),
+      getMetadata: async () => {
+        throw new Error('boom')
+      },
+    }
+    const afterSync = vi.fn(async () => {})
+
+    await useSyncSettings({ db, backend, afterSync }).syncNow()
+    expect(afterSync).toHaveBeenCalledTimes(1)
+
+    await useSyncSettings({ db, backend: newerSchemaBackend(), afterSync }).syncNow()
+    await useSyncSettings({ db, backend: failingBackend, afterSync }).syncNow()
+    expect(afterSync).toHaveBeenCalledTimes(1)
+
+    // A failing afterSync is logged; the sync itself succeeded.
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const rejecting = vi.fn(async () => {
+      throw new Error('reload failed')
+    })
+    const s = useSyncSettings({ db, backend, afterSync: rejecting })
+    await s.syncNow()
+    expect(rejecting).toHaveBeenCalledTimes(1)
+    expect(s.lastSyncError.value).toBeNull()
+    expect(loadSyncError()).toBeNull()
+    expect(warn).toHaveBeenCalled()
+    warn.mockRestore()
     await db.close()
     await backend.close()
   })

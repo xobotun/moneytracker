@@ -1,8 +1,6 @@
 import { describe, it, expect, afterEach } from 'vitest'
 import { Database } from '../../db/Database'
-import { runMigrations } from '../../db/migrations'
-import { migration as settingsMigration } from '../../db/migrations/001_settings'
-import { migration as domainMigration } from '../../db/migrations/002_domain_schema'
+import { ALL_MIGRATIONS, runMigrations } from '../../db/migrations'
 import {
   exportTableToCsvFiles,
   importCsvIntoTable,
@@ -11,7 +9,7 @@ import {
 } from '../csvCodec'
 import { SYNC_TABLES } from '../syncTables'
 import { rowsEqual } from '../rows'
-import { newId } from '../../db/uuid'
+import { nameBasedId, newId } from '../../db/uuid'
 import { seedTag, seedTags } from './helpers'
 import Papa from 'papaparse'
 import { hashDatabase } from '../hashDatabase'
@@ -19,7 +17,7 @@ import { hashDatabase } from '../hashDatabase'
 async function migratedDb(): Promise<Database> {
   const db = new Database()
   await db.init()
-  await runMigrations(db, [settingsMigration, domainMigration])
+  await runMigrations(db, ALL_MIGRATIONS)
   return db
 }
 
@@ -216,6 +214,28 @@ describe('csvCodec', () => {
   })
 
   describe('exportAllTables / importAllTables (round-trip)', () => {
+    it('replaces the rows a migration seeded with the bundle’s own', async () => {
+      const src = await migratedDb()
+      const dst = await migratedDb()
+      dbs.push(src, dst)
+      const eur = nameBasedId('currency_formats', 'EUR')
+      const usd = nameBasedId('currency_formats', 'USD')
+      await src.run(
+        `UPDATE currency_formats SET symbol = 'EUR', space = 1, updated_at_utc = ? WHERE id = ?`,
+        ['2026-11-01T00:00:00.000Z', eur],
+      )
+      await src.run('UPDATE currency_formats SET deleted_at_utc = ? WHERE id = ?', [
+        '2026-11-01T00:00:00.000Z',
+        usd,
+      ])
+
+      await importAllTables(dst, await exportAllTables(src))
+
+      const all = 'SELECT * FROM currency_formats ORDER BY id'
+      expect(await dst.exec(all)).toEqual(await src.exec(all))
+      expect(await hashDatabase(dst)).toBe(await hashDatabase(src))
+    })
+
     it('round-trips a DB with rows in every table', async () => {
       const src = await migratedDb()
       const dst = await migratedDb()
@@ -403,11 +423,13 @@ describe('csvCodec', () => {
         Papa.unparse({ fields, data: [fields.map((f) => row[f] ?? '')] }, { newline: '\n' }) + '\n',
       ])
 
-      // Foreign keys are checked at COMMIT, which fails and rolls back everything.
+      // Foreign keys are checked at COMMIT, which fails and rolls back everything:
+      // the destination keeps exactly what it held (its seeded rows), nothing more.
+      const allRows = () => Promise.all(SYNC_TABLES.map((t) => dst.exec(`SELECT * FROM ${t.name}`)))
+      const before = await allRows()
       await expect(importAllTables(dst, bundle)).rejects.toThrow(/FOREIGN KEY/)
-      for (const t of SYNC_TABLES) {
-        expect(await dst.exec(`SELECT * FROM ${t.name}`)).toHaveLength(0)
-      }
+      expect(await allRows()).toEqual(before)
+      expect(await dst.exec('SELECT id FROM tags')).toEqual([])
 
       // The connection is usable afterwards: the bundle without the bad row imports.
       bundle.set('transactions', [header])

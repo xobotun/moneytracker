@@ -1,0 +1,197 @@
+import type { LocationQuery } from 'vue-router'
+import type { TransactionListFilter } from '@/db/repositories/TransactionsRepository'
+import { asShortId, type ShortId } from '@/db/shortId'
+import type { Tag, TagKind } from '@/db/types'
+import type { UUID } from '@/db/uuid'
+import { isCalendarDate } from '@/money/dates'
+import { foldCase, mergedNamesByTag } from '@/tags/otherNames'
+import { subtreeIds, tagMatches } from '@/tags/tree'
+import { liveTag } from './rowModel'
+
+/** The tag kinds the list filters by, each its own picker, in the Filter panel's order. */
+export const FILTER_KINDS: readonly TagKind[] = [
+  'category',
+  'merchant',
+  'location',
+  'journey',
+  'tag',
+]
+
+/**
+ * What the list's filter bar holds; it lives in the URL (`FILTER_PARAMS`).
+ * Within the accounts, and within one kind of tag, any of the picked ones
+ * will do (OR); the accounts, every kind with a pick and the search must all
+ * match (AND): (category A or B) and (journey J).
+ */
+export interface ListFilterState {
+  /** Rows with a leg on any of them. Exactly one makes the list its statement (`statementAccountId`). */
+  accountIds: readonly ShortId[]
+  /** Per kind, the tags picked, each standing for itself and its sub-tags. */
+  tagIds: Readonly<Record<TagKind, readonly ShortId[]>>
+  q: string
+}
+
+export const EMPTY_FILTER: ListFilterState = {
+  accountIds: [],
+  tagIds: { category: [], merchant: [], location: [], journey: [], tag: [] },
+  q: '',
+}
+
+/**
+ * The URL parameters of the filters: the accounts, one per tag kind (named
+ * after it: `tag` holds the plain tags), each a comma-separated list of ids
+ * (`?category=a1,b2&journey=c3`), and the search. Before the kinds had their
+ * own, `tag` held one tag of any kind: `repairFilter` reads such a link.
+ */
+export const FILTER_PARAMS = ['account', ...FILTER_KINDS, 'q'] as const
+
+/**
+ * The URL parameter of Jump to a date: the day ('YYYY-MM-DD') the list was
+ * moved to. It filters nothing, so it is no part of the filter state.
+ */
+export const JUMP_PARAM = 'at'
+
+function first(query: LocationQuery, key: string): string {
+  const value = query[key]
+  const text = Array.isArray(value) ? value[0] : value
+  return text ?? ''
+}
+
+/** The ids of a parameter, comma-separated (or repeated), each once, in order. */
+function idsOf(query: LocationQuery, key: string): ShortId[] {
+  const value = query[key]
+  const texts = Array.isArray(value) ? value : [value]
+  const ids = texts.flatMap((text) => (text ?? '').split(',')).filter((id) => id !== '')
+  return [...new Set(ids)].map(asShortId)
+}
+
+export function filterFromQuery(query: LocationQuery): ListFilterState {
+  const tagIds: Record<TagKind, readonly ShortId[]> = { ...EMPTY_FILTER.tagIds }
+  for (const kind of FILTER_KINDS) tagIds[kind] = idsOf(query, kind)
+  return { accountIds: idsOf(query, 'account'), tagIds, q: first(query, 'q') }
+}
+
+/** The state as URL query parameters; empty values are left out. */
+export function filterToQuery(state: ListFilterState): Record<string, string> {
+  const query: Record<string, string> = {}
+  if (state.accountIds.length > 0) query.account = state.accountIds.join(',')
+  for (const kind of FILTER_KINDS) {
+    if (state.tagIds[kind].length > 0) query[kind] = state.tagIds[kind].join(',')
+  }
+  if (state.q !== '') query.q = state.q
+  return query
+}
+
+/** The day jumped to (`JUMP_PARAM`), or null when there is none or it is no calendar date. */
+export function jumpFromQuery(query: LocationQuery): string | null {
+  const day = first(query, JUMP_PARAM)
+  return isCalendarDate(day) ? day : null
+}
+
+/**
+ * Where a jump to `day` moves the list: that day when it is before `today`;
+ * else null — today's list, the days after today in the future block (no jump).
+ */
+export function jumpTarget(day: string | null, today: string): string | null {
+  return day !== null && day < today ? day : null
+}
+
+/**
+ * The account the list is the statement of (§6: its order, running balances,
+ * day ends, header): the one picked. Null with none or several, which show
+ * the usual all-accounts list. Everything that differs in statement mode
+ * asks this.
+ */
+export function statementAccountId(state: ListFilterState): ShortId | null {
+  return state.accountIds.length === 1 ? state.accountIds[0]! : null
+}
+
+/** The filters the "Filter" button counts: every account and tag picked; the search box is not one of them. */
+export function activeFilterCount(state: ListFilterState): number {
+  return FILTER_KINDS.reduce((n, kind) => n + state.tagIds[kind].length, state.accountIds.length)
+}
+
+/**
+ * `state` as the URL should hold it, every id put right: a merged tag
+ * becomes the live tag it went into; a tag goes under its own kind's
+ * parameter (an old `tag` link named a tag of any kind); a deleted tag, an
+ * unknown id or an account that is not there is dropped (no chip should
+ * claim a filter that does nothing); each id is kept once, in its first place.
+ */
+export function repairFilter(
+  state: ListFilterState,
+  tagsById: ReadonlyMap<ShortId, Tag>,
+  accountsById: ReadonlyMap<ShortId, unknown>,
+): ListFilterState {
+  const tagIds: Record<TagKind, ShortId[]> = {
+    category: [],
+    merchant: [],
+    location: [],
+    journey: [],
+    tag: [],
+  }
+  for (const kind of FILTER_KINDS) {
+    for (const id of state.tagIds[kind]) {
+      const live = liveTag(id, tagsById)
+      if (live && !tagIds[live.kind].includes(live.id)) tagIds[live.kind].push(live.id)
+    }
+  }
+  const accountIds = [...new Set(state.accountIds)].filter((id) => accountsById.has(id))
+  return { accountIds, tagIds, q: state.q }
+}
+
+/** The tags `ids` that are known, each with its sub-tags, every id once. */
+function withSubtrees(ids: readonly ShortId[], tags: readonly Tag[]): ShortId[] {
+  const all = new Set<ShortId>()
+  for (const id of ids) {
+    if (!tags.some((t) => t.id === id)) continue
+    for (const sub of subtreeIds(id, tags)) all.add(sub)
+  }
+  return [...all]
+}
+
+/**
+ * The repository filter for `state`: the accounts picked, and for each kind
+ * with a pick the ids of every tag picked in it with its sub-tags. The
+ * search finds descriptions containing the query and live tags whose own
+ * names match it (not their sub-tags), and is left out for a blank query.
+ * `fromDay` / `afterDay` are the list's own.
+ */
+export function toListFilter(
+  state: ListFilterState,
+  tags: readonly Tag[],
+  descriptions: readonly { id: UUID; description: string }[],
+): TransactionListFilter {
+  const filter: TransactionListFilter = {}
+  if (state.accountIds.length > 0) filter.accountIds = state.accountIds
+  const picked: Partial<Record<TagKind, ShortId[]>> = {}
+  for (const kind of FILTER_KINDS) {
+    const ids = withSubtrees(state.tagIds[kind], tags)
+    if (ids.length > 0) picked[kind] = ids
+  }
+  if (Object.keys(picked).length > 0) filter.tags = picked
+  const query = state.q.trim()
+  if (query !== '') {
+    const folded = foldCase(query)
+    const merged = mergedNamesByTag(tags)
+    const byKind = new Map<TagKind, ShortId[]>()
+    for (const t of tags) {
+      if (t.deleted_at_utc !== null || !tagMatches(t, query, merged.get(t.id) ?? [])) continue
+      byKind.set(t.kind, [...(byKind.get(t.kind) ?? []), t.id])
+    }
+    filter.search = {
+      ids: descriptions.filter((d) => foldCase(d.description).includes(folded)).map((d) => d.id),
+      tags: [...byKind].map(([kind, ids]) => ({ kind, ids })),
+    }
+  }
+  return filter
+}
+
+/** The categories picked, with their sub-categories (the parts of a transaction to show), else null. */
+export function focusCategories(
+  state: ListFilterState,
+  tags: readonly Tag[],
+): ReadonlySet<ShortId> | null {
+  const ids = withSubtrees(state.tagIds.category, tags)
+  return ids.length > 0 ? new Set(ids) : null
+}

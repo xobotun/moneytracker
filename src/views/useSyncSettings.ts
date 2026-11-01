@@ -41,6 +41,10 @@ export interface SyncSettingsDeps {
   /** Called after the provider config is saved. Production wires this to
    *  rebuild and re-register the backend from the new config. */
   onProviderConfigSaved?: (cfg: ProviderConfig) => void
+  /** Called after a sync that did not abort, e.g. to reload what the merge
+   *  changed. A failure is logged, not recorded as a sync error: the sync
+   *  itself succeeded. */
+  afterSync?: () => Promise<void>
 }
 
 /** What the last successful "Sync now" did, for display. */
@@ -163,6 +167,11 @@ export function useSyncSettings(deps: SyncSettingsDeps): SyncSettings {
       }
       // Refresh displayed snapshots on success.
       lastKnownRemoteState.value = loadLastKnownRemoteState()
+      try {
+        await deps.afterSync?.()
+      } catch (e) {
+        console.warn('Could not reload after the sync.', e)
+      }
       await recomputeLocalHash()
     } catch (e) {
       recordSyncError(e instanceof Error ? e.message : String(e))

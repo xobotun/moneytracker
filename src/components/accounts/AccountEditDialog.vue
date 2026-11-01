@@ -58,8 +58,13 @@ const confirmingDelete = ref(false)
 const confirmingArchive = ref(false)
 const error = ref<string | null>(null)
 const recalculating = ref(false)
-// What the last recalculation found: whether the balance was off, and what it is now.
-const recalculated = ref<{ changed: boolean; balance: MoneyAmount | null } | null>(null)
+// What the last recalculation found: whether the balance was off, what it is now (the cache
+// it rebuilt, every live row counted), and whether the page leaves rows still to come out of it.
+const recalculated = ref<{
+  changed: boolean
+  balance: MoneyAmount | null
+  laterIncluded: boolean
+} | null>(null)
 const currencyLocked = ref(false)
 // Transactions on the account being edited; null while counting (or for a new one).
 const transactionCount = ref<number | null>(null)
@@ -180,8 +185,12 @@ async function recalculate() {
   error.value = null
   try {
     const changed = await store.recalculateBalance(id)
-    const balance = store.accounts.find((a) => a.id === id)?.balance ?? null
-    recalculated.value = { changed, balance }
+    const account = store.accounts.find((a) => a.id === id)
+    recalculated.value = {
+      changed,
+      balance: account?.balance ?? null,
+      laterIncluded: account ? store.leavesOutLaterRows(account) : false,
+    }
   } catch (e) {
     error.value = `Could not recalculate the balance. ${(e as Error).message}`
   } finally {
@@ -211,11 +220,20 @@ const current = computed(() =>
   props.account ? (store.accounts.find((a) => a.id === props.account!.id) ?? props.account) : null,
 )
 const isArchived = computed(() => current.value?.archived_at_utc != null)
-/** What the account still holds, when that is not zero (the cached balance is enough here). */
+/**
+ * What the account still holds, when that is not zero: the cached balance, every live row
+ * counted. Rows still to come are money it holds too, so an account at zero today with a
+ * planned row still asks before archiving, whatever the Balances setting shows on the page.
+ */
 const heldAmount = computed(() => {
   const balance = current.value?.balance
   return balance && balance.value !== 0 ? balance : null
 })
+/** Said after the cached figure when the page shows another one: it leaves those rows out. */
+const LATER_NOTE = ' (rows still to come included)'
+const heldNote = computed(() =>
+  current.value && store.leavesOutLaterRows(current.value) ? LATER_NOTE : '',
+)
 
 /** Archives at once when the account is empty; otherwise asks first. */
 function askArchive() {
@@ -369,11 +387,15 @@ async function setArchived(archived: boolean) {
       <Message v-if="recalculated" severity="info" :closable="false">
         <template v-if="recalculated.changed">
           The balance was off; it is
-          <MoneyText v-if="recalculated.balance" :amount="recalculated.balance" /> now.
+          <MoneyText v-if="recalculated.balance" :amount="recalculated.balance" /> now{{
+            recalculated.laterIncluded ? LATER_NOTE : ''
+          }}.
         </template>
         <template v-else>
           The balance was already right:
-          <MoneyText v-if="recalculated.balance" :amount="recalculated.balance" />.
+          <MoneyText v-if="recalculated.balance" :amount="recalculated.balance" />{{
+            recalculated.laterIncluded ? LATER_NOTE : ''
+          }}.
         </template>
       </Message>
 
@@ -406,7 +428,8 @@ async function setArchived(archived: boolean) {
         role="alert"
       >
         <p>
-          It still holds <MoneyText v-if="heldAmount" :amount="heldAmount" />. Archive it anyway?
+          It still holds <MoneyText v-if="heldAmount" :amount="heldAmount" />{{ heldNote }}. Archive
+          it anyway?
         </p>
         <div class="flex justify-end gap-2">
           <Button
@@ -433,7 +456,7 @@ async function setArchived(archived: boolean) {
           severity="danger"
           text
           aria-label="Delete account"
-          :pt="{ label: { class: 'hidden sm:inline' } }"
+          :pt="{ label: { class: 'hidden md:inline' } }"
           :disabled="saving"
           @click="confirmingDelete = true"
         />
@@ -445,7 +468,7 @@ async function setArchived(archived: boolean) {
           severity="secondary"
           text
           :aria-label="`Unarchive ${account.name}`"
-          :pt="{ label: { class: 'hidden sm:inline' } }"
+          :pt="{ label: { class: 'hidden md:inline' } }"
           :disabled="saving"
           @click="setArchived(false)"
         />
@@ -457,7 +480,7 @@ async function setArchived(archived: boolean) {
           severity="secondary"
           text
           :aria-label="`Archive ${account.name}`"
-          :pt="{ label: { class: 'hidden sm:inline' } }"
+          :pt="{ label: { class: 'hidden md:inline' } }"
           :disabled="saving"
           @click="askArchive"
         />
@@ -469,7 +492,7 @@ async function setArchived(archived: boolean) {
           severity="warn"
           :class="YELLOW_BUTTON"
           aria-label="Recalculate balance"
-          :pt="{ label: { class: 'hidden sm:inline' } }"
+          :pt="{ label: { class: 'hidden md:inline' } }"
           :loading="recalculating"
           :disabled="saving"
           @click="recalculate"

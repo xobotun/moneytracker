@@ -48,3 +48,25 @@ describe('RateTable over applied rates', () => {
     expect(days.convert(1, 'EUR', 'USD')).toBe(4)
   })
 })
+
+describe('RateTable.source', () => {
+  const on = (date: string, provider: string, row: AppliedRate): AppliedRate => ({
+    ...row,
+    date,
+    provider,
+  })
+  const table = RateTable.fromApplied([
+    on('2026-10-20', 'ecb', applied('EUR', 'USD', 2)),
+    on('2026-10-22', 'fawazahmed0', applied('EUR', 'USD', 4)),
+    on('2026-10-24', 'ecb', applied('EUR', 'MILES', null)),
+  ])
+
+  it('names the date and provider of the row used, including a fallback', () => {
+    // the newest row with a rate, in either direction; the empty newer row is passed over
+    expect(table.source('EUR', 'USD')).toEqual({ date: '2026-10-22', provider: 'fawazahmed0' })
+    expect(table.source('USD', 'EUR')).toEqual({ date: '2026-10-22', provider: 'fawazahmed0' })
+    expect(table.source('EUR', 'MILES')).toBeNull()
+    expect(table.source('EUR', 'GBP')).toBeNull()
+    expect(table.source('EUR', 'EUR')).toBeNull()
+  })
+})

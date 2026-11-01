@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, beforeAll, afterAll, vi } from 'vitest'
-import { defineComponent, h, type PropType } from 'vue'
+import { defineComponent, h, ref, type PropType } from 'vue'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import { createMemoryHistory, createRouter, type Router } from 'vue-router'
@@ -16,6 +16,7 @@ import { formatDay } from '@/format/date'
 import { addDays, todayLocal } from '@/money/dates'
 import { monthSpanLabel } from '@/tags/journeys'
 import { useTagsStore } from '@/stores/tags'
+import { PAGE_BAR } from '@/components/pageBar'
 import { DERIVED_CLASS } from '@/components/derived'
 import type { MapLocation } from '@/tags/locationsMap'
 import type { ShortId } from '@/db/shortId'
@@ -154,6 +155,39 @@ describe('TagsView', () => {
     await mountView('/tags?kind=merchant')
     expect(treeRows()).toEqual(['Rewe'])
     expect(document.querySelector('[role=tab][aria-selected=true]')!.textContent).toBe('Merchants')
+  })
+
+  it('pins the tabs and the filter row over the list as it scrolls', async () => {
+    await foodTree()
+    await mountView('/tags?kind=category')
+    const pinned = document.querySelector('[role=tablist]')!.closest('.sticky')!
+    expect([...pinned.classList]).toEqual(expect.arrayContaining(['sticky', 'top-0', 'z-10']))
+    // Marked for main.css: what Tab reaches below it scrolls clear of it (usePinnedHeader).
+    expect(pinned.hasAttribute('data-pinned')).toBe(true)
+    expect(pinned.querySelector('input[type=search]')).not.toBeNull()
+    expect(pinned.querySelector('[aria-label^="Rows: slim or detailed"]')).not.toBeNull()
+    // The rows scroll under it, in the open tab's panel.
+    expect(pinned.querySelector('ul[aria-label="Categories"]')).toBeNull()
+    expect(document.querySelector('[role=tabpanel] ul[aria-label="Categories"]')).not.toBeNull()
+  })
+
+  it('keeps its Add button at the right when the title is in the top bar', async () => {
+    await foodTree()
+    wrapper = null
+    await router.push('/tags')
+    await router.isReady()
+    wrapper = mount(TagsView, {
+      attachTo: document.body,
+      global: {
+        plugins: [pinia, router, [PrimeVue, { theme: { preset: Aura } }]],
+        stubs: { LocationMap: true, LocationsMap: LocationsMapStub },
+        provide: { [PAGE_BAR as symbol]: { inBar: ref(true), titleHidden: ref(false) } },
+      },
+    })
+    await settle()
+    const add = button('Add category')
+    // A wrapper carries the margin: PrimeVue's Button sets its own display and margins.
+    expect(add.parentElement!.classList.contains('ml-auto')).toBe(true)
   })
 
   it('switches tabs through the URL', async () => {
@@ -362,7 +396,7 @@ describe('TagsView', () => {
       expect(row.querySelector('[data-description]')).toBeNull()
       expect(row.querySelector('[data-facts]')).toBeNull()
       // The link from sm up, the other names and description from md up.
-      expect(row.querySelector('[data-link]')!.className).toContain('hidden sm:flex')
+      expect(row.querySelector('[data-link]')!.className).toContain('hidden md:flex')
       const names = row.querySelector('[data-names]')!
       expect(names.className).toContain('hidden')
       expect(names.className).toContain('md:flex')

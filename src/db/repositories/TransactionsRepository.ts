@@ -1,6 +1,6 @@
 import type { Database, SqlExecutor } from '../Database'
 import { recalculateBalances } from '../balances'
-import type { Transaction } from '../types'
+import type { TagKind, Transaction } from '../types'
 import {
   categoryPartsFromColumn,
   categoryPartsToColumn,
@@ -23,6 +23,7 @@ import {
 import { newId, type UUID } from '../uuid'
 import type { ShortId } from '../shortId'
 import { assertTransactionRules } from './transactionRules'
+import { arrayHas, PART_CATEGORY_ID } from '../tagReferences'
 
 type TransactionRow = {
   id: string
@@ -53,7 +54,7 @@ type TransactionRow = {
 }
 
 // The merchant, the journey and the descriptions may be left out of create() (none).
-type TransactionCreateInput = Omit<
+export type TransactionCreateInput = Omit<
   Transaction,
   | 'id'
   | 'merchant_id'
@@ -136,6 +137,84 @@ export type TransactionSortMode = 'transaction_at' | 'effective'
 export const TRANSACTION_ORDER_BY: Record<TransactionSortMode, string> = {
   transaction_at: 'julianday(transaction_at_local) DESC, id DESC',
   effective: 'julianday(COALESCE(date_override_local, transaction_at_local)) DESC, id DESC',
+}
+
+/** Which order the Transactions list shows: the date override counts (`effective`), or only when it was paid. */
+export type TransactionListOrder = 'effective' | 'transaction_at'
+
+/** Rows carrying any of `ids` as a tag of `kind` (a category part, the merchant, location or journey, or a plain tag). */
+export interface TagMatch {
+  kind: TagKind
+  ids: readonly ShortId[]
+}
+
+/**
+ * What the Transactions list selects; every part given is AND'ed with the
+ * others. An empty `accountIds`, or a kind given with no id, matches nothing.
+ */
+export interface TransactionListFilter {
+  accountIds?: readonly ShortId[] // a leg (either side) on any of them; a transfer between two counts once
+  // Per kind, the tags a row must carry one of (OR: every selected tag of the
+  // kind with its sub-tags); the kinds given are AND'ed: (category A or B) and
+  // (journey J). One entry per kind, so a kind is always one OR-group.
+  tags?: Partial<Record<TagKind, readonly ShortId[]>>
+  search?: { ids: readonly UUID[]; tags: readonly TagMatch[] } // OR over all of them
+  fromDay?: string // only rows whose day <= fromDay ('YYYY-MM-DD')
+  afterDay?: string // only rows whose day > afterDay
+}
+
+/** The position of a list row: the next page starts strictly after it. */
+export interface TransactionListCursor {
+  day: string
+  jd: number
+  id: UUID
+}
+
+export interface TransactionListRow {
+  transaction: Transaction
+  day: string // the date at the place, in the list's order
+  cursor: TransactionListCursor
+}
+
+/** One side of a transaction as it moves an account: + into, - out of it, in the leg's own currency. */
+export interface AccountLeg {
+  id: UUID
+  /** 'YYYY-MM-DD': transaction_at's local date (the day the list groups by in transaction_at order), overrides ignored. */
+  day: string
+  value: number
+  scale: number
+  currency: string
+}
+
+/**
+ * Day and moment expressions per list order. They must match the list indexes
+ * in 004_transaction_list character for character, or SQLite won't use them.
+ */
+const LIST_DAY: Record<TransactionListOrder, string> = {
+  effective: 'substr(COALESCE(date_override_local, transaction_at_local), 1, 10)',
+  transaction_at: 'substr(transaction_at_local, 1, 10)',
+}
+const LIST_MOMENT: Record<TransactionListOrder, string> = {
+  effective: 'julianday(COALESCE(date_override_local, transaction_at_local))',
+  transaction_at: 'julianday(transaction_at_local)',
+}
+
+/** SQL for "the row carries one of the ids (one JSON parameter, pushed to `params`) as a tag of this kind". */
+function tagMatchSql(match: TagMatch, params: unknown[]): string {
+  params.push(JSON.stringify(match.ids))
+  const inIds = 'IN (SELECT value FROM json_each(?))'
+  switch (match.kind) {
+    case 'category':
+      return arrayHas('categories', `${PART_CATEGORY_ID} ${inIds}`)
+    case 'merchant':
+      return `merchant_id ${inIds}`
+    case 'location':
+      return `location_id ${inIds}`
+    case 'journey':
+      return `journey_id ${inIds}`
+    case 'tag':
+      return arrayHas('tags', `element.value ${inIds}`)
+  }
 }
 
 export class TransactionsRepository {
@@ -241,6 +320,127 @@ export class TransactionsRepository {
       `SELECT * FROM transactions WHERE deleted_at_utc IS NULL ORDER BY ${TRANSACTION_ORDER_BY[sortBy]}`,
     )
     return rows.map(rowToTransaction)
+  }
+
+  /**
+   * One page of the Transactions list, newest first by (day, moment, id). A
+   * page down: the rows after `before` in the list (older), from the newest
+   * when there is none. A page up: the `limit` rows nearest above `after`
+   * (newer), read upwards — from the oldest row when `after` is null — and
+   * returned newest first like every page. `day` is the date at the place, so
+   * rows group by it even when moments of different zones cross.
+   */
+  async listPage(q: {
+    filter: TransactionListFilter
+    order: TransactionListOrder
+    before?: TransactionListCursor | null
+    after?: TransactionListCursor | null
+    limit: number
+  }): Promise<TransactionListRow[]> {
+    const day = LIST_DAY[q.order]
+    const moment = LIST_MOMENT[q.order]
+    const where = ['deleted_at_utc IS NULL']
+    const params: unknown[] = []
+    const { filter, before, after } = q
+    const up = after !== undefined
+    if (up && before !== undefined) throw new Error('listPage: a page goes up or down, not both')
+    if (filter.accountIds !== undefined) {
+      const accounts = JSON.stringify(filter.accountIds)
+      where.push(
+        `(account_id__from IN (SELECT value FROM json_each(?))
+          OR account_id__to IN (SELECT value FROM json_each(?)))`,
+      )
+      params.push(accounts, accounts)
+    }
+    for (const [kind, ids] of Object.entries(filter.tags ?? {}) as [TagKind, ShortId[]][]) {
+      where.push(tagMatchSql({ kind, ids }, params))
+    }
+    if (filter.search) {
+      const any = ['id IN (SELECT value FROM json_each(?))']
+      params.push(JSON.stringify(filter.search.ids))
+      for (const match of filter.search.tags) any.push(tagMatchSql(match, params))
+      where.push(`(${any.join(' OR ')})`)
+    }
+    if (filter.fromDay !== undefined) {
+      where.push(`${day} <= ?`)
+      params.push(filter.fromDay)
+    }
+    if (filter.afterDay !== undefined) {
+      where.push(`${day} > ?`)
+      params.push(filter.afterDay)
+    }
+    if (before) {
+      // The row value filters; the day bound, which it implies, lets SQLite seek
+      // in the list index instead of scanning from the newest row.
+      where.push(`(${day}, ${moment}, id) < (?, ?, ?) AND ${day} <= ?`)
+      params.push(before.day, before.jd, before.id, before.day)
+    }
+    if (after) {
+      // The same seek, upwards.
+      where.push(`(${day}, ${moment}, id) > (?, ?, ?) AND ${day} >= ?`)
+      params.push(after.day, after.jd, after.id, after.day)
+    }
+    params.push(q.limit)
+    // Upwards the index is read the other way: the same expressions, ascending.
+    const direction = up ? 'ASC' : 'DESC'
+    const rows = await this.db.exec<TransactionRow & { list_day: string; list_jd: number }>(
+      `SELECT *, ${day} AS list_day, ${moment} AS list_jd FROM transactions
+       WHERE ${where.join(' AND ')}
+       ORDER BY ${day} ${direction}, ${moment} ${direction}, id ${direction}
+       LIMIT ?`,
+      params,
+    )
+    if (up) rows.reverse()
+    return rows.map((row) => {
+      const transaction = rowToTransaction(row)
+      return {
+        transaction,
+        day: row.list_day,
+        cursor: { day: row.list_day, jd: row.list_jd, id: transaction.id },
+      }
+    })
+  }
+
+  /**
+   * Every live leg on `accountId`, each in its own currency (the caller filters
+   * by currency), oldest first: the list's `transaction_at` order turned round
+   * (day at the place, moment, id). Day first, like the list, so each running
+   * balance steps by its own row even where a later moment sits on an earlier
+   * day (Berlin 23:00 on the 26th, below Tbilisi 01:00 on the 27th).
+   */
+  async accountLegs(accountId: ShortId): Promise<AccountLeg[]> {
+    return this.db
+      .exec<AccountLeg & Record<string, unknown>>(
+        `SELECT id, value, scale, currency, day FROM (
+         SELECT id, -amount_value__from AS value, amount_scale__from AS scale,
+                amount_currency__from AS currency,
+                substr(transaction_at_local, 1, 10) AS day, julianday(transaction_at_local) AS jd
+         FROM transactions WHERE deleted_at_utc IS NULL AND account_id__from = ?
+         UNION ALL
+         SELECT id, amount_value__to, amount_scale__to, amount_currency__to,
+                substr(transaction_at_local, 1, 10), julianday(transaction_at_local)
+         FROM transactions WHERE deleted_at_utc IS NULL AND account_id__to = ?
+       ) ORDER BY day, jd, id`,
+        [accountId, accountId],
+      )
+      .then((rows) =>
+        rows.map(({ id, value, scale, currency, day }) => ({
+          id: uuidFromColumn(id),
+          day,
+          value,
+          scale,
+          currency,
+        })),
+      )
+  }
+
+  /** Every live transaction with a description of its own, for text search. */
+  async descriptions(): Promise<{ id: UUID; description: string }[]> {
+    const rows = await this.db.exec<{ id: string; description: string }>(
+      `SELECT id, description__user AS description FROM transactions
+       WHERE deleted_at_utc IS NULL AND description__user IS NOT NULL`,
+    )
+    return rows.map((row) => ({ id: uuidFromColumn(row.id), description: row.description }))
   }
 
   /** How many live transactions have a leg on `accountId`. */

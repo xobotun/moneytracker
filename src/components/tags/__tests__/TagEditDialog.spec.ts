@@ -785,7 +785,7 @@ describe('TagEditDialog', () => {
       expect(archive.textContent?.trim()).toBe('Archive')
       expect(archive.querySelector('.pi-inbox')).not.toBeNull()
       // The label hides on narrow screens, like the other footer buttons.
-      expect(archive.querySelector('.p-button-label')!.className).toContain('hidden sm:inline')
+      expect(archive.querySelector('.p-button-label')!.className).toContain('hidden md:inline')
       archive.click()
       await settle()
       expect((await tagsRepo.findById(rewe.id))!.archived_at_utc).not.toBeNull()

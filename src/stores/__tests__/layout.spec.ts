@@ -1,6 +1,7 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 import { useLayoutStore } from '../layout'
+import { formatDay, formatShortDate, setDateTimeDisplay } from '@/format/date'
 
 // Mock the db/init module — SettingsKey objects have a .key string property
 const mockStore = new Map<string, unknown>()
@@ -29,6 +30,125 @@ describe('useLayoutStore', () => {
     document.documentElement.classList.remove('dark')
   })
 
+  afterEach(() => setDateTimeDisplay({ time: 'system', date: 'system' }))
+
+  it('keeps the time and date formats on this device and applies them', async () => {
+    const store = useLayoutStore()
+    expect(store.timeFormat).toBe('system')
+    expect(store.dateFormat).toBe('system')
+
+    mockStore.set('layout.timeFormat', '24h')
+    mockStore.set('layout.dateFormat', 'iso')
+    await store.hydrate()
+    expect(store.timeFormat).toBe('24h')
+    expect(store.dateFormat).toBe('iso')
+    expect(formatShortDate('2026-11-01', '2026-10-28', 'en-GB')).toBe('2026-11-01')
+
+    setActivePinia(createPinia())
+    const other = useLayoutStore()
+    mockStore.set('layout.timeFormat', 'weird')
+    mockStore.set('layout.dateFormat', 7)
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    await other.hydrate()
+    expect(other.timeFormat).toBe('system')
+    expect(other.dateFormat).toBe('system')
+    expect(formatDay('2026-10-30', 'en-GB')).toBe('30 Oct 2026')
+    vi.restoreAllMocks()
+
+    await other.setDateFormat('iso')
+    expect(mockStore.get('layout.dateFormat')).toBe('iso')
+    expect(formatDay('2026-10-30', 'en-GB')).toBe('2026-10-30')
+    await other.setTimeFormat('12h')
+    expect(mockStore.get('layout.timeFormat')).toBe('12h')
+
+    writeMode.value = 'fail'
+    await expect(other.setDateFormat('month-first')).rejects.toThrow('disk full')
+    expect(other.dateFormat).toBe('iso')
+    expect(formatDay('2026-10-30', 'en-GB')).toBe('2026-10-30')
+    await expect(other.setTimeFormat('24h')).rejects.toThrow('disk full')
+    expect(other.timeFormat).toBe('12h')
+  })
+
+  it('keeps the bound style on this device', async () => {
+    const store = useLayoutStore()
+    expect(store.boundStyle).toBe('at-least')
+
+    mockStore.set('layout.boundStyle', 'after-sign')
+    await store.hydrate()
+    expect(store.boundStyle).toBe('after-sign')
+
+    setActivePinia(createPinia())
+    const other = useLayoutStore()
+    mockStore.set('layout.boundStyle', 'sideways')
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    await other.hydrate()
+    expect(other.boundStyle).toBe('at-least')
+    vi.restoreAllMocks()
+
+    await other.setBoundStyle('value')
+    expect(mockStore.get('layout.boundStyle')).toBe('value')
+
+    writeMode.value = 'fail'
+    await expect(other.setBoundStyle('after-sign')).rejects.toThrow('disk full')
+    expect(other.boundStyle).toBe('value')
+  })
+
+  it('keeps on this device whether balances count the rows after today', async () => {
+    const store = useLayoutStore()
+    expect(store.balanceRows).toBe('up-to-today')
+
+    mockStore.set('layout.balanceRows', 'including-later')
+    await store.hydrate()
+    expect(store.balanceRows).toBe('including-later')
+
+    setActivePinia(createPinia())
+    const other = useLayoutStore()
+    mockStore.set('layout.balanceRows', 'tomorrow')
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    await other.hydrate()
+    expect(other.balanceRows).toBe('up-to-today')
+    vi.restoreAllMocks()
+
+    writeMode.value = 'hang'
+    void other.setBalanceRows('including-later')
+    expect(other.balanceRows).toBe('including-later') // shown before the save settles
+    writeMode.value = 'ok'
+    await other.setBalanceRows('including-later')
+    expect(mockStore.get('layout.balanceRows')).toBe('including-later')
+
+    writeMode.value = 'fail'
+    await expect(other.setBalanceRows('up-to-today')).rejects.toThrow('disk full')
+    expect(other.balanceRows).toBe('including-later')
+  })
+
+  it('keeps on this device which rows group with their neighbours', async () => {
+    const store = useLayoutStore()
+    expect(store.groupNeighbours).toBe('compact')
+
+    mockStore.set('layout.groupNeighbours', 'always')
+    await store.hydrate()
+    expect(store.groupNeighbours).toBe('always')
+
+    setActivePinia(createPinia())
+    const other = useLayoutStore()
+    mockStore.set('layout.groupNeighbours', 'sometimes')
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    await other.hydrate()
+    expect(other.groupNeighbours).toBe('compact')
+    vi.restoreAllMocks()
+
+    writeMode.value = 'hang'
+    void other.setGroupNeighbours('never')
+    expect(other.groupNeighbours).toBe('never') // shown before the save settles
+    writeMode.value = 'ok'
+    await other.setGroupNeighbours('full')
+    expect(mockStore.get('layout.groupNeighbours')).toBe('full')
+
+    writeMode.value = 'fail'
+    await expect(other.setGroupNeighbours('always')).rejects.toThrow('disk full')
+    expect(other.groupNeighbours).toBe('full')
+  })
+
   it('has correct defaults', () => {
     const store = useLayoutStore()
     expect(store.navPosition).toBe('auto')
@@ -53,6 +173,20 @@ describe('useLayoutStore', () => {
     store.navPosition = 'bottom'
     expect(store.effectivePosition(1024)).toBe('bottom')
     expect(store.effectivePosition(500)).toBe('bottom')
+  })
+
+  it('puts the page header in the top bar only on a narrow screen with the nav at the top', () => {
+    const store = useLayoutStore()
+    for (const position of ['auto', 'top'] as const) {
+      store.navPosition = position
+      expect(store.pageInBar(390)).toBe(true)
+    }
+    for (const position of ['bottom', 'left', 'right'] as const) {
+      store.navPosition = position
+      expect(store.pageInBar(390)).toBe(false)
+    }
+    store.navPosition = 'top'
+    expect(store.pageInBar(1280)).toBe(false)
   })
 
   it('computes isVertical correctly', () => {
@@ -118,6 +252,26 @@ describe('useLayoutStore', () => {
     })
   })
 
+  describe('transactionRows', () => {
+    it('defaults to full rows, loads the saved style and persists a new one', async () => {
+      const store = useLayoutStore()
+      expect(store.transactionRows).toBe('full')
+      mockStore.set('layout.transactionRows', 'compact')
+      await store.hydrate()
+      expect(store.transactionRows).toBe('compact')
+      await store.setTransactionRows('full')
+      expect(store.transactionRows).toBe('full')
+      expect(mockStore.get('layout.transactionRows')).toBe('full')
+    })
+
+    it('reverts when the save fails', async () => {
+      writeMode.value = 'fail'
+      const store = useLayoutStore()
+      await expect(store.setTransactionRows('compact')).rejects.toThrow('disk full')
+      expect(store.transactionRows).toBe('full')
+    })
+  })
+
   describe('locationsView', () => {
     it('defaults to the list, loads the saved view and persists a new one', async () => {
       const store = useLayoutStore()
@@ -151,6 +305,34 @@ describe('useLayoutStore', () => {
     })
   })
 
+  describe('transactionsLaterOpen', () => {
+    it('keeps the Later rows open or closed on this device', async () => {
+      const store = useLayoutStore()
+      expect(store.transactionsLaterOpen).toBe(false)
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      mockStore.set('layout.transactionsLaterOpen', 'yes')
+      await store.hydrate()
+      expect(store.transactionsLaterOpen).toBe(false)
+      expect(warn).toHaveBeenCalledOnce()
+      warn.mockRestore()
+      mockStore.set('layout.transactionsLaterOpen', true)
+      await store.hydrate()
+      expect(store.transactionsLaterOpen).toBe(true)
+
+      await store.setTransactionsLaterOpen(false)
+      expect(store.transactionsLaterOpen).toBe(false)
+      expect(mockStore.get('layout.transactionsLaterOpen')).toBe(false)
+      await store.setTransactionsLaterOpen(true)
+      expect(store.transactionsLaterOpen).toBe(true)
+      expect(mockStore.get('layout.transactionsLaterOpen')).toBe(true)
+
+      // A failed save puts the old value back and says so.
+      writeMode.value = 'fail'
+      await expect(store.setTransactionsLaterOpen(false)).rejects.toThrow('disk full')
+      expect(store.transactionsLaterOpen).toBe(true)
+    })
+  })
+
   describe('setCollapseMode', () => {
     it('persists and updates collapseMode', async () => {
       const store = useLayoutStore()
@@ -165,9 +347,13 @@ describe('useLayoutStore', () => {
       ['layout.navPosition', 'diagonal', 'navPosition', 'auto'],
       ['layout.collapseMode', 42, 'collapseMode', 'opens-on-hover'],
       ['layout.tagRows', 'chunky', 'tagRows', 'detailed'],
+      ['layout.transactionRows', 'chunky', 'transactionRows', 'full'],
       ['layout.locationsView', 'globe', 'locationsView', 'list'],
       ['layout.isDark', 'yes', 'isDark', false],
       ['layout.hideAmounts', 1, 'hideAmounts', false],
+      ['layout.transactionsLaterOpen', 'open', 'transactionsLaterOpen', false],
+      ['layout.balanceRows', true, 'balanceRows', 'up-to-today'],
+      ['layout.groupNeighbours', 'tomorrow', 'groupNeighbours', 'compact'],
       ['layout.themePreset', 'RemovedTheme', 'themePreset', 'Aura'],
     ] as const)('%s = %j', async (storageKey, stored, field, expected) => {
       mockStore.set(storageKey, stored)

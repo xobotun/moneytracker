@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue'
 import Card from 'primevue/card'
+import PageTitle from '@/components/PageTitle.vue'
 import Button from 'primevue/button'
 import Message from 'primevue/message'
 import Tag from 'primevue/tag'
@@ -17,6 +18,7 @@ import { GROUPING_ICON } from '@/components/accounts/groupingForm'
 import { usePointerDrag } from './usePointerDrag'
 import { useAccountsStore, type AccountSection } from '@/stores/accounts'
 import { useTagsStore } from '@/stores/tags'
+import { useLayoutStore } from '@/stores/layout'
 import { useMoneySettingsStore } from '@/stores/moneySettings'
 import { useRatesStore } from '@/stores/rates'
 import { formatDay } from '@/format/date'
@@ -43,12 +45,22 @@ const isEmpty = computed(() => store.accounts.length === 0 && store.groupings.le
 const money = useMoneySettingsStore()
 const baseCurrency = computed(() => money.baseCurrency)
 const rates = useRatesStore()
-// Archived accounts are out of the page and group totals; their own section
-// shows theirs.
-const pageTotal = computed(() => totalView(store.active, baseCurrency.value, rates.table))
-const groupTotal = (section: AccountSection) =>
-  totalView(section.accounts, baseCurrency.value, rates.table)
-const archivedTotal = computed(() => totalView(store.archived, baseCurrency.value, rates.table))
+// Every balance as the store shows it (`shownBalance`: up to today, or with the
+// later rows too, by the device's setting). Archived accounts are out of the
+// page and group totals; their own section shows theirs.
+const shown = (account: Account) =>
+  balanceView(store.shownBalance(account), baseCurrency.value, rates.table)
+const totalOf = (accounts: readonly Account[]) =>
+  totalView(accounts.map(store.shownBalance), baseCurrency.value, rates.table)
+const pageTotal = computed(() => totalOf(store.active))
+const groupTotal = (section: AccountSection) => totalOf(section.accounts)
+const archivedTotal = computed(() => totalOf(store.archived))
+// A failed re-read of the rows after today, after the date moved on: the balances up to today
+// may leave out today's rows. Nothing is left out while every row is counted.
+const layout = useLayoutStore()
+const laterError = computed(() =>
+  layout.balanceRows === 'up-to-today' ? store.laterSumsError : null,
+)
 // The archived accounts' section starts collapsed.
 const showArchived = ref(false)
 
@@ -323,8 +335,8 @@ function tintStyle(grouping: AccountGrouping) {
   <Card>
     <template #title>
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <span>Accounts</span>
-        <div class="flex gap-2">
+        <PageTitle>Accounts</PageTitle>
+        <div class="ml-auto flex gap-2">
           <Button
             v-if="!isEmpty && !reordering"
             label="Show by currency"
@@ -334,7 +346,7 @@ function tintStyle(grouping: AccountGrouping) {
             size="small"
             aria-label="Show accounts by currency"
             :aria-pressed="byCurrency"
-            :pt="{ label: { class: 'hidden sm:inline' } }"
+            :pt="{ label: { class: 'hidden md:inline' } }"
             @click="byCurrency = !byCurrency"
           />
           <Button
@@ -384,6 +396,9 @@ function tintStyle(grouping: AccountGrouping) {
         </p>
         <Message v-if="moveError" severity="error" :closable="false" class="mb-3">
           {{ moveError }}
+        </Message>
+        <Message v-if="laterError" severity="error" :closable="false" class="mb-3">
+          {{ laterError }}
         </Message>
 
         <div
@@ -470,7 +485,7 @@ function tintStyle(grouping: AccountGrouping) {
                   severity="secondary"
                   text
                   :aria-label="`Edit group ${section.grouping.name}`"
-                  :pt="{ label: { class: 'hidden sm:inline' } }"
+                  :pt="{ label: { class: 'hidden md:inline' } }"
                   @click="openGrouping(section.grouping)"
                 />
                 <Button
@@ -548,7 +563,7 @@ function tintStyle(grouping: AccountGrouping) {
                   </span>
                   <BalanceDisplay
                     v-if="!reordering"
-                    :view="balanceView(account, baseCurrency, rates.table)"
+                    :view="shown(account)"
                     :base-currency="baseCurrency"
                   />
                   <Button
@@ -558,7 +573,7 @@ function tintStyle(grouping: AccountGrouping) {
                     severity="secondary"
                     text
                     :aria-label="`Edit ${account.name}`"
-                    :pt="{ label: { class: 'hidden sm:inline' } }"
+                    :pt="{ label: { class: 'hidden md:inline' } }"
                     @click="openAccount(account)"
                   />
                   <template v-else>
@@ -649,17 +664,14 @@ function tintStyle(grouping: AccountGrouping) {
                     <AccountTagChips :tags="account.tags" />
                   </span>
                 </span>
-                <BalanceDisplay
-                  :view="balanceView(account, baseCurrency, rates.table)"
-                  :base-currency="baseCurrency"
-                />
+                <BalanceDisplay :view="shown(account)" :base-currency="baseCurrency" />
                 <Button
                   label="Edit"
                   icon="pi pi-pencil"
                   severity="secondary"
                   text
                   :aria-label="`Edit ${account.name}`"
-                  :pt="{ label: { class: 'hidden sm:inline' } }"
+                  :pt="{ label: { class: 'hidden md:inline' } }"
                   @click="openAccount(account)"
                 />
               </div>

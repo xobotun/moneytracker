@@ -1,9 +1,8 @@
 import { createHash } from 'node:crypto'
 import { Database } from '../../db/Database'
-import { runMigrations } from '../../db/migrations'
-import { migration as settingsMigration } from '../../db/migrations/001_settings'
-import { migration as domainMigration } from '../../db/migrations/002_domain_schema'
+import { ALL_MIGRATIONS, runMigrations } from '../../db/migrations'
 import { hashDatabase } from '../hashDatabase'
+import { readSchemaVersion } from '../schemaVersion'
 import type { SyncBackend } from '../SyncBackend'
 import { metadataEquals } from '../SyncBackend'
 import type { SyncMetadata } from '../types'
@@ -85,18 +84,27 @@ export class FakeSyncBackend implements SyncBackend {
 }
 
 /**
- * A fresh migrated database holding every synced row of `source`: the
- * cheapest correct clone, a direct SELECT/INSERT loop per table. Foreign keys
- * are checked at COMMIT, as the CSV import does: a tag can come before its
- * parent in row order.
+ * A fresh database at `source`'s schema version holding every synced row of
+ * `source`: the cheapest correct clone, a direct SELECT/INSERT loop per table.
+ * Like GitHubCsvBackend.downloadDatabase, the copy replaces the rows the
+ * migrations seed, and an older source lacks the tables later migrations add.
+ * Foreign keys are checked at COMMIT, as the CSV import does: a tag can come
+ * before its parent in row order.
  */
 async function cloneDatabase(source: Database): Promise<Database> {
   const clone = new Database()
   await clone.init()
-  await runMigrations(clone, [settingsMigration, domainMigration])
+  await runMigrations(clone, ALL_MIGRATIONS.slice(0, await readSchemaVersion(source)))
+  const tables = new Set(
+    (await clone.exec<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'")).map(
+      (r) => r.name,
+    ),
+  )
   await clone.transaction(async (tx) => {
     await tx.run('PRAGMA defer_foreign_keys = ON')
     for (const t of SYNC_TABLES) {
+      if (!tables.has(t.name)) continue
+      await tx.run(`DELETE FROM ${t.name}`)
       const rows = await source.exec<Record<string, unknown>>(`SELECT * FROM ${t.name}`)
       for (const row of rows) {
         const cols = Object.keys(row)

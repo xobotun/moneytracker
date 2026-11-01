@@ -149,6 +149,19 @@ export const SYNC_COLUMNS: Record<string, ColumnDescriptor[]> = {
     { name: 'deleted_at_utc', sqlType: 'TEXT', nullable: true },
   ],
 
+  currency_formats: [
+    { name: 'id', sqlType: 'TEXT', nullable: true },
+    { name: 'currency', sqlType: 'TEXT', nullable: false },
+    { name: 'symbol', sqlType: 'TEXT', nullable: false },
+    { name: 'position', sqlType: 'TEXT', nullable: false },
+    { name: 'space', sqlType: 'INTEGER', nullable: false },
+    { name: 'decimals', sqlType: 'INTEGER', nullable: false },
+    { name: 'units', sqlType: 'TEXT', nullable: false },
+    { name: 'created_at_utc', sqlType: 'TEXT', nullable: false },
+    { name: 'updated_at_utc', sqlType: 'TEXT', nullable: false },
+    { name: 'deleted_at_utc', sqlType: 'TEXT', nullable: true },
+  ],
+
   account_groupings: [
     { name: 'id', sqlType: 'TEXT', nullable: true },
     { name: 'name', sqlType: 'TEXT', nullable: false },

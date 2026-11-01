@@ -1,7 +1,9 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 import { useSettingsOptions } from '../useSettingsOptions'
 import { useLayoutStore } from '@/stores/layout'
+import { setDateTimeDisplay } from '@/format/date'
+import { todayLocal } from '@/money/dates'
 
 const writeMode = { value: 'ok' as 'ok' | 'fail' }
 vi.mock('@/db/init', () => ({
@@ -28,6 +30,108 @@ describe('useSettingsOptions', () => {
     setActivePinia(createPinia())
     writeMode.value = 'ok'
     appliedPresets.length = 0
+  })
+
+  afterEach(() => setDateTimeDisplay({ time: 'system', date: 'system' }))
+
+  it('offers the three bound styles with a €10 example each', async () => {
+    const options = useSettingsOptions()
+    expect(options.boundStyleOptions.value.map((o) => o.name.split(' \u2014 ')[0])).toEqual([
+      '≥ −10.00€',
+      '≤ −10.00€',
+      '−≥10.00€',
+    ])
+    expect(options.boundStyleOptions.value.map((o) => o.value)).toEqual([
+      'at-least',
+      'value',
+      'after-sign',
+    ])
+    expect(options.selectedBoundStyle.value.value).toBe('at-least')
+    options.selectedBoundStyle.value = options.boundStyleOptions.value[2]!
+    await settle()
+    expect(options.layoutStore.boundStyle).toBe('after-sign')
+    expect(options.boundStyleError.value).toBeNull()
+
+    writeMode.value = 'fail'
+    options.selectedBoundStyle.value = options.boundStyleOptions.value[1]!
+    await settle()
+    expect(options.layoutStore.boundStyle).toBe('after-sign')
+    expect(options.boundStyleError.value).toContain('disk full')
+  })
+
+  it('offers whether balances count the rows after today, saying what each choice does', async () => {
+    const options = useSettingsOptions()
+    expect(options.balanceRowsOptions).toEqual([
+      { name: 'Up to today — rows dated after today are not counted yet', value: 'up-to-today' },
+      {
+        name: 'Including later rows — rows dated after today count too',
+        value: 'including-later',
+      },
+    ])
+    expect(options.selectedBalanceRows.value.value).toBe('up-to-today')
+    options.selectedBalanceRows.value = options.balanceRowsOptions[1]!
+    expect(options.layoutStore.balanceRows).toBe('including-later')
+    await settle()
+    expect(options.balanceRowsError.value).toBeNull()
+
+    writeMode.value = 'fail'
+    options.selectedBalanceRows.value = options.balanceRowsOptions[0]!
+    await settle()
+    expect(options.selectedBalanceRows.value.value).toBe('including-later')
+    expect(options.balanceRowsError.value).toContain('disk full')
+    expect(options.saveError.value).toBeNull()
+  })
+
+  it('offers which rows group with their neighbours, with a description', async () => {
+    const options = useSettingsOptions()
+    expect(options.groupNeighboursOptions).toEqual([
+      { name: 'Always', value: 'always' },
+      { name: 'Compact rows only', value: 'compact' },
+      { name: 'Full rows only', value: 'full' },
+      { name: 'Never', value: 'never' },
+    ])
+    expect(options.groupNeighboursHint).toContain('same category and tags')
+    expect(options.groupNeighboursHint).toContain('thin line')
+    expect(options.selectedGroupNeighbours.value.value).toBe('compact')
+    options.selectedGroupNeighbours.value = options.groupNeighboursOptions[0]!
+    expect(options.layoutStore.groupNeighbours).toBe('always')
+    await settle()
+    expect(options.groupNeighboursError.value).toBeNull()
+
+    writeMode.value = 'fail'
+    options.selectedGroupNeighbours.value = options.groupNeighboursOptions[3]!
+    await settle()
+    expect(options.selectedGroupNeighbours.value.value).toBe('always')
+    expect(options.groupNeighboursError.value).toContain('disk full')
+    expect(options.saveError.value).toBeNull()
+  })
+
+  it('offers the time and date formats with an example each', async () => {
+    const options = useSettingsOptions()
+    const today = todayLocal()
+    const iso = options.dateFormatOptions.value.find((o) => o.value === 'iso')!
+    expect(iso.name).toBe(`ISO 8601 \u2014 ${today}`)
+    expect(options.dateFormatOptions.value.map((o) => o.value)).toEqual([
+      'system',
+      'iso',
+      'day-first',
+      'month-first',
+    ])
+    expect(options.dateFormatOptions.value.find((o) => o.value === 'month-first')!.name).toMatch(
+      /^Month first \u2014 [A-Z][a-z]{2} \d{1,2}, \d{4}$/,
+    )
+    const twelve = options.timeFormatOptions.value.find((o) => o.value === '12h')!
+    expect(twelve.name).toMatch(/^12-hour \u2014 05:45\sPM$/)
+    expect(options.timeFormatOptions.value.find((o) => o.value === '24h')!.name).toBe(
+      '24-hour \u2014 17:45',
+    )
+
+    options.selectedDateFormat.value = iso
+    options.selectedTimeFormat.value = twelve
+    expect(useLayoutStore().dateFormat).toBe('iso')
+    expect(useLayoutStore().timeFormat).toBe('12h')
+    await settle()
+    expect(options.selectedDateFormat.value.value).toBe('iso')
   })
 
   it('selects reflect the store, including changes made elsewhere', async () => {

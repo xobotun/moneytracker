@@ -13,7 +13,7 @@ import { DERIVED_CLASS } from '@/components/derived'
  * Detailed: its name and what it links to, then its other names as outlined
  * pills, then its description with its line breaks, then its details
  * (`facts`), each line only when it has any, wrapped rather than cut. Slim:
- * one line, adding the link from `sm` and the pills and description from
+ * one line, adding the link, the pills and the description from
  * `md`, cut to fit. An archived tag is faint and marked "Archived".
  */
 defineProps<{
@@ -78,7 +78,7 @@ const emit = defineEmits<{ toggle: []; add: []; edit: [] }>()
           :deleted="link.deleted"
           :sr-prefix="`${link.role}: `"
           class="shrink-[2]"
-          :class="detailed ? 'flex max-w-full' : 'hidden sm:flex'"
+          :class="detailed ? 'flex max-w-full' : 'hidden md:flex'"
           :title="`${capitalise(link.role)}: ${link.label}${link.deleted ? ' (deleted)' : ''}`"
         />
         <template v-if="!detailed">
@@ -140,7 +140,7 @@ const emit = defineEmits<{ toggle: []; add: []; edit: [] }>()
       text
       size="small"
       :aria-label="`Add a ${noun} under ${row.tag.name}`"
-      :pt="{ label: { class: 'hidden sm:inline' } }"
+      :pt="{ label: { class: 'hidden md:inline' } }"
       @click="emit('add')"
     />
     <Button
@@ -151,7 +151,7 @@ const emit = defineEmits<{ toggle: []; add: []; edit: [] }>()
       text
       size="small"
       :aria-label="`Edit ${row.tag.name}`"
-      :pt="{ label: { class: 'hidden sm:inline' } }"
+      :pt="{ label: { class: 'hidden md:inline' } }"
       @click="emit('edit')"
     />
   </div>

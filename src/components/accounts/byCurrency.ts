@@ -30,11 +30,13 @@ export interface CurrencyBlock {
  * The accounts of `sections` (the store's, active accounts only) regrouped
  * by currency: the base currency's block first, then the others by code.
  * Inside a block, cash accounts come before bank ones, and each keeps the
- * order of the usual page. Empty kinds are left out.
+ * order of the usual page. Empty kinds are left out. The kinds' totals add up
+ * `balanceOf` each account: the balance the page shows (the store's `shownBalance`).
  */
 export function byCurrency(
   sections: readonly AccountSection[],
   baseCurrency: string,
+  balanceOf: (account: Account) => MoneyAmount,
 ): CurrencyBlock[] {
   const byCode = new Map<string, PlacedAccount[]>()
   for (const { grouping, accounts } of sections) {
@@ -54,7 +56,7 @@ export function byCurrency(
       const ofKind = rows.filter((r) => r.account.is_cash === (kind === 'cash'))
       if (ofKind.length === 0) return []
       const total = sumMoney(
-        ofKind.map((r) => r.account.balance),
+        ofKind.map((r) => balanceOf(r.account)),
         currency,
       )
       return [{ kind, rows: ofKind, total }]

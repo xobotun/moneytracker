@@ -1,8 +1,15 @@
 import { ref, computed } from 'vue'
 import { usePreset } from '@primeuix/themes'
 import { useLayoutStore } from '@/stores/layout'
+import { useMoneySettingsStore } from '@/stores/moneySettings'
+import { BOUND_STYLES, boundLead, boundedParts, type BoundStyle } from '@/format/bound'
+import { formatApprox } from '@/format/currency'
+import { formatDay, formatTimeOfDay, type DateFormat, type TimeFormat } from '@/format/date'
+import { todayLocal } from '@/money/dates'
 import {
   themePresets,
+  type BalanceRows,
+  type GroupNeighbours,
   type NavPosition,
   type CollapseMode,
   type ThemePreset,
@@ -32,6 +39,9 @@ export function useSettingsOptions() {
   // sits with the money settings.
   const saveError = ref<string | null>(null)
   const hideAmountsError = ref<string | null>(null)
+  const boundStyleError = ref<string | null>(null)
+  const balanceRowsError = ref<string | null>(null)
+  const groupNeighboursError = ref<string | null>(null)
 
   async function save(action: () => Promise<void>, error = saveError): Promise<void> {
     try {
@@ -78,6 +88,57 @@ export function useSettingsOptions() {
     await save(() => layoutStore.setHideAmounts(value), hideAmountsError)
   }
 
+  // --- Partly-known totals ---
+  // Each label is the example of €10 spent whose total is only a lower bound, as the style writes it.
+  const moneySettings = useMoneySettingsStore()
+  const BOUND_MEANINGS: Record<BoundStyle, string> = {
+    'at-least': 'at least this much, before the minus',
+    value: 'mathematically exact, before the minus',
+    'after-sign': 'after the minus',
+  }
+  const boundStyleOptions = computed<SelectOption<BoundStyle>[]>(() =>
+    BOUND_STYLES.map((style) => {
+      // A spent total relates magnitudes ('≥'); the signed amount flips it, as in the day header.
+      const parts = boundedParts(-10, '≤', false, style)
+      const example = `${boundLead(parts, true)}${formatApprox({ value: 10, currency: moneySettings.baseCurrency })}`
+      return { name: `${example} \u2014 ${BOUND_MEANINGS[style]}`, value: style }
+    }),
+  )
+  const selectedBoundStyle = computed<SelectOption<BoundStyle>>({
+    get: () => findOrFirst(boundStyleOptions.value, (o) => o.value === layoutStore.boundStyle),
+    set: (option) => void save(() => layoutStore.setBoundStyle(option.value), boundStyleError),
+  })
+
+  // --- Balances: the rows after today, or not ---
+  // Each option says what it does; both apply to every balance shown as the account's balance
+  // (the Accounts page, "balance now"), never to the cache, day ends or running balances.
+  const balanceRowsOptions: SelectOption<BalanceRows>[] = [
+    { name: 'Up to today \u2014 rows dated after today are not counted yet', value: 'up-to-today' },
+    {
+      name: 'Including later rows \u2014 rows dated after today count too',
+      value: 'including-later',
+    },
+  ]
+  const selectedBalanceRows = computed<SelectOption<BalanceRows>>({
+    get: () => findOrFirst(balanceRowsOptions, (o) => o.value === layoutStore.balanceRows),
+    set: (option) => void save(() => layoutStore.setBalanceRows(option.value), balanceRowsError),
+  })
+
+  // --- Transactions: grouping neighbouring rows ---
+  const groupNeighboursOptions: SelectOption<GroupNeighbours>[] = [
+    { name: 'Always', value: 'always' },
+    { name: 'Compact rows only', value: 'compact' },
+    { name: 'Full rows only', value: 'full' },
+    { name: 'Never', value: 'never' },
+  ]
+  const groupNeighboursHint =
+    'When rows next to each other on the same day have the same category and tags, the later ones show only their description, joined to the first by a thin line \u2014 like items on one receipt.'
+  const selectedGroupNeighbours = computed<SelectOption<GroupNeighbours>>({
+    get: () => findOrFirst(groupNeighboursOptions, (o) => o.value === layoutStore.groupNeighbours),
+    set: (option) =>
+      void save(() => layoutStore.setGroupNeighbours(option.value), groupNeighboursError),
+  })
+
   // --- Nav position ---
   const navPositionOptions: SelectOption<NavPosition>[] = [
     { name: 'Auto (responsive)', value: 'auto' },
@@ -102,6 +163,39 @@ export function useSettingsOptions() {
     set: (option) => void save(() => layoutStore.setCollapseMode(option.value)),
   })
 
+  // --- Time and date formats ---
+  // Each label carries its example: dates as today's, times at a fixed 17:45 (so 24- and 12-hour
+  // differ at any hour). Computed, so the 'System' examples follow nothing but the locale.
+  const timeFormatOptions = computed<SelectOption<TimeFormat>[]>(() => {
+    const example = (time: TimeFormat) =>
+      formatTimeOfDay('2026-01-01T17:45:00', undefined, { ...display(), time })
+    return [
+      { name: `System \u2014 ${example('system')}`, value: 'system' },
+      { name: `24-hour \u2014 ${example('24h')}`, value: '24h' },
+      { name: `12-hour \u2014 ${example('12h')}`, value: '12h' },
+    ]
+  })
+  const dateFormatOptions = computed<SelectOption<DateFormat>[]>(() => {
+    const example = (date: DateFormat) => formatDay(todayLocal(), undefined, { ...display(), date })
+    return [
+      { name: `System \u2014 ${example('system')}`, value: 'system' },
+      { name: `ISO 8601 \u2014 ${example('iso')}`, value: 'iso' },
+      { name: `Day first \u2014 ${example('day-first')}`, value: 'day-first' },
+      { name: `Month first \u2014 ${example('month-first')}`, value: 'month-first' },
+    ]
+  })
+  function display() {
+    return { time: layoutStore.timeFormat, date: layoutStore.dateFormat }
+  }
+  const selectedTimeFormat = computed<SelectOption<TimeFormat>>({
+    get: () => findOrFirst(timeFormatOptions.value, (o) => o.value === layoutStore.timeFormat),
+    set: (option) => void save(() => layoutStore.setTimeFormat(option.value)),
+  })
+  const selectedDateFormat = computed<SelectOption<DateFormat>>({
+    get: () => findOrFirst(dateFormatOptions.value, (o) => o.value === layoutStore.dateFormat),
+    set: (option) => void save(() => layoutStore.setDateFormat(option.value)),
+  })
+
   const showCollapseMode = computed(() => {
     const pos = layoutStore.navPosition
     return pos === 'left' || pos === 'right' || pos === 'auto'
@@ -115,10 +209,24 @@ export function useSettingsOptions() {
     onDarkModeChange,
     hideAmountsError,
     onHideAmountsChange,
+    boundStyleError,
+    boundStyleOptions,
+    selectedBoundStyle,
+    balanceRowsError,
+    balanceRowsOptions,
+    selectedBalanceRows,
+    groupNeighboursError,
+    groupNeighboursOptions,
+    groupNeighboursHint,
+    selectedGroupNeighbours,
     navPositionOptions,
     selectedNavPosition,
     collapseModeOptions,
     selectedCollapseMode,
     showCollapseMode,
+    timeFormatOptions,
+    selectedTimeFormat,
+    dateFormatOptions,
+    selectedDateFormat,
   }
 }

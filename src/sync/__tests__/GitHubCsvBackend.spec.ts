@@ -1,8 +1,6 @@
 import { describe, it, expect, afterEach } from 'vitest'
 import { Database } from '../../db/Database'
-import { runMigrations } from '../../db/migrations'
-import { migration as settingsMigration } from '../../db/migrations/001_settings'
-import { migration as domainMigration } from '../../db/migrations/002_domain_schema'
+import { ALL_MIGRATIONS, runMigrations } from '../../db/migrations'
 import { GitHubCsvBackend } from '../GitHubCsvBackend'
 import { exportTableToCsvFiles } from '../csvCodec'
 import { seedTags } from './helpers'
@@ -15,16 +13,18 @@ import type { SyncMetadata } from '../types'
 async function migratedDb(): Promise<Database> {
   const db = new Database()
   await db.init()
-  await runMigrations(db, [settingsMigration, domainMigration])
+  await runMigrations(db, ALL_MIGRATIONS)
   return db
 }
 
 const CUTOFF = '2026-05-01T00:00:00.000Z'
+// The schema the databases here are migrated to: a download rebuilds the snapshot at this version.
+const CURRENT_SCHEMA = Math.max(...ALL_MIGRATIONS.map((m) => m.version))
 const META = (over: Partial<SyncMetadata> = {}): SyncMetadata => ({
   device: 'dev-A',
   uploadedAtUtc: '2026-05-28T10:00:00.000Z',
   hash: 'sha256:placeholder',
-  migrationVersion: 2,
+  migrationVersion: CURRENT_SCHEMA,
   ...over,
 })
 
@@ -102,7 +102,7 @@ describe('GitHubCsvBackend', () => {
     await backend.tryUpload(local, META({ hash }), null)
 
     const m = await backend.getMetadata()
-    expect(m).toMatchObject({ device: 'dev-A', hash, migrationVersion: 2 })
+    expect(m).toMatchObject({ device: 'dev-A', hash, migrationVersion: CURRENT_SCHEMA })
   })
 
   it('downloadDatabase rebuilds a Database byte-identical to what was uploaded', async () => {

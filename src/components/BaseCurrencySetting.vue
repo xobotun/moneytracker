@@ -46,7 +46,7 @@ function onListHidden() {
 
 <template>
   <div class="flex flex-col gap-1">
-    <div class="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+    <div class="flex flex-col gap-1 md:flex-row md:items-center md:justify-between">
       <label for="base-currency">Base currency</label>
       <CurrencyInput
         v-model="draft"
@@ -60,10 +60,10 @@ function onListHidden() {
         @before-hide="onListHidden"
       />
     </div>
-    <small v-if="error" id="base-currency-error" class="text-red-600 sm:text-right">
+    <small v-if="error" id="base-currency-error" class="text-red-600 md:text-right">
       {{ error }}
     </small>
-    <small v-else id="base-currency-hint" class="text-gray-500 sm:text-right dark:text-gray-400">
+    <small v-else id="base-currency-hint" class="text-gray-500 md:text-right dark:text-gray-400">
       Money in different currencies is totalled in this one.
     </small>
   </div>

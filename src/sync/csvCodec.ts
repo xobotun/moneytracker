@@ -166,6 +166,12 @@ export async function exportAllTables(
  * import failure (FK violation, malformed CSV, missing entry) rolls back
  * cleanly rather than leaving a partially-populated DB. Foreign keys are
  * checked at COMMIT: a tag's parent can sort after it, into a later file.
+ *
+ * The target must be a freshly migrated database: its only rows are the ones a
+ * migration seeds (currency_formats), which no row references. Each table is
+ * cleared before its rows are imported, as the bundle has its own copy of
+ * every seeded row. A database with rows that others reference cannot be
+ * cleared (ON DELETE RESTRICT acts at once, deferred checks or not) and fails.
  */
 export async function importAllTables(db: Database, bundle: Map<string, string[]>): Promise<void> {
   await loadPapa() // before the lock — see exportAllTables
@@ -176,6 +182,7 @@ export async function importAllTables(db: Database, bundle: Map<string, string[]
       if (csvs === undefined) {
         throw new Error(`csvCodec.importAllTables: missing CSV for "${t.name}"`)
       }
+      await tx.run(`DELETE FROM ${t.name}`)
       for (const csv of csvs) await importCsvIntoTable(tx, t, csv)
     }
   })

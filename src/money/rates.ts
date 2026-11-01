@@ -10,13 +10,17 @@ import type { AppliedRate } from '@/db/types'
 // Converted amounts are approximations for display — never stored, never
 // added to the money in an account.
 
-type Lookup = (from: string, to: string) => number | null
+interface Held {
+  rate: number
+  date: string
+  provider: string
+}
+
+/** The held row for a pair of different currencies, either direction, and whether it is inverted. */
+type Lookup = (from: string, to: string) => { held: Held; inverted: boolean } | null
 
 export class RateTable {
-  private constructor(
-    /** Units of `to` per one `from`, or null; never asked for one currency. */
-    private readonly rateOf: Lookup,
-  ) {}
+  private constructor(private readonly find: Lookup) {}
 
   static readonly empty = new RateTable(() => null)
 
@@ -25,24 +29,39 @@ export class RateTable {
    * pair, the newest row that has a rate.
    */
   static fromApplied(rows: readonly AppliedRate[]): RateTable {
-    const rates = new Map<string, { rate: number; date: string }>()
+    const rates = new Map<string, Held>()
     for (const r of rows) {
       if (r.rate === null) continue
       const key = `${r.currency_a}>${r.currency_b}`
       const held = rates.get(key)
-      if (!held || r.date > held.date) rates.set(key, { rate: r.rate, date: r.date })
+      if (!held || r.date > held.date)
+        rates.set(key, { rate: r.rate, date: r.date, provider: r.provider ?? 'unknown' })
     }
     return new RateTable((from, to) => {
-      const rate = from < to ? rates.get(`${from}>${to}`) : rates.get(`${to}>${from}`)
-      if (rate === undefined) return null
-      return from < to ? rate.rate : 1 / rate.rate
+      const inverted = from > to
+      const held = rates.get(inverted ? `${to}>${from}` : `${from}>${to}`)
+      return held === undefined ? null : { held, inverted }
     })
   }
 
   /** `value` of `from` in `to`, or null when there is no rate for the pair. */
   convert(value: number, from: string, to: string): number | null {
     if (from === to) return value
-    const rate = this.rateOf(from, to)
-    return rate === null ? null : value * rate
+    const found = this.find(from, to)
+    if (found === null) return null
+    return value * (found.inverted ? 1 / found.held.rate : found.held.rate)
+  }
+
+  /**
+   * The applied row a conversion between the two currencies uses (the same
+   * lookup as `convert`, either direction): its date and provider. A table
+   * holds direct rows only — a cross of two rows is already one row, with
+   * 'p1+p2' as its provider — so there is nothing to combine here. Null when
+   * `convert` has no rate; for one currency, null as well (no rate is used).
+   */
+  source(from: string, to: string): { date: string; provider: string } | null {
+    if (from === to) return null
+    const found = this.find(from, to)
+    return found === null ? null : { date: found.held.date, provider: found.held.provider }
   }
 }

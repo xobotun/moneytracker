@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Card from 'primevue/card'
+import PageTitle from '@/components/PageTitle.vue'
 import Tabs from 'primevue/tabs'
 import TabList from 'primevue/tablist'
 import Tab from 'primevue/tab'
@@ -51,6 +52,7 @@ import { useLayoutStore, type TagRowStyle } from '@/stores/layout'
 import { formatDay } from '@/format/date'
 import { formatMetres } from '@/format/distance'
 import { DEFAULT_LOCATION_RADIUS_METRES } from '@/db/repositories/TagDetailsRepository'
+import { usePinnedHeader } from './usePinnedHeader'
 
 const KINDS: readonly TagKind[] = ['category', 'merchant', 'location', 'journey', 'tag']
 const TAB_LABELS: Record<TagKind, string> = {
@@ -75,6 +77,10 @@ const route = useRoute()
 const router = useRouter()
 const loadError = ref<string | null>(null)
 const actionError = ref<string | null>(null)
+// The tabs and the filter row, pinned: their height, as the scroll margin of
+// everything below them (`--pinned-height`, main.css), keeps a focused row in view.
+const pinned = useTemplateRef<HTMLElement>('pinned')
+usePinnedHeader(() => pinned.value)
 
 onMounted(async () => {
   try {
@@ -295,6 +301,8 @@ const tree = computed(() =>
 )
 const typed = computed(() => query.value.trim() !== '')
 const filtering = computed(() => typed.value || linkChoice.value !== 'any')
+/** The filter row shows once there are tags of the open kind to filter. */
+const filterRowShown = computed(() => !loadError.value && store.loaded && tree.value.length > 0)
 const shows = (t: Tag) =>
   (showArchived.value || t.archived_at_utc === null) &&
   tagMatches(t, query.value, merged.value.get(t.id) ?? []) &&
@@ -449,25 +457,81 @@ function onMerged() {
   <Card>
     <template #title>
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <span>Tags</span>
-        <Button
-          v-if="tree.length > 0"
-          :label="`Add ${noun}`"
-          icon="pi pi-plus"
-          size="small"
-          @click="openAdd(null)"
-        />
+        <PageTitle>Tags</PageTitle>
+        <!-- ml-auto on a wrapper: PrimeVue's Button sets its own margins. With the title in
+             the top bar the row has one child, and justify-between would put it on the left. -->
+        <span v-if="tree.length > 0" class="ml-auto">
+          <Button :label="`Add ${noun}`" icon="pi pi-plus" size="small" @click="openAdd(null)" />
+        </span>
       </div>
     </template>
 
     <template #content>
       <Tabs :value="kind" scrollable @update:value="openTab">
-        <TabList>
-          <Tab v-for="k in KINDS" :key="k" :value="k">{{ TAB_LABELS[k] }}</Tab>
-        </TabList>
+        <!-- The tabs and the filter row stay pinned to the top of the scroller while
+             the list (or the map) scrolls under them. -->
+        <div
+          ref="pinned"
+          data-pinned
+          class="sticky top-0 z-10 flex flex-col gap-4 bg-(--p-card-background) pb-3"
+        >
+          <TabList>
+            <Tab v-for="k in KINDS" :key="k" :value="k">{{ TAB_LABELS[k] }}</Tab>
+          </TabList>
+
+          <!-- The dropdown takes a line of its own on a narrow screen. -->
+          <div v-if="filterRowShown" class="flex flex-wrap gap-2">
+            <IconField class="min-w-0 flex-1">
+              <InputIcon class="pi pi-search" />
+              <InputText
+                v-model="query"
+                type="search"
+                :placeholder="`Find a ${noun}`"
+                :aria-label="`Find a ${noun} by any of its names`"
+                fluid
+              />
+            </IconField>
+            <Select
+              v-if="linkSpec"
+              v-model="linkChoice"
+              input-id="tags-link-filter"
+              :options="linkChoices"
+              option-label="label"
+              option-value="id"
+              :aria-label="`Show only the ${nouns} of one ${linkSpec.noun}`"
+              filter
+              class="order-last w-full md:order-none md:w-56"
+            >
+              <template #value="{ value }">
+                <TagOptionLabel :option="linkChoices.find((o) => o.id === value)" />
+              </template>
+              <template #option="{ option }">
+                <TagOptionLabel :option="option" />
+              </template>
+            </Select>
+            <SelectButton
+              :model-value="display"
+              :options="displays"
+              option-value="value"
+              option-label="label"
+              :allow-empty="false"
+              :aria-label="
+                kind === 'location'
+                  ? 'Show: slim rows, detailed rows or a map (kept on this device)'
+                  : 'Rows: slim or detailed (kept on this device)'
+              "
+              @update:model-value="setDisplay"
+            >
+              <template #option="{ option }">
+                <span :class="option.icon" aria-hidden="true" />
+                <span class="sr-only md:not-sr-only">{{ option.label }}</span>
+              </template>
+            </SelectButton>
+          </div>
+        </div>
         <!-- One panel, the open tab's: PrimeVue gives it the ids that tab points at, and
         the content follows `kind` instead of being built (and the map mounted) per tab. -->
-        <TabPanel :value="kind" class="mt-4 flex flex-col gap-3">
+        <TabPanel :value="kind" class="mt-1 flex flex-col gap-3">
           <Message v-if="loadError" severity="error" :closable="false">{{ loadError }}</Message>
 
           <p v-else-if="!store.loaded" class="text-gray-500 dark:text-gray-400">Loading tags…</p>
@@ -520,60 +584,10 @@ function onMerged() {
                 icon="pi pi-flag"
                 severity="secondary"
                 size="small"
-                :pt="{ label: { class: 'hidden sm:inline' } }"
+                :pt="{ label: { class: 'hidden md:inline' } }"
                 :aria-label="`End ${current.name} today`"
                 @click="endJourney(current)"
               />
-            </div>
-
-            <!-- The dropdown takes a line of its own on a narrow screen. -->
-            <div class="flex flex-wrap gap-2">
-              <IconField class="min-w-0 flex-1">
-                <InputIcon class="pi pi-search" />
-                <InputText
-                  v-model="query"
-                  type="search"
-                  :placeholder="`Find a ${noun}`"
-                  :aria-label="`Find a ${noun} by any of its names`"
-                  fluid
-                />
-              </IconField>
-              <Select
-                v-if="linkSpec"
-                v-model="linkChoice"
-                input-id="tags-link-filter"
-                :options="linkChoices"
-                option-label="label"
-                option-value="id"
-                :aria-label="`Show only the ${nouns} of one ${linkSpec.noun}`"
-                filter
-                class="order-last w-full sm:order-none sm:w-56"
-              >
-                <template #value="{ value }">
-                  <TagOptionLabel :option="linkChoices.find((o) => o.id === value)" />
-                </template>
-                <template #option="{ option }">
-                  <TagOptionLabel :option="option" />
-                </template>
-              </Select>
-              <SelectButton
-                :model-value="display"
-                :options="displays"
-                option-value="value"
-                option-label="label"
-                :allow-empty="false"
-                :aria-label="
-                  kind === 'location'
-                    ? 'Show: slim rows, detailed rows or a map (kept on this device)'
-                    : 'Rows: slim or detailed (kept on this device)'
-                "
-                @update:model-value="setDisplay"
-              >
-                <template #option="{ option }">
-                  <span :class="option.icon" aria-hidden="true" />
-                  <span class="sr-only sm:not-sr-only">{{ option.label }}</span>
-                </template>
-              </SelectButton>
             </div>
 
             <label v-if="archivedCount > 0" class="flex items-center gap-2 self-start text-sm">
@@ -652,7 +666,7 @@ function onMerged() {
                   text
                   size="small"
                   :aria-label="`Restore ${tag.name}`"
-                  :pt="{ label: { class: 'hidden sm:inline' } }"
+                  :pt="{ label: { class: 'hidden md:inline' } }"
                   @click="restore(tag)"
                 />
               </li>

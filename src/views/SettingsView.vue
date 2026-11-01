@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, reactive } from 'vue'
+import { computed, defineAsyncComponent, reactive } from 'vue'
 import Card from 'primevue/card'
+import PageTitle from '@/components/PageTitle.vue'
 import Select from 'primevue/select'
 import ToggleSwitch from 'primevue/toggleswitch'
 import Divider from 'primevue/divider'
@@ -10,12 +11,19 @@ import RadioButton from 'primevue/radiobutton'
 import Button from 'primevue/button'
 import Message from 'primevue/message'
 import BaseCurrencySetting from '@/components/BaseCurrencySetting.vue'
+import { formatMoment } from '@/format/date'
 import { useSettingsOptions } from './useSettingsOptions'
 import { useSyncSettings } from './useSyncSettings'
+import { useCurrencyFormatsStore } from '@/stores/currencyFormats'
 import { applyProviderConfig, getDatabase, getSyncBackend } from '@/db/init'
 import { GitHubTransport } from '@/sync/GitHubTransport'
 import { SupabaseStorageTransport } from '@/sync/SupabaseStorageTransport'
 import { S3Transport } from '@/sync/S3Transport'
+
+// Dev builds only: a production bundle carries neither the component nor the generator.
+const DemoDataSetting = import.meta.env.DEV
+  ? defineAsyncComponent(() => import('@/components/DemoDataSetting.vue'))
+  : null
 
 const {
   layoutStore,
@@ -25,20 +33,38 @@ const {
   onDarkModeChange,
   hideAmountsError,
   onHideAmountsChange,
+  boundStyleError,
+  boundStyleOptions,
+  selectedBoundStyle,
+  balanceRowsError,
+  balanceRowsOptions,
+  selectedBalanceRows,
+  groupNeighboursError,
+  groupNeighboursOptions,
+  groupNeighboursHint,
+  selectedGroupNeighbours,
   navPositionOptions,
   selectedNavPosition,
   collapseModeOptions,
   selectedCollapseMode,
   showCollapseMode,
+  timeFormatOptions,
+  selectedTimeFormat,
+  dateFormatOptions,
+  selectedDateFormat,
 } = useSettingsOptions()
 
 // `getSyncBackend` is passed as a getter (not called) so the composable reads
 // the live registry each time: saving the provider config rebuilds the
 // backend, and "Sync now" / availability follow it without a reload.
+// After a sync, the currency formats are read again: the merge may have
+// changed them.
+const currencyFormats = useCurrencyFormatsStore()
 const sync = useSyncSettings({
   db: getDatabase(),
   backend: getSyncBackend,
   onProviderConfigSaved: applyProviderConfig,
+  afterSync: () => currencyFormats.load(),
 })
 const backendAvailable = sync.backendAvailable
 
@@ -57,8 +83,8 @@ function shortHash(hash: string | null | undefined): string {
 
 function formatInstant(iso: string | null | undefined): string {
   if (!iso) return '—'
-  // Display in the user's locale; the raw ISO string lives in the tooltip.
-  return new Date(iso).toLocaleString()
+  // Display by the time and date preferences; the raw ISO string lives in the tooltip.
+  return formatMoment(new Date(iso))
 }
 
 const localHashMatchesLastSync = computed(() => {
@@ -158,13 +184,13 @@ async function onValidateS3(): Promise<void> {
 
 <template>
   <Card>
-    <template #title>Settings</template>
+    <template #title><PageTitle>Settings</PageTitle></template>
     <template #content>
       <Divider align="left" type="solid">
         <b>Visual</b>
       </Divider>
       <div class="flex flex-col gap-4">
-        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
+        <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-1">
           <label for="theme-preset">Theme preset</label>
           <Select
             id="theme-preset"
@@ -173,7 +199,7 @@ async function onValidateS3(): Promise<void> {
             optionLabel="name"
           />
         </div>
-        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
+        <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-1">
           <label for="dark-mode">Dark mode</label>
           <ToggleSwitch
             id="dark-mode"
@@ -181,7 +207,7 @@ async function onValidateS3(): Promise<void> {
             @update:model-value="onDarkModeChange"
           />
         </div>
-        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
+        <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-1">
           <label for="nav-position">Nav position</label>
           <Select
             id="nav-position"
@@ -192,7 +218,7 @@ async function onValidateS3(): Promise<void> {
         </div>
         <div
           v-if="showCollapseMode"
-          class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1"
+          class="flex flex-col md:flex-row md:items-center md:justify-between gap-1"
         >
           <label for="collapse-mode">Sidebar mode</label>
           <Select
@@ -201,6 +227,42 @@ async function onValidateS3(): Promise<void> {
             :options="collapseModeOptions"
             optionLabel="name"
           />
+        </div>
+        <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-1">
+          <label for="time-format">Time format</label>
+          <Select
+            id="time-format"
+            v-model="selectedTimeFormat"
+            :options="timeFormatOptions"
+            optionLabel="name"
+          />
+        </div>
+        <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-1">
+          <label for="date-format">Date format</label>
+          <Select
+            id="date-format"
+            v-model="selectedDateFormat"
+            :options="dateFormatOptions"
+            optionLabel="name"
+          />
+        </div>
+        <div class="flex flex-col gap-1">
+          <div class="flex flex-col gap-1 md:flex-row md:items-center md:justify-between">
+            <label for="group-neighbours">Group neighbouring transactions</label>
+            <Select
+              id="group-neighbours"
+              v-model="selectedGroupNeighbours"
+              :options="groupNeighboursOptions"
+              optionLabel="name"
+              aria-describedby="group-neighbours-hint"
+            />
+          </div>
+          <small id="group-neighbours-hint" class="text-gray-500 md:text-right dark:text-gray-400">
+            {{ groupNeighboursHint }}
+          </small>
+          <Message v-if="groupNeighboursError" severity="error" :closable="false" class="text-sm">
+            {{ groupNeighboursError }}
+          </Message>
         </div>
         <Message v-if="saveError" severity="error" :closable="false" class="text-sm">
           {{ saveError }}
@@ -213,7 +275,7 @@ async function onValidateS3(): Promise<void> {
       <div class="flex flex-col gap-4">
         <BaseCurrencySetting />
         <div class="flex flex-col gap-1">
-          <div class="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+          <div class="flex flex-col gap-1 md:flex-row md:items-center md:justify-between">
             <label for="hide-amounts">Hide amounts</label>
             <ToggleSwitch
               input-id="hide-amounts"
@@ -222,11 +284,48 @@ async function onValidateS3(): Promise<void> {
               @update:model-value="onHideAmountsChange"
             />
           </div>
-          <small id="hide-amounts-hint" class="text-gray-500 sm:text-right dark:text-gray-400">
+          <small id="hide-amounts-hint" class="text-gray-500 md:text-right dark:text-gray-400">
             For using the app where others can see the screen; tap an amount to show it.
           </small>
           <Message v-if="hideAmountsError" severity="error" :closable="false" class="text-sm">
             {{ hideAmountsError }}
+          </Message>
+        </div>
+        <div class="flex flex-col gap-1">
+          <div class="flex flex-col gap-1 md:flex-row md:items-center md:justify-between">
+            <label for="bound-style">Partly-known totals</label>
+            <Select
+              id="bound-style"
+              v-model="selectedBoundStyle"
+              :options="boundStyleOptions"
+              optionLabel="name"
+              aria-describedby="bound-style-hint"
+            />
+          </div>
+          <small id="bound-style-hint" class="text-gray-500 md:text-right dark:text-gray-400">
+            Where ≥ or ≤ goes when some amounts of a total have no exchange rate; ≈ follows it.
+          </small>
+          <Message v-if="boundStyleError" severity="error" :closable="false" class="text-sm">
+            {{ boundStyleError }}
+          </Message>
+        </div>
+        <div class="flex flex-col gap-1">
+          <div class="flex flex-col gap-1 md:flex-row md:items-center md:justify-between">
+            <label for="balance-rows">Balances</label>
+            <Select
+              id="balance-rows"
+              v-model="selectedBalanceRows"
+              :options="balanceRowsOptions"
+              optionLabel="name"
+              aria-describedby="balance-rows-hint"
+            />
+          </div>
+          <small id="balance-rows-hint" class="text-gray-500 md:text-right dark:text-gray-400">
+            For the Accounts page and "balance now". Rows after today are the planned ones; counting
+            them gives a peek at where a balance is heading.
+          </small>
+          <Message v-if="balanceRowsError" severity="error" :closable="false" class="text-sm">
+            {{ balanceRowsError }}
           </Message>
         </div>
       </div>
@@ -235,12 +334,12 @@ async function onValidateS3(): Promise<void> {
         <b>This device</b>
       </Divider>
       <div class="flex flex-col gap-4">
-        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
+        <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-1">
           <label for="device-name">Device name</label>
           <InputText
             id="device-name"
             v-model="sync.deviceName.value"
-            class="sm:w-80"
+            class="md:w-80"
             @blur="sync.saveDeviceName()"
           />
         </div>
@@ -424,33 +523,33 @@ async function onValidateS3(): Promise<void> {
         <!-- Supabase block -->
         <div class="flex flex-col gap-2">
           <div class="font-medium">Supabase</div>
-          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
+          <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-1">
             <label for="sb-url">URL</label>
             <InputText
               id="sb-url"
               v-model="sync.providerConfig.value.supabase.url"
-              class="sm:w-80"
+              class="md:w-80"
               placeholder="https://xxx.supabase.co"
               @blur="sync.saveProviderConfig()"
             />
           </div>
-          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
+          <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-1">
             <label for="sb-key">Anon key</label>
             <Password
               inputId="sb-key"
               v-model="sync.providerConfig.value.supabase.anonKey"
               :feedback="false"
               toggleMask
-              inputClass="sm:w-80"
+              inputClass="md:w-80"
               @blur="sync.saveProviderConfig()"
             />
           </div>
-          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
+          <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-1">
             <label for="sb-bucket">Storage bucket</label>
             <InputText
               id="sb-bucket"
               v-model="sync.providerConfig.value.supabase.bucket"
-              class="sm:w-80"
+              class="md:w-80"
               @blur="sync.saveProviderConfig()"
             />
           </div>
@@ -473,60 +572,60 @@ async function onValidateS3(): Promise<void> {
         <!-- S3-compatible block -->
         <div class="flex flex-col gap-2">
           <div class="font-medium">S3-compatible (Backblaze B2 / Cloudflare R2)</div>
-          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
+          <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-1">
             <label for="s3-endpoint">Endpoint</label>
             <InputText
               id="s3-endpoint"
               v-model="sync.providerConfig.value.s3.endpoint"
-              class="sm:w-80"
+              class="md:w-80"
               placeholder="https://…"
               @blur="sync.saveProviderConfig()"
             />
           </div>
-          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
+          <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-1">
             <label for="s3-region">Region</label>
             <InputText
               id="s3-region"
               v-model="sync.providerConfig.value.s3.region"
-              class="sm:w-80"
+              class="md:w-80"
               @blur="sync.saveProviderConfig()"
             />
           </div>
-          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
+          <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-1">
             <label for="s3-akid">Access key ID</label>
             <InputText
               id="s3-akid"
               v-model="sync.providerConfig.value.s3.accessKeyId"
-              class="sm:w-80"
+              class="md:w-80"
               @blur="sync.saveProviderConfig()"
             />
           </div>
-          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
+          <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-1">
             <label for="s3-sk">Secret key</label>
             <Password
               inputId="s3-sk"
               v-model="sync.providerConfig.value.s3.secretKey"
               :feedback="false"
               toggleMask
-              inputClass="sm:w-80"
+              inputClass="md:w-80"
               @blur="sync.saveProviderConfig()"
             />
           </div>
-          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
+          <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-1">
             <label for="s3-bucket">Bucket</label>
             <InputText
               id="s3-bucket"
               v-model="sync.providerConfig.value.s3.bucket"
-              class="sm:w-80"
+              class="md:w-80"
               @blur="sync.saveProviderConfig()"
             />
           </div>
-          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
+          <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-1">
             <label for="s3-key">Object key</label>
             <InputText
               id="s3-key"
               v-model="sync.providerConfig.value.s3.objectKey"
-              class="sm:w-80"
+              class="md:w-80"
               @blur="sync.saveProviderConfig()"
             />
           </div>
@@ -549,33 +648,33 @@ async function onValidateS3(): Promise<void> {
         <!-- GitHub block -->
         <div class="flex flex-col gap-2">
           <div class="font-medium">GitHub</div>
-          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
+          <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-1">
             <label for="gh-repo">Repository</label>
             <InputText
               id="gh-repo"
               v-model="sync.providerConfig.value.github.repo"
-              class="sm:w-80"
+              class="md:w-80"
               placeholder="owner/repo"
               @blur="sync.saveProviderConfig()"
             />
           </div>
-          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
+          <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-1">
             <label for="gh-branch">Branch</label>
             <InputText
               id="gh-branch"
               v-model="sync.providerConfig.value.github.branch"
-              class="sm:w-80"
+              class="md:w-80"
               @blur="sync.saveProviderConfig()"
             />
           </div>
-          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
+          <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-1">
             <label for="gh-token">Token (PAT)</label>
             <Password
               inputId="gh-token"
               v-model="sync.providerConfig.value.github.token"
               :feedback="false"
               toggleMask
-              inputClass="sm:w-80"
+              inputClass="md:w-80"
               @blur="sync.saveProviderConfig()"
             />
           </div>
@@ -595,6 +694,13 @@ async function onValidateS3(): Promise<void> {
           </div>
         </div>
       </div>
+
+      <template v-if="DemoDataSetting">
+        <Divider align="left" type="solid">
+          <b>Developer</b>
+        </Divider>
+        <DemoDataSetting />
+      </template>
     </template>
   </Card>
 </template>

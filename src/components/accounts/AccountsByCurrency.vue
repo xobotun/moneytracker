@@ -29,7 +29,8 @@ const money = useMoneySettingsStore()
 const rates = useRatesStore()
 
 const baseCurrency = computed(() => money.baseCurrency)
-const blocks = computed(() => byCurrency(store.sections, baseCurrency.value))
+// Every balance and total as the store shows it (`shownBalance`, by the device's setting).
+const blocks = computed(() => byCurrency(store.sections, baseCurrency.value, store.shownBalance))
 
 const KINDS: Record<MoneyKind, { label: string; icon: string }> = {
   cash: { label: 'Cash', icon: 'pi pi-money-bill' },
@@ -55,7 +56,7 @@ const KINDS: Record<MoneyKind, { label: string; icon: string }> = {
           {{ currencyName(block.currency) }}
         </span>
         <BalanceDisplay
-          :view="totalView(block.accounts, baseCurrency, rates.table)!"
+          :view="totalView(block.accounts.map(store.shownBalance), baseCurrency, rates.table)!"
           :base-currency="baseCurrency"
           class="pr-2"
           data-currency-total
@@ -105,7 +106,7 @@ const KINDS: Record<MoneyKind, { label: string; icon: string }> = {
                   </span>
                 </span>
                 <BalanceDisplay
-                  :view="balanceView(account, baseCurrency, rates.table)"
+                  :view="balanceView(store.shownBalance(account), baseCurrency, rates.table)"
                   :base-currency="baseCurrency"
                 />
                 <Button
@@ -114,7 +115,7 @@ const KINDS: Record<MoneyKind, { label: string; icon: string }> = {
                   severity="secondary"
                   text
                   :aria-label="`Edit ${account.name}`"
-                  :pt="{ label: { class: 'hidden sm:inline' } }"
+                  :pt="{ label: { class: 'hidden md:inline' } }"
                   @click="emit('edit', account)"
                 />
               </div>
