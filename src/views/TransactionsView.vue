@@ -9,13 +9,7 @@ import {
   useTemplateRef,
   watch,
 } from 'vue'
-import {
-  onBeforeRouteLeave,
-  onBeforeRouteUpdate,
-  useRoute,
-  useRouter,
-  type LocationQuery,
-} from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import Button from 'primevue/button'
 import Card from 'primevue/card'
 import Message from 'primevue/message'
@@ -59,11 +53,10 @@ import {
   toListFilter,
   type ListFilterState,
 } from '@/transactions/filter'
-import { DIALOG_PARAMS, dialogQuery, dialogTargetFromQuery } from '@/transactions/dialogUrl'
-import { happenedOn, type TransactionKind } from '@/transactions/rowModel'
+import { happenedOn } from '@/transactions/rowModel'
 import { useToday } from '@/composables/useToday'
 import { useDayRates } from './useDayRates'
-import type { DialogTarget } from './useTransactionDialog'
+import { useDialogOpeners } from './useDialogOpeners'
 import { usePinnedHeader } from './usePinnedHeader'
 import { anchorOffset, firstRowBelow, firstRowEndingBelow, restoreAnchor } from './scrollAnchor'
 import { useTransactionList, type TransactionListParams } from './useTransactionList'
@@ -192,8 +185,20 @@ const params = computed<TransactionListParams>(() => ({
   today: today.value,
   startDay: jumpDay.value,
   accountId: oneAccountId.value,
+  // A new list is the reader's move: the filters in the URL, the day. What they resolve to (tag
+  // sub-trees, description matches) changes with a write too, which refreshes in place.
+  key: JSON.stringify([state.value, today.value, jumpDay.value]),
 }))
 const list = useTransactionList(params)
+/**
+ * The descriptions arriving the first time widen the search: the list starts over with the
+ * matches they bring (none, none to show). Read again after a write, they come with its refresh.
+ */
+watch(descriptions, (now, was) => {
+  if (was === null && now !== null && (params.value.filter.search?.ids.length ?? 0) > 0) {
+    void list.reload()
+  }
+})
 /** The one selected account, once it is known (the statement header). */
 const statementAccount = computed(() =>
   oneAccountId.value === null
@@ -640,10 +645,13 @@ function firstRowInView(): HTMLElement | null {
   return rowInView(firstRowBelow)
 }
 
-/** The row the reader sees first, and how far below the scroller's top it lies. Null with no rows. */
-function topRow(): HeldRow | null {
+/**
+ * The row the reader sees first — passing over `skip`, a row being saved — and how far below the
+ * scroller's top it lies. Null with no rows.
+ */
+function topRow(skip: string | null = null): HeldRow | null {
   const main = pinned.value?.closest('main')
-  const row = firstRowInView()
+  const row = rowInView((list, y) => firstRowBelow(list, y, skip))
   const id = row?.dataset.id
   return main && row && id ? { id, offset: anchorOffset(main, row) } : null
 }
@@ -740,21 +748,45 @@ async function toggleLater(event: MouseEvent) {
   actionError.value = `Could not keep the future transactions ${open ? 'open' : 'folded'} on this device. ${error.message}`
 }
 
-// --- After a save or an undo: the rows read again where they are (design §4) ---
+// --- The transaction dialog, kept in the URL (design §4): opened from Add, N and the rows ---
 
 const transactions = useTransactionsStore()
-/** The re-read after the latest write: the focus going back to a row waits for it. */
+/** The re-read after the latest write (`refreshInPlace`): the focus going back to a row waits for it. */
 let rewritten: Promise<void> = Promise.resolve()
+const dialog = useTemplateRef<InstanceType<typeof TransactionDialog>>('dialog')
+const { dialogTarget, openDialog, openNew, openRow, closeDialog, onDialogKind } = useDialogOpeners({
+  dialog: () => dialog.value,
+  list: () => daysList.value,
+  scroller: () => pinned.value?.closest('main') ?? null,
+  panelOpen: () => filterPanelOpen,
+  rewritten: () => rewritten,
+})
+defineExpose({ openDialog })
+
+// --- After a save or an undo: the rows read again where they are (design §4) ---
+
 /**
  * A write (a save in the dialog, an undo) changes rows on screen, or adds one: the rows on
  * screen are read again in place (`refresh`), the pages loaded and a jump kept, with the row the
- * reader sees first held where it is — a row saved on a day above it would push it down. The
- * list neither moves to today nor anywhere else. While the Filter panel is open the list holds
- * still (see `openIfReady`): the row waits for its closing, as a density switch's does.
+ * reader sees first held where it is — a row saved on a day above it would push it down. That
+ * row is measured right before the rows change, so a scroll made meanwhile counts, and is never
+ * `editing`, the row saved: held, it would take the list to wherever its new day puts it.
+ *
+ * What the filter resolves to may change with the write — new description matches, a new
+ * sub-category of a category filtered on. The search's descriptions are read again first, and
+ * the refresh reads the filter as it is then; the list's key is the reader's choice (`params`),
+ * so neither starts it over at today. While the Filter panel is open the list holds still (see
+ * `openIfReady`): the row waits for its closing, as a density switch's does.
  */
-async function refreshInPlace() {
-  const held = heldForPanel ?? topRow()
-  await list.refresh()
+async function refreshInPlace(editing: UUID | null) {
+  if (descriptions.value !== null) {
+    descriptionsRead = null
+    await readDescriptions().catch(reportLoadError)
+  }
+  let held = null as HeldRow | null
+  await list.refresh(() => {
+    held = heldForPanel ?? topRow(editing)
+  })
   if (!held) return
   if (filterPanelOpen) heldForPanel = held
   else await holdRow(held)
@@ -762,155 +794,10 @@ async function refreshInPlace() {
 watch(
   () => transactions.revision,
   () => {
-    rewritten = refreshInPlace()
+    const target = dialogTarget.value
+    rewritten = refreshInPlace(target?.mode === 'edit' ? target.id : null)
   },
 )
-
-// --- The transaction dialog, kept in the URL (design §4) ---
-//
-// `?new=<kind>` / `?edit=<id>` open it; the list's other parameters stay. An opener pushes an
-// entry, so the phone's Back closes the dialog; the dialog's own closing takes that entry back,
-// or, for a deep link (a reload, the home-screen shortcut: nothing of ours to go back to),
-// replaces the URL without the dialog's parameters, so it never leaves the app.
-
-const dialogTarget = computed(() => dialogTargetFromQuery(route.query))
-const dialog = useTemplateRef<InstanceType<typeof TransactionDialog>>('dialog')
-/** Whether this page pushed the history entry the dialog is open on. */
-let pushedDialogEntry = false
-
-watch(dialogTarget, (now) => {
-  if (now === null) pushedDialogEntry = false
-})
-
-/**
- * What opened the dialog, for the focus to go back to once it closes: a button (Add, the
- * floating button, whatever had the focus when N was pressed), or a row by its id — a save may
- * draw the row anew elsewhere, so its Button is looked up then. Null for a deep link.
- */
-type Opener = HTMLElement | { row: UUID }
-let opener: Opener | null = null
-
-/** The element `opener` stands for now, while it is on the page. */
-function openerElement(from: Opener): HTMLElement | null {
-  const el =
-    from instanceof HTMLElement
-      ? from
-      : (daysList.value?.querySelector<HTMLElement>(
-          `li[data-id="${from.row}"] [data-row-button]`,
-        ) ?? null)
-  return el?.isConnected ? el : null
-}
-
-/**
- * Once the dialog has closed, the focus goes back to its opener — after PrimeVue's own return,
- * which knows only what had the focus (not a row clicked on its content, nor a button Safari did
- * not focus), and after the re-read a save brings. With the opener gone (the row deleted), the
- * page's scroller keeps it. Without scrolling: the list keeps its place.
- */
-watch(
-  dialogTarget,
-  async (now, was) => {
-    const from = opener
-    if (now !== null || was === null || from === null) return
-    await rewritten
-    await nextTick()
-    if (dialogTarget.value !== null) return
-    opener = null
-    const back = openerElement(from) ?? pinned.value?.closest('main')
-    back?.focus({ preventScroll: true })
-  },
-  { flush: 'post' },
-)
-
-/** Opens the dialog for `target` on a new history entry; the focus goes back to `from` on close. */
-async function openDialog(target: DialogTarget, from: Opener | null = null) {
-  opener = from
-  pushedDialogEntry = true
-  const failure = await router.push({
-    query: { ...queryWithout(DIALOG_PARAMS), ...dialogQuery(target) },
-  })
-  if (failure) pushedDialogEntry = false
-}
-defineExpose({ openDialog })
-
-// --- Its openers (design §4, UX17): Add, the floating button, N, a row ---
-
-const NEW_EXPENSE: DialogTarget = { mode: 'new', kind: 'expense' }
-
-/** Add, the floating button, N: a new expense; the focus comes back to `from` (an element). */
-function openNew(from: EventTarget | null) {
-  return openDialog(
-    NEW_EXPENSE,
-    from instanceof HTMLElement && from !== document.body ? from : null,
-  )
-}
-/** A row, clicked or pressed: edit it; the focus comes back to the row. */
-function openRow(id: UUID) {
-  return openDialog({ mode: 'edit', id }, { row: id })
-}
-
-/** A field that takes typed letters: N is its own there. */
-const isTyping = (target: EventTarget | null) =>
-  target instanceof HTMLElement &&
-  (target.isContentEditable || target.closest('input, textarea, select') !== null)
-
-/**
- * N opens a new expense (UX17): with no modifier, nothing editable focused, and nothing open
- * over the list — the dialog, the Filter panel, any other dialog, or an open menu or list that
- * has the focus. The letter N on a Latin layout; on another (Cyrillic), the key where N is.
- */
-function onKeydown(event: KeyboardEvent) {
-  const isN = /^n$/i.test(event.key) || (!/^[a-z]$/i.test(event.key) && event.code === 'KeyN')
-  if (!isN || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
-  if (event.repeat || event.isComposing || event.defaultPrevented || isTyping(event.target)) return
-  if (dialogTarget.value !== null || filterPanelOpen) return
-  if (document.querySelector('[role="dialog"], [aria-modal="true"]') !== null) return
-  if (event.target instanceof Element && event.target.closest('[aria-expanded="true"]')) return
-  event.preventDefault()
-  void openNew(document.activeElement)
-}
-onMounted(() => document.addEventListener('keydown', onKeydown))
-onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
-
-/** The dialog is done (✕, Cancel, Save, Delete, Discard): no entry of its own is left behind. */
-function closeDialog() {
-  if (dialogTarget.value === null) return
-  if (pushedDialogEntry) {
-    pushedDialogEntry = false
-    router.back()
-  } else {
-    router.replace({ query: queryWithout(DIALOG_PARAMS) })
-  }
-}
-
-/** A kind switch in a new dialog rewrites `new=`, with no history entry. In a saved one the kind is only news. */
-function onDialogKind(kind: TransactionKind) {
-  const target = dialogTarget.value
-  if (target?.mode !== 'new' || target.kind === kind) return
-  router.replace({
-    query: { ...queryWithout(DIALOG_PARAMS), ...dialogQuery({ mode: 'new', kind }) },
-  })
-}
-
-/**
- * Leaving the dialog's parameters (Back, another page) while something was typed asks first and
- * stays; Discard closes the dialog, which navigates again. Moving to another kind of a new dialog
- * (or filtering the list underneath) is not leaving.
- */
-function mayLeaveDialog(from: LocationQuery, to: { path: string; query: LocationQuery }) {
-  const was = dialogTargetFromQuery(from)
-  if (was === null || dialog.value === null) return true
-  const next = to.path === route.path ? dialogTargetFromQuery(to.query) : null
-  const same =
-    next !== null &&
-    next.mode === was.mode &&
-    (was.mode === 'new' || (next.mode === 'edit' && next.id === was.id))
-  if (same || !dialog.value.hasChanges) return true
-  dialog.value.askDiscard()
-  return false
-}
-onBeforeRouteUpdate((to, from) => mayLeaveDialog(from.query, to))
-onBeforeRouteLeave((to, from) => mayLeaveDialog(from.query, to))
 
 const isDev = import.meta.env.DEV
 </script>
@@ -941,7 +828,7 @@ const isDev = import.meta.env.DEV
             @density="setDensity"
             @hide-amounts="setHideAmounts"
             @panel="onFilterPanel"
-            @add="openNew($event.currentTarget)"
+            @add="openNew"
           />
           <TransactionStatementHeader
             v-if="statementAccount"
@@ -1074,7 +961,7 @@ const isDev = import.meta.env.DEV
           rounded
           aria-label="New expense"
           class="pointer-events-auto h-14! w-14! shadow-lg"
-          @click="openNew($event.currentTarget)"
+          @click="(e: MouseEvent) => openNew(e.currentTarget)"
         />
       </div>
       <TransactionDialog

@@ -66,8 +66,8 @@ const emit = defineEmits<{
   hideAmounts: [on: boolean]
   /** The Filter panel opened (true) or closed (false). */
   panel: [open: boolean]
-  /** The Add button: a new transaction (the event's target, for the focus to come back to). */
-  add: [event: MouseEvent]
+  /** The Add button: a new transaction; the button, for the focus to come back to. */
+  add: [opener: HTMLElement]
 }>()
 
 const bar = usePageBar()
@@ -534,10 +534,16 @@ function pickDensity(style: TransactionRowStyle | null) {
           </template>
         </SelectButton>
       </div>
-      <!-- The PC's Add (§4, UX17), showing its key; a phone has the page's floating button. In the
-           button's own slot, as a PrimeVue label has no room for the key after it. -->
+      <!-- The PC's Add (§4, UX17), showing its key; a phone has the page's floating button.
+           The key needs the slot: PrimeVue's default slot stands in for the icon, the label and
+           the badge together (Button.vue), so nothing can follow the `label` prop. The slot
+           repeats the button's own icon and label markup, then adds the key. -->
       <div class="hidden md:flex">
-        <Button aria-label="Add transaction" aria-keyshortcuts="N" @click="emit('add', $event)">
+        <Button
+          aria-label="Add transaction"
+          aria-keyshortcuts="N"
+          @click="(e: MouseEvent) => emit('add', e.currentTarget as HTMLElement)"
+        >
           <span class="p-button-icon pi pi-plus" aria-hidden="true" />
           <span class="p-button-label">Add</span>
           <kbd

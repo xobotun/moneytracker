@@ -16,12 +16,16 @@ import { AppliedRatesRepository } from '@/db/repositories/AppliedRatesRepository
 import { SettingsRepository } from '@/db/repositories/SettingsRepository'
 import { TagDetailsRepository } from '@/db/repositories/TagDetailsRepository'
 import { TagsRepository } from '@/db/repositories/TagsRepository'
-import { TransactionsRepository } from '@/db/repositories/TransactionsRepository'
-import type { ShortId } from '@/db/shortId'
+import {
+  TransactionsRepository,
+  type TransactionCreateInput,
+} from '@/db/repositories/TransactionsRepository'
+import { newShortId, type ShortId } from '@/db/shortId'
 import { newId, type UUID } from '@/db/uuid'
 import { primeIcon } from '@/icons/sets'
 import { addDays, todayLocal } from '@/money/dates'
 import { useLayoutStore } from '@/stores/layout'
+import { useTransactionsStore } from '@/stores/transactions'
 import { newMigratedDb } from '@/sync/__tests__/helpers'
 import type { DialogTarget } from '../useTransactionDialog'
 import TransactionsView from '../TransactionsView.vue'
@@ -169,8 +173,11 @@ describe('TransactionsView: the dialog in the URL', () => {
     await settle()
     await settle()
   }
-  /** A saved expense at noon UTC on `day`, for the edit tests. */
-  async function savedExpense(day = '2026-10-01'): Promise<UUID> {
+  /** A saved expense in Groceries at noon UTC on `day`, for the edit tests. */
+  async function savedExpense(
+    day = '2026-10-01',
+    over: Partial<TransactionCreateInput> = {},
+  ): Promise<UUID> {
     const groceries = (await tagsRepo.list()).find((t) => t.name === 'Groceries')!.id
     const amount = moneyAmount(1250, 2, 'EUR')
     return (
@@ -186,6 +193,7 @@ describe('TransactionsView: the dialog in the URL', () => {
         location_lat: null,
         location_lon: null,
         location_id: null,
+        ...over,
       })
     ).id
   }
@@ -445,13 +453,8 @@ describe('TransactionsView: the dialog in the URL', () => {
   })
 
   it('after a save the row in view stays where it was', async () => {
-    // Thirty days of rows from yesterday back, read from the 11th row down.
-    for (let i = 1; i <= 30; i++) await savedExpense(addDays(today, -i))
-    const main = scroller()
-    await mountView('', main)
-    const boxes = placeRows(main)
+    const { main, boxes, tops } = await readingThirtyDays()
     try {
-      main.scrollTop = 10 * ROW
       const held = rowIds()[10]!
       expect(rowTop(held)).toBe(60)
       const scrolled = scrolls.length
@@ -471,6 +474,149 @@ describe('TransactionsView: the dialog in the URL', () => {
       expect(main.scrollTop).toBe(11 * ROW)
       // No scroll back to today.
       expect(scrolls).toHaveLength(scrolled)
+      expect(tops).not.toContain(0)
+    } finally {
+      boxes.mockRestore()
+    }
+  })
+
+  /**
+   * Thirty days of rows from yesterday back (`over` on each), the page under `query` in a
+   * scroller, read from the 11th row down: its top right under the pinned area. `tops` records
+   * each scroll from then on: a jump to today (0) shows there even when a row hold puts the list
+   * back afterwards.
+   */
+  async function readingThirtyDays(query = '', over: Partial<TransactionCreateInput> = {}) {
+    for (let i = 1; i <= 30; i++) await savedExpense(addDays(today, -i), over)
+    const main = scroller()
+    await mountView(query, main)
+    const boxes = placeRows(main)
+    let top = 10 * ROW
+    const tops: number[] = []
+    Object.defineProperty(main, 'scrollTop', {
+      configurable: true,
+      get: () => top,
+      set: (value: number) => {
+        top = value
+        tops.push(value)
+      },
+    })
+    return { main, boxes, tops }
+  }
+
+  it('after the row read first is edited into a day above, the next row stays where it was', async () => {
+    const { main, boxes, tops } = await readingThirtyDays()
+    try {
+      const [moved, next] = [rowIds()[10] as UUID, rowIds()[11]!]
+      expect(rowTop(moved)).toBe(60)
+      expect(rowTop(next)).toBe(60 + ROW)
+      const scrolled = scrolls.length
+      rowButton(moved).click()
+      await vi.waitFor(() => expect(title()).toBe('Edit expense'))
+      // Moved to today, as Save will write it once the day can be typed (Task 16).
+      await useTransactionsStore(pinia).update(moved, {
+        transaction_at: localMoment(`${today}T12:00:00.000+00:00`, 'UTC'),
+      })
+      await settle()
+      await closeWithX()
+
+      expect(rowIds()[0]).toBe(moved)
+      expect(rowTop(next)).toBe(60 + ROW)
+      expect(main.scrollTop).toBe(10 * ROW)
+      expect(scrolls).toHaveLength(scrolled)
+      expect(tops).not.toContain(0)
+    } finally {
+      boxes.mockRestore()
+    }
+  })
+
+  it('under a search, a new row that matches by its description shows in place', async () => {
+    const { main, boxes, tops } = await readingThirtyDays('?q=lolli', {
+      description__user: 'lollipop',
+    })
+    try {
+      expect(rowIds()).toHaveLength(30)
+      const held = rowIds()[10]!
+      const scrolled = scrolls.length
+      button('Add transaction').click()
+      await vi.waitFor(() => expect(input('transaction-amount')).not.toBeNull())
+      await settle()
+      await typeInto('transaction-amount', '2,50')
+      await pickCategory()
+      await typeInto('transaction-note', 'lollipops for Ann')
+      button('Save').click()
+      await vi.waitFor(() => expect(rowIds()).toHaveLength(31))
+      await settle()
+
+      expect(rowOf(rowIds()[0] as UUID).closest('section')!.dataset.day).toBe(today)
+      expect(rowTop(held)).toBe(60)
+      expect(main.scrollTop).toBe(11 * ROW)
+      expect(scrolls).toHaveLength(scrolled)
+      expect(tops).not.toContain(0)
+    } finally {
+      boxes.mockRestore()
+    }
+  })
+
+  it('under a search, an edited row that no longer matches goes, in place', async () => {
+    const { main, boxes, tops } = await readingThirtyDays('?q=lolli', {
+      description__user: 'lollipop',
+    })
+    try {
+      const [gone, held] = [rowIds()[3] as UUID, rowIds()[10]!]
+      const scrolled = scrolls.length
+      rowButton(gone).click()
+      await vi.waitFor(() => expect(title()).toBe('Edit expense'))
+      await settle()
+      await typeInto('transaction-note', 'candy')
+      button('Save').click()
+      await vi.waitFor(() => expect(rowIds()).toHaveLength(29))
+      await settle()
+
+      expect(rowIds()).not.toContain(gone)
+      expect(rowTop(held)).toBe(60)
+      expect(main.scrollTop).toBe(9 * ROW)
+      expect(scrolls).toHaveLength(scrolled)
+      expect(tops).not.toContain(0)
+    } finally {
+      boxes.mockRestore()
+    }
+  })
+
+  it('a save that makes a sub-category of a filtered category keeps the list in place', async () => {
+    const groceries = (await tagsRepo.list()).find((t) => t.name === 'Groceries')!.id
+    const { main, boxes, tops } = await readingThirtyDays(`?category=${groceries}`)
+    try {
+      expect(rowIds()).toHaveLength(30)
+      const held = rowIds()[10]!
+      const scrolled = scrolls.length
+      // A row today in Snacks, a new sub-category of Groceries made with it, as the dialog's
+      // Save writes a category created in it.
+      const snacks = newShortId()
+      const amount = moneyAmount(300, 2, 'EUR')
+      await useTransactionsStore(pinia).create(
+        {
+          account_id__from: revolut,
+          account_id__to: null,
+          amount__from: amount,
+          amount__to: amount,
+          transaction_at: localMoment(`${today}T12:00:00.000+00:00`, 'UTC'),
+          date_override: null,
+          tags: [],
+          categories: [{ category_id: snacks, amount__from: amount, amount__to: amount }],
+          location_lat: null,
+          location_lon: null,
+          location_id: null,
+        },
+        [{ id: snacks, input: { kind: 'category', name: 'Snacks', parent_id: groceries } }],
+      )
+      await vi.waitFor(() => expect(rowIds()).toHaveLength(31))
+      await settle()
+
+      expect(rowTop(held)).toBe(60)
+      expect(main.scrollTop).toBe(11 * ROW)
+      expect(scrolls).toHaveLength(scrolled)
+      expect(tops).not.toContain(0)
     } finally {
       boxes.mockRestore()
     }

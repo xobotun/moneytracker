@@ -74,11 +74,22 @@ export function editLabel(t: Transaction, ctx: RowContext): string {
   return `Edit ${title}, ${formatTimeOfDay(t.transaction_at.local)}`
 }
 
-/** A click on a row opens it, unless it pressed a button of the content (Hide amounts' reveal). */
+/**
+ * A click on a row (its handler's `currentTarget`) opens it — unless it pressed a button of the
+ * content (Hide amounts' reveal), or ended a drag that selected text in the row (an amount to
+ * copy).
+ */
 export function opensRow(event: MouseEvent): boolean {
-  const target = event.target
+  const { target, currentTarget: row } = event
   const button = target instanceof Element ? target.closest('button') : null
-  return button === null || button.hasAttribute('data-row-button')
+  if (button !== null && !button.hasAttribute('data-row-button')) return false
+  const selection = document.getSelection()
+  const selecting =
+    selection !== null &&
+    !selection.isCollapsed &&
+    row instanceof Node &&
+    (row.contains(selection.anchorNode) || row.contains(selection.focusNode))
+  return !selecting
 }
 
 /** The rule above a row: every row but the day's first, and but one that continues the row above (the neighbour rule). */

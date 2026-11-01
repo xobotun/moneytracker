@@ -604,6 +604,38 @@ describe('TransactionRow', () => {
     }
   })
 
+  it('does not open when a drag ends with text selected in it', () => {
+    const t = txn({ description__user: 'milk for Ann' })
+    const elsewhere = document.createElement('p')
+    elsewhere.textContent = 'another row'
+    document.body.append(elsewhere)
+    const select = (node: Node) => {
+      const range = document.createRange()
+      range.selectNodeContents(node)
+      document.getSelection()!.removeAllRanges()
+      document.getSelection()!.addRange(range)
+    }
+    for (const mountRow of [row, compact]) {
+      const w = mountRow(t)
+      // Selection needs the row in the document.
+      document.body.append(w.element)
+      const time = w.element.querySelector('time')!
+      select(time)
+      time.click()
+      expect(w.emitted('open')).toBeUndefined()
+      // A selection outside the row is no reason not to open it; nor is a caret.
+      select(elsewhere)
+      time.click()
+      document.getSelection()!.collapse(time, 0)
+      time.click()
+      expect(w.emitted('open')).toEqual([[t.id], [t.id]])
+      document.getSelection()!.removeAllRanges()
+      w.element.remove()
+      wrapper!.unmount()
+    }
+    elsewhere.remove()
+  })
+
   it('looks up the rates of the day it happened, not its override', () => {
     const asked: string[] = []
     const t = txn({ date_override: localMoment('2026-11-01T00:00:00.000+04:00', 'Asia/Tbilisi') })

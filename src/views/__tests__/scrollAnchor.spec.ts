@@ -39,6 +39,8 @@ describe('scrollAnchor', () => {
     expect(firstRowBelow(list, 150)).toBe(rows[1])
     expect(firstRowBelow(list, 180)).toBe(rows[1])
     expect(firstRowBelow(list, 300)).toBeNull()
+    // Passing over a row (one a save may move away): the next one.
+    expect(firstRowBelow(list, 150, 'row-1')).toBe(rows[2])
   })
 
   it('finds the row a line crosses, partly hidden above it or not', () => {

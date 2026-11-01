@@ -20,11 +20,15 @@ export function restoreAnchor(scroller: HTMLElement, el: Element, offset: number
  * The first row (`li[data-id]`) in `list` whose top edge lies at or below `y` (a viewport y), or null.
  * With `y` the bottom edge of what covers the list's top, the first row that starts in view: the one
  * the reader sees first. A row partly covered is passed over: held by its top, it could slide out of
- * sight as the rows shrink.
+ * sight as the rows shrink. So is the row `skip` names (one a save may move elsewhere).
  */
-export function firstRowBelow(list: HTMLElement, y: number): HTMLElement | null {
+export function firstRowBelow(
+  list: HTMLElement,
+  y: number,
+  skip: string | null = null,
+): HTMLElement | null {
   for (const row of list.querySelectorAll<HTMLElement>('li[data-id]')) {
-    if (row.getBoundingClientRect().top >= y) return row
+    if (row.dataset.id !== skip && row.getBoundingClientRect().top >= y) return row
   }
   return null
 }

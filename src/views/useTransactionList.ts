@@ -29,6 +29,13 @@ export interface TransactionListParams {
   startDay: string | null
   /** The one account the list shows, for its running balance; null for all accounts. */
   accountId: ShortId | null
+  /**
+   * What makes the list another list, compared by value; left out, the whole of the params.
+   * The page gives what the reader chose (the URL's filters, the day), not what that resolves
+   * to: tag sub-trees and description matches change with a write, and `filter` as it is then
+   * is read by the next load or refresh, which takes it in place.
+   */
+  key?: string
 }
 
 /**
@@ -48,14 +55,17 @@ export interface TransactionListParams {
  * and however far the pages reach (design §6); `dayEnds` the balance at the
  * end of each of its days, from the same legs.
  *
- * `reload` starts over, and so does any change of `params` (by value). Only
- * the newest load counts: results of one overtaken by a later reload are
- * dropped, so a fast run of filter changes never shows an older list. A
- * failed load sets `error` and stops paging until the next reload. Each
- * reload that lands counts in `openings`: the page opens the list anew then.
+ * `reload` starts over, and so does any change of `params` (by value, or of
+ * its `key`). Only the newest load counts: results of one overtaken by a
+ * later reload are dropped, so a fast run of filter changes never shows an
+ * older list. A failed load sets `error` and stops paging until the next
+ * reload or refresh. Each reload that lands counts in `openings`: the page
+ * opens the list anew then.
  *
  * `refresh` re-reads what is loaded, in place, after a write (a save, an
  * undo): the rows a reload would bring and the list's pages kept as they are.
+ * A row is listed once: a page read across a write may bring one the refresh
+ * already shows.
  */
 export function useTransactionList(params: Ref<TransactionListParams>): {
   future: Ref<TransactionListRow[]>
@@ -88,10 +98,12 @@ export function useTransactionList(params: Ref<TransactionListParams>): {
   /**
    * Reads the span on screen again: the future block, and `past` from its
    * first day (today when `atTop`) down to its last loaded day, whole days —
-   * to the end when everything is loaded — and the balances. `startDay`,
-   * `done` and `atTop` stay; `openings` does not move.
+   * to the end when everything is loaded — and the balances. `startDay` and
+   * `atTop` stay; `openings` does not move. Landing, it clears a failed
+   * page's `error` and lets paging go on. `beforeAdding` runs right before
+   * the rows change, as `loadNewer`'s does.
    */
-  refresh(): Promise<void>
+  refresh(beforeAdding?: () => void): Promise<void>
 } {
   // Shallow: rows are replaced, never changed in place, and may be many.
   const future = shallowRef<TransactionListRow[]>([])
@@ -113,6 +125,8 @@ export function useTransactionList(params: Ref<TransactionListParams>): {
   let refreshRun = 0
   /** The reload whose first page has arrived: until then `past` holds the previous list's rows. */
   let opened = -1
+  /** `past` reaches the list's oldest row (`done` also stops paging after a failure). */
+  let reachedEnd = false
   /** The reload whose page up is being read; -1 while none is. */
   let newerRun = -1
 
@@ -267,7 +281,7 @@ export function useTransactionList(params: Ref<TransactionListParams>): {
       if (run !== generation) return
       future.value = ahead
       past.value = first.rows
-      done.value = first.last
+      done.value = reachedEnd = first.last
       atTop.value = first.top
       startDay.value = jumpTarget(p.startDay, p.today)
       balances.value = sums.after
@@ -306,7 +320,7 @@ export function useTransactionList(params: Ref<TransactionListParams>): {
     await settled()
   }
 
-  async function refresh(): Promise<void> {
+  async function refresh(beforeAdding?: () => void): Promise<void> {
     // A reload on its way may have read before the write: let it land first.
     await settled()
     // Nothing of this list on screen yet (or its load failed): the next reload reads it all.
@@ -317,7 +331,7 @@ export function useTransactionList(params: Ref<TransactionListParams>): {
     const rows = past.value
     const top = atTop.value ? p.today : (rows[0]?.day ?? p.today)
     // Once everything is loaded, a row saved below the oldest day belongs on screen too.
-    const bottom = done.value ? null : (rows[rows.length - 1]?.day ?? null)
+    const bottom = reachedEnd ? null : (rows[rows.length - 1]?.day ?? null)
     const span: TransactionListFilter = { ...p.filter, fromDay: top }
     if (bottom !== null) span.afterDay = addDays(bottom, -1)
     try {
@@ -327,8 +341,10 @@ export function useTransactionList(params: Ref<TransactionListParams>): {
         balancesOf(p.accountId),
       ])
       if (run !== generation || mine !== refreshRun) return
-      // Pages up or down that landed meanwhile lie outside the span (pages are whole days): kept.
-      const now = past.value
+      beforeAdding?.()
+      // Pages up or down that landed meanwhile lie outside the span (pages are whole days): kept,
+      // but for a row the span now holds (one the write moved into it).
+      const now = unlisted(past.value, fresh)
       past.value = [
         ...now.filter((r) => r.day > top),
         ...fresh,
@@ -338,9 +354,21 @@ export function useTransactionList(params: Ref<TransactionListParams>): {
       balances.value = sums.after
       dayEnds.value = sums.ends
       endsFor.value = p.accountId
+      // A failed page stopped the paging; the rows are read again now, so it may go on.
+      error.value = null
+      done.value = reachedEnd
     } catch (e) {
       if (run === generation && mine === refreshRun) fail(e)
     }
+  }
+
+  /** `rows` without those `listed` holds: a page read across a write may bring a row twice. */
+  function unlisted(
+    rows: readonly TransactionListRow[],
+    listed: readonly TransactionListRow[],
+  ): TransactionListRow[] {
+    const ids = new Set(listed.map((r) => r.transaction.id))
+    return rows.filter((r) => !ids.has(r.transaction.id))
   }
 
   async function loadMore(): Promise<void> {
@@ -350,8 +378,8 @@ export function useTransactionList(params: Ref<TransactionListParams>): {
     try {
       const next = await pageBelow(params.value, past.value[past.value.length - 1]?.cursor ?? null)
       if (run !== generation) return
-      past.value = [...past.value, ...next.rows]
-      done.value = next.last
+      past.value = [...past.value, ...unlisted(next.rows, past.value)]
+      done.value = reachedEnd = next.last
     } catch (e) {
       if (run === generation) fail(e)
     } finally {
@@ -370,7 +398,7 @@ export function useTransactionList(params: Ref<TransactionListParams>): {
       const next = await pageAbove(params.value, past.value[0]?.cursor ?? null)
       if (run !== generation) return
       beforeAdding?.()
-      past.value = [...next.rows, ...past.value]
+      past.value = [...unlisted(next.rows, past.value), ...past.value]
       atTop.value = next.last
     } catch (e) {
       if (run === generation) fail(e)
@@ -379,9 +407,9 @@ export function useTransactionList(params: Ref<TransactionListParams>): {
     }
   }
 
-  // By value: a recomputed but equal filter is no reason to start over.
+  // By value: a recomputed but equal filter is no reason to start over. With a key, only it counts.
   watch(
-    () => JSON.stringify(params.value),
+    () => params.value.key ?? JSON.stringify(params.value),
     () => void reload(),
   )
 
