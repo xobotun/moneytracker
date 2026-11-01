@@ -113,6 +113,30 @@ describe('pickerOptions with a blank query', () => {
   })
 })
 
+describe('pickerOptions with a blank query, in tree order', () => {
+  it('keeps a sibling like "Food Court" after the whole Food branch', () => {
+    const tags = [
+      tag('food', { name: 'Food' }),
+      tag('court', { name: 'Food Court' }),
+      tag('groceries', { name: 'Groceries', parent_id: asShortId('food') }),
+    ]
+    const options = pickerOptions(tags, 'category', '', none, [])
+    expect(shown(options)).toEqual(['Food', 'Food › Groceries', 'Food Court'])
+    expect(options.map((o) => o.type === 'tag' && o.depth)).toEqual([0, 1, 0])
+  })
+
+  it('lifts a child of an archived parent, which is not listed', () => {
+    const tags = [
+      tag('food', { name: 'Food', archived_at_utc: ARCHIVED }),
+      tag('groceries', { name: 'Groceries', parent_id: asShortId('food') }),
+      tag('bread', { name: 'Bread', parent_id: asShortId('groceries') }),
+    ]
+    const options = pickerOptions(tags, 'category', '', none, [])
+    expect(shown(options)).toEqual(['Food › Groceries', 'Food › Groceries › Bread'])
+    expect(options.map((o) => o.type === 'tag' && o.depth)).toEqual([0, 1])
+  })
+})
+
 describe('heldPickerOption', () => {
   it('shows a held tag by its path, a pending one by its name, an unoffered one marked', () => {
     const tags = [

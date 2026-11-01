@@ -125,6 +125,7 @@ describe('TagPicker', () => {
     input().dispatchEvent(new Event('focus'))
     await settle()
     expect(options()).toEqual(['Food', 'Groceries'])
+    expect(document.querySelector('button[aria-label="Show categories"]')).not.toBeNull()
     await typeText('gro')
     expect(options()).toEqual(['Food › Groceries', 'Create “gro” New category, saved with this transaction'])
   })

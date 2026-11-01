@@ -3,6 +3,8 @@ import type { Tag, TagKind } from '@/db/types'
 import { KIND_ICONS, effectiveLook, newTagLook } from '@/tags/look'
 import { foldCase } from '@/tags/otherNames'
 import {
+  buildTree,
+  flattenTree,
   heldOption,
   pathLabel,
   tagPath,
@@ -126,24 +128,31 @@ export function heldPickerOption(
   }
 }
 
-/** Every live, active tag of `kind` as `tagOptions` lists it (by path, so a parent comes before its children), with its depth. */
+/**
+ * Every live, active tag of `kind` in tree order (depth first, siblings by
+ * name), `tagOptions`' set. A tag whose parent is archived or deleted is
+ * lifted to the parent's level, so its `depth` counts only listed ancestors.
+ */
 function browseOptions(
   tags: readonly Tag[],
   kind: TagKind,
   pending: readonly NewTag[],
   exclude: ReadonlySet<ShortId>,
 ): PickerOption[] {
-  const byId = new Map(tags.map((t) => [t.id, t]))
-  const options: PickerOption[] = tagOptions(tags, kind, exclude).map((option) => {
-    const tag = byId.get(option.id)!
-    return {
+  const active = tags.filter((t) => t.archived_at_utc === null)
+  const offered = new Map(tagOptions(tags, kind).map((o) => [o.id, o]))
+  const options: PickerOption[] = []
+  for (const { tag, depth } of flattenTree(buildTree(active, kind), () => true)) {
+    const option = offered.get(tag.id)
+    if (!option || exclude.has(tag.id)) continue
+    options.push({
       type: 'tag',
       option: { ...option, name: tag.name },
       archived: false,
       pending: false,
-      depth: tagPath(tag, byId).length - 1,
-    }
-  })
+      depth,
+    })
+  }
   for (const p of pending) {
     if (p.kind === kind && !exclude.has(p.id)) {
       options.push({ type: 'tag', option: pendingSuggestion(p), archived: false, pending: true })

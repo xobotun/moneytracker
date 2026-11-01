@@ -49,6 +49,13 @@ const emit = defineEmits<{
 
 const tagsStore = useTagsStore()
 const merged = computed(() => mergedNamesByTag(tagsStore.tags))
+const PLURALS: Record<TagKind, string> = {
+  category: 'categories',
+  merchant: 'merchants',
+  location: 'places',
+  journey: 'journeys',
+  tag: 'tags',
+}
 const noun = computed(() => KIND_NOUNS[props.kind])
 const CREATE_NOTE = computed(() => `New ${noun.value}, saved with this transaction`)
 
@@ -79,7 +86,13 @@ const optionText = (option: string | PickerOption): string => {
     : option.option.label
 }
 
-/** Opening on focus or the dropdown Button with nothing typed lists every option. */
+/**
+ * Opening on focus with nothing typed lists every option. This calls the
+ * AutoComplete's public method `search(event, query, source)` (what its own
+ * dropdown Button calls with '' in `dropdown-mode="blank"`): it emits
+ * `complete` with that query when `min-length` allows, and the suggestions
+ * watcher then opens the list. The cast is because PrimeVue types it loosely.
+ */
 function browse(event: Event): void {
   if ((textInput()?.value ?? '') !== '') return
   ;(field.value as unknown as { search(e: Event, q: string, s: string): void }).search(
@@ -146,6 +159,7 @@ const keepFocus = (e: MouseEvent) => e.preventDefault()
 const inputClass = computed(() => (props.source ? DERIVED_CLASS : undefined))
 const passThrough = computed(() => ({
   overlay: { onMousedown: keepFocus },
+  dropdown: { 'aria-label': `Show ${PLURALS[props.kind]}` },
   pcInputText: { root: { class: inputClass.value } },
   input: { class: inputClass.value },
 }))
