@@ -27,6 +27,10 @@ const props = defineProps<{
   invalid?: boolean
   /** The ids that name the picker (its label's). */
   labelledby?: string
+  /** The id of what describes the picker (the reason under it). */
+  describedby?: string
+  /** What the account is, for the reset Button: "Reset the <targetName>". */
+  targetName?: string
 }>()
 const emit = defineEmits<{ reset: [] }>()
 
@@ -62,6 +66,13 @@ const LINE_PT = {
   root: { class: 'border-0! bg-transparent! shadow-none!' },
   label: { class: 'px-0!' },
 }
+/** `label` is the Select's focusable element, where the description belongs. */
+const passThrough = computed(() => {
+  const describe = { 'aria-describedby': props.describedby }
+  return props.variant === 'line'
+    ? { ...LINE_PT, label: { ...LINE_PT.label, ...describe } }
+    : { label: describe }
+})
 </script>
 
 <template>
@@ -77,7 +88,7 @@ const LINE_PT = {
       placeholder="Pick an account"
       :invalid="invalid"
       :aria-labelledby="labelledby"
-      :pt="variant === 'line' ? LINE_PT : undefined"
+      :pt="passThrough"
       class="min-w-0 flex-1"
     >
       <template #value="{ value, placeholder }">
@@ -99,7 +110,7 @@ const LINE_PT = {
       text
       size="small"
       severity="secondary"
-      aria-label="Reset the account"
+      :aria-label="`Reset the ${targetName ?? 'account'}`"
       :pt="{ label: { class: 'hidden md:inline' } }"
       @click="emit('reset')"
     />

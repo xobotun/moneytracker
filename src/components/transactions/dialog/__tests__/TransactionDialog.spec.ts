@@ -1,10 +1,17 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { defineComponent, h, ref } from 'vue'
+import { defineComponent, h, nextTick, ref } from 'vue'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import PrimeVue from 'primevue/config'
 import Aura from '@primevue/themes/aura'
-import { button, input, pageText, settle, stubBrowser } from '@/components/tags/__tests__/dom'
+import {
+  button,
+  choose,
+  input,
+  pageText,
+  settle,
+  stubBrowser,
+} from '@/components/tags/__tests__/dom'
 import type { Database } from '@/db/Database'
 import { localMoment } from '@/db/LocalMoment'
 import { moneyAmount, zeroMoney } from '@/db/MoneyAmount'
@@ -175,6 +182,9 @@ describe('TransactionDialog on the PC', () => {
     await pick('transaction-category', 'gro')
   }
   const reasonLine = () => document.getElementById('transaction-save-reason')
+  /** The reason said under the field `id`; null when none is. */
+  const reasonUnder = (id: string) =>
+    document.getElementById(`${id}-error`)?.textContent?.trim() ?? null
   const dialogEl = () => document.querySelector<HTMLElement>('[role=dialog]')!
   const activeId = () => document.activeElement?.id
 
@@ -213,6 +223,19 @@ describe('TransactionDialog on the PC', () => {
     expect(events.saved).toHaveLength(1)
   })
 
+  it('Enter in a list that only browses picks nothing and saves', async () => {
+    await openNew()
+    await fillExpense()
+    // Tabbed into, the empty Merchant lists its options with none highlighted.
+    await focus('transaction-merchant')
+    expect(input('transaction-merchant').getAttribute('aria-expanded')).toBe('true')
+
+    await press('Enter')
+
+    expect(events.saved).toHaveLength(1)
+    expect((await rows())[0]!.merchant_id).toBeNull()
+  })
+
   it('Ctrl+Enter saves from the Note', async () => {
     await openNew()
     await fillExpense()
@@ -246,8 +269,9 @@ describe('TransactionDialog on the PC', () => {
     expect(reasonLine()?.textContent?.trim()).toBe('Pick a category to save')
     expect(activeId()).toBe('transaction-category')
     expect(input('transaction-category').getAttribute('aria-invalid')).toBe('true')
-    expect(document.getElementById('transaction-category-error')?.textContent?.trim()).toBe(
-      'Pick a category to save',
+    expect(reasonUnder('transaction-category')).toBe('Pick a category to save')
+    expect(input('transaction-category').getAttribute('aria-describedby')).toBe(
+      'transaction-category-error',
     )
   })
 
@@ -324,6 +348,11 @@ describe('TransactionDialog on the PC', () => {
 
     expect(activeId()).toBe('transaction-account-to')
     expect(reasonLine()?.textContent?.trim()).toBe('Pick the account to transfer to')
+    expect(reasonUnder('transaction-account-to')).toBe('Pick the account to transfer to')
+    expect(input('transaction-account-to').getAttribute('aria-describedby')).toBe(
+      'transaction-account-to-error',
+    )
+    expect(reasonUnder('transaction-account-from')).toBeNull()
     expect(await rows()).toEqual([])
   })
 
@@ -333,10 +362,16 @@ describe('TransactionDialog on the PC', () => {
     await settle()
     expect(reasonLine()?.textContent?.trim()).toBe('Type the amount to save')
     expect(activeId()).toBe('transaction-amount')
+    // Said under the field too, and tied to it.
+    expect(reasonUnder('transaction-amount')).toBe('Type the amount to save')
+    expect(input('transaction-amount').getAttribute('aria-describedby')).toBe(
+      'transaction-amount-error',
+    )
 
     await typeInto('transaction-amount', '12,50')
     await focus('transaction-category')
     expect(reasonLine()?.textContent?.trim()).toBe('Pick a category to save')
+    expect(reasonUnder('transaction-amount')).toBeNull()
 
     await typeInto('transaction-category', 'gro')
     await press('Enter')
@@ -352,15 +387,40 @@ describe('TransactionDialog on the PC', () => {
     // Meanwhile another tab makes a merchant of that name.
     await tag('merchant', 'Lolita')
 
+    button('Save').focus()
     button('Save').click()
+    // While it saves, Save is not disabled (the focus stays on it): a spinner says it is busy.
+    await nextTick()
+    expect(button('Save').disabled).toBe(false)
+    expect(button('Save').querySelector('.pi-spinner')).not.toBeNull()
     await settle()
 
-    const alert = dialogEl().querySelector('[role=alert]')
-    expect(alert?.textContent).toMatch(/Could not save\. /)
+    const alert = () => dialogEl().querySelector('[role=alert]')
+    expect(alert()?.textContent).toMatch(/Could not save\. /)
+    expect(document.activeElement).toBe(button('Save'))
+    expect(button('Save').querySelector('.pi-spinner')).toBeNull()
     expect(events.saved).toEqual([])
     expect(events.close).toBe(0)
     expect(input('transaction-amount')).not.toBeNull()
     expect(await rows()).toEqual([])
+
+    // A press refused for another reason takes the old one away: one reason at a time.
+    await focus('transaction-amount')
+    await typeInto('transaction-amount', '')
+    button('Save').click()
+    await settle()
+    expect(reasonLine()?.textContent?.trim()).toBe('Type the amount to save')
+    expect(alert()).toBeNull()
+
+    // So does a kind switch: the reason was about the expense.
+    await focus('transaction-amount')
+    await typeInto('transaction-amount', '12,50')
+    button('Save').click()
+    await settle()
+    expect(alert()?.textContent).toMatch(/Could not save\. /)
+    button('Income').click()
+    await settle()
+    expect(alert()).toBeNull()
   })
 
   it('Escape with typed input asks before closing', async () => {
@@ -385,6 +445,39 @@ describe('TransactionDialog on the PC', () => {
     button('Discard').click()
     await settle()
     expect(events.close).toBe(1)
+  })
+
+  it('Keep editing after a click outside goes back to the amount', async () => {
+    await openNew()
+    await focus('transaction-note')
+    await typeInto('transaction-note', 'Lunch')
+    // A click on the dimmed list leaves the focus nowhere.
+    ;(document.activeElement as HTMLElement).blur()
+    const mask = document.querySelector('.p-dialog-mask')!
+    mask.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    mask.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
+    await settle()
+    expect(pageText()).toContain('Discard changes?')
+
+    button('Keep editing').click()
+    await settle()
+
+    expect(activeId()).toBe('transaction-amount')
+    expect(input('transaction-note').value).toBe('Lunch')
+  })
+
+  it('reset Buttons name what they bring back', async () => {
+    await openNew('transfer')
+    // From is filled in (last used); picking another makes it typed, with a way back.
+    await choose('transaction-account-from', 'Cash')
+    expect(button('Reset the From account')).toBeTruthy()
+
+    button('Expense').click()
+    await settle()
+    await focus('transaction-currency')
+    await typeInto('transaction-currency', 'GEL')
+    await focus('transaction-note')
+    expect(button('Reset the currency')).toBeTruthy()
   })
 
   it('Keep editing keeps it', async () => {
@@ -503,6 +596,7 @@ describe('TransactionDialog on the PC', () => {
     await openNew('income')
     expect(input('transaction-merchant')).toBeNull()
     const merchant = button('Merchant')
+    expect(merchant.getAttribute('aria-label')).toBe('Add a merchant')
     // At the end of the form, after the note.
     expect(
       input('transaction-note').compareDocumentPosition(merchant) &

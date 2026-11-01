@@ -13,7 +13,8 @@ import type { NewTag } from '@/transactions/draft'
 import TagPicker from '../TagPicker.vue'
 
 const ARCHIVED = new Date('2026-10-28T00:00:00.000Z')
-const merchant = (id: string, name: string, over = {}) => tag(id, { kind: 'merchant', name, ...over })
+const merchant = (id: string, name: string, over = {}) =>
+  tag(id, { kind: 'merchant', name, ...over })
 
 describe('TagPicker', () => {
   let wrapper: VueWrapper | null = null
@@ -107,7 +108,9 @@ describe('TagPicker', () => {
       'Lolita Bar',
       'Create “Lolita” New merchant, saved with this transaction',
     ])
-    const create = document.querySelector<HTMLElement>('.p-autocomplete-overlay [role=option]:last-child')!
+    const create = document.querySelector<HTMLElement>(
+      '.p-autocomplete-overlay [role=option]:last-child',
+    )!
     expect(create.getAttribute('aria-label')).toBe(
       'Create “Lolita”, New merchant, saved with this transaction',
     )
@@ -130,7 +133,10 @@ describe('TagPicker', () => {
     expect(options()).toEqual(['Food', 'Groceries'])
     expect(document.querySelector('button[aria-label="Show categories"]')).not.toBeNull()
     await typeText('gro')
-    expect(options()).toEqual(['Food › Groceries', 'Create “gro” New category, saved with this transaction'])
+    expect(options()).toEqual([
+      'Food › Groceries',
+      'Create “gro” New category, saved with this transaction',
+    ])
   })
 
   it('Tab through a picker that only lists its options leaves it as it was', async () => {
@@ -142,6 +148,13 @@ describe('TagPicker', () => {
     await press('Tab')
     expect(value.value).toBeNull()
     expect(events.create).toEqual([])
+
+    // Enter picks nothing either, and is left to the form (the dialog saves).
+    input().dispatchEvent(new Event('focus'))
+    await settle()
+    expect(options()).toEqual(['Lolita Bar', 'Rewe'])
+    expect(await press('Enter')).toBe(false)
+    expect(value.value).toBeNull()
 
     // Typed, the first match is highlighted, and Enter picks it.
     await typeText('rew')

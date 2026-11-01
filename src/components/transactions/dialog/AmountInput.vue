@@ -16,7 +16,9 @@ import { amountInputText, parseAmountInput } from '@/transactions/entryInput'
  * that arrives meanwhile (a rate filling a derived amount) does not rewrite it, nor one that
  * arrives while the text is being typed (`pending`: typed, not committed yet). A `source` marks
  * the value as derived: faint, with the source as its title; `resettable` adds a Button that
- * brings the derived value back (`reset`). The keyboard follows the per-device setting.
+ * brings the derived value back (`reset`). `reason`: why Save is refused here (the amount is
+ * missing), said under the field like a parse error, which comes first. The keyboard follows the
+ * per-device setting.
  */
 const model = defineModel<MoneyAmount | null>({ required: true })
 const props = defineProps<{
@@ -30,8 +32,12 @@ const props = defineProps<{
   big?: boolean
   inputId: string
   invalid?: boolean
+  /** Why Save is refused at this field, once pressed; null when it is not. */
+  reason?: string | null
   /** Names the input when no label points at it. */
   ariaLabel?: string
+  /** What the amount is, for the reset Button: "Reset the <targetName>". */
+  targetName?: string
 }>()
 const emit = defineEmits<{
   error: [reason: string | null]
@@ -48,6 +54,8 @@ const text = ref(textOf(model.value))
 const settled = ref(text.value)
 const pending = computed(() => text.value !== settled.value)
 const error = ref<string | null>(null)
+/** What is said under the field: its own parse error first, else why Save is refused here. */
+const said = computed(() => error.value ?? props.reason ?? null)
 
 watch(pending, (now) => emit('pending', now))
 
@@ -119,7 +127,7 @@ defineExpose({ commit })
           fluid
           :invalid="invalid || error !== null"
           :aria-label="ariaLabel"
-          :aria-describedby="error ? `${inputId}-error` : undefined"
+          :aria-describedby="said ? `${inputId}-error` : undefined"
           :class="[
             'tabular-nums',
             big ? 'text-4xl! font-medium' : 'text-xl!',
@@ -138,13 +146,13 @@ defineExpose({ commit })
         text
         size="small"
         severity="secondary"
-        aria-label="Reset the amount"
+        :aria-label="`Reset the ${targetName ?? 'amount'}`"
         :pt="{ label: { class: 'hidden md:inline' } }"
         @click="reset"
       />
     </div>
-    <small v-if="error" :id="`${inputId}-error`" class="text-red-600 dark:text-red-400">{{
-      error
+    <small v-if="said" :id="`${inputId}-error`" class="text-red-600 dark:text-red-400">{{
+      said
     }}</small>
   </div>
 </template>

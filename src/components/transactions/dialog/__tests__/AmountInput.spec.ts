@@ -33,7 +33,7 @@ describe('AmountInput', () => {
     document.body.innerHTML = ''
   })
 
-  async function mountInput(start: MoneyAmount | null) {
+  async function mountInput(start: MoneyAmount | null, more: Record<string, unknown> = {}) {
     value.value = start
     const Host = defineComponent({
       setup: () => () =>
@@ -48,6 +48,7 @@ describe('AmountInput', () => {
             value.value = next
           },
           onError: (reason: string | null) => events.errors.push(reason),
+          ...more,
         }),
     })
     wrapper = mount(Host, {
@@ -117,6 +118,22 @@ describe('AmountInput', () => {
     field().dispatchEvent(new Event('blur'))
     await settle()
     expect(events.updates).toEqual([])
+  })
+
+  it('says why Save is refused under the field, after its own parse error', async () => {
+    await mountInput(null, { reason: 'Type the amount to save' })
+    expect(document.getElementById('a-error')?.textContent?.trim()).toBe('Type the amount to save')
+    expect(field().getAttribute('aria-describedby')).toBe('a-error')
+    await typeText('12a')
+    field().dispatchEvent(new Event('blur'))
+    await settle()
+    expect(document.getElementById('a-error')?.textContent?.trim()).toBe('Not an amount')
+  })
+
+  it('names what its reset Button brings back', async () => {
+    source.value = 'rate of 1 Nov'
+    await mountInput(eur(421), { resettable: true, targetName: 'account amount' })
+    expect(document.querySelector('button[aria-label="Reset the account amount"]')).not.toBeNull()
   })
 
   it('the number pad by default, the full keyboard by the setting', async () => {

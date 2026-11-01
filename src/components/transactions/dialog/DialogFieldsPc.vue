@@ -1,16 +1,11 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import Button from 'primevue/button'
 import InputText from 'primevue/inputtext'
-import CurrencyInput from '@/components/CurrencyInput.vue'
-import { currenciesByUse } from '@/components/accounts/accountForm'
-import { DERIVED_CLASS } from '@/components/derived'
 import type { MoneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
 import type { TagKind, Transaction } from '@/db/types'
-import { currencyCodeError, normaliseCurrencyCode } from '@/format/currency'
 import type { Side } from '@/money/split'
-import { useAccountsStore } from '@/stores/accounts'
 import {
   ACCOUNT_SIDES,
   createTag,
@@ -31,6 +26,7 @@ import {
 import { mainSide, other, sameAmount } from '@/transactions/draftAmounts'
 import AccountPicker from './AccountPicker.vue'
 import AmountInput from './AmountInput.vue'
+import CurrencyField from './CurrencyField.vue'
 import TagPicker from './TagPicker.vue'
 import { INPUT_IDS, accountInputId, type SaveBlock } from './inputIds'
 
@@ -54,7 +50,6 @@ const emit = defineEmits<{
   'input-pending': [inputId: string, pending: boolean]
 }>()
 
-const accounts = useAccountsStore()
 const change = (edit: (d: TransactionDraft) => TransactionDraft) => emit('change', edit)
 
 const kind = computed(() => props.draft.kind)
@@ -67,6 +62,8 @@ const marked = (inputId: string) => props.block?.inputId === inputId
 /** The reason said under `inputId`, unless the input says it itself. */
 const reasonAt = (inputId: string) =>
   props.block?.inputId === inputId && !props.block.own ? props.block.reason : null
+/** The id of the reason under `inputId`, while one shows, for its `aria-describedby`. */
+const reasonId = (inputId: string) => (reasonAt(inputId) ? `${inputId}-error` : undefined)
 
 // --- amounts ---------------------------------------------------------------------------------
 
@@ -84,6 +81,14 @@ const showSecond = computed(
     !sameAmount(props.resolved.amount.from.value, props.resolved.amount.to.value),
 )
 
+/** What each amount is, for its reset Button. */
+const amountName = (side: Side) =>
+  kind.value === 'transfer'
+    ? `${side === 'from' ? 'From' : 'To'} amount`
+    : side === main.value
+      ? 'price'
+      : 'account amount'
+
 function typeOn(side: Side, amount: MoneyAmount | null): void {
   change((d) => typeAmount(d, side, amount))
 }
@@ -92,6 +97,8 @@ function typeOn(side: Side, amount: MoneyAmount | null): void {
 
 const ACCOUNT_LABELS: Record<Side, string> = { from: 'From', to: 'To' }
 const accountLabel = (side: Side) => (kind.value === 'transfer' ? ACCOUNT_LABELS[side] : 'Account')
+const accountName = (side: Side) =>
+  kind.value === 'transfer' ? `${ACCOUNT_LABELS[side]} account` : 'account'
 const heldAccount = (side: Side) =>
   props.stored === null
     ? null
@@ -101,71 +108,6 @@ const heldAccount = (side: Side) =>
 /** A transfer's other account, not offered twice. */
 const excluded = (side: Side) =>
   kind.value === 'transfer' ? props.resolved.account[other(side)].value : null
-/** The reason under an account's row: its own, or its second amount's. */
-const accountReason = (side: Side) =>
-  reasonAt(accountInputId(kind.value, side)) ??
-  (side === second.value ? reasonAt(INPUT_IDS.secondAmount) : null)
-
-// --- the price's currency: committed on blur, Enter or a pick, like the amounts ----------------
-
-const shownCurrency = computed(() => props.resolved.priceCurrency.value)
-const currencyText = ref(shownCurrency.value)
-const currencySettled = ref(currencyText.value)
-const currencyPending = computed(() => currencyText.value !== currencySettled.value)
-const currencyError = ref<string | null>(null)
-/** Still true while the key that closes the list is handled (it closes a tick later). */
-const currencyOpen = ref(false)
-
-watch(currencyPending, (now) => emit('input-pending', INPUT_IDS.currency, now))
-watch(shownCurrency, (code) => {
-  if (!currencyPending.value && currencyError.value === null) {
-    currencyText.value = currencySettled.value = code
-  }
-})
-
-// A transfer has no currency field: what was typed there goes with it, and it does not refuse
-// Save from a field that is not shown. Back on an expense or income it shows the currency again.
-watch(
-  () => props.resolved.priceSide === null,
-  (hidden) => {
-    if (!hidden) return
-    setCurrencyError(null)
-    currencyText.value = currencySettled.value = shownCurrency.value
-  },
-)
-
-function setCurrencyError(reason: string | null): void {
-  if (reason === currencyError.value) return
-  currencyError.value = reason
-  emit('input-error', INPUT_IDS.currency, reason)
-}
-
-function commitCurrency(picked?: string): void {
-  if (picked !== undefined) currencyText.value = picked
-  if (!currencyPending.value) return
-  currencySettled.value = currencyText.value
-  const reason = currencyCodeError(currencyText.value)
-  setCurrencyError(reason)
-  if (reason !== null) return
-  const code = normaliseCurrencyCode(currencyText.value)
-  currencyText.value = currencySettled.value = code
-  if (code !== shownCurrency.value || props.resolved.priceCurrency.source !== null) {
-    change((d) => setPriceCurrency(d, code))
-  }
-}
-
-function resetCurrency(): void {
-  setCurrencyError(null)
-  currencyText.value = currencySettled.value = shownCurrency.value
-  change(resetPriceCurrency)
-}
-
-// Enter in the open list picks a code, and is handled here: it must not also save.
-function onCurrencyKeydown(event: KeyboardEvent): void {
-  if (event.key !== 'Enter' || event.isComposing) return
-  if (currencyOpen.value) event.preventDefault()
-  else commitCurrency()
-}
 
 // --- tags --------------------------------------------------------------------------------------
 
@@ -208,17 +150,14 @@ async function openMerchant(): Promise<void> {
 
 // --- committing --------------------------------------------------------------------------------
 
+const currencyField = ref<InstanceType<typeof CurrencyField> | null>(null)
+
 /** Commits the text typed and not yet committed: Save reads the draft right after. */
 function commit(): void {
   amountField.value?.commit()
   for (const field of secondField.value) field.commit()
-  commitCurrency()
+  currencyField.value?.commit()
 }
-
-onBeforeUnmount(() => {
-  if (currencyError.value !== null) emit('input-error', INPUT_IDS.currency, null)
-  if (currencyPending.value) emit('input-pending', INPUT_IDS.currency, false)
-})
 
 defineExpose({ commit })
 
@@ -240,50 +179,27 @@ const REASON = 'text-sm text-red-600 dark:text-red-400'
         :sign="SIGNS[kind]"
         :source="resolved.amount[main].source"
         :resettable="resolved.amount[main].resettable"
+        :target-name="amountName(main)"
         :invalid="marked(INPUT_IDS.amount)"
+        :reason="reasonAt(INPUT_IDS.amount)"
         @update:model-value="typeOn(main, $event)"
         @reset="change((d) => resetAmount(d, main))"
         @error="emit('input-error', INPUT_IDS.amount, $event)"
         @pending="emit('input-pending', INPUT_IDS.amount, $event)"
       />
-      <div
+      <CurrencyField
         v-if="resolved.priceSide !== null"
-        class="flex shrink-0 flex-col gap-1"
-        :title="resolved.priceCurrency.source ?? undefined"
-      >
-        <div class="flex items-center gap-1">
-          <CurrencyInput
-            v-model="currencyText"
-            :class="['w-32', resolved.priceCurrency.source && DERIVED_CLASS]"
-            :preferred="currenciesByUse(accounts.accounts)"
-            :input-id="INPUT_IDS.currency"
-            :describedby="currencyError ? `${INPUT_IDS.currency}-error` : undefined"
-            aria-label="Currency"
-            fluid
-            :invalid="currencyError !== null || marked(INPUT_IDS.currency)"
-            @blur="commitCurrency()"
-            @option-select="commitCurrency($event.value)"
-            @keydown="onCurrencyKeydown"
-            @before-show="currencyOpen = true"
-            @before-hide="currencyOpen = false"
-          />
-          <Button
-            v-if="resolved.priceCurrency.resettable"
-            type="button"
-            icon="pi pi-undo"
-            label="Reset"
-            text
-            size="small"
-            severity="secondary"
-            aria-label="Reset the currency"
-            :pt="{ label: { class: 'hidden md:inline' } }"
-            @click="resetCurrency"
-          />
-        </div>
-        <small v-if="currencyError" :id="`${INPUT_IDS.currency}-error`" :class="REASON">{{
-          currencyError
-        }}</small>
-      </div>
+        ref="currencyField"
+        :input-id="INPUT_IDS.currency"
+        :code="resolved.priceCurrency.value"
+        :source="resolved.priceCurrency.source"
+        :resettable="resolved.priceCurrency.resettable"
+        :invalid="marked(INPUT_IDS.currency)"
+        @choose="(code) => change((d) => setPriceCurrency(d, code))"
+        @reset="change(resetPriceCurrency)"
+        @error="emit('input-error', INPUT_IDS.currency, $event)"
+        @pending="emit('input-pending', INPUT_IDS.currency, $event)"
+      />
     </div>
 
     <!-- The account(s); the second amount beside the account it is in. -->
@@ -294,14 +210,15 @@ const REASON = 'text-sm text-red-600 dark:text-red-400'
         :class="LABEL"
         >{{ accountLabel(side) }}</label
       >
-      <div class="flex min-w-0 flex-col gap-1">
-        <div class="flex min-w-0 items-start gap-2">
+      <div class="flex min-w-0 items-start gap-2">
+        <div class="flex min-w-0 flex-1 flex-col gap-1">
           <AccountPicker
-            class="flex-1"
             variant="field"
             :model-value="resolved.account[side].value"
             :input-id="accountInputId(kind, side)"
             :labelledby="`${accountInputId(kind, side)}-label`"
+            :describedby="reasonId(accountInputId(kind, side))"
+            :target-name="accountName(side)"
             :source="resolved.account[side].source"
             :resettable="resolved.account[side].resettable"
             :exclude="excluded(side)"
@@ -310,25 +227,32 @@ const REASON = 'text-sm text-red-600 dark:text-red-400'
             @update:model-value="(id) => change((d) => setAccount(d, side, id))"
             @reset="change((d) => resetAccount(d, side))"
           />
-          <AmountInput
-            v-if="showSecond && side === second"
-            ref="secondField"
-            class="w-40 shrink-0"
-            :input-id="INPUT_IDS.secondAmount"
-            :aria-label="`Amount in ${resolved.currency[second]}`"
-            :model-value="resolved.amount[second].value"
-            :currency="resolved.currency[second]"
-            sign=""
-            :source="resolved.amount[second].source"
-            :resettable="resolved.amount[second].resettable"
-            :invalid="marked(INPUT_IDS.secondAmount)"
-            @update:model-value="typeOn(second, $event)"
-            @reset="change((d) => resetAmount(d, second))"
-            @error="emit('input-error', INPUT_IDS.secondAmount, $event)"
-            @pending="emit('input-pending', INPUT_IDS.secondAmount, $event)"
-          />
+          <small
+            v-if="reasonAt(accountInputId(kind, side))"
+            :id="`${accountInputId(kind, side)}-error`"
+            :class="REASON"
+            >{{ reasonAt(accountInputId(kind, side)) }}</small
+          >
         </div>
-        <small v-if="accountReason(side)" :class="REASON">{{ accountReason(side) }}</small>
+        <AmountInput
+          v-if="showSecond && side === second"
+          ref="secondField"
+          class="w-40 shrink-0"
+          :input-id="INPUT_IDS.secondAmount"
+          :aria-label="`Amount in ${resolved.currency[second]}`"
+          :model-value="resolved.amount[second].value"
+          :currency="resolved.currency[second]"
+          sign=""
+          :source="resolved.amount[second].source"
+          :resettable="resolved.amount[second].resettable"
+          :target-name="amountName(second)"
+          :invalid="marked(INPUT_IDS.secondAmount)"
+          :reason="reasonAt(INPUT_IDS.secondAmount)"
+          @update:model-value="typeOn(second, $event)"
+          @reset="change((d) => resetAmount(d, second))"
+          @error="emit('input-error', INPUT_IDS.secondAmount, $event)"
+          @pending="emit('input-pending', INPUT_IDS.secondAmount, $event)"
+        />
       </div>
     </template>
 
@@ -358,6 +282,7 @@ const REASON = 'text-sm text-red-600 dark:text-red-400'
         :source="resolved.category.source"
         :resettable="resolved.category.resettable"
         :input-id="INPUT_IDS.category"
+        :describedby="reasonId(INPUT_IDS.category)"
         :invalid="marked(INPUT_IDS.category)"
         placeholder="Category"
         @update:model-value="pickTag('category')($event)"
@@ -402,7 +327,7 @@ const REASON = 'text-sm text-red-600 dark:text-red-400'
         text
         size="small"
         severity="secondary"
-        aria-label="Merchant"
+        aria-label="Add a merchant"
         @click="openMerchant"
       />
     </div>

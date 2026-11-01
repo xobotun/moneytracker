@@ -11,7 +11,7 @@ import type { TransactionKind } from '@/transactions/rowModel'
 import { useTransactionDialog, type DialogTarget } from '@/views/useTransactionDialog'
 import DialogFieldsPc from './DialogFieldsPc.vue'
 import FooterQuestion from './FooterQuestion.vue'
-import { INPUT_IDS, blockedInputId, type SaveBlock } from './inputIds'
+import { INPUT_IDS, blockedInputId, firstInOrder, type SaveBlock } from './inputIds'
 
 /**
  * Adds or edits one transaction (docs/plans/2026-11-01-transaction-dialog-design.md; UX round 1).
@@ -60,6 +60,8 @@ const title = computed(() => {
 function pickKind(kind: TransactionKind): void {
   if (draft.value === null || kind === draft.value.kind) return
   dialog.change((d) => switchKind(d, kind))
+  // The reason was about the other kind.
+  saveError.value = null
   emit('kind', kind)
 }
 
@@ -82,19 +84,9 @@ function onInputPending(inputId: string, pending: boolean): void {
 
 // --- refusing Save ----------------------------------------------------------------------------
 
-/** Ids in the order their inputs come in the dialog (= tab order). */
-function inDialogOrder(ids: string[]): string[] {
-  return [...ids].sort((a, b) => {
-    const x = document.getElementById(a)
-    const y = document.getElementById(b)
-    if (x === null || y === null) return 0
-    return x.compareDocumentPosition(y) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1
-  })
-}
-
 /** What keeps Save from writing now: a field's text first, then what the draft misses. */
 const block = computed<SaveBlock | null>(() => {
-  const [inputId] = inDialogOrder([...inputErrors.keys()])
+  const inputId = firstInOrder(inputErrors.keys())
   if (inputId !== undefined) return { inputId, reason: inputErrors.get(inputId)!, own: true }
   const d = draft.value
   const blocked = resolved.value?.blocked ?? null
@@ -136,11 +128,18 @@ function requestClose(): void {
   question.value = 'discard'
 }
 
+/** Back to where the focus was; to the amount when it was nowhere (a click outside). */
 function keepEditing(): void {
   question.value = null
-  const back = focusBefore
+  const before = focusBefore
   focusBefore = null
-  void nextTick(() => back?.focus())
+  void nextTick(() => {
+    const back =
+      before !== null && before !== document.body && before.isConnected
+        ? before
+        : document.getElementById(INPUT_IDS.amount)
+    back?.focus()
+  })
 }
 
 // --- saving -----------------------------------------------------------------------------------
@@ -151,6 +150,7 @@ async function submit(): Promise<void> {
   submitted.value = true
   const refusal = block.value
   if (refusal !== null) {
+    saveError.value = null
     if (refusal.inputId !== null) document.getElementById(refusal.inputId)?.focus()
     return
   }
@@ -326,7 +326,14 @@ defineExpose({ hasChanges, askDiscard: requestClose })
           >
           <div class="ml-auto flex gap-2">
             <Button type="button" label="Cancel" severity="secondary" text @click="requestClose" />
-            <Button type="button" label="Save" :loading="saving" @click="submit" />
+            <!-- Never disabled, not even while saving (a press then is ignored): a spinner says it. -->
+            <Button
+              type="button"
+              label="Save"
+              :icon="saving ? 'pi pi-spinner pi-spin' : undefined"
+              :aria-busy="saving"
+              @click="submit"
+            />
           </div>
         </div>
       </div>

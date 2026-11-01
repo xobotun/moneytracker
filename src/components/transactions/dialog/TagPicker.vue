@@ -25,10 +25,12 @@ import {
  * offered, marked, instead. `pending` are the tags made so far in this
  * dialog. Enter in the open list picks the highlighted option (the first match
  * once something is typed; none while the list only browses, so Tab through an
- * empty picker leaves it empty) and is prevented, so it never also submits the
- * form; with the list shut it is left to the form. A `source` marks the value
- * as derived: faint, with the source as its title; `resettable` adds a Button
- * that brings the derived value back (`reset`). Other attributes go to the
+ * empty picker leaves it empty). An Enter that picks is prevented, so it never
+ * also submits the form; one that picks nothing (the list shut, or nothing
+ * highlighted) closes the list and is left to the form. A `source` marks the
+ * value as derived: faint, with the source as its title; `resettable` adds a
+ * Button that brings the derived value back (`reset`). `describedby`: the id of
+ * what describes the input (the reason under it). Other attributes go to the
  * wrapper.
  */
 const props = defineProps<{
@@ -42,6 +44,7 @@ const props = defineProps<{
   placeholder?: string
   inputId?: string
   invalid?: boolean
+  describedby?: string
 }>()
 const emit = defineEmits<{
   'update:modelValue': [value: ShortId | null | ShortId[]]
@@ -127,13 +130,18 @@ function complete(event: AutoCompleteCompleteEvent): void {
   )
 }
 
+/** Whether the key being handled picked an option (reset as each key comes in). */
+let pickedByKey = false
+
 function onUpdate(next: unknown): void {
   if (props.multiple) {
     const picks = (next as unknown[]).filter((v): v is PickerOption => typeof v === 'object')
     const made = picks.find((p) => p.type === 'create')
-    if (made?.type === 'create') emit('create', made.name)
     const ids = picks.flatMap((p) => (p.type === 'tag' ? [p.option.id] : []))
-    if (ids.join() !== heldIds.value.join()) emit('update:modelValue', ids)
+    const changed = ids.join() !== heldIds.value.join()
+    pickedByKey = made !== undefined || changed
+    if (made?.type === 'create') emit('create', made.name)
+    if (changed) emit('update:modelValue', ids)
     return
   }
   if (typeof next === 'string') {
@@ -143,24 +151,15 @@ function onUpdate(next: unknown): void {
   }
   typed.value = null
   const pick = next as PickerOption | null
+  pickedByKey = pick !== null
   if (pick?.type === 'create') emit('create', pick.name)
   else if (pick) emit('update:modelValue', pick.option.id)
 }
 
-/**
- * Whether the list is open. Still true while the key that closes it is handled: the
- * AutoComplete hides its list a tick later.
- */
-const open = ref(false)
-function setOpen(next: boolean): void {
-  open.value = next
-  emit('open-change', next)
-}
-
-// Enter in the open list picks, and is handled here (prevented): it must not also save the
-// form. With the list shut there is nothing to pick, and Enter is the form's.
+// Enter that picks is handled here (prevented): it must not also save the form. Enter that picks
+// nothing (the list shut, or nothing highlighted) closes the list and is the form's.
 function onKeydown(event: KeyboardEvent): void {
-  if (event.key === 'Enter' && !event.isComposing && event.target === textInput() && open.value) {
+  if (event.key === 'Enter' && !event.isComposing && event.target === textInput() && pickedByKey) {
     event.preventDefault()
   }
 }
@@ -182,15 +181,19 @@ const inputClass = computed(() => (props.source ? DERIVED_CLASS : undefined))
 const passThrough = computed(() => ({
   overlay: { onMousedown: keepFocus },
   dropdown: { 'aria-label': `Show ${PLURALS[props.kind]}` },
-  pcInputText: { root: { class: inputClass.value } },
-  input: { class: inputClass.value },
+  pcInputText: { root: { class: inputClass.value, 'aria-describedby': props.describedby } },
+  input: { class: inputClass.value, 'aria-describedby': props.describedby },
 }))
 
 defineExpose({ focus })
 </script>
 
 <template>
-  <div class="flex items-center gap-1" :title="source ?? undefined">
+  <div
+    class="flex items-center gap-1"
+    :title="source ?? undefined"
+    @keydown.capture="pickedByKey = false"
+  >
     <AutoComplete
       ref="field"
       class="min-w-0 flex-1"
@@ -214,8 +217,8 @@ defineExpose({ focus })
       @keydown="onKeydown"
       @focus="browse"
       @blur="typed = null"
-      @before-show="setOpen(true)"
-      @before-hide="setOpen(false)"
+      @before-show="emit('open-change', true)"
+      @before-hide="emit('open-change', false)"
     >
       <template #option="{ option }">
         <span v-if="option.type === 'create'" class="flex min-w-0 flex-col">
@@ -229,7 +232,12 @@ defineExpose({ focus })
         />
       </template>
       <template #chip="{ value, removeCallback }">
-        <Chip class="p-autocomplete-chip" :label="optionText(value)" removable @remove="removeCallback">
+        <Chip
+          class="p-autocomplete-chip"
+          :label="optionText(value)"
+          removable
+          @remove="removeCallback"
+        >
           <template v-if="value.type === 'tag'" #default>
             <IconBadge inline v-bind="value.option" />
             <div class="p-chip-label">{{ value.option.label }}</div>

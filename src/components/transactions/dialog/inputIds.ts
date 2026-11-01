@@ -23,6 +23,29 @@ export const INPUT_IDS = {
   note: 'transaction-note',
 } as const
 
+/**
+ * The inputs in the order of the form (the PC's tab order): which refusal comes first when
+ * several fields hold text that does not parse. A field added later goes in at its place.
+ */
+export const INPUT_ORDER: readonly string[] = [
+  INPUT_IDS.amount,
+  INPUT_IDS.currency,
+  INPUT_IDS.account,
+  INPUT_IDS.accountFrom,
+  INPUT_IDS.accountTo,
+  INPUT_IDS.secondAmount,
+  INPUT_IDS.merchant,
+  INPUT_IDS.category,
+  INPUT_IDS.tags,
+  INPUT_IDS.note,
+]
+
+/** The first of `ids` in the form's order; ids it does not know come last, as given. */
+export function firstInOrder(ids: Iterable<string>): string | undefined {
+  const all = [...ids]
+  return INPUT_ORDER.find((id) => all.includes(id)) ?? all[0]
+}
+
 /** The account picker of `side`: an expense's or income's one, a transfer's From or To. */
 export function accountInputId(kind: TransactionKind, side: Side): string {
   if (kind !== 'transfer') return INPUT_IDS.account
