@@ -4,6 +4,7 @@ import Button from 'primevue/button'
 import CurrencyInput from '@/components/CurrencyInput.vue'
 import { currenciesByUse } from '@/components/accounts/accountForm'
 import { DERIVED_CLASS } from '@/components/derived'
+import { useUnparsedText } from '@/components/unparsedTexts'
 import { currencyCodeError, normaliseCurrencyCode } from '@/format/currency'
 import { useAccountsStore } from '@/stores/accounts'
 
@@ -12,10 +13,11 @@ import { useAccountsStore } from '@/stores/accounts'
  * use first. Like the amounts, the text is committed on blur, on Enter or on a pick, not on every
  * keystroke (a half-typed code would retype the price and ask for rates); `commit()` does it at
  * once (Save). A code it commits goes up as `choose`, typed over a derived one even when it is the
- * same. Text that is not a code stays, says why under the field and reports it (`error`); typed
- * text not committed yet is `pending`. Both are taken back when the field goes (a transfer has
- * none). A `source` marks the code as derived: faint, with the source as its title;
- * `resettable` adds a Button that brings the derived code back (`reset`).
+ * same. Text that is not a code stays and says why under the field; the dialog keeps it by
+ * `inputId` (`useUnparsedText`), so Save refuses on it and the field after a layout swap shows it
+ * again, until the field is gone for good (a transfer has none). Typed text not committed yet is
+ * `pending`, taken back when the field goes. A `source` marks the code as derived: faint, with
+ * the source as its title; `resettable` adds a Button that brings the derived code back (`reset`).
  */
 const props = defineProps<{
   code: string
@@ -27,17 +29,17 @@ const props = defineProps<{
 const emit = defineEmits<{
   choose: [code: string]
   reset: []
-  error: [reason: string | null]
   pending: [pending: boolean]
 }>()
 
 const accounts = useAccountsStore()
 
-const text = ref(props.code)
+const unparsed = useUnparsedText(() => props.inputId)
+const text = ref(unparsed.kept?.text ?? props.code)
 /** The text as last committed or shown: typing past it is pending. */
 const settled = ref(text.value)
 const pending = computed(() => text.value !== settled.value)
-const error = ref<string | null>(null)
+const error = ref<string | null>(unparsed.kept?.error ?? null)
 
 watch(pending, (now) => emit('pending', now))
 watch(
@@ -48,9 +50,9 @@ watch(
 )
 
 function setError(reason: string | null): void {
-  if (reason === error.value) return
+  if (reason === null) unparsed.release()
+  else unparsed.hold(text.value, reason)
   error.value = reason
-  emit('error', reason)
 }
 
 function commit(picked?: string): void {
@@ -87,7 +89,6 @@ function onKeydown(event: KeyboardEvent): void {
 }
 
 onBeforeUnmount(() => {
-  if (error.value !== null) emit('error', null)
   if (pending.value) emit('pending', false)
 })
 

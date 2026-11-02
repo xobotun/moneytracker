@@ -31,6 +31,7 @@ const emit = defineEmits<{
 const NOT_A_TIME = 'Not a time: type it as 14:32'
 
 const { text, error, commit, revert, onEnter } = useCommittedText<string>({
+  inputId: () => props.inputId,
   model: () => props.modelValue,
   textOf: timeInputText,
   parse: (typed) => {

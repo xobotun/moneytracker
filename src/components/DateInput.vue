@@ -45,6 +45,7 @@ const emit = defineEmits<{
 const NOT_A_DATE = 'Not a date: type it as 2026-10-24'
 
 const { text, error, commit, revert, onEnter } = useCommittedText<string>({
+  inputId: () => props.inputId,
   model: () => props.modelValue,
   textOf: (day) => day,
   parse: (typed) => {

@@ -576,22 +576,117 @@ describe('TransactionDialog on the phone', () => {
     expect([date.selectionStart, date.selectionEnd]).toEqual([0, '2026-02-30'.length])
   })
 
-  it('a refused Save opens the field behind a chip and focuses it', async () => {
-    // No tap leaves a bad time behind a shut chip today (an opened field stays open, and one
-    // that goes takes its error along): the layout reports one here as its time input would.
+  it('a bad time typed on the PC opens its chip when the phone turns narrow, and refuses Save', async () => {
+    media.rotate(false)
     await openNew()
-    expect(input('transaction-time')).toBeNull()
-    wrapper!
-      .findComponent(DialogFieldsPhone)
-      .vm.$emit('input-error', 'transaction-time', 'Not a time: type it as 14:32')
+    await typeInto('transaction-amount', '12,50')
+    await focusOn('transaction-time')
+    await typeInto('transaction-time', '25:00')
+
+    // Back to portrait: the phone's fields replace the PC's, the When chip open with the time.
+    media.rotate(true)
     await settle()
 
+    expect(dialogEl().querySelector('[data-chips]')).not.toBeNull()
+    expect(input('transaction-time').value).toBe('25:00')
+    expect(document.getElementById('transaction-time-error')?.textContent?.trim()).toBe(
+      'Not a time: type it as 14:32',
+    )
     button('Save').click()
     await settle()
-
     expect(reasonLine()?.textContent?.trim()).toBe('Not a time: type it as 14:32')
     expect(activeId()).toBe('transaction-time')
     expect(await transactionsRepo.list()).toEqual([])
+  })
+
+  it('a bad date survives turning the phone wide, and refuses Save there', async () => {
+    await openNew()
+    await typeInto('transaction-amount', '12,50')
+    await focusOn('transaction-category')
+    await typeInto('transaction-category', 'gro')
+    await press('Enter')
+    chip('When:')!.click()
+    await settle()
+    await typeInto('transaction-date', '2026-02-30')
+
+    media.rotate(false)
+    await settle()
+
+    expect(dialogEl().querySelector('[data-chips]')).toBeNull()
+    expect(input('transaction-date').value).toBe('2026-02-30')
+    button('Save').click()
+    await settle()
+    expect(reasonLine()?.textContent?.trim()).toBe('Not a date: type it as 2026-10-24')
+    expect(activeId()).toBe('transaction-date')
+    expect(await transactionsRepo.list()).toEqual([])
+  })
+
+  describe('unparsed text in the second amount', () => {
+    /** A KZT card paying 18 lari, at a stored rate: the KZT amount is derived (3,600 ₸). */
+    async function payLari() {
+      useLayoutStore().lastAccounts = { from: await account('Kaspi', 'KZT'), to: null }
+      await appliedRepo.setManual(todayLocal(), 'GEL', 'KZT', 200)
+      await openNew()
+      await typeInto('transaction-amount', '18')
+      await focusOn('transaction-currency')
+      await typeInto('transaction-currency', 'GEL')
+      await focusOn('transaction-category')
+      await typeInto('transaction-category', 'gro')
+      await press('Enter')
+    }
+    /** The dashed Button standing for the derived amount: tapped, it is the field. */
+    async function tapSecondAmount() {
+      const dashed = [...dialogEl().querySelectorAll('button')].find((b) =>
+        b.textContent?.includes('tap to type'),
+      )
+      expect(dashed?.textContent).toContain('3,600.00')
+      dashed!.click()
+      await settle()
+    }
+
+    it.each([
+      ['not committed yet', false],
+      ['committed', true],
+    ])('survives turning the phone wide (%s), and refuses Save', async (_, committed) => {
+      await payLari()
+      await tapSecondAmount()
+      await typeInto('transaction-second-amount', '12a')
+      if (committed) await focusOn('transaction-category')
+
+      media.rotate(false)
+      await settle()
+
+      // The PC's field shows the text and why, not the derived amount.
+      expect(dialogEl().querySelector('[data-chips]')).toBeNull()
+      expect(input('transaction-second-amount').value).toBe('12a')
+      expect(document.getElementById('transaction-second-amount-error')?.textContent?.trim()).toBe(
+        'Not an amount',
+      )
+      button('Save').click()
+      await settle()
+      expect(reasonLine()?.textContent?.trim()).toBe('Not an amount')
+      expect(activeId()).toBe('transaction-second-amount')
+      expect(await transactionsRepo.list()).toEqual([])
+    })
+
+    it('typed on the PC, stays a field when the phone turns narrow', async () => {
+      media.rotate(false)
+      await payLari()
+      await focusOn('transaction-second-amount')
+      await typeInto('transaction-second-amount', '12a')
+      await focusOn('transaction-category')
+
+      media.rotate(true)
+      await settle()
+
+      // Not the dashed Button with the derived amount: the field, with the text and why.
+      expect(input('transaction-second-amount').value).toBe('12a')
+      button('Save').click()
+      await settle()
+      expect(reasonLine()?.textContent?.trim()).toBe('Not an amount')
+      expect(activeId()).toBe('transaction-second-amount')
+      expect(await transactionsRepo.list()).toEqual([])
+    })
   })
 })
 

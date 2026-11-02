@@ -31,9 +31,10 @@ import { INPUT_IDS } from './inputIds'
  * wall time, in its zone) and Remove ("Not accounted for another day"), which takes the day away
  * and tells the layout to close the part (`remove-override`). Emptied, it is none.
  *
- * Text that is no date or time stays as typed, its reason said under the row and sent up as
- * `error` with its input id, so Save refuses on it; the draft keeps its last good value meanwhile.
- * Edits go up as draft changes (`change`); `commit()` commits typed text at once.
+ * Text that is no date or time stays as typed, its reason said under the row; the dialog keeps it
+ * by input id (`useUnparsedText`), so Save refuses on it; the draft keeps its last good value
+ * meanwhile. Edits go up as draft changes (`change`), text typed and not committed yet as
+ * `pending` with its input id; `commit()` commits typed text at once.
  */
 const props = defineProps<{
   variant: 'line' | 'field'
@@ -45,7 +46,6 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{
   change: [edit: (d: TransactionDraft) => TransactionDraft]
-  error: [inputId: string, reason: string | null]
   pending: [inputId: string, pending: boolean]
   'remove-override': []
 }>()
@@ -69,7 +69,6 @@ const reasons = computed(() =>
 function onError(inputId: string, reason: string | null): void {
   if (reason === null) errors.delete(inputId)
   else errors.set(inputId, reason)
-  emit('error', inputId, reason)
 }
 
 // --- when ------------------------------------------------------------------------------------

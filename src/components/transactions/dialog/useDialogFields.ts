@@ -53,9 +53,9 @@ export interface DialogFieldsProps {
 
 /**
  * What the dialog asks of its fields, the PC's and the phone's alike: `commit` commits the text
- * typed and not committed yet (Save reads the draft right after, and so does a switch between
- * the layouts); `reveal` shows the input a refused Save is about to focus (the phone opens the
- * chip's field that holds it; on the PC every field is open).
+ * typed and not committed yet (Save reads the draft right after, and so do a switch between the
+ * layouts and a kind switch); `reveal` shows the input a refused Save is about to focus (the phone
+ * opens the chip's field that holds it; on the PC every field is open).
  */
 export interface DialogFields {
   commit(): void

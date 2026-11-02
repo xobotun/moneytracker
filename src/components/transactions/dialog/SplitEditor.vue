@@ -43,8 +43,9 @@ import { SPLIT_BUTTON, saveBlockAt, showsSecond } from './useDialogFields'
  * at their currency's decimals (display-only); one the user typed in this dialog shows as typed.
  *
  * `variant`: the phone's line puts a part's two amounts on a line of their own, under its name.
- * Edits go up as draft changes (`change`); each amount reports text not parsing or not committed
- * with its input id (`error`, `pending`), and `commit()` commits them all. Removing a part keeps
+ * Edits go up as draft changes (`change`); each amount reports text not committed with its input
+ * id (`pending`), the dialog keeps text that does not parse (`AmountInput`), and `commit()`
+ * commits them all. Removing a part keeps
  * the focus in the form: the next part's Remove, else the Split Button once the split ends; on
  * the PC a fix or Undo that takes its Button away leaves the focus on the amount it changed.
  */
@@ -56,7 +57,6 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{
   change: [edit: (d: TransactionDraft) => TransactionDraft]
-  error: [inputId: string, reason: string | null]
   pending: [inputId: string, pending: boolean]
 }>()
 
@@ -260,7 +260,6 @@ const MESSAGE_PT = {
             :describedby="marked(partInputId(row.key, at.second)) ? gapLineOn(at.side) : undefined"
             @update:model-value="type(row.key, at.side, partInputId(row.key, at.second), $event)"
             @reset="reset(row.key, at.side)"
-            @error="emit('error', partInputId(row.key, at.second), $event)"
             @pending="emit('pending', partInputId(row.key, at.second), $event)"
           />
         </div>

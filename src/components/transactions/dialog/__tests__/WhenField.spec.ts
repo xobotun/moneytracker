@@ -6,6 +6,7 @@ import PrimeVue from 'primevue/config'
 import Aura from '@primevue/themes/aura'
 import { button, input, settle, stubBrowser } from '@/components/tags/__tests__/dom'
 import { DERIVED_CLASS } from '@/components/derived'
+import { provideUnparsedTexts, type UnparsedTexts } from '@/components/unparsedTexts'
 import { localMoment, momentFromWall } from '@/db/LocalMoment'
 import type { ShortId } from '@/db/shortId'
 import type { TagDetailValues, Transaction } from '@/db/types'
@@ -46,13 +47,14 @@ const ctx: DraftContext = {
 describe('WhenField', () => {
   let wrapper: VueWrapper | null = null
   const draft = shallowRef<TransactionDraft | null>(null)
-  let errors: [string, string | null][] = []
+  /** What the host form (as the dialog) keeps of the text that does not parse, by input id. */
+  let unparsed: UnparsedTexts
+  const kept = () => [...unparsed.byId].map(([id, { text, error }]) => [id, text, error])
   let removed = 0
 
   beforeEach(() => {
     stubBrowser()
     setDateTimeDisplay({ time: '24h', date: 'system' })
-    errors = []
     removed = 0
   })
   afterEach(() => {
@@ -74,19 +76,21 @@ describe('WhenField', () => {
     seedStores(pinia)
     draft.value = start
     const Host = defineComponent({
-      setup: () => () =>
-        h(WhenField, {
-          variant,
-          part,
-          draft: draft.value!,
-          resolved: resolveDraft(draft.value!, ctx),
-          stored,
-          onChange: (edit: (d: TransactionDraft) => TransactionDraft) => {
-            draft.value = edit(draft.value!)
-          },
-          onError: (inputId: string, reason: string | null) => errors.push([inputId, reason]),
-          onRemoveOverride: () => removed++,
-        }),
+      setup: () => {
+        unparsed = provideUnparsedTexts()
+        return () =>
+          h(WhenField, {
+            variant,
+            part,
+            draft: draft.value!,
+            resolved: resolveDraft(draft.value!, ctx),
+            stored,
+            onChange: (edit: (d: TransactionDraft) => TransactionDraft) => {
+              draft.value = edit(draft.value!)
+            },
+            onRemoveOverride: () => removed++,
+          })
+      },
     })
     wrapper = mount(Host, {
       attachTo: document.body,
@@ -172,18 +176,20 @@ describe('WhenField', () => {
     await typeAndLeave('transaction-date', 'tomorrow')
     expect(reasonUnder('transaction-date')).toBe(NOT_A_DATE)
     expect(draft.value!.when).toBeNull()
-    expect(errors).toEqual([
-      ['transaction-time', NOT_A_TIME],
-      ['transaction-date', NOT_A_DATE],
+    // The form keeps both, so Save refuses them.
+    expect(kept()).toEqual([
+      ['transaction-time', '25:00', NOT_A_TIME],
+      ['transaction-date', 'tomorrow', NOT_A_DATE],
     ])
 
     // A reset takes both back.
     await typeAndLeave('transaction-time', '9:30')
+    expect(kept()).toEqual([['transaction-date', 'tomorrow', NOT_A_DATE]])
     button('Reset the date and time').click()
     await settle()
     expect(reasonUnder('transaction-date')).toBeNull()
     expect(input('transaction-date').value).toBe('2026-11-01')
-    expect(errors[errors.length - 1]).toEqual(['transaction-date', null])
+    expect(kept()).toEqual([])
   })
 
   it('shows and reads the time by the clock preference', async () => {
@@ -270,13 +276,11 @@ describe('WhenField', () => {
     await typeAndLeave('transaction-override', '2026-11-31')
     expect(reasonUnder('transaction-override')).toBe(NOT_A_DATE)
     expect(draft.value!.overrideDay).toBe('2026-11-03')
+    expect(kept()).toEqual([['transaction-override', '2026-11-31', NOT_A_DATE]])
 
     await typeAndLeave('transaction-override', '')
     expect(reasonUnder('transaction-override')).toBeNull()
     expect(draft.value!.overrideDay).toBeNull()
-    expect(errors).toEqual([
-      ['transaction-override', NOT_A_DATE],
-      ['transaction-override', null],
-    ])
+    expect(kept()).toEqual([])
   })
 })

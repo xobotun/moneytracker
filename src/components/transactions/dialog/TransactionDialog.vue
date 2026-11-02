@@ -4,6 +4,7 @@ import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
 import Message from 'primevue/message'
 import SelectButton from 'primevue/selectbutton'
+import { provideUnparsedTexts } from '@/components/unparsedTexts'
 import { useIsPhone } from '@/composables/useIsPhone'
 import { useToday } from '@/composables/useToday'
 import { useVisualViewport } from '@/composables/useVisualViewport'
@@ -140,6 +141,9 @@ const savedAt = computed(() => {
 
 function pickKind(kind: TransactionKind): void {
   if (draft.value === null || kind === draft.value.kind) return
+  // A field may move to another row (the account amount), or go: its typed text is committed
+  // first, as for a layout swap.
+  fields.value?.commit()
   dialog.change((d) => switchKind(d, kind))
   // The reason was about the other kind.
   saveError.value = null
@@ -160,15 +164,15 @@ const fields = ref<DialogFields | null>(null)
 // A phone turned wide (or a window narrowed) swaps the layouts, and the inputs going away get no
 // blur: the outgoing layout commits its typed text first, while its refs are still there.
 watch(phone, () => fields.value?.commit(), { flush: 'sync' })
-/** Fields whose text does not parse, by input id: the reason. */
-const inputErrors = reactive(new Map<string, string>())
+/**
+ * Fields whose text does not parse, by input id: the text and the reason. The fields keep them
+ * here, not in themselves, so a field that comes back (a layout swap, the account amount moving
+ * to another account's row on a kind switch) shows its text again and Save still refuses it.
+ */
+const unparsed = provideUnparsedTexts()
 /** Fields holding typed text not committed yet. */
 const pendingInputs = reactive(new Set<string>())
 
-function onInputError(inputId: string, reason: string | null): void {
-  if (reason === null) inputErrors.delete(inputId)
-  else inputErrors.set(inputId, reason)
-}
 function onInputPending(inputId: string, pending: boolean): void {
   if (pending) pendingInputs.add(inputId)
   else pendingInputs.delete(inputId)
@@ -178,8 +182,10 @@ function onInputPending(inputId: string, pending: boolean): void {
 
 /** What keeps Save from writing now: a field's text first, then what the draft misses. */
 const block = computed<SaveBlock | null>(() => {
-  const inputId = firstInOrder(inputErrors.keys())
-  if (inputId !== undefined) return { inputId, reason: inputErrors.get(inputId)!, own: true }
+  const inputId = firstInOrder(unparsed.byId.keys())
+  if (inputId !== undefined) {
+    return { inputId, reason: unparsed.byId.get(inputId)!.error, own: true }
+  }
   const d = draft.value
   const r = resolved.value
   if (d === null || r === null || r.blocked === null) return null
@@ -199,7 +205,7 @@ const shownBlock = computed(() => (submitted.value ? block.value : null))
 const closing = ref(false)
 const hasChanges = computed(
   () =>
-    !closing.value && (dialog.hasChanges.value || inputErrors.size > 0 || pendingInputs.size > 0),
+    !closing.value && (dialog.hasChanges.value || unparsed.byId.size > 0 || pendingInputs.size > 0),
 )
 
 /** The question standing in for the footer. */
@@ -407,7 +413,7 @@ watch(draft, (next, previous) => {
   question.value = null
   offerDismissed.value = null
   joinError.value = null
-  inputErrors.clear()
+  unparsed.clear()
   pendingInputs.clear()
 })
 
@@ -480,7 +486,6 @@ defineExpose({ hasChanges, askDiscard: requestClose })
         :block="shownBlock"
         :position="position"
         @change="dialog.change"
-        @input-error="onInputError"
         @input-pending="onInputPending"
         @locate="dialog.position.request()"
       />
@@ -493,7 +498,6 @@ defineExpose({ hasChanges, askDiscard: requestClose })
         :block="shownBlock"
         :position="position"
         @change="dialog.change"
-        @input-error="onInputError"
         @input-pending="onInputPending"
         @locate="dialog.position.request()"
       />

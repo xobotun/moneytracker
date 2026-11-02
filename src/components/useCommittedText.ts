@@ -1,4 +1,5 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { useUnparsedText } from './unparsedTexts'
 
 /** What a field's text says: a value, none (null), or why it is no value (`error`). */
 export interface ParsedText<T> {
@@ -16,9 +17,11 @@ export interface ParsedText<T> {
  * that is no value stays as typed, its reason goes up as `onError`, and `onCommit(null)`. Text
  * typed and not committed yet is `onPending`. A new model shows only while nothing is typed and no
  * error stands; `revert()` drops both and shows the model. When the field goes, its error and
- * pending text are taken back.
+ * pending text are taken back; text that is no value stays with the form, by `inputId`
+ * (`useUnparsedText`), and a field that comes back with that id starts from it and its reason.
  */
 export function useCommittedText<T>(options: {
+  inputId: () => string
   model: () => T | null
   textOf: (value: T) => string
   parse: (text: string) => ParsedText<T>
@@ -30,7 +33,8 @@ export function useCommittedText<T>(options: {
     const value = options.model()
     return value === null ? '' : options.textOf(value)
   }
-  const text = ref(shown())
+  const unparsed = useUnparsedText(options.inputId)
+  const text = ref(unparsed.kept?.text ?? shown())
   /** The text as last committed or shown: typing past it is pending. */
   const settled = ref(text.value)
   const pending = computed(() => text.value !== settled.value)
@@ -42,10 +46,14 @@ export function useCommittedText<T>(options: {
   })
 
   function setError(next: string | null): void {
+    if (next === null) unparsed.release()
+    else unparsed.hold(text.value, next)
     if (next === error.value) return
     error.value = next
     options.onError(next)
   }
+  // Back with the text it held (a layout swap): it says why again.
+  if (unparsed.kept) setError(unparsed.kept.error)
 
   function commit(next?: string): void {
     if (next !== undefined) text.value = next

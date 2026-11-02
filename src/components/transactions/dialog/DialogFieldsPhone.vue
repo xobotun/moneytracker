@@ -2,6 +2,7 @@
 import { nextTick, reactive, watch } from 'vue'
 import Button from 'primevue/button'
 import InputText from 'primevue/inputtext'
+import { unparsedTextsAround } from '@/components/unparsedTexts'
 import type { ShortId } from '@/db/shortId'
 import type { TagKind } from '@/db/types'
 import { setIconClass } from '@/icons/sets'
@@ -51,8 +52,10 @@ import {
  * one a refused Save is about to focus (the second amount's dashed Button turns into its field).
  * The inputs keep
  * the PC's ids (`INPUT_IDS`), so one focus map serves both.
- * Like the PC's: edits go up as draft changes (`change`), fields report text not committed or not
- * parsing (`input-pending`, `input-error`), `commit()` commits it, and `block` marks the input
+ * Like the PC's: edits go up as draft changes (`change`), fields report text not committed
+ * (`input-pending`), the dialog keeps text that does not parse (`useUnparsedText`; a chip whose
+ * field holds some, typed on the PC before a layout swap, opens), `commit()` commits typed text,
+ * and `block` marks the input
  * that keeps Save from writing, with the reason under it. What it shares with the PC's layout is
  * `useDialogFields`. The Place field (`PlaceField`) asks for the position through `locate`, and
  * opens by itself when nothing matched the position and places are nearby (UX9).
@@ -60,7 +63,6 @@ import {
 const props = defineProps<DialogFieldsProps>()
 const emit = defineEmits<{
   change: [edit: (d: TransactionDraft) => TransactionDraft]
-  'input-error': [inputId: string, reason: string | null]
   'input-pending': [inputId: string, pending: boolean]
   locate: []
 }>()
@@ -118,6 +120,12 @@ const CHIP_INPUTS: Record<ChipField, readonly string[]> = {
   tags: [INPUT_IDS.tags],
   note: [INPUT_IDS.note],
   override: [INPUT_IDS.override],
+}
+
+// A field that holds text the dialog kept (typed on the PC, before the layouts swapped) shows it.
+const unparsed = unparsedTextsAround()
+for (const field of Object.keys(CHIP_INPUTS) as ChipField[]) {
+  if (CHIP_INPUTS[field].some((id) => unparsed.has(id))) opened.add(field)
 }
 
 async function openChip(field: ChipField): Promise<void> {
@@ -196,7 +204,6 @@ const SOURCE = 'text-xs text-gray-500 dark:text-gray-400'
         :reason="reasonAt(INPUT_IDS.amount)"
         @update:model-value="typeOn(main, $event)"
         @reset="change((d) => resetAmount(d, main))"
-        @error="emit('input-error', INPUT_IDS.amount, $event)"
         @pending="emit('input-pending', INPUT_IDS.amount, $event)"
       />
       <CurrencyField
@@ -210,7 +217,6 @@ const SOURCE = 'text-xs text-gray-500 dark:text-gray-400'
         :invalid="marked(INPUT_IDS.currency)"
         @choose="(code) => change((d) => setPriceCurrency(d, code))"
         @reset="change(resetPriceCurrency)"
-        @error="emit('input-error', INPUT_IDS.currency, $event)"
         @pending="emit('input-pending', INPUT_IDS.currency, $event)"
       />
     </div>
@@ -259,7 +265,6 @@ const SOURCE = 'text-xs text-gray-500 dark:text-gray-400'
             :invalid="marked(INPUT_IDS.secondAmount)"
             :reason="reasonAt(INPUT_IDS.secondAmount)"
             @change="change"
-            @error="emit('input-error', INPUT_IDS.secondAmount, $event)"
             @pending="emit('input-pending', INPUT_IDS.secondAmount, $event)"
           />
         </div>
@@ -320,7 +325,6 @@ const SOURCE = 'text-xs text-gray-500 dark:text-gray-400'
         :resolved="resolved"
         :block="block"
         @change="change"
-        @error="(inputId, reason) => emit('input-error', inputId, reason)"
         @pending="(inputId, pending) => emit('input-pending', inputId, pending)"
       />
       <div v-else class="flex min-w-0 flex-col gap-0.5">
@@ -369,7 +373,6 @@ const SOURCE = 'text-xs text-gray-500 dark:text-gray-400'
           :resolved="resolved"
           :stored="stored"
           @change="change"
-          @error="(inputId, reason) => emit('input-error', inputId, reason)"
           @pending="(inputId, pending) => emit('input-pending', inputId, pending)"
         />
       </template>
@@ -461,7 +464,6 @@ const SOURCE = 'text-xs text-gray-500 dark:text-gray-400'
           :draft="draft"
           :resolved="resolved"
           @change="change"
-          @error="(inputId, reason) => emit('input-error', inputId, reason)"
           @pending="(inputId, pending) => emit('input-pending', inputId, pending)"
           @remove-override="closeOverride"
         />

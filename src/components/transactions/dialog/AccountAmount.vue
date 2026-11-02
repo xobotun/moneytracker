@@ -3,6 +3,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import Button from 'primevue/button'
 import { DERIVED_CLASS } from '@/components/derived'
 import MoneyText from '@/components/MoneyText.vue'
+import { unparsedTextsAround } from '@/components/unparsedTexts'
 import type { MoneyAmount } from '@/db/MoneyAmount'
 import {
   resetAmount,
@@ -31,9 +32,10 @@ import { INPUT_IDS } from './inputIds'
  * amounts are typed; its "Use the rate" is the reset, and the phone's dashed
  * Button comes back with it.
  *
- * Edits go up as draft changes (`change`); the field reports text not parsing or not committed
- * (`error`, `pending`), and `commit()` commits it. `invalid` and `reason`: a refused Save's mark.
- * The derived amount shows in full under Hide amounts, as the fields' amounts do.
+ * Edits go up as draft changes (`change`); the field reports text not committed (`pending`), the
+ * dialog keeps text that does not parse (`AmountInput`), and `commit()` commits it. `invalid` and
+ * `reason`: a refused Save's mark. The derived amount shows in full under Hide amounts, as the
+ * fields' amounts do.
  */
 const props = defineProps<{
   variant: 'line' | 'field'
@@ -43,7 +45,6 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{
   change: [edit: (d: TransactionDraft) => TransactionDraft]
-  error: [reason: string | null]
   pending: [pending: boolean]
 }>()
 
@@ -66,8 +67,11 @@ const hint = computed(() =>
 
 // --- the phone's Button ------------------------------------------------------------------------
 
-/** The Button has turned into the field: tapped, or the amount typed. */
-const opened = ref(false)
+/**
+ * The Button has turned into the field: tapped, or the amount typed. It comes back as the field
+ * when the dialog kept its text that does not parse (a layout swap, another account's row).
+ */
+const opened = ref(unparsedTextsAround().has(INPUT_IDS.secondAmount))
 watch(
   () => shown.value.typed,
   (typed) => {
@@ -81,7 +85,6 @@ const unparsed = ref(false)
 
 function onError(reason: string | null): void {
   unparsed.value = reason !== null
-  emit('error', reason)
 }
 
 /**

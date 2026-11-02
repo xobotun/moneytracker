@@ -677,6 +677,40 @@ describe('TransactionDialog on the PC', () => {
     expect(row!.amount__to).toEqual(moneyAmount(18, 0, 'GEL'))
   })
 
+  it.each([
+    ['not committed yet', false],
+    ['committed', true],
+  ])(
+    'unparsed text in the account amount (%s) moves with it to another row on a kind switch',
+    async (_, committed) => {
+      // A KZT card paying 18 lari at a stored rate: the KZT amount is derived.
+      const kaspi = await account('Kaspi', 'KZT')
+      useLayoutStore().lastAccounts = { from: kaspi, to: kaspi }
+      await appliedRepo.setManual(todayLocal(), 'GEL', 'KZT', 200)
+      await openNew()
+      await fillExpense('18')
+      await focus('transaction-currency')
+      await typeInto('transaction-currency', 'GEL')
+      await focus('transaction-note')
+      await focus('transaction-second-amount')
+      expect(input('transaction-second-amount').value).toContain('3600')
+      await typeInto('transaction-second-amount', '12a')
+      if (committed) await focus('transaction-note')
+
+      // An income: the account amount stands in the To account's row now.
+      button('Income').click()
+      await settle()
+
+      expect(input('transaction-second-amount').value).toBe('12a')
+      expect(reasonUnder('transaction-second-amount')).toBe('Not an amount')
+      button('Save').click()
+      await settle()
+      expect(reasonLine()?.textContent?.trim()).toBe('Not an amount')
+      expect(activeId()).toBe('transaction-second-amount')
+      expect(await rows()).toEqual([])
+    },
+  )
+
   it('a fee in one currency shows both amounts, so it reopens as saved', async () => {
     const saved = await transactionsRepo.create({
       account_id__from: revolut,

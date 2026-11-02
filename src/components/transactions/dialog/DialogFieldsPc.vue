@@ -2,6 +2,7 @@
 import { nextTick, ref, watch } from 'vue'
 import Button from 'primevue/button'
 import InputText from 'primevue/inputtext'
+import { unparsedTextsAround } from '@/components/unparsedTexts'
 import type { ShortId } from '@/db/shortId'
 import type { Side } from '@/money/split'
 import {
@@ -42,15 +43,15 @@ import {
  * Note. On an income or transfer
  * Merchant waits behind a Button at the end while empty (§6.4). The Place
  * field (`PlaceField`) asks for the position through `locate`. Edits go up as draft changes
- * (`change`); a field whose text is not committed or does not parse says so
- * (`input-pending`, `input-error`), and `commit()` commits typed text at once. `block` marks the
+ * (`change`); a field whose text is not committed says so (`input-pending`), the dialog keeps
+ * text that does not parse (`useUnparsedText`; the Accounted-for row opens for one), and
+ * `commit()` commits typed text at once. `block` marks the
  * input that keeps Save from writing, with the reason under it. What it shares with the phone's
  * layout is `useDialogFields`.
  */
 const props = defineProps<DialogFieldsProps>()
 const emit = defineEmits<{
   change: [edit: (d: TransactionDraft) => TransactionDraft]
-  'input-error': [inputId: string, reason: string | null]
   'input-pending': [inputId: string, pending: boolean]
   locate: []
 }>()
@@ -93,10 +94,11 @@ const accountLabel = (side: Side) => (kind.value === 'transfer' ? ACCOUNT_LABELS
 /** The Button that opens the day's row; it takes the focus back when Remove closes the row. */
 const OVERRIDE_BUTTON_ID = 'transaction-override-open'
 /**
- * Open once asked for by its Button or once the draft has a day (a stored one), and until Remove:
- * a day emptied in the field (none) leaves the row where the user is, as on the phone.
+ * Open once asked for by its Button, once the draft has a day (a stored one) or with text the
+ * dialog kept for it (typed on the phone, before a layout swap), and until Remove: a day emptied
+ * in the field (none) leaves the row where the user is, as on the phone.
  */
-const overrideOpen = ref(false)
+const overrideOpen = ref(unparsedTextsAround().has(INPUT_IDS.override))
 watch(
   () => props.draft.overrideDay,
   (day) => {
@@ -142,7 +144,6 @@ const REASON = 'text-sm text-red-600 dark:text-red-400'
         :reason="reasonAt(INPUT_IDS.amount)"
         @update:model-value="typeOn(main, $event)"
         @reset="change((d) => resetAmount(d, main))"
-        @error="emit('input-error', INPUT_IDS.amount, $event)"
         @pending="emit('input-pending', INPUT_IDS.amount, $event)"
       />
       <CurrencyField
@@ -155,7 +156,6 @@ const REASON = 'text-sm text-red-600 dark:text-red-400'
         :invalid="marked(INPUT_IDS.currency)"
         @choose="(code) => change((d) => setPriceCurrency(d, code))"
         @reset="change(resetPriceCurrency)"
-        @error="emit('input-error', INPUT_IDS.currency, $event)"
         @pending="emit('input-pending', INPUT_IDS.currency, $event)"
       />
     </div>
@@ -200,7 +200,6 @@ const REASON = 'text-sm text-red-600 dark:text-red-400'
           :invalid="marked(INPUT_IDS.secondAmount)"
           :reason="reasonAt(INPUT_IDS.secondAmount)"
           @change="change"
-          @error="emit('input-error', INPUT_IDS.secondAmount, $event)"
           @pending="emit('input-pending', INPUT_IDS.secondAmount, $event)"
         />
       </div>
@@ -232,7 +231,6 @@ const REASON = 'text-sm text-red-600 dark:text-red-400'
       :resolved="resolved"
       :block="block"
       @change="change"
-      @error="(inputId, reason) => emit('input-error', inputId, reason)"
       @pending="(inputId, pending) => emit('input-pending', inputId, pending)"
     />
     <div v-else class="flex min-w-0 flex-col gap-1">
@@ -272,7 +270,6 @@ const REASON = 'text-sm text-red-600 dark:text-red-400'
         :resolved="resolved"
         :stored="stored"
         @change="change"
-        @error="(inputId, reason) => emit('input-error', inputId, reason)"
         @pending="(inputId, pending) => emit('input-pending', inputId, pending)"
       />
       <Button
@@ -295,7 +292,6 @@ const REASON = 'text-sm text-red-600 dark:text-red-400'
         :draft="draft"
         :resolved="resolved"
         @change="change"
-        @error="(inputId, reason) => emit('input-error', inputId, reason)"
         @pending="(inputId, pending) => emit('input-pending', inputId, pending)"
         @remove-override="closeOverride"
       />

@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import Button from 'primevue/button'
 import InputText from 'primevue/inputtext'
 import { DERIVED_CLASS } from '@/components/derived'
+import { useUnparsedText } from '@/components/unparsedTexts'
 import type { MoneyAmount } from '@/db/MoneyAmount'
 import { displayAmount } from '@/money/split'
 import { useLayoutStore } from '@/stores/layout'
@@ -15,7 +16,9 @@ import { amountInputText, parseAmountInput } from '@/transactions/entryInput'
  * does it at once (Save). The model is null while the text is empty or does not parse. Text that
  * does not parse stays as typed, says why under the field and reports it (`error`); a model value
  * that arrives meanwhile (a rate filling a derived amount) does not rewrite it, nor one that
- * arrives while the text is being typed (`pending`: typed, not committed yet). A `source` marks
+ * arrives while the text is being typed (`pending`: typed, not committed yet). The form keeps
+ * such text by `inputId` (`useUnparsedText`): a field that comes back with that id (a layout swap,
+ * another account's row) shows it again and reports its reason again. A `source` marks
  * the value as derived: faint, with the source as its title; `resettable` adds a Button that
  * brings the derived value back (`reset`). `reason`: why Save is refused here (the amount is
  * missing), said under the field like a parse error, which comes first. A `placeholder` is
@@ -70,7 +73,8 @@ const textOf = (amount: MoneyAmount | null) => {
   const shown = shownOf(amount)
   return shown === null ? '' : amountInputText(shown)
 }
-const text = ref(textOf(model.value))
+const unparsed = useUnparsedText(() => props.inputId)
+const text = ref(unparsed.kept?.text ?? textOf(model.value))
 /** The text as last committed or shown: typing past it is pending. */
 const settled = ref(text.value)
 const pending = computed(() => text.value !== settled.value)
@@ -91,10 +95,14 @@ const sizeClass = computed(() => {
 watch(pending, (now) => emit('pending', now))
 
 function setError(next: string | null): void {
+  if (next === null) unparsed.release()
+  else unparsed.hold(text.value, next)
   if (next === error.value) return
   error.value = next
   emit('error', next)
 }
+// Back with the text it held (a layout swap, another row): it says why again.
+if (unparsed.kept) setError(unparsed.kept.error)
 
 /** Whether the text already says `amount` as shown ("12,5" for 12.5 stays as typed). */
 function textSays(amount: MoneyAmount | null): boolean {
@@ -131,6 +139,7 @@ function reset(): void {
   emit('reset')
 }
 
+// The parent hears the field go; the form's store keeps the text until no field has its id.
 onBeforeUnmount(() => {
   if (error.value !== null) emit('error', null)
   if (pending.value) emit('pending', false)
