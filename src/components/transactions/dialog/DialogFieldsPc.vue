@@ -20,14 +20,21 @@ import AccountPicker from './AccountPicker.vue'
 import AmountInput from './AmountInput.vue'
 import CurrencyField from './CurrencyField.vue'
 import PlaceField from './PlaceField.vue'
+import SplitEditor from './SplitEditor.vue'
 import TagPicker from './TagPicker.vue'
 import { INPUT_IDS, accountInputId } from './inputIds'
-import { ACCOUNT_LABELS, SIGNS, useDialogFields, type DialogFieldsProps } from './useDialogFields'
+import {
+  ACCOUNT_LABELS,
+  SIGNS,
+  SPLIT_BUTTON,
+  useDialogFields,
+  type DialogFieldsProps,
+} from './useDialogFields'
 
 /**
  * The dialog's fields on the PC (2d, UX16): every field open, labelled, in tab order — Amount and
- * its currency, the account(s) with the second amount beside its account, Merchant, Category,
- * Place, Tags, Note. On an income or transfer Merchant waits behind a Button at the end while
+ * its currency, the account(s) with the second amount beside its account, Merchant, Category
+ * with its Split Button (split, the parts stand there: `SplitEditor`), Place, Tags, Note. On an income or transfer Merchant waits behind a Button at the end while
  * empty (§6.4). The Place field (`PlaceField`) asks for the position through `locate`. Edits go
  * up as draft changes (`change`); a field whose text is not committed or does not parse says so
  * (`input-pending`, `input-error`), and `commit()` commits typed text at once. `block` marks the
@@ -65,6 +72,8 @@ const {
   pickTag,
   merchantShown,
   openMerchant,
+  splitField,
+  split,
   commit,
 } = useDialogFields(props, change)
 
@@ -176,22 +185,38 @@ const REASON = 'text-sm text-red-600 dark:text-red-400'
       />
     </template>
 
+    <!-- Split, the parts stand where the category was; its Add a category takes the label. -->
     <label :for="INPUT_IDS.category" :class="LABEL">Category</label>
-    <div class="flex min-w-0 flex-col gap-1">
-      <TagPicker
-        kind="category"
-        :model-value="resolved.category.value"
-        :pending="draft.newTags"
-        :source="resolved.category.source"
-        :resettable="resolved.category.resettable"
-        :input-id="INPUT_IDS.category"
-        :describedby="reasonId(INPUT_IDS.category)"
-        :invalid="marked(INPUT_IDS.category)"
-        placeholder="Category"
-        @update:model-value="pickTag('category')($event)"
-        @create="createIn('category', $event)"
-        @reset="change((d) => resetTag(d, 'category'))"
-      />
+    <SplitEditor
+      v-if="draft.split"
+      ref="splitField"
+      variant="field"
+      :draft="draft"
+      :resolved="resolved"
+      :block="block"
+      @change="change"
+      @error="(inputId, reason) => emit('input-error', inputId, reason)"
+      @pending="(inputId, pending) => emit('input-pending', inputId, pending)"
+    />
+    <div v-else class="flex min-w-0 flex-col gap-1">
+      <div class="flex min-w-0 items-start gap-2">
+        <TagPicker
+          class="flex-1"
+          kind="category"
+          :model-value="resolved.category.value"
+          :pending="draft.newTags"
+          :source="resolved.category.source"
+          :resettable="resolved.category.resettable"
+          :input-id="INPUT_IDS.category"
+          :describedby="reasonId(INPUT_IDS.category)"
+          :invalid="marked(INPUT_IDS.category)"
+          placeholder="Category"
+          @update:model-value="pickTag('category')($event)"
+          @create="createIn('category', $event)"
+          @reset="change((d) => resetTag(d, 'category'))"
+        />
+        <Button v-bind="SPLIT_BUTTON" @click="split" />
+      </div>
       <small
         v-if="reasonAt(INPUT_IDS.category)"
         :id="`${INPUT_IDS.category}-error`"

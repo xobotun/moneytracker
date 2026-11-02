@@ -32,7 +32,8 @@ import {
  * Button that brings the derived value back (`reset`). `describedby`: the id of
  * what describes the input (the reason under it). `openOnFocus` false keeps
  * the list shut on focus, for what shows under the field (the Place field's
- * nearby chips); typing or the dropdown Button still opens it. Other
+ * nearby chips); typing or the dropdown Button still opens it. `exclude`: tags
+ * not offered (a split's categories, in its Add a category). Other
  * attributes go to the wrapper.
  */
 const props = withDefaults(
@@ -50,6 +51,7 @@ const props = withDefaults(
     describedby?: string
     /** Whether the focus lists every option while nothing is typed. */
     openOnFocus?: boolean
+    exclude?: readonly ShortId[]
   }>(),
   { openOnFocus: true },
 )
@@ -126,7 +128,10 @@ const browsing = ref(false)
 
 function complete(event: AutoCompleteCompleteEvent): void {
   browsing.value = event.query.trim() === ''
-  const exclude = new Set<ShortId>(props.multiple ? heldIds.value : [])
+  const exclude = new Set<ShortId>([
+    ...(props.multiple ? heldIds.value : []),
+    ...(props.exclude ?? []),
+  ])
   found.value = pickerOptions(
     tagsStore.tags,
     props.kind,

@@ -4,6 +4,7 @@
 import type { Side } from '@/money/split'
 import { ACCOUNT_SIDES, type ResolvedDraft } from '@/transactions/draft'
 import { mainSide } from '@/transactions/draftAmounts'
+import type { SplitView } from '@/transactions/draftSplit'
 import type { TransactionKind } from '@/transactions/rowModel'
 
 export const INPUT_IDS = {
@@ -18,6 +19,9 @@ export const INPUT_IDS = {
   /** The other side's amount: the account amount (expense, income), the To amount (transfer). */
   secondAmount: 'transaction-second-amount',
   merchant: 'transaction-merchant',
+  /** A split's part amounts, by part (`partInputId`); they stand where the category was. */
+  parts: 'transaction-part',
+  /** The category; while it is split, the split's "Add a category". */
   category: 'transaction-category',
   /** The place and the journey (the phone opens them from their chips). */
   place: 'transaction-place',
@@ -27,8 +31,20 @@ export const INPUT_IDS = {
 } as const
 
 /**
+ * A split part's amount: on the main side (the price, a transfer's From), or the second one
+ * (shown with two currencies, or a fee). By part key and role, not side, so an id outlives a
+ * kind switch, which swaps the sides.
+ */
+export function partInputId(key: string, second = false): string {
+  return `${INPUT_IDS.parts}-${key}${second ? '-second' : ''}`
+}
+
+const isPartInput = (id: string) => id.startsWith(`${INPUT_IDS.parts}-`)
+
+/**
  * The inputs in the order of the form (the PC's tab order): which refusal comes first when
- * several fields hold text that does not parse. A field added later goes in at its place.
+ * several fields hold text that does not parse. A field added later goes in at its place; the
+ * part amounts all stand at `INPUT_IDS.parts`.
  */
 export const INPUT_ORDER: readonly string[] = [
   INPUT_IDS.amount,
@@ -38,6 +54,7 @@ export const INPUT_ORDER: readonly string[] = [
   INPUT_IDS.accountTo,
   INPUT_IDS.secondAmount,
   INPUT_IDS.merchant,
+  INPUT_IDS.parts,
   INPUT_IDS.category,
   INPUT_IDS.place,
   INPUT_IDS.journey,
@@ -45,10 +62,20 @@ export const INPUT_ORDER: readonly string[] = [
   INPUT_IDS.note,
 ]
 
-/** The first of `ids` in the form's order; ids it does not know come last, as given. */
+/** Where `id` stands in the form: its place in `INPUT_ORDER`, after them all when unknown. */
+function placeOf(id: string): number {
+  const at = INPUT_ORDER.indexOf(isPartInput(id) ? INPUT_IDS.parts : id)
+  return at === -1 ? INPUT_ORDER.length : at
+}
+
+/**
+ * The first of `ids` in the form's order; ids it does not know come last. Ids at one place (the
+ * unknown ones, a split's part amounts) keep the order given.
+ */
 export function firstInOrder(ids: Iterable<string>): string | undefined {
-  const all = [...ids]
-  return INPUT_ORDER.find((id) => all.includes(id)) ?? all[0]
+  let first: string | undefined
+  for (const id of ids) if (first === undefined || placeOf(id) < placeOf(first)) first = id
+  return first
 }
 
 /** The account picker of `side`: an expense's or income's one, a transfer's From or To. */
@@ -57,10 +84,16 @@ export function accountInputId(kind: TransactionKind, side: Side): string {
   return side === 'from' ? INPUT_IDS.accountFrom : INPUT_IDS.accountTo
 }
 
-/** The input a `blocked` Save names; null where no field is built for it yet (parts: Task 15). */
+/**
+ * The input a `blocked` Save names. A category missing from a split is asked for at its "Add a
+ * category", which takes the category's id. A gap goes to the amount of the part its first fix
+ * names (the part edited last, else the first part), on the gap's side: an amount, never a fix
+ * Button, so a second Enter cannot change an amount. Null when `split` has no part to point at.
+ */
 export function blockedInputId(
   kind: TransactionKind,
   blocked: NonNullable<ResolvedDraft['blocked']>,
+  split: SplitView | null,
 ): string | null {
   switch (blocked.field) {
     case 'account':
@@ -71,8 +104,10 @@ export function blockedInputId(
         : INPUT_IDS.secondAmount
     case 'category':
       return INPUT_IDS.category
-    case 'parts':
-      return null
+    case 'parts': {
+      const fix = split?.fixes.find((f) => f.side === blocked.side)
+      return fix ? partInputId(fix.key, fix.side !== mainSide(kind)) : null
+    }
   }
 }
 

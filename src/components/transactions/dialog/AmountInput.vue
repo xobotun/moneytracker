@@ -19,7 +19,9 @@ import { amountInputText, parseAmountInput } from '@/transactions/entryInput'
  * brings the derived value back (`reset`). `reason`: why Save is refused here (the amount is
  * missing), said under the field like a parse error, which comes first. A `placeholder` is
  * written smaller than the digits, to fit a narrow field ("Amount in KZT"); `hint` is the title
- * while nothing is derived. The keyboard follows the per-device setting.
+ * while nothing is derived. `compact`: a cell of the split's table (body-sized digits,
+ * right-aligned, a fixed width, an icon-only reset). `describedby`: the id of what else
+ * describes the input (a split's gap line). The keyboard follows the per-device setting.
  */
 const model = defineModel<MoneyAmount | null>({ required: true })
 const props = defineProps<{
@@ -34,12 +36,16 @@ const props = defineProps<{
   resettable?: boolean
   /** The largest text on screen (the phone's amount). */
   big?: boolean
+  /** A split part's amount: a table cell. */
+  compact?: boolean
   inputId: string
   invalid?: boolean
   /** Why Save is refused at this field, once pressed; null when it is not. */
   reason?: string | null
   /** Names the input when no label points at it. */
   ariaLabel?: string
+  /** The id of what else describes the input, after its own reason. */
+  describedby?: string
   /** What the amount is, for the reset Button: "Reset the <targetName>". */
   targetName?: string
 }>()
@@ -60,6 +66,16 @@ const pending = computed(() => text.value !== settled.value)
 const error = ref<string | null>(null)
 /** What is said under the field: its own parse error first, else why Save is refused here. */
 const said = computed(() => error.value ?? props.reason ?? null)
+const describedBy = computed(
+  () =>
+    [said.value && `${props.inputId}-error`, props.describedby].filter(Boolean).join(' ') ||
+    undefined,
+)
+/** The digits' size and alignment. */
+const sizeClass = computed(() => {
+  if (props.compact) return 'text-base! text-right'
+  return props.big ? 'text-4xl! font-medium' : 'text-xl! placeholder:text-base'
+})
 
 watch(pending, (now) => emit('pending', now))
 
@@ -113,7 +129,7 @@ defineExpose({ commit })
 <template>
   <div class="flex min-w-0 flex-col gap-1">
     <div class="flex items-center gap-1" :title="source ?? hint ?? undefined">
-      <div class="relative min-w-0 flex-1">
+      <div :class="['relative min-w-0', compact ? 'w-28 flex-none' : 'flex-1']">
         <span
           v-if="sign"
           aria-hidden="true"
@@ -132,10 +148,10 @@ defineExpose({ commit })
           :invalid="invalid || error !== null"
           :aria-label="ariaLabel"
           :placeholder="placeholder"
-          :aria-describedby="said ? `${inputId}-error` : undefined"
+          :aria-describedby="describedBy"
           :class="[
             'tabular-nums',
-            big ? 'text-4xl! font-medium' : 'text-xl! placeholder:text-base',
+            sizeClass,
             sign && (big ? 'pl-10!' : 'pl-8!'),
             source && DERIVED_CLASS,
           ]"
@@ -147,7 +163,7 @@ defineExpose({ commit })
         v-if="resettable"
         type="button"
         icon="pi pi-undo"
-        label="Reset"
+        :label="compact ? undefined : 'Reset'"
         text
         size="small"
         severity="secondary"

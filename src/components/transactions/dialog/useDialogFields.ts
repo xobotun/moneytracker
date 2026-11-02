@@ -18,6 +18,7 @@ import {
   type TransactionDraft,
 } from '@/transactions/draft'
 import { mainSide, other, sameAmount } from '@/transactions/draftAmounts'
+import { startSplit } from '@/transactions/draftSplit'
 import type { Nearby } from '@/transactions/placeMatch'
 import { INPUT_IDS, type SaveBlock } from './inputIds'
 
@@ -67,6 +68,46 @@ type Edit = (d: TransactionDraft) => TransactionDraft
 export const SIGNS = { expense: '−', income: '+', transfer: '' } as const
 export const ACCOUNT_LABELS: Record<Side, string> = { from: 'From', to: 'To' }
 
+/**
+ * The Split Button beside the category (§6.5): its label shows from `md` up, so always on the
+ * PC and never on the phone.
+ */
+export const SPLIT_BUTTON = {
+  id: 'transaction-split',
+  type: 'button',
+  icon: 'pi pi-sitemap',
+  label: 'Split',
+  text: true,
+  severity: 'secondary',
+  'aria-label': 'Split the category',
+  pt: { label: { class: 'hidden md:inline' } },
+} as const
+
+/**
+ * Whether the second amount shows: with two currencies, and whenever the sides differ (a fee in
+ * one currency, 100.00 € → 99.50 €, must reopen as saved). A split's parts follow it.
+ */
+export function showsSecond(r: ResolvedDraft): boolean {
+  return r.twoCurrencies || !sameAmount(r.amount.from.value, r.amount.to.value)
+}
+
+/**
+ * How a refused Save (`block()`) shows at an input: `marked` when it keeps Save from writing,
+ * with `reasonAt` said under it unless the input says it itself, tied by `reasonId`.
+ */
+export function saveBlockAt(block: () => SaveBlock | null) {
+  /** Whether `inputId` is the one keeping Save from writing. */
+  const marked = (inputId: string) => block()?.inputId === inputId
+  /** The reason said under `inputId`, unless the input says it itself. */
+  const reasonAt = (inputId: string) => {
+    const at = block()
+    return at?.inputId === inputId && !at.own ? at.reason : null
+  }
+  /** The id of the reason under `inputId`, while one shows, for its `aria-describedby`. */
+  const reasonId = (inputId: string) => (reasonAt(inputId) ? `${inputId}-error` : undefined)
+  return { marked, reasonAt, reasonId }
+}
+
 const KIND_OF: Record<DraftTagField, TagKind> = {
   category: 'category',
   merchant: 'merchant',
@@ -94,8 +135,8 @@ interface SecondAmountField extends Committable {
 
 /**
  * The shared part of a layout's fields over `props`; `change` sends an edit up. The refs
- * `amountField`, `secondField` and `currencyField` are the layout's template refs (by those
- * names), which `commit()` commits.
+ * `amountField`, `secondField`, `currencyField` and `splitField` are the layout's template refs
+ * (by those names), which `commit()` commits.
  */
 export function useDialogFields(props: DialogFieldsProps, change: (edit: Edit) => void) {
   const kind = computed(() => props.draft.kind)
@@ -105,13 +146,7 @@ export function useDialogFields(props: DialogFieldsProps, change: (edit: Edit) =
 
   // --- the refused Save ----------------------------------------------------------------------
 
-  /** Whether `inputId` is the one keeping Save from writing. */
-  const marked = (inputId: string) => props.block?.inputId === inputId
-  /** The reason said under `inputId`, unless the input says it itself. */
-  const reasonAt = (inputId: string) =>
-    props.block?.inputId === inputId && !props.block.own ? props.block.reason : null
-  /** The id of the reason under `inputId`, while one shows, for its `aria-describedby`. */
-  const reasonId = (inputId: string) => (reasonAt(inputId) ? `${inputId}-error` : undefined)
+  const { marked, reasonAt, reasonId } = saveBlockAt(() => props.block)
 
   // --- amounts -------------------------------------------------------------------------------
 
@@ -119,15 +154,7 @@ export function useDialogFields(props: DialogFieldsProps, change: (edit: Edit) =
   /** The second amount; a list, as it sits in the accounts' v-for (it is in one of them). */
   const secondField = ref<SecondAmountField[]>([])
 
-  /**
-   * The second amount shows with two currencies, and whenever the sides differ: a fee in one
-   * currency (100.00 € → 99.50 €) must reopen as saved.
-   */
-  const showSecond = computed(
-    () =>
-      props.resolved.twoCurrencies ||
-      !sameAmount(props.resolved.amount.from.value, props.resolved.amount.to.value),
-  )
+  const showSecond = computed(() => showsSecond(props.resolved))
 
   /** What the first amount is, for its reset Button (the second's reset is "Use the rate"). */
   const amountName = computed(() => (kind.value === 'transfer' ? 'From amount' : 'price'))
@@ -180,6 +207,22 @@ export function useDialogFields(props: DialogFieldsProps, change: (edit: Edit) =
     document.getElementById(INPUT_IDS.merchant)?.focus()
   }
 
+  // --- the split -----------------------------------------------------------------------------
+
+  /** The split's parts (`SplitEditor`), while the category is split. */
+  const splitField = ref<Committable | null>(null)
+
+  /**
+   * Split: the category shown, a derived one too, becomes the first part, and the focus goes to
+   * the split's Add a category (which takes the category's input id), listing what it can add.
+   */
+  async function split(): Promise<void> {
+    const shown = props.resolved
+    change((d) => startSplit(d, shown))
+    await nextTick()
+    document.getElementById(INPUT_IDS.category)?.focus()
+  }
+
   // --- committing ----------------------------------------------------------------------------
 
   const currencyField = ref<Committable | null>(null)
@@ -189,6 +232,7 @@ export function useDialogFields(props: DialogFieldsProps, change: (edit: Edit) =
     amountField.value?.commit()
     for (const field of secondField.value) field.commit()
     currencyField.value?.commit()
+    splitField.value?.commit()
   }
 
   return {
@@ -213,6 +257,8 @@ export function useDialogFields(props: DialogFieldsProps, change: (edit: Edit) =
     pickTag,
     merchantShown,
     openMerchant,
+    splitField,
+    split,
     commit,
   }
 }

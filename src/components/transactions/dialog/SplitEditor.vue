@@ -1,0 +1,330 @@
+<script setup lang="ts">
+import { computed, nextTick, ref } from 'vue'
+import Button from 'primevue/button'
+import Message from 'primevue/message'
+import MoneyText from '@/components/MoneyText.vue'
+import type { MoneyAmount } from '@/db/MoneyAmount'
+import type { ShortId } from '@/db/shortId'
+import { displayAmount, type Side } from '@/money/split'
+import { useTagsStore } from '@/stores/tags'
+import {
+  createTag,
+  shownTagName,
+  type ResolvedDraft,
+  type Shown,
+  type TransactionDraft,
+} from '@/transactions/draft'
+import { mainSide, other } from '@/transactions/draftAmounts'
+import {
+  addPart,
+  applyGapFix,
+  removePart,
+  resetPartAmount,
+  typePartAmount,
+  undoLastEdit,
+  type GapFix,
+  type SplitNote,
+} from '@/transactions/draftSplit'
+import AmountInput from './AmountInput.vue'
+import TagPicker from './TagPicker.vue'
+import { INPUT_IDS, partInputId, type SaveBlock } from './inputIds'
+import { SPLIT_BUTTON, saveBlockAt, showsSecond } from './useDialogFields'
+
+/**
+ * The category split (2c; §6.5, UX13–15) in both layouts, standing where the category was while
+ * the draft is split: "Split into 2 categories", a row per part — its category, its amount (both
+ * sides when the second amount shows: two currencies, or a fee), faint while derived, and Remove
+ * — then "Add a category" (a category picker, Create included, which takes the category's input
+ * id), the totals row (the transaction's own amounts), and one box with every split note, one
+ * line each, in the model's order: a gap with its one-tap fixes under it, a part below zero, the
+ * rates with "Undo last edit" (only while there is an edit to undo). The box shows as soon as it
+ * has something to say; a refused Save marks the part amount it focuses (`block`), described by
+ * the gap's line, and the dialog says the reason above Save. Rounding is display-only: a part
+ * shows at its currency's decimals.
+ *
+ * `variant`: the phone's line puts a part's two amounts on a line of their own, under its name.
+ * Edits go up as draft changes (`change`); each amount reports text not parsing or not committed
+ * with its input id (`error`, `pending`), and `commit()` commits them all. Removing a part keeps
+ * the focus in the form: the next part's Remove, else the Split Button once the split ends; on
+ * the PC a fix or Undo that takes its Button away leaves the focus on the amount it changed.
+ */
+const props = defineProps<{
+  variant: 'line' | 'field'
+  draft: TransactionDraft
+  resolved: ResolvedDraft
+  block: SaveBlock | null
+}>()
+const emit = defineEmits<{
+  change: [edit: (d: TransactionDraft) => TransactionDraft]
+  error: [inputId: string, reason: string | null]
+  pending: [inputId: string, pending: boolean]
+}>()
+
+const tags = useTagsStore()
+const { marked, reasonAt, reasonId } = saveBlockAt(() => props.block)
+
+const split = computed(() => props.resolved.split)
+const nameOf = (id: ShortId) => shownTagName(props.draft, id, tags.byId) ?? id
+const rows = computed(() =>
+  (split.value?.parts ?? []).map((part) => ({ ...part, name: nameOf(part.categoryId) })),
+)
+type Row = (typeof rows.value)[number]
+
+const heading = computed(() =>
+  rows.value.length > 1 ? `Split into ${rows.value.length} categories` : 'Split into categories',
+)
+const HEADING_ID = 'transaction-split-heading'
+
+/** The amounts a part shows: its main side, and the second one as the totals show it. */
+const sides = computed(() => {
+  const main = mainSide(props.draft.kind)
+  const shown = [{ side: main, second: false }]
+  if (showsSecond(props.resolved)) shown.push({ side: other(main), second: true })
+  return shown
+})
+/** On the phone, two amounts go on a line of their own, under the part's name. */
+const stacked = computed(() => props.variant === 'line' && sides.value.length > 1)
+
+/** What a part's amount is, for its input and its reset: "Office amount", "… in GEL". */
+const amountName = (row: Row, side: Side) =>
+  sides.value.length > 1
+    ? `${row.name} amount in ${props.resolved.currency[side]}`
+    : `${row.name} amount`
+/** A part's amount at its currency's decimals: the rounding is display-only. */
+const shownAmount = (amount: Shown<MoneyAmount | null>) =>
+  amount.value === null ? null : displayAmount(amount.value)
+
+// --- the notes --------------------------------------------------------------------------------
+
+const noteId = (note: SplitNote) => {
+  const base = 'transaction-split-note'
+  if (note.kind === 'gap') return `${base}-gap-${note.side}`
+  return note.kind === 'negative' ? `${base}-negative-${note.key}` : `${base}-rates`
+}
+const fixesOn = (side: Side) => split.value?.fixes.filter((f) => f.side === side) ?? []
+/** The line of the gap on `side`, which describes the part amount a refused Save marks there. */
+function gapLineOn(side: Side): string | undefined {
+  const gap = split.value?.notes.find((n) => n.kind === 'gap' && n.side === side)
+  return gap ? noteId(gap) : undefined
+}
+
+// --- edits ------------------------------------------------------------------------------------
+
+function type(key: string, side: Side, amount: MoneyAmount | null): void {
+  emit('change', (d) => typePartAmount(d, key, side, amount))
+}
+
+function reset(key: string, side: Side): void {
+  emit('change', (d) => resetPartAmount(d, key, side))
+}
+
+/**
+ * After a fix or an Undo the box may go, and the focus with its Button: on the PC it lands on the
+ * amount the edit changed, so Enter saves from there. The phone leaves it, as a focused amount
+ * would raise the keyboard.
+ */
+async function focusAfter(inputId: string): Promise<void> {
+  await nextTick()
+  const lost = document.activeElement === null || document.activeElement === document.body
+  if (props.variant === 'field' && lost) document.getElementById(inputId)?.focus()
+}
+
+/** The input of the amount on `side` of the part `key`, or of a total (key null). */
+function amountInputId(key: string | null, side: Side): string {
+  const second = side !== mainSide(props.draft.kind)
+  if (key !== null) return partInputId(key, second)
+  return second ? INPUT_IDS.secondAmount : INPUT_IDS.amount
+}
+
+function applyFix(fix: GapFix): void {
+  const shown = props.resolved
+  emit('change', (d) => applyGapFix(d, shown, fix))
+  void focusAfter(amountInputId(fix.key, fix.side))
+}
+
+function undo(): void {
+  const edit = props.draft.lastEdit
+  emit('change', undoLastEdit)
+  if (edit !== null) void focusAfter(amountInputId(edit.key, edit.side))
+}
+
+function add(id: ShortId | null | ShortId[]): void {
+  if (id === null || Array.isArray(id)) return
+  emit('change', (d) => addPart(d, id))
+}
+
+/** A category typed by name: made on Save, with the transaction (§7). */
+function create(name: string): void {
+  emit('change', (d) => {
+    const made = createTag(d, 'category', name)
+    return addPart(made.draft, made.id)
+  })
+}
+
+const removeId = (key: string) => `${partInputId(key)}-remove`
+/** Remove: labelled from `md` up while there is room, an icon only beside two amounts. */
+const removeButton = (row: Row) =>
+  ({
+    id: removeId(row.key),
+    type: 'button',
+    icon: 'pi pi-times',
+    label: 'Remove',
+    text: true,
+    severity: 'secondary',
+    'aria-label': `Remove ${row.name}`,
+    pt: { label: { class: sides.value.length > 1 ? 'hidden' : 'hidden md:inline' } },
+  }) as const
+
+/**
+ * Removes a part; down to one the split ends (the category field is back). The focus goes to the
+ * next part's Remove (else the one before), the Split Button once the split ended, or Add a
+ * category when no part is left.
+ */
+async function remove(key: string): Promise<void> {
+  const keys = rows.value.map((row) => row.key)
+  const at = keys.indexOf(key)
+  const next = keys[at + 1] ?? keys[at - 1]
+  emit('change', (d) => removePart(d, key))
+  await nextTick()
+  const target =
+    (next === undefined ? null : document.getElementById(removeId(next))) ??
+    document.getElementById(SPLIT_BUTTON.id) ??
+    document.getElementById(INPUT_IDS.category)
+  target?.focus()
+}
+
+const amountFields = ref<{ commit(): void }[]>([])
+
+/** Commits every part amount typed and not yet committed: Save reads the draft right after. */
+function commit(): void {
+  for (const field of amountFields.value) field.commit()
+}
+
+defineExpose({ commit })
+
+const FAINT = 'text-sm text-gray-500 dark:text-gray-400'
+const REASON = 'text-sm text-red-600 dark:text-red-400'
+/** A part's amounts: one cell each, as wide as the amount and its reset. */
+const CELL = 'w-[9.25rem]'
+/**
+ * The box: a status, not an alert (it follows each edit, so it must not interrupt), its icon by
+ * the first line.
+ */
+const MESSAGE_PT = {
+  root: { role: 'status', 'aria-live': 'polite' },
+  content: { class: 'items-start!' },
+  icon: { class: 'mt-0.5' },
+}
+</script>
+
+<template>
+  <div v-if="split" role="group" :aria-labelledby="HEADING_ID" class="flex min-w-0 flex-col gap-2">
+    <p :id="HEADING_ID" :class="['flex items-center gap-2 pt-2.5', FAINT]">
+      <span class="pi pi-sitemap" aria-hidden="true" />{{ heading }}
+    </p>
+
+    <div
+      :class="[
+        'grid items-start gap-x-2 gap-y-1.5',
+        stacked ? 'grid-cols-[minmax(0,1fr)_auto]' : 'grid-cols-[minmax(0,1fr)_auto_auto]',
+      ]"
+    >
+      <template v-for="row in rows" :key="row.key">
+        <span class="truncate pt-2" :title="row.name">{{ row.name }}</span>
+        <Button v-if="stacked" v-bind="removeButton(row)" @click="remove(row.key)" />
+        <div :class="['flex gap-2', stacked && 'col-span-2 justify-end']">
+          <AmountInput
+            v-for="at in sides"
+            :key="at.second ? 'second' : 'main'"
+            ref="amountFields"
+            compact
+            :class="CELL"
+            :input-id="partInputId(row.key, at.second)"
+            :aria-label="amountName(row, at.side)"
+            :target-name="amountName(row, at.side)"
+            :placeholder="sides.length > 1 ? resolved.currency[at.side] : undefined"
+            :model-value="shownAmount(row.amount[at.side])"
+            :currency="resolved.currency[at.side]"
+            sign=""
+            :source="row.amount[at.side].source"
+            :resettable="row.amount[at.side].resettable"
+            :invalid="marked(partInputId(row.key, at.second))"
+            :describedby="marked(partInputId(row.key, at.second)) ? gapLineOn(at.side) : undefined"
+            @update:model-value="type(row.key, at.side, $event)"
+            @reset="reset(row.key, at.side)"
+            @error="emit('error', partInputId(row.key, at.second), $event)"
+            @pending="emit('pending', partInputId(row.key, at.second), $event)"
+          />
+        </div>
+        <Button v-if="!stacked" v-bind="removeButton(row)" @click="remove(row.key)" />
+      </template>
+
+      <div class="col-span-2 flex min-w-0 flex-col gap-1">
+        <TagPicker
+          kind="category"
+          :model-value="null"
+          :pending="draft.newTags"
+          :exclude="rows.map((row) => row.categoryId)"
+          :input-id="INPUT_IDS.category"
+          :describedby="reasonId(INPUT_IDS.category)"
+          :invalid="marked(INPUT_IDS.category)"
+          placeholder="Add a category"
+          @update:model-value="add"
+          @create="create"
+        />
+        <small
+          v-if="reasonAt(INPUT_IDS.category)"
+          :id="`${INPUT_IDS.category}-error`"
+          :class="REASON"
+          >{{ reasonAt(INPUT_IDS.category) }}</small
+        >
+      </div>
+
+      <!-- The totals row: the transaction's own amounts, under the parts' amounts. -->
+      <div v-if="rows.length > 0" class="contents" data-split-total>
+        <span :class="['col-start-1', FAINT]">Total</span>
+        <span v-if="stacked" />
+        <div :class="['flex gap-2', stacked && 'col-span-2 justify-end']">
+          <span v-for="at in sides" :key="at.second ? 'second' : 'main'" :class="CELL">
+            <MoneyText
+              class="block w-28 pr-3 text-right text-sm tabular-nums"
+              :amount="split.total[at.side]"
+              :revealed="true"
+            />
+          </span>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="split.notes.length > 0" data-split-notes>
+      <Message severity="warn" :closable="false" icon="pi pi-exclamation-triangle" :pt="MESSAGE_PT">
+        <div class="flex flex-col gap-1.5">
+          <template v-for="note in split.notes" :key="noteId(note)">
+            <p :id="noteId(note)" data-split-note>{{ note.text }}</p>
+            <div v-if="note.kind === 'gap'" class="flex flex-wrap gap-1.5">
+              <Button
+                v-for="fix in fixesOn(note.side)"
+                :key="fix.key"
+                type="button"
+                :label="fix.label"
+                severity="secondary"
+                size="small"
+                @click="applyFix(fix)"
+              />
+            </div>
+            <div v-else-if="note.kind === 'rates' && draft.undo !== null">
+              <Button
+                type="button"
+                icon="pi pi-undo"
+                label="Undo last edit"
+                severity="secondary"
+                size="small"
+                @click="undo"
+              />
+            </div>
+          </template>
+        </div>
+      </Message>
+    </div>
+  </div>
+</template>

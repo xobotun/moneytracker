@@ -25,15 +25,23 @@ import AmountInput from './AmountInput.vue'
 import CurrencyField from './CurrencyField.vue'
 import EntryChips, { type ChipField } from './EntryChips.vue'
 import PlaceField from './PlaceField.vue'
+import SplitEditor from './SplitEditor.vue'
 import TagPicker from './TagPicker.vue'
 import { INPUT_IDS, accountInputId } from './inputIds'
-import { ACCOUNT_LABELS, SIGNS, useDialogFields, type DialogFieldsProps } from './useDialogFields'
+import {
+  ACCOUNT_LABELS,
+  SIGNS,
+  SPLIT_BUTTON,
+  useDialogFields,
+  type DialogFieldsProps,
+} from './useDialogFields'
 
 /**
  * The dialog's fields on the phone (2a, UX1–6): what the till needs fits above the keyboard —
  * the amount (the largest text on screen, a faint − or + from the kind) and its currency, the
  * account as a line ("from Revolut · last used"), Merchant (on an income or transfer a Button
- * while empty, §6.4), Category — and the rest waits behind a row of chips (`EntryChips`). A
+ * while empty, §6.4), Category with an icon-only Split Button (split, the parts stand there:
+ * `SplitEditor`) — and the rest waits behind a row of chips (`EntryChips`). A
  * phone has no hover, so a derived Merchant or Category says its source in a faint line under it
  * ("from the place", "Rewe's default"), which also describes the input. A tapped chip opens its
  * field above the row, focused, and it stays open; `reveal(inputId)` opens the one a refused Save
@@ -75,6 +83,8 @@ const {
   pickTag,
   merchantShown,
   openMerchant,
+  splitField,
+  split,
   commit,
 } = useDialogFields(props, change)
 
@@ -288,21 +298,37 @@ const SOURCE = 'text-xs text-gray-500 dark:text-gray-400'
           >Category</span
         ></label
       >
-      <div class="flex min-w-0 flex-col gap-0.5">
-        <TagPicker
-          kind="category"
-          :model-value="resolved.category.value"
-          :pending="draft.newTags"
-          :source="resolved.category.source"
-          :resettable="resolved.category.resettable"
-          :input-id="INPUT_IDS.category"
-          :describedby="describedBy(INPUT_IDS.category, resolved.category.source)"
-          :invalid="marked(INPUT_IDS.category)"
-          placeholder="Category"
-          @update:model-value="pickTag('category')($event)"
-          @create="createIn('category', $event)"
-          @reset="change((d) => resetTag(d, 'category'))"
-        />
+      <!-- Split, the parts stand where the category was; its Add a category takes the label. -->
+      <SplitEditor
+        v-if="draft.split"
+        ref="splitField"
+        variant="line"
+        :draft="draft"
+        :resolved="resolved"
+        :block="block"
+        @change="change"
+        @error="(inputId, reason) => emit('input-error', inputId, reason)"
+        @pending="(inputId, pending) => emit('input-pending', inputId, pending)"
+      />
+      <div v-else class="flex min-w-0 flex-col gap-0.5">
+        <div class="flex min-w-0 items-start gap-1">
+          <TagPicker
+            class="flex-1"
+            kind="category"
+            :model-value="resolved.category.value"
+            :pending="draft.newTags"
+            :source="resolved.category.source"
+            :resettable="resolved.category.resettable"
+            :input-id="INPUT_IDS.category"
+            :describedby="describedBy(INPUT_IDS.category, resolved.category.source)"
+            :invalid="marked(INPUT_IDS.category)"
+            placeholder="Category"
+            @update:model-value="pickTag('category')($event)"
+            @create="createIn('category', $event)"
+            @reset="change((d) => resetTag(d, 'category'))"
+          />
+          <Button v-bind="SPLIT_BUTTON" @click="split" />
+        </div>
         <small
           v-if="resolved.category.source"
           :id="sourceId(INPUT_IDS.category, resolved.category.source)"

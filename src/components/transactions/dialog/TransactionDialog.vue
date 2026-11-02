@@ -141,9 +141,13 @@ const block = computed<SaveBlock | null>(() => {
   const inputId = firstInOrder(inputErrors.keys())
   if (inputId !== undefined) return { inputId, reason: inputErrors.get(inputId)!, own: true }
   const d = draft.value
-  const blocked = resolved.value?.blocked ?? null
-  if (d === null || blocked === null) return null
-  return { inputId: blockedInputId(d.kind, blocked), reason: blocked.reason, own: false }
+  const r = resolved.value
+  if (d === null || r === null || r.blocked === null) return null
+  return {
+    inputId: blockedInputId(d.kind, r.blocked, r.split),
+    reason: r.blocked.reason,
+    own: false,
+  }
 })
 /** Shown from the first press of Save on, and live: it names what is still missing. */
 const submitted = ref(false)
