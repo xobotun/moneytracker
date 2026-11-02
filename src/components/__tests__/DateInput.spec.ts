@@ -169,7 +169,30 @@ describe('DateInput', () => {
     expect(input('day').value).toBe('2026-10-15')
     expect(document.querySelector('.p-popover')).toBeNull()
     expect(pick.getAttribute('aria-expanded')).toBe('false')
-    // Back on the calendar Button: on a phone, a field focused raises the keyboard uninvited.
+    // Back in the field, which holds nothing to confirm: the next Enter saves the form.
+    expect(document.activeElement).toBe(input('day'))
+  })
+
+  it('on a phone a pick puts the focus back on the calendar Button', async () => {
+    // Phone-wide: a field focused there raises the keyboard uninvited.
+    vi.stubGlobal(
+      'matchMedia',
+      (query: string) =>
+        ({
+          matches: true,
+          media: query,
+          addEventListener: () => {},
+          removeEventListener: () => {},
+        }) as unknown as MediaQueryList,
+    )
+    await mountInput('2026-10-24')
+    const pick = button('Pick a date')
+    pick.click()
+    await settle()
+    dayCell(15).click()
+    await settle()
+
+    expect(model.value).toBe('2026-10-15')
     expect(document.activeElement).toBe(pick)
   })
 

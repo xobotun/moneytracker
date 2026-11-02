@@ -5,6 +5,7 @@ import DatePicker from 'primevue/datepicker'
 import InputText from 'primevue/inputtext'
 import Popover from 'primevue/popover'
 import { DERIVED_CLASS } from '@/components/derived'
+import { useIsPhone } from '@/composables/useIsPhone'
 import { todayLocal } from '@/money/dates'
 import { parseDateInput } from '@/transactions/entryInput'
 import { useCommittedText } from './useCommittedText'
@@ -18,8 +19,10 @@ import { useCommittedText } from './useCommittedText'
  * date; such text stays as typed, marked, and its reason goes up as `error` (the form says it).
  * Empty text is none (null) unless the day is `required`. The Button "Pick a date" (its label from
  * `md` up, its name `pickLabel`) opens a calendar (a `Popover` with an inline `DatePicker`); a
- * pick commits that day and closes it, the focus back on the Button (a field focused on a phone
- * raises its keyboard). A `source` marks the day as derived: faint, with the source as its title.
+ * pick commits that day and closes it. The focus goes back to the field, which holds nothing to
+ * confirm, so the next Enter saves the form (on the Button it would open the calendar again); on
+ * a phone it goes back on the Button, as a field focused there raises the keyboard. A `source`
+ * marks the day as derived: faint, with the source as its title.
  */
 const props = defineProps<{
   modelValue: string | null
@@ -65,6 +68,7 @@ const calendarBody = ref<HTMLElement | null>(null)
 /** Whether the calendar is open, for its Button's `aria-expanded`. */
 const calendarOpen = ref(false)
 const pickId = computed(() => `${props.inputId}-pick`)
+const phone = useIsPhone()
 const pickName = computed(() => props.pickLabel ?? 'Pick a date')
 
 /** The day as the DatePicker holds it: a Date at local midnight. */
@@ -107,7 +111,7 @@ async function pick(value: unknown): Promise<void> {
   calendar.value?.hide()
   calendarOpen.value = false
   await nextTick()
-  document.getElementById(pickId.value)?.focus()
+  document.getElementById(phone.value ? pickId.value : props.inputId)?.focus()
 }
 
 defineExpose({ commit: () => commit(), revert })

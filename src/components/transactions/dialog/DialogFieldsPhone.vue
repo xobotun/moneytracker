@@ -449,6 +449,7 @@ const SOURCE = 'text-xs text-gray-500 dark:text-gray-400'
           :model-value="draft.description"
           placeholder="Description"
           autocomplete="off"
+          data-plain-enter
           fluid
           @update:model-value="(text) => change((d) => setDescription(d, text ?? ''))"
         />

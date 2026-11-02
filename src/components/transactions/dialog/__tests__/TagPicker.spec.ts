@@ -165,6 +165,29 @@ describe('TagPicker', () => {
     expect(value.value).toBe('rewe')
   })
 
+  it('Enter on text typed and not picked confirms, not saves: the list comes back to pick from', async () => {
+    await mountPicker(null)
+    input().focus()
+    input().value = 're'
+    input().dispatchEvent(new Event('input'))
+    // Before the search lands: no list yet, the text unpicked.
+    expect(input().getAttribute('aria-expanded')).not.toBe('true')
+    expect(await press('Enter')).toBe(true)
+    expect(value.value).toBeNull()
+
+    // The list shut by Escape, the text left: Enter still stays here, and lists the matches.
+    await press('Escape')
+    expect(input().getAttribute('aria-expanded')).not.toBe('true')
+    expect(await press('Enter')).toBe(true)
+    expect(input().getAttribute('aria-expanded')).toBe('true')
+    expect(options()).toContain('Rewe')
+
+    // Enter picks the first match; then, nothing to confirm, Enter is the form's.
+    expect(await press('Enter')).toBe(true)
+    expect(value.value).toBe('rewe')
+    expect(await press('Enter')).toBe(false)
+  })
+
   it('with open-on-focus off, the focus leaves the list shut; typing or the Button opens it', async () => {
     await mountPicker(null, { openOnFocus: false })
     input().focus()

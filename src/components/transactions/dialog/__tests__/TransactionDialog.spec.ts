@@ -319,6 +319,125 @@ describe('TransactionDialog on the PC', () => {
       expect(await rows()).toHaveLength(1)
     })
 
+    /** The option `label` of the open list, clicked (a pick with the pointer). */
+    async function clickOption(label: string) {
+      const option = [
+        ...document.querySelectorAll<HTMLElement>('.p-autocomplete-overlay [role=option]'),
+      ].find((o) => o.textContent?.trim().startsWith(label))!
+      option.click()
+      await settle()
+    }
+
+    it('a picker picked with a click is confirmed: the next Enter saves', async () => {
+      await openNew()
+      await fillExpense()
+      await focus('transaction-merchant')
+      await typeInto('transaction-merchant', 're')
+      await clickOption('Rewe')
+      expect(input('transaction-merchant').value).toBe('Rewe')
+
+      await press('Enter')
+      expect(await rows()).toHaveLength(1)
+    })
+
+    it('text typed over a derived amount, taken back by Escape: Enter saves', async () => {
+      const kaspi = await account('Kaspi', 'KZT')
+      useLayoutStore().lastAccounts = { from: kaspi, to: kaspi }
+      await appliedRepo.setManual(todayLocal(), 'GEL', 'KZT', 200)
+      await openNew()
+      await fillExpense('18')
+      await focus('transaction-currency')
+      await typeInto('transaction-currency', 'GEL')
+      await focus('transaction-note')
+      await focus('transaction-second-amount')
+      await typeInto('transaction-second-amount', '5')
+      await press('Escape')
+      expect(input('transaction-second-amount').value).toBe('')
+
+      await press('Enter')
+      expect(await rows()).toHaveLength(1)
+      expect((await rows())[0]!.amount__from).toEqual(moneyAmount(360000, 2, 'KZT'))
+    })
+
+    it('an amount typed, then back to what it held: Enter saves', async () => {
+      await openNew()
+      await fillExpense('12,50')
+      await focus('transaction-amount')
+      await typeInto('transaction-amount', '12,505')
+      await typeInto('transaction-amount', '12,50')
+
+      await press('Enter')
+      expect(await rows()).toHaveLength(1)
+    })
+
+    it('a note typed, then erased back to what it held: Enter saves', async () => {
+      await openNew()
+      await fillExpense()
+      await focus('transaction-note')
+      await typeInto('transaction-note', 'x')
+      await typeInto('transaction-note', '')
+
+      await press('Enter')
+      expect(await rows()).toHaveLength(1)
+    })
+
+    it('a day picked in the calendar: the focus is back in the date, and Enter saves', async () => {
+      await openNew()
+      await fillExpense()
+      button('Pick a date').click()
+      await settle()
+      document.querySelector<HTMLElement>('.p-popover [aria-selected=true]')!.click()
+      await settle()
+      expect(activeId()).toBe('transaction-date')
+
+      await press('Enter')
+      expect(await rows()).toHaveLength(1)
+    })
+
+    it('a typed currency: Enter confirms it, no save; Enter again tries to save', async () => {
+      await openNew()
+      await fillExpense()
+      await focus('transaction-currency')
+      await typeInto('transaction-currency', 'GEL')
+
+      await press('Enter')
+      expect(input('transaction-currency').value).toBe('GEL')
+      expect(reasonLine()).toBeNull()
+      expect(await rows()).toEqual([])
+
+      // Two currencies and no rate: the save is refused for the account's amount.
+      await press('Enter')
+      expect(reasonLine()?.textContent?.trim()).toBe('Type the amount in EUR to save')
+    })
+
+    it('a typed time: Enter commits it, no save; Enter again saves', async () => {
+      await openNew()
+      await fillExpense()
+      await focus('transaction-time')
+      await typeInto('transaction-time', '9:12')
+
+      await press('Enter')
+      expect(await rows()).toEqual([])
+      expect(input('transaction-time').value).toBe(timeInputText('09:12'))
+
+      await press('Enter')
+      expect(wallOf((await rows())[0]!.transaction_at).time).toBe('09:12')
+    })
+
+    it('#tags: Enter on a typed name makes the tag, no save; Enter again saves', async () => {
+      await openNew()
+      await fillExpense()
+      await focus('transaction-tags')
+      await typeInto('transaction-tags', 'lunch')
+
+      await press('Enter')
+      expect(pageText()).toContain('lunch')
+      expect(await rows()).toEqual([])
+
+      await press('Enter')
+      expect((await rows())[0]!.tags).toHaveLength(1)
+    })
+
     it('Ctrl+Enter saves at once, text still being typed included', async () => {
       await openNew()
       await fillExpense('12,50')
@@ -633,7 +752,7 @@ describe('TransactionDialog on the PC', () => {
     expect(pageText()).not.toContain('Discard changes?')
     expect(events.close).toBe(0)
 
-    // Committed on leaving, it is typed: 3600.0 ₸.
+    // Committed on leaving, it is typed: 3600.0 ₸, so its rate shows with "Use the rate".
     await press('Backspace')
     await focus('transaction-note')
     expect(input('transaction-second-amount').value).toBe('3600.0')
@@ -641,6 +760,27 @@ describe('TransactionDialog on the PC', () => {
       input('transaction-second-amount').parentElement!.querySelector('[data-guide=derived]')!
         .textContent,
     ).toBe('')
+    expect(pageText()).toContain('Use the rate')
+  })
+
+  it('Backspace, then Enter confirms the nudged amount, and Enter again saves it typed', async () => {
+    const kaspi = await account('Kaspi', 'KZT')
+    useLayoutStore().lastAccounts = { from: kaspi, to: kaspi }
+    await appliedRepo.setManual(todayLocal(), 'GEL', 'KZT', 200)
+    await openNew()
+    await fillExpense('18')
+    await focus('transaction-currency')
+    await typeInto('transaction-currency', 'GEL')
+    await focus('transaction-note')
+    await focus('transaction-second-amount')
+
+    await press('Backspace')
+    await press('Enter')
+    expect(await rows()).toEqual([])
+    expect(input('transaction-second-amount').value).toBe('3600.0')
+
+    await press('Enter')
+    expect((await rows())[0]!.amount__from).toEqual(moneyAmount(36000, 1, 'KZT'))
   })
 
   it('after a pin, picking the offered currency, the one it shows, follows it again', async () => {

@@ -611,12 +611,12 @@ export function resolveDraft(d: TransactionDraft, ctx: DraftContext): ResolvedDr
       : ownAccountCurrency !== null
         ? { value: ownAccountCurrency, source: "the account's currency" }
         : { value: ctx.baseCurrency, source: 'the base currency' }
-  const {
-    value: priceValue,
-    typed: priceTyped,
-    source: priceSource,
-  } = shown(derive, d.priceCurrency, priceOffer, priceOffer.value)
-  const priceCurrency = { value: priceValue, typed: priceTyped, source: priceSource }
+  const { resettable: _, ...priceCurrency } = shown(
+    derive,
+    d.priceCurrency,
+    priceOffer,
+    priceOffer.value,
+  )
   // An account side's: its account's; with no account known (none picked yet) the currency of
   // the amount typed there, so it is not dropped, else the base.
   const currency = {} as Record<Side, string>

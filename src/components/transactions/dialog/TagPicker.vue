@@ -168,12 +168,31 @@ function onUpdate(next: unknown): void {
   else if (pick) emit('update:modelValue', pick.option.id)
 }
 
+/** Text typed into the picker and not picked yet (a many-value picker's is its input's). */
+const searching = (): string =>
+  (props.multiple ? (textInput()?.value ?? '') : (typed.value ?? '')).trim()
+
+/**
+ * Enter confirms the picker before the form saves: in an open list (PrimeVue shuts it after this
+ * key) it picks the highlighted option or only shuts it; with a search typed and not picked (its
+ * results not in yet, or the list shut by Escape) it lists the matches again, to pick from. Either
+ * way it stops here; with nothing to confirm it is the form's, which saves.
+ */
 function onKeydown(event: KeyboardEvent): void {
   if (event.key !== 'Enter' || event.isComposing || event.target !== textInput()) return
-  // An open list (PrimeVue shuts it after this key): Enter picks the highlighted option or only
-  // shuts it, and stops there; the form saves on the next Enter.
   const listOpen = textInput()?.getAttribute('aria-expanded') === 'true'
-  if (pickedByKey || listOpen) event.preventDefault()
+  if (pickedByKey || listOpen) {
+    event.preventDefault()
+    return
+  }
+  const query = searching()
+  if (query === '') return
+  event.preventDefault()
+  ;(field.value as unknown as { search(e: Event, q: string, s: string): void }).search(
+    event,
+    query,
+    'input',
+  )
 }
 
 /** Focuses the input; a `query` replaces its text ('' empties it), caret at the end. */

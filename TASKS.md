@@ -570,8 +570,7 @@ Items called out in [REQUIREMENTS.md](REQUIREMENTS.md) but not yet in the schema
         - Keyboard checked in Chrome only (Safari, Firefox)
         - Keys:
             - Enter in the currency field highlights nothing in its list: it commits the typed code (the next Enter saves). The tag pickers pick the first match instead;
-            - the account picker (PrimeVue Select) picks on Space, so its type-ahead stops at the first space;
-            - an Enter pressed before a picker's search lands only confirms the field since Enter confirms first (2026-11-02).
+            - the account picker (PrimeVue Select) picks on Space, so its type-ahead stops at the first space.
         - Fit:
             - at 1280 × 800 the PC form overflows: 11 px in the till case with a position, 126 px at an unknown place after a refusal;
             - at 390 × 520, two typed amounts, the open Place field, the join offer and an edit with two amounts scroll their fields (2a, the till case, fits);
