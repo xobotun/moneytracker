@@ -7,7 +7,8 @@ import { KIND_NOUNS, heldPickerOption, pickerOptions, type PickerOption } from '
 
 const ARCHIVED = new Date('2026-10-28T00:00:00.000Z')
 const none = new Map()
-const merchant = (id: string, name: string, over = {}) => tag(id, { kind: 'merchant', name, ...over })
+const merchant = (id: string, name: string, over = {}) =>
+  tag(id, { kind: 'merchant', name, ...over })
 const pendingMerchant = (name: string): NewTag => ({
   id: asShortId(`new-${name}`),
   kind: 'merchant',
@@ -70,7 +71,10 @@ describe('pickerOptions', () => {
     expect(shown(pickerOptions(tags, 'merchant', 'Billa', none, []))).toEqual(['Create Billa'])
     expect(shown(pickerOptions(tags, 'merchant', 'Lolita', none, []))).toEqual(['Create Lolita'])
     // A namesake under any parent counts, and so does one already chosen (excluded).
-    const nested = [merchant('chain', 'Chain'), merchant('rewe2', 'Rewe', { parent_id: asShortId('chain') })]
+    const nested = [
+      merchant('chain', 'Chain'),
+      merchant('rewe2', 'Rewe', { parent_id: asShortId('chain') }),
+    ]
     expect(shown(pickerOptions(nested, 'merchant', 'rewe', none, []))).toEqual(['Chain › Rewe'])
     expect(
       shown(pickerOptions(nested, 'merchant', 'rewe', none, [], new Set([asShortId('rewe2')]))),
@@ -78,13 +82,19 @@ describe('pickerOptions', () => {
   })
 
   it('offers a tag created in this dialog instead of a second Create', () => {
-    const pending = [pendingMerchant('Lolita'), { ...pendingMerchant('Lolo'), kind: 'tag' as const }]
+    const pending = [
+      pendingMerchant('Lolita'),
+      { ...pendingMerchant('Lolo'), kind: 'tag' as const },
+    ]
     const options = pickerOptions([], 'merchant', 'lolita', none, pending)
     expect(shown(options)).toEqual(['Lolita'])
     expect(options[0]).toMatchObject({ type: 'tag', pending: true, archived: false })
     expect(options[0]!.type === 'tag' && options[0]!.option.id).toBe(asShortId('new-Lolita'))
     // Part of a pending name offers it and still Create; another kind's pending tag is not offered.
-    expect(shown(pickerOptions([], 'merchant', 'lol', none, pending))).toEqual(['Lolita', 'Create lol'])
+    expect(shown(pickerOptions([], 'merchant', 'lol', none, pending))).toEqual([
+      'Lolita',
+      'Create lol',
+    ])
   })
 
   it('ignores a blank query and trims the name', () => {

@@ -81,7 +81,12 @@ export function pickerOptions(
     if (!tagMatches(tag, name, merged.get(tag.id) ?? []) && !foldCase(option.label).includes(key)) {
       continue
     }
-    options.push({ type: 'tag', option: { ...option, name: tag.name }, archived: false, pending: false })
+    options.push({
+      type: 'tag',
+      option: { ...option, name: tag.name },
+      archived: false,
+      pending: false,
+    })
   }
   for (const p of pendingOfKind) {
     if (exclude.has(p.id) || !foldCase(p.name).includes(key)) continue

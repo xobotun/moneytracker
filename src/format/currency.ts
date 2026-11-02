@@ -63,8 +63,8 @@ export function usualDecimals(currency: string): number {
 
 /** The most decimals a currency can be written with: its format's, or its smallest unit's (EUR 2, JPY 0, BTC 8). */
 export function finestDecimals(currency: string): number {
-  const row = currencyFormatOf(currency);
-  return Math.max(row.decimals, ...row.units.map((u) => -u.exponent));
+  const row = currencyFormatOf(currency)
+  return Math.max(row.decimals, ...row.units.map((u) => -u.exponent))
 }
 
 /**

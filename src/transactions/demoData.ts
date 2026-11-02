@@ -321,7 +321,9 @@ function dayAt(now: number, days: number, hh: number, mm: number, zone: Zone): L
 
 /** Midnight on the 1st of the month after the one `t` falls in, in `zone`. */
 function firstOfNextMonth(t: number, zone: string): LocalMoment {
-  const [year, month] = wallOf(momentAt(new Date(t), zone)).day.split('-').map(Number)
+  const [year, month] = wallOf(momentAt(new Date(t), zone))
+    .day.split('-')
+    .map(Number)
   const first = new Date(Date.UTC(year!, month!, 1)).toISOString().slice(0, 10)
   return momentFromWall(first, '00:00', zone)
 }

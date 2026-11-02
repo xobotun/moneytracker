@@ -25,7 +25,8 @@ export function parseAmountInput(text: string, currency: string): AmountParse {
   const whole = parts[0]!
   const fraction = parts[1] ?? ''
   if (whole === '' && fraction === '') return { error: 'Not an amount' }
-  if (fraction.length > MAX_AMOUNT_DECIMALS) return { error: `At most ${MAX_AMOUNT_DECIMALS} decimals` }
+  if (fraction.length > MAX_AMOUNT_DECIMALS)
+    return { error: `At most ${MAX_AMOUNT_DECIMALS} decimals` }
   const digits = BigInt(`${whole}${fraction}`)
   if (digits > BigInt(Number.MAX_SAFE_INTEGER)) return { error: 'Too large' }
   return { amount: moneyAmount(Number(digits), fraction.length, currency) }
