@@ -68,7 +68,10 @@ function setError(reason: string | null): void {
 
 function commit(picked?: string): void {
   if (picked !== undefined) text.value = picked
-  if (!pending.value) return
+  // A pick is a choice even of the code the field shows: the offer, typed (as a pin leaves it),
+  // follows its source again.
+  const followsAgain = picked !== undefined && !props.source && picked === props.offer
+  if (!pending.value && !followsAgain) return
   settled.value = text.value
   const reason = currencyCodeError(text.value)
   setError(reason)

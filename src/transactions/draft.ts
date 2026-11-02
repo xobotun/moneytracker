@@ -129,7 +129,8 @@ export interface ResolvedDraft {
   priceSide: Side | null
   /** The second amount's side: expense from, income to, transfer to. */
   second: Side
-  priceCurrency: Shown<string>
+  /** No reset: the way back is `priceCurrencyOffer`, picked in the currency's list. */
+  priceCurrency: Omit<Shown<string>, 'resettable'>
   /**
    * The currency the price would follow (the journey's, else the account's, else the base),
    * typed over or not: picking it in the currency field follows it again. Null in an edit.
@@ -610,7 +611,12 @@ export function resolveDraft(d: TransactionDraft, ctx: DraftContext): ResolvedDr
       : ownAccountCurrency !== null
         ? { value: ownAccountCurrency, source: "the account's currency" }
         : { value: ctx.baseCurrency, source: 'the base currency' }
-  const priceCurrency = shown(derive, d.priceCurrency, priceOffer, priceOffer.value)
+  const {
+    value: priceValue,
+    typed: priceTyped,
+    source: priceSource,
+  } = shown(derive, d.priceCurrency, priceOffer, priceOffer.value)
+  const priceCurrency = { value: priceValue, typed: priceTyped, source: priceSource }
   // An account side's: its account's; with no account known (none picked yet) the currency of
   // the amount typed there, so it is not dropped, else the base.
   const currency = {} as Record<Side, string>

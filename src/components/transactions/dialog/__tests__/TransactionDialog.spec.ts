@@ -518,6 +518,31 @@ describe('TransactionDialog on the PC', () => {
     expect(currencySource()).toBe("the account's currency")
     expect(input('transaction-second-amount')).toBeNull()
   })
+  it('after a pin, picking the offered currency, the one it shows, follows it again', async () => {
+    await openNew()
+    await focus('transaction-amount')
+    await typeInto('transaction-amount', '123')
+    await focus('transaction-note')
+    // Typing the price pinned the account's EUR: the field shows EUR, typed.
+    expect(input('transaction-currency').value).toBe('EUR')
+    expect(currencySource()).toBeNull()
+
+    await focus('transaction-currency')
+    ;(
+      input('transaction-currency')
+        .closest('.p-autocomplete')!
+        .querySelector('button') as HTMLButtonElement
+    ).click()
+    await settle()
+    const first = document.querySelector<HTMLElement>('.p-autocomplete-overlay [role=option]')!
+    expect(first.textContent).toMatch(/^EUR/)
+    first.click()
+    await settle()
+
+    expect(input('transaction-currency').value).toBe('EUR')
+    expect(currencySource()).toBe("the account's currency")
+  })
+
   it('the currency the price follows comes first in its list, and picking it follows again', async () => {
     // A KZT card, where most accounts hold EUR: KZT is not the most used.
     useLayoutStore().lastAccounts = { from: await account('Kaspi', 'KZT'), to: null }

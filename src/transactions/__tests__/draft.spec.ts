@@ -36,6 +36,7 @@ import {
   type DraftContext,
   type TransactionDraft,
 } from '../draft'
+import { undoLastEdit } from '../draftSplit'
 
 const AT = new Date('2026-10-26T00:00:00.000Z')
 const BERLIN = 'Europe/Berlin'
@@ -256,7 +257,6 @@ describe('the transaction draft', () => {
       value: 'EUR',
       typed: false,
       source: "the account's currency",
-      resettable: false,
     })
     expect(r.when).toEqual({
       value: { day: '2026-11-01', time: '14:32' },
@@ -486,7 +486,9 @@ describe('the transaction draft', () => {
       expect(field).toMatchObject({ typed: true, resettable: true })
     }
     expect(typed.journey).toMatchObject({ value: null, typed: true, resettable: true })
-    expect(typed.priceCurrency).toMatchObject({ typed: true, resettable: true })
+    // The price's currency has no reset: the way back is its offer, picked in its list.
+    expect(typed.priceCurrency).toEqual({ value: 'AMD', typed: true, source: null })
+    expect(typed.priceCurrencyOffer).toBe('EUR')
     expect(typed.when).toMatchObject({ typed: true, resettable: true })
     expect(typed.amount.from).toMatchObject({ typed: true, resettable: true })
 
@@ -817,6 +819,39 @@ describe('the transaction draft', () => {
     })
   })
 
+  it('a pinned currency rides along a kind switch, and a transfer round trip', () => {
+    const d = typeAmount(
+      setAccount(newDraft('expense', OPENED), 'from', id('Revolut')),
+      'to',
+      eur(1250),
+    )
+    expect(d.priceCurrency).toEqual({ value: 'EUR' })
+
+    // Expense ↔ income: the price moves to the other side, its currency typed with it.
+    const income = switchKind(d, 'income')
+    expect(income.priceCurrency).toEqual({ value: 'EUR' })
+    expect(resolveDraft(income, ctx()).priceCurrency).toMatchObject({ value: 'EUR', typed: true })
+    expect(switchKind(income, 'expense').priceCurrency).toEqual({ value: 'EUR' })
+
+    // A transfer has no price; back to an expense, the pin is there again.
+    const transfer = switchKind(d, 'transfer')
+    expect(resolveDraft(transfer, ctx()).priceSide).toBeNull()
+    const again = switchKind(transfer, 'expense')
+    expect(again.priceCurrency).toEqual({ value: 'EUR' })
+    expect(resolveDraft(again, ctx()).priceCurrency).toMatchObject({ value: 'EUR', typed: true })
+  })
+
+  it('Undo last edit takes the typed price back but leaves its currency pinned', () => {
+    const d = typeAmount(
+      setAccount(newDraft('expense', OPENED), 'from', id('Revolut')),
+      'to',
+      eur(1250),
+    )
+    const undone = undoLastEdit(d)
+    expect(undone.amount.to).toBeNull()
+    expect(undone.priceCurrency).toEqual({ value: 'EUR' })
+  })
+
   it('offers the currency the price would follow, typed or not; an edit offers none', () => {
     let d = setAccount(newDraft('expense', OPENED), 'from', id('Revolut'))
     expect(resolveDraft(d, ctx()).priceCurrencyOffer).toBe('EUR')
@@ -858,7 +893,7 @@ describe('the transaction draft', () => {
       source: null,
       resettable: false,
     })
-    expect(r.priceCurrency).toEqual({ value: 'GEL', typed: true, source: null, resettable: false })
+    expect(r.priceCurrency).toEqual({ value: 'GEL', typed: true, source: null })
     expect(r.when).toEqual({
       value: { day: '2026-10-26', time: '14:30' },
       typed: true,
