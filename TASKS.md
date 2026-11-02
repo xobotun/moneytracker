@@ -559,6 +559,7 @@ Items called out in [REQUIREMENTS.md](REQUIREMENTS.md) but not yet in the schema
     - From a tag or an account row, its transactions — through the transactions UI's own filtering UI (nice-to-have 2)
     - Later: a sync that changes or deletes a transaction while its dialog is open (another device edited it). Not handled by the first dialog; decide how the open dialog learns of it and what Save does then (Pavel, 2026-11-01)
     - Follow-ups from the dialog's build (design §12 "Limits found"; the build's ledger):
+        - A failed re-read of the descriptions after a write leaves "Could not load the transactions" up after the search is cleared (`searchError` is reset only by a later read): clear it when `searching` turns off (`TransactionsView.vue`, `watch(searching)`)
         - Real phones, not checked yet (iOS):
             - the dialog following the visual viewport as the keyboard opens and the page scrolls;
             - whether the next-tick focus after tapping the dashed second amount raises the keyboard;
