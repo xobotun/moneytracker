@@ -366,6 +366,7 @@ const SOURCE = 'text-xs text-gray-500 dark:text-gray-400'
           part="when"
           :draft="draft"
           :resolved="resolved"
+          :stored="stored"
           @change="change"
           @error="(inputId, reason) => emit('input-error', inputId, reason)"
           @pending="(inputId, pending) => emit('input-pending', inputId, pending)"

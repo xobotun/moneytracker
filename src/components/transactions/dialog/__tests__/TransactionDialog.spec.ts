@@ -13,7 +13,7 @@ import {
   stubBrowser,
 } from '@/components/tags/__tests__/dom'
 import type { Database } from '@/db/Database'
-import { localMoment, momentFromWall, wallOf } from '@/db/LocalMoment'
+import { localMoment, momentFromWall, wallOf, type LocalMoment } from '@/db/LocalMoment'
 import { moneyAmount, zeroMoney } from '@/db/MoneyAmount'
 import { AccountsRepository } from '@/db/repositories/AccountsRepository'
 import { AccountGroupingsRepository } from '@/db/repositories/AccountGroupingsRepository'
@@ -768,21 +768,27 @@ describe('TransactionDialog on the PC', () => {
     expect(pageText()).not.toContain('Discard changes?')
   })
 
-  /** A EUR expense saved on 30 Oct at 09:12:41 in Tbilisi, accounted for on 1 Nov (at 00:00). */
-  const tbilisiRow = () =>
+  /** A EUR expense saved at `at`, accounted for on `override`. */
+  const savedRow = (at: LocalMoment, override: LocalMoment | null) =>
     transactionsRepo.create({
       account_id__from: revolut,
       account_id__to: null,
       amount__from: eur(1250),
       amount__to: eur(1250),
-      transaction_at: localMoment('2026-10-30T09:12:41.500+04:00', 'Asia/Tbilisi'),
-      date_override: localMoment('2026-11-01T00:00:00.000+04:00', 'Asia/Tbilisi'),
+      transaction_at: at,
+      date_override: override,
       tags: [],
       categories: [{ category_id: groceries, amount__from: eur(1250), amount__to: eur(1250) }],
       location_lat: null,
       location_lon: null,
       location_id: null,
     })
+  /** Saved on 30 Oct at 09:12:41 in Tbilisi, accounted for on 1 Nov (at 00:00). */
+  const tbilisiRow = () =>
+    savedRow(
+      localMoment('2026-10-30T09:12:41.500+04:00', 'Asia/Tbilisi'),
+      localMoment('2026-11-01T00:00:00.000+04:00', 'Asia/Tbilisi'),
+    )
 
   it('names the zone of an edited row from elsewhere, which reopens as saved', async () => {
     expect(deviceZone()).not.toBe('Asia/Tbilisi')
@@ -817,5 +823,58 @@ describe('TransactionDialog on the PC', () => {
     expect(row.transaction_at).toEqual(localMoment('2026-10-29T09:12:00.000+04:00', 'Asia/Tbilisi'))
     // The day it is accounted for did not change: left as stored.
     expect(row.date_override).toEqual(saved.date_override)
+  })
+
+  it('a day moved across the fall-back takes the offset of its new day', async () => {
+    expect(deviceZone()).not.toBe('America/New_York')
+    // 30 Oct is summer time in New York (−4); 2 Nov, after 1 Nov's fall-back, is not (−5).
+    const saved = await savedRow(
+      localMoment('2026-10-30T09:12:00.000-04:00', 'America/New_York'),
+      null,
+    )
+    await open({ mode: 'edit', id: saved.id })
+    expect(pageText()).toContain('New York time (UTC−4), kept as saved')
+
+    await focus('transaction-date')
+    await typeInto('transaction-date', '2026-11-02')
+    await focus('transaction-note')
+    expect(pageText()).toContain('New York time (UTC−5), kept as saved')
+    button('Save').click()
+    await settle()
+
+    expect(events.saved).toEqual([saved.id])
+    expect((await transactionsRepo.findById(saved.id))!.transaction_at).toEqual(
+      localMoment('2026-11-02T09:12:00.000-05:00', 'America/New_York'),
+    )
+  })
+
+  it('an emptied day it is accounted for keeps its row until Remove, and saves none', async () => {
+    const saved = await tbilisiRow()
+    await open({ mode: 'edit', id: saved.id })
+
+    await focus('transaction-override')
+    await typeInto('transaction-override', '')
+    await focus('transaction-note')
+
+    // The row stays where the user is working, emptied.
+    expect(input('transaction-override')).not.toBeNull()
+    expect(input('transaction-override').value).toBe('')
+    expect(() => button('Accounted for another day')).toThrow()
+    button('Save').click()
+    await settle()
+    expect(events.saved).toEqual([saved.id])
+    expect((await transactionsRepo.findById(saved.id))!.date_override).toBeNull()
+  })
+
+  it('a future date saves (a planned row)', async () => {
+    await openNew()
+    await fillExpense()
+    await focus('transaction-date')
+    await typeInto('transaction-date', '2027-03-15')
+
+    await press('Enter')
+
+    expect(events.saved).toHaveLength(1)
+    expect(wallOf((await rows())[0]!.transaction_at).day).toBe('2027-03-15')
   })
 })

@@ -6,9 +6,9 @@ import PrimeVue from 'primevue/config'
 import Aura from '@primevue/themes/aura'
 import { button, input, settle, stubBrowser } from '@/components/tags/__tests__/dom'
 import { DERIVED_CLASS } from '@/components/derived'
-import { localMoment } from '@/db/LocalMoment'
+import { localMoment, momentFromWall } from '@/db/LocalMoment'
 import type { ShortId } from '@/db/shortId'
-import type { TagDetailValues } from '@/db/types'
+import type { TagDetailValues, Transaction } from '@/db/types'
 import { deviceZone, setDateTimeDisplay } from '@/format/date'
 import { byId } from '@/tags/__tests__/fixtures'
 import {
@@ -68,6 +68,7 @@ describe('WhenField', () => {
     start: TransactionDraft,
     part: 'when' | 'override' = 'when',
     variant: 'line' | 'field' = 'field',
+    stored: Transaction | null = null,
   ) {
     const pinia = createPinia()
     seedStores(pinia)
@@ -79,6 +80,7 @@ describe('WhenField', () => {
           part,
           draft: draft.value!,
           resolved: resolveDraft(draft.value!, ctx),
+          stored,
           onChange: (edit: (d: TransactionDraft) => TransactionDraft) => {
             draft.value = edit(draft.value!)
           },
@@ -92,6 +94,8 @@ describe('WhenField', () => {
     })
     await settle()
   }
+  /** The When part of the saved row `t`, opened for editing. */
+  const mountEdit = (t: Transaction) => mountField(draftFromTransaction(t), 'when', 'field', t)
 
   /** Types `text` into `inputId` and leaves it, as Tab does. */
   async function typeAndLeave(inputId: string, text: string) {
@@ -196,7 +200,7 @@ describe('WhenField', () => {
   it('names the zone of an edited row from elsewhere', async () => {
     expect(deviceZone()).not.toBe('Asia/Tbilisi')
     // 26 Oct, 14:30 in Tbilisi.
-    await mountField(draftFromTransaction(txn()))
+    await mountEdit(txn())
 
     expect(input('transaction-date').value).toBe('2026-10-26')
     expect(input('transaction-time').value).toBe('14:30')
@@ -214,13 +218,35 @@ describe('WhenField', () => {
   })
 
   it("an edited row from the device's zone names none", async () => {
-    await mountField(
-      draftFromTransaction(
-        txn({ transaction_at: localMoment('2026-10-26T14:30:00.000+01:00', deviceZone()) }),
-      ),
-    )
+    await mountEdit(txn({ transaction_at: momentFromWall('2026-10-26', '14:30', deviceZone()) }))
 
     expect(document.body.textContent).not.toContain('kept as saved')
+  })
+
+  it('a row saved in the hour a fall-back repeats keeps the offset it was saved at', async () => {
+    expect(deviceZone()).not.toBe('Europe/Lisbon')
+    // 01:30 on 25 Oct happens twice in Lisbon: first at +01:00 (summer time), then at +00:00.
+    // Worked out again from the wall clock, it is the second; the row was saved at the first.
+    const saved = txn({
+      transaction_at: localMoment('2026-10-25T01:30:00.000+01:00', 'Europe/Lisbon'),
+    })
+    await mountEdit(saved)
+
+    expect(input('transaction-time').value).toBe('01:30')
+    expect(document.body.textContent).toContain('Lisbon time (UTC+1), kept as saved')
+
+    // Another day: the offset of that day's wall clock.
+    await typeAndLeave('transaction-date', '2026-10-26')
+    expect(document.body.textContent).toContain('Lisbon time (UTC), kept as saved')
+  })
+
+  it('the date shows as ISO 8601 whatever the date setting', async () => {
+    setDateTimeDisplay({ time: '24h', date: 'day-first' })
+    await mountEdit(txn())
+
+    expect(input('transaction-date').value).toBe('2026-10-26')
+    await typeAndLeave('transaction-date', '2026-10-5')
+    expect(input('transaction-date').value).toBe('2026-10-05')
   })
 
   it('accounted for: the day, and Remove', async () => {

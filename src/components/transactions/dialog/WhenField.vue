@@ -3,6 +3,8 @@ import { computed, reactive, ref } from 'vue'
 import Button from 'primevue/button'
 import DateInput from '@/components/DateInput.vue'
 import TimeInput from '@/components/TimeInput.vue'
+import { wallOf } from '@/db/LocalMoment'
+import type { Transaction } from '@/db/types'
 import { deviceZone } from '@/format/date'
 import {
   resetWhen,
@@ -38,6 +40,8 @@ const props = defineProps<{
   part: 'when' | 'override'
   draft: TransactionDraft
   resolved: ResolvedDraft
+  /** The saved row of an edit (null when new): its offset, while its wall clock shows. */
+  stored?: Transaction | null
 }>()
 const emit = defineEmits<{
   change: [edit: (d: TransactionDraft) => TransactionDraft]
@@ -95,10 +99,24 @@ function reset(): void {
 
 /** On the phone, a derived date and time say their source in a line under them. */
 const sourceLine = computed(() => (props.variant === 'line' ? when.value.source : null))
-/** An edit from another zone names it (§6.6): the offset is the one of the time shown. */
+/**
+ * The moment the zone note reads its offset from: the saved one while its wall clock shows (in
+ * the hour a fall-back repeats, the wall clock alone could be either offset), else what Save
+ * would write.
+ */
+const noteMoment = computed(() => {
+  const saved = props.stored?.transaction_at
+  const { day, time } = when.value.value
+  if (saved !== undefined) {
+    const wall = wallOf(saved)
+    if (wall.day === day && wall.time === time) return saved
+  }
+  return props.resolved.moment
+})
+/** An edit from another zone names it (§6.6), with the offset of the time shown. */
 const zoneLine = computed(() =>
   props.draft.mode === 'edit' && props.draft.zone !== deviceZone()
-    ? `${zoneNote(props.resolved.moment)}, kept as saved`
+    ? `${zoneNote(noteMoment.value)}, kept as saved`
     : null,
 )
 const SOURCE_ID = `${INPUT_IDS.date}-source`

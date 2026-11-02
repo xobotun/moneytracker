@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
+import { nextTick, ref, watch } from 'vue'
 import Button from 'primevue/button'
 import InputText from 'primevue/inputtext'
 import type { ShortId } from '@/db/shortId'
@@ -91,9 +91,18 @@ const accountLabel = (side: Side) => (kind.value === 'transfer' ? ACCOUNT_LABELS
 
 /** The Button that opens the day's row; it takes the focus back when Remove closes the row. */
 const OVERRIDE_BUTTON_ID = 'transaction-override-open'
-/** Asked for by its Button; shown too while the draft has a day (a stored one). */
+/**
+ * Open once asked for by its Button or once the draft has a day (a stored one), and until Remove:
+ * a day emptied in the field (none) leaves the row where the user is, as on the phone.
+ */
 const overrideOpen = ref(false)
-const overrideShown = computed(() => overrideOpen.value || props.draft.overrideDay !== null)
+watch(
+  () => props.draft.overrideDay,
+  (day) => {
+    if (day !== null) overrideOpen.value = true
+  },
+  { immediate: true },
+)
 
 async function openOverride(): Promise<void> {
   overrideOpen.value = true
@@ -260,12 +269,13 @@ const REASON = 'text-sm text-red-600 dark:text-red-400'
         part="when"
         :draft="draft"
         :resolved="resolved"
+        :stored="stored"
         @change="change"
         @error="(inputId, reason) => emit('input-error', inputId, reason)"
         @pending="(inputId, pending) => emit('input-pending', inputId, pending)"
       />
       <Button
-        v-if="!overrideShown"
+        v-if="!overrideOpen"
         :id="OVERRIDE_BUTTON_ID"
         type="button"
         icon="pi pi-calendar-plus"
@@ -275,7 +285,7 @@ const REASON = 'text-sm text-red-600 dark:text-red-400'
         @click="openOverride"
       />
     </div>
-    <template v-if="overrideShown">
+    <template v-if="overrideOpen">
       <label :for="INPUT_IDS.override" :class="LABEL">Accounted for</label>
       <WhenField
         ref="overrideField"
