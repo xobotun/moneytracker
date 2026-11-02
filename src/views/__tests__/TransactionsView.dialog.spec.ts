@@ -482,27 +482,111 @@ describe('TransactionsView: the dialog in the URL', () => {
 
   /**
    * Thirty days of rows from yesterday back (`over` on each), the page under `query` in a
-   * scroller, read from the 11th row down: its top right under the pinned area. `tops` records
-   * each scroll from then on: a jump to today (0) shows there even when a row hold puts the list
-   * back afterwards.
+   * scroller, scrolled `at` px down: by default read from the 11th row on, its top right under
+   * the pinned area. `tops` records each scroll from then on: a jump to today (0) shows there even
+   * when a row hold puts the list back afterwards. Like a browser's, the scroller stops at 0.
    */
-  async function readingThirtyDays(query = '', over: Partial<TransactionCreateInput> = {}) {
+  async function readingThirtyDays(
+    query = '',
+    over: Partial<TransactionCreateInput> = {},
+    at = 10 * ROW,
+  ) {
     for (let i = 1; i <= 30; i++) await savedExpense(addDays(today, -i), over)
     const main = scroller()
     await mountView(query, main)
     const boxes = placeRows(main)
-    let top = 10 * ROW
+    let top = at
     const tops: number[] = []
     Object.defineProperty(main, 'scrollTop', {
       configurable: true,
       get: () => top,
       set: (value: number) => {
-        top = value
-        tops.push(value)
+        top = Math.max(0, value)
+        tops.push(top)
       },
     })
     return { main, boxes, tops }
   }
+
+  // At today's position (7N's: the list's top area, or today or a later day on screen) a write
+  // keeps the list there, as it opens: a row saved or brought back for today shows.
+
+  it("a save at today's position shows the new row", async () => {
+    // At the till: the list as it opened, the newest day right under the pinned area.
+    const { main, boxes } = await readingThirtyDays('', {}, 0)
+    try {
+      const first = rowIds()[0]!
+      expect(rowTop(first)).toBe(60)
+      button('Add transaction').click()
+      await vi.waitFor(() => expect(input('transaction-amount')).not.toBeNull())
+      await settle()
+      await typeInto('transaction-amount', '12,50')
+      await pickCategory()
+      button('Save').click()
+      await vi.waitFor(() => expect(rowIds()).toHaveLength(31))
+      await settle()
+
+      const added = rowIds()[0]!
+      expect(rowOf(added as UUID).closest('section')!.dataset.day).toBe(today)
+      expect(rowTop(added)).toBe(60)
+      expect(rowTop(first)).toBe(60 + ROW)
+      expect(main.scrollTop).toBe(0)
+    } finally {
+      boxes.mockRestore()
+    }
+  })
+
+  it("with the later rows unfolded, a save at today's position puts today under the toolbar", async () => {
+    await savedExpense(addDays(today, 3))
+    useLayoutStore(pinia).transactionsLaterOpen = true
+    // As it opened: the later row above, the first day up to today right under the pinned area.
+    const { boxes } = await readingThirtyDays('', {}, ROW)
+    try {
+      expect(rowTop(rowIds()[1]!)).toBe(60)
+      button('Add transaction').click()
+      await vi.waitFor(() => expect(input('transaction-amount')).not.toBeNull())
+      await settle()
+      await typeInto('transaction-amount', '12,50')
+      await pickCategory()
+      const scrolled = scrolls.length
+      button('Save').click()
+      await vi.waitFor(() => expect(rowIds()).toHaveLength(32))
+      await settle()
+
+      // Today's day, with the new row, brought right under the toolbar, as the list opens.
+      const section = rowOf(rowIds()[1] as UUID).closest('section')!
+      expect(section.dataset.day).toBe(today)
+      expect(scrolls.slice(scrolled)).toEqual([section])
+    } finally {
+      boxes.mockRestore()
+    }
+  })
+
+  it('Undo at the top brings the row back into view', async () => {
+    const { main, boxes } = await readingThirtyDays('', {}, 0)
+    try {
+      const [gone, next] = [rowIds()[0] as UUID, rowIds()[1]!]
+      rowButton(gone).click()
+      await vi.waitFor(() => expect(title()).toBe('Edit expense'))
+      await settle()
+      await deleteInDialog()
+      await vi.waitFor(() => expect(rowIds()).toHaveLength(29))
+      await settle()
+      expect(rowTop(next)).toBe(60)
+      expect(main.scrollTop).toBe(0)
+
+      button('Undo').click()
+      await vi.waitFor(() => expect(rowIds()).toHaveLength(30))
+      await settle()
+
+      expect(rowIds()[0]).toBe(gone)
+      expect(rowTop(gone)).toBe(60)
+      expect(rowTop(next)).toBe(60 + ROW)
+      expect(main.scrollTop).toBe(0)
+    } finally {
+      boxes.mockRestore()
+    }
+  })
 
   it('after the row read first is edited into a day above, the next row stays where it was', async () => {
     const { main, boxes, tops } = await readingThirtyDays()
@@ -729,6 +813,8 @@ describe('TransactionsView: the dialog in the URL', () => {
       expect(rowTop(held)).toBe(60)
       expect(main.scrollTop).toBe(9 * ROW)
 
+      // Tabbed to, then pressed.
+      button('Undo').focus()
       button('Undo').click()
       await vi.waitFor(() => expect(rowIds()).toHaveLength(30))
       await settle()
@@ -739,7 +825,7 @@ describe('TransactionsView: the dialog in the URL', () => {
       expect(scrolls).toHaveLength(scrolled)
       expect(tops).not.toContain(0)
       expect(toast()).toBeNull()
-      // Undo takes its own Button away: the page's scroller keeps the focus.
+      // Undo takes its own Button away: the page's scroller takes the focus.
       expect(document.activeElement).toBe(main)
       expect(await transactionsRepo.findById(gone)).not.toBeNull()
     } finally {
@@ -747,7 +833,8 @@ describe('TransactionsView: the dialog in the URL', () => {
     }
   })
 
-  it('an Undo that fails says so, and the row stays deleted', async () => {
+  /** Two rows, the newer one deleted in its dialog: its id, once the Undo toast shows. */
+  async function deletedWithToast(): Promise<UUID> {
     const id = await savedExpense('2026-10-02')
     await savedExpense('2026-10-01')
     await mountView()
@@ -756,15 +843,63 @@ describe('TransactionsView: the dialog in the URL', () => {
     await settle()
     await deleteInDialog()
     await vi.waitFor(() => expect(toast()).not.toBeNull())
+    return id
+  }
+
+  it('an Undo that fails says so in the toast, which offers it again', async () => {
+    const id = await deletedWithToast()
     vi.spyOn(transactionsRepo, 'restore').mockRejectedValueOnce(new Error('disk full'))
 
+    button('Undo').focus()
     button('Undo').click()
     await settle()
 
-    expect(toast()).toBeNull()
-    expect(pageText()).toContain('Could not bring the transaction back. disk full')
+    expect(toast()?.textContent).toContain('Could not undo. disk full')
+    expect(document.activeElement).toBe(button('Undo'))
     expect(rowIds()).not.toContain(id)
     expect(await transactionsRepo.findById(id)).toBeNull()
+
+    // Again, and it holds.
+    button('Undo').click()
+    await vi.waitFor(() => expect(rowIds()).toContain(id))
+    await settle()
+    expect(toast()).toBeNull()
+    expect(await transactionsRepo.findById(id)).not.toBeNull()
+  })
+
+  it('Ctrl+Z undoes while the toast shows, not in a text field or under a dialog', async () => {
+    const id = await deletedWithToast()
+    const ctrlZ = (at: EventTarget) =>
+      at.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'z',
+          code: 'KeyZ',
+          ctrlKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      )
+
+    // In a text field the key is the field's own undo.
+    const search = document.querySelector<HTMLInputElement>('input[type=search]')!
+    search.focus()
+    ctrlZ(search)
+    await settle()
+    search.blur()
+    // With a dialog open, it is the dialog's.
+    button('Add transaction').click()
+    await vi.waitFor(() => expect(dialogEl()).not.toBeNull())
+    await settle()
+    ctrlZ(document.body)
+    await settle()
+    await closeWithX()
+    expect(rowIds()).not.toContain(id)
+    expect(toast()).not.toBeNull()
+
+    ctrlZ(document.body)
+    await vi.waitFor(() => expect(rowIds()).toContain(id))
+    await settle()
+    expect(toast()).toBeNull()
   })
 
   it('closing gives the focus back to what opened it', async () => {
