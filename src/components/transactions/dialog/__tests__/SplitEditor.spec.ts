@@ -666,6 +666,8 @@ describe('SplitEditor in the dialog', () => {
         gap,
       )
       expect(input(partInputId(clothingId)).getAttribute('aria-invalid')).not.toBe('true')
+      // Its text selected: what is typed next replaces it ("80", not "7880").
+      expect([office.selectionStart, office.selectionEnd]).toEqual([0, office.value.length])
 
       // A second Enter, there, changes no amount and writes nothing.
       await press('Enter')

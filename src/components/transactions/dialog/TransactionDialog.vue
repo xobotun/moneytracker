@@ -209,7 +209,10 @@ async function submit(): Promise<void> {
     saveError.value = null
     if (refusal.inputId !== null) {
       await fields.value?.reveal?.(refusal.inputId)
-      document.getElementById(refusal.inputId)?.focus()
+      const field = document.getElementById(refusal.inputId)
+      field?.focus()
+      // Its text selected, so what is typed next replaces it (a part's "78" → "80", not "7880").
+      if (field instanceof HTMLInputElement) field.select()
     }
     return
   }
