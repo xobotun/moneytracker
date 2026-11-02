@@ -234,7 +234,9 @@ describe('TagPicker', () => {
     await mountPicker(asShortId('rewe'), { source: 'the place Rewe', resettable: true })
     expect(input().className).toContain(DERIVED_CLASS)
     expect(input().closest('[title]')?.getAttribute('title')).toBe('the place Rewe')
-    const reset = document.querySelector<HTMLButtonElement>('button[aria-label="Reset merchant"]')!
+    const reset = document.querySelector<HTMLButtonElement>(
+      'button[aria-label="Reset the merchant"]',
+    )!
     reset.click()
     await settle()
     expect(events.reset).toBe(1)
@@ -243,7 +245,7 @@ describe('TagPicker', () => {
   it('shows a typed value plain, with no reset Button unless resettable', async () => {
     await mountPicker(asShortId('rewe'))
     expect(input().className).not.toContain(DERIVED_CLASS)
-    expect(document.querySelector('button[aria-label="Reset merchant"]')).toBeNull()
+    expect(document.querySelector('button[aria-label="Reset the merchant"]')).toBeNull()
   })
 
   it('Enter picks the highlighted option without submitting', async () => {

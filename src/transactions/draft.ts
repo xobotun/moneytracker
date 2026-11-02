@@ -892,10 +892,8 @@ function newTagsOf(d: TransactionDraft, r: ResolvedDraft): NewTagInput[] {
       if (t.kind === 'location') {
         input.details = {
           ...noDetails(),
-          position: d.position && {
-            latitude: Number(d.position.lat.toFixed(6)),
-            longitude: Number(d.position.lon.toFixed(6)),
-          },
+          // Rounded already, as the fix came (`useGeolocation`).
+          position: d.position && { latitude: d.position.lat, longitude: d.position.lon },
           merchant_id: r.merchant.value,
           radius_metres: DEFAULT_LOCATION_RADIUS_METRES,
         }

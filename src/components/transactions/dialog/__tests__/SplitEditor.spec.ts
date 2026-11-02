@@ -18,7 +18,6 @@ import { TagsRepository } from '@/db/repositories/TagsRepository'
 import { TransactionsRepository } from '@/db/repositories/TransactionsRepository'
 import type { ShortId } from '@/db/shortId'
 import type { TagDetailValues, Transaction } from '@/db/types'
-import type { UUID } from '@/db/uuid'
 import { asUuid } from '@/db/uuid'
 import { formatMoney } from '@/format/currency'
 import { primeIcon } from '@/icons/sets'
@@ -591,7 +590,6 @@ describe('SplitEditor in the dialog', () => {
   let pinia: Pinia
   let wrapper: VueWrapper | null = null
   const target = shallowRef<DialogTarget | null>(null)
-  const saved: UUID[] = []
   let clothingId: ShortId
   let officeId: ShortId
 
@@ -634,7 +632,6 @@ describe('SplitEditor in the dialog', () => {
     officeId = (await tagsRepo.create({ kind: 'category', name: 'Office' })).id
     useLayoutStore().lastAccounts = { from: revolut.id, to: null }
     target.value = null
-    saved.length = 0
   })
 
   afterEach(async () => {
@@ -651,7 +648,6 @@ describe('SplitEditor in the dialog', () => {
         h(TransactionDialog, {
           target: target.value,
           listAccountId: null,
-          onSaved: (savedId: UUID) => saved.push(savedId),
         }),
     })
     wrapper = mount(Host, {
@@ -776,7 +772,7 @@ describe('SplitEditor in the dialog', () => {
       button('Save').click()
       await settle()
 
-      expect(saved).toHaveLength(1)
+      expect(await transactionsRepo.list()).toHaveLength(1)
       const [row] = await transactionsRepo.list()
       expect(row!.categories).toEqual([
         { category_id: clothingId, amount__from: eur(6000), amount__to: eur(6000) },

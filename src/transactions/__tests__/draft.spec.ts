@@ -996,7 +996,8 @@ describe('the transaction draft', () => {
   it("new tags carry the place's position and merchant and the merchant's category", () => {
     let d = setAccount(newDraft('expense', OPENED), 'from', id('Revolut'))
     d = typeAmount(d, 'to', eur(1250))
-    d = setPosition(d, { lat: 41.69308317, lon: 44.80156149 })
+    // As the fix gives it (`useGeolocation`): six decimals, taken as they are.
+    d = setPosition(d, { lat: 41.693083, lon: 44.801561 })
     const merchant = createTag(d, 'merchant', 'Lolita')
     d = setTag(merchant.draft, 'merchant', merchant.id)
     const category = createTag(d, 'category', 'Pizza night')

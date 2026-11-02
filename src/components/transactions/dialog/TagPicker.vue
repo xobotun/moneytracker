@@ -274,7 +274,7 @@ defineExpose({ focus })
       text
       size="small"
       severity="secondary"
-      :aria-label="`Reset ${noun}`"
+      :aria-label="`Reset the ${noun}`"
       :pt="{ label: { class: 'hidden md:inline' } }"
       @click="emit('reset')"
     />

@@ -146,6 +146,10 @@ describe('TransactionsView: the dialog in the URL', () => {
   const query = () => router.currentRoute.value.query
   const dialogEl = () => document.querySelector('[role=dialog]')
   const title = () => document.querySelector('[role=dialog] h2')?.textContent?.trim()
+  /** The PC's Add, in the toolbar, and the phone's floating button: both named "New expense". */
+  const pcAdd = () => document.querySelector<HTMLButtonElement>('button[aria-keyshortcuts="N"]')!
+  const floatingAdd = () =>
+    document.querySelector<HTMLButtonElement>('[data-add-corner] button[aria-label="New expense"]')!
 
   async function typeInto(id: string, text: string) {
     const field = input(id)
@@ -387,8 +391,10 @@ describe('TransactionsView: the dialog in the URL', () => {
 
   it('Add opens a new expense', async () => {
     await mountView()
-    const add = button('Add transaction')
-    expect(add.getAttribute('aria-keyshortcuts')).toBe('N')
+    const add = pcAdd()
+    // It reads "Add N", and is named for what it opens, as the floating button is.
+    expect(add.querySelector('.p-button-label')?.textContent).toBe('Add')
+    expect(add.getAttribute('aria-label')).toBe('New expense')
     expect(add.querySelector('kbd')?.textContent).toBe('N')
     add.click()
     await vi.waitFor(() => expect(title()).toBe('New expense'))
@@ -464,7 +470,7 @@ describe('TransactionsView: the dialog in the URL', () => {
       const scrolled = scrolls.length
 
       // A new expense, today: a row above the one read.
-      button('Add transaction').click()
+      pcAdd().click()
       await vi.waitFor(() => expect(input('transaction-amount')).not.toBeNull())
       await settle()
       await typeInto('transaction-amount', '12,50')
@@ -521,7 +527,7 @@ describe('TransactionsView: the dialog in the URL', () => {
     try {
       const first = rowIds()[0]!
       expect(rowTop(first)).toBe(60)
-      button('Add transaction').click()
+      pcAdd().click()
       await vi.waitFor(() => expect(input('transaction-amount')).not.toBeNull())
       await settle()
       await typeInto('transaction-amount', '12,50')
@@ -547,7 +553,7 @@ describe('TransactionsView: the dialog in the URL', () => {
     const { boxes } = await readingThirtyDays('', {}, ROW)
     try {
       expect(rowTop(rowIds()[1]!)).toBe(60)
-      button('Add transaction').click()
+      pcAdd().click()
       await vi.waitFor(() => expect(input('transaction-amount')).not.toBeNull())
       await settle()
       await typeInto('transaction-amount', '12,50')
@@ -649,7 +655,7 @@ describe('TransactionsView: the dialog in the URL', () => {
       const yesterday = addDays(today, -1)
       const first = rowIds()[0]!
       expect(rowOf(first as UUID).closest('section')!.dataset.day).toBe(yesterday)
-      button('Add transaction').click()
+      pcAdd().click()
       await vi.waitFor(() => expect(input('transaction-amount')).not.toBeNull())
       await settle()
       await typeInto('transaction-amount', '12,50')
@@ -707,7 +713,7 @@ describe('TransactionsView: the dialog in the URL', () => {
         ['1,11', 31],
         ['2,22', 32],
       ] as const) {
-        button('Add transaction').click()
+        pcAdd().click()
         await vi.waitFor(() => expect(input('transaction-amount')).not.toBeNull())
         await settle()
         await typeInto('transaction-amount', amount)
@@ -771,7 +777,7 @@ describe('TransactionsView: the dialog in the URL', () => {
       expect(rowIds()).toHaveLength(30)
       const held = rowIds()[10]!
       const scrolled = scrolls.length
-      button('Add transaction').click()
+      pcAdd().click()
       await vi.waitFor(() => expect(input('transaction-amount')).not.toBeNull())
       await settle()
       await typeInto('transaction-amount', '2,50')
@@ -895,7 +901,7 @@ describe('TransactionsView: the dialog in the URL', () => {
 
   it('the floating button is for phones only', async () => {
     await mountView()
-    const fab = button('New expense')
+    const fab = floatingAdd()
     expect([...fab.parentElement!.classList]).toContain('md:hidden')
     // Its row shows on the PC too: the Undo toast sits in it (Task 18).
     const corner = fab.closest('[data-add-corner]')!
@@ -906,7 +912,7 @@ describe('TransactionsView: the dialog in the URL', () => {
       expect.arrayContaining(['min-h-full', 'flex', 'flex-col']),
     )
     // The PC's Add is in the toolbar, from md up.
-    const pc = button('Add transaction').parentElement!
+    const pc = pcAdd().parentElement!
     expect([...pc.classList]).toEqual(expect.arrayContaining(['hidden', 'md:flex']))
     expect(pc.closest('[data-pinned]')).not.toBeNull()
 
@@ -950,7 +956,7 @@ describe('TransactionsView: the dialog in the URL', () => {
       const shown = toast()!
       expect(shown.textContent).toContain('Transaction deleted')
       expect(shown.classList).toContain('pointer-events-auto')
-      const fab = button('New expense')
+      const fab = floatingAdd()
       expect(shown.compareDocumentPosition(fab) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
       expect(button('Undo')).toBeTruthy()
       expect(secondsLeft()).toBe('10 s')
@@ -1117,7 +1123,7 @@ describe('TransactionsView: the dialog in the URL', () => {
     await settle()
     search.blur()
     // With a dialog open, it is the dialog's.
-    button('Add transaction').click()
+    pcAdd().click()
     await vi.waitFor(() => expect(dialogEl()).not.toBeNull())
     await settle()
     ctrlZ(document.body)
@@ -1135,7 +1141,7 @@ describe('TransactionsView: the dialog in the URL', () => {
   it('closing gives the focus back to what opened it', async () => {
     const id = await savedExpense()
     await mountView()
-    const add = button('Add transaction')
+    const add = pcAdd()
     add.click()
     await vi.waitFor(() => expect(document.activeElement).toBe(input('transaction-amount')))
     await closeWithX()
@@ -1148,7 +1154,7 @@ describe('TransactionsView: the dialog in the URL', () => {
     expect(document.activeElement).toBe(rowButton(id))
 
     // The floating button, too.
-    const fab = button('New expense')
+    const fab = floatingAdd()
     fab.click()
     await vi.waitFor(() => expect(document.activeElement).toBe(input('transaction-amount')))
     await closeWithX()

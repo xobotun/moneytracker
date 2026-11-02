@@ -40,12 +40,12 @@ import {
  * with its Split Button (split, the parts stand there: `SplitEditor`), When (`WhenField`: the
  * date and time, and a Button "Accounted for another day" that opens a row for that day, shown
  * too while the draft has one; Remove closes it), Place, Journey (not on a transfer), Tags,
- * Note. On an income or transfer
- * Merchant waits behind a Button at the end while empty (§6.4). The Place
- * field (`PlaceField`) asks for the position through `locate`. Edits go up as draft changes
- * (`change`); a field whose text is not committed says so (`input-pending`), the dialog keeps
- * text that does not parse (`useUnparsedText`; the Accounted-for row opens for one), and
- * `commit()` commits typed text at once. `block` marks the
+ * Note. On an income or transfer Merchant waits behind a Button at the end while empty (§6.4).
+ * The Place field (`PlaceField`) asks for the position through `locate`.
+ *
+ * Edits go up as draft changes (`change`); a field whose text is not committed says so
+ * (`input-pending`), the dialog keeps text that does not parse (`useUnparsedText`; the
+ * Accounted-for row opens for one), and `commit()` commits typed text at once. `block` marks the
  * input that keeps Save from writing, with the reason under it. What it shares with the phone's
  * layout is `useDialogFields`.
  */

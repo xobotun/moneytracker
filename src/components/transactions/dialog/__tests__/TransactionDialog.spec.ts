@@ -70,7 +70,6 @@ describe('TransactionDialog on the PC', () => {
   const dialog = ref<{ hasChanges: boolean; askDiscard(): void } | null>(null)
   const events = {
     close: 0,
-    saved: [] as UUID[],
     deleted: [] as UUID[],
     kind: [] as TransactionKind[],
   }
@@ -117,7 +116,6 @@ describe('TransactionDialog on the PC', () => {
 
     target.value = null
     events.close = 0
-    events.saved = []
     events.deleted = []
     events.kind = []
     const Host = defineComponent({
@@ -127,7 +125,6 @@ describe('TransactionDialog on the PC', () => {
           target: target.value,
           listAccountId: null,
           onClose: () => events.close++,
-          onSaved: (id: UUID) => events.saved.push(id),
           onDeleted: (id: UUID) => events.deleted.push(id),
           // As the page does (Task 10): the kind goes into the target.
           onKind: (kind: TransactionKind) => {
@@ -209,13 +206,12 @@ describe('TransactionDialog on the PC', () => {
     await typeInto('transaction-amount', '12,50')
     await pick('transaction-category', 'gro')
     expect(input('transaction-category').value).toBe('Groceries')
-    expect(events.saved).toEqual([])
+    expect(await rows()).toEqual([])
 
     await press('Enter')
 
-    expect(events.saved).toHaveLength(1)
+    expect(await rows()).toHaveLength(1)
     const [row] = await rows()
-    expect(row!.id).toBe(events.saved[0])
     expect(row!.account_id__from).toBe(revolut)
     expect(row!.amount__from).toEqual(eur(1250))
     expect(row!.amount__to).toEqual(eur(1250))
@@ -232,10 +228,9 @@ describe('TransactionDialog on the PC', () => {
     await press('Enter')
 
     expect(input('transaction-merchant').value).toBe('Rewe')
-    expect(events.saved).toEqual([])
     expect(await rows()).toEqual([])
     await press('Enter')
-    expect(events.saved).toHaveLength(1)
+    expect(await rows()).toHaveLength(1)
   })
 
   it('Enter in a list that only browses picks nothing and saves', async () => {
@@ -247,7 +242,7 @@ describe('TransactionDialog on the PC', () => {
 
     await press('Enter')
 
-    expect(events.saved).toHaveLength(1)
+    expect(await rows()).toHaveLength(1)
     expect((await rows())[0]!.merchant_id).toBeNull()
   })
 
@@ -259,7 +254,7 @@ describe('TransactionDialog on the PC', () => {
 
     await press('Enter', { ctrlKey: true })
 
-    expect(events.saved).toHaveLength(1)
+    expect(await rows()).toHaveLength(1)
     expect((await rows())[0]!.description__user).toBe('Lunch')
   })
 
@@ -280,7 +275,6 @@ describe('TransactionDialog on the PC', () => {
     await settle()
 
     expect(await rows()).toEqual([])
-    expect(events.saved).toEqual([])
     expect(reasonLine()?.textContent?.trim()).toBe('Pick a category to save')
     expect(activeId()).toBe('transaction-category')
     expect(input('transaction-category').getAttribute('aria-invalid')).toBe('true')
@@ -303,7 +297,6 @@ describe('TransactionDialog on the PC', () => {
     await press('Enter', { ctrlKey: true })
     expect(activeId()).toBe('transaction-category')
     expect(await rows()).toEqual([])
-    expect(events.saved).toEqual([])
   })
 
   it('Enter on an unparsed amount refuses and says why', async () => {
@@ -350,7 +343,7 @@ describe('TransactionDialog on the PC', () => {
     expect(input('transaction-currency').value).toBe('EUR')
     button('Save').click()
     await settle()
-    expect(events.saved).toHaveLength(1)
+    expect(await rows()).toHaveLength(1)
   })
 
   it('a missing To account gets the focus', async () => {
@@ -414,7 +407,6 @@ describe('TransactionDialog on the PC', () => {
     expect(alert()?.textContent).toMatch(/Could not save\. /)
     expect(document.activeElement).toBe(button('Save'))
     expect(button('Save').querySelector('.pi-spinner')).toBeNull()
-    expect(events.saved).toEqual([])
     expect(events.close).toBe(0)
     expect(input('transaction-amount')).not.toBeNull()
     expect(await rows()).toEqual([])
@@ -541,7 +533,8 @@ describe('TransactionDialog on the PC', () => {
     await focus('transaction-note')
     await typeInto('transaction-note', 'Lunch')
 
-    button('Close').click()
+    // ✕ reads "Close" and names what it closes.
+    button('Close the dialog').click()
     await settle()
     expect(pageText()).toContain('Discard changes?')
     button('Keep editing').click()
@@ -572,7 +565,7 @@ describe('TransactionDialog on the PC', () => {
     expect(dialog.value!.hasChanges).toBe(true)
     button('Save').click()
     await settle()
-    expect(events.saved).toHaveLength(1)
+    expect(await rows()).toHaveLength(1)
     expect(dialog.value!.hasChanges).toBe(false)
   })
 
@@ -670,7 +663,7 @@ describe('TransactionDialog on the PC', () => {
 
     await typeInto('transaction-second-amount', '3650')
     await press('Enter')
-    expect(events.saved).toHaveLength(1)
+    expect(await rows()).toHaveLength(1)
     const [row] = await rows()
     // Kept as typed.
     expect(row!.amount__from).toEqual(moneyAmount(3650, 0, 'KZT'))
@@ -733,7 +726,7 @@ describe('TransactionDialog on the PC', () => {
     button('Save').click()
     await settle()
 
-    expect(events.saved).toEqual([saved.id])
+    expect(events.close).toBe(1)
     const row = (await transactionsRepo.findById(saved.id))!
     expect(row.updated_at_utc).toEqual(saved.updated_at_utc)
   })
@@ -751,7 +744,6 @@ describe('TransactionDialog on the PC', () => {
     await press('Enter')
 
     expect(await rows()).toEqual([])
-    expect(events.saved).toEqual([])
     expect(reasonLine()?.textContent?.trim()).toBe(NOT_A_DATE)
     expect(reasonUnder('transaction-date')).toBe(NOT_A_DATE)
     expect(activeId()).toBe('transaction-date')
@@ -761,7 +753,7 @@ describe('TransactionDialog on the PC', () => {
     // An ISO date typed by keyboard, and Enter saves on that day.
     await typeInto('transaction-date', '2026-10-15')
     await press('Enter')
-    expect(events.saved).toHaveLength(1)
+    expect(await rows()).toHaveLength(1)
     expect(wallOf((await rows())[0]!.transaction_at).day).toBe('2026-10-15')
   })
 
@@ -780,7 +772,7 @@ describe('TransactionDialog on the PC', () => {
     await typeInto('transaction-override', '2026-11-01')
     await press('Enter')
 
-    expect(events.saved).toHaveLength(1)
+    expect(await rows()).toHaveLength(1)
     const [row] = await rows()
     expect(row!.transaction_at).toEqual(momentFromWall('2026-10-28', '09:12', deviceZone()))
     expect(row!.date_override).toEqual(momentFromWall('2026-11-01', '09:12', deviceZone()))
@@ -806,7 +798,7 @@ describe('TransactionDialog on the PC', () => {
 
     button('Save').click()
     await settle()
-    expect(events.saved).toHaveLength(1)
+    expect(await rows()).toHaveLength(1)
     expect((await rows())[0]!.date_override).toBeNull()
   })
 
@@ -867,7 +859,7 @@ describe('TransactionDialog on the PC', () => {
     // An unchanged Save writes nothing.
     button('Save').click()
     await settle()
-    expect(events.saved).toEqual([saved.id])
+    expect(events.close).toBe(1)
     expect((await transactionsRepo.findById(saved.id))!.updated_at_utc).toEqual(
       saved.updated_at_utc,
     )
@@ -881,7 +873,7 @@ describe('TransactionDialog on the PC', () => {
     await typeInto('transaction-date', '2026-10-29')
     await press('Enter')
 
-    expect(events.saved).toEqual([saved.id])
+    expect(events.close).toBe(1)
     const row = (await transactionsRepo.findById(saved.id))!
     expect(row.transaction_at).toEqual(localMoment('2026-10-29T09:12:00.000+04:00', 'Asia/Tbilisi'))
     // The day it is accounted for did not change: left as stored.
@@ -905,7 +897,7 @@ describe('TransactionDialog on the PC', () => {
     button('Save').click()
     await settle()
 
-    expect(events.saved).toEqual([saved.id])
+    expect(events.close).toBe(1)
     expect((await transactionsRepo.findById(saved.id))!.transaction_at).toEqual(
       localMoment('2026-11-02T09:12:00.000-05:00', 'America/New_York'),
     )
@@ -925,7 +917,7 @@ describe('TransactionDialog on the PC', () => {
     expect(() => button('Accounted for another day')).toThrow()
     button('Save').click()
     await settle()
-    expect(events.saved).toEqual([saved.id])
+    expect(events.close).toBe(1)
     expect((await transactionsRepo.findById(saved.id))!.date_override).toBeNull()
   })
 
@@ -937,7 +929,7 @@ describe('TransactionDialog on the PC', () => {
 
     await press('Enter')
 
-    expect(events.saved).toHaveLength(1)
+    expect(await rows()).toHaveLength(1)
     expect(wallOf((await rows())[0]!.transaction_at).day).toBe('2027-03-15')
   })
 
@@ -1034,7 +1026,6 @@ describe('TransactionDialog on the PC', () => {
     await press('Enter')
     await press('Enter', { ctrlKey: true })
     expect(events.deleted).toEqual([])
-    expect(events.saved).toEqual([])
     expect(footerQuestion()).not.toBeNull()
     ;(document.activeElement as HTMLElement).click()
     await settle()
@@ -1070,7 +1061,6 @@ describe('TransactionDialog on the PC', () => {
 
     expect(events.deleted).toEqual([saved.id])
     expect(events.close).toBe(1)
-    expect(events.saved).toEqual([])
     expect(pageText()).not.toContain('Discard changes?')
     expect(dialog.value!.hasChanges).toBe(false)
     // Deleted as it was saved: the amount typed was not written.
@@ -1117,7 +1107,7 @@ describe('TransactionDialog on the PC', () => {
     // Saved unchanged: both stay.
     button('Save').click()
     await settle()
-    expect(events.saved).toEqual([saved.id])
+    expect(events.close).toBe(1)
     const row = (await transactionsRepo.findById(saved.id))!
     expect(row.account_id__from).toBe(revolut)
     expect(row.categories[0]!.category_id).toBe(groceries)

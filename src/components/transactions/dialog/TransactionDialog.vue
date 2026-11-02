@@ -29,8 +29,8 @@ import type { DialogFields, FieldsPosition } from './useDialogFields'
  * Adds or edits one transaction (docs/plans/2026-11-01-transaction-dialog-design.md; UX round 1).
  * Open while `target` is set; the page closes it on `close`, which follows every way out: ✕,
  * Cancel, Escape and a click outside (asking "Discard changes?" first when anything was typed),
- * and a landed Save (`saved` first) or Delete (`deleted` first, Task 18). `kind`: the kind
- * switch, for the page's URL; the draft has switched already, keeping what was typed.
+ * and a landed Save or Delete (`deleted` first, Task 18). `kind`: the kind switch, for the page's
+ * URL; the draft has switched already, keeping what was typed.
  *
  * Save is never disabled (Rulings on UX round 1, UX13 vs §8). Save, Enter in a one-line field
  * (unless a picker handled it) and Ctrl/⌘ + Enter take one path: typed text is committed, then a
@@ -61,7 +61,6 @@ import type { DialogFields, FieldsPosition } from './useDialogFields'
 const props = defineProps<{ target: DialogTarget | null; listAccountId: ShortId | null }>()
 const emit = defineEmits<{
   close: []
-  saved: [id: UUID]
   deleted: [id: UUID]
   kind: [kind: TransactionKind]
 }>()
@@ -119,7 +118,7 @@ const CLOSE_BUTTON = {
   label: 'Close',
   text: true,
   severity: 'secondary',
-  'aria-label': 'Close',
+  'aria-label': 'Close the dialog',
   pt: { label: { class: 'hidden md:inline' } },
 } as const
 const title = computed(() => {
@@ -337,14 +336,12 @@ async function submit(): Promise<void> {
     }
     return
   }
-  let id: UUID
   try {
-    id = await dialog.save()
+    await dialog.save()
   } catch {
     return // the reason is in saveError, shown above Save
   }
   closing.value = true
-  emit('saved', id)
   emit('close')
 }
 
@@ -406,6 +403,9 @@ onBeforeUnmount(() => listen(false))
 
 // --- each opening -----------------------------------------------------------------------------
 
+/** An opening whose fields are not there yet: they come with the focus on the amount. */
+let focusOnShow = false
+
 watch(draft, (next, previous) => {
   if (next === null || previous !== null) return
   submitted.value = false
@@ -415,13 +415,17 @@ watch(draft, (next, previous) => {
   joinError.value = null
   unparsed.clear()
   pendingInputs.clear()
+  focusOnShow = true
 })
 
-// The amount has the focus on open (the fields come once the draft is there).
+// The amount has the focus on open (the fields come once the draft is there); not after a layout
+// swap, where a focused field on the phone would raise the keyboard uninvited.
 watch(
   fields,
   (shown) => {
-    if (shown !== null) document.getElementById(INPUT_IDS.amount)?.focus()
+    if (shown === null || !focusOnShow) return
+    focusOnShow = false
+    document.getElementById(INPUT_IDS.amount)?.focus()
   },
   { flush: 'post' },
 )

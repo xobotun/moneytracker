@@ -43,22 +43,23 @@ import {
  * the amount (the largest text on screen, a faint − or + from the kind) and its currency, the
  * account as a line ("from Revolut · last used"), Merchant (on an income or transfer a Button
  * while empty, §6.4), Category with an icon-only Split Button (split, the parts stand there:
- * `SplitEditor`) — and the rest waits behind a row of chips (`EntryChips`). A
- * phone has no hover, so a derived Merchant or Category says its source in a faint line under it
- * ("from the place", "Rewe's default"), which also describes the input; so does a derived
- * Journey ("under way") once its chip is opened. A tapped chip opens its
- * field above the row, focused, and it stays open (Accounted for closes on its Remove, the focus
- * back on its chip; When holds the date and the time, `WhenField`); `reveal(inputId)` opens the
- * one a refused Save is about to focus (the second amount's dashed Button turns into its field).
- * The inputs keep
- * the PC's ids (`INPUT_IDS`), so one focus map serves both.
+ * `SplitEditor`) — and the rest waits behind a row of chips (`EntryChips`). A phone has no
+ * hover, so a derived Merchant or Category says its source in a faint line under it ("from the
+ * place", "Rewe's default"), which also describes the input; so does a derived Journey ("under
+ * way") once its chip is opened.
+ *
+ * A tapped chip opens its field above the row, focused, and it stays open (Accounted for closes
+ * on its Remove, the focus back on its chip; When holds the date and the time, `WhenField`);
+ * `reveal(inputId)` opens the one a refused Save is about to focus (the second amount's dashed
+ * Button turns into its field). The inputs keep the PC's ids (`INPUT_IDS`), so one focus map
+ * serves both. The Place field (`PlaceField`) asks for the position through `locate`, and opens
+ * by itself when nothing matched the position and places are nearby (UX9).
+ *
  * Like the PC's: edits go up as draft changes (`change`), fields report text not committed
  * (`input-pending`), the dialog keeps text that does not parse (`useUnparsedText`; a chip whose
  * field holds some, typed on the PC before a layout swap, opens), `commit()` commits typed text,
- * and `block` marks the input
- * that keeps Save from writing, with the reason under it. What it shares with the PC's layout is
- * `useDialogFields`. The Place field (`PlaceField`) asks for the position through `locate`, and
- * opens by itself when nothing matched the position and places are nearby (UX9).
+ * and `block` marks the input that keeps Save from writing, with the reason under it. What it
+ * shares with the PC's layout is `useDialogFields`.
  */
 const props = defineProps<DialogFieldsProps>()
 const emit = defineEmits<{

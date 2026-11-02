@@ -535,12 +535,13 @@ function pickDensity(style: TransactionRowStyle | null) {
         </SelectButton>
       </div>
       <!-- The PC's Add (§4, UX17), showing its key; a phone has the page's floating button.
+           Named for what it opens, as the floating button is: "New expense".
            The key needs the slot: PrimeVue's default slot stands in for the icon, the label and
            the badge together (Button.vue), so nothing can follow the `label` prop. The slot
            repeats the button's own icon and label markup, then adds the key. -->
       <div class="hidden md:flex">
         <Button
-          aria-label="Add transaction"
+          aria-label="New expense"
           aria-keyshortcuts="N"
           @click="(e: MouseEvent) => emit('add', e.currentTarget as HTMLElement)"
         >

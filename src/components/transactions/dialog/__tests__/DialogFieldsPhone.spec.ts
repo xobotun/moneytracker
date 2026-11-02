@@ -17,7 +17,6 @@ import { TagsRepository } from '@/db/repositories/TagsRepository'
 import { TransactionsRepository } from '@/db/repositories/TransactionsRepository'
 import type { ShortId } from '@/db/shortId'
 import type { TagDetailValues, TagKind } from '@/db/types'
-import type { UUID } from '@/db/uuid'
 import { primeIcon } from '@/icons/sets'
 import { todayLocal } from '@/money/dates'
 import { useLayoutStore } from '@/stores/layout'
@@ -114,7 +113,7 @@ describe('TransactionDialog on the phone', () => {
   let wrapper: VueWrapper | null = null
   const target = ref<DialogTarget | null>(null)
   const dialog = ref<{ hasChanges: boolean; askDiscard(): void } | null>(null)
-  const events = { close: 0, saved: [] as UUID[] }
+  const events = { close: 0 }
   let revolut: ShortId
   let cash: ShortId
   let groceries: ShortId
@@ -159,7 +158,6 @@ describe('TransactionDialog on the phone', () => {
 
     target.value = null
     events.close = 0
-    events.saved = []
     const Host = defineComponent({
       setup: () => () =>
         h(TransactionDialog, {
@@ -167,7 +165,6 @@ describe('TransactionDialog on the phone', () => {
           target: target.value,
           listAccountId: null,
           onClose: () => events.close++,
-          onSaved: (id: UUID) => events.saved.push(id),
           onKind: (kind: TransactionKind) => {
             target.value = { mode: 'new', kind }
           },
@@ -238,6 +235,22 @@ describe('TransactionDialog on the phone', () => {
     await settle()
     const [row] = await transactionsRepo.list()
     expect(row!.amount__from).toEqual(eur(1250))
+  })
+
+  it('the amount takes the focus as the dialog opens, not as the phone turns', async () => {
+    await openNew()
+    expect(activeId()).toBe('transaction-amount')
+    await focusOn('transaction-category')
+
+    media.rotate(false)
+    await settle()
+    expect(activeId()).not.toBe('transaction-amount')
+
+    // Turned back: no field takes the focus, so no keyboard comes up uninvited.
+    await focusOn('transaction-category')
+    media.rotate(true)
+    await settle()
+    expect(activeId()).not.toBe('transaction-amount')
   })
 
   it('the Place and Journey chips give one row a place and a journey', async () => {
