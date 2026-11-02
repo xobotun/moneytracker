@@ -44,7 +44,8 @@ import {
  * while empty, §6.4), Category with an icon-only Split Button (split, the parts stand there:
  * `SplitEditor`) — and the rest waits behind a row of chips (`EntryChips`). A
  * phone has no hover, so a derived Merchant or Category says its source in a faint line under it
- * ("from the place", "Rewe's default"), which also describes the input. A tapped chip opens its
+ * ("from the place", "Rewe's default"), which also describes the input; so does a derived
+ * Journey ("under way") once its chip is opened. A tapped chip opens its
  * field above the row, focused, and it stays open (Accounted for closes on its Remove, the focus
  * back on its chip; When holds the date and the time, `WhenField`); `reveal(inputId)` opens the
  * one a refused Save is about to focus (the second amount's dashed Button turns into its field).
@@ -393,18 +394,27 @@ const SOURCE = 'text-xs text-gray-500 dark:text-gray-400'
             >Journey</span
           ></label
         >
-        <TagPicker
-          kind="journey"
-          :model-value="resolved.journey.value"
-          :pending="draft.newTags"
-          :source="resolved.journey.source"
-          :resettable="resolved.journey.resettable"
-          :input-id="INPUT_IDS.journey"
-          placeholder="Journey"
-          @update:model-value="pickTag('journey')($event)"
-          @create="createIn('journey', $event)"
-          @reset="change((d) => resetTag(d, 'journey'))"
-        />
+        <div class="flex min-w-0 flex-col gap-0.5">
+          <TagPicker
+            kind="journey"
+            :model-value="resolved.journey.value"
+            :pending="draft.newTags"
+            :source="resolved.journey.source"
+            :resettable="resolved.journey.resettable"
+            :input-id="INPUT_IDS.journey"
+            :describedby="sourceId(INPUT_IDS.journey, resolved.journey.source)"
+            placeholder="Journey"
+            @update:model-value="pickTag('journey')($event)"
+            @create="createIn('journey', $event)"
+            @reset="change((d) => resetTag(d, 'journey'))"
+          />
+          <small
+            v-if="resolved.journey.source"
+            :id="sourceId(INPUT_IDS.journey, resolved.journey.source)"
+            :class="SOURCE"
+            >{{ resolved.journey.source }}</small
+          >
+        </div>
       </template>
       <template v-if="opened.has('tags')">
         <label :for="INPUT_IDS.tags" :class="ROW_LABEL"

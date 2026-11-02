@@ -15,6 +15,7 @@ import IconPicker from '@/components/accounts/IconPicker.vue'
 import CurrencyInput from '@/components/CurrencyInput.vue'
 import ChipsInput from '@/components/ChipsInput.vue'
 import { DERIVED_CLASS } from '@/components/derived'
+import { useLayoutStore } from '@/stores/layout'
 import { useTagsStore } from '@/stores/tags'
 import { CategoryInUseError, DuplicateTagNameError, TagLoopError } from '@/db/errors'
 import { DEFAULT_LOCATION_RADIUS_METRES, noDetails } from '@/db/repositories/TagDetailsRepository'
@@ -54,9 +55,10 @@ import {
  * null. With `continues` (the journey under way; `tag` null), the new
  * journey continues it ("Continue journey"): it goes next to it, starting
  * today, and saving also ends that one — under a new parent first when it
- * has none (`TagsRepository.continueJourney`). `closeOnEscape` is off while a
- * dialog stacked on top of this one is open: every open dialog hears Escape,
- * and only the top one should close.
+ * has none (`TagsRepository.continueJourney`) — and turns On a journey on for
+ * this device (design §6.8): the device follows the journey it continued.
+ * `closeOnEscape` is off while a dialog stacked on top of this one is open:
+ * every open dialog hears Escape, and only the top one should close.
  */
 const props = withDefaults(
   defineProps<{
@@ -73,6 +75,7 @@ const visible = defineModel<boolean>('visible', { required: true })
 const emit = defineEmits<{ merge: [tag: Tag] }>()
 
 const store = useTagsStore()
+const layout = useLayoutStore()
 /** Stands for the parent "Continue journey" makes, until saving makes it. */
 const NEW_PARENT = asShortId('(new parent)')
 const noun = computed(() => KIND_NOUNS[props.kind])
@@ -396,6 +399,19 @@ function saveError(e: unknown): string {
   return `Could not save the ${noun.value}. ${(e as Error).message}`
 }
 
+/**
+ * After "Continue journey" has saved: this device goes on the journey. The journey is saved by
+ * now, so a failure here is a device preference lost, not a failed save; the switch beside the
+ * journey on the Journeys tab shows it is off.
+ */
+async function turnOnJourney() {
+  try {
+    await layout.setOnJourney(true)
+  } catch (e) {
+    console.warn('Could not turn On this journey on for this device.', e)
+  }
+}
+
 async function save() {
   if (loading.value || loadFailed.value) return
   // A name typed without Enter (Save blurs the field, which keeps it too).
@@ -413,6 +429,7 @@ async function save() {
       await store.save(props.tag.id, input)
     } else if (props.continues) {
       await store.continueJourney(props.continues.id, createInputFromDraft(props.kind, draft.value))
+      await turnOnJourney()
     } else await store.create(createInputFromDraft(props.kind, draft.value))
     visible.value = false
   } catch (e) {

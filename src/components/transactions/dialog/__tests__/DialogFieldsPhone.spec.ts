@@ -19,6 +19,7 @@ import type { ShortId } from '@/db/shortId'
 import type { TagDetailValues, TagKind } from '@/db/types'
 import type { UUID } from '@/db/uuid'
 import { primeIcon } from '@/icons/sets'
+import { todayLocal } from '@/money/dates'
 import { useLayoutStore } from '@/stores/layout'
 import { newMigratedDb } from '@/sync/__tests__/helpers'
 import { byId, tag as tagFixture } from '@/tags/__tests__/fixtures'
@@ -272,6 +273,38 @@ describe('TransactionDialog on the phone', () => {
     expect(row!.journey_id).toBe(lisbon)
     // One row, not "from now on": the device's journey switch stays off.
     expect(useLayoutStore().onJourney).toBe(false)
+  })
+
+  it('the Journey chip gives one expense a journey and leaves the switch off', async () => {
+    const lisbon = await tag('journey', 'Lisbon', { start_date: todayLocal() })
+    await openNew()
+    // The offer stands right above Save on the phone too.
+    const offer = () => document.querySelector('[data-journey-offer]')
+    expect(offer()?.textContent).toContain('Lisbon is under way. Join it on this device?')
+    expect(offer()!.compareDocumentPosition(button('Save'))).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    await typeInto('transaction-amount', '12,50')
+
+    // One row: the chip, not the offer.
+    button('Add a journey').click()
+    await settle()
+    await typeInto('transaction-journey', 'lis')
+    await press('Enter')
+    expect(input('transaction-journey').value).toBe('Lisbon')
+    await focusOn('transaction-category')
+    await typeInto('transaction-category', 'gro')
+    await press('Enter')
+    button('Save').click()
+    await settle()
+
+    const [row] = await transactionsRepo.list()
+    expect(row!.journey_id).toBe(lisbon)
+    expect(useLayoutStore().onJourney).toBe(false)
+    // The next expense starts with no journey, and Lisbon has been offered already.
+    target.value = null
+    await settle()
+    await openNew()
+    expect(button('Add a journey')).toBeDefined()
+    expect(offer()).toBeNull()
   })
 
   it('puts Save above the keyboard', async () => {
@@ -567,7 +600,8 @@ describe('DialogFieldsPhone', () => {
   const rewe = tagFixture('Rewe', { kind: 'merchant' })
   const reweAlex = tagFixture('Rewe Alexanderplatz', { kind: 'location' })
   const groceries = tagFixture('Groceries')
-  const TAGS = [rewe, reweAlex, groceries]
+  const lisbon = tagFixture('Lisbon', { kind: 'journey' })
+  const TAGS = [rewe, reweAlex, groceries, lisbon]
   /** At Rewe Alexanderplatz: the place from the position, Rewe from the place, its category. */
   const atRewe: DraftContext = {
     accountsById: new Map(ACCOUNTS.map((a) => [a.id, a])),
@@ -597,12 +631,12 @@ describe('DialogFieldsPhone', () => {
     document.body.innerHTML = ''
   })
 
-  function mountFields(component: object, draft: TransactionDraft) {
+  function mountFields(component: object, draft: TransactionDraft, ctx: DraftContext = atRewe) {
     const pinia = createPinia()
     seedStores(pinia, TAGS)
     wrapper = mountWith(
       component,
-      { draft, resolved: resolveDraft(draft, atRewe), stored: null, block: null },
+      { draft, resolved: resolveDraft(draft, ctx), stored: null, block: null },
       pinia,
     )
     return wrapper
@@ -667,5 +701,27 @@ describe('DialogFieldsPhone', () => {
     expect(wrapper!.find('[title="from the place"]').exists()).toBe(true)
     expect(wrapper!.find('#transaction-merchant-source').exists()).toBe(false)
     expect(wrapper!.text()).not.toContain("Rewe's default")
+  })
+
+  it('a journey under way, opened from its chip, says its source in a line under it', async () => {
+    mountFields(DialogFieldsPhone, newDraft('expense', OPENED), { ...atRewe, journey: lisbon.id })
+    await (wrapper!.vm as unknown as { reveal(id: string): Promise<void> }).reveal(
+      'transaction-journey',
+    )
+
+    expect((wrapper!.find('#transaction-journey').element as HTMLInputElement).value).toBe('Lisbon')
+    expect(sourceOf('transaction-journey')).toBe('under way')
+  })
+
+  it('the PC has a Journey field, but not on a transfer', () => {
+    mountFields(DialogFieldsPc, newDraft('expense', OPENED), { ...atRewe, journey: lisbon.id })
+    const journey = wrapper!.find('#transaction-journey')
+    expect((journey.element as HTMLInputElement).value).toBe('Lisbon')
+    expect(wrapper!.find('label[for="transaction-journey"]').text()).toBe('Journey')
+    expect(wrapper!.find('[title="under way"]').exists()).toBe(true)
+    wrapper!.unmount()
+
+    mountFields(DialogFieldsPc, newDraft('transfer', OPENED), { ...atRewe, journey: lisbon.id })
+    expect(wrapper!.find('#transaction-journey').exists()).toBe(false)
   })
 })

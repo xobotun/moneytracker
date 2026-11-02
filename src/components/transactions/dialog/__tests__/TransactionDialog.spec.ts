@@ -28,6 +28,10 @@ import type { UUID } from '@/db/uuid'
 import { deviceZone, setDateTimeDisplay } from '@/format/date'
 import { primeIcon } from '@/icons/sets'
 import { useLayoutStore } from '@/stores/layout'
+import { useTagsStore } from '@/stores/tags'
+import { LayoutKeys } from '@/stores/layout-types'
+import { todayLocal } from '@/money/dates'
+import { DERIVED_CLASS } from '@/components/derived'
 import { newMigratedDb } from '@/sync/__tests__/helpers'
 import type { TransactionKind } from '@/transactions/rowModel'
 import type { DialogTarget } from '@/views/useTransactionDialog'
@@ -580,11 +584,12 @@ describe('TransactionDialog on the PC', () => {
       'transaction-date',
       'transaction-time',
       'transaction-place',
+      'transaction-journey',
       'transaction-tags',
       'transaction-note',
     ])
 
-    // A transfer: no currency (each amount is its account's), From then To.
+    // A transfer: no currency (each amount is its account's), From then To; no journey.
     button('Transfer').click()
     await settle()
     expect(events.kind).toEqual(['transfer'])
@@ -876,5 +881,160 @@ describe('TransactionDialog on the PC', () => {
 
     expect(events.saved).toHaveLength(1)
     expect(wallOf((await rows())[0]!.transaction_at).day).toBe('2027-03-15')
+  })
+
+  // Design §6.8, UX12: one line right above Save, while the switch is off and a journey is under
+  // way; each journey offered once per device.
+  describe('the journey offer', () => {
+    const today = todayLocal()
+    const offer = () => document.querySelector<HTMLElement>('[data-journey-offer]')
+    /** The offer's question, Buttons and any error, one part after another. */
+    const offerText = () => {
+      const shown = offer()
+      return shown === null
+        ? null
+        : [...shown.querySelectorAll('p, button, [role=alert]')]
+            .map((part) => part.textContent?.trim())
+            .join(' ')
+    }
+    /** The source a derived input names; null while it is typed. */
+    const derivedFrom = (id: string) =>
+      input(id).closest(`.${DERIVED_CLASS}`) === null
+        ? null
+        : (input(id).closest('[title]')?.getAttribute('title') ?? null)
+    async function reopen(kind: TransactionKind = 'expense') {
+      target.value = null
+      await settle()
+      await openNew(kind)
+    }
+
+    it('offers a journey under way once, and keeps it while the dialog is open', async () => {
+      const lisbon = await tag('journey', 'Lisbon', { start_date: today })
+      await openNew()
+      expect(offerText()).toBe('Lisbon is under way. Join it on this device? Not now Join')
+      // In the footer, above the reason line and Save; the fields above it never move for it.
+      const footer = offer()!.closest('.p-dialog-footer')!
+      const save = button('Save')
+      expect(footer.contains(save)).toBe(true)
+      expect(offer()!.compareDocumentPosition(save) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+
+      // Marked offered at once, on this device; still offered while the dialog is open.
+      await vi.waitFor(async () =>
+        expect(await settingsRepo.get(LayoutKeys.offeredJourneys)).toEqual([lisbon]),
+      )
+      await focus('transaction-amount')
+      await typeInto('transaction-amount', '12,50')
+      await focus('transaction-category')
+      expect(offer()).not.toBeNull()
+      button('Income').click()
+      await settle()
+      expect(offer()).not.toBeNull()
+
+      // The next new expense: offered already, so none; the switch stays off.
+      await reopen()
+      expect(offer()).toBeNull()
+      expect(useLayoutStore().onJourney).toBe(false)
+      expect(input('transaction-journey').value).toBe('')
+    })
+
+    it('Not now hides it', async () => {
+      const lisbon = await tag('journey', 'Lisbon', { start_date: today })
+      await openNew()
+      button('Not now').click()
+      await settle()
+      expect(offer()).toBeNull()
+      expect(useLayoutStore().onJourney).toBe(false)
+      expect(input('transaction-journey').value).toBe('')
+      // Not back with another kind either.
+      button('Income').click()
+      await settle()
+      expect(offer()).toBeNull()
+
+      // Another journey under way meanwhile (a sync) is marked offered as it comes: it shows.
+      const porto = (
+        await tagsRepo.create({
+          kind: 'journey',
+          name: 'Porto',
+          parent_id: lisbon,
+          details: { ...noDetails(), start_date: today },
+        })
+      ).id
+      await useTagsStore().load()
+      await settle()
+      expect(offerText()).toBe('Porto is under way. Join it on this device? Not now Join')
+      expect(await settingsRepo.get(LayoutKeys.offeredJourneys)).toEqual([lisbon, porto])
+    })
+
+    it('Join fills in the journey and its currency, keeping a typed amount', async () => {
+      const lisbon = await tag('journey', 'Lisbon', { start_date: today, currency: 'GEL' })
+      await openNew()
+      await focus('transaction-amount')
+      await typeInto('transaction-amount', '12,50')
+      await focus('transaction-category')
+      expect(input('transaction-currency').value).toBe('EUR')
+
+      button('Join Lisbon on this device').click()
+      await settle()
+
+      expect(offer()).toBeNull()
+      expect(useLayoutStore().onJourney).toBe(true)
+      expect(await settingsRepo.get(LayoutKeys.onJourney)).toBe(true)
+      // The journey and its currency, derived; the amount keeps its digits, typed.
+      expect(input('transaction-journey').value).toBe('Lisbon')
+      expect(derivedFrom('transaction-journey')).toBe('under way')
+      expect(input('transaction-currency').value).toBe('GEL')
+      expect(derivedFrom('transaction-currency')).toBe('from Lisbon')
+      expect(input('transaction-amount').value).toBe('12,50')
+      expect(derivedFrom('transaction-amount')).toBeNull()
+
+      // No rate is known here: the card's charge is typed, and the row saves 12.50 in GEL.
+      await focus('transaction-second-amount')
+      await typeInto('transaction-second-amount', '4,30')
+      await pick('transaction-category', 'gro')
+      button('Save').click()
+      await settle()
+      const [row] = await rows()
+      expect(row).toMatchObject({
+        journey_id: lisbon,
+        amount__from: eur(430),
+        amount__to: moneyAmount(1250, 2, 'GEL'),
+      })
+
+      // On from now on: the next new expense starts on Lisbon, in its currency.
+      await reopen()
+      expect(input('transaction-journey').value).toBe('Lisbon')
+      expect(input('transaction-currency').value).toBe('GEL')
+      expect(offer()).toBeNull()
+      expect(await settingsRepo.get(LayoutKeys.offeredJourneys)).toEqual([lisbon])
+    })
+
+    it('a Join that could not be kept says so, and the offer stays', async () => {
+      await tag('journey', 'Lisbon', { start_date: today })
+      await openNew()
+      const set = settingsRepo.set.bind(settingsRepo)
+      vi.spyOn(settingsRepo, 'set').mockImplementation(async (key, value) => {
+        if (key.key === LayoutKeys.onJourney.key) throw new Error('disk full')
+        await set(key, value)
+      })
+
+      button('Join Lisbon on this device').click()
+      await settle()
+
+      expect(useLayoutStore().onJourney).toBe(false)
+      expect(offerText()).toContain('Could not join Lisbon on this device. disk full')
+      expect(input('transaction-journey').value).toBe('')
+    })
+
+    it('not on transfers', async () => {
+      await tag('journey', 'Lisbon', { start_date: today })
+      await openNew('transfer')
+      expect(offer()).toBeNull()
+      expect(input('transaction-journey')).toBeNull()
+      // Not offered, so not marked: an expense offers it.
+      expect(await settingsRepo.get(LayoutKeys.offeredJourneys)).toBeNull()
+      button('Expense').click()
+      await settle()
+      expect(offerText()).toBe('Lisbon is under way. Join it on this device? Not now Join')
+    })
   })
 })

@@ -9,6 +9,9 @@ import { Database } from '@/db/Database'
 import { ALL_MIGRATIONS, runMigrations } from '@/db/migrations'
 import { TagsRepository } from '@/db/repositories/TagsRepository'
 import { TagDetailsRepository, noDetails } from '@/db/repositories/TagDetailsRepository'
+import { SettingsRepository } from '@/db/repositories/SettingsRepository'
+import { LayoutKeys } from '@/stores/layout-types'
+import { useLayoutStore } from '@/stores/layout'
 import type { Tag, TagKind } from '@/db/types'
 import type { ShortId } from '@/db/shortId'
 import { DERIVED_CLASS } from '@/components/derived'
@@ -23,9 +26,11 @@ import { addAccount, spend } from './records'
 // module-level repository registry is replaced.
 let tagsRepo: TagsRepository
 let detailsRepo: TagDetailsRepository
+let settingsRepo: SettingsRepository
 vi.mock('@/db/init', () => ({
   getTagsRepository: () => tagsRepo,
   getTagDetailsRepository: () => detailsRepo,
+  getSettingsRepository: () => settingsRepo,
 }))
 
 // Leaflet does not run in jsdom: the map is a button that picks Munich, and
@@ -66,6 +71,7 @@ describe('TagEditDialog', () => {
     await runMigrations(db, ALL_MIGRATIONS)
     tagsRepo = new TagsRepository(db)
     detailsRepo = new TagDetailsRepository(db)
+    settingsRepo = new SettingsRepository(db)
   })
 
   afterEach(async () => {
@@ -520,6 +526,47 @@ describe('TagEditDialog', () => {
       expect((await detailsRepo.getJourney(georgia.id))!.end_date).toBe(todayLocal())
     })
 
+    it('Continue journey turns the switch on', async () => {
+      const georgia = await tagsRepo.create({
+        kind: 'journey',
+        name: 'Georgia',
+        details: { ...noDetails(), start_date: '2026-10-01' },
+      })
+      // A journey added the ordinary way leaves the device's switch as it is.
+      await open('journey', null)
+      await type('tag-name', 'Someday')
+      await save('Add journey')
+      expect(useLayoutStore().onJourney).toBe(false)
+      wrapper!.unmount()
+
+      await open('journey', null, null, georgia)
+      await type('tag-name', 'Armenia')
+      await save('Add journey')
+      expect(useLayoutStore().onJourney).toBe(true)
+      expect(await settingsRepo.get(LayoutKeys.onJourney)).toBe(true)
+    })
+
+    it('a switch that could not be turned on still closes the dialog', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      vi.spyOn(settingsRepo, 'set').mockRejectedValue(new Error('disk full'))
+      const georgia = await tagsRepo.create({
+        kind: 'journey',
+        name: 'Georgia',
+        details: { ...noDetails(), start_date: '2026-10-01' },
+      })
+      const w = await open('journey', null, null, georgia)
+      await type('tag-name', 'Armenia')
+      await save('Add journey')
+      // The journey is continued: the dialog closes; the switch beside it shows it is off.
+      expect(w.emitted('update:visible')).toEqual([[false]])
+      expect(await tagsRepo.findByName('journey', 'Armenia')).not.toBeNull()
+      expect(useLayoutStore().onJourney).toBe(false)
+      expect(warn).toHaveBeenCalledWith(
+        'Could not turn On this journey on for this device.',
+        expect.any(Error),
+      )
+    })
+
     it("shows the repository's refusal, keeps the dialog open and changes nothing", async () => {
       const georgia = await tagsRepo.create({
         kind: 'journey',
@@ -533,6 +580,7 @@ describe('TagEditDialog', () => {
       expect(w.emitted('update:visible')).toBeUndefined()
       expect(await tagsRepo.list('journey')).toHaveLength(1)
       expect((await detailsRepo.getJourney(georgia.id))!.end_date).toBeNull()
+      expect(useLayoutStore().onJourney).toBe(false)
     })
   })
 

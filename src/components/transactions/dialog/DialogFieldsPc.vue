@@ -38,7 +38,8 @@ import {
  * its currency, the account(s) with the second amount beside its account, Merchant, Category
  * with its Split Button (split, the parts stand there: `SplitEditor`), When (`WhenField`: the
  * date and time, and a Button "Accounted for another day" that opens a row for that day, shown
- * too while the draft has one; Remove closes it), Place, Tags, Note. On an income or transfer
+ * too while the draft has one; Remove closes it), Place, Journey (not on a transfer), Tags,
+ * Note. On an income or transfer
  * Merchant waits behind a Button at the end while empty (§6.4). The Place
  * field (`PlaceField`) asks for the position through `locate`. Edits go up as draft changes
  * (`change`); a field whose text is not committed or does not parse says so
@@ -309,6 +310,23 @@ const REASON = 'text-sm text-red-600 dark:text-red-400'
       @change="change"
       @locate="emit('locate')"
     />
+
+    <!-- A transfer takes no journey. -->
+    <template v-if="kind !== 'transfer'">
+      <label :for="INPUT_IDS.journey" :class="LABEL">Journey</label>
+      <TagPicker
+        kind="journey"
+        :model-value="resolved.journey.value"
+        :pending="draft.newTags"
+        :source="resolved.journey.source"
+        :resettable="resolved.journey.resettable"
+        :input-id="INPUT_IDS.journey"
+        placeholder="Journey"
+        @update:model-value="pickTag('journey')($event)"
+        @create="createIn('journey', $event)"
+        @reset="change((d) => resetTag(d, 'journey'))"
+      />
+    </template>
 
     <label :for="INPUT_IDS.tags" :class="LABEL">Tags</label>
     <TagPicker

@@ -460,6 +460,92 @@ describe('useTransactionDialog', () => {
     expect(dialog.journeyOffer.value).toBeNull()
   })
 
+  describe('the per-device writes', () => {
+    /** Every settings write, held until the test lets it land. */
+    let writes: { key: string; land: () => void }[]
+
+    beforeEach(() => {
+      writes = []
+      const set = settingsRepo.set.bind(settingsRepo)
+      vi.spyOn(settingsRepo, 'set').mockImplementation(async (key, value) => {
+        const landed = deferred<void>()
+        writes.push({ key: key.key, land: () => landed.resolve() })
+        await landed.promise
+        await set(key, value)
+      })
+    })
+    /** The keys written so far, landed or held, in the order asked. */
+    const keysAsked = () => writes.map((w) => w.key)
+
+    it('marks the journey offered as the offer shows, one write at a time', async () => {
+      const lisbon = await tag('journey', 'Lisbon', { start_date: today })
+      await openNew()
+      await vi.waitFor(() => expect(keysAsked()).toEqual(['transactions.offeredJourneys']))
+      expect(dialog.journeyOffer.value?.id).toBe(lisbon)
+
+      // Porto, inside Lisbon, gets under way while Lisbon's mark is still being written: its
+      // mark waits until that one has landed, or one would revert over the other.
+      const porto = (
+        await tagsRepo.create({
+          kind: 'journey',
+          name: 'Porto',
+          parent_id: lisbon,
+          details: { ...noDetails(), start_date: today },
+        })
+      ).id
+      await useTagsStore().load()
+      expect(dialog.journeyOffer.value?.id).toBe(porto)
+      await new Promise((r) => setTimeout(r, 0))
+      expect(writes).toHaveLength(1)
+
+      writes[0]!.land()
+      await vi.waitFor(() => expect(writes).toHaveLength(2))
+      writes[1]!.land()
+      await vi.waitFor(async () =>
+        expect(await settingsRepo.get(LayoutKeys.offeredJourneys)).toEqual([lisbon, porto]),
+      )
+      expect(useLayoutStore().offeredJourneys).toEqual([lisbon, porto])
+      // Marked, still offered in this draft.
+      expect(dialog.journeyOffer.value?.id).toBe(porto)
+    })
+
+    it("the accounts a Save remembers wait for the offered journey's write", async () => {
+      await tag('journey', 'Lisbon', { start_date: today })
+      await openNew()
+      await vi.waitFor(() => expect(keysAsked()).toEqual(['transactions.offeredJourneys']))
+      dialog.change((d) => setTag(d, 'category', groceries))
+      typePrice(eur(1250))
+
+      const saved = dialog.save()
+      await vi.waitFor(async () => expect(await count('transactions')).toBe(1))
+      await new Promise((r) => setTimeout(r, 0))
+      expect(keysAsked()).toEqual(['transactions.offeredJourneys'])
+
+      writes[0]!.land()
+      await vi.waitFor(() =>
+        expect(keysAsked()).toEqual(['transactions.offeredJourneys', 'transactions.lastAccounts']),
+      )
+      writes[1]!.land()
+      await saved
+      expect(await settingsRepo.get(LayoutKeys.lastAccounts)).toEqual({ from: revolut, to: null })
+    })
+
+    it('a failed mark is said in the console, and the offer stays', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      vi.spyOn(settingsRepo, 'set').mockRejectedValue(new Error('disk full'))
+      const lisbon = await tag('journey', 'Lisbon', { start_date: today })
+      await openNew()
+      await vi.waitFor(() =>
+        expect(warn).toHaveBeenCalledWith(
+          'Could not note on this device that the journey was offered.',
+          expect.any(Error),
+        ),
+      )
+      expect(useLayoutStore().offeredJourneys).toEqual([])
+      expect(dialog.journeyOffer.value?.id).toBe(lisbon)
+    })
+  })
+
   it('a place created at the till fills in the next visit', async () => {
     await openNew()
     fixAt(TBILISI)

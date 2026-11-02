@@ -80,7 +80,10 @@ export interface TransactionDialog {
     lookupFailed: Readonly<Ref<boolean>>
     request(): void
   }
-  /** The journey under way to offer joining (design §6.8, UX12); null when there is none to offer. */
+  /**
+   * The journey under way to offer joining (design §6.8, UX12); null when there is none to offer.
+   * The device notes it offered at once, so the next new draft offers it no more.
+   */
   journeyOffer: ComputedRef<Tag | null>
   change(edit: (d: TransactionDraft) => TransactionDraft): void
   /** A tag typed by name; created on Save with the transaction, never before (§7). */
@@ -111,6 +114,16 @@ function once<T>(run: () => Promise<T>): () => Promise<T> {
     (inFlight ??= run().finally(() => {
       inFlight = null
     }))
+}
+
+/** Each run given starts once the one before it has settled, failed or not: none overlap. */
+function inTurn(): <T>(run: () => Promise<T>) => Promise<T> {
+  let last: Promise<unknown> = Promise.resolve()
+  return (run) => {
+    const next = last.then(run)
+    last = next.catch(() => {})
+    return next
+  }
 }
 
 /**
@@ -262,7 +275,7 @@ export function useTransactionDialog(
         opened = newDraft(next.kind, now)
       }
       openedAt.value = now
-      // Read once: marking the journey offered (Task 17) must not hide the offer it shows.
+      // Read once: marking the journey offered must not hide the offer it shows.
       offeredAtOpen.value = new Set(layout.offeredJourneys)
       draft.value = opened
       askForPositionIfExpense()
@@ -350,6 +363,27 @@ export function useTransactionDialog(
     return journey
   })
 
+  // --- this device's memory ------------------------------------------------------------------
+
+  /**
+   * The dialog's writes to this device's memory (the journeys offered, the accounts used), one at
+   * a time: an optimistic write puts back the value it replaced when it fails, so two at once
+   * could revert one over the other, and each builds on what the one before left.
+   */
+  const memory = inTurn()
+
+  // The device remembers each journey it offered, once offered (§6.8: once per device). This
+  // draft keeps offering it (`offeredAtOpen`); the next one does not.
+  watch(
+    () => journeyOffer.value?.id ?? null,
+    (id) => {
+      if (id === null) return
+      memory(() => layout.markJourneyOffered(id)).catch((e) =>
+        console.warn('Could not note on this device that the journey was offered.', e),
+      )
+    },
+  )
+
   const hasChanges = computed(() =>
     draft.value === null || resolved.value === null
       ? false
@@ -405,7 +439,7 @@ export function useTransactionDialog(
       if (id !== null) sides[side] = id
     }
     try {
-      await layout.rememberAccounts(sides)
+      await memory(() => layout.rememberAccounts(sides))
     } catch (e) {
       console.warn('Could not remember the accounts used.', e)
     }

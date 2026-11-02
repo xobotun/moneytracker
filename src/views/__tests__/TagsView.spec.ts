@@ -712,7 +712,7 @@ describe('TagsView', () => {
       await journey('Lisbon', { start: daysAgo(100), end: daysAgo(90) })
       await mountView('/tags?kind=journey')
       expect(bar()).toBe(
-        `Current journey: Caucasus › Georgia since ${formatDay(daysAgo(20))} Continue journey End journey`,
+        `Current journey: Caucasus › Georgia since ${formatDay(daysAgo(20))} Continue journey End journey On this journey on this device`,
       )
       expect(button('Continue Georgia with a new journey')).toBeDefined()
       expect(button('End Georgia today')).toBeDefined()
@@ -730,7 +730,7 @@ describe('TagsView', () => {
         currency: 'GEL',
       })
       expect(bar()).toBe(
-        `Current journey: Caucasus since ${formatDay(daysAgo(30))} Continue journey End journey`,
+        `Current journey: Caucasus since ${formatDay(daysAgo(30))} Continue journey End journey On this journey on this device`,
       )
       expect(treeRows()).toEqual(['Caucasus', '  Georgia'])
 
@@ -750,6 +750,56 @@ describe('TagsView', () => {
       await router.replace({ query: { kind: 'category' } })
       await settle()
       expect(bar()).toBeUndefined()
+    })
+
+    it('the switch keeps this device on the journey', async () => {
+      await journey('Georgia', { start: daysAgo(20) })
+      await mountView('/tags?kind=journey')
+      const onJourney = () => input('tags-on-journey')
+      expect(document.querySelector('label[for="tags-on-journey"]')?.textContent?.trim()).toBe(
+        'On this journey on this device',
+      )
+      expect(onJourney().closest('[data-current-journey]')).not.toBeNull()
+      expect(onJourney().checked).toBe(false)
+
+      onJourney().click()
+      await settle()
+      expect(onJourney().checked).toBe(true)
+      expect(useLayoutStore().onJourney).toBe(true)
+      expect(await settingsRepo.get(LayoutKeys.onJourney)).toBe(true)
+
+      // Nothing under way: the switch stays on, where a hand can still turn it off.
+      button('End Georgia today').click()
+      await settle()
+      expect(bar()).toBeUndefined()
+      expect(pageText()).toContain('No journey under way.')
+      expect(onJourney().checked).toBe(true)
+      onJourney().click()
+      await settle()
+      expect(useLayoutStore().onJourney).toBe(false)
+      expect(await settingsRepo.get(LayoutKeys.onJourney)).toBe(false)
+      // Off, with nothing under way, there is nothing to show.
+      expect(onJourney()).toBeNull()
+    })
+
+    it('says so when the switch could not be kept, and shows it as it was', async () => {
+      await journey('Georgia', { start: daysAgo(20) })
+      await mountView('/tags?kind=journey')
+      vi.spyOn(settingsRepo, 'set').mockRejectedValueOnce(new Error('disk full'))
+
+      input('tags-on-journey').click()
+      await settle()
+      expect(input('tags-on-journey').checked).toBe(false)
+      expect(useLayoutStore().onJourney).toBe(false)
+      expect(document.querySelector('[data-current-journey]')!.textContent).toContain(
+        'Could not keep the journey switch on this device. disk full',
+      )
+
+      // The next try goes through, and the line goes.
+      input('tags-on-journey').click()
+      await settle()
+      expect(input('tags-on-journey').checked).toBe(true)
+      expect(pageText()).not.toContain('Could not keep the journey switch')
     })
 
     it('continues a top-level journey: both go under a new journey named after its months', async () => {

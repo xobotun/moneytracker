@@ -7,13 +7,16 @@ import SelectButton from 'primevue/selectbutton'
 import { useIsPhone } from '@/composables/useIsPhone'
 import { useVisualViewport } from '@/composables/useVisualViewport'
 import type { ShortId } from '@/db/shortId'
+import type { Tag } from '@/db/types'
 import type { UUID } from '@/db/uuid'
+import { useLayoutStore } from '@/stores/layout'
 import { switchKind } from '@/transactions/draft'
 import type { TransactionKind } from '@/transactions/rowModel'
 import { useTransactionDialog, type DialogTarget } from '@/views/useTransactionDialog'
 import DialogFieldsPc from './DialogFieldsPc.vue'
 import DialogFieldsPhone from './DialogFieldsPhone.vue'
 import FooterQuestion from './FooterQuestion.vue'
+import JourneyOffer from './JourneyOffer.vue'
 import { INPUT_IDS, blockedInputId, firstInOrder, type SaveBlock } from './inputIds'
 import type { DialogFields, FieldsPosition } from './useDialogFields'
 
@@ -30,6 +33,11 @@ import type { DialogFields, FieldsPosition } from './useDialogFields'
  * refusal writes nothing, focuses that field and says why there and right above Save, live,
  * from the first press on. Escape closes an open picker, else the dialog; while the footer asks,
  * it keeps editing.
+ *
+ * While On a journey is off and a journey is under way, a new expense or income offers to join
+ * it, in one line right above the reason line and Save (§6.8, UX12: it never moves the fields).
+ * It stays until Join (the switch goes on, and the journey and its currency fill in, derived), Not
+ * now, or the dialog closes; the device notes it offered as it shows (`useTransactionDialog`).
  *
  * Exposes `hasChanges` (false once closing: saved, deleted or discarded; true while a field
  * holds text not committed or not parsing) and `askDiscard()`, for the page's route guard.
@@ -198,6 +206,50 @@ function keepEditing(): void {
   })
 }
 
+// --- the journey offer ------------------------------------------------------------------------
+
+const layout = useLayoutStore()
+/**
+ * The journey Not now was pressed for in this opening: another one getting under way meanwhile
+ * (a sync) is offered, as it is marked offered as it comes.
+ */
+const offerDismissed = ref<ShortId | null>(null)
+/** Why the last Join did not hold. */
+const joinError = ref<string | null>(null)
+/** The journey offered in the footer; not while the footer asks a question. */
+const shownOffer = computed(() => {
+  const journey = dialog.journeyOffer.value
+  return journey === null || journey.id === offerDismissed.value || question.value !== null
+    ? null
+    : journey
+})
+
+/**
+ * The line goes with the Button pressed: on the PC the focus goes back to the amount; on the
+ * phone it is left alone, as an input focused there raises the keyboard uninvited.
+ */
+function afterOffer(): void {
+  if (!phone.value) void nextTick(() => document.getElementById(INPUT_IDS.amount)?.focus())
+}
+
+/** Join: this device goes on the journey under way, so the journey and its currency fill in. */
+async function join(journey: Tag): Promise<void> {
+  joinError.value = null
+  try {
+    await layout.setOnJourney(true)
+  } catch (e) {
+    const reason = e instanceof Error ? e.message : String(e)
+    joinError.value = `Could not join ${journey.name} on this device. ${reason}`
+    return
+  }
+  afterOffer()
+}
+
+function dismissOffer(journey: Tag): void {
+  offerDismissed.value = journey.id
+  afterOffer()
+}
+
 // --- saving -----------------------------------------------------------------------------------
 
 async function submit(): Promise<void> {
@@ -290,6 +342,8 @@ watch(draft, (next, previous) => {
   submitted.value = false
   closing.value = false
   question.value = null
+  offerDismissed.value = null
+  joinError.value = null
   inputErrors.clear()
   pendingInputs.clear()
 })
@@ -379,7 +433,15 @@ defineExpose({ hasChanges, askDiscard: requestClose })
 
     <template #footer>
       <div class="flex w-full flex-col">
-        <!-- Task 17: the journey offer, one line above the reason line (UX12). -->
+        <!-- The journey offer, one line above the reason line and Save (UX12). -->
+        <JourneyOffer
+          v-if="shownOffer"
+          class="mb-2"
+          :name="shownOffer.name"
+          :error="joinError"
+          @join="join(shownOffer)"
+          @dismiss="dismissOffer(shownOffer)"
+        />
         <div aria-live="polite">
           <p
             v-if="shownBlock"
