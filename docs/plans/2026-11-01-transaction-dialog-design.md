@@ -194,14 +194,14 @@ Three UX changes differ from this doc in behaviour. Claude decided them for Pave
 
 ## 12. As built (2026-11-02)
 
-Built per the [plan](2026-11-01-transaction-dialog-plan.md) on branch `transaction-dialog`, in 19 tasks, each reviewed. It was then checked in Chrome (Playwright) with demo data at 390 × 844 and 1280 × 800, light and dark, and at 390 × 520 for a phone with its number pad open. The checks covered the till case, each UX frame's state, keyboard only from N to Save, Back with typed input and the shortcut URL.
+Built per the [plan](2026-11-01-transaction-dialog-plan.md) on branch `transaction-dialog`, in 19 tasks. A review agent checked each task's changes; Important findings were fixed and checked again within the task, minor ones fixed or listed in TASKS.md. Two final reviewers then read the whole branch, and one fix wave closed what they found. It was then checked in Chrome (Playwright) with demo data at 390 × 844 and 1280 × 800, light and dark, and at 390 × 520 for a phone with its number pad open. The checks covered the till case, each UX frame's state, keyboard only from N to Save, Back with typed input and the shortcut URL.
 
 The code:
 - The draft model: `src/transactions/draft.ts`, with `draftAmounts.ts` and `draftSplit.ts`.
 - Typed input (`entryInput.ts`), place matching (`placeMatch.ts`), the pickers' options (`tagPicking.ts`) and the URL (`dialogUrl.ts`).
 - `src/views/useTransactionDialog.ts`, and the openers in `useDialogOpeners.ts`.
 - The write-through store `src/stores/transactions.ts`. It holds no rows; it bumps a revision for the list.
-- The components in `src/components/transactions/dialog/`: `TransactionDialog.vue` over the two layouts, `DialogFieldsPc.vue` and `DialogFieldsPhone.vue`. Also `UndoToast.vue`, `DateInput.vue` and `TimeInput.vue`.
+- The components in `src/components/transactions/dialog/`: `TransactionDialog.vue` over the two layouts, `DialogFieldsPc.vue` and `DialogFieldsPhone.vue`. Also `UndoToast.vue`, `DateInput.vue` and `TimeInput.vue`, which share `src/components/useCommittedText.ts` (text committed on blur and Enter, as the amounts' is), and `src/components/unparsedTexts.ts` (the dialog's store of text that does not parse, by input id).
 
 The per-device state uses the settings keys `transactions.amountKeyboard`, `transactions.lastAccounts`, `transactions.onJourney` and `transactions.offeredJourneys`. The layout store holds it.
 
@@ -255,6 +255,7 @@ Grouped by topic. Each was decided by the build's controller or a rulings agent 
 - Save is never disabled, not even while saving: a spinner shows, and a second press is ignored.
 - A refusal focuses the field and selects its text, so what is typed next replaces it.
 - Text that does not parse ("12a", "1,234.50", a bad date or time) refuses Save like a missing value. Its reason ("Not a time: type it as 14:32") shows under the field as soon as the text is committed, before any press of Save. Only the reasons for missing fields wait for the first press.
+- Such text outlives its field (final review). The dialog keeps it by input id (`unparsedTexts.ts`), so when a field goes and comes back, it shows the text and its reason again, and Save still refuses it. Two things remount a field: the phone turning across `md` (the layouts swap; the phone opens the chip whose field holds the text, and the account amount comes back as its field, not the dashed Button), and a kind switch that moves the account amount to another account's row. Both commit typed text first. A field gone for good takes its text along: a transfer's currency, a removed split part, Remove on the day it is accounted for.
 - Enter in an open picker with nothing highlighted closes the list and saves (UX17). Save still checks what is missing.
 - A browser navigation to another page while something is typed asks "Discard changes?" first. Discard closes the dialog and stays on Transactions; it does not go on to the refused page. The dialog is modal, so only browser navigation reaches that guard.
 
@@ -297,7 +298,7 @@ Grouped by topic. Each was decided by the build's controller or a rulings agent 
 **Journey**
 - The phone's Journey chip shows on every expense and income, outlined while empty; there is none on transfers.
 - There is no join offer on transfers.
-- The device marks a journey as offered as soon as the offer shows. Not now hides it for this opening; a journey that gets under way meanwhile is offered.
+- The device marks a journey as offered as soon as the offer shows. Not now remembers the dismissed journey's id for this opening and hides only that one: a journey that gets under way meanwhile (a sync) is offered.
 - The Journeys tab keeps the switch reachable with "No journey under way." when no journey is under way. With no journeys at all, the bar does not show.
 - The dialog's per-device writes (last-used accounts, journeys offered) go through one queue, so two writes to one key cannot undo each other.
 
@@ -315,6 +316,8 @@ Grouped by topic. Each was decided by the build's controller or a rulings agent 
 
 **Layout**
 - On the phone, a derived merchant or category names its source in a faint line under it ("from the place", "Rewe's default"). The PC uses the hover title.
+- A derived price currency names its source in its title only, on the phone too (final review): the account it follows is on the line right below, and a source line would cost the till screen (2a) its last spare pixels.
+- "+ Merchant" (an income's or transfer's empty Merchant) sits in the Merchant row on the phone, where the field would be, and after Note on the PC, which keeps optional fields at the end of the tab order (final review).
 - An empty account line reads "From which account?" or "To which account?".
 - The phone's height follows the visual viewport through CSS variables.
 - In edit mode the phone's Delete is an icon beside Save.
@@ -323,6 +326,7 @@ Grouped by topic. Each was decided by the build's controller or a rulings agent 
   - the Place field open at an unknown place;
   - the join offer showing;
   - an edit with two amounts.
+- On the PC the fields scroll slightly while the join offer shows.
 
 **The list**
 - A drag that selects text inside a row does not open the dialog.
@@ -355,4 +359,4 @@ Found in the check, left open:
 - Enter in the currency field highlights nothing in its list. It commits the typed code and goes on to Save, refusing what is missing. The tag pickers highlight the first match instead.
 - The account picker (a PrimeVue Select) picks on Space. Typing "Demo EUR" picks at the space; type the first word or use the arrows.
 - An Enter pressed before a picker's search lands saves the form; only automation is that fast. With a split's "Add a category", that saved its one part as the category.
-- Text that does not parse ("12a", a bad date) is dropped when the phone turns across `md` and the layouts swap. Save then writes the last value that parsed.
+- In an edit, split part digits typed in this opening show rounded to the currency's decimals after the phone turns across `md` (the split's own note of what was typed here goes with the layout); the draft keeps them as typed.

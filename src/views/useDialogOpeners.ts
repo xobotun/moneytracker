@@ -177,6 +177,10 @@ export function useDialogOpeners(page: {
    * Leaving the dialog's parameters (Back, another page) while something was typed asks first and
    * stays; Discard closes the dialog, which navigates again. Moving to another kind of a new
    * dialog (or filtering the list underneath) is not leaving.
+   *
+   * After a refused navigation to another page, Discard closes the dialog and stays on
+   * Transactions: it does not go on to the page refused (ruled in Task 10). The dialog is modal,
+   * so only a browser navigation gets here, and the user goes there again with one more click.
    */
   function mayLeaveDialog(from: LocationQuery, to: { path: string; query: LocationQuery }) {
     const was = dialogTargetFromQuery(from)

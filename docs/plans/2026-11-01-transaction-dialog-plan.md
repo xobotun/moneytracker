@@ -247,12 +247,14 @@ Plan's call: they live in the layout store (keys `transactions.*`), which alread
   ```ts
   export const NEARBY_METRES = 500; export const NEARBY_COUNT = 5
   export interface Nearby { id: ShortId; name: string; metres: number }
-  export function matchPlace(found: readonly { tag: Tag; metres: number; autoMatch: boolean }[]): { place: ShortId | null; nearby: Nearby[] }
+  export interface FoundPlace { tag: Tag; metres: number; autoMatch: boolean }
+  export function matchPlace(found: readonly FoundPlace[]): ShortId | null
+  export function nearbyPlaces(found: readonly FoundPlace[], shown: ShortId | null): Nearby[]
   export type PositionStatus = 'idle' | 'locating' | 'fixed' | 'unavailable'
   export interface Fix { lat: number; lon: number; accuracy: number }
   export function useGeolocation(): { status: Ref<PositionStatus>; fix: Ref<Fix | null>; request(): void }
   ```
-- `place` = the first with `metres === 0 && autoMatch` (§6.7); `nearby` = the others, at most 5, in order. `useGeolocation`: `getCurrentPosition` with `{ enableHighAccuracy: true, timeout: 20_000, maximumAge: 60_000 }`; coordinates to 6 decimals (as the tag dialog), accuracy to whole metres; no API or an error → 'unavailable'; a request while locating does nothing; an answer after the scope is disposed is dropped.
+- `matchPlace` = the first with `metres === 0 && autoMatch` (§6.7), else null; `nearbyPlaces` = every one found but `shown` (the place the field shows, filled in or picked), at most 5, in order. (As built: the plan first had one `matchPlace` returning both.) `useGeolocation`: `getCurrentPosition` with `{ enableHighAccuracy: true, timeout: 20_000, maximumAge: 60_000 }`; coordinates to 6 decimals (as the tag dialog), accuracy to whole metres; no API or an error → 'unavailable'; a request while locating does nothing; an answer after the scope is disposed is dropped.
 
 - [ ] **Step 1: Write the failing tests:** `fills in the smallest circle around the position` (mall r 200 and shop r 20 both containing → shop); `never fills in a place with matching off` (shop off, mall on → mall; shop first in nearby); `offers up to five others, nearest edge first`; `fills in nothing outside every circle`; geolocation with a stubbed `navigator.geolocation`: `rounds the fix`, `reports a refusal as unavailable`, `drops an answer after disposal`.
 - [ ] **Step 2: Run** `npx vitest run src/transactions/__tests__/placeMatch.spec.ts src/composables/__tests__/useGeolocation.spec.ts` — FAIL.

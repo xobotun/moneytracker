@@ -465,7 +465,7 @@ Per [docs/plans/2026-10-25-exchange-rates-decisions.md](docs/plans/2026-10-25-ex
 ### Transaction dialog
 
 - Design: [docs/plans/2026-11-01-transaction-dialog-design.md](docs/plans/2026-11-01-transaction-dialog-design.md) (see "As built", §12), with its [UX changes](docs/plans/2026-11-01-transaction-dialog-ux-changes.md); plan: [docs/plans/2026-11-01-transaction-dialog-plan.md](docs/plans/2026-11-01-transaction-dialog-plan.md)
-- Add, edit and delete one transaction on the Transactions page, by touch and by keyboard, light and dark:
+- Add, edit and delete one transaction on the Transactions page, on a phone-sized screen and by keyboard, light and dark:
     - an expense, an income or a transfer, in one or two currencies;
     - a split over categories;
     - the place from the position, and a journey;
@@ -575,14 +575,13 @@ Items called out in [REQUIREMENTS.md](REQUIREMENTS.md) but not yet in the schema
             - at 390 × 520, two typed amounts, the open Place field, the join offer and an edit with two amounts scroll their fields (2a, the till case, fits);
             - long journey names wrap the join offer on the phone;
             - "· last used" also drops on the PC for long account names.
-        - Typed text across a layout swap (a phone turning across `md`):
-            - text that does not parse ("12a", a bad date) is dropped, and Save writes the last value that parsed;
-            - in an edit, the split's "typed here" digits show rounded after the swap.
+        - Typed text across a layout swap (a phone turning across `md`): in an edit, the split's "typed here" digits show rounded after the swap (text that does not parse is kept since the final wave: `unparsedTexts.ts`).
         - Amounts:
             - a kind switch from a one-currency transfer types the price currency, so a later account change shows two currencies;
             - a lone price in another currency lands on From in a transfer and stays hidden there;
             - derived values name generic sources ("from the place", "from your position"), not the tag;
-            - BTC's working scale of 12 caps a derived BTC part near 9,007 BTC.
+            - BTC's working scale of 12 caps a derived BTC part near 9,007 BTC;
+            - a row whose account side is in another currency than its account opens with that amount hidden and refuses Save (only a sync race writes such a row).
         - Place and journey:
             - a fresh income's "+ Place" lists places before the nearby chips arrive;
             - a journey under way while "Discard changes?" shows can be marked offered unseen;
@@ -590,7 +589,6 @@ Items called out in [REQUIREMENTS.md](REQUIREMENTS.md) but not yet in the schema
             - Continue journey waits for the settings write before closing;
             - `useGeolocation`'s `request()` after `dispose` still asks the browser.
         - List:
-            - after each write the in-place refresh reads the descriptions again once the reader has searched in this visit, even after clearing the search, and a failed read shows "Could not load the transactions";
             - the edited row is never held, so if it stays first in view and changes height, it shifts under the pinned area;
             - near today's position but not at it (Future transactions folded, or a short list), a row saved for today can land under the pinned area;
             - a double-click to select a word in a row opens the dialog on the first click;
@@ -603,22 +601,20 @@ Items called out in [REQUIREMENTS.md](REQUIREMENTS.md) but not yet in the schema
             - the two layouts repeat their bindings (amount, account and its reason, category picker, `WhenField` four times);
             - the PrimeVue markup the code relies on: `.p-popover`, the DatePicker's cell attributes, the Add button's slot;
             - `rateLine.ts` keeps a second locale-keyed `Intl` cache beside `digitFormat`;
-            - `momentFromWall`'s doc ("keeps the offset before the jump") holds only east of UTC;
             - `isShortId` sits private in `layout-types.ts`, not `shortId.ts`;
             - the pickers set the derived class on both the input's root and the input;
             - a chip's title is unreachable in a multiple picker;
             - with `exclude`, a child keeps its depth under an excluded parent;
-            - the plan's Task 6 text shows `matchPlace`'s old signature;
-            - doc comments that break mid-sentence (`DialogFieldsPc.vue`, `DialogFieldsPhone.vue`).
+            - `DateInput`'s `toggleCalendar` sets `calendarOpen` itself instead of from the Popover's `show` (only `hide` resets it), so the calendar Button's `aria-expanded` follows the click, not the popover.
         - Tests:
             - `newTags.spec.ts` checks only the type of a new tag's `created_at_utc`, and nothing checks `NEW_TAG_KIND_ORDER` covers every `TagKind`;
             - untested: `zoneNote` with a `Z` time, `remove()` failing, the scroller-focus step in `useDialogOpeners`, the focus after Join / Not now, the edit-mode kind switch clearing a save error, a held pending tag in a multiple picker, `heldPickerOption` of a deleted tag;
-            - tests that select by a Tailwind class (`button.border-dashed\!`); a weak negative assertion in `AccountAmount.spec.ts`; an unasserted `console.warn` spy in `layout.spec.ts`; mixed assertions in `dialogUrl.spec.ts`; the hidden-field refusal test injects its error; one `TransactionDialog.spec.ts` wait should be `vi.waitFor`.
+            - tests that select by a Tailwind class (`button.border-dashed\!`); a weak negative assertion in `AccountAmount.spec.ts`; an unasserted `console.warn` spy in `layout.spec.ts`; mixed assertions in `dialogUrl.spec.ts`; one `TransactionDialog.spec.ts` wait should be `vi.waitFor`.
 
 ### Currency formats
 
 - A Settings UI for currency formats over `useCurrencyFormatsStore().setFormat` / `resetFormat` (the API exists; Pavel: overrides later)
-- The currency picker and the account dialog still show Intl's symbol, not an edited row's (and the split arithmetic takes decimals from Intl, `usualDecimals`)
+- The currency picker and the account dialog still show Intl's symbol, not an edited row's (the split arithmetic already takes its decimals from the currency formats, `finestDecimals`)
 - Seed more currencies on demand (a new seed row needs a new migration; edits already sync); a code a newer ICU adds falls to the `'*'` default until then
 
 ### Exchange rates
