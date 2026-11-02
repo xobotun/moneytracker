@@ -642,6 +642,39 @@ describe('TransactionsView: the dialog in the URL', () => {
     }
   })
 
+  it("after the day's first save at the top, a search scrolled to yesterday opens at yesterday", async () => {
+    // Every morning: no row today yet, the list opened at yesterday's.
+    const { main, boxes } = await readingThirtyDays('', {}, 0)
+    try {
+      const yesterday = addDays(today, -1)
+      const first = rowIds()[0]!
+      expect(rowOf(first as UUID).closest('section')!.dataset.day).toBe(yesterday)
+      button('Add transaction').click()
+      await vi.waitFor(() => expect(input('transaction-amount')).not.toBeNull())
+      await settle()
+      await typeInto('transaction-amount', '12,50')
+      await pickCategory()
+      button('Save').click()
+      await vi.waitFor(() => expect(rowIds()).toHaveLength(31))
+      await settle()
+      expect(rowTop(rowIds()[0]!)).toBe(60)
+
+      // The reader scrolls on to yesterday's first row (7N: no longer today's position).
+      main.scrollTop = ROW
+      expect(rowTop(first)).toBe(60)
+      const search = document.querySelector<HTMLInputElement>('input[type=search]')!
+      search.value = 'groceries'
+      search.dispatchEvent(new Event('input'))
+      await new Promise((r) => setTimeout(r, 300))
+      await settle()
+
+      expect(query().q).toBe('groceries')
+      expect(query().at).toBe(yesterday)
+    } finally {
+      boxes.mockRestore()
+    }
+  })
+
   it('after a jump scrolled back up to today, each save there shows its row, and a search drops the jump', async () => {
     for (let i = 1; i <= 30; i++) await savedExpense(addDays(today, -i))
     const main = scroller()

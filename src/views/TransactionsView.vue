@@ -414,12 +414,15 @@ function atTodaysOpening(): boolean {
 
 /**
  * Puts the list back at today's position, as a list opened at today is (`openAtToday`): after a
- * write made there (`refreshInPlace`), also when a jump was scrolled back up to it. No new list
- * opens, so the day the page last placed one at (`shownWhenPlaced`) stays: after a jump it is the
- * day jumped to, which tells `readerPlace` the reader has left it since.
+ * write made there (`refreshInPlace`), also when a jump was scrolled back up to it. With no jump
+ * the list now stands where today's opening puts it, so the day on screen is noted as placed
+ * (`shownWhenPlaced`): the day's first row saved at the top makes it today, and yesterday's row
+ * scrolled to afterwards is the reader's move. After a jump the note stays the day jumped to,
+ * which tells `readerPlace` the reader has left it since.
  */
 function placeAtToday() {
   placeList(past.value[0]?.day, todayHasAbove())
+  if (jumpDay.value === null) shownWhenPlaced = dayOnScreen()
 }
 
 /** `day` right under the pinned toolbar when `above` (something lies above it), else the page's top. */
@@ -538,7 +541,11 @@ function dayOnScreen(): string | undefined {
   return dayOf(firstRowInView())
 }
 
-/** The day on screen right after the page last put the list in place (`openAtToday`). */
+/**
+ * The day on screen right after the page last put the list in place: a list opened
+ * (`openAtToday`), or with no jump, the list put back at today's position after a write
+ * (`placeAtToday`).
+ */
 let shownWhenPlaced: string | undefined
 
 /**
@@ -557,6 +564,11 @@ let shownWhenPlaced: string | undefined
  * day the list landed on — so a run of changes (typing on) never drifts a
  * day down each time, and one made right after a jump keeps the day jumped
  * to. Once the list shows another day (the reader scrolled), that day wins.
+ * A write at today's position puts the list in place too: with no jump, the
+ * day on screen then (today, once its first row is saved) is the one the
+ * page put it at, so yesterday scrolled to afterwards is the reader's day;
+ * after a jump it stays the day jumped to, so today scrolled back up to is
+ * the reader's, and a filter change opens there, dropping the jump.
  */
 function readerPlace(): string | null {
   if (movedTo.value !== jumpDay.value) return jumpDay.value
