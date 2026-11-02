@@ -21,8 +21,10 @@ import { amountInputText, parseAmountInput } from '@/transactions/entryInput'
  * arrives while the text is being typed (`pending`: typed, not committed yet). The form keeps
  * such text by `inputId` (`useUnparsedText`): a field that comes back with that id (a layout swap,
  * another account's row) shows it again and reports its reason again. A `source` marks
- * the value as derived: faint, with the source as its title; `resettable` adds a Button that
- * brings the derived value back (`reset`). `reason`: why Save is refused here (the amount is
+ * the value as derived: it reads like a placeholder, the input empty and the value shown faint in
+ * full over it (`1.86€`), with the source as its title; the first keystroke replaces it, and text
+ * erased to nothing shows it again and commits as "back to derived" (null). `resettable` adds a
+ * Button that brings the derived value back (`reset`). `reason`: why Save is refused here (the amount is
  * missing), said under the field like a parse error, which comes first. `hint` is the title
  * while nothing is derived. `compact`: a cell of the split's table (body-sized digits,
  * right-aligned, a fixed width, an icon-only reset).
@@ -31,8 +33,8 @@ import { amountInputText, parseAmountInput } from '@/transactions/entryInput'
  * `000.00€` while empty, then what the typed digits lack (`50` → `.00€`). It is drawn over the
  * input, `aria-hidden`, in the input's font, with the typed text laid out invisibly between its
  * pieces; the input's padding makes room for a symbol that comes first (and, right-aligned, for
- * the suffix), measured. A derived value gets no suffix; its prefix stays, so the digits never
- * move. While the typed text overflows the input (it scrolls), the guide hides. `round`: the model shows at its currency's
+ * the suffix), measured. While the typed text overflows the input (it scrolls), the guide hides.
+ * `round`: the model shows at its currency's
  * decimals (a split part saved or derived at a finer scale), display-only: typed text is weighed
  * against the model itself, so "33,33" over a saved 33.333334 is typed. `describedby`: the id of
  * what else describes the input (a split's gap line). The keyboard follows the per-device setting.
@@ -76,10 +78,13 @@ const inputmode = computed(() => (layout.amountKeyboard === 'full' ? 'text' : 'd
 /** The model as the text shows it: at its currency's decimals while `round`. */
 const shownOf = (amount: MoneyAmount | null) =>
   amount !== null && props.round ? displayAmount(amount) : amount
-const textOf = (amount: MoneyAmount | null) => {
+/** The model written out as shown. */
+const valueText = (amount: MoneyAmount | null) => {
   const shown = shownOf(amount)
   return shown === null ? '' : amountInputText(shown)
 }
+/** What the input holds for `amount`: nothing while it is derived (the overlay shows it). */
+const textOf = (amount: MoneyAmount | null) => (props.source ? '' : valueText(amount))
 const unparsed = useUnparsedText(() => props.inputId)
 const text = ref(unparsed.kept?.text ?? textOf(model.value))
 /** The text as last committed or shown: typing past it is pending. */
@@ -108,11 +113,14 @@ const PAD_X = 'var(--p-inputtext-padding-x)'
 /** The guide's look: faint, within the 25–50% asked for. */
 const GUIDE_CLASS = 'opacity-40'
 
-const guide = computed(() => {
-  const pieces = formatGuide(currencyFormatOf(props.currency), text.value)
-  // A derived value is written in full and faint already: no suffix over it.
-  return props.source && !pending.value ? { ...pieces, after: '' } : pieces
-})
+/** The derived value the overlay shows while the input holds nothing; '' when there is none. */
+const derivedText = computed(() =>
+  props.source && text.value === '' ? valueText(model.value) : '',
+)
+/** The guide around what is shown: the typed text, or the derived value in its place. */
+const guide = computed(() =>
+  formatGuide(currencyFormatOf(props.currency), derivedText.value || text.value),
+)
 
 /** Where the typed text starts without the guide: after the sign, if any. */
 const padStart = computed(() => {
@@ -184,9 +192,11 @@ function textSays(amount: MoneyAmount | null): boolean {
   return parsed.amount.value === shown.value && parsed.amount.scale === shown.scale
 }
 
-watch([model, () => props.round], ([next]) => {
-  if (pending.value || error.value !== null || textSays(next)) return
-  text.value = settled.value = textOf(next)
+watch([model, () => props.round, () => props.source], ([next]) => {
+  if (pending.value || error.value !== null) return
+  // Derived (a reset too, whose text was written before its source came), the input is empty.
+  if (props.source) text.value = settled.value = ''
+  else if (!textSays(next)) text.value = settled.value = textOf(next)
 })
 
 function commit(): void {
@@ -242,12 +252,13 @@ defineExpose({ commit })
           :invalid="invalid || error !== null"
           :aria-label="ariaLabel"
           :aria-describedby="describedBy"
-          :class="['tabular-nums', fontClass, compact && 'text-right', source && DERIVED_CLASS]"
+          :class="['tabular-nums', fontClass, compact && 'text-right']"
           :style="inputStyle"
           @blur="commit"
           @keydown.enter="onEnter"
         />
-        <!-- The format guide, over the input: its pieces faint, the typed text laid out unseen. -->
+        <!-- The format guide, over the input: its pieces faint, the typed text laid out unseen, or
+             a derived value in its place. -->
         <div
           data-amount-guide
           aria-hidden="true"
@@ -263,6 +274,9 @@ defineExpose({ commit })
             guide.before
           }}</span>
           <span data-guide="typed" class="invisible shrink-0">{{ text }}</span>
+          <span v-if="derivedText" data-guide="derived" :class="['shrink-0', DERIVED_CLASS]">{{
+            derivedText
+          }}</span>
           <span ref="afterEl" data-guide="after" :class="['shrink-0', GUIDE_CLASS]">{{
             guide.after
           }}</span>

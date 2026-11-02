@@ -106,19 +106,67 @@ describe('AmountInput', () => {
     expect(document.getElementById('a-error')).toBeNull()
   })
 
+  /** The derived value shown over the empty input, and the span showing it. */
+  const derivedSpan = () =>
+    field().parentElement!.querySelector<HTMLElement>('[data-amount-guide] [data-guide=derived]')
+  const derivedShown = () => derivedSpan()?.textContent ?? ''
+
   it('shows a derived value faint, with its source, and follows it', async () => {
     source.value = 'rate of 1 Nov'
     await mountInput(eur(421))
-    expect(field().value).toBe('4.21')
-    expect(field().className).toContain(DERIVED_CLASS)
+    // It reads like a placeholder: the input holds nothing, the value shows faint over it.
+    expect(field().value).toBe('')
+    expect(derivedShown()).toBe('4.21')
+    expect(derivedSpan()!.className).toContain(DERIVED_CLASS)
     expect(field().closest('[title]')?.getAttribute('title')).toBe('rate of 1 Nov')
     value.value = eur(433)
     await settle()
-    expect(field().value).toBe('4.33')
+    expect(derivedShown()).toBe('4.33')
     // Focusing and leaving it does not make it typed.
     field().dispatchEvent(new Event('blur'))
     await settle()
     expect(events.updates).toEqual([])
+  })
+
+  it('the first keystroke replaces a derived value; erased, it shows again and commits null', async () => {
+    source.value = 'rate of 1 Nov'
+    await mountInput(eur(421))
+    // A keystroke adds to what the input holds: nothing, so "3" is the whole amount.
+    await typeText(`${field().value}3`)
+    expect(field().value).toBe('3')
+    expect(derivedShown()).toBe('')
+    field().dispatchEvent(new Event('blur'))
+    await settle()
+    expect(events.updates).toEqual([moneyAmount(3, 0, 'EUR')])
+    // The parent: typed now.
+    source.value = null
+    await settle()
+    expect(field().value).toBe('3')
+
+    // Erased: the derived value shows again before the commit, which says "back to derived".
+    await typeText('')
+    field().dispatchEvent(new Event('blur'))
+    await settle()
+    expect(events.updates).toEqual([moneyAmount(3, 0, 'EUR'), null])
+    source.value = 'rate of 1 Nov'
+    value.value = eur(421)
+    await settle()
+    expect(field().value).toBe('')
+    expect(derivedShown()).toBe('4.21')
+  })
+
+  it('a reset empties the input, the derived value back over it', async () => {
+    await mountInput(eur(500), { resettable: true, targetName: 'price' })
+    expect(field().value).toBe('5.00')
+    const onReset = () => {
+      source.value = 'rate of 1 Nov'
+      value.value = eur(421)
+    }
+    document.querySelector<HTMLButtonElement>('button[aria-label="Reset the price"]')!.click()
+    onReset()
+    await settle()
+    expect(field().value).toBe('')
+    expect(derivedShown()).toBe('4.21')
   })
 
   it('says why Save is refused under the field, after its own parse error', async () => {
@@ -215,7 +263,8 @@ describe('AmountInput: the format guide', () => {
   const guide = () => {
     const piece = (name: string) =>
       overlay()?.querySelector(`[data-guide=${name}]`)?.textContent ?? ''
-    return `${piece('before')}[${piece('typed')}]${piece('after')}`
+    // The typed text, or the derived value shown in its place.
+    return `${piece('before')}[${piece('typed') || piece('derived')}]${piece('after')}`
   }
 
   it('an empty field shows the faint guide of its currency, hidden from screen readers', async () => {
@@ -263,11 +312,10 @@ describe('AmountInput: the format guide', () => {
     expect(guide()).toBe(`[]000${sep}00₾`)
   })
 
-  it('a derived value, faint and written in full, gets no suffix; typed over, it does', async () => {
+  it('a derived value shows in full in the guide, its symbol too; typed over, the guide follows', async () => {
     source.value = 'rate of 1 Nov'
     await mountInput('USD', moneyAmount(421, 2, 'USD'))
-    expect(field().value).toBe('4.21')
-    // The prefix stays, so the digits do not move once the value is typed.
+    expect(field().value).toBe('')
     expect(guide()).toBe('$[4.21]')
     await typeText('5')
     expect(guide()).toBe(`$[5]${sep}00`)

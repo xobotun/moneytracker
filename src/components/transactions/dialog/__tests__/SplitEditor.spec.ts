@@ -103,6 +103,17 @@ function splitOver(d: TransactionDraft, ctx: DraftContext, ...categories: ShortI
 
 /** The amount input of a part: its main side, or the second one. */
 const partField = (key: string, second = false) => input(partInputId(key, second))
+/** The derived value shown faint over a part's empty amount; '' when there is none. */
+const derivedOf = (key: string, second = false) =>
+  partField(key, second).parentElement!.querySelector('[data-guide=derived]')!
+/** What a part's amount shows: its typed text, or the derived value over the empty input. */
+const shownPart = (key: string, second = false) =>
+  partField(key, second).value || (derivedOf(key, second).textContent ?? '')
+/** Whether a part's amount shows a derived value: faint, over the empty input. */
+const isDerivedPart = (key: string, second = false) =>
+  partField(key, second).value === '' &&
+  (derivedOf(key, second).textContent ?? '') !== '' &&
+  derivedOf(key, second).className.includes(DERIVED_CLASS)
 /** The faint suffix the format guide adds to a part's amount. */
 const guideAfter = (key: string, second = false) =>
   partField(key, second).parentElement!.querySelector('[data-guide=after]')!.textContent
@@ -191,11 +202,12 @@ describe('SplitEditor', () => {
     expect(draft.value!.split).toBe(true)
     expect(draft.value!.parts.map((p) => p.categoryId)).toEqual([office.id])
     // The part holds the whole amount, derived: what is left.
-    expect(partField(office.id).value).toBe('140.00')
-    expect(partField(office.id).className).toContain(DERIVED_CLASS)
+    expect(shownPart(office.id)).toBe('140.00')
+    expect(isDerivedPart(office.id)).toBe(true)
     expect(partField(office.id).getAttribute('aria-label')).toBe('Office amount in EUR')
-    // Derived, it is written in full: the guide adds no suffix.
-    expect(guideAfter(office.id)).toBe('')
+    // Derived, it reads like a placeholder, written in full with its symbol.
+    expect(partField(office.id).value).toBe('')
+    expect(guideAfter(office.id)).toBe('€')
     expect(button('Remove Office')).toBeTruthy()
     expect(() => button('Split')).toThrow()
     // Add a category stands where the category was, focused, listing what the split lacks.
@@ -218,7 +230,7 @@ describe('SplitEditor', () => {
 
     expect(draft.value!.parts.map((p) => p.categoryId)).toEqual([clothing.id])
     expect(button('Remove Clothing')).toBeTruthy()
-    expect(partField(clothing.id).value).toBe('140.00')
+    expect(shownPart(clothing.id)).toBe('140.00')
     expect(document.activeElement).toBe(input('transaction-category'))
     expect(input('transaction-category').placeholder).toBe('Add a category')
     // The split holds the category now, not the merchant's default.
@@ -307,7 +319,7 @@ describe('SplitEditor', () => {
 
       await typePart(clothing.id, '60.00')
       // Office takes what is left until it is typed.
-      expect(partField(office.id).value).toBe('80.00')
+      expect(shownPart(office.id)).toBe('80.00')
       expect(box()).toBeNull()
       await typePart(office.id, '78.00')
 
@@ -331,7 +343,7 @@ describe('SplitEditor', () => {
       await settle()
 
       expect(box()).toBeNull()
-      expect(partField(office.id).value).toBe('80.00')
+      expect(shownPart(office.id)).toBe('80.00')
       expect(draft.value!.parts.map((p) => p.amount.to)).toEqual([eur(6000), eur(8000)])
     },
   )
@@ -366,6 +378,41 @@ describe('SplitEditor', () => {
     expect(document.activeElement).toBe(document.body)
   })
 
+  it('a derived part reads like a placeholder: a keystroke replaces it', async () => {
+    const ctx = context()
+    await mountLayout(
+      DialogFieldsPc,
+      splitOver(expense(eur(14000)), ctx, clothing.id, office.id),
+      ctx,
+    )
+    expect(partField(clothing.id).value).toBe('')
+    expect(shownPart(clothing.id)).toBe('70.00')
+
+    // "3" where 70.00 shows: the part is 3, not 30 or 70.003, and Office takes the rest.
+    await typePart(clothing.id, `${partField(clothing.id).value}3`)
+
+    expect(partField(clothing.id).value).toBe('3')
+    expect(isDerivedPart(clothing.id)).toBe(false)
+    expect(shownPart(office.id)).toBe('137.00')
+  })
+
+  it('clearing a typed part in a new draft brings its derived share back', async () => {
+    const ctx = context()
+    await mountLayout(
+      DialogFieldsPc,
+      splitOver(expense(eur(14000)), ctx, clothing.id, office.id),
+      ctx,
+    )
+    await typePart(clothing.id, '60')
+    expect(shownPart(office.id)).toBe('80.00')
+
+    await typePart(clothing.id, '')
+
+    expect(isDerivedPart(clothing.id)).toBe(true)
+    expect(shownPart(clothing.id)).toBe('70.00')
+    expect(shownPart(office.id)).toBe('70.00')
+  })
+
   it('the other part takes the gap with its fix', async () => {
     const ctx = context()
     await mountLayout(
@@ -380,8 +427,8 @@ describe('SplitEditor', () => {
     await settle()
 
     expect(box()).toBeNull()
-    expect(partField(clothing.id).value).toBe('62.00')
-    expect(partField(office.id).value).toBe('78.00')
+    expect(shownPart(clothing.id)).toBe('62.00')
+    expect(shownPart(office.id)).toBe('78.00')
   })
 
   it.each([
@@ -397,10 +444,10 @@ describe('SplitEditor', () => {
 
     // What is left, shared on both sides, faint.
     for (const key of [groceries.id, gifts.id]) {
-      expect(partField(key).value).toBe('9.00')
-      expect(partField(key, true).value).toBe('1800.00')
-      expect(partField(key).className).toContain(DERIVED_CLASS)
-      expect(partField(key, true).className).toContain(DERIVED_CLASS)
+      expect(shownPart(key)).toBe('9.00')
+      expect(shownPart(key, true)).toBe('1800.00')
+      expect(isDerivedPart(key)).toBe(true)
+      expect(isDerivedPart(key, true)).toBe(true)
     }
     expect(partField(groceries.id).getAttribute('aria-label')).toBe('Groceries amount in GEL')
     expect(partField(groceries.id, true).getAttribute('aria-label')).toBe('Groceries amount in KZT')
@@ -410,12 +457,12 @@ describe('SplitEditor', () => {
 
     // Gifts typed at 12.00 GEL: its KZT follows at the transaction's rate; Groceries takes the rest.
     await typePart(gifts.id, '12.00')
-    expect(partField(gifts.id).className).not.toContain(DERIVED_CLASS)
+    expect(isDerivedPart(gifts.id)).toBe(false)
     // Typed, the faint guide adds the symbol after the decimals typed.
     expect(guideAfter(gifts.id)).toBe('₾')
-    expect(partField(gifts.id, true).value).toBe('2400.00')
-    expect(partField(groceries.id).value).toBe('6.00')
-    expect(partField(groceries.id, true).value).toBe('1200.00')
+    expect(shownPart(gifts.id, true)).toBe('2400.00')
+    expect(shownPart(groceries.id)).toBe('6.00')
+    expect(shownPart(groceries.id, true)).toBe('1200.00')
     // Typed over a derived value: a way back.
     expect(button('Reset the Gifts amount in GEL')).toBeTruthy()
     // Beside two amounts Remove is an icon only, on the PC too: there is no room for its label.
@@ -478,7 +525,7 @@ describe('SplitEditor', () => {
     await typePart(office.id, '78')
 
     // As typed, not rounded: the gap is what the fields show it to be.
-    expect(partField(clothing.id).value).toBe('60.005')
+    expect(shownPart(clothing.id)).toBe('60.005')
     const gap = moneyAmount(1995, 3, 'EUR')
     expect(noteLines()).toEqual([`Parts are ${fmt(gap)} short of ${fmt(eur(14000))}`])
 
@@ -486,7 +533,7 @@ describe('SplitEditor', () => {
     await settle()
 
     expect(box()).toBeNull()
-    expect(partField(office.id).value).toBe('79.995')
+    expect(shownPart(office.id)).toBe('79.995')
     expect(draft.value!.parts.map((p) => p.amount.to)).toEqual([
       moneyAmount(60005, 3, 'EUR'),
       moneyAmount(79995, 3, 'EUR'),
@@ -509,21 +556,21 @@ describe('SplitEditor', () => {
     const ctx = context()
     await mountLayout(DialogFieldsPc, draftFromTransaction(stored), ctx, stored)
     // Shown at the currency's decimals: the rounding is display-only.
-    expect(partField(clothing.id).value).toBe('33.33')
-    expect(partField(office.id).value).toBe('66.67')
+    expect(shownPart(clothing.id)).toBe('33.33')
+    expect(shownPart(office.id)).toBe('66.67')
     expect(box()).toBeNull()
 
     // What it shows, typed, is not what it holds: it is kept, as typed.
     await typePart(clothing.id, '33,33')
     expect(draft.value!.parts[0]!.amount.to).toEqual(eur(3333))
-    expect(partField(clothing.id).value).toBe('33,33')
+    expect(shownPart(clothing.id)).toBe('33,33')
     expect(noteLines()).toEqual([`Parts are ${fmt(micro(3334))} short of ${fmt(eur(10000))}`])
 
     await typePart(clothing.id, '33.34')
     expect(draft.value!.parts[0]!.amount.to).toEqual(eur(3334))
-    expect(partField(clothing.id).value).toBe('33.34')
+    expect(shownPart(clothing.id)).toBe('33.34')
     // The part not typed in this dialog stays rounded.
-    expect(partField(office.id).value).toBe('66.67')
+    expect(shownPart(office.id)).toBe('66.67')
   })
 
   it('an edited split offers the fixes once its total changes', async () => {
@@ -538,23 +585,23 @@ describe('SplitEditor', () => {
     const ctx = context()
     await mountLayout(DialogFieldsPc, draftFromTransaction(stored), ctx, stored)
     // As saved: typed, nothing faint, nothing to say.
-    expect(partField(clothing.id).value).toBe('60.00')
-    expect(partField(office.id).value).toBe('80.00')
-    expect(partField(clothing.id).className).not.toContain(DERIVED_CLASS)
+    expect(shownPart(clothing.id)).toBe('60.00')
+    expect(shownPart(office.id)).toBe('80.00')
+    expect(isDerivedPart(clothing.id)).toBe(false)
     expect(() => button('Reset the Clothing amount')).toThrow()
     expect(box()).toBeNull()
 
     await typeAndLeave('transaction-amount', '145.00')
 
     // The parts stay as they were; the gap shows, with the first part leading its fixes.
-    expect(partField(clothing.id).value).toBe('60.00')
-    expect(partField(office.id).value).toBe('80.00')
+    expect(shownPart(clothing.id)).toBe('60.00')
+    expect(shownPart(office.id)).toBe('80.00')
     expect(noteLines()).toEqual([`Parts are ${fmt(eur(500))} short of ${fmt(eur(14500))}`])
     button(`Add ${fmt(eur(500))} to Clothing`).click()
     await settle()
 
     expect(box()).toBeNull()
-    expect(partField(clothing.id).value).toBe('65.00')
+    expect(shownPart(clothing.id)).toBe('65.00')
   })
 
   it('parts that no longer share one rate say so, and Undo last edit takes the edit back', async () => {
@@ -564,23 +611,23 @@ describe('SplitEditor', () => {
     d = splitOver(d, ctx, groceries.id, gifts.id)
     await mountLayout(DialogFieldsPc, d, ctx)
     await typePart(gifts.id, '600')
-    expect(partField(gifts.id, true).value).toBe('1.66')
-    expect(partField(groceries.id, true).value).toBe('0.55')
+    expect(shownPart(gifts.id, true)).toBe('1.66')
+    expect(shownPart(groceries.id, true)).toBe('0.55')
     expect(box()).toBeNull()
 
     await typePart(groceries.id, '0.60', true)
 
     // Groceries' 200 AMD cannot follow: Gifts takes the rest of the euros.
-    expect(partField(gifts.id, true).value).toBe('1.61')
+    expect(shownPart(gifts.id, true)).toBe('1.61')
     expect(noteLines()).toEqual(['Parts no longer share one rate'])
 
     button('Undo last edit').click()
     await settle()
 
     expect(box()).toBeNull()
-    expect(partField(groceries.id, true).value).toBe('0.55')
-    expect(partField(groceries.id, true).className).toContain(DERIVED_CLASS)
-    expect(partField(gifts.id, true).value).toBe('1.66')
+    expect(shownPart(groceries.id, true)).toBe('0.55')
+    expect(isDerivedPart(groceries.id, true)).toBe(true)
+    expect(shownPart(gifts.id, true)).toBe('1.66')
     // The focus, gone with the box, is on the amount the Undo put back.
     expect(document.activeElement).toBe(partField(groceries.id, true))
   })
@@ -595,7 +642,7 @@ describe('SplitEditor', () => {
 
     await typePart(clothing.id, '120.00')
 
-    expect(partField(office.id).value).toBe('-20.00')
+    expect(shownPart(office.id)).toBe('-20.00')
     expect(noteLines()).toEqual(['Office is below zero'])
   })
 })

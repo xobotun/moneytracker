@@ -116,6 +116,16 @@ describe('AccountAmount', () => {
   /** The dashed Button the phone shows for an amount not typed. */
   const dashed = () => document.querySelector<HTMLButtonElement>('button.border-dashed\\!')
   const text = () => (document.body.textContent ?? '').replace(/\s+/g, ' ')
+  /** The derived value shown faint over the empty field; '' when there is none. */
+  const derivedShown = () =>
+    field()?.parentElement?.querySelector('[data-guide=derived]')?.textContent ?? ''
+  /** What the field shows: its own text, or the derived value over it. */
+  const shownValue = () => field()!.value || derivedShown()
+  /** Whether the field shows a derived value: faint, over an empty input. */
+  const isDerived = () =>
+    field()!.value === '' &&
+    derivedShown() !== '' &&
+    field()!.parentElement!.querySelector('[data-guide=derived]')!.className.includes(DERIVED_CLASS)
   /** The faint format guide over the field, as it reads. */
   const guide = () =>
     field()?.parentElement?.querySelector('[data-amount-guide]')?.textContent ?? null
@@ -150,9 +160,9 @@ describe('AccountAmount', () => {
 
       expect(dashed()).toBeNull()
       expect(document.activeElement).toBe(field())
-      expect(field()!.value).toBe('3600.00')
+      expect(shownValue()).toBe('3600.00')
       // Still derived: faint, its source named.
-      expect(field()!.className).toContain(DERIVED_CLASS)
+      expect(isDerived()).toBe(true)
       expect(field()!.closest('[title]')!.getAttribute('title')).toBe(source)
 
       // Typed over, it is the bank's charge: the price stays, the account amount is typed.
@@ -187,7 +197,7 @@ describe('AccountAmount', () => {
       await settle()
       await typeIn('3650')
       await leave()
-      expect(field()!.value).toBe('3650')
+      expect(shownValue()).toBe('3650')
       field()!.focus()
       await typeIn('')
       await leave()
@@ -199,7 +209,7 @@ describe('AccountAmount', () => {
       await settle()
       await typeIn('12a')
       await leave()
-      expect(field()!.value).toBe('12a')
+      expect(shownValue()).toBe('12a')
       expect(document.getElementById('transaction-second-amount-error')?.textContent).toBe(
         'Not an amount',
       )
@@ -209,12 +219,34 @@ describe('AccountAmount', () => {
       await mountLayout(DialogFieldsPc, expense(gel(1800)), atRate)
 
       expect(dashed()).toBeNull()
-      expect(field()!.value).toBe('3600.00')
-      expect(field()!.className).toContain(DERIVED_CLASS)
+      expect(shownValue()).toBe('3600.00')
+      expect(isDerived()).toBe(true)
       expect(field()!.closest('[title]')!.getAttribute('title')).toBe(source)
       expect(field()!.getAttribute('aria-label')).toBe('Amount in KZT')
-      // Faint already and written in full: no guide suffix over it.
-      expect(field()!.parentElement!.querySelector('[data-guide=after]')!.textContent).toBe('')
+      // Written in full like a placeholder, its symbol too.
+      expect(field()!.parentElement!.querySelector('[data-guide=after]')!.textContent).toBe('₸')
+    })
+
+    it('on the PC a keystroke replaces the derived amount; erased, it is derived again', async () => {
+      await mountLayout(DialogFieldsPc, expense(gel(1800)), atRate)
+      expect(isDerived()).toBe(true)
+
+      // "3" where 3,600.00 ₸ shows: the account amount is 3 KZT, not 36003.
+      field()!.value = `${field()!.value}3`
+      field()!.dispatchEvent(new Event('input', { bubbles: true }))
+      field()!.dispatchEvent(new Event('blur'))
+      await settle()
+      expect(draft.value!.amount).toEqual({ from: moneyAmount(3, 0, 'KZT'), to: gel(1800) })
+      expect(field()!.value).toBe('3')
+
+      // Erased and left: the derived amount is back, over the empty field.
+      field()!.value = ''
+      field()!.dispatchEvent(new Event('input', { bubbles: true }))
+      field()!.dispatchEvent(new Event('blur'))
+      await settle()
+      expect(draft.value!.amount.from).toBeNull()
+      expect(isDerived()).toBe(true)
+      expect(derivedShown()).toBe('3600.00')
     })
   })
 
@@ -230,7 +262,7 @@ describe('AccountAmount', () => {
       shown.click()
       await settle()
       expect(document.activeElement).toBe(field())
-      expect(field()!.value).toBe('')
+      expect(shownValue()).toBe('')
       // The field the Button turns into shows the faint guide, and is named by its currency.
       expect(guide()).toBe(EMPTY_KZT)
       expect(field()!.getAttribute('aria-label')).toBe('Amount in KZT')
@@ -239,11 +271,11 @@ describe('AccountAmount', () => {
     it('on the PC: an empty field that says there is no rate', async () => {
       await mountLayout(DialogFieldsPc, expense(gel(1800)), noRate)
 
-      expect(field()!.value).toBe('')
+      expect(shownValue()).toBe('')
       expect(guide()).toBe(EMPTY_KZT)
       expect(field()!.getAttribute('aria-label')).toBe('Amount in KZT')
       expect(field()!.closest('[title]')!.getAttribute('title')).toBe('no rate · type it')
-      expect(field()!.className).not.toContain(DERIVED_CLASS)
+      expect(isDerived()).toBe(false)
     })
 
     it('a refusal at the second amount opens the dashed Button first', async () => {
@@ -280,8 +312,8 @@ describe('AccountAmount', () => {
       expect(gap).toBe(1.6)
       await mountLayout(DialogFieldsPc, bothTyped(), atRate)
 
-      expect(field()!.value).toBe('1.89')
-      expect(field()!.className).not.toContain(DERIVED_CLASS)
+      expect(shownValue()).toBe('1.89')
+      expect(isDerived()).toBe(false)
       expect(text()).toContain(`${ownRate} · ${gapLine}`)
       const use = button(useTheRate)
       expect(use.querySelector('.pi-replay')).not.toBeNull()
@@ -298,8 +330,8 @@ describe('AccountAmount', () => {
       await settle()
 
       expect(draft.value!.amount.from).toBeNull()
-      expect(field()!.value).toBe('1.86')
-      expect(field()!.className).toContain(DERIVED_CLASS)
+      expect(shownValue()).toBe('1.86')
+      expect(isDerived()).toBe(true)
       expect(text()).not.toContain(ownRate)
       expect(() => button(useTheRate)).toThrow()
       // The focus stays in the field, not lost with the Button.
@@ -310,14 +342,14 @@ describe('AccountAmount', () => {
       // 0 is a fine amount (§6.1), but there is no rate per 0: no own rate, still a reset.
       await mountLayout(DialogFieldsPc, typeAmount(expense(price), 'from', eur(0)), atRate)
 
-      expect(field()!.value).toBe('0.00')
+      expect(shownValue()).toBe('0.00')
       expect(text()).not.toContain('AMD per')
 
       button(useTheRate).click()
       await settle()
 
       expect(draft.value!.amount.from).toBeNull()
-      expect(field()!.value).toBe('1.86')
+      expect(shownValue()).toBe('1.86')
     })
 
     it('on the phone, Use the rate brings the dashed Button back', async () => {
@@ -325,7 +357,7 @@ describe('AccountAmount', () => {
 
       // Typed: a field, with the rate under it.
       expect(dashed()).toBeNull()
-      expect(field()!.value).toBe('1.89')
+      expect(shownValue()).toBe('1.89')
       expect(text()).toContain(`${ownRate} · ${gapLine}`)
 
       button(useTheRate).click()
@@ -353,7 +385,7 @@ describe('AccountAmount', () => {
 
     await mountLayout(DialogFieldsPc, draftFromTransaction(saved), ctx, saved)
 
-    expect(field()!.value).toBe('104000.00')
+    expect(shownValue()).toBe('104000.00')
     expect(text()).toContain(`${formatRate(520)} KZT per €`)
     expect(text()).not.toMatch(/% (over|under)|at the rate/)
     expect(text()).not.toContain('Use the rate')

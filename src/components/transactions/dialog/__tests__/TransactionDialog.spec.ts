@@ -686,7 +686,12 @@ describe('TransactionDialog on the PC', () => {
       await typeInto('transaction-currency', 'GEL')
       await focus('transaction-note')
       await focus('transaction-second-amount')
-      expect(input('transaction-second-amount').value).toContain('3600')
+      // Derived: the empty field shows it faint, like a placeholder.
+      expect(input('transaction-second-amount').value).toBe('')
+      expect(
+        input('transaction-second-amount').parentElement!.querySelector('[data-guide=derived]')
+          ?.textContent,
+      ).toContain('3600')
       await typeInto('transaction-second-amount', '12a')
       if (committed) await focus('transaction-note')
 
