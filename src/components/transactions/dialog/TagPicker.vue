@@ -25,9 +25,9 @@ import {
  * offered, marked, instead. `pending` are the tags made so far in this
  * dialog. Enter in the open list picks the highlighted option (the first match
  * once something is typed; none while the list only browses, so Tab through an
- * empty picker leaves it empty). An Enter that picks is prevented, so it never
- * also submits the form; one that picks nothing (the list shut, or nothing
- * highlighted) closes the list and is left to the form. A `source` marks the
+ * empty picker leaves it empty). Enter in an open list (picking or only shutting
+ * it) is prevented, so it confirms the field and never also saves the form; with
+ * the list shut it is the form's, which saves. A `source` marks the
  * value as derived: faint, with the source as its title; `resettable` adds a
  * Button that brings the derived value back (`reset`). `describedby`: the id of
  * what describes the input (the reason under it). `openOnFocus` false keeps
@@ -168,12 +168,12 @@ function onUpdate(next: unknown): void {
   else if (pick) emit('update:modelValue', pick.option.id)
 }
 
-// Enter that picks is handled here (prevented): it must not also save the form. Enter that picks
-// nothing (the list shut, or nothing highlighted) closes the list and is the form's.
 function onKeydown(event: KeyboardEvent): void {
-  if (event.key === 'Enter' && !event.isComposing && event.target === textInput() && pickedByKey) {
-    event.preventDefault()
-  }
+  if (event.key !== 'Enter' || event.isComposing || event.target !== textInput()) return
+  // An open list (PrimeVue shuts it after this key): Enter picks the highlighted option or only
+  // shuts it, and stops there; the form saves on the next Enter.
+  const listOpen = textInput()?.getAttribute('aria-expanded') === 'true'
+  if (pickedByKey || listOpen) event.preventDefault()
 }
 
 /** Focuses the input; a `query` replaces its text ('' empties it), caret at the end. */

@@ -233,7 +233,7 @@ describe('TransactionDialog on the PC', () => {
     expect(await rows()).toHaveLength(1)
   })
 
-  it('Enter in a list that only browses picks nothing and saves', async () => {
+  it('Enter in a list that only browses shuts it, picking nothing; the next Enter saves', async () => {
     await openNew()
     await fillExpense()
     // Tabbed into, the empty Merchant lists its options with none highlighted.
@@ -241,9 +241,94 @@ describe('TransactionDialog on the PC', () => {
     expect(input('transaction-merchant').getAttribute('aria-expanded')).toBe('true')
 
     await press('Enter')
+    expect(input('transaction-merchant').getAttribute('aria-expanded')).not.toBe('true')
+    expect(await rows()).toEqual([])
 
+    await press('Enter')
     expect(await rows()).toHaveLength(1)
     expect((await rows())[0]!.merchant_id).toBeNull()
+  })
+
+  describe('Enter confirms a field before it saves (Pavel, 2026-11-02)', () => {
+    it('a typed amount: Enter confirms it, nothing saved; Enter again saves', async () => {
+      await openNew()
+      await pick('transaction-category', 'gro')
+      await focus('transaction-amount')
+      await typeInto('transaction-amount', '12,50')
+
+      await press('Enter')
+      expect(await rows()).toEqual([])
+      expect(activeId()).toBe('transaction-amount')
+      expect(input('transaction-amount').value).toBe('12,50')
+
+      await press('Enter')
+      expect(await rows()).toHaveLength(1)
+      expect((await rows())[0]!.amount__to).toEqual(eur(1250))
+    })
+
+    it('an open category list: Enter picks the highlighted option, no save; Enter again saves', async () => {
+      await openNew()
+      await focus('transaction-amount')
+      await typeInto('transaction-amount', '12,50')
+      await press('Enter')
+      await focus('transaction-category')
+      await typeInto('transaction-category', 'gro')
+      expect(input('transaction-category').getAttribute('aria-expanded')).toBe('true')
+
+      await press('Enter')
+      expect(input('transaction-category').value).toBe('Groceries')
+      expect(await rows()).toEqual([])
+
+      await press('Enter')
+      expect(await rows()).toHaveLength(1)
+    })
+
+    it('a typed date: Enter commits it, no save', async () => {
+      await openNew()
+      await fillExpense()
+      await focus('transaction-date')
+      await typeInto('transaction-date', '2026-10-15')
+
+      await press('Enter')
+      expect(await rows()).toEqual([])
+      expect(input('transaction-date').value).toBe('2026-10-15')
+
+      await press('Enter')
+      expect(wallOf((await rows())[0]!.transaction_at).day).toBe('2026-10-15')
+    })
+
+    it('a typed note: Enter confirms it, no save; Enter again saves', async () => {
+      await openNew()
+      await fillExpense()
+      await focus('transaction-note')
+      await typeInto('transaction-note', 'Lunch')
+
+      await press('Enter')
+      expect(await rows()).toEqual([])
+
+      await press('Enter')
+      expect((await rows())[0]!.description__user).toBe('Lunch')
+    })
+
+    it('a field focused with nothing typed: Enter saves', async () => {
+      await openNew()
+      await fillExpense()
+      await focus('transaction-note')
+
+      await press('Enter')
+      expect(await rows()).toHaveLength(1)
+    })
+
+    it('Ctrl+Enter saves at once, text still being typed included', async () => {
+      await openNew()
+      await fillExpense('12,50')
+      await focus('transaction-amount')
+      await typeInto('transaction-amount', '15')
+
+      await press('Enter', { ctrlKey: true })
+      expect(await rows()).toHaveLength(1)
+      expect((await rows())[0]!.amount__to).toEqual(moneyAmount(15, 0, 'EUR'))
+    })
   })
 
   it('Ctrl+Enter saves from the Note', async () => {
@@ -289,6 +374,9 @@ describe('TransactionDialog on the PC', () => {
     await focus('transaction-amount')
     await typeInto('transaction-amount', '12,50')
 
+    // The first Enter confirms the amount; the second saves, refused.
+    await press('Enter')
+    expect(reasonLine()).toBeNull()
     await press('Enter')
     expect(reasonLine()?.textContent?.trim()).toBe('Pick a category to save')
     expect(activeId()).toBe('transaction-category')
@@ -305,11 +393,16 @@ describe('TransactionDialog on the PC', () => {
     await focus('transaction-amount')
     await typeInto('transaction-amount', '12a')
 
+    // The first Enter confirms: the reason shows under the field, the focus stays.
     await press('Enter')
-
     expect(document.getElementById('transaction-amount-error')?.textContent?.trim()).toBe(
       'Not an amount',
     )
+    expect(reasonLine()).toBeNull()
+    expect(activeId()).toBe('transaction-amount')
+
+    // The second tries to save, and is refused: never the last good value.
+    await press('Enter')
     expect(reasonLine()?.textContent?.trim()).toBe('Not an amount')
     expect(activeId()).toBe('transaction-amount')
     expect(input('transaction-amount').value).toBe('12a')
@@ -782,6 +875,8 @@ describe('TransactionDialog on the PC', () => {
 
     await typeInto('transaction-second-amount', '3650')
     await press('Enter')
+    expect(await rows()).toEqual([])
+    await press('Enter')
     expect(await rows()).toHaveLength(1)
     const [row] = await rows()
     // Kept as typed.
@@ -865,6 +960,10 @@ describe('TransactionDialog on the PC', () => {
     await focus('transaction-date')
     await typeInto('transaction-date', '2026-02-30')
 
+    // Confirmed, it says why; the next Enter is refused like Save.
+    await press('Enter')
+    expect(reasonUnder('transaction-date')).toBe(NOT_A_DATE)
+    expect(reasonLine()).toBeNull()
     await press('Enter')
 
     expect(await rows()).toEqual([])
@@ -874,8 +973,10 @@ describe('TransactionDialog on the PC', () => {
     expect(input('transaction-date').value).toBe('2026-02-30')
     expect(dialog.value!.hasChanges).toBe(true)
 
-    // An ISO date typed by keyboard, and Enter saves on that day.
+    // An ISO date typed by keyboard, confirmed, and Enter saves on that day.
     await typeInto('transaction-date', '2026-10-15')
+    await press('Enter')
+    expect(await rows()).toEqual([])
     await press('Enter')
     expect(await rows()).toHaveLength(1)
     expect(wallOf((await rows())[0]!.transaction_at).day).toBe('2026-10-15')
@@ -894,6 +995,7 @@ describe('TransactionDialog on the PC', () => {
     await settle()
     expect(activeId()).toBe('transaction-override')
     await typeInto('transaction-override', '2026-11-01')
+    await press('Enter')
     await press('Enter')
 
     expect(await rows()).toHaveLength(1)
@@ -996,6 +1098,8 @@ describe('TransactionDialog on the PC', () => {
     await focus('transaction-date')
     await typeInto('transaction-date', '2026-10-29')
     await press('Enter')
+    expect(events.close).toBe(0)
+    await press('Enter')
 
     expect(events.close).toBe(1)
     const row = (await transactionsRepo.findById(saved.id))!
@@ -1051,6 +1155,7 @@ describe('TransactionDialog on the PC', () => {
     await focus('transaction-date')
     await typeInto('transaction-date', '2027-03-15')
 
+    await press('Enter')
     await press('Enter')
 
     expect(await rows()).toHaveLength(1)

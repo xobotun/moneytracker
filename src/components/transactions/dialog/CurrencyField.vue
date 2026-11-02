@@ -93,12 +93,17 @@ function onPick(code: string): void {
   commit(code)
 }
 
-// Enter that picks a code in the list is handled here: it must not also save. Enter that picks
-// none (the list shut, or nothing highlighted) commits the typed text and is left to the form.
 function onKeydown(event: KeyboardEvent): void {
   if (event.key !== 'Enter' || event.isComposing) return
+  // The list was open (PrimeVue shuts it after this key) or a code was typed: Enter confirms it
+  // and stops there; with nothing to confirm it is the form's, which saves.
+  const listOpen =
+    event.target instanceof Element && event.target.getAttribute('aria-expanded') === 'true'
   if (pickedByKey) event.preventDefault()
-  else commit()
+  else if (listOpen || pending.value) {
+    commit()
+    event.preventDefault()
+  }
 }
 
 onBeforeUnmount(() => {

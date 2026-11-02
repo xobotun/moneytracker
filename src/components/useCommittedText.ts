@@ -70,8 +70,14 @@ export function useCommittedText<T>(options: {
     text.value = settled.value = shown()
   }
 
+  /**
+   * Enter confirms text typed since the last commit and stops there (prevented): a form saves on
+   * the next Enter, which finds nothing to confirm.
+   */
   function onEnter(event: KeyboardEvent): void {
-    if (!event.isComposing) commit()
+    if (event.isComposing || !pending.value) return
+    commit()
+    event.preventDefault()
   }
 
   onBeforeUnmount(() => {

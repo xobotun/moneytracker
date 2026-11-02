@@ -343,8 +343,14 @@ function onBeforeInput(event: InputEvent): void {
   }
 }
 
+/**
+ * Enter confirms text typed since the last commit and stops there (prevented): the dialog saves on
+ * the next Enter, which finds nothing to confirm (Pavel, 2026-11-02).
+ */
 function onEnter(event: KeyboardEvent): void {
-  if (!event.isComposing) commit()
+  if (event.isComposing || !pending.value) return
+  commit()
+  event.preventDefault()
 }
 
 function reset(): void {

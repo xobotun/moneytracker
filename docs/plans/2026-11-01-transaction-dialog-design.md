@@ -241,7 +241,7 @@ The three rulings on UX round 1 stand as built:
   - The toast sits bottom left; on the phone it sits above the bottom navigation, clear of the floating button. It counts the seconds down.
   - From `md` up the toast shows the key. Ctrl/⌘ + Z undoes while it shows, except in a text field or with a dialog open.
   - A failed Undo keeps the toast with "Could not undo. <reason>" and Undo to retry.
-- **Keys (UX17).** Enter picks in an open picker and saves otherwise. Ctrl/⌘ + Enter saves from any field. N on the list opens a new expense, and Add shows the key.
+- **Keys (UX17, changed by Pavel on 2026-11-02).** Enter confirms the focused field first and saves only when there is nothing to confirm: text typed since the field's last confirmation (an amount, the currency, a date or time, the note) is committed, and an open list picks its highlighted option or shuts; that Enter saves nothing. The next Enter, or one in a field with nothing typed since it got the focus, saves. A parse error stays in its field with its reason; the next Enter is refused like Save. Ctrl/⌘ + Enter commits everything and saves from any field. The footer reads "Enter confirms, again saves · Esc closes" from `md` up. N on the list opens a new expense, and Add shows the key.
 - **The list after a write.**
   - At today's opening position, a write keeps the list there, so a row added for today shows. That position is the list's top, or Today's header right under the pinned area when Future transactions lie above.
   - Anywhere else, the row in view is held.
@@ -256,7 +256,7 @@ Grouped by topic. Each was decided by the build's controller or a rulings agent 
 - A refusal focuses the field and selects its text, so what is typed next replaces it.
 - Text that does not parse ("12a", "1,234.50", a bad date or time) refuses Save like a missing value. Its reason ("Not a time: type it as 14:32") shows under the field as soon as the text is committed, before any press of Save. Only the reasons for missing fields wait for the first press.
 - Such text outlives its field (final review). The dialog keeps it by input id (`unparsedTexts.ts`), so when a field goes and comes back, it shows the text and its reason again, and Save still refuses it. Two things remount a field: the phone turning across `md` (the layouts swap; the phone opens the chip whose field holds the text, and the account amount comes back as its field, not the dashed Button), and a kind switch that moves the account amount to another account's row. Both commit typed text first. A field gone for good takes its text along: a transfer's currency, a removed split part, Remove on the day it is accounted for.
-- Enter in an open picker with nothing highlighted closes the list and saves (UX17). Save still checks what is missing.
+- Enter in an open picker with nothing highlighted shuts the list and saves nothing; the next Enter saves (Pavel, 2026-11-02, replacing "closes the list and saves"). Save still checks what is missing.
 - A browser navigation to another page while something is typed asks "Discard changes?" first. Discard closes the dialog and stays on Transactions; it does not go on to the refused page. The dialog is modal, so only browser navigation reaches that guard.
 
 **Amounts and currencies**
@@ -361,7 +361,7 @@ Found in the check, left open:
   - an edit with two amounts scrolls 36 px;
   - the open Place field scrolls 59 px;
   - 2a fits with 14 px to spare (4 px with a derived account amount).
-- Enter in the currency field highlights nothing in its list. It commits the typed code and goes on to Save, refusing what is missing. The tag pickers highlight the first match instead.
+- Enter in the currency field highlights nothing in its list. It commits the typed code, and the next Enter saves. The tag pickers highlight the first match instead.
 - The account picker (a PrimeVue Select) picks on Space. Typing "Demo EUR" picks at the space; type the first word or use the arrows.
-- An Enter pressed before a picker's search lands saves the form; only automation is that fast. With a split's "Add a category", that saved its one part as the category.
+- An Enter pressed before a picker's search lands no longer saves: the text typed makes it a confirmation (2026-11-02).
 - In an edit, split part digits typed in this opening show rounded to the currency's decimals after the phone turns across `md` (the split's own note of what was typed here goes with the layout); the draft keeps them as typed.

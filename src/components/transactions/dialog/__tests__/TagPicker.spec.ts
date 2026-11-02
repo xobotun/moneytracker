@@ -149,12 +149,15 @@ describe('TagPicker', () => {
     expect(value.value).toBeNull()
     expect(events.create).toEqual([])
 
-    // Enter picks nothing either, and is left to the form (the dialog saves).
+    // Enter picks nothing either: it only shuts the list, and stops there (the form saves on the
+    // next Enter, with the list shut).
     input().dispatchEvent(new Event('focus'))
     await settle()
     expect(options()).toEqual(['Lolita Bar', 'Rewe'])
-    expect(await press('Enter')).toBe(false)
+    expect(await press('Enter')).toBe(true)
     expect(value.value).toBeNull()
+    expect(input().getAttribute('aria-expanded')).not.toBe('true')
+    expect(await press('Enter')).toBe(false)
 
     // Typed, the first match is highlighted, and Enter picks it.
     await typeText('rew')

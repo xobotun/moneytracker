@@ -379,7 +379,24 @@ function onEscape(event: KeyboardEvent): void {
   else requestClose()
 }
 
-// After the fields saw it: a picker that picked prevented it.
+/**
+ * One-line fields typed into since they got the focus or were last confirmed: a plain one (the
+ * note) has no commit of its own, so the dialog keeps its side of the two-step Enter.
+ */
+const typedSince = new WeakSet<EventTarget>()
+function onInput(event: Event): void {
+  if (event.target && isOneLineField(event.target)) typedSince.add(event.target)
+}
+function onFocusIn(event: FocusEvent): void {
+  if (event.target) typedSince.delete(event.target)
+}
+
+/**
+ * Enter confirms the focused field before it saves (Pavel, 2026-11-02): a field with something to
+ * confirm (typed text, an open list) takes the first Enter and prevents it, after the fields saw
+ * it; a plain field typed into is confirmed here. The next Enter, with nothing to confirm, saves.
+ * Ctrl/⌘ + Enter commits everything and saves from anywhere.
+ */
 function onEnter(event: KeyboardEvent): void {
   if (event.key !== 'Enter' || event.isComposing) return
   if (event.ctrlKey || event.metaKey) {
@@ -387,18 +404,24 @@ function onEnter(event: KeyboardEvent): void {
     void submit()
     return
   }
-  if (event.defaultPrevented || !isOneLineField(event.target)) return
+  if (!event.target || !isOneLineField(event.target)) return
+  const typed = typedSince.delete(event.target)
+  if (event.defaultPrevented) return
   event.preventDefault()
-  void submit()
+  if (!typed) void submit()
 }
 
 function listen(on: boolean): void {
   if (on) {
     document.addEventListener('keydown', onEscape, true)
     document.addEventListener('keydown', onEnter)
+    document.addEventListener('input', onInput, true)
+    document.addEventListener('focusin', onFocusIn, true)
   } else {
     document.removeEventListener('keydown', onEscape, true)
     document.removeEventListener('keydown', onEnter)
+    document.removeEventListener('input', onInput, true)
+    document.removeEventListener('focusin', onFocusIn, true)
   }
 }
 watch(visible, listen, { immediate: true })
@@ -582,7 +605,7 @@ defineExpose({ hasChanges, askDiscard: requestClose })
           />
           <template v-else>
             <span class="hidden text-sm text-gray-500 md:inline dark:text-gray-400"
-              >Enter saves · Esc closes</span
+              >Enter confirms, again saves · Esc closes</span
             >
             <div class="ml-auto flex gap-2">
               <Button
