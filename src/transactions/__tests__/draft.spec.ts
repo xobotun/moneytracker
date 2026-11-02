@@ -202,6 +202,21 @@ function feeRow(): Transaction {
   })
 }
 
+/**
+ * 100.00 € in Groceries, its one part at six decimals: what a Tags-page merge or sync's tag repair
+ * leaves when it joins two parts of one category (`redirectParts` sums at the larger scale).
+ */
+function mergedPartRow(): Transaction {
+  const part = money(100000000, 6, 'EUR')
+  return txn({
+    id: asUuid('merged-part'),
+    account_id__from: id('Revolut'),
+    amount__from: eur(10000),
+    amount__to: eur(10000),
+    categories: [categoryPart(groceries.id, part, part)],
+  })
+}
+
 /** The BTC transfer, saved with a journey (made elsewhere: the dialog saves none on a transfer). */
 function journeyTransferRow(): Transaction {
   return { ...btcTransferRow(), id: asUuid('btc-journey'), journey_id: lisbon.id }
@@ -865,6 +880,7 @@ describe('the transaction draft', () => {
       rentRow(),
       feeRow(),
       journeyTransferRow(),
+      mergedPartRow(),
     ]) {
       const d = draftFromTransaction(stored)
       const r = resolveDraft(d, berlinDevice)

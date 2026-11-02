@@ -18,6 +18,7 @@ import type {
   TransactionCreateInput,
   TransactionUpdateInput,
 } from '@/db/repositories/TransactionsRepository'
+import { sameNumber } from '@/db/repositories/transactionRules'
 import { formatMoney } from '@/format/currency'
 import { formatShortDate } from '@/format/date'
 import { emptySplit, recompute, typeTotal, type Side } from '@/money/split'
@@ -829,6 +830,15 @@ function categoriesOf(r: ResolvedDraft, totals: Record<Side, MoneyAmount>): Cate
   }))
 }
 
+/** The same number in the same currency, whatever the scales (100.00 € and 100.000000 €). */
+const sameInCurrency = (a: MoneyAmount, b: MoneyAmount) =>
+  a.currency === b.currency && sameNumber(a, b)
+
+/**
+ * Whether two lists of parts say the same, part by part: amounts compared as numbers, so a part
+ * stored at another scale than the totals (a Tags-page merge or sync's tag repair sums two parts
+ * at the larger scale: 100.000000 € of 100.00 €) is no change. The totals keep their scale.
+ */
 function sameCategories(a: readonly CategoryPart[], b: readonly CategoryPart[]): boolean {
   return (
     a.length === b.length &&
@@ -836,8 +846,8 @@ function sameCategories(a: readonly CategoryPart[], b: readonly CategoryPart[]):
       const s = b[i]!
       return (
         p.category_id === s.category_id &&
-        sameAmount(p.amount__from, s.amount__from) &&
-        sameAmount(p.amount__to, s.amount__to)
+        sameInCurrency(p.amount__from, s.amount__from) &&
+        sameInCurrency(p.amount__to, s.amount__to)
       )
     })
   )

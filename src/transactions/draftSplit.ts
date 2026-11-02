@@ -5,6 +5,7 @@
 // what is wrong (a gap, a negative part, parts at different rates) and how to close a gap in one
 // tap. Pure and immutable, like draft.ts.
 import { moneyAmount, sumMoney, type MoneyAmount } from '@/db/MoneyAmount'
+import { sameNumber } from '@/db/repositories/transactionRules'
 import type { ShortId } from '@/db/shortId'
 import { finestDecimals, formatMoney } from '@/format/currency'
 import {
@@ -164,14 +165,6 @@ export interface SplitInput {
 }
 
 const RATES_NOTE = 'Parts no longer share one rate'
-
-function sameNumber(a: MoneyAmount, b: MoneyAmount): boolean {
-  const scale = BigInt(Math.max(a.scale, b.scale))
-  return (
-    BigInt(a.value) * 10n ** (scale - BigInt(a.scale)) ===
-    BigInt(b.value) * 10n ** (scale - BigInt(b.scale))
-  )
-}
 
 /** Without trailing zeros past its currency's finest decimals (2.000000 € → 2.00 €). */
 function trimmed(amount: MoneyAmount): MoneyAmount {
