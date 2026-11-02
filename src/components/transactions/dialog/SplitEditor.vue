@@ -3,10 +3,12 @@ import { computed, nextTick, reactive, ref } from 'vue'
 import Button from 'primevue/button'
 import Message from 'primevue/message'
 import MoneyText from '@/components/MoneyText.vue'
+import IconBadge from '@/components/icons/IconBadge.vue'
 import type { MoneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
 import type { Side } from '@/money/split'
 import { useTagsStore } from '@/stores/tags'
+import { heldPickerOption } from '@/transactions/tagPicking'
 import {
   createTag,
   shownTagName,
@@ -19,7 +21,6 @@ import {
   addPart,
   applyGapFix,
   removePart,
-  resetPartAmount,
   typePartAmount,
   undoLastEdit,
   type GapFix,
@@ -32,15 +33,20 @@ import { SPLIT_BUTTON, saveBlockAt, showsSecond } from './useDialogFields'
 
 /**
  * The category split (2c; §6.5, UX13–15) in both layouts, standing where the category was while
- * the draft is split: "Split into 2 categories", a row per part — its category, its amount (both
- * sides when the second amount shows: two currencies, or a fee), faint while derived, and Remove
- * — then "Add a category" (a category picker, Create included, which takes the category's input
+ * the draft is split: "Split into 2 categories", a row per part — its category's icon and name,
+ * its amount (both sides when the second amount shows: two currencies, or a fee), faint while
+ * derived, and Remove — then "Add a category" (a category picker, Create included, which takes the category's input
  * id), the totals row (the transaction's own amounts), and one box with every split note, one
  * line each, in the model's order: a gap with its one-tap fixes under it, a part below zero, the
  * rates with "Undo last edit" (only while there is an edit to undo). The box shows as soon as it
  * has something to say; a refused Save marks the part amount it focuses (`block`), described by
  * the gap's line, and the dialog says the reason above Save. Saved and derived part amounts show
  * at their currency's decimals (display-only); one the user typed in this dialog shows as typed.
+ * A part amount has no reset (Pavel: a stray tap would undo a typed amount): erased, it is
+ * derived again in a new transaction, and 0 in an edit. The amounts are as wide as they show
+ * (`AmountInput`'s compact cell); their columns align the rows and the totals, and the name takes
+ * the rest. The phone's icons stand in the form's icon column, under the category's; the PC's
+ * just left of the fields, in the label column's end.
  *
  * `variant`: the phone's line puts a part's two amounts on a line of their own, under its name.
  * Edits go up as draft changes (`change`); each amount reports text not committed with its input
@@ -65,8 +71,13 @@ const { marked, reasonAt, reasonId } = saveBlockAt(() => props.block)
 
 const split = computed(() => props.resolved.split)
 const nameOf = (id: ShortId) => shownTagName(props.draft, id, tags.byId) ?? id
+/** The parts as rows: each with its category's name and look (its icon, a new one's too). */
 const rows = computed(() =>
-  (split.value?.parts ?? []).map((part) => ({ ...part, name: nameOf(part.categoryId) })),
+  (split.value?.parts ?? []).map((part) => ({
+    ...part,
+    name: nameOf(part.categoryId),
+    look: heldPickerOption(part.categoryId, tags.tags, props.draft.newTags),
+  })),
 )
 type Row = (typeof rows.value)[number]
 
@@ -87,9 +98,6 @@ const stacked = computed(() => props.variant === 'line' && sides.value.length > 
 
 /** A part amount's accessible name, which names its currency: "Office amount in EUR". */
 const fieldName = (row: Row, side: Side) => `${row.name} amount in ${props.resolved.currency[side]}`
-/** What a part's amount is, for its reset: "Office amount", "… in GEL" beside a second one. */
-const amountName = (row: Row, side: Side) =>
-  sides.value.length > 1 ? fieldName(row, side) : `${row.name} amount`
 /** The part amounts (input ids) the user typed in this dialog. */
 const typedHere = reactive(new Set<string>())
 /**
@@ -119,10 +127,6 @@ function gapLineOn(side: Side): string | undefined {
 function type(key: string, side: Side, inputId: string, amount: MoneyAmount | null): void {
   typedHere.add(inputId)
   emit('change', (d) => typePartAmount(d, key, side, amount))
-}
-
-function reset(key: string, side: Side): void {
-  emit('change', (d) => resetPartAmount(d, key, side))
 }
 
 /**
@@ -226,8 +230,28 @@ defineExpose({ commit })
 
 const FAINT = 'text-sm text-gray-500 dark:text-gray-400'
 const REASON = 'text-sm text-red-600 dark:text-red-400'
-/** A part's amounts: one cell each, as wide as the amount and its reset. */
-const CELL = 'w-[9.25rem]'
+/**
+ * The parts' grid: the icon, the name, one column per amount, Remove. On the phone it reaches into
+ * the form's icon column (1.25rem and its 0.75rem gap), so the icons stand under the category's;
+ * on the PC into the end of the label column, so the names start where the fields do.
+ */
+const gridClass = computed(() => {
+  const two = sides.value.length > 1
+  if (props.variant === 'line') {
+    return two
+      ? '-ml-8 grid-cols-[1.5rem_minmax(0,1fr)_auto_auto_auto]'
+      : '-ml-8 grid-cols-[1.5rem_minmax(0,1fr)_auto_auto]'
+  }
+  return two
+    ? '-ml-7 grid-cols-[1.25rem_minmax(0,1fr)_auto_auto_auto]'
+    : '-ml-7 grid-cols-[1.25rem_minmax(0,1fr)_auto_auto]'
+})
+/** On the phone's stacked rows the name spans the amounts' columns, Remove after it. */
+const NAME_SPAN = 'col-span-3'
+/** Add a category spans the name and the amounts. */
+const ADD_SPAN = computed(() => (sides.value.length > 1 ? 'col-span-3' : 'col-span-2'))
+/** A total ends where a part's digits and symbol do: the cell's padding and border. */
+const TOTAL_PAD = 'pr-[calc(0.5rem+1px)]'
 /**
  * The box: a status, not an alert (it follows each edit, so it must not interrupt), its icon by
  * the first line.
@@ -245,42 +269,49 @@ const MESSAGE_PT = {
       <span class="pi pi-sitemap" aria-hidden="true" />{{ heading }}
     </p>
 
-    <div
-      :class="[
-        'grid items-start gap-x-2 gap-y-1.5',
-        stacked ? 'grid-cols-[minmax(0,1fr)_auto]' : 'grid-cols-[minmax(0,1fr)_auto_auto]',
-      ]"
-    >
+    <!-- One column per amount, so the rows and the totals line up; the name takes the rest. -->
+    <div :class="['grid items-start gap-x-2 gap-y-1.5', gridClass]">
       <template v-for="row in rows" :key="row.key">
-        <span class="truncate pt-2" :title="row.name">{{ row.name }}</span>
-        <Button v-if="stacked" v-bind="removeButton(row)" @click="remove(row.key)" />
-        <div :class="['flex gap-2', stacked && 'col-span-2 justify-end']">
-          <AmountInput
-            v-for="at in sides"
-            :key="at.second ? 'second' : 'main'"
-            ref="amountFields"
-            compact
-            :class="CELL"
-            :input-id="partInputId(row.key, at.second)"
-            :aria-label="fieldName(row, at.side)"
-            :target-name="amountName(row, at.side)"
-            :model-value="row.amount[at.side].value"
-            :round="!keepsDigits(partInputId(row.key, at.second), row.amount[at.side])"
-            :currency="resolved.currency[at.side]"
-            sign=""
-            :source="row.amount[at.side].source"
-            :resettable="row.amount[at.side].resettable"
-            :invalid="marked(partInputId(row.key, at.second))"
-            :describedby="marked(partInputId(row.key, at.second)) ? gapLineOn(at.side) : undefined"
-            @update:model-value="type(row.key, at.side, partInputId(row.key, at.second), $event)"
-            @reset="reset(row.key, at.side)"
-            @pending="emit('pending', partInputId(row.key, at.second), $event)"
+        <span
+          :data-part-icon="row.key"
+          aria-hidden="true"
+          class="mt-2 flex h-6 w-5 items-center justify-center"
+        >
+          <IconBadge
+            v-if="row.look"
+            inline
+            :icon="row.look.icon"
+            :colour="row.look.colour"
+            :fallback="row.look.fallback"
           />
-        </div>
+        </span>
+        <span :class="['truncate pt-2', stacked && NAME_SPAN]" :title="row.name">{{
+          row.name
+        }}</span>
+        <Button v-if="stacked" v-bind="removeButton(row)" @click="remove(row.key)" />
+        <AmountInput
+          v-for="(at, i) in sides"
+          :key="at.second ? 'second' : 'main'"
+          ref="amountFields"
+          compact
+          :class="['justify-self-end', stacked && i === 0 && 'col-start-3']"
+          :input-id="partInputId(row.key, at.second)"
+          :aria-label="fieldName(row, at.side)"
+          :model-value="row.amount[at.side].value"
+          :round="!keepsDigits(partInputId(row.key, at.second), row.amount[at.side])"
+          :currency="resolved.currency[at.side]"
+          sign=""
+          :source="row.amount[at.side].source"
+          :invalid="marked(partInputId(row.key, at.second))"
+          :describedby="marked(partInputId(row.key, at.second)) ? gapLineOn(at.side) : undefined"
+          @update:model-value="type(row.key, at.side, partInputId(row.key, at.second), $event)"
+          @pending="emit('pending', partInputId(row.key, at.second), $event)"
+        />
         <Button v-if="!stacked" v-bind="removeButton(row)" @click="remove(row.key)" />
+        <span v-else aria-hidden="true" />
       </template>
 
-      <div class="col-span-2 flex min-w-0 flex-col gap-1">
+      <div :class="['col-start-2 flex min-w-0 flex-col gap-1', ADD_SPAN]">
         <TagPicker
           ref="addPicker"
           kind="category"
@@ -304,17 +335,14 @@ const MESSAGE_PT = {
 
       <!-- The totals row: the transaction's own amounts, under the parts' amounts. -->
       <div v-if="rows.length > 0" class="contents" data-split-total>
-        <span :class="['col-start-1', FAINT]">Total</span>
-        <span v-if="stacked" />
-        <div :class="['flex gap-2', stacked && 'col-span-2 justify-end']">
-          <span v-for="at in sides" :key="at.second ? 'second' : 'main'" :class="CELL">
-            <MoneyText
-              class="block w-28 pr-3 text-right text-sm tabular-nums"
-              :amount="split.total[at.side]"
-              :revealed="true"
-            />
-          </span>
-        </div>
+        <span :class="['col-start-2', FAINT]">Total</span>
+        <MoneyText
+          v-for="at in sides"
+          :key="at.second ? 'second' : 'main'"
+          :class="['justify-self-end text-right text-sm tabular-nums', TOTAL_PAD]"
+          :amount="split.total[at.side]"
+          :revealed="true"
+        />
       </div>
     </div>
 

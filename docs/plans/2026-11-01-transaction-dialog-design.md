@@ -267,6 +267,7 @@ Grouped by topic. Each was decided by the build's controller or a rulings agent 
 - The dashed Button turns red while a refusal points at it.
 - Every money field shows a faint format guide from its currency's row (`000.00€`, `$000.00`, `¥000`), completed as digits are typed (`50` → `.00€`), at 40% over the input and `aria-hidden`, and each amount's name says its currency ("Amount in EUR") (Pavel, 2026-11-02).
 - A derived amount reads like a placeholder in every amount field (split parts, the PC's second amount, the phone's once opened): the input is empty and the value shows faint in the guide's layer (`1.86€`); the first keystroke replaces it, and text erased to nothing commits as "back to derived" (in an edit nothing derives, so an empty part is 0) (Pavel, 2026-11-02).
+- The split's parts (Pavel, 2026-11-02): each shows its category's icon, in the phone's icon column under the category's and at the end of the PC's label column; a part amount is as wide as it shows (7 to 11 `ch`, the guide included, scrolling past that), so the name gets the rest; a part amount has no reset, as a stray tap would undo a typed amount: erased, it is derived again (an edit's is 0).
 - Hide amounts does not blur the amount in the phone's dashed Button.
 
 **Split**

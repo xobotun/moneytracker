@@ -27,7 +27,7 @@ import { amountInputText, parseAmountInput } from '@/transactions/entryInput'
  * Button that brings the derived value back (`reset`). `reason`: why Save is refused here (the amount is
  * missing), said under the field like a parse error, which comes first. `hint` is the title
  * while nothing is derived. `compact`: a cell of the split's table (body-sized digits,
- * right-aligned, a fixed width, an icon-only reset).
+ * right-aligned, a tighter padding, as wide as what it shows between `COMPACT_CH`'s bounds).
  *
  * A faint format guide from the currency's row (`formatGuide`) stands in for a placeholder:
  * `000.00€` while empty, then what the typed digits lack (`50` → `.00€`). It is drawn over the
@@ -122,56 +122,103 @@ const guide = computed(() =>
   formatGuide(currencyFormatOf(props.currency), derivedText.value || text.value),
 )
 
+/** A split cell's own padding: tighter, so its digits get the room. */
+const PAD_COMPACT = '0.5rem'
+/** The padding after the digits, and before them without a sign. */
+const padEnd = computed(() => (props.compact ? PAD_COMPACT : PAD_X))
 /** Where the typed text starts without the guide: after the sign, if any. */
 const padStart = computed(() => {
-  if (!props.sign) return PAD_X
+  if (!props.sign) return padEnd.value
   return props.big ? '2.5rem' : '2rem'
 })
+/**
+ * A split cell's width in its digits' `ch`, the guide included: at least `123.00€`, at most
+ * `1234567.89€`. In between it follows what it shows; past it the input scrolls.
+ */
+const COMPACT_CH = { min: 7, max: 11 } as const
 
 const box = ref<HTMLElement | null>(null)
+const guideEl = ref<HTMLElement | null>(null)
 const beforeEl = ref<HTMLElement | null>(null)
+const typedEl = ref<HTMLElement | null>(null)
+const derivedEl = ref<HTMLElement | null>(null)
 const afterEl = ref<HTMLElement | null>(null)
-/** The widths of the guide's pieces (px), which the input's padding makes room for. */
-const room = reactive({ before: 0, after: 0 })
-/** The typed text is wider than the input, which scrolls it: the guide would not line up. */
+/** A split cell's widest content (`COMPACT_CH.max`), in px: a ruler in the cell's font. */
+const rulerEl = ref<HTMLElement | null>(null)
+/**
+ * The widths (px) of the guide's pieces, which the input's padding makes room for, and of what
+ * the overlay shows between them (the typed text or the derived value).
+ */
+const room = reactive({ before: 0, shown: 0, after: 0 })
+/**
+ * The typed text is wider than the input, which scrolls it: the guide would not line up, so it
+ * hides. Weighed from the overlay's own measures, never from the input's scrolling, which the
+ * padding set from it would change. A split cell grows with what it shows, so it overflows only
+ * past its widest (the ruler), never while its box is still catching up.
+ */
 const overflowing = ref(false)
-
-const inputEl = () => box.value?.querySelector('input') ?? null
 
 /** A piece's laid-out width: its used width, which the dialog's opening scale leaves alone. */
 const widthOf = (el: HTMLElement | null) => (el && parseFloat(getComputedStyle(el).width)) || 0
 
 function measure(): void {
   room.before = widthOf(beforeEl.value)
+  room.shown = widthOf(typedEl.value) + widthOf(derivedEl.value)
   room.after = widthOf(afterEl.value)
-  const input = inputEl()
-  overflowing.value = input !== null && input.scrollWidth > input.clientWidth
+  if (props.compact) {
+    // Right-aligned, the suffix has its room inside the input.
+    const widest = widthOf(rulerEl.value)
+    overflowing.value = widest > 0 && room.before + room.shown + room.after > widest + 0.5
+    return
+  }
+  const overlay = guideEl.value
+  if (!overlay || overlay.clientWidth === 0) {
+    overflowing.value = false
+    return
+  }
+  const style = getComputedStyle(overlay)
+  const available =
+    overlay.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+  // Left-aligned, only the typed text must fit: the suffix after it may be cut.
+  overflowing.value = room.before + room.shown > available + 0.5
 }
 
 /**
  * The typed text starts after the symbol that comes first; right-aligned, it ends before the
- * suffix. The input's width never changes, only where its text sits.
+ * suffix (while it all fits). The input's width never follows, only where its text sits; a split
+ * cell's box follows what it shows, between its bounds.
  */
 const inputStyle = computed(() => ({
   paddingLeft: `calc(${padStart.value} + ${room.before}px)`,
-  paddingRight: props.compact ? `calc(${PAD_X} + ${room.after}px)` : undefined,
+  paddingRight:
+    props.compact && !overflowing.value ? `calc(${padEnd.value} + ${room.after}px)` : padEnd.value,
 }))
 const guideStyle = computed(() => ({
   paddingLeft: padStart.value,
-  paddingRight: PAD_X,
+  paddingRight: padEnd.value,
   color: 'var(--p-inputtext-color)',
 }))
+const boxStyle = computed(() => {
+  if (!props.compact) return undefined
+  const pads = `${padStart.value} + ${padEnd.value} + 2px`
+  const content = room.before + room.shown + room.after
+  const [min, max] = [COMPACT_CH.min, COMPACT_CH.max]
+  return {
+    width: `clamp(calc(${min}ch + ${pads}), calc(${content}px + ${pads}), calc(${max}ch + ${pads}))`,
+  }
+})
 
-// The pieces resize as the text changes and as fonts load; the input as the layout changes.
+// The pieces resize as the text changes and as fonts load; the overlay as the layout changes.
 let observer: ResizeObserver | null = null
 onMounted(() => {
   measure()
   if (typeof ResizeObserver === 'undefined') return
   observer = new ResizeObserver(measure)
-  for (const el of [beforeEl.value, afterEl.value, inputEl()]) if (el) observer.observe(el)
+  const observed = [guideEl, beforeEl, typedEl, derivedEl, afterEl]
+  for (const el of observed) if (el.value) observer.observe(el.value)
 })
 onBeforeUnmount(() => observer?.disconnect())
-watch(text, measure, { flush: 'post' })
+watch([text, derivedText, guide], measure, { flush: 'post' })
 
 function setError(next: string | null): void {
   if (next === null) unparsed.release()
@@ -232,7 +279,11 @@ defineExpose({ commit })
 <template>
   <div class="flex min-w-0 flex-col gap-1">
     <div class="flex items-center gap-1" :title="source ?? hint ?? undefined">
-      <div ref="box" :class="['relative min-w-0', compact ? 'w-28 flex-none' : 'flex-1']">
+      <div
+        ref="box"
+        :class="['relative min-w-0', compact ? 'flex-none text-base tabular-nums' : 'flex-1']"
+        :style="boxStyle"
+      >
         <span
           v-if="sign"
           data-amount-sign
@@ -243,6 +294,13 @@ defineExpose({ commit })
           ]"
           >{{ sign }}</span
         >
+        <span
+          v-if="compact"
+          ref="rulerEl"
+          aria-hidden="true"
+          class="pointer-events-none invisible absolute h-0"
+          :style="{ width: `${COMPACT_CH.max}ch` }"
+        />
         <InputText
           :id="inputId"
           v-model="text"
@@ -260,6 +318,7 @@ defineExpose({ commit })
         <!-- The format guide, over the input: its pieces faint, the typed text laid out unseen, or
              a derived value in its place. -->
         <div
+          ref="guideEl"
           data-amount-guide
           aria-hidden="true"
           :class="[
@@ -273,10 +332,13 @@ defineExpose({ commit })
           <span ref="beforeEl" data-guide="before" :class="['shrink-0', GUIDE_CLASS]">{{
             guide.before
           }}</span>
-          <span data-guide="typed" class="invisible shrink-0">{{ text }}</span>
-          <span v-if="derivedText" data-guide="derived" :class="['shrink-0', DERIVED_CLASS]">{{
-            derivedText
-          }}</span>
+          <span ref="typedEl" data-guide="typed" class="invisible shrink-0">{{ text }}</span>
+          <span
+            ref="derivedEl"
+            data-guide="derived"
+            :class="['shrink-0', derivedText && DERIVED_CLASS]"
+            >{{ derivedText }}</span
+          >
           <span ref="afterEl" data-guide="after" :class="['shrink-0', GUIDE_CLASS]">{{
             guide.after
           }}</span>

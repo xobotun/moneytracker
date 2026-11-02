@@ -114,6 +114,9 @@ const isDerivedPart = (key: string, second = false) =>
   partField(key, second).value === '' &&
   (derivedOf(key, second).textContent ?? '') !== '' &&
   derivedOf(key, second).className.includes(DERIVED_CLASS)
+/** The icon before a part's name: its category's badge. */
+const partIcon = (key: string) =>
+  document.querySelector(`[data-part-icon="${key}"] .p-badge, [data-part-icon="${key}"] > *`)
 /** The faint suffix the format guide adds to a part's amount. */
 const guideAfter = (key: string, second = false) =>
   partField(key, second).parentElement!.querySelector('[data-guide=after]')!.textContent
@@ -210,6 +213,8 @@ describe('SplitEditor', () => {
     expect(guideAfter(office.id)).toBe('€')
     expect(button('Remove Office')).toBeTruthy()
     expect(() => button('Split')).toThrow()
+    // Each part shows its category's icon, in the column before its name.
+    expect(partIcon(office.id)).not.toBeNull()
     // Add a category stands where the category was, focused, listing what the split lacks.
     expect(document.activeElement).toBe(input('transaction-category'))
     expect(input('transaction-category').placeholder).toBe('Add a category')
@@ -463,8 +468,12 @@ describe('SplitEditor', () => {
     expect(shownPart(gifts.id, true)).toBe('2400.00')
     expect(shownPart(groceries.id)).toBe('6.00')
     expect(shownPart(groceries.id, true)).toBe('1200.00')
-    // Typed over a derived value: a way back.
-    expect(button('Reset the Gifts amount in GEL')).toBeTruthy()
+    // Typed over a derived value, no reset: erasing it is the way back (a stray tap must not
+    // undo a typed amount).
+    expect(() => button('Reset the Gifts amount in GEL')).toThrow()
+    expect(
+      document.querySelector('button[aria-label^="Reset the"][aria-label*=" amount"]'),
+    ).toBeNull()
     // Beside two amounts Remove is an icon only, on the PC too: there is no room for its label.
     expect(removeLabel('Groceries')).toEqual(['hidden'])
   })
