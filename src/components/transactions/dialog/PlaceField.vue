@@ -13,7 +13,8 @@ import { createdIn, type FieldsPosition } from './useDialogFields'
  * The Place field (2b; UX9–10, §6.7) in both layouts: the place picker, a line under it, and the
  * places near the position as one-tap chips ("Stamba Café 40 m"; "Fabrika here" when the position
  * is inside its circle, a place whose automatic matching is off or an income's), with
- * "New place here" after them.
+ * "New place here" after them. While nearby chips show, the focus leaves the picker's list shut,
+ * so it does not cover them; typing or the dropdown Button opens it.
  *
  * The line explains an empty field in a new transaction: "Locating…", then "No saved place here
  * · position ±12 m" when no saved place holds the position; "Position not available" on the
@@ -106,6 +107,7 @@ const FAINT = 'text-gray-500 dark:text-gray-400'
       :resettable="place.resettable"
       :input-id="INPUT_IDS.place"
       :describedby="line ? LINE_ID : undefined"
+      :open-on-focus="position.nearby.length === 0"
       placeholder="Place"
       @update:model-value="pick($event as ShortId | null)"
       @create="emit('change', createdIn('place', $event))"

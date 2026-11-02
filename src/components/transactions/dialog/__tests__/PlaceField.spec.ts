@@ -170,7 +170,19 @@ describe('PlaceField', () => {
       o.textContent?.replace(/\s+/g, ' ').trim(),
     )
   /** How often `text` shows on the page (whose runs of white space, no-break ones too, are one space). */
-  const count = (text: string) => pageText().split(text.replace(/\s+/g, ' ')).length - 1
+  /** Focuses the Place picker, as a tap or Tab does. */
+  async function focusPlace() {
+    place()!.focus()
+    place()!.dispatchEvent(new Event('focus'))
+    await settle()
+  }
+  /** Types into the Place picker, as keystrokes do. */
+  async function typeIn(text: string) {
+    place()!.value = text
+    place()!.dispatchEvent(new Event('input', { bubbles: true }))
+    await settle()
+  }
+  const count = (text: string) =>pageText().split(text.replace(/\s+/g, ' ')).length - 1
   /** The line under the Place picker. */
   const placeLine = () => document.getElementById('transaction-place-line')?.textContent ?? null
   const expense = () => newDraft('expense', OPENED)
@@ -299,9 +311,41 @@ describe('PlaceField', () => {
 
     expect(document.activeElement).toBe(place())
     expect(place()!.value).toBe('')
-    // Open for a name, listing the places there are.
-    expect(options()).toContain('Stamba Café')
+    // Empty, for a name: no list over the nearby chips.
+    expect(options()).toEqual([])
+    expect(button(nearbyChip('Stamba Café', 40))).toBeTruthy()
     expect(draft.value!.place).toBeNull()
+
+    await typeIn('Lolita')
+    expect(options()).toEqual(['Create “Lolita” New place, saved with this transaction'])
+  })
+
+  it('the Place list stays shut on focus while nearby chips show', async () => {
+    // The phone's field opened by itself: tapping into it keeps the chips in sight.
+    await mountLayout(DialogFieldsPhone, expense(), context(), ABROAD)
+    await focusPlace()
+    expect(options()).toEqual([])
+    expect(button(nearbyChip('Stamba Café', 40))).toBeTruthy()
+    // Typing opens it.
+    await typeIn('fab')
+    expect(options()).toContain('Fabrika')
+    wrapper!.unmount()
+    document.body.innerHTML = ''
+
+    // The PC, tabbed into: shut too; its dropdown Button lists every place.
+    await mountLayout(DialogFieldsPc, expense(), context(), ABROAD)
+    await focusPlace()
+    expect(options()).toEqual([])
+    button('Show places').click()
+    await settle()
+    expect(options()).toEqual(['Dezerter Bazaar', 'Fabrika', 'Rewe Alexanderplatz', 'Stamba Café'])
+    wrapper!.unmount()
+    document.body.innerHTML = ''
+
+    // No chips to keep in sight: the focus lists the places, as every picker does.
+    await mountLayout(DialogFieldsPc, expense(), context(), UNAVAILABLE)
+    await focusPlace()
+    expect(options()).toEqual(['Dezerter Bazaar', 'Fabrika', 'Rewe Alexanderplatz', 'Stamba Café'])
   })
 
   it('says Position not available once on the phone, nothing on the PC', async () => {

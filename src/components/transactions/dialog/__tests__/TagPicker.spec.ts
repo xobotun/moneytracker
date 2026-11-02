@@ -162,6 +162,26 @@ describe('TagPicker', () => {
     expect(value.value).toBe('rewe')
   })
 
+  it('with open-on-focus off, the focus leaves the list shut; typing or the Button opens it', async () => {
+    await mountPicker(null, { openOnFocus: false })
+    input().focus()
+    input().dispatchEvent(new Event('focus'))
+    await settle()
+    expect(options()).toEqual([])
+    expect(input().getAttribute('aria-expanded')).toBe('false')
+
+    await typeText('rew')
+    expect(options()).toContain('Rewe')
+
+    // Cleared and shut again, the dropdown Button still lists every option.
+    await typeText('')
+    await press('Escape')
+    expect(options()).toEqual([])
+    document.querySelector<HTMLButtonElement>('button[aria-label="Show merchants"]')!.click()
+    await settle()
+    expect(options()).toEqual(['Lolita Bar', 'Rewe'])
+  })
+
   it('Tab through the plain tags adds none', async () => {
     await mountPicker([], { kind: 'tag', multiple: true })
     input().focus()

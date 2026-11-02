@@ -30,22 +30,29 @@ import {
  * highlighted) closes the list and is left to the form. A `source` marks the
  * value as derived: faint, with the source as its title; `resettable` adds a
  * Button that brings the derived value back (`reset`). `describedby`: the id of
- * what describes the input (the reason under it). Other attributes go to the
- * wrapper.
+ * what describes the input (the reason under it). `openOnFocus` false keeps
+ * the list shut on focus, for what shows under the field (the Place field's
+ * nearby chips); typing or the dropdown Button still opens it. Other
+ * attributes go to the wrapper.
  */
-const props = defineProps<{
-  kind: TagKind
-  modelValue: ShortId | null | ShortId[]
-  multiple?: boolean
-  pending: readonly NewTag[]
-  /** What the value is derived from; set while it is derived. */
-  source?: string | null
-  resettable?: boolean
-  placeholder?: string
-  inputId?: string
-  invalid?: boolean
-  describedby?: string
-}>()
+const props = withDefaults(
+  defineProps<{
+    kind: TagKind
+    modelValue: ShortId | null | ShortId[]
+    multiple?: boolean
+    pending: readonly NewTag[]
+    /** What the value is derived from; set while it is derived. */
+    source?: string | null
+    resettable?: boolean
+    placeholder?: string
+    inputId?: string
+    invalid?: boolean
+    describedby?: string
+    /** Whether the focus lists every option while nothing is typed. */
+    openOnFocus?: boolean
+  }>(),
+  { openOnFocus: true },
+)
 const emit = defineEmits<{
   'update:modelValue': [value: ShortId | null | ShortId[]]
   create: [name: string]
@@ -100,7 +107,7 @@ const optionText = (option: string | PickerOption): string => {
  * watcher then opens the list. The cast is because PrimeVue types it loosely.
  */
 function browse(event: Event): void {
-  if ((textInput()?.value ?? '') !== '') return
+  if (!props.openOnFocus || (textInput()?.value ?? '') !== '') return
   ;(field.value as unknown as { search(e: Event, q: string, s: string): void }).search(
     event,
     '',
