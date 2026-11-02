@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import Button from 'primevue/button'
 import InputText from 'primevue/inputtext'
 import { DERIVED_CLASS } from '@/components/derived'
@@ -304,6 +304,45 @@ function commit(): void {
   if (props.source || !sameAmount(next, model.value)) model.value = next
 }
 
+// --- nudging a derived value ------------------------------------------------------------------
+
+/**
+ * Backspace over a derived value (Pavel): its digits become the text, as the field shows them (no
+ * symbol, no grouping, a split part's at its currency's decimals), less the last, the caret at the
+ * end. The user then moves with the arrows and corrects any digit; the text commits on blur or
+ * Enter, typed. Any other key still replaces the derived value. One below zero is left alone: its
+ * text could not be committed (a typed amount has no sign). Returns whether it took the value.
+ */
+function takeDerived(target: EventTarget | null): boolean {
+  const amount = derived.value
+  if (amount === null || amount.value < 0) return false
+  text.value = valueText(amount).slice(0, -1)
+  const input = target instanceof HTMLInputElement ? target : null
+  void nextTick(() => input?.setSelectionRange(text.value.length, text.value.length))
+  return true
+}
+
+/** Text made of (or typed over) a derived value and not committed yet: Escape takes it back. */
+const revertible = computed(() => Boolean(props.source) && pending.value)
+
+function onKeydown(event: KeyboardEvent): void {
+  if (event.isComposing) return
+  if (event.key === 'Backspace' && takeDerived(event.target)) {
+    event.preventDefault()
+  } else if (event.key === 'Escape' && revertible.value) {
+    // The dialog's Escape waits for this one (`data-escape-reverts`).
+    event.preventDefault()
+    text.value = settled.value
+  }
+}
+
+/** A phone keyboard's Backspace, which comes without a key name. */
+function onBeforeInput(event: InputEvent): void {
+  if (event.inputType === 'deleteContentBackward' && takeDerived(event.target)) {
+    event.preventDefault()
+  }
+}
+
 function onEnter(event: KeyboardEvent): void {
   if (!event.isComposing) commit()
 }
@@ -349,7 +388,10 @@ defineExpose({ commit })
           :class="['tabular-nums', fontClass, compact && 'text-right']"
           :style="inputStyle"
           @blur="commit"
+          :data-escape-reverts="revertible || undefined"
+          @keydown="onKeydown"
           @keydown.enter="onEnter"
+          @beforeinput="onBeforeInput"
         />
         <!-- The format guide, over the input: its pieces faint, the typed text laid out unseen, or
              a derived value in its place. Right-aligned it ends safe: a derived value too wide shows

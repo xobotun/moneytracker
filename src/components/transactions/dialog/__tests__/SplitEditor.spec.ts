@@ -403,6 +403,32 @@ describe('SplitEditor', () => {
     expect(shownPart(office.id)).toBe('137.00')
   })
 
+  it('Backspace over a derived part makes its shown digits the text, less the last', async () => {
+    const ctx = context()
+    await mountLayout(
+      DialogFieldsPc,
+      splitOver(expense(eur(10000)), ctx, clothing.id, office.id, gifts.id),
+      ctx,
+    )
+    // A third of 100.00 €, shown at the currency's decimals.
+    expect(shownPart(clothing.id)).toBe('33.33')
+
+    const backspace = new KeyboardEvent('keydown', {
+      key: 'Backspace',
+      bubbles: true,
+      cancelable: true,
+    })
+    partField(clothing.id).dispatchEvent(backspace)
+    await settle()
+    expect(partField(clothing.id).value).toBe('33.3')
+    expect(guideAfter(clothing.id)).toBe('0€')
+
+    partField(clothing.id).dispatchEvent(new Event('blur'))
+    await settle()
+    expect(draft.value!.parts[0]!.amount.to).toEqual(moneyAmount(333, 1, 'EUR'))
+    expect(isDerivedPart(clothing.id)).toBe(false)
+  })
+
   it('clearing a typed part in a new draft brings its derived share back', async () => {
     const ctx = context()
     await mountLayout(

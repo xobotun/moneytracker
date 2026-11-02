@@ -173,6 +173,97 @@ describe('AmountInput', () => {
     expect(field().getAttribute('aria-describedby') ?? '').not.toContain('a-derived')
   })
 
+  /** Presses `key` in the field: a keydown, as a keyboard sends it, cancelable. */
+  function press(key: string): KeyboardEvent {
+    const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
+    field().dispatchEvent(event)
+    return event
+  }
+
+  it('Backspace over a derived value makes its digits the text, less the last', async () => {
+    source.value = 'rate of 1 Nov'
+    await mountInput(eur(12345))
+    expect(field().value).toBe('')
+
+    const event = press('Backspace')
+    await settle()
+
+    // 123.45 as the field writes it, less its last digit, the caret at the end: not committed yet.
+    expect(event.defaultPrevented).toBe(true)
+    expect(field().value).toBe('123.4')
+    expect(field().selectionStart).toBe(5)
+    expect(derivedShown()).toBe('')
+    expect(events.updates).toEqual([])
+
+    // Enter commits it, typed.
+    press('Enter')
+    await settle()
+    expect(events.updates).toEqual([moneyAmount(1234, 1, 'EUR')])
+  })
+
+  it('after a Backspace the digits are edited in place, then committed as typed', async () => {
+    source.value = 'rate of 1 Nov'
+    await mountInput(eur(12345))
+    press('Backspace')
+    await settle()
+    expect(field().value).toBe('123.4')
+
+    // Arrow left twice, then a digit: no longer derived, so it is typed in place.
+    field().setSelectionRange(3, 3)
+    expect(press('9').defaultPrevented).toBe(false)
+    await typeText('1239.4')
+    field().dispatchEvent(new Event('blur'))
+    await settle()
+    expect(events.updates).toEqual([moneyAmount(12394, 1, 'EUR')])
+  })
+
+  it('a phone keyboard deleting backwards does the same', async () => {
+    source.value = 'rate of 1 Nov'
+    await mountInput(eur(12345))
+    const event = new InputEvent('beforeinput', {
+      inputType: 'deleteContentBackward',
+      bubbles: true,
+      cancelable: true,
+    })
+    field().dispatchEvent(event)
+    await settle()
+    expect(event.defaultPrevented).toBe(true)
+    expect(field().value).toBe('123.4')
+  })
+
+  it('other keys keep the rule: the first keystroke replaces the derived value', async () => {
+    source.value = 'rate of 1 Nov'
+    await mountInput(eur(12345))
+    expect(press('Delete').defaultPrevented).toBe(false)
+    expect(press('5').defaultPrevented).toBe(false)
+    await settle()
+    expect(field().value).toBe('')
+    await typeText('5')
+    expect(field().value).toBe('5')
+  })
+
+  it('Escape takes back what was made of a derived value; erased, it shows again too', async () => {
+    source.value = 'rate of 1 Nov'
+    await mountInput(eur(12345))
+    press('Backspace')
+    await settle()
+    expect(field().getAttribute('data-escape-reverts')).not.toBeNull()
+
+    expect(press('Escape').defaultPrevented).toBe(true)
+    await settle()
+    expect(field().value).toBe('')
+    expect(derivedShown()).toBe('123.45')
+    expect(field().getAttribute('data-escape-reverts')).toBeNull()
+
+    press('Backspace')
+    await settle()
+    await typeText('')
+    expect(derivedShown()).toBe('123.45')
+    field().dispatchEvent(new Event('blur'))
+    await settle()
+    expect(events.updates).toEqual([])
+  })
+
   it('a reset empties the input, the derived value back over it', async () => {
     await mountInput(eur(500), { resettable: true, targetName: 'price' })
     expect(field().value).toBe('5.00')

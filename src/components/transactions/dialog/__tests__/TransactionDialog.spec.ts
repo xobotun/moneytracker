@@ -518,6 +518,38 @@ describe('TransactionDialog on the PC', () => {
     expect(currencySource()).toBe("the account's currency")
     expect(input('transaction-second-amount')).toBeNull()
   })
+  it('Backspace nudges the derived account amount; Escape takes it back, the dialog stays', async () => {
+    // A KZT card paying 18 lari at a stored rate: the KZT amount is derived, 3,600.00 ₸.
+    const kaspi = await account('Kaspi', 'KZT')
+    useLayoutStore().lastAccounts = { from: kaspi, to: kaspi }
+    await appliedRepo.setManual(todayLocal(), 'GEL', 'KZT', 200)
+    await openNew()
+    await fillExpense('18')
+    await focus('transaction-currency')
+    await typeInto('transaction-currency', 'GEL')
+    await focus('transaction-note')
+    await focus('transaction-second-amount')
+    expect(input('transaction-second-amount').value).toBe('')
+
+    await press('Backspace')
+    expect(input('transaction-second-amount').value).toBe('3600.0')
+
+    // The first Escape is the field's: the derived amount is back, and nothing asks.
+    await press('Escape')
+    expect(input('transaction-second-amount').value).toBe('')
+    expect(pageText()).not.toContain('Discard changes?')
+    expect(events.close).toBe(0)
+
+    // Committed on leaving, it is typed: 3600.0 ₸.
+    await press('Backspace')
+    await focus('transaction-note')
+    expect(input('transaction-second-amount').value).toBe('3600.0')
+    expect(
+      input('transaction-second-amount').parentElement!.querySelector('[data-guide=derived]')!
+        .textContent,
+    ).toBe('')
+  })
+
   it('after a pin, picking the offered currency, the one it shows, follows it again', async () => {
     await openNew()
     await focus('transaction-amount')
