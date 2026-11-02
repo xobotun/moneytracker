@@ -25,9 +25,29 @@ describe('zone helpers', () => {
     )
   })
 
-  it('keeps a wall time in the spring gap with the offset before the jump', () => {
+  it('keeps a wall time in the spring gap: east of UTC the offset before the jump, west after', () => {
     expect(momentFromWall('2026-03-29', '02:30', 'Europe/Berlin').local).toBe(
       '2026-03-29T02:30:00.000+01:00',
+    )
+    expect(momentFromWall('2026-03-08', '02:30', 'America/New_York').local).toBe(
+      '2026-03-08T02:30:00.000-04:00',
+    )
+  })
+
+  it('momentAt gives each copy of the hour a fall-back repeats its own offset', () => {
+    // Berlin goes back from 03:00 CEST to 02:00 CET at 01:00Z on 25 Oct 2026.
+    expect(momentAt(new Date('2026-10-25T00:30:00Z'), 'Europe/Berlin').local).toBe(
+      '2026-10-25T02:30:00.000+02:00',
+    )
+    expect(momentAt(new Date('2026-10-25T01:30:00Z'), 'Europe/Berlin').local).toBe(
+      '2026-10-25T02:30:00.000+01:00',
+    )
+    // New York goes back from 02:00 EDT to 01:00 EST at 06:00Z on 1 Nov 2026.
+    expect(momentAt(new Date('2026-11-01T05:30:00Z'), 'America/New_York').local).toBe(
+      '2026-11-01T01:30:00.000-04:00',
+    )
+    expect(momentAt(new Date('2026-11-01T06:30:00Z'), 'America/New_York').local).toBe(
+      '2026-11-01T01:30:00.000-05:00',
     )
   })
 

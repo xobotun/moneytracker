@@ -42,22 +42,32 @@ function offsetText(minutes: number): string {
   return `${minutes < 0 ? '-' : '+'}${hh}:${mm}`
 }
 
-/** The wall clock `wallMs` (as if UTC) in `zone`, as an offset-bearing moment. */
-function fromWallMs(wallMs: number, zone: string): LocalMoment {
-  const instant = wallMs - offsetMinutes(zone, wallMs) * 60_000
-  const offset = offsetMinutes(zone, instant)
+/** The wall clock `wallMs` (as if UTC) at `offset` minutes from UTC, in `zone`. */
+function written(wallMs: number, offset: number, zone: string): LocalMoment {
   return localMoment(`${new Date(wallMs).toISOString().slice(0, -1)}${offsetText(offset)}`, zone)
 }
 
-/** The instant as the wall clock of `zone`; seconds and milliseconds are kept. */
+/** The wall clock `wallMs` (as if UTC) in `zone`, as an offset-bearing moment. */
+function fromWallMs(wallMs: number, zone: string): LocalMoment {
+  const instant = wallMs - offsetMinutes(zone, wallMs) * 60_000
+  return written(wallMs, offsetMinutes(zone, instant), zone)
+}
+
+/**
+ * The instant as the wall clock of `zone`, at the zone's offset at that instant; seconds and
+ * milliseconds are kept. Each copy of an hour a fall-back repeats keeps its own offset.
+ */
 export function momentAt(instant: Date, zone: string): LocalMoment {
   const t = instant.getTime()
-  return fromWallMs(t + offsetMinutes(zone, t) * 60_000, zone)
+  const offset = offsetMinutes(zone, t)
+  return written(t + offset * 60_000, offset, zone)
 }
 
 /**
  * The wall clock `day` ('YYYY-MM-DD') and `time` ('HH:MM') in `zone`, at :00.000 and the
- * zone's offset then. A time the zone skips (a spring-forward gap) keeps the offset before the jump.
+ * zone's offset then. A time the zone skips (a spring-forward gap) gets one of the offsets around
+ * the jump: east of UTC the one before it (Berlin: 02:30+01:00), west of UTC the one after it
+ * (New York: 02:30-04:00).
  */
 export function momentFromWall(day: string, time: string, zone: string): LocalMoment {
   return fromWallMs(Date.parse(`${day}T${time}:00.000Z`), zone)
