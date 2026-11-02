@@ -612,6 +612,27 @@ describe('TransactionDialog on the phone', () => {
     expect(await transactionsRepo.list()).toEqual([])
   })
 
+  it('a currency that is not a code survives turning the phone wide, and refuses Save there', async () => {
+    await openNew()
+    await typeInto('transaction-amount', '12,50')
+    await focusOn('transaction-currency')
+    await typeInto('transaction-currency', 'E U')
+    await focusOn('transaction-category')
+
+    media.rotate(false)
+    await settle()
+
+    const reason = 'A currency code has no spaces.'
+    expect(dialogEl().querySelector('[data-chips]')).toBeNull()
+    expect(input('transaction-currency').value).toBe('E U')
+    expect(document.getElementById('transaction-currency-error')?.textContent?.trim()).toBe(reason)
+    button('Save').click()
+    await settle()
+    expect(reasonLine()?.textContent?.trim()).toBe(reason)
+    expect(activeId()).toBe('transaction-currency')
+    expect(await transactionsRepo.list()).toEqual([])
+  })
+
   it('a bad date survives turning the phone wide, and refuses Save there', async () => {
     await openNew()
     await typeInto('transaction-amount', '12,50')
