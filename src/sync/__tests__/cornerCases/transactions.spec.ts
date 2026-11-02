@@ -211,5 +211,48 @@ describe('transactions under sync', () => {
       }
       await expectSound([a, b])
     })
+
+    it('brings back a delete undone after it synced, on a device without a sync base', async () => {
+      await seedTransfer()
+      at(minute(1))
+      await a.transactions.softDelete(t)
+      at(minute(2))
+      await a.sync()
+      at(minute(3))
+      await b.sync()
+      expect(await b.transactions.findById(t)).toBeNull()
+      // As after an update from a version without the sync base: A's merge falls back to the
+      // cutoff of its last sync, so the undo counts by its stamp alone.
+      await a.db.run('DELETE FROM sync_base')
+      await a.db.run('DELETE FROM sync_base_info')
+
+      // B changes something too, so A's next sync merges.
+      at(minute(4))
+      await b.tags.create({ kind: 'tag', name: 'later' })
+      at(minute(5))
+      await b.sync()
+      at(minute(6))
+      await a.transactions.restore(t)
+      at(minute(7))
+      const onA = await a.sync()
+      expect(onA.decision).toBe('merge')
+      // Each row changed on one side only since A's last sync; an empty base would count every
+      // row as changed on both.
+      expect(onA.conflicts).toEqual([])
+      at(minute(8))
+      await b.sync()
+
+      await settle([a, b], 9)
+      for (const d of [a, b]) {
+        expect(await d.transactions.findById(t)).not.toBeNull()
+        expect(await balances(d)).toEqual({
+          [w1]: [-10000, 2],
+          [w2]: [10000, 2],
+          [w3]: [0, 2],
+          [w4]: [0, 2],
+        })
+      }
+      await expectSound([a, b])
+    })
   })
 })

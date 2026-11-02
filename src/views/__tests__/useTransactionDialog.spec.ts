@@ -615,6 +615,44 @@ describe('useTransactionDialog', () => {
     expect(useLayoutStore().lastAccounts).toEqual({ from: revolut, to: null })
   })
 
+  it('an opening overtaken by the next one drops its late answer', async () => {
+    const row = (description: string) =>
+      transactionsRepo.create({
+        account_id__from: revolut,
+        account_id__to: null,
+        amount__from: eur(1250),
+        amount__to: eur(1250),
+        transaction_at: localMoment('2026-10-30T09:12:00.000+01:00', 'Europe/Berlin'),
+        date_override: null,
+        tags: [],
+        categories: [{ category_id: groceries, amount__from: eur(1250), amount__to: eur(1250) }],
+        location_lat: null,
+        location_lon: null,
+        location_id: null,
+        description__user: description,
+      })
+    const first = await row('first')
+    const second = await row('second')
+    // The first row's read answers only when the test lets it.
+    const late = deferred<void>()
+    const find = transactionsRepo.findById.bind(transactionsRepo)
+    vi.spyOn(transactionsRepo, 'findById').mockImplementation(async (id) => {
+      if (id === first.id) await late.promise
+      return find(id)
+    })
+
+    target.value = { mode: 'edit', id: first.id }
+    await vi.waitFor(() => expect(transactionsRepo.findById).toHaveBeenCalledWith(first.id))
+    const d = await open({ mode: 'edit', id: second.id })
+    expect(d.description).toBe('second')
+
+    late.resolve()
+    await vi.waitFor(() => expect(transactionsRepo.findById).toHaveBeenCalledTimes(2))
+    await new Promise((r) => setTimeout(r, 0))
+    expect(dialog.stored.value?.id).toBe(second.id)
+    expect(dialog.draft.value?.description).toBe('second')
+  })
+
   it('says when the row is gone', async () => {
     target.value = { mode: 'edit', id: newId() }
     await vi.waitFor(() =>
