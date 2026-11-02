@@ -302,4 +302,14 @@ describe('TagPicker', () => {
     expect(input().selectionStart).toBe('Café Lisboa'.length)
     expect(options()).toEqual(['Create “Café Lisboa” New merchant, saved with this transaction'])
   })
+
+  // A jsdom check of the class only: the widths themselves were measured in Chrome.
+  it.each([
+    ['one value', null, {}],
+    ['many values', [], { kind: 'tag', multiple: true }],
+  ])('its dropdown Button never shrinks (%s)', async (_, start, props) => {
+    await mountPicker(start as ShortId | null | ShortId[], props)
+    const dropdown = document.querySelector('.p-autocomplete-dropdown')!
+    expect(dropdown.classList).toContain('shrink-0')
+  })
 })

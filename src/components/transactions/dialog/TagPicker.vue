@@ -194,11 +194,13 @@ const inputClass = computed(() => (props.source ? DERIVED_CLASS : undefined))
 /**
  * The dropdown Button stays clickable, but is a Tab stop only while the focus does not list the
  * options (the Place field beside its nearby chips): elsewhere it would add a Tab per field to the
- * keyboard-only form (UX16), for a list the focus already shows.
+ * keyboard-only form (UX16), for a list the focus already shows. It never shrinks: beside the
+ * chips' box of a many-value picker PrimeVue lets it give way, which made #tags' narrower.
  */
 const passThrough = computed(() => ({
   overlay: { onMousedown: keepFocus },
   dropdown: {
+    class: 'shrink-0',
     'aria-label': `Show ${PLURALS[props.kind]}`,
     tabindex: props.openOnFocus ? -1 : undefined,
   },
