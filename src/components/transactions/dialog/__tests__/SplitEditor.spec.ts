@@ -19,7 +19,7 @@ import { TransactionsRepository } from '@/db/repositories/TransactionsRepository
 import type { ShortId } from '@/db/shortId'
 import type { TagDetailValues, Transaction } from '@/db/types'
 import { asUuid } from '@/db/uuid'
-import { formatMoney } from '@/format/currency'
+import { decimalSeparator, formatMoney } from '@/format/currency'
 import { primeIcon } from '@/icons/sets'
 import { useLayoutStore } from '@/stores/layout'
 import { newMigratedDb } from '@/sync/__tests__/helpers'
@@ -30,6 +30,7 @@ import {
   resolveDraft,
   setPriceCurrency,
   setTag,
+  toPatch,
   typeAmount,
   type DraftContext,
   type TransactionDraft,
@@ -108,7 +109,8 @@ const derivedOf = (key: string, second = false) =>
   partField(key, second).parentElement!.querySelector('[data-guide=derived]')!
 /** What a part's amount shows: its typed text, or the derived value over the empty input. */
 const shownPart = (key: string, second = false) =>
-  partField(key, second).value || (derivedOf(key, second).textContent ?? '')
+  partField(key, second).value ||
+  `${partField(key, second).parentElement!.querySelector('[data-guide=minus]')!.textContent}${derivedOf(key, second).textContent}`
 /** Whether a part's amount shows a derived value: faint, over the empty input. */
 const isDerivedPart = (key: string, second = false) =>
   partField(key, second).value === '' &&
@@ -582,6 +584,31 @@ describe('SplitEditor', () => {
     expect(shownPart(office.id)).toBe('66.67')
   })
 
+  it('erasing a part in an edit shows it empty, the guide over it, and saves it as 0', async () => {
+    const stored = txn({
+      id: asUuid('amazon'),
+      account_id__from: REVOLUT,
+      amount__from: eur(14000),
+      amount__to: eur(14000),
+      categories: [part('Clothing', 6000), part('Office', 8000)],
+    })
+    const ctx = context()
+    await mountLayout(DialogFieldsPc, draftFromTransaction(stored), ctx, stored)
+
+    await typePart(clothing.id, '')
+    // Nothing derives in an edit: the part is empty, with the guide, not a share.
+    expect(partField(clothing.id).value).toBe('')
+    expect(isDerivedPart(clothing.id)).toBe(false)
+    expect(guideAfter(clothing.id)).toBe(`000${decimalSeparator()}00€`)
+
+    // The total retyped to what is left: it saves the empty part as 0.
+    await typeAndLeave('transaction-amount', '80.00')
+    const r = resolveDraft(draft.value!, ctx)
+    expect(r.blocked).toBeNull()
+    const { patch } = toPatch(draft.value!, r, stored)
+    expect(patch.categories?.map((p) => p.amount__to)).toEqual([eur(0), eur(8000)])
+  })
+
   it('an edited split offers the fixes once its total changes', async () => {
     // A saved Amazon order: 140.00 € = Clothing 60.00 € + Office 80.00 €.
     const stored = txn({
@@ -651,7 +678,9 @@ describe('SplitEditor', () => {
 
     await typePart(clothing.id, '120.00')
 
-    expect(shownPart(office.id)).toBe('-20.00')
+    // Written as an amount: U+2212 first, then the digits and the symbol.
+    expect(shownPart(office.id)).toBe('−20.00')
+    expect(guideAfter(office.id)).toBe('€')
     expect(noteLines()).toEqual(['Office is below zero'])
   })
 })

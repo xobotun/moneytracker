@@ -5,6 +5,7 @@ import InputText from 'primevue/inputtext'
 import { DERIVED_CLASS } from '@/components/derived'
 import { useUnparsedText } from '@/components/unparsedTexts'
 import type { MoneyAmount } from '@/db/MoneyAmount'
+import { formatMoney } from '@/format/currency'
 import { currencyFormatOf } from '@/format/currencyFormats'
 import { displayAmount } from '@/money/split'
 import { useLayoutStore } from '@/stores/layout'
@@ -93,10 +94,24 @@ const pending = computed(() => text.value !== settled.value)
 const error = ref<string | null>(null)
 /** What is said under the field: its own parse error first, else why Save is refused here. */
 const said = computed(() => error.value ?? props.reason ?? null)
+/** The derived value as shown (at its currency's decimals while `round`); null while typed or empty. */
+const derived = computed(() => (props.source && text.value === '' ? shownOf(model.value) : null))
+/**
+ * The derived value said to screen readers, which do not see the guide: "4.21€, rate of 1 Nov".
+ * The input itself is empty while it is derived.
+ */
+const derivedSaid = computed(() =>
+  derived.value ? `${formatMoney(derived.value)}, ${props.source}` : null,
+)
 const describedBy = computed(
   () =>
-    [said.value && `${props.inputId}-error`, props.describedby].filter(Boolean).join(' ') ||
-    undefined,
+    [
+      said.value && `${props.inputId}-error`,
+      derivedSaid.value && `${props.inputId}-derived`,
+      props.describedby,
+    ]
+      .filter(Boolean)
+      .join(' ') || undefined,
 )
 /** The digits' size, shared by the input and its guide; the big one's is set inline (`fit`). */
 const fontClass = computed(() => {
@@ -113,10 +128,16 @@ const PAD_X = 'var(--p-inputtext-padding-x)'
 /** The guide's look: faint, within the 25–50% asked for. */
 const GUIDE_CLASS = 'opacity-40'
 
-/** The derived value the overlay shows while the input holds nothing; '' when there is none. */
-const derivedText = computed(() =>
-  props.source && text.value === '' ? valueText(model.value) : '',
-)
+/**
+ * The derived value's digits as the overlay shows them while the input holds nothing ('' when
+ * there is none), without their sign: one below zero gets U+2212 first, before a symbol that comes
+ * first (`−$20.00`, `−20.00€`), as `formatMoney` writes it.
+ */
+const derivedText = computed(() => {
+  const amount = derived.value
+  return amount ? valueText({ ...amount, value: Math.abs(amount.value) }) : ''
+})
+const derivedMinus = computed(() => (derived.value && derived.value.value < 0 ? '−' : ''))
 /** The guide around what is shown: the typed text, or the derived value in its place. */
 const guide = computed(() =>
   formatGuide(currencyFormatOf(props.currency), derivedText.value || text.value),
@@ -140,9 +161,9 @@ const fit = ref(1)
  */
 const COMPACT_CH = { min: 7, max: 11 } as const
 
-const box = ref<HTMLElement | null>(null)
 const guideEl = ref<HTMLElement | null>(null)
 const signEl = ref<HTMLElement | null>(null)
+const minusEl = ref<HTMLElement | null>(null)
 const beforeEl = ref<HTMLElement | null>(null)
 const typedEl = ref<HTMLElement | null>(null)
 const derivedEl = ref<HTMLElement | null>(null)
@@ -150,15 +171,19 @@ const afterEl = ref<HTMLElement | null>(null)
 /** A split cell's widest content (`COMPACT_CH.max`), in px: a ruler in the cell's font. */
 const rulerEl = ref<HTMLElement | null>(null)
 /**
- * The widths (px) of the guide's pieces (the sign among them), which the input's padding makes
- * room for, and of what the overlay shows between them (the typed text or the derived value).
+ * The widths (px) of the guide's pieces before the digits (the sign, a derived value's minus, a
+ * symbol that comes first), which the input's padding makes room for; of the typed text and the
+ * derived value between them; and of the suffix.
  */
-const room = reactive({ sign: 0, before: 0, shown: 0, after: 0 })
+const room = reactive({ sign: 0, minus: 0, before: 0, typed: 0, derived: 0, after: 0 })
+/** Everything before the digits. */
+const lead = () => room.sign + room.minus + room.before
 /**
  * The typed text is wider than the input, which scrolls it: the guide would not line up, so it
- * hides. Weighed from the overlay's own measures, never from the input's scrolling, which the
- * padding set from it would change. A split cell grows with what it shows, so it overflows only
- * past its widest (the ruler), never while its box is still catching up.
+ * hides. Only typed text does: a derived value is the overlay's own, so one too wide is cut by the
+ * field's edge, never blank. Weighed from the overlay's own measures, never from the input's
+ * scrolling, which the padding set from it would change. A split cell grows with what it shows, so
+ * it overflows only past its widest (the ruler), never while its box is still catching up.
  */
 const overflowing = ref(false)
 
@@ -167,13 +192,16 @@ const widthOf = (el: HTMLElement | null) => (el && parseFloat(getComputedStyle(e
 
 function measure(): void {
   room.sign = widthOf(signEl.value)
+  room.minus = widthOf(minusEl.value)
   room.before = widthOf(beforeEl.value)
-  room.shown = widthOf(typedEl.value) + widthOf(derivedEl.value)
+  room.typed = widthOf(typedEl.value)
+  room.derived = widthOf(derivedEl.value)
   room.after = widthOf(afterEl.value)
+  const typed = room.typed > 0
   if (props.compact) {
     // Right-aligned, the suffix has its room inside the input.
     const widest = widthOf(rulerEl.value)
-    overflowing.value = widest > 0 && room.before + room.shown + room.after > widest + 0.5
+    overflowing.value = typed && widest > 0 && lead() + room.typed + room.after > widest + 0.5
     return
   }
   const overlay = guideEl.value
@@ -184,30 +212,30 @@ function measure(): void {
   const style = getComputedStyle(overlay)
   const available =
     overlay.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
-  const lead = room.sign + room.before
   if (props.big) {
     // Every width but the padding follows the font: weighed at full size, so a shrunk font
     // never reads as room to spare.
-    const natural = (lead + room.shown + room.after) / fit.value
+    const natural = (lead() + room.typed + room.derived + room.after) / fit.value
     const next = Math.min(1, Math.max(BIG.floor / BIG.size, available / natural))
     if (Number.isFinite(next) && Math.abs(next - fit.value) > 0.005) fit.value = next
   }
   // Left-aligned, only the typed text must fit: the suffix after it may be cut.
-  overflowing.value = lead + room.shown > available + 0.5
+  overflowing.value = typed && lead() + room.typed > available + 0.5
 }
 
-/**
- * The typed text starts after the symbol that comes first; right-aligned, it ends before the
- * suffix (while it all fits). The input's width never follows, only where its text sits; a split
- * cell's box follows what it shows, between its bounds.
- */
 /** The big amount's font, inline on the input and its guide alike. */
 const bigFont = computed(() =>
   props.big ? { fontSize: `calc(${BIG.size}rem * ${fit.value})`, lineHeight: BIG.line } : {},
 )
+/**
+ * The typed text starts after what comes first (the sign, a symbol); right-aligned, it ends before
+ * the suffix. Both only while the guide shows: hidden (the text overflows), it keeps no room for
+ * them. The input's width never follows, only where its text sits; a split cell's box follows what
+ * it shows, between its bounds.
+ */
 const inputStyle = computed(() => ({
   ...bigFont.value,
-  paddingLeft: `calc(${padEnd.value} + ${room.sign + room.before}px)`,
+  paddingLeft: overflowing.value ? padEnd.value : `calc(${padEnd.value} + ${lead()}px)`,
   paddingRight:
     props.compact && !overflowing.value ? `calc(${padEnd.value} + ${room.after}px)` : padEnd.value,
 }))
@@ -220,7 +248,7 @@ const guideStyle = computed(() => ({
 const boxStyle = computed(() => {
   if (!props.compact) return undefined
   const pads = `${padEnd.value} + ${padEnd.value} + 2px`
-  const content = room.before + room.shown + room.after
+  const content = lead() + room.typed + room.derived + room.after
   const [min, max] = [COMPACT_CH.min, COMPACT_CH.max]
   return {
     width: `clamp(calc(${min}ch + ${pads}), calc(${content}px + ${pads}), calc(${max}ch + ${pads}))`,
@@ -233,7 +261,7 @@ onMounted(() => {
   measure()
   if (typeof ResizeObserver === 'undefined') return
   observer = new ResizeObserver(measure)
-  const observed = [guideEl, signEl, beforeEl, typedEl, derivedEl, afterEl]
+  const observed = [guideEl, signEl, minusEl, beforeEl, typedEl, derivedEl, afterEl]
   for (const el of observed) if (el.value) observer.observe(el.value)
 })
 onBeforeUnmount(() => observer?.disconnect())
@@ -299,7 +327,6 @@ defineExpose({ commit })
   <div class="flex min-w-0 flex-col gap-1">
     <div class="flex items-center gap-1" :title="source ?? hint ?? undefined">
       <div
-        ref="box"
         :class="['relative min-w-0', compact ? 'flex-none text-base tabular-nums' : 'flex-1']"
         :style="boxStyle"
       >
@@ -325,7 +352,8 @@ defineExpose({ commit })
           @keydown.enter="onEnter"
         />
         <!-- The format guide, over the input: its pieces faint, the typed text laid out unseen, or
-             a derived value in its place. -->
+             a derived value in its place. Right-aligned it ends safe: a derived value too wide shows
+             its start, cut at the end, never its end alone. -->
         <div
           ref="guideEl"
           data-amount-guide
@@ -333,7 +361,7 @@ defineExpose({ commit })
           :class="[
             'pointer-events-none absolute inset-0 flex items-center overflow-hidden border border-transparent whitespace-pre tabular-nums select-none',
             fontClass,
-            compact && 'justify-end',
+            compact && 'justify-end-safe',
             overflowing && 'invisible',
           ]"
           :style="guideStyle"
@@ -345,6 +373,12 @@ defineExpose({ commit })
             data-amount-sign
             class="shrink-0 pr-[0.3em] font-normal text-gray-400 dark:text-gray-500"
             >{{ sign }}</span
+          >
+          <span
+            ref="minusEl"
+            data-guide="minus"
+            :class="['shrink-0', derivedMinus && DERIVED_CLASS]"
+            >{{ derivedMinus }}</span
           >
           <span ref="beforeEl" data-guide="before" :class="['shrink-0', GUIDE_CLASS]">{{
             guide.before
@@ -360,6 +394,8 @@ defineExpose({ commit })
             guide.after
           }}</span>
         </div>
+        <!-- The derived value for screen readers: the guide is hidden from them. -->
+        <span v-if="derivedSaid" :id="`${inputId}-derived`" class="sr-only">{{ derivedSaid }}</span>
       </div>
       <Button
         v-if="resettable"

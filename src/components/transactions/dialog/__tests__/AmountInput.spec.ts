@@ -6,7 +6,7 @@ import PrimeVue from 'primevue/config'
 import Aura from '@primevue/themes/aura'
 import { settle, stubBrowser } from '@/components/tags/__tests__/dom'
 import { DERIVED_CLASS } from '@/components/derived'
-import { decimalSeparator } from '@/format/currency'
+import { decimalSeparator, formatMoney } from '@/format/currency'
 import { moneyAmount, type MoneyAmount } from '@/db/MoneyAmount'
 import { useLayoutStore } from '@/stores/layout'
 import AmountInput from '../AmountInput.vue'
@@ -143,7 +143,7 @@ describe('AmountInput', () => {
     await settle()
     expect(field().value).toBe('3')
 
-    // Erased: the derived value shows again before the commit, which says "back to derived".
+    // Erased and left: the commit says "back to derived", and the derived value shows again.
     await typeText('')
     field().dispatchEvent(new Event('blur'))
     await settle()
@@ -153,6 +153,24 @@ describe('AmountInput', () => {
     await settle()
     expect(field().value).toBe('')
     expect(derivedShown()).toBe('4.21')
+  })
+
+  it('tells screen readers the derived value and its source; the guide stays hidden', async () => {
+    source.value = 'rate of 1 Nov'
+    await mountInput(eur(421))
+    const said = () => document.getElementById('a-derived')
+    expect(field().getAttribute('aria-describedby')?.split(' ')).toContain('a-derived')
+    expect(said()!.textContent).toBe(`${formatMoney(eur(421))}, rate of 1 Nov`)
+    expect(said()!.className).toContain('sr-only')
+    expect(said()!.closest('[aria-hidden=true]')).toBeNull()
+
+    // Typed over, there is nothing derived to say.
+    await typeText('5')
+    field().dispatchEvent(new Event('blur'))
+    source.value = null
+    await settle()
+    expect(said()).toBeNull()
+    expect(field().getAttribute('aria-describedby') ?? '').not.toContain('a-derived')
   })
 
   it('a reset empties the input, the derived value back over it', async () => {
@@ -227,12 +245,17 @@ describe('AmountInput: the format guide', () => {
   })
   afterEach(() => {
     vi.unstubAllGlobals()
+    vi.restoreAllMocks()
     wrapper?.unmount()
     wrapper = null
     document.body.innerHTML = ''
   })
 
-  async function mountInput(code: string, start: MoneyAmount | null = null) {
+  async function mountInput(
+    code: string,
+    start: MoneyAmount | null = null,
+    sign: '−' | '+' | '' = '−',
+  ) {
     currency.value = code
     value.value = start
     const Host = defineComponent({
@@ -240,7 +263,7 @@ describe('AmountInput: the format guide', () => {
         h(AmountInput, {
           inputId: 'a',
           currency: currency.value,
-          sign: '−',
+          sign,
           source: source.value,
           modelValue: value.value,
           'onUpdate:modelValue': (next: MoneyAmount | null) => (value.value = next),
@@ -259,13 +282,63 @@ describe('AmountInput: the format guide', () => {
     await settle()
   }
   const overlay = () => document.querySelector<HTMLElement>('[data-amount-guide]')
+  const piece = (name: string) =>
+    overlay()?.querySelector(`[data-guide=${name}]`)?.textContent ?? ''
   /** The guide as one line: its faint pieces around the typed text, in brackets. */
-  const guide = () => {
-    const piece = (name: string) =>
-      overlay()?.querySelector(`[data-guide=${name}]`)?.textContent ?? ''
+  const guide = () =>
     // The typed text, or the derived value shown in its place.
-    return `${piece('before')}[${piece('typed') || piece('derived')}]${piece('after')}`
+    `${piece('before')}[${piece('typed') || piece('derived')}]${piece('after')}`
+
+  /**
+   * Chrome's layout, faked: 10 px per character for the guide's pieces and the sign, and an
+   * overlay `inner` px wide inside its 12 px paddings (jsdom lays nothing out).
+   */
+  function fakeLayout(inner: number) {
+    const real = window.getComputedStyle.bind(window)
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((el: Element) => {
+      const html = el as HTMLElement
+      if (html.dataset.guide !== undefined || html.hasAttribute('data-amount-sign')) {
+        return { width: `${(html.textContent ?? '').length * 10}px` } as CSSStyleDeclaration
+      }
+      if (html.hasAttribute('data-amount-guide')) {
+        return { paddingLeft: '12px', paddingRight: '12px' } as CSSStyleDeclaration
+      }
+      return real(el)
+    })
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return this.hasAttribute('data-amount-guide') ? inner + 24 : 0
+    })
   }
+
+  it('a derived value wider than its field is cut, never blank', async () => {
+    // Room for 7 characters, the sign's among them.
+    fakeLayout(70)
+    source.value = 'rate of 1 Nov'
+    await mountInput('EUR', moneyAmount(12345678, 2, 'EUR'))
+    expect(field().value).toBe('')
+    expect(piece('derived')).toBe('123456.78')
+    expect(overlay()!.className).not.toContain('invisible')
+
+    // Typed text that wide scrolls in the input: the guide would not line up, so it hides, and
+    // the input keeps no room for the sign it hides with it.
+    await typeText('123456.78')
+    expect(overlay()!.className).toContain('invisible')
+    expect(field().style.paddingLeft).toBe('var(--p-inputtext-padding-x)')
+  })
+
+  it('a derived value below zero is written with the minus sign first, then its symbol', async () => {
+    source.value = 'what is left'
+    await mountInput('EUR', moneyAmount(-2000, 2, 'EUR'), '')
+    expect(overlay()!.textContent).toBe('−20.00€')
+    expect(piece('minus')).toBe('−')
+    expect(guide()).toBe('[20.00]€')
+    // A symbol that comes first follows the minus, as formatMoney writes it.
+    wrapper!.unmount()
+    await mountInput('USD', moneyAmount(-2000, 2, 'USD'), '')
+    expect(overlay()!.textContent).toBe('−$20.00')
+  })
 
   it('an empty field shows the faint guide of its currency, hidden from screen readers', async () => {
     await mountInput('EUR')

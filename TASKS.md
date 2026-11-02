@@ -577,6 +577,7 @@ Items called out in [REQUIREMENTS.md](REQUIREMENTS.md) but not yet in the schema
             - at 390 × 520, two typed amounts, the open Place field, the join offer and an edit with two amounts scroll their fields (2a, the till case, fits);
             - long journey names wrap the join offer on the phone;
             - "· last used" also drops on the PC for long account names.
+        - `AmountInput.vue`'s measuring (the guide's room, the split cell's width, the big amount's fit, the overflow) is maths over measured widths inside a component: extract it into a pure, tested module (review of the format guide, 2026-11-02)
         - Typed text across a layout swap (a phone turning across `md`): in an edit, the split's "typed here" digits show rounded after the swap (text that does not parse is kept since the final wave: `unparsedTexts.ts`).
         - Amounts:
             - a kind switch from a one-currency transfer types the price currency, so a later account change shows two currencies;
