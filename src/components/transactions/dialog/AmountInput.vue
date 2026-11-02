@@ -4,6 +4,7 @@ import Button from 'primevue/button'
 import InputText from 'primevue/inputtext'
 import { DERIVED_CLASS } from '@/components/derived'
 import type { MoneyAmount } from '@/db/MoneyAmount'
+import { displayAmount } from '@/money/split'
 import { useLayoutStore } from '@/stores/layout'
 import { sameAmount } from '@/transactions/draftAmounts'
 import { amountInputText, parseAmountInput } from '@/transactions/entryInput'
@@ -20,8 +21,10 @@ import { amountInputText, parseAmountInput } from '@/transactions/entryInput'
  * missing), said under the field like a parse error, which comes first. A `placeholder` is
  * written smaller than the digits, to fit a narrow field ("Amount in KZT"); `hint` is the title
  * while nothing is derived. `compact`: a cell of the split's table (body-sized digits,
- * right-aligned, a fixed width, an icon-only reset). `describedby`: the id of what else
- * describes the input (a split's gap line). The keyboard follows the per-device setting.
+ * right-aligned, a fixed width, an icon-only reset). `round`: the model shows at its currency's
+ * decimals (a split part saved or derived at a finer scale), display-only: typed text is weighed
+ * against the model itself, so "33,33" over a saved 33.333334 is typed. `describedby`: the id of
+ * what else describes the input (a split's gap line). The keyboard follows the per-device setting.
  */
 const model = defineModel<MoneyAmount | null>({ required: true })
 const props = defineProps<{
@@ -38,6 +41,8 @@ const props = defineProps<{
   big?: boolean
   /** A split part's amount: a table cell. */
   compact?: boolean
+  /** Shows the model at its currency's decimals. */
+  round?: boolean
   inputId: string
   invalid?: boolean
   /** Why Save is refused at this field, once pressed; null when it is not. */
@@ -58,7 +63,13 @@ const emit = defineEmits<{
 const layout = useLayoutStore()
 const inputmode = computed(() => (layout.amountKeyboard === 'full' ? 'text' : 'decimal'))
 
-const textOf = (amount: MoneyAmount | null) => (amount === null ? '' : amountInputText(amount))
+/** The model as the text shows it: at its currency's decimals while `round`. */
+const shownOf = (amount: MoneyAmount | null) =>
+  amount !== null && props.round ? displayAmount(amount) : amount
+const textOf = (amount: MoneyAmount | null) => {
+  const shown = shownOf(amount)
+  return shown === null ? '' : amountInputText(shown)
+}
 const text = ref(textOf(model.value))
 /** The text as last committed or shown: typing past it is pending. */
 const settled = ref(text.value)
@@ -85,15 +96,16 @@ function setError(next: string | null): void {
   emit('error', next)
 }
 
-/** Whether the text already says `amount` ("12,5" for 12.5 stays as typed). */
+/** Whether the text already says `amount` as shown ("12,5" for 12.5 stays as typed). */
 function textSays(amount: MoneyAmount | null): boolean {
   const parsed = parseAmountInput(text.value, props.currency)
-  if ('empty' in parsed) return amount === null
-  if ('error' in parsed || amount === null) return false
-  return parsed.amount.value === amount.value && parsed.amount.scale === amount.scale
+  const shown = shownOf(amount)
+  if ('empty' in parsed) return shown === null
+  if ('error' in parsed || shown === null) return false
+  return parsed.amount.value === shown.value && parsed.amount.scale === shown.scale
 }
 
-watch(model, (next) => {
+watch([model, () => props.round], ([next]) => {
   if (pending.value || error.value !== null || textSays(next)) return
   text.value = settled.value = textOf(next)
 })
@@ -104,7 +116,8 @@ function commit(): void {
   const parsed = parseAmountInput(text.value, props.currency)
   setError('error' in parsed ? parsed.error : null)
   const next = 'amount' in parsed ? parsed.amount : null
-  // Typed over a derived value, the same amount becomes typed too.
+  // Typed over a derived value, the same amount becomes typed too. Weighed against the model
+  // itself, not as shown: a rounded value is not what it holds.
   if (props.source || !sameAmount(next, model.value)) model.value = next
 }
 

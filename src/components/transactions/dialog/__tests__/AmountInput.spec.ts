@@ -130,6 +130,23 @@ describe('AmountInput', () => {
     expect(document.getElementById('a-error')?.textContent?.trim()).toBe('Not an amount')
   })
 
+  it('rounded for display, it commits what differs from the value, not from what it shows', async () => {
+    // A split part saved at six decimals: 33.333334 €, shown 33.33.
+    await mountInput(moneyAmount(33333334, 6, 'EUR'), { round: true })
+    expect(field().value).toBe('33.33')
+    // Left untouched, it stays as saved.
+    field().dispatchEvent(new Event('blur'))
+    await settle()
+    expect(events.updates).toEqual([])
+
+    // "33,33" is what it shows, but not what it holds: it is typed.
+    await typeText('33,33')
+    field().dispatchEvent(new Event('blur'))
+    await settle()
+    expect(events.updates).toEqual([moneyAmount(3333, 2, 'EUR')])
+    expect(field().value).toBe('33,33')
+  })
+
   it('names what its reset Button brings back', async () => {
     source.value = 'rate of 1 Nov'
     await mountInput(eur(421), { resettable: true, targetName: 'account amount' })

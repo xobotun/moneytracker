@@ -34,9 +34,10 @@ import {
 /**
  * The dialog's fields on the PC (2d, UX16): every field open, labelled, in tab order — Amount and
  * its currency, the account(s) with the second amount beside its account, Merchant, Category
- * with its Split Button (split, the parts stand there: `SplitEditor`), Place, Tags, Note. On an income or transfer Merchant waits behind a Button at the end while
- * empty (§6.4). The Place field (`PlaceField`) asks for the position through `locate`. Edits go
- * up as draft changes (`change`); a field whose text is not committed or does not parse says so
+ * with its Split Button (split, the parts stand there: `SplitEditor`), Place, Tags, Note. On an
+ * income or transfer Merchant waits behind a Button at the end while empty (§6.4). The Place
+ * field (`PlaceField`) asks for the position through `locate`. Edits go up as draft changes
+ * (`change`); a field whose text is not committed or does not parse says so
  * (`input-pending`, `input-error`), and `commit()` commits typed text at once. `block` marks the
  * input that keeps Save from writing, with the reason under it. What it shares with the phone's
  * layout is `useDialogFields`.

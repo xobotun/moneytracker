@@ -45,7 +45,8 @@ import {
  * phone has no hover, so a derived Merchant or Category says its source in a faint line under it
  * ("from the place", "Rewe's default"), which also describes the input. A tapped chip opens its
  * field above the row, focused, and it stays open; `reveal(inputId)` opens the one a refused Save
- * is about to focus (the second amount's dashed Button turns into its field). The inputs keep the PC's ids (`INPUT_IDS`), so one focus map serves both.
+ * is about to focus (the second amount's dashed Button turns into its field). The inputs keep
+ * the PC's ids (`INPUT_IDS`), so one focus map serves both.
  * Like the PC's: edits go up as draft changes (`change`), fields report text not committed or not
  * parsing (`input-pending`, `input-error`), `commit()` commits it, and `block` marks the input
  * that keeps Save from writing, with the reason under it. What it shares with the PC's layout is

@@ -112,6 +112,11 @@ const noteLines = () =>
 /** The totals row, as its text reads. */
 const totals = () =>
   (document.querySelector('[data-split-total]')?.textContent ?? '').replace(/\s+/g, ' ')
+/** The classes of the label of the Remove Button of `name`, PrimeVue's own left out. */
+const removeLabel = (name: string) =>
+  [...(button(`Remove ${name}`).querySelector('.p-button-label')?.classList ?? [])].filter(
+    (c) => c !== 'p-button-label',
+  )
 /** The options the open picker lists. */
 const options = () =>
   [...document.querySelectorAll<HTMLElement>('.p-autocomplete-overlay [role=option]')].map((o) =>
@@ -278,6 +283,14 @@ describe('SplitEditor', () => {
       // Nothing is marked before a press, and Undo last edit goes with the rates note only.
       expect(partField(office.id).getAttribute('aria-invalid')).not.toBe('true')
       expect(() => button('Undo last edit')).toThrow()
+      // A polite status, not an alert: it follows every edit.
+      const status = box()!.querySelector('[role]')!
+      expect([status.getAttribute('role'), status.getAttribute('aria-live')]).toEqual([
+        'status',
+        'polite',
+      ])
+      // Beside one amount Remove is labelled from md up.
+      expect(removeLabel('Office')).toEqual(['hidden', 'md:inline'])
 
       button(`Add ${fmt(eur(200))} to Office`).click()
       await settle()
@@ -313,8 +326,9 @@ describe('SplitEditor', () => {
     button('Add to Clothing').click()
     await settle()
 
+    // The Button went with the box, and the focus with it: no amount takes it (no keyboard).
     expect(box()).toBeNull()
-    expect(document.activeElement).not.toBe(partField(clothing.id))
+    expect(document.activeElement).toBe(document.body)
   })
 
   it('the other part takes the gap with its fix', async () => {
@@ -367,6 +381,8 @@ describe('SplitEditor', () => {
     expect(partField(groceries.id, true).value).toBe('1200.00')
     // Typed over a derived value: a way back.
     expect(button('Reset the Gifts amount in GEL')).toBeTruthy()
+    // Beside two amounts Remove is an icon only, on the PC too: there is no room for its label.
+    expect(removeLabel('Groceries')).toEqual(['hidden'])
   })
 
   it('removing down to one part returns to the category field', async () => {
@@ -393,6 +409,84 @@ describe('SplitEditor', () => {
     expect(document.getElementById(partInputId(clothing.id))).toBeNull()
     // The focus stays in the form, on the Split Button where the parts were.
     expect(document.activeElement).toBe(button('Split'))
+  })
+
+  it('removing the only part leaves an empty split, the focus at Add a category', async () => {
+    const ctx = context()
+    await mountLayout(
+      DialogFieldsPc,
+      splitOver(setTag(expense(eur(14000)), 'category', office.id), ctx),
+      ctx,
+    )
+
+    button('Remove Office').click()
+    await settle()
+
+    expect(draft.value!.split).toBe(true)
+    expect(draft.value!.parts).toEqual([])
+    expect(pageText()).toContain('Split into categories')
+    expect(document.activeElement).toBe(input('transaction-category'))
+    expect(input('transaction-category').placeholder).toBe('Add a category')
+  })
+
+  it('a part typed with more decimals than its currency keeps them, and the gap matches', async () => {
+    const ctx = context()
+    await mountLayout(
+      DialogFieldsPc,
+      splitOver(expense(eur(14000)), ctx, clothing.id, office.id),
+      ctx,
+    )
+
+    await typePart(clothing.id, '60.005')
+    await typePart(office.id, '78')
+
+    // As typed, not rounded: the gap is what the fields show it to be.
+    expect(partField(clothing.id).value).toBe('60.005')
+    const gap = moneyAmount(1995, 3, 'EUR')
+    expect(noteLines()).toEqual([`Parts are ${fmt(gap)} short of ${fmt(eur(14000))}`])
+
+    button(`Add ${fmt(gap)} to Office`).click()
+    await settle()
+
+    expect(box()).toBeNull()
+    expect(partField(office.id).value).toBe('79.995')
+    expect(draft.value!.parts.map((p) => p.amount.to)).toEqual([
+      moneyAmount(60005, 3, 'EUR'),
+      moneyAmount(79995, 3, 'EUR'),
+    ])
+  })
+
+  it('an edited row shows a part saved at six decimals rounded, and keeps a value typed over it', async () => {
+    // Saved split three ways and edited down to two: 100.00 € = 33.333334 € + 66.666666 €.
+    const micro = (value: number) => moneyAmount(value, 6, 'EUR')
+    const stored = txn({
+      id: asUuid('thirds'),
+      account_id__from: REVOLUT,
+      amount__from: eur(10000),
+      amount__to: eur(10000),
+      categories: [
+        { category_id: clothing.id, amount__from: micro(33333334), amount__to: micro(33333334) },
+        { category_id: office.id, amount__from: micro(66666666), amount__to: micro(66666666) },
+      ],
+    })
+    const ctx = context()
+    await mountLayout(DialogFieldsPc, draftFromTransaction(stored), ctx, stored)
+    // Shown at the currency's decimals: the rounding is display-only.
+    expect(partField(clothing.id).value).toBe('33.33')
+    expect(partField(office.id).value).toBe('66.67')
+    expect(box()).toBeNull()
+
+    // What it shows, typed, is not what it holds: it is kept, as typed.
+    await typePart(clothing.id, '33,33')
+    expect(draft.value!.parts[0]!.amount.to).toEqual(eur(3333))
+    expect(partField(clothing.id).value).toBe('33,33')
+    expect(noteLines()).toEqual([`Parts are ${fmt(micro(3334))} short of ${fmt(eur(10000))}`])
+
+    await typePart(clothing.id, '33.34')
+    expect(draft.value!.parts[0]!.amount.to).toEqual(eur(3334))
+    expect(partField(clothing.id).value).toBe('33.34')
+    // The part not typed in this dialog stays rounded.
+    expect(partField(office.id).value).toBe('66.67')
   })
 
   it('an edited split offers the fixes once its total changes', async () => {

@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, reactive, ref } from 'vue'
 import Button from 'primevue/button'
 import Message from 'primevue/message'
 import MoneyText from '@/components/MoneyText.vue'
 import type { MoneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
-import { displayAmount, type Side } from '@/money/split'
+import type { Side } from '@/money/split'
 import { useTagsStore } from '@/stores/tags'
 import {
   createTag,
@@ -39,8 +39,8 @@ import { SPLIT_BUTTON, saveBlockAt, showsSecond } from './useDialogFields'
  * line each, in the model's order: a gap with its one-tap fixes under it, a part below zero, the
  * rates with "Undo last edit" (only while there is an edit to undo). The box shows as soon as it
  * has something to say; a refused Save marks the part amount it focuses (`block`), described by
- * the gap's line, and the dialog says the reason above Save. Rounding is display-only: a part
- * shows at its currency's decimals.
+ * the gap's line, and the dialog says the reason above Save. Saved and derived part amounts show
+ * at their currency's decimals (display-only); one the user typed in this dialog shows as typed.
  *
  * `variant`: the phone's line puts a part's two amounts on a line of their own, under its name.
  * Edits go up as draft changes (`change`); each amount reports text not parsing or not committed
@@ -90,9 +90,15 @@ const amountName = (row: Row, side: Side) =>
   sides.value.length > 1
     ? `${row.name} amount in ${props.resolved.currency[side]}`
     : `${row.name} amount`
-/** A part's amount at its currency's decimals: the rounding is display-only. */
-const shownAmount = (amount: Shown<MoneyAmount | null>) =>
-  amount.value === null ? null : displayAmount(amount.value)
+/** The part amounts (input ids) the user typed in this dialog. */
+const typedHere = reactive(new Set<string>())
+/**
+ * Whether a part amount shows its digits as typed: one the user typed in this dialog, while it is
+ * typed. Saved and derived amounts show at the currency's decimals (decisions §2.4: the rounding
+ * is display-only). A new draft holds no saved part, so its typed ones were all typed here.
+ */
+const keepsDigits = (inputId: string, amount: Shown<MoneyAmount | null>) =>
+  amount.typed && (props.draft.mode === 'new' || typedHere.has(inputId))
 
 // --- the notes --------------------------------------------------------------------------------
 
@@ -110,7 +116,8 @@ function gapLineOn(side: Side): string | undefined {
 
 // --- edits ------------------------------------------------------------------------------------
 
-function type(key: string, side: Side, amount: MoneyAmount | null): void {
+function type(key: string, side: Side, inputId: string, amount: MoneyAmount | null): void {
+  typedHere.add(inputId)
   emit('change', (d) => typePartAmount(d, key, side, amount))
 }
 
@@ -243,14 +250,15 @@ const MESSAGE_PT = {
             :aria-label="amountName(row, at.side)"
             :target-name="amountName(row, at.side)"
             :placeholder="sides.length > 1 ? resolved.currency[at.side] : undefined"
-            :model-value="shownAmount(row.amount[at.side])"
+            :model-value="row.amount[at.side].value"
+            :round="!keepsDigits(partInputId(row.key, at.second), row.amount[at.side])"
             :currency="resolved.currency[at.side]"
             sign=""
             :source="row.amount[at.side].source"
             :resettable="row.amount[at.side].resettable"
             :invalid="marked(partInputId(row.key, at.second))"
             :describedby="marked(partInputId(row.key, at.second)) ? gapLineOn(at.side) : undefined"
-            @update:model-value="type(row.key, at.side, $event)"
+            @update:model-value="type(row.key, at.side, partInputId(row.key, at.second), $event)"
             @reset="reset(row.key, at.side)"
             @error="emit('error', partInputId(row.key, at.second), $event)"
             @pending="emit('pending', partInputId(row.key, at.second), $event)"
