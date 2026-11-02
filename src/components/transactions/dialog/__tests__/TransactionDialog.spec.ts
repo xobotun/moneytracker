@@ -568,6 +568,22 @@ describe('TransactionDialog on the PC', () => {
     expect(dialog.value!.hasChanges).toBe(false)
   })
 
+  it('hangs from a fixed top from md up, so its fields stay put as it grows or shrinks', async () => {
+    await openNew()
+    // The mask aligns it to the top (over PrimeVue's inline centring), 5vh down, at most 90vh
+    // tall; below md the phone's full-screen classes rule, as before.
+    const mask = dialogEl().closest('.p-dialog-mask')!
+    expect(mask.className.split(' ')).toContain('md:items-start!')
+    expect(dialogEl().className.split(' ')).toEqual(
+      expect.arrayContaining([
+        'md:mt-[5vh]!',
+        'md:max-h-[90vh]!',
+        'max-md:m-0!',
+        'max-md:top-[var(--vv-top,0px)]!',
+      ]),
+    )
+  })
+
   it('tab order follows the form', async () => {
     const order = () =>
       [...dialogEl().querySelectorAll<HTMLElement>('input, [role=combobox], textarea')]

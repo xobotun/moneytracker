@@ -77,6 +77,17 @@ const PHONE_CLASSES = [
   'max-md:h-[var(--vv-height,100dvh)]! max-md:max-h-[var(--vv-height,100dvh)]!',
   'max-md:w-screen! max-md:max-w-none! max-md:rounded-none! max-md:border-0!',
 ]
+/**
+ * From `md` up the dialog hangs from a fixed top instead of being centred: a centred dialog moves
+ * every field whenever its height changes (the journey offer going, a split part added, the Place
+ * field opening), so here it grows and shrinks at the bottom only (UX12: fields never move under
+ * the user). As tall as PrimeVue's centred one may be (90%), its fields scrolling inside beyond
+ * that. The mask's alignment is an inline style, hence the `!`.
+ */
+const PC_TOP = {
+  mask: 'md:items-start!',
+  root: 'md:mt-[5vh]! md:max-h-[90vh]!',
+}
 /** Tighter edges on the phone (2a), so the till case fits above the number pad at 520 px. */
 const PHONE_PADDING = {
   header: 'max-md:px-4! max-md:pt-3! max-md:pb-2!',
@@ -368,9 +379,10 @@ defineExpose({ hasChanges, askDiscard: requestClose })
     :closable="false"
     :close-on-escape="false"
     :draggable="false"
-    :class="['w-[40rem] max-w-[calc(100vw-2rem)]', PHONE_CLASSES]"
+    :class="['w-[40rem] max-w-[calc(100vw-2rem)]', PC_TOP.root, PHONE_CLASSES]"
     :style="viewportVars"
     :pt="{
+      mask: { class: PC_TOP.mask },
       root: { 'aria-labelledby': TITLE_ID },
       header: { class: PHONE_PADDING.header },
       content: { class: PHONE_PADDING.content },
