@@ -135,8 +135,8 @@ interface SecondAmountField extends Committable {
 
 /**
  * The shared part of a layout's fields over `props`; `change` sends an edit up. The refs
- * `amountField`, `secondField`, `currencyField` and `splitField` are the layout's template refs
- * (by those names), which `commit()` commits.
+ * `amountField`, `secondField`, `currencyField`, `splitField`, `whenField` and `overrideField` are
+ * the layout's template refs (by those names), which `commit()` commits.
  */
 export function useDialogFields(props: DialogFieldsProps, change: (edit: Edit) => void) {
   const kind = computed(() => props.draft.kind)
@@ -226,6 +226,9 @@ export function useDialogFields(props: DialogFieldsProps, change: (edit: Edit) =
   // --- committing ----------------------------------------------------------------------------
 
   const currencyField = ref<Committable | null>(null)
+  /** When's date and time, and the day it is accounted for (`WhenField`'s two parts). */
+  const whenField = ref<Committable | null>(null)
+  const overrideField = ref<Committable | null>(null)
 
   /** Commits the text typed and not yet committed: Save reads the draft right after. */
   function commit(): void {
@@ -233,6 +236,8 @@ export function useDialogFields(props: DialogFieldsProps, change: (edit: Edit) =
     for (const field of secondField.value) field.commit()
     currencyField.value?.commit()
     splitField.value?.commit()
+    whenField.value?.commit()
+    overrideField.value?.commit()
   }
 
   return {
@@ -259,6 +264,8 @@ export function useDialogFields(props: DialogFieldsProps, change: (edit: Edit) =
     openMerchant,
     splitField,
     split,
+    whenField,
+    overrideField,
     commit,
   }
 }

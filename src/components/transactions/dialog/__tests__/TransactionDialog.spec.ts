@@ -13,7 +13,7 @@ import {
   stubBrowser,
 } from '@/components/tags/__tests__/dom'
 import type { Database } from '@/db/Database'
-import { localMoment } from '@/db/LocalMoment'
+import { localMoment, momentFromWall, wallOf } from '@/db/LocalMoment'
 import { moneyAmount, zeroMoney } from '@/db/MoneyAmount'
 import { AccountsRepository } from '@/db/repositories/AccountsRepository'
 import { AccountGroupingsRepository } from '@/db/repositories/AccountGroupingsRepository'
@@ -25,6 +25,7 @@ import { TransactionsRepository } from '@/db/repositories/TransactionsRepository
 import type { ShortId } from '@/db/shortId'
 import type { TagDetailValues, TagKind } from '@/db/types'
 import type { UUID } from '@/db/uuid'
+import { deviceZone, setDateTimeDisplay } from '@/format/date'
 import { primeIcon } from '@/icons/sets'
 import { useLayoutStore } from '@/stores/layout'
 import { newMigratedDb } from '@/sync/__tests__/helpers'
@@ -86,6 +87,7 @@ describe('TransactionDialog on the PC', () => {
     pinia = createPinia()
     setActivePinia(pinia)
     stubBrowser()
+    setDateTimeDisplay({ time: '24h', date: 'system' })
     db = await newMigratedDb()
     transactionsRepo = new TransactionsRepository(db)
     accountsRepo = new AccountsRepository(db)
@@ -133,6 +135,7 @@ describe('TransactionDialog on the PC', () => {
     wrapper = null
     document.body.innerHTML = ''
     vi.unstubAllGlobals()
+    setDateTimeDisplay({ time: 'system', date: 'system' })
     await db.close()
   })
 
@@ -574,6 +577,8 @@ describe('TransactionDialog on the PC', () => {
       'transaction-account',
       'transaction-merchant',
       'transaction-category',
+      'transaction-date',
+      'transaction-time',
       'transaction-place',
       'transaction-tags',
       'transaction-note',
@@ -588,6 +593,8 @@ describe('TransactionDialog on the PC', () => {
       'transaction-account-from',
       'transaction-account-to',
       'transaction-category',
+      'transaction-date',
+      'transaction-time',
       'transaction-place',
       'transaction-tags',
       'transaction-note',
@@ -666,5 +673,149 @@ describe('TransactionDialog on the PC', () => {
     expect(events.saved).toEqual([saved.id])
     const row = (await transactionsRepo.findById(saved.id))!
     expect(row.updated_at_utc).toEqual(saved.updated_at_utc)
+  })
+
+  // --- When (§6.6) ------------------------------------------------------------------------------
+
+  const NOT_A_DATE = 'Not a date: type it as 2026-10-24'
+
+  it('Enter on a bad date refuses Save and stays there', async () => {
+    await openNew()
+    await fillExpense()
+    await focus('transaction-date')
+    await typeInto('transaction-date', '2026-02-30')
+
+    await press('Enter')
+
+    expect(await rows()).toEqual([])
+    expect(events.saved).toEqual([])
+    expect(reasonLine()?.textContent?.trim()).toBe(NOT_A_DATE)
+    expect(reasonUnder('transaction-date')).toBe(NOT_A_DATE)
+    expect(activeId()).toBe('transaction-date')
+    expect(input('transaction-date').value).toBe('2026-02-30')
+    expect(dialog.value!.hasChanges).toBe(true)
+
+    // An ISO date typed by keyboard, and Enter saves on that day.
+    await typeInto('transaction-date', '2026-10-15')
+    await press('Enter')
+    expect(events.saved).toHaveLength(1)
+    expect(wallOf((await rows())[0]!.transaction_at).day).toBe('2026-10-15')
+  })
+
+  it("accounted for stores the day at the transaction's time", async () => {
+    await openNew()
+    await fillExpense()
+    await focus('transaction-date')
+    await typeInto('transaction-date', '2026-10-28')
+    await focus('transaction-time')
+    await typeInto('transaction-time', '9:12')
+    await focus('transaction-note')
+
+    button('Accounted for another day').click()
+    await settle()
+    expect(activeId()).toBe('transaction-override')
+    await typeInto('transaction-override', '2026-11-01')
+    await press('Enter')
+
+    expect(events.saved).toHaveLength(1)
+    const [row] = await rows()
+    expect(row!.transaction_at).toEqual(momentFromWall('2026-10-28', '09:12', deviceZone()))
+    expect(row!.date_override).toEqual(momentFromWall('2026-11-01', '09:12', deviceZone()))
+  })
+
+  it('Remove takes the day away, a bad one with it', async () => {
+    await openNew()
+    await fillExpense()
+    button('Accounted for another day').click()
+    await settle()
+    await typeInto('transaction-override', '2026-13-01')
+
+    button('Save').click()
+    await settle()
+    expect(reasonLine()?.textContent?.trim()).toBe(NOT_A_DATE)
+    expect(activeId()).toBe('transaction-override')
+
+    button('Not accounted for another day').click()
+    await settle()
+    expect(input('transaction-override')).toBeNull()
+    expect(reasonLine()).toBeNull()
+    expect(document.activeElement).toBe(button('Accounted for another day'))
+
+    button('Save').click()
+    await settle()
+    expect(events.saved).toHaveLength(1)
+    expect((await rows())[0]!.date_override).toBeNull()
+  })
+
+  it('Escape in the calendar closes the calendar only', async () => {
+    await openNew()
+    button('Pick a date').click()
+    await settle()
+    // A key on the day shown, inside the calendar (drawn outside the dialog).
+    const today = document.querySelector<HTMLElement>('.p-popover [aria-selected=true]')!
+    today.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'Escape',
+        code: 'Escape',
+        bubbles: true,
+        cancelable: true,
+      }),
+    )
+    await settle()
+
+    expect(document.querySelector('.p-popover')).toBeNull()
+    expect(events.close).toBe(0)
+    expect(pageText()).not.toContain('Discard changes?')
+  })
+
+  /** A EUR expense saved on 30 Oct at 09:12:41 in Tbilisi, accounted for on 1 Nov (at 00:00). */
+  const tbilisiRow = () =>
+    transactionsRepo.create({
+      account_id__from: revolut,
+      account_id__to: null,
+      amount__from: eur(1250),
+      amount__to: eur(1250),
+      transaction_at: localMoment('2026-10-30T09:12:41.500+04:00', 'Asia/Tbilisi'),
+      date_override: localMoment('2026-11-01T00:00:00.000+04:00', 'Asia/Tbilisi'),
+      tags: [],
+      categories: [{ category_id: groceries, amount__from: eur(1250), amount__to: eur(1250) }],
+      location_lat: null,
+      location_lon: null,
+      location_id: null,
+    })
+
+  it('names the zone of an edited row from elsewhere, which reopens as saved', async () => {
+    expect(deviceZone()).not.toBe('Asia/Tbilisi')
+    const saved = await tbilisiRow()
+    await open({ mode: 'edit', id: saved.id })
+
+    expect(input('transaction-date').value).toBe('2026-10-30')
+    expect(input('transaction-time').value).toBe('09:12')
+    expect(pageText()).toContain('Tbilisi time (UTC+4), kept as saved')
+    expect(input('transaction-override').value).toBe('2026-11-01')
+    expect(dialog.value!.hasChanges).toBe(false)
+
+    // An unchanged Save writes nothing.
+    button('Save').click()
+    await settle()
+    expect(events.saved).toEqual([saved.id])
+    expect((await transactionsRepo.findById(saved.id))!.updated_at_utc).toEqual(
+      saved.updated_at_utc,
+    )
+  })
+
+  it('another day for an edited row keeps its zone', async () => {
+    const saved = await tbilisiRow()
+    await open({ mode: 'edit', id: saved.id })
+
+    await focus('transaction-date')
+    await typeInto('transaction-date', '2026-10-29')
+    await press('Enter')
+
+    expect(events.saved).toEqual([saved.id])
+    const row = (await transactionsRepo.findById(saved.id))!
+    expect(row.transaction_at).toEqual(localMoment('2026-10-29T09:12:00.000+04:00', 'Asia/Tbilisi'))
+    // The day it is accounted for did not change: left as stored.
+    expect(row.date_override).toEqual(saved.date_override)
   })
 })

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed, nextTick, ref } from 'vue'
 import Button from 'primevue/button'
 import InputText from 'primevue/inputtext'
 import type { ShortId } from '@/db/shortId'
@@ -22,6 +23,7 @@ import CurrencyField from './CurrencyField.vue'
 import PlaceField from './PlaceField.vue'
 import SplitEditor from './SplitEditor.vue'
 import TagPicker from './TagPicker.vue'
+import WhenField from './WhenField.vue'
 import { INPUT_IDS, accountInputId } from './inputIds'
 import {
   ACCOUNT_LABELS,
@@ -34,8 +36,10 @@ import {
 /**
  * The dialog's fields on the PC (2d, UX16): every field open, labelled, in tab order — Amount and
  * its currency, the account(s) with the second amount beside its account, Merchant, Category
- * with its Split Button (split, the parts stand there: `SplitEditor`), Place, Tags, Note. On an
- * income or transfer Merchant waits behind a Button at the end while empty (§6.4). The Place
+ * with its Split Button (split, the parts stand there: `SplitEditor`), When (`WhenField`: the
+ * date and time, and a Button "Accounted for another day" that opens a row for that day, shown
+ * too while the draft has one; Remove closes it), Place, Tags, Note. On an income or transfer
+ * Merchant waits behind a Button at the end while empty (§6.4). The Place
  * field (`PlaceField`) asks for the position through `locate`. Edits go up as draft changes
  * (`change`); a field whose text is not committed or does not parse says so
  * (`input-pending`, `input-error`), and `commit()` commits typed text at once. `block` marks the
@@ -75,11 +79,33 @@ const {
   openMerchant,
   splitField,
   split,
+  whenField,
+  overrideField,
   commit,
 } = useDialogFields(props, change)
 
 /** The account's label: "Account"; a transfer's "From" and "To". */
 const accountLabel = (side: Side) => (kind.value === 'transfer' ? ACCOUNT_LABELS[side] : 'Account')
+
+// --- accounted for another day ----------------------------------------------------------------
+
+/** The Button that opens the day's row; it takes the focus back when Remove closes the row. */
+const OVERRIDE_BUTTON_ID = 'transaction-override-open'
+/** Asked for by its Button; shown too while the draft has a day (a stored one). */
+const overrideOpen = ref(false)
+const overrideShown = computed(() => overrideOpen.value || props.draft.overrideDay !== null)
+
+async function openOverride(): Promise<void> {
+  overrideOpen.value = true
+  await nextTick()
+  document.getElementById(INPUT_IDS.override)?.focus()
+}
+
+async function closeOverride(): Promise<void> {
+  overrideOpen.value = false
+  await nextTick()
+  document.getElementById(OVERRIDE_BUTTON_ID)?.focus()
+}
 
 defineExpose({ commit })
 
@@ -225,6 +251,44 @@ const REASON = 'text-sm text-red-600 dark:text-red-400'
         >{{ reasonAt(INPUT_IDS.category) }}</small
       >
     </div>
+
+    <label :for="INPUT_IDS.date" :class="LABEL">When</label>
+    <div class="flex min-w-0 flex-wrap items-start gap-x-2 gap-y-1">
+      <WhenField
+        ref="whenField"
+        variant="field"
+        part="when"
+        :draft="draft"
+        :resolved="resolved"
+        @change="change"
+        @error="(inputId, reason) => emit('input-error', inputId, reason)"
+        @pending="(inputId, pending) => emit('input-pending', inputId, pending)"
+      />
+      <Button
+        v-if="!overrideShown"
+        :id="OVERRIDE_BUTTON_ID"
+        type="button"
+        icon="pi pi-calendar-plus"
+        label="Accounted for another day"
+        text
+        severity="secondary"
+        @click="openOverride"
+      />
+    </div>
+    <template v-if="overrideShown">
+      <label :for="INPUT_IDS.override" :class="LABEL">Accounted for</label>
+      <WhenField
+        ref="overrideField"
+        variant="field"
+        part="override"
+        :draft="draft"
+        :resolved="resolved"
+        @change="change"
+        @error="(inputId, reason) => emit('input-error', inputId, reason)"
+        @pending="(inputId, pending) => emit('input-pending', inputId, pending)"
+        @remove-override="closeOverride"
+      />
+    </template>
 
     <label :for="INPUT_IDS.place" :class="LABEL">Place</label>
     <PlaceField

@@ -1,6 +1,9 @@
 <script lang="ts">
 /** The fields the phone keeps behind a chip until one is tapped (2a, UX5). */
 export type ChipField = 'when' | 'place' | 'journey' | 'tags' | 'note' | 'override'
+
+/** A chip's id: the focus goes back to it when its field closes. */
+export const chipId = (field: ChipField) => `transaction-chip-${field}`
 </script>
 
 <script setup lang="ts">
@@ -150,6 +153,7 @@ const iconOf = (chip: Chip) =>
   <div data-chips class="flex flex-wrap gap-1.5">
     <Button
       v-for="chip in chips"
+      :id="chipId(chip.field)"
       :key="chip.field"
       type="button"
       size="small"

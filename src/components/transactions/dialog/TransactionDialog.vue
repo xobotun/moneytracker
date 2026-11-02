@@ -241,9 +241,13 @@ const NOT_ONE_LINE = new Set([
 ])
 const isOneLineField = (target: EventTarget | null): boolean =>
   target instanceof HTMLInputElement && !NOT_ONE_LINE.has(target.type)
-/** A picker whose list is open: Escape and Enter are its own. */
+/**
+ * A picker whose list is open, or a popup's content (a date field's calendar, drawn outside the
+ * dialog): Escape is its own.
+ */
 const isOpenPicker = (target: EventTarget | null): boolean =>
-  target instanceof Element && target.getAttribute('aria-expanded') === 'true'
+  target instanceof Element &&
+  (target.getAttribute('aria-expanded') === 'true' || target.closest('.p-popover') !== null)
 
 // Before the pickers see it: they prevent Escape whether their list is open or not, and the
 // account picker stops it.

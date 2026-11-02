@@ -23,10 +23,11 @@ import AccountAmount from './AccountAmount.vue'
 import AccountPicker from './AccountPicker.vue'
 import AmountInput from './AmountInput.vue'
 import CurrencyField from './CurrencyField.vue'
-import EntryChips, { type ChipField } from './EntryChips.vue'
+import EntryChips, { chipId, type ChipField } from './EntryChips.vue'
 import PlaceField from './PlaceField.vue'
 import SplitEditor from './SplitEditor.vue'
 import TagPicker from './TagPicker.vue'
+import WhenField from './WhenField.vue'
 import { INPUT_IDS, accountInputId } from './inputIds'
 import {
   ACCOUNT_LABELS,
@@ -44,8 +45,10 @@ import {
  * `SplitEditor`) — and the rest waits behind a row of chips (`EntryChips`). A
  * phone has no hover, so a derived Merchant or Category says its source in a faint line under it
  * ("from the place", "Rewe's default"), which also describes the input. A tapped chip opens its
- * field above the row, focused, and it stays open; `reveal(inputId)` opens the one a refused Save
- * is about to focus (the second amount's dashed Button turns into its field). The inputs keep
+ * field above the row, focused, and it stays open (Accounted for closes on its Remove, the focus
+ * back on its chip; When holds the date and the time, `WhenField`); `reveal(inputId)` opens the
+ * one a refused Save is about to focus (the second amount's dashed Button turns into its field).
+ * The inputs keep
  * the PC's ids (`INPUT_IDS`), so one focus map serves both.
  * Like the PC's: edits go up as draft changes (`change`), fields report text not committed or not
  * parsing (`input-pending`, `input-error`), `commit()` commits it, and `block` marks the input
@@ -86,6 +89,8 @@ const {
   openMerchant,
   splitField,
   split,
+  whenField,
+  overrideField,
   commit,
 } = useDialogFields(props, change)
 
@@ -104,23 +109,27 @@ const describedBy = (inputId: string, source: string | null) =>
 
 /** The chips whose field is open, above the row. */
 const opened = reactive(new Set<ChipField>())
-/**
- * The input each chip's field focuses. When and Accounted for have none yet: their fields come
- * with the date and time inputs (Task 16), and until then their chips only show the value.
- */
-const CHIP_INPUTS: Partial<Record<ChipField, string>> = {
-  place: INPUT_IDS.place,
-  journey: INPUT_IDS.journey,
-  tags: INPUT_IDS.tags,
-  note: INPUT_IDS.note,
+/** The inputs in each chip's field; a tapped chip focuses the first (When: the date). */
+const CHIP_INPUTS: Record<ChipField, readonly string[]> = {
+  when: [INPUT_IDS.date, INPUT_IDS.time],
+  place: [INPUT_IDS.place],
+  journey: [INPUT_IDS.journey],
+  tags: [INPUT_IDS.tags],
+  note: [INPUT_IDS.note],
+  override: [INPUT_IDS.override],
 }
 
 async function openChip(field: ChipField): Promise<void> {
-  const inputId = CHIP_INPUTS[field]
-  if (inputId === undefined) return
   opened.add(field)
   await nextTick()
-  document.getElementById(inputId)?.focus()
+  document.getElementById(CHIP_INPUTS[field][0]!)?.focus()
+}
+
+/** Remove took the day away: its field closes, and the focus goes back to its chip. */
+async function closeOverride(): Promise<void> {
+  opened.delete('override')
+  await nextTick()
+  document.getElementById(chipId('override'))?.focus()
 }
 
 /**
@@ -132,7 +141,9 @@ async function reveal(inputId: string): Promise<void> {
     await secondField.value[0]?.open()
     return
   }
-  const field = (Object.keys(CHIP_INPUTS) as ChipField[]).find((f) => CHIP_INPUTS[f] === inputId)
+  const field = (Object.keys(CHIP_INPUTS) as ChipField[]).find((f) =>
+    CHIP_INPUTS[f].includes(inputId),
+  )
   if (field === undefined || opened.has(field)) return
   opened.add(field)
   await nextTick()
@@ -345,6 +356,21 @@ const SOURCE = 'text-xs text-gray-500 dark:text-gray-400'
       </div>
 
       <!-- The fields opened from their chips, in the chips' order. -->
+      <template v-if="opened.has('when')">
+        <label :for="INPUT_IDS.date" :class="ROW_LABEL"
+          ><span class="pi pi-clock" aria-hidden="true" /><span class="sr-only">When</span></label
+        >
+        <WhenField
+          ref="whenField"
+          variant="line"
+          part="when"
+          :draft="draft"
+          :resolved="resolved"
+          @change="change"
+          @error="(inputId, reason) => emit('input-error', inputId, reason)"
+          @pending="(inputId, pending) => emit('input-pending', inputId, pending)"
+        />
+      </template>
       <template v-if="opened.has('place')">
         <label :for="INPUT_IDS.place" :class="ROW_LABEL"
           ><span :class="kindIcon('location')" aria-hidden="true" /><span class="sr-only"
@@ -409,6 +435,24 @@ const SOURCE = 'text-xs text-gray-500 dark:text-gray-400'
           autocomplete="off"
           fluid
           @update:model-value="(text) => change((d) => setDescription(d, text ?? ''))"
+        />
+      </template>
+      <template v-if="opened.has('override')">
+        <label :for="INPUT_IDS.override" :class="ROW_LABEL"
+          ><span class="pi pi-calendar" aria-hidden="true" /><span class="sr-only"
+            >Accounted for</span
+          ></label
+        >
+        <WhenField
+          ref="overrideField"
+          variant="line"
+          part="override"
+          :draft="draft"
+          :resolved="resolved"
+          @change="change"
+          @error="(inputId, reason) => emit('input-error', inputId, reason)"
+          @pending="(inputId, pending) => emit('input-pending', inputId, pending)"
+          @remove-override="closeOverride"
         />
       </template>
     </div>

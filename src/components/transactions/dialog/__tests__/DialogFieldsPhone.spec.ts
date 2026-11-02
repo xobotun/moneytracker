@@ -491,6 +491,75 @@ describe('TransactionDialog on the phone', () => {
     expect(input('transaction-second-amount').value).toBe('99.50')
     expect(dialog.value!.hasChanges).toBe(false)
   })
+
+  /** The chip whose accessible name starts with `name`. */
+  const chip = (name: string) =>
+    [...dialogEl().querySelectorAll<HTMLButtonElement>('[data-chips] button')].find((b) =>
+      b.getAttribute('aria-label')?.startsWith(name),
+    )
+
+  it('the When and Accounted-for chips open their fields', async () => {
+    await openNew()
+    expect(input('transaction-date')).toBeNull()
+
+    chip('When:')!.click()
+    await settle()
+    expect(activeId()).toBe('transaction-date')
+    expect(input('transaction-time')).not.toBeNull()
+    expect(chip('When:')).toBeUndefined()
+
+    chip('Accounted for another day')!.click()
+    await settle()
+    expect(activeId()).toBe('transaction-override')
+    await typeInto('transaction-override', '2026-11-03')
+    await focusOn('transaction-date')
+    expect(input('transaction-override').value).toBe('2026-11-03')
+
+    // Remove: the field goes, its chip comes back, focused (a Button: no keyboard comes up).
+    button('Not accounted for another day').click()
+    await settle()
+    expect(input('transaction-override')).toBeNull()
+    expect(document.activeElement).toBe(chip('Accounted for another day'))
+  })
+
+  it('a refused Save on a bad date focuses it, its text selected', async () => {
+    await openNew()
+    await typeInto('transaction-amount', '12,50')
+    await focusOn('transaction-category')
+    await typeInto('transaction-category', 'gro')
+    await press('Enter')
+    chip('When:')!.click()
+    await settle()
+    await typeInto('transaction-date', '2026-02-30')
+
+    button('Save').click()
+    await settle()
+
+    const reason = 'Not a date: type it as 2026-10-24'
+    expect(await transactionsRepo.list()).toEqual([])
+    expect(reasonLine()?.textContent?.trim()).toBe(reason)
+    expect(activeId()).toBe('transaction-date')
+    const date = input('transaction-date')
+    expect([date.selectionStart, date.selectionEnd]).toEqual([0, '2026-02-30'.length])
+  })
+
+  it('a refused Save opens the field behind a chip and focuses it', async () => {
+    // No tap leaves a bad time behind a shut chip today (an opened field stays open, and one
+    // that goes takes its error along): the layout reports one here as its time input would.
+    await openNew()
+    expect(input('transaction-time')).toBeNull()
+    wrapper!
+      .findComponent(DialogFieldsPhone)
+      .vm.$emit('input-error', 'transaction-time', 'Not a time: type it as 14:32')
+    await settle()
+
+    button('Save').click()
+    await settle()
+
+    expect(reasonLine()?.textContent?.trim()).toBe('Not a time: type it as 14:32')
+    expect(activeId()).toBe('transaction-time')
+    expect(await transactionsRepo.list()).toEqual([])
+  })
 })
 
 describe('DialogFieldsPhone', () => {
@@ -554,6 +623,20 @@ describe('DialogFieldsPhone', () => {
 
     expect(wrapper!.find('#transaction-note').exists()).toBe(true)
     expect(wrapper!.findAll('[data-chips] button').map((b) => b.text())).not.toContain('Note')
+  })
+
+  it('a refusal at the time or the accounted-for day opens its chip first', async () => {
+    mountFields(DialogFieldsPhone, newDraft('expense', OPENED))
+    const fields = wrapper!.vm as unknown as { reveal(id: string): Promise<void> }
+    expect(wrapper!.find('#transaction-time').exists()).toBe(false)
+
+    // The When chip holds two inputs: the time opens it too.
+    await fields.reveal('transaction-time')
+    expect(wrapper!.find('#transaction-time').exists()).toBe(true)
+    expect(wrapper!.find('#transaction-date').exists()).toBe(true)
+
+    await fields.reveal('transaction-override')
+    expect(wrapper!.find('#transaction-override').exists()).toBe(true)
   })
 
   it('a derived merchant and category say their source in a line under them', () => {

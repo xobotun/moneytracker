@@ -23,6 +23,11 @@ export const INPUT_IDS = {
   parts: 'transaction-part',
   /** The category; while it is split, the split's "Add a category". */
   category: 'transaction-category',
+  /** When: the date and the time (the phone opens both from the When chip). */
+  date: 'transaction-date',
+  time: 'transaction-time',
+  /** The day it is accounted for (the date override), once asked for. */
+  override: 'transaction-override',
   /** The place and the journey (the phone opens them from their chips). */
   place: 'transaction-place',
   journey: 'transaction-journey',
@@ -56,6 +61,9 @@ export const INPUT_ORDER: readonly string[] = [
   INPUT_IDS.merchant,
   INPUT_IDS.parts,
   INPUT_IDS.category,
+  INPUT_IDS.date,
+  INPUT_IDS.time,
+  INPUT_IDS.override,
   INPUT_IDS.place,
   INPUT_IDS.journey,
   INPUT_IDS.tags,
