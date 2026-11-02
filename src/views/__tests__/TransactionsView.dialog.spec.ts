@@ -816,6 +816,44 @@ describe('TransactionsView: the dialog in the URL', () => {
     }
   })
 
+  /** A new expense of 2.50 € in Groceries, typed into the dialog and saved. */
+  async function saveNewExpense() {
+    await openDialog({ mode: 'new', kind: 'expense' })
+    await typeInto('transaction-amount', '2,50')
+    await pickCategory()
+    button('Save').click()
+    await vi.waitFor(() => expect(dialogEl()).toBeNull())
+    await settle()
+  }
+
+  it('after the search is cleared, a save reads no descriptions; the next search does', async () => {
+    const reads = vi.spyOn(transactionsRepo, 'descriptions')
+    await mountView('?q=lolli')
+    expect(reads).toHaveBeenCalledTimes(1)
+    await router.replace('/transactions')
+    await settle()
+
+    await saveNewExpense()
+    expect(reads).toHaveBeenCalledTimes(1)
+
+    await router.replace('/transactions?q=lolli')
+    await settle()
+    expect(reads).toHaveBeenCalledTimes(2)
+  })
+
+  it('a failed re-read of the descriptions says so until a later one works', async () => {
+    await mountView('?q=lolli')
+    const read = transactionsRepo.descriptions.bind(transactionsRepo)
+    transactionsRepo.descriptions = () => Promise.reject(new Error('disk I/O error'))
+
+    await saveNewExpense()
+    expect(pageText()).toContain('Could not load the transactions. disk I/O error')
+
+    transactionsRepo.descriptions = read
+    await saveNewExpense()
+    expect(pageText()).not.toContain('Could not load the transactions')
+  })
+
   it('a save that makes a sub-category of a filtered category keeps the list in place', async () => {
     const groceries = (await tagsRepo.list()).find((t) => t.name === 'Groceries')!.id
     const { main, boxes, tops } = await readingThirtyDays(`?category=${groceries}`)

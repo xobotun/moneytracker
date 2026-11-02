@@ -119,9 +119,10 @@ function clearFilters(event: Event) {
   return changeFilter(EMPTY_FILTER)
 }
 
-// The descriptions, for the search: read once per visit, when first searched.
-// Until they arrive the search covers tag names only; their arrival changes
-// the list's params, which reloads it (an overtaken load is dropped).
+// The descriptions, for the search: read when first searched, and again after a write while
+// searching (`refreshInPlace`; a write while not searching forgets them instead). Until they
+// arrive the search covers tag names only; their arrival changes the list's params, which
+// reloads it (an overtaken load is dropped).
 const descriptions = shallowRef<{ id: UUID; description: string }[] | null>(null)
 let descriptionsRead: Promise<void> | null = null
 function readDescriptions(): Promise<void> {
@@ -136,9 +137,21 @@ function readDescriptions(): Promise<void> {
     })
   return descriptionsRead
 }
+/** Why the search's last read of the descriptions failed; a later read that works takes it back. */
+const searchError = ref<string | null>(null)
+function readForSearch(): Promise<void> {
+  return readDescriptions().then(
+    () => {
+      searchError.value = null
+    },
+    (e: unknown) => {
+      searchError.value = loadErrorText(e)
+    },
+  )
+}
 const searching = computed(() => state.value.q.trim() !== '')
 watch(searching, (on) => {
-  if (on) readDescriptions().catch(reportLoadError)
+  if (on) void readForSearch()
 })
 
 // --- The list ---
@@ -192,8 +205,9 @@ const params = computed<TransactionListParams>(() => ({
 }))
 const list = useTransactionList(params)
 /**
- * The descriptions arriving the first time widen the search: the list starts over with the
- * matches they bring (none, none to show). Read again after a write, they come with its refresh.
+ * The descriptions arriving while there were none (the first search, or the first since a write
+ * forgot them) widen the search: the list starts over with the matches they bring (none, none to
+ * show). Read again after a write while searching, they come with its refresh.
  */
 watch(descriptions, (now, was) => {
   if (was === null && now !== null && (params.value.filter.search?.ids.length ?? 0) > 0) {
@@ -309,10 +323,16 @@ watch(
 // --- Loading ---
 
 const ready = ref(false)
+/** Why the page's first load failed. */
 const loadError = ref<string | null>(null)
-function reportLoadError(e: unknown) {
-  loadError.value = `Could not load the transactions. ${(e as Error).message}`
+function loadErrorText(e: unknown): string {
+  return `Could not load the transactions. ${(e as Error).message}`
 }
+function reportLoadError(e: unknown) {
+  loadError.value = loadErrorText(e)
+}
+/** What the page says above the list: its load's failure, else the search's last read's. */
+const pageError = computed(() => loadError.value ?? searchError.value)
 
 /**
  * The filters in the URL as it should hold them, id by id (`repairFilter`):
@@ -821,9 +841,10 @@ defineExpose({ openDialog })
  * `editing`, the row saved: held, it would take the list to wherever its new day puts it.
  *
  * What the filter resolves to may change with the write — new description matches, a new
- * sub-category of a category filtered on. The search's descriptions are read again first, and
- * the refresh reads the filter as it is then; the list's key is the reader's choice (`params`),
- * so neither starts it over at today. While the Filter panel is open the list holds still (see
+ * sub-category of a category filtered on. While searching, the search's descriptions are read
+ * again first (not searching, they are forgotten: the next search reads them), and the refresh
+ * reads the filter as it is then; the list's key is the reader's choice (`params`), so neither
+ * starts it over at today. While the Filter panel is open the list holds still (see
  * `openIfReady`): the row waits for its closing, as a density switch's does.
  *
  * At today's position — 7N's (`readerPlace` null), and exactly where a list opened at today sits
@@ -834,10 +855,9 @@ defineExpose({ openDialog })
  * opened meanwhile keeps the list still.
  */
 async function refreshInPlace(editing: UUID | null) {
-  if (descriptions.value !== null) {
-    descriptionsRead = null
-    await readDescriptions().catch(reportLoadError)
-  }
+  descriptionsRead = null
+  if (searching.value) await readForSearch()
+  else descriptions.value = null
   let held = null as HeldRow | null
   let atToday = false
   await list.refresh(() => {
@@ -955,7 +975,7 @@ const isDev = import.meta.env.DEV
           />
         </div>
 
-        <Message v-if="loadError" severity="error" :closable="false">{{ loadError }}</Message>
+        <Message v-if="pageError" severity="error" :closable="false">{{ pageError }}</Message>
         <Message v-if="list.error.value" severity="error" :closable="false">{{
           list.error.value
         }}</Message>
@@ -971,7 +991,7 @@ const isDev = import.meta.env.DEV
           Loading transactions…
         </p>
 
-        <template v-else-if="isEmpty && !list.error.value && !loadError">
+        <template v-else-if="isEmpty && !list.error.value && !pageError">
           <div v-if="filtering" class="flex flex-col items-center gap-3 py-10 text-center">
             <span class="pi pi-search text-4xl text-gray-400" aria-hidden="true" />
             <p class="text-gray-600 dark:text-gray-300">Nothing matches</p>
