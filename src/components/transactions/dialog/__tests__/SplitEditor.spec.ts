@@ -260,7 +260,38 @@ describe('SplitEditor', () => {
     expect(draft.value!.parts.map((p) => p.categoryId)).toEqual([clothing.id, office.id, made!.id])
     expect(button('Remove Books')).toBeTruthy()
     expect(pageText()).toContain('Split into 3 categories')
+    // Created, the name does not stay in the field either.
+    expect(input('transaction-category').value).toBe('')
   })
+
+  it.each([
+    ['the PC', DialogFieldsPc],
+    ['the phone', DialogFieldsPhone],
+  ])(
+    'Add a category clears after a pick from its list, keeping the focus (%s)',
+    async (_, layout) => {
+      const ctx = context()
+      await mountLayout(layout, splitOver(expense(eur(14000)), ctx, clothing.id), ctx)
+      // Focused with nothing typed, it lists the categories; one is picked with a tap.
+      const add = input('transaction-category')
+      add.focus()
+      await settle()
+      expect(add.getAttribute('aria-expanded')).toBe('true')
+      const option = [
+        ...document.querySelectorAll<HTMLElement>('.p-autocomplete-overlay [role=option]'),
+      ].find((o) => o.textContent?.trim() === 'Office')!
+      option.click()
+      await settle()
+
+      expect(draft.value!.parts.map((p) => p.categoryId)).toEqual([clothing.id, office.id])
+      expect(button('Remove Office')).toBeTruthy()
+      // Back to its placeholder, focused for the next one, its list shut.
+      expect(input('transaction-category').value).toBe('')
+      expect(input('transaction-category').placeholder).toBe('Add a category')
+      expect(document.activeElement).toBe(input('transaction-category'))
+      expect(input('transaction-category').getAttribute('aria-expanded')).not.toBe('true')
+    },
+  )
 
   it.each([
     ['the PC', DialogFieldsPc],

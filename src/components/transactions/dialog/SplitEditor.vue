@@ -155,9 +155,23 @@ function undo(): void {
   if (edit !== null) void focusAfter(amountInputId(edit.key, edit.side))
 }
 
+/** Add a category: it holds no value of its own. */
+const addPicker = ref<{ focus(query?: string): void } | null>(null)
+
+/**
+ * After a pick or a Create, Add a category is emptied for the next one: PrimeVue keeps showing
+ * what it picked while the model stays null (a pick from the list, nothing typed). Emptied as
+ * typing would, it keeps the focus and its list stays shut (no focus event lists it again).
+ */
+async function clearAdd(): Promise<void> {
+  await nextTick()
+  addPicker.value?.focus('')
+}
+
 function add(id: ShortId | null | ShortId[]): void {
   if (id === null || Array.isArray(id)) return
   emit('change', (d) => addPart(d, id))
+  void clearAdd()
 }
 
 /** A category typed by name: made on Save, with the transaction (§7). */
@@ -166,6 +180,7 @@ function create(name: string): void {
     const made = createTag(d, 'category', name)
     return addPart(made.draft, made.id)
   })
+  void clearAdd()
 }
 
 const removeId = (key: string) => `${partInputId(key)}-remove`
@@ -267,6 +282,7 @@ const MESSAGE_PT = {
 
       <div class="col-span-2 flex min-w-0 flex-col gap-1">
         <TagPicker
+          ref="addPicker"
           kind="category"
           :model-value="null"
           :pending="draft.newTags"
