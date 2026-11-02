@@ -182,6 +182,18 @@ describe('TagPicker', () => {
     expect(options()).toEqual(['Lolita Bar', 'Rewe'])
   })
 
+  it('the dropdown Button is a Tab stop only where the focus does not list the options', async () => {
+    const dropdown = () =>
+      document.querySelector<HTMLButtonElement>('button[aria-label="Show merchants"]')!
+    await mountPicker(null)
+    // The focus lists them already: a Tab stop more per field would only slow typing by keys.
+    expect(dropdown().tabIndex).toBe(-1)
+    wrapper!.unmount()
+    // Beside the nearby places the list stays shut on focus: the Button is the keys' way to it.
+    await mountPicker(null, { openOnFocus: false })
+    expect(dropdown().tabIndex).toBe(0)
+  })
+
   it('Tab through the plain tags adds none', async () => {
     await mountPicker([], { kind: 'tag', multiple: true })
     input().focus()
