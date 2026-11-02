@@ -385,14 +385,38 @@ function openAtToday() {
     day,
     jumpDay.value === null ? todayHasAbove() : past.value[0]?.day !== day || showsFuture.value,
   )
+  shownWhenPlaced = dayOnScreen()
 }
 
 /** Whether a list at today has days above its first day up to today: the Later rows unfolded. */
 const todayHasAbove = () => layout.transactionsLaterOpen && showsFuture.value
 
+/** The section of `day`; null with none. */
+const sectionOf = (day: string | undefined) =>
+  day === undefined
+    ? null
+    : (daysList.value?.querySelector<HTMLElement>(`section[data-day="${day}"]`) ?? null)
+
 /**
- * Today's position, as a list opened at today puts it (`openAtToday`): after a write made there
- * (`refreshInPlace`), also when a jump was scrolled back up to it.
+ * Whether the list sits exactly where a list opened at today puts it: at the page's top, or with
+ * the Later rows unfolded, the first day up to today right under the pinned toolbar (a px of
+ * slack). Today on screen but scrolled within, or the later rows being read, is not it.
+ */
+function atTodaysOpening(): boolean {
+  const main = pinned.value?.closest('main')
+  if (!main) return false
+  if (!todayHasAbove()) return main.scrollTop <= 1
+  const section = sectionOf(past.value[0]?.day)
+  const area = pinned.value
+  if (!section || !area) return false
+  return Math.abs(section.getBoundingClientRect().top - area.getBoundingClientRect().bottom) <= 1
+}
+
+/**
+ * Puts the list back at today's position, as a list opened at today is (`openAtToday`): after a
+ * write made there (`refreshInPlace`), also when a jump was scrolled back up to it. No new list
+ * opens, so the day the page last placed one at (`shownWhenPlaced`) stays: after a jump it is the
+ * day jumped to, which tells `readerPlace` the reader has left it since.
  */
 function placeAtToday() {
   placeList(past.value[0]?.day, todayHasAbove())
@@ -400,10 +424,7 @@ function placeAtToday() {
 
 /** `day` right under the pinned toolbar when `above` (something lies above it), else the page's top. */
 function placeList(day: string | undefined, above: boolean) {
-  const section =
-    day === undefined
-      ? null
-      : daysList.value?.querySelector<HTMLElement>(`section[data-day="${day}"]`)
+  const section = sectionOf(day)
   if (above && section) {
     section.style.scrollMarginTop = `${pinned.value?.offsetHeight ?? 0}px`
     section.scrollIntoView({ block: 'start', behavior: 'instant' })
@@ -411,7 +432,6 @@ function placeList(day: string | undefined, above: boolean) {
     const main = pinned.value?.closest('main')
     if (main) main.scrollTop = 0
   }
-  shownWhenPlaced = dayOnScreen()
 }
 
 /**
@@ -794,10 +814,12 @@ defineExpose({ openDialog })
  * so neither starts it over at today. While the Filter panel is open the list holds still (see
  * `openIfReady`): the row waits for its closing, as a density switch's does.
  *
- * At today's position (`readerPlace` null, 7N's: the list's top area, or today or a later day on
- * screen) the list stays there instead, put back as a list opened at today is (`placeAtToday`):
- * held, the row read first would push a row saved or brought back for today above the view —
- * at the till, the reader is at the top and must see the row they just recorded.
+ * At today's position — 7N's (`readerPlace` null), and exactly where a list opened at today sits
+ * (`atTodaysOpening`) — the list stays there instead, put back as such a list is (`placeAtToday`):
+ * held, the row read first would push a row saved or brought back for today above the view — at
+ * the till, the reader is at the top and must see the row they just recorded. Scrolled within
+ * today, or reading the later rows, the row read first is held as anywhere else. A Filter panel
+ * opened meanwhile keeps the list still.
  */
 async function refreshInPlace(editing: UUID | null) {
   if (descriptions.value !== null) {
@@ -807,12 +829,12 @@ async function refreshInPlace(editing: UUID | null) {
   let held = null as HeldRow | null
   let atToday = false
   await list.refresh(() => {
-    atToday = !filterPanelOpen && readerPlace() === null
+    atToday = !filterPanelOpen && readerPlace() === null && atTodaysOpening()
     if (!atToday) held = heldForPanel ?? topRow(editing)
   })
   if (atToday) {
     await nextTick()
-    placeAtToday()
+    if (!filterPanelOpen) placeAtToday()
     return
   }
   if (!held) return
@@ -833,38 +855,48 @@ watch(
 const undoable = ref<UUID | null>(null)
 /** Why the last Undo failed, said in the toast in place of what happened. */
 const undoError = ref<string | null>(null)
+/** Undos that failed for this toast: each one gives it the whole time again. */
+const undoAttempts = ref(0)
 const UNDO_SECONDS = 10
-let undoing = false
+/** The row an Undo is restoring right now. */
+let undoing: UUID | null = null
 
 function onDeleted(id: UUID) {
   undoable.value = id
   undoError.value = null
+  undoAttempts.value = 0
+}
+
+/** The time ran out: the toast goes — but not under an Undo still running, which says how it ended. */
+function onUndoExpired() {
+  if (undoing === null || undoing !== undoable.value) undoable.value = null
 }
 
 /**
  * Undo (its Button, or Ctrl/⌘+Z) restores the row as a normal edit (it syncs); its re-read rides
  * the store's `revision`, in place like a save's. A tap while one runs writes nothing. Once it
  * landed the toast goes, and its Button with it: the page's scroller takes the focus it had. One
- * that fails says why in the toast, which stays, the time to try again with it.
+ * that fails says why in the toast, which stays, the whole time again to try again with it.
  */
 async function undoDelete() {
   const id = undoable.value
-  if (id === null || undoing) return
-  undoing = true
+  if (id === null || undoing !== null) return
+  undoing = id
   try {
     await transactions.restore(id)
   } catch (e) {
-    if (undoable.value === id) undoError.value = `Could not undo. ${(e as Error).message}`
+    if (undoable.value === id) {
+      undoError.value = `Could not undo. ${(e as Error).message}`
+      undoAttempts.value++
+    }
     return
   } finally {
-    undoing = false
+    undoing = null
   }
   // A toast another delete put up meanwhile stays.
   if (undoable.value !== id) return
   // The focus on Undo (not elsewhere, as for the key) goes to the scroller before the Button goes.
-  if (document.activeElement?.closest('[data-add-corner]')) {
-    pinned.value?.closest('main')?.focus({ preventScroll: true })
-  }
+  if (document.activeElement?.closest('[data-add-corner]')) focusScrollerOf(pinned.value)
   undoable.value = null
   undoError.value = null
 }
@@ -1032,8 +1064,9 @@ const isDev = import.meta.env.DEV
           :key="undoable"
           :text="undoError ?? 'Transaction deleted'"
           :seconds="UNDO_SECONDS"
+          :attempt="undoAttempts"
           @undo="undoDelete"
-          @expire="undoable = null"
+          @expire="onUndoExpired"
         />
         <div class="ml-auto shrink-0 md:hidden">
           <Button

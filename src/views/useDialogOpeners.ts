@@ -6,6 +6,7 @@ import {
   useRouter,
   type LocationQuery,
 } from 'vue-router'
+import { dialogOpen, isLetterKey, isTyping } from '@/components/shortcuts'
 import type { UUID } from '@/db/uuid'
 import { DIALOG_PARAMS, dialogQuery, dialogTargetFromQuery } from '@/transactions/dialogUrl'
 import type { TransactionKind } from '@/transactions/rowModel'
@@ -25,11 +26,6 @@ export interface GuardedDialog {
 export type Opener = HTMLElement | { row: UUID }
 
 const NEW_EXPENSE: DialogTarget = { mode: 'new', kind: 'expense' }
-
-/** A field that takes typed letters: N is its own there. */
-const isTyping = (target: EventTarget | null) =>
-  target instanceof HTMLElement &&
-  (target.isContentEditable || target.closest('input, textarea, select') !== null)
 
 /**
  * The transaction dialog on the Transactions page, kept in the URL (design §4): its openers
@@ -148,12 +144,10 @@ export function useDialogOpeners(page: {
    * has the focus. The letter N on a Latin layout; on another (Cyrillic), the key where N is.
    */
   function onKeydown(event: KeyboardEvent) {
-    const isN = /^n$/i.test(event.key) || (!/^[a-z]$/i.test(event.key) && event.code === 'KeyN')
-    if (!isN || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
-    if (event.repeat || event.isComposing || event.defaultPrevented || isTyping(event.target))
-      return
-    if (dialogTarget.value !== null || page.panelOpen()) return
-    if (document.querySelector('[role="dialog"], [aria-modal="true"]') !== null) return
+    if (!isLetterKey(event, 'n') || event.ctrlKey || event.metaKey || event.altKey) return
+    if (event.shiftKey || event.repeat || event.isComposing || event.defaultPrevented) return
+    if (isTyping(event.target) || dialogTarget.value !== null || page.panelOpen()) return
+    if (dialogOpen()) return
     if (event.target instanceof Element && event.target.closest('[aria-expanded="true"]')) return
     event.preventDefault()
     void openNew(document.activeElement)

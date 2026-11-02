@@ -362,19 +362,23 @@ describe('TransactionsView: the dialog in the URL', () => {
   }
   /**
    * jsdom has no layout: plays the boxes. `main` spans the viewport's top 800 px, the pinned
-   * area its top 60; the rows, ROW px each, stack from there and move up as `main` scrolls.
+   * area its top 60; the rows, ROW px each, stack from there and move up as `main` scrolls. A
+   * day starts where its first row does (its header takes no room here).
    */
   function placeRows(main: HTMLElement) {
     const own = Element.prototype.getBoundingClientRect
+    const rowBox = (row: Element) => {
+      const top = 60 + [...document.querySelectorAll('li[data-id]')].indexOf(row) * ROW
+      return { top: top - main.scrollTop, bottom: top + ROW - main.scrollTop } as DOMRect
+    }
     return vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
       this: Element,
     ) {
       if (this === main) return { top: 0, bottom: 800 } as DOMRect
       if (this.hasAttribute('data-pinned')) return { top: 0, bottom: 60 } as DOMRect
-      if (this.matches('li[data-id]')) {
-        const top = 60 + [...document.querySelectorAll('li[data-id]')].indexOf(this) * ROW
-        return { top: top - main.scrollTop, bottom: top + ROW - main.scrollTop } as DOMRect
-      }
+      if (this.matches('li[data-id]')) return rowBox(this)
+      const first = this.matches('section[data-day]') ? this.querySelector('li[data-id]') : null
+      if (first) return rowBox(first)
       return own.call(this)
     })
   }
@@ -584,6 +588,118 @@ describe('TransactionsView: the dialog in the URL', () => {
       expect(rowTop(next)).toBe(60 + ROW)
       expect(main.scrollTop).toBe(0)
     } finally {
+      boxes.mockRestore()
+    }
+  })
+
+  // Today's position for a write is where the list opens, not all of 7N's "today on screen".
+
+  /** Opens the row `id`, adds to its note and saves; resolves once the list has read it again. */
+  async function editNote(id: UUID) {
+    rowButton(id).click()
+    await vi.waitFor(() => expect(title()).toBe('Edit expense'))
+    await settle()
+    await typeInto('transaction-note', 'receipt checked')
+    button('Save').click()
+    await vi.waitFor(() => expect(query().edit).toBeUndefined())
+    await settle()
+    await settle()
+  }
+
+  it('scrolled within today, a save holds the row read first', async () => {
+    // Twelve rows today, read from the fourth: today on screen, but not where the list opens.
+    for (let i = 0; i < 12; i++) await savedExpense(today)
+    const { main, boxes, tops } = await readingThirtyDays('', {}, 3 * ROW)
+    try {
+      const held = rowIds()[3]!
+      expect(rowTop(held)).toBe(60)
+      await editNote(rowIds()[6] as UUID)
+
+      expect(rowTop(held)).toBe(60)
+      expect(main.scrollTop).toBe(3 * ROW)
+      expect(tops).not.toContain(0)
+    } finally {
+      boxes.mockRestore()
+    }
+  })
+
+  it('reading the later rows unfolded, a save of one leaves them where they are', async () => {
+    const later = [await savedExpense(addDays(today, 2)), await savedExpense(addDays(today, 3))]
+    useLayoutStore(pinia).transactionsLaterOpen = true
+    // The page's top: the later rows on screen, today's position further down.
+    const { main, boxes } = await readingThirtyDays('', {}, 0)
+    try {
+      expect(rowIds().slice(0, 2)).toEqual([later[1], later[0]])
+      const held = rowIds()[0]!
+      const scrolled = scrolls.length
+      await editNote(later[0]!)
+
+      expect(scrolls.slice(scrolled)).toEqual([])
+      expect(main.scrollTop).toBe(0)
+      expect(rowTop(held)).toBe(60)
+    } finally {
+      boxes.mockRestore()
+    }
+  })
+
+  it('after a jump scrolled back up to today, each save there shows its row, and a search drops the jump', async () => {
+    for (let i = 1; i <= 30; i++) await savedExpense(addDays(today, -i))
+    const main = scroller()
+    // Placed from the start, so the list opens at the jump as a browser has it.
+    const boxes = placeRows(main)
+    let top = 0
+    Object.defineProperty(main, 'scrollTop', {
+      configurable: true,
+      get: () => top,
+      set: (value: number) => {
+        top = Math.max(0, value)
+      },
+    })
+    // A day brought right under the pinned area as a browser does: its first row at 60 px.
+    const stub = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolls.push(this)
+      const first = this.querySelector('li[data-id]')
+      if (first) top = [...document.querySelectorAll('li[data-id]')].indexOf(first) * ROW
+    } as Element['scrollIntoView']
+    try {
+      const jump = addDays(today, -10)
+      await mountView(`?at=${jump}`, main)
+      const opened = rowIds().find((id) => rowTop(id) === 60)!
+      expect(rowOf(opened as UUID).closest('section')!.dataset.day).toBe(jump)
+
+      // The reader scrolls back up to the top, today's position, and records two expenses.
+      main.scrollTop = 0
+      for (const [amount, count] of [
+        ['1,11', 31],
+        ['2,22', 32],
+      ] as const) {
+        button('Add transaction').click()
+        await vi.waitFor(() => expect(input('transaction-amount')).not.toBeNull())
+        await settle()
+        await typeInto('transaction-amount', amount)
+        await pickCategory()
+        button('Save').click()
+        await vi.waitFor(() => expect(rowIds()).toHaveLength(count))
+        await settle()
+
+        const newest = rowIds()[0]!
+        expect(rowOf(newest as UUID).closest('section')!.dataset.day).toBe(today)
+        expect(rowTop(newest)).toBe(60)
+        expect(main.scrollTop).toBe(0)
+      }
+      expect(query().at).toBe(jump)
+
+      // A search typed here opens where the reader is, at today: the jump goes.
+      const search = document.querySelector<HTMLInputElement>('input[type=search]')!
+      search.value = 'groceries'
+      search.dispatchEvent(new Event('input'))
+      await new Promise((r) => setTimeout(r, 300))
+      await settle()
+      expect(query().q).toBe('groceries')
+      expect(query().at).toBeUndefined()
+    } finally {
+      Element.prototype.scrollIntoView = stub
       boxes.mockRestore()
     }
   })
@@ -865,6 +981,49 @@ describe('TransactionsView: the dialog in the URL', () => {
     await settle()
     expect(toast()).toBeNull()
     expect(await transactionsRepo.findById(id)).not.toBeNull()
+  })
+
+  it('an Undo still running when the time runs out says how it ended', async () => {
+    const id = await savedExpense('2026-10-02')
+    await savedExpense('2026-10-01')
+    await mountView()
+    rowButton(id).click()
+    await vi.waitFor(() => expect(title()).toBe('Edit expense'))
+    await settle()
+    // Only the countdown's: settle() and the database keep the real timers.
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    try {
+      await deleteInDialog()
+      await settle()
+      await settle()
+      let fail: (e: Error) => void = () => {}
+      vi.spyOn(transactionsRepo, 'restore').mockImplementationOnce(
+        () =>
+          new Promise<void>((_, reject) => {
+            fail = reject
+          }),
+      )
+
+      // Undo in the last second; the time runs out while it runs.
+      vi.advanceTimersByTime(9000)
+      await settle()
+      button('Undo').click()
+      await settle()
+      vi.advanceTimersByTime(1000)
+      await settle()
+      expect(toast()).not.toBeNull()
+
+      fail(new Error('disk full'))
+      await settle()
+      expect(toast()?.textContent).toContain('Could not undo. disk full')
+      expect(secondsLeft()).toBe('10 s')
+      vi.advanceTimersByTime(1000)
+      await settle()
+      expect(secondsLeft()).toBe('9 s')
+      expect(rowIds()).not.toContain(id)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('Ctrl+Z undoes while the toast shows, not in a text field or under a dialog', async () => {

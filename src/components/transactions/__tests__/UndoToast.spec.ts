@@ -69,14 +69,27 @@ describe('UndoToast', () => {
     expect(wrapper!.emitted('undo')).toHaveLength(1)
   })
 
-  it('a new text gets the whole time again (a failed Undo to try again)', async () => {
+  it('each attempt gets the whole time again (a failed Undo to try again)', async () => {
     await wait(7000)
     expect(seconds()).toBe('3 s')
-    await wrapper!.setProps({ text: 'Could not undo. disk full' })
+    await wrapper!.setProps({ text: 'Could not undo. disk full', attempt: 1 })
     expect(wrapper!.text()).toContain('Could not undo. disk full')
+    expect(seconds()).toBe('10 s')
+    await wait(4000)
+    expect(seconds()).toBe('6 s')
+    // Failed again, for the same reason.
+    await wrapper!.setProps({ attempt: 2 })
     expect(seconds()).toBe('10 s')
     await wait(9000)
     expect(wrapper!.emitted('expire')).toBeUndefined()
+
+    // Even once the time ran out: it counts again.
+    await wait(1000)
+    expect(wrapper!.emitted('expire')).toHaveLength(1)
+    await wrapper!.setProps({ attempt: 3 })
+    expect(seconds()).toBe('10 s')
+    await wait(1000)
+    expect(seconds()).toBe('9 s')
   })
 
   it('is a polite status, which never reads the countdown out', () => {
