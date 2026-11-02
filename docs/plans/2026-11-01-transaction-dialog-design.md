@@ -2,6 +2,7 @@
 
 **Status:** Agreed with Pavel, 2026-11-01, after a builder check. Points marked *(my call)* were decided by Claude while writing this and can be vetoed.
 **UX round 1 (2026-11-01):** [the UX changes](2026-11-01-transaction-dialog-ux-changes.md) and [the mockup](2026-11-01-transaction-dialog-mockup.dc.html) (frames 2a–2e) change the layout, the keys and some wording. Layout, wording and keys follow them; where one differs significantly from this doc's behaviour, neither wins by default: it is thought through and the call recorded (Pavel): see [Rulings on UX round 1](#rulings-on-ux-round-1). Use the app's theme and icons, not the mockup's.
+**Built:** 2026-11-02; what differs, the calls made on the way and the limits found are in [§12 As built](#12-as-built-2026-11-02).
 **Builds on:** [category-vs-tag decisions](2026-10-26-category-vs-tag-decisions.md) (§2.3 typed and derived values, §2.4 amounts and splits, §2.6 places and merchants, §2.7 journeys, §2.8 kinds), [exchange-rates decisions](2026-10-25-exchange-rates-decisions.md) ("The transaction form pre-fills"), [transactions list design](2026-10-28-transactions-list-design.md) (where the new row shows up), TASKS.md "CRUD UI → Transactions".
 
 ## 1. Why
@@ -190,3 +191,168 @@ Three UX changes differ from this doc in behaviour. Claude decided them for Pave
 - The exact look of each field, the floating button and the toast, within the UI rules and the existing dialogs' style.
 - How the list reloads after a save or an undo, within its keep-the-place rule.
 - Whether the PrimeVue DatePicker is fixed or replaced for typed ISO dates.
+
+## 12. As built (2026-11-02)
+
+Built per the [plan](2026-11-01-transaction-dialog-plan.md) on branch `transaction-dialog`, in 19 tasks, each reviewed. It was then checked in Chrome (Playwright) with demo data at 390 × 844 and 1280 × 800, light and dark, and at 390 × 520 for a phone with its number pad open. The checks covered the till case, each UX frame's state, keyboard only from N to Save, Back with typed input and the shortcut URL.
+
+The code:
+- The draft model: `src/transactions/draft.ts`, with `draftAmounts.ts` and `draftSplit.ts`.
+- Typed input (`entryInput.ts`), place matching (`placeMatch.ts`), the pickers' options (`tagPicking.ts`) and the URL (`dialogUrl.ts`).
+- `src/views/useTransactionDialog.ts`, and the openers in `useDialogOpeners.ts`.
+- The write-through store `src/stores/transactions.ts`. It holds no rows; it bumps a revision for the list.
+- The components in `src/components/transactions/dialog/`: `TransactionDialog.vue` over the two layouts, `DialogFieldsPc.vue` and `DialogFieldsPhone.vue`. Also `UndoToast.vue`, `DateInput.vue` and `TimeInput.vue`.
+
+The per-device state uses the settings keys `transactions.amountKeyboard`, `transactions.lastAccounts`, `transactions.onJourney` and `transactions.offeredJourneys`. The layout store holds it.
+
+The three rulings on UX round 1 stand as built:
+- Save is never disabled. Its reason shows from the first press.
+- "New place here" puts the merchant's name into the Place picker.
+- The phone's chip row has a Journey chip. 2a still fits above the number pad with six chips.
+
+### What differs from the design
+
+- **The PC dialog hangs from a fixed top:** 5vh down, at most 90vh tall, the fields scrolling inside beyond that. It is not centred, because a centred dialog moved every field whenever its height changed (the join offer going, a split part added, the Place field opening), against UX12's reason.
+- **Titles (UX2, UX18).**
+  - New: the title is for screen readers only; the kind switch stands in for it.
+  - Edit: "Edit expense", "Edit income" or "Edit transfer", with the saved date and time under it ("Fri, 30 Oct, 09:12"). The kind switch sits beside it, or below it on a 390 px phone.
+- **Field order.**
+  - The PC follows UX16. "Accounted for another day" sits on its own line under When, not at the end.
+  - The phone follows UX4–6: the amount, the account line, Merchant, Category, then the chips (When, Place, Journey, Tags, Note, Accounted for…).
+- **The second amount (UX7–8).**
+  - On the PC it is a faint field beside the account, with its rate as the title.
+  - On the phone it is a dashed Button: "≈ 3,412.44₸ · rate of 2 Nov · tap to type".
+  - With both typed, the rate line shows under them ("423.28 AMD per € · +1.6% over the rate of 24 Oct") with "Use the rate: 1.86€".
+- **Split (UX14–15).** A gap comes with one-tap fixes ("Add 2.00€ to Office", "Add to Clothing"). The warnings share one box under the parts.
+- **When (§6.6).**
+  - The date is typed into a plain field (`DateInput`): ISO 8601 whatever the date setting, with a calendar in a popover behind "Pick a date". This closes the DatePicker defect for the dialog.
+  - The time follows the clock preference (`TimeInput`).
+  - An edit saved in another zone names it: "Tbilisi time (UTC+4), kept as saved".
+  - An "accounted for" day is stored at the transaction's wall time, in its zone (§11). An empty one means none.
+- **Place (UX9–10).**
+  - On the phone, when no place matched and places are nearby, the Place field opens by itself below Category. It shows "No saved place here · position ±12 m", the nearby chips (name and distance from the circle's edge, "here" for 0 m) and "New place here".
+  - "New place here" shows only on a new expense with a fix.
+  - The phone's chip reads "Locating…" and "Position not available".
+  - The PC with no position shows nothing.
+  - A PC income or transfer asks for the position when Place gets the focus.
+- **Journey.** The join offer is one line right above Save (UX12), and is never shown on transfers: Join would fill nothing there.
+- **Delete and Undo (UX19).**
+  - The question replaces the footer, with Keep focused; Escape also keeps the transaction.
+  - The toast sits bottom left; on the phone it sits above the bottom navigation, clear of the floating button. It counts the seconds down.
+  - From `md` up the toast shows the key. Ctrl/⌘ + Z undoes while it shows, except in a text field or with a dialog open.
+  - A failed Undo keeps the toast with "Could not undo. <reason>" and Undo to retry.
+- **Keys (UX17).** Enter picks in an open picker and saves otherwise. Ctrl/⌘ + Enter saves from any field. N on the list opens a new expense, and Add shows the key.
+- **The list after a write.**
+  - At today's opening position, a write keeps the list there, so a row added for today shows. That position is the list's top, or Today's header right under the pinned area when Future transactions lie above.
+  - Anywhere else, the row in view is held.
+  - After the dialog's own write, what the filter depends on (search matches, sub-tags) is refreshed in place, never by reopening at today.
+
+### Rulings made during the build
+
+Grouped by topic. Each was decided by the build's controller or a rulings agent while Pavel was away, and each can be vetoed.
+
+**Saving and refusing**
+- Save is never disabled, not even while saving: a spinner shows, and a second press is ignored.
+- A refusal focuses the field and selects its text, so what is typed next replaces it.
+- Text that does not parse ("12a", "1,234.50", a bad date or time) refuses Save like a missing value. Its reason ("Not a time: type it as 14:32") shows under the field as soon as the text is committed, before any press of Save. Only the reasons for missing fields wait for the first press.
+- Enter in an open picker with nothing highlighted closes the list and saves (UX17). Save still checks what is missing.
+- A browser navigation to another page while something is typed asks "Discard changes?" first. Discard closes the dialog and stays on Transactions; it does not go on to the refused page. The dialog is modal, so only browser navigation reaches that guard.
+
+**Amounts and currencies**
+- When a derived price currency moves (another account, Join), the currency follows its source and the typed digits stay.
+- A typed account amount over a derived one gets a reset; the price never does. "Use the rate" is the amounts' one reset, for a typed 0 too, and keeps its visible label on the phone (a labelled reset, UX8).
+- Derived split amounts round to the currency's finest decimals (BTC to 8), so a derived BTC part never shows as 0.00 BTC.
+- On the phone, the account line drops "· last used" before it truncates the account's name.
+- The dashed Button turns red while a refusal points at it.
+- Hide amounts does not blur the amount in the phone's dashed Button.
+
+**Split**
+- The split is its own state.
+  - Untyped, one part saves as a single category.
+  - Typed short of the total, one part refuses Save.
+  - Removing the last part leaves an empty split that asks for a category.
+- In an edit nothing derives.
+  - Splitting a saved single-category row keeps its amount typed in part 1.
+  - A part added during an edit starts empty, and saves as 0 if left so. 0 is a valid amount, and the empty field shows before Save.
+- A kind switch clears "Undo last edit": it is not an amount edit.
+- "Undo last edit" shows only with the rates warning. A gap gets its one-tap fixes instead.
+- A gap marks the focused part and ties it to the gap line (`aria-describedby`). There is no separate reason under the part.
+- A part typed in this opening shows its typed digits. Stored and derived parts show rounded to the currency's decimals, so a stored 33.333334 shows 33.33 until retyped.
+- On the PC:
+  - Next to two amounts, a part's Remove drops its visible label, and its reset is icon-only.
+  - A derived part names its source ("what is left") in its title only, on the phone too.
+- On the phone, after a one-tap fix removes its own Button, the focus goes to the page, not the changed amount: focusing an input would raise the keyboard uninvited.
+
+**Place**
+- The phone's Place field opens by itself below Category, so the amount, account, merchant and category never move under the user.
+- "New place here":
+  - clears the shown place (the field's reset brings the matched place back);
+  - keeps the merchant the cleared place gave, now as typed;
+  - puts the merchant's name into the Place picker, so Enter creates the place. On Save the new place takes the position, the 10 m radius and the merchant (§7).
+- The Place picker lists every place on focus only while the position is not locating and no chips show. Beside the chips, typing or its dropdown Button opens the list.
+- A place typed by name on an income or transfer also gets the position, as for an ATM place during a withdrawal. The row itself stores no position.
+- On the PC with no position, Place stays empty with no message.
+- Split parts show a tag's own name, as its picker does, not the end of its merge chain.
+
+**Journey**
+- The phone's Journey chip shows on every expense and income, outlined while empty; there is none on transfers.
+- There is no join offer on transfers.
+- The device marks a journey as offered as soon as the offer shows. Not now hides it for this opening; a journey that gets under way meanwhile is offered.
+- The Journeys tab keeps the switch reachable with "No journey under way." when no journey is under way. With no journeys at all, the bar does not show.
+- The dialog's per-device writes (last-used accounts, journeys offered) go through one queue, so two writes to one key cannot undo each other.
+
+**Pickers**
+- Focused with nothing typed, a picker lists its kind's options in tree order, indented, with archived ones left out.
+- Typed text matches names, other names and paths, and the first match is highlighted for Enter.
+- A tag created in the dialog shows in the first preset colour until Save.
+- Text typed into a one-value picker and not picked is dropped on blur.
+- A reset Button always shows while a value can be reset, not only on hover: phones have no hover.
+- The dropdown Buttons stay clickable but leave the Tab order where the focus already lists the options. The Place picker's (beside its chips) and the currency's stay Tab stops, because their focus lists nothing. Added after the browser check: the Tab stops from the amount to Save went from 21 to 16.
+
+**When**
+- One Reset brings both the date and the time back to "now".
+- Escape in the calendar closes only the calendar.
+
+**Layout**
+- On the phone, a derived merchant or category names its source in a faint line under it ("from the place", "Rewe's default"). The PC uses the hover title.
+- An empty account line reads "From which account?" or "To which account?".
+- The phone's height follows the visual viewport through CSS variables.
+- In edit mode the phone's Delete is an icon beside Save.
+- The 390 × 520 check applies to 2a, the till case, which fits without scrolling. Other states may scroll their fields, with Save pinned above the pad:
+  - both amounts typed;
+  - the Place field open at an unknown place;
+  - the join offer showing;
+  - an edit with two amounts.
+
+**The list**
+- A drag that selects text inside a row does not open the dialog.
+- Add keeps its own slot: icon, label, and the key in a `<kbd>`.
+- The list reloads only on the reader's own choices: the filters in the URL and the day. A change in the tags store refreshes it in place, or waits for the next load.
+
+**Process**
+- `HomeView.vue` and its spec are out of the routes and the navigation but still in the tree. They are deleted at hand-off, with Pavel's OK.
+
+### Limits found
+
+Not checked, because they need a real phone (Playwright drives desktop Chrome):
+- iOS:
+  - the dialog following the visual viewport as the keyboard opens and the page scrolls;
+  - whether focusing the account amount on the next tick, after a tap on the dashed Button, raises the keyboard;
+  - the selection callout when a refused Save selects a field's text;
+  - a tap on the dimmed strip while the keyboard animates (it should ask "Discard changes?").
+- Typing into a split part just as it re-derives. Playwright's `fill()` raced it once ("80.0078").
+- Keyboard use in Safari and Firefox.
+
+Found in the check, left open:
+- At 1280 × 800 the PC form overflows:
+  - by 11 px in the till case with a position (the padding under Note; every field shows);
+  - by 126 px at an unknown place after a refused Save.
+  Save stays pinned in both.
+- At 390 × 520:
+  - an edit with two amounts scrolls 36 px;
+  - the open Place field scrolls 59 px;
+  - 2a fits with 14 px to spare (4 px with a derived account amount).
+- Enter in the currency field highlights nothing in its list. It commits the typed code and goes on to Save, refusing what is missing. The tag pickers highlight the first match instead.
+- The account picker (a PrimeVue Select) picks on Space. Typing "Demo EUR" picks at the space; type the first word or use the arrows.
+- An Enter pressed before a picker's search lands saves the form; only automation is that fast. With a split's "Add a category", that saved its one part as the category.
+- Text that does not parse ("12a", a bad date) is dropped when the phone turns across `md` and the layouts swap. Save then writes the last value that parsed.

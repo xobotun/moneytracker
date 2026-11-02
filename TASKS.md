@@ -462,6 +462,31 @@ Per [docs/plans/2026-10-25-exchange-rates-decisions.md](docs/plans/2026-10-25-ex
     - Offline: nothing is downloaded and nothing is remembered as missing. "Refresh rates" says the device is offline. A failed download is retried after 5 minutes, or at once on the browser's `online` event, which also refreshes stale rates or resolves the pairs on screen again (one listener per page load)
     - One download per provider file: `latest` serves today and yesterday together. A day already in the library is not downloaded again, and `refresh` resolves settled days (before yesterday) from the library only
 
+### Transaction dialog
+
+- Design: [docs/plans/2026-11-01-transaction-dialog-design.md](docs/plans/2026-11-01-transaction-dialog-design.md) (see "As built", §12), with its [UX changes](docs/plans/2026-11-01-transaction-dialog-ux-changes.md); plan: [docs/plans/2026-11-01-transaction-dialog-plan.md](docs/plans/2026-11-01-transaction-dialog-plan.md)
+- Add, edit and delete one transaction on the Transactions page, by touch and by keyboard, light and dark:
+    - an expense, an income or a transfer, in one or two currencies;
+    - a split over categories;
+    - the place from the position, and a journey;
+    - new tags typed by name.
+- **Layouts**: full screen on the phone (2a: Save full width at the bottom, a row of chips for When, Place, Journey, Tags, Note and Accounted for…); every field open on the PC (2d), hung from a fixed top
+- **Opening it**: the app opens on Transactions (`/` leads there; Home left the navigation). Ways in: the phone's floating button, the PC's Add (key N), a tap or click on a row, and the URL (`?new=expense|income|transfer`, `?edit=<id>`)
+    - Back closes the dialog, asking "Discard changes?" first when anything was typed; a reload reopens it
+    - The manifest has an Android shortcut, "New expense"
+- **Typed and derived values** (new transactions only; the draft model in `src/transactions/draft.ts`, `draftSplit.ts`): the account (the statement's, else the last one used on this device), "now", the place, merchant and category from the position, the second amount from the day's applied rate, and the journey and its currency while On a journey is on
+    - They look faint, name their source and follow it until typed; a reset brings one back
+    - A late rate or position fills only what is still derived
+    - An edit opens exactly as saved, and nothing in it derives
+- **Saving**: Save is never disabled. A refusal says why under the field and right above Save, and moves the focus there
+    - One write creates the dialog's new tags with the transaction (`TransactionsRepository.create` / `update`); Cancel creates nothing
+    - A new place takes the position, 10 m and the merchant; a new merchant takes the category
+    - The list keeps the reader's place; at today's opening position it shows the new row
+- **Delete and Undo**: Delete asks in the footer. A toast then offers Undo for 10 seconds (Ctrl/⌘ + Z on the PC), and `restore` brings the row back as an edit that syncs
+- **Per-device settings**: Amount keyboard (Settings → Money: Number pad or Full keyboard), the last-used accounts, journeys already offered, and "On this journey on this device" (on the Journeys tab; Continue journey turns it on). Each journey under way is offered once ("Lisbon is under way. Join it on this device?")
+- **Typed dates**: the dialog's dates go into a plain field (`DateInput`: ISO 8601, a calendar in a popover), and times into `TimeInput`, which follows the clock preference
+- **Tab order** (fixed after the browser check): the pickers' dropdown Buttons left the PC's tab order where the focus already lists the options, and the currency's got a name
+
 ## To Do
 
 ### Settings refactor (next)
@@ -479,14 +504,19 @@ What the refactor covers beyond the split is to be discussed with Pavel.
 
 Items called out in [REQUIREMENTS.md](REQUIREMENTS.md) but not yet in the schema:
 
-- Categories, tags of five kinds and short ids: the data layer and the Tags page are done (see Done); the transaction form and reports are below
+- Categories, tags of five kinds and short ids: the data layer, the Tags page and the transaction dialog are done (see Done); reports are below
 - Later: **fractional category splits** (a part given as a fraction of the transaction) and **recurring transactions** (same doc, TODO)
 - Location granularity at FIAS level (location tags cover it now: a hierarchy such as country > city > store, with address and coordinates in `location_details` — FIAS-specific structure TBD) (good as is for now)
 
 ### Pinia stores over repositories
 
 - One store per domain repository, mirroring the write-through pattern set by the layout store
-    - Transactions (accounts and account groupings: done, one store — see Accounts UI; tags of every kind, locations included: `useTagsStore`, see Tags page; exchange rates: `useRatesStore` holds today's applied rates; currency formats: `useCurrencyFormatsStore`, see Currency formats)
+    - Done so far:
+        - accounts and account groupings: one store (see Accounts UI);
+        - tags of every kind, locations included: `useTagsStore` (see Tags page);
+        - exchange rates: `useRatesStore` holds today's applied rates;
+        - currency formats: `useCurrencyFormatsStore` (see Currency formats);
+        - transactions: `useTransactionsStore` writes through (create, update, remove, restore) and bumps a revision for the list. It holds no rows (see Transaction dialog).
 - Hydration on bootstrap where the working set is small enough to keep in memory
 - Decide what stays repo-only vs. what gets reactive caching (transactions probably too large to fully cache; the read-only list reads pages straight from the repository, `useTransactionList`, with no store)
 
@@ -494,7 +524,7 @@ Items called out in [REQUIREMENTS.md](REQUIREMENTS.md) but not yet in the schema
 
 - Accounts (list, create, edit, delete, reorder: done, see Accounts UI)
 - Transactions
-    - List with filters: built read-only (see Done, Transactions list). Not built: a date range filter (Jump to a date moves the list, it filters nothing); tap a row to edit (with the form)
+    - Built: the list with filters (see Done, Transactions list), and adding, editing, deleting and undoing a delete, with every field (see Done, Transaction dialog). Not built: a date range filter (Jump to a date moves the list, it filters nothing)
     - Follow-ups from the list's build (design §14, "Limits found"):
         - A split with two parts in the filtered categories: the chip shows one part's amount, the day header both; compact rows on the phone ignore the filtered categories in their text (the PC tags column follows them)
         - Phone width: a chip's "+2" or part amount wraps onto its own line
@@ -514,24 +544,76 @@ Items called out in [REQUIREMENTS.md](REQUIREMENTS.md) but not yet in the schema
         - A phone chip clipped at the end of the scrolling chip row sits right next to "balance now"; when a chip's parent path is ellipsised its " › " goes with it (give it a non-shrinking span)
         - No "loading" sign while a page above a jump loads (the 600 px root margin usually hides it)
         - `TransactionsView.vue` has grown (the Later bar, the density hold, the panel deferral; 7J added `loadNewer`, a second sentinel and a third hold path, 775 lines now): move the hold logic (`HeldRow`, `listShowsFrom`, `topRow`, `holdRow`) into `scrollAnchor.ts` or a composable, and share the optimistic-save block of `setDensity` and `toggleLater`
-    - Create — expense, income, transfer
-    - Dual-currency input (account currency + purchase currency): the second amount is pre-filled from the applied rate of the transaction's date (see Exchange rates), and the user types over it with the real amount
-    - A saved transaction's amounts are final (decided 2026-10-28): the user saw and approved them, so reopening it treats both as typed and never re-fills either from a newer or better rate. Only converted totals in reports follow rate improvements
-    - Amounts show the currency symbol where one exists (`currencySymbol`: $, €, ₽), the code otherwise; lists of accounts keep the code
-    - Category picker; split across several categories, each part showing its *from* and *to* amount (remainder, rate and warning rules in the category-vs-tag decisions doc, §2.4: a negative part warns; whether the rate warning shows next to the sum warning is decided with this view's design)
-    - Account pickers leave out archived accounts (`useAccountsStore().active`); an edited transaction keeps one it already has, marked "(archived)". Tag pickers already leave out archived tags (`tagOptions`, `heldOption`)
-    - Merchant, location and journey fields (merchant hidden on income and transfers by default); #tag picker with autocomplete (a synonym finds the tag, the main name is shown)
-    - Date/time + timezone picker; date-override field
-    - Location from the device position: the nearest known location within ~150 m, nearby ones as one-tap choices, create a location from the position. A location with `auto_match` off is offered nearby but never filled in; distances count from the location's circle edge (`nearestLocations`)
-    - On a journey (the device is enrolled in one): expenses and income (not transfers) are offered in the journey's currency (`journey_details.currency`, inherited down the tree)
-    - Offer to join an ongoing journey (one another device started) once; after that, joining is done on the Journeys page. No automatic new journeys (ideas, nice-to-have 13)
+    - Built with the transaction dialog (see Done):
+        - create (expense, income, transfer), edit, soft-delete with Undo;
+        - two currencies, the second amount from the day's applied rate; a saved row's amounts final (decided 2026-10-28);
+        - amounts by `formatMoney` (symbol where one exists);
+        - category picker and split (both warnings, one box);
+        - account pickers without archived accounts, an edited row's marked "(archived)";
+        - merchant (behind a Button on incomes and transfers), place, journey and #tag pickers (a synonym finds the tag);
+        - date, time (the phone's zone) and accounted-for;
+        - the place from the position (inside a place's own circle, not ~150 m; nearby ones as chips; New place here);
+        - the journey's currency while On a journey; the once-only offer to join; the switch on the Journeys tab;
+        - typed vs. derived values.
     - Search for a place or an address on the location map (OSM Nominatim or Photon; online only) (nice-to-have 5)
     - From a tag or an account row, its transactions — through the transactions UI's own filtering UI (nice-to-have 2)
-    - The time zone comes from the phone (the OS knows it); no zone per location or country
-    - "On a journey" switch (per device): start a new journey or join an ongoing / recent one
-    - Typed vs. derived values (the UI rule in CLAUDE.md)
-    - Edit, soft-delete
     - Later: a sync that changes or deletes a transaction while its dialog is open (another device edited it). Not handled by the first dialog; decide how the open dialog learns of it and what Save does then (Pavel, 2026-11-01)
+    - Follow-ups from the dialog's build (design §12 "Limits found"; the build's ledger):
+        - Real phones, not checked yet (iOS):
+            - the dialog following the visual viewport as the keyboard opens and the page scrolls;
+            - whether the next-tick focus after tapping the dashed second amount raises the keyboard;
+            - the selection callout when a refused Save selects a field's text;
+            - a tap on the dimmed strip while the keyboard animates;
+            - typing into a split part as it re-derives.
+        - Keyboard checked in Chrome only (Safari, Firefox)
+        - Keys:
+            - Enter in the currency field highlights nothing in its list: it commits the typed code and goes on to Save. The tag pickers pick the first match instead;
+            - the account picker (PrimeVue Select) picks on Space, so its type-ahead stops at the first space;
+            - an Enter pressed before a picker's search lands saves the form (only automation is that fast).
+        - Fit:
+            - at 1280 × 800 the PC form overflows: 11 px in the till case with a position, 126 px at an unknown place after a refusal;
+            - at 390 × 520, two typed amounts, the open Place field, the join offer and an edit with two amounts scroll their fields (2a, the till case, fits);
+            - long journey names wrap the join offer on the phone;
+            - "· last used" also drops on the PC for long account names.
+        - Typed text across a layout swap (a phone turning across `md`):
+            - text that does not parse ("12a", a bad date) is dropped, and Save writes the last value that parsed;
+            - in an edit, the split's "typed here" digits show rounded after the swap.
+        - Amounts:
+            - a kind switch from a one-currency transfer types the price currency, so a later account change shows two currencies;
+            - a lone price in another currency lands on From in a transfer and stays hidden there;
+            - derived values name generic sources ("from the place", "from your position"), not the tag;
+            - BTC's working scale of 12 caps a derived BTC part near 9,007 BTC.
+        - Place and journey:
+            - a fresh income's "+ Place" lists places before the nearby chips arrive;
+            - a journey under way while "Discard changes?" shows can be marked offered unseen;
+            - the On a journey switch is unreachable on an empty Journeys tab;
+            - Continue journey waits for the settings write before closing;
+            - `useGeolocation`'s `request()` after `dispose` still asks the browser.
+        - List:
+            - after each write the in-place refresh reads the descriptions again once the reader has searched in this visit, even after clearing the search, and a failed read shows "Could not load the transactions";
+            - the edited row is never held, so if it stays first in view and changes height, it shifts under the pinned area;
+            - near today's position but not at it (Future transactions folded, or a short list), a row saved for today can land under the pinned area;
+            - a double-click to select a word in a row opens the dialog on the first click;
+            - `closeDialog` is not idempotent while a close is in flight.
+        - Data:
+            - `restore` does not re-check references (a tag deleted during the 10-second Undo window);
+            - a new tag whose parent is also new depends on the order given (the dialog creates only top-level tags).
+        - Code:
+            - `TransactionsView.vue` is ~1,100 lines; `DialogFieldsPhone.vue` ~480;
+            - the two layouts repeat their bindings (amount, account and its reason, category picker, `WhenField` four times);
+            - the PrimeVue markup the code relies on: `.p-popover`, the DatePicker's cell attributes, the Add button's slot;
+            - `rateLine.ts` keeps a second locale-keyed `Intl` cache beside `digitFormat`;
+            - `momentFromWall`'s doc ("keeps the offset before the jump") holds only east of UTC;
+            - `isShortId` sits private in `layout-types.ts`, not `shortId.ts`;
+            - the pickers set the derived class on both the input's root and the input;
+            - a chip's title is unreachable in a multiple picker;
+            - with `exclude`, a child keeps its depth under an excluded parent;
+            - the plan's Task 6 text shows `matchPlace`'s old signature;
+            - doc comments that break mid-sentence (`DialogFieldsPc.vue`, `DialogFieldsPhone.vue`).
+        - Tests:
+            - `newTags.spec.ts` checks only the type of a new tag's `created_at_utc`, and nothing checks `NEW_TAG_KIND_ORDER` covers every `TagKind`;
+            - untested: `zoneNote` with a `Z` time, `remove()` failing, the scroller-focus step in `useDialogOpeners`, the focus after Join / Not now, the edit-mode kind switch clearing a save error, a held pending tag in a multiple picker, `heldPickerOption` of a deleted tag;
+            - tests that select by a Tailwind class (`button.border-dashed\!`); a weak negative assertion in `AccountAmount.spec.ts`; an unasserted `console.warn` spy in `layout.spec.ts`; mixed assertions in `dialogUrl.spec.ts`; the hidden-field refusal test injects its error; one `TransactionDialog.spec.ts` wait should be `vi.waitFor`.
 
 ### Currency formats
 
@@ -551,7 +633,6 @@ Phases 1 and 2 (the app side) are done (see Done above). Next:
 3. openexchangerates (App ID per device; priority 30) — not a priority yet
 4. UI for manual overrides (`setManual` / `removeManual` exist) and the review list (`applied_rates` rows with `via` set or a NULL rate) — not a priority yet
 5. Optional: Google Sheet provider; Czech / Polish central banks (direct CZK ↔ PLN)
-- Transaction form (with the Transactions UI): pre-fill the second amount from the applied rate of the transaction's date (`RateService.ensure(date, …)`); the stored amounts stay the truth
 - Reports: convert each transaction at its own date's applied rate (a leg already in the base currency needs no rate). A transfer between two currencies that are both not the base (EUR → GEL with a USD base) converts both sides to the base at that date's rate and calculates in the base (decided 2026-10-28). The two converted sides differ by what the exchange cost (spread, fees); whether reports show that gap is decided with the reports design
 - Follow-ups from the phase-1 review (minor):
     - `isFinal` freezes a fallback row (resolved from the previous day's data) once its date is before yesterday, even when that date's own publication was never fetched — freeze only once the library holds a top-level row dated on or after it (ECB / CBA weekend rows still need a freeze)
@@ -698,7 +779,9 @@ Measured after the covering indexes of migration `006` (Chrome desktop, persiste
 
 ### Known defects / open decisions
 
-- PrimeVue's DatePicker rewrites its own field while an ISO date is typed ("2026-10-15" becomes "2026-10-051", and Enter then goes to 1 Oct); picking in the calendar works. Predates the Transactions list; fix with a custom input mask or parser, or by typing into a plain field
+- PrimeVue's DatePicker rewrites its own field while an ISO date is typed ("2026-10-15" becomes "2026-10-051", and Enter then goes to 1 Oct); picking in the calendar works.
+    - Closed for the transaction dialog: its dates are typed into a plain field (`DateInput`, with the DatePicker only as the calendar in a popover).
+    - Still open in the Transactions filter's "Jump to a date", which types into the PrimeVue DatePicker; `DateInput` could replace it there.
 - `accounts.balance_*` is a cache now (see "Account balances" under Done); the currency column is still named `currency` rather than `balance_currency`
 - A sync conflict on an `accounts` row (edited on two devices) captures both sides' cached balance in its snapshot; the two may differ for no data reason. Cosmetic — matters only once a conflict viewer exists (strip `DERIVED_COLUMNS` from the snapshots then)
 - Transactions list, known limit: on the PC (and a phone with the nav at the bottom), a pick in the Filter panel that makes the list shorter than the scroll offset closes the panel — the browser clamps the scroll, and PrimeVue closes a popover when its button's scroller scrolls; the list then opens at the reader's day. Seen in the 7N browser check two months down; a phone with the Filter button in the top bar keeps the panel open
