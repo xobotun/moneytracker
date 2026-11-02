@@ -26,15 +26,19 @@ function complete(event: AutoCompleteCompleteEvent) {
 
 <template>
   <!-- aria-describedby must sit on the input itself; on the AutoComplete it
-       would land on the wrapper, where screen readers ignore it. When
-       disabled, PrimeVue greys the input but leaves the dropdown button
-       looking clickable; dim it too. -->
+       would land on the wrapper, where screen readers ignore it. PrimeVue
+       gives the dropdown Button no name; it gets one here. When disabled,
+       PrimeVue greys the input but leaves the dropdown button looking
+       clickable; dim it too. -->
   <AutoComplete
     v-model="code"
     :suggestions="options"
     dropdown
     class="[&_.p-autocomplete-dropdown:disabled]:cursor-not-allowed! [&_.p-autocomplete-dropdown:disabled]:opacity-50 [&_input:disabled]:cursor-not-allowed"
-    :pt="{ pcInputText: { root: { 'aria-describedby': describedby } } }"
+    :pt="{
+      pcInputText: { root: { 'aria-describedby': describedby } },
+      dropdown: { 'aria-label': 'Show currencies' },
+    }"
     @complete="complete"
   >
     <template #option="{ option }">
