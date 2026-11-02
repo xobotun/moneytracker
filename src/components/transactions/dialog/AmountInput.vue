@@ -98,10 +98,10 @@ const describedBy = computed(
     [said.value && `${props.inputId}-error`, props.describedby].filter(Boolean).join(' ') ||
     undefined,
 )
-/** The digits' size, shared by the input and its guide. */
+/** The digits' size, shared by the input and its guide; the big one's is set inline (`fit`). */
 const fontClass = computed(() => {
   if (props.compact) return 'text-base!'
-  return props.big ? 'text-4xl! font-medium' : 'text-xl!'
+  return props.big ? 'text-4xl font-medium' : 'text-xl!'
 })
 
 watch(pending, (now) => emit('pending', now))
@@ -126,11 +126,14 @@ const guide = computed(() =>
 const PAD_COMPACT = '0.5rem'
 /** The padding after the digits, and before them without a sign. */
 const padEnd = computed(() => (props.compact ? PAD_COMPACT : PAD_X))
-/** Where the typed text starts without the guide: after the sign, if any. */
-const padStart = computed(() => {
-  if (!props.sign) return padEnd.value
-  return props.big ? '2.5rem' : '2rem'
-})
+/**
+ * The big amount's font (rem) and its floor: it shrinks to fit what it shows, the guide included,
+ * rather than cut a digit, down to the floor, past which the input scrolls. Its line stays, so the
+ * row's height never moves.
+ */
+const BIG = { size: 2.25, floor: 1.5, line: '2.5rem' } as const
+/** The big amount's font, as a share of `BIG.size`. */
+const fit = ref(1)
 /**
  * A split cell's width in its digits' `ch`, the guide included: at least `123.00€`, at most
  * `1234567.89€`. In between it follows what it shows; past it the input scrolls.
@@ -139,6 +142,7 @@ const COMPACT_CH = { min: 7, max: 11 } as const
 
 const box = ref<HTMLElement | null>(null)
 const guideEl = ref<HTMLElement | null>(null)
+const signEl = ref<HTMLElement | null>(null)
 const beforeEl = ref<HTMLElement | null>(null)
 const typedEl = ref<HTMLElement | null>(null)
 const derivedEl = ref<HTMLElement | null>(null)
@@ -146,10 +150,10 @@ const afterEl = ref<HTMLElement | null>(null)
 /** A split cell's widest content (`COMPACT_CH.max`), in px: a ruler in the cell's font. */
 const rulerEl = ref<HTMLElement | null>(null)
 /**
- * The widths (px) of the guide's pieces, which the input's padding makes room for, and of what
- * the overlay shows between them (the typed text or the derived value).
+ * The widths (px) of the guide's pieces (the sign among them), which the input's padding makes
+ * room for, and of what the overlay shows between them (the typed text or the derived value).
  */
-const room = reactive({ before: 0, shown: 0, after: 0 })
+const room = reactive({ sign: 0, before: 0, shown: 0, after: 0 })
 /**
  * The typed text is wider than the input, which scrolls it: the guide would not line up, so it
  * hides. Weighed from the overlay's own measures, never from the input's scrolling, which the
@@ -162,6 +166,7 @@ const overflowing = ref(false)
 const widthOf = (el: HTMLElement | null) => (el && parseFloat(getComputedStyle(el).width)) || 0
 
 function measure(): void {
+  room.sign = widthOf(signEl.value)
   room.before = widthOf(beforeEl.value)
   room.shown = widthOf(typedEl.value) + widthOf(derivedEl.value)
   room.after = widthOf(afterEl.value)
@@ -179,8 +184,16 @@ function measure(): void {
   const style = getComputedStyle(overlay)
   const available =
     overlay.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+  const lead = room.sign + room.before
+  if (props.big) {
+    // Every width but the padding follows the font: weighed at full size, so a shrunk font
+    // never reads as room to spare.
+    const natural = (lead + room.shown + room.after) / fit.value
+    const next = Math.min(1, Math.max(BIG.floor / BIG.size, available / natural))
+    if (Number.isFinite(next) && Math.abs(next - fit.value) > 0.005) fit.value = next
+  }
   // Left-aligned, only the typed text must fit: the suffix after it may be cut.
-  overflowing.value = room.before + room.shown > available + 0.5
+  overflowing.value = lead + room.shown > available + 0.5
 }
 
 /**
@@ -188,19 +201,25 @@ function measure(): void {
  * suffix (while it all fits). The input's width never follows, only where its text sits; a split
  * cell's box follows what it shows, between its bounds.
  */
+/** The big amount's font, inline on the input and its guide alike. */
+const bigFont = computed(() =>
+  props.big ? { fontSize: `calc(${BIG.size}rem * ${fit.value})`, lineHeight: BIG.line } : {},
+)
 const inputStyle = computed(() => ({
-  paddingLeft: `calc(${padStart.value} + ${room.before}px)`,
+  ...bigFont.value,
+  paddingLeft: `calc(${padEnd.value} + ${room.sign + room.before}px)`,
   paddingRight:
     props.compact && !overflowing.value ? `calc(${padEnd.value} + ${room.after}px)` : padEnd.value,
 }))
 const guideStyle = computed(() => ({
-  paddingLeft: padStart.value,
+  ...bigFont.value,
+  paddingLeft: padEnd.value,
   paddingRight: padEnd.value,
   color: 'var(--p-inputtext-color)',
 }))
 const boxStyle = computed(() => {
   if (!props.compact) return undefined
-  const pads = `${padStart.value} + ${padEnd.value} + 2px`
+  const pads = `${padEnd.value} + ${padEnd.value} + 2px`
   const content = room.before + room.shown + room.after
   const [min, max] = [COMPACT_CH.min, COMPACT_CH.max]
   return {
@@ -214,11 +233,11 @@ onMounted(() => {
   measure()
   if (typeof ResizeObserver === 'undefined') return
   observer = new ResizeObserver(measure)
-  const observed = [guideEl, beforeEl, typedEl, derivedEl, afterEl]
+  const observed = [guideEl, signEl, beforeEl, typedEl, derivedEl, afterEl]
   for (const el of observed) if (el.value) observer.observe(el.value)
 })
 onBeforeUnmount(() => observer?.disconnect())
-watch([text, derivedText, guide], measure, { flush: 'post' })
+watch([text, derivedText, guide, () => props.sign], measure, { flush: 'post' })
 
 function setError(next: string | null): void {
   if (next === null) unparsed.release()
@@ -285,16 +304,6 @@ defineExpose({ commit })
         :style="boxStyle"
       >
         <span
-          v-if="sign"
-          data-amount-sign
-          aria-hidden="true"
-          :class="[
-            'pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-gray-400 dark:text-gray-500',
-            big ? 'text-4xl' : 'text-xl',
-          ]"
-          >{{ sign }}</span
-        >
-        <span
           v-if="compact"
           ref="rulerEl"
           aria-hidden="true"
@@ -329,6 +338,14 @@ defineExpose({ commit })
           ]"
           :style="guideStyle"
         >
+          <!-- The sign shares the digits' line, size and baseline: U+2212 sits on the math axis. -->
+          <span
+            v-if="sign"
+            ref="signEl"
+            data-amount-sign
+            class="shrink-0 pr-[0.3em] font-normal text-gray-400 dark:text-gray-500"
+            >{{ sign }}</span
+          >
           <span ref="beforeEl" data-guide="before" :class="['shrink-0', GUIDE_CLASS]">{{
             guide.before
           }}</span>

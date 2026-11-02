@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import Button from 'primevue/button'
 import CurrencyInput from '@/components/CurrencyInput.vue'
 import { currenciesByUse } from '@/components/accounts/accountForm'
 import { DERIVED_CLASS } from '@/components/derived'
@@ -17,12 +16,19 @@ import { useAccountsStore } from '@/stores/accounts'
  * `inputId` (`useUnparsedText`), so Save refuses on it and the field after a layout swap shows it
  * again, until the field is gone for good (a transfer has none). Typed text not committed yet is
  * `pending`, taken back when the field goes. A `source` marks the code as derived: faint, with
- * the source as its title; `resettable` adds a Button that brings the derived code back (`reset`).
+ * the source as its title.
+ *
+ * It has no reset Button (Pavel: someone who picked another currency rarely wants the usual one
+ * back, and the phone has no room to spare). The way back is the list: `offer`, the currency the
+ * price would follow (the account's, the journey's), comes first, and committing it follows it
+ * again (`reset`); any other code is typed. The field is as wide as a three-letter code and its
+ * dropdown.
  */
 const props = defineProps<{
   code: string
   source?: string | null
-  resettable?: boolean
+  /** The currency the price would follow; null when nothing derives (an edit). */
+  offer?: string | null
   inputId: string
   invalid?: boolean
 }>()
@@ -33,6 +39,11 @@ const emit = defineEmits<{
 }>()
 
 const accounts = useAccountsStore()
+/** The codes listed first: the one the price would follow, then those in use. */
+const preferred = computed(() => {
+  const inUse = currenciesByUse(accounts.accounts)
+  return props.offer ? [props.offer, ...inUse.filter((c) => c !== props.offer)] : inUse
+})
 
 const unparsed = useUnparsedText(() => props.inputId)
 const text = ref(unparsed.kept?.text ?? props.code)
@@ -64,13 +75,12 @@ function commit(picked?: string): void {
   if (reason !== null) return
   const code = normaliseCurrencyCode(text.value)
   text.value = settled.value = code
+  // The currency the price would follow: it follows it again (unless it already does).
+  if (props.offer && code === props.offer) {
+    if (!props.source) emit('reset')
+    return
+  }
   if (code !== props.code || props.source) emit('choose', code)
-}
-
-function reset(): void {
-  setError(null)
-  text.value = settled.value = props.code
-  emit('reset')
 }
 
 /** Whether the key being handled picked a code from the list. */
@@ -97,11 +107,11 @@ defineExpose({ commit: () => commit() })
 
 <template>
   <div class="flex shrink-0 flex-col gap-1" :title="source ?? undefined">
-    <div class="flex items-center gap-1" @keydown.capture="pickedByKey = false">
+    <div @keydown.capture="pickedByKey = false">
       <CurrencyInput
         v-model="text"
-        :class="['w-32', source && DERIVED_CLASS]"
-        :preferred="currenciesByUse(accounts.accounts)"
+        :class="['w-[6.75rem]', source && DERIVED_CLASS]"
+        :preferred="preferred"
         :input-id="inputId"
         :describedby="error ? `${inputId}-error` : undefined"
         aria-label="Currency"
@@ -110,18 +120,6 @@ defineExpose({ commit: () => commit() })
         @blur="commit()"
         @option-select="onPick($event.value)"
         @keydown="onKeydown"
-      />
-      <Button
-        v-if="resettable"
-        type="button"
-        icon="pi pi-undo"
-        label="Reset"
-        text
-        size="small"
-        severity="secondary"
-        aria-label="Reset the currency"
-        :pt="{ label: { class: 'hidden md:inline' } }"
-        @click="reset"
       />
     </div>
     <small v-if="error" :id="`${inputId}-error`" class="text-sm text-red-600 dark:text-red-400">{{

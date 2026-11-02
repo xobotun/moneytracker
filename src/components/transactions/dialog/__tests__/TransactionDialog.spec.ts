@@ -484,7 +484,39 @@ describe('TransactionDialog on the PC', () => {
     await focus('transaction-currency')
     await typeInto('transaction-currency', 'GEL')
     await focus('transaction-note')
-    expect(button('Reset the currency')).toBeTruthy()
+    // The currency has none: its list is the way back (Pavel: no clutter on the phone).
+    expect(() => button('Reset the currency')).toThrow()
+  })
+
+  it('the currency the price follows comes first in its list, and picking it follows again', async () => {
+    // A KZT card, where most accounts hold EUR: KZT is not the most used.
+    useLayoutStore().lastAccounts = { from: await account('Kaspi', 'KZT'), to: null }
+    await openNew()
+    const currency = () => input('transaction-currency')
+    const derived = () => currency().closest('[title]')?.getAttribute('title') ?? null
+    expect(currency().value).toBe('KZT')
+    expect(derived()).toBe("the account's currency")
+
+    await pick('transaction-currency', 'GEL')
+    await focus('transaction-note')
+    expect(currency().value).toBe('GEL')
+    expect(derived()).toBeNull()
+
+    // Listed again from nothing typed: the account's KZT first, before the codes most in use.
+    await focus('transaction-currency')
+    await typeInto('transaction-currency', '')
+    ;(currency().closest('.p-autocomplete')!.querySelector('button') as HTMLButtonElement).click()
+    await settle()
+    const options = [
+      ...document.querySelectorAll<HTMLElement>('.p-autocomplete-overlay [role=option]'),
+    ]
+    expect(options[0]!.textContent).toMatch(/^KZT/)
+    expect(options[1]!.textContent).toMatch(/^EUR/)
+
+    options[0]!.click()
+    await settle()
+    expect(currency().value).toBe('KZT')
+    expect(derived()).toBe("the account's currency")
   })
 
   it('Keep editing keeps it', async () => {

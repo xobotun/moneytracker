@@ -130,6 +130,11 @@ export interface ResolvedDraft {
   /** The second amount's side: expense from, income to, transfer to. */
   second: Side
   priceCurrency: Shown<string>
+  /**
+   * The currency the price would follow (the journey's, else the account's, else the base),
+   * typed over or not: picking it in the currency field follows it again. Null in an edit.
+   */
+  priceCurrencyOffer: string | null
   /** A value null is empty. */
   amount: Record<Side, Shown<MoneyAmount | null>>
   twoCurrencies: boolean
@@ -687,6 +692,7 @@ export function resolveDraft(d: TransactionDraft, ctx: DraftContext): ResolvedDr
     priceSide,
     second,
     priceCurrency,
+    priceCurrencyOffer: derive ? priceOffer.value : null,
     amount,
     twoCurrencies,
     rate,

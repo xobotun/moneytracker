@@ -816,6 +816,18 @@ describe('the transaction draft', () => {
     })
   })
 
+  it('offers the currency the price would follow, typed or not; an edit offers none', () => {
+    let d = setAccount(newDraft('expense', OPENED), 'from', id('Revolut'))
+    expect(resolveDraft(d, ctx()).priceCurrencyOffer).toBe('EUR')
+    d = setPriceCurrency(d, 'GEL')
+    expect(resolveDraft(d, ctx()).priceCurrencyOffer).toBe('EUR')
+    // Under way on a journey, its currency.
+    expect(resolveDraft(d, ctx({ journey: lisbon.id })).priceCurrencyOffer).toBe('AMD')
+    // In an edit nothing derives: there is nothing to follow.
+    const edit = draftFromTransaction(txn({ id: asUuid('plain') }))
+    expect(resolveDraft(edit, ctx({ journey: lisbon.id })).priceCurrencyOffer).toBeNull()
+  })
+
   it('an edit draft derives nothing', () => {
     const stored = txn({ id: asUuid('plain') })
     let d = draftFromTransaction(stored)

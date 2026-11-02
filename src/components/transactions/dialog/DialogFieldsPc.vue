@@ -154,7 +154,7 @@ const REASON = 'text-sm text-red-600 dark:text-red-400'
         :input-id="INPUT_IDS.currency"
         :code="resolved.priceCurrency.value"
         :source="resolved.priceCurrency.source"
-        :resettable="resolved.priceCurrency.resettable"
+        :offer="resolved.priceCurrencyOffer"
         :invalid="marked(INPUT_IDS.currency)"
         @choose="(code) => change((d) => setPriceCurrency(d, code))"
         @reset="change(resetPriceCurrency)"

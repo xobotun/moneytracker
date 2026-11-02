@@ -357,7 +357,9 @@ describe('TransactionDialog on the phone', () => {
     expect(input('transaction-amount').className).toContain('text-4xl')
     expect(input('transaction-amount').getAttribute('aria-label')).toBe('Amount in EUR')
     const guide = input('transaction-amount').parentElement!.querySelector('[data-amount-guide]')!
-    expect(guide.textContent).toBe(`000${decimalSeparator()}00€`)
+    // The sign leads the guide: on the digits' line, in their size, so it follows a shrunk font.
+    expect(guide.textContent).toBe(`−000${decimalSeparator()}00€`)
+    expect(guide.querySelector('[data-amount-sign]')?.textContent).toBe('−')
     expect(guide.className).toContain('text-4xl')
     expect(sign()).toBe('−')
 
