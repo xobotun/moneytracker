@@ -265,6 +265,7 @@ Grouped by topic. Each was decided by the build's controller or a rulings agent 
 - Derived split amounts round to the currency's finest decimals (BTC to 8), so a derived BTC part never shows as 0.00 BTC.
 - On the phone, the account line drops "· last used" before it truncates the account's name.
 - The dashed Button turns red while a refusal points at it.
+- Every money field shows a faint format guide from its currency's row (`000.00€`, `$000.00`, `¥000`), completed as digits are typed (`50` → `.00€`), at 40% over the input and `aria-hidden`; a derived value keeps only a prefix symbol, so its digits stay put, and each amount's name says its currency ("Amount in EUR") (Pavel, 2026-11-02).
 - Hide amounts does not blur the amount in the phone's dashed Button.
 
 **Split**

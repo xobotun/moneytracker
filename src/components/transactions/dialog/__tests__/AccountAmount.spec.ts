@@ -9,7 +9,7 @@ import { DERIVED_CLASS } from '@/components/derived'
 import { localMoment } from '@/db/LocalMoment'
 import { moneyAmount, type MoneyAmount } from '@/db/MoneyAmount'
 import type { Transaction } from '@/db/types'
-import { formatMoney } from '@/format/currency'
+import { decimalSeparator, formatMoney } from '@/format/currency'
 import { formatShortDate } from '@/format/date'
 import { byId } from '@/tags/__tests__/fixtures'
 import {
@@ -116,6 +116,11 @@ describe('AccountAmount', () => {
   /** The dashed Button the phone shows for an amount not typed. */
   const dashed = () => document.querySelector<HTMLButtonElement>('button.border-dashed\\!')
   const text = () => (document.body.textContent ?? '').replace(/\s+/g, ' ')
+  /** The faint format guide over the field, as it reads. */
+  const guide = () =>
+    field()?.parentElement?.querySelector('[data-amount-guide]')?.textContent ?? null
+  /** The guide of an empty KZT field, in the separator `formatMoney` writes here. */
+  const EMPTY_KZT = `000${decimalSeparator()}00₸`
 
   describe('a KZT card paying GEL at the rate of 1 Nov', () => {
     // 1 KZT = 0.005 GEL: 18.00 ₾ is 3,600.00 ₸.
@@ -208,6 +213,8 @@ describe('AccountAmount', () => {
       expect(field()!.className).toContain(DERIVED_CLASS)
       expect(field()!.closest('[title]')!.getAttribute('title')).toBe(source)
       expect(field()!.getAttribute('aria-label')).toBe('Amount in KZT')
+      // Faint already and written in full: no guide suffix over it.
+      expect(field()!.parentElement!.querySelector('[data-guide=after]')!.textContent).toBe('')
     })
   })
 
@@ -224,14 +231,17 @@ describe('AccountAmount', () => {
       await settle()
       expect(document.activeElement).toBe(field())
       expect(field()!.value).toBe('')
-      expect(field()!.placeholder).toBe('Amount in KZT')
+      // The field the Button turns into shows the faint guide, and is named by its currency.
+      expect(guide()).toBe(EMPTY_KZT)
+      expect(field()!.getAttribute('aria-label')).toBe('Amount in KZT')
     })
 
     it('on the PC: an empty field that says there is no rate', async () => {
       await mountLayout(DialogFieldsPc, expense(gel(1800)), noRate)
 
       expect(field()!.value).toBe('')
-      expect(field()!.placeholder).toBe('Amount in KZT')
+      expect(guide()).toBe(EMPTY_KZT)
+      expect(field()!.getAttribute('aria-label')).toBe('Amount in KZT')
       expect(field()!.closest('[title]')!.getAttribute('title')).toBe('no rate · type it')
       expect(field()!.className).not.toContain(DERIVED_CLASS)
     })

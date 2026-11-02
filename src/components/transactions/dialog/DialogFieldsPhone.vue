@@ -82,6 +82,7 @@ const {
   currencyField,
   showSecond,
   amountName,
+  amountLabel,
   typeOn,
   accountName,
   heldAccount,
@@ -193,7 +194,7 @@ const SOURCE = 'text-xs text-gray-500 dark:text-gray-400'
         ref="amountField"
         class="flex-1"
         big
-        aria-label="Amount"
+        :aria-label="amountLabel"
         :input-id="INPUT_IDS.amount"
         :model-value="resolved.amount[main].value"
         :currency="resolved.currency[main]"

@@ -6,6 +6,7 @@ import PrimeVue from 'primevue/config'
 import Aura from '@primevue/themes/aura'
 import { settle, stubBrowser } from '@/components/tags/__tests__/dom'
 import { DERIVED_CLASS } from '@/components/derived'
+import { decimalSeparator } from '@/format/currency'
 import { moneyAmount, type MoneyAmount } from '@/db/MoneyAmount'
 import { useLayoutStore } from '@/stores/layout'
 import AmountInput from '../AmountInput.vue'
@@ -159,5 +160,116 @@ describe('AmountInput', () => {
     useLayoutStore().amountKeyboard = 'full'
     await settle()
     expect(field().getAttribute('inputmode')).toBe('text')
+  })
+})
+
+describe('AmountInput: the format guide', () => {
+  let wrapper: VueWrapper | null = null
+  const value = ref<MoneyAmount | null>(null)
+  const source = ref<string | null>(null)
+  const currency = ref('EUR')
+  /** The separator `formatMoney` writes in this environment's locale: the guide uses it too. */
+  const sep = decimalSeparator()
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    stubBrowser()
+    value.value = null
+    source.value = null
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    wrapper?.unmount()
+    wrapper = null
+    document.body.innerHTML = ''
+  })
+
+  async function mountInput(code: string, start: MoneyAmount | null = null) {
+    currency.value = code
+    value.value = start
+    const Host = defineComponent({
+      setup: () => () =>
+        h(AmountInput, {
+          inputId: 'a',
+          currency: currency.value,
+          sign: '−',
+          source: source.value,
+          modelValue: value.value,
+          'onUpdate:modelValue': (next: MoneyAmount | null) => (value.value = next),
+        }),
+    })
+    wrapper = mount(Host, {
+      attachTo: document.body,
+      global: { plugins: [[PrimeVue, { theme: { preset: Aura } }]] },
+    })
+    await settle()
+  }
+  const field = () => document.getElementById('a') as HTMLInputElement
+  async function typeText(text: string) {
+    field().value = text
+    field().dispatchEvent(new Event('input', { bubbles: true }))
+    await settle()
+  }
+  const overlay = () => document.querySelector<HTMLElement>('[data-amount-guide]')
+  /** The guide as one line: its faint pieces around the typed text, in brackets. */
+  const guide = () => {
+    const piece = (name: string) =>
+      overlay()?.querySelector(`[data-guide=${name}]`)?.textContent ?? ''
+    return `${piece('before')}[${piece('typed')}]${piece('after')}`
+  }
+
+  it('an empty field shows the faint guide of its currency, hidden from screen readers', async () => {
+    await mountInput('EUR')
+    expect(guide()).toBe(`[]000${sep}00€`)
+    expect(overlay()!.getAttribute('aria-hidden')).toBe('true')
+    // The guide is drawn over the field: the field itself stays empty, with no placeholder.
+    expect(field().value).toBe('')
+    expect(field().placeholder).toBe('')
+  })
+
+  it('completes what is typed with the missing decimals and the symbol', async () => {
+    await mountInput('EUR')
+    await typeText('50')
+    expect(guide()).toBe(`[50]${sep}00€`)
+    await typeText('123.4')
+    expect(guide()).toBe('[123.4]0€')
+    await typeText('123,456')
+    expect(guide()).toBe('[123,456]€')
+    // The value is only what was typed.
+    expect(field().value).toBe('123,456')
+    // Text that does not parse gets no suffix: the reason under the field says why.
+    await typeText('12a')
+    expect(guide()).toBe('[12a]')
+  })
+
+  it('puts a symbol that comes first before the typed text', async () => {
+    await mountInput('USD')
+    expect(guide()).toBe(`$[]000${sep}00`)
+    await typeText('50')
+    expect(guide()).toBe(`$[50]${sep}00`)
+  })
+
+  it('a currency without decimals gets no separator and no zeros', async () => {
+    await mountInput('JPY')
+    expect(guide()).toBe('¥[]000')
+    await typeText('50.5')
+    expect(guide()).toBe('¥[50.5]')
+  })
+
+  it('follows the currency', async () => {
+    await mountInput('EUR')
+    currency.value = 'GEL'
+    await settle()
+    expect(guide()).toBe(`[]000${sep}00₾`)
+  })
+
+  it('a derived value, faint and written in full, gets no suffix; typed over, it does', async () => {
+    source.value = 'rate of 1 Nov'
+    await mountInput('USD', moneyAmount(421, 2, 'USD'))
+    expect(field().value).toBe('4.21')
+    // The prefix stays, so the digits do not move once the value is typed.
+    expect(guide()).toBe('$[4.21]')
+    await typeText('5')
+    expect(guide()).toBe(`$[5]${sep}00`)
   })
 })

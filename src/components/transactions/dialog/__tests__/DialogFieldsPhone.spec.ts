@@ -17,6 +17,7 @@ import { TagsRepository } from '@/db/repositories/TagsRepository'
 import { TransactionsRepository } from '@/db/repositories/TransactionsRepository'
 import type { ShortId } from '@/db/shortId'
 import type { TagDetailValues, TagKind } from '@/db/types'
+import { decimalSeparator } from '@/format/currency'
 import { primeIcon } from '@/icons/sets'
 import { todayLocal } from '@/money/dates'
 import { useLayoutStore } from '@/stores/layout'
@@ -194,7 +195,7 @@ describe('TransactionDialog on the phone', () => {
   const activeId = () => document.activeElement?.id
   /** The faint − or + before the amount; null for none. */
   const sign = () =>
-    input('transaction-amount').parentElement!.querySelector('[aria-hidden=true]')?.textContent ??
+    input('transaction-amount').parentElement!.querySelector('[data-amount-sign]')?.textContent ??
     null
   const reasonLine = () => document.getElementById('transaction-save-reason')
   /** Types into the field `id`, as keystrokes do: an input event, no blur. */
@@ -352,8 +353,12 @@ describe('TransactionDialog on the phone', () => {
   it('the amount has the focus and the sign of the kind', async () => {
     await openNew()
     expect(activeId()).toBe('transaction-amount')
-    // The largest text on screen.
+    // The largest text on screen, named by its currency, its faint guide in the same size.
     expect(input('transaction-amount').className).toContain('text-4xl')
+    expect(input('transaction-amount').getAttribute('aria-label')).toBe('Amount in EUR')
+    const guide = input('transaction-amount').parentElement!.querySelector('[data-amount-guide]')!
+    expect(guide.textContent).toBe(`000${decimalSeparator()}00€`)
+    expect(guide.className).toContain('text-4xl')
     expect(sign()).toBe('−')
 
     button('Income').click()

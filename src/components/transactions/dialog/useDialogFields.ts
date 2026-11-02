@@ -158,6 +158,8 @@ export function useDialogFields(props: DialogFieldsProps, change: (edit: Edit) =
 
   /** What the first amount is, for its reset Button (the second's reset is "Use the rate"). */
   const amountName = computed(() => (kind.value === 'transfer' ? 'From amount' : 'price'))
+  /** The first amount's accessible name, which names its currency: "Amount in EUR". */
+  const amountLabel = computed(() => `Amount in ${props.resolved.currency[main.value]}`)
 
   function typeOn(side: Side, amount: MoneyAmount | null): void {
     change((d) => typeAmount(d, side, amount))
@@ -253,6 +255,7 @@ export function useDialogFields(props: DialogFieldsProps, change: (edit: Edit) =
     currencyField,
     showSecond,
     amountName,
+    amountLabel,
     typeOn,
     accountName,
     heldAccount,

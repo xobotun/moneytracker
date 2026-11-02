@@ -85,11 +85,11 @@ const sides = computed(() => {
 /** On the phone, two amounts go on a line of their own, under the part's name. */
 const stacked = computed(() => props.variant === 'line' && sides.value.length > 1)
 
-/** What a part's amount is, for its input and its reset: "Office amount", "… in GEL". */
+/** A part amount's accessible name, which names its currency: "Office amount in EUR". */
+const fieldName = (row: Row, side: Side) => `${row.name} amount in ${props.resolved.currency[side]}`
+/** What a part's amount is, for its reset: "Office amount", "… in GEL" beside a second one. */
 const amountName = (row: Row, side: Side) =>
-  sides.value.length > 1
-    ? `${row.name} amount in ${props.resolved.currency[side]}`
-    : `${row.name} amount`
+  sides.value.length > 1 ? fieldName(row, side) : `${row.name} amount`
 /** The part amounts (input ids) the user typed in this dialog. */
 const typedHere = reactive(new Set<string>())
 /**
@@ -247,9 +247,8 @@ const MESSAGE_PT = {
             compact
             :class="CELL"
             :input-id="partInputId(row.key, at.second)"
-            :aria-label="amountName(row, at.side)"
+            :aria-label="fieldName(row, at.side)"
             :target-name="amountName(row, at.side)"
-            :placeholder="sides.length > 1 ? resolved.currency[at.side] : undefined"
             :model-value="row.amount[at.side].value"
             :round="!keepsDigits(partInputId(row.key, at.second), row.amount[at.side])"
             :currency="resolved.currency[at.side]"

@@ -103,6 +103,9 @@ function splitOver(d: TransactionDraft, ctx: DraftContext, ...categories: ShortI
 
 /** The amount input of a part: its main side, or the second one. */
 const partField = (key: string, second = false) => input(partInputId(key, second))
+/** The faint suffix the format guide adds to a part's amount. */
+const guideAfter = (key: string, second = false) =>
+  partField(key, second).parentElement!.querySelector('[data-guide=after]')!.textContent
 /** The box of split notes under the parts. */
 const box = () => document.querySelector<HTMLElement>('[data-split-notes]')
 /** The box's notes, one per line. */
@@ -190,7 +193,9 @@ describe('SplitEditor', () => {
     // The part holds the whole amount, derived: what is left.
     expect(partField(office.id).value).toBe('140.00')
     expect(partField(office.id).className).toContain(DERIVED_CLASS)
-    expect(partField(office.id).getAttribute('aria-label')).toBe('Office amount')
+    expect(partField(office.id).getAttribute('aria-label')).toBe('Office amount in EUR')
+    // Derived, it is written in full: the guide adds no suffix.
+    expect(guideAfter(office.id)).toBe('')
     expect(button('Remove Office')).toBeTruthy()
     expect(() => button('Split')).toThrow()
     // Add a category stands where the category was, focused, listing what the split lacks.
@@ -375,6 +380,8 @@ describe('SplitEditor', () => {
     // Gifts typed at 12.00 GEL: its KZT follows at the transaction's rate; Groceries takes the rest.
     await typePart(gifts.id, '12.00')
     expect(partField(gifts.id).className).not.toContain(DERIVED_CLASS)
+    // Typed, the faint guide adds the symbol after the decimals typed.
+    expect(guideAfter(gifts.id)).toBe('₾')
     expect(partField(gifts.id, true).value).toBe('2400.00')
     expect(partField(groceries.id).value).toBe('6.00')
     expect(partField(groceries.id, true).value).toBe('1200.00')

@@ -486,6 +486,7 @@ Per [docs/plans/2026-10-25-exchange-rates-decisions.md](docs/plans/2026-10-25-ex
 - **Per-device settings**: Amount keyboard (Settings → Money: Number pad or Full keyboard), the last-used accounts, journeys already offered, and "On this journey on this device" (on the Journeys tab; Continue journey turns it on). Each journey under way is offered once ("Lisbon is under way. Join it on this device?")
 - **Typed dates**: the dialog's dates go into a plain field (`DateInput`: ISO 8601, a calendar in a popover), and times into `TimeInput`, which follows the clock preference
 - **Tab order** (fixed after the browser check): the pickers' dropdown Buttons left the PC's tab order where the focus already lists the options, and the currency's got a name
+- **Format guide** (Pavel, 2026-11-02): every money field shows a faint `000.00€` / `$000.00` from its currency's row in place of a placeholder, completed as digits are typed (`50` → `.00€`, `123.4` → `0€`); `formatGuide` in `src/transactions/amountGuide.ts`
 
 ## To Do
 

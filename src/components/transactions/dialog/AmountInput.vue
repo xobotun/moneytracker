@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import Button from 'primevue/button'
 import InputText from 'primevue/inputtext'
 import { DERIVED_CLASS } from '@/components/derived'
 import { useUnparsedText } from '@/components/unparsedTexts'
 import type { MoneyAmount } from '@/db/MoneyAmount'
+import { currencyFormatOf } from '@/format/currencyFormats'
 import { displayAmount } from '@/money/split'
 import { useLayoutStore } from '@/stores/layout'
+import { formatGuide } from '@/transactions/amountGuide'
 import { sameAmount } from '@/transactions/draftAmounts'
 import { amountInputText, parseAmountInput } from '@/transactions/entryInput'
 
@@ -21,10 +23,16 @@ import { amountInputText, parseAmountInput } from '@/transactions/entryInput'
  * another account's row) shows it again and reports its reason again. A `source` marks
  * the value as derived: faint, with the source as its title; `resettable` adds a Button that
  * brings the derived value back (`reset`). `reason`: why Save is refused here (the amount is
- * missing), said under the field like a parse error, which comes first. A `placeholder` is
- * written smaller than the digits, to fit a narrow field ("Amount in KZT"); `hint` is the title
+ * missing), said under the field like a parse error, which comes first. `hint` is the title
  * while nothing is derived. `compact`: a cell of the split's table (body-sized digits,
- * right-aligned, a fixed width, an icon-only reset). `round`: the model shows at its currency's
+ * right-aligned, a fixed width, an icon-only reset).
+ *
+ * A faint format guide from the currency's row (`formatGuide`) stands in for a placeholder:
+ * `000.00€` while empty, then what the typed digits lack (`50` → `.00€`). It is drawn over the
+ * input, `aria-hidden`, in the input's font, with the typed text laid out invisibly between its
+ * pieces; the input's padding makes room for a symbol that comes first (and, right-aligned, for
+ * the suffix), measured. A derived value gets no suffix; its prefix stays, so the digits never
+ * move. While the typed text overflows the input (it scrolls), the guide hides. `round`: the model shows at its currency's
  * decimals (a split part saved or derived at a finer scale), display-only: typed text is weighed
  * against the model itself, so "33,33" over a saved 33.333334 is typed. `describedby`: the id of
  * what else describes the input (a split's gap line). The keyboard follows the per-device setting.
@@ -38,7 +46,6 @@ const props = defineProps<{
   source?: string | null
   /** The title while nothing is derived: why the field is empty ("no rate · type it"). */
   hint?: string | null
-  placeholder?: string
   resettable?: boolean
   /** The largest text on screen (the phone's amount). */
   big?: boolean
@@ -86,13 +93,77 @@ const describedBy = computed(
     [said.value && `${props.inputId}-error`, props.describedby].filter(Boolean).join(' ') ||
     undefined,
 )
-/** The digits' size and alignment. */
-const sizeClass = computed(() => {
-  if (props.compact) return 'text-base! text-right'
-  return props.big ? 'text-4xl! font-medium' : 'text-xl! placeholder:text-base'
+/** The digits' size, shared by the input and its guide. */
+const fontClass = computed(() => {
+  if (props.compact) return 'text-base!'
+  return props.big ? 'text-4xl! font-medium' : 'text-xl!'
 })
 
 watch(pending, (now) => emit('pending', now))
+
+// --- the format guide ----------------------------------------------------------------------------
+
+/** PrimeVue's own horizontal padding of an input. */
+const PAD_X = 'var(--p-inputtext-padding-x)'
+/** The guide's look: faint, within the 25–50% asked for. */
+const GUIDE_CLASS = 'opacity-40'
+
+const guide = computed(() => {
+  const pieces = formatGuide(currencyFormatOf(props.currency), text.value)
+  // A derived value is written in full and faint already: no suffix over it.
+  return props.source && !pending.value ? { ...pieces, after: '' } : pieces
+})
+
+/** Where the typed text starts without the guide: after the sign, if any. */
+const padStart = computed(() => {
+  if (!props.sign) return PAD_X
+  return props.big ? '2.5rem' : '2rem'
+})
+
+const box = ref<HTMLElement | null>(null)
+const beforeEl = ref<HTMLElement | null>(null)
+const afterEl = ref<HTMLElement | null>(null)
+/** The widths of the guide's pieces (px), which the input's padding makes room for. */
+const room = reactive({ before: 0, after: 0 })
+/** The typed text is wider than the input, which scrolls it: the guide would not line up. */
+const overflowing = ref(false)
+
+const inputEl = () => box.value?.querySelector('input') ?? null
+
+/** A piece's laid-out width: its used width, which the dialog's opening scale leaves alone. */
+const widthOf = (el: HTMLElement | null) => (el && parseFloat(getComputedStyle(el).width)) || 0
+
+function measure(): void {
+  room.before = widthOf(beforeEl.value)
+  room.after = widthOf(afterEl.value)
+  const input = inputEl()
+  overflowing.value = input !== null && input.scrollWidth > input.clientWidth
+}
+
+/**
+ * The typed text starts after the symbol that comes first; right-aligned, it ends before the
+ * suffix. The input's width never changes, only where its text sits.
+ */
+const inputStyle = computed(() => ({
+  paddingLeft: `calc(${padStart.value} + ${room.before}px)`,
+  paddingRight: props.compact ? `calc(${PAD_X} + ${room.after}px)` : undefined,
+}))
+const guideStyle = computed(() => ({
+  paddingLeft: padStart.value,
+  paddingRight: PAD_X,
+  color: 'var(--p-inputtext-color)',
+}))
+
+// The pieces resize as the text changes and as fonts load; the input as the layout changes.
+let observer: ResizeObserver | null = null
+onMounted(() => {
+  measure()
+  if (typeof ResizeObserver === 'undefined') return
+  observer = new ResizeObserver(measure)
+  for (const el of [beforeEl.value, afterEl.value, inputEl()]) if (el) observer.observe(el)
+})
+onBeforeUnmount(() => observer?.disconnect())
+watch(text, measure, { flush: 'post' })
 
 function setError(next: string | null): void {
   if (next === null) unparsed.release()
@@ -151,9 +222,10 @@ defineExpose({ commit })
 <template>
   <div class="flex min-w-0 flex-col gap-1">
     <div class="flex items-center gap-1" :title="source ?? hint ?? undefined">
-      <div :class="['relative min-w-0', compact ? 'w-28 flex-none' : 'flex-1']">
+      <div ref="box" :class="['relative min-w-0', compact ? 'w-28 flex-none' : 'flex-1']">
         <span
           v-if="sign"
+          data-amount-sign
           aria-hidden="true"
           :class="[
             'pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-gray-400 dark:text-gray-500',
@@ -169,17 +241,32 @@ defineExpose({ commit })
           fluid
           :invalid="invalid || error !== null"
           :aria-label="ariaLabel"
-          :placeholder="placeholder"
           :aria-describedby="describedBy"
-          :class="[
-            'tabular-nums',
-            sizeClass,
-            sign && (big ? 'pl-10!' : 'pl-8!'),
-            source && DERIVED_CLASS,
-          ]"
+          :class="['tabular-nums', fontClass, compact && 'text-right', source && DERIVED_CLASS]"
+          :style="inputStyle"
           @blur="commit"
           @keydown.enter="onEnter"
         />
+        <!-- The format guide, over the input: its pieces faint, the typed text laid out unseen. -->
+        <div
+          data-amount-guide
+          aria-hidden="true"
+          :class="[
+            'pointer-events-none absolute inset-0 flex items-center overflow-hidden border border-transparent whitespace-pre tabular-nums select-none',
+            fontClass,
+            compact && 'justify-end',
+            overflowing && 'invisible',
+          ]"
+          :style="guideStyle"
+        >
+          <span ref="beforeEl" data-guide="before" :class="['shrink-0', GUIDE_CLASS]">{{
+            guide.before
+          }}</span>
+          <span data-guide="typed" class="invisible shrink-0">{{ text }}</span>
+          <span ref="afterEl" data-guide="after" :class="['shrink-0', GUIDE_CLASS]">{{
+            guide.after
+          }}</span>
+        </div>
       </div>
       <Button
         v-if="resettable"

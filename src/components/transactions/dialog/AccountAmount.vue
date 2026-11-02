@@ -163,7 +163,6 @@ defineExpose({ commit, open })
     :class="['shrink-0', variant === 'field' ? 'w-40' : 'w-36']"
     :input-id="INPUT_IDS.secondAmount"
     :aria-label="name"
-    :placeholder="name"
     :model-value="shown.value"
     :currency="resolved.currency[side]"
     sign=""
