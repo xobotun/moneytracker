@@ -625,10 +625,11 @@ describe('TransactionsView: the dialog in the URL', () => {
   it('the floating button is for phones only', async () => {
     await mountView()
     const fab = button('New expense')
+    expect([...fab.parentElement!.classList]).toContain('md:hidden')
+    // Its row shows on the PC too: the Undo toast sits in it (Task 18).
     const corner = fab.closest('[data-add-corner]')!
-    expect([...corner.classList]).toEqual(
-      expect.arrayContaining(['md:hidden', 'sticky', 'bottom-4', 'mt-auto']),
-    )
+    expect([...corner.classList]).toEqual(expect.arrayContaining(['sticky', 'bottom-4', 'mt-auto']))
+    expect([...corner.classList]).not.toContain('md:hidden')
     // The page fills the scroller, so the corner is the screen's even on a short list.
     expect([...fab.closest('.p-card')!.classList]).toEqual(
       expect.arrayContaining(['min-h-full', 'flex', 'flex-col']),
@@ -641,6 +642,129 @@ describe('TransactionsView: the dialog in the URL', () => {
     fab.click()
     await vi.waitFor(() => expect(title()).toBe('New expense'))
     expect(query()).toEqual({ new: 'expense' })
+  })
+
+  // --- Delete and Undo (§9, UX19) ---
+
+  /** The Undo toast, in the floating button's row; null while none shows. */
+  const toast = () => document.querySelector<HTMLElement>('[data-add-corner] [role=status]')
+  const secondsLeft = () => toast()?.querySelector('[data-seconds-left]')?.textContent?.trim()
+  /** Delete, then Delete again in the question that replaces the footer. */
+  async function deleteInDialog() {
+    button('Delete this transaction').click()
+    await settle()
+    button('Delete').click()
+  }
+
+  it('Delete removes the row and offers Undo for 10 seconds', async () => {
+    const id = await savedExpense('2026-10-02')
+    const other = await savedExpense('2026-10-01')
+    await mountView()
+    rowButton(id).click()
+    await vi.waitFor(() => expect(title()).toBe('Edit expense'))
+    await settle()
+    // Only the countdown's: settle() and the database keep the real timers.
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    try {
+      await deleteInDialog()
+      await settle()
+      await settle()
+
+      expect(query().edit).toBeUndefined()
+      expect(dialogEl()).toBeNull()
+      expect(rowIds()).toEqual([other])
+      expect(await transactionsRepo.findById(id)).toBeNull()
+
+      // In the floating button's row, at its left, taking taps the row lets through.
+      const shown = toast()!
+      expect(shown.textContent).toContain('Transaction deleted')
+      expect(shown.classList).toContain('pointer-events-auto')
+      const fab = button('New expense')
+      expect(shown.compareDocumentPosition(fab) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      expect(button('Undo')).toBeTruthy()
+      expect(secondsLeft()).toBe('10 s')
+
+      vi.advanceTimersByTime(1000)
+      await settle()
+      expect(secondsLeft()).toBe('9 s')
+      vi.advanceTimersByTime(9000)
+      await settle()
+      expect(toast()).toBeNull()
+      // Gone for good: the row stays deleted.
+      expect(rowIds()).toEqual([other])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('Delete after an edit closes without asking', async () => {
+    const id = await savedExpense()
+    await mountView()
+    await openDialog({ mode: 'edit', id })
+    await typeInto('transaction-amount', '20')
+
+    await deleteInDialog()
+    await vi.waitFor(() => expect(query().edit).toBeUndefined())
+    await settle()
+
+    expect(pageText()).not.toContain('Discard changes?')
+    expect(dialogEl()).toBeNull()
+    expect(router.currentRoute.value.path).toBe('/transactions')
+    expect(await transactionsRepo.findById(id)).toBeNull()
+    expect(toast()?.textContent).toContain('Transaction deleted')
+  })
+
+  it('Undo brings the row back in place', async () => {
+    const { main, boxes, tops } = await readingThirtyDays()
+    try {
+      // A row above the one read first (scrolled past, opened again by its link, say).
+      const [gone, held] = [rowIds()[3] as UUID, rowIds()[10]!]
+      const scrolled = scrolls.length
+      rowButton(gone).click()
+      await vi.waitFor(() => expect(title()).toBe('Edit expense'))
+      await settle()
+      await deleteInDialog()
+      await vi.waitFor(() => expect(rowIds()).toHaveLength(29))
+      await settle()
+      expect(rowTop(held)).toBe(60)
+      expect(main.scrollTop).toBe(9 * ROW)
+
+      button('Undo').click()
+      await vi.waitFor(() => expect(rowIds()).toHaveLength(30))
+      await settle()
+
+      expect(rowIds()[3]).toBe(gone)
+      expect(rowTop(held)).toBe(60)
+      expect(main.scrollTop).toBe(10 * ROW)
+      expect(scrolls).toHaveLength(scrolled)
+      expect(tops).not.toContain(0)
+      expect(toast()).toBeNull()
+      // Undo takes its own Button away: the page's scroller keeps the focus.
+      expect(document.activeElement).toBe(main)
+      expect(await transactionsRepo.findById(gone)).not.toBeNull()
+    } finally {
+      boxes.mockRestore()
+    }
+  })
+
+  it('an Undo that fails says so, and the row stays deleted', async () => {
+    const id = await savedExpense('2026-10-02')
+    await savedExpense('2026-10-01')
+    await mountView()
+    rowButton(id).click()
+    await vi.waitFor(() => expect(title()).toBe('Edit expense'))
+    await settle()
+    await deleteInDialog()
+    await vi.waitFor(() => expect(toast()).not.toBeNull())
+    vi.spyOn(transactionsRepo, 'restore').mockRejectedValueOnce(new Error('disk full'))
+
+    button('Undo').click()
+    await settle()
+
+    expect(toast()).toBeNull()
+    expect(pageText()).toContain('Could not bring the transaction back. disk full')
+    expect(rowIds()).not.toContain(id)
+    expect(await transactionsRepo.findById(id)).toBeNull()
   })
 
   it('closing gives the focus back to what opened it', async () => {

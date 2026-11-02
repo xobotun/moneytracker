@@ -16,6 +16,7 @@ import Message from 'primevue/message'
 import { TIME_VAR, columnLayout, timeColumnWidth } from '@/components/transactions/columns'
 import TransactionStatementHeader from '@/components/transactions/TransactionStatementHeader.vue'
 import TransactionDialog from '@/components/transactions/dialog/TransactionDialog.vue'
+import UndoToast from '@/components/transactions/UndoToast.vue'
 import TransactionColumnLabels from '@/components/transactions/TransactionColumnLabels.vue'
 import TransactionDay from '@/components/transactions/TransactionDay.vue'
 import TransactionFilterBar from '@/components/transactions/TransactionFilterBar.vue'
@@ -799,6 +800,30 @@ watch(
   },
 )
 
+// --- After a delete: Undo for a few seconds (design §9, UX19) ---
+
+/** The row the dialog deleted last, while its Undo toast shows. */
+const undoable = ref<UUID | null>(null)
+const UNDO_SECONDS = 10
+
+/**
+ * Undo restores the row as a normal edit (it syncs); its re-read rides the store's `revision`,
+ * in place like a save's. The toast goes at once, so a second tap writes nothing, and its Button
+ * with it: the page's scroller keeps the focus. A restore that fails says so above the list.
+ */
+async function undoDelete() {
+  const id = undoable.value
+  if (id === null) return
+  pinned.value?.closest('main')?.focus({ preventScroll: true })
+  undoable.value = null
+  actionError.value = null
+  try {
+    await transactions.restore(id)
+  } catch (e) {
+    actionError.value = `Could not bring the transaction back. ${(e as Error).message}`
+  }
+}
+
 const isDev = import.meta.env.DEV
 </script>
 
@@ -949,26 +974,38 @@ const isDev = import.meta.env.DEV
           </p>
         </template>
       </div>
-      <!-- The phone's Add (§4): a round button in the bottom corner. Sticky in <main>, the page's
-           scroller, it sits above a bottom navigation with nothing measured. The row lets taps
-           through to the list under it, but on the button. -->
+      <!-- The phone's Add (§4): a round button in the bottom corner, and at its left, on the PC
+           at the bottom left, the Undo toast after a delete (UX19). Sticky in <main>, the page's
+           scroller, the row sits above a bottom navigation with nothing measured. It lets taps
+           through to the list under it, but on the button and the toast. -->
       <div
-        class="pointer-events-none sticky bottom-4 z-10 mt-auto flex justify-end md:hidden"
+        class="pointer-events-none sticky bottom-4 z-10 mt-auto flex items-center gap-3"
         data-add-corner
       >
-        <Button
-          icon="pi pi-plus"
-          rounded
-          aria-label="New expense"
-          class="pointer-events-auto h-14! w-14! shadow-lg"
-          @click="(e: MouseEvent) => openNew(e.currentTarget)"
+        <UndoToast
+          v-if="undoable"
+          :key="undoable"
+          text="Transaction deleted"
+          :seconds="UNDO_SECONDS"
+          @undo="undoDelete"
+          @expire="undoable = null"
         />
+        <div class="ml-auto shrink-0 md:hidden">
+          <Button
+            icon="pi pi-plus"
+            rounded
+            aria-label="New expense"
+            class="pointer-events-auto h-14! w-14! shadow-lg"
+            @click="(e: MouseEvent) => openNew(e.currentTarget)"
+          />
+        </div>
       </div>
       <TransactionDialog
         ref="dialog"
         :target="dialogTarget"
         :list-account-id="oneAccountId"
         @close="closeDialog"
+        @deleted="(id: UUID) => (undoable = id)"
         @kind="onDialogKind"
       />
     </template>

@@ -5,12 +5,16 @@ import Dialog from 'primevue/dialog'
 import Message from 'primevue/message'
 import SelectButton from 'primevue/selectbutton'
 import { useIsPhone } from '@/composables/useIsPhone'
+import { useToday } from '@/composables/useToday'
 import { useVisualViewport } from '@/composables/useVisualViewport'
+import { wallOf } from '@/db/LocalMoment'
 import type { ShortId } from '@/db/shortId'
 import type { Tag } from '@/db/types'
 import type { UUID } from '@/db/uuid'
+import { formatDayHeader } from '@/format/date'
 import { useLayoutStore } from '@/stores/layout'
 import { switchKind } from '@/transactions/draft'
+import { timeInputText } from '@/transactions/entryInput'
 import type { TransactionKind } from '@/transactions/rowModel'
 import { useTransactionDialog, type DialogTarget } from '@/views/useTransactionDialog'
 import DialogFieldsPc from './DialogFieldsPc.vue'
@@ -42,10 +46,16 @@ import type { DialogFields, FieldsPosition } from './useDialogFields'
  * Exposes `hasChanges` (false once closing: saved, deleted or discarded; true while a field
  * holds text not committed or not parsing) and `askDiscard()`, for the page's route guard.
  *
+ * Edit mode (§5, §9, UX18–19): titled "Edit transfer", the stored date and time under it, the kind
+ * switch beside it; every value as saved (nothing derives in an edit draft). Delete, at the
+ * footer's left, asks "Delete this transaction?" in the footer's place, Keep focused, so an Enter
+ * pressed out of habit keeps it; Escape keeps it too. Delete there deletes, edits typed or not, and
+ * closes with no "Discard changes?"; the page offers Undo.
+ *
  * On the phone (below `md`, 2a, UX1–6) it fills the screen the user sees: its height and top
- * follow the visual viewport, so the footer, Save alone and full width, sits on the keyboard; ✕
- * is at the top left and the kind switch stands in for the title; the fields are the phone's
- * (`DialogFieldsPhone`), with the same input ids.
+ * follow the visual viewport, so the footer, Save full width (an edit's Delete icon beside it),
+ * sits on the keyboard; ✕ is at the top left and the kind switch stands in for a new
+ * transaction's title; the fields are the phone's (`DialogFieldsPhone`), with the same input ids.
  */
 const props = defineProps<{ target: DialogTarget | null; listAccountId: ShortId | null }>()
 const emit = defineEmits<{
@@ -116,6 +126,17 @@ const title = computed(() => {
   if (d === null) return 'Transaction'
   return `${d.mode === 'new' ? 'New' : 'Edit'} ${d.kind}`
 })
+const { today } = useToday()
+/**
+ * Under an edit's title, when the row happened as saved (its wall clock; a zone other than the
+ * device's is named by the When field): "Fri, 30 Oct, 09:12". It does not follow the date typed.
+ */
+const savedAt = computed(() => {
+  const row = stored.value
+  if (row === null || draft.value?.mode !== 'edit') return null
+  const { day, time } = wallOf(row.transaction_at)
+  return `${formatDayHeader(day, today.value)}, ${timeInputText(time)}`
+})
 
 function pickKind(kind: TransactionKind): void {
   if (draft.value === null || kind === draft.value.kind) return
@@ -182,9 +203,11 @@ const hasChanges = computed(
 )
 
 /** The question standing in for the footer. */
-const question = ref<'discard' | null>(null)
-/** Where the focus was when the question came, for Keep editing to go back to. */
+const question = ref<'discard' | 'delete' | null>(null)
+/** Where the focus was when the question came, for Keep editing (or Keep) to go back to. */
 let focusBefore: HTMLElement | null = null
+/** Edit mode's Delete Button, for the focus to come back to after Keep. */
+const DELETE_ID = 'transaction-delete'
 
 function close(): void {
   closing.value = true
@@ -203,8 +226,12 @@ function requestClose(): void {
   question.value = 'discard'
 }
 
-/** Back to where the focus was; to the amount when it was nowhere (a click outside). */
+/**
+ * Back to where the focus was; when that went with the footer, to the Delete Button asked from,
+ * and when it was nowhere (a click outside), to the amount.
+ */
 function keepEditing(): void {
+  const asked = question.value
   question.value = null
   const before = focusBefore
   focusBefore = null
@@ -212,9 +239,34 @@ function keepEditing(): void {
     const back =
       before !== null && before !== document.body && before.isConnected
         ? before
-        : document.getElementById(INPUT_IDS.amount)
+        : document.getElementById(asked === 'delete' ? DELETE_ID : INPUT_IDS.amount)
     back?.focus()
   })
+}
+
+/** Edit mode's Delete: asks first, in the footer's place. */
+function askDelete(): void {
+  if (closing.value || question.value !== null) return
+  saveError.value = null
+  focusBefore = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  question.value = 'delete'
+}
+
+/** The question's Delete: deletes the row as saved and closes; the page offers Undo. */
+async function confirmDelete(): Promise<void> {
+  let id: UUID
+  try {
+    id = await dialog.remove()
+  } catch {
+    // The reason is in saveError, shown above the footer, which comes back with the focus.
+    keepEditing()
+    return
+  }
+  // A second press while it ran got the same answer: one delete, one close.
+  if (closing.value) return
+  closing.value = true
+  emit('deleted', id)
+  close()
 }
 
 // --- the journey offer ------------------------------------------------------------------------
@@ -394,9 +446,13 @@ defineExpose({ hasChanges, askDiscard: requestClose })
       <!-- The phone: ✕ at the top left, then the kind switch across the rest (UX1–2). -->
       <div :class="['flex w-full min-w-0 items-center gap-3', phone && 'flex-wrap']">
         <Button v-if="phone" v-bind="CLOSE_BUTTON" @click="requestClose" />
-        <h2 :id="TITLE_ID" :class="draft?.mode === 'new' ? 'sr-only' : 'text-lg font-medium'">
-          {{ title }}
-        </h2>
+        <!-- Edit mode: when the row happened, under the title (UX18). -->
+        <div :class="savedAt ? 'flex min-w-0 flex-col' : 'contents'">
+          <h2 :id="TITLE_ID" :class="draft?.mode === 'new' ? 'sr-only' : 'text-lg font-medium'">
+            {{ title }}
+          </h2>
+          <p v-if="savedAt" class="text-sm text-gray-500 dark:text-gray-400">{{ savedAt }}</p>
+        </div>
         <SelectButton
           v-if="draft"
           :class="{ 'flex-1': phone }"
@@ -477,32 +533,63 @@ defineExpose({ hasChanges, askDiscard: requestClose })
           @keep="keepEditing"
           @confirm="close"
         />
-        <!-- Never disabled, not even while saving (a press then is ignored): a spinner says it. -->
-        <!-- The phone: Save alone, full width, where the thumb is (UX1); ✕ is the way out. -->
-        <Button
-          v-else-if="phone"
-          type="button"
-          label="Save"
-          size="large"
-          class="w-full"
-          :icon="saving ? 'pi pi-spinner pi-spin' : undefined"
-          :aria-busy="saving"
-          @click="submit"
+        <FooterQuestion
+          v-else-if="question === 'delete'"
+          question="Delete this transaction?"
+          keep-label="Keep"
+          confirm-label="Delete"
+          confirm-severity="danger"
+          @keep="keepEditing"
+          @confirm="confirmDelete"
         />
         <div v-else class="flex items-center gap-2">
-          <span class="hidden text-sm text-gray-500 md:inline dark:text-gray-400"
-            >Enter saves · Esc closes</span
-          >
-          <div class="ml-auto flex gap-2">
-            <Button type="button" label="Cancel" severity="secondary" text @click="requestClose" />
-            <Button
-              type="button"
-              label="Save"
-              :icon="saving ? 'pi pi-spinner pi-spin' : undefined"
-              :aria-busy="saving"
-              @click="submit"
-            />
-          </div>
+          <!-- Edit mode's Delete, at the left: icon only on the phone, beside Save. -->
+          <Button
+            v-if="draft?.mode === 'edit'"
+            :id="DELETE_ID"
+            type="button"
+            icon="pi pi-trash"
+            label="Delete"
+            severity="danger"
+            text
+            class="min-w-12 shrink-0 self-stretch"
+            aria-label="Delete this transaction"
+            :pt="{ label: { class: 'hidden md:inline' } }"
+            @click="askDelete"
+          />
+          <!-- Never disabled, not even while saving (a press then is ignored): a spinner says it. -->
+          <!-- The phone: Save full width, where the thumb is (UX1); ✕ is the way out. -->
+          <Button
+            v-if="phone"
+            type="button"
+            label="Save"
+            size="large"
+            class="w-full"
+            :icon="saving ? 'pi pi-spinner pi-spin' : undefined"
+            :aria-busy="saving"
+            @click="submit"
+          />
+          <template v-else>
+            <span class="hidden text-sm text-gray-500 md:inline dark:text-gray-400"
+              >Enter saves · Esc closes</span
+            >
+            <div class="ml-auto flex gap-2">
+              <Button
+                type="button"
+                label="Cancel"
+                severity="secondary"
+                text
+                @click="requestClose"
+              />
+              <Button
+                type="button"
+                label="Save"
+                :icon="saving ? 'pi pi-spinner pi-spin' : undefined"
+                :aria-busy="saving"
+                @click="submit"
+              />
+            </div>
+          </template>
         </div>
       </div>
     </template>

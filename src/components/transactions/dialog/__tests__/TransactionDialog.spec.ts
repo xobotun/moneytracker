@@ -25,7 +25,7 @@ import { TransactionsRepository } from '@/db/repositories/TransactionsRepository
 import type { ShortId } from '@/db/shortId'
 import type { TagDetailValues, TagKind } from '@/db/types'
 import type { UUID } from '@/db/uuid'
-import { deviceZone, setDateTimeDisplay } from '@/format/date'
+import { deviceZone, formatDayHeader, setDateTimeDisplay } from '@/format/date'
 import { primeIcon } from '@/icons/sets'
 import { useLayoutStore } from '@/stores/layout'
 import { useTagsStore } from '@/stores/tags'
@@ -33,6 +33,7 @@ import { LayoutKeys } from '@/stores/layout-types'
 import { todayLocal } from '@/money/dates'
 import { DERIVED_CLASS } from '@/components/derived'
 import { newMigratedDb } from '@/sync/__tests__/helpers'
+import { timeInputText } from '@/transactions/entryInput'
 import type { TransactionKind } from '@/transactions/rowModel'
 import type { DialogTarget } from '@/views/useTransactionDialog'
 import TransactionDialog from '../TransactionDialog.vue'
@@ -67,7 +68,12 @@ describe('TransactionDialog on the PC', () => {
   let wrapper: VueWrapper | null = null
   const target = ref<DialogTarget | null>(null)
   const dialog = ref<{ hasChanges: boolean; askDiscard(): void } | null>(null)
-  const events = { close: 0, saved: [] as UUID[], kind: [] as TransactionKind[] }
+  const events = {
+    close: 0,
+    saved: [] as UUID[],
+    deleted: [] as UUID[],
+    kind: [] as TransactionKind[],
+  }
   let revolut: ShortId
   let cash: ShortId
   let groceries: ShortId
@@ -112,6 +118,7 @@ describe('TransactionDialog on the PC', () => {
     target.value = null
     events.close = 0
     events.saved = []
+    events.deleted = []
     events.kind = []
     const Host = defineComponent({
       setup: () => () =>
@@ -121,6 +128,7 @@ describe('TransactionDialog on the PC', () => {
           listAccountId: null,
           onClose: () => events.close++,
           onSaved: (id: UUID) => events.saved.push(id),
+          onDeleted: (id: UUID) => events.deleted.push(id),
           // As the page does (Task 10): the kind goes into the target.
           onKind: (kind: TransactionKind) => {
             events.kind.push(kind)
@@ -897,6 +905,189 @@ describe('TransactionDialog on the PC', () => {
 
     expect(events.saved).toHaveLength(1)
     expect(wallOf((await rows())[0]!.transaction_at).day).toBe('2027-03-15')
+  })
+
+  // --- Edit mode and delete (§5, §9, UX18–19) -----------------------------------------------
+
+  const title = () => dialogEl().querySelector('h2')!
+  /** The question standing in for the footer, by the name it is given; null when none asks. */
+  const footerQuestion = () =>
+    document.querySelector<HTMLElement>('[role=dialog] .p-dialog-footer [role=group]')
+
+  it('edit opens as saved, titled with its date', async () => {
+    rateService.ensure.mockClear()
+    // jsdom has none: a request for the position would show here.
+    const asked = vi.fn()
+    Object.defineProperty(navigator, 'geolocation', {
+      configurable: true,
+      value: { getCurrentPosition: asked },
+    })
+    try {
+      // 200 € from Revolut to a GEL account in Tbilisi: two currencies, another zone.
+      const tbc = await account('TBC Travel', 'GEL')
+      const saved = await transactionsRepo.create({
+        account_id__from: revolut,
+        account_id__to: tbc,
+        amount__from: eur(20000),
+        amount__to: moneyAmount(62000, 2, 'GEL'),
+        transaction_at: localMoment('2026-10-30T09:12:41.500+04:00', 'Asia/Tbilisi'),
+        date_override: null,
+        tags: [],
+        categories: [
+          {
+            category_id: groceries,
+            amount__from: eur(20000),
+            amount__to: moneyAmount(62000, 2, 'GEL'),
+          },
+        ],
+        location_lat: null,
+        location_lon: null,
+        location_id: null,
+      })
+      await open({ mode: 'edit', id: saved.id })
+
+      // "Edit transfer", the stored date and time under it, the kind switch beside it.
+      expect(title().textContent?.trim()).toBe('Edit transfer')
+      expect(title().classList).not.toContain('sr-only')
+      const savedAt = `${formatDayHeader('2026-10-30', todayLocal())}, ${timeInputText('09:12')}`
+      expect(title().nextElementSibling?.textContent?.trim()).toBe(savedAt)
+      const header = dialogEl().querySelector('.p-dialog-header')!
+      expect(header.contains(button('Transfer'))).toBe(true)
+      expect(pageText()).toContain('Tbilisi time (UTC+4), kept as saved')
+
+      // Every value as typed: nothing faint, nothing to reset, no position or rate asked for.
+      expect(input('transaction-amount').value).toBe('200.00')
+      expect(input('transaction-second-amount').value).toBe('620.00')
+      expect(dialogEl().querySelectorAll(`.${DERIVED_CLASS}`)).toHaveLength(0)
+      const resets = [...dialogEl().querySelectorAll('button')].filter((b) =>
+        /^(Reset|Use the rate)/.test(b.getAttribute('aria-label') ?? b.textContent?.trim() ?? ''),
+      )
+      expect(resets).toEqual([])
+      await settle()
+      expect(asked).not.toHaveBeenCalled()
+      expect(rateService.ensure).not.toHaveBeenCalled()
+      expect(dialog.value!.hasChanges).toBe(false)
+
+      // A new transaction has no Delete; a saved one has it at the footer's left.
+      const del = button('Delete this transaction')
+      expect(del.textContent?.trim()).toBe('Delete')
+      expect(del.closest('.p-dialog-footer')).not.toBeNull()
+    } finally {
+      delete (navigator as { geolocation?: unknown }).geolocation
+    }
+  })
+
+  it('a new transaction has no Delete', async () => {
+    await openNew()
+    expect(() => button('Delete this transaction')).toThrow()
+  })
+
+  it('Delete asks in the footer with the focus on Keep, and Enter keeps it', async () => {
+    const saved = await tbilisiRow()
+    await open({ mode: 'edit', id: saved.id })
+    button('Delete this transaction').focus()
+    button('Delete this transaction').click()
+    await settle()
+
+    // The question replaces the footer in place; Keep has the focus.
+    expect(footerQuestion()?.textContent).toContain('Delete this transaction?')
+    expect(() => button('Save')).toThrow()
+    expect(() => button('Delete this transaction')).toThrow()
+    expect(document.activeElement?.textContent?.trim()).toBe('Keep')
+
+    // Enter where the focus is presses Keep (the browser's part: jsdom clicks nothing); neither
+    // the keydown nor Ctrl+Enter deletes or saves.
+    await press('Enter')
+    await press('Enter', { ctrlKey: true })
+    expect(events.deleted).toEqual([])
+    expect(events.saved).toEqual([])
+    expect(footerQuestion()).not.toBeNull()
+    ;(document.activeElement as HTMLElement).click()
+    await settle()
+
+    expect(footerQuestion()).toBeNull()
+    expect(events.close).toBe(0)
+    expect(await transactionsRepo.findById(saved.id)).not.toBeNull()
+    // Back to the Delete Button it was asked from.
+    expect(document.activeElement).toBe(button('Delete this transaction'))
+
+    // Escape answers Keep too.
+    button('Delete this transaction').click()
+    await settle()
+    expect(footerQuestion()).not.toBeNull()
+    await press('Escape')
+    expect(footerQuestion()).toBeNull()
+    expect(events.close).toBe(0)
+    expect(document.activeElement).toBe(button('Delete this transaction'))
+    expect(await transactionsRepo.findById(saved.id)).not.toBeNull()
+  })
+
+  it('Delete deletes it and closes, after an edit too, without asking', async () => {
+    const saved = await tbilisiRow()
+    await open({ mode: 'edit', id: saved.id })
+    await focus('transaction-amount')
+    await typeInto('transaction-amount', '20')
+    expect(dialog.value!.hasChanges).toBe(true)
+
+    button('Delete this transaction').click()
+    await settle()
+    button('Delete').click()
+    await settle()
+
+    expect(events.deleted).toEqual([saved.id])
+    expect(events.close).toBe(1)
+    expect(events.saved).toEqual([])
+    expect(pageText()).not.toContain('Discard changes?')
+    expect(dialog.value!.hasChanges).toBe(false)
+    // Deleted as it was saved: the amount typed was not written.
+    expect(await transactionsRepo.findById(saved.id)).toBeNull()
+    expect(
+      await db.exec('SELECT amount_value__from FROM transactions WHERE id = ?', [saved.id]),
+    ).toEqual([{ amount_value__from: 1250 }])
+  })
+
+  it('a Delete that fails says why, with the footer back', async () => {
+    const saved = await tbilisiRow()
+    await open({ mode: 'edit', id: saved.id })
+    vi.spyOn(transactionsRepo, 'softDelete').mockRejectedValueOnce(new Error('disk full'))
+
+    button('Delete this transaction').click()
+    await settle()
+    button('Delete').click()
+    await settle()
+
+    expect(events.deleted).toEqual([])
+    expect(events.close).toBe(0)
+    expect(footerQuestion()).toBeNull()
+    expect(document.querySelector('[role=dialog] [role=alert]')?.textContent).toContain(
+      'Could not delete. disk full',
+    )
+    expect(button('Delete this transaction')).toBeTruthy()
+    expect(button('Save')).toBeTruthy()
+  })
+
+  it('keeps an archived account, marked', async () => {
+    const saved = await savedRow(
+      localMoment('2026-10-30T09:12:00.000+01:00', 'Europe/Berlin'),
+      null,
+    )
+    await accountsRepo.archive(revolut)
+    await tagsRepo.archive(groceries)
+    await open({ mode: 'edit', id: saved.id })
+
+    const account = input('transaction-account').closest('.p-select')!
+    expect(account.textContent?.trim()).toBe('Revolut (archived)')
+    expect(input('transaction-category').value).toBe('Groceries (archived)')
+    expect(dialog.value!.hasChanges).toBe(false)
+
+    // Saved unchanged: both stay.
+    button('Save').click()
+    await settle()
+    expect(events.saved).toEqual([saved.id])
+    const row = (await transactionsRepo.findById(saved.id))!
+    expect(row.account_id__from).toBe(revolut)
+    expect(row.categories[0]!.category_id).toBe(groceries)
+    expect(row.updated_at_utc).toEqual(saved.updated_at_utc)
   })
 
   // Design §6.8, UX12: one line right above Save, while the switch is off and a journey is under
