@@ -663,51 +663,52 @@ describe('the transaction draft', () => {
     expect(r.amount.from).toEqual({ value: null, typed: false, source: null, resettable: false })
   })
 
-  it('keeps the typed price when its derived currency moves', () => {
-    let d = newDraft('expense', OPENED)
-    d = setAccount(d, 'from', id('Revolut'))
-    d = typeAmount(d, 'to', eur(1250))
-
-    const gel = resolveDraft(setAccount(d, 'from', GEL_CARD.id), ctx())
-    expect(gel.priceCurrency).toMatchObject({
+  it('typing the price pins the currency it shows; an empty price still follows', () => {
+    let d = setAccount(newDraft('expense', OPENED), 'from', id('Revolut'))
+    // Empty, the price's currency follows the account.
+    expect(resolveDraft(setAccount(d, 'from', GEL_CARD.id), ctx()).priceCurrency).toMatchObject({
       value: 'GEL',
       typed: false,
       source: "the account's currency",
     })
-    expect(gel.amount.to).toEqual({
-      value: money(1250, 2, 'GEL'),
-      typed: true,
-      source: null,
-      resettable: false,
-    })
-    expect(gel.amount.from.value).toEqual(money(1250, 2, 'GEL'))
 
+    // 12.50 typed under the account's EUR: EUR is typed with it, in the same edit.
+    d = typeAmount(d, 'to', eur(1250))
+    expect(d.priceCurrency).toEqual({ value: 'EUR' })
+
+    // Then a GEL card: the price stays 12.50 EUR, two currencies, the GEL amount from the rate.
+    const gelRate = (_day: string, from: string, to: string) =>
+      from === 'GEL' && to === 'EUR' ? { rate: 0.34, date: TODAY } : null
+    const gel = resolveDraft(setAccount(d, 'from', GEL_CARD.id), ctx({ rate: gelRate }))
+    expect(gel.priceCurrency).toMatchObject({ value: 'EUR', typed: true, source: null })
+    expect(gel.amount.to).toMatchObject({ value: eur(1250), typed: true })
+    expect(gel.currency).toEqual({ from: 'GEL', to: 'EUR' })
+    expect(gel.twoCurrencies).toBe(true)
+    expect(gel.amount.from).toMatchObject({ typed: false, source: rateOf('2026-11-01') })
+    expect(gel.amount.from.value?.currency).toBe('GEL')
+
+    // Join on a journey in another currency (Lisbon's AMD) leaves the pinned EUR alone.
     const joined = resolveDraft(d, ctx({ journey: lisbon.id, rate: rate430 }))
-    expect(joined.journey).toEqual({
-      value: lisbon.id,
-      typed: false,
-      source: 'under way',
-      resettable: false,
-    })
-    expect(joined.priceCurrency).toEqual({
-      value: 'AMD',
-      typed: false,
-      source: 'from Lisbon',
-      resettable: false,
-    })
-    expect(joined.amount.to).toEqual({
-      value: money(1250, 2, 'AMD'),
-      typed: true,
-      source: null,
-      resettable: false,
-    })
-    // 12.50 AMD at 430.1 AMD per €.
-    expect(joined.amount.from).toEqual({
-      value: eur(3),
-      typed: false,
-      source: rateOf('2026-11-01'),
-      resettable: false,
-    })
+    expect(joined.journey).toMatchObject({ value: lisbon.id, source: 'under way' })
+    expect(joined.priceCurrency).toMatchObject({ value: 'EUR', typed: true })
+    expect(joined.amount.to).toMatchObject({ value: eur(1250), typed: true })
+    expect(joined.twoCurrencies).toBe(false)
+
+    // Cleared, the price keeps its currency; the way back is the one it would follow.
+    const cleared = typeAmount(d, 'to', null)
+    expect(cleared.priceCurrency).toEqual({ value: 'EUR' })
+    const back = resolveDraft(setAccount(resetPriceCurrency(cleared), 'from', GEL_CARD.id), ctx())
+    expect(back.priceCurrency).toMatchObject({ value: 'GEL', typed: false })
+
+    // The account amount typed (not the price) pins nothing; nor does a transfer, which has none.
+    const charge = typeAmount(
+      setAccount(newDraft('expense', OPENED), 'from', id('Revolut')),
+      'from',
+      eur(500),
+    )
+    expect(charge.priceCurrency).toBeNull()
+    const transfer = typeAmount(newDraft('transfer', OPENED), 'from', eur(500))
+    expect(transfer.priceCurrency).toBeNull()
 
     // A typed price currency moves the digits the same way, the split parts' too.
     expect(resolveDraft(setPriceCurrency(d, 'GEL'), ctx()).amount.to.value).toEqual(

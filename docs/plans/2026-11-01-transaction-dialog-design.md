@@ -260,7 +260,7 @@ Grouped by topic. Each was decided by the build's controller or a rulings agent 
 - A browser navigation to another page while something is typed asks "Discard changes?" first. Discard closes the dialog and stays on Transactions; it does not go on to the refused page. The dialog is modal, so only browser navigation reaches that guard.
 
 **Amounts and currencies**
-- When a derived price currency moves (another account, Join), the currency follows its source and the typed digits stay.
+- Typing the price pins its currency (Pavel, 2026-11-02, replacing pre-flight F3, where the digits moved with a derived currency): the currency it shows becomes typed in the same edit, so another account or Join leaves "123 EUR" as typed and makes the transaction two-currency, the account amount from the rate. A price still empty follows the account or the journey; clearing the price keeps the currency; picking the currency it would follow (first in the list) follows it again.
 - A typed account amount over a derived one gets a reset; the price never does. "Use the rate" is the amounts' one reset, for a typed 0 too, and keeps its visible label on the phone (a labelled reset, UX8).
 - Derived split amounts round to the currency's finest decimals (BTC to 8), so a derived BTC part never shows as 0.00 BTC.
 - On the phone, the account line drops "· last used" before it truncates the account's name.

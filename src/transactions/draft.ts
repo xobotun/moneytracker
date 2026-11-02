@@ -324,13 +324,23 @@ export function resetAccount(d: TransactionDraft, side: Side): TransactionDraft 
  * Types a total; null clears it, and the derived value (if any) shows again. In a new draft,
  * typing the price (a transfer's From) drops an amount typed on the other side in the same
  * currency. An amount edit (`amountEdit`): "Undo last edit" can take it back.
+ *
+ * Typing the price also pins its currency (Pavel, 2026-11-02): while the price's currency is still
+ * derived, the one it shows (the amount's) becomes typed in the same edit, so another account or
+ * a journey joined later leaves "123 EUR" as typed and makes the transaction two-currency. Clearing
+ * the price keeps the currency; the way back is picking the derived one (`resetPriceCurrency`).
  */
 export function typeAmount(
   d: TransactionDraft,
   side: Side,
   amount: MoneyAmount | null,
 ): TransactionDraft {
-  return amountEdit(d, null, side, d.amount, amount, (typed) => ({ ...d, amount: typed }))
+  const pins = amount !== null && side === PRICE_SIDE[d.kind] && d.priceCurrency === null
+  return amountEdit(d, null, side, d.amount, amount, (typed) => ({
+    ...d,
+    amount: typed,
+    ...(pins ? { priceCurrency: { value: amount.currency } } : {}),
+  }))
 }
 
 export function resetAmount(d: TransactionDraft, side: Side): TransactionDraft {

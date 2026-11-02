@@ -488,6 +488,36 @@ describe('TransactionDialog on the PC', () => {
     expect(() => button('Reset the currency')).toThrow()
   })
 
+  /** The price currency's source while it is derived, else null. */
+  const currencySource = () =>
+    input('transaction-currency').closest('[title]')?.getAttribute('title') ?? null
+
+  it('a price typed, then a KZT account: the price stays in the EUR it was typed in', async () => {
+    await account('Kaspi', 'KZT')
+    await openNew()
+    await focus('transaction-amount')
+    await typeInto('transaction-amount', '123')
+    await focus('transaction-note')
+
+    await choose('transaction-account', 'Kaspi')
+
+    // Typing the price pinned the EUR it showed: 123 EUR, paid from a KZT card.
+    expect(input('transaction-currency').value).toBe('EUR')
+    expect(currencySource()).toBeNull()
+    expect(input('transaction-amount').value).toBe('123')
+    expect(input('transaction-second-amount').getAttribute('aria-label')).toBe('Amount in KZT')
+  })
+
+  it('an empty price, then a KZT account: the price follows the account', async () => {
+    await account('Kaspi', 'KZT')
+    await openNew()
+
+    await choose('transaction-account', 'Kaspi')
+
+    expect(input('transaction-currency').value).toBe('KZT')
+    expect(currencySource()).toBe("the account's currency")
+    expect(input('transaction-second-amount')).toBeNull()
+  })
   it('the currency the price follows comes first in its list, and picking it follows again', async () => {
     // A KZT card, where most accounts hold EUR: KZT is not the most used.
     useLayoutStore().lastAccounts = { from: await account('Kaspi', 'KZT'), to: null }
@@ -1233,13 +1263,15 @@ describe('TransactionDialog on the PC', () => {
       expect(await settingsRepo.get(LayoutKeys.offeredJourneys)).toEqual([lisbon, porto])
     })
 
-    it('Join fills in the journey and its currency, keeping a typed amount', async () => {
+    it('Join fills in the journey; a price already typed keeps the currency it was typed in', async () => {
       const lisbon = await tag('journey', 'Lisbon', { start_date: today, currency: 'GEL' })
       await openNew()
       await focus('transaction-amount')
       await typeInto('transaction-amount', '12,50')
       await focus('transaction-category')
+      // Typed under the account's EUR: EUR is typed with it.
       expect(input('transaction-currency').value).toBe('EUR')
+      expect(derivedFrom('transaction-currency')).toBeNull()
 
       button('Join Lisbon on this device').click()
       await settle()
@@ -1247,25 +1279,24 @@ describe('TransactionDialog on the PC', () => {
       expect(offer()).toBeNull()
       expect(useLayoutStore().onJourney).toBe(true)
       expect(await settingsRepo.get(LayoutKeys.onJourney)).toBe(true)
-      // The journey and its currency, derived; the amount keeps its digits, typed.
+      // The journey, derived; the price stays 12.50 EUR, as typed.
       expect(input('transaction-journey').value).toBe('Lisbon')
       expect(derivedFrom('transaction-journey')).toBe('under way')
-      expect(input('transaction-currency').value).toBe('GEL')
-      expect(derivedFrom('transaction-currency')).toBe('from Lisbon')
+      expect(input('transaction-currency').value).toBe('EUR')
+      expect(derivedFrom('transaction-currency')).toBeNull()
       expect(input('transaction-amount').value).toBe('12,50')
       expect(derivedFrom('transaction-amount')).toBeNull()
 
-      // No rate is known here: the card's charge is typed, and the row saves 12.50 in GEL.
-      await focus('transaction-second-amount')
-      await typeInto('transaction-second-amount', '4,30')
+      // One currency still: the row saves 12.50 EUR on the journey.
+      expect(input('transaction-second-amount')).toBeNull()
       await pick('transaction-category', 'gro')
       button('Save').click()
       await settle()
       const [row] = await rows()
       expect(row).toMatchObject({
         journey_id: lisbon,
-        amount__from: eur(430),
-        amount__to: moneyAmount(1250, 2, 'GEL'),
+        amount__from: eur(1250),
+        amount__to: eur(1250),
       })
 
       // On from now on: the next new expense starts on Lisbon, in its currency.
