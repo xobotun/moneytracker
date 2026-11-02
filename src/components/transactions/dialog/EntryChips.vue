@@ -14,7 +14,12 @@ import { dayName, formatShortDate } from '@/format/date'
 import { setIconClass } from '@/icons/sets'
 import { useTagsStore } from '@/stores/tags'
 import { KIND_ICONS } from '@/tags/look'
-import type { ResolvedDraft, Shown, TransactionDraft } from '@/transactions/draft'
+import {
+  shownTagName,
+  type ResolvedDraft,
+  type Shown,
+  type TransactionDraft,
+} from '@/transactions/draft'
 import { timeInputText } from '@/transactions/entryInput'
 
 /**
@@ -55,8 +60,7 @@ const PLACE_STATUS: Partial<Record<PositionStatus, string>> = {
 }
 
 /** A tag's name, a new one (made on Save) included. */
-const nameOf = (id: ShortId) =>
-  tags.byId.get(id)?.name ?? props.draft.newTags.find((t) => t.id === id)?.name ?? ''
+const nameOf = (id: ShortId) => shownTagName(props.draft, id, tags.byId) ?? ''
 
 /** An optional field's chip: empty while `value` is null. */
 const optional = (

@@ -36,7 +36,7 @@ import { ACCOUNTS, seedStores } from '../../__tests__/fixtures'
 import DialogFieldsPc from '../DialogFieldsPc.vue'
 import DialogFieldsPhone from '../DialogFieldsPhone.vue'
 import TransactionDialog from '../TransactionDialog.vue'
-import type { FieldsPosition } from '../useDialogFields'
+import { NO_POSITION, type FieldsPosition } from '../useDialogFields'
 
 // The Place field (2b; UX9–10, §6.7) in both layouts: the place from the position, its status,
 // the places nearby and "New place here". The layouts are mounted over a draft the host resolves
@@ -102,9 +102,12 @@ const ABROAD: FieldsPosition = {
     { id: fabrika.id, name: fabrika.name, metres: 120 },
     { id: bazaar.id, name: bazaar.name, metres: 310 },
   ],
+  lookupFailed: false,
 }
-const LOCATING: FieldsPosition = { status: 'locating', accuracy: null, nearby: [] }
-const UNAVAILABLE: FieldsPosition = { status: 'unavailable', accuracy: null, nearby: [] }
+const LOCATING: FieldsPosition = { ...NO_POSITION, status: 'locating' }
+const UNAVAILABLE: FieldsPosition = { ...NO_POSITION, status: 'unavailable' }
+/** A fix with no saved place within reach: only "New place here" is offered. */
+const NOWHERE: FieldsPosition = { ...ABROAD, nearby: [] }
 
 /** "No saved place here · position ±12 m", the distance as the app writes it. */
 const noPlaceHere = (accuracy: number) =>
@@ -169,7 +172,6 @@ describe('PlaceField', () => {
     [...document.querySelectorAll('.p-autocomplete-overlay [role=option]')].map((o) =>
       o.textContent?.replace(/\s+/g, ' ').trim(),
     )
-  /** How often `text` shows on the page (whose runs of white space, no-break ones too, are one space). */
   /** Focuses the Place picker, as a tap or Tab does. */
   async function focusPlace() {
     place()!.focus()
@@ -182,7 +184,8 @@ describe('PlaceField', () => {
     place()!.dispatchEvent(new Event('input', { bubbles: true }))
     await settle()
   }
-  const count = (text: string) =>pageText().split(text.replace(/\s+/g, ' ')).length - 1
+  /** How often `text` shows on the page (whose runs of white space, no-break ones too, are one space). */
+  const count = (text: string) => pageText().split(text.replace(/\s+/g, ' ')).length - 1
   /** The line under the Place picker. */
   const placeLine = () => document.getElementById('transaction-place-line')?.textContent ?? null
   const expense = () => newDraft('expense', OPENED)
@@ -295,7 +298,12 @@ describe('PlaceField', () => {
 
     // Enter makes it, for Save.
     place()!.dispatchEvent(
-      new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true }),
+      new KeyboardEvent('keydown', {
+        key: 'Enter',
+        code: 'Enter',
+        bubbles: true,
+        cancelable: true,
+      }),
     )
     await settle()
     const newPlace = draft.value!.newTags.find((t) => t.kind === 'location')!
@@ -342,10 +350,75 @@ describe('PlaceField', () => {
     wrapper!.unmount()
     document.body.innerHTML = ''
 
+    // A fix with no place within reach: "New place here" alone is kept in sight too.
+    await mountLayout(DialogFieldsPc, expense(), context(), NOWHERE)
+    await focusPlace()
+    expect(options()).toEqual([])
+    expect(button('New place here')).toBeTruthy()
+    wrapper!.unmount()
+    document.body.innerHTML = ''
+
     // No chips to keep in sight: the focus lists the places, as every picker does.
     await mountLayout(DialogFieldsPc, expense(), context(), UNAVAILABLE)
     await focusPlace()
     expect(options()).toEqual(['Dezerter Bazaar', 'Fabrika', 'Rewe Alexanderplatz', 'Stamba Café'])
+  })
+
+  it('New place here at a saved place without a merchant empties the Place picker', async () => {
+    // Inside Fabrika's circle (a mall, no merchant): a new shop in it.
+    const inFabrika = context({ matchedPlace: fabrika.id })
+    await mountLayout(DialogFieldsPc, expense(), inFabrika, {
+      ...ABROAD,
+      nearby: ABROAD.nearby.slice(0, 1),
+    })
+    expect(place()!.value).toBe('Fabrika')
+
+    button('New place here').click()
+    await settle()
+
+    // Empty for a name; the place is typed empty, so Fabrika does not come back by itself.
+    expect(document.activeElement).toBe(place())
+    expect(place()!.value).toBe('')
+    expect(draft.value!.place).toEqual({ value: null })
+    expect(options()).toEqual([])
+
+    await typeIn('Mall shop')
+    place()!.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'Enter',
+        code: 'Enter',
+        bubbles: true,
+        cancelable: true,
+      }),
+    )
+    await settle()
+    const made = draft.value!.newTags.find((t) => t.kind === 'location')!
+    expect(made.name).toBe('Mall shop')
+    expect(draft.value!.place).toEqual({ value: made.id })
+  })
+
+  it('New place here at a matched place keeps the merchant the place gave', async () => {
+    const atRewe = context({ matchedPlace: reweAlex.id })
+    await mountLayout(DialogFieldsPc, expense(), atRewe, NOWHERE)
+    expect(input('transaction-merchant').value).toBe('Rewe')
+
+    button('New place here').click()
+    await settle()
+
+    // The place goes, the merchant it gave stays (typed now), and so does its category.
+    expect(place()!.value).toBe('Rewe')
+    expect(draft.value!.place).toEqual({ value: null })
+    expect(draft.value!.merchant).toEqual({ value: rewe.id })
+    expect(input('transaction-merchant').value).toBe('Rewe')
+    expect(input('transaction-category').value).toBe('Groceries')
+  })
+
+  it('says nothing about saved places when looking for them failed', async () => {
+    await mountLayout(DialogFieldsPc, expense(), context(), { ...NOWHERE, lookupFailed: true })
+    expect(placeLine()).toBeNull()
+    expect(count('No saved place here')).toBe(0)
+    // The fix is still there to make a place from.
+    expect(button('New place here')).toBeTruthy()
   })
 
   it('says Position not available once on the phone, nothing on the PC', async () => {
@@ -522,6 +595,9 @@ describe('PlaceField in the dialog', () => {
 
     expect(positionCalls).toHaveLength(1)
     expect(pageText()).toContain('Locating…')
+    // Its list stays shut while the position is taken: the chips are on their way.
+    expect(input('transaction-place').getAttribute('aria-expanded')).toBe('false')
+    expect(document.querySelectorAll('.p-autocomplete-overlay [role=option]')).toHaveLength(0)
 
     // Inside Rewe Alexanderplatz: offered, "here", and not filled in; no new place.
     await fixAt(AT_REWE)

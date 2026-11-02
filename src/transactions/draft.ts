@@ -361,6 +361,18 @@ export function createTag(
   return { draft: { ...d, newTags: [...d.newTags, { id, kind, name }] }, id }
 }
 
+/**
+ * The name a tag shows under in the dialog: a saved tag's own (as its picker holds it, merged or
+ * deleted ones included), else a new one's made in this draft; null for an id neither knows.
+ */
+export function shownTagName(
+  d: TransactionDraft,
+  id: ShortId,
+  tagsById: ReadonlyMap<ShortId, Tag>,
+): string | null {
+  return tagsById.get(id)?.name ?? d.newTags.find((t) => t.id === id)?.name ?? null
+}
+
 export function setWhen(
   d: TransactionDraft,
   when: { day: string; time: string },
@@ -664,8 +676,7 @@ export function resolveDraft(d: TransactionDraft, ctx: DraftContext): ResolvedDr
         twoCurrencies,
         derive,
         lastEditKey: d.lastEdit?.key ?? null,
-        nameOf: (id) =>
-          liveTag(id, ctx.tagsById)?.name ?? d.newTags.find((t) => t.id === id)?.name ?? id,
+        nameOf: (id) => shownTagName(d, id, ctx.tagsById) ?? id,
       })
     : null
 

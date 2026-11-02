@@ -171,11 +171,12 @@ function onKeydown(event: KeyboardEvent): void {
   }
 }
 
+/** Focuses the input; a `query` replaces its text ('' empties it), caret at the end. */
 function focus(query?: string): void {
   const input = textInput()
   if (!input) return
   input.focus()
-  if (!query) return
+  if (query === undefined) return
   input.value = query
   input.setSelectionRange(query.length, query.length)
   input.dispatchEvent(new Event('input', { bubbles: true }))

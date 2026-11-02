@@ -231,6 +231,24 @@ describe('useTransactionDialog', () => {
     expect(resolved().place.value).toBe(reweAlex)
   })
 
+  it('a failed look for the places says so, and offers none', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.spyOn(detailsRepo, 'nearestLocations').mockRejectedValue(new Error('disk I/O error'))
+    await openNew()
+    expect(dialog.position.lookupFailed.value).toBe(false)
+    fixAt(TBILISI)
+
+    await vi.waitFor(() => expect(dialog.position.status.value).toBe('fixed'))
+    expect(dialog.position.lookupFailed.value).toBe(true)
+    expect(dialog.position.nearby.value).toEqual([])
+    expect(warn).toHaveBeenCalledWith(
+      'Could not look for the places near the position.',
+      expect.any(Error),
+    )
+    // The fix itself is kept: a place made now still gets it.
+    expect(dialog.draft.value!.position).toEqual(TBILISI)
+  })
+
   it('offers five places nearby besides the one it fills in', async () => {
     // Five more places, 20 to 100 m east of Rewe Alexanderplatz's circle.
     const others: ShortId[] = []

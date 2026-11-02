@@ -28,10 +28,17 @@ export interface FieldsPosition {
   accuracy: number | null
   /** The places offered under the Place field. */
   nearby: readonly Nearby[]
+  /** The places around the fix could not be looked up: nothing is known about them. */
+  lookupFailed: boolean
 }
 
 /** No position asked for (an edit; an income before its Place field opens). */
-export const NO_POSITION: FieldsPosition = { status: 'idle', accuracy: null, nearby: [] }
+export const NO_POSITION: FieldsPosition = {
+  status: 'idle',
+  accuracy: null,
+  nearby: [],
+  lookupFailed: false,
+}
 
 /** The props both layouts take. */
 export interface DialogFieldsProps {

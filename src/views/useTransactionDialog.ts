@@ -76,6 +76,8 @@ export interface TransactionDialog {
     fix: Readonly<Ref<Fix | null>>
     /** The places near the fix to offer: all but the one the place field shows (`nearbyPlaces`). */
     nearby: Readonly<Ref<Nearby[]>>
+    /** Looking for the places around the fix failed: none are offered, none can be said absent. */
+    lookupFailed: Readonly<Ref<boolean>>
     request(): void
   }
   /** The journey under way to offer joining (design §6.8, UX12); null when there is none to offer. */
@@ -145,8 +147,8 @@ export function useTransactionDialog(
   const offeredAtOpen = shallowRef<ReadonlySet<ShortId>>(new Set())
   /** The places around this opening's fix, as `nearestLocations` gave them. */
   const found = shallowRef<readonly FoundPlace[]>([])
-  /** The fix whose places were looked up (`found`, or none when the lookup failed). */
-  const lookedUpAt = shallowRef<Fix | null>(null)
+  /** The fix whose places were looked up (into `found`), and whether looking failed. */
+  const lookedUp = shallowRef<{ fix: Fix; failed: boolean } | null>(null)
   const matchedPlace = computed(() => matchPlace(found.value))
 
   // Each opening has its own position and day rates, made in its own scope and stopped with it:
@@ -164,7 +166,7 @@ export function useTransactionDialog(
     geo.value = null
     rates.value = null
     found.value = []
-    lookedUpAt.value = null
+    lookedUp.value = null
   }
 
   function startOpening(): void {
@@ -182,10 +184,13 @@ export function useTransactionDialog(
     // about them, so the dialog must not say "No saved place here" yet.
     status: computed(() => {
       const status = geo.value?.status.value ?? 'idle'
-      return status === 'fixed' && lookedUpAt.value !== geo.value?.fix.value ? 'locating' : status
+      return status === 'fixed' && lookedUp.value?.fix !== geo.value?.fix.value
+        ? 'locating'
+        : status
     }),
     fix: computed(() => geo.value?.fix.value ?? null),
     nearby: computed(() => nearbyPlaces(found.value, resolved.value?.place.value ?? null)),
+    lookupFailed: computed(() => lookedUp.value?.failed ?? false),
     request: () => geo.value?.request(),
   }
 
@@ -211,11 +216,13 @@ export function useTransactionDialog(
         NEARBY_METRES,
         NEARBY_COUNT + 1, // the one the field shows, and the ones offered
       )
-      if (at === opening) found.value = places
+      if (at === opening) {
+        found.value = places
+        lookedUp.value = { fix, failed: false }
+      }
     } catch (e) {
       console.warn('Could not look for the places near the position.', e)
-    } finally {
-      if (at === opening) lookedUpAt.value = fix
+      if (at === opening) lookedUp.value = { fix, failed: true }
     }
   }
   watch(position.fix, (fix) => {
