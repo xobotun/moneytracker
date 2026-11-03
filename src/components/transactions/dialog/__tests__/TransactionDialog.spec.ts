@@ -1393,6 +1393,95 @@ describe('TransactionDialog on the PC', () => {
     }
   })
 
+  // --- The auto note: what an import read, read-only, in edit mode only ---------------------
+
+  const BANK_LINE = {
+    source: 'bank statement',
+    text: 'POS 4021 REWE MARKT GMBH BERLIN',
+    booked: '2026-10-29',
+  }
+  /** A saved row with `auto` as what an import read (null: entered by hand). */
+  const importedRow = (auto: Record<string, unknown> | null) =>
+    transactionsRepo.create({
+      account_id__from: revolut,
+      account_id__to: null,
+      amount__from: eur(1250),
+      amount__to: eur(1250),
+      transaction_at: localMoment('2026-10-30T09:12:00.000+01:00', 'Europe/Berlin'),
+      date_override: null,
+      tags: [],
+      categories: [{ category_id: groceries, amount__from: eur(1250), amount__to: eur(1250) }],
+      location_lat: null,
+      location_lon: null,
+      location_id: null,
+      description__user: 'Weekly shop',
+      description__auto: auto,
+    })
+  const autoNote = () => document.getElementById('transaction-auto-note') as HTMLTextAreaElement
+
+  it('an edited row with an auto note shows it read-only, right after the Note', async () => {
+    const saved = await importedRow(BANK_LINE)
+    await open({ mode: 'edit', id: saved.id })
+
+    const note = autoNote()
+    expect(note.tagName).toBe('TEXTAREA')
+    expect(note.readOnly).toBe(true)
+    expect(note.value).toBe(
+      'POS 4021 REWE MARKT GMBH BERLIN\nsource: bank statement\nbooked: 2026-10-29',
+    )
+    // Named by its label, faint as a derived value is, its source in the title.
+    expect(document.querySelector('label[for="transaction-auto-note"]')?.textContent?.trim()).toBe(
+      'Auto note',
+    )
+    expect(note.className).toContain(DERIVED_CLASS)
+    expect(note.getAttribute('title')).toBe('Read by an import · read-only')
+    // Right after the Note.
+    const order = [...dialogEl().querySelectorAll('input, textarea')].map((el) => el.id)
+    expect(order.indexOf('transaction-auto-note')).toBe(order.indexOf('transaction-note') + 1)
+    expect(dialog.value!.hasChanges).toBe(false)
+  })
+
+  it('an unchanged Save writes nothing; a changed one keeps the auto note as stored', async () => {
+    const saved = await importedRow(BANK_LINE)
+    await open({ mode: 'edit', id: saved.id })
+
+    button('Save').click()
+    await settle()
+    expect(events.close).toBe(1)
+    const unchanged = (await transactionsRepo.findById(saved.id))!
+    expect(unchanged.updated_at_utc).toEqual(saved.updated_at_utc)
+    expect(unchanged.description__auto).toEqual(BANK_LINE)
+
+    target.value = null
+    await settle()
+    await open({ mode: 'edit', id: saved.id })
+    await focus('transaction-note')
+    await typeInto('transaction-note', 'Weekly shop, and wine')
+    button('Save').click()
+    await settle()
+    expect(events.close).toBe(2)
+    const changed = (await transactionsRepo.findById(saved.id))!
+    expect(changed.description__user).toBe('Weekly shop, and wine')
+    expect(changed.description__auto).toEqual(BANK_LINE)
+  })
+
+  it('a row with no auto note, or an empty one, shows no field', async () => {
+    for (const auto of [null, {}, { text: '', ref: null }]) {
+      const saved = await importedRow(auto)
+      await open({ mode: 'edit', id: saved.id })
+      expect(autoNote()).toBeNull()
+      expect(pageText()).not.toContain('Auto note')
+      target.value = null
+      await settle()
+    }
+  })
+
+  it('a new transaction never shows the auto note', async () => {
+    await openNew()
+    expect(autoNote()).toBeNull()
+    expect(pageText()).not.toContain('Auto note')
+  })
+
   it('a new transaction has no Delete', async () => {
     await openNew()
     expect(() => button('Delete this transaction')).toThrow()

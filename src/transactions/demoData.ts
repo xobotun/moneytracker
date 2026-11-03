@@ -338,8 +338,9 @@ function homeDay(now: number, days: number): [number, number] {
  * Fixed rows for the cases the random mix may miss, on recent days so they show
  * near the top: an eight-digit KZT balance paying in GEL, the EUR card abroad,
  * a date override inside the visible days, a row later today, a currency no
- * provider knows (DEMO) beside a EUR expense and alone on a day, and BTC
- * amounts in each unit. Creates the two accounts they need when missing.
+ * provider knows (DEMO) beside a EUR expense and alone on a day, BTC amounts in
+ * each unit, and an expense a bank statement brought in (its auto note). Creates
+ * the two accounts they need when missing.
  */
 async function showcaseRows(db: Database, demo: Demo, now: number) {
   const accounts = new AccountsRepository(db)
@@ -364,6 +365,8 @@ async function showcaseRows(db: Database, demo: Demo, now: number) {
     accountedFor?: LocalMoment
     category: string
     description: string
+    /** What an import read (`description__auto`); none when typed by hand. */
+    auto?: Record<string, unknown>
   }
   const rows: Showcase[] = [
     // ₸15,000,000.00 in, so the KZT card's balance has eight digits; then it pays in GEL.
@@ -390,6 +393,19 @@ async function showcaseRows(db: Database, demo: Demo, now: number) {
       at: at(1, 20, 15, 'Asia/Tbilisi'),
       category: 'Demo Restaurants',
       description: 'Dinner in Tbilisi',
+    },
+    // Brought in from a bank statement, booked the day after: editing it shows the Auto note.
+    {
+      from: demo.eurCard,
+      amount: amountIn(23.85, 'EUR'),
+      at: at(3, 17, 40),
+      category: 'Demo Groceries',
+      description: 'Weekly shop',
+      auto: {
+        source: 'bank statement',
+        text: 'POS 4021 REWE MARKT GMBH BERLIN',
+        booked: wallOf(at(2, 0, 0)).day,
+      },
     },
     // Paid three days ago, accounted for yesterday.
     {
@@ -482,6 +498,7 @@ async function showcaseRows(db: Database, demo: Demo, now: number) {
       location_id: null,
       journey_id: null,
       description__user: s.description,
+      description__auto: s.auto ?? null,
     }),
   )
 }

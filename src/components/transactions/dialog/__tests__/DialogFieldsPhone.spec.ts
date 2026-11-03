@@ -547,6 +547,41 @@ describe('TransactionDialog on the phone', () => {
     expect(dialog.value!.hasChanges).toBe(false)
   })
 
+  it('an edited row with an auto note shows it read-only after the chips; a new one never', async () => {
+    const auto = { source: 'bank statement', text: 'POS 4021 REWE MARKT GMBH BERLIN' }
+    const saved = await transactionsRepo.create({
+      account_id__from: revolut,
+      account_id__to: null,
+      amount__from: eur(1250),
+      amount__to: eur(1250),
+      transaction_at: localMoment('2026-10-30T09:12:00.000+01:00', 'Europe/Berlin'),
+      date_override: null,
+      tags: [],
+      categories: [{ category_id: groceries, amount__from: eur(1250), amount__to: eur(1250) }],
+      location_lat: null,
+      location_lon: null,
+      location_id: null,
+      description__auto: auto,
+    })
+    await open({ mode: 'edit', id: saved.id })
+
+    const note = document.getElementById('transaction-auto-note') as HTMLTextAreaElement
+    expect(note.readOnly).toBe(true)
+    expect(note.value).toBe('POS 4021 REWE MARKT GMBH BERLIN\nsource: bank statement')
+    expect(document.querySelector('label[for="transaction-auto-note"]')?.textContent?.trim()).toBe(
+      'Auto note',
+    )
+    // After the row of chips, not behind one.
+    const chips = dialogEl().querySelector('[data-chips]')!
+    expect(chips.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(dialog.value!.hasChanges).toBe(false)
+
+    target.value = null
+    await settle()
+    await openNew()
+    expect(document.getElementById('transaction-auto-note')).toBeNull()
+  })
+
   /** The chip whose accessible name starts with `name`. */
   const chip = (name: string) =>
     [...dialogEl().querySelectorAll<HTMLButtonElement>('[data-chips] button')].find((b) =>

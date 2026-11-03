@@ -2,6 +2,7 @@
 import { nextTick, reactive, watch } from 'vue'
 import Button from 'primevue/button'
 import InputText from 'primevue/inputtext'
+import Textarea from 'primevue/textarea'
 import { unparsedTextsAround } from '@/components/unparsedTexts'
 import type { ShortId } from '@/db/shortId'
 import type { TagKind } from '@/db/types'
@@ -29,6 +30,7 @@ import WhenField from './WhenField.vue'
 import { INPUT_IDS, accountInputId } from './inputIds'
 import {
   ACCOUNT_LABELS,
+  AUTO_NOTE_FIELD,
   SIGNS,
   SPLIT_BUTTON,
   useDialogFields,
@@ -50,7 +52,9 @@ import {
  * `reveal(inputId)` opens the one a refused Save is about to focus (the second amount's dashed
  * Button turns into its field). The inputs keep the PC's ids (`INPUT_IDS`), so one focus map
  * serves both. The Place field (`PlaceField`) asks for the position through `locate`, and opens
- * by itself when nothing matched the position and places are nearby (UX9).
+ * by itself when nothing matched the position and places are nearby (UX9). In edit mode the Auto
+ * note (what an import read, read-only) follows the chips when the row has one; an edit is not the
+ * till, so it may scroll.
  *
  * Like the PC's: edits go up as draft changes (`change`), fields report text not committed
  * (`input-pending`), the dialog keeps text that does not parse (`useUnparsedText`; a chip whose
@@ -87,6 +91,7 @@ const {
   pickTag,
   merchantShown,
   openMerchant,
+  autoNote,
   splitField,
   split,
   whenField,
@@ -463,5 +468,13 @@ const SOURCE = 'text-xs text-gray-500 dark:text-gray-400'
       :position-status="position.status"
       @open="openChip"
     />
+
+    <!-- What an import read (edit mode), read-only, after the chips. -->
+    <div v-if="autoNote" class="flex min-w-0 flex-col gap-1">
+      <label :for="INPUT_IDS.autoNote" class="text-sm text-gray-600 dark:text-gray-300"
+        >Auto note</label
+      >
+      <Textarea v-bind="AUTO_NOTE_FIELD" :model-value="autoNote" />
+    </div>
   </div>
 </template>

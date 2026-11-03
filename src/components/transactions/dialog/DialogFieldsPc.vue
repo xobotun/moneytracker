@@ -2,6 +2,7 @@
 import { nextTick, ref, watch } from 'vue'
 import Button from 'primevue/button'
 import InputText from 'primevue/inputtext'
+import Textarea from 'primevue/textarea'
 import { unparsedTextsAround } from '@/components/unparsedTexts'
 import type { ShortId } from '@/db/shortId'
 import type { Side } from '@/money/split'
@@ -25,6 +26,7 @@ import WhenField from './WhenField.vue'
 import { INPUT_IDS, accountInputId } from './inputIds'
 import {
   ACCOUNT_LABELS,
+  AUTO_NOTE_FIELD,
   SIGNS,
   SPLIT_BUTTON,
   useDialogFields,
@@ -37,7 +39,8 @@ import {
  * with its Split Button (split, the parts stand there: `SplitEditor`), When (`WhenField`: the
  * date and time, and a Button "Accounted for another day" that opens a row for that day, shown
  * too while the draft has one; Remove closes it), Place, Journey (not on a transfer), Tags,
- * Note. On an income or transfer Merchant waits behind a Button at the end while empty (§6.4).
+ * Note, and in edit mode the Auto note (what an import read, read-only) when the row has one. On
+ * an income or transfer Merchant waits behind a Button at the end while empty (§6.4).
  * The Place field (`PlaceField`) asks for the position through `locate`.
  *
  * Edits go up as draft changes (`change`); a field whose text is not committed says so
@@ -75,6 +78,7 @@ const {
   pickTag,
   merchantShown,
   openMerchant,
+  autoNote,
   splitField,
   split,
   whenField,
@@ -331,6 +335,12 @@ const REASON = 'text-sm text-red-600 dark:text-red-400'
       fluid
       @update:model-value="(text) => change((d) => setDescription(d, text ?? ''))"
     />
+
+    <!-- What an import read (edit mode), read-only, right after the note. -->
+    <template v-if="autoNote">
+      <label :for="INPUT_IDS.autoNote" :class="LABEL">Auto note</label>
+      <Textarea v-bind="AUTO_NOTE_FIELD" :model-value="autoNote" />
+    </template>
 
     <div v-if="!merchantShown" class="col-start-2">
       <Button

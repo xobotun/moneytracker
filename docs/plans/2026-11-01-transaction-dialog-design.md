@@ -246,6 +246,7 @@ The three rulings on UX round 1 stand as built:
   - At today's opening position, a write keeps the list there, so a row added for today shows. That position is the list's top, or Today's header right under the pinned area when Future transactions lie above.
   - Anywhere else, the row in view is held.
   - After the dialog's own write, what the filter depends on (search matches, sub-tags) is refreshed in place, never by reopening at today.
+- **The auto note (§6.9, Pavel, 2026-11-03).** An edited row whose `description__auto` has something to show shows it as "Auto note", read-only: on the PC right after Note, on the phone after the chips. It looks derived (faint), can be selected and copied, and is never saved back. A string `text` comes first, then each other key as "key: value" (`autoNoteText`, provisional until the import format is decided). A new transaction never shows it.
 
 ### Rulings made during the build
 

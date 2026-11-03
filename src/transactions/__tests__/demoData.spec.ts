@@ -15,6 +15,7 @@ type Row = {
   date_override_local: string | null
   categories: string
   description__user: string | null
+  description__auto: string | null
 }
 
 describe('addDemoTransactions', () => {
@@ -215,6 +216,17 @@ describe('addDemoTransactions', () => {
     expect(sizes.some((x) => x >= 1)).toBe(true)
     expect(sizes.some((x) => x >= 0.001 && x < 1)).toBe(true)
     expect(sizes.some((x) => x > 0 && x < 0.001)).toBe(true)
+
+    // An expense a bank statement brought in: the dialog shows its auto note when editing it.
+    const imported = all.filter((r) => r.description__auto !== null)
+    expect(imported).toHaveLength(1)
+    expect(imported[0]!.account_id__from).not.toBeNull()
+    expect(imported[0]!.account_id__to).toBeNull()
+    expect(JSON.parse(imported[0]!.description__auto!)).toEqual({
+      source: 'bank statement',
+      text: 'POS 4021 REWE MARKT GMBH BERLIN',
+      booked: '2026-10-26',
+    })
 
     const tags = await db.exec<{ name: string }>('SELECT name FROM tags')
     const names = [...accounts.map((a) => a.name), ...tags.map((t) => t.name)]

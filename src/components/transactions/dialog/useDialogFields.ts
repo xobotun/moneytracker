@@ -3,6 +3,7 @@
 // once, so a field added to both layouts (Tasks 13–17) cannot drift between them; what differs
 // (labels, chips, the order on screen) stays in the layout.
 import { computed, nextTick, ref } from 'vue'
+import { DERIVED_CLASS } from '@/components/derived'
 import type { PositionStatus } from '@/composables/useGeolocation'
 import type { MoneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
@@ -17,6 +18,7 @@ import {
   type ResolvedDraft,
   type TransactionDraft,
 } from '@/transactions/draft'
+import { autoNoteText } from '@/transactions/autoNote'
 import { mainSide, other, sameAmount } from '@/transactions/draftAmounts'
 import { startSplit } from '@/transactions/draftSplit'
 import type { Nearby } from '@/transactions/placeMatch'
@@ -81,6 +83,21 @@ export const SPLIT_BUTTON = {
   severity: 'secondary',
   'aria-label': 'Split the category',
   pt: { label: { class: 'hidden md:inline' } },
+} as const
+
+/**
+ * The Auto note's field (edit mode): what an import read, read-only but focusable, so its text can
+ * be selected and copied; faint like a derived value, its source in the title. Each layout gives
+ * it its label.
+ */
+export const AUTO_NOTE_FIELD = {
+  id: INPUT_IDS.autoNote,
+  readonly: true,
+  autoResize: true,
+  rows: 1,
+  fluid: true,
+  class: DERIVED_CLASS,
+  title: 'Read by an import · read-only',
 } as const
 
 /**
@@ -220,6 +237,18 @@ export function useDialogFields(props: DialogFieldsProps, change: (edit: Edit) =
     document.getElementById(INPUT_IDS.category)?.focus()
   }
 
+  // --- the auto note -------------------------------------------------------------------------
+
+  /**
+   * What an import read for a saved row (`description__auto`), as its Auto note shows it; null in
+   * a new transaction and when it has nothing to show. Never part of the draft: not edited, never
+   * saved back.
+   */
+  const autoNote = computed(() => {
+    const auto = props.draft.mode === 'edit' ? props.stored?.description__auto : null
+    return auto ? autoNoteText(auto) : null
+  })
+
   // --- committing ----------------------------------------------------------------------------
 
   const currencyField = ref<Committable | null>(null)
@@ -258,6 +287,7 @@ export function useDialogFields(props: DialogFieldsProps, change: (edit: Edit) =
     pickTag,
     merchantShown,
     openMerchant,
+    autoNote,
     splitField,
     split,
     whenField,

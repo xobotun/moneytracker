@@ -33,6 +33,11 @@ export const INPUT_IDS = {
   journey: 'transaction-journey',
   tags: 'transaction-tags',
   note: 'transaction-note',
+  /**
+   * What an import read, shown in edit mode only. Read-only, so it never refuses Save and is not
+   * in `INPUT_ORDER`.
+   */
+  autoNote: 'transaction-auto-note',
 } as const
 
 /**
