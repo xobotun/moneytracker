@@ -19,7 +19,7 @@ const merchant = (id: string, name: string, over = {}) =>
 describe('TagPicker', () => {
   let wrapper: VueWrapper | null = null
   const value = ref<ShortId | null | ShortId[]>(null)
-  const events = { create: [] as string[], reset: 0, open: [] as boolean[], submitted: 0 }
+  const events = { create: [] as string[], open: [] as boolean[], submitted: 0 }
   const picker = ref<InstanceType<typeof TagPicker> | null>(null)
 
   beforeEach(() => {
@@ -33,7 +33,6 @@ describe('TagPicker', () => {
       tag('b', { kind: 'tag', name: 'tripod' }),
     ]
     events.create = []
-    events.reset = 0
     events.open = []
     events.submitted = 0
   })
@@ -69,7 +68,6 @@ describe('TagPicker', () => {
               modelValue: value.value,
               'onUpdate:modelValue': (next: ShortId | null | ShortId[]) => (value.value = next),
               onCreate: (name: string) => events.create.push(name),
-              onReset: () => events.reset++,
               'onOpen-change': (open: boolean) => events.open.push(open),
               ...props,
             }),
@@ -256,22 +254,19 @@ describe('TagPicker', () => {
     expect(input().value).toBe('Lolita')
   })
 
-  it('shows a derived value faint with its source and a reset Button', async () => {
-    await mountPicker(asShortId('rewe'), { source: 'the place Rewe', resettable: true })
+  it('shows a derived value faint with its source, and no reset Button', async () => {
+    await mountPicker(asShortId('rewe'), { source: 'the place Rewe' })
     expect(input().className).toContain(DERIVED_CLASS)
     expect(input().closest('[title]')?.getAttribute('title')).toBe('the place Rewe')
-    const reset = document.querySelector<HTMLButtonElement>(
-      'button[aria-label="Reset the merchant"]',
-    )!
-    reset.click()
-    await settle()
-    expect(events.reset).toBe(1)
+    // The picker's own dropdown Button is its only one (Pavel, 2026-11-03: no resets).
+    expect(
+      [...document.querySelectorAll('button')].map((b) => b.getAttribute('aria-label')),
+    ).toEqual(['Show merchants'])
   })
 
-  it('shows a typed value plain, with no reset Button unless resettable', async () => {
+  it('shows a typed value plain', async () => {
     await mountPicker(asShortId('rewe'))
     expect(input().className).not.toContain(DERIVED_CLASS)
-    expect(document.querySelector('button[aria-label="Reset the merchant"]')).toBeNull()
   })
 
   it('Enter picks the highlighted option without submitting', async () => {

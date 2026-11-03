@@ -7,10 +7,7 @@ import type { ShortId } from '@/db/shortId'
 import type { Side } from '@/money/split'
 import {
   ACCOUNT_SIDES,
-  resetAccount,
-  resetAmount,
   resetPriceCurrency,
-  resetTag,
   setAccount,
   setDescription,
   setPriceCurrency,
@@ -69,10 +66,8 @@ const {
   secondField,
   currencyField,
   showSecond,
-  amountName,
   amountLabel,
   typeOn,
-  accountName,
   heldAccount,
   excluded,
   createIn,
@@ -140,12 +135,9 @@ const REASON = 'text-sm text-red-600 dark:text-red-400'
         :currency="resolved.currency[main]"
         :sign="SIGNS[kind]"
         :source="resolved.amount[main].source"
-        :resettable="resolved.amount[main].resettable"
-        :target-name="amountName"
         :invalid="marked(INPUT_IDS.amount)"
         :reason="reasonAt(INPUT_IDS.amount)"
         @update:model-value="typeOn(main, $event)"
-        @reset="change((d) => resetAmount(d, main))"
         @pending="emit('input-pending', INPUT_IDS.amount, $event)"
       />
       <CurrencyField
@@ -178,14 +170,11 @@ const REASON = 'text-sm text-red-600 dark:text-red-400'
             :input-id="accountInputId(kind, side)"
             :labelledby="`${accountInputId(kind, side)}-label`"
             :describedby="reasonId(accountInputId(kind, side))"
-            :target-name="accountName(side)"
             :source="resolved.account[side].source"
-            :resettable="resolved.account[side].resettable"
             :exclude="excluded(side)"
             :held-id="heldAccount(side)"
             :invalid="marked(accountInputId(kind, side))"
             @update:model-value="(id) => change((d) => setAccount(d, side, id))"
-            @reset="change((d) => resetAccount(d, side))"
           />
           <small
             v-if="reasonAt(accountInputId(kind, side))"
@@ -214,12 +203,10 @@ const REASON = 'text-sm text-red-600 dark:text-red-400'
         :model-value="resolved.merchant.value"
         :pending="draft.newTags"
         :source="resolved.merchant.source"
-        :resettable="resolved.merchant.resettable"
         :input-id="INPUT_IDS.merchant"
         placeholder="Merchant"
         @update:model-value="pickTag('merchant')($event)"
         @create="createIn('merchant', $event)"
-        @reset="change((d) => resetTag(d, 'merchant'))"
       />
     </template>
 
@@ -243,14 +230,12 @@ const REASON = 'text-sm text-red-600 dark:text-red-400'
           :model-value="resolved.category.value"
           :pending="draft.newTags"
           :source="resolved.category.source"
-          :resettable="resolved.category.resettable"
           :input-id="INPUT_IDS.category"
           :describedby="reasonId(INPUT_IDS.category)"
           :invalid="marked(INPUT_IDS.category)"
           placeholder="Category"
           @update:model-value="pickTag('category')($event)"
           @create="createIn('category', $event)"
-          @reset="change((d) => resetTag(d, 'category'))"
         />
         <Button v-bind="SPLIT_BUTTON" @click="split" />
       </div>
@@ -317,12 +302,10 @@ const REASON = 'text-sm text-red-600 dark:text-red-400'
         :model-value="resolved.journey.value"
         :pending="draft.newTags"
         :source="resolved.journey.source"
-        :resettable="resolved.journey.resettable"
         :input-id="INPUT_IDS.journey"
         placeholder="Journey"
         @update:model-value="pickTag('journey')($event)"
         @create="createIn('journey', $event)"
-        @reset="change((d) => resetTag(d, 'journey'))"
       />
     </template>
 

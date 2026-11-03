@@ -319,7 +319,7 @@ describe('AccountAmount', () => {
       expect(use.querySelector('.pi-replay')).not.toBeNull()
       // Its name says what it sets, after the label it shows.
       expect(use.getAttribute('aria-label')).toBe(`${useTheRate} for the amount in EUR`)
-      // "Use the rate" is the reset: no second one.
+      // "Use the rate" is the only way back by a Button: no reset beside the field.
       expect(() => button('Reset the account amount')).toThrow()
       // Under the account and its amount.
       const account = document.getElementById('transaction-account')!

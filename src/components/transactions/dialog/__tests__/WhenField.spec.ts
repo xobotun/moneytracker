@@ -145,12 +145,8 @@ describe('WhenField', () => {
     expect(input('transaction-date').className).not.toContain(DERIVED_CLASS)
     expect(document.querySelector('[title="now"]')).toBeNull()
 
-    // The reset brings now back, faint again.
-    button('Reset the date and time').click()
-    await settle()
-    expect(draft.value!.when).toBeNull()
-    expect(input('transaction-time').value).toBe('14:32')
-    expect(input('transaction-time').className).toContain(DERIVED_CLASS)
+    // No reset Button brings now back (Pavel, 2026-11-03): typing is the way to another time.
+    expect(() => button('Reset the date and time')).toThrow()
   })
 
   it('a typed date keeps the time shown', async () => {
@@ -182,13 +178,12 @@ describe('WhenField', () => {
       ['transaction-date', 'tomorrow', NOT_A_DATE],
     ])
 
-    // A reset takes both back.
+    // Typed again, each takes its own back.
     await typeAndLeave('transaction-time', '9:30')
     expect(kept()).toEqual([['transaction-date', 'tomorrow', NOT_A_DATE]])
-    button('Reset the date and time').click()
-    await settle()
+    await typeAndLeave('transaction-date', '2026-10-31')
     expect(reasonUnder('transaction-date')).toBeNull()
-    expect(input('transaction-date').value).toBe('2026-11-01')
+    expect(draft.value!.when).toEqual({ value: { day: '2026-10-31', time: '09:30' } })
     expect(kept()).toEqual([])
   })
 

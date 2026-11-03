@@ -264,20 +264,6 @@ describe('AmountInput', () => {
     expect(events.updates).toEqual([])
   })
 
-  it('a reset empties the input, the derived value back over it', async () => {
-    await mountInput(eur(500), { resettable: true, targetName: 'price' })
-    expect(field().value).toBe('5.00')
-    const onReset = () => {
-      source.value = 'rate of 1 Nov'
-      value.value = eur(421)
-    }
-    document.querySelector<HTMLButtonElement>('button[aria-label="Reset the price"]')!.click()
-    onReset()
-    await settle()
-    expect(field().value).toBe('')
-    expect(derivedShown()).toBe('4.21')
-  })
-
   it('says why Save is refused under the field, after its own parse error', async () => {
     await mountInput(null, { reason: 'Type the amount to save' })
     expect(document.getElementById('a-error')?.textContent?.trim()).toBe('Type the amount to save')
@@ -303,12 +289,6 @@ describe('AmountInput', () => {
     await settle()
     expect(events.updates).toEqual([moneyAmount(3333, 2, 'EUR')])
     expect(field().value).toBe('33,33')
-  })
-
-  it('names what its reset Button brings back', async () => {
-    source.value = 'rate of 1 Nov'
-    await mountInput(eur(421), { resettable: true, targetName: 'account amount' })
-    expect(document.querySelector('button[aria-label="Reset the account amount"]')).not.toBeNull()
   })
 
   it('the number pad by default, the full keyboard by the setting', async () => {

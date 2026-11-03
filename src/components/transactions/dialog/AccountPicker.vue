@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import Button from 'primevue/button'
 import Select from 'primevue/select'
 import { DERIVED_CLASS } from '@/components/derived'
 import type { ShortId } from '@/db/shortId'
@@ -11,17 +10,15 @@ import { useAccountsStore } from '@/stores/accounts'
  * Picks the account of one side (§6.3): the active accounts in their groups, as the Accounts page
  * orders them. An archived account the row holds (`heldId`, or the value itself) stays offered,
  * marked "(archived)". `exclude`: the account the other side of a transfer uses. A `source`
- * marks the value as derived: faint, the source said after it ("· last used") and as its title;
- * `resettable` adds a Button that brings the derived account back (`reset`). `variant`: a field
- * (the PC's labelled row) or a line of text (the phone's "from Revolut EUR"; `prefix`, which an
- * empty line asks with: "To which account?").
+ * marks the value as derived: faint, the source said after it ("· last used") and as its title.
+ * `variant`: a field (the PC's labelled row) or a line of text (the phone's "from Revolut EUR";
+ * `prefix`, which an empty line asks with: "To which account?").
  */
 const model = defineModel<ShortId | null>({ required: true })
 const props = defineProps<{
   variant: 'line' | 'field'
   prefix?: 'from' | 'to'
   source?: string | null
-  resettable?: boolean
   exclude?: ShortId | null
   heldId?: ShortId | null
   inputId: string
@@ -30,10 +27,7 @@ const props = defineProps<{
   labelledby?: string
   /** The id of what describes the picker (the reason under it). */
   describedby?: string
-  /** What the account is, for the reset Button: "Reset the <targetName>". */
-  targetName?: string
 }>()
-const emit = defineEmits<{ reset: [] }>()
 
 const accounts = useAccountsStore()
 
@@ -112,17 +106,5 @@ const passThrough = computed(() => {
         <span v-else>{{ placeholder }}</span>
       </template>
     </Select>
-    <Button
-      v-if="resettable"
-      type="button"
-      icon="pi pi-undo"
-      label="Reset"
-      text
-      size="small"
-      severity="secondary"
-      :aria-label="`Reset the ${targetName ?? 'account'}`"
-      :pt="{ label: { class: 'hidden md:inline' } }"
-      @click="emit('reset')"
-    />
   </div>
 </template>

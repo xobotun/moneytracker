@@ -26,7 +26,9 @@ import { byId, tag as tagFixture } from '@/tags/__tests__/fixtures'
 import {
   newDraft,
   resolveDraft,
+  setAccount,
   setTag,
+  setWhen,
   type DraftContext,
   type TransactionDraft,
 } from '@/transactions/draft'
@@ -821,6 +823,31 @@ describe('DialogFieldsPhone', () => {
     // Faint, like the account line's "· last used"; the title stays for a mouse.
     expect(wrapper!.find('#transaction-category-source').classes()).toContain('text-gray-500')
     expect(wrapper!.find('[title="from the place"]').exists()).toBe(true)
+  })
+
+  it('no reset Buttons over values typed where derived ones were (Pavel, 2026-11-03)', async () => {
+    let d = newDraft('expense', OPENED)
+    d = setAccount(d, 'from', ACCOUNTS[2]!.id)
+    d = setTag(setTag(setTag(d, 'place', null), 'merchant', rewe.id), 'category', null)
+    d = setTag(d, 'journey', null)
+    d = setWhen(d, { day: '2026-10-31', time: '09:05' })
+    mountFields(DialogFieldsPhone, d, {
+      ...atRewe,
+      journey: lisbon.id,
+      lastAccounts: { from: ACCOUNTS[1]!.id, to: null },
+    })
+    const fields = wrapper!.vm as unknown as { reveal(id: string): Promise<void> }
+    for (const id of ['transaction-date', 'transaction-place', 'transaction-journey']) {
+      await fields.reveal(id)
+    }
+    await settle()
+
+    expect(wrapper!.find('#transaction-place').exists()).toBe(true)
+    expect(wrapper!.find('#transaction-journey').exists()).toBe(true)
+    const resets = wrapper!
+      .findAll('button')
+      .filter((b) => (b.attributes('aria-label') ?? b.text()).startsWith('Reset'))
+    expect(resets).toEqual([])
   })
 
   it('a typed merchant has no source line; the category it gives still has', () => {

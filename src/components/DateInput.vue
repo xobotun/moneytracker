@@ -47,7 +47,7 @@ const emit = defineEmits<{
 
 const NOT_A_DATE = 'Not a date: type it as 2026-10-24'
 
-const { text, error, commit, revert, onEnter } = useCommittedText<string>({
+const { text, error, commit, onEnter } = useCommittedText<string>({
   inputId: () => props.inputId,
   model: () => props.modelValue,
   textOf: (day) => day,
@@ -114,7 +114,7 @@ async function pick(value: unknown): Promise<void> {
   document.getElementById(phone.value ? pickId.value : props.inputId)?.focus()
 }
 
-defineExpose({ commit: () => commit(), revert })
+defineExpose({ commit: () => commit() })
 </script>
 
 <template>

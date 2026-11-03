@@ -685,19 +685,40 @@ describe('TransactionDialog on the PC', () => {
     expect(input('transaction-note').value).toBe('Lunch')
   })
 
-  it('reset Buttons name what they bring back', async () => {
+  /** The dialog's Buttons whose name or label starts with "Reset". */
+  const resetButtons = () =>
+    [...dialogEl().querySelectorAll('button')].filter((b) =>
+      (b.getAttribute('aria-label') ?? b.textContent?.trim() ?? '').startsWith('Reset'),
+    )
+
+  it('no reset Buttons, whatever is typed over a derived value (Pavel, 2026-11-03)', async () => {
+    await tag('journey', 'Lisbon')
     await openNew('transfer')
-    // From is filled in (last used); picking another makes it typed, with a way back.
+    // From is filled in (last used); picking another makes it typed, and nothing offers it back.
     await choose('transaction-account-from', 'Cash')
-    expect(button('Reset the From account')).toBeTruthy()
+    expect(resetButtons()).toEqual([])
 
     button('Expense').click()
     await settle()
+    // Typed over every derived value an expense has: the account, the merchant, the category,
+    // the date and time, the journey, the currency and the amount.
+    await choose('transaction-account', 'Revolut')
+    await pick('transaction-merchant', 'rew')
+    await pick('transaction-category', 'drug')
+    await focus('transaction-time')
+    await typeInto('transaction-time', '0905')
+    await focus('transaction-journey')
+    await typeInto('transaction-journey', 'lis')
+    await press('Enter')
     await focus('transaction-currency')
     await typeInto('transaction-currency', 'GEL')
+    await focus('transaction-amount')
+    await typeInto('transaction-amount', '12')
     await focus('transaction-note')
-    // The currency has none: its list is the way back (Pavel: no clutter on the phone).
-    expect(() => button('Reset the currency')).toThrow()
+
+    expect(input('transaction-time').value).toBe('09:05')
+    expect(input('transaction-category').value).toBe('Drugstore')
+    expect(resetButtons()).toEqual([])
   })
 
   /** The price currency's source while it is derived, else null. */

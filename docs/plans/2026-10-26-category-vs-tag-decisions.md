@@ -52,6 +52,7 @@ This is a rule for the whole UI, not only for the transaction form.
 - Derived values follow their source when it changes. Typed values never change on their own.
 - Typing over a derived value makes it typed. A typed value that replaced a derived one offers a small reset button (on hover or focus) that brings the derived value back. Clearing a field counts as typing: the user chose "none".
   - *Exceptions (Pavel, 2026-11-02):* a split part's amount and the price's currency have no reset, because a stray tap would undo what was typed and the phone has no room to spare. Clearing a part brings back its derived share in a new transaction. Picking the offered currency, which comes first in the currency's list, makes the price's currency derived again.
+  - *The transaction dialog (Pavel, 2026-11-03):* no reset buttons at all, in a new or an edited transaction, except "Use the rate" under a typed bank charge. In an edit, closing without saving is the easier way back. Otherwise the ways back are erasing an amount, picking the offered currency, or picking another value.
 - What the transaction form derives:
   - the second amount, from the day's applied rate (2.4);
   - category parts, from what is left of the split (2.4);

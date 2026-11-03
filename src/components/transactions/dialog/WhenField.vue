@@ -7,7 +7,6 @@ import { wallOf } from '@/db/LocalMoment'
 import type { Transaction } from '@/db/types'
 import { deviceZone } from '@/format/date'
 import {
-  resetWhen,
   setOverride,
   setWhen,
   type ResolvedDraft,
@@ -22,10 +21,10 @@ import { INPUT_IDS } from './inputIds'
  * `when`: the date (`DateInput`, typed as ISO 8601 whatever the date setting) and the time
  * (`TimeInput`, by the clock preference). A new transaction shows the moment the dialog opened,
  * faint ("now"; on the phone, `variant` line, the source is also said in a line under them, as
- * Merchant's is); typing either makes the pair typed, and a reset Button brings now back. An edit
- * shows the stored local time and keeps its zone: another day is that day in the stored zone
- * (§5). Saved in a zone other than the device's, the field names it: "Tbilisi time (UTC+4), kept
- * as saved".
+ * Merchant's is); typing either makes the pair typed, and nothing brings now back (Pavel,
+ * 2026-11-03: no reset Buttons in the dialog). An edit shows the stored local time and keeps its
+ * zone: another day is that day in the stored zone (§5). Saved in a zone other than the device's,
+ * the field names it: "Tbilisi time (UTC+4), kept as saved".
  *
  * `override`: the day it is accounted for (the date override, stored on Save at the transaction's
  * wall time, in its zone) and Remove ("Not accounted for another day"), which takes the day away
@@ -84,17 +83,10 @@ function typeTime(time: string | null): void {
 
 interface TypedField {
   commit(): void
-  revert(): void
 }
 const dateField = ref<TypedField | null>(null)
 const timeField = ref<TypedField | null>(null)
 const overrideField = ref<TypedField | null>(null)
-
-function reset(): void {
-  dateField.value?.revert()
-  timeField.value?.revert()
-  emit('change', resetWhen)
-}
 
 /** On the phone, a derived date and time say their source in a line under them. */
 const sourceLine = computed(() => (props.variant === 'line' ? when.value.source : null))
@@ -187,14 +179,6 @@ const SMALL_BUTTON = {
         @update:model-value="typeTime"
         @error="onError(INPUT_IDS.time, $event)"
         @pending="emit('pending', INPUT_IDS.time, $event)"
-      />
-      <Button
-        v-if="when.resettable"
-        v-bind="SMALL_BUTTON"
-        icon="pi pi-undo"
-        label="Reset"
-        aria-label="Reset the date and time"
-        @click="reset"
       />
     </div>
     <div v-else class="flex min-w-0 items-center gap-x-2">

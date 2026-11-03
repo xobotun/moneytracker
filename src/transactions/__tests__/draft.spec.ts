@@ -15,11 +15,8 @@ import {
   draftFromTransaction,
   hasChanges,
   newDraft,
-  resetAccount,
   resetAmount,
   resetPriceCurrency,
-  resetTag,
-  resetWhen,
   resolveDraft,
   setAccount,
   setDescription,
@@ -246,7 +243,6 @@ describe('the transaction draft', () => {
       value: id('Revolut'),
       typed: false,
       source: 'last used',
-      resettable: false,
     })
     expect(r.account.to.value).toBeNull()
     expect(r.priceSide).toBe('to')
@@ -262,7 +258,6 @@ describe('the transaction draft', () => {
       value: { day: '2026-11-01', time: '14:32' },
       typed: false,
       source: 'now',
-      resettable: false,
     })
     expect(r.moment).toBe(OPENED)
     expect(r.blocked).toEqual({ field: 'amount', side: 'to', reason: 'Type the amount to save' })
@@ -296,7 +291,6 @@ describe('the transaction draft', () => {
       value: money(12505, 3, 'EUR'),
       typed: true,
       source: null,
-      resettable: false,
     })
     expect(r.amount.from.value).toEqual(money(12505, 3, 'EUR'))
     expect(r.rate).toEqual({
@@ -321,12 +315,11 @@ describe('the transaction draft', () => {
     expect(r.twoCurrencies).toBe(true)
     expect(r.currency).toEqual({ from: 'EUR', to: 'AMD' })
     expect(r.priceCurrency).toMatchObject({ value: 'AMD', typed: true })
-    expect(r.amount.to).toEqual({ value: amd(800), typed: true, source: null, resettable: false })
+    expect(r.amount.to).toEqual({ value: amd(800), typed: true, source: null })
     expect(r.amount.from).toEqual({
       value: eur(186),
       typed: false,
       source: rateOf('2026-11-01'),
-      resettable: false,
     })
     expect(r.rate.day).toEqual({ rate: 430.1, date: '2026-11-01' })
     expect(r.rate.source).toBe(rateOf('2026-11-01'))
@@ -346,7 +339,7 @@ describe('the transaction draft', () => {
 
   it('leaves the second amount empty without a rate and asks for it', () => {
     const r = resolveDraft(payingAmd(), ctx())
-    expect(r.amount.from).toEqual({ value: null, typed: false, source: null, resettable: false })
+    expect(r.amount.from).toEqual({ value: null, typed: false, source: null })
     expect(r.rate).toEqual({
       day: null,
       source: null,
@@ -363,8 +356,8 @@ describe('the transaction draft', () => {
 
   it('shows the own rate and its gap once both are typed', () => {
     const r = resolveDraft(typeAmount(payingAmd(), 'from', eur(189)), ctx({ rate: rate430 }))
-    expect(r.amount.from).toEqual({ value: eur(189), typed: true, source: null, resettable: true })
-    expect(r.amount.to).toEqual({ value: amd(800), typed: true, source: null, resettable: false })
+    expect(r.amount.from).toEqual({ value: eur(189), typed: true, source: null })
+    expect(r.amount.to).toEqual({ value: amd(800), typed: true, source: null })
     expect(r.rate.own).toBeCloseTo(423.28, 2)
     expect(r.rate.gapPercent).toBe(1.6)
     expect(r.rate.dayAmount).toEqual(eur(186))
@@ -392,23 +385,20 @@ describe('the transaction draft', () => {
       value: reweAlex.id,
       typed: false,
       source: 'from your position',
-      resettable: false,
     })
     expect(r.merchant).toEqual({
       value: rewe.id,
       typed: false,
       source: 'from the place',
-      resettable: false,
     })
     expect(r.category).toEqual({
       value: groceries.id,
       typed: false,
       source: "Rewe's default",
-      resettable: false,
     })
 
     const picked = resolveDraft(setTag(d, 'place', dmAlexa.id), ctx({ matchedPlace: reweAlex.id }))
-    expect(picked.place).toEqual({ value: dmAlexa.id, typed: true, source: null, resettable: true })
+    expect(picked.place).toEqual({ value: dmAlexa.id, typed: true, source: null })
     expect(picked.merchant).toMatchObject({ value: dm.id, typed: false, source: 'from the place' })
     expect(picked.category).toMatchObject({ value: drugstore.id, source: "dm's default" })
 
@@ -425,20 +415,17 @@ describe('the transaction draft', () => {
       value: tashir.id,
       typed: true,
       source: null,
-      resettable: true,
     })
     expect(resolveDraft(d, busy).category).toEqual({
       value: pizza.id,
       typed: false,
       source: "Tashir Pizza's default",
-      resettable: false,
     })
     d = setTag(d, 'category', gifts.id)
     expect(resolveDraft(d, busy).category).toEqual({
       value: gifts.id,
       typed: true,
       source: null,
-      resettable: true,
     })
   })
 
@@ -458,14 +445,13 @@ describe('the transaction draft', () => {
       value: gifts.id,
       typed: true,
       source: null,
-      resettable: false,
     })
     const late = resolveDraft(d, ctx({ matchedPlace: reweAlex.id }))
     expect(late.merchant).toMatchObject({ value: rewe.id, typed: false })
-    expect(late.category).toEqual({ value: gifts.id, typed: true, source: null, resettable: true })
+    expect(late.category).toEqual({ value: gifts.id, typed: true, source: null })
   })
 
-  it('a reset brings the derived value back', () => {
+  it('the ways back to a derived value: an amount erased, the offered currency picked', () => {
     const busy = ctx({
       matchedPlace: reweAlex.id,
       journey: lisbon.id,
@@ -477,52 +463,30 @@ describe('the transaction draft', () => {
     d = setTag(d, 'place', dmAlexa.id)
     d = setTag(d, 'merchant', tashir.id)
     d = setTag(d, 'category', gifts.id)
-    d = setTag(d, 'journey', null)
     d = setPriceCurrency(d, 'AMD')
     d = setWhen(d, { day: '2026-10-31', time: '20:15' })
     d = typeAmount(typeAmount(d, 'to', amd(800)), 'from', eur(189))
     const typed = resolveDraft(d, busy)
     for (const field of [typed.account.from, typed.place, typed.merchant, typed.category]) {
-      expect(field).toMatchObject({ typed: true, resettable: true })
+      expect(field).toMatchObject({ typed: true, source: null })
     }
-    expect(typed.journey).toMatchObject({ value: null, typed: true, resettable: true })
-    // The price's currency has no reset: the way back is its offer, picked in its list.
+    // The journey under way offers its currency, AMD, the one typed.
     expect(typed.priceCurrency).toEqual({ value: 'AMD', typed: true, source: null })
-    expect(typed.priceCurrencyOffer).toBe('EUR')
-    expect(typed.when).toMatchObject({ typed: true, resettable: true })
-    expect(typed.amount.from).toMatchObject({ typed: true, resettable: true })
+    expect(typed.priceCurrencyOffer).toBe('AMD')
+    expect(typed.when).toMatchObject({ typed: true })
+    expect(typed.amount.from).toMatchObject({ typed: true })
+    // The bank charge typed over the day's rate: "Use the rate" offers that amount back.
+    expect(typed.rate.dayAmount).toEqual(eur(186))
 
-    d = resetAccount(d, 'from')
-    d = resetTag(resetTag(resetTag(resetTag(d, 'place'), 'merchant'), 'category'), 'journey')
-    d = resetWhen(resetPriceCurrency(d))
-    d = resetAmount(d, 'from')
+    // No reset Buttons (Pavel, 2026-11-03): an amount erased and the offered currency picked are
+    // the ways back. Anything else stays as typed until another value is picked.
+    d = resetPriceCurrency(resetAmount(d, 'from'))
     const r = resolveDraft(d, busy)
-    expect(r.account.from).toMatchObject({
-      value: id('Revolut'),
-      typed: false,
-      source: 'last used',
-    })
-    expect(r.place).toMatchObject({
-      value: reweAlex.id,
-      typed: false,
-      source: 'from your position',
-    })
-    expect(r.merchant).toMatchObject({ value: rewe.id, typed: false, source: 'from the place' })
-    expect(r.category).toMatchObject({
-      value: groceries.id,
-      typed: false,
-      source: "Rewe's default",
-    })
-    expect(r.journey).toMatchObject({ value: lisbon.id, typed: false, source: 'under way' })
-    expect(r.priceCurrency).toMatchObject({ value: 'AMD', typed: false, source: 'from Lisbon' })
-    expect(r.when).toMatchObject({ value: { day: '2026-11-01', time: '14:32' }, source: 'now' })
-    expect(r.moment).toBe(OPENED)
-    expect(r.amount.from).toEqual({
-      value: eur(186),
-      typed: false,
-      source: rateOf('2026-11-01'),
-      resettable: false,
-    })
+    expect(r.amount.from).toEqual({ value: eur(186), typed: false, source: rateOf('2026-11-01') })
+    expect(r.priceCurrency).toEqual({ value: 'AMD', typed: false, source: 'from Lisbon' })
+    expect(r.account.from).toMatchObject({ value: id('Cash'), typed: true })
+    expect(r.place).toMatchObject({ value: dmAlexa.id, typed: true })
+    expect(r.when).toMatchObject({ value: { day: '2026-10-31', time: '20:15' }, typed: true })
   })
 
   it('switching expense to income swaps the sides', () => {
@@ -662,7 +626,7 @@ describe('the transaction draft', () => {
     const retyped = setPriceCurrency(typeAmount(euros, 'to', eur(1200)), 'GEL')
     const r = resolveDraft(retyped, ctx())
     expect(r.amount.to).toMatchObject({ value: money(1200, 2, 'GEL'), typed: true })
-    expect(r.amount.from).toEqual({ value: null, typed: false, source: null, resettable: false })
+    expect(r.amount.from).toEqual({ value: null, typed: false, source: null })
   })
 
   it('typing the price pins the currency it shows; an empty price still follows', () => {
@@ -734,7 +698,7 @@ describe('the transaction draft', () => {
     t = typeAmount(t, 'to', money(5000000, 2, 'KZT'))
     const moved = resolveDraft(setAccount(t, 'to', GEL_CARD.id), ctx())
     expect(moved.amount.from).toMatchObject({ value: eur(10000), typed: true })
-    expect(moved.amount.to).toEqual({ value: null, typed: false, source: null, resettable: false })
+    expect(moved.amount.to).toEqual({ value: null, typed: false, source: null })
     // An account in the same currency keeps it.
     expect(resolveDraft(setAccount(t, 'from', id('Cash')), ctx()).amount.from).toMatchObject({
       value: eur(10000),
@@ -882,23 +846,20 @@ describe('the transaction draft', () => {
       value: id('Kaspi'),
       typed: true,
       source: null,
-      resettable: false,
     })
-    expect(r.place).toEqual({ value: null, typed: true, source: null, resettable: false })
+    expect(r.place).toEqual({ value: null, typed: true, source: null })
     expect(r.merchant.value).toBeNull()
     expect(r.journey.value).toBeNull()
     expect(r.category).toEqual({
       value: id('Groceries'),
       typed: true,
       source: null,
-      resettable: false,
     })
     expect(r.priceCurrency).toEqual({ value: 'GEL', typed: true, source: null })
     expect(r.when).toEqual({
       value: { day: '2026-10-26', time: '14:30' },
       typed: true,
       source: null,
-      resettable: false,
     })
     // The own rate shows; no day's rate is looked up.
     expect(r.rate.own).toBeCloseTo(65 / 12500, 10)
@@ -912,7 +873,6 @@ describe('the transaction draft', () => {
       value: null,
       typed: true,
       source: null,
-      resettable: false,
     })
     // A transfer's To is not filled in either.
     expect(resolveDraft(switchKind(d, 'transfer'), busy).account.to.value).toBeNull()

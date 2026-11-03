@@ -5,7 +5,6 @@ import type { ShortId } from '@/db/shortId'
 import { formatMetres } from '@/format/distance'
 import { useTagsStore } from '@/stores/tags'
 import {
-  resetTag,
   setTag,
   shownTagName,
   type ResolvedDraft,
@@ -30,7 +29,7 @@ import { createdIn, type FieldsPosition } from './useDialogFields'
  * PC has the title.
  *
  * "New place here" (Rulings on UX round 1, UX9 vs §7), on a new expense with a fix: it empties the
- * place (typed, so a derived one does not come back; its reset brings it back) and types the
+ * place (typed, so a derived one does not come back; its nearby chip picks it again) and types the
  * merchant's name into the picker (nothing without a merchant), so Enter on "Create “Lolita”"
  * names the place; on Save it takes the position, the 10 m radius and the merchant. Incomes and
  * transfers only offer the chips (Plan's call, §6.7).
@@ -134,14 +133,12 @@ const FAINT = 'text-gray-500 dark:text-gray-400'
       :model-value="place.value"
       :pending="draft.newTags"
       :source="place.source"
-      :resettable="place.resettable"
       :input-id="INPUT_IDS.place"
       :describedby="line ? LINE_ID : undefined"
       :open-on-focus="openOnFocus"
       placeholder="Place"
       @update:model-value="pick($event as ShortId | null)"
       @create="emit('change', createdIn('place', $event))"
-      @reset="emit('change', (d) => resetTag(d, 'place'))"
     />
     <div aria-live="polite">
       <small v-if="line" :id="LINE_ID" :class="['mt-0.5 block text-xs', FAINT]">{{ line }}</small>

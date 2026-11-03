@@ -156,8 +156,6 @@ export function useDialogFields(props: DialogFieldsProps, change: (edit: Edit) =
 
   const showSecond = computed(() => showsSecond(props.resolved))
 
-  /** What the first amount is, for its reset Button (the second's reset is "Use the rate"). */
-  const amountName = computed(() => (kind.value === 'transfer' ? 'From amount' : 'price'))
   /** The first amount's accessible name, which names its currency: "Amount in EUR". */
   const amountLabel = computed(() => `Amount in ${props.resolved.currency[main.value]}`)
 
@@ -167,9 +165,6 @@ export function useDialogFields(props: DialogFieldsProps, change: (edit: Edit) =
 
   // --- accounts ------------------------------------------------------------------------------
 
-  /** What the account is, for its reset Button: "Reset the account", "Reset the From account". */
-  const accountName = (side: Side) =>
-    kind.value === 'transfer' ? `${ACCOUNT_LABELS[side]} account` : 'account'
   const heldAccount = (side: Side) =>
     props.stored === null
       ? null
@@ -254,10 +249,8 @@ export function useDialogFields(props: DialogFieldsProps, change: (edit: Edit) =
     secondField,
     currencyField,
     showSecond,
-    amountName,
     amountLabel,
     typeOn,
-    accountName,
     heldAccount,
     excluded,
     createIn,

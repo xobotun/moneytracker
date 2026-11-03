@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import Button from 'primevue/button'
 import InputText from 'primevue/inputtext'
 import { DERIVED_CLASS } from '@/components/derived'
 import { useUnparsedText } from '@/components/unparsedTexts'
@@ -24,11 +23,11 @@ import { amountInputText, parseAmountInput } from '@/transactions/entryInput'
  * another account's row) shows it again and reports its reason again. A `source` marks
  * the value as derived: it reads like a placeholder, the input empty and the value shown faint in
  * full over it (`1.86€`), with the source as its title; the first keystroke replaces it, and text
- * erased to nothing shows it again and commits as "back to derived" (null). `resettable` adds a
- * Button that brings the derived value back (`reset`). `reason`: why Save is refused here (the amount is
- * missing), said under the field like a parse error, which comes first. `hint` is the title
- * while nothing is derived. `compact`: a cell of the split's table (body-sized digits,
- * right-aligned, a tighter padding, as wide as what it shows between `COMPACT_CH`'s bounds).
+ * erased to nothing shows it again and commits as "back to derived" (null). `reason`: why Save is
+ * refused here (the amount is missing), said under the field like a parse error, which comes
+ * first. `hint` is the title while nothing is derived. `compact`: a cell of the split's table
+ * (body-sized digits, right-aligned, a tighter padding, as wide as what it shows between
+ * `COMPACT_CH`'s bounds).
  *
  * A faint format guide from the currency's row (`formatGuide`) stands in for a placeholder:
  * `000.00€` while empty, then what the typed digits lack (`50` → `.00€`). It is drawn over the
@@ -49,7 +48,6 @@ const props = defineProps<{
   source?: string | null
   /** The title while nothing is derived: why the field is empty ("no rate · type it"). */
   hint?: string | null
-  resettable?: boolean
   /** The largest text on screen (the phone's amount). */
   big?: boolean
   /** A split part's amount: a table cell. */
@@ -64,13 +62,10 @@ const props = defineProps<{
   ariaLabel?: string
   /** The id of what else describes the input, after its own reason. */
   describedby?: string
-  /** What the amount is, for the reset Button: "Reset the <targetName>". */
-  targetName?: string
 }>()
 const emit = defineEmits<{
   error: [reason: string | null]
   pending: [pending: boolean]
-  reset: []
 }>()
 
 const layout = useLayoutStore()
@@ -288,7 +283,7 @@ function textSays(amount: MoneyAmount | null): boolean {
 
 watch([model, () => props.round, () => props.source], ([next]) => {
   if (pending.value || error.value !== null) return
-  // Derived (a reset too, whose text was written before its source came), the input is empty.
+  // Derived (back from a typed value by Use the rate too), the input is empty.
   if (props.source) text.value = settled.value = ''
   else if (!textSays(next)) text.value = settled.value = textOf(next)
 })
@@ -351,12 +346,6 @@ function onEnter(event: KeyboardEvent): void {
   if (event.isComposing || !pending.value) return
   commit()
   event.preventDefault()
-}
-
-function reset(): void {
-  setError(null)
-  text.value = settled.value = textOf(model.value)
-  emit('reset')
 }
 
 // The parent hears the field go; the form's store keeps the text until no field has its id.
@@ -445,18 +434,6 @@ defineExpose({ commit })
         <!-- The derived value for screen readers: the guide is hidden from them. -->
         <span v-if="derivedSaid" :id="`${inputId}-derived`" class="sr-only">{{ derivedSaid }}</span>
       </div>
-      <Button
-        v-if="resettable"
-        type="button"
-        icon="pi pi-undo"
-        :label="compact ? undefined : 'Reset'"
-        text
-        size="small"
-        severity="secondary"
-        :aria-label="`Reset the ${targetName ?? 'amount'}`"
-        :pt="{ label: { class: 'hidden md:inline' } }"
-        @click="reset"
-      />
     </div>
     <small v-if="said" :id="`${inputId}-error`" class="text-red-600 dark:text-red-400">{{
       said

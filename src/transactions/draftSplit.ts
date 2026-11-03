@@ -69,10 +69,6 @@ export function typePartAmount(
   }))
 }
 
-export function resetPartAmount(d: TransactionDraft, key: string, side: Side): TransactionDraft {
-  return typePartAmount(d, key, side, null)
-}
-
 /**
  * Puts back the amounts the last amount edit changed: the totals and each part still there
  * (one added since keeps its own). Everything else typed since stays.
@@ -155,8 +151,8 @@ export interface SplitInput {
   main: Side
   twoCurrencies: boolean
   /**
-   * A new draft: untyped parts are derived, typed ones can be reset. An edit derives nothing: a
-   * side not typed is empty and counts as 0, so a changed total leaves a gap.
+   * A new draft: untyped parts are derived. An edit derives nothing: a side not typed is empty
+   * and counts as 0, so a changed total leaves a gap.
    */
   derive: boolean
   /** The part edited last (`lastEdit.key`), whose fix comes first. */
@@ -208,7 +204,7 @@ export function splitView(input: SplitInput): SplitView {
     const amount = {} as Record<Side, Shown<MoneyAmount | null>>
     for (const side of SIDES) {
       if (!input.derive && part.typed[side] === null) {
-        amount[side] = { value: null, typed: true, source: null, resettable: false }
+        amount[side] = { value: null, typed: true, source: null }
         continue
       }
       const typed = solvedPart.typed[side]
@@ -217,7 +213,6 @@ export function splitView(input: SplitInput): SplitView {
         value: solvedPart.amounts[side],
         typed,
         source: typed ? null : atRate ? "at the transaction's rate" : 'what is left',
-        resettable: typed && input.derive,
       }
     }
     return { key: part.key, categoryId: part.categoryId, amount }

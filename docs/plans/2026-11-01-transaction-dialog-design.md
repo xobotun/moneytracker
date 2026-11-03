@@ -67,7 +67,7 @@ This is the central rule (Pavel): **only a new transaction fills anything in by 
 - no position is asked for, no rate fills in, no journey or default category is applied;
 - changing one field never changes another: changing an amount leaves the other side and the split parts as they are (a split then shows the difference until the parts are fixed; §6.5). One exception: a transaction with a single category has no parts to keep, so that category always holds the whole amount (decisions doc §2.2).
 
-In a new transaction, the derived-values rule applies (CLAUDE.md UI rules, decisions doc §2.3): pre-filled values are fainter, hover or focus names the source, typing over one makes it typed, a reset button brings it back, and a pre-filled value follows its source until it is typed.
+In a new transaction, the derived-values rule applies (CLAUDE.md UI rules, decisions doc §2.3): pre-filled values are fainter, hover or focus names the source, typing over one makes it typed, and a pre-filled value follows its source until it is typed. There are no reset buttons but "Use the rate" (Pavel, 2026-11-03; §12).
 
 ## 6. The fields, top to bottom
 
@@ -251,6 +251,9 @@ The three rulings on UX round 1 stand as built:
 
 Grouped by topic. Each was decided by the build's controller or a rulings agent while Pavel was away, and each can be vetoed.
 
+**No reset Buttons (Pavel, 2026-11-03)**
+- Neither a new nor an edited transaction has a reset Button, except "Use the rate" under a typed bank charge: in an edit, closing without saving is the easier way back. Derived values still look derived and name their source, and typing over one makes it typed. The ways back are to erase an amount (a new transaction derives it again), to pick the offered currency (first in its list), or to pick another value; anything else stays as typed.
+
 **Saving and refusing**
 - Save is never disabled, not even while saving: a spinner shows, and a second press is ignored.
 - A refusal focuses the field and selects its text, so what is typed next replaces it.
@@ -261,7 +264,7 @@ Grouped by topic. Each was decided by the build's controller or a rulings agent 
 
 **Amounts and currencies**
 - Typing the price pins its currency (Pavel, 2026-11-02, replacing pre-flight F3, where the digits moved with a derived currency): the currency it shows becomes typed in the same edit, so another account or Join leaves "123 EUR" as typed and makes the transaction two-currency, the account amount from the rate. A price still empty follows the account or the journey; clearing the price keeps the currency; picking the currency it would follow (first in the list) follows it again.
-- A typed account amount over a derived one gets a reset; the price never does. "Use the rate" is the amounts' one reset, for a typed 0 too, and keeps its visible label on the phone (a labelled reset, UX8).
+- No amount has a reset Button but the account amount's "Use the rate" (Pavel, 2026-11-03), shown for a typed 0 too; it keeps its visible label on the phone (UX8).
 - Derived split amounts round to the currency's finest decimals (BTC to 8), so a derived BTC part never shows as 0.00 BTC.
 - On the phone, the account line drops "· last used" before it truncates the account's name.
 - The dashed Button turns red while a refusal points at it.
@@ -285,14 +288,14 @@ Grouped by topic. Each was decided by the build's controller or a rulings agent 
 - A gap marks the focused part and ties it to the gap line (`aria-describedby`). There is no separate reason under the part.
 - A part typed in this opening shows its typed digits. Stored and derived parts show rounded to the currency's decimals, so a stored 33.333334 shows 33.33 until retyped.
 - On the PC:
-  - Next to two amounts, a part's Remove drops its visible label, and its reset is icon-only.
+  - Next to two amounts, a part's Remove drops its visible label.
   - A derived part names its source ("what is left") in its title only, on the phone too.
 - On the phone, after a one-tap fix removes its own Button, the focus goes to the page, not the changed amount: focusing an input would raise the keyboard uninvited.
 
 **Place**
 - The phone's Place field opens by itself below Category, so the amount, account, merchant and category never move under the user.
 - "New place here":
-  - clears the shown place (the field's reset brings the matched place back);
+  - clears the shown place (its "here" chip picks the matched place again);
   - keeps the merchant the cleared place gave, now as typed;
   - puts the merchant's name into the Place picker, so Enter creates the place. On Save the new place takes the position, the 10 m radius and the merchant (§7).
 - The Place picker lists every place on focus only while the position is not locating and no chips show. Beside the chips, typing or its dropdown Button opens the list.
@@ -312,11 +315,9 @@ Grouped by topic. Each was decided by the build's controller or a rulings agent 
 - Typed text matches names, other names and paths, and the first match is highlighted for Enter.
 - A tag created in the dialog shows in the first preset colour until Save.
 - Text typed into a one-value picker and not picked is dropped on blur.
-- A reset Button always shows while a value can be reset, not only on hover: phones have no hover.
 - The dropdown Buttons stay clickable but leave the Tab order where the focus already lists the options. The Place picker's (beside its chips) and the currency's stay Tab stops, because their focus lists nothing. Added after the browser check: the Tab stops from the amount to Save went from 21 to 16.
 
 **When**
-- One Reset brings both the date and the time back to "now".
 - Escape in the calendar closes only the calendar.
 
 **Layout**

@@ -30,7 +30,7 @@ const emit = defineEmits<{
 
 const NOT_A_TIME = 'Not a time: type it as 14:32'
 
-const { text, error, commit, revert, onEnter } = useCommittedText<string>({
+const { text, error, commit, onEnter } = useCommittedText<string>({
   inputId: () => props.inputId,
   model: () => props.modelValue,
   textOf: timeInputText,
@@ -43,7 +43,7 @@ const { text, error, commit, revert, onEnter } = useCommittedText<string>({
   onPending: (now) => emit('pending', now),
 })
 
-defineExpose({ commit: () => commit(), revert })
+defineExpose({ commit: () => commit() })
 </script>
 
 <template>

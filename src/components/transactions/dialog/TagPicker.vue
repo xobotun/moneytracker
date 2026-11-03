@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import AutoComplete, { type AutoCompleteCompleteEvent } from 'primevue/autocomplete'
-import Button from 'primevue/button'
 import Chip from 'primevue/chip'
 import { DERIVED_CLASS } from '@/components/derived'
 import IconBadge from '@/components/icons/IconBadge.vue'
@@ -28,8 +27,7 @@ import {
  * empty picker leaves it empty). Enter in an open list (picking or only shutting
  * it) is prevented, so it confirms the field and never also saves the form; with
  * the list shut it is the form's, which saves. A `source` marks the
- * value as derived: faint, with the source as its title; `resettable` adds a
- * Button that brings the derived value back (`reset`). `describedby`: the id of
+ * value as derived: faint, with the source as its title. `describedby`: the id of
  * what describes the input (the reason under it). `openOnFocus` false keeps
  * the list shut on focus, for what shows under the field (the Place field's
  * nearby chips); typing or the dropdown Button still opens it. `exclude`: tags
@@ -44,7 +42,6 @@ const props = withDefaults(
     pending: readonly NewTag[]
     /** What the value is derived from; set while it is derived. */
     source?: string | null
-    resettable?: boolean
     placeholder?: string
     inputId?: string
     invalid?: boolean
@@ -58,7 +55,6 @@ const props = withDefaults(
 const emit = defineEmits<{
   'update:modelValue': [value: ShortId | null | ShortId[]]
   create: [name: string]
-  reset: []
   'open-change': [open: boolean]
 }>()
 
@@ -287,17 +283,5 @@ defineExpose({ focus })
         </Chip>
       </template>
     </AutoComplete>
-    <Button
-      v-if="resettable"
-      type="button"
-      icon="pi pi-undo"
-      label="Reset"
-      text
-      size="small"
-      severity="secondary"
-      :aria-label="`Reset the ${noun}`"
-      :pt="{ label: { class: 'hidden md:inline' } }"
-      @click="emit('reset')"
-    />
   </div>
 </template>

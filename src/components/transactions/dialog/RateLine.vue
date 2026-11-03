@@ -28,10 +28,14 @@ const line = computed(() => {
     : `${own} · ${gapText(rate.gapPercent, rate.source)}`
 })
 
-/** "Use the rate", while the typed second amount can go back to the amount at the day's rate. */
+/**
+ * "Use the rate", while the second amount is typed and the day's rate has an amount for it (a new
+ * draft with the price typed): the dialog's one way back to a derived value by a Button (Pavel,
+ * 2026-11-03).
+ */
 const useTheRate = computed(() => {
   const { amount, second, rate, currency } = props.resolved
-  if (!amount[second].resettable || rate.dayAmount === null) return null
+  if (!amount[second].typed || rate.dayAmount === null) return null
   const label = `Use the rate: ${formatMoney(rate.dayAmount)}`
   // The shown label first, then what it sets.
   return { label, name: `${label} for the amount in ${currency[second]}` }

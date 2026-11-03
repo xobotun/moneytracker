@@ -16,9 +16,9 @@ export interface ParsedText<T> {
  * `onCommit`, also when it equals the model (typed over a derived value, it becomes typed); text
  * that is no value stays as typed, its reason goes up as `onError`, and `onCommit(null)`. Text
  * typed and not committed yet is `onPending`. A new model shows only while nothing is typed and no
- * error stands; `revert()` drops both and shows the model. When the field goes, its error and
- * pending text are taken back; text that is no value stays with the form, by `inputId`
- * (`useUnparsedText`), and a field that comes back with that id starts from it and its reason.
+ * error stands. When the field goes, its error and pending text are taken back; text that is no
+ * value stays with the form, by `inputId` (`useUnparsedText`), and a field that comes back with
+ * that id starts from it and its reason.
  */
 export function useCommittedText<T>(options: {
   inputId: () => string
@@ -65,11 +65,6 @@ export function useCommittedText<T>(options: {
     options.onCommit(parsed.value)
   }
 
-  function revert(): void {
-    setError(null)
-    text.value = settled.value = shown()
-  }
-
   /**
    * Enter confirms text typed since the last commit and stops there (prevented): a form saves on
    * the next Enter, which finds nothing to confirm.
@@ -85,5 +80,5 @@ export function useCommittedText<T>(options: {
     if (pending.value) options.onPending(false)
   })
 
-  return { text, error, commit, revert, onEnter }
+  return { text, error, commit, onEnter }
 }

@@ -106,15 +106,13 @@ export interface DraftContext {
 }
 
 /**
- * A field's value as the dialog shows it: typed, or derived with its source named.
- * Resettable: typed in a new draft where a derived value would come back. In an edit
- * draft every value shows as saved: typed, no source, nothing resettable.
+ * A field's value as the dialog shows it: typed, or derived with its source named. In an edit
+ * draft every value shows as saved: typed, no source.
  */
 export interface Shown<T> {
   value: T
   typed: boolean
   source: string | null
-  resettable: boolean
 }
 
 export type DraftField = 'account' | 'amount' | 'category' | 'parts'
@@ -129,8 +127,8 @@ export interface ResolvedDraft {
   priceSide: Side | null
   /** The second amount's side: expense from, income to, transfer to. */
   second: Side
-  /** No reset: the way back is `priceCurrencyOffer`, picked in the currency's list. */
-  priceCurrency: Omit<Shown<string>, 'resettable'>
+  /** The way back to derived is `priceCurrencyOffer`, picked in the currency's list. */
+  priceCurrency: Shown<string>
   /**
    * The currency the price would follow (the journey's, else the account's, else the base),
    * typed over or not: picking it in the currency field follows it again. Null in an edit.
@@ -148,7 +146,10 @@ export interface ResolvedDraft {
     own: number | null
     /** The typed second amount over `dayAmount`, in percent to one decimal (new drafts only). */
     gapPercent: number | null
-    /** The second amount at the day's rate: what "Use the rate" brings back (new drafts only). */
+    /**
+     * The second amount at the day's rate (new drafts only): what "Use the rate", offered while
+     * the second amount is typed, brings back.
+     */
     dayAmount: MoneyAmount | null
   }
   category: Shown<ShortId | null>
@@ -317,10 +318,6 @@ export function setAccount(d: TransactionDraft, side: Side, id: ShortId | null):
   return { ...d, account: { ...d.account, [side]: { value: id } } }
 }
 
-export function resetAccount(d: TransactionDraft, side: Side): TransactionDraft {
-  return { ...d, account: { ...d.account, [side]: null } }
-}
-
 /**
  * Types a total; null clears it, and the derived value (if any) shows again. In a new draft,
  * typing the price (a transfer's From) drops an amount typed on the other side in the same
@@ -364,10 +361,6 @@ export function setTag(
   return { ...d, [field]: { value: id } }
 }
 
-export function resetTag(d: TransactionDraft, field: DraftTagField): TransactionDraft {
-  return { ...d, [field]: null }
-}
-
 /** A new tag by name, pending until Save; the caller puts its id in a field. */
 export function createTag(
   d: TransactionDraft,
@@ -395,10 +388,6 @@ export function setWhen(
   when: { day: string; time: string },
 ): TransactionDraft {
   return { ...d, when: { value: when } }
-}
-
-export function resetWhen(d: TransactionDraft): TransactionDraft {
-  return { ...d, when: null }
 }
 
 export function setOverride(d: TransactionDraft, day: string | null): TransactionDraft {
@@ -430,21 +419,10 @@ function typedValue<T>(value: T | null): UserValue<T> {
 
 /** `empty` shows when nothing is typed or derived (in an edit draft: when nothing is typed). */
 function shown<T>(derive: boolean, typed: UserValue<T>, derived: Derived<T>, empty: T): Shown<T> {
-  if (!derive) {
-    return {
-      value: typed === null ? empty : typed.value,
-      typed: true,
-      source: null,
-      resettable: false,
-    }
-  }
-  if (typed !== null) {
-    return { value: typed.value, typed: true, source: null, resettable: derived !== null }
-  }
-  if (derived !== null) {
-    return { value: derived.value, typed: false, source: derived.source, resettable: false }
-  }
-  return { value: empty, typed: false, source: null, resettable: false }
+  if (!derive) return { value: typed === null ? empty : typed.value, typed: true, source: null }
+  if (typed !== null) return { value: typed.value, typed: true, source: null }
+  if (derived !== null) return { value: derived.value, typed: false, source: derived.source }
+  return { value: empty, typed: false, source: null }
 }
 
 function usableAccount(id: ShortId, ctx: DraftContext): boolean {
@@ -611,12 +589,7 @@ export function resolveDraft(d: TransactionDraft, ctx: DraftContext): ResolvedDr
       : ownAccountCurrency !== null
         ? { value: ownAccountCurrency, source: "the account's currency" }
         : { value: ctx.baseCurrency, source: 'the base currency' }
-  const { resettable: _, ...priceCurrency } = shown(
-    derive,
-    d.priceCurrency,
-    priceOffer,
-    priceOffer.value,
-  )
+  const priceCurrency = shown(derive, d.priceCurrency, priceOffer, priceOffer.value)
   // An account side's: its account's; with no account known (none picked yet) the currency of
   // the amount typed there, so it is not dropped, else the base.
   const currency = {} as Record<Side, string>
@@ -669,9 +642,6 @@ export function resolveDraft(d: TransactionDraft, ctx: DraftContext): ResolvedDr
       from: shown(derive, typedValue(typed.from), offerFrom('to'), null),
       to: shown(derive, typedValue(typed.to), offerFrom('from'), null),
     }
-    // Only the second amount resets ("Use the rate", UX8): the price, typed from the receipt
-    // (a transfer's From), never offers to become the second amount at the rate.
-    amount[main] = { ...amount[main], resettable: false }
     rate.day = day
     rate.source = source
     rate.dayAmount = offerFrom(main)?.value ?? null

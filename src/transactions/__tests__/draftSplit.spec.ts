@@ -32,7 +32,6 @@ import {
   addPart,
   applyGapFix,
   removePart,
-  resetPartAmount,
   startSplit,
   typePartAmount,
   undoLastEdit,
@@ -223,7 +222,6 @@ describe('splits in the transaction draft', () => {
       value: eur(7800),
       typed: true,
       source: null,
-      resettable: true,
     })
     expect(r.split!.total).toEqual({ from: eur(14000), to: eur(14000) })
     // One note, though both sides are short.
@@ -316,7 +314,7 @@ describe('splits in the transaction draft', () => {
     expect(typeAmount(d, 'to', eur(14000))).toBe(d)
     expect(resetAmount(d, 'from')).toBe(d)
     expect(typePartAmount(d, clothing.id, 'to', eur(6000))).toBe(d)
-    expect(resetPartAmount(d, office.id, 'to')).toBe(d)
+    expect(typePartAmount(d, office.id, 'to', null)).toBe(d)
     // So Undo still takes back Clothing's 60.00 €.
     expect(resolve(undoLastEdit(d)).split!.parts[0]!.amount.to.typed).toBe(false)
     // Another scale is another amount typed.
@@ -368,8 +366,8 @@ describe('splits in the transaction draft', () => {
     let d = typeAmount(draftFromTransaction(stored), 'to', eur(14500))
     let r = resolve(d)
     expect(r.split!.parts.map((p) => p.amount.to)).toEqual([
-      { value: eur(6000), typed: true, source: null, resettable: false },
-      { value: eur(8000), typed: true, source: null, resettable: false },
+      { value: eur(6000), typed: true, source: null },
+      { value: eur(8000), typed: true, source: null },
     ])
     expect(r.split!.notes).toEqual([
       {
@@ -395,7 +393,7 @@ describe('splits in the transaction draft', () => {
     // A part added in an edit starts empty and counts as 0: it takes nothing, and the gap stays.
     const withGifts = addPart(d, gifts.id)
     const added = resolve(withGifts)
-    const empty = { value: null, typed: true, source: null, resettable: false }
+    const empty = { value: null, typed: true, source: null }
     expect(added.split!.parts[2]!.amount).toEqual({ from: empty, to: empty })
     expect(added.blocked).toEqual(gap)
     expect(added.split!.fixes.map((f) => f.label)).toEqual([
@@ -475,8 +473,8 @@ describe('splits in the transaction draft', () => {
     d = addPart(d, drugstore.id)
     let r = resolve(d)
     expect(r.split!.parts.map((p) => p.amount.to)).toEqual([
-      { value: eur(8430), typed: true, source: null, resettable: false },
-      { value: null, typed: true, source: null, resettable: false },
+      { value: eur(8430), typed: true, source: null },
+      { value: null, typed: true, source: null },
     ])
     expect(r.split!.notes).toEqual([])
 
@@ -522,7 +520,6 @@ describe('splits in the transaction draft', () => {
       value: money(12500000, 6, 'EUR'),
       typed: false,
       source: 'what is left',
-      resettable: false,
     }
     expect(r.split!.parts).toEqual([
       { key: groceries.id, categoryId: groceries.id, amount: { from: whole, to: whole } },
@@ -615,8 +612,8 @@ describe('splits in the transaction draft', () => {
     expect([d.split, d.parts]).toEqual([false, []])
     const r = resolveDraft(d, atRewe)
     expect(r.split).toBeNull()
-    // Typed: Rewe's default no longer fills it, and a reset would bring that back.
-    expect(r.category).toEqual({ value: clothing.id, typed: true, source: null, resettable: true })
+    // Typed: Rewe's default no longer fills it.
+    expect(r.category).toEqual({ value: clothing.id, typed: true, source: null })
     expect(toCreate(d, r).input.categories).toEqual([
       categoryPart(clothing.id, eur(14000), eur(14000)),
     ])
@@ -666,7 +663,7 @@ describe('splits in the transaction draft', () => {
     expect(undone.undo).toBeNull()
     expect(undoLastEdit(undone)).toBe(undone)
 
-    // A total edit, and every reset, is an amount edit too.
+    // A total edit, and every amount erased, is an amount edit too.
     const total = typeAmount(undone, 'to', eur(15000))
     expect(total.lastEdit).toEqual({ key: null, side: 'to' })
     expect(resolve(undoLastEdit(total)).amount.to.value).toEqual(eur(14000))
@@ -674,7 +671,7 @@ describe('splits in the transaction draft', () => {
       lastEdit: { key: null, side: 'to' },
       undo: { ...total, undo: null },
     })
-    expect(resetPartAmount(total, clothing.id, 'to')).toMatchObject({
+    expect(typePartAmount(total, clothing.id, 'to', null)).toMatchObject({
       lastEdit: { key: clothing.id, side: 'to' },
       undo: { ...total, undo: null },
     })
