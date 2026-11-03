@@ -141,7 +141,7 @@ A three-way switch at the top *(my call)*: Expense (default), Income, Transfer. 
 
 ### 6.9 Tags and description
 - Tags: any number of plain #tags, chips with autocomplete; a synonym finds the tag, the main name shows.
-- Description: optional free text, one line; empty is stored as NULL. `description__auto` is not shown or touched.
+- Description: optional free text, one line; empty is stored as NULL. `description__auto` is never edited or written; in edit mode it shows read-only as the "Auto note" (§12).
 
 ## 7. New tags typed in the dialog
 
