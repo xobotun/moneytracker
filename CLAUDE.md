@@ -23,6 +23,16 @@ Keep this list current: when a command gets run again and again in a session, ad
 - Diagrams in docs are Mermaid fenced blocks; render them through the Playwright browser and look before committing.
 - The Playwright MCP writes snapshots and screenshots to `.playwright-mcp/` (git-ignored; name a screenshot `.playwright-mcp/<name>.png`, a bare name lands in the repo root). Its browser keeps IndexedDB between sessions: after editing a migration in place, delete the `moneytracker` database there before driving the app.
 
+## Working rules
+
+- **The local merge is the gate.** CI runs only on pull requests and Deploy only builds, so before merging into `main` run `npm run lint`, `npm run type-check`, `npm run test:unit -- --run` and `npm run build`; all must pass. A single-file run is for iterating, never the gate.
+- **Report what ran.** End a task with the checks you ran and their results. A check that couldn't run (no `.env.test.local`, no browser) is "not run", never "passed"; say so when a scoped run stands in for the suite.
+- **Tests must catch the bug.** For a test written after its fix: undo the fix, see the test fail on its assertion, restore the fix. Never loosen an assertion to get green; fix the code or say why.
+- **Review findings need evidence:** file:line, a concrete trigger (a UI action, two devices syncing, a migration) and the path to it. Drop "could theoretically" findings rather than demoting them.
+- **Knowledge files hold checked facts.** CLAUDE.md, memory and docs get only what you checked in the code or heard from Pavel; lists of files or functions are copied from the code, not recalled. A wrong entry gets fixed or deleted in the same commit.
+- **Edit records in place.** Correct what your work contradicts; keep what you merely didn't re-check, since it may come from a conversation you didn't see. Never reword Pavel's quoted answers in a `-decisions` record; add a dated note under them.
+- **Update every copy.** When a rule or fact changes, grep its distinctive words in CLAUDE.md, `docs/`, TASKS.md and `src/` comments, and update every copy in the same commit.
+
 ## Tech Stack
 
 - **Frontend:** Vue 3 (Composition API) + TypeScript, built with Vite

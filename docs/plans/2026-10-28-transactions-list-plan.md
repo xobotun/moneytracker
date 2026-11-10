@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Work in the worktree `/Users/pavel.maminov/work/playground/moneytracker/.claude/worktrees/transactions-list`, branch `transactions-list`. Run commands there (`vitest.config.ts` excludes `.claude/worktrees/**` when run from the main checkout).
+- Work in the worktree `.claude/worktrees/transactions-list`, branch `transactions-list`. Run commands there (`vitest.config.ts` excludes `.claude/worktrees/**` when run from the main checkout).
 - Every task ends green on: `npm run test:unit -- --run`, `npm run type-check`, `npm run lint`, `npm run format`. Commit messages are conventional (`feat(transactions): …`) and end with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 - CLAUDE.md rules apply: every action is a PrimeVue `Button`; icon buttons get a label from `sm` up and an `aria-label` naming the target; derived values use `DERIVED_CLASS` (`src/components/derived.ts`) and a hover/focus title naming their source; every read-only money amount goes through `MoneyText.vue` (Hide amounts); never await network work inside `db.transaction`; repositories map columns with `src/db/columnMappers.ts`; ids are `UUID` / `ShortId`, money is `MoneyAmount`.
 - Read-only: no row is clickable or looks clickable; no writes to transactions except the dev-only demo generator.

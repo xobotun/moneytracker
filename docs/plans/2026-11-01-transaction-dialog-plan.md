@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Work in `/Users/pavel.maminov/work/playground/moneytracker/.claude/worktrees/transaction-dialog`, branch `transaction-dialog`; run every command there.
+- Work in `.claude/worktrees/transaction-dialog`, branch `transaction-dialog`; run every command there.
 - TDD with Vitest + Vue Test Utils (jsdom): the failing test first. Repository and composable tests use a real database (`newMigratedDb()` from `src/sync/__tests__/helpers.ts`) behind `vi.mock('@/db/init')`, as `TransactionsView.spec.ts` does.
 - Before each commit, all four green: `npm run lint`, `npm run type-check`, `npm run test:unit -- --run`, `npm run build`. Conventional messages (`feat(transactions): …`), ending with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 - Visual checks: throwaway Playwright specs `*.pw.ts` in `.playwright-mcp/dialog/` (git-ignored; never `*.spec.ts`, which Vitest collects; never committed), run with `npx playwright test <file> --config .playwright-mcp/dialog/pw.config.ts` (`testMatch: '**/*.pw.ts'`, `use: { channel: 'chrome', baseURL }`) against the agent's own `npm run dev -- --port <free port> --strictPort` (never 5180). Sizes 390 × 844 and 1280 × 800, light and dark. Demo data: Settings → Developer → "Add demo transactions". Position: `context.grantPermissions(['geolocation'])` + `context.setGeolocation(…)`. No migration in this plan, so no IndexedDB reset.
