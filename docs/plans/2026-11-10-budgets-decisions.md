@@ -384,7 +384,17 @@ The draft design went to a reviewer who had to plan from it alone. Its points we
 - From when set — each change applies from the day it is made; past verdicts never change.
 - I'll type my own.
 
-**Pick:** I'll type my own (his answer is still to come).
+**Pick:** I'll type my own. **Pavel:** "Ask with a pop-up. Changing a budget rule that was active for five years will retroactively bastardize the history. Maybe make a selection "apply to this period only" and "apply to all history"? And for the second one, ask a second pop-up that will require user to explicitly write "rewrite history", or something?"
+
+Follow-up, *asked:* "When a rule, a group or a period is changed, which choices should the pop-up offer? \"All history\" is in either way, behind a second pop-up where you type \"rewrite history\"." (several picks allowed)
+
+- From this period on — the current period and later ones use the new rule; past periods keep the old one.
+- From the next period on — the current period finishes under the old rule.
+- This period only — a one-period exception; the next period goes back to the old rule.
+
+**Pavel:** "I meant only (1), this and next ones – but other variants have the right to exist, too... All of them, then?"
+
+So: all four choices, "from this period on" first as the default, "all history" behind the typed "rewrite history".
 
 ### 8.3 Starting a new period by hand
 

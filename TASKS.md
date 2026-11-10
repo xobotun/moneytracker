@@ -647,11 +647,12 @@ Phases 1 and 2 (the app side) are done (see Done above). Next:
 
 ### Budgets (next)
 
-Agreed with Pavel 2026-11-10, before reports (his wife's priority): [Q&A record](docs/plans/2026-11-10-budgets-decisions.md), [design](docs/plans/2026-11-10-budgets-design.md). The design is a draft until Pavel approves it (its §16 has one open question left); the plan follows.
+Agreed with Pavel 2026-11-10, before reports (his wife's priority): [Q&A record](docs/plans/2026-11-10-budgets-decisions.md), [design](docs/plans/2026-11-10-budgets-design.md). The design is a draft until Pavel approves it (its §16 questions are answered; he is reading it); the plan follows.
 
 - **Phase 1, the core** (usable on its own):
     - Aggregation module, reports' first slice: totals per rule and period, each amount converted at the applied rate of the day it happened (never its override, exchange-rates rule 6), a bound and the missing currency when a rate is missing (design §13). Depends on the rates backfill from the year files (Exchange rates above)
-    - Budgets: a rule (tags of every kind with and / or / not, accounts, another budget's rule), what it counts (spending, income, savings), "at most / at least", currency, limits from a period on (past periods keep theirs), start date, archive
+    - Budgets: a rule (tags of every kind with and / or / not, accounts, another budget's rule), what it counts (spending, income, savings), "at most / at least", currency, limit, start date, archive
+    - Changes kept per period (design §7): limits, rules, counting options, carry-over, groups, the page order and periods have versions; saving asks from this period on (default) / from the next / this period only / all history, the last only after typing "rewrite history"
     - Counting options per budget: which date counts, refunds, later-dated rows, which amount side, prorating periods cut short; forcing a transaction in or leaving it out
     - Named periods: every N days; every N weeks (calendar weeks from a chosen weekday, optionally cut at month end; weeks restarting on the 1st; a 7×N-day chain from a date); every N months from a chosen day, the start a fixed day (weekend shift: previous / next / none, which days are the weekend) or the salary transaction found by a rule (a late salary makes the month run on); every N years; one-off date range, journey, or no period; Start a new period now / on a date
     - Groups: page order = priority; inside shared / once; keep out of every group below or of chosen groups below; a group total when its budgets share a period
