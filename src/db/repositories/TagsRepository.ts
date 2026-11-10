@@ -300,7 +300,7 @@ async function loopPath(ex: SqlExecutor, id: ShortId, parentId: ShortId): Promis
  * details as `TagsRepository.create` describes; the caller holds the
  * transaction.
  */
-async function insertTag(
+export async function insertTag(
   tx: SqlExecutor,
   id: ShortId,
   input: TagCreateInput,

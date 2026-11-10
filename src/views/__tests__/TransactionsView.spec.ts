@@ -301,9 +301,9 @@ describe('TransactionsView', () => {
     expect(labels.textContent).toContain('Paid')
     expect(labels.textContent).not.toContain('Balance')
     for (const c of GRID_CLASS.full.split(' ')) expect(classesOf(labels)).toContain(c)
-    expect(document.querySelector('[data-title]')!.closest('li')!.className).toContain(
-      GRID_CLASS.full,
-    )
+    expect(
+      document.querySelector('[data-title]')!.closest('[data-row-content]')!.className,
+    ).toContain(GRID_CLASS.full)
     expect(labels.className).toContain(GRID_CLASS.full)
 
     wrapper!.unmount()
@@ -312,9 +312,9 @@ describe('TransactionsView', () => {
     labels = document.querySelector('[data-pinned] [data-column-labels]')!
     expect(labels.textContent).toContain('Balance')
     expect(labels.className).toContain(GRID_CLASS['full-balance'])
-    expect(document.querySelector('[data-title]')!.closest('li')!.className).toContain(
-      GRID_CLASS['full-balance'],
-    )
+    expect(
+      document.querySelector('[data-title]')!.closest('[data-row-content]')!.className,
+    ).toContain(GRID_CLASS['full-balance'])
   })
 
   it("heads one account's statement on the PC", async () => {

@@ -43,7 +43,7 @@ import {
  * panel with the accounts, one picker per tag kind (several of each may be
  * picked) and Jump to a date (a move of the list, not a filter: a day picked
  * closes the panel), and the row
- * density beside them; under it, Back to today while the list is moved, and
+ * density beside them, then on the PC Add; under it, Back to today while the list is moved, and
  * each account and tag picked as a chip that removes it. It holds no filter
  * of its own: `state` comes from the URL, `jumpedTo` from the list on screen,
  * and every change is emitted.
@@ -66,6 +66,8 @@ const emit = defineEmits<{
   hideAmounts: [on: boolean]
   /** The Filter panel opened (true) or closed (false). */
   panel: [open: boolean]
+  /** The Add button: a new transaction; the button, for the focus to come back to. */
+  add: [opener: HTMLElement]
 }>()
 
 const bar = usePageBar()
@@ -531,6 +533,26 @@ function pickDensity(style: TransactionRowStyle | null) {
             <span class="sr-only md:not-sr-only">{{ option.label }}</span>
           </template>
         </SelectButton>
+      </div>
+      <!-- The PC's Add (§4, UX17), showing its key; a phone has the page's floating button.
+           Named for what it opens, as the floating button is: "New expense".
+           The key needs the slot: PrimeVue's default slot stands in for the icon, the label and
+           the badge together (Button.vue), so nothing can follow the `label` prop. The slot
+           repeats the button's own icon and label markup, then adds the key. -->
+      <div class="hidden md:flex">
+        <Button
+          aria-label="New expense"
+          aria-keyshortcuts="N"
+          @click="(e: MouseEvent) => emit('add', e.currentTarget as HTMLElement)"
+        >
+          <span class="p-button-icon pi pi-plus" aria-hidden="true" />
+          <span class="p-button-label">Add</span>
+          <kbd
+            class="rounded border border-current px-1 font-sans text-xs leading-4 opacity-70"
+            aria-hidden="true"
+            >N</kbd
+          >
+        </Button>
       </div>
     </div>
 

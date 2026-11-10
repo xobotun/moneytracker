@@ -34,6 +34,7 @@ interface Params {
   today: string
   startDay: string | null
   accountId: ShortId | null
+  key?: string
 }
 
 describe('useTransactionList', () => {
@@ -391,6 +392,193 @@ describe('useTransactionList', () => {
     expect(one.list.dayEnds.value.size).toBe(0)
   })
 
+  it('refresh keeps the pages loaded and the jump', async () => {
+    // One row a day from today back 229 days. Jumped to today−100: the page down
+    // from it and the page above (today−50 … today−149), then one more page down
+    // (… today−199); today−200 and older, and today−49 and newer, are not loaded.
+    await bulk(Array.from({ length: 230 }, (_, i) => ({ day: addDays(TODAY, -i), account: kaspi })))
+    const { list: l } = list({ startDay: addDays(TODAY, -100) })
+    await l.reload()
+    await l.loadMore()
+    const before = ids(l.past.value)
+    expect(days(l.past.value)[0]).toBe(addDays(TODAY, -50))
+    expect(days(l.past.value).slice(-1)[0]).toBe(addDays(TODAY, -199))
+    expect(l.done.value).toBe(false)
+    expect(l.atTop.value).toBe(false)
+    const openings = l.openings.value
+
+    // New rows: one inside the span, one above it, one below it, one after today.
+    await bulk([
+      { day: addDays(TODAY, -120), account: kaspi, minute: 30 },
+      { day: addDays(TODAY, -10), account: kaspi, minute: 30 },
+      { day: addDays(TODAY, -220), account: kaspi, minute: 30 },
+      { day: addDays(TODAY, 2), account: revolut },
+    ])
+    await l.refresh()
+
+    // The same span, plus the row saved inside it, in the list's order.
+    const span = (await wholeList()).filter(
+      (r) => r.day <= addDays(TODAY, -50) && r.day >= addDays(TODAY, -199),
+    )
+    expect(ids(l.past.value)).toEqual(ids(span))
+    expect(l.past.value).toHaveLength(before.length + 1)
+    expect(days(l.future.value)).toEqual([addDays(TODAY, 2)])
+    expect(l.startDay.value).toBe(addDays(TODAY, -100))
+    expect(l.atTop.value).toBe(false)
+    expect(l.done.value).toBe(false)
+    expect(l.openings.value).toBe(openings)
+    expect(l.error.value).toBeNull()
+
+    // Paging goes on from where it was, each row once.
+    while (!l.atTop.value) await l.loadNewer()
+    while (!l.done.value) await l.loadMore()
+    expect(ids(l.past.value)).toEqual(ids(await wholeList()))
+  })
+
+  it('refresh reads from today at the top, and to the end once everything is loaded', async () => {
+    await bulk([
+      { day: addDays(TODAY, -1), account: kaspi },
+      { day: addDays(TODAY, -3), account: kaspi },
+    ])
+    const { list: l } = list()
+    await l.reload()
+    expect(l.done.value).toBe(true)
+    const openings = l.openings.value
+    await bulk([
+      { day: TODAY, account: kaspi },
+      { day: addDays(TODAY, -9), account: kaspi },
+    ])
+    await l.refresh()
+    expect(ids(l.past.value)).toEqual(ids(await wholeList()))
+    expect(days(l.past.value)).toEqual([
+      TODAY,
+      addDays(TODAY, -1),
+      addDays(TODAY, -3),
+      addDays(TODAY, -9),
+    ])
+    expect(l.openings.value).toBe(openings)
+
+    // The first row of an empty list shows too.
+    const empty = list({ filter: { accountIds: [revolut] } })
+    await empty.list.reload()
+    expect(empty.list.past.value).toEqual([])
+    await bulk([{ day: addDays(TODAY, -2), account: revolut }])
+    await empty.list.refresh()
+    expect(days(empty.list.past.value)).toEqual([addDays(TODAY, -2)])
+  })
+
+  it('refresh keeps a page down that lands while it reads', async () => {
+    await bulk(Array.from({ length: 120 }, (_, i) => ({ day: addDays(TODAY, -i), account: kaspi })))
+    const { list: l } = list()
+    await l.reload()
+    expect(l.past.value).toHaveLength(50)
+    await Promise.all([l.loadMore(), l.refresh()])
+    expect(ids(l.past.value)).toEqual(ids((await wholeList()).slice(0, 100)))
+  })
+
+  it('counts each reload that lands as an opening', async () => {
+    await bulk([{ day: TODAY, account: kaspi }])
+    const { list: l } = list()
+    expect(l.openings.value).toBe(0)
+    // Before the list has loaded, a refresh reads nothing: the first load will.
+    const pages = vi.spyOn(transactionsRepo, 'listPage')
+    await l.refresh()
+    expect(pages).not.toHaveBeenCalled()
+    expect(l.past.value).toEqual([])
+    pages.mockRestore()
+    await l.reload()
+    expect(l.openings.value).toBe(1)
+    await l.loadMore()
+    await l.refresh()
+    expect(l.openings.value).toBe(1)
+    // Overtaken: only the newest lands.
+    await Promise.all([l.reload(), l.reload()])
+    expect(l.openings.value).toBe(2)
+  })
+
+  it('starts over on a new key only; a new filter under the same key comes with the next refresh', async () => {
+    await bulk([
+      { day: TODAY, account: kaspi },
+      { day: TODAY, account: revolut, minute: 5 },
+    ])
+    const { params, list: l } = list({ key: 'every account' })
+    await l.reload()
+    expect(l.past.value).toHaveLength(2)
+    const openings = l.openings.value
+
+    // What the filter resolves to changed (a write's new tag, new description matches): no reload.
+    params.value = { ...params.value, filter: { accountIds: [revolut] } }
+    await new Promise((r) => setTimeout(r, 20))
+    expect(l.openings.value).toBe(openings)
+    expect(l.past.value).toHaveLength(2)
+    // The refresh reads with it.
+    await l.refresh()
+    expect(l.past.value.map((r) => r.transaction.account_id__from)).toEqual([revolut])
+    expect(l.openings.value).toBe(openings)
+
+    // Another key is another list.
+    params.value = { ...params.value, key: 'Revolut' }
+    await vi.waitFor(() => expect(l.openings.value).toBe(openings + 1))
+  })
+
+  it('refresh after a failed page reads the span only, clears the error and pages on', async () => {
+    await bulk(Array.from({ length: 120 }, (_, i) => ({ day: addDays(TODAY, -i), account: kaspi })))
+    const { list: l } = list()
+    await l.reload()
+    vi.spyOn(transactionsRepo, 'listPage').mockRejectedValueOnce(new Error('disk gone'))
+    await l.loadMore()
+    expect(l.error.value).toBe('Could not load the transactions. disk gone')
+    expect(l.done.value).toBe(true)
+
+    await l.refresh()
+    // The failure stopped the paging; it did not reach the end: the 50 rows on screen, no more.
+    expect(l.past.value).toHaveLength(50)
+    expect(l.error.value).toBeNull()
+    expect(l.done.value).toBe(false)
+    while (!l.done.value) await l.loadMore()
+    expect(ids(l.past.value)).toEqual(ids(await wholeList()))
+  })
+
+  it('never lists a row twice when a page read across a write lands after the refresh', async () => {
+    // Rows at 12:30; the page down from the 50th is held back until after the refresh.
+    await bulk(
+      Array.from({ length: 120 }, (_, i) => ({
+        day: addDays(TODAY, -i),
+        account: kaspi,
+        minute: 30,
+      })),
+    )
+    const { list: l } = list()
+    await l.reload()
+    const real = transactionsRepo.listPage.bind(transactionsRepo)
+    let release!: () => void
+    const gate = new Promise<void>((r) => (release = r))
+    vi.spyOn(transactionsRepo, 'listPage').mockImplementationOnce(async (q) => {
+      await gate
+      return real(q)
+    })
+    const more = l.loadMore()
+    // A write on the last day loaded, earlier that day: past the page's cursor, and in the span.
+    await bulk([{ day: addDays(TODAY, -49), account: kaspi, minute: 5 }])
+    await l.refresh()
+    release()
+    await more
+    const listed = ids(l.past.value)
+    expect(new Set(listed).size).toBe(listed.length)
+    expect(listed).toEqual(ids((await wholeList()).slice(0, 100)))
+  })
+
+  it('refresh measures for the caller right before its rows land', async () => {
+    await bulk([{ day: TODAY, account: kaspi }])
+    const { list: l } = list()
+    await l.reload()
+    await bulk([{ day: TODAY, account: revolut, minute: 5 }])
+    const seen: number[] = []
+    await l.refresh(() => seen.push(l.past.value.length))
+    expect(seen).toEqual([1])
+    expect(l.past.value).toHaveLength(2)
+  })
+
   it('reports a failed load', async () => {
     transactionsRepo = {
       listPage: async () => {
@@ -401,5 +589,7 @@ describe('useTransactionList', () => {
     await l.reload()
     expect(l.error.value).toBe('Could not load the transactions. disk gone')
     expect(l.loading.value).toBe(false)
+    // A failed load lands too: the cleared list opens like any other.
+    expect(l.openings.value).toBe(1)
   })
 })

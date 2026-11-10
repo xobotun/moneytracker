@@ -15,6 +15,8 @@ import Card from 'primevue/card'
 import Message from 'primevue/message'
 import { TIME_VAR, columnLayout, timeColumnWidth } from '@/components/transactions/columns'
 import TransactionStatementHeader from '@/components/transactions/TransactionStatementHeader.vue'
+import TransactionDialog from '@/components/transactions/dialog/TransactionDialog.vue'
+import UndoToast from '@/components/transactions/UndoToast.vue'
 import TransactionColumnLabels from '@/components/transactions/TransactionColumnLabels.vue'
 import TransactionDay from '@/components/transactions/TransactionDay.vue'
 import TransactionFilterBar from '@/components/transactions/TransactionFilterBar.vue'
@@ -36,6 +38,7 @@ import { useAccountsStore } from '@/stores/accounts'
 import { useLayoutStore, type TransactionRowStyle } from '@/stores/layout'
 import { useMoneySettingsStore } from '@/stores/moneySettings'
 import { useTagsStore } from '@/stores/tags'
+import { useTransactionsStore } from '@/stores/transactions'
 import {
   activeFilterCount,
   EMPTY_FILTER,
@@ -54,6 +57,7 @@ import {
 import { happenedOn } from '@/transactions/rowModel'
 import { useToday } from '@/composables/useToday'
 import { useDayRates } from './useDayRates'
+import { useDialogOpeners } from './useDialogOpeners'
 import { usePinnedHeader } from './usePinnedHeader'
 import { anchorOffset, firstRowBelow, firstRowEndingBelow, restoreAnchor } from './scrollAnchor'
 import { useTransactionList, type TransactionListParams } from './useTransactionList'
@@ -115,9 +119,10 @@ function clearFilters(event: Event) {
   return changeFilter(EMPTY_FILTER)
 }
 
-// The descriptions, for the search: read once per visit, when first searched.
-// Until they arrive the search covers tag names only; their arrival changes
-// the list's params, which reloads it (an overtaken load is dropped).
+// The descriptions, for the search: read when first searched, and again after a write while
+// searching (`refreshInPlace`; a write while not searching forgets them instead). Until they
+// arrive the search covers tag names only; their arrival changes the list's params, which
+// reloads it (an overtaken load is dropped).
 const descriptions = shallowRef<{ id: UUID; description: string }[] | null>(null)
 let descriptionsRead: Promise<void> | null = null
 function readDescriptions(): Promise<void> {
@@ -132,9 +137,21 @@ function readDescriptions(): Promise<void> {
     })
   return descriptionsRead
 }
+/** Why the search's last read of the descriptions failed; a later read that works takes it back. */
+const searchError = ref<string | null>(null)
+function readForSearch(): Promise<void> {
+  return readDescriptions().then(
+    () => {
+      searchError.value = null
+    },
+    (e: unknown) => {
+      searchError.value = loadErrorText(e)
+    },
+  )
+}
 const searching = computed(() => state.value.q.trim() !== '')
 watch(searching, (on) => {
-  if (on) readDescriptions().catch(reportLoadError)
+  if (on) void readForSearch()
 })
 
 // --- The list ---
@@ -182,8 +199,21 @@ const params = computed<TransactionListParams>(() => ({
   today: today.value,
   startDay: jumpDay.value,
   accountId: oneAccountId.value,
+  // A new list is the reader's move: the filters in the URL, the day. What they resolve to (tag
+  // sub-trees, description matches) changes with a write too, which refreshes in place.
+  key: JSON.stringify([state.value, today.value, jumpDay.value]),
 }))
 const list = useTransactionList(params)
+/**
+ * The descriptions arriving while there were none (the first search, or the first since a write
+ * forgot them) widen the search: the list starts over with the matches they bring (none, none to
+ * show). Read again after a write while searching, they come with its refresh.
+ */
+watch(descriptions, (now, was) => {
+  if (was === null && now !== null && (params.value.filter.search?.ids.length ?? 0) > 0) {
+    void list.reload()
+  }
+})
 /** The one selected account, once it is known (the statement header). */
 const statementAccount = computed(() =>
   oneAccountId.value === null
@@ -293,10 +323,16 @@ watch(
 // --- Loading ---
 
 const ready = ref(false)
+/** Why the page's first load failed. */
 const loadError = ref<string | null>(null)
-function reportLoadError(e: unknown) {
-  loadError.value = `Could not load the transactions. ${(e as Error).message}`
+function loadErrorText(e: unknown): string {
+  return `Could not load the transactions. ${(e as Error).message}`
 }
+function reportLoadError(e: unknown) {
+  loadError.value = loadErrorText(e)
+}
+/** What the page says above the list: its load's failure, else the search's last read's. */
+const pageError = computed(() => loadError.value ?? searchError.value)
 
 /**
  * The filters in the URL as it should hold them, id by id (`repairFilter`):
@@ -365,14 +401,53 @@ function openingDay(): string | undefined {
  */
 function openAtToday() {
   const day = openingDay()
-  const section =
-    day === undefined
-      ? null
-      : daysList.value?.querySelector<HTMLElement>(`section[data-day="${day}"]`)
-  const above =
-    jumpDay.value === null
-      ? layout.transactionsLaterOpen && showsFuture.value
-      : past.value[0]?.day !== day || showsFuture.value
+  placeList(
+    day,
+    jumpDay.value === null ? todayHasAbove() : past.value[0]?.day !== day || showsFuture.value,
+  )
+  shownWhenPlaced = dayOnScreen()
+}
+
+/** Whether a list at today has days above its first day up to today: the Later rows unfolded. */
+const todayHasAbove = () => layout.transactionsLaterOpen && showsFuture.value
+
+/** The section of `day`; null with none. */
+const sectionOf = (day: string | undefined) =>
+  day === undefined
+    ? null
+    : (daysList.value?.querySelector<HTMLElement>(`section[data-day="${day}"]`) ?? null)
+
+/**
+ * Whether the list sits exactly where a list opened at today puts it: at the page's top, or with
+ * the Later rows unfolded, the first day up to today right under the pinned toolbar (a px of
+ * slack). Today on screen but scrolled within, or the later rows being read, is not it.
+ */
+function atTodaysOpening(): boolean {
+  const main = pinned.value?.closest('main')
+  if (!main) return false
+  if (!todayHasAbove()) return main.scrollTop <= 1
+  const section = sectionOf(past.value[0]?.day)
+  const area = pinned.value
+  if (!section || !area) return false
+  return Math.abs(section.getBoundingClientRect().top - area.getBoundingClientRect().bottom) <= 1
+}
+
+/**
+ * Puts the list back at today's position, as a list opened at today is (`openAtToday`): after a
+ * write made there (`refreshInPlace`), also when a jump was scrolled back up to it. With no jump
+ * the list now stands where today's opening puts it, so the day on screen is noted as placed
+ * (`shownWhenPlaced`): the day's first row saved at the top makes it today, and yesterday's row
+ * scrolled to afterwards is the reader's move. After a jump the note stays the day jumped to,
+ * which tells `readerPlace` the reader has left it since.
+ */
+function placeAtToday() {
+  placeList(past.value[0]?.day, todayHasAbove())
+  if (jumpDay.value === null) shownWhenPlaced = dayOnScreen()
+}
+
+/** `day` right under the pinned toolbar when `above` (something lies above it), else the page's top. */
+function placeList(day: string | undefined, above: boolean) {
+  const section = sectionOf(day)
   if (above && section) {
     section.style.scrollMarginTop = `${pinned.value?.offsetHeight ?? 0}px`
     section.scrollIntoView({ block: 'start', behavior: 'instant' })
@@ -380,7 +455,6 @@ function openAtToday() {
     const main = pinned.value?.closest('main')
     if (main) main.scrollTop = 0
   }
-  shownWhenPlaced = dayOnScreen()
 }
 
 /**
@@ -424,8 +498,8 @@ function openIfReady() {
   if (filterPanelOpen) openPending = true
   else openAtToday()
 }
-// Each reload brings a new future block (loadMore never does).
-watch(future, openIfReady, { flush: 'post' })
+// Each reload that lands is a new list; paging and a refresh after a write are not.
+watch(list.openings, openIfReady, { flush: 'post' })
 
 /**
  * With scroll anchoring off, a scroll while the panel is open is the reader's
@@ -487,7 +561,11 @@ function dayOnScreen(): string | undefined {
   return dayOf(firstRowInView())
 }
 
-/** The day on screen right after the page last put the list in place (`openAtToday`). */
+/**
+ * The day on screen right after the page last put the list in place: a list opened
+ * (`openAtToday`), or with no jump, the list put back at today's position after a write
+ * (`placeAtToday`).
+ */
 let shownWhenPlaced: string | undefined
 
 /**
@@ -506,6 +584,11 @@ let shownWhenPlaced: string | undefined
  * day the list landed on — so a run of changes (typing on) never drifts a
  * day down each time, and one made right after a jump keeps the day jumped
  * to. Once the list shows another day (the reader scrolled), that day wins.
+ * A write at today's position puts the list in place too: with no jump, the
+ * day on screen then (today, once its first row is saved) is the one the
+ * page put it at, so yesterday scrolled to afterwards is the reader's day;
+ * after a jump it stays the day jumped to, so today scrolled back up to is
+ * the reader's, and a filter change opens there, dropping the jump.
  */
 function readerPlace(): string | null {
   if (movedTo.value !== jumpDay.value) return jumpDay.value
@@ -630,10 +713,13 @@ function firstRowInView(): HTMLElement | null {
   return rowInView(firstRowBelow)
 }
 
-/** The row the reader sees first, and how far below the scroller's top it lies. Null with no rows. */
-function topRow(): HeldRow | null {
+/**
+ * The row the reader sees first — passing over `skip`, a row being saved — and how far below the
+ * scroller's top it lies. Null with no rows.
+ */
+function topRow(skip: string | null = null): HeldRow | null {
   const main = pinned.value?.closest('main')
-  const row = firstRowInView()
+  const row = rowInView((list, y) => firstRowBelow(list, y, skip))
   const id = row?.dataset.id
   return main && row && id ? { id, offset: anchorOffset(main, row) } : null
 }
@@ -730,11 +816,133 @@ async function toggleLater(event: MouseEvent) {
   actionError.value = `Could not keep the future transactions ${open ? 'open' : 'folded'} on this device. ${error.message}`
 }
 
+// --- The transaction dialog, kept in the URL (design §4): opened from Add, N and the rows ---
+
+const transactions = useTransactionsStore()
+/** The re-read after the latest write (`refreshInPlace`): the focus going back to a row waits for it. */
+let rewritten: Promise<void> = Promise.resolve()
+const dialog = useTemplateRef<InstanceType<typeof TransactionDialog>>('dialog')
+const { dialogTarget, openDialog, openNew, openRow, closeDialog, onDialogKind } = useDialogOpeners({
+  dialog: () => dialog.value,
+  list: () => daysList.value,
+  scroller: () => pinned.value?.closest('main') ?? null,
+  panelOpen: () => filterPanelOpen,
+  rewritten: () => rewritten,
+})
+defineExpose({ openDialog })
+
+// --- After a save or an undo: the rows read again where they are (design §4) ---
+
+/**
+ * A write (a save in the dialog, an undo) changes rows on screen, or adds one: the rows on
+ * screen are read again in place (`refresh`), the pages loaded and a jump kept, with the row the
+ * reader sees first held where it is — a row saved on a day above it would push it down. That
+ * row is measured right before the rows change, so a scroll made meanwhile counts, and is never
+ * `editing`, the row saved: held, it would take the list to wherever its new day puts it.
+ *
+ * What the filter resolves to may change with the write — new description matches, a new
+ * sub-category of a category filtered on. While searching, the search's descriptions are read
+ * again first (not searching, they are forgotten: the next search reads them), and the refresh
+ * reads the filter as it is then; the list's key is the reader's choice (`params`), so neither
+ * starts it over at today. While the Filter panel is open the list holds still (see
+ * `openIfReady`): the row waits for its closing, as a density switch's does.
+ *
+ * At today's position — 7N's (`readerPlace` null), and exactly where a list opened at today sits
+ * (`atTodaysOpening`) — the list stays there instead, put back as such a list is (`placeAtToday`):
+ * held, the row read first would push a row saved or brought back for today above the view — at
+ * the till, the reader is at the top and must see the row they just recorded. Scrolled within
+ * today, or reading the later rows, the row read first is held as anywhere else. A Filter panel
+ * opened meanwhile keeps the list still.
+ */
+async function refreshInPlace(editing: UUID | null) {
+  descriptionsRead = null
+  if (searching.value) await readForSearch()
+  else descriptions.value = null
+  let held = null as HeldRow | null
+  let atToday = false
+  await list.refresh(() => {
+    atToday = !filterPanelOpen && readerPlace() === null && atTodaysOpening()
+    if (!atToday) held = heldForPanel ?? topRow(editing)
+  })
+  if (atToday) {
+    await nextTick()
+    if (!filterPanelOpen) placeAtToday()
+    return
+  }
+  if (!held) return
+  if (filterPanelOpen) heldForPanel = held
+  else await holdRow(held)
+}
+watch(
+  () => transactions.revision,
+  () => {
+    const target = dialogTarget.value
+    rewritten = refreshInPlace(target?.mode === 'edit' ? target.id : null)
+  },
+)
+
+// --- After a delete: Undo for a few seconds (design §9, UX19) ---
+
+/** The row the dialog deleted last, while its Undo toast shows. */
+const undoable = ref<UUID | null>(null)
+/** Why the last Undo failed, said in the toast in place of what happened. */
+const undoError = ref<string | null>(null)
+/** Undos that failed for this toast: each one gives it the whole time again. */
+const undoAttempts = ref(0)
+const UNDO_SECONDS = 10
+/** The row an Undo is restoring right now. */
+let undoing: UUID | null = null
+
+function onDeleted(id: UUID) {
+  undoable.value = id
+  undoError.value = null
+  undoAttempts.value = 0
+}
+
+/** The time ran out: the toast goes — but not under an Undo still running, which says how it ended. */
+function onUndoExpired() {
+  if (undoing === null || undoing !== undoable.value) undoable.value = null
+}
+
+/**
+ * Undo (its Button, or Ctrl/⌘+Z) restores the row as a normal edit (it syncs); its re-read rides
+ * the store's `revision`, in place like a save's. A tap while one runs writes nothing. Once it
+ * landed the toast goes, and its Button with it: the page's scroller takes the focus it had. One
+ * that fails says why in the toast, which stays, the whole time again to try again with it.
+ */
+async function undoDelete() {
+  const id = undoable.value
+  if (id === null || undoing !== null) return
+  undoing = id
+  try {
+    await transactions.restore(id)
+  } catch (e) {
+    if (undoable.value === id) {
+      undoError.value = `Could not undo. ${(e as Error).message}`
+      undoAttempts.value++
+    }
+    return
+  } finally {
+    undoing = null
+  }
+  // A toast another delete put up meanwhile stays.
+  if (undoable.value !== id) return
+  // The focus on Undo (not elsewhere, as for the key) goes to the scroller before the Button goes.
+  if (document.activeElement?.closest('[data-add-corner]')) focusScrollerOf(pinned.value)
+  undoable.value = null
+  undoError.value = null
+}
+
 const isDev = import.meta.env.DEV
 </script>
 
 <template>
-  <Card>
+  <!-- As tall as the scroller at least, its content too: the floating button's row, at the end,
+       then reaches the screen's bottom corner even on a short list. -->
+  <Card
+    class="flex min-h-full flex-col"
+    :pt="{ body: { class: 'flex-1' }, content: { class: 'flex flex-1 flex-col' } }"
+  >
     <template #content>
       <div
         class="mx-auto flex w-full max-w-5xl flex-col gap-3"
@@ -754,6 +962,7 @@ const isDev = import.meta.env.DEV
             @density="setDensity"
             @hide-amounts="setHideAmounts"
             @panel="onFilterPanel"
+            @add="openNew"
           />
           <TransactionStatementHeader
             v-if="statementAccount"
@@ -766,7 +975,7 @@ const isDev = import.meta.env.DEV
           />
         </div>
 
-        <Message v-if="loadError" severity="error" :closable="false">{{ loadError }}</Message>
+        <Message v-if="pageError" severity="error" :closable="false">{{ pageError }}</Message>
         <Message v-if="list.error.value" severity="error" :closable="false">{{
           list.error.value
         }}</Message>
@@ -782,7 +991,7 @@ const isDev = import.meta.env.DEV
           Loading transactions…
         </p>
 
-        <template v-else-if="isEmpty && !list.error.value && !loadError">
+        <template v-else-if="isEmpty && !list.error.value && !pageError">
           <div v-if="filtering" class="flex flex-col items-center gap-3 py-10 text-center">
             <span class="pi pi-search text-4xl text-gray-400" aria-hidden="true" />
             <p class="text-gray-600 dark:text-gray-300">Nothing matches</p>
@@ -850,6 +1059,7 @@ const isDev = import.meta.env.DEV
                   :day="d.day"
                   :rows="d.rows"
                   :end="dayEnds.get(d.day) ?? null"
+                  @open="openRow"
                 />
               </div>
             </div>
@@ -860,6 +1070,7 @@ const isDev = import.meta.env.DEV
               :day="d.day"
               :rows="d.rows"
               :end="dayEnds.get(d.day) ?? null"
+              @open="openRow"
             />
           </div>
           <div v-if="!done" ref="sentinel" class="h-px" aria-hidden="true" data-sentinel="older" />
@@ -872,6 +1083,41 @@ const isDev = import.meta.env.DEV
           </p>
         </template>
       </div>
+      <!-- The phone's Add (§4): a round button in the bottom corner, and at its left, on the PC
+           at the bottom left, the Undo toast after a delete (UX19). Sticky in <main>, the page's
+           scroller, the row sits above a bottom navigation with nothing measured. It lets taps
+           through to the list under it, but on the button and the toast. -->
+      <div
+        class="pointer-events-none sticky bottom-4 z-10 mt-auto flex items-center gap-3"
+        data-add-corner
+      >
+        <UndoToast
+          v-if="undoable"
+          :key="undoable"
+          :text="undoError ?? 'Transaction deleted'"
+          :seconds="UNDO_SECONDS"
+          :attempt="undoAttempts"
+          @undo="undoDelete"
+          @expire="onUndoExpired"
+        />
+        <div class="ml-auto shrink-0 md:hidden">
+          <Button
+            icon="pi pi-plus"
+            rounded
+            aria-label="New expense"
+            class="pointer-events-auto h-14! w-14! shadow-lg"
+            @click="(e: MouseEvent) => openNew(e.currentTarget)"
+          />
+        </div>
+      </div>
+      <TransactionDialog
+        ref="dialog"
+        :target="dialogTarget"
+        :list-account-id="oneAccountId"
+        @close="closeDialog"
+        @deleted="onDeleted"
+        @kind="onDialogKind"
+      />
     </template>
   </Card>
 </template>

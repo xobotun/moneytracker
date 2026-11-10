@@ -4,22 +4,29 @@ import { getSettingsRepository } from '@/db/init'
 import type { BoundStyle } from '@/format/bound'
 import { setDateTimeDisplay, type DateFormat, type TimeFormat } from '@/format/date'
 import type { SettingsKey } from '@/db/SettingsKey'
+import type { ShortId } from '@/db/shortId'
+import type { Side } from '@/money/split'
 import {
   LayoutKeys,
+  isAmountKeyboard,
   isBalanceRows,
   isBoolean,
   isBoundStyle,
   isGroupNeighbours,
   isCollapseMode,
   isDateFormat,
+  isLastAccounts,
+  isShortIdArray,
   isLocationsView,
   isNavPosition,
   isTagRowStyle,
   isTimeFormat,
   isThemePreset,
   isTransactionRowStyle,
+  type AmountKeyboard,
   type BalanceRows,
   type GroupNeighbours,
+  type LastAccounts,
   type NavPosition,
   type CollapseMode,
   type LocationsView,
@@ -29,8 +36,10 @@ import {
 } from './layout-types'
 
 export {
+  type AmountKeyboard,
   type BalanceRows,
   type GroupNeighbours,
+  type LastAccounts,
   type NavPosition,
   type CollapseMode,
   type LocationsView,
@@ -88,7 +97,7 @@ function applyDarkClass(isDark: boolean): void {
 
 // Phone is below this width. Must equal Tailwind's `md` breakpoint (48rem): every class that tells
 // phone from PC uses `md:`, so the nav and the pages switch at the same width.
-const MOBILE_BREAKPOINT = 768
+export const MOBILE_BREAKPOINT = 768
 
 export const useLayoutStore = defineStore('layout', () => {
   const navPosition = ref<NavPosition>('auto')
@@ -111,11 +120,15 @@ export const useLayoutStore = defineStore('layout', () => {
   const balanceRows = ref<BalanceRows>('up-to-today')
   /** Which row densities group neighbouring rows of the Transactions list (rowModel's groupsNeighbours). */
   const groupNeighbours = ref<GroupNeighbours>('compact')
+  /** The transaction dialog's per-device memory (keys `transactions.*`). */
+  const amountKeyboard = ref<AmountKeyboard>('number-pad')
+  const lastAccounts = ref<LastAccounts>({ from: null, to: null })
+  const onJourney = ref(false)
+  const offeredJourneys = ref<ShortId[]>([])
   const isTemporarilyToggled = ref(false)
 
   const navItems = ref([
     { label: 'Transactions', icon: 'pi pi-list', route: '/transactions' },
-    { label: 'Home', icon: 'pi pi-home', route: '/' },
     { label: 'Accounts', icon: 'pi pi-wallet', route: '/accounts' },
     { label: 'Tags', icon: 'pi pi-tags', route: '/tags' },
     { label: 'Page Two', icon: 'pi pi-file', route: '/page-two' },
@@ -138,6 +151,10 @@ export const useLayoutStore = defineStore('layout', () => {
       hydrateRef(LayoutKeys.boundStyle, boundStyle, isBoundStyle),
       hydrateRef(LayoutKeys.balanceRows, balanceRows, isBalanceRows),
       hydrateRef(LayoutKeys.groupNeighbours, groupNeighbours, isGroupNeighbours),
+      hydrateRef(LayoutKeys.amountKeyboard, amountKeyboard, isAmountKeyboard),
+      hydrateRef(LayoutKeys.lastAccounts, lastAccounts, isLastAccounts),
+      hydrateRef(LayoutKeys.onJourney, onJourney, isBoolean),
+      hydrateRef(LayoutKeys.offeredJourneys, offeredJourneys, isShortIdArray),
     ])
     mirrorDateTimeDisplay()
   }
@@ -164,6 +181,31 @@ export const useLayoutStore = defineStore('layout', () => {
 
   async function setGroupNeighbours(value: GroupNeighbours): Promise<void> {
     await persistOptimistic(LayoutKeys.groupNeighbours, groupNeighbours, value)
+  }
+
+  async function setAmountKeyboard(value: AmountKeyboard): Promise<void> {
+    await persistOptimistic(LayoutKeys.amountKeyboard, amountKeyboard, value)
+  }
+
+  /** Remembers the accounts a transaction used; a side not given keeps what it had. */
+  async function rememberAccounts(sides: Partial<Record<Side, ShortId>>): Promise<void> {
+    await persistOptimistic(LayoutKeys.lastAccounts, lastAccounts, {
+      from: sides.from ?? lastAccounts.value.from,
+      to: sides.to ?? lastAccounts.value.to,
+    })
+  }
+
+  async function setOnJourney(on: boolean): Promise<void> {
+    await persistOptimistic(LayoutKeys.onJourney, onJourney, on)
+  }
+
+  /** Notes that a journey has been offered to join; once is enough. */
+  async function markJourneyOffered(id: ShortId): Promise<void> {
+    if (offeredJourneys.value.includes(id)) return
+    await persistOptimistic(LayoutKeys.offeredJourneys, offeredJourneys, [
+      ...offeredJourneys.value,
+      id,
+    ])
   }
 
   async function setNavPosition(value: NavPosition): Promise<void> {
@@ -233,6 +275,10 @@ export const useLayoutStore = defineStore('layout', () => {
     boundStyle,
     balanceRows,
     groupNeighbours,
+    amountKeyboard,
+    lastAccounts,
+    onJourney,
+    offeredJourneys,
     isTemporarilyToggled,
     navItems,
     hydrate,
@@ -250,6 +296,10 @@ export const useLayoutStore = defineStore('layout', () => {
     setBoundStyle,
     setBalanceRows,
     setGroupNeighbours,
+    setAmountKeyboard,
+    rememberAccounts,
+    setOnJourney,
+    markJourneyOffered,
     effectivePosition,
     pageInBar,
     isVertical,

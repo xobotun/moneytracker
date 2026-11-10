@@ -82,6 +82,26 @@ describe('useSettingsOptions', () => {
     expect(options.saveError.value).toBeNull()
   })
 
+  it('Amount keyboard saves on this device and says when it could not', async () => {
+    const options = useSettingsOptions()
+    expect(options.amountKeyboardOptions).toEqual([
+      { name: 'Number pad', value: 'number-pad' },
+      { name: 'Full keyboard', value: 'full' },
+    ])
+    expect(options.selectedAmountKeyboard.value.value).toBe('number-pad')
+    options.selectedAmountKeyboard.value = options.amountKeyboardOptions[1]!
+    expect(options.layoutStore.amountKeyboard).toBe('full')
+    await settle()
+    expect(options.amountKeyboardError.value).toBeNull()
+
+    writeMode.value = 'fail'
+    options.selectedAmountKeyboard.value = options.amountKeyboardOptions[0]!
+    await settle()
+    expect(options.selectedAmountKeyboard.value.value).toBe('full')
+    expect(options.amountKeyboardError.value).toContain('disk full')
+    expect(options.saveError.value).toBeNull()
+  })
+
   it('offers which rows group with their neighbours, with a description', async () => {
     const options = useSettingsOptions()
     expect(options.groupNeighboursOptions).toEqual([

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import Button from 'primevue/button'
 import IconBadge from '@/components/icons/IconBadge.vue'
 import MoneyText from '@/components/MoneyText.vue'
 import TagChip from '@/components/tags/TagChip.vue'
@@ -8,6 +9,7 @@ import type { MoneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
 import type { Transaction } from '@/db/types'
 import type { TransactionListOrder } from '@/db/repositories/TransactionsRepository'
+import type { UUID } from '@/db/uuid'
 import { formatShortDate, formatTimeOfDay } from '@/format/date'
 import { primeIcon } from '@/icons/sets'
 import type { RateTable } from '@/money/rates'
@@ -23,7 +25,16 @@ import {
 } from '@/transactions/rowModel'
 import TransactionAmounts from './TransactionAmounts.vue'
 import { GRID_CLASS, columnLayout, gridColumn } from './columns'
-import { MUTED, rowChips, ruleAbove, useRowContext } from './rowShared'
+import {
+  MUTED,
+  ROW_BUTTON_CLASS,
+  ROW_CONTENT_CLASS,
+  editLabel,
+  opensRow,
+  rowChips,
+  ruleAbove,
+  useRowContext,
+} from './rowShared'
 
 /**
  * A transaction in full (design §4): its badge; the title, then the time at
@@ -31,8 +42,9 @@ import { MUTED, rowChips, ruleAbove, useRowContext } from './rowShared'
  * override marker, description and account, then the categories, journey and
  * plain tags as chips; the amounts on the right, and the running balance after
  * them when one account is shown (on a phone from Task 5 on). From `md` up the
- * row is a grid (`columns.ts`). Read-only: nothing here is clickable or looks
- * it, but for the amounts Hide amounts covers.
+ * content is a grid (`columns.ts`). The whole row opens it (`open`): its own
+ * Button under the content (`ROW_BUTTON_CLASS`), and a click anywhere on it but
+ * on an amount Hide amounts covers.
  */
 const props = defineProps<{
   transaction: Transaction
@@ -52,9 +64,14 @@ const props = defineProps<{
   /** The device's time zone, read once for the whole list. */
   deviceZone: string
 }>()
+const emit = defineEmits<{ open: [id: UUID] }>()
 
 const ctx = useRowContext(() => props.viewAccountId)
 const layout = useLayoutStore()
+const label = computed(() => editLabel(props.transaction, ctx.value))
+function onClick(event: MouseEvent) {
+  if (opensRow(event)) emit('open', props.transaction.id)
+}
 
 /**
  * The neighbour rule, when the setting applies it to full rows: the row shows
@@ -105,98 +122,116 @@ const faded = computed(() => notYetHappened(props.transaction, props.now))
        that would look doubled: 75 % of it, 12 px (pt-1), and the rail reaches over exactly
        its padding (-mt-1 -mb-2) to meet the next. -->
   <li
-    class="flex items-start gap-3 md:grid-flow-dense"
+    class="group relative cursor-pointer"
     :class="[
-      gridClass,
       continuation ? 'pt-1 pb-2' : 'py-2',
       faded ? 'opacity-85' : undefined,
       ruleAbove(above, continuation),
     ]"
     :data-id="transaction.id"
     :data-continuation="continuation ? '' : undefined"
+    @click="onClick"
   >
+    <Button
+      text
+      severity="secondary"
+      :class="ROW_BUTTON_CLASS"
+      :aria-label="label"
+      data-row-button
+    />
     <div
-      class="flex w-8 shrink-0"
-      :class="continuation ? '-mt-1 -mb-2 justify-end self-stretch' : 'justify-center'"
-      :style="{ gridColumn: gridColumn(columns, 'icon') }"
+      class="flex items-start gap-3 md:grid-flow-dense"
+      :class="[ROW_CONTENT_CLASS, gridClass]"
+      data-row-content
     >
-      <span v-if="continuation" class="w-px bg-gray-200 dark:bg-gray-700" data-rail />
-      <IconBadge v-else v-bind="badge" small data-icon />
-    </div>
-    <div class="min-w-0 flex-1" :style="{ gridColumn: gridColumn(columns, 'main') }">
-      <p v-if="text.title !== null" class="truncate font-medium" data-title>{{ text.title }}</p>
-      <p
-        class="truncate text-sm"
-        :class="[MUTED, marker || line2.length > 0 ? '' : 'md:hidden']"
-        data-line2
-      >
-        <time
-          class="whitespace-nowrap tabular-nums md:hidden"
-          :datetime="transaction.transaction_at.local"
-          :title="zone"
-          >{{ time }}</time
-        ><span v-if="marker || line2.length > 0" class="md:hidden" aria-hidden="true">{{
-          ' · '
-        }}</span
-        ><span v-if="marker" :class="DERIVED_CLASS" :title="marker.title" data-override
-          ><span class="pi pi-calendar text-xs" aria-hidden="true" /> {{ marker.text }}</span
-        ><template v-for="(part, i) in line2" :key="i"
-          ><span v-if="marker || i > 0" aria-hidden="true">{{ ' · ' }}</span
-          >{{ part }}</template
-        >
-      </p>
       <div
-        v-if="chips.length > 0"
-        :class="continuation ? 'sr-only' : 'mt-1 flex flex-wrap items-center gap-1'"
-        data-chips
+        class="flex w-8 shrink-0"
+        :class="continuation ? '-mt-1 -mb-2 justify-end self-stretch' : 'justify-center'"
+        :style="{ gridColumn: gridColumn(columns, 'icon') }"
       >
-        <template v-for="chip in chips" :key="chip.key">
-          <TagChip
-            class="flex"
-            :label="chip.label"
-            :parents="chip.parents"
-            :title="chip.title"
-            :icon="chip.icon"
-            :colour="chip.colour"
-            :fallback="chip.fallback"
-            :sr-prefix="chip.srPrefix"
-            data-tag-chip
-          />
-          <MoneyText v-if="chip.part" :amount="chip.part" class="text-xs tabular-nums" data-part />
-          <span v-if="chip.extra > 0" class="text-xs" :class="MUTED" data-extra
-            >+{{ chip.extra }}</span
-          >
-        </template>
+        <span v-if="continuation" class="w-px bg-gray-200 dark:bg-gray-700" data-rail />
+        <IconBadge v-else v-bind="badge" small data-icon />
       </div>
-    </div>
-    <!-- After the title in the document (its phone twin is in line 2); the grid puts it first, so
+      <div class="min-w-0 flex-1" :style="{ gridColumn: gridColumn(columns, 'main') }">
+        <p v-if="text.title !== null" class="truncate font-medium" data-title>{{ text.title }}</p>
+        <p
+          class="truncate text-sm"
+          :class="[MUTED, marker || line2.length > 0 ? '' : 'md:hidden']"
+          data-line2
+        >
+          <time
+            class="whitespace-nowrap tabular-nums md:hidden"
+            :datetime="transaction.transaction_at.local"
+            :title="zone"
+            >{{ time }}</time
+          ><span v-if="marker || line2.length > 0" class="md:hidden" aria-hidden="true">{{
+            ' · '
+          }}</span
+          ><span v-if="marker" :class="DERIVED_CLASS" :title="marker.title" data-override
+            ><span class="pi pi-calendar text-xs" aria-hidden="true" /> {{ marker.text }}</span
+          ><template v-for="(part, i) in line2" :key="i"
+            ><span v-if="marker || i > 0" aria-hidden="true">{{ ' · ' }}</span
+            >{{ part }}</template
+          >
+        </p>
+        <div
+          v-if="chips.length > 0"
+          :class="continuation ? 'sr-only' : 'mt-1 flex flex-wrap items-center gap-1'"
+          data-chips
+        >
+          <template v-for="chip in chips" :key="chip.key">
+            <TagChip
+              class="flex"
+              :label="chip.label"
+              :parents="chip.parents"
+              :title="chip.title"
+              :icon="chip.icon"
+              :colour="chip.colour"
+              :fallback="chip.fallback"
+              :sr-prefix="chip.srPrefix"
+              data-tag-chip
+            />
+            <MoneyText
+              v-if="chip.part"
+              :amount="chip.part"
+              class="text-xs tabular-nums"
+              data-part
+            />
+            <span v-if="chip.extra > 0" class="text-xs" :class="MUTED" data-extra
+              >+{{ chip.extra }}</span
+            >
+          </template>
+        </div>
+      </div>
+      <!-- After the title in the document (its phone twin is in line 2); the grid puts it first, so
          the row packs densely: a cell placed before the cursor would else open a second row. -->
-    <time
-      class="hidden text-sm whitespace-nowrap tabular-nums md:block"
-      :class="MUTED"
-      :style="{ gridColumn: gridColumn(columns, 'time') }"
-      :datetime="transaction.transaction_at.local"
-      :title="zone"
-      >{{ time }}</time
-    >
-    <div class="flex shrink-0 flex-col items-end md:contents">
-      <TransactionAmounts
-        :transaction="transaction"
-        :view-account-id="viewAccountId"
-        :table-for="tableFor"
-        :today="today"
-        :layout="columns"
-      />
-      <span v-if="balance" class="flex justify-end md:contents" data-balance-line>
-        <span class="mr-1 text-sm md:hidden" :class="MUTED" aria-hidden="true">= </span>
-        <span
-          class="text-right text-sm whitespace-nowrap tabular-nums"
-          :style="{ gridColumn: balanceColumn }"
-          data-balance
-          ><span class="sr-only">{{ 'balance ' }}</span
-          ><MoneyText :amount="balance" signed
-        /></span>
-      </span>
+      <time
+        class="hidden text-sm whitespace-nowrap tabular-nums md:block"
+        :class="MUTED"
+        :style="{ gridColumn: gridColumn(columns, 'time') }"
+        :datetime="transaction.transaction_at.local"
+        :title="zone"
+        >{{ time }}</time
+      >
+      <div class="flex shrink-0 flex-col items-end md:contents">
+        <TransactionAmounts
+          :transaction="transaction"
+          :view-account-id="viewAccountId"
+          :table-for="tableFor"
+          :today="today"
+          :layout="columns"
+        />
+        <span v-if="balance" class="flex justify-end md:contents" data-balance-line>
+          <span class="mr-1 text-sm md:hidden" :class="MUTED" aria-hidden="true">= </span>
+          <span
+            class="text-right text-sm whitespace-nowrap tabular-nums"
+            :style="{ gridColumn: balanceColumn }"
+            data-balance
+            ><span class="sr-only">{{ 'balance ' }}</span
+            ><MoneyText :amount="balance" signed
+          /></span>
+        </span>
+      </div>
     </div>
   </li>
 </template>

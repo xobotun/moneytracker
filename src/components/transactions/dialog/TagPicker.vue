@@ -1,0 +1,287 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import AutoComplete, { type AutoCompleteCompleteEvent } from 'primevue/autocomplete'
+import Chip from 'primevue/chip'
+import { DERIVED_CLASS } from '@/components/derived'
+import IconBadge from '@/components/icons/IconBadge.vue'
+import TagOptionLabel from '@/components/tags/TagOptionLabel.vue'
+import type { ShortId } from '@/db/shortId'
+import type { TagKind } from '@/db/types'
+import { useTagsStore } from '@/stores/tags'
+import { mergedNamesByTag } from '@/tags/otherNames'
+import type { NewTag } from '@/transactions/draft'
+import {
+  KIND_NOUNS,
+  heldPickerOption,
+  pickerOptions,
+  type PickerOption,
+} from '@/transactions/tagPicking'
+
+/**
+ * Picks a merchant, place, category, journey or #tags by typing (§7). Beside
+ * the tags it offers "Create “name”", which only asks the dialog to make the
+ * tag on Save (`create`; nothing is written here); an archived namesake is
+ * offered, marked, instead. `pending` are the tags made so far in this
+ * dialog. Enter in the open list picks the highlighted option (the first match
+ * once something is typed; none while the list only browses, so Tab through an
+ * empty picker leaves it empty). Enter in an open list (picking or only shutting
+ * it) is prevented, so it confirms the field and never also saves the form; with
+ * the list shut it is the form's, which saves. A `source` marks the
+ * value as derived: faint, with the source as its title. `describedby`: the id of
+ * what describes the input (the reason under it). `openOnFocus` false keeps
+ * the list shut on focus, for what shows under the field (the Place field's
+ * nearby chips); typing or the dropdown Button still opens it. `exclude`: tags
+ * not offered (a split's categories, in its Add a category). Other
+ * attributes go to the wrapper.
+ */
+const props = withDefaults(
+  defineProps<{
+    kind: TagKind
+    modelValue: ShortId | null | ShortId[]
+    multiple?: boolean
+    pending: readonly NewTag[]
+    /** What the value is derived from; set while it is derived. */
+    source?: string | null
+    placeholder?: string
+    inputId?: string
+    invalid?: boolean
+    describedby?: string
+    /** Whether the focus lists every option while nothing is typed. */
+    openOnFocus?: boolean
+    exclude?: readonly ShortId[]
+  }>(),
+  { openOnFocus: true },
+)
+const emit = defineEmits<{
+  'update:modelValue': [value: ShortId | null | ShortId[]]
+  create: [name: string]
+  'open-change': [open: boolean]
+}>()
+
+const tagsStore = useTagsStore()
+const merged = computed(() => mergedNamesByTag(tagsStore.tags))
+const PLURALS: Record<TagKind, string> = {
+  category: 'categories',
+  merchant: 'merchants',
+  location: 'places',
+  journey: 'journeys',
+  tag: 'tags',
+}
+const noun = computed(() => KIND_NOUNS[props.kind])
+const CREATE_NOTE = computed(() => `New ${noun.value}, saved with this transaction`)
+
+const field = ref<{ $el: HTMLElement } | null>(null)
+const found = ref<PickerOption[]>([])
+/** The text typed into a one-value picker, until a tag is picked or the field loses focus. */
+const typed = ref<string | null>(null)
+
+const heldIds = computed<ShortId[]>(() =>
+  Array.isArray(props.modelValue) ? props.modelValue : props.modelValue ? [props.modelValue] : [],
+)
+/** The tags held, as options (a tag the list no longer offers stays shown, marked). */
+const held = computed<PickerOption[]>(() =>
+  heldIds.value.flatMap((id) => {
+    const option = heldPickerOption(id, tagsStore.tags, props.pending)
+    return option ? [{ type: 'tag', option, archived: false, pending: false } as const] : []
+  }),
+)
+const shownValue = computed(() => {
+  if (props.multiple) return held.value
+  return typed.value ?? held.value[0] ?? null
+})
+
+const optionText = (option: string | PickerOption): string => {
+  if (typeof option === 'string') return option
+  return option.type === 'create'
+    ? `Create “${option.name}”, ${CREATE_NOTE.value}`
+    : option.option.label
+}
+
+/**
+ * Opening on focus with nothing typed lists every option. This calls the
+ * AutoComplete's public method `search(event, query, source)` (what its own
+ * dropdown Button calls with '' in `dropdown-mode="blank"`): it emits
+ * `complete` with that query when `min-length` allows, and the suggestions
+ * watcher then opens the list. The cast is because PrimeVue types it loosely.
+ */
+function browse(event: Event): void {
+  if (!props.openOnFocus || (textInput()?.value ?? '') !== '') return
+  ;(field.value as unknown as { search(e: Event, q: string, s: string): void }).search(
+    event,
+    '',
+    'focus',
+  )
+}
+
+const textInput = () => field.value?.$el.querySelector('input') ?? null
+
+/**
+ * The list shows every option because nothing is typed: it only browses, so no option is
+ * highlighted and Tab or Enter picks none (an arrow key highlights one). Typed, the first match
+ * is highlighted, for Enter. Without this, tabbing through an empty picker would fill it in.
+ */
+const browsing = ref(false)
+
+function complete(event: AutoCompleteCompleteEvent): void {
+  browsing.value = event.query.trim() === ''
+  const exclude = new Set<ShortId>([
+    ...(props.multiple ? heldIds.value : []),
+    ...(props.exclude ?? []),
+  ])
+  found.value = pickerOptions(
+    tagsStore.tags,
+    props.kind,
+    event.query,
+    merged.value,
+    props.pending,
+    exclude,
+  )
+}
+
+/** Whether the key being handled picked an option (reset as each key comes in). */
+let pickedByKey = false
+
+function onUpdate(next: unknown): void {
+  if (props.multiple) {
+    const picks = (next as unknown[]).filter((v): v is PickerOption => typeof v === 'object')
+    const made = picks.find((p) => p.type === 'create')
+    const ids = picks.flatMap((p) => (p.type === 'tag' ? [p.option.id] : []))
+    const changed = ids.join() !== heldIds.value.join()
+    pickedByKey = made !== undefined || changed
+    if (made?.type === 'create') emit('create', made.name)
+    if (changed) emit('update:modelValue', ids)
+    return
+  }
+  if (typeof next === 'string') {
+    typed.value = next
+    if (next.trim() === '' && props.modelValue !== null) emit('update:modelValue', null)
+    return
+  }
+  typed.value = null
+  const pick = next as PickerOption | null
+  pickedByKey = pick !== null
+  if (pick?.type === 'create') emit('create', pick.name)
+  else if (pick) emit('update:modelValue', pick.option.id)
+}
+
+/** Text typed into the picker and not picked yet (a many-value picker's is its input's). */
+const searching = (): string =>
+  (props.multiple ? (textInput()?.value ?? '') : (typed.value ?? '')).trim()
+
+/**
+ * Enter confirms the picker before the form saves: in an open list (PrimeVue shuts it after this
+ * key) it picks the highlighted option or only shuts it; with a search typed and not picked (its
+ * results not in yet, or the list shut by Escape) it lists the matches again, to pick from. Either
+ * way it stops here; with nothing to confirm it is the form's, which saves.
+ */
+function onKeydown(event: KeyboardEvent): void {
+  if (event.key !== 'Enter' || event.isComposing || event.target !== textInput()) return
+  const listOpen = textInput()?.getAttribute('aria-expanded') === 'true'
+  if (pickedByKey || listOpen) {
+    event.preventDefault()
+    return
+  }
+  const query = searching()
+  if (query === '') return
+  event.preventDefault()
+  ;(field.value as unknown as { search(e: Event, q: string, s: string): void }).search(
+    event,
+    query,
+    'input',
+  )
+}
+
+/** Focuses the input; a `query` replaces its text ('' empties it), caret at the end. */
+function focus(query?: string): void {
+  const input = textInput()
+  if (!input) return
+  input.focus()
+  if (query === undefined) return
+  input.value = query
+  input.setSelectionRange(query.length, query.length)
+  input.dispatchEvent(new Event('input', { bubbles: true }))
+}
+
+/** A press on an option keeps the focus in the input, so blurring does not drop the text first. */
+const keepFocus = (e: MouseEvent) => e.preventDefault()
+
+const inputClass = computed(() => (props.source ? DERIVED_CLASS : undefined))
+/**
+ * The dropdown Button stays clickable, but is a Tab stop only while the focus does not list the
+ * options (the Place field beside its nearby chips): elsewhere it would add a Tab per field to the
+ * keyboard-only form (UX16), for a list the focus already shows. It never shrinks: beside the
+ * chips' box of a many-value picker PrimeVue lets it give way, which made #tags' narrower.
+ */
+const passThrough = computed(() => ({
+  overlay: { onMousedown: keepFocus },
+  dropdown: {
+    class: 'shrink-0',
+    'aria-label': `Show ${PLURALS[props.kind]}`,
+    tabindex: props.openOnFocus ? -1 : undefined,
+  },
+  pcInputText: { root: { class: inputClass.value, 'aria-describedby': props.describedby } },
+  input: { class: inputClass.value, 'aria-describedby': props.describedby },
+}))
+
+defineExpose({ focus })
+</script>
+
+<template>
+  <div
+    class="flex items-center gap-1"
+    :title="source ?? undefined"
+    @keydown.capture="pickedByKey = false"
+  >
+    <AutoComplete
+      ref="field"
+      class="min-w-0 flex-1"
+      fluid
+      :model-value="shownValue"
+      :multiple="multiple"
+      :suggestions="found"
+      :option-label="optionText"
+      :input-id="inputId"
+      :placeholder="placeholder"
+      :invalid="invalid"
+      :delay="0"
+      :min-length="0"
+      dropdown
+      dropdown-mode="blank"
+      :show-empty-message="false"
+      :auto-option-focus="!browsing"
+      :pt="passThrough"
+      @update:model-value="onUpdate"
+      @complete="complete"
+      @keydown="onKeydown"
+      @focus="browse"
+      @blur="typed = null"
+      @before-show="emit('open-change', true)"
+      @before-hide="emit('open-change', false)"
+    >
+      <template #option="{ option }">
+        <span v-if="option.type === 'create'" class="flex min-w-0 flex-col">
+          <span class="truncate">Create “{{ option.name }}”</span>{{ ' ' }}
+          <span class="text-xs text-gray-500 dark:text-gray-400">{{ CREATE_NOTE }}</span>
+        </span>
+        <TagOptionLabel
+          v-else
+          :option="option.depth ? { ...option.option, label: option.option.name } : option.option"
+          :style="{ paddingLeft: `${(option.depth ?? 0) * 1.25}rem` }"
+        />
+      </template>
+      <template #chip="{ value, removeCallback }">
+        <Chip
+          class="p-autocomplete-chip"
+          :label="optionText(value)"
+          removable
+          @remove="removeCallback"
+        >
+          <template v-if="value.type === 'tag'" #default>
+            <IconBadge inline v-bind="value.option" />
+            <div class="p-chip-label">{{ value.option.label }}</div>
+          </template>
+        </Chip>
+      </template>
+    </AutoComplete>
+  </div>
+</template>

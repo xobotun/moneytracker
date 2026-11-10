@@ -61,6 +61,12 @@ export function usualDecimals(currency: string): number {
   }
 }
 
+/** The most decimals a currency can be written with: its format's, or its smallest unit's (EUR 2, JPY 0, BTC 8). */
+export function finestDecimals(currency: string): number {
+  const row = currencyFormatOf(currency)
+  return Math.max(row.decimals, ...row.units.map((u) => -u.exponent))
+}
+
 /**
  * The exact decimal text of an unscaled `value` at `scale` (123450, 2 → '1234.50';
  * −5, 3 → '-0.005'), by integer and string arithmetic: no division, so no digit
@@ -135,6 +141,15 @@ function digitFormat(
   }
   return format
 }
+
+/** The locale's decimal separator, as `formatMoney` writes it ('.' in en, ',' in de-DE). */
+export function decimalSeparator(locale?: string): string {
+  const parts = digitFormat(locale, [1, 1]).formatToParts(0.5)
+  return parts.find((p) => p.type === 'decimal')?.value ?? '.'
+}
+
+/** A row's decimals as Intl takes them (0 to 20): a synced row skips the repository's checks. */
+export const rowDecimals = (row: CurrencyFormatSpec): number => clampDigits(row.decimals)
 
 /**
  * `x` written as its currency's `row` says: the minus first (U+2212), then the

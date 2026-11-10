@@ -16,3 +16,64 @@ export function localMoment(local: string, zone: string): LocalMoment {
   if (!zone) throw new Error('LocalMoment zone must be non-empty')
   return Object.freeze({ local, zone })
 }
+
+// ---------- zones ----------
+
+const offsetFormats = new Map<string, Intl.DateTimeFormat>()
+
+/** The zone's UTC offset in minutes at instant `t` (ms). */
+function offsetMinutes(zone: string, t: number): number {
+  let format = offsetFormats.get(zone)
+  if (!format) {
+    format = new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'longOffset' })
+    offsetFormats.set(zone, format)
+  }
+  const name = format.formatToParts(new Date(t)).find((p) => p.type === 'timeZoneName')?.value
+  const match = /^GMT(?:([+-])(\d{2}):(\d{2}))?$/.exec(name ?? '')
+  if (!match) throw new Error(`Cannot read the offset of ${zone}: ${name}`)
+  if (!match[1]) return 0
+  return (match[1] === '-' ? -1 : 1) * (Number(match[2]) * 60 + Number(match[3]))
+}
+
+function offsetText(minutes: number): string {
+  const abs = Math.abs(minutes)
+  const hh = String(Math.floor(abs / 60)).padStart(2, '0')
+  const mm = String(abs % 60).padStart(2, '0')
+  return `${minutes < 0 ? '-' : '+'}${hh}:${mm}`
+}
+
+/** The wall clock `wallMs` (as if UTC) at `offset` minutes from UTC, in `zone`. */
+function written(wallMs: number, offset: number, zone: string): LocalMoment {
+  return localMoment(`${new Date(wallMs).toISOString().slice(0, -1)}${offsetText(offset)}`, zone)
+}
+
+/** The wall clock `wallMs` (as if UTC) in `zone`, as an offset-bearing moment. */
+function fromWallMs(wallMs: number, zone: string): LocalMoment {
+  const instant = wallMs - offsetMinutes(zone, wallMs) * 60_000
+  return written(wallMs, offsetMinutes(zone, instant), zone)
+}
+
+/**
+ * The instant as the wall clock of `zone`, at the zone's offset at that instant; seconds and
+ * milliseconds are kept. Each copy of an hour a fall-back repeats keeps its own offset.
+ */
+export function momentAt(instant: Date, zone: string): LocalMoment {
+  const t = instant.getTime()
+  const offset = offsetMinutes(zone, t)
+  return written(t + offset * 60_000, offset, zone)
+}
+
+/**
+ * The wall clock `day` ('YYYY-MM-DD') and `time` ('HH:MM') in `zone`, at :00.000 and the
+ * zone's offset then. A time the zone skips (a spring-forward gap) gets one of the offsets around
+ * the jump: east of UTC the one before it (Berlin: 02:30+01:00), west of UTC the one after it
+ * (New York: 02:30-04:00).
+ */
+export function momentFromWall(day: string, time: string, zone: string): LocalMoment {
+  return fromWallMs(Date.parse(`${day}T${time}:00.000Z`), zone)
+}
+
+/** The wall day and time of a moment, read from `local` and never converted. */
+export function wallOf(m: LocalMoment): { day: string; time: string } {
+  return { day: m.local.slice(0, 10), time: m.local.slice(11, 16) }
+}

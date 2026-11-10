@@ -1,0 +1,336 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { defineComponent, h, ref } from 'vue'
+import { mount, type VueWrapper } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import PrimeVue from 'primevue/config'
+import Aura from '@primevue/themes/aura'
+import { settle, stubBrowser } from '@/components/tags/__tests__/dom'
+import { DERIVED_CLASS } from '@/components/derived'
+import { asShortId, type ShortId } from '@/db/shortId'
+import { useTagsStore } from '@/stores/tags'
+import { tag } from '@/tags/__tests__/fixtures'
+import type { NewTag } from '@/transactions/draft'
+import TagPicker from '../TagPicker.vue'
+
+const ARCHIVED = new Date('2026-10-28T00:00:00.000Z')
+const merchant = (id: string, name: string, over = {}) =>
+  tag(id, { kind: 'merchant', name, ...over })
+
+describe('TagPicker', () => {
+  let wrapper: VueWrapper | null = null
+  const value = ref<ShortId | null | ShortId[]>(null)
+  const events = { create: [] as string[], open: [] as boolean[], submitted: 0 }
+  const picker = ref<InstanceType<typeof TagPicker> | null>(null)
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    stubBrowser()
+    useTagsStore().tags = [
+      merchant('rewe', 'Rewe'),
+      merchant('lolita', 'Lolita Bar'),
+      merchant('old', 'Old Shop', { archived_at_utc: ARCHIVED }),
+      tag('a', { kind: 'tag', name: 'trip' }),
+      tag('b', { kind: 'tag', name: 'tripod' }),
+    ]
+    events.create = []
+    events.open = []
+    events.submitted = 0
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    wrapper?.unmount()
+    wrapper = null
+    document.body.innerHTML = ''
+  })
+
+  async function mountPicker(
+    start: ShortId | null | ShortId[],
+    props: Record<string, unknown> = {},
+    pending: NewTag[] = [],
+  ) {
+    value.value = start
+    const Host = defineComponent({
+      setup: () => () =>
+        h(
+          'form',
+          {
+            onSubmit: (e: Event) => {
+              e.preventDefault()
+              events.submitted++
+            },
+          },
+          [
+            h(TagPicker, {
+              ref: picker,
+              kind: 'merchant',
+              pending,
+              inputId: 'p',
+              modelValue: value.value,
+              'onUpdate:modelValue': (next: ShortId | null | ShortId[]) => (value.value = next),
+              onCreate: (name: string) => events.create.push(name),
+              'onOpen-change': (open: boolean) => events.open.push(open),
+              ...props,
+            }),
+          ],
+        ),
+    })
+    wrapper = mount(Host, {
+      attachTo: document.body,
+      global: { plugins: [[PrimeVue, { theme: { preset: Aura } }]] },
+    })
+    await settle()
+  }
+
+  const input = () => document.getElementById('p') as HTMLInputElement
+  async function typeText(text: string) {
+    input().value = text
+    input().dispatchEvent(new Event('input'))
+    await settle()
+  }
+  const options = () =>
+    [...document.querySelectorAll<HTMLElement>('.p-autocomplete-overlay [role=option]')].map((o) =>
+      (o.textContent ?? '').replace(/\s+/g, ' ').trim(),
+    )
+  /** Presses `key` in the input; whether the picker handled it (prevented its default). */
+  async function press(key: string): Promise<boolean> {
+    const event = new KeyboardEvent('keydown', { key, code: key, bubbles: true, cancelable: true })
+    input().dispatchEvent(event)
+    await settle()
+    return event.defaultPrevented
+  }
+
+  it('picking Create emits create with the name', async () => {
+    await mountPicker(null)
+    await typeText('  Lolita ')
+    expect(options()).toEqual([
+      'Lolita Bar',
+      'Create “Lolita” New merchant, saved with this transaction',
+    ])
+    const create = document.querySelector<HTMLElement>(
+      '.p-autocomplete-overlay [role=option]:last-child',
+    )!
+    expect(create.getAttribute('aria-label')).toBe(
+      'Create “Lolita”, New merchant, saved with this transaction',
+    )
+    create.click()
+    await settle()
+    expect(events.create).toEqual(['Lolita'])
+    expect(value.value).toBeNull()
+  })
+
+  it('focusing an empty Category picker lists the categories', async () => {
+    useTagsStore().tags = [
+      tag('food', { name: 'Food' }),
+      tag('groceries', { name: 'Groceries', parent_id: asShortId('food') }),
+      tag('old', { name: 'Old', archived_at_utc: ARCHIVED }),
+    ]
+    await mountPicker(null, { kind: 'category' })
+    input().focus()
+    input().dispatchEvent(new Event('focus'))
+    await settle()
+    expect(options()).toEqual(['Food', 'Groceries'])
+    expect(document.querySelector('button[aria-label="Show categories"]')).not.toBeNull()
+    await typeText('gro')
+    expect(options()).toEqual([
+      'Food › Groceries',
+      'Create “gro” New category, saved with this transaction',
+    ])
+  })
+
+  it('Tab through a picker that only lists its options leaves it as it was', async () => {
+    await mountPicker(null)
+    input().focus()
+    input().dispatchEvent(new Event('focus'))
+    await settle()
+    expect(options()).toEqual(['Lolita Bar', 'Rewe'])
+    await press('Tab')
+    expect(value.value).toBeNull()
+    expect(events.create).toEqual([])
+
+    // Enter picks nothing either: it only shuts the list, and stops there (the form saves on the
+    // next Enter, with the list shut).
+    input().dispatchEvent(new Event('focus'))
+    await settle()
+    expect(options()).toEqual(['Lolita Bar', 'Rewe'])
+    expect(await press('Enter')).toBe(true)
+    expect(value.value).toBeNull()
+    expect(input().getAttribute('aria-expanded')).not.toBe('true')
+    expect(await press('Enter')).toBe(false)
+
+    // Typed, the first match is highlighted, and Enter picks it.
+    await typeText('rew')
+    await press('Enter')
+    expect(value.value).toBe('rewe')
+  })
+
+  it('Enter on text typed and not picked confirms, not saves: the list comes back to pick from', async () => {
+    await mountPicker(null)
+    input().focus()
+    input().value = 're'
+    input().dispatchEvent(new Event('input'))
+    // Before the search lands: no list yet, the text unpicked.
+    expect(input().getAttribute('aria-expanded')).not.toBe('true')
+    expect(await press('Enter')).toBe(true)
+    expect(value.value).toBeNull()
+
+    // The list shut by Escape, the text left: Enter still stays here, and lists the matches.
+    await press('Escape')
+    expect(input().getAttribute('aria-expanded')).not.toBe('true')
+    expect(await press('Enter')).toBe(true)
+    expect(input().getAttribute('aria-expanded')).toBe('true')
+    expect(options()).toContain('Rewe')
+
+    // Enter picks the first match; then, nothing to confirm, Enter is the form's.
+    expect(await press('Enter')).toBe(true)
+    expect(value.value).toBe('rewe')
+    expect(await press('Enter')).toBe(false)
+  })
+
+  it('with open-on-focus off, the focus leaves the list shut; typing or the Button opens it', async () => {
+    await mountPicker(null, { openOnFocus: false })
+    input().focus()
+    input().dispatchEvent(new Event('focus'))
+    await settle()
+    expect(options()).toEqual([])
+    expect(input().getAttribute('aria-expanded')).toBe('false')
+
+    await typeText('rew')
+    expect(options()).toContain('Rewe')
+
+    // Cleared and shut again, the dropdown Button still lists every option.
+    await typeText('')
+    await press('Escape')
+    expect(options()).toEqual([])
+    document.querySelector<HTMLButtonElement>('button[aria-label="Show merchants"]')!.click()
+    await settle()
+    expect(options()).toEqual(['Lolita Bar', 'Rewe'])
+  })
+
+  it('the dropdown Button is a Tab stop only where the focus does not list the options', async () => {
+    const dropdown = () =>
+      document.querySelector<HTMLButtonElement>('button[aria-label="Show merchants"]')!
+    await mountPicker(null)
+    // The focus lists them already: a Tab stop more per field would only slow typing by keys.
+    expect(dropdown().tabIndex).toBe(-1)
+    wrapper!.unmount()
+    // Beside the nearby places the list stays shut on focus: the Button is the keys' way to it.
+    await mountPicker(null, { openOnFocus: false })
+    expect(dropdown().tabIndex).toBe(0)
+  })
+
+  it('Tab through the plain tags adds none', async () => {
+    await mountPicker([], { kind: 'tag', multiple: true })
+    input().focus()
+    input().dispatchEvent(new Event('focus'))
+    await settle()
+    expect(options()).toEqual(['trip', 'tripod'])
+    await press('Tab')
+    expect(value.value).toEqual([])
+  })
+
+  it('says place for a location', async () => {
+    await mountPicker(null, { kind: 'location' })
+    await typeText('Café')
+    expect(options()).toEqual(['Create “Café” New place, saved with this transaction'])
+  })
+
+  it('offers the archived namesake marked, and picking it holds it', async () => {
+    await mountPicker(null)
+    await typeText('old shop')
+    expect(options()).toEqual(['Old Shop (archived)'])
+    document.querySelector<HTMLElement>('.p-autocomplete-overlay [role=option]')!.click()
+    await settle()
+    expect(value.value).toBe('old')
+    expect(events.create).toEqual([])
+  })
+
+  it('shows the held tag, one it does not offer marked, and a pending one by name', async () => {
+    await mountPicker(asShortId('old'))
+    expect(input().value).toBe('Old Shop (archived)')
+    wrapper?.unmount()
+    await mountPicker(asShortId('new-1'), {}, [
+      { id: asShortId('new-1'), kind: 'merchant', name: 'Lolita' },
+    ])
+    expect(input().value).toBe('Lolita')
+  })
+
+  it('shows a derived value faint with its source, and no reset Button', async () => {
+    await mountPicker(asShortId('rewe'), { source: 'the place Rewe' })
+    expect(input().className).toContain(DERIVED_CLASS)
+    expect(input().closest('[title]')?.getAttribute('title')).toBe('the place Rewe')
+    // The picker's own dropdown Button is its only one (Pavel, 2026-11-03: no resets).
+    expect(
+      [...document.querySelectorAll('button')].map((b) => b.getAttribute('aria-label')),
+    ).toEqual(['Show merchants'])
+  })
+
+  it('shows a typed value plain', async () => {
+    await mountPicker(asShortId('rewe'))
+    expect(input().className).not.toContain(DERIVED_CLASS)
+  })
+
+  it('Enter picks the highlighted option without submitting', async () => {
+    await mountPicker(null)
+    await typeText('rew')
+    expect(await press('Enter')).toBe(true)
+    expect(value.value).toBe('rewe')
+    expect(events.submitted).toBe(0)
+    // With the list shut there is nothing to pick: Enter is the form's (the dialog saves).
+    expect(await press('Enter')).toBe(false)
+  })
+
+  it('reports the list opening and closing', async () => {
+    await mountPicker(null)
+    await typeText('rew')
+    expect(events.open).toContain(true)
+    await press('Escape')
+    expect(events.open[events.open.length - 1]).toBe(false)
+  })
+
+  it('multiple holds several plain tags', async () => {
+    await mountPicker([asShortId('a')], { kind: 'tag', multiple: true })
+    const chips = () =>
+      [...document.querySelectorAll('.p-autocomplete-chip-item')].map((c) => c.textContent?.trim())
+    expect(chips()).toEqual(['trip'])
+    await typeText('trip')
+    // The held one is not offered again.
+    expect(options()).toEqual(['tripod'])
+    document.querySelector<HTMLElement>('.p-autocomplete-overlay [role=option]')!.click()
+    await settle()
+    expect(value.value).toEqual(['a', 'b'])
+    expect(chips()).toEqual(['trip', 'tripod'])
+    ;(document.querySelectorAll('.p-chip-remove-icon')[0] as HTMLElement).dispatchEvent(
+      new MouseEvent('click', { bubbles: true }),
+    )
+    await settle()
+    expect(value.value).toEqual(['b'])
+  })
+
+  it('multiple creates by name too', async () => {
+    await mountPicker([], { kind: 'tag', multiple: true })
+    await typeText('lunch')
+    await press('Enter')
+    expect(events.create).toEqual(['lunch'])
+    expect(events.submitted).toBe(0)
+  })
+
+  it('focus with a query types it in and offers Create', async () => {
+    await mountPicker(null)
+    picker.value!.focus('Café Lisboa')
+    await settle()
+    expect(document.activeElement).toBe(input())
+    expect(input().value).toBe('Café Lisboa')
+    expect(input().selectionStart).toBe('Café Lisboa'.length)
+    expect(options()).toEqual(['Create “Café Lisboa” New merchant, saved with this transaction'])
+  })
+
+  // A jsdom check of the class only: the widths themselves were measured in Chrome.
+  it.each([
+    ['one value', null, {}],
+    ['many values', [], { kind: 'tag', multiple: true }],
+  ])('its dropdown Button never shrinks (%s)', async (_, start, props) => {
+    await mountPicker(start as ShortId | null | ShortId[], props)
+    const dropdown = document.querySelector('.p-autocomplete-dropdown')!
+    expect(dropdown.classList).toContain('shrink-0')
+  })
+})

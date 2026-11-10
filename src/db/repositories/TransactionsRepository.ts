@@ -23,6 +23,7 @@ import {
 import { newId, type UUID } from '../uuid'
 import type { ShortId } from '../shortId'
 import { assertTransactionRules } from './transactionRules'
+import { insertTag, type TagCreateInput } from './TagsRepository'
 import { arrayHas, PART_CATEGORY_ID } from '../tagReferences'
 
 type TransactionRow = {
@@ -69,9 +70,37 @@ export type TransactionCreateInput = Omit<
     Pick<Transaction, 'merchant_id' | 'journey_id' | 'description__user' | 'description__auto'>
   >
 
-type TransactionUpdateInput = Partial<
+export type TransactionUpdateInput = Partial<
   Omit<Transaction, 'id' | 'created_at_utc' | 'updated_at_utc' | 'deleted_at_utc'>
 >
+
+/** A tag the dialog makes together with the transaction; `id` is minted by the caller (`newShortId`). */
+export interface NewTagInput {
+  id: ShortId
+  input: TagCreateInput
+}
+
+/** Kinds in the order new tags are inserted: a merchant's default category and a place's merchant may be new too. */
+const NEW_TAG_KIND_ORDER: readonly TagKind[] = [
+  'category',
+  'tag',
+  'journey',
+  'merchant',
+  'location',
+]
+
+/** Inserts `newTags` (kind order, then given order) with the write's `now`; the caller holds the transaction. */
+async function insertNewTags(
+  tx: SqlExecutor,
+  newTags: readonly NewTagInput[],
+  now: string,
+): Promise<void> {
+  for (const kind of NEW_TAG_KIND_ORDER) {
+    for (const { id, input } of newTags) {
+      if (input.kind === kind) await insertTag(tx, id, input, now)
+    }
+  }
+}
 
 function rowToTransaction(row: TransactionRow): Transaction {
   return {
@@ -220,7 +249,10 @@ function tagMatchSql(match: TagMatch, params: unknown[]): string {
 export class TransactionsRepository {
   constructor(private db: Database) {}
 
-  async create(input: TransactionCreateInput): Promise<Transaction> {
+  async create(
+    input: TransactionCreateInput,
+    newTags: readonly NewTagInput[] = [],
+  ): Promise<Transaction> {
     const id = newId()
     const now = instantToColumn(new Date())
     const merchantId = input.merchant_id ?? null
@@ -233,6 +265,7 @@ export class TransactionsRepository {
     const tagsJson = jsonArrayToColumn(input.tags)
 
     await this.writeRefreshingBalances(id, async (tx) => {
+      await insertNewTags(tx, newTags, now)
       await assertTransactionRules(
         tx,
         { ...input, merchant_id: merchantId, journey_id: journeyId },
@@ -470,9 +503,14 @@ export class TransactionsRepository {
   /**
    * Changes the given fields. The rules are checked on the row as it will be,
    * so a patch that changes an amount sends the category parts along (the
-   * parts must keep adding up to it).
+   * parts must keep adding up to it). `newTags` are created in the same
+   * write (none when the patch is empty).
    */
-  async update(id: UUID, patch: TransactionUpdateInput): Promise<void> {
+  async update(
+    id: UUID,
+    patch: TransactionUpdateInput,
+    newTags: readonly NewTagInput[] = [],
+  ): Promise<void> {
     const sets: string[] = []
     const params: unknown[] = []
 
@@ -569,11 +607,13 @@ export class TransactionsRepository {
 
     if (sets.length === 0) return
 
+    const now = instantToColumn(new Date())
     sets.push('updated_at_utc = ?')
-    params.push(instantToColumn(new Date()))
+    params.push(now)
     params.push(id)
 
     await this.writeRefreshingBalances(id, async (tx) => {
+      await insertNewTags(tx, newTags, now)
       const rows = await tx.exec<TransactionRow>('SELECT * FROM transactions WHERE id = ?', [id])
       if (rows.length === 0) throw new Error(`Transaction ${id} not found`)
       const stored = rowToTransaction(rows[0]!)
@@ -591,5 +631,26 @@ export class TransactionsRepository {
         id,
       ]),
     )
+  }
+
+  /**
+   * Brings a soft-deleted transaction back (Undo). A live row is left as it
+   * is, unstamped. Its references are its stored ones, so the rules are not
+   * checked again.
+   */
+  async restore(id: UUID): Promise<void> {
+    const now = instantToColumn(new Date())
+    await this.writeRefreshingBalances(id, async (tx) => {
+      const rows = await tx.exec<{ deleted_at_utc: string | null }>(
+        'SELECT deleted_at_utc FROM transactions WHERE id = ?',
+        [id],
+      )
+      if (rows.length === 0) throw new Error(`Transaction ${id} not found`)
+      if (rows[0]!.deleted_at_utc === null) return
+      await tx.run(
+        'UPDATE transactions SET deleted_at_utc = NULL, updated_at_utc = ? WHERE id = ?',
+        [now, id],
+      )
+    })
   }
 }

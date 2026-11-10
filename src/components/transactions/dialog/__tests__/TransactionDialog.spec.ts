@@ -1,0 +1,1751 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { defineComponent, h, nextTick, ref } from 'vue'
+import { mount, type VueWrapper } from '@vue/test-utils'
+import { createPinia, setActivePinia, type Pinia } from 'pinia'
+import PrimeVue from 'primevue/config'
+import Aura from '@primevue/themes/aura'
+import {
+  button,
+  choose,
+  input,
+  pageText,
+  settle,
+  stubBrowser,
+} from '@/components/tags/__tests__/dom'
+import type { Database } from '@/db/Database'
+import { localMoment, momentFromWall, wallOf, type LocalMoment } from '@/db/LocalMoment'
+import { moneyAmount, zeroMoney } from '@/db/MoneyAmount'
+import { AccountsRepository } from '@/db/repositories/AccountsRepository'
+import { AccountGroupingsRepository } from '@/db/repositories/AccountGroupingsRepository'
+import { AppliedRatesRepository } from '@/db/repositories/AppliedRatesRepository'
+import { SettingsRepository } from '@/db/repositories/SettingsRepository'
+import { TagDetailsRepository, noDetails } from '@/db/repositories/TagDetailsRepository'
+import { TagsRepository } from '@/db/repositories/TagsRepository'
+import { TransactionsRepository } from '@/db/repositories/TransactionsRepository'
+import type { ShortId } from '@/db/shortId'
+import type { TagDetailValues, TagKind } from '@/db/types'
+import type { UUID } from '@/db/uuid'
+import { deviceZone, formatDayHeader, setDateTimeDisplay } from '@/format/date'
+import { primeIcon } from '@/icons/sets'
+import { useLayoutStore } from '@/stores/layout'
+import { useTagsStore } from '@/stores/tags'
+import { LayoutKeys } from '@/stores/layout-types'
+import { todayLocal } from '@/money/dates'
+import { DERIVED_CLASS } from '@/components/derived'
+import { newMigratedDb } from '@/sync/__tests__/helpers'
+import { timeInputText } from '@/transactions/entryInput'
+import type { TransactionKind } from '@/transactions/rowModel'
+import type { DialogTarget } from '@/views/useTransactionDialog'
+import TransactionDialog from '../TransactionDialog.vue'
+
+// Real stores and repositories over an in-memory database; the rate service
+// never answers (one currency needs no rate). jsdom has no geolocation, so a
+// new expense's position is "unavailable" at once.
+let transactionsRepo: TransactionsRepository
+let accountsRepo: AccountsRepository
+let groupingsRepo: AccountGroupingsRepository
+let tagsRepo: TagsRepository
+let detailsRepo: TagDetailsRepository
+let settingsRepo: SettingsRepository
+let appliedRepo: AppliedRatesRepository
+const rateService = { ensure: vi.fn(() => new Promise<number>(() => {})) }
+vi.mock('@/db/init', () => ({
+  getTransactionsRepository: () => transactionsRepo,
+  getAccountsRepository: () => accountsRepo,
+  getAccountGroupingsRepository: () => groupingsRepo,
+  getTagsRepository: () => tagsRepo,
+  getTagDetailsRepository: () => detailsRepo,
+  getSettingsRepository: () => settingsRepo,
+  getAppliedRatesRepository: () => appliedRepo,
+  getRateService: () => rateService,
+}))
+
+const eur = (cents: number) => moneyAmount(cents, 2, 'EUR')
+
+describe('TransactionDialog on the PC', () => {
+  let db: Database
+  let pinia: Pinia
+  let wrapper: VueWrapper | null = null
+  const target = ref<DialogTarget | null>(null)
+  const dialog = ref<{ hasChanges: boolean; askDiscard(): void } | null>(null)
+  const events = {
+    close: 0,
+    deleted: [] as UUID[],
+    kind: [] as TransactionKind[],
+  }
+  let revolut: ShortId
+  let cash: ShortId
+  let groceries: ShortId
+
+  const tag = async (kind: TagKind, name: string, details?: Partial<TagDetailValues>) =>
+    (await tagsRepo.create({ kind, name, details: details && { ...noDetails(), ...details } })).id
+  const account = async (name: string, currency: string) =>
+    (
+      await accountsRepo.create({
+        name,
+        balance: zeroMoney(currency),
+        tags: [],
+        colour: '#000000',
+        icon: primeIcon('wallet'),
+        grouping_id: null,
+      })
+    ).id
+  const rows = () => transactionsRepo.list()
+
+  beforeEach(async () => {
+    pinia = createPinia()
+    setActivePinia(pinia)
+    stubBrowser()
+    setDateTimeDisplay({ time: '24h', date: 'system' })
+    db = await newMigratedDb()
+    transactionsRepo = new TransactionsRepository(db)
+    accountsRepo = new AccountsRepository(db)
+    groupingsRepo = new AccountGroupingsRepository(db)
+    tagsRepo = new TagsRepository(db)
+    detailsRepo = new TagDetailsRepository(db)
+    settingsRepo = new SettingsRepository(db)
+    appliedRepo = new AppliedRatesRepository(db)
+
+    revolut = await account('Revolut', 'EUR')
+    cash = await account('Cash', 'EUR')
+    groceries = await tag('category', 'Groceries')
+    await tag('category', 'Drugstore')
+    await tag('merchant', 'Rewe', { default_category_id: groceries })
+    // The last account used on this device: a new expense fills it in.
+    useLayoutStore().lastAccounts = { from: revolut, to: null }
+
+    target.value = null
+    events.close = 0
+    events.deleted = []
+    events.kind = []
+    const Host = defineComponent({
+      setup: () => () =>
+        h(TransactionDialog, {
+          ref: dialog,
+          target: target.value,
+          listAccountId: null,
+          onClose: () => events.close++,
+          onDeleted: (id: UUID) => events.deleted.push(id),
+          // As the page does (Task 10): the kind goes into the target.
+          onKind: (kind: TransactionKind) => {
+            events.kind.push(kind)
+            target.value = { mode: 'new', kind }
+          },
+        }),
+    })
+    wrapper = mount(Host, {
+      attachTo: document.body,
+      global: { plugins: [pinia, [PrimeVue, { theme: { preset: Aura } }]] },
+    })
+  })
+
+  afterEach(async () => {
+    wrapper?.unmount()
+    wrapper = null
+    document.body.innerHTML = ''
+    vi.unstubAllGlobals()
+    setDateTimeDisplay({ time: 'system', date: 'system' })
+    await db.close()
+  })
+
+  async function open(next: DialogTarget) {
+    target.value = next
+    await vi.waitFor(() => expect(input('transaction-amount')).not.toBeNull())
+    await settle()
+  }
+  const openNew = (kind: TransactionKind = 'expense') => open({ mode: 'new', kind })
+
+  /** Moves the focus as Tab would: the field left behind gets its blur. */
+  async function focus(id: string) {
+    input(id).focus()
+    await settle()
+  }
+  /** Types into the focused-or-not field, as keystrokes do: an input event, no blur. */
+  async function typeInto(id: string, text: string) {
+    const field = input(id)
+    field.value = text
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+    await settle()
+  }
+  /** Presses a key in the focused element. */
+  async function press(key: string, modifiers: { ctrlKey?: boolean; metaKey?: boolean } = {}) {
+    const at = document.activeElement ?? document.body
+    at.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key,
+        code: key,
+        bubbles: true,
+        cancelable: true,
+        ...modifiers,
+      }),
+    )
+    await settle()
+  }
+  /** Picks `option` in the picker `id` by typing `query` and Enter. */
+  async function pick(id: string, query: string) {
+    await focus(id)
+    await typeInto(id, query)
+    await press('Enter')
+  }
+  /** The amount typed and left, the category picked: everything a new expense needs. */
+  async function fillExpense(amount = '12,50') {
+    await focus('transaction-amount')
+    await typeInto('transaction-amount', amount)
+    await pick('transaction-category', 'gro')
+  }
+  const reasonLine = () => document.getElementById('transaction-save-reason')
+  /** The reason said under the field `id`; null when none is. */
+  const reasonUnder = (id: string) =>
+    document.getElementById(`${id}-error`)?.textContent?.trim() ?? null
+  const dialogEl = () => document.querySelector<HTMLElement>('[role=dialog]')!
+  const activeId = () => document.activeElement?.id
+
+  it('adds an expense with the keyboard alone', async () => {
+    await openNew()
+    expect(activeId()).toBe('transaction-amount')
+    await typeInto('transaction-amount', '12,50')
+    await pick('transaction-category', 'gro')
+    expect(input('transaction-category').value).toBe('Groceries')
+    expect(await rows()).toEqual([])
+
+    await press('Enter')
+
+    expect(await rows()).toHaveLength(1)
+    const [row] = await rows()
+    expect(row!.account_id__from).toBe(revolut)
+    expect(row!.amount__from).toEqual(eur(1250))
+    expect(row!.amount__to).toEqual(eur(1250))
+    expect(row!.categories.map((p) => p.category_id)).toEqual([groceries])
+    expect(events.close).toBe(1)
+  })
+
+  it('Enter in an open picker picks, not saves', async () => {
+    await openNew()
+    await fillExpense()
+    await focus('transaction-merchant')
+    await typeInto('transaction-merchant', 'rew')
+
+    await press('Enter')
+
+    expect(input('transaction-merchant').value).toBe('Rewe')
+    expect(await rows()).toEqual([])
+    await press('Enter')
+    expect(await rows()).toHaveLength(1)
+  })
+
+  it('Enter in a list that only browses shuts it, picking nothing; the next Enter saves', async () => {
+    await openNew()
+    await fillExpense()
+    // Tabbed into, the empty Merchant lists its options with none highlighted.
+    await focus('transaction-merchant')
+    expect(input('transaction-merchant').getAttribute('aria-expanded')).toBe('true')
+
+    await press('Enter')
+    expect(input('transaction-merchant').getAttribute('aria-expanded')).not.toBe('true')
+    expect(await rows()).toEqual([])
+
+    await press('Enter')
+    expect(await rows()).toHaveLength(1)
+    expect((await rows())[0]!.merchant_id).toBeNull()
+  })
+
+  describe('Enter confirms a field before it saves (Pavel, 2026-11-02)', () => {
+    it('a typed amount: Enter confirms it, nothing saved; Enter again saves', async () => {
+      await openNew()
+      await pick('transaction-category', 'gro')
+      await focus('transaction-amount')
+      await typeInto('transaction-amount', '12,50')
+
+      await press('Enter')
+      expect(await rows()).toEqual([])
+      expect(activeId()).toBe('transaction-amount')
+      expect(input('transaction-amount').value).toBe('12,50')
+
+      await press('Enter')
+      expect(await rows()).toHaveLength(1)
+      expect((await rows())[0]!.amount__to).toEqual(eur(1250))
+    })
+
+    it('an open category list: Enter picks the highlighted option, no save; Enter again saves', async () => {
+      await openNew()
+      await focus('transaction-amount')
+      await typeInto('transaction-amount', '12,50')
+      await press('Enter')
+      await focus('transaction-category')
+      await typeInto('transaction-category', 'gro')
+      expect(input('transaction-category').getAttribute('aria-expanded')).toBe('true')
+
+      await press('Enter')
+      expect(input('transaction-category').value).toBe('Groceries')
+      expect(await rows()).toEqual([])
+
+      await press('Enter')
+      expect(await rows()).toHaveLength(1)
+    })
+
+    it('a typed date: Enter commits it, no save', async () => {
+      await openNew()
+      await fillExpense()
+      await focus('transaction-date')
+      await typeInto('transaction-date', '2026-10-15')
+
+      await press('Enter')
+      expect(await rows()).toEqual([])
+      expect(input('transaction-date').value).toBe('2026-10-15')
+
+      await press('Enter')
+      expect(wallOf((await rows())[0]!.transaction_at).day).toBe('2026-10-15')
+    })
+
+    it('a typed note: Enter confirms it, no save; Enter again saves', async () => {
+      await openNew()
+      await fillExpense()
+      await focus('transaction-note')
+      await typeInto('transaction-note', 'Lunch')
+
+      await press('Enter')
+      expect(await rows()).toEqual([])
+
+      await press('Enter')
+      expect((await rows())[0]!.description__user).toBe('Lunch')
+    })
+
+    it('a field focused with nothing typed: Enter saves', async () => {
+      await openNew()
+      await fillExpense()
+      await focus('transaction-note')
+
+      await press('Enter')
+      expect(await rows()).toHaveLength(1)
+    })
+
+    /** The option `label` of the open list, clicked (a pick with the pointer). */
+    async function clickOption(label: string) {
+      const option = [
+        ...document.querySelectorAll<HTMLElement>('.p-autocomplete-overlay [role=option]'),
+      ].find((o) => o.textContent?.trim().startsWith(label))!
+      option.click()
+      await settle()
+    }
+
+    it('a picker picked with a click is confirmed: the next Enter saves', async () => {
+      await openNew()
+      await fillExpense()
+      await focus('transaction-merchant')
+      await typeInto('transaction-merchant', 're')
+      await clickOption('Rewe')
+      expect(input('transaction-merchant').value).toBe('Rewe')
+
+      await press('Enter')
+      expect(await rows()).toHaveLength(1)
+    })
+
+    it('text typed over a derived amount, taken back by Escape: Enter saves', async () => {
+      const kaspi = await account('Kaspi', 'KZT')
+      useLayoutStore().lastAccounts = { from: kaspi, to: kaspi }
+      await appliedRepo.setManual(todayLocal(), 'GEL', 'KZT', 200)
+      await openNew()
+      await fillExpense('18')
+      await focus('transaction-currency')
+      await typeInto('transaction-currency', 'GEL')
+      await focus('transaction-note')
+      await focus('transaction-second-amount')
+      await typeInto('transaction-second-amount', '5')
+      await press('Escape')
+      expect(input('transaction-second-amount').value).toBe('')
+
+      await press('Enter')
+      expect(await rows()).toHaveLength(1)
+      expect((await rows())[0]!.amount__from).toEqual(moneyAmount(360000, 2, 'KZT'))
+    })
+
+    it('an amount typed, then back to what it held: Enter saves', async () => {
+      await openNew()
+      await fillExpense('12,50')
+      await focus('transaction-amount')
+      await typeInto('transaction-amount', '12,505')
+      await typeInto('transaction-amount', '12,50')
+
+      await press('Enter')
+      expect(await rows()).toHaveLength(1)
+    })
+
+    it('a note typed, then erased back to what it held: Enter saves', async () => {
+      await openNew()
+      await fillExpense()
+      await focus('transaction-note')
+      await typeInto('transaction-note', 'x')
+      await typeInto('transaction-note', '')
+
+      await press('Enter')
+      expect(await rows()).toHaveLength(1)
+    })
+
+    it('a day picked in the calendar: the focus is back in the date, and Enter saves', async () => {
+      await openNew()
+      await fillExpense()
+      button('Pick a date').click()
+      await settle()
+      document.querySelector<HTMLElement>('.p-popover [aria-selected=true]')!.click()
+      await settle()
+      expect(activeId()).toBe('transaction-date')
+
+      await press('Enter')
+      expect(await rows()).toHaveLength(1)
+    })
+
+    it('a typed currency: Enter confirms it, no save; Enter again tries to save', async () => {
+      await openNew()
+      await fillExpense()
+      await focus('transaction-currency')
+      await typeInto('transaction-currency', 'GEL')
+
+      await press('Enter')
+      expect(input('transaction-currency').value).toBe('GEL')
+      expect(reasonLine()).toBeNull()
+      expect(await rows()).toEqual([])
+
+      // Two currencies and no rate: the save is refused for the account's amount.
+      await press('Enter')
+      expect(reasonLine()?.textContent?.trim()).toBe('Type the amount in EUR to save')
+    })
+
+    it('a typed time: Enter commits it, no save; Enter again saves', async () => {
+      await openNew()
+      await fillExpense()
+      await focus('transaction-time')
+      await typeInto('transaction-time', '9:12')
+
+      await press('Enter')
+      expect(await rows()).toEqual([])
+      expect(input('transaction-time').value).toBe(timeInputText('09:12'))
+
+      await press('Enter')
+      expect(wallOf((await rows())[0]!.transaction_at).time).toBe('09:12')
+    })
+
+    it('#tags: Enter on a typed name makes the tag, no save; Enter again saves', async () => {
+      await openNew()
+      await fillExpense()
+      await focus('transaction-tags')
+      await typeInto('transaction-tags', 'lunch')
+
+      await press('Enter')
+      expect(pageText()).toContain('lunch')
+      expect(await rows()).toEqual([])
+
+      await press('Enter')
+      expect((await rows())[0]!.tags).toHaveLength(1)
+    })
+
+    it('Ctrl+Enter saves at once, text still being typed included', async () => {
+      await openNew()
+      await fillExpense('12,50')
+      await focus('transaction-amount')
+      await typeInto('transaction-amount', '15')
+
+      await press('Enter', { ctrlKey: true })
+      expect(await rows()).toHaveLength(1)
+      expect((await rows())[0]!.amount__to).toEqual(moneyAmount(15, 0, 'EUR'))
+    })
+  })
+
+  it('Ctrl+Enter saves from the Note', async () => {
+    await openNew()
+    await fillExpense()
+    await focus('transaction-note')
+    await typeInto('transaction-note', 'Lunch')
+
+    await press('Enter', { ctrlKey: true })
+
+    expect(await rows()).toHaveLength(1)
+    expect((await rows())[0]!.description__user).toBe('Lunch')
+  })
+
+  it('nothing says Save is blocked before it is pressed', async () => {
+    await openNew()
+    expect(button('Save').disabled).toBe(false)
+    expect(reasonLine()).toBeNull()
+    expect(dialogEl().querySelector('[aria-invalid=true]')).toBeNull()
+    expect(dialogEl().querySelector('.p-invalid')).toBeNull()
+  })
+
+  it('pressing Save with no category writes nothing and says so above Save and at the field', async () => {
+    await openNew()
+    await focus('transaction-amount')
+    await typeInto('transaction-amount', '12,50')
+
+    button('Save').click()
+    await settle()
+
+    expect(await rows()).toEqual([])
+    expect(reasonLine()?.textContent?.trim()).toBe('Pick a category to save')
+    expect(activeId()).toBe('transaction-category')
+    expect(input('transaction-category').getAttribute('aria-invalid')).toBe('true')
+    expect(reasonUnder('transaction-category')).toBe('Pick a category to save')
+    expect(input('transaction-category').getAttribute('aria-describedby')).toBe(
+      'transaction-category-error',
+    )
+  })
+
+  it('Enter and Ctrl+Enter refuse like Save', async () => {
+    await openNew()
+    await focus('transaction-amount')
+    await typeInto('transaction-amount', '12,50')
+
+    // The first Enter confirms the amount; the second saves, refused.
+    await press('Enter')
+    expect(reasonLine()).toBeNull()
+    await press('Enter')
+    expect(reasonLine()?.textContent?.trim()).toBe('Pick a category to save')
+    expect(activeId()).toBe('transaction-category')
+
+    await focus('transaction-note')
+    await press('Enter', { ctrlKey: true })
+    expect(activeId()).toBe('transaction-category')
+    expect(await rows()).toEqual([])
+  })
+
+  it('Enter on an unparsed amount refuses and says why', async () => {
+    await openNew()
+    await fillExpense('12,50')
+    await focus('transaction-amount')
+    await typeInto('transaction-amount', '12a')
+
+    // The first Enter confirms: the reason shows under the field, the focus stays.
+    await press('Enter')
+    expect(document.getElementById('transaction-amount-error')?.textContent?.trim()).toBe(
+      'Not an amount',
+    )
+    expect(reasonLine()).toBeNull()
+    expect(activeId()).toBe('transaction-amount')
+
+    // The second tries to save, and is refused: never the last good value.
+    await press('Enter')
+    expect(reasonLine()?.textContent?.trim()).toBe('Not an amount')
+    expect(activeId()).toBe('transaction-amount')
+    expect(input('transaction-amount').value).toBe('12a')
+    expect(await rows()).toEqual([])
+    expect(dialog.value!.hasChanges).toBe(true)
+  })
+
+  it('a currency that is not a code refuses Save, until the field is gone', async () => {
+    await openNew()
+    await fillExpense()
+    await focus('transaction-currency')
+    await typeInto('transaction-currency', '')
+    await focus('transaction-note')
+
+    button('Save').click()
+    await settle()
+
+    const reason = 'Enter a currency code, e.g. EUR or BTC.'
+    expect(reasonLine()?.textContent?.trim()).toBe(reason)
+    expect(document.getElementById('transaction-currency-error')?.textContent?.trim()).toBe(reason)
+    expect(activeId()).toBe('transaction-currency')
+    expect(await rows()).toEqual([])
+
+    // A transfer has no currency field: its reason goes with it.
+    button('Transfer').click()
+    await settle()
+    expect(reasonLine()?.textContent?.trim()).toBe('Pick the account to transfer to')
+    // Back to an expense, the field shows the currency again, and Save writes.
+    button('Expense').click()
+    await settle()
+    expect(input('transaction-currency').value).toBe('EUR')
+    button('Save').click()
+    await settle()
+    expect(await rows()).toHaveLength(1)
+  })
+
+  it('a missing To account gets the focus', async () => {
+    await openNew('transfer')
+    expect(pageText()).toContain('From')
+    await fillExpense()
+
+    button('Save').click()
+    await settle()
+
+    expect(activeId()).toBe('transaction-account-to')
+    expect(reasonLine()?.textContent?.trim()).toBe('Pick the account to transfer to')
+    expect(reasonUnder('transaction-account-to')).toBe('Pick the account to transfer to')
+    expect(input('transaction-account-to').getAttribute('aria-describedby')).toBe(
+      'transaction-account-to-error',
+    )
+    expect(reasonUnder('transaction-account-from')).toBeNull()
+    expect(await rows()).toEqual([])
+  })
+
+  it('the reason line follows what is still missing and goes once nothing is', async () => {
+    await openNew()
+    button('Save').click()
+    await settle()
+    expect(reasonLine()?.textContent?.trim()).toBe('Type the amount to save')
+    expect(activeId()).toBe('transaction-amount')
+    // Said under the field too, and tied to it.
+    expect(reasonUnder('transaction-amount')).toBe('Type the amount to save')
+    expect(input('transaction-amount').getAttribute('aria-describedby')).toBe(
+      'transaction-amount-error',
+    )
+
+    await typeInto('transaction-amount', '12,50')
+    await focus('transaction-category')
+    expect(reasonLine()?.textContent?.trim()).toBe('Pick a category to save')
+    expect(reasonUnder('transaction-amount')).toBeNull()
+
+    await typeInto('transaction-category', 'gro')
+    await press('Enter')
+    expect(reasonLine()).toBeNull()
+    expect(dialogEl().querySelector('[aria-invalid=true]')).toBeNull()
+  })
+
+  it('a refused write says why above Save', async () => {
+    await openNew()
+    await fillExpense()
+    await pick('transaction-merchant', 'Lolita')
+    expect(input('transaction-merchant').value).toBe('Lolita')
+    // Meanwhile another tab makes a merchant of that name.
+    await tag('merchant', 'Lolita')
+
+    button('Save').focus()
+    button('Save').click()
+    // While it saves, Save is not disabled (the focus stays on it): a spinner says it is busy.
+    await nextTick()
+    expect(button('Save').disabled).toBe(false)
+    expect(button('Save').querySelector('.pi-spinner')).not.toBeNull()
+    await settle()
+
+    const alert = () => dialogEl().querySelector('[role=alert]')
+    expect(alert()?.textContent).toMatch(/Could not save\. /)
+    expect(document.activeElement).toBe(button('Save'))
+    expect(button('Save').querySelector('.pi-spinner')).toBeNull()
+    expect(events.close).toBe(0)
+    expect(input('transaction-amount')).not.toBeNull()
+    expect(await rows()).toEqual([])
+
+    // A press refused for another reason takes the old one away: one reason at a time.
+    await focus('transaction-amount')
+    await typeInto('transaction-amount', '')
+    button('Save').click()
+    await settle()
+    expect(reasonLine()?.textContent?.trim()).toBe('Type the amount to save')
+    expect(alert()).toBeNull()
+
+    // So does a kind switch: the reason was about the expense.
+    await focus('transaction-amount')
+    await typeInto('transaction-amount', '12,50')
+    button('Save').click()
+    await settle()
+    expect(alert()?.textContent).toMatch(/Could not save\. /)
+    button('Income').click()
+    await settle()
+    expect(alert()).toBeNull()
+  })
+
+  it('Escape with typed input asks before closing', async () => {
+    await openNew()
+    await typeInto('transaction-amount', '12,50')
+
+    await press('Escape')
+
+    expect(events.close).toBe(0)
+    expect(pageText()).toContain('Discard changes?')
+    expect(document.activeElement?.textContent?.trim()).toBe('Keep editing')
+    // The question stands in for the footer.
+    expect(() => button('Save')).toThrow()
+
+    // Escape again keeps editing; a third asks again.
+    await press('Escape')
+    expect(pageText()).not.toContain('Discard changes?')
+    expect(events.close).toBe(0)
+    await press('Escape')
+    expect(pageText()).toContain('Discard changes?')
+
+    button('Discard').click()
+    await settle()
+    expect(events.close).toBe(1)
+  })
+
+  it('Keep editing after a click outside goes back to the amount', async () => {
+    await openNew()
+    await focus('transaction-note')
+    await typeInto('transaction-note', 'Lunch')
+    // A click on the dimmed list leaves the focus nowhere.
+    ;(document.activeElement as HTMLElement).blur()
+    const mask = document.querySelector('.p-dialog-mask')!
+    mask.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    mask.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
+    await settle()
+    expect(pageText()).toContain('Discard changes?')
+
+    button('Keep editing').click()
+    await settle()
+
+    expect(activeId()).toBe('transaction-amount')
+    expect(input('transaction-note').value).toBe('Lunch')
+  })
+
+  /** The dialog's Buttons whose name or label starts with "Reset". */
+  const resetButtons = () =>
+    [...dialogEl().querySelectorAll('button')].filter((b) =>
+      (b.getAttribute('aria-label') ?? b.textContent?.trim() ?? '').startsWith('Reset'),
+    )
+
+  it('no reset Buttons, whatever is typed over a derived value (Pavel, 2026-11-03)', async () => {
+    await tag('journey', 'Lisbon')
+    await openNew('transfer')
+    // From is filled in (last used); picking another makes it typed, and nothing offers it back.
+    await choose('transaction-account-from', 'Cash')
+    expect(resetButtons()).toEqual([])
+
+    button('Expense').click()
+    await settle()
+    // Typed over every derived value an expense has: the account, the merchant, the category,
+    // the date and time, the journey, the currency and the amount.
+    await choose('transaction-account', 'Revolut')
+    await pick('transaction-merchant', 'rew')
+    await pick('transaction-category', 'drug')
+    await focus('transaction-time')
+    await typeInto('transaction-time', '0905')
+    await focus('transaction-journey')
+    await typeInto('transaction-journey', 'lis')
+    await press('Enter')
+    await focus('transaction-currency')
+    await typeInto('transaction-currency', 'GEL')
+    await focus('transaction-amount')
+    await typeInto('transaction-amount', '12')
+    await focus('transaction-note')
+
+    expect(input('transaction-time').value).toBe('09:05')
+    expect(input('transaction-category').value).toBe('Drugstore')
+    expect(resetButtons()).toEqual([])
+  })
+
+  /** The price currency's source while it is derived, else null. */
+  const currencySource = () =>
+    input('transaction-currency').closest('[title]')?.getAttribute('title') ?? null
+
+  it('a price typed, then a KZT account: the price stays in the EUR it was typed in', async () => {
+    await account('Kaspi', 'KZT')
+    await openNew()
+    await focus('transaction-amount')
+    await typeInto('transaction-amount', '123')
+    await focus('transaction-note')
+
+    await choose('transaction-account', 'Kaspi')
+
+    // Typing the price pinned the EUR it showed: 123 EUR, paid from a KZT card.
+    expect(input('transaction-currency').value).toBe('EUR')
+    expect(currencySource()).toBeNull()
+    expect(input('transaction-amount').value).toBe('123')
+    expect(input('transaction-second-amount').getAttribute('aria-label')).toBe('Amount in KZT')
+  })
+
+  it('an empty price, then a KZT account: the price follows the account', async () => {
+    await account('Kaspi', 'KZT')
+    await openNew()
+
+    await choose('transaction-account', 'Kaspi')
+
+    expect(input('transaction-currency').value).toBe('KZT')
+    expect(currencySource()).toBe("the account's currency")
+    expect(input('transaction-second-amount')).toBeNull()
+  })
+  it('Backspace nudges the derived account amount; Escape takes it back, the dialog stays', async () => {
+    // A KZT card paying 18 lari at a stored rate: the KZT amount is derived, 3,600.00 ₸.
+    const kaspi = await account('Kaspi', 'KZT')
+    useLayoutStore().lastAccounts = { from: kaspi, to: kaspi }
+    await appliedRepo.setManual(todayLocal(), 'GEL', 'KZT', 200)
+    await openNew()
+    await fillExpense('18')
+    await focus('transaction-currency')
+    await typeInto('transaction-currency', 'GEL')
+    await focus('transaction-note')
+    await focus('transaction-second-amount')
+    expect(input('transaction-second-amount').value).toBe('')
+
+    await press('Backspace')
+    expect(input('transaction-second-amount').value).toBe('3600.0')
+
+    // The first Escape is the field's: the derived amount is back, and nothing asks.
+    await press('Escape')
+    expect(input('transaction-second-amount').value).toBe('')
+    expect(pageText()).not.toContain('Discard changes?')
+    expect(events.close).toBe(0)
+
+    // Committed on leaving, it is typed: 3600.0 ₸, so its rate shows with "Use the rate".
+    await press('Backspace')
+    await focus('transaction-note')
+    expect(input('transaction-second-amount').value).toBe('3600.0')
+    expect(
+      input('transaction-second-amount').parentElement!.querySelector('[data-guide=derived]')!
+        .textContent,
+    ).toBe('')
+    expect(pageText()).toContain('Use the rate')
+  })
+
+  it('Backspace, then Enter confirms the nudged amount, and Enter again saves it typed', async () => {
+    const kaspi = await account('Kaspi', 'KZT')
+    useLayoutStore().lastAccounts = { from: kaspi, to: kaspi }
+    await appliedRepo.setManual(todayLocal(), 'GEL', 'KZT', 200)
+    await openNew()
+    await fillExpense('18')
+    await focus('transaction-currency')
+    await typeInto('transaction-currency', 'GEL')
+    await focus('transaction-note')
+    await focus('transaction-second-amount')
+
+    await press('Backspace')
+    await press('Enter')
+    expect(await rows()).toEqual([])
+    expect(input('transaction-second-amount').value).toBe('3600.0')
+
+    await press('Enter')
+    expect((await rows())[0]!.amount__from).toEqual(moneyAmount(36000, 1, 'KZT'))
+  })
+
+  it('after a pin, picking the offered currency, the one it shows, follows it again', async () => {
+    await openNew()
+    await focus('transaction-amount')
+    await typeInto('transaction-amount', '123')
+    await focus('transaction-note')
+    // Typing the price pinned the account's EUR: the field shows EUR, typed.
+    expect(input('transaction-currency').value).toBe('EUR')
+    expect(currencySource()).toBeNull()
+
+    await focus('transaction-currency')
+    ;(
+      input('transaction-currency')
+        .closest('.p-autocomplete')!
+        .querySelector('button') as HTMLButtonElement
+    ).click()
+    await settle()
+    const first = document.querySelector<HTMLElement>('.p-autocomplete-overlay [role=option]')!
+    expect(first.textContent).toMatch(/^EUR/)
+    first.click()
+    await settle()
+
+    expect(input('transaction-currency').value).toBe('EUR')
+    expect(currencySource()).toBe("the account's currency")
+  })
+
+  it('the currency the price follows comes first in its list, and picking it follows again', async () => {
+    // A KZT card, where most accounts hold EUR: KZT is not the most used.
+    useLayoutStore().lastAccounts = { from: await account('Kaspi', 'KZT'), to: null }
+    await openNew()
+    const currency = () => input('transaction-currency')
+    const derived = () => currency().closest('[title]')?.getAttribute('title') ?? null
+    expect(currency().value).toBe('KZT')
+    expect(derived()).toBe("the account's currency")
+
+    await pick('transaction-currency', 'GEL')
+    await focus('transaction-note')
+    expect(currency().value).toBe('GEL')
+    expect(derived()).toBeNull()
+
+    // Listed again from nothing typed: the account's KZT first, before the codes most in use.
+    await focus('transaction-currency')
+    await typeInto('transaction-currency', '')
+    ;(currency().closest('.p-autocomplete')!.querySelector('button') as HTMLButtonElement).click()
+    await settle()
+    const options = [
+      ...document.querySelectorAll<HTMLElement>('.p-autocomplete-overlay [role=option]'),
+    ]
+    expect(options[0]!.textContent).toMatch(/^KZT/)
+    expect(options[1]!.textContent).toMatch(/^EUR/)
+
+    options[0]!.click()
+    await settle()
+    expect(currency().value).toBe('KZT')
+    expect(derived()).toBe("the account's currency")
+  })
+
+  it('Keep editing keeps it', async () => {
+    await openNew()
+    await typeInto('transaction-amount', '12,50')
+    await press('Escape')
+
+    button('Keep editing').click()
+    await settle()
+
+    expect(events.close).toBe(0)
+    expect(pageText()).not.toContain('Discard changes?')
+    expect(input('transaction-amount').value).toBe('12,50')
+    expect(activeId()).toBe('transaction-amount')
+    expect(button('Save')).toBeTruthy()
+  })
+
+  it('Escape with only pre-filled values closes', async () => {
+    await openNew()
+    // The account is filled in (last used) and the time is now: nothing typed.
+    expect(dialogEl().textContent).toContain('Revolut')
+
+    await press('Escape')
+
+    expect(events.close).toBe(1)
+    expect(pageText()).not.toContain('Discard changes?')
+  })
+
+  it('Escape in an open picker closes the picker only', async () => {
+    await openNew()
+    await focus('transaction-category')
+    expect(input('transaction-category').getAttribute('aria-expanded')).toBe('true')
+
+    await press('Escape')
+
+    expect(input('transaction-category').getAttribute('aria-expanded')).toBe('false')
+    expect(events.close).toBe(0)
+    expect(pageText()).not.toContain('Discard changes?')
+    // With the list shut, Escape is the dialog's again.
+    await press('Escape')
+    expect(events.close).toBe(1)
+  })
+
+  it('a click on ✕ or Cancel asks too', async () => {
+    await openNew()
+    await focus('transaction-note')
+    await typeInto('transaction-note', 'Lunch')
+
+    // ✕ reads "Close" and names what it closes.
+    button('Close the dialog').click()
+    await settle()
+    expect(pageText()).toContain('Discard changes?')
+    button('Keep editing').click()
+    await settle()
+
+    button('Cancel').click()
+    await settle()
+    expect(pageText()).toContain('Discard changes?')
+    expect(events.close).toBe(0)
+  })
+
+  it('hasChanges is false once saved or discarded', async () => {
+    await openNew()
+    await typeInto('transaction-amount', '12,50')
+    expect(dialog.value!.hasChanges).toBe(true)
+    dialog.value!.askDiscard()
+    await settle()
+    button('Discard').click()
+    await settle()
+    expect(events.close).toBe(1)
+    expect(dialog.value!.hasChanges).toBe(false)
+
+    target.value = null
+    await settle()
+    await openNew()
+    expect(dialog.value!.hasChanges).toBe(false)
+    await fillExpense()
+    expect(dialog.value!.hasChanges).toBe(true)
+    button('Save').click()
+    await settle()
+    expect(await rows()).toHaveLength(1)
+    expect(dialog.value!.hasChanges).toBe(false)
+  })
+
+  it('hangs from a fixed top from md up, so its fields stay put as it grows or shrinks', async () => {
+    await openNew()
+    // The mask aligns it to the top (over PrimeVue's inline centring), 5vh down, at most 90vh
+    // tall; below md the phone's full-screen classes rule, as before.
+    const mask = dialogEl().closest('.p-dialog-mask')!
+    expect(mask.className.split(' ')).toContain('md:items-start!')
+    expect(dialogEl().className.split(' ')).toEqual(
+      expect.arrayContaining([
+        'md:mt-[5vh]!',
+        'md:max-h-[90vh]!',
+        'max-md:m-0!',
+        'max-md:top-[var(--vv-top,0px)]!',
+      ]),
+    )
+  })
+
+  it('tab order follows the form', async () => {
+    const order = () =>
+      [...dialogEl().querySelectorAll<HTMLElement>('input, [role=combobox], textarea')]
+        .filter((el) => el.id !== '' && el.tabIndex >= 0)
+        .map((el) => el.id)
+        .filter((id, i, all) => all.indexOf(id) === i)
+    await openNew()
+    expect(order()).toEqual([
+      'transaction-amount',
+      'transaction-currency',
+      'transaction-account',
+      'transaction-merchant',
+      'transaction-category',
+      'transaction-date',
+      'transaction-time',
+      'transaction-place',
+      'transaction-journey',
+      'transaction-tags',
+      'transaction-note',
+    ])
+
+    // A transfer: no currency (each amount is its account's), From then To; no journey.
+    button('Transfer').click()
+    await settle()
+    expect(events.kind).toEqual(['transfer'])
+    expect(order()).toEqual([
+      'transaction-amount',
+      'transaction-account-from',
+      'transaction-account-to',
+      'transaction-category',
+      'transaction-date',
+      'transaction-time',
+      'transaction-place',
+      'transaction-tags',
+      'transaction-note',
+    ])
+  })
+
+  it('Merchant on an income hides behind a Button', async () => {
+    await openNew('income')
+    expect(input('transaction-merchant')).toBeNull()
+    const merchant = button('Merchant')
+    expect(merchant.getAttribute('aria-label')).toBe('Add a merchant')
+    // At the end of the form, after the note.
+    expect(
+      input('transaction-note').compareDocumentPosition(merchant) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+
+    merchant.click()
+    await settle()
+
+    expect(activeId()).toBe('transaction-merchant')
+    expect(() => button('Merchant')).toThrow()
+  })
+
+  it('a refused save opens and focuses the second amount', async () => {
+    // A KZT card paying GEL, with no rate known: the account amount must be typed.
+    useLayoutStore().lastAccounts = { from: await account('Kaspi', 'KZT'), to: null }
+    await openNew()
+    await fillExpense('18')
+    await focus('transaction-currency')
+    await typeInto('transaction-currency', 'GEL')
+    await focus('transaction-note')
+    expect(input('transaction-second-amount').value).toBe('')
+
+    button('Save').click()
+    await settle()
+
+    const reason = 'Type the amount in KZT to save'
+    expect(reasonLine()?.textContent?.trim()).toBe(reason)
+    expect(activeId()).toBe('transaction-second-amount')
+    expect(reasonUnder('transaction-second-amount')).toBe(reason)
+    expect(input('transaction-second-amount').getAttribute('aria-invalid')).toBe('true')
+    expect(await rows()).toEqual([])
+
+    await typeInto('transaction-second-amount', '3650')
+    await press('Enter')
+    expect(await rows()).toEqual([])
+    await press('Enter')
+    expect(await rows()).toHaveLength(1)
+    const [row] = await rows()
+    // Kept as typed.
+    expect(row!.amount__from).toEqual(moneyAmount(3650, 0, 'KZT'))
+    expect(row!.amount__to).toEqual(moneyAmount(18, 0, 'GEL'))
+  })
+
+  it.each([
+    ['not committed yet', false],
+    ['committed', true],
+  ])(
+    'unparsed text in the account amount (%s) moves with it to another row on a kind switch',
+    async (_, committed) => {
+      // A KZT card paying 18 lari at a stored rate: the KZT amount is derived.
+      const kaspi = await account('Kaspi', 'KZT')
+      useLayoutStore().lastAccounts = { from: kaspi, to: kaspi }
+      await appliedRepo.setManual(todayLocal(), 'GEL', 'KZT', 200)
+      await openNew()
+      await fillExpense('18')
+      await focus('transaction-currency')
+      await typeInto('transaction-currency', 'GEL')
+      await focus('transaction-note')
+      await focus('transaction-second-amount')
+      // Derived: the empty field shows it faint, like a placeholder.
+      expect(input('transaction-second-amount').value).toBe('')
+      expect(
+        input('transaction-second-amount').parentElement!.querySelector('[data-guide=derived]')
+          ?.textContent,
+      ).toContain('3600')
+      await typeInto('transaction-second-amount', '12a')
+      if (committed) await focus('transaction-note')
+
+      // An income: the account amount stands in the To account's row now.
+      button('Income').click()
+      await settle()
+
+      expect(input('transaction-second-amount').value).toBe('12a')
+      expect(reasonUnder('transaction-second-amount')).toBe('Not an amount')
+      button('Save').click()
+      await settle()
+      expect(reasonLine()?.textContent?.trim()).toBe('Not an amount')
+      expect(activeId()).toBe('transaction-second-amount')
+      expect(await rows()).toEqual([])
+    },
+  )
+
+  it('a fee in one currency shows both amounts, so it reopens as saved', async () => {
+    const saved = await transactionsRepo.create({
+      account_id__from: revolut,
+      account_id__to: cash,
+      amount__from: eur(10000),
+      amount__to: eur(9950),
+      transaction_at: localMoment('2026-10-30T09:12:00.000+01:00', 'Europe/Berlin'),
+      date_override: null,
+      tags: [],
+      categories: [{ category_id: groceries, amount__from: eur(10000), amount__to: eur(9950) }],
+      location_lat: null,
+      location_lon: null,
+      location_id: null,
+    })
+    await open({ mode: 'edit', id: saved.id })
+    expect(input('transaction-amount').value).toBe('100.00')
+    expect(input('transaction-second-amount').value).toBe('99.50')
+    expect(dialog.value!.hasChanges).toBe(false)
+
+    button('Save').click()
+    await settle()
+
+    expect(events.close).toBe(1)
+    const row = (await transactionsRepo.findById(saved.id))!
+    expect(row.updated_at_utc).toEqual(saved.updated_at_utc)
+  })
+
+  // --- When (§6.6) ------------------------------------------------------------------------------
+
+  const NOT_A_DATE = 'Not a date: type it as 2026-10-24'
+
+  it('Enter on a bad date refuses Save and stays there', async () => {
+    await openNew()
+    await fillExpense()
+    await focus('transaction-date')
+    await typeInto('transaction-date', '2026-02-30')
+
+    // Confirmed, it says why; the next Enter is refused like Save.
+    await press('Enter')
+    expect(reasonUnder('transaction-date')).toBe(NOT_A_DATE)
+    expect(reasonLine()).toBeNull()
+    await press('Enter')
+
+    expect(await rows()).toEqual([])
+    expect(reasonLine()?.textContent?.trim()).toBe(NOT_A_DATE)
+    expect(reasonUnder('transaction-date')).toBe(NOT_A_DATE)
+    expect(activeId()).toBe('transaction-date')
+    expect(input('transaction-date').value).toBe('2026-02-30')
+    expect(dialog.value!.hasChanges).toBe(true)
+
+    // An ISO date typed by keyboard, confirmed, and Enter saves on that day.
+    await typeInto('transaction-date', '2026-10-15')
+    await press('Enter')
+    expect(await rows()).toEqual([])
+    await press('Enter')
+    expect(await rows()).toHaveLength(1)
+    expect(wallOf((await rows())[0]!.transaction_at).day).toBe('2026-10-15')
+  })
+
+  it("accounted for stores the day at the transaction's time", async () => {
+    await openNew()
+    await fillExpense()
+    await focus('transaction-date')
+    await typeInto('transaction-date', '2026-10-28')
+    await focus('transaction-time')
+    await typeInto('transaction-time', '9:12')
+    await focus('transaction-note')
+
+    button('Accounted for another day').click()
+    await settle()
+    expect(activeId()).toBe('transaction-override')
+    await typeInto('transaction-override', '2026-11-01')
+    await press('Enter')
+    await press('Enter')
+
+    expect(await rows()).toHaveLength(1)
+    const [row] = await rows()
+    expect(row!.transaction_at).toEqual(momentFromWall('2026-10-28', '09:12', deviceZone()))
+    expect(row!.date_override).toEqual(momentFromWall('2026-11-01', '09:12', deviceZone()))
+  })
+
+  it('Remove takes the day away, a bad one with it', async () => {
+    await openNew()
+    await fillExpense()
+    button('Accounted for another day').click()
+    await settle()
+    await typeInto('transaction-override', '2026-13-01')
+
+    button('Save').click()
+    await settle()
+    expect(reasonLine()?.textContent?.trim()).toBe(NOT_A_DATE)
+    expect(activeId()).toBe('transaction-override')
+
+    button('Not accounted for another day').click()
+    await settle()
+    expect(input('transaction-override')).toBeNull()
+    expect(reasonLine()).toBeNull()
+    expect(document.activeElement).toBe(button('Accounted for another day'))
+
+    button('Save').click()
+    await settle()
+    expect(await rows()).toHaveLength(1)
+    expect((await rows())[0]!.date_override).toBeNull()
+  })
+
+  it('Escape in the calendar closes the calendar only', async () => {
+    await openNew()
+    button('Pick a date').click()
+    await settle()
+    // A key on the day shown, inside the calendar (drawn outside the dialog).
+    const today = document.querySelector<HTMLElement>('.p-popover [aria-selected=true]')!
+    today.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'Escape',
+        code: 'Escape',
+        bubbles: true,
+        cancelable: true,
+      }),
+    )
+    await settle()
+
+    expect(document.querySelector('.p-popover')).toBeNull()
+    expect(events.close).toBe(0)
+    expect(pageText()).not.toContain('Discard changes?')
+  })
+
+  /** A EUR expense saved at `at`, accounted for on `override`. */
+  const savedRow = (at: LocalMoment, override: LocalMoment | null) =>
+    transactionsRepo.create({
+      account_id__from: revolut,
+      account_id__to: null,
+      amount__from: eur(1250),
+      amount__to: eur(1250),
+      transaction_at: at,
+      date_override: override,
+      tags: [],
+      categories: [{ category_id: groceries, amount__from: eur(1250), amount__to: eur(1250) }],
+      location_lat: null,
+      location_lon: null,
+      location_id: null,
+    })
+  /** Saved on 30 Oct at 09:12:41 in Tbilisi, accounted for on 1 Nov (at 00:00). */
+  const tbilisiRow = () =>
+    savedRow(
+      localMoment('2026-10-30T09:12:41.500+04:00', 'Asia/Tbilisi'),
+      localMoment('2026-11-01T00:00:00.000+04:00', 'Asia/Tbilisi'),
+    )
+
+  it('names the zone of an edited row from elsewhere, which reopens as saved', async () => {
+    expect(deviceZone()).not.toBe('Asia/Tbilisi')
+    const saved = await tbilisiRow()
+    await open({ mode: 'edit', id: saved.id })
+
+    expect(input('transaction-date').value).toBe('2026-10-30')
+    expect(input('transaction-time').value).toBe('09:12')
+    expect(pageText()).toContain('Tbilisi time (UTC+4), kept as saved')
+    expect(input('transaction-override').value).toBe('2026-11-01')
+    expect(dialog.value!.hasChanges).toBe(false)
+
+    // An unchanged Save writes nothing.
+    button('Save').click()
+    await settle()
+    expect(events.close).toBe(1)
+    expect((await transactionsRepo.findById(saved.id))!.updated_at_utc).toEqual(
+      saved.updated_at_utc,
+    )
+  })
+
+  it('another day for an edited row keeps its zone', async () => {
+    const saved = await tbilisiRow()
+    await open({ mode: 'edit', id: saved.id })
+
+    await focus('transaction-date')
+    await typeInto('transaction-date', '2026-10-29')
+    await press('Enter')
+    expect(events.close).toBe(0)
+    await press('Enter')
+
+    expect(events.close).toBe(1)
+    const row = (await transactionsRepo.findById(saved.id))!
+    expect(row.transaction_at).toEqual(localMoment('2026-10-29T09:12:00.000+04:00', 'Asia/Tbilisi'))
+    // The day it is accounted for did not change: left as stored.
+    expect(row.date_override).toEqual(saved.date_override)
+  })
+
+  it('a day moved across the fall-back takes the offset of its new day', async () => {
+    expect(deviceZone()).not.toBe('America/New_York')
+    // 30 Oct is summer time in New York (−4); 2 Nov, after 1 Nov's fall-back, is not (−5).
+    const saved = await savedRow(
+      localMoment('2026-10-30T09:12:00.000-04:00', 'America/New_York'),
+      null,
+    )
+    await open({ mode: 'edit', id: saved.id })
+    expect(pageText()).toContain('New York time (UTC−4), kept as saved')
+
+    await focus('transaction-date')
+    await typeInto('transaction-date', '2026-11-02')
+    await focus('transaction-note')
+    expect(pageText()).toContain('New York time (UTC−5), kept as saved')
+    button('Save').click()
+    await settle()
+
+    expect(events.close).toBe(1)
+    expect((await transactionsRepo.findById(saved.id))!.transaction_at).toEqual(
+      localMoment('2026-11-02T09:12:00.000-05:00', 'America/New_York'),
+    )
+  })
+
+  it('an emptied day it is accounted for keeps its row until Remove, and saves none', async () => {
+    const saved = await tbilisiRow()
+    await open({ mode: 'edit', id: saved.id })
+
+    await focus('transaction-override')
+    await typeInto('transaction-override', '')
+    await focus('transaction-note')
+
+    // The row stays where the user is working, emptied.
+    expect(input('transaction-override')).not.toBeNull()
+    expect(input('transaction-override').value).toBe('')
+    expect(() => button('Accounted for another day')).toThrow()
+    button('Save').click()
+    await settle()
+    expect(events.close).toBe(1)
+    expect((await transactionsRepo.findById(saved.id))!.date_override).toBeNull()
+  })
+
+  it('a future date saves (a planned row)', async () => {
+    await openNew()
+    await fillExpense()
+    await focus('transaction-date')
+    await typeInto('transaction-date', '2027-03-15')
+
+    await press('Enter')
+    await press('Enter')
+
+    expect(await rows()).toHaveLength(1)
+    expect(wallOf((await rows())[0]!.transaction_at).day).toBe('2027-03-15')
+  })
+
+  // --- Edit mode and delete (§5, §9, UX18–19) -----------------------------------------------
+
+  const title = () => dialogEl().querySelector('h2')!
+  /** The question standing in for the footer, by the name it is given; null when none asks. */
+  const footerQuestion = () =>
+    document.querySelector<HTMLElement>('[role=dialog] .p-dialog-footer [role=group]')
+
+  it('edit opens as saved, titled with its date', async () => {
+    rateService.ensure.mockClear()
+    // jsdom has none: a request for the position would show here.
+    const asked = vi.fn()
+    Object.defineProperty(navigator, 'geolocation', {
+      configurable: true,
+      value: { getCurrentPosition: asked },
+    })
+    try {
+      // 200 € from Revolut to a GEL account in Tbilisi: two currencies, another zone.
+      const tbc = await account('TBC Travel', 'GEL')
+      const saved = await transactionsRepo.create({
+        account_id__from: revolut,
+        account_id__to: tbc,
+        amount__from: eur(20000),
+        amount__to: moneyAmount(62000, 2, 'GEL'),
+        transaction_at: localMoment('2026-10-30T09:12:41.500+04:00', 'Asia/Tbilisi'),
+        date_override: null,
+        tags: [],
+        categories: [
+          {
+            category_id: groceries,
+            amount__from: eur(20000),
+            amount__to: moneyAmount(62000, 2, 'GEL'),
+          },
+        ],
+        location_lat: null,
+        location_lon: null,
+        location_id: null,
+      })
+      await open({ mode: 'edit', id: saved.id })
+
+      // "Edit transfer", the stored date and time under it, the kind switch beside it.
+      expect(title().textContent?.trim()).toBe('Edit transfer')
+      expect(title().classList).not.toContain('sr-only')
+      const savedAt = `${formatDayHeader('2026-10-30', todayLocal())}, ${timeInputText('09:12')}`
+      expect(title().nextElementSibling?.textContent?.trim()).toBe(savedAt)
+      const header = dialogEl().querySelector('.p-dialog-header')!
+      expect(header.contains(button('Transfer'))).toBe(true)
+      expect(pageText()).toContain('Tbilisi time (UTC+4), kept as saved')
+
+      // Every value as typed: nothing faint, nothing to reset, no position or rate asked for.
+      expect(input('transaction-amount').value).toBe('200.00')
+      expect(input('transaction-second-amount').value).toBe('620.00')
+      expect(dialogEl().querySelectorAll(`.${DERIVED_CLASS}`)).toHaveLength(0)
+      const resets = [...dialogEl().querySelectorAll('button')].filter((b) =>
+        /^(Reset|Use the rate)/.test(b.getAttribute('aria-label') ?? b.textContent?.trim() ?? ''),
+      )
+      expect(resets).toEqual([])
+      await settle()
+      expect(asked).not.toHaveBeenCalled()
+      expect(rateService.ensure).not.toHaveBeenCalled()
+      expect(dialog.value!.hasChanges).toBe(false)
+
+      // A new transaction has no Delete; a saved one has it at the footer's left.
+      const del = button('Delete this transaction')
+      expect(del.textContent?.trim()).toBe('Delete')
+      expect(del.closest('.p-dialog-footer')).not.toBeNull()
+    } finally {
+      delete (navigator as { geolocation?: unknown }).geolocation
+    }
+  })
+
+  // --- The auto note: what an import read, read-only, in edit mode only ---------------------
+
+  const BANK_LINE = {
+    source: 'bank statement',
+    text: 'POS 4021 REWE MARKT GMBH BERLIN',
+    booked: '2026-10-29',
+  }
+  /** A saved row with `auto` as what an import read (null: entered by hand). */
+  const importedRow = (auto: Record<string, unknown> | null) =>
+    transactionsRepo.create({
+      account_id__from: revolut,
+      account_id__to: null,
+      amount__from: eur(1250),
+      amount__to: eur(1250),
+      transaction_at: localMoment('2026-10-30T09:12:00.000+01:00', 'Europe/Berlin'),
+      date_override: null,
+      tags: [],
+      categories: [{ category_id: groceries, amount__from: eur(1250), amount__to: eur(1250) }],
+      location_lat: null,
+      location_lon: null,
+      location_id: null,
+      description__user: 'Weekly shop',
+      description__auto: auto,
+    })
+  const autoNote = () => document.getElementById('transaction-auto-note') as HTMLTextAreaElement
+
+  it('an edited row with an auto note shows it read-only, right after the Note', async () => {
+    const saved = await importedRow(BANK_LINE)
+    await open({ mode: 'edit', id: saved.id })
+
+    const note = autoNote()
+    expect(note.tagName).toBe('TEXTAREA')
+    expect(note.readOnly).toBe(true)
+    expect(note.value).toBe(
+      'POS 4021 REWE MARKT GMBH BERLIN\nsource: bank statement\nbooked: 2026-10-29',
+    )
+    // Named by its label, faint as a derived value is, its source in the title.
+    expect(document.querySelector('label[for="transaction-auto-note"]')?.textContent?.trim()).toBe(
+      'Auto note',
+    )
+    expect(note.className).toContain(DERIVED_CLASS)
+    expect(note.getAttribute('title')).toBe('Read by an import · read-only')
+    // Right after the Note.
+    const order = [...dialogEl().querySelectorAll('input, textarea')].map((el) => el.id)
+    expect(order.indexOf('transaction-auto-note')).toBe(order.indexOf('transaction-note') + 1)
+    expect(dialog.value!.hasChanges).toBe(false)
+  })
+
+  it('an unchanged Save writes nothing; a changed one keeps the auto note as stored', async () => {
+    const saved = await importedRow(BANK_LINE)
+    await open({ mode: 'edit', id: saved.id })
+
+    button('Save').click()
+    await settle()
+    expect(events.close).toBe(1)
+    const unchanged = (await transactionsRepo.findById(saved.id))!
+    expect(unchanged.updated_at_utc).toEqual(saved.updated_at_utc)
+    expect(unchanged.description__auto).toEqual(BANK_LINE)
+
+    target.value = null
+    await settle()
+    await open({ mode: 'edit', id: saved.id })
+    await focus('transaction-note')
+    await typeInto('transaction-note', 'Weekly shop, and wine')
+    button('Save').click()
+    await settle()
+    expect(events.close).toBe(2)
+    const changed = (await transactionsRepo.findById(saved.id))!
+    expect(changed.description__user).toBe('Weekly shop, and wine')
+    expect(changed.description__auto).toEqual(BANK_LINE)
+  })
+
+  it('a row with no auto note, or an empty one, shows no field', async () => {
+    for (const auto of [null, {}, { text: '', ref: null }]) {
+      const saved = await importedRow(auto)
+      await open({ mode: 'edit', id: saved.id })
+      expect(autoNote()).toBeNull()
+      expect(pageText()).not.toContain('Auto note')
+      target.value = null
+      await settle()
+    }
+  })
+
+  it('a new transaction never shows the auto note', async () => {
+    await openNew()
+    expect(autoNote()).toBeNull()
+    expect(pageText()).not.toContain('Auto note')
+  })
+
+  it('a new transaction has no Delete', async () => {
+    await openNew()
+    expect(() => button('Delete this transaction')).toThrow()
+  })
+
+  it('Delete asks in the footer with the focus on Keep, and Enter keeps it', async () => {
+    const saved = await tbilisiRow()
+    await open({ mode: 'edit', id: saved.id })
+    button('Delete this transaction').focus()
+    button('Delete this transaction').click()
+    await settle()
+
+    // The question replaces the footer in place; Keep has the focus.
+    expect(footerQuestion()?.textContent).toContain('Delete this transaction?')
+    expect(() => button('Save')).toThrow()
+    expect(() => button('Delete this transaction')).toThrow()
+    expect(document.activeElement?.textContent?.trim()).toBe('Keep')
+
+    // Enter where the focus is presses Keep (the browser's part: jsdom clicks nothing); neither
+    // the keydown nor Ctrl+Enter deletes or saves.
+    await press('Enter')
+    await press('Enter', { ctrlKey: true })
+    expect(events.deleted).toEqual([])
+    expect(footerQuestion()).not.toBeNull()
+    ;(document.activeElement as HTMLElement).click()
+    await settle()
+
+    expect(footerQuestion()).toBeNull()
+    expect(events.close).toBe(0)
+    expect(await transactionsRepo.findById(saved.id)).not.toBeNull()
+    // Back to the Delete Button it was asked from.
+    expect(document.activeElement).toBe(button('Delete this transaction'))
+
+    // Escape answers Keep too.
+    button('Delete this transaction').click()
+    await settle()
+    expect(footerQuestion()).not.toBeNull()
+    await press('Escape')
+    expect(footerQuestion()).toBeNull()
+    expect(events.close).toBe(0)
+    expect(document.activeElement).toBe(button('Delete this transaction'))
+    expect(await transactionsRepo.findById(saved.id)).not.toBeNull()
+  })
+
+  it('Delete deletes it and closes, after an edit too, without asking', async () => {
+    const saved = await tbilisiRow()
+    await open({ mode: 'edit', id: saved.id })
+    await focus('transaction-amount')
+    await typeInto('transaction-amount', '20')
+    expect(dialog.value!.hasChanges).toBe(true)
+
+    button('Delete this transaction').click()
+    await settle()
+    button('Delete').click()
+    await settle()
+
+    expect(events.deleted).toEqual([saved.id])
+    expect(events.close).toBe(1)
+    expect(pageText()).not.toContain('Discard changes?')
+    expect(dialog.value!.hasChanges).toBe(false)
+    // Deleted as it was saved: the amount typed was not written.
+    expect(await transactionsRepo.findById(saved.id)).toBeNull()
+    expect(
+      await db.exec('SELECT amount_value__from FROM transactions WHERE id = ?', [saved.id]),
+    ).toEqual([{ amount_value__from: 1250 }])
+  })
+
+  it('a Delete that fails says why, with the footer back', async () => {
+    const saved = await tbilisiRow()
+    await open({ mode: 'edit', id: saved.id })
+    vi.spyOn(transactionsRepo, 'softDelete').mockRejectedValueOnce(new Error('disk full'))
+
+    button('Delete this transaction').click()
+    await settle()
+    button('Delete').click()
+    await settle()
+
+    expect(events.deleted).toEqual([])
+    expect(events.close).toBe(0)
+    expect(footerQuestion()).toBeNull()
+    expect(document.querySelector('[role=dialog] [role=alert]')?.textContent).toContain(
+      'Could not delete. disk full',
+    )
+    expect(button('Delete this transaction')).toBeTruthy()
+    expect(button('Save')).toBeTruthy()
+  })
+
+  it('keeps an archived account, marked', async () => {
+    const saved = await savedRow(
+      localMoment('2026-10-30T09:12:00.000+01:00', 'Europe/Berlin'),
+      null,
+    )
+    await accountsRepo.archive(revolut)
+    await tagsRepo.archive(groceries)
+    await open({ mode: 'edit', id: saved.id })
+
+    const account = input('transaction-account').closest('.p-select')!
+    expect(account.textContent?.trim()).toBe('Revolut (archived)')
+    expect(input('transaction-category').value).toBe('Groceries (archived)')
+    expect(dialog.value!.hasChanges).toBe(false)
+
+    // Saved unchanged: both stay.
+    button('Save').click()
+    await settle()
+    expect(events.close).toBe(1)
+    const row = (await transactionsRepo.findById(saved.id))!
+    expect(row.account_id__from).toBe(revolut)
+    expect(row.categories[0]!.category_id).toBe(groceries)
+    expect(row.updated_at_utc).toEqual(saved.updated_at_utc)
+  })
+
+  // Design §6.8, UX12: one line right above Save, while the switch is off and a journey is under
+  // way; each journey offered once per device.
+  describe('the journey offer', () => {
+    const today = todayLocal()
+    const offer = () => document.querySelector<HTMLElement>('[data-journey-offer]')
+    /** The offer's question, Buttons and any error, one part after another. */
+    const offerText = () => {
+      const shown = offer()
+      return shown === null
+        ? null
+        : [...shown.querySelectorAll('p, button, [role=alert]')]
+            .map((part) => part.textContent?.trim())
+            .join(' ')
+    }
+    /** The source a derived input names; null while it is typed. */
+    const derivedFrom = (id: string) =>
+      input(id).closest(`.${DERIVED_CLASS}`) === null
+        ? null
+        : (input(id).closest('[title]')?.getAttribute('title') ?? null)
+    async function reopen(kind: TransactionKind = 'expense') {
+      target.value = null
+      await settle()
+      await openNew(kind)
+    }
+
+    it('offers a journey under way once, and keeps it while the dialog is open', async () => {
+      const lisbon = await tag('journey', 'Lisbon', { start_date: today })
+      await openNew()
+      expect(offerText()).toBe('Lisbon is under way. Join it on this device? Not now Join')
+      // In the footer, above the reason line and Save; the fields above it never move for it.
+      const footer = offer()!.closest('.p-dialog-footer')!
+      const save = button('Save')
+      expect(footer.contains(save)).toBe(true)
+      expect(offer()!.compareDocumentPosition(save) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+
+      // Marked offered at once, on this device; still offered while the dialog is open.
+      await vi.waitFor(async () =>
+        expect(await settingsRepo.get(LayoutKeys.offeredJourneys)).toEqual([lisbon]),
+      )
+      await focus('transaction-amount')
+      await typeInto('transaction-amount', '12,50')
+      await focus('transaction-category')
+      expect(offer()).not.toBeNull()
+      button('Income').click()
+      await settle()
+      expect(offer()).not.toBeNull()
+
+      // The next new expense: offered already, so none; the switch stays off.
+      await reopen()
+      expect(offer()).toBeNull()
+      expect(useLayoutStore().onJourney).toBe(false)
+      expect(input('transaction-journey').value).toBe('')
+    })
+
+    it('Not now hides it', async () => {
+      const lisbon = await tag('journey', 'Lisbon', { start_date: today })
+      await openNew()
+      button('Not now').click()
+      await settle()
+      expect(offer()).toBeNull()
+      expect(useLayoutStore().onJourney).toBe(false)
+      expect(input('transaction-journey').value).toBe('')
+      // Not back with another kind either.
+      button('Income').click()
+      await settle()
+      expect(offer()).toBeNull()
+
+      // Another journey under way meanwhile (a sync) is marked offered as it comes: it shows.
+      const porto = (
+        await tagsRepo.create({
+          kind: 'journey',
+          name: 'Porto',
+          parent_id: lisbon,
+          details: { ...noDetails(), start_date: today },
+        })
+      ).id
+      await useTagsStore().load()
+      await settle()
+      expect(offerText()).toBe('Porto is under way. Join it on this device? Not now Join')
+      expect(await settingsRepo.get(LayoutKeys.offeredJourneys)).toEqual([lisbon, porto])
+    })
+
+    it('Join fills in the journey; a price already typed keeps the currency it was typed in', async () => {
+      const lisbon = await tag('journey', 'Lisbon', { start_date: today, currency: 'GEL' })
+      await openNew()
+      await focus('transaction-amount')
+      await typeInto('transaction-amount', '12,50')
+      await focus('transaction-category')
+      // Typed under the account's EUR: EUR is typed with it.
+      expect(input('transaction-currency').value).toBe('EUR')
+      expect(derivedFrom('transaction-currency')).toBeNull()
+
+      button('Join Lisbon on this device').click()
+      await settle()
+
+      expect(offer()).toBeNull()
+      expect(useLayoutStore().onJourney).toBe(true)
+      expect(await settingsRepo.get(LayoutKeys.onJourney)).toBe(true)
+      // The journey, derived; the price stays 12.50 EUR, as typed.
+      expect(input('transaction-journey').value).toBe('Lisbon')
+      expect(derivedFrom('transaction-journey')).toBe('under way')
+      expect(input('transaction-currency').value).toBe('EUR')
+      expect(derivedFrom('transaction-currency')).toBeNull()
+      expect(input('transaction-amount').value).toBe('12,50')
+      expect(derivedFrom('transaction-amount')).toBeNull()
+
+      // One currency still: the row saves 12.50 EUR on the journey.
+      expect(input('transaction-second-amount')).toBeNull()
+      await pick('transaction-category', 'gro')
+      button('Save').click()
+      await settle()
+      const [row] = await rows()
+      expect(row).toMatchObject({
+        journey_id: lisbon,
+        amount__from: eur(1250),
+        amount__to: eur(1250),
+      })
+
+      // On from now on: the next new expense starts on Lisbon, in its currency.
+      await reopen()
+      expect(input('transaction-journey').value).toBe('Lisbon')
+      expect(input('transaction-currency').value).toBe('GEL')
+      expect(offer()).toBeNull()
+      expect(await settingsRepo.get(LayoutKeys.offeredJourneys)).toEqual([lisbon])
+    })
+
+    it('a Join that could not be kept says so, and the offer stays', async () => {
+      await tag('journey', 'Lisbon', { start_date: today })
+      await openNew()
+      const set = settingsRepo.set.bind(settingsRepo)
+      vi.spyOn(settingsRepo, 'set').mockImplementation(async (key, value) => {
+        if (key.key === LayoutKeys.onJourney.key) throw new Error('disk full')
+        await set(key, value)
+      })
+
+      button('Join Lisbon on this device').click()
+      await settle()
+
+      expect(useLayoutStore().onJourney).toBe(false)
+      expect(offerText()).toContain('Could not join Lisbon on this device. disk full')
+      expect(input('transaction-journey').value).toBe('')
+    })
+
+    it('not on transfers', async () => {
+      await tag('journey', 'Lisbon', { start_date: today })
+      await openNew('transfer')
+      expect(offer()).toBeNull()
+      expect(input('transaction-journey')).toBeNull()
+      // Not offered, so not marked: an expense offers it.
+      expect(await settingsRepo.get(LayoutKeys.offeredJourneys)).toBeNull()
+      button('Expense').click()
+      await settle()
+      expect(offerText()).toBe('Lisbon is under way. Join it on this device? Not now Join')
+    })
+  })
+})

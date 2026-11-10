@@ -5,6 +5,7 @@ import {
   currencySuggestions,
   currencySymbol,
   decimalString,
+  finestDecimals,
   formatApprox,
   formatMoney,
   normaliseCurrencyCode,
@@ -289,5 +290,13 @@ describe('unitFor', () => {
   it('is the base unit for a currency without units', () => {
     expect(unitFor(1, 8, [])).toBeNull()
     expect(unitFor(0, 8, [])).toBeNull()
+  })
+})
+
+describe('finestDecimals', () => {
+  it('is the format decimals or the smallest unit, whichever is finer', () => {
+    expect(finestDecimals('EUR')).toBe(2)
+    expect(finestDecimals('JPY')).toBe(0)
+    expect(finestDecimals('BTC')).toBe(8)
   })
 })

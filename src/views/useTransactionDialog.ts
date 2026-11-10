@@ -1,0 +1,499 @@
+// The transaction dialog's state (docs/plans/2026-11-01-transaction-dialog-design.md): the pure
+// draft (src/transactions/draft.ts) over the stores, the day's rates, the position and the journey
+// under way, and Save. Nothing here waits for the network before saving: a rate or a position that
+// arrives late only fills in what is still derived (§2, §10).
+import {
+  computed,
+  effectScope,
+  onScopeDispose,
+  ref,
+  shallowRef,
+  watch,
+  type ComputedRef,
+  type EffectScope,
+  type Ref,
+} from 'vue'
+import { getTagDetailsRepository } from '@/db/init'
+import { momentAt, type LocalMoment } from '@/db/LocalMoment'
+import type { ShortId } from '@/db/shortId'
+import type { Tag, TagKind, Transaction } from '@/db/types'
+import type { UUID } from '@/db/uuid'
+import { deviceZone } from '@/format/date'
+import type { Side } from '@/money/split'
+import { useToday } from '@/composables/useToday'
+import { useGeolocation, type Fix, type PositionStatus } from '@/composables/useGeolocation'
+import { useAccountsStore } from '@/stores/accounts'
+import { useLayoutStore } from '@/stores/layout'
+import { useMoneySettingsStore } from '@/stores/moneySettings'
+import { useTagsStore } from '@/stores/tags'
+import { useTransactionsStore } from '@/stores/transactions'
+import { currentJourney } from '@/tags/journeys'
+import { buildTree } from '@/tags/tree'
+import {
+  ACCOUNT_SIDES,
+  createTag as draftCreateTag,
+  draftFromTransaction,
+  hasChanges as draftHasChanges,
+  newDraft,
+  rateDayOf,
+  resolveDraft,
+  setPosition,
+  switchKind,
+  toCreate,
+  toPatch,
+  type DraftContext,
+  type ResolvedDraft,
+  type TransactionDraft,
+} from '@/transactions/draft'
+import {
+  matchPlace,
+  NEARBY_COUNT,
+  NEARBY_METRES,
+  nearbyPlaces,
+  type FoundPlace,
+  type Nearby,
+} from '@/transactions/placeMatch'
+import type { TransactionKind } from '@/transactions/rowModel'
+import { useDayRates } from './useDayRates'
+
+/** What the dialog shows: a new transaction of a kind, or a saved one. */
+export type DialogTarget = { mode: 'new'; kind: TransactionKind } | { mode: 'edit'; id: UUID }
+
+export interface TransactionDialog {
+  /** Null while closed, while opening, and when the row could not be opened (`loadError`). */
+  draft: Ref<TransactionDraft | null>
+  resolved: ComputedRef<ResolvedDraft | null>
+  /** The saved row an edit draft came from. */
+  stored: Ref<Transaction | null>
+  loadError: Ref<string | null>
+  saving: Ref<boolean>
+  /** Why the last Save (or Delete) was refused; cleared by the next one and by a kind switch. */
+  saveError: Ref<string | null>
+  /** This opening's position; `request` asks for it again (the Place field of an income). */
+  position: {
+    /** 'fixed' once the places around the fix are looked up too; 'locating' until then. */
+    status: Readonly<Ref<PositionStatus>>
+    fix: Readonly<Ref<Fix | null>>
+    /** The places near the fix to offer: all but the one the place field shows (`nearbyPlaces`). */
+    nearby: Readonly<Ref<Nearby[]>>
+    /** Looking for the places around the fix failed: none are offered, none can be said absent. */
+    lookupFailed: Readonly<Ref<boolean>>
+    request(): void
+  }
+  /**
+   * The journey under way to offer joining (design §6.8, UX12); null when there is none to offer.
+   * The device notes it offered at once, so the next new draft offers it no more.
+   */
+  journeyOffer: ComputedRef<Tag | null>
+  change(edit: (d: TransactionDraft) => TransactionDraft): void
+  /** A tag typed by name; created on Save with the transaction, never before (§7). */
+  createTag(kind: TagKind, name: string): ShortId
+  hasChanges: ComputedRef<boolean>
+  /** Writes the draft and resolves its id; rejects, writing nothing, while it is blocked. */
+  save(): Promise<UUID>
+  /** Deletes the saved row (an edit draft) and resolves its id; the store's `restore` undoes it. */
+  remove(): Promise<UUID>
+}
+
+const GONE = 'This transaction is not there any more.'
+
+function sameTarget(a: DialogTarget | null, b: DialogTarget | null): boolean {
+  if (a === null || b === null) return a === b
+  if (a.mode === 'new') return b.mode === 'new' && a.kind === b.kind
+  return b.mode === 'edit' && a.id === b.id
+}
+
+function messageOf(e: unknown): string {
+  return e instanceof Error ? e.message : String(e)
+}
+
+/** `run`, called again while it is still running, answers with the run under way. */
+function once<T>(run: () => Promise<T>): () => Promise<T> {
+  let inFlight: Promise<T> | null = null
+  return () =>
+    (inFlight ??= run().finally(() => {
+      inFlight = null
+    }))
+}
+
+/** Each run given starts once the one before it has settled, failed or not: none overlap. */
+function inTurn(): <T>(run: () => Promise<T>) => Promise<T> {
+  let last: Promise<unknown> = Promise.resolve()
+  return (run) => {
+    const next = last.then(run)
+    last = next.catch(() => {})
+    return next
+  }
+}
+
+/**
+ * The dialog for `target` (null: closed). A target that differs from the last only in its kind
+ * (new → new: the kind switch rewrites `?new=`) switches the draft's kind, keeping what was typed
+ * (§6.1); any other target opens afresh, once the accounts and tags are loaded, so nothing derived
+ * arrives after the user started typing. `listAccountId`: the list's one account, offered first.
+ */
+export function useTransactionDialog(
+  target: Readonly<Ref<DialogTarget | null>>,
+  listAccountId: Readonly<Ref<ShortId | null>>,
+): TransactionDialog {
+  const transactions = useTransactionsStore()
+  const accounts = useAccountsStore()
+  const tags = useTagsStore()
+  const layout = useLayoutStore()
+  const money = useMoneySettingsStore()
+  const { today } = useToday()
+
+  // Drafts are immutable: shallow refs, replaced on every change.
+  const draft = shallowRef<TransactionDraft | null>(null)
+  const stored = shallowRef<Transaction | null>(null)
+  const loadError = ref<string | null>(null)
+  const saving = ref(false)
+  const saveError = ref<string | null>(null)
+
+  // --- one opening ---------------------------------------------------------------------------
+
+  /** Bumped by every opening and closing: an overtaken opening or place lookup drops its result. */
+  let opening = 0
+  /** The moment the dialog opened: a new draft's "now". */
+  const openedAt = shallowRef<LocalMoment>(momentAt(new Date(), deviceZone()))
+  /** The journeys offered on this device as the draft opened (`journeyOffer`). */
+  const offeredAtOpen = shallowRef<ReadonlySet<ShortId>>(new Set())
+  /** The places around this opening's fix, as `nearestLocations` gave them. */
+  const found = shallowRef<readonly FoundPlace[]>([])
+  /** The fix whose places were looked up (into `found`), and whether looking failed. */
+  const lookedUp = shallowRef<{ fix: Fix; failed: boolean } | null>(null)
+  const matchedPlace = computed(() => matchPlace(found.value))
+
+  // Each opening has its own position and day rates, made in its own scope and stopped with it:
+  // - a fix from an earlier opening is not this one's, and an answer that comes after its
+  //   opening closed is dropped;
+  // - the rates are read afresh, so a rate stored since the last opening (online again, the
+  //   list's rates or a sync) shows, and a pair asked for then is asked for again.
+  let openingScope: EffectScope | null = null
+  const geo = shallowRef<ReturnType<typeof useGeolocation> | null>(null)
+  const rates = shallowRef<ReturnType<typeof useDayRates> | null>(null)
+
+  function endOpening(): void {
+    openingScope?.stop()
+    openingScope = null
+    geo.value = null
+    rates.value = null
+    found.value = []
+    lookedUp.value = null
+  }
+
+  function startOpening(): void {
+    endOpening()
+    openingScope = effectScope(true)
+    openingScope.run(() => {
+      geo.value = useGeolocation()
+      rates.value = useDayRates()
+    })
+  }
+  onScopeDispose(endOpening)
+
+  const position: TransactionDialog['position'] = {
+    // A fix is only half the answer: until the places around it are looked up, nothing is known
+    // about them, so the dialog must not say "No saved place here" yet.
+    status: computed(() => {
+      const status = geo.value?.status.value ?? 'idle'
+      return status === 'fixed' && lookedUp.value?.fix !== geo.value?.fix.value
+        ? 'locating'
+        : status
+    }),
+    fix: computed(() => geo.value?.fix.value ?? null),
+    nearby: computed(() => nearbyPlaces(found.value, resolved.value?.place.value ?? null)),
+    lookupFailed: computed(() => lookedUp.value?.failed ?? false),
+    request: () => geo.value?.request(),
+  }
+
+  /** A new expense asks for the position at once (Plan's call: on every device). */
+  function askForPositionIfExpense(): void {
+    const d = draft.value
+    if (d?.mode === 'new' && d.kind === 'expense' && position.status.value === 'idle') {
+      position.request()
+    }
+  }
+
+  /**
+   * A fix: a new draft stores it (§6.7; an edit keeps the saved one), and the places around it
+   * are looked up — the one whose circle holds it fills in (a new expense), the others are offered.
+   */
+  async function placeAt(fix: Fix): Promise<void> {
+    const at = opening
+    if (draft.value?.mode === 'new') change((d) => setPosition(d, { lat: fix.lat, lon: fix.lon }))
+    try {
+      const places = await getTagDetailsRepository().nearestLocations(
+        fix.lat,
+        fix.lon,
+        NEARBY_METRES,
+        NEARBY_COUNT + 1, // the one the field shows, and the ones offered
+      )
+      if (at === opening) {
+        found.value = places
+        lookedUp.value = { fix, failed: false }
+      }
+    } catch (e) {
+      console.warn('Could not look for the places near the position.', e)
+      if (at === opening) lookedUp.value = { fix, failed: true }
+    }
+  }
+  watch(position.fix, (fix) => {
+    if (fix !== null) void placeAt(fix)
+  })
+
+  async function open(next: DialogTarget | null): Promise<void> {
+    const at = ++opening
+    draft.value = null
+    stored.value = null
+    loadError.value = null
+    saveError.value = null
+    if (next === null) {
+      endOpening()
+      return
+    }
+    const now = momentAt(new Date(), deviceZone())
+    startOpening()
+    try {
+      // A derived account that came later, in another currency, would drop a typed amount.
+      await Promise.all([
+        accounts.loaded ? undefined : accounts.load(),
+        tags.loaded ? undefined : tags.load(),
+      ])
+      if (at !== opening) return
+      let opened: TransactionDraft
+      if (next.mode === 'edit') {
+        const row = await transactions.find(next.id)
+        if (at !== opening) return
+        if (row === null) {
+          loadError.value = GONE
+          return
+        }
+        stored.value = row
+        opened = draftFromTransaction(row)
+      } else {
+        opened = newDraft(next.kind, now)
+      }
+      openedAt.value = now
+      // Read once: marking the journey offered must not hide the offer it shows.
+      offeredAtOpen.value = new Set(layout.offeredJourneys)
+      draft.value = opened
+      askForPositionIfExpense()
+    } catch (e) {
+      if (at === opening) loadError.value = `Could not open the transaction. ${messageOf(e)}`
+    }
+  }
+
+  // Synchronous, so a close and a reopen in one tick are both seen.
+  watch(
+    target,
+    (next, previous) => {
+      const last = previous ?? null
+      if (sameTarget(next, last)) return
+      const d = draft.value
+      if (next?.mode === 'new' && last?.mode === 'new' && d?.mode === 'new') {
+        draft.value = switchKind(d, next.kind)
+        saveError.value = null
+        askForPositionIfExpense()
+        return
+      }
+      void open(next)
+    },
+    { immediate: true, flush: 'sync' },
+  )
+
+  // --- the context and the resolved draft ----------------------------------------------------
+
+  const journeyUnderWay = computed(() =>
+    currentJourney(buildTree(tags.tags, 'journey'), tags.journeyDatesById, today.value),
+  )
+
+  /** The applied rate of `day` (or the newest before it) as this opening's table holds it. */
+  function rateOn(day: string, from: string, to: string): { rate: number; date: string } | null {
+    const table = rates.value?.tableFor(day)
+    if (table === undefined) return null
+    const rate = table.convert(1, from, to)
+    const source = table.source(from, to)
+    return rate === null || source === null ? null : { rate, date: source.date }
+  }
+
+  const context = computed<DraftContext>(() => ({
+    // Archived accounts too: an edit on one keeps its currency.
+    accountsById: accounts.byId,
+    tagsById: tags.byId,
+    details: tags.detailsById,
+    listAccountId: listAccountId.value,
+    lastAccounts: layout.lastAccounts,
+    openedAt: openedAt.value,
+    today: today.value,
+    baseCurrency: money.baseCurrency,
+    matchedPlace: matchedPlace.value,
+    journey: layout.onJourney ? (journeyUnderWay.value?.id ?? null) : null,
+    rate: rateOn,
+  }))
+
+  const resolved = computed(() =>
+    draft.value === null ? null : resolveDraft(draft.value, context.value),
+  )
+
+  // Two currencies in a new draft: the day's rate for the pair, resolved in the background. The
+  // stored table shows at once; what the service writes later fills in what is still derived.
+  const neededRate = computed(() => {
+    const r = resolved.value
+    if (draft.value?.mode !== 'new' || r === null || !r.twoCurrencies) return null
+    return [rateDayOf(r.when.value.day, today.value), r.currency.from, r.currency.to].join('|')
+  })
+  // Watching the rates too: a new opening asks again even for the same day and pair.
+  watch(
+    [rates, neededRate],
+    ([dayRates, key]) => {
+      if (dayRates === null || key === null) return
+      const [day, from, to] = key.split('|') as [string, string, string]
+      dayRates.need(day, [[from, to]])
+    },
+    { immediate: true },
+  )
+
+  const journeyOffer = computed(() => {
+    const d = draft.value
+    const journey = journeyUnderWay.value
+    // A transfer takes no journey, so Join would fill nothing (Plan's call).
+    if (d === null || d.mode !== 'new' || d.kind === 'transfer' || journey === null) return null
+    if (layout.onJourney || offeredAtOpen.value.has(journey.id)) return null
+    return journey
+  })
+
+  // --- this device's memory ------------------------------------------------------------------
+
+  /**
+   * The dialog's writes to this device's memory (the journeys offered, the accounts used), one at
+   * a time: an optimistic write puts back the value it replaced when it fails, so two at once
+   * could revert one over the other, and each builds on what the one before left.
+   */
+  const memory = inTurn()
+
+  // The device remembers each journey it offered, once offered (§6.8: once per device). This
+  // draft keeps offering it (`offeredAtOpen`); the next one does not.
+  watch(
+    () => journeyOffer.value?.id ?? null,
+    (id) => {
+      if (id === null) return
+      memory(() => layout.markJourneyOffered(id)).catch((e) =>
+        console.warn('Could not note on this device that the journey was offered.', e),
+      )
+    },
+  )
+
+  const hasChanges = computed(() =>
+    draft.value === null || resolved.value === null
+      ? false
+      : draftHasChanges(draft.value, resolved.value, stored.value),
+  )
+
+  // --- editing -------------------------------------------------------------------------------
+
+  function change(edit: (d: TransactionDraft) => TransactionDraft): void {
+    if (draft.value !== null) draft.value = edit(draft.value)
+  }
+
+  function createTag(kind: TagKind, name: string): ShortId {
+    if (draft.value === null) throw new Error('No transaction is open.')
+    const made = draftCreateTag(draft.value, kind, name)
+    draft.value = made.draft
+    return made.id
+  }
+
+  // --- saving --------------------------------------------------------------------------------
+
+  /** Writes the row as resolved now; `wrote` false for an edit with nothing changed. */
+  async function writeRow(
+    d: TransactionDraft,
+    r: ResolvedDraft,
+  ): Promise<{ id: UUID; wrote: boolean }> {
+    try {
+      if (d.mode === 'new') {
+        const { input, newTags } = toCreate(d, r)
+        return { id: (await transactions.create(input, newTags)).id, wrote: true }
+      }
+      const row = stored.value!
+      const { patch, newTags } = toPatch(d, r, row)
+      if (Object.keys(patch).length === 0) return { id: row.id, wrote: false }
+      await transactions.update(row.id, patch, newTags)
+      return { id: row.id, wrote: true }
+    } catch (e) {
+      saveError.value = `Could not save. ${messageOf(e)}`
+      // A name taken meanwhile: once the tags are read again, the pickers offer that tag.
+      await tags.load().catch((reload) => console.warn('Could not read the tags again.', reload))
+      throw e
+    }
+  }
+
+  /**
+   * The accounts the row uses, for the next new one (§6.3). The row is saved by now: a failure
+   * here is a per-device preference lost, not a failed Save.
+   */
+  async function rememberAccounts(kind: TransactionKind, r: ResolvedDraft): Promise<void> {
+    const sides: Partial<Record<Side, ShortId>> = {}
+    for (const side of ACCOUNT_SIDES[kind]) {
+      const id = r.account[side].value
+      if (id !== null) sides[side] = id
+    }
+    try {
+      await memory(() => layout.rememberAccounts(sides))
+    } catch (e) {
+      console.warn('Could not remember the accounts used.', e)
+    }
+  }
+
+  async function write(): Promise<UUID> {
+    const d = draft.value
+    const r = resolved.value
+    if (d === null || r === null) throw new Error('No transaction is open.')
+    if (r.blocked !== null) throw new Error(r.blocked.reason)
+    saving.value = true
+    saveError.value = null
+    try {
+      const { id, wrote } = await writeRow(d, r)
+      if (wrote) await rememberAccounts(d.kind, r)
+      return id
+    } finally {
+      saving.value = false
+    }
+  }
+
+  async function deleteRow(): Promise<UUID> {
+    const row = stored.value
+    if (draft.value?.mode !== 'edit' || row === null) {
+      throw new Error('Only a saved transaction can be deleted.')
+    }
+    saveError.value = null
+    try {
+      await transactions.remove(row.id)
+    } catch (e) {
+      saveError.value = `Could not delete. ${messageOf(e)}`
+      throw e
+    }
+    return row.id
+  }
+
+  // Save and Delete are never disabled (Task 9's ruling): a second press while one runs gets
+  // the first press's answer, so it writes once.
+  const save = once(write)
+  const remove = once(deleteRow)
+
+  return {
+    draft,
+    resolved,
+    stored,
+    loadError,
+    saving,
+    saveError,
+    position,
+    journeyOffer,
+    change,
+    createTag,
+    hasChanges,
+    save,
+    remove,
+  }
+}

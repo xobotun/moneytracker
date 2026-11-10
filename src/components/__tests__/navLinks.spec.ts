@@ -16,7 +16,7 @@ const Empty = { template: '<div />' }
 async function makeRouter(path: string): Promise<Router> {
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: ['/', '/transactions', '/accounts', '/tags', '/page-two', '/about', '/settings'].map(
+    routes: ['/transactions', '/accounts', '/tags', '/page-two', '/about', '/settings'].map(
       (p) => ({
         path: p,
         component: Empty,
@@ -65,9 +65,9 @@ describe('navigation links and accessible names', () => {
       useLayoutStore().collapseMode = 'always-expanded'
       const wrapper = mountWith(AppSidebar, pinia, await makeRouter('/about'))
 
-      expect(wrapper.find('a[href="/"]').exists()).toBe(true)
+      expect(wrapper.find('a[href="/transactions"]').exists()).toBe(true)
       expect(wrapper.find('a[href="/about"]').attributes('aria-current')).toBe('page')
-      expect(wrapper.find('a[href="/"]').attributes('aria-current')).toBeUndefined()
+      expect(wrapper.find('a[href="/accounts"]').attributes('aria-current')).toBeUndefined()
     })
 
     it('lists Transactions first, the page used most', async () => {
@@ -85,17 +85,24 @@ describe('navigation links and accessible names', () => {
       })
     })
 
+    it('has no Home: the app opens on Transactions', async () => {
+      useLayoutStore().collapseMode = 'always-expanded'
+      const wrapper = mountWith(AppSidebar, pinia, await makeRouter('/transactions'))
+      expect(wrapper.find('a[href="/"]').exists()).toBe(false)
+      expect(wrapper.text()).not.toContain('Home')
+    })
+
     it('links to Settings', async () => {
-      const wrapper = mountWith(AppSidebar, pinia, await makeRouter('/'))
+      const wrapper = mountWith(AppSidebar, pinia, await makeRouter('/transactions'))
       expect(wrapper.find('a[href="/settings"]').exists()).toBe(true)
     })
 
     it('gives the collapsed, icon-only controls accessible names', async () => {
       useLayoutStore().collapseMode = 'always-collapsed'
-      const wrapper = mountWith(AppSidebar, pinia, await makeRouter('/'))
+      const wrapper = mountWith(AppSidebar, pinia, await makeRouter('/transactions'))
 
       expect(wrapper.find('nav').attributes('aria-label')).toBeTruthy()
-      expect(wrapper.find('a[href="/"]').attributes('aria-label')).toBe('Home')
+      expect(wrapper.find('a[href="/transactions"]').attributes('aria-label')).toBe('Transactions')
       expect(wrapper.find('a[href="/settings"]').attributes('aria-label')).toBe('Settings')
       const toggle = wrapper
         .findAll('button')
@@ -113,7 +120,7 @@ describe('navigation links and accessible names', () => {
     })
 
     it('links to Settings with an accessible name', async () => {
-      const wrapper = mountWith(AppMenubar, pinia, await makeRouter('/'))
+      const wrapper = mountWith(AppMenubar, pinia, await makeRouter('/transactions'))
       expect(wrapper.find('a[href="/settings"]').attributes('aria-label')).toBe('Settings')
     })
   })

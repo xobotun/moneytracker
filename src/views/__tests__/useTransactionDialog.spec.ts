@@ -1,0 +1,716 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { effectScope, ref, type EffectScope } from 'vue'
+import { createPinia, setActivePinia } from 'pinia'
+import { primeIcon } from '@/icons/sets'
+import type { Database } from '@/db/Database'
+import { newMigratedDb } from '@/sync/__tests__/helpers'
+import { AccountsRepository } from '@/db/repositories/AccountsRepository'
+import { AccountGroupingsRepository } from '@/db/repositories/AccountGroupingsRepository'
+import { AppliedRatesRepository } from '@/db/repositories/AppliedRatesRepository'
+import { SettingsRepository } from '@/db/repositories/SettingsRepository'
+import { TagDetailsRepository, noDetails } from '@/db/repositories/TagDetailsRepository'
+import { TagsRepository } from '@/db/repositories/TagsRepository'
+import { TransactionsRepository } from '@/db/repositories/TransactionsRepository'
+import { localMoment } from '@/db/LocalMoment'
+import { moneyAmount, zeroMoney, type MoneyAmount } from '@/db/MoneyAmount'
+import type { ShortId } from '@/db/shortId'
+import type { TagDetailValues, TagKind } from '@/db/types'
+import { newId } from '@/db/uuid'
+import { todayLocal } from '@/money/dates'
+import { LayoutKeys } from '@/stores/layout-types'
+import { useLayoutStore } from '@/stores/layout'
+import { useTagsStore } from '@/stores/tags'
+import { useTransactionsStore } from '@/stores/transactions'
+import {
+  setAccount,
+  setPriceCurrency,
+  setTag,
+  typeAmount,
+  type TransactionDraft,
+} from '@/transactions/draft'
+import { useTransactionDialog, type DialogTarget } from '../useTransactionDialog'
+
+// Real stores and repositories over an in-memory database; the network (the
+// rate service) and the device (geolocation) are fakes the tests answer.
+let transactionsRepo: TransactionsRepository
+let accountsRepo: AccountsRepository
+let groupingsRepo: AccountGroupingsRepository
+let tagsRepo: TagsRepository
+let detailsRepo: TagDetailsRepository
+let settingsRepo: SettingsRepository
+let appliedRepo: AppliedRatesRepository
+
+interface Deferred<T> {
+  promise: Promise<T>
+  resolve: (v: T) => void
+}
+function deferred<T>(): Deferred<T> {
+  let resolve!: (v: T) => void
+  const promise = new Promise<T>((res) => {
+    resolve = res
+  })
+  return { promise, resolve }
+}
+/** Every `ensure` call, answered only when a test resolves it. */
+const ensureCalls: {
+  day: string
+  pairs: readonly (readonly [string, string])[]
+  d: Deferred<number>
+}[] = []
+const rateService = {
+  ensure: vi.fn((day: string, pairs: readonly (readonly [string, string])[]) => {
+    const d = deferred<number>()
+    ensureCalls.push({ day, pairs, d })
+    return d.promise
+  }),
+}
+vi.mock('@/db/init', () => ({
+  getTransactionsRepository: () => transactionsRepo,
+  getAccountsRepository: () => accountsRepo,
+  getAccountGroupingsRepository: () => groupingsRepo,
+  getTagsRepository: () => tagsRepo,
+  getTagDetailsRepository: () => detailsRepo,
+  getSettingsRepository: () => settingsRepo,
+  getAppliedRatesRepository: () => appliedRepo,
+  getRateService: () => rateService,
+}))
+
+type Ok = (p: { coords: { latitude: number; longitude: number; accuracy: number } }) => void
+/** Every position request, answered only when a test gives a fix. */
+const positionCalls: { ok: Ok; fail: () => void }[] = []
+
+const today = todayLocal()
+const eur = (cents: number) => moneyAmount(cents, 2, 'EUR')
+const gel = (tetri: number) => moneyAmount(tetri, 2, 'GEL')
+
+/** Rewe Alexanderplatz: a 50 m circle. */
+const REWE_ALEX = { latitude: 52.5219, longitude: 13.4132 }
+/** About 7 m from the centre of Rewe Alexanderplatz. */
+const AT_REWE = { lat: 52.52195, lon: 13.41325 }
+/** A street in Tbilisi with no place saved. */
+const TBILISI = { lat: 41.709, lon: 44.802 }
+
+describe('useTransactionDialog', () => {
+  let db: Database
+  let scope: EffectScope
+  let dialog: ReturnType<typeof useTransactionDialog>
+  const target = ref<DialogTarget | null>(null)
+  const listAccountId = ref<ShortId | null>(null)
+  let revolut: ShortId
+  let tbc: ShortId
+  let groceries: ShortId
+  let drugstore: ShortId
+  let rewe: ShortId
+  let dm: ShortId
+  let reweAlex: ShortId
+
+  const tag = async (kind: TagKind, name: string, details?: Partial<TagDetailValues>) =>
+    (
+      await tagsRepo.create({
+        kind,
+        name,
+        details: details && { ...noDetails(), ...details },
+      })
+    ).id
+  const account = async (name: string, currency: string) =>
+    (
+      await accountsRepo.create({
+        name,
+        balance: zeroMoney(currency),
+        tags: [],
+        colour: '#000000',
+        icon: primeIcon('wallet'),
+        grouping_id: null,
+      })
+    ).id
+  const count = async (table: 'tags' | 'transactions') =>
+    (await db.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM ${table}`))[0]!.n
+
+  beforeEach(async () => {
+    setActivePinia(createPinia())
+    db = await newMigratedDb()
+    transactionsRepo = new TransactionsRepository(db)
+    accountsRepo = new AccountsRepository(db)
+    groupingsRepo = new AccountGroupingsRepository(db)
+    tagsRepo = new TagsRepository(db)
+    detailsRepo = new TagDetailsRepository(db)
+    settingsRepo = new SettingsRepository(db)
+    appliedRepo = new AppliedRatesRepository(db)
+    ensureCalls.length = 0
+    positionCalls.length = 0
+    vi.clearAllMocks()
+    vi.stubGlobal('navigator', {
+      ...navigator,
+      geolocation: {
+        getCurrentPosition: (ok: Ok, fail: () => void) => positionCalls.push({ ok, fail }),
+      },
+    })
+
+    revolut = await account('Revolut', 'EUR')
+    tbc = await account('TBC', 'GEL')
+    groceries = await tag('category', 'Groceries')
+    drugstore = await tag('category', 'Drugstore')
+    rewe = await tag('merchant', 'Rewe', { default_category_id: groceries })
+    dm = await tag('merchant', 'dm', { default_category_id: drugstore })
+    reweAlex = await tag('location', 'Rewe Alexanderplatz', {
+      position: REWE_ALEX,
+      merchant_id: rewe,
+      radius_metres: 50,
+    })
+    useLayoutStore().lastAccounts = { from: revolut, to: null }
+
+    target.value = null
+    listAccountId.value = null
+    scope = effectScope()
+    dialog = scope.run(() => useTransactionDialog(target, listAccountId))!
+  })
+
+  afterEach(async () => {
+    scope.stop()
+    vi.unstubAllGlobals()
+    await db.close()
+  })
+
+  /** Opens `next` and waits for its draft. */
+  async function open(next: DialogTarget): Promise<TransactionDraft> {
+    target.value = next
+    await vi.waitFor(() =>
+      expect(dialog.draft.value).toMatchObject(
+        next.mode === 'new' ? { mode: 'new', kind: next.kind } : { mode: 'edit' },
+      ),
+    )
+    return dialog.draft.value!
+  }
+  const openNew = (kind: 'expense' | 'income' | 'transfer' = 'expense') =>
+    open({ mode: 'new', kind })
+  /** The device answers the last position request. */
+  function fixAt(at: { lat: number; lon: number }, accuracy = 8) {
+    positionCalls[positionCalls.length - 1]!.ok({
+      coords: { latitude: at.lat, longitude: at.lon, accuracy },
+    })
+  }
+  const resolved = () => dialog.resolved.value!
+  const typePrice = (amount: MoneyAmount) =>
+    dialog.change((d) => typeAmount(d, d.kind === 'income' ? 'from' : 'to', amount))
+
+  it('the till: a known place, an amount and Save make the row', async () => {
+    await openNew()
+    expect(positionCalls).toHaveLength(1)
+    expect(dialog.position.status.value).toBe('locating')
+
+    fixAt(AT_REWE)
+    await vi.waitFor(() => expect(resolved().place.value).toBe(reweAlex))
+    expect(resolved().place.typed).toBe(false)
+    expect(resolved().merchant).toMatchObject({ value: rewe, typed: false })
+    expect(resolved().category).toMatchObject({ value: groceries, typed: false })
+    expect(resolved().account.from).toMatchObject({ value: revolut, typed: false })
+
+    typePrice(eur(1250))
+    const id = await dialog.save()
+
+    const row = (await transactionsRepo.findById(id))!
+    expect(row.account_id__from).toBe(revolut)
+    expect(row.amount__from).toEqual(eur(1250))
+    expect(row.location_id).toBe(reweAlex)
+    expect(row.merchant_id).toBe(rewe)
+    expect(row.categories.map((p) => p.category_id)).toEqual([groceries])
+    expect([row.location_lat, row.location_lon]).toEqual([AT_REWE.lat, AT_REWE.lon])
+    expect(useTransactionsStore().revision).toBe(1)
+  })
+
+  it('the position reads as locating until the places around it are looked up', async () => {
+    await openNew()
+    fixAt(AT_REWE)
+
+    // The fix is in, the places are not: nothing may say "No saved place here" yet.
+    expect(dialog.position.fix.value).not.toBeNull()
+    expect(dialog.position.status.value).toBe('locating')
+    expect(resolved().place.value).toBeNull()
+
+    await vi.waitFor(() => expect(dialog.position.status.value).toBe('fixed'))
+    expect(resolved().place.value).toBe(reweAlex)
+  })
+
+  it('a failed look for the places says so, and offers none', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.spyOn(detailsRepo, 'nearestLocations').mockRejectedValue(new Error('disk I/O error'))
+    await openNew()
+    expect(dialog.position.lookupFailed.value).toBe(false)
+    fixAt(TBILISI)
+
+    await vi.waitFor(() => expect(dialog.position.status.value).toBe('fixed'))
+    expect(dialog.position.lookupFailed.value).toBe(true)
+    expect(dialog.position.nearby.value).toEqual([])
+    expect(warn).toHaveBeenCalledWith(
+      'Could not look for the places near the position.',
+      expect.any(Error),
+    )
+    // The fix itself is kept: a place made now still gets it.
+    expect(dialog.draft.value!.position).toEqual(TBILISI)
+  })
+
+  it('offers five places nearby besides the one it fills in', async () => {
+    // Five more places, 20 to 100 m east of Rewe Alexanderplatz's circle.
+    const others: ShortId[] = []
+    for (const [i, name] of ['Lidl', 'dm Alexa', 'Spar', 'Kiosk', 'Bakery'].entries()) {
+      const longitude = REWE_ALEX.longitude + 0.0012 + i * 0.0003
+      others.push(await tag('location', name, { position: { ...REWE_ALEX, longitude } }))
+    }
+    await openNew()
+    fixAt(AT_REWE)
+    await vi.waitFor(() => expect(resolved().place.value).toBe(reweAlex))
+    expect(dialog.position.nearby.value.map((n) => n.id)).toEqual(others)
+    expect(dialog.position.nearby.value[0]).toMatchObject({ name: 'Lidl' })
+
+    // An income fills no place in: the one around the position is offered first.
+    target.value = { mode: 'new', kind: 'income' }
+    expect(resolved().place.value).toBeNull()
+    expect(dialog.position.nearby.value.map((n) => n.id)).toEqual([reweAlex, ...others.slice(0, 4)])
+  })
+
+  it('an edit keeps its saved position', async () => {
+    const saved = await transactionsRepo.create({
+      account_id__from: revolut,
+      account_id__to: null,
+      amount__from: eur(500),
+      amount__to: eur(500),
+      transaction_at: localMoment('2026-10-30T09:12:00.000+01:00', 'Europe/Berlin'),
+      date_override: null,
+      tags: [],
+      categories: [{ category_id: groceries, amount__from: eur(500), amount__to: eur(500) }],
+      location_lat: TBILISI.lat,
+      location_lon: TBILISI.lon,
+      location_id: null,
+    })
+    await open({ mode: 'edit', id: saved.id })
+    dialog.position.request()
+    fixAt(AT_REWE)
+    await vi.waitFor(() =>
+      expect(dialog.position.nearby.value.map((n) => n.id)).toEqual([reweAlex]),
+    )
+    expect(dialog.draft.value!.position).toEqual(TBILISI)
+    expect(resolved().place.value).toBeNull()
+    expect(dialog.hasChanges.value).toBe(false)
+  })
+
+  it('a late fix leaves a typed merchant alone', async () => {
+    await openNew()
+    dialog.change((d) => setTag(d, 'merchant', dm))
+    expect(resolved().category).toMatchObject({ value: drugstore, typed: false })
+
+    fixAt(AT_REWE)
+    await vi.waitFor(() => expect(resolved().place.value).toBe(reweAlex))
+    expect(resolved().merchant).toMatchObject({ value: dm, typed: true })
+    expect(resolved().category).toMatchObject({ value: drugstore, typed: false })
+  })
+
+  it('a late rate fills only a derived amount', async () => {
+    useLayoutStore().lastAccounts = { from: tbc, to: null }
+
+    // A price in EUR on a GEL card: the GEL amount waits for the rate.
+    await openNew()
+    dialog.change((d) => setPriceCurrency(d, 'EUR'))
+    typePrice(eur(1000))
+    await vi.waitFor(() => expect(ensureCalls).toHaveLength(1))
+    expect(ensureCalls[0]!.day).toBe(today)
+    expect(ensureCalls[0]!.pairs).toEqual([['GEL', 'EUR']])
+    expect(resolved().amount.from.value).toBeNull()
+
+    await appliedRepo.setManual(today, 'EUR', 'GEL', 2)
+    ensureCalls[0]!.d.resolve(1)
+    await vi.waitFor(() => expect(resolved().amount.from.value).toEqual(gel(2000)))
+    expect(resolved().amount.from.typed).toBe(false)
+    expect(resolved().amount.to).toMatchObject({ value: eur(1000), typed: true })
+
+    // A price in USD with the bank's charge typed first: the rate leaves it alone.
+    target.value = null
+    await openNew()
+    dialog.change((d) => setPriceCurrency(d, 'USD'))
+    typePrice(moneyAmount(1000, 2, 'USD'))
+    dialog.change((d) => typeAmount(d, 'from', gel(2700)))
+    await vi.waitFor(() => expect(ensureCalls).toHaveLength(2))
+    expect(ensureCalls[1]!.pairs).toEqual([['GEL', 'USD']])
+
+    await appliedRepo.setManual(today, 'USD', 'GEL', 2.5)
+    ensureCalls[1]!.d.resolve(1)
+    await vi.waitFor(() => expect(resolved().rate.dayAmount).toEqual(gel(2500)))
+    expect(resolved().amount.from).toMatchObject({ value: gel(2700), typed: true })
+  })
+
+  it('a rate stored since the last opening fills in the next one', async () => {
+    useLayoutStore().lastAccounts = { from: tbc, to: null }
+    const payEuros = async () => {
+      await openNew()
+      dialog.change((d) => setPriceCurrency(d, 'EUR'))
+      typePrice(eur(1000))
+    }
+
+    // Offline: the service never answers, and nothing is stored.
+    await payEuros()
+    await vi.waitFor(() => expect(ensureCalls).toHaveLength(1))
+    expect(resolved().amount.from.value).toBeNull()
+    target.value = null
+
+    // Online later; the list (or a sync) stored the rate.
+    await appliedRepo.setManual(today, 'EUR', 'GEL', 2)
+    await payEuros()
+    await vi.waitFor(() => expect(resolved().amount.from.value).toEqual(gel(2000)))
+    expect(ensureCalls).toHaveLength(2)
+    expect(ensureCalls[1]!.pairs).toEqual([['GEL', 'EUR']])
+  })
+
+  it('saving does not wait for the network', async () => {
+    await appliedRepo.setManual(today, 'EUR', 'GEL', 2)
+    useLayoutStore().lastAccounts = { from: tbc, to: null }
+    await openNew()
+    dialog.change((d) => setPriceCurrency(d, 'EUR'))
+    dialog.change((d) => setTag(d, 'category', groceries))
+    typePrice(eur(1000))
+    // The stored rate shows at once; the service and the position never answer.
+    await vi.waitFor(() => expect(resolved().amount.from.value).toEqual(gel(2000)))
+    expect(ensureCalls).toHaveLength(1)
+    expect(dialog.position.status.value).toBe('locating')
+
+    const id = await dialog.save()
+    const row = (await transactionsRepo.findById(id))!
+    expect(row.amount__from).toEqual(gel(2000))
+    expect(row.amount__to).toEqual(eur(1000))
+    expect(row.location_lat).toBeNull()
+  })
+
+  it('Cancel creates nothing', async () => {
+    const tagsBefore = await count('tags')
+    await openNew()
+    const lolita = dialog.createTag('merchant', 'Lolita')
+    dialog.change((d) => setTag(d, 'merchant', lolita))
+    typePrice(eur(450))
+    expect(resolved().merchant.value).toBe(lolita)
+
+    target.value = null
+    await vi.waitFor(() => expect(dialog.draft.value).toBeNull())
+    expect(await count('tags')).toBe(tagsBefore)
+    expect(await count('transactions')).toBe(0)
+  })
+
+  it('remembers the accounts used', async () => {
+    const layout = useLayoutStore()
+    layout.lastAccounts = { from: null, to: null }
+
+    await openNew()
+    dialog.change((d) => setAccount(d, 'from', revolut))
+    dialog.change((d) => setTag(d, 'category', groceries))
+    typePrice(eur(1250))
+    await dialog.save()
+    expect(layout.lastAccounts).toEqual({ from: revolut, to: null })
+
+    target.value = null
+    await openNew('income')
+    dialog.change((d) => setAccount(d, 'to', tbc))
+    dialog.change((d) => setTag(d, 'category', groceries))
+    typePrice(gel(9000))
+    await dialog.save()
+    expect(layout.lastAccounts).toEqual({ from: revolut, to: tbc })
+    expect(await settingsRepo.get(LayoutKeys.lastAccounts)).toEqual({ from: revolut, to: tbc })
+  })
+
+  it('a kind change of the target keeps the draft', async () => {
+    await openNew()
+    typePrice(eur(1250))
+
+    target.value = { mode: 'new', kind: 'income' }
+    await vi.waitFor(() => expect(dialog.draft.value?.kind).toBe('income'))
+    expect(dialog.draft.value!.amount).toEqual({ from: eur(1250), to: null })
+    expect(resolved().amount.to).toMatchObject({ value: eur(1250), typed: true })
+
+    // The same target again, as a new object: nothing changes.
+    const before = dialog.draft.value
+    target.value = { mode: 'new', kind: 'income' }
+    await Promise.resolve()
+    expect(dialog.draft.value).toBe(before)
+    expect(positionCalls).toHaveLength(1)
+  })
+
+  it('offers the journey under way until it has been offered on this device', async () => {
+    const layout = useLayoutStore()
+    const lisbon = await tag('journey', 'Lisbon', { start_date: today })
+
+    await openNew()
+    expect(dialog.journeyOffer.value?.id).toBe(lisbon)
+    await layout.markJourneyOffered(lisbon)
+    expect(dialog.journeyOffer.value?.id).toBe(lisbon)
+
+    // Never on a transfer; an income again.
+    target.value = { mode: 'new', kind: 'transfer' }
+    await vi.waitFor(() => expect(dialog.draft.value?.kind).toBe('transfer'))
+    expect(dialog.journeyOffer.value).toBeNull()
+    target.value = { mode: 'new', kind: 'income' }
+    await vi.waitFor(() => expect(dialog.draft.value?.kind).toBe('income'))
+    expect(dialog.journeyOffer.value?.id).toBe(lisbon)
+
+    // The switch on: the journey fills in, nothing to offer.
+    await layout.setOnJourney(true)
+    expect(dialog.journeyOffer.value).toBeNull()
+    expect(resolved().journey).toMatchObject({ value: lisbon, typed: false })
+    await layout.setOnJourney(false)
+    expect(dialog.journeyOffer.value?.id).toBe(lisbon)
+
+    // The next new draft: offered already.
+    target.value = null
+    await openNew()
+    expect(dialog.journeyOffer.value).toBeNull()
+  })
+
+  describe('the per-device writes', () => {
+    /** Every settings write, held until the test lets it land. */
+    let writes: { key: string; land: () => void }[]
+
+    beforeEach(() => {
+      writes = []
+      const set = settingsRepo.set.bind(settingsRepo)
+      vi.spyOn(settingsRepo, 'set').mockImplementation(async (key, value) => {
+        const landed = deferred<void>()
+        writes.push({ key: key.key, land: () => landed.resolve() })
+        await landed.promise
+        await set(key, value)
+      })
+    })
+    /** The keys written so far, landed or held, in the order asked. */
+    const keysAsked = () => writes.map((w) => w.key)
+
+    it('marks the journey offered as the offer shows, one write at a time', async () => {
+      const lisbon = await tag('journey', 'Lisbon', { start_date: today })
+      await openNew()
+      await vi.waitFor(() => expect(keysAsked()).toEqual(['transactions.offeredJourneys']))
+      expect(dialog.journeyOffer.value?.id).toBe(lisbon)
+
+      // Porto, inside Lisbon, gets under way while Lisbon's mark is still being written: its
+      // mark waits until that one has landed, or one would revert over the other.
+      const porto = (
+        await tagsRepo.create({
+          kind: 'journey',
+          name: 'Porto',
+          parent_id: lisbon,
+          details: { ...noDetails(), start_date: today },
+        })
+      ).id
+      await useTagsStore().load()
+      expect(dialog.journeyOffer.value?.id).toBe(porto)
+      await new Promise((r) => setTimeout(r, 0))
+      expect(writes).toHaveLength(1)
+
+      writes[0]!.land()
+      await vi.waitFor(() => expect(writes).toHaveLength(2))
+      writes[1]!.land()
+      await vi.waitFor(async () =>
+        expect(await settingsRepo.get(LayoutKeys.offeredJourneys)).toEqual([lisbon, porto]),
+      )
+      expect(useLayoutStore().offeredJourneys).toEqual([lisbon, porto])
+      // Marked, still offered in this draft.
+      expect(dialog.journeyOffer.value?.id).toBe(porto)
+    })
+
+    it("the accounts a Save remembers wait for the offered journey's write", async () => {
+      await tag('journey', 'Lisbon', { start_date: today })
+      await openNew()
+      await vi.waitFor(() => expect(keysAsked()).toEqual(['transactions.offeredJourneys']))
+      dialog.change((d) => setTag(d, 'category', groceries))
+      typePrice(eur(1250))
+
+      const saved = dialog.save()
+      await vi.waitFor(async () => expect(await count('transactions')).toBe(1))
+      await new Promise((r) => setTimeout(r, 0))
+      expect(keysAsked()).toEqual(['transactions.offeredJourneys'])
+
+      writes[0]!.land()
+      await vi.waitFor(() =>
+        expect(keysAsked()).toEqual(['transactions.offeredJourneys', 'transactions.lastAccounts']),
+      )
+      writes[1]!.land()
+      await saved
+      expect(await settingsRepo.get(LayoutKeys.lastAccounts)).toEqual({ from: revolut, to: null })
+    })
+
+    it('a failed mark is said in the console, and the offer stays', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      vi.spyOn(settingsRepo, 'set').mockRejectedValue(new Error('disk full'))
+      const lisbon = await tag('journey', 'Lisbon', { start_date: today })
+      await openNew()
+      await vi.waitFor(() =>
+        expect(warn).toHaveBeenCalledWith(
+          'Could not note on this device that the journey was offered.',
+          expect.any(Error),
+        ),
+      )
+      expect(useLayoutStore().offeredJourneys).toEqual([])
+      expect(dialog.journeyOffer.value?.id).toBe(lisbon)
+    })
+  })
+
+  it('a place created at the till fills in the next visit', async () => {
+    await openNew()
+    fixAt(TBILISI)
+    await vi.waitFor(() => expect(dialog.position.status.value).toBe('fixed'))
+    await vi.waitFor(() => expect(dialog.draft.value!.position).toEqual(TBILISI))
+    expect(resolved().place.value).toBeNull()
+
+    const merchant = dialog.createTag('merchant', 'Lolita')
+    dialog.change((d) => setTag(d, 'merchant', merchant))
+    const category = dialog.createTag('category', 'Restaurants')
+    dialog.change((d) => setTag(d, 'category', category))
+    const place = dialog.createTag('location', 'Lolita')
+    dialog.change((d) => setTag(d, 'place', place))
+    typePrice(eur(2400))
+    await dialog.save()
+    expect(useTagsStore().byId.get(place)?.name).toBe('Lolita')
+
+    target.value = null
+    await openNew()
+    // About 3 m north of where the place was made.
+    fixAt({ lat: TBILISI.lat + 0.000027, lon: TBILISI.lon })
+    await vi.waitFor(() => expect(resolved().place.value).toBe(place))
+    expect(resolved().merchant).toMatchObject({ value: merchant, typed: false })
+    expect(resolved().category).toMatchObject({ value: category, typed: false })
+  })
+
+  it('opens an edited row exactly as saved, and an unchanged save writes nothing', async () => {
+    // A row on a card in another currency than the base, archived since.
+    const oldCard = await account('Old card', 'USD')
+    const usd = (mills: number) => moneyAmount(mills, 3, 'USD')
+    const saved = await transactionsRepo.create({
+      account_id__from: oldCard,
+      account_id__to: null,
+      amount__from: usd(12345),
+      amount__to: usd(12345),
+      transaction_at: localMoment('2026-10-30T09:12:41.250+04:00', 'Asia/Tbilisi'),
+      date_override: null,
+      tags: [],
+      categories: [{ category_id: groceries, amount__from: usd(12345), amount__to: usd(12345) }],
+      merchant_id: rewe,
+      location_lat: 52.5,
+      location_lon: 13.4,
+      location_id: reweAlex,
+    })
+    await accountsRepo.archive(oldCard)
+
+    const d = await open({ mode: 'edit', id: saved.id })
+    expect(d.mode).toBe('edit')
+    expect(dialog.stored.value?.id).toBe(saved.id)
+    expect(positionCalls).toHaveLength(0)
+    const r = resolved()
+    expect(r.account.from).toMatchObject({ value: oldCard, typed: true })
+    expect(r.currency).toEqual({ from: 'USD', to: 'USD' })
+    expect(r.amount.from).toMatchObject({ value: usd(12345), typed: true })
+    expect(r.category.value).toBe(groceries)
+    expect(r.merchant.value).toBe(rewe)
+    expect(r.place.value).toBe(reweAlex)
+    expect(r.when.value).toEqual({ day: '2026-10-30', time: '09:12' })
+    expect(r.blocked).toBeNull()
+    expect(dialog.hasChanges.value).toBe(false)
+
+    expect(await dialog.save()).toBe(saved.id)
+    const after = (await transactionsRepo.findById(saved.id))!
+    expect(after.updated_at_utc).toEqual(saved.updated_at_utc)
+    expect(after.transaction_at).toEqual(saved.transaction_at)
+    expect(useTransactionsStore().revision).toBe(0)
+    expect(useLayoutStore().lastAccounts).toEqual({ from: revolut, to: null })
+  })
+
+  it('an opening overtaken by the next one drops its late answer', async () => {
+    const row = (description: string) =>
+      transactionsRepo.create({
+        account_id__from: revolut,
+        account_id__to: null,
+        amount__from: eur(1250),
+        amount__to: eur(1250),
+        transaction_at: localMoment('2026-10-30T09:12:00.000+01:00', 'Europe/Berlin'),
+        date_override: null,
+        tags: [],
+        categories: [{ category_id: groceries, amount__from: eur(1250), amount__to: eur(1250) }],
+        location_lat: null,
+        location_lon: null,
+        location_id: null,
+        description__user: description,
+      })
+    const first = await row('first')
+    const second = await row('second')
+    // The first row's read answers only when the test lets it.
+    const late = deferred<void>()
+    const find = transactionsRepo.findById.bind(transactionsRepo)
+    vi.spyOn(transactionsRepo, 'findById').mockImplementation(async (id) => {
+      if (id === first.id) await late.promise
+      return find(id)
+    })
+
+    target.value = { mode: 'edit', id: first.id }
+    await vi.waitFor(() => expect(transactionsRepo.findById).toHaveBeenCalledWith(first.id))
+    const d = await open({ mode: 'edit', id: second.id })
+    expect(d.description).toBe('second')
+
+    late.resolve()
+    await vi.waitFor(() => expect(transactionsRepo.findById).toHaveBeenCalledTimes(2))
+    await new Promise((r) => setTimeout(r, 0))
+    expect(dialog.stored.value?.id).toBe(second.id)
+    expect(dialog.draft.value?.description).toBe('second')
+  })
+
+  it('says when the row is gone', async () => {
+    target.value = { mode: 'edit', id: newId() }
+    await vi.waitFor(() =>
+      expect(dialog.loadError.value).toBe('This transaction is not there any more.'),
+    )
+    expect(dialog.draft.value).toBeNull()
+  })
+
+  it('refuses to save while something is missing, writing nothing', async () => {
+    await openNew()
+    await expect(dialog.save()).rejects.toThrow('Type the amount to save')
+    expect(dialog.saveError.value).toBeNull()
+    expect(await count('transactions')).toBe(0)
+  })
+
+  it('a refused write says why and reloads the tags', async () => {
+    await openNew()
+    const lolita = dialog.createTag('merchant', 'Lolita')
+    dialog.change((d) => setTag(d, 'merchant', lolita))
+    dialog.change((d) => setTag(d, 'category', groceries))
+    typePrice(eur(450))
+    // Meanwhile another tab makes a merchant of that name.
+    const taken = await tag('merchant', 'Lolita')
+
+    await expect(dialog.save()).rejects.toThrow()
+    expect(dialog.saveError.value).toMatch(/^Could not save\. /)
+    expect(dialog.saving.value).toBe(false)
+    expect(useTagsStore().byId.get(taken)?.name).toBe('Lolita')
+    expect(dialog.draft.value?.newTags.map((t) => t.name)).toEqual(['Lolita'])
+    expect(await count('transactions')).toBe(0)
+
+    // The reason was about the expense: another kind starts without it.
+    target.value = { mode: 'new', kind: 'income' }
+    expect(dialog.draft.value?.kind).toBe('income')
+    expect(dialog.saveError.value).toBeNull()
+  })
+
+  it('a second press while saving saves once', async () => {
+    await openNew()
+    dialog.change((d) => setTag(d, 'category', groceries))
+    typePrice(eur(1250))
+    const [a, b] = await Promise.all([dialog.save(), dialog.save()])
+    expect(b).toBe(a)
+    expect(await count('transactions')).toBe(1)
+  })
+
+  it('deletes a saved row, and only a saved one', async () => {
+    await openNew()
+    await expect(dialog.remove()).rejects.toThrow('Only a saved transaction can be deleted.')
+    dialog.change((d) => setTag(d, 'category', groceries))
+    typePrice(eur(1250))
+    const id = await dialog.save()
+
+    target.value = { mode: 'edit', id }
+    await vi.waitFor(() => expect(dialog.stored.value?.id).toBe(id))
+    // A second press while deleting deletes once.
+    expect(await Promise.all([dialog.remove(), dialog.remove()])).toEqual([id, id])
+    expect(await transactionsRepo.findById(id)).toBeNull()
+    expect(useTransactionsStore().revision).toBe(2)
+  })
+})
