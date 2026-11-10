@@ -4,6 +4,8 @@ Single source of truth for what's built and what's still ahead. Synthesized from
 
 When a feature lands, move its bullet from **To Do** to **Done** with a one-line pointer to the plan or commit that delivered it.
 
+**Pending housekeeping (Pavel, 2026-11-10; not done yet, wait for his go):** move **Done** into its own file (say `docs/DONE.md`) so this one stays the live queue. Done is about 49.5 KB of this file's 78 KB, and the whole file is read every time someone asks for the state of TASKS.
+
 ---
 
 ## Done

@@ -6,6 +6,23 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Personal money tracker application. Must work as a standalone app on PCs and mobiles, with cloud sync.
 
+## Commands
+
+- `npm run dev` — the Vite dev server. Before handing a review server to Pavel after agents ran their own, restart it with `npm run dev -- --port <port> --strictPort --force`: agents' servers rewrite the shared `node_modules/.vite/deps`, and a stale cache once rendered every PrimeVue dialog transparent.
+- `npm run test:unit -- --run` — all unit tests once; one file: `npx vitest run <path>`.
+- `npm run type-check`, `npm run lint`, `npm run build`.
+- `npm run test:live` (needs `.env.test.local`), `npm run test:e2e` (Playwright).
+
+Keep this list current: when a command gets run again and again in a session, add it here with what it is for, and say that you did.
+
+## Workflow
+
+- Code: `src/db/` (Database, repositories, migrations, column mappers, balances), `src/sync/` (providers, merge, sync base), `src/money/` (rates, splits, totals), `src/format/`, `src/tags/`, `src/transactions/` (transaction dialog drafts, day totals, demo data), `src/stores/` (Pinia), `src/views/` and `src/components/`, `src/icons/`.
+- Backlog: TASKS.md. Design records: `docs/plans/` (dated; `-design`, `-plan`, `-decisions`), `docs/scenarios/`, `docs/ideas/`.
+- Feature work goes on a branch; agents' worktrees live in `.claude/worktrees/` (git-ignored). Merge into `main` locally; push only when Pavel asks.
+- Diagrams in docs are Mermaid fenced blocks; render them through the Playwright browser and look before committing.
+- The Playwright MCP writes snapshots and screenshots to `.playwright-mcp/` (git-ignored; name a screenshot `.playwright-mcp/<name>.png`, a bare name lands in the repo root). Its browser keeps IndexedDB between sessions: after editing a migration in place, delete the `moneytracker` database there before driving the app.
+
 ## Tech Stack
 
 - **Frontend:** Vue 3 (Composition API) + TypeScript, built with Vite
