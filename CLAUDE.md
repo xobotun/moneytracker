@@ -67,8 +67,9 @@ See [REQUIREMENTS.md](REQUIREMENTS.md) for the full list. Key domain concepts:
 
 - Multi-account, multi-currency expense/income/transfer tracking.
 - Dual-currency transactions (account currency vs. purchase currency) with exchange rate history.
-- Tags of five kinds (categories, merchants, locations, journeys = named time periods, plain #tags) with hierarchy and synonyms (data layer built; Tags page and transaction form planned); date overrides.
-- Aggregation across many dimensions (time, tags, accounts, currencies, cash/non-cash).
+- Tags of five kinds (categories, merchants, locations, journeys = named time periods, plain #tags) with hierarchy and synonyms (data layer, Tags page and transaction dialog built); date overrides.
+- Budgets (next, before reports): rules over tags and accounts with limits per named period, groups with priorities, carry-over piles, gauges with history. Not built yet. What Pavel answered is in docs/plans/2026-11-10-budgets-decisions.md (the Q&A record, his words quoted); what to build is in docs/plans/2026-11-10-budgets-design.md. Read both before touching budgets.
+- Aggregation across many dimensions (time, tags, accounts, currencies, cash/non-cash). Its first slice is built with budgets (design §13), as a module reports reuse.
 - Bank statement and push notification import.
 
 ## Repository

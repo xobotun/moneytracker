@@ -1,0 +1,335 @@
+# Budgets: design
+
+**Status:** Draft for Pavel's review, 2026-11-10. Points marked *(my call)* were decided by Claude while writing this and can be vetoed. The questions and answers it comes from are in [the Q&A record](2026-11-10-budgets-decisions.md).
+**Builds on:** [category-vs-tag decisions](2026-10-26-category-vs-tag-decisions.md) (categories are the budget buckets: "if a transaction should be counted in exactly one bucket for budgeting, it is a category"; §2.2 reporting; §2.3 typed and derived values), [exchange-rates decisions](2026-10-25-exchange-rates-decisions.md) (reports convert each transaction at its own date's rate), [transaction dialog](2026-11-01-transaction-dialog-design.md), the Accounts page (groups and the reorder mode, TASKS "Accounts UI").
+**Users:** Pavel and his wife, one shared household database synced between their devices.
+
+---
+
+## 1. Why
+
+Pavel's wife wants budgeting before reports. A budget is a rule over categories and tags with a limit for a period. Its gauge says whether this period is within the limit or over it, where the period will end, and how it compares with earlier periods. The household has its own rhythm: a month that starts on payday (the 25th, or earlier when the 25th falls on a weekend), weekly and yearly budgets, trips with their own budget, and personal money that must not leak into the family's budgets.
+
+Budgets also need the app's first real aggregation: "what went out in Food this period, in euros, at each day's rate". That is the first slice of reports, built so reports can use it later.
+
+## 2. Goals, non-goals, anti-goals
+
+**Goals**
+- Define budgets as rules over tags of every kind, accounts and the kind of transaction, joined with and / or / not, reusing other budgets' rules.
+- See every budget's gauge for the current period: spent so far, what is booked for later in the period, where it will end, today's pace, the limit, and the carry-over.
+- See any past period the same way, and the history of a budget at a glance; suggest a new limit from past spending or limits.
+- Periods of every common shape, defined once and shared by budgets, including a payday month that follows the actual salary.
+- Groups with priorities, so a transaction can count in Food and in the Lisbon trip at once, while Max's personal money counts nowhere else.
+- Everything configurable where more than one sensible meaning exists, with a default so a new budget needs only a name, a rule and a limit.
+- Offline, phone and PC, light and dark, touch and keyboard, synced like every other domain table.
+
+**Non-goals (phase 1)**
+- The transaction dialog's budget list, the Transactions page's budget filter and strip, notifications (phase 2, §14).
+- Limits that follow history automatically, a pace that follows the usual spending curve, skipping journey months in the pace, the overlap map (phase 3).
+- More rule terms (purchase currency, cash, amount range, note text) and a daily digest (TODO, to be decided).
+- Zero-based budgeting, where every euro of income is assigned to a budget *(my call: not asked for)*.
+- Recurring transactions: "booked for later" counts only the later-dated transactions already entered.
+
+**Anti-goals: it fails, even if it works, when**
+- a gauge counts something the user cannot trace: every gauge must list its transactions, the amount each one counts with, and why (rule, forced in, kept out by another group);
+- changing a limit today changes the verdict of a past period;
+- a missing exchange rate silently makes a total smaller: the gauge shows a bound and names the currency, as the day headers do;
+- Max's money shows up in a budget its group keeps it out of;
+- the form makes a simple budget ("Food, 700 € a month") take more than a name, a category and an amount.
+
+## 3. Concepts
+
+| Word | Meaning |
+|---|---|
+| **Budget** | A rule, what it counts, a currency, a limit that can change over time, a period, carry-over settings, counting options, a look. |
+| **Rule** | Which transactions count, and for a split, which of its parts. |
+| **Period** | A named, shared way of cutting time ("Payday month", "Calendar week"). Budgets pick one. |
+| **Group** | An ordered block of budgets with two switches: how its budgets share, and whether what it counts is kept out of groups below. |
+| **Pile** | What a budget carries from one period to the next (leftover or overspend), like an envelope. |
+| **Move** | Money moved from one budget's pile to another's: by hand, or by a carry-over rule (§9, open question). |
+
+## 4. Rules
+
+### 4.1 Terms
+
+A rule is a tree of conditions joined with **all of** (and), **any of** (or) and **not**:
+- a **tag** of any kind, standing for itself and its sub-tags (as the Transactions list's filter does): category, merchant, location, journey, plain tag;
+- an **account** (a transaction with a leg on it);
+- **another budget's rule** ("Food, but not the rule of Eating out"). It is the other rule as written, not what is left of that budget after keep-outs, so it never depends on the page order. A rule that reaches itself through such references is refused when saved.
+
+An empty rule matches nothing *(my call)*.
+
+### 4.2 What a budget counts
+
+Each budget says what it counts, in the rule's part of the form:
+- **Spending** (default): expenses, money from an account to the world. A refund (money back from the world, in a category the rule matches) subtracts. Configurable: refunds subtract (default) or are ignored.
+- **Income**: money from the world to an account. Money going back the other way subtracts, by the same switch.
+- **Savings**: transfers into the accounts the rule names, minus transfers back out of them.
+
+Transfers between own accounts never count as spending or income, the same rule reports will follow (TASKS "Aggregation & reporting").
+
+**The limit means "at most" for spending and "at least" for income and savings.** A switch can turn either way *(my call: "everything configurable")*. On an "at least" budget the colours swap: falling behind is the warning, going past is good.
+
+### 4.3 Splits
+
+A transaction split over categories counts part by part. The rule is checked once per part: category conditions look at the part's category, every other condition looks at the whole transaction. The budget counts the parts for which the rule holds, each with its own amount. A rule without category conditions therefore counts every part, which is the whole amount.
+
+Example: Amazon, 140 € split into Clothing 60 € and Office 80 €, tagged #mia. "Clothing" counts 60 €; "#mia" counts 140 €; "#mia and not Office" counts 60 €.
+
+### 4.4 Currency and amounts
+
+Each budget has a currency: the base currency by default, any currency when chosen (a Tbilisi trip in GEL). Its limit, pile and gauge are in it.
+
+Which side of a transaction counts is configurable:
+- **auto** (default): the side already in the budget's currency, exactly; otherwise the amount that left (or reached) the account, converted;
+- **always the account side**, converted when needed;
+- **always the price side**, converted when needed.
+
+Conversion uses the applied rate of the transaction's counting date (§4.5), as reports will (exchange-rates decisions, "Reports"). A converted total is an approximation shown with "≈"; when a rate is missing, the total is a bound ("≥ 430 €, no rate for KZT yet"), as the day headers do (`dayTotals`).
+
+### 4.5 Dates
+
+A transaction belongs to the period that holds its **counting date**: by default the date it is accounted for (its date override) when it has one, otherwise the day it happened. A budget can switch to "always the day it happened".
+
+The date is the civil date in the transaction's own zone, the date part of `transaction_at_local` / `date_override_local`. It is never taken from a `_utc` instant.
+
+### 4.6 Later-dated transactions
+
+A transaction dated later than today but inside the period is **booked for later**. It shows as its own segment of the bar and in "by the end of the period". A budget can switch this off: then the gauge shows only up to today.
+
+### 4.7 Forcing a transaction in or out
+
+On a budget's page, any transaction can be **left out** of that budget, and any transaction can be **counted in** it. Forcing wins over the rule and over keep-outs from groups above *(my call: the user put it there on purpose)*. A forced-in transaction counts whole (every part) *(my call)*. A forced transaction that is deleted simply stops counting.
+
+## 5. Groups and priority
+
+The Budgets page is the priority list: groups from top to bottom, budgets inside each group from top to bottom. It is arranged in a reorder mode, as on the Accounts page. Budgets in no group sit below the groups and behave like one last group with both switches at their defaults *(my call)*.
+
+Each group has two switches:
+- **Inside:** *shared* (default): a transaction counts in every budget of the group whose rule it matches. *Once*: it counts only in the first one, in page order.
+- **Toward the groups below:** *shared* (default): groups below count it too. *Keep out of every group below*, or *keep out of chosen groups below*: what this group counts is not counted by those groups.
+
+Groups are evaluated from the top. A part reaches a group unless a group above that counted it keeps it out of this one. A group can only keep things out of groups **below** it, so the order on the page always says who wins.
+
+Example (from the Q&A):
+
+| Group | Inside | Below | Budgets |
+|---|---|---|---|
+| Personal | once | keep out of every group below | Max's money (#max, or the account "Max's card") |
+| Household | shared | shared | Food (Food), Eating out (Food › Restaurants) |
+| Trips | shared | shared | Lisbon 2026 (journey Lisbon) |
+
+Max's lunch in Lisbon counts only in Max's money. A family dinner in Lisbon counts in Food, Eating out and Lisbon 2026.
+
+A **group total** is shown when all its budgets use the same period: what the group's budgets counted, each part once, against the sum of their limits *(my call)*. Otherwise the group shows no total.
+
+The Venn idea from the Q&A ("bubbles that overlap") is not the editor: a picture can show who overlaps whom, but not who wins. It returns in phase 3 as a read-only **overlap map** (pick two or three groups, see this period's money in each region, tap a region for its transactions). Until then, a budget's page lists in words where else its money counts and what was kept out of it (§10.2).
+
+## 6. Periods
+
+### 6.1 Named and shared
+
+A period is defined once, named, and picked by any number of budgets ("Payday month", "Calendar month", "Calendar week", "My wife's payday month"). Changing a period changes every budget that uses it, and its dialog says how many do. The app starts with "Calendar month" *(my call)*.
+
+### 6.2 Recurring periods
+
+- **Every N days**, from a start date.
+- **Every N weeks**, in one of three ways (all three asked for):
+  - calendar weeks starting on a chosen weekday (Monday by default), optionally cut at the end of each month;
+  - weeks that restart on the 1st of each month: 1–7, 8–14, 15–21, 22–28, and a short 29–end;
+  - a chain of 7×N-day periods from a start date.
+- **Every N months**, starting on a chosen day of the month (a day past a month's end means its last day), and the start comes from:
+  - **a fixed day**, moved when it falls on a weekend: to the previous working day (default), the next one, or not at all; which days are the weekend is configurable (Saturday and Sunday by default). Public holidays are not known to the app.
+  - **a transaction**: a rule (the same editor as budgets' rules) finds the salary. The period starts on the date of the first matching transaction near the expected day. A late salary makes the current period run on until it arrives. *(My call:)* the search looks from 7 days before to 7 days after the expected day (configurable); if nothing arrives by the end of that window, the new period starts on the expected day. Past periods follow the salaries in the history.
+- **Every N years**, from a chosen day and month (1 January by default).
+
+### 6.3 One-off periods
+
+- **A date range.**
+- **A journey's dates**: its typed start and end, or the dates the Tags page derives when they are empty. Picking a journey as the period does not add it to the rule; the form offers to *(my call)*.
+- **No period**: all time, for a project ("#renovation: 10 000 € in total") *(my idea in the playback, not objected to)*.
+
+### 6.4 Starting a new period by hand
+
+Every budget's page has **Start a new period now / on a date…**. It records a manual start that overrides the period's own rule from that date on. Whether it acts on the named period (every budget using it) or on that one budget is open (§16).
+
+### 6.5 Periods cut short
+
+A period is **cut short** when the calendar cuts it: the short last week of "weeks restart on the 1st", a calendar week cut at a month's end, and a budget's first or last period when the budget starts or ends inside one. A payday month that is 28 or 33 days long is not cut short; it is just that month. Per budget, a cut-short period's limit is prorated by days (default on) or kept whole.
+
+## 7. Limits
+
+- A limit applies **from a period on**. Changing it asks "from this period" (default) or "from the next one"; past periods keep the limit they had. The budget's page shows the limit's history.
+- A new budget starts with the current period *(my call)*. Its start date can be set earlier; periods before it show spending only, without a verdict. That spending still feeds the suggestions.
+- **Suggestions** sit next to the limit field: the median of the spending over the last 6 complete periods, rounded to 10 in the budget's currency (default). Configurable: median or average, spending or limits, the last 1, 3, 6 or 12 periods (or any number), the rounding, and leaving out periods that had a journey. Picking a suggestion makes it a typed value.
+- **A limit that follows history** (phase 3, per budget): instead of a fixed amount, the limit is recomputed at the start of each period by the suggestion maths. It is shown as a derived value (fainter, its source on hover).
+- Rules, groups, periods and counting options are not versioned: changing them recomputes the past too *(my call)*. Only limits keep their history.
+- A budget can be archived: it leaves the page and keeps its history *(my call, as with accounts and tags)*.
+
+## 8. Carry-over
+
+Each budget chooses, for its **leftover** and its **overspend**, the same way for both by default, or separately:
+- **drop it** (default): each period starts fresh;
+- **keep it in its own pile**: a leftover adds to the next period, an overspend takes from it;
+- **send it to another budget's pile** (Food's leftover feeds the Travel budget).
+
+And, for its own pile:
+- a **cap**: an amount, or N times the limit (no cap by default). The leftover and the overspend each have their own cap and their own destination for what goes past it: dropped (default) or sent to another budget ("Max's overspend past the cap goes into the family budget");
+- an **expiry**: never (default), after N periods (the oldest part first), or at the end of each year.
+
+A pile starts at 0: a starting amount was offered as a setting and not picked. Money a budget already has (Max's 120 € saved) comes in as a move from outside (§9), if moves are accepted.
+
+What a period has available = its limit (prorated if cut short) + the pile at its start + moves in − moves out.
+
+Piles are **computed from the history, never stored** *(my call)*: they follow the periods' totals, so a corrected transaction from last month corrects this month's pile. Something sent to another budget lands in that budget's pile on the day the sending period ends, whatever the receiver's period. Budgets feeding each other in a circle are fine, since every amount moves forward in time.
+
+## 9. Moves between budgets (proposal, open question)
+
+Pavel asked whether budgets should be treated as accounts, so that money can move between them. The proposal: **budgets are not accounts**. No money moves on any bank, nothing changes a balance, and the Accounts page and its totals stay untouched. But their piles behave like envelopes:
+- a **move** records a date, a source budget (or none: a top-up from outside), a target budget, an amount in the source's currency (converted to the target's at that date's rate), and a note;
+- a move made by hand ("Move 50 € from Food to Travel") is a row and syncs;
+- carry-over sending (§8) is computed, not written as rows *(my call)*;
+- a move raises what the target has available, and lowers the source's, in the periods holding its date. It never counts as spending.
+
+The alternative, budgets as real (virtual) accounts, would mix envelopes into the account balances and totals, so the proposal leaves it out.
+
+## 10. Pages
+
+### 10.1 The Budgets page
+
+A new page "Budgets" in the navigation, after Transactions *(my call)*.
+- Group blocks in priority order, as on Accounts (the block's tint derived from the group's colour), each budget a row: icon and colour, name, period label, a bar, "430 / 700 €".
+- The bar shows spent so far (solid), booked for later (lighter), the pace tick, the limit; a part past the limit is red, and the row turns amber past the first warning threshold (80 % by default).
+- A group shows its total under its header when it has one (§5).
+- **Sort by fullness**: a toggle (like Accounts' "Show by currency") that lists all budgets fullest first, groups set aside, until the user leaves the page. It is not remembered.
+- **Reorder** mode, as on Accounts: add, edit and delete groups (name, icon, colour, the two switches); reorder groups and budgets and move budgets between groups, by drag or by the up/down buttons.
+- **Add budget**; an empty state that explains a budget in one sentence and offers the first one.
+
+### 10.2 A budget's page
+
+Opened from its row (`/budgets/:id`).
+- A dial: the share spent, booked for later, the pace tick; next to it the numbers of §11.
+- Previous / next period, to look at any past period the same way.
+- History: one bar per past period with its limit as a line (the last 12, scrolling further back).
+- The transactions counted in the shown period, each with the amount that counts (the part, for a split) and why when it is not plain: "forced in", "kept out by Personal". Tapping one opens the transaction dialog. Each row offers **Leave out of this budget**; a **Count a transaction in…** action picks one that does not match.
+- "Also counted in: Lisbon 2026 210 €, Eating out 160 €" and "Kept out by Personal: 45 €".
+- Actions: Edit, Move to another budget (§9), Start a new period now / on a date (§6.4).
+
+### 10.3 The budget form
+
+A dialog like the account dialog. A simple budget fills only the first fields; everything else has a default and sits under "More".
+1. Name; colour and icon (from the rule's first tag until picked, as a derived value).
+2. Rule: what it counts (spending, income, savings) and the conditions (§10.4).
+3. Limit, with its suggestions and "from this period / from the next"; the currency.
+4. Period: pick a named one, or create or edit one in its own dialog.
+5. Group.
+6. More: carry-over (§8), start date, the "at most / at least" switch, counting options (date, refunds, later-dated, amount side, prorating), pace (straight or off in phase 1).
+
+### 10.4 The rule editor
+
+The hardest piece of UI (Pavel: "That'll be hell of a UI to figure out").
+- A list of conditions under "Count transactions that match **all** of:", each a tag, an account, or another budget's rule, each with a "not" switch. A condition can be a block "**any** of:" holding its own list, and blocks can nest.
+- The usual case, one category, is one condition: the form starts with an empty category picker.
+- Under the editor, a plain summary ("Food, but not #work, on any account") and a live count ("34 transactions in this period, 612 €"), both derived.
+- The stored rule is a tree of any depth; the editor shows nesting by indentation. How deep the editor lets the user go is left to the builder.
+
+### 10.5 Settings → Budgets (per device)
+
+- How a gauge looks in lists (bars by default, or dials) and on a budget's page (a dial by default, or a bar).
+- Warning thresholds: 80 % and 100 % by default, or the user's own steps.
+- Phase 2: notifications on or off, the transaction dialog's list (§14).
+
+## 11. A gauge's numbers
+
+| Number | Meaning |
+|---|---|
+| Spent so far | What counts in the period, dated up to today. |
+| Booked for later | What counts in the period, dated after today. |
+| By the end | Spent so far + booked for later. |
+| Available | The limit (prorated if cut short) + the pile at the start + moves in − moves out. |
+| Pace | Straight: available × days gone / days in the period. Phase 3: the median or average curve of the last 1–12 periods, optionally without periods that had a journey. Or off. Per budget. |
+| Left per day | (Available − by the end) / days left, today included; for periods longer than a day. |
+| Last period | Its available amount and what it counted. |
+| Fullness | By the end / available; sorts the page and (phase 2) the dialog's list. |
+
+## 12. Data
+
+Table and column names are proposals for the builder *(my call)*; the conventions in CLAUDE.md apply (types, sync columns, short ids, money triplets, JSON columns with `json_valid`).
+
+- `budget_periods`: short id, name, the definition (kind and parameters, a JSON object read through a typed union and its mappers).
+- `budget_period_starts`: manual starts (§6.4), one row each (UUIDv7), so two devices adding starts both keep theirs.
+- `budget_groups`: short id, name, icon, colour, `sort_order`, the inside switch, the keep-out switch and its chosen groups (JSON array of group ids).
+- `budgets`: short id (referenced from other budgets' rules, moves and carry-over), name, icon, colour, `group_id` (NULL = no group), `sort_order`, what it counts, the rule (JSON tree), currency, `period_id`, start date, archived, the counting options, the pace, carry-over (JSON object).
+- `budget_limits`: UUIDv7, budget, the period start it applies from, the amount (money), how it is set (fixed; following history in phase 3, with its parameters).
+- `budget_overrides`: forced in / left out; the id is `nameBasedId(budget, transaction)`, so the same override made on two devices merges into one row.
+- `budget_moves` (if §9 is accepted): UUIDv7, date, source budget (NULL = from outside), target budget, amount, note.
+
+All are synced domain tables: the three sync columns, listed in `SYNC_TABLES` with parents first (periods and groups, then budgets, then limits, starts and moves; overrides after `transactions`), described in `SYNC_COLUMNS`, covered by `syncColumns.spec.ts`. One new migration (`007`).
+
+Device-local: the gauge looks and thresholds (the `settings` table, through the layout or money settings store); later the notifications switch, the pinned strip and the dialog's list. The fullness sort is not stored at all.
+
+**References from JSON.** Rules hold tag ids, account ids and budget ids inside a JSON tree.
+- Tags: `src/db/tagReferences.ts` knows two kinds of reference today (`SINGLE_REFERENCES`, `TAG_LIST_TABLES`). Rule trees become a third, rewritten by `redirectTagReferencesByMap`, so a tag merge and the sync repairs (`repairTags`) redirect them. `countTagUsage` does not count rule references *(my call)*: a deleted tag in a rule matches nothing and shows struck through in the editor. A rule never brings a deleted tag back.
+- Accounts: deleting an account is refused while a live budget's rule names it *(my call, as with transactions)*. Archiving stays possible.
+- Budgets: a deleted budget referenced by a rule, a group's keep-out list or a carry-over destination matches nothing or receives nothing, and shows struck through *(my call)*.
+
+## 13. Computing
+
+- **An aggregation module, reports' first slice** (`src/aggregation/` *(my call)*): pure functions that take transaction rows with their parts, a rule, a date range, the counting options and a rate lookup, and return totals per period with their relation (≈ or a bound) and the missing currencies. Budgets (`src/budgets/`) build on it: periods, the top-down group evaluation, piles, moves, suggestions.
+- Reading: the live transactions of the date range on screen (current periods and the history shown), in one query. The rules are evaluated in TypeScript; narrowing the query by tags or accounts in SQL is a later optimisation (TASKS "Performance follow-ups" has the scale numbers).
+- Rates: each amount is converted at its counting date's applied rate. The dates are ensured with `RateService.ensure` **outside any database transaction**, and the gauge shows a bound until they arrive. A year of history needs past rates: the parked "backfill history from the year files" (TASKS, Exchange rates) becomes a phase 1 dependency.
+- Nothing is cached in the database *(my call)*. Gauges are recomputed when a transaction is written (the transactions store's revision), a budget, group, period, limit, override or move changes, and after a sync merge. A cache, if ever needed, follows the `DERIVED_COLUMNS` pattern.
+
+## 14. Phases
+
+**Phase 1, the core (usable on its own):** the aggregation module; budgets with rules, what they count, currency, limits over time, counting options, forcing in and out, carry-over (and moves, if §9 is accepted); named periods of every kind, including the payday month and the manual start; groups with the two switches; the Budgets page (bars, sort by fullness, reorder mode); a budget's page (dial, history, period navigation, transactions, suggestions); Settings → Budgets (looks, thresholds); the rates backfill.
+
+**Phase 2, around the app:**
+- The transaction dialog: the budgets the transaction touches and what is left in them. Per device: with one budget touched, always show it; with several, show those past the threshold, fullest first; or all; or none.
+- The Transactions page: a budget as a filter (a gauge opens the list filtered to it), and a strip of pinned budgets.
+- Notifications at the thresholds: on or off per device and per budget, and whether a purchase synced from the other phone notifies too. They fire only while the app runs or syncs (a PWA has no server push here).
+
+**Phase 3, smarter:** limits that follow history; the pace curve from past periods, optionally without journey periods; the overlap map.
+
+**TODO (to decide later):** more rule terms (purchase currency, cash or not, amount range, note text); a daily digest of notifications.
+
+## 15. Constraints
+
+- Offline-first: nothing here needs the network except missing rates, which never block a gauge.
+- Write-through stores (CLAUDE.md "Data & State"): a budgets store persists, then re-reads.
+- Database transactions stay short and never await the network (CLAUDE.md "Concurrency").
+- Civil dates for periods, never `_utc` (§4.5).
+- Money stays exact (`sumMoney`) until it is converted; converted totals are approximations and never stored.
+- UI rules of CLAUDE.md: clickable things are Buttons, icon buttons carry labels on wide screens, one phone width (`md:`), derived values look derived.
+- Sync: new tables are domain tables (§12); tag merges and repairs reach rule trees.
+
+## 16. Open questions for Pavel
+
+1. **Moves between budgets (§9):** budgets stay envelopes with move rows, not accounts. Accept, or treat them as accounts?
+2. **Start a new period by hand (§6.4):** does it act on the named period, so every budget using it starts anew, or only on the budget whose page it is on?
+3. **Rules and groups rewrite history (§7):** changing a rule, a group or a period recomputes past periods; only limits keep their history. Fine, or should rules be versioned too?
+
+## 17. Calls made while writing
+
+Marked *(my call)* above; collected here for review:
+- An empty rule matches nothing. A forced-in transaction counts whole, and forcing wins over keep-outs.
+- "Tags only for now" read as: none of the four extra terms. Accounts and what the budget counts stay, since savings needs accounts.
+- The amount side defaults to the side already in the budget's currency, else the account side, converted.
+- "At most / at least" switch per budget; "at least" swaps the colours.
+- Ungrouped budgets act as a last group with default switches. A group total only when its budgets share a period.
+- The app starts with one period, "Calendar month".
+- Salary search: 7 days before to 7 days after the expected day; if nothing arrives by then, the period starts on the expected day.
+- Picking a journey as the period offers to add it to the rule; "no period" for projects.
+- A new budget starts with the current period. Budgets can be archived.
+- Piles computed, never stored; carry-over sending is computed, moves by hand are rows.
+- Deleted tags and budgets in rules match nothing and show struck through; an account named by a live rule cannot be deleted.
+- Nothing cached in the database; recompute on writes and syncs.
+- The Budgets page comes after Transactions in the navigation.
+
+## 18. Left to the builder
+
+- The table and column names, the JSON shapes of rules, period definitions and carry-over, and their TypeScript types and mappers.
+- How deep the rule editor lets conditions nest, and how it reads on a phone.
+- The dial's drawing, and the exact colours (from the theme's tokens).
+- How many history periods load at once, and whether the transactions query needs narrowing in SQL.
+- The wording of every label.

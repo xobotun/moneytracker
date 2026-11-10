@@ -1,0 +1,372 @@
+# Money Tracker: Budgets — Q&A record
+
+**Status:** Q&A with Pavel Maminov, 2026-11-10. The design built from it is [2026-11-10-budgets-design.md](2026-11-10-budgets-design.md).
+**Scope:** Budgets: rules over tags, limits, periods, groups, carry-over, gauges, and where they show in the app
+**Users:** Pavel and his wife (shared household)
+
+This is a record of the questions and the answers, in the order they came. Pavel's words are quoted as he wrote them (obvious typos fixed). Anything Claude proposed and Pavel accepted is marked **Claude's proposal**.
+
+---
+
+## Where we started
+
+Pavel's opening request: he had planned to build reports next, "but my wife said that we should start working on budgeting first". In his words: "declare some rules on categories and tags – and there will be gauges that will tell me if I'm over the budget or within it. There are also different periods to consider, and also historical data."
+
+What the check of TASKS and REQUIREMENTS found:
+
+- REQUIREMENTS said nothing about budgets.
+- TASKS had budgets under **Later**: "Budgets per journey or category … later, a feature of its own (periods, rollover, alerts)". The ideas doc (2026-10-28) said to revisit them after reports exist.
+- The category decisions doc (2026-10-26) has the rule of thumb: "If a transaction should be counted in exactly one bucket for budgeting, it is a category." Categories were meant as budget buckets.
+- Nothing adds up spending yet ("spent in Food this month, in the base currency" is the first piece of reports). Budgets would build it as a shared module that reports reuse later.
+- Adding up a month of mixed currencies needs each day's rate. That makes the parked task "backfill rates from the year files" real.
+- Main had no way to add a transaction (the list was read-only, demo data only). But the transaction form already existed on the `transaction-dialog` branch. At Pavel's request ("I believe we already have a form. If it is not merged yet, please merge.") it was merged into main during the session as `1d04b27`, after type-check, all 2202 unit tests and lint passed. This overtook the round 1 question about order.
+
+---
+
+## Round 1
+
+The first attempt at this round was sent back unanswered: Pavel wanted a way to type his own answer. The same four questions were asked again with an "I'll type my own" option.
+
+### 1.1 Order: budgets and the transaction form
+
+*Asked:* "The big gap: there is no way to enter a real transaction yet, only demo data. How should budgets sit against the transaction form?"
+
+- Budgets now, form next (recommended) — budgets built against demo data; the form next.
+- Form first, then budgets.
+- Budgets + a bare quick-add — a minimal "add expense" until the full form lands.
+- I'll type my own.
+
+**Pick:** I'll type my own. **Pavel:** "I believe we already have a form. If it is not merged yet, please merge."
+
+**Overtaken:** the form was on the `transaction-dialog` branch and is now merged (see above).
+
+### 1.2 What "historical data" means
+
+*Asked:* "When you say budgets should consider historical data, what should they do with the past?" (several picks allowed)
+
+- Look back at past periods — how September, August… went against their budget.
+- Limits change over time — Food was 400 € until June, 500 € since; past months are judged by the limit that applied then.
+- Past spending as a yardstick — what you usually spend there, when setting a limit and next to the gauge.
+
+**Picks:** all three. **Pavel:** "All of these – what the current limit is, and will be by the end of period (we have transactions that will happen or are accounted in the future); as well as what limits and actual spendings were in the previous period. And to set the new limit based off the median or average spending (or limit too) during the previous 1-3-6-12 months."
+
+### 1.3 Periods
+
+*Asked:* "Besides the calendar month, which periods do your budgets need?" (several picks allowed)
+
+- Month from payday — a month that starts on a chosen day, e.g. the 25th.
+- Week or year.
+- Date range or journey — a one-off range, or a journey's own dates.
+
+**Picks:** all three. **Pavel:** "I have a payday on 25th, but sometimes it changes to 23rd if 25th is on Sunday. So, regular ones must be monthly, 2-3-4-5-*-monthly, 1-2-3-4-5*-weekly, and yearly. And daily? And also monthly-but-starting-on-25th, weekly-but-starting-on-1st-of-month, etc. And singular ones must be linkable to a custom date range, or to a journey. Maybe to something else, idk."
+
+### 1.4 What one rule can cover
+
+*Asked:* "What can one budget rule cover?"
+
+- One category — with its subcategories.
+- One tag of any kind — overlaps allowed.
+- Combinations of tags — tags joined with and / or / not ("Food but not #work").
+
+**Pick:** Combinations of tags. **Pavel:** "Combinations of tags – and maybe even get affected by other budgets! Some may want to count the same transaction twice – like "food" and "journey". But "Max's personal money" should take precedence, and transactions there not leak to anywhere else. That'll be hell of a UI to figure out. More questions, please. :D"
+
+(Who Max is was not said.)
+
+---
+
+## Round 2
+
+### 2.1 Precedence
+
+*Asked:* "\"Max's personal money\" must not leak into other budgets, while Food and a journey may share a transaction. Which model fits?"
+
+- Exclusive budgets claim — an exclusive budget takes what it matches away from every other budget.
+- Each budget names exclusions — "Food, but not what Max's money counts".
+- Priority list, first match — a transaction counts in the first budget that matches, unless a budget is set to "also count elsewhere".
+- I'll type my own.
+
+**Pick:** I'll type my own. **Pavel's note:** "A rule may reference other rules. There is a priority list. And all budgets are by default permissive and sharing."
+
+### 2.2 Carry-over
+
+*Asked:* "When a period ends under or over its limit, what happens to the difference?"
+
+- Each period starts fresh.
+- Leftover and overspend carry.
+- Each budget chooses.
+
+**Pick:** Each budget chooses.
+
+### 2.3 What a budget counts
+
+*Asked:* "What should budgets be able to count?" (several picks allowed)
+
+- Spending, refunds subtract — expenses net of refunds.
+- Income targets — "earn at least X".
+- Savings via transfers — "move at least 500 € to savings each month".
+- Filter by account too — only the joint card, only cash, not Max's account.
+
+**Picks:** all four. **Pavel:** "Also configurable in the budget rule UI".
+
+### 2.4 Payday
+
+*Asked:* "Your payday month starts on the 25th, or the 23rd when the 25th is a Sunday. What's the rule behind it?"
+
+- Previous working day — a weekend 25th moves to Friday; holidays ignored.
+- Working day and holidays — also skips public holidays.
+- When the salary arrives — the period starts on the date of the actual salary transaction.
+
+**Pick:** When the salary arrives.
+
+### Pavel's remarks after round 2
+
+- "I suppose we'll have to make a similar page to accounts – every budget has a complex "new/edit" form, but we also have a "grouping" mode that defines the priorities between budgets in a group, and how these groups intersect under which rules."
+- "Also, the payday should have a configurable mode, whether on every 25th – or linking to a transaction."
+
+---
+
+## Round 3
+
+### 3.1 Groups
+
+*Asked:* "Here's a groups model from your notes (preview). Does it fit, or should 'keep out' be set per budget instead of per group?"
+
+**Claude's proposal (picked: "Two switches per group"):**
+
+- The order on the Budgets page is the priority: groups first, then the budgets inside them. It is changed in a reorder mode, as on Accounts.
+- Each group has two switches:
+  - **inside:** *shared* — a transaction counts in every budget of the group it matches (the default); *once* — only in the first one that matches.
+  - **below:** *shared* — groups below count it too (the default); *keep out* — no group below counts it.
+- A rule can reuse another budget's rule: "Food, but not the rule of Eating out".
+- Example: Personal (inside: once, below: keep out) holds Max's money (#max or the account "Max's card"); Household holds Food and Eating out; Trips holds Lisbon 2026. Max's lunch in Lisbon counts only in Max's money. A family dinner in Lisbon counts in Food, Eating out and Lisbon 2026.
+
+The alternative offered was "Keep-out per budget" (groups only arrange the page; any budget can keep its transactions out of every budget below it).
+
+### 3.2 Named periods, and the playback so far
+
+*Asked:* "Should periods be defined once and named (Payday month, Calendar month) for many budgets to use, or set inside each budget?"
+
+**Pick:** Named, shared (recommended) — define "Payday month" once (the 25th, or the salary transaction); every budget picks it; change the rule once and every budget follows. A second named period can serve his wife's payday.
+
+The question carried this playback of everything so far. Pavel saw it and did not correct it:
+
+- A budget = a rule + a limit + a period.
+- Rule: tags with and / or / not, accounts, and what counts: spending (refunds subtract), income ("at least"), or transfers into chosen accounts (savings). It may reuse another budget's rule.
+- Limit: changes over time; past periods keep the limit they had. Leftover / overspend: each budget picks fresh, carry both, or one side.
+- Gauge: spent so far; where the period will end (later-dated transactions included); the last period's limit and spending. A new limit can be taken from the median or average spending (or limits) of the last 1 / 3 / 6 / 12 periods.
+- Periods: every N days / weeks / months / years, from a chosen start (a month from the 25th); or one-off: a date range or a journey's dates. **Claude's idea:** also "no period" for a project tag (#renovation: 10 000 € in total).
+- Payday start, per period: a fixed day (**Claude's guess:** optionally moved to Friday on a weekend), or the date the salary transaction arrives.
+- Daily: "every 1 day" covers it; a monthly gauge also shows what's left per day.
+
+### 3.3 "Weekly, starting on the 1st of the month"
+
+*Asked:* "What did you mean by 'weekly, but starting on the 1st of the month'?"
+
+- Weeks restart each month — 1–7, 8–14, 15–21, 22–28, then a short 29–31.
+- Calendar weeks cut at month end — Mon–Sun weeks, split where a week crosses the month end.
+- Every 7 days from a date — a chain of 7-day periods from a chosen start date.
+
+**Pavel:** "Oh, all three, please! I meant the (3), but other make sense too. ...and probably if the period cuts short, its limit should be reduced proportionally. Configurable."
+
+### 3.4 A limit taken from history
+
+*Asked:* "When a limit is taken from past spending (median of the last 6 months, say), should it stay fixed or keep following the history?"
+
+- One-time suggestion.
+- Can follow automatically — recomputed at each new period, shown faint as a derived value.
+- Both, per budget.
+
+**Pick:** Both, per budget.
+
+---
+
+## Round 4
+
+### 4.1 A group's own limit
+
+*Asked:* "Should a group have a limit of its own, like Household: 2000 € a month with Food and Eating out inside it?"
+
+- Only its budgets — no gauge of its own.
+- Shows a total — a group gauge adds up its budgets (each transaction once) when they share a period.
+- Its own limit too.
+
+**Pick:** Shows a total.
+
+### 4.2 Where budgets show up
+
+*Asked:* "Where should budgets show up besides a Budgets page?" (several picks allowed)
+
+- In the transaction dialog — which budgets this transaction hits and what's left.
+- On the Transactions page — a gauge opens the list filtered to it; a strip of pinned budgets.
+- Phone notifications — at 80 % and 100 % of a limit.
+- Budgets page only.
+
+**Picks:** In the transaction dialog, On the Transactions page, Phone notifications. **Pavel:** "Show in the "create/edit" transaction dialog – but make it configurable: maybe only if there's only one budget, show it. Otherwise, if many will be affected, show those that go overboard, or get over 80%, or close to 100%. Actually, sort the budgets by their fullness."
+
+### 4.3 More terms in a rule
+
+*Asked:* "Besides tags (with and / or / not), accounts and the kind of transaction, what else should a rule be able to filter on?" Offered: purchase currency, cash or not, amount range, text in the note.
+
+**Pavel:** "Tags only for now. Though add it as TODO to decide, sounds interesting."
+
+Claude's reading: tags, accounts and the kind stay in the rule (they were already in); none of the four extra terms for now; the four go to TODO.
+
+### 4.4 Piling up carry-over
+
+*Asked:* "With carry-over on, should leftovers and overspends pile up period after period?"
+
+- Pile up, like an envelope.
+- Only the last period's.
+- Pile up to a cap.
+
+**Pavel:** "Make it configurable. One may want to discard (like Food), and another may want to carry over (Max's personal money). And "travel budget" may slowly accumulate up to a cap. And maybe some may want to make it contribute it to a different budget's envelope."
+
+---
+
+## Round 5
+
+### 5.1 How a gauge looks
+
+*Asked:* "What should a budget gauge look like?"
+
+- Bar with markers — spent, booked-for-later, a tick for today's pace, the limit; red past it.
+- Round dial — a semicircle per budget with the percentage inside.
+- Bars in lists, dial on its page.
+- I'll type my own.
+
+**Pick:** Bars in lists, dial on its page — bars on the Budgets page, in the dialog and on the Transactions strip; a big dial with the past periods (a bar each, the limit as a line) on a budget's own page.
+
+### 5.2 Order on the Budgets page
+
+*Asked:* "Outside the reorder mode, how should the Budgets page order its gauges?"
+
+- Groups, priority order — as on Accounts.
+- By fullness.
+- A switch between both.
+
+**Pavel:** "Groups, priority order – let's not make it reordered every time a user enters the page. Though add a toggle like "group by cash" – "sort by fullness" until the user exits the page."
+
+(The Accounts page's toggle is called "Show by currency".)
+
+### 5.3 A late salary
+
+*Asked:* "With a period that starts when the salary arrives, what happens while a late salary hasn't come yet?"
+
+- The month runs on — the current period continues past the 25th until the salary arrives.
+- Start on time, then move — the new period starts on the expected day and moves when the salary arrives.
+
+**Pavel:** "The month runs on – but add a button on any budget "start new period now/on a specific date"".
+
+### Pavel's remarks after round 5
+
+- The Venn idea: "another idea is to have budget groups like Venn's diagrams. Like there's a household bubble that contains household-related categories. Personal savings bubble is separate, and has solid internal borders. And Lisbon journeys has its own bubble – but it also intersects with the household one, both containing the food. Is it worth looking into this UI, or the one that you've devised actually offers more flexibility?"
+- "Also, please note that I want everything to be configurable. If you have questions on what to make customizable or not (including what we've covered before), please ask me them."
+
+---
+
+## Round 6
+
+### 6.1 Venn bubbles or the priority list
+
+*Asked:* "Venn bubbles vs the priority list: which should define how groups overlap?"
+
+**Claude's proposal (picked: "List edits, Venn shows"):**
+
+- The list stays the editor. A Venn diagram shows who overlaps whom, but not who wins: Max's lunch matches #max and Food, and something must decide that it belongs to Personal only. That is the priority order.
+- Overlaps come from the rules, not from where a bubble sits: Household and Lisbon overlap because a dinner has both Food and the journey.
+- More than 3 bubbles can't be drawn as honest circles, and a phone fits about 3.
+- From the Venn idea: "keep out" gets a target — every group below, or chosen groups. That gives the pairwise freedom of a Venn (Personal could keep out of Household but share with Lisbon).
+- Later: a read-only overlap map. Pick 2–3 groups, see bubbles with this period's money in each region (Household ∩ Lisbon: 210 €), tap a region for its transactions.
+
+The alternatives offered were "Venn as the editor" and "No Venn at all" (overlaps listed as text on a budget's page).
+
+### 6.2 Cascading settings
+
+*Asked:* "With everything configurable, should settings cascade: app-wide defaults in Settings, a group may override them, a budget may override its group?"
+
+**Pavel (a correction, no pick):** "Err. I meant that if there can be different meanings to "every week starting 1st", there should be some selector on UI. It's fine to have simply first a default one – we don't configure budgets dozen a day. But things like "bar or gauge" can be put into settings, I suppose."
+
+So: no cascade. Where a choice has several meanings, the budget or period form offers a selector, preset to a default. Display preferences go to Settings.
+
+### 6.3 Counting options
+
+*Asked:* "Counting: which should a budget be able to change? Ticked = configurable; unticked = fixed to the default in brackets."
+
+- Which date counts — [the accounted-for date when set, else the day it happened] or always the day it happened.
+- Refunds — [subtract from the spending] or ignore them.
+- Later-dated rows — [included in "by the end of the period"] or left out.
+- Which amount side — [the side already in the budget's currency, else what left the account, converted] or always the price / always the account side.
+
+**Picks:** all four. **Pavel:** "Also optionally to forcefully exclude a specific transaction from a budget – or to forcefully add it."
+
+### 6.4 Display and warnings
+
+*Asked:* "Display and warnings: which should be configurable? Ticked = configurable; unticked = fixed to the default in brackets."
+
+- Warning thresholds — [80 % and 100 %] or your own steps.
+- Pace marker — [a straight line through the period] or following your usual spending curve, or off.
+- Dialog's budget list — [one budget: always shown; several: those past the threshold, fullest first] or all, or none.
+- Colour and icon — [taken from the rule's first tag] or picked per budget and group.
+
+**Picks:** all four. **Pavel:** "Pace marker – please make two options: either straight, or "follow median/average for past 1-2-3-4-5-7-8-9-10-11-12 months". Or maybe even allow to exclude a month that had journeys in there."
+
+(The list skips 6 as written.)
+
+---
+
+## Round 7
+
+### 7.1 Limits and periods
+
+*Asked:* "Limits and periods: which should be configurable? Ticked = configurable; unticked = fixed to the default in brackets."
+
+- Budget currency — [the base currency] or any currency per budget.
+- Suggestion maths — [median of spending over the last 6 periods, rounded to 10] or median / average, spending / limits, 1–12 periods, rounding, skipping periods with journeys.
+- Weekend shift — [a fixed day on a weekend moves to the previous working day; weekend = Sat + Sun] or none / next working day, and which days are the weekend.
+- Week start — [Monday] or any weekday.
+
+**Picks:** all four.
+
+### 7.2 More carry-over options
+
+*Asked:* "Carry-over (already: discard / pile up / pile up to a cap / feed another budget): which of these should be configurable too?"
+
+- Leftover vs overspend — [one rule for both] or separate rules.
+- Starting pile — [0] or an opening amount (Max already has 120 € saved).
+- Pile expiry — [never] or after N periods, or at the end of each year.
+
+**Picks:** Leftover vs overspend, Pile expiry. Starting pile was not ticked: it stays [0]. **Pavel:** "Also, where to carry the overspend. Maybe like "Max's overspend past the cap goes into the family budget". Also, it feels like we need to add "transfers between budgets"? Do we treat budgets as accounts?! Or how it will work? Damn, it's evening, and I'm getting tired."
+
+### 7.3 Notifications
+
+*Asked:* "Notifications: which should be configurable? Ticked = configurable; unticked = fixed to the default in brackets."
+
+- Per budget on/off — [on for every budget].
+- Per device on/off — [on, asking the permission once].
+- Synced spending notifies — [yes: a purchase from the other phone warns here once synced] or only the device that saved it.
+- Daily digest — [right away] or once a day.
+
+**Picks:** Per budget on/off, Per device on/off, Synced spending notifies. **Pavel:** "Let's put daily digest into TODO for now."
+
+### 7.4 What to build first
+
+*Asked:* "The design will cover everything we discussed. Which part should be built first?"
+
+**Pick:** Core first (recommended). **Claude's proposal**, as phases:
+
+- **Phase 1 — core (usable on its own):** sums per rule and period, converted at each day's rate (the first slice of reports); budgets with tag rules, accounts, kind, counting options, force-include / exclude, currency, limits that change over time, carry-over; named periods (every N days / weeks / months / years, the week variants, payday as a fixed day or the salary, one-off, the start-new-period button); groups (inside once / shared, keep out of every group below or chosen ones); the Budgets page (bars, sort by fullness) and a budget's page (dial, history, suggestions).
+- **Phase 2 — around the app:** the transaction dialog's list; Transactions: filter by budget, pinned strip; notifications.
+- **Phase 3 — smart:** limits that follow history, the curve pace, skipping journey months, the overlap map.
+- **TODO:** more rule terms (currency, cash, amount, text).
+
+---
+
+## Open questions (to settle in the design review)
+
+1. **Transfers between budgets — do budgets behave like accounts?** Pavel's own question, unanswered: "it feels like we need to add "transfers between budgets"? Do we treat budgets as accounts?! Or how it will work?"
+2. **"Start new period now / on a specific date":** does the button act on the named period (and so on every budget that uses it), or on the one budget it was pressed on?
+3. **Where overspend past a cap goes:** its own destination, separate from the leftover's. Pavel's example: "Max's overspend past the cap goes into the family budget". (The design gives each its own cap and destination, §8.)
+4. **TODO, not now:**
+   - More rule terms: purchase currency, cash or not, amount range, text in the note (4.3).
+   - A daily digest of notifications (7.3).
+   - The read-only overlap map is phase 3 (6.1).
