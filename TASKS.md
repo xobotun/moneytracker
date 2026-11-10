@@ -647,7 +647,7 @@ Phases 1 and 2 (the app side) are done (see Done above). Next:
 
 ### Budgets (next)
 
-Agreed with Pavel 2026-11-10, before reports (his wife's priority): [Q&A record](docs/plans/2026-11-10-budgets-decisions.md), [design](docs/plans/2026-11-10-budgets-design.md). The design is a draft until Pavel approves it (its §16 has three open questions); the plan follows.
+Agreed with Pavel 2026-11-10, before reports (his wife's priority): [Q&A record](docs/plans/2026-11-10-budgets-decisions.md), [design](docs/plans/2026-11-10-budgets-design.md). The design is a draft until Pavel approves it (its §16 has one open question left); the plan follows.
 
 - **Phase 1, the core** (usable on its own):
     - Aggregation module, reports' first slice: totals per rule and period, each amount converted at the applied rate of the day it happened (never its override, exchange-rates rule 6), a bound and the missing currency when a rate is missing (design §13). Depends on the rates backfill from the year files (Exchange rates above)
@@ -655,7 +655,7 @@ Agreed with Pavel 2026-11-10, before reports (his wife's priority): [Q&A record]
     - Counting options per budget: which date counts, refunds, later-dated rows, which amount side, prorating periods cut short; forcing a transaction in or leaving it out
     - Named periods: every N days; every N weeks (calendar weeks from a chosen weekday, optionally cut at month end; weeks restarting on the 1st; a 7×N-day chain from a date); every N months from a chosen day, the start a fixed day (weekend shift: previous / next / none, which days are the weekend) or the salary transaction found by a rule (a late salary makes the month run on); every N years; one-off date range, journey, or no period; Start a new period now / on a date
     - Groups: page order = priority; inside shared / once; keep out of every group below or of chosen groups below; a group total when its budgets share a period
-    - Carry-over per budget, leftover and overspend each: drop, own pile (cap, expiry), or another budget's pile; what passes a cap dropped or sent to another budget. Moves between budgets, if Pavel accepts design §9
+    - Carry-over per budget, leftover and overspend each: drop, own pile (cap, expiry), or another budget's pile; what passes a cap dropped or sent to another budget. Moves between budgets: envelopes, not accounts (design §9)
     - Budgets page (nav after Transactions): group blocks with bars, Sort by fullness until leaving the page, reorder mode as on Accounts, Add budget, empty state
     - A budget's page: dial, period navigation, history bars with the limit line, the transactions counted and why, "also counted in" / "kept out by", suggestions for the limit (median or average, spending or limits, 1–12 periods, rounding, skipping journey periods)
     - Budget form and rule editor (design §10.3, §10.4); Settings → Budgets: gauge looks (bars / dials), warning thresholds

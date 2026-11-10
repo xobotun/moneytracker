@@ -361,10 +361,53 @@ So: no cascade. Where a choice has several meanings, the budget or period form o
 
 ---
 
+## Design review (after the builder check)
+
+The draft design went to a reviewer who had to plan from it alone. Its points were settled in the design (rates convert at the day a transaction happened, as the exchange-rates decisions say; the refund, savings and "at least" calls in §17), and three questions came back to Pavel.
+
+### 8.1 Moves between budgets
+
+*Asked:* "Your own question: transfers between budgets, do we treat budgets as accounts?"
+
+- Envelopes + moves (recommended) — budgets stay budgets; their piles act as envelopes, and a move shifts money between piles (a date, from a budget or "outside", to a budget, an amount, a note). No bank balance changes.
+- Budgets as accounts — each budget a virtual account with a balance; moving money is a transfer.
+- No moves — only the automatic carry-over.
+- I'll type my own.
+
+**Pick:** Envelopes + moves.
+
+### 8.2 Rules and groups over time
+
+*Asked:* "Should rules and groups apply to all time, or only from the day they were set? This decides whether Max's past lunches leave Food's history."
+
+- All time (recommended) — rules, groups and periods apply to every date; only limits keep their history.
+- From when set — each change applies from the day it is made; past verdicts never change.
+- I'll type my own.
+
+**Pick:** I'll type my own (his answer is still to come).
+
+### 8.3 Starting a new period by hand
+
+*Asked:* "\"Start a new period now / on a date\": who does it affect?"
+
+- Ask each time (recommended) — the whole named period ("Payday month: 8 budgets") or only this budget.
+- The named period.
+- Only this budget.
+
+**Pick:** Ask each time.
+
+### 8.4 Approval
+
+*Asked:* "Approve the design so I write the phase 1 plan?"
+
+**Pick:** I'll read it first.
+
+---
+
 ## Open questions (to settle in the design review)
 
-1. **Transfers between budgets — do budgets behave like accounts?** Pavel's own question, unanswered: "it feels like we need to add "transfers between budgets"? Do we treat budgets as accounts?! Or how it will work?"
-2. **"Start new period now / on a specific date":** does the button act on the named period (and so on every budget that uses it), or on the one budget it was pressed on?
+1. **Transfers between budgets — do budgets behave like accounts?** Pavel's own question: "it feels like we need to add "transfers between budgets"? Do we treat budgets as accounts?! Or how it will work?" Answered in 8.1: envelopes with moves.
+2. **"Start new period now / on a specific date":** does the button act on the named period (and so on every budget that uses it), or on the one budget it was pressed on? Answered in 8.3: it asks each time.
 3. **Where overspend past a cap goes:** its own destination, separate from the leftover's. Pavel's example: "Max's overspend past the cap goes into the family budget". (The design gives each its own cap and destination, §8.)
 4. **TODO, not now:**
    - More rule terms: purchase currency, cash or not, amount range, text in the note (4.3).

@@ -1,6 +1,6 @@
 # Budgets: design
 
-**Status:** Draft for Pavel's review, 2026-11-10. Points marked *(my call)* were decided by Claude while writing this and can be vetoed. The questions and answers it comes from are in [the Q&A record](2026-11-10-budgets-decisions.md).
+**Status:** Draft for Pavel's review, 2026-11-10; a builder check ran, two of the three open questions are answered (§16), and Pavel is reading it before the plan. Points marked *(my call)* were decided by Claude while writing this and can be vetoed. The questions and answers it comes from are in [the Q&A record](2026-11-10-budgets-decisions.md).
 **Builds on:** [category-vs-tag decisions](2026-10-26-category-vs-tag-decisions.md) (categories are the budget buckets: "if a transaction should be counted in exactly one bucket for budgeting, it is a category"; §2.2 reporting; §2.3 typed and derived values), [exchange-rates decisions](2026-10-25-exchange-rates-decisions.md) (reports convert each transaction at its own date's rate), [transaction dialog](2026-11-01-transaction-dialog-design.md), the Accounts page (groups and the reorder mode, TASKS "Accounts UI").
 **Users:** Pavel and his wife, one shared household database synced between their devices.
 
@@ -159,7 +159,7 @@ A period is defined once, named, and picked by any number of budgets ("Payday mo
 
 ### 6.4 Starting a new period by hand
 
-Every budget's page has **Start a new period now / on a date…**. It records a manual start that overrides the period's own rule from that date on. Whether it acts on the named period (every budget using it) or on that one budget is open (§16).
+Every budget's page has **Start a new period now / on a date…**. It records a manual start that overrides the period's own rule from that date on. It asks each time (decided in the review, 2026-11-10): start the whole named period anew ("Payday month: 8 budgets"), or only this budget, which then has its own start while the others keep the period's rule.
 
 ### 6.5 Periods cut short
 
@@ -185,21 +185,21 @@ And, for its own pile:
 - a **cap**: an amount, or N times the limit (no cap by default). The leftover and the overspend each have their own cap and their own destination for what goes past it: dropped (default) or sent to another budget ("Max's overspend past the cap goes into the family budget");
 - an **expiry**: never (default), after N periods (the oldest part first), or at the end of each year.
 
-A pile starts at 0: a starting amount was offered as a setting and not picked. Money a budget already has (Max's 120 € saved) comes in as a move from outside (§9), if moves are accepted.
+A pile starts at 0: a starting amount was offered as a setting and not picked. Money a budget already has (Max's 120 € saved) comes in as a move from outside (§9).
 
 What a period has available = its limit (prorated if cut short) + the pile at its start + moves in − moves out.
 
 Piles are **computed from the history, never stored** *(my call)*: they follow the periods' totals, so a corrected transaction from last month corrects this month's pile. Something sent to another budget lands in that budget's pile on the day the sending period ends, whatever the receiver's period. Budgets feeding each other in a circle are fine, since every amount moves forward in time.
 
-## 9. Moves between budgets (proposal, open question)
+## 9. Moves between budgets
 
-Pavel asked whether budgets should be treated as accounts, so that money can move between them. The proposal: **budgets are not accounts**. No money moves on any bank, nothing changes a balance, and the Accounts page and its totals stay untouched. But their piles behave like envelopes:
+Pavel asked whether budgets should be treated as accounts, so that money can move between them. Decided in the review (2026-11-10, "Envelopes + moves"): **budgets are not accounts**. No money moves on any bank, nothing changes a balance, and the Accounts page and its totals stay untouched. But their piles behave like envelopes:
 - a **move** records a date, a source budget (or none: a top-up from outside), a target budget, an amount in the source's currency (converted to the target's at that date's rate), and a note;
 - a move made by hand ("Move 50 € from Food to Travel") is a row and syncs;
 - carry-over sending (§8) is computed, not written as rows *(my call)*;
 - a move raises what the target has available, and lowers the source's, in the periods holding its date. It never counts as spending.
 
-The alternative, budgets as real (virtual) accounts, would mix envelopes into the account balances and totals, so the proposal leaves it out.
+The alternative, budgets as virtual accounts, would mix envelopes into the account balances and totals; it was not picked, nor was "no moves at all".
 
 ## 10. Pages
 
@@ -265,12 +265,12 @@ The hardest piece of UI (Pavel: "That'll be hell of a UI to figure out").
 Table and column names are proposals for the builder *(my call)*; the conventions in CLAUDE.md apply (types, sync columns, short ids, money triplets, JSON columns with `json_valid`).
 
 - `budget_periods`: short id, name, the definition (kind and parameters, a JSON object read through a typed union and its mappers).
-- `budget_period_starts`: manual starts (§6.4), one row each (UUIDv7), so two devices adding starts both keep theirs.
+- `budget_period_starts`: manual starts (§6.4), one row each (UUIDv7), so two devices adding starts both keep theirs; a budget id when the start is for one budget only (NULL = the whole period).
 - `budget_groups`: short id, name, icon, colour, `sort_order`, the inside switch, the keep-out switch and its chosen groups (JSON array of group ids).
 - `budgets`: short id (referenced from other budgets' rules, moves and carry-over), name, icon, colour, `group_id` (NULL = no group), `sort_order`, what it counts, the rule (JSON tree), currency, `period_id`, start date, archived, the counting options, the pace, carry-over (JSON object).
 - `budget_limits`: UUIDv7, budget, the period start it applies from, the amount (money), how it is set (fixed; following history in phase 3, with its parameters).
 - `budget_overrides`: forced in / left out; the id is `nameBasedId(budget, transaction)`, so the same override made on two devices merges into one row.
-- `budget_moves` (if §9 is accepted): UUIDv7, date, source budget (NULL = from outside), target budget, amount, note.
+- `budget_moves`: UUIDv7, date, source budget (NULL = from outside), target budget, amount, note.
 
 All are synced domain tables: the three sync columns, listed in `SYNC_TABLES` with parents first (periods and groups, then budgets, then limits, starts and moves; overrides after `transactions`), described in `SYNC_COLUMNS`, covered by `syncColumns.spec.ts`. One new migration (`007`).
 
@@ -313,9 +313,9 @@ Device-local: the gauge looks and thresholds (the `settings` table, through the 
 
 ## 16. Open questions for Pavel
 
-1. **Moves between budgets (§9):** budgets stay envelopes with move rows, not accounts. Accept, or treat them as accounts?
-2. **Start a new period by hand (§6.4):** does it act on the named period, so every budget using it starts anew, or only on the budget whose page it is on?
-3. **Rules and groups apply to all time (§5, §7):** changing a rule, a group or a period recomputes past periods; only limits keep their history. So Max's money, created today, also keeps Max's past lunches out of Food's history, and archiving it lets them back in. Fine, or should rules and groups count only from the day they were set?
+1. ~~**Moves between budgets (§9)**~~ — answered 2026-11-10: envelopes with moves, not accounts.
+2. ~~**Start a new period by hand (§6.4)**~~ — answered 2026-11-10: it asks each time, the whole named period or only this budget.
+3. **(Pavel is typing his answer.) Rules and groups apply to all time (§5, §7):** changing a rule, a group or a period recomputes past periods; only limits keep their history. So Max's money, created today, also keeps Max's past lunches out of Food's history, and archiving it lets them back in. Fine, or should rules and groups count only from the day they were set?
 
 ## 17. Calls made while writing
 
