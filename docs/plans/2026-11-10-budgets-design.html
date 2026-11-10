@@ -1,0 +1,764 @@
+<title>Moneytracker Budgets</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&display=swap">
+<style>
+/* Layout: a contents rail on the left (PC), one reading column of about 68ch; mock-ups of the app sit in tinted panels. */
+:root {
+  --bg: #F4F6F9;
+  --surface: #FFFFFF;
+  --panel: #E9EEF4;
+  --ink: #17202B;
+  --muted: #586474;
+  --rule: #D5DCE5;
+  --accent: #2C5BA0;
+  --accent-soft: #9CB6DD;
+  --accent-faint: #DDE7F5;
+  --warn: #A86E06;
+  --warn-faint: #F6E7C8;
+  --over: #BF3A2B;
+  --over-faint: #F7DAD5;
+  --ok: #2D7A4E;
+  --ok-faint: #D6EEDF;
+  --font-display: "Familjen Grotesk", "Helvetica Neue", Arial, sans-serif;
+  --font-body: "Newsreader", Georgia, "Times New Roman", serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0F1319; --surface: #151B23; --panel: #1B232D; --ink: #E3E8EF; --muted: #9AA6B5; --rule: #29323E;
+    --accent: #88AAE6; --accent-soft: #46659A; --accent-faint: #1F2E45;
+    --warn: #E3AA3E; --warn-faint: #3A2C12; --over: #EE6C58; --over-faint: #401E19; --ok: #5DBE87; --ok-faint: #183526;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0F1319; --surface: #151B23; --panel: #1B232D; --ink: #E3E8EF; --muted: #9AA6B5; --rule: #29323E;
+  --accent: #88AAE6; --accent-soft: #46659A; --accent-faint: #1F2E45;
+  --warn: #E3AA3E; --warn-faint: #3A2C12; --over: #EE6C58; --over-faint: #401E19; --ok: #5DBE87; --ok-faint: #183526;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 1.125rem;
+  line-height: 1.55;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+a { color: var(--accent); text-underline-offset: 0.15em; }
+a:focus-visible, button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+code, .mono { font-family: var(--font-mono); font-size: 0.82em; }
+code { background: var(--panel); padding: 0.05em 0.35em; border-radius: 4px; overflow-wrap: anywhere; }
+h1, h2, h3 { font-family: var(--font-display); line-height: 1.15; text-wrap: balance; margin: 0; }
+h2 { font-size: 1.6rem; font-weight: 700; display: flex; gap: 0.6rem; align-items: baseline; }
+h2 .sec { font-family: var(--font-mono); font-size: 0.9rem; font-weight: 500; color: var(--muted); }
+h3 { font-size: 1.15rem; font-weight: 600; }
+p { margin: 0; }
+ul, ol { margin: 0; padding-left: 1.2rem; display: grid; gap: 0.35rem; }
+strong { font-weight: 500; }
+
+.page { max-width: 1120px; margin: 0 auto; padding-block: 2.5rem 4rem; display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 3rem; }
+.rail { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 1.5rem); align-self: start; font-family: var(--font-display); font-size: 0.88rem; }
+.rail p { text-transform: uppercase; letter-spacing: 0.08em; font-size: 0.72rem; color: var(--muted); margin-bottom: 0.6rem; }
+.rail ol { list-style: none; padding: 0; gap: 0.15rem; }
+.rail a { color: var(--muted); text-decoration: none; display: flex; gap: 0.5rem; padding: 0.15rem 0; }
+.rail a:hover { color: var(--accent); }
+.rail a span { font-family: var(--font-mono); font-size: 0.75rem; min-width: 1.6rem; }
+.toc-phone { display: none; }
+main { min-width: 0; display: grid; gap: 3.25rem; }
+section { display: grid; gap: 1rem; scroll-margin-top: 1.5rem; }
+.prose { max-width: 68ch; display: grid; gap: 0.85rem; }
+
+/* Header */
+.head { display: grid; gap: 1rem; }
+.eyebrow { font-family: var(--font-display); text-transform: uppercase; letter-spacing: 0.09em; font-size: 0.75rem; color: var(--muted); }
+h1 { font-size: clamp(2.4rem, 6vw, 3.6rem); font-weight: 700; letter-spacing: -0.01em; }
+.lede { font-size: 1.25rem; max-width: 60ch; }
+.chips { display: flex; flex-wrap: wrap; gap: 0.5rem; font-family: var(--font-display); font-size: 0.85rem; }
+.chip { padding: 0.2rem 0.65rem; border-radius: 999px; background: var(--panel); color: var(--ink); }
+.chip.ok { background: var(--ok-faint); color: var(--ok); }
+.chip.wait { background: var(--warn-faint); color: var(--warn); }
+.files { font-size: 0.95rem; color: var(--muted); display: grid; gap: 0.2rem; }
+
+/* Mock-up panels */
+.mock { background: var(--panel); border-radius: 14px; padding: 1.1rem; display: grid; gap: 0.9rem; min-width: 0; }
+.mock-label { font-family: var(--font-display); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+.group { background: var(--surface); border-radius: 10px; padding: 0.85rem 1rem; display: grid; gap: 0.75rem; }
+.group-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.4rem 1rem; align-items: baseline; font-family: var(--font-display); }
+.group-head b { font-weight: 600; }
+.switches { display: flex; flex-wrap: wrap; gap: 0.35rem; font-size: 0.75rem; }
+.switch { border: 1px solid var(--rule); border-radius: 999px; padding: 0.05rem 0.5rem; color: var(--muted); }
+.switch.on { border-color: var(--accent); color: var(--accent); }
+
+.row { display: grid; grid-template-columns: 14px minmax(7rem, 11rem) minmax(0, 1fr) auto; gap: 0.35rem 0.75rem; align-items: center; font-family: var(--font-display); font-size: 0.92rem; }
+.dot { width: 12px; height: 12px; border-radius: 50%; background: var(--c, var(--accent)); }
+.name { display: grid; line-height: 1.2; min-width: 0; }
+.name small { color: var(--muted); font-size: 0.75rem; }
+.amt { font-variant-numeric: tabular-nums; font-family: var(--font-mono); font-size: 0.8rem; text-align: right; white-space: nowrap; }
+.amt.warn { color: var(--warn); }
+.amt.over { color: var(--over); }
+.bar { position: relative; height: 12px; border-radius: 6px; background: var(--accent-faint); overflow: hidden; }
+.bar .seg { position: absolute; top: 0; bottom: 0; }
+.bar .spent { left: 0; width: var(--spent); background: var(--accent); }
+.bar.warn .spent { background: var(--warn); }
+.bar .later { left: var(--spent); width: var(--later, 0%); background: var(--accent-soft); }
+.bar.warn .later { background: var(--warn); opacity: 0.45; }
+.bar .past { left: var(--limit); right: 0; background: var(--over); }
+.bar .tick { position: absolute; top: -2px; bottom: -2px; left: var(--pace); width: 2px; background: var(--ink); }
+.bar .limit-line { position: absolute; top: 0; bottom: 0; left: var(--limit); width: 2px; background: var(--surface); }
+.legend { display: flex; flex-wrap: wrap; gap: 0.4rem 1.1rem; font-family: var(--font-display); font-size: 0.8rem; color: var(--muted); }
+.legend span { display: inline-flex; gap: 0.4rem; align-items: center; }
+.sw { width: 18px; height: 8px; border-radius: 3px; display: inline-block; }
+.sw.tickmark { width: 2px; height: 12px; border-radius: 0; background: var(--ink); }
+
+@media (max-width: 767px) {
+  .row { grid-template-columns: 14px minmax(0, 1fr) auto; }
+  .row .bar { grid-column: 1 / -1; }
+}
+
+/* Tables */
+.table-wrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 0.98rem; }
+th { font-family: var(--font-display); font-weight: 600; text-align: left; font-size: 0.85rem; color: var(--muted); }
+th, td { padding: 0.5rem 0.75rem 0.5rem 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
+td.num { font-family: var(--font-mono); font-size: 0.85rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* Notes */
+.call { font-family: var(--font-display); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; padding: 0.05rem 0.45rem; border-radius: 4px; background: var(--warn-faint); color: var(--warn); white-space: nowrap; vertical-align: 0.1em; }
+blockquote { margin: 0; padding: 0.2rem 0 0.2rem 1rem; border-left: 3px solid var(--accent-soft); font-style: italic; max-width: 64ch; }
+blockquote cite { display: block; font-style: normal; font-family: var(--font-display); font-size: 0.8rem; color: var(--muted); margin-top: 0.25rem; }
+.answered { display: grid; gap: 0.8rem; }
+.answered div { display: grid; gap: 0.25rem; }
+.answered b { font-family: var(--font-display); font-weight: 600; }
+
+/* Split example */
+.split { display: grid; gap: 0.6rem; font-family: var(--font-display); font-size: 0.9rem; }
+.split-bar { display: grid; grid-template-columns: 60fr 80fr; border-radius: 6px; overflow: hidden; height: 30px; }
+.split-bar div { display: flex; align-items: center; padding: 0 0.6rem; font-size: 0.8rem; background: var(--accent-faint); color: var(--muted); white-space: nowrap; overflow: hidden; }
+.split-bar div.in { background: var(--accent); color: var(--surface); }
+.split-row { display: grid; grid-template-columns: minmax(9rem, 13rem) minmax(0, 1fr) 4.5rem; gap: 0.75rem; align-items: center; }
+.split-row .amt { text-align: right; }
+@media (max-width: 767px) { .split-row { grid-template-columns: minmax(0, 1fr) 4rem; } .split-row .split-bar { grid-column: 1 / -1; } }
+
+/* Routes */
+.routes { display: grid; gap: 0.6rem; font-family: var(--font-display); font-size: 0.92rem; }
+.route { display: flex; flex-wrap: wrap; gap: 0.35rem 0.6rem; align-items: center; background: var(--surface); border-radius: 8px; padding: 0.6rem 0.8rem; }
+.route .arrow { color: var(--muted); }
+.pill { border-radius: 999px; padding: 0.05rem 0.55rem; background: var(--accent-faint); color: var(--accent); }
+.pill.no { background: transparent; color: var(--muted); text-decoration: line-through; }
+
+/* Periods calendar */
+.cal-wrap { overflow-x: auto; }
+.cal { display: grid; grid-template-columns: 9.5rem repeat(30, minmax(18px, 1fr)); gap: 3px 2px; min-width: 760px; font-family: var(--font-display); font-size: 0.72rem; }
+.cal .lab { color: var(--muted); padding-right: 0.5rem; align-self: center; font-size: 0.78rem; }
+.cal .day { text-align: center; color: var(--muted); }
+.cal .day.we { color: var(--ink); font-weight: 600; }
+.cal .c { height: 20px; background: var(--seg); }
+.cal .c.s { border-top-left-radius: 5px; border-bottom-left-radius: 5px; }
+.cal .c.e { border-top-right-radius: 5px; border-bottom-right-radius: 5px; }
+.cal .c.cut { background: repeating-linear-gradient(135deg, var(--seg) 0 4px, var(--panel) 4px 7px); }
+
+/* Pop-up mock */
+.popup { background: var(--surface); border-radius: 12px; padding: 1.1rem; display: grid; gap: 0.8rem; max-width: 30rem; font-family: var(--font-display); font-size: 0.95rem; box-shadow: 0 6px 24px rgb(0 0 0 / 0.08); }
+.popup h3 { font-size: 1.05rem; }
+.popup p { color: var(--muted); font-size: 0.88rem; }
+.popup label { display: flex; gap: 0.55rem; align-items: flex-start; padding: 0.4rem 0.5rem; border-radius: 8px; cursor: pointer; }
+.popup label:hover { background: var(--panel); }
+.popup label small { display: block; color: var(--muted); font-size: 0.8rem; }
+.popup input[type="radio"] { margin-top: 0.25rem; accent-color: var(--accent); }
+.confirm { display: grid; gap: 0.5rem; padding: 0.75rem; border-radius: 8px; background: var(--over-faint); }
+.confirm p { color: var(--ink); }
+.confirm input { font: inherit; font-family: var(--font-mono); font-size: 0.9rem; padding: 0.45rem 0.6rem; border: 1px solid var(--rule); border-radius: 6px; background: var(--surface); color: var(--ink); width: 100%; }
+.actions { display: flex; gap: 0.5rem; justify-content: flex-end; align-items: center; flex-wrap: wrap; }
+.btn { font: inherit; font-family: var(--font-display); font-size: 0.9rem; border: 0; border-radius: 8px; padding: 0.45rem 0.95rem; cursor: pointer; background: var(--accent); color: var(--surface); }
+.btn:hover { filter: brightness(1.08); }
+.btn[disabled] { background: var(--rule); color: var(--muted); cursor: not-allowed; filter: none; }
+.btn.ghost { background: transparent; color: var(--muted); }
+.btn.ghost:hover { background: var(--panel); }
+.saved { color: var(--ok); font-size: 0.85rem; }
+
+/* Dial */
+.dial-card { display: grid; grid-template-columns: minmax(0, 15rem) minmax(0, 1fr); gap: 1.25rem; align-items: center; background: var(--surface); border-radius: 10px; padding: 1rem; }
+.dial-card svg { width: 100%; height: auto; display: block; }
+.dial-num { font-family: var(--font-display); }
+.dial-num .big { font-size: 2rem; font-weight: 700; line-height: 1; }
+.facts { display: grid; grid-template-columns: auto auto; gap: 0.2rem 1rem; font-family: var(--font-display); font-size: 0.88rem; margin-top: 0.6rem; }
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; font-family: var(--font-mono); font-size: 0.8rem; text-align: right; font-variant-numeric: tabular-nums; }
+.hist { display: flex; align-items: flex-end; gap: 6px; height: 64px; position: relative; }
+.hist div { flex: 1; background: var(--accent-soft); border-radius: 3px 3px 0 0; }
+.hist div.over { background: var(--over); }
+.hist div.now { background: var(--accent); }
+.hist .limitline { position: absolute; left: 0; right: 0; bottom: 85%; border-top: 1.5px dashed var(--ink); opacity: 0.55; flex: none; background: none; }
+@media (max-width: 767px) { .dial-card { grid-template-columns: 1fr; } }
+
+/* Formula */
+.formula { font-family: var(--font-mono); font-size: 0.85rem; background: var(--surface); border-radius: 8px; padding: 0.7rem 0.9rem; overflow-x: auto; white-space: nowrap; }
+
+/* Phases */
+.phases { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.9rem; }
+.phase { background: var(--surface); border-radius: 10px; padding: 1rem; display: grid; gap: 0.5rem; align-content: start; font-size: 1rem; }
+.phase h3 { font-size: 1rem; }
+.phase .when { font-family: var(--font-display); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); }
+.phase.first { outline: 2px solid var(--accent); }
+@media (max-width: 860px) { .phases { grid-template-columns: 1fr; } }
+
+/* Review list */
+.review { background: var(--surface); border-radius: 12px; padding: 1.1rem 1.25rem; display: grid; gap: 0.6rem; }
+.review ul { gap: 0.55rem; font-size: 1.02rem; }
+
+footer { color: var(--muted); font-size: 0.9rem; }
+
+@media (max-width: 960px) {
+  .page { grid-template-columns: minmax(0, 1fr); gap: 2rem; padding-block: 1.5rem 3rem; }
+  .rail { display: none; }
+  .toc-phone { display: block; font-family: var(--font-display); font-size: 0.92rem; background: var(--panel); border-radius: 10px; padding: 0.6rem 0.9rem; }
+  .toc-phone summary { cursor: pointer; color: var(--muted); }
+  .toc-phone ol { list-style: none; padding: 0.5rem 0 0.2rem; gap: 0.2rem; }
+  .toc-phone a { text-decoration: none; color: var(--ink); }
+  .toc-phone a span { font-family: var(--font-mono); font-size: 0.75rem; color: var(--muted); display: inline-block; min-width: 1.8rem; }
+  body { font-size: 1.06rem; }
+}
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+</style>
+
+<div class="page">
+  <nav class="rail" aria-label="Contents">
+    <p>Contents</p>
+    <ol id="rail-list"></ol>
+  </nav>
+
+  <main>
+    <header class="head">
+      <div class="eyebrow">Moneytracker · design draft · 10 November 2026</div>
+      <h1>Budgets</h1>
+      <p class="lede">A budget is a rule over categories and tags with a limit for a period. Its gauge says whether this period is within the limit or over it, where the period will end, and how it compares with earlier ones.</p>
+      <div class="chips">
+        <span class="chip">Draft for Pavel's review</span>
+        <span class="chip ok">Open questions: 3 of 3 answered</span>
+        <span class="chip wait">Waiting for approval before the plan</span>
+      </div>
+      <div class="files">
+        <span>Design: <code>docs/plans/2026-11-10-budgets-design.md</code></span>
+        <span>Q&amp;A record: <code>docs/plans/2026-11-10-budgets-decisions.md</code></span>
+      </div>
+      <details class="toc-phone">
+        <summary>Contents</summary>
+        <ol id="toc-list"></ol>
+      </details>
+    </header>
+
+    <section aria-label="The Budgets page, as designed">
+      <div class="mock">
+        <div class="mock-label">The Budgets page, today (10 Nov): groups in priority order</div>
+        <div class="group">
+          <div class="group-head"><b>Personal</b><span class="switches"><span class="switch on">inside: once</span><span class="switch on">below: keep out</span></span></div>
+          <div class="row">
+            <span class="dot" style="--c:#8B6FD1"></span>
+            <span class="name">Max's money<small>Calendar month · carry-over to its pile</small></span>
+            <div class="bar" style="--spent:31%;--pace:33%"><span class="seg spent"></span><span class="tick"></span></div>
+            <span class="amt">48 / 155 €</span>
+          </div>
+        </div>
+        <div class="group">
+          <div class="group-head"><b>Household</b><span class="switches"><span class="switch">inside: shared</span><span class="switch">below: shared</span></span></div>
+          <div class="row">
+            <span class="dot" style="--c:#3E9B6A"></span>
+            <span class="name">Food<small>Payday month · 23 Oct – 24 Nov</small></span>
+            <div class="bar" style="--spent:61.4%;--later:11.4%;--pace:57.6%"><span class="seg spent"></span><span class="seg later"></span><span class="tick"></span></div>
+            <span class="amt">430 / 700 €</span>
+          </div>
+          <div class="row">
+            <span class="dot" style="--c:#D9822B"></span>
+            <span class="name">Eating out<small>Payday month · 23 Oct – 24 Nov</small></span>
+            <div class="bar warn" style="--spent:100%;--limit:96.2%;--pace:55.4%"><span class="seg spent"></span><span class="seg past"></span><span class="limit-line"></span><span class="tick"></span></div>
+            <span class="amt over">260 / 250 €</span>
+          </div>
+        </div>
+        <div class="group">
+          <div class="group-head"><b>Trips</b><span class="switches"><span class="switch">inside: shared</span><span class="switch">below: shared</span></span></div>
+          <div class="row">
+            <span class="dot" style="--c:#2C8FB8"></span>
+            <span class="name">Lisbon 2026<small>Journey · 1 – 14 Nov</small></span>
+            <div class="bar" style="--spent:60%;--later:9.3%;--pace:71%"><span class="seg spent"></span><span class="seg later"></span><span class="tick"></span></div>
+            <span class="amt">900 / 1 500 €</span>
+          </div>
+        </div>
+        <div class="legend">
+          <span><i class="sw" style="background:var(--accent)"></i>spent so far</span>
+          <span><i class="sw" style="background:var(--accent-soft)"></i>booked for later</span>
+          <span><i class="sw tickmark"></i>today's pace</span>
+          <span><i class="sw" style="background:var(--over)"></i>past the limit</span>
+        </div>
+      </div>
+    </section>
+
+    <section id="why" data-sec="1" data-title="Why">
+      <h2><span class="sec">§1</span>Why</h2>
+      <div class="prose">
+        <p>Pavel's wife wants budgeting before reports. The household has its own rhythm: a month that starts on payday (the 25th, or the Friday before when the 25th falls on a weekend: in October 2026 that was the 23rd), weekly and yearly budgets, trips with their own budget, and personal money that must not leak into the family's budgets.</p>
+        <p>Budgets also need the app's first real aggregation: "what went out in Food this period, in euros, at each day's rate". That is the first slice of reports, built so reports can use it later.</p>
+      </div>
+    </section>
+
+    <section id="goals" data-sec="2" data-title="Goals and anti-goals">
+      <h2><span class="sec">§2</span>Goals, non-goals, anti-goals</h2>
+      <div class="prose">
+        <h3>Goals</h3>
+        <ul>
+          <li>Budgets as rules over tags of every kind, accounts and the kind of transaction, joined with and / or / not, reusing other budgets' rules.</li>
+          <li>Every budget's gauge for the current period: spent so far, booked for later, where it will end, today's pace, the limit, the carry-over.</li>
+          <li>Any past period the same way, a budget's history at a glance, and a new limit suggested from past spending or limits.</li>
+          <li>Periods of every common shape, defined once and shared, including a payday month that follows the actual salary.</li>
+          <li>Groups with priorities: a dinner counts in Food and in the Lisbon trip, while Max's personal money counts nowhere else.</li>
+          <li>Everything configurable where more than one sensible meaning exists, preset to a default: a new budget needs only a name, a rule and a limit.</li>
+          <li>Offline, phone and PC, light and dark, touch and keyboard, synced like every other domain table.</li>
+        </ul>
+        <h3>Not in phase 1</h3>
+        <ul>
+          <li>The transaction dialog's budget list, the Transactions page's budget filter and strip, notifications (phase 2).</li>
+          <li>Limits that follow history, a pace that follows the usual spending curve, the overlap map (phase 3).</li>
+          <li>More rule terms and a daily digest (to decide later). Zero-based budgeting <span class="call">my call</span>. Recurring transactions: "booked for later" counts only what is already entered.</li>
+        </ul>
+        <h3>It fails, even if it works, when</h3>
+        <ul>
+          <li>a gauge counts something the user cannot trace: every gauge lists its transactions, the amount each counts with, and why;</li>
+          <li>changing a limit, a rule or a group changes a past period's verdict without the user typing "rewrite history";</li>
+          <li>a missing exchange rate silently makes a total smaller (the gauge shows a bound and names the currency);</li>
+          <li>Max's money shows up in a budget its group keeps it out of;</li>
+          <li>a simple budget ("Food, 700 € a month") takes more than a name, a category and an amount.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section id="concepts" data-sec="3" data-title="Concepts">
+      <h2><span class="sec">§3</span>Concepts</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Word</th><th>Meaning</th></tr></thead>
+          <tbody>
+            <tr><td><strong>Budget</strong></td><td>A rule, what it counts, a currency, a limit that can change over time, a period, carry-over settings, counting options, a look.</td></tr>
+            <tr><td><strong>Rule</strong></td><td>Which transactions count, and for a split, which of its parts.</td></tr>
+            <tr><td><strong>Period</strong></td><td>A named, shared way of cutting time ("Payday month", "Calendar week"). Budgets pick one.</td></tr>
+            <tr><td><strong>Group</strong></td><td>An ordered block of budgets with two switches: how its budgets share, and whether what it counts is kept out of groups below.</td></tr>
+            <tr><td><strong>Pile</strong></td><td>What a budget carries from one period to the next, like an envelope.</td></tr>
+            <tr><td><strong>Move</strong></td><td>Money moved from one budget's pile to another's, by hand or by a carry-over rule.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="rules" data-sec="4" data-title="Rules">
+      <h2><span class="sec">§4</span>Rules</h2>
+      <div class="prose">
+        <p>A rule is a tree of conditions joined with <strong>all of</strong>, <strong>any of</strong> and <strong>not</strong>. A condition is a tag of any kind (with its sub-tags, as the Transactions filter does), an account (a transaction with a leg on it), or another budget's rule as written ("Food, but not the rule of Eating out"). A rule that reaches itself is refused. An empty rule matches nothing <span class="call">my call</span>.</p>
+        <h3>What a budget counts</h3>
+        <ul>
+          <li><strong>Spending</strong> (default): money from an account to the world. A refund is any income the rule matches, and it subtracts; a switch can ignore refunds <span class="call">my call</span>. A gift paid onto Max's card therefore subtracts from "#max or Max's card" unless that budget ignores refunds.</li>
+          <li><strong>Income</strong>: money from the world to an account; spending the rule matches subtracts, by the same switch.</li>
+          <li><strong>Savings</strong>: its own required field "Into accounts"; it counts transfers into them minus transfers out, spending straight from them subtracts, interest only with a switch <span class="call">my call</span>.</li>
+        </ul>
+        <p>Transfers between own accounts are never spending or income. The limit means "at most" for spending and "at least" for income and savings, with a switch either way. An "at least" budget shows no warning colour during a period (income often arrives in one payment), turns red only for a period that ended short, and sorts after the "at most" ones <span class="call">my call</span>.</p>
+        <h3>Splits count part by part</h3>
+        <p>Category conditions look at each part's category; every other condition looks at the whole transaction. Amazon, 140 €, split into Clothing 60 € and Office 80 €, tagged #mia:</p>
+      </div>
+      <div class="mock">
+        <div class="split">
+          <div class="split-row"><span>"Clothing"</span><div class="split-bar"><div class="in">Clothing 60</div><div>Office 80</div></div><span class="amt">60 €</span></div>
+          <div class="split-row"><span>"#mia"</span><div class="split-bar"><div class="in">Clothing 60</div><div class="in">Office 80</div></div><span class="amt">140 €</span></div>
+          <div class="split-row"><span>"#mia and not Office"</span><div class="split-bar"><div class="in">Clothing 60</div><div>Office 80</div></div><span class="amt">60 €</span></div>
+        </div>
+      </div>
+      <div class="prose">
+        <h3>Currency, dates, later rows, forcing</h3>
+        <ul>
+          <li>Each budget has a currency, the base one by default. The side already in that currency counts exactly; otherwise the account side, converted (or always one side, by choice).</li>
+          <li>Conversion uses the rate of the day the money moved, never the date override (the exchange-rates rule; <code>dayTotals</code> does the same). A missing rate shows as a bound: "≥ 430 €, no rate for KZT yet".</li>
+          <li>The period is chosen by the counting date: the accounted-for date when set, else the day it happened (switchable). Always the civil date in the transaction's own zone, never a <code>_utc</code> instant.</li>
+          <li>Rows dated later in the period are "booked for later": their own segment of the bar and part of "by the end" (switchable).</li>
+          <li>On a budget's page, any transaction can be left out or counted in. Forcing wins over the rule and over keep-outs from above; a forced-in transaction counts whole <span class="call">my call</span>.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section id="groups" data-sec="5" data-title="Groups and priority">
+      <h2><span class="sec">§5</span>Groups and priority</h2>
+      <div class="prose">
+        <p>The Budgets page is the priority list: groups top to bottom, budgets inside them top to bottom, arranged in a reorder mode as on Accounts. Each group has two switches:</p>
+        <ul>
+          <li><strong>Inside:</strong> <em>shared</em> (default), a transaction counts in every matching budget of the group; <em>once</em>, only in the first.</li>
+          <li><strong>Toward the groups below:</strong> <em>shared</em> (default), or <em>keep out</em> of every group below, or of chosen groups below.</li>
+        </ul>
+        <p>A group can only keep things out of groups below it, so the page order always says who wins. What a group keeps out is decided per transaction with the rules, switches and order in effect on its counting date. A left-out transaction reaches the groups below. Ungrouped budgets act as a last group with default switches <span class="call">my call</span>.</p>
+      </div>
+      <div class="mock">
+        <div class="mock-label">Two transactions in Lisbon, through the groups above</div>
+        <div class="routes">
+          <div class="route"><span>Max's lunch, #max, Food, journey Lisbon</span><span class="arrow">→</span><span class="pill">Max's money</span><span class="pill no">Food</span><span class="pill no">Eating out</span><span class="pill no">Lisbon 2026</span></div>
+          <div class="route"><span>Family dinner, Food › Restaurants, journey Lisbon</span><span class="arrow">→</span><span class="pill">Food</span><span class="pill">Eating out</span><span class="pill">Lisbon 2026</span></div>
+        </div>
+      </div>
+      <div class="prose">
+        <p>A <strong>group total</strong> shows when all its budgets share a period, each part counted once <span class="call">my call</span>. It has a limit (the sum of its budgets') only in a "once" group: in a shared group, Food and Eating out both count the same restaurant spending, so adding their limits would overstate the room.</p>
+        <p>Pavel's Venn idea is not the editor: a picture shows who overlaps whom, not who wins. It returns in phase 3 as a read-only overlap map. Until then, a budget's page says in words where else its money counts.</p>
+      </div>
+    </section>
+
+    <section id="periods" data-sec="6" data-title="Periods">
+      <h2><span class="sec">§6</span>Periods</h2>
+      <div class="prose">
+        <p>Periods are defined once, named, and picked by any number of budgets ("Payday month", "Calendar week", "My wife's payday month"). The app starts with "Calendar month" <span class="call">my call</span>.</p>
+        <ul>
+          <li><strong>Every N days</strong> from a start date.</li>
+          <li><strong>Every N weeks</strong>, three ways (all asked for), shown below for November 2026.</li>
+          <li><strong>Every N months</strong> from a chosen day. The start is either a fixed day, moved off a weekend (previous working day by default; next, or none; which days are the weekend is configurable), or the salary transaction found by a rule. A late salary makes the month run on. The search looks 7 days either side of the expected day, and if nothing arrives the month starts on the expected day <span class="call">my call</span>.</li>
+          <li><strong>Every N years</strong>, from a chosen day and month.</li>
+          <li><strong>One-off:</strong> a date range, a journey's dates, or no period at all for a project ("#renovation: 10 000 € in total").</li>
+          <li><strong>Start a new period now / on a date</strong>, on any budget's page. It asks each time: the whole named period ("Payday month: 8 budgets") or only this budget.</li>
+          <li>A period the calendar cuts short (a short last week, a budget's first period) gets a limit prorated by days, or kept whole, per budget. A 33-day payday month is not cut short.</li>
+        </ul>
+      </div>
+      <div class="mock">
+        <div class="mock-label">November 2026, three kinds of week (hatched = cut short)</div>
+        <div class="cal-wrap"><div class="cal" id="cal" role="img" aria-label="November 2026: calendar weeks from Monday, cut at the month's ends; weeks restarting on the 1st (1–7, 8–14, 15–21, 22–28, 29–30); and 7-day periods chained from 1 January 2026 (29 Oct – 4 Nov, 5–11, 12–18, 19–25, 26 Nov – 2 Dec)."></div></div>
+      </div>
+    </section>
+
+    <section id="history" data-sec="7" data-title="Limits and history">
+      <h2><span class="sec">§7</span>Limits and history</h2>
+      <blockquote>Changing a budget rule that was active for five years will retroactively bastardize the history.<cite>Pavel, review, 10 Nov 2026</cite></blockquote>
+      <div class="prose">
+        <p>Everything that changes what counts or what is available is kept per period: the limit, the rule, the counting options, the currency, carry-over, the period a budget uses, group switches and membership, the page order, and period definitions. Saving such a change asks how far it reaches. Names, colours and icons are not kept per period <span class="call">my call</span>.</p>
+      </div>
+      <div class="mock">
+        <div class="mock-label">Try it: the pop-up on saving a changed rule</div>
+        <form class="popup" id="history-popup">
+          <h3>Save changes to Food</h3>
+          <p>The rule changed to "Food, but not #work".</p>
+          <div role="radiogroup" aria-label="Apply the change">
+            <label><input type="radio" name="reach" id="reach-this" value="this" checked><span>From this period on<small>Past periods keep the old rule.</small></span></label>
+            <label><input type="radio" name="reach" id="reach-next" value="next"><span>From the next period on<small>This period finishes under the old rule.</small></span></label>
+            <label><input type="radio" name="reach" id="reach-only" value="only"><span>This period only<small>The next period goes back to the old rule.</small></span></label>
+            <label><input type="radio" name="reach" id="reach-all" value="all"><span>All history<small>Every past period is recomputed.</small></span></label>
+          </div>
+          <div class="confirm" id="confirm" hidden>
+            <p>This changes the verdicts of every past period of Food. Type <strong>rewrite history</strong> to go on.</p>
+            <input type="text" id="confirm-text" autocomplete="off" aria-label="Type rewrite history to confirm">
+          </div>
+          <div class="actions">
+            <span class="saved" id="saved" role="status"></span>
+            <button type="button" class="btn ghost" id="cancel">Cancel</button>
+            <button type="submit" class="btn" id="save">Save</button>
+          </div>
+        </form>
+      </div>
+      <div class="prose">
+        <ul>
+          <li>A new budget starts with the current period <span class="call">my call</span>; an earlier start date shows past spending without a verdict.</li>
+          <li><strong>Suggestions</strong> next to the limit: the median spending of the last 6 complete periods, rounded to 10 (default); median or average, spending or limits, 1, 3, 6 or 12 periods, the rounding, and skipping periods with a journey are all choices.</li>
+          <li>Phase 3: a limit that follows history, recomputed each period, shown as a derived value.</li>
+          <li>Archiving a budget goes through the same pop-up, so by default its past keep-outs stay as they were.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section id="carry" data-sec="8" data-title="Carry-over">
+      <h2><span class="sec">§8</span>Carry-over</h2>
+      <div class="prose">
+        <p>For its leftover and its overspend (the same way by default, or separately), each budget can <strong>drop it</strong> (default), <strong>keep it in its own pile</strong>, or <strong>send it to another budget's pile</strong> (Food's leftover feeds Travel). Its own pile can have a cap (an amount, or N times the limit) with a destination for what passes it ("Max's overspend past the cap goes into the family budget"), and an expiry (never, after N periods, or at each year's end). A pile starts at 0.</p>
+      </div>
+      <div class="formula">available this period = limit (prorated if cut short) + pile at its start + moves in − moves out</div>
+      <div class="prose">
+        <p>Piles are computed from the history, never stored <span class="call">my call</span>: a corrected transaction from last month corrects this month's pile. For an "at least" budget, the leftover is doing better than the target and the overspend is falling short.</p>
+      </div>
+    </section>
+
+    <section id="moves" data-sec="9" data-title="Moves between budgets">
+      <h2><span class="sec">§9</span>Moves between budgets</h2>
+      <div class="prose">
+        <p>Decided in the review: <strong>budgets are envelopes, not accounts</strong>. A move records a date, a source budget (or "outside"), a target budget, an amount and a note: "Move 50 € from Food to Travel". It raises what the target has and lowers the source's in the periods holding its date. It is never spending, and no bank balance or Accounts total changes. Max's 120 € already saved comes in as a move from outside. Moves made by hand are rows that sync; carry-over sending is computed <span class="call">my call</span>.</p>
+      </div>
+    </section>
+
+    <section id="pages" data-sec="10" data-title="Pages">
+      <h2><span class="sec">§10</span>Pages</h2>
+      <div class="prose">
+        <ul>
+          <li><strong>Budgets page</strong>, after Transactions in the navigation <span class="call">my call</span>: group blocks with bars (shown at the top of this page); amber past the first warning threshold (80 %), red past the limit; a "Sort by fullness" toggle until you leave the page; the reorder mode; Add budget.</li>
+          <li><strong>A budget's page</strong>: a dial, previous / next period, history bars with the limit line, the transactions counted and why ("forced in", "kept out by Personal"), "also counted in" and "kept out by" lines, and Edit, Move, Start a new period.</li>
+          <li><strong>The budget form</strong>: name and look, the rule, the limit with suggestions, the period, the group; everything else under "More". Saving a change opens the §7 pop-up.</li>
+          <li><strong>The rule editor</strong>: "Count transactions that match all of:", conditions with a "not" switch, nested "any of" blocks, a plain summary and a live count underneath. One category is one condition.</li>
+          <li><strong>Settings → Budgets</strong> (per device): bars or dials in lists and on a budget's page; warning thresholds.</li>
+        </ul>
+      </div>
+      <div class="mock">
+        <div class="mock-label">A budget's page: Food, payday month 23 Oct – 24 Nov</div>
+        <div class="dial-card">
+          <svg viewBox="0 0 200 112" role="img" aria-label="Dial: 61 percent spent, 73 percent by the end of the period, pace at 58 percent">
+            <path d="M 20 100 A 80 80 0 0 1 180 100" fill="none" stroke="var(--accent-faint)" stroke-width="16" stroke-linecap="round" pathLength="100"/>
+            <path d="M 20 100 A 80 80 0 0 1 180 100" fill="none" stroke="var(--accent-soft)" stroke-width="16" stroke-linecap="round" pathLength="100" stroke-dasharray="72.9 200"/>
+            <path d="M 20 100 A 80 80 0 0 1 180 100" fill="none" stroke="var(--accent)" stroke-width="16" stroke-linecap="round" pathLength="100" stroke-dasharray="61.4 200"/>
+            <line x1="116.1" y1="33.9" x2="121.8" y2="10.6" stroke="var(--ink)" stroke-width="2.5"/>
+            <text x="100" y="88" text-anchor="middle" fill="var(--ink)" font-family="Familjen Grotesk, Arial, sans-serif" font-size="26" font-weight="700">61 %</text>
+            <text x="100" y="106" text-anchor="middle" fill="var(--muted)" font-family="Familjen Grotesk, Arial, sans-serif" font-size="10">≈ 73 % by 24 Nov</text>
+          </svg>
+          <div>
+            <div class="dial-num"><span class="big">430 €</span> of 700 €</div>
+            <dl class="facts">
+              <dt>Booked for later</dt><dd>80 €</dd>
+              <dt>By the end</dt><dd>510 €</dd>
+              <dt>Left per day</dt><dd>12.67 €</dd>
+              <dt>Last period</dt><dd>690 of 700 €</dd>
+            </dl>
+          </div>
+        </div>
+        <div class="mock-label">History, last 8 periods, limit dashed</div>
+        <div class="hist" aria-label="History bars">
+          <div style="height:78%"></div><div style="height:88%" class="over"></div><div style="height:70%"></div><div style="height:83%"></div><div style="height:91%" class="over"></div><div style="height:75%"></div><div style="height:84%"></div><div style="height:52%" class="now"></div>
+          <span class="limitline"></span>
+        </div>
+      </div>
+    </section>
+
+    <section id="numbers" data-sec="11" data-title="A gauge's numbers">
+      <h2><span class="sec">§11</span>A gauge's numbers</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Number</th><th>Meaning</th><th>Food today</th></tr></thead>
+          <tbody>
+            <tr><td>Spent so far</td><td>What counts in the period, dated up to today.</td><td class="num">430 €</td></tr>
+            <tr><td>Booked for later</td><td>What counts in the period, dated after today.</td><td class="num">80 €</td></tr>
+            <tr><td>By the end</td><td>Spent so far + booked for later.</td><td class="num">510 €</td></tr>
+            <tr><td>Available</td><td>Limit (prorated if cut short) + pile at the start + moves in − moves out.</td><td class="num">700 €</td></tr>
+            <tr><td>Pace</td><td>Straight: available × days gone / days in the period (phase 3: a curve from past periods). Or off.</td><td class="num">403 € (19 of 33 days)</td></tr>
+            <tr><td>Left per day</td><td>(Available − by the end) / days left, today included.</td><td class="num">12.67 €</td></tr>
+            <tr><td>Last period</td><td>Its available amount and what it counted.</td><td class="num">690 of 700 €</td></tr>
+            <tr><td>Fullness</td><td>By the end / available; sorts the page.</td><td class="num">73 %</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="data" data-sec="12" data-title="Data">
+      <h2><span class="sec">§12</span>Data</h2>
+      <div class="prose">
+        <p>Names are proposals for the builder <span class="call">my call</span>; the CLAUDE.md conventions apply. All are synced domain tables in one new migration (<code>007</code>), listed in <code>SYNC_TABLES</code> and <code>SYNC_COLUMNS</code>.</p>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Table</th><th>Holds</th></tr></thead>
+          <tbody>
+            <tr><td><code>budget_periods</code></td><td>Named period definitions (a typed JSON definition).</td></tr>
+            <tr><td><code>budget_period_starts</code></td><td>Manual starts, one row each; a budget id when only for one budget.</td></tr>
+            <tr><td><code>budget_groups</code></td><td>Name, look, order, the two switches, the chosen groups to keep out of.</td></tr>
+            <tr><td><code>budgets</code></td><td>Name, look, group and order, what it counts, the rule tree, currency, period, start, archived, options, pace, carry-over.</td></tr>
+            <tr><td><code>budget_limits</code></td><td>The limit from a period start on (fixed; following history in phase 3).</td></tr>
+            <tr><td><code>budget_overrides</code></td><td>Forced in / left out, id <code>nameBasedId(budget, transaction)</code>.</td></tr>
+            <tr><td><code>budget_moves</code></td><td>Date, source (or outside), target, amount, note.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="prose">
+        <ul>
+          <li><strong>Versions:</strong> each budget, group and period is one row for the thing plus versions effective from a period start, id <code>nameBasedId(thing, date)</code> so two devices merge. Every period is computed with the versions in effect on its start date.</li>
+          <li><strong>Tags in rules</strong> become a third kind of reference in <code>tagReferences.ts</code>, so merges and <code>repairTags</code> redirect them. A deleted tag in a rule matches nothing and shows struck through <span class="call">my call</span>.</li>
+          <li><strong>Accounts</strong> named by a live rule cannot be deleted <span class="call">my call</span>; archiving stays possible.</li>
+          <li><strong>Device-local:</strong> gauge looks and thresholds (later: notifications, the pinned strip, the dialog's list). The fullness sort is not stored.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section id="computing" data-sec="13" data-title="Computing">
+      <h2><span class="sec">§13</span>Computing</h2>
+      <div class="prose">
+        <ul>
+          <li>An aggregation module, reports' first slice: pure functions from transaction rows, a rule, a date range, the options and a rate lookup to totals per period, with "≈" or a bound and the missing currencies. Budgets build periods, groups, piles, moves and suggestions on it.</li>
+          <li>One query reads the live transactions of the dates on screen; rules are evaluated in TypeScript.</li>
+          <li>Rates for each day are ensured with <code>RateService.ensure</code> outside any database transaction; the gauge shows a bound until they arrive. A year of history needs the parked rates backfill from the year files, now a phase 1 dependency.</li>
+          <li>Nothing is cached in the database <span class="call">my call</span>; gauges recompute on transaction writes, budget changes and syncs.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section id="phases" data-sec="14" data-title="Phases">
+      <h2><span class="sec">§14</span>Phases</h2>
+      <div class="phases">
+        <div class="phase first">
+          <span class="when">Phase 1 · planned next</span>
+          <h3>The core, usable on its own</h3>
+          <ul>
+            <li>The aggregation module and the rates backfill</li>
+            <li>Budgets: rules, what they count, currency, limits, options, forcing, carry-over, moves, versions and the pop-up</li>
+            <li>Named periods of every kind, payday by salary, manual starts</li>
+            <li>Groups with the two switches</li>
+            <li>Budgets page, a budget's page, Settings → Budgets</li>
+          </ul>
+        </div>
+        <div class="phase">
+          <span class="when">Phase 2</span>
+          <h3>Around the app</h3>
+          <ul>
+            <li>The transaction dialog's list: one budget always shown; several, those past the threshold, fullest first (per device)</li>
+            <li>Transactions: filter by a budget, a strip of pinned budgets</li>
+            <li>Notifications per device and per budget, synced purchases included</li>
+          </ul>
+        </div>
+        <div class="phase">
+          <span class="when">Phase 3</span>
+          <h3>Smarter</h3>
+          <ul>
+            <li>Limits that follow history</li>
+            <li>A pace curve from the last 1–12 periods, optionally without journey periods</li>
+            <li>The overlap map of 2–3 groups</li>
+          </ul>
+        </div>
+      </div>
+      <div class="prose"><p>To decide later: more rule terms (purchase currency, cash or not, amount range, note text) and a daily digest.</p></div>
+    </section>
+
+    <section id="constraints" data-sec="15" data-title="Constraints">
+      <h2><span class="sec">§15</span>Constraints</h2>
+      <div class="prose">
+        <ul>
+          <li>Offline-first: only missing rates need the network, and they never block a gauge.</li>
+          <li>Write-through stores; short database transactions that never await the network.</li>
+          <li>Civil dates for periods; exact money until converted; converted totals never stored.</li>
+          <li>The UI rules of CLAUDE.md: Buttons for everything clickable, labels on wide screens, one phone width, derived values look derived.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section id="answers" data-sec="16" data-title="Answered questions">
+      <h2><span class="sec">§16</span>Answered in the review</h2>
+      <div class="answered prose">
+        <div><b>Moves between budgets</b><span>Envelopes with moves, not accounts.</span></div>
+        <div><b>Start a new period by hand</b><span>It asks each time: the whole named period, or only this budget.</span></div>
+        <div><b>Rules and groups over time</b><span>Kept per period. A change asks: from this period on (default), from the next, this period only, or all history after typing "rewrite history".</span></div>
+      </div>
+    </section>
+
+    <section id="calls" data-sec="17" data-title="Calls to check">
+      <h2><span class="sec">§17</span>Calls to check before approving</h2>
+      <div class="review">
+        <ul>
+          <li>An empty rule matches nothing; a forced-in transaction counts whole and wins over keep-outs.</li>
+          <li>"Tags only for now" read as none of the four extra terms; accounts and what a budget counts stay.</li>
+          <li>The amount side: the one already in the budget's currency, else the account side, converted.</li>
+          <li>"At least" budgets: no warning colour during a period, red only when one ended short, sorted after the others.</li>
+          <li>A refund is any income the rule matches; a switch ignores refunds.</li>
+          <li>A savings budget names its accounts in its own field; interest only with a switch.</li>
+          <li>Kept per period: everything that changes what counts or what is available; names and looks are not. Archiving uses the same pop-up. No end date on budgets.</li>
+          <li>Ungrouped budgets form a last default group. A group total only for a shared period, with a limit only in a "once" group.</li>
+          <li>The app starts with "Calendar month". Salary search ±7 days; no salary by then, the month starts on the expected day.</li>
+          <li>Picking a journey as the period offers to add it to the rule; "no period" exists for projects.</li>
+          <li>A new budget starts this period; budgets can be archived.</li>
+          <li>Piles computed, never stored; carry-over sending computed, moves by hand stored.</li>
+          <li>Deleted tags and budgets in rules match nothing and show struck through; an account a live rule names cannot be deleted.</li>
+          <li>Nothing cached in the database. The Budgets page comes after Transactions.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section id="builder" data-sec="18" data-title="Left to the builder">
+      <h2><span class="sec">§18</span>Left to the builder</h2>
+      <div class="prose">
+        <ul>
+          <li>Table and column names, the JSON shapes of rules, period definitions and carry-over, their types and mappers.</li>
+          <li>How deep the rule editor nests and how it reads on a phone.</li>
+          <li>The dial's drawing and exact colours; how much history loads at once; whether the query needs narrowing in SQL; every label's wording.</li>
+        </ul>
+      </div>
+    </section>
+
+    <footer>Drawn from the design and the Q&amp;A record of 10 November 2026. The Markdown files in <code>docs/plans/</code> stay the source of truth.</footer>
+  </main>
+</div>
+
+<script>
+(function () {
+  // Contents, built from the sections' own numbers and titles.
+  var sections = document.querySelectorAll('section[data-sec]');
+  var rail = document.getElementById('rail-list');
+  var toc = document.getElementById('toc-list');
+  sections.forEach(function (s) {
+    [rail, toc].forEach(function (list) {
+      var li = document.createElement('li');
+      var a = document.createElement('a');
+      a.href = '#' + s.id;
+      var n = document.createElement('span');
+      n.textContent = '§' + s.dataset.sec;
+      a.appendChild(n);
+      a.appendChild(document.createTextNode(s.dataset.title));
+      li.appendChild(a);
+      list.appendChild(li);
+    });
+  });
+
+  // November 2026: 1 November is a Sunday.
+  var cal = document.getElementById('cal');
+  var days = 30, firstWeekday = 0; // 0 = Sunday
+  var initials = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+  function add(cls, text, style) {
+    var d = document.createElement('div');
+    d.className = cls;
+    if (text) d.textContent = text;
+    if (style) d.setAttribute('style', style);
+    cal.appendChild(d);
+  }
+  add('lab', '');
+  for (var i = 1; i <= days; i++) {
+    var wd = (firstWeekday + i - 1) % 7;
+    add('day' + (wd === 0 || wd === 6 ? ' we' : ''), initials[wd] + '\n' + i, 'white-space:pre-line;line-height:1.15');
+  }
+  var shades = ['var(--accent)', 'var(--accent-soft)'];
+  // Each row: label, segments as [first day, last day, cut short?, runs on past the month's edge ('before' / 'after')].
+  var rows = [
+    ['Calendar weeks, Monday, cut at month ends', [[1, 1, true], [2, 8], [9, 15], [16, 22], [23, 29], [30, 30, true]]],
+    ['Weeks restarting on the 1st', [[1, 7], [8, 14], [15, 21], [22, 28], [29, 30, true]]],
+    ['7 days chained from 1 Jan', [[1, 4, false, 'before'], [5, 11], [12, 18], [19, 25], [26, 30, false, 'after']]]
+  ];
+  rows.forEach(function (row) {
+    add('lab', row[0]);
+    row[1].forEach(function (seg, k) {
+      for (var d = seg[0]; d <= seg[1]; d++) {
+        var starts = d === seg[0] && seg[3] !== 'before';
+        var ends = d === seg[1] && seg[3] !== 'after';
+        var cls = 'c' + (starts ? ' s' : '') + (ends ? ' e' : '') + (seg[2] ? ' cut' : '');
+        add(cls, '', '--seg:' + shades[k % 2]);
+      }
+    });
+  });
+
+  // The history pop-up.
+  var form = document.getElementById('history-popup');
+  var confirmBox = document.getElementById('confirm');
+  var confirmText = document.getElementById('confirm-text');
+  var save = document.getElementById('save');
+  var saved = document.getElementById('saved');
+  function reach() { return form.querySelector('input[name="reach"]:checked').value; }
+  function update() {
+    var all = reach() === 'all';
+    confirmBox.hidden = !all;
+    save.disabled = all && confirmText.value.trim().toLowerCase() !== 'rewrite history';
+    saved.textContent = '';
+  }
+  form.addEventListener('change', update);
+  confirmText.addEventListener('input', update);
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var labels = { this: 'from this period on', next: 'from the next period on', only: 'for this period only', all: 'to all history' };
+    saved.textContent = 'Saved ' + labels[reach()] + ' (mock-up)';
+  });
+  document.getElementById('cancel').addEventListener('click', function () {
+    document.getElementById('reach-this').checked = true;
+    confirmText.value = '';
+    update();
+  });
+  update();
+})();
+</script>

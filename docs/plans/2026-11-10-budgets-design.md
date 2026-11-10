@@ -1,6 +1,6 @@
 # Budgets: design
 
-**Status:** Draft for Pavel's review, 2026-11-10; a builder check ran, the three open questions are answered (§16), and Pavel is reading it before the plan. Points marked *(my call)* were decided by Claude while writing this and can be vetoed. The questions and answers it comes from are in [the Q&A record](2026-11-10-budgets-decisions.md).
+**Status:** Draft for Pavel's review, 2026-11-10; a builder check ran, the three open questions are answered (§16), and Pavel is reading it before the plan. Points marked *(my call)* were decided by Claude while writing this and can be vetoed. The questions and answers it comes from are in [the Q&A record](2026-11-10-budgets-decisions.md). A page to read it with mock-ups: [2026-11-10-budgets-design.html](2026-11-10-budgets-design.html) (this file stays the source of truth).
 **Builds on:** [category-vs-tag decisions](2026-10-26-category-vs-tag-decisions.md) (categories are the budget buckets: "if a transaction should be counted in exactly one bucket for budgeting, it is a category"; §2.2 reporting; §2.3 typed and derived values), [exchange-rates decisions](2026-10-25-exchange-rates-decisions.md) (reports convert each transaction at its own date's rate), [transaction dialog](2026-11-01-transaction-dialog-design.md), the Accounts page (groups and the reorder mode, TASKS "Accounts UI").
 **Users:** Pavel and his wife, one shared household database synced between their devices.
 
@@ -46,7 +46,7 @@ Budgets also need the app's first real aggregation: "what went out in Food this 
 | **Period** | A named, shared way of cutting time ("Payday month", "Calendar week"). Budgets pick one. |
 | **Group** | An ordered block of budgets with two switches: how its budgets share, and whether what it counts is kept out of groups below. |
 | **Pile** | What a budget carries from one period to the next (leftover or overspend), like an envelope. |
-| **Move** | Money moved from one budget's pile to another's: by hand, or by a carry-over rule (§9, open question). |
+| **Move** | Money moved from one budget's pile to another's: by hand, or by a carry-over rule (§9). |
 
 ## 4. Rules
 
@@ -129,7 +129,7 @@ Example (from the Q&A):
 
 Max's lunch in Lisbon counts only in Max's money. A family dinner in Lisbon counts in Food, Eating out and Lisbon 2026.
 
-A **group total** is shown when all its budgets use the same period: what the group's budgets counted, each part once, against the sum of their limits *(my call)*. Otherwise the group shows no total.
+A **group total** is shown when all its budgets use the same period: what the group's budgets counted, each part once *(my call)*. It is set against the sum of their limits only in a group that counts once inside. In a shared group, nested budgets (Food and Eating out) would add a limit twice, so the total shows without one. Otherwise the group shows no total.
 
 The Venn idea from the Q&A ("bubbles that overlap") is not the editor: a picture can show who overlaps whom, but not who wins. It returns in phase 3 as a read-only **overlap map** (pick two or three groups, see this period's money in each region, tap a region for its transactions). Until then, a budget's page lists in words where else its money counts and what was kept out of it (§10.2).
 
@@ -299,7 +299,7 @@ Device-local: the gauge looks and thresholds (the `settings` table, through the 
 
 ## 14. Phases
 
-**Phase 1, the core (usable on its own):** the aggregation module; budgets with rules, what they count, currency, limits over time, counting options, forcing in and out, carry-over (and moves, if §9 is accepted); named periods of every kind, including the payday month and the manual start; groups with the two switches; the Budgets page (bars, sort by fullness, reorder mode); a budget's page (dial, history, period navigation, transactions, suggestions); Settings → Budgets (looks, thresholds); the rates backfill.
+**Phase 1, the core (usable on its own):** the aggregation module; budgets with rules, what they count, currency, limits over time, counting options, forcing in and out, carry-over and moves; named periods of every kind, including the payday month and the manual start; groups with the two switches; the Budgets page (bars, sort by fullness, reorder mode); a budget's page (dial, history, period navigation, transactions, suggestions); Settings → Budgets (looks, thresholds); the rates backfill.
 
 **Phase 2, around the app:**
 - The transaction dialog: the budgets the transaction touches and what is left in them. Per device: with one budget touched, always show it; with several, show those past the threshold, fullest first; or all; or none.
@@ -337,7 +337,7 @@ Marked *(my call)* above; collected here for review:
 - A savings budget names its accounts in its own required field; the rule only narrows. Spending straight from them subtracts; interest counts only with a switch.
 - What a group keeps out is decided at every date, with the settings in effect then; a left-out transaction reaches the groups below. Archiving goes through the same pop-up as other changes. No end date on budgets.
 - Kept per period: everything that changes what counts or what is available, the page order and group membership included; names, colours and icons are not. Versions merge across devices by thing and date.
-- Ungrouped budgets act as a last group with default switches. A group total only when its budgets share a period.
+- Ungrouped budgets act as a last group with default switches. A group total only when its budgets share a period, set against their summed limits only in a "once" group.
 - The app starts with one period, "Calendar month".
 - Salary search: 7 days before to 7 days after the expected day; if nothing arrives by then, the period starts on the expected day.
 - Picking a journey as the period offers to add it to the rule; "no period" for projects.
