@@ -424,6 +424,8 @@ Now design §10.5: Archive / Unarchive and Delete in the budget form's footer an
 
 Now design §10.5: budgets are never deleted. Archive (from this period on or from the next, never the past), Unarchive, and Hide / Unhide for archived ones ("Show hidden (N)"). Groups are ended and unused periods archived the same way, never deleted. The soft delete, its "rewrite history" question and its Undo are gone.
 
+Follow-up, *asked:* should the "all history" choice in the edit pop-up (behind typing "rewrite history") stay? **Pick:** Keep it, behind the typing.
+
 ### 8.7 Approval
 
 *Asked:* "Approve the design so I write the phase 1 plan?"
