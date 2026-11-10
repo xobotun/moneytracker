@@ -62,13 +62,19 @@ An empty rule matches nothing *(my call)*.
 ### 4.2 What a budget counts
 
 Each budget says what it counts, in the rule's part of the form:
-- **Spending** (default): expenses, money from an account to the world. A refund (money back from the world, in a category the rule matches) subtracts. Configurable: refunds subtract (default) or are ignored.
-- **Income**: money from the world to an account. Money going back the other way subtracts, by the same switch.
-- **Savings**: transfers into the accounts the rule names, minus transfers back out of them.
+- **Spending** (default): expenses, money from an account to the world. A **refund** is any income the rule matches, by all its conditions, not only its categories; it subtracts. Configurable: refunds subtract (default) or are ignored *(my call: transactions carry no refund marker, the kind follows only from which sides are accounts)*. So a gift paid onto Max's card subtracts from "#max or Max's card" spending unless that budget ignores refunds or its rule leaves the gift's category out. That matches how a category's total nets expenses and income (category decisions §2.2).
+- **Income**: money from the world to an account. Spending the rule matches subtracts, by the same switch.
+- **Savings** *(my call)*: a savings budget names its savings accounts in a field of its own ("Into accounts", required), not in the rule; the rule, if any, only narrows further (category Savings, a tag). It counts transfers from any other account into these accounts, minus transfers from them to any other account. A transfer between two of them counts nothing. Money spent straight from them subtracts. Income paid straight into them (interest) does not count, unless a switch says so.
 
 Transfers between own accounts never count as spending or income, the same rule reports will follow (TASKS "Aggregation & reporting").
 
-**The limit means "at most" for spending and "at least" for income and savings.** A switch can turn either way *(my call: "everything configurable")*. On an "at least" budget the colours swap: falling behind is the warning, going past is good.
+**The limit means "at most" for spending and "at least" for income and savings.** A switch can turn either way *(my call: "everything configurable")*.
+
+An **"at least" budget** *(my calls)*:
+- Its gauge shows the progress toward the target. During a period it shows no warning colour, since income often arrives in one payment. The pace tick is shown, without colour.
+- When a period ends short of the target, that period is red in the history; a reached target is green.
+- For carry-over (§8), its "leftover" is doing better than the target (more earned or saved) and its "overspend" is falling short. Carrying the better part makes the next period easier (a lower target), carrying the shortfall makes it harder. The same holds for "at most" budgets: a leftover leaves more to spend, an overspend less.
+- Sort by fullness lists the "at least" budgets after the "at most" ones, the least reached first.
 
 ### 4.3 Splits
 
@@ -85,7 +91,7 @@ Which side of a transaction counts is configurable:
 - **always the account side**, converted when needed;
 - **always the price side**, converted when needed.
 
-Conversion uses the applied rate of the transaction's counting date (§4.5), as reports will (exchange-rates decisions, "Reports"). A converted total is an approximation shown with "≈"; when a rate is missing, the total is a bound ("≥ 430 €, no rate for KZT yet"), as the day headers do (`dayTotals`).
+Conversion uses the applied rate of the day the transaction **happened**, never its date override, even when the override decides the period (§4.5). This is the exchange-rates decisions' rule 6 ("the money changed hands on the real date; the override only files it into a reporting period"), and `dayTotals` already does it. A converted total is an approximation shown with "≈"; when a rate is missing, the total is a bound ("≥ 430 €, no rate for KZT yet"), as the day headers do (`dayTotals`).
 
 ### 4.5 Dates
 
@@ -110,6 +116,8 @@ Each group has two switches:
 - **Toward the groups below:** *shared* (default): groups below count it too. *Keep out of every group below*, or *keep out of chosen groups below*: what this group counts is not counted by those groups.
 
 Groups are evaluated from the top. A part reaches a group unless a group above that counted it keeps it out of this one. A group can only keep things out of groups **below** it, so the order on the page always says who wins.
+
+**What a group counts, for "once" and "keep out"**, is decided per transaction by its budgets' rules, at every date, whatever their periods and start dates. A transaction left out of a budget (§4.7) is not counted by it, so it reaches the groups below; one forced in is counted. An archived budget leaves the priority list: what it kept out counts below again, in past periods too, and archiving says how much first ("1 240 € in past periods will count in Household again"). This follows from rules and groups applying to all time (§7), which is open question 3 (§16).
 
 Example (from the Q&A):
 
@@ -155,7 +163,7 @@ Every budget's page has **Start a new period now / on a date…**. It records a 
 
 ### 6.5 Periods cut short
 
-A period is **cut short** when the calendar cuts it: the short last week of "weeks restart on the 1st", a calendar week cut at a month's end, and a budget's first or last period when the budget starts or ends inside one. A payday month that is 28 or 33 days long is not cut short; it is just that month. Per budget, a cut-short period's limit is prorated by days (default on) or kept whole.
+A period is **cut short** when the calendar cuts it: the short last week of "weeks restart on the 1st", a calendar week cut at a month's end, and a budget's first period when it starts inside one. A budget has no end date: it is archived instead *(my call)*. A payday month that is 28 or 33 days long is not cut short; it is just that month. Per budget, a cut-short period's limit is prorated by days (default on) or kept whole.
 
 ## 7. Limits
 
@@ -277,7 +285,7 @@ Device-local: the gauge looks and thresholds (the `settings` table, through the 
 
 - **An aggregation module, reports' first slice** (`src/aggregation/` *(my call)*): pure functions that take transaction rows with their parts, a rule, a date range, the counting options and a rate lookup, and return totals per period with their relation (≈ or a bound) and the missing currencies. Budgets (`src/budgets/`) build on it: periods, the top-down group evaluation, piles, moves, suggestions.
 - Reading: the live transactions of the date range on screen (current periods and the history shown), in one query. The rules are evaluated in TypeScript; narrowing the query by tags or accounts in SQL is a later optimisation (TASKS "Performance follow-ups" has the scale numbers).
-- Rates: each amount is converted at its counting date's applied rate. The dates are ensured with `RateService.ensure` **outside any database transaction**, and the gauge shows a bound until they arrive. A year of history needs past rates: the parked "backfill history from the year files" (TASKS, Exchange rates) becomes a phase 1 dependency.
+- Rates: each amount is converted at the applied rate of the day it happened (§4.4). The dates are ensured with `RateService.ensure` **outside any database transaction**, and the gauge shows a bound until they arrive. A year of history needs past rates: the parked "backfill history from the year files" (TASKS, Exchange rates) becomes a phase 1 dependency.
 - Nothing is cached in the database *(my call)*. Gauges are recomputed when a transaction is written (the transactions store's revision), a budget, group, period, limit, override or move changes, and after a sync merge. A cache, if ever needed, follows the `DERIVED_COLUMNS` pattern.
 
 ## 14. Phases
@@ -307,7 +315,7 @@ Device-local: the gauge looks and thresholds (the `settings` table, through the 
 
 1. **Moves between budgets (§9):** budgets stay envelopes with move rows, not accounts. Accept, or treat them as accounts?
 2. **Start a new period by hand (§6.4):** does it act on the named period, so every budget using it starts anew, or only on the budget whose page it is on?
-3. **Rules and groups rewrite history (§7):** changing a rule, a group or a period recomputes past periods; only limits keep their history. Fine, or should rules be versioned too?
+3. **Rules and groups apply to all time (§5, §7):** changing a rule, a group or a period recomputes past periods; only limits keep their history. So Max's money, created today, also keeps Max's past lunches out of Food's history, and archiving it lets them back in. Fine, or should rules and groups count only from the day they were set?
 
 ## 17. Calls made while writing
 
@@ -315,7 +323,10 @@ Marked *(my call)* above; collected here for review:
 - An empty rule matches nothing. A forced-in transaction counts whole, and forcing wins over keep-outs.
 - "Tags only for now" read as: none of the four extra terms. Accounts and what the budget counts stay, since savings needs accounts.
 - The amount side defaults to the side already in the budget's currency, else the account side, converted.
-- "At most / at least" switch per budget; "at least" swaps the colours.
+- "At most / at least" switch per budget. An "at least" budget shows no warning colour during a period, turns red only for a period that ended short, carries "better" and "shortfall", and sorts after the "at most" ones.
+- A refund is any income the rule matches (all its conditions); the per-budget switch can ignore refunds.
+- A savings budget names its accounts in its own required field; the rule only narrows. Spending straight from them subtracts; interest counts only with a switch.
+- What a group keeps out is decided at every date; a left-out transaction reaches the groups below; archiving a budget releases what it kept out, with a warning. No end date on budgets.
 - Ungrouped budgets act as a last group with default switches. A group total only when its budgets share a period.
 - The app starts with one period, "Calendar month".
 - Salary search: 7 days before to 7 days after the expected day; if nothing arrives by then, the period starts on the expected day.
