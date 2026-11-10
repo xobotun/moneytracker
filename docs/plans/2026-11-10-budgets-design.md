@@ -167,7 +167,7 @@ A period is **cut short** when the calendar cuts it: the short last week of "wee
 
 ## 7. Limits
 
-- **Changes keep the history** (Pavel, review 2026-11-10: "Changing a budget rule that was active for five years will retroactively bastardize the history"). Everything that changes what counts or what is available is kept per period: the limit, the rule and what it counts, the counting options, the currency, carry-over, the period a budget uses, a group's switches, which group a budget is in and the page order, and a period's definition. Saving such a change opens a pop-up:
+- **Changes keep the history** (Pavel, review 2026-11-10: "Changing a budget rule that was active for five years will retroactively bastardize the history"). Everything that changes what counts or what is available is kept per period: the limit, the rule and what it counts, the counting options, the currency, carry-over, the period a budget uses, a group's switches, which group a budget is in and the page order, and a period's definition. Saving such a change opens a pop-up; its choices count from the period on screen, which can be a future one (§7.1):
   - **from this period on** (default): the current period and later ones use the new setting, past periods keep theirs;
   - **from the next period on**: the current period finishes under the old setting;
   - **this period only**: the next period goes back to the old setting;
@@ -178,6 +178,20 @@ A period is **cut short** when the calendar cuts it: the short last week of "wee
 - **Suggestions** sit next to the limit field: the median of the spending over the last 6 complete periods, rounded to 10 in the budget's currency (default). Configurable: median or average, spending or limits, the last 1, 3, 6 or 12 periods (or any number), the rounding, and leaving out periods that had a journey. Picking a suggestion makes it a typed value.
 - **A limit that follows history** (phase 3, per budget): instead of a fixed amount, the limit is recomputed at the start of each period by the suggestion maths. It is shown as a derived value (fainter, its source on hover).
 - A budget can be archived: it leaves the page and keeps its history *(my call, as with accounts and tags)*. Archiving takes it out of the priority list with the same pop-up, so by default its past keep-outs stay as they were.
+
+### 7.1 What is stored, and future periods
+
+Pavel asked in the review (2026-11-10) how future budgets are kept, whether next month's and next year's can be seen and edited ("I think we should"), and suggested storing a future one only once a transaction lands in it.
+
+- **No period is stored, past or future.** A period's gauge is computed each time from the budget's settings in effect then (§7), the transactions whose counting date falls in it, the moves and the forced transactions. A stored period would go stale whenever a transaction in it is edited, a rate arrives or a sync brings a row.
+- **What is stored are the user's decisions, each from a date:** setting versions and limits (from a period start), manual period starts, moves, forced in / left out. A future period gets rows only when the user decides something for it; a transaction dated in it needs none. This is Pavel's "only when needed", applied to decisions rather than to periods.
+- **Any period can be shown**, past or future: the Budgets page has a date to show (§10.1), and a budget's page steps through its periods both ways.
+- **Editing a future period:** the §7 pop-up counts from the period on screen. Raising Gifts for next year's birthday: step to November 2027, change the limit, pick "this period only". That writes two limit rows: the new one from that period, the old one again from the next.
+- **What a future gauge can only estimate** is shown as derived (fainter, "≈", its source on hover) *(my call)*:
+  - the pile at its start, projected as if the periods in between end at their "by the end" amounts;
+  - the boundaries of a salary-linked period, at the expected days until the salary arrives;
+  - amounts in other currencies, at the newest known rate, since no rate exists for a day after today (`useDayRates` never resolves one);
+  - phase 3: a limit that follows history.
 
 ## 8. Carry-over
 
@@ -214,6 +228,7 @@ A new page "Budgets" in the navigation, after Transactions *(my call)*.
 - Group blocks in priority order, as on Accounts (the block's tint derived from the group's colour), each budget a row: icon and colour, name, period label, a bar, "430 / 700 €".
 - The bar shows spent so far (solid), booked for later (lighter), the pace tick, the limit; a part past the limit is red, and the row turns amber past the first warning threshold (80 % by default).
 - A group shows its total under its header when it has one (§5).
+- **A date to show** (§7.1): today by default; step back or forward by a week or a month, or pick a date. Every budget shows its period that holds that date (next week's weekly ones, next month's monthly ones, next year's birthday Gifts). A banner names the date, with Back to today. Not remembered *(my call)*.
 - **Sort by fullness**: a toggle (like Accounts' "Show by currency") that lists all budgets fullest first, groups set aside, until the user leaves the page. It is not remembered.
 - **Reorder** mode, as on Accounts: add, edit and delete groups (name, icon, colour, the two switches); reorder groups and budgets and move budgets between groups, by drag or by the up/down buttons.
 - **Add budget**; an empty state that explains a budget in one sentence and offers the first one.
@@ -222,7 +237,7 @@ A new page "Budgets" in the navigation, after Transactions *(my call)*.
 
 Opened from its row (`/budgets/:id`).
 - A dial: the share spent, booked for later, the pace tick; next to it the numbers of §11.
-- Previous / next period, to look at any past period the same way.
+- Previous / next period, to look at any past or future period the same way (§7.1).
 - History: one bar per past period with its limit as a line (the last 12, scrolling further back).
 - The transactions counted in the shown period, each with the amount that counts (the part, for a split) and why when it is not plain: "forced in", "kept out by Personal". Tapping one opens the transaction dialog. Each row offers **Leave out of this budget**; a **Count a transaction in…** action picks one that does not match.
 - "Also counted in: Lisbon 2026 210 €, Eating out 160 €" and "Kept out by Personal: 45 €".
@@ -344,7 +359,8 @@ Marked *(my call)* above; collected here for review:
 - A new budget starts with the current period. Budgets can be archived.
 - Piles computed, never stored; carry-over sending is computed, moves by hand are rows.
 - Deleted tags and budgets in rules match nothing and show struck through; an account named by a live rule cannot be deleted.
-- Nothing cached in the database; recompute on writes and syncs.
+- Nothing cached in the database; recompute on writes and syncs. No period stored, past or future; a future gauge's estimates (pile, salary days, rates) look derived.
+- The Budgets page's date to show steps by a week or a month, or is picked; it is not remembered.
 - The Budgets page comes after Transactions in the navigation.
 
 ## 18. Left to the builder

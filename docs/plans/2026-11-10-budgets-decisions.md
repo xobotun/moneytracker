@@ -406,7 +406,13 @@ So: all four choices, "from this period on" first as the default, "all history" 
 
 **Pick:** Ask each time.
 
-### 8.4 Approval
+### 8.4 Future periods (Pavel's question while reading)
+
+**Pavel:** "While I'm reading it, please tell me how you plan on persisting the budgets. The old ones are fine – what about the ones that will happen in the future? For example, if the user want to edit the budget on his birthday next year – do we need to show what other budgets will be next year? Or if the user added something to the next month and wants to see the next month's and weeks budgets, do we have a way to do so? I think we should. I think we should only show the future budgets, and persist them only when there's a transaction added to that moment."
+
+Claude's answer, now design §7.1: no period is stored, past or future; each is computed from the settings in effect then and its transactions. Only the user's decisions are stored, each from a date (versions, limits, manual starts, moves, forced transactions), so a future period gets rows only when something is decided for it. The Budgets page gets a date to show (a week or a month back or forward, or a picked date), a budget's page steps into future periods, and the pop-up counts from the period on screen. A future gauge's estimates (the pile, salary days, rates) look derived.
+
+### 8.5 Approval
 
 *Asked:* "Approve the design so I write the phase 1 plan?"
 

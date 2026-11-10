@@ -121,6 +121,11 @@ h1 { font-size: clamp(2.4rem, 6vw, 3.6rem); font-weight: 700; letter-spacing: -0
   .row .bar { grid-column: 1 / -1; }
 }
 
+.datebar { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.5rem 1rem; align-items: center; }
+.steps { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; font-family: var(--font-display); font-size: 0.8rem; }
+.steps b { font-weight: 600; padding: 0 0.3rem; }
+.step { border: 1px solid var(--rule); background: var(--surface); border-radius: 6px; padding: 0.1rem 0.5rem; color: var(--muted); }
+
 /* Tables */
 .table-wrap { overflow-x: auto; }
 table { border-collapse: collapse; width: 100%; font-size: 0.98rem; }
@@ -255,7 +260,7 @@ footer { color: var(--muted); font-size: 0.9rem; }
 
     <section aria-label="The Budgets page, as designed">
       <div class="mock">
-        <div class="mock-label">The Budgets page, today (10 Nov): groups in priority order</div>
+        <div class="datebar"><span class="mock-label">The Budgets page, groups in priority order</span><span class="steps"><span class="step">‹ Month</span><span class="step">‹ Week</span><b>Today, 10 Nov</b><span class="step">Week ›</span><span class="step">Month ›</span><span class="step">Pick a date</span></span></div>
         <div class="group">
           <div class="group-head"><b>Personal</b><span class="switches"><span class="switch on">inside: once</span><span class="switch on">below: keep out</span></span></div>
           <div class="row">
@@ -464,6 +469,14 @@ footer { color: var(--muted); font-size: 0.9rem; }
           <li>Phase 3: a limit that follows history, recomputed each period, shown as a derived value.</li>
           <li>Archiving a budget goes through the same pop-up, so by default its past keep-outs stay as they were.</li>
         </ul>
+        <h3>What is stored, and future periods</h3>
+        <ul>
+          <li><strong>No period is stored, past or future.</strong> A period's gauge is computed each time from the settings in effect then and the transactions dated in it. A stored period would go stale whenever a transaction is edited, a rate arrives or a sync brings a row.</li>
+          <li><strong>Only decisions are stored, each from a date:</strong> setting versions and limits, manual period starts, moves, forced transactions. A future period gets rows only when something is decided for it; a transaction dated in it needs none.</li>
+          <li><strong>Any period can be shown:</strong> the Budgets page has a date to show (a week or a month back or forward, or a picked date), and a budget's page steps into the future too.</li>
+          <li><strong>Next year's birthday:</strong> step Gifts to November 2027, raise the limit, pick "this period only". Two limit rows: the new one from that period, the old one again from the next.</li>
+          <li><strong>Estimates in a future gauge look derived</strong> (fainter, "≈"): the pile carried into it, a salary-linked period's expected days, and amounts in other currencies at the newest known rate <span class="call">my call</span>.</li>
+        </ul>
       </div>
     </section>
 
@@ -489,7 +502,7 @@ footer { color: var(--muted); font-size: 0.9rem; }
       <h2><span class="sec">§10</span>Pages</h2>
       <div class="prose">
         <ul>
-          <li><strong>Budgets page</strong>, after Transactions in the navigation <span class="call">my call</span>: group blocks with bars (shown at the top of this page); amber past the first warning threshold (80 %), red past the limit; a "Sort by fullness" toggle until you leave the page; the reorder mode; Add budget.</li>
+          <li><strong>Budgets page</strong>, after Transactions in the navigation <span class="call">my call</span>: group blocks with bars (shown at the top of this page); a date to show, today by default; amber past the first warning threshold (80 %), red past the limit; a "Sort by fullness" toggle until you leave the page; the reorder mode; Add budget.</li>
           <li><strong>A budget's page</strong>: a dial, previous / next period, history bars with the limit line, the transactions counted and why ("forced in", "kept out by Personal"), "also counted in" and "kept out by" lines, and Edit, Move, Start a new period.</li>
           <li><strong>The budget form</strong>: name and look, the rule, the limit with suggestions, the period, the group; everything else under "More". Saving a change opens the §7 pop-up.</li>
           <li><strong>The rule editor</strong>: "Count transactions that match all of:", conditions with a "not" switch, nested "any of" blocks, a plain summary and a live count underneath. One category is one condition.</li>
@@ -660,6 +673,7 @@ footer { color: var(--muted); font-size: 0.9rem; }
           <li>Piles computed, never stored; carry-over sending computed, moves by hand stored.</li>
           <li>Deleted tags and budgets in rules match nothing and show struck through; an account a live rule names cannot be deleted.</li>
           <li>Nothing cached in the database. The Budgets page comes after Transactions.</li>
+          <li>No period stored, past or future; a future gauge's estimates look derived. The date to show steps by a week or a month and is not remembered.</li>
         </ul>
       </div>
     </section>
