@@ -506,6 +506,7 @@ footer { color: var(--muted); font-size: 0.9rem; }
           <li><strong>A budget's page</strong>: a dial, previous / next period, history bars with the limit line, the transactions counted and why ("forced in", "kept out by Personal"), "also counted in" and "kept out by" lines, and Edit, Move, Start a new period.</li>
           <li><strong>The budget form</strong>: name and look, the rule, the limit with suggestions, the period, the group; everything else under "More". Saving a change opens the §7 pop-up.</li>
           <li><strong>The rule editor</strong>: "Count transactions that match all of:", conditions with a "not" switch, nested "any of" blocks, a plain summary and a live count underneath. One category is one condition.</li>
+          <li><strong>Archive and Delete</strong>, in the budget form's footer and a budget's page. Archive keeps the history, leaves the groups through the §7 pop-up (from this period on), and lists the budget in a collapsed "Archived budgets (N)" section; Unarchive puts it back. Delete is a soft delete: it offers "Archive instead", asks for "rewrite history" when it would change other budgets' past, and a toast offers Undo for 10 seconds <span class="call">my call</span>.</li>
           <li><strong>Settings → Budgets</strong> (per device): bars or dials in lists and on a budget's page; warning thresholds.</li>
         </ul>
       </div>
@@ -674,6 +675,7 @@ footer { color: var(--muted); font-size: 0.9rem; }
           <li>Deleted tags and budgets in rules match nothing and show struck through; an account a live rule names cannot be deleted.</li>
           <li>Nothing cached in the database. The Budgets page comes after Transactions.</li>
           <li>No period stored, past or future; a future gauge's estimates look derived. The date to show steps by a week or a month and is not remembered.</li>
+          <li>Archive needs no confirmation beyond the pop-up. Delete offers "Archive instead", asks for "rewrite history" when other budgets' past changes, and has a 10-second Undo; a deleted budget's rows stay for Undo, and references to it match or receive nothing.</li>
         </ul>
       </div>
     </section>

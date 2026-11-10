@@ -412,7 +412,13 @@ So: all four choices, "from this period on" first as the default, "all history" 
 
 Claude's answer, now design §7.1: no period is stored, past or future; each is computed from the settings in effect then and its transactions. Only the user's decisions are stored, each from a date (versions, limits, manual starts, moves, forced transactions), so a future period gets rows only when something is decided for it. The Budgets page gets a date to show (a week or a month back or forward, or a picked date), a budget's page steps into future periods, and the pop-up counts from the period on screen. A future gauge's estimates (the pile, salary days, rates) look derived.
 
-### 8.5 Approval
+### 8.5 Archive and delete
+
+**Pavel:** "Wow, that's even better, I think. Please also add a button to archive and delete (but actually soft-delete) budgets."
+
+Now design §10.5: Archive / Unarchive and Delete in the budget form's footer and a budget's page. Archiving goes through the history pop-up and lists the budget in a collapsed "Archived budgets (N)" section; Delete is a soft delete that offers "Archive instead", asks for "rewrite history" when it changes other budgets' past, and has a 10-second Undo.
+
+### 8.6 Approval
 
 *Asked:* "Approve the design so I write the phase 1 plan?"
 
