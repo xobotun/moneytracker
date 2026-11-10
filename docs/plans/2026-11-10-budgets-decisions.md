@@ -418,7 +418,13 @@ Claude's answer, now design §7.1: no period is stored, past or future; each is 
 
 Now design §10.5: Archive / Unarchive and Delete in the budget form's footer and a budget's page. Archiving goes through the history pop-up and lists the budget in a collapsed "Archived budgets (N)" section; Delete is a soft delete that offers "Archive instead", asks for "rewrite history" when it changes other budgets' past, and has a 10-second Undo.
 
-### 8.6 Approval
+### 8.6 No delete after all
+
+**Pavel:** "Let's not delete budgets, only archive them. And hide from archive. Let's not overwrite the history."
+
+Now design §10.5: budgets are never deleted. Archive (from this period on or from the next, never the past), Unarchive, and Hide / Unhide for archived ones ("Show hidden (N)"). Groups are ended and unused periods archived the same way, never deleted. The soft delete, its "rewrite history" question and its Undo are gone.
+
+### 8.7 Approval
 
 *Asked:* "Approve the design so I write the phase 1 plan?"
 

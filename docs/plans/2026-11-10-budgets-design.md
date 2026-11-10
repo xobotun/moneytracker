@@ -117,7 +117,7 @@ Each group has two switches:
 
 Groups are evaluated from the top. A part reaches a group unless a group above that counted it keeps it out of this one. A group can only keep things out of groups **below** it, so the order on the page always says who wins.
 
-**What a group counts, for "once" and "keep out"**, is decided per transaction by its budgets' rules, at every date, whatever their periods and start dates, using the rules, switches and order in effect on the transaction's counting date (§7). A transaction left out of a budget (§4.7) is not counted by it, so it reaches the groups below; one forced in is counted. Creating Max's money today keeps Max's lunches out of Food from this period on; with "all history" (and "rewrite history" typed) it takes them out of Food's past too. An archived budget leaves the priority list the same way: by default only from this period on.
+**What a group counts, for "once" and "keep out"**, is decided per transaction by its budgets' rules, at every date, whatever their periods and start dates, using the rules, switches and order in effect on the transaction's counting date (§7). A transaction left out of a budget (§4.7) is not counted by it, so it reaches the groups below; one forced in is counted. Creating Max's money today keeps Max's lunches out of Food from this period on; with "all history" (and "rewrite history" typed) it takes them out of Food's past too. An archived budget leaves the priority list from this period on or from the next, never for the past (§10.5).
 
 Example (from the Q&A):
 
@@ -177,7 +177,7 @@ A period is **cut short** when the calendar cuts it: the short last week of "wee
 - A new budget starts with the current period *(my call)*. Its start date can be set earlier; periods before it show spending only, without a verdict. That spending still feeds the suggestions.
 - **Suggestions** sit next to the limit field: the median of the spending over the last 6 complete periods, rounded to 10 in the budget's currency (default). Configurable: median or average, spending or limits, the last 1, 3, 6 or 12 periods (or any number), the rounding, and leaving out periods that had a journey. Picking a suggestion makes it a typed value.
 - **A limit that follows history** (phase 3, per budget): instead of a fixed amount, the limit is recomputed at the start of each period by the suggestion maths. It is shown as a derived value (fainter, its source on hover).
-- A budget can be archived: it leaves the page and keeps its history *(my call, as with accounts and tags)*. Archiving takes it out of the priority list with the same pop-up, so by default its past keep-outs stay as they were.
+- A budget is never deleted, only archived (and then possibly hidden): it leaves the page and keeps its history. Archiving takes it out of the priority list from this period on or from the next, never for the past (§10.5).
 
 ### 7.1 What is stored, and future periods
 
@@ -230,7 +230,7 @@ A new page "Budgets" in the navigation, after Transactions *(my call)*.
 - A group shows its total under its header when it has one (§5).
 - **A date to show** (§7.1): today by default; step back or forward by a week or a month, or pick a date. Every budget shows its period that holds that date (next week's weekly ones, next month's monthly ones, next year's birthday Gifts). A banner names the date, with Back to today. Not remembered *(my call)*.
 - **Sort by fullness**: a toggle (like Accounts' "Show by currency") that lists all budgets fullest first, groups set aside, until the user leaves the page. It is not remembered.
-- **Reorder** mode, as on Accounts: add, edit and delete groups (name, icon, colour, the two switches); reorder groups and budgets and move budgets between groups, by drag or by the up/down buttons.
+- **Reorder** mode, as on Accounts: add, edit and end groups (name, icon, colour, the two switches; ending one moves its budgets below the groups from a period on, §10.5); reorder groups and budgets and move budgets between groups, by drag or by the up/down buttons.
 - **Add budget**; an empty state that explains a budget in one sentence and offers the first one.
 
 ### 10.2 A budget's page
@@ -241,7 +241,7 @@ Opened from its row (`/budgets/:id`).
 - History: one bar per past period with its limit as a line (the last 12, scrolling further back).
 - The transactions counted in the shown period, each with the amount that counts (the part, for a split) and why when it is not plain: "forced in", "kept out by Personal". Tapping one opens the transaction dialog. Each row offers **Leave out of this budget**; a **Count a transaction in…** action picks one that does not match.
 - "Also counted in: Lisbon 2026 210 €, Eating out 160 €" and "Kept out by Personal: 45 €".
-- Actions: Edit, Move to another budget (§9), Start a new period now / on a date (§6.4), Archive (or Unarchive) and Delete (§10.5).
+- Actions: Edit, Move to another budget (§9), Start a new period now / on a date (§6.4), Archive or Unarchive, and Hide or Unhide for an archived one (§10.5).
 
 ### 10.3 The budget form
 
@@ -263,15 +263,16 @@ The hardest piece of UI (Pavel: "That'll be hell of a UI to figure out").
 - Under the editor, a plain summary ("Food, but not #work, on any account") and a live count ("34 transactions in this period, 612 €"), both derived.
 - The stored rule is a tree of any depth; the editor shows nesting by indentation. How deep the editor lets the user go is left to the builder.
 
-### 10.5 Archive and delete
+### 10.5 Archive and hide; nothing is deleted
 
-Asked for in the review (2026-11-10): a button to archive a budget and one to delete it, the delete being a soft delete. Both sit in the budget form's footer, as on the account dialog, and among a budget's page actions.
-- **Archive** keeps the budget and its history. It leaves the page's groups, the totals, the reorder mode and the pickers. Its place in the priority list ends through the §7 pop-up, from this period on by default, so its past keep-outs stay as they were. Archived budgets are listed, faint, in a collapsed "Archived budgets (N)" section at the bottom of the Budgets page, as archived accounts are; each opens its page, history included. **Unarchive** puts it back in its group and place, through the same pop-up. The row stores when (`archived_at_utc`, as on accounts and tags); no other confirmation *(my call, as tags and accounts archive)*.
-- **Delete** is a soft delete (`deleted_at_utc`): the budget is gone everywhere, its history too. It asks first, inline:
-  - usually: "Delete Food? Its history goes with it." with Delete and **Archive instead**;
-  - when deleting changes other budgets' past (it kept transactions out of groups below or came first in a "once" group, another budget's rule names it, or carry-over or moves connect it to another budget), the question names the budgets that change and asks for "rewrite history" to be typed, as the §7 pop-up does *(my call: it is a history rewrite)*.
-- After a delete, a toast offers **Undo** for 10 seconds, as for transactions; Undo restores the row as an edit that syncs *(my call)*.
-- What a deleted budget leaves behind *(my calls)*: its versions, limits, overrides and moves stay as rows, so Undo brings everything back. Another budget's rule that names it matches nothing there and shows it struck through; carry-over sent to it is dropped instead; a move between it and another budget stays on the other budget's side, the deleted one shown as "(deleted)".
+Pavel, review 2026-11-10: "Let's not delete budgets, only archive them. And hide from archive. Let's not overwrite the history." (A first version of this section had a soft delete; it is gone.)
+- **Budgets are never deleted.** No button removes one, so no budget's past ever changes because another one went away.
+- **Archive** (in the budget form's footer and among a budget's page actions) keeps the budget and its history. It leaves the page's groups, the totals, the reorder mode and the pickers. Its place in the priority list ends from this period on or from the next, asked in a smaller pop-up: archiving never offers "this period only" or "all history", so its past keep-outs always stay *(my call)*. Archived budgets are listed, faint, in a collapsed "Archived budgets (N)" section at the bottom of the Budgets page, as archived accounts are; each opens its page, history included.
+- **Unarchive** puts it back in its group and place, from this period on or from the next.
+- **Hide** (on an archived budget) takes it out of the "Archived budgets" list. A "Show hidden (N)" link at the end of that list shows the hidden ones, faint, each with **Unhide** *(my call)*. Hiding changes nothing else: a hidden budget's history and past keep-outs stay exactly as they were.
+- The row stores both (`archived_at_utc`, `hidden_at_utc`; NULL = not). `deleted_at_utc` exists as on every domain table, but nothing in the app sets it.
+- **Toward an archived budget** *(my calls)*: another budget's rule may still name it (its rule applies as written); carry-over or a move toward it from its archive date on is dropped, and the sender's form shows it as "(archived)".
+- **The same holds for groups and periods** *(my call)*: the reorder mode ends a group from a period on instead of deleting it (its budgets move below the groups from then), and a named period no budget uses any more can be archived. Neither changes a past period.
 
 ### 10.6 Settings → Budgets (per device)
 
@@ -299,7 +300,7 @@ Table and column names are proposals for the builder *(my call)*; the convention
 - `budget_periods`: short id, name, the definition (kind and parameters, a JSON object read through a typed union and its mappers).
 - `budget_period_starts`: manual starts (§6.4), one row each (UUIDv7), so two devices adding starts both keep theirs; a budget id when the start is for one budget only (NULL = the whole period).
 - `budget_groups`: short id, name, icon, colour, `sort_order`, the inside switch, the keep-out switch and its chosen groups (JSON array of group ids).
-- `budgets`: short id (referenced from other budgets' rules, moves and carry-over), name, icon, colour, `group_id` (NULL = no group), `sort_order`, what it counts, the rule (JSON tree), currency, `period_id`, start date, `archived_at_utc` (NULL = active, §10.5), the counting options, the pace, carry-over (JSON object).
+- `budgets`: short id (referenced from other budgets' rules, moves and carry-over), name, icon, colour, `group_id` (NULL = no group), `sort_order`, what it counts, the rule (JSON tree), currency, `period_id`, start date, `archived_at_utc` and `hidden_at_utc` (NULL = not, §10.5), the counting options, the pace, carry-over (JSON object).
 - `budget_limits`: UUIDv7, budget, the period start it applies from, the amount (money), how it is set (fixed; following history in phase 3, with its parameters).
 - `budget_overrides`: forced in / left out; the id is `nameBasedId(budget, transaction)`, so the same override made on two devices merges into one row.
 - `budget_moves`: UUIDv7, date, source budget (NULL = from outside), target budget, amount, note.
@@ -313,7 +314,7 @@ Device-local: the gauge looks and thresholds (the `settings` table, through the 
 **References from JSON.** Rules hold tag ids, account ids and budget ids inside a JSON tree.
 - Tags: `src/db/tagReferences.ts` knows two kinds of reference today (`SINGLE_REFERENCES`, `TAG_LIST_TABLES`). Rule trees become a third, rewritten by `redirectTagReferencesByMap`, so a tag merge and the sync repairs (`repairTags`) redirect them. `countTagUsage` does not count rule references *(my call)*: a deleted tag in a rule matches nothing and shows struck through in the editor. A rule never brings a deleted tag back.
 - Accounts: deleting an account is refused while a live budget's rule names it *(my call, as with transactions)*. Archiving stays possible.
-- Budgets: a deleted budget referenced by a rule, a group's keep-out list or a carry-over destination matches nothing or receives nothing, and shows struck through *(my call)*.
+- Budgets are never deleted (§10.5), so a rule, a group's keep-out list or a carry-over destination never points at a missing one. One that names an archived budget keeps working as written; carry-over and moves toward it stop from its archive date on.
 
 ## 13. Computing
 
@@ -368,10 +369,10 @@ Marked *(my call)* above; collected here for review:
 - Picking a journey as the period offers to add it to the rule; "no period" for projects.
 - A new budget starts with the current period. Budgets can be archived.
 - Piles computed, never stored; carry-over sending is computed, moves by hand are rows.
-- Deleted tags and budgets in rules match nothing and show struck through; an account named by a live rule cannot be deleted.
+- Deleted tags in rules match nothing and show struck through; an account named by a live rule cannot be deleted.
 - Nothing cached in the database; recompute on writes and syncs. No period stored, past or future; a future gauge's estimates (pile, salary days, rates) look derived.
 - The Budgets page's date to show steps by a week or a month, or is picked; it is not remembered.
-- Archive needs no confirmation beyond the §7 pop-up; archived budgets sit in a collapsed section. Delete offers "Archive instead", asks for "rewrite history" when it changes other budgets' past, and has a 10-second Undo; a deleted budget's rows stay so Undo can restore them, and references to it match or receive nothing.
+- Archiving asks only "from this period on / from the next", never the past. Hidden budgets come back through "Show hidden (N)". Carry-over and moves toward an archived budget are dropped from its archive date on. Groups are ended and unused periods archived, never deleted.
 - The Budgets page comes after Transactions in the navigation.
 
 ## 18. Left to the builder

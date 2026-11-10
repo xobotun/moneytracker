@@ -43,7 +43,7 @@ Agreed with Pavel 2026-11-10: [Q&A record](docs/plans/2026-11-10-budgets-decisio
 - Periods are named and shared by budgets: every N days, weeks (three kinds of week), months or years; a payday month that starts on a fixed day or when the salary arrives; one-off date ranges, journeys, or no period. A new period can be started by hand.
 - Groups set priorities: by default a transaction counts in every budget it matches; a group can count it only once inside it, and keep what it counts out of groups below (personal money that must not leak into the family's budgets).
 - Carry-over per budget: drop, keep in its own pile (with a cap and an expiry), or send to another budget's pile; leftover and overspend each their own way.
-- Budgets can be archived (kept with their history, out of the page's groups) and deleted (a soft delete, with Undo); a delete that would change other budgets' past asks for "rewrite history".
+- Budgets are never deleted: they are archived (kept with their history, out of the page's groups, from a period on, never for the past), and an archived one can be hidden from the archive list.
 - Everything with more than one sensible meaning is a choice in the form, preset to a default; display preferences live in Settings.
 
 ## Aggregation & Reporting
