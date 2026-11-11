@@ -647,26 +647,30 @@ Phases 1 and 2 (the app side) are done (see Done above). Next:
 
 ### Budgets (next)
 
-Agreed with Pavel 2026-11-10, before reports (his wife's priority): [Q&A record](docs/plans/2026-11-10-budgets-decisions.md), [design](docs/plans/2026-11-10-budgets-design.md). The design is a draft until Pavel approves it (its §16 questions are answered; he is reading it); the plan follows.
+Agreed with Pavel 2026-11-10, before reports (his wife's priority): [Q&A record](docs/plans/2026-11-10-budgets-decisions.md), [design](docs/plans/2026-11-10-budgets-design.md). The design is a draft until Pavel approves it (second review folded in 11 Nov; new questions at the end of its §17; the tables are to be discussed); the plan follows.
 
 - **Phase 1, the core** (usable on its own):
     - Aggregation module, reports' first slice: totals per rule and period, each amount converted at the applied rate of the day it happened (never its override, exchange-rates rule 6), a bound and the missing currency when a rate is missing (design §13). Depends on the rates backfill from the year files (Exchange rates above)
-    - Budgets: a rule (tags of every kind with and / or / not, accounts, another budget's rule), what it counts (spending, income, savings), "at most / at least", currency, limit, start date, archive
+    - Computing: all budgets in one pass, kept in memory until something changes; closed periods' totals in a device-local cache table cleared by what touches them; tests that the cache equals a fresh computation; a three-years measurement (design §13)
+    - Budgets: a rule (starting as "Any transaction"; tags of every kind with and / or / not, accounts, another budget's rule), what it counts (spending, income, savings), "at most / at least", currency, limit, start date, archive
     - Changes kept per period (design §7): limits, rules, counting options, carry-over, groups, the page order and periods have versions; saving asks from this period on (default) / from the next / this period only / all history, the last only after typing "rewrite history"
+    - Income categories: a flag on categories (Tags page), inherited, derived on for a category created while entering an income; refunds vs earnings in budgets (design §4.2)
     - Counting options per budget: which date counts, refunds, later-dated rows, which amount side, prorating periods cut short; forcing a transaction in or leaving it out
     - Named periods: every N days; every N weeks (calendar weeks from a chosen weekday, optionally cut at month end; weeks restarting on the 1st; a 7×N-day chain from a date); every N months from a chosen day, the start a fixed day (weekend shift: previous / next / none, which days are the weekend) or the salary transaction found by a rule (a late salary makes the month run on); every N years; one-off date range, journey, or no period; Start a new period now / on a date
-    - Groups: page order = priority; inside shared / once; keep out of every group below or of chosen groups below; a group total when its budgets share a period
-    - Carry-over per budget, leftover and overspend each: drop, own pile (cap, expiry), or another budget's pile; what passes a cap dropped or sent to another budget. Moves between budgets: envelopes, not accounts (design §9)
+    - Groups: page order = priority; inside shared / once; keep out of every group below or of chosen groups below; a group total when its budgets share a period. Built as a replaceable counting policy (design §5)
+    - Carry-over per budget, leftover and overspend each: drop, own pile (cap, expiry), or another budget's pile; what passes a cap dropped or sent to another budget
+    - Moves between budgets and between periods, from or to Outside: envelopes, not accounts; a Move dialog; Spread over periods on a purchase (design §9)
+    - Tag edits that change budgets' past (merge, move under another parent, delete a parent): the Tags page shows the differences first (design §7.2)
     - Budgets page (nav after Transactions): group blocks with bars, a date to show (a week or a month back or forward, or picked: future periods are computed, nothing per period is stored, design §7.1), Sort by fullness until leaving the page, reorder mode as on Accounts, Add budget, empty state
-    - A budget's page: dial, period navigation, history bars with the limit line, the transactions counted and why, "also counted in" / "kept out by", suggestions for the limit (median or average, spending or limits, 1–12 periods, rounding, skipping journey periods)
+    - A budget's page: dial, period navigation, history as a list of past periods, the transactions counted and why, "also counted in" / "kept out by", suggestions for the limit (median or average, spending or limits, 1–12 periods, rounding, skipping journey periods)
     - Budget form and rule editor (design §10.3, §10.4); Settings → Budgets: gauge looks (bars / dials), warning thresholds
-    - No delete (design §10.5): Archive / Unarchive in the form and on a budget's page (from this period on or from the next, never the past), an "Archived budgets (N)" section, Hide / Unhide for archived ones ("Show hidden (N)"); groups are ended and unused periods archived, never deleted
+    - No delete (design §10.5): Archive / Unarchive in the form and on a budget's page (drop the current period / stop counting today / stop at the next period; never the past), an "Archived budgets (N)" section, Hide / Unhide for archived ones ("Show hidden (N)"); groups are ended and unused periods archived, never deleted
     - Schema: one migration, synced domain tables (`SYNC_TABLES`, `SYNC_COLUMNS`, `syncColumns.spec.ts`); rule trees join `tagReferences.ts` so merges and `repairTags` redirect their tags; an account named by a live rule cannot be deleted
 - **Phase 2, around the app:**
     - Transaction dialog: the budgets the transaction touches and what is left. Per device: one budget touched, always shown; several, those past the threshold, fullest first; or all; or none
     - Transactions page: a budget as a filter (a gauge opens the list filtered to it), a strip of pinned budgets
     - Notifications at the thresholds: per device and per budget on/off, and whether a purchase synced from the other phone notifies too
-- **Phase 3, smarter:** limits that follow history (per budget); a pace that follows the median or average of the last 1–12 periods, optionally skipping periods with journeys; a read-only overlap map of 2–3 groups (Pavel's Venn idea, design §5)
+- **Later, with analytics** (Pavel, 11 Nov: graphs and "smart history" wait for analytics): limits that follow history (per budget); a pace that follows the median or average of the last 1–12 periods, optionally skipping periods with journeys; a read-only overlap map of 2–3 groups (Pavel's Venn idea, design §5); charts of a budget's history
 - **TODO, to decide:** more rule terms (purchase currency, cash or not, amount range, note text); a daily digest instead of instant notifications
 
 ### Aggregation & reporting

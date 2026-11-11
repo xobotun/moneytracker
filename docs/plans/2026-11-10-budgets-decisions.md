@@ -426,7 +426,26 @@ Now design §10.5: budgets are never deleted. Archive (from this period on or fr
 
 Follow-up, *asked:* should the "all history" choice in the edit pop-up (behind typing "rewrite history") stay? **Pick:** Keep it, behind the typing.
 
-### 8.7 Approval
+### 8.7 Second review (11 Nov), Pavel's points as written
+
+Pavel read the HTML page ("I should be answering to the .md, but .html is easier to read, so...") and wrote:
+
+1. "> An empty rule matches nothing [my call]. Sounds good. But for the UX sake, let's prefill the default rule to be "any transaction"? After I wrote the points below, I realized this really blends with one-off budgets and envelopes. A good representation of savings when they live on a physical account."
+2. "On refunds and incomes. Let's settle that income and refund are different things. I expect the refund from REWE to roll back the budget by default – but a salary should not. I suppose we should add a "do not count income on this category in budgets by default" to a tag. Like the cash flag, but for budgets. The goal is to simplify rules. I could manually enter this as a rule on every budget – but it seems too repetitive. Any other ideas on how we could improve the UX here?"
+3. "I still don't understand how we will handle transfers between envelopes/piles. Is it going to be similar to transactions? If so, I doubt we will need a similar UI with merchant, categories and locations. But comments/description seem plausible."
+4. "We also should be able to split big purchases between budget periods. Like when I have 200 EUR per month for furniture, and I spend 500, I may want to split it into 200 EUR for the current month, and 150 for each next and the 3rd. I suppose we can use the transfer between envelopes/budgets feature for that. I.e. I must be able not only transfer between budgets and piles, but also between the different budget periods."
+5. "On groups: I am not sure if groups+priorities is the final variant. Maybe I will redesign it later. Please plan for the logic to be easily decoupleable and switchable, so that we won't have rewrite transfers, piles, periods and historical data when changing the rules logic."
+6. "It looks like phase 3 actually sounds more like analytics. Let's postpone any graphs and "smart history" until we're doing analytics."
+7. "Also, are we sure it is wise not to store past periods? Though if we write enough tests, it may be ok."
+8. "> Archiving asks "from this period on" or "from the next", never the past." Let's make it three options: "drop the current period", "keep the current period, but stop counting anymore" and "continue counting in this period, and drop the next one"."
+9. "Let's discuss the data representation in tables a bit later. But now please explain how would merging tags would affect budget history."
+10. "Also, why do we not cache the current budget value in-database? Is the fetching all transactions and recalculation that fast, even if we will do it on every new transaction for multiple budgets, and on every budget page opening? Maybe calculate all budgets for the current date in one pass, and cache until something changes in app?"
+
+And: "If you have some more questions after I've written the stuff above, please append to §17, I'll answer them too."
+
+Where each went in the design: 1 → §4.1; 2 → §4.2 (income categories); 3 and 4 → §9 (moves between periods, Spread over periods); 5 → §5 (a replaceable counting policy); 6 → §14 (later, with analytics; history as a list); 7 → §7.1; 8 → §10.5; 9 → §7.2 (the tables wait, §12); 10 → §13 (one pass, in memory, a device-local cache of closed periods). Five new questions were added at the end of design §17.
+
+### 8.8 Approval
 
 *Asked:* "Approve the design so I write the phase 1 plan?"
 
