@@ -260,6 +260,13 @@ textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; 
 .answer textarea:hover:not([readonly]) { border-color: var(--accent-soft); }
 .answer textarea::placeholder { color: var(--muted); opacity: 0.8; }
 .answer .field { display: grid; gap: 0.3rem; }
+/* A one-line comment under each call: no panel, grows with the text. */
+.answer.compact { background: transparent; padding: 0; margin: 0.35rem 0 0.7rem; gap: 0.2rem; }
+.answer.compact .compact-row { display: flex; align-items: flex-start; gap: 0.5rem; }
+.answer.compact label { flex: none; padding-top: 0.4rem; }
+.answer.compact textarea { flex: 1 1 auto; min-width: 0; min-height: 0; padding: 0.3rem 0.55rem; font-size: 0.95rem; line-height: 1.4; resize: none; overflow-y: auto; }
+.answer.compact .answer-status:has(.answer-state:empty):has(.answer-retry[hidden]) { display: none; }
+.answer.compact .btn.ghost:hover { background: var(--panel); }
 </style>
 
 <div class="page">
@@ -741,22 +748,102 @@ textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; 
       <h2><span class="sec">§17</span>Calls to check before approving</h2>
       <div class="review">
         <ul>
-          <li>An empty rule matches nothing; a new one starts as "Any transaction". A forced-in transaction counts whole and wins over keep-outs.</li>
-          <li>"Tags only for now" read as none of the four extra terms; accounts and what a budget counts stay.</li>
-          <li>The amount side: the one already in the budget's currency, else the account side, converted.</li>
-          <li>"At least" budgets: no warning colour during a period, red only when one ended short, sorted after the others.</li>
-          <li>A refund is income outside income categories; income budgets count only income categories. A category created on an income starts as one (derived); budgets' lists label "refund" / "earnings, not counted". Category reports are unaffected.</li>
-          <li>A savings budget names its accounts in its own field; interest only with a switch.</li>
-          <li>Kept per period: everything that changes what counts or what is available; names and looks are not. Archiving uses the same pop-up. No end date on budgets.</li>
-          <li>Ungrouped budgets form a last default group. A group total only for a shared period, with a limit only in a "once" group.</li>
-          <li>The app starts with "Calendar month". Salary search ±7 days; no salary by then, the month starts on the expected day.</li>
-          <li>Picking a journey as the period offers to add it to the rule; "no period" exists for projects.</li>
-          <li>A new budget starts this period; budgets can be archived.</li>
-          <li>Piles computed, never stored as the truth; carry-over sending computed, moves by hand stored. A move names its periods by a date inside them; Spread prefills this period's room, then even amounts.</li>
-          <li>A deleted tag in a rule keeps matching its transactions, struck through; an account a live rule names cannot be deleted. Tag edits that change the past are announced with the differences; synced merges recompute silently.</li>
-          <li>One pass, kept in memory; closed periods cached in a device-local table, tested against fresh computation. The Budgets page comes after Transactions.</li>
-          <li>No period stored as the truth; a future gauge's estimates look derived. The date to show steps by a week or a month and is not remembered. History on a budget's page is a list.</li>
-          <li>Archiving: drop the current period / stop counting today / stop at the next; Unarchive the same three the other way round. Hidden budgets come back through "Show hidden (N)". Carry-over and moves toward an archived budget are dropped from its archive date on. Groups are ended and unused periods archived, never deleted.</li>
+          <li>An empty rule matches nothing; a new one starts as "Any transaction". A forced-in transaction counts whole and wins over keep-outs.
+            <div class="answer compact" id="answer-call-empty-rule" data-answer="call-empty-rule">
+              <div class="compact-row"><label for="call-empty-rule-text">Comment<span class="vh"> on: An empty rule matches nothing</span></label><textarea id="call-empty-rule-text" rows="1" maxlength="20000"></textarea></div>
+              <span class="answer-status"><span class="answer-state" id="call-empty-rule-state" role="status" aria-live="polite">Loading…</span><button type="button" class="btn ghost small answer-retry" id="call-empty-rule-retry" hidden>Retry<span class="vh"> saving the comment on: An empty rule matches nothing</span></button></span>
+            </div>
+          </li>
+          <li>"Tags only for now" read as none of the four extra terms; accounts and what a budget counts stay.
+            <div class="answer compact" id="answer-call-tags-only" data-answer="call-tags-only">
+              <div class="compact-row"><label for="call-tags-only-text">Comment<span class="vh"> on: Tags only for now</span></label><textarea id="call-tags-only-text" rows="1" maxlength="20000"></textarea></div>
+              <span class="answer-status"><span class="answer-state" id="call-tags-only-state" role="status" aria-live="polite">Loading…</span><button type="button" class="btn ghost small answer-retry" id="call-tags-only-retry" hidden>Retry<span class="vh"> saving the comment on: Tags only for now</span></button></span>
+            </div>
+          </li>
+          <li>The amount side: the one already in the budget's currency, else the account side, converted.
+            <div class="answer compact" id="answer-call-amount-side" data-answer="call-amount-side">
+              <div class="compact-row"><label for="call-amount-side-text">Comment<span class="vh"> on: The amount side</span></label><textarea id="call-amount-side-text" rows="1" maxlength="20000"></textarea></div>
+              <span class="answer-status"><span class="answer-state" id="call-amount-side-state" role="status" aria-live="polite">Loading…</span><button type="button" class="btn ghost small answer-retry" id="call-amount-side-retry" hidden>Retry<span class="vh"> saving the comment on: The amount side</span></button></span>
+            </div>
+          </li>
+          <li>"At least" budgets: no warning colour during a period, red only when one ended short, sorted after the others.
+            <div class="answer compact" id="answer-call-at-least" data-answer="call-at-least">
+              <div class="compact-row"><label for="call-at-least-text">Comment<span class="vh"> on: At least budgets</span></label><textarea id="call-at-least-text" rows="1" maxlength="20000"></textarea></div>
+              <span class="answer-status"><span class="answer-state" id="call-at-least-state" role="status" aria-live="polite">Loading…</span><button type="button" class="btn ghost small answer-retry" id="call-at-least-retry" hidden>Retry<span class="vh"> saving the comment on: At least budgets</span></button></span>
+            </div>
+          </li>
+          <li>A refund is income outside income categories; income budgets count only income categories. A category created on an income starts as one (derived); budgets' lists label "refund" / "earnings, not counted". Category reports are unaffected.
+            <div class="answer compact" id="answer-call-refunds-income" data-answer="call-refunds-income">
+              <div class="compact-row"><label for="call-refunds-income-text">Comment<span class="vh"> on: Refunds and income categories</span></label><textarea id="call-refunds-income-text" rows="1" maxlength="20000"></textarea></div>
+              <span class="answer-status"><span class="answer-state" id="call-refunds-income-state" role="status" aria-live="polite">Loading…</span><button type="button" class="btn ghost small answer-retry" id="call-refunds-income-retry" hidden>Retry<span class="vh"> saving the comment on: Refunds and income categories</span></button></span>
+            </div>
+          </li>
+          <li>A savings budget names its accounts in its own field; interest only with a switch.
+            <div class="answer compact" id="answer-call-savings-accounts" data-answer="call-savings-accounts">
+              <div class="compact-row"><label for="call-savings-accounts-text">Comment<span class="vh"> on: Savings budgets name their accounts</span></label><textarea id="call-savings-accounts-text" rows="1" maxlength="20000"></textarea></div>
+              <span class="answer-status"><span class="answer-state" id="call-savings-accounts-state" role="status" aria-live="polite">Loading…</span><button type="button" class="btn ghost small answer-retry" id="call-savings-accounts-retry" hidden>Retry<span class="vh"> saving the comment on: Savings budgets name their accounts</span></button></span>
+            </div>
+          </li>
+          <li>Kept per period: everything that changes what counts or what is available; names and looks are not. Archiving uses the same pop-up. No end date on budgets.
+            <div class="answer compact" id="answer-call-kept-per-period" data-answer="call-kept-per-period">
+              <div class="compact-row"><label for="call-kept-per-period-text">Comment<span class="vh"> on: Kept per period</span></label><textarea id="call-kept-per-period-text" rows="1" maxlength="20000"></textarea></div>
+              <span class="answer-status"><span class="answer-state" id="call-kept-per-period-state" role="status" aria-live="polite">Loading…</span><button type="button" class="btn ghost small answer-retry" id="call-kept-per-period-retry" hidden>Retry<span class="vh"> saving the comment on: Kept per period</span></button></span>
+            </div>
+          </li>
+          <li>Ungrouped budgets form a last default group. A group total only for a shared period, with a limit only in a "once" group.
+            <div class="answer compact" id="answer-call-ungrouped-totals" data-answer="call-ungrouped-totals">
+              <div class="compact-row"><label for="call-ungrouped-totals-text">Comment<span class="vh"> on: Ungrouped budgets and group totals</span></label><textarea id="call-ungrouped-totals-text" rows="1" maxlength="20000"></textarea></div>
+              <span class="answer-status"><span class="answer-state" id="call-ungrouped-totals-state" role="status" aria-live="polite">Loading…</span><button type="button" class="btn ghost small answer-retry" id="call-ungrouped-totals-retry" hidden>Retry<span class="vh"> saving the comment on: Ungrouped budgets and group totals</span></button></span>
+            </div>
+          </li>
+          <li>The app starts with "Calendar month". Salary search ±7 days; no salary by then, the month starts on the expected day.
+            <div class="answer compact" id="answer-call-calendar-month-salary" data-answer="call-calendar-month-salary">
+              <div class="compact-row"><label for="call-calendar-month-salary-text">Comment<span class="vh"> on: Calendar month and the salary search</span></label><textarea id="call-calendar-month-salary-text" rows="1" maxlength="20000"></textarea></div>
+              <span class="answer-status"><span class="answer-state" id="call-calendar-month-salary-state" role="status" aria-live="polite">Loading…</span><button type="button" class="btn ghost small answer-retry" id="call-calendar-month-salary-retry" hidden>Retry<span class="vh"> saving the comment on: Calendar month and the salary search</span></button></span>
+            </div>
+          </li>
+          <li>Picking a journey as the period offers to add it to the rule; "no period" exists for projects.
+            <div class="answer compact" id="answer-call-journey-period" data-answer="call-journey-period">
+              <div class="compact-row"><label for="call-journey-period-text">Comment<span class="vh"> on: A journey as the period</span></label><textarea id="call-journey-period-text" rows="1" maxlength="20000"></textarea></div>
+              <span class="answer-status"><span class="answer-state" id="call-journey-period-state" role="status" aria-live="polite">Loading…</span><button type="button" class="btn ghost small answer-retry" id="call-journey-period-retry" hidden>Retry<span class="vh"> saving the comment on: A journey as the period</span></button></span>
+            </div>
+          </li>
+          <li>A new budget starts this period; budgets can be archived.
+            <div class="answer compact" id="answer-call-new-budget-start" data-answer="call-new-budget-start">
+              <div class="compact-row"><label for="call-new-budget-start-text">Comment<span class="vh"> on: A new budget starts this period</span></label><textarea id="call-new-budget-start-text" rows="1" maxlength="20000"></textarea></div>
+              <span class="answer-status"><span class="answer-state" id="call-new-budget-start-state" role="status" aria-live="polite">Loading…</span><button type="button" class="btn ghost small answer-retry" id="call-new-budget-start-retry" hidden>Retry<span class="vh"> saving the comment on: A new budget starts this period</span></button></span>
+            </div>
+          </li>
+          <li>Piles computed, never stored as the truth; carry-over sending computed, moves by hand stored. A move names its periods by a date inside them; Spread prefills this period's room, then even amounts.
+            <div class="answer compact" id="answer-call-piles-moves" data-answer="call-piles-moves">
+              <div class="compact-row"><label for="call-piles-moves-text">Comment<span class="vh"> on: Piles, carry-over and moves</span></label><textarea id="call-piles-moves-text" rows="1" maxlength="20000"></textarea></div>
+              <span class="answer-status"><span class="answer-state" id="call-piles-moves-state" role="status" aria-live="polite">Loading…</span><button type="button" class="btn ghost small answer-retry" id="call-piles-moves-retry" hidden>Retry<span class="vh"> saving the comment on: Piles, carry-over and moves</span></button></span>
+            </div>
+          </li>
+          <li>A deleted tag in a rule keeps matching its transactions, struck through; an account a live rule names cannot be deleted. Tag edits that change the past are announced with the differences; synced merges recompute silently.
+            <div class="answer compact" id="answer-call-deleted-tags" data-answer="call-deleted-tags">
+              <div class="compact-row"><label for="call-deleted-tags-text">Comment<span class="vh"> on: Deleted tags and accounts in rules</span></label><textarea id="call-deleted-tags-text" rows="1" maxlength="20000"></textarea></div>
+              <span class="answer-status"><span class="answer-state" id="call-deleted-tags-state" role="status" aria-live="polite">Loading…</span><button type="button" class="btn ghost small answer-retry" id="call-deleted-tags-retry" hidden>Retry<span class="vh"> saving the comment on: Deleted tags and accounts in rules</span></button></span>
+            </div>
+          </li>
+          <li>One pass, kept in memory; closed periods cached in a device-local table, tested against fresh computation. The Budgets page comes after Transactions.
+            <div class="answer compact" id="answer-call-one-pass-cache" data-answer="call-one-pass-cache">
+              <div class="compact-row"><label for="call-one-pass-cache-text">Comment<span class="vh"> on: One pass and the cache</span></label><textarea id="call-one-pass-cache-text" rows="1" maxlength="20000"></textarea></div>
+              <span class="answer-status"><span class="answer-state" id="call-one-pass-cache-state" role="status" aria-live="polite">Loading…</span><button type="button" class="btn ghost small answer-retry" id="call-one-pass-cache-retry" hidden>Retry<span class="vh"> saving the comment on: One pass and the cache</span></button></span>
+            </div>
+          </li>
+          <li>No period stored as the truth; a future gauge's estimates look derived. The date to show steps by a week or a month and is not remembered. History on a budget's page is a list.
+            <div class="answer compact" id="answer-call-no-stored-periods" data-answer="call-no-stored-periods">
+              <div class="compact-row"><label for="call-no-stored-periods-text">Comment<span class="vh"> on: No period stored as the truth</span></label><textarea id="call-no-stored-periods-text" rows="1" maxlength="20000"></textarea></div>
+              <span class="answer-status"><span class="answer-state" id="call-no-stored-periods-state" role="status" aria-live="polite">Loading…</span><button type="button" class="btn ghost small answer-retry" id="call-no-stored-periods-retry" hidden>Retry<span class="vh"> saving the comment on: No period stored as the truth</span></button></span>
+            </div>
+          </li>
+          <li>Archiving: drop the current period / stop counting today / stop at the next; Unarchive the same three the other way round. Hidden budgets come back through "Show hidden (N)". Carry-over and moves toward an archived budget are dropped from its archive date on. Groups are ended and unused periods archived, never deleted.
+            <div class="answer compact" id="answer-call-archiving" data-answer="call-archiving">
+              <div class="compact-row"><label for="call-archiving-text">Comment<span class="vh"> on: Archiving</span></label><textarea id="call-archiving-text" rows="1" maxlength="20000"></textarea></div>
+              <span class="answer-status"><span class="answer-state" id="call-archiving-state" role="status" aria-live="polite">Loading…</span><button type="button" class="btn ghost small answer-retry" id="call-archiving-retry" hidden>Retry<span class="vh"> saving the comment on: Archiving</span></button></span>
+            </div>
+          </li>
         </ul>
         <div class="answer" id="answer-calls-notes" data-answer="calls-notes" data-question="Notes on these calls">
           <div class="answer-head">
@@ -976,11 +1063,22 @@ textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; 
   var KNOWN = { invalid_argument: 1, resource_exhausted: 1, quota_exceeded: 1, unavailable: 1, revoked: 1,
                 not_granted: 1, capability_disabled: 1, capability_removed: 1, transform_error: 1 };
 
+  // A call's comment box takes its question from the call's own text, so the id in the
+  // markup, not the position, ties a comment to its call.
+  function entryText(el) {
+    var li = el.closest('li');
+    if (!li) return '';
+    var copy = li.cloneNode(true);
+    Array.prototype.forEach.call(copy.querySelectorAll('.answer'), function (a) { a.remove(); });
+    return copy.textContent.replace(/\s+/g, ' ').trim();
+  }
+
   var boxes = [];
   document.querySelectorAll('.answer[data-answer]').forEach(function (el) {
     boxes.push({
       id: el.dataset.answer,
-      question: el.dataset.question,
+      question: el.dataset.question || entryText(el),
+      compact: el.classList.contains('compact'),
       picks: Array.prototype.slice.call(el.querySelectorAll('.pick')),
       clear: el.querySelector('.answer-clear'),
       text: el.querySelector('textarea'),
@@ -1023,9 +1121,18 @@ textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; 
       savedAt: typeof data.savedAt === 'string' ? data.savedAt : ''
     };
   }
+  // One-line comments grow with their text; CSS does it where field-sizing is supported.
+  var GROWS = !!(window.CSS && CSS.supports && CSS.supports('field-sizing', 'content'));
+  function fit(box) {
+    if (!box.compact || GROWS) return;
+    var t = box.text;
+    t.style.height = 'auto';
+    t.style.height = (t.scrollHeight + t.offsetHeight - t.clientHeight) + 'px';
+  }
   function show(box, value) {
     setPick(box, value ? value.pick : null);
     box.text.value = value ? value.text : '';
+    fit(box);
   }
   function busy(box) { return box.dirty || box.saving || !!box.timer; }
 
@@ -1045,6 +1152,7 @@ textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; 
     var prefix = mode === 'readonly' ? 'View only · ' : '';
     if (box.stored && !isEmpty(box.stored)) setState(box, prefix + savedLabel(box.stored.savedAt), mode === 'readonly' ? '' : 'ok');
     else if (box.stored) setState(box, prefix + 'Cleared · ' + savedLabel(box.stored.savedAt).toLowerCase(), '');
+    else if (box.compact) setState(box, mode === 'readonly' ? 'View only' : '', ''); // sixteen of these: stay quiet until used
     else setState(box, prefix + 'Nothing saved yet', '');
   }
 
@@ -1151,7 +1259,7 @@ textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; 
       box.picks.forEach(function (b) { b.disabled = true; });
       if (box.clear) box.clear.hidden = true;
       box.text.readOnly = true;
-      setState(box, message, '');
+      setState(box, box.compact ? 'View only' : message, '');
     });
   }
 
@@ -1166,7 +1274,7 @@ textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; 
         var draft = readDraft(box);
         if (draft && !isEmpty(draft)) { show(box, draft); box.dirty = true; }
       }
-      setState(box, message, 'err');
+      setState(box, box.compact ? 'Not saved: saving is off in this view. Kept in this browser.' : message, 'err');
     });
   }
 
@@ -1219,7 +1327,7 @@ textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; 
     if (loaded || mode === 'off') return;
     boxes.forEach(function (box) {
       if (busy(box) || box.failed) return;
-      setState(box, 'Saved answers can’t be reached yet (offline?); still trying. What you type is kept in this browser.', 'err');
+      setState(box, box.compact ? 'Can’t reach the store yet; still trying.' : 'Saved answers can’t be reached yet (offline?); still trying. What you type is kept in this browser.', 'err');
     });
   }, LOAD_TIMEOUT_MS);
 
@@ -1241,13 +1349,14 @@ textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; 
         changed(box, true);
       });
     }
-    box.text.addEventListener('input', function () { if (mode !== 'readonly') changed(box, false); });
+    box.text.addEventListener('input', function () { fit(box); if (mode !== 'readonly') changed(box, false); });
     box.text.addEventListener('blur', function () { if (box.timer) save(box); });
     box.retry.addEventListener('click', function () {
       box.text.focus();
       save(box);
     });
   });
+  window.addEventListener('resize', function () { boxes.forEach(fit); });
   window.addEventListener('pagehide', flushAll);
   document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') flushAll(); });
   window.addEventListener('online', function () {
