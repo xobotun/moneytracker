@@ -14,7 +14,7 @@ import { TransactionsRepository } from '@/db/repositories/TransactionsRepository
 import type { ShortId } from '@/db/shortId'
 import type { Total } from '@/aggregation/types'
 import { setBudgetRepositories } from '@/budgets/init'
-import { createMemoryBudgetRepositories } from '@/budgets/memoryRepositories'
+import { createSqliteBudgetRepositories } from '@/db/repositories/budgets'
 import type { BudgetImpact, TagEdit } from '@/budgets/tagHistory'
 import type { PeriodRange } from '@/budgets/types'
 import { CALENDAR_MONTH, EUR, settings, tagRule } from '@/budgets/__tests__/fixtures'
@@ -27,8 +27,8 @@ import { useTransactionsStore } from '@/stores/transactions'
 import TagHistoryDialog from '../TagHistoryDialog.vue'
 import { button, input, pageText, settle, stubBrowser, type } from './dom'
 
-// The budgets store over an in-memory database and in-memory budget
-// repositories: the dialog names the budgets as the store has them.
+// The budgets store over an in-memory database and the SQLite budget
+// repositories over it: the dialog names the budgets as the store has them.
 let tagsRepo: TagsRepository
 let detailsRepo: TagDetailsRepository
 let accountsRepo: AccountsRepository
@@ -87,7 +87,7 @@ describe('TagHistoryDialog', () => {
     groupingsRepo = new AccountGroupingsRepository(db)
     transactionsRepo = new TransactionsRepository(db)
     appliedRepo = new AppliedRatesRepository(db)
-    const repos = createMemoryBudgetRepositories(() => new Date())
+    const repos = createSqliteBudgetRepositories(db, () => new Date())
     setBudgetRepositories(repos)
 
     const food = (await tagsRepo.create({ kind: 'category', name: 'Food' })).id

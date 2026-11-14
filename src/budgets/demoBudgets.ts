@@ -1,7 +1,7 @@
 // Dev-only demo budgets over the demo transactions' tags (src/transactions/demoData.ts).
 // Imported dynamically from DemoDataSetting.vue, which only renders in dev
-// builds. Budget data lives in memory in phase 1 step 1, so a reload loses
-// them (plan call 32).
+// builds. They are written to the budget tables like any budgets, so they
+// persist and sync (step 1 plan call 32, as changed by step 2).
 import { moneyAmount, type MoneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
 import type { Account, Tag, TagKind } from '@/db/types'

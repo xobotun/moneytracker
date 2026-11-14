@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, onTestFinished, vi } from 'vitest'
 import { nextTick } from 'vue'
 import { setActivePinia, createPinia } from 'pinia'
 import type { Database } from '@/db/Database'
@@ -18,8 +18,9 @@ import type { ShortId } from '@/db/shortId'
 import { primeIcon } from '@/icons/sets'
 import { ANY_TRANSACTION } from '@/aggregation/rule'
 import { setBudgetRepositories } from '@/budgets/init'
-import { createMemoryBudgetRepositories } from '@/budgets/memoryRepositories'
 import type { BudgetRepositories } from '@/budgets/repository'
+import { createSqliteBudgetRepositories } from '@/db/repositories/budgets'
+import { DuplicateTagNameError } from '@/db/errors'
 import type { Arrangement, BudgetSettings, PeriodDefinition, PeriodRange } from '@/budgets/types'
 import {
   budgetRule,
@@ -36,9 +37,9 @@ import { useBudgetsStore } from '../budgets'
 import { useTagsStore } from '../tags'
 import { useTransactionsStore } from '../transactions'
 
-// Real repositories over an in-memory database, the in-memory budget
-// repositories, and a stub rate service: the store is tested against the real
-// write-through behaviour and the real engine.
+// Real repositories over an in-memory database, the SQLite budget repositories
+// over the same one, and a stub rate service: the store is tested against the
+// real write-through behaviour and the real engine.
 let accountsRepo: AccountsRepository
 let groupingsRepo: AccountGroupingsRepository
 let transactionsRepo: TransactionsRepository
@@ -85,7 +86,7 @@ describe('useBudgetsStore', () => {
     detailsRepo = new TagDetailsRepository(db)
     appliedRepo = new AppliedRatesRepository(db)
     service = { ensureMany: vi.fn(async () => 0) }
-    repos = createMemoryBudgetRepositories(() => new Date())
+    repos = createSqliteBudgetRepositories(db, () => new Date())
     setBudgetRepositories(repos)
     const account = async (name: string, currency: string) =>
       (
@@ -316,12 +317,14 @@ describe('useBudgetsStore', () => {
     await store.arrange(() => order([foodBudget]), 'from_this', open, tripPeriod)
     expect(days()).toEqual([['2026-11-14', null]])
 
-    // One stored for today as the trip's start gives way to the literal day too.
+    // One stored for today as the trip's start gives way to the literal day too. (Stored, an
+    // order with no budget in it is no order: the change keeps Food on the page.)
     await repos.groups.replaceArrangements([
       { from: '2026-11-14', value: order([foodBudget]), period_id: tripPeriod },
     ])
     await store.load()
-    await store.arrange(() => order([]), 'from_this', open, tripPeriod)
+    expect(days()).toEqual([['2026-11-14', tripPeriod]])
+    await store.arrange(() => order([foodBudget]), 'from_this', open, tripPeriod)
     expect(days()).toEqual([['2026-11-14', null]])
   })
 
@@ -500,10 +503,7 @@ describe('useBudgetsStore', () => {
   })
 
   it('a failed write leaves the state as it was', async () => {
-    setBudgetRepositories({
-      ...repos,
-      budgets: { ...repos.budgets, create: () => Promise.reject(new Error('disk full')) },
-    })
+    vi.spyOn(repos.budgets, 'create').mockRejectedValueOnce(new Error('disk full'))
     const before = store.result
     await expect(
       store.createBudget({ name: 'Rent', ...NAME }, food700(), '2026-11-01'),
@@ -512,16 +512,34 @@ describe('useBudgetsStore', () => {
     expect(store.budgets).toHaveLength(1)
   })
 
-  it('re-reads what the first of two writes wrote when the second fails', async () => {
-    setBudgetRepositories({
-      ...repos,
-      budgets: { ...repos.budgets, setArchived: () => Promise.reject(new Error('disk full')) },
-    })
+  it('archive writes the versions and the mark in one call', async () => {
+    const setArchived = vi.spyOn(repos.budgets, 'setArchived')
+    const replaceVersions = vi.spyOn(repos.budgets, 'replaceVersions')
+    await store.archive(foodBudget, 'drop_current', shownOf(foodBudget))
+    expect(setArchived).toHaveBeenCalledExactlyOnceWith(foodBudget, true, [
+      { from: '2026-10-01', value: food700(), follows: false },
+      { from: '2026-11-01', value: null, follows: true },
+    ])
+    expect(setArchived.mock.calls[0]).toHaveLength(3)
+
+    await store.unarchive(foodBudget, 'current_start', store.periodIfUnarchived(foodBudget)!)
+    expect(setArchived).toHaveBeenCalledTimes(2)
+    expect(setArchived).toHaveBeenLastCalledWith(foodBudget, false, [
+      { from: '2026-10-01', value: food700(), follows: false },
+    ])
+    expect(replaceVersions).not.toHaveBeenCalled()
+  })
+
+  it('a failed archive changes nothing', async () => {
+    vi.spyOn(repos.budgets, 'setArchived').mockRejectedValueOnce(new Error('disk'))
+    const before = { versions: store.versionsOf(foodBudget), budgets: store.budgets }
     await expect(store.archive(foodBudget, 'drop_current', shownOf(foodBudget))).rejects.toThrow(
-      'disk full',
+      'disk',
     )
-    expect(store.view(foodBudget)?.shown).toBeNull()
-    expect(store.view(foodBudget)?.budget.archived_at_utc).toBeNull()
+    expect(store.versionsOf(foodBudget)).toEqual(before.versions)
+    expect(store.budgets).toBe(before.budgets)
+    expect(await versionsOf(foodBudget)).toEqual([['2026-10-01', EUR(700)]])
+    expect((await repos.budgets.findById(foodBudget))!.archived_at_utc).toBeNull()
   })
 
   it('asks for missing rates and recomputes when they arrive', async () => {
@@ -1671,7 +1689,9 @@ describe('useBudgetsStore', () => {
       expect(fresh.loaded).toBe(true)
       expect(impact.map((b) => b.budget_id)).toEqual([foodBudget])
 
-      setBudgetRepositories(createMemoryBudgetRepositories(() => new Date()))
+      const emptyDb = await newMigratedDb()
+      onTestFinished(() => emptyDb.close())
+      setBudgetRepositories(createSqliteBudgetRepositories(emptyDb, () => new Date()))
       const empty = freshStores()
       const list = vi.spyOn(transactionsRepo, 'list')
       expect(await empty.impactOfTagEdit({ kind: 'delete', id: food })).toEqual([])
@@ -1761,6 +1781,9 @@ describe('useBudgetsStore', () => {
 
     it('widens a rule naming a tag merged into the old one, and a budget that starts later', async () => {
       const snacks = (await tagsRepo.create({ kind: 'category', name: 'Snacks' })).id
+      await tagsRepo.merge(snacks, coffee)
+      // A rule written after the merge, as by a device that had not heard of it yet: a merge
+      // rewrites the rules there are (T6), not this one, which still names Snacks (plan call 7).
       const snackBudget = (
         await store.createBudget(
           { name: 'Snacks', ...NAME },
@@ -1775,7 +1798,6 @@ describe('useBudgetsStore', () => {
           '2026-12-01',
         )
       ).id
-      await tagsRepo.merge(snacks, coffee) // the rule still names Snacks (plan call 7)
       await store.load()
       await store.keepHistory({ kind: 'move', id: coffee, parent_id: leisure })
 
@@ -1896,13 +1918,46 @@ describe('useBudgetsStore', () => {
       ])
     })
 
-    it('a copy whose name is taken under the new parent changes nothing', async () => {
-      await tagsRepo.create({ kind: 'category', name: 'Coffee', parent_id: leisure })
+    /** A budget on Coffee, so keeping Coffee's history widens its rule. */
+    async function coffeeBudget(): Promise<ShortId> {
+      return (
+        await store.createBudget(
+          { name: 'Coffee', ...NAME },
+          food700({ rule: tagRule(coffee) }),
+          '2026-10-01',
+        )
+      ).id
+    }
+
+    it('keep history is one transaction: a failing budget write leaves the tags as they were', async () => {
+      const budget = await coffeeBudget()
+      vi.spyOn(repos, 'writeVersionsIn').mockRejectedValueOnce(new Error('disk'))
       await expect(
         store.keepHistory({ kind: 'move', id: coffee, parent_id: leisure }),
-      ).rejects.toThrow()
-      const old = await tagsRepo.findById(coffee)
-      expect(old).toMatchObject({ archived_at_utc: null, description: 'Beans and cups' })
+      ).rejects.toThrow('disk')
+      expect(await tagsRepo.findById(coffee)).toMatchObject({
+        archived_at_utc: null,
+        description: 'Beans and cups',
+      })
+      expect((await tagsRepo.list('category')).filter((t) => t.name === 'Coffee')).toHaveLength(1)
+      expect(await rulesOf(budget)).toEqual([['2026-10-01', tagRule(coffee)]])
+    })
+
+    it('keep history refused by a taken name writes nothing', async () => {
+      const budget = await coffeeBudget()
+      const taken = await tagsRepo.create({ kind: 'category', name: 'Coffee', parent_id: leisure })
+      await expect(
+        store.keepHistory({ kind: 'move', id: coffee, parent_id: leisure }),
+      ).rejects.toThrow(DuplicateTagNameError)
+      expect(await tagsRepo.findById(coffee)).toMatchObject({
+        archived_at_utc: null,
+        description: 'Beans and cups',
+      })
+      expect(
+        (await tagsRepo.list('category')).filter((t) => t.name === 'Coffee').map((t) => t.id),
+      ).toEqual(expect.arrayContaining([coffee, taken.id]))
+      expect((await tagsRepo.list('category')).filter((t) => t.name === 'Coffee')).toHaveLength(2)
+      expect(await rulesOf(budget)).toEqual([['2026-10-01', tagRule(coffee)]])
     })
   })
 })

@@ -15,9 +15,10 @@ import { TransactionsRepository } from '@/db/repositories/TransactionsRepository
 import { localMoment } from '@/db/LocalMoment'
 import { moneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
-import { setBudgetRepositories } from '@/budgets/init'
-import { createMemoryBudgetRepositories } from '@/budgets/memoryRepositories'
-import { CALENDAR_MONTH, settings, tagRule } from '@/budgets/__tests__/fixtures'
+import { getBudgetRepositories, setBudgetRepositories } from '@/budgets/init'
+import type { BudgetRepositories } from '@/budgets/repository'
+import { createSqliteBudgetRepositories } from '@/db/repositories/budgets'
+import { CALENDAR_MONTH, EUR, settings, tagRule } from '@/budgets/__tests__/fixtures'
 import { useAccountsStore } from '@/stores/accounts'
 import { useBudgetsStore } from '@/stores/budgets'
 import { useTransactionsStore } from '@/stores/transactions'
@@ -69,12 +70,15 @@ describe('TagMergeDialog', () => {
     groupingsRepo = new AccountGroupingsRepository(db)
     transactionsRepo = new TransactionsRepository(db)
     appliedRepo = new AppliedRatesRepository(db)
+    // A merge asks the budgets first, whether there are any.
+    setBudgetRepositories(createSqliteBudgetRepositories(db, () => new Date()))
   })
 
   afterEach(async () => {
     wrapper?.unmount()
     wrapper = null
     document.body.innerHTML = ''
+    setBudgetRepositories(null)
     await db.close()
   })
 
@@ -295,7 +299,7 @@ describe('TagMergeDialog', () => {
   })
 
   describe("budgets' past (design §7.2)", () => {
-    let repos: ReturnType<typeof createMemoryBudgetRepositories>
+    let repos: BudgetRepositories
     let month: ShortId
     let food: Tag
     let coffee: Tag
@@ -305,8 +309,7 @@ describe('TagMergeDialog', () => {
     beforeEach(async () => {
       vi.useFakeTimers({ toFake: ['Date'] })
       vi.setSystemTime(new Date(2026, 10, 14, 12, 0, 0)) // today: 14 Nov 2026
-      repos = createMemoryBudgetRepositories(() => new Date())
-      setBudgetRepositories(repos)
+      repos = getBudgetRepositories()
       food = await tagsRepo.create({ kind: 'category', name: 'Food' })
       coffee = await tagsRepo.create({ kind: 'category', name: 'Coffee', parent_id: food.id })
       groceries = await tagsRepo.create({ kind: 'category', name: 'Groceries' })
@@ -319,7 +322,6 @@ describe('TagMergeDialog', () => {
       for (const s of [useBudgetsStore(), useTransactionsStore(), useAccountsStore()]) s.$dispose()
       await new Promise((resolve) => setTimeout(resolve, 10))
       vi.useRealTimers()
-      setBudgetRepositories(null)
     })
 
     async function budgetOn(tag: Tag): Promise<ShortId> {
@@ -392,6 +394,33 @@ describe('TagMergeDialog', () => {
         budgets.view(groceriesBudget)?.history.find((p) => p.period.start === '2026-07-01')?.by_end
           .value,
       ).toBe(5)
+    })
+
+    // The merge rewrites the budget rows that name the source (T6) behind the budgets store's
+    // copy: the store reads them again, or a save from its copy would write the source back.
+    it('after a merge the budgets hold the rules it rewrote, and a save keeps the target', async () => {
+      const lunch = await tagsRepo.create({ kind: 'category', name: 'Lunch' })
+      const lunchBudget = await budgetOn(lunch)
+      const w = await open(lunch)
+      await choose('merge-target', 'Groceries')
+      button('Merge').click()
+      await settle()
+      expect(historyDialog()).toBeUndefined()
+      expect(w.emitted('merged')).toEqual([[]])
+      const budgets = useBudgetsStore()
+      expect(budgets.versionsOf(lunchBudget).map((v) => v.settings?.rule)).toEqual([
+        tagRule(groceries.id),
+      ])
+
+      const shown = budgets.view(lunchBudget)!.shown!.period
+      await budgets.saveSettings(lunchBudget, { limit: EUR(900) }, 'from_this', shown)
+      const stored = (await repos.budgets.listVersions()).filter(
+        (v) => v.budget_id === lunchBudget,
+      )
+      expect(stored.map((v) => [v.from, v.settings?.rule])).toEqual([
+        ['2026-01-01', tagRule(groceries.id)],
+        ['2026-11-01', tagRule(groceries.id)],
+      ])
     })
 
     it('a merge that changes nothing merges at once', async () => {

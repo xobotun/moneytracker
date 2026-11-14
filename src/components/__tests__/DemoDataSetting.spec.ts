@@ -1,9 +1,13 @@
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import PrimeVue from 'primevue/config'
 import DemoDataSetting from '../DemoDataSetting.vue'
-import { getBudgetRepositories } from '@/budgets/init'
+import type { Database } from '@/db/Database'
+import { createSqliteBudgetRepositories } from '@/db/repositories/budgets'
+import { setBudgetRepositories } from '@/budgets/init'
+import type { BudgetRepositories } from '@/budgets/repository'
+import { newMigratedDb } from '@/sync/__tests__/helpers'
 import { todayLocal } from '@/money/dates'
 import { useAccountsStore } from '@/stores/accounts'
 import { useBudgetsStore } from '@/stores/budgets'
@@ -60,6 +64,20 @@ describe('DemoDataSetting', () => {
   })
 
   describe('demo budgets', () => {
+    let db: Database
+    let repos: BudgetRepositories
+
+    beforeEach(async () => {
+      db = await newMigratedDb()
+      repos = createSqliteBudgetRepositories(db, () => new Date())
+      setBudgetRepositories(repos)
+    })
+
+    afterEach(async () => {
+      setBudgetRepositories(null)
+      await db.close()
+    })
+
     async function pressBudgets(loaded: boolean) {
       setActivePinia(createPinia())
       const loadAccounts = vi.spyOn(useAccountsStore(), 'load').mockResolvedValue()
@@ -76,23 +94,10 @@ describe('DemoDataSetting', () => {
       return { wrapper, loadAccounts, loadTags, loadBudgets }
     }
 
-    it('says the demo budgets live in memory', () => {
-      setActivePinia(createPinia())
-      const wrapper = mount(DemoDataSetting, { global: { plugins: [PrimeVue] } })
-      expect(wrapper.text()).toContain(
-        'Demo budgets live in memory until the budget tables come: a reload loses them.',
-      )
-    })
-
     it('adds demo budgets', async () => {
       addBudgets.mockReset().mockResolvedValue(6)
       const { wrapper, loadAccounts, loadTags, loadBudgets } = await pressBudgets(true)
-      expect(addBudgets).toHaveBeenCalledExactlyOnceWith(
-        getBudgetRepositories(),
-        [],
-        [],
-        todayLocal(),
-      )
+      expect(addBudgets).toHaveBeenCalledExactlyOnceWith(repos, [], [], todayLocal())
       // The tags and accounts are read first: the demo transactions may have just made them.
       expect(loadTags).toHaveBeenCalledBefore(addBudgets)
       expect(loadAccounts).toHaveBeenCalledBefore(addBudgets)

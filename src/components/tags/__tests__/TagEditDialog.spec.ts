@@ -14,8 +14,8 @@ import { AccountsRepository } from '@/db/repositories/AccountsRepository'
 import { AccountGroupingsRepository } from '@/db/repositories/AccountGroupingsRepository'
 import { AppliedRatesRepository } from '@/db/repositories/AppliedRatesRepository'
 import { TransactionsRepository } from '@/db/repositories/TransactionsRepository'
-import { setBudgetRepositories } from '@/budgets/init'
-import { createMemoryBudgetRepositories } from '@/budgets/memoryRepositories'
+import { getBudgetRepositories, setBudgetRepositories } from '@/budgets/init'
+import { createSqliteBudgetRepositories } from '@/db/repositories/budgets'
 import { CALENDAR_MONTH, settings, tagRule } from '@/budgets/__tests__/fixtures'
 import { useAccountsStore } from '@/stores/accounts'
 import { useBudgetsStore } from '@/stores/budgets'
@@ -96,12 +96,15 @@ describe('TagEditDialog', () => {
     groupingsRepo = new AccountGroupingsRepository(db)
     transactionsRepo = new TransactionsRepository(db)
     appliedRepo = new AppliedRatesRepository(db)
+    // A move or a delete asks the budgets first, whether there are any.
+    setBudgetRepositories(createSqliteBudgetRepositories(db, () => new Date()))
   })
 
   afterEach(async () => {
     wrapper?.unmount()
     wrapper = null
     document.body.innerHTML = ''
+    setBudgetRepositories(null)
     await db.close()
   })
 
@@ -1082,8 +1085,7 @@ describe('TagEditDialog', () => {
     beforeEach(async () => {
       vi.useFakeTimers({ toFake: ['Date'] })
       vi.setSystemTime(new Date(2026, 10, 14, 12, 0, 0)) // today: 14 Nov 2026
-      const repos = createMemoryBudgetRepositories(() => new Date())
-      setBudgetRepositories(repos)
+      const repos = getBudgetRepositories()
       food = await tagsRepo.create({ kind: 'category', name: 'Food' })
       coffee = await tagsRepo.create({
         kind: 'category',
@@ -1105,7 +1107,6 @@ describe('TagEditDialog', () => {
       for (const s of [useBudgetsStore(), useTransactionsStore(), useAccountsStore()]) s.$dispose()
       await new Promise((resolve) => setTimeout(resolve, 10))
       vi.useRealTimers()
-      setBudgetRepositories(null)
     })
 
     const historyDialog = () =>

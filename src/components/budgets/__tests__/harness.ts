@@ -25,8 +25,8 @@ import type { ShortId } from '@/db/shortId'
 import type { Transaction } from '@/db/types'
 import type { RuleNode } from '@/aggregation/types'
 import { setBudgetRepositories } from '@/budgets/init'
-import { createMemoryBudgetRepositories } from '@/budgets/memoryRepositories'
 import type { BudgetRepositories } from '@/budgets/repository'
+import { createSqliteBudgetRepositories } from '@/db/repositories/budgets'
 import type { ArrangedGroup } from '@/budgets/types'
 import { CALENDAR_MONTH, EUR, settings } from '@/budgets/__tests__/fixtures'
 import { setDateTimeDisplay } from '@/format/date'
@@ -42,7 +42,7 @@ import { held } from './dbInitMock'
 
 // The component-test harness of the budget pages (pages plan, "Component-test
 // recipe"): the real stores and engine over a migrated in-memory database,
-// the in-memory budget repositories and a stub rate service, with a small
+// the SQLite budget repositories over it and a stub rate service, with a small
 // household of budgets seeded. Dates show day first ("1 Nov", "20 Dec 2025"),
 // times on a 24-hour clock, whatever the machine's locale. Each spec starts with:
 //
@@ -187,7 +187,7 @@ export async function setupHarness(): Promise<Harness> {
   held.currencyFormats = new CurrencyFormatsRepository(db)
   held.images = new ImagesRepository(db)
   held.rateService = { ensureMany }
-  const repos = createMemoryBudgetRepositories(() => new Date())
+  const repos = createSqliteBudgetRepositories(db, () => new Date())
   setBudgetRepositories(repos)
 
   // The seed: each write one millisecond after the one before, so every list

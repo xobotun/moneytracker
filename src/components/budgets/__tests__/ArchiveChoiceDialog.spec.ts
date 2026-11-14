@@ -138,7 +138,7 @@ describe('ArchiveChoiceDialog', () => {
   })
 
   it("shows the store's refusal and stays open", async () => {
-    vi.spyOn(h.repos.budgets, 'replaceVersions').mockRejectedValue(new Error('disk full'))
+    vi.spyOn(h.repos.budgets, 'setArchived').mockRejectedValue(new Error('disk full'))
     const w = await open(h.ids.foodBudget, 'archive')
     button('Archive').click()
     await settle()

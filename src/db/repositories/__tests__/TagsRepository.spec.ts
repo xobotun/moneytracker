@@ -12,7 +12,7 @@ import {
   TagLoopError,
   TagNotFoundError,
 } from '../../errors'
-import { asShortId, type ShortId } from '../../shortId'
+import { asShortId, newShortId, type ShortId } from '../../shortId'
 import type { TagKind } from '../../types'
 import { mergedNames } from '@/tags/otherNames'
 import { localMoment } from '../../LocalMoment'
@@ -788,6 +788,86 @@ describe('TagsRepository', () => {
 
       await repo.merge(edeka.id, rewe.id)
       expect(await repo.findById(edeka.id)).toBeNull()
+    })
+  })
+
+  describe('archiveWithHistory', () => {
+    let coffee: ShortId
+    let leisure: ShortId
+
+    beforeEach(async () => {
+      const food = await repo.create({ kind: 'category', name: 'Food' })
+      coffee = (
+        await repo.create({
+          kind: 'category',
+          name: 'Coffee',
+          parent_id: food.id,
+          description: 'Beans',
+          synonyms: ['Café'],
+        })
+      ).id
+      leisure = (await repo.create({ kind: 'category', name: 'Leisure' })).id
+    })
+
+    const copyOf = (id: ShortId) => ({
+      id,
+      input: {
+        kind: 'category' as const,
+        name: 'Coffee',
+        parent_id: leisure,
+        synonyms: ['Café'],
+      },
+    })
+
+    it('inserts the copy, notes and archives the old tag, then runs alongside, in one transaction', async () => {
+      const copyId = newShortId()
+      const transaction = vi.spyOn(db, 'transaction')
+      let seen: unknown[] = []
+      await repo.archiveWithHistory(
+        { id: coffee, description: 'Beans\n\nReplaced', copy: copyOf(copyId) },
+        async (tx) => {
+          // What the transaction holds by now: the copy, and the old tag noted and archived.
+          seen = await tx.exec(
+            `SELECT id, parent_id, description, archived_at_utc IS NOT NULL AS archived
+             FROM tags WHERE id IN (?, ?) ORDER BY name, id = ?`,
+            [coffee, copyId, copyId],
+          )
+          await tx.run("UPDATE tags SET colour = '#123456' WHERE id = ?", [leisure])
+        },
+      )
+      expect(transaction).toHaveBeenCalledOnce()
+      expect(seen).toEqual([
+        { id: coffee, parent_id: expect.any(String), description: 'Beans\n\nReplaced', archived: 1 },
+        { id: copyId, parent_id: leisure, description: null, archived: 0 },
+      ])
+      expect(await repo.findById(copyId)).toMatchObject({
+        name: 'Coffee',
+        parent_id: leisure,
+        synonyms: ['Café'],
+        archived_at_utc: null,
+      })
+      const old = await repo.findById(coffee)
+      expect(old).toMatchObject({ description: 'Beans\n\nReplaced' })
+      expect(old!.archived_at_utc).not.toBeNull()
+      expect((await repo.findById(leisure))!.colour).toBe('#123456')
+    })
+
+    it('rolls all of it back when alongside throws', async () => {
+      const copyId = newShortId()
+      await expect(
+        repo.archiveWithHistory(
+          { id: coffee, description: 'Beans\n\nReplaced', copy: copyOf(copyId) },
+          async () => {
+            throw new Error('disk')
+          },
+        ),
+      ).rejects.toThrow('disk')
+      expect(await repo.findById(copyId)).toBeNull()
+      expect((await repo.list('category')).filter((t) => t.name === 'Coffee')).toHaveLength(1)
+      expect(await repo.findById(coffee)).toMatchObject({
+        description: 'Beans',
+        archived_at_utc: null,
+      })
     })
   })
 

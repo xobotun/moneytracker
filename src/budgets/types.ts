@@ -15,8 +15,7 @@ export type { Budget, BudgetPeriod, BudgetGroup, BudgetMove, BudgetOverride } fr
 // the versions as cumulative histories inside the budget, period and group
 // rows (docs/plans/2026-11-14-budgets-data-design.md §2). The interfaces of
 // ./repository.ts are implemented over the tables in
-// src/db/repositories/budgets/; the app still uses the in-memory stopgap
-// (./memoryRepositories.ts).
+// src/db/repositories/budgets/, which the app gets from ./init.ts.
 //
 // What changes what counts or what is available is kept per period (design §7)
 // in versions: each one applies from its `from` day until the next version's.

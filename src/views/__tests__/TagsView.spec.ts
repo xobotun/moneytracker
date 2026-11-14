@@ -10,6 +10,8 @@ import { ALL_MIGRATIONS, runMigrations } from '@/db/migrations'
 import { TagsRepository } from '@/db/repositories/TagsRepository'
 import { TagDetailsRepository } from '@/db/repositories/TagDetailsRepository'
 import { SettingsRepository } from '@/db/repositories/SettingsRepository'
+import { createSqliteBudgetRepositories } from '@/db/repositories/budgets'
+import { setBudgetRepositories } from '@/budgets/init'
 import { LayoutKeys } from '@/stores/layout-types'
 import { useLayoutStore } from '@/stores/layout'
 import { formatDay } from '@/format/date'
@@ -97,6 +99,8 @@ describe('TagsView', () => {
     tagsRepo = new TagsRepository(db)
     detailsRepo = new TagDetailsRepository(db)
     settingsRepo = new SettingsRepository(db)
+    // A merge, a move or a delete asks the budgets first; there are none here.
+    setBudgetRepositories(createSqliteBudgetRepositories(db))
     router = createRouter({
       history: createMemoryHistory(),
       routes: [{ path: '/tags', component: TagsView }],
@@ -107,6 +111,7 @@ describe('TagsView', () => {
     wrapper?.unmount()
     wrapper = null
     document.body.innerHTML = ''
+    setBudgetRepositories(null)
     await db.close()
   })
 
