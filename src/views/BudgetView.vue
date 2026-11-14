@@ -511,7 +511,7 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
             severity="secondary"
             outlined
             size="small"
-            aria-label="Move money"
+            :aria-label="`Move money from ${budget.name}`"
             :pt="ICON_ONLY_ON_PHONE"
             @click="openMove(null)"
           />
@@ -522,7 +522,7 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
             severity="secondary"
             outlined
             size="small"
-            aria-label="Start a new period"
+            :aria-label="`Start a new period for ${budget.name}`"
             :pt="ICON_ONLY_ON_PHONE"
             @click="startVisible = true"
           />
@@ -697,7 +697,14 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
                   </li>
                   <li v-if="shown.ledger.carried_in !== 0" data-number="carried-in">
                     Carried in
-                    <MoneyText :amount="money(shown.ledger.carried_in)" class="tabular-nums" />
+                    <!-- Past today a carry is projected: as the pile in a later period, as what it holds in an open-ended one. -->
+                    <span
+                      class="tabular-nums"
+                      :class="projectedTo || future ? DERIVED_CLASS : undefined"
+                      :title="projectedTo ?? (future ? PROJECTED : undefined)"
+                      data-carried
+                      ><MoneyText :amount="money(shown.ledger.carried_in)"
+                    /></span>
                   </li>
                   <template v-if="envelope">
                     <li
@@ -787,7 +794,7 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
               severity="secondary"
               text
               size="small"
-              aria-label="Count a transaction in…"
+              :aria-label="`Count a transaction in ${budget?.name ?? 'this budget'}…`"
               :pt="ICON_ONLY_ON_PHONE"
               @click="countInVisible = true"
             />
@@ -835,7 +842,7 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
               @remove="removeMove(m.row.move)"
             />
           </ul>
-          <p v-else class="text-sm" :class="MUTED">No money moved in or out yet.</p>
+          <p v-else class="text-sm" :class="MUTED">No moves yet.</p>
         </section>
 
         <section class="flex flex-col gap-2" aria-labelledby="budget-history-heading">

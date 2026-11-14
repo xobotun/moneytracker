@@ -358,6 +358,43 @@ describe('BudgetView', () => {
       )
     })
 
+    it('a later date shows what is carried in as a projection too', async () => {
+      const fund = await holidayFund()
+      await open(fund.id)
+      expect(el('[data-carried]')?.classList.contains(DERIVED_CLASS)).toBe(false)
+      await h.router!.push({ query: { date: '2026-12-14' } })
+      await settle()
+      // 700 from October and 270 from November, landing on 1 Dec.
+      expect(number('carried-in')).toContain('970.00€')
+      const carried = el('[data-carried]')!
+      expect(carried.classList.contains(DERIVED_CLASS)).toBe(true)
+      expect(carried.title).toBe(el('[data-holds]')!.title)
+    })
+
+    it('with no moves, says so plainly beside what was carried in', async () => {
+      const food = h.store.versionsOf(h.ids.foodBudget)[0]!.settings!
+      h.tick()
+      const fund = await h.store.createBudget(
+        { name: 'Holiday fund', colour: null, icon: null },
+        { ...food, flow: 'nothing', limit: null, period_id: null, pace: 'off' },
+        '2026-10-01',
+      )
+      h.tick()
+      await h.store.changeSettings(
+        h.ids.foodBudget,
+        (s) => ({
+          ...s,
+          carry_over: { ...s.carry_over, leftover: { to: 'budget', budget_id: fund.id } },
+        }),
+        'all_history',
+        h.store.view(h.ids.foodBudget)!.shown!.period,
+      )
+      await open(fund.id)
+      expect(number('carried-in')).toContain('700.00€')
+      expect(pageText()).toContain('No moves yet.')
+      expect(pageText()).not.toContain('No money moved in or out yet.')
+    })
+
     it('lists a move dated after the date shown as not in yet', async () => {
       const fund = await holidayFund()
       h.tick()
@@ -627,6 +664,18 @@ describe('BudgetView', () => {
       'period 2026-08-01',
       'change 2026-08-01: From 1 Aug: Started',
     ])
+  })
+
+  it('names the budget in its actions', async () => {
+    await open(h.ids.foodBudget)
+    for (const name of [
+      'Edit Food',
+      'Move money from Food',
+      'Start a new period for Food',
+      'Count a transaction in Food…',
+    ]) {
+      expect(el(`button[aria-label="${name}"]`), name).not.toBeNull()
+    }
   })
 
   it('Start a new period asks the whole named period or only this budget', async () => {

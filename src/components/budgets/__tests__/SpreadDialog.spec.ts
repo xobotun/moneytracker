@@ -135,6 +135,8 @@ describe('SpreadDialog', () => {
     button('Save').click()
     await settle()
     expect(pageText()).toContain('The shares add up to 480.00€, not 500.00€.')
+    // A refusal shows as the app's other dialogs show theirs.
+    expect(document.querySelector('.p-message-error')?.textContent).toContain('not 500.00€')
     expect(await h.repos.moves.list()).toEqual([])
     expect(w.emitted('saved')).toBeUndefined()
   })
@@ -168,6 +170,7 @@ describe('SpreadDialog', () => {
     expect(found.converted).toBeNull()
     await h.mount(SpreadDialog, { props: { visible: true, budgetId: furniture, row: found } })
     expect(pageText()).toContain('No KZT → EUR rate yet: the purchase cannot be spread.')
+    expect(document.querySelector('.p-message')?.textContent).toContain('No KZT → EUR rate yet')
     expect(input('spread-0')).toBeNull()
   })
 

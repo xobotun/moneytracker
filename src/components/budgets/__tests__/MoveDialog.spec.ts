@@ -77,6 +77,17 @@ describe('MoveDialog', () => {
     expect(w.emitted('update:visible')).toEqual([[false]])
   })
 
+  it("shows the store's refusal as the app's other dialogs do, and stays open", async () => {
+    const w = await open()
+    vi.spyOn(h.store, 'createMoves').mockRejectedValueOnce(new Error('Refused for a test.'))
+    await type('move-amount', '50')
+    await choose('move-to', 'Travel')
+    button('Save').click()
+    await settle()
+    expect(document.querySelector('.p-message-error')?.textContent).toContain('Refused for a test.')
+    expect(w.emitted('update:visible')).toBeUndefined()
+  })
+
   it('opens with the cursor in the amount', async () => {
     // With real transitions: a Dialog moves the focus in once it has entered.
     const stubs = config.global.stubs
@@ -95,6 +106,12 @@ describe('MoveDialog', () => {
     button('Save').click()
     await settle()
     expect(pageText()).toContain('Choose where the money goes.')
+    // Red in both themes, as the budget form's errors.
+    expect(
+      [...document.querySelectorAll('small')].find((e) =>
+        e.textContent?.includes('Choose where the money goes.'),
+      )?.className,
+    ).toContain('dark:text-red-400')
     expect(await moves()).toEqual([])
     expect(w.emitted('saved')).toBeUndefined()
   })

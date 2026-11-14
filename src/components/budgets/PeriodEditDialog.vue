@@ -292,7 +292,7 @@ function setArchived(archived: boolean) {
           autocomplete="off"
           fluid
         />
-        <small v-if="shown.name" class="text-red-600">{{ shown.name }}</small>
+        <small v-if="shown.name" class="text-red-600 dark:text-red-400">{{ shown.name }}</small>
       </div>
 
       <div class="flex flex-col gap-1">
@@ -589,7 +589,9 @@ function setArchived(archived: boolean) {
         />
       </div>
 
-      <small v-if="shown.definition" class="text-red-600">{{ shown.definition }}</small>
+      <small v-if="shown.definition" class="text-red-600 dark:text-red-400">{{
+        shown.definition
+      }}</small>
       <p v-if="period" class="text-sm text-gray-500 dark:text-gray-400">{{ usedBy }}</p>
       <Message v-if="error" severity="error" :closable="false">{{ error }}</Message>
     </form>

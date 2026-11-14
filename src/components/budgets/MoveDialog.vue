@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
+import Message from 'primevue/message'
 import Select from 'primevue/select'
 import type { ShortId } from '@/db/shortId'
 import type { UUID } from '@/db/uuid'
@@ -222,7 +223,11 @@ const sides = [
           />
           <span class="text-gray-500 dark:text-gray-400">{{ currency ?? '' }}</span>
         </div>
-        <small v-if="attempted && errors.amount" id="move-amount-error" class="text-red-600">
+        <small
+          v-if="attempted && errors.amount"
+          id="move-amount-error"
+          class="text-red-600 dark:text-red-400"
+        >
           {{ errors.amount }}
         </small>
       </div>
@@ -253,7 +258,7 @@ const sides = [
               />
             </div>
           </div>
-          <small v-if="attempted && errors[s.which]" class="text-red-600">
+          <small v-if="attempted && errors[s.which]" class="text-red-600 dark:text-red-400">
             {{ errors[s.which] }}
           </small>
         </div>
@@ -276,7 +281,7 @@ const sides = [
         <InputText id="move-note" v-model="draft.note" autocomplete="off" fluid />
       </div>
 
-      <p v-if="failure" role="alert" class="text-sm text-red-600">{{ failure }}</p>
+      <Message v-if="failure" severity="error" :closable="false">{{ failure }}</Message>
 
       <div class="flex items-center justify-between gap-2">
         <Button
