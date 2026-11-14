@@ -3,12 +3,11 @@ import { computed, ref, watch } from 'vue'
 import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
 import Button from 'primevue/button'
-import MoneyText from '@/components/MoneyText.vue'
-import type { Total } from '@/aggregation/types'
+import TotalText from '@/components/budgets/TotalText.vue'
+import { periodLabel } from '@/components/budgets/periodLabel'
 import type { BudgetImpact, TagEdit } from '@/budgets/tagHistory'
-import type { PeriodRange } from '@/budgets/types'
 import type { ShortId } from '@/db/shortId'
-import { formatDay } from '@/format/date'
+import { useToday } from '@/composables/useToday'
 import { useBudgetsStore } from '@/stores/budgets'
 import { useTagsStore } from '@/stores/tags'
 import { KIND_PLURALS } from './tagForm'
@@ -28,6 +27,7 @@ const CONFIRM = 'rewrite history'
 
 const budgets = useBudgetsStore()
 const tags = useTagsStore()
+const { today } = useToday()
 const typed = ref('')
 
 watch(
@@ -83,16 +83,6 @@ const rows = computed(() =>
   }),
 )
 
-function rangeLabel(period: PeriodRange): string {
-  const start = formatDay(period.start)
-  return period.end === null ? `from ${start}` : `${start} – ${formatDay(period.end)}`
-}
-
-/** "(no KZT rate)" for a total that leaves currencies out; '' otherwise. */
-function noRate(total: Total): string {
-  return total.missing_rates.length === 0 ? '' : `(no ${total.missing_rates.join(', ')} rate)`
-}
-
 const confirmed = computed(() => typed.value === CONFIRM)
 
 function keep() {
@@ -120,20 +110,10 @@ function rewrite() {
       <ul class="flex flex-col gap-1 text-sm" aria-label="Budgets whose past changes">
         <li v-for="row in rows" :key="row.id" data-budget>
           <span class="font-medium">{{ row.name }}</span
-          >: {{ rangeLabel(row.change.period) }}:
-          <template v-for="(t, k) in [row.change.before, row.change.after]" :key="k">
-            <template v-if="k === 1"> → </template>
-            <MoneyText v-if="t.exact" :amount="t.exact" />
-            <MoneyText
-              v-else-if="t.value !== null"
-              :amount="{ value: t.value, currency: row.change.currency }"
-              :prefix="t.relation"
-            />
-            <template v-else>no number</template>
-            <span v-if="noRate(t)" class="text-gray-500 dark:text-gray-400">{{
-              ` ${noRate(t)}`
-            }}</span>
-          </template>
+          >: {{ periodLabel(row.change.period, today) }}:
+          <TotalText :total="row.change.before" :currency="row.change.currency" />
+          →
+          <TotalText :total="row.change.after" :currency="row.change.currency" />
           <template v-if="row.earlier > 0"
             >, and {{ row.earlier }} earlier period{{ row.earlier === 1 ? '' : 's' }}</template
           >
