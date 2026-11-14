@@ -131,7 +131,8 @@ describe('computeLedger: a budget’s own pile (design §8)', () => {
   })
 
   it('carries no pile it cannot convert and names the currency', () => {
-    // Manager's ruling (fix round 1): the same rule as a carry with no rate.
+    // Manager's rulings (fix rounds 1 and 2): the period that ends keeps the pile
+    // it cannot convert; the next period starts with 0 for it and names the currency.
     const c = carry({ leftover: OWN })
     const ledger = run([
       budget('A', [
@@ -139,7 +140,7 @@ describe('computeLedger: a budget’s own pile (design §8)', () => {
         month('2026-11', { currency: 'GEL', carry_over: c }),
       ]),
     ])
-    expectPeriod(ledger, 'A', '2026-10-01', { result: 40 })
+    expectPeriod(ledger, 'A', '2026-10-01', { result: 40, kept: 40, dropped: 0 })
     expectPeriod(ledger, 'A', '2026-11-01', { pile_at_start: 0, credit: 0, available: 100 })
     expect(ledger.missing_rates).toEqual(['EUR'])
   })
