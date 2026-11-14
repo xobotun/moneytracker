@@ -15,6 +15,7 @@ import { useTagsStore } from '@/stores/tags'
 import { effectiveLook } from '@/tags/look'
 import ConditionPicker from './ConditionPicker.vue'
 import { budgetLook } from './budgetLook'
+import { settingsShown } from './budgetForm'
 import { ruleSummary, useRuleNames } from './ruleText'
 import {
   addBlock,
@@ -89,16 +90,6 @@ interface Shown {
   srPrefix: string | undefined
 }
 
-/** The budget's latest rule, which its look comes from. */
-function latestRule(id: ShortId): RuleNode | null {
-  const versions = budgets.versionsOf(id)
-  for (let i = versions.length - 1; i >= 0; i--) {
-    const settings = versions[i]!.settings
-    if (settings !== null) return settings.rule
-  }
-  return null
-}
-
 function shown(node: Leaf): Shown {
   const plain = (label: string): Shown => ({
     label,
@@ -143,13 +134,18 @@ function shown(node: Leaf): Shown {
       return {
         label,
         name: label,
-        look: budgetLook(budget, latestRule(budget.id), tags.byId),
+        look: budgetLook(budget, ruleShown(budget.id), tags.byId),
         deleted: false,
         outlined: false,
         srPrefix: undefined,
       }
     }
   }
+}
+
+/** The rule another budget shows, which its look comes from. */
+function ruleShown(id: ShortId): RuleNode | null {
+  return settingsShown(budgets.view(id), budgets.versionsOf(id))?.rule ?? null
 }
 
 /** A block named by its conditions in plain words, its own "not" left out. */

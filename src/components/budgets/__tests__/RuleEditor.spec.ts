@@ -133,11 +133,17 @@ describe('RuleEditor', () => {
     expect(ruleOf(w)).toEqual(allOf(tagCondition(h.ids.food)))
     // The picker stays open for another pick; Work money's rule is fine.
     await type('condition-search', 'Work')
+    // A budget wears its rule's first tag's look: #work's icon.
+    expect(button('Budget Work money').querySelector('.pi-hashtag')).not.toBeNull()
     button('Budget Work money').click()
     await settle()
     expect(ruleOf(w)).toEqual(
       allOf(tagCondition(h.ids.food), { type: 'budget', id: h.ids.workMoney, negated: false }),
     )
+    expect(document.querySelector('[data-condition="1"]')?.textContent).toContain(
+      "Work money's rule",
+    )
+    expect(document.querySelector('[data-condition="1"] .pi-hashtag')).not.toBeNull()
     // The budget's own rule is not offered.
     await press('data-add-condition')
     await type('condition-search', 'Food')

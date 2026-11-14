@@ -17,6 +17,7 @@ import { useTagsStore } from '@/stores/tags'
 import { foldCase, mergedNamesByTag } from '@/tags/otherNames'
 import { pickerOptions } from '@/transactions/tagPicking'
 import { budgetLook } from './budgetLook'
+import { settingsShown } from './budgetForm'
 
 /**
  * Picks a rule's condition (design §10.4): one search over tags of every
@@ -84,15 +85,9 @@ function activeFirst<T extends { archived_at_utc: Date | null }>(rows: readonly 
 const marked = (name: string, archived: Date | null) =>
   archived === null ? name : `${name} (archived)`
 
-/** The budget's latest rule, which its look comes from. */
-function latestRule(id: ShortId): RuleNode | null {
-  const versions = budgets.versionsOf(id)
-  for (let i = versions.length - 1; i >= 0; i--) {
-    const settings = versions[i]!.settings
-    if (settings !== null) return settings.rule
-  }
-  return null
-}
+/** The rule the budget shows, which its look comes from. */
+const ruleShown = (id: ShortId): RuleNode | null =>
+  settingsShown(budgets.view(id), budgets.versionsOf(id))?.rule ?? null
 
 const sections = computed<Section[]>(() => {
   const out: Section[] = []
@@ -137,7 +132,7 @@ const sections = computed<Section[]>(() => {
     .filter((b) => b.id !== props.owner && matches(b.name))
     .map((b): Choice => {
       const label = marked(b.name, b.archived_at_utc)
-      const look = budgetLook(b, latestRule(b.id), tags.byId)
+      const look = budgetLook(b, ruleShown(b.id), tags.byId)
       return {
         key: `budget:${b.id}`,
         node: { type: 'budget', id: b.id, negated: false },

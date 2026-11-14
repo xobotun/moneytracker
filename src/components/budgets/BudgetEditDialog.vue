@@ -50,6 +50,7 @@ import {
   placeInGroup,
   settingsFromDraft,
   settingsPatch,
+  settingsShown,
   validateBudgetDraft,
   type BudgetDraft,
   type BudgetDraftErrors,
@@ -96,6 +97,7 @@ const created = ref<ShortId | null>(null)
 // Dialogs stacked on this one: while one is open, Escape is its own.
 const iconDialogOpen = ref(false)
 const currencyListOpen = ref(false)
+const startCalendarOpen = ref(false)
 const picking = ref(false)
 const periodDialogOpen = ref(false)
 const editingPeriod = ref<BudgetPeriod | null>(null)
@@ -106,6 +108,7 @@ const stacked = computed(
   () =>
     iconDialogOpen.value ||
     currencyListOpen.value ||
+    startCalendarOpen.value ||
     picking.value ||
     periodDialogOpen.value ||
     archiveOpen.value ||
@@ -131,18 +134,6 @@ function periodIdFor(choice: PeriodChoice): ShortId | null {
   return choice.kind === 'named' ? choice.id : choice.kind === 'none' ? null : MADE_ON_SAVE
 }
 
-/** The settings the form shows: those of the period on screen, else the latest the budget had. */
-function shownSettings(id: ShortId): BudgetSettings | null {
-  const shown = store.view(id)?.shown?.settings
-  if (shown) return shown
-  const versions = store.versionsOf(id)
-  for (let i = versions.length - 1; i >= 0; i--) {
-    const settings = versions[i]!.settings
-    if (settings !== null) return settings
-  }
-  return null
-}
-
 // Start from a fresh draft each time the dialog opens.
 watch(
   visible,
@@ -161,8 +152,10 @@ function reset() {
   created.value = null
   scopeOpen.value = false
   archiveOpen.value = false
+  startCalendarOpen.value = false
   const budget = current.value
-  const settings = budget ? shownSettings(budget.id) : null
+  // Those of the period on screen, else the last the budget had.
+  const settings = budget ? settingsShown(store.view(budget.id), store.versionsOf(budget.id)) : null
   const d =
     budget && settings
       ? draftFromBudget(
@@ -783,6 +776,7 @@ async function onScope(scope: ChangeScope) {
           <label for="budget-start" class="text-sm font-medium">Start</label>
           <DateInput
             ref="startField"
+            v-model:open="startCalendarOpen"
             :model-value="draft.start || null"
             input-id="budget-start"
             required

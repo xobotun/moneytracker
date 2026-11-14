@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { VueWrapper } from '@vue/test-utils'
+import { config, type VueWrapper } from '@vue/test-utils'
 import type { ShortId } from '@/db/shortId'
 import { COLOUR_PRESET_NAMES } from '@/format/colours'
 import { CALENDAR_MONTH, EUR, settings } from '@/budgets/__tests__/fixtures'
@@ -334,6 +334,50 @@ describe('BudgetEditDialog', () => {
     await type('budget-name', 'Old food')
     await press('Save')
     expect(budgetOf(h.ids.foodBudget).name).toBe('Old food')
+  })
+
+  describe('with real transitions (a Dialog listens for Escape once it has entered)', () => {
+    const stubs = config.global.stubs
+    beforeEach(() => {
+      config.global.stubs = { ...stubs, transition: false }
+    })
+    afterEach(() => {
+      config.global.stubs = stubs
+    })
+    const escape = async () => {
+      // Every open dialog and overlay hears Escape on the document.
+      document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape' }))
+      await settle()
+    }
+
+    it("Escape in the start's calendar closes the calendar, not the form", async () => {
+      const w = await open(budgetOf(h.ids.foodBudget))
+      await type('budget-name', 'Groceries')
+      await press('More')
+      const pick = button('Pick the start')
+      pick.click()
+      await settle()
+      expect(pick.getAttribute('aria-expanded')).toBe('true')
+      await escape()
+      expect(headers()).toEqual(['Edit budget'])
+      expect(w.emitted('update:visible')).toBeUndefined()
+      expect(input('budget-name').value).toBe('Groceries')
+      // The calendar closed; the next Escape is the form's.
+      expect(pick.getAttribute('aria-expanded')).toBe('false')
+      await escape()
+      expect(w.emitted('update:visible')).toEqual([[false]])
+    })
+
+    it('Escape in the condition picker closes the picker, not the form', async () => {
+      const w = await open(budgetOf(h.ids.foodBudget))
+      document.querySelector<HTMLButtonElement>('[data-add-condition=""]')!.click()
+      await settle()
+      expect(headers()).toEqual(['Edit budget', 'Add a condition'])
+      await escape()
+      expect(w.emitted('update:visible')).toBeUndefined()
+      await escape()
+      expect(w.emitted('update:visible')).toEqual([[false]])
+    })
   })
 
   it('Archive asks how the current period ends', async () => {

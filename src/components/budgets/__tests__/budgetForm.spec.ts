@@ -4,7 +4,15 @@ import { asShortId, type ShortId } from '@/db/shortId'
 import { ANY_TRANSACTION } from '@/aggregation/rule'
 import type { RuleNode } from '@/aggregation/types'
 import { primeIcon } from '@/icons/sets'
-import { DROP, EUR, budget, settings, tagRule } from '@/budgets/__tests__/fixtures'
+import {
+  DROP,
+  EUR,
+  budget,
+  periodView,
+  settings,
+  tagRule,
+  version,
+} from '@/budgets/__tests__/fixtures'
 import type { Arrangement, CarryOver } from '@/budgets/types'
 import {
   CALENDAR_MONTH,
@@ -16,6 +24,7 @@ import {
   placeInGroup,
   settingsFromDraft,
   settingsPatch,
+  settingsShown,
   validateBudgetDraft,
 } from '../budgetForm'
 
@@ -191,6 +200,23 @@ describe('budgetForm', () => {
       rule,
       period_id: null,
     })
+  })
+
+  it('settingsShown: the settings at the date shown, else the last the budget had', () => {
+    const october = settings({ limit: EUR(700) })
+    const november = settings({ limit: EUR(800) })
+    const versions = [
+      version('food', '2026-10-01', october),
+      version('food', '2026-11-01', november),
+      version('food', '2026-12-01', null), // archived from December
+    ]
+    // The engine's settings for the period shown come first.
+    const shown = periodView({ settings: { limit: EUR(750) } })
+    expect(settingsShown({ shown }, versions)?.limit).toEqual(EUR(750))
+    // No period at the date shown (archived, or not started): the last settings it had.
+    expect(settingsShown({ shown: null }, versions)).toEqual(november)
+    expect(settingsShown(undefined, versions)).toEqual(november)
+    expect(settingsShown(undefined, [])).toBeNull()
   })
 
   it('placeInGroup moves a budget out of its old group into the new one', () => {

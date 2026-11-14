@@ -4,12 +4,14 @@ import type { Icon } from '@/icons/types'
 import { currencyCodeError, normaliseCurrencyCode, usualDecimals } from '@/format/currency'
 import { ANY_TRANSACTION } from '@/aggregation/rule'
 import type { CountedFlow, CountingOptions, RuleNode } from '@/aggregation/types'
+import type { BudgetView } from '@/budgets/engine'
 import { periodAt } from '@/budgets/periods'
-import { sameValue } from '@/budgets/versions'
+import { lastSettingsAt, sameValue } from '@/budgets/versions'
 import type {
   Arrangement,
   Budget,
   BudgetSettings,
+  BudgetVersion,
   CarryOver,
   CarryRule,
   CarryTarget,
@@ -122,6 +124,25 @@ export function newBudgetDraft(
     pace: 'straight',
     carry_over: NO_CARRY,
   }
+}
+
+/**
+ * The settings a budget shows (its form, its look as a condition or an
+ * option): those the engine applies in its period at the date shown
+ * (`view.shown`), else the last ones it had (`lastSettingsAt`; an archived
+ * budget keeps them). Null for a budget that never had any.
+ */
+export function settingsShown(
+  view: Pick<BudgetView, 'shown'> | undefined,
+  versions: readonly BudgetVersion[],
+): BudgetSettings | null {
+  return (
+    view?.shown?.settings ??
+    lastSettingsAt(
+      versions.map((v) => ({ from: v.from, value: v.settings })),
+      '9999-12-31',
+    )
+  )
 }
 
 /** The draft of an existing budget with settings `s`, in group `groupId`, starting on `start`. */
