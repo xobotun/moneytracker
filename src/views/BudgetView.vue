@@ -399,9 +399,37 @@ const VERDICT_WORDS: Record<Verdict, string> = {
   none: 'no number',
 }
 
+/** A part of how money came into or left an envelope's period, signed, in its currency. */
+interface HeldFlow {
+  label: string
+  value: number
+}
+
 type HistoryItem =
-  | { kind: 'period'; view: BudgetPeriodView; limit: PeriodLimit | null; verdict: string }
+  | {
+      kind: 'period'
+      view: BudgetPeriodView
+      limit: PeriodLimit | null
+      verdict: string
+      /** An envelope's period (it counts nothing): how money came and went, as its page lists it; null otherwise. */
+      held: HeldFlow[] | null
+    }
   | { kind: 'change'; change: SettingsChange }
+
+/** How money came into and left an envelope's period: the parts that are not 0, in the page's order. */
+function heldFlows(p: BudgetPeriodView): HeldFlow[] {
+  const l = p.ledger
+  return [
+    { label: 'Pile at the start', value: l.pile_at_start },
+    { label: 'Moves in', value: l.moves_in },
+    { label: 'Moves out', value: -l.moves_out },
+    { label: 'Carried in', value: l.carried_in },
+    ...l.sent.map((s) => ({
+      label: `Carried out to ${budgetName(s.budget_id)}`,
+      value: -s.amount,
+    })),
+  ].filter((f) => f.value !== 0)
+}
 
 /**
  * The closed periods and the settings changes, newest first: each change right after the period
@@ -426,7 +454,13 @@ const history = computed<HistoryItem[]>(() => {
       items.push({ kind: 'change', change: pending.shift()! })
     }
     const found = verdict(gaugeInputOf(p), today.value, layout.budgetThresholds)
-    items.push({ kind: 'period', view: p, limit: periodLimit(p), verdict: VERDICT_WORDS[found] })
+    items.push({
+      kind: 'period',
+      view: p,
+      limit: periodLimit(p),
+      verdict: VERDICT_WORDS[found],
+      held: p.settings.flow === 'nothing' ? heldFlows(p) : null,
+    })
   }
   for (const change of pending) items.push({ kind: 'change', change })
   return items
@@ -832,23 +866,50 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
                   :aria-label="`Show ${label(item.view.period)}`"
                   @click="showDay(item.view.period.start)"
                 />
-                <span class="text-sm md:min-w-36" :class="MUTED">
-                  {{ item.view.settings.limit_kind === 'at_least' ? 'Target' : 'Limit' }}
-                  <span
-                    v-if="item.limit"
-                    :class="item.limit.prorated ? DERIVED_CLASS : undefined"
-                    :title="item.limit.prorated ?? undefined"
-                    data-limit
-                    ><MoneyText
-                      :amount="{ value: item.limit.value, currency: item.view.settings.currency }"
-                  /></span>
-                  <template v-else>none</template>
-                </span>
-                <span class="text-sm">
-                  By the end
-                  <TotalText :total="item.view.by_end" :currency="item.view.settings.currency" />
-                </span>
-                <span class="ml-auto text-sm font-medium" data-verdict>{{ item.verdict }}</span>
+                <!-- An envelope counts nothing: what it held at the end, and how money came and went. -->
+                <template v-if="item.held">
+                  <span class="text-sm md:min-w-36" data-held>
+                    Held
+                    <MoneyText
+                      :amount="{
+                        value: item.view.ledger.available,
+                        currency: item.view.settings.currency,
+                      }"
+                      :prefix="item.view.missing_rates.length > 0 ? '≈' : undefined"
+                      class="tabular-nums"
+                    />
+                  </span>
+                  <span v-if="item.held.length > 0" class="text-sm" :class="MUTED" data-held-flows>
+                    <template v-for="(f, i) in item.held" :key="f.label"
+                      >{{ i > 0 ? ' · ' : '' }}{{ f.label }}
+                      <MoneyText
+                        :amount="{ value: f.value, currency: item.view.settings.currency }"
+                        class="tabular-nums"
+                    /></template>
+                  </span>
+                </template>
+                <template v-else>
+                  <span class="text-sm md:min-w-36" :class="MUTED">
+                    {{ item.view.settings.limit_kind === 'at_least' ? 'Target' : 'Limit' }}
+                    <span
+                      v-if="item.limit"
+                      :class="item.limit.prorated ? DERIVED_CLASS : undefined"
+                      :title="item.limit.prorated ?? undefined"
+                      data-limit
+                      ><MoneyText
+                        :amount="{
+                          value: item.limit.value,
+                          currency: item.view.settings.currency,
+                        }"
+                    /></span>
+                    <template v-else>none</template>
+                  </span>
+                  <span class="text-sm">
+                    By the end
+                    <TotalText :total="item.view.by_end" :currency="item.view.settings.currency" />
+                  </span>
+                  <span class="ml-auto text-sm font-medium" data-verdict>{{ item.verdict }}</span>
+                </template>
               </li>
               <li v-else class="py-2 text-sm" :class="MUTED" :data-change="item.change.from">
                 From {{ day(item.change.from) }}:

@@ -421,6 +421,58 @@ describe('BudgetView', () => {
       expect(text('[data-number="holds"] dd')).toContain('50.00€')
       expect(text('[data-number="carried-out"]')).toBe('Carried out to Food −50.00€')
     })
+
+    it('its history says what it held at the end of each period, and how money came and went', async () => {
+      const food = h.store.versionsOf(h.ids.foodBudget)[0]!.settings!
+      h.tick()
+      const jar = await h.store.createBudget(
+        { name: 'Coffee jar', colour: null, icon: null },
+        {
+          ...food,
+          flow: 'nothing',
+          limit: null,
+          pace: 'off',
+          carry_over: {
+            ...food.carry_over,
+            leftover: { to: 'budget', budget_id: h.ids.foodBudget },
+          },
+        },
+        '2026-10-01',
+      )
+      h.tick()
+      await h.store.createMoves([
+        {
+          made_on: '2026-10-03',
+          from_budget_id: null,
+          from_date: null,
+          to_budget_id: jar.id,
+          to_date: '2026-10-03',
+          amount: EUR(80),
+          note: null,
+          spread_of: null,
+        },
+        {
+          made_on: '2026-10-20',
+          from_budget_id: jar.id,
+          from_date: '2026-10-20',
+          to_budget_id: null,
+          to_date: null,
+          amount: EUR(30),
+          note: null,
+          spread_of: null,
+        },
+      ])
+      await open(jar.id)
+      const october = text('[data-history="2026-10-01"]')!
+      expect(october).toContain('Held 50.00€')
+      expect(text('[data-history="2026-10-01"] [data-held-flows]')).toBe(
+        'Moves in 80.00€ · Moves out −30.00€ · Carried out to Food −50.00€',
+      )
+      for (const gone of ['Limit', 'By the end', 'within', 'none']) {
+        expect(october, gone).not.toContain(gone)
+      }
+      expect(el('[data-history="2026-10-01"] [data-verdict]')).toBeNull()
+    })
   })
 
   it('a row without a rate makes the total a bound naming KZT', async () => {
