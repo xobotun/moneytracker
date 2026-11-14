@@ -96,6 +96,18 @@ describe('SpreadDialog', () => {
     expect(faint(2)).toBe(true)
   })
 
+  it('a typed share has a reset button that brings the offer back', async () => {
+    const { row } = await sofa()
+    await h.mount(SpreadDialog, { props: { visible: true, budgetId: furniture, row } })
+    expect(document.querySelector('[aria-label^="Reset share"]')).toBeNull()
+    await type('spread-2', '160')
+    button('Reset share 3 to the offered value').click()
+    await settle()
+    expect(input('spread-2').value).toBe('150.00')
+    expect(input('spread-2').classList.contains(DERIVED_CLASS)).toBe(true)
+    expect(document.querySelector('[aria-label^="Reset share"]')).toBeNull()
+  })
+
   it('adds and removes periods', async () => {
     const { row } = await sofa()
     await h.mount(SpreadDialog, { props: { visible: true, budgetId: furniture, row } })

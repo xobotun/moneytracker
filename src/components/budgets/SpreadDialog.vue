@@ -121,12 +121,14 @@ function removeLast() {
 const sourceOf = (i: number) =>
   i === 0 ? "This period's room, from the limit" : 'The rest, spread evenly over the next periods'
 
-/** An erased share goes back to the offered value. */
+function reset(i: number) {
+  texts.value[i] = offered.value[i] ?? shareText(0)
+  typed.value[i] = false
+}
+
+/** An erased share goes back to the offered value too. */
 function committed(i: number) {
-  if (texts.value[i]!.trim() === '') {
-    texts.value[i] = offered.value[i] ?? shareText(0)
-    typed.value[i] = false
-  }
+  if (texts.value[i]!.trim() === '') reset(i)
 }
 
 const parsed = computed(() =>
@@ -196,7 +198,7 @@ async function save() {
         <span class="font-medium">{{ description }}</span>
         <span class="ml-2 tabular-nums">{{ purchaseText }}</span>
       </p>
-      <div v-for="(_, i) in texts" :key="i" class="flex items-center gap-3">
+      <div v-for="(_, i) in texts" :key="i" class="group flex items-center gap-3">
         <label :for="`spread-${i}`" class="flex-1">
           {{ periods[i] ? periodLabel(periods[i]!, today) : 'No period' }}
           <small v-if="i === 0" class="text-gray-500 dark:text-gray-400">(this period)</small>
@@ -213,6 +215,20 @@ async function save() {
           @change="committed(i)"
           :invalid="attempted && message !== null"
         />
+        <span class="w-8">
+          <Button
+            v-if="typed[i]"
+            type="button"
+            icon="pi pi-undo"
+            severity="secondary"
+            text
+            size="small"
+            :aria-label="`Reset share ${i + 1} to the offered value`"
+            :title="`Back to the offered value: ${offered[i] ?? shareText(0)}`"
+            class="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus:opacity-100"
+            @click="reset(i)"
+          />
+        </span>
         <span class="w-10 text-gray-500 dark:text-gray-400">{{ currency }}</span>
       </div>
       <div class="flex gap-2">
