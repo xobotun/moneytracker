@@ -455,7 +455,9 @@ function landingOf(
   span: BudgetSpan,
   ctxFor: (periodId: ShortId) => PeriodContext,
 ): string | null {
-  if (span.period_id === null) return span.from
+  // No period: one period for the whole stretch, so a change of what it counts applies from its
+  // own day (final review L4); its limit and the like are the latest's (`oneLimitWithoutPeriod`).
+  if (span.period_id === null) return day < span.from ? span.from : day
   const start = nearestPeriodStart(ctxFor(span.period_id), day)
   if (start < span.from) return span.from
   return span.to === null || start < span.to ? start : null
@@ -513,9 +515,54 @@ function effectiveVersionsOf(
       const from = span === undefined ? v.from : landingOf(v.from, span, ctxFor)
       if (from !== null) placed.push({ from, version: v })
     }
-    out.set(id, latestSaved(placed))
+    out.set(id, oneLimitWithoutPeriod(latestSaved(placed), own))
   }
   return out
+}
+
+/** Merged settings, kept so the same two settings give the same object (the stages compare identity). */
+const merged = new WeakMap<BudgetSettings, WeakMap<BudgetSettings, BudgetSettings>>()
+
+/**
+ * `counting` with what makes up one period's verdict taken from `latest`: its
+ * limit, the limit's kind and currency, prorating, pace and carry-over.
+ */
+function withPeriodSettings(counting: BudgetSettings, latest: BudgetSettings): BudgetSettings {
+  if (counting === latest) return counting
+  let byCounting = merged.get(latest)
+  if (byCounting === undefined) merged.set(latest, (byCounting = new WeakMap()))
+  let found = byCounting.get(counting)
+  if (found === undefined) {
+    const { limit_kind, limit, currency, prorate_cut_short, pace, carry_over } = latest
+    found = { ...counting, limit_kind, limit, currency, prorate_cut_short, pace, carry_over }
+    byCounting.set(counting, found)
+  }
+  return found
+}
+
+/**
+ * Each stretch with no period is one period, so it has one limit (final
+ * review L4): every version in it keeps what it counts (the rule, the flow,
+ * the accounts and the counting options, by each row's counting date) and
+ * takes the limit, its kind and currency, prorating, pace and carry-over of
+ * the stretch's latest version.
+ */
+function oneLimitWithoutPeriod(versions: Versions, spans: readonly BudgetSpan[]): Versions {
+  let out: VersionInput<BudgetSettings | null>[] | null = null
+  for (const span of spans) {
+    if (span.period_id !== null) continue
+    const inside = (v: VersionInput<BudgetSettings | null>) =>
+      v.value !== null && v.from >= span.from && (span.to === null || v.from < span.to)
+    let latest: BudgetSettings | null = null
+    for (const v of versions) if (inside(v)) latest = v.value
+    if (latest === null) continue
+    versions.forEach((v, i) => {
+      if (!inside(v) || v.value === latest) return
+      out ??= [...versions]
+      out[i] = { from: v.from, value: withPeriodSettings(v.value!, latest) }
+    })
+  }
+  return out ?? versions
 }
 
 function sameVersions(a: ReadonlyMap<ShortId, Versions>, b: ReadonlyMap<ShortId, Versions>) {

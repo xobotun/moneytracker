@@ -922,7 +922,7 @@ describe('the budget engine', () => {
     expect(shownOf(early, 'other').spent.value).toBe(40)
   })
 
-  it('applies a change of a budget with no period from its start', () => {
+  it('gives a budget with no period its latest limit and currency for its one period', () => {
     const r = compute({
       budgets: [budget('fund')],
       budgetVersions: [
@@ -932,6 +932,42 @@ describe('the budget engine', () => {
     })
     expect(shownOf(r, 'fund').period).toMatchObject({ start: '2026-10-01', end: null })
     expect(shownOf(r, 'fund').settings.limit).toEqual(EUR(1200))
+    expect(shownOf(r, 'fund').ledger.available).toBe(1200)
+  })
+
+  // Final review L4: a budget with no period has one period, so a change of what it counts
+  // cannot wait for a next one: it counts from its own day, for the budget and for the groups
+  // and rules that read it; a past period of another budget never moves (design §2).
+  it("applies a change of what a budget with no period counts from the change's day", () => {
+    const maxCard = { account_id__from: id('maxcard') }
+    const october = spend('2026-10-10', 40, 'Food', maxCard)
+    const today = spend('2026-11-14', 30, 'Food', maxCard)
+    const max = settings({ rule: tagRule('max'), period_id: null, limit: EUR(100) })
+    const orCard = {
+      ...max,
+      rule: {
+        type: 'any' as const,
+        negated: false,
+        children: [tagRule('max'), { type: 'account' as const, id: id('maxcard'), negated: false }],
+      },
+      limit: EUR(150),
+    }
+    const r = compute({
+      ...grouped(),
+      budgetVersions: [
+        version('max', '2026-01-01', max),
+        version('max', '2026-11-14', orCard),
+        version('food', '2026-01-01', FOOD),
+      ],
+      transactions: [october, spend('2026-10-12', 60, 'Food'), today],
+    })
+    // Food's October keeps Max's card spending: Max's rule did not name the card then.
+    const foodOctober = view(r, 'food').history.find((p) => p.period.start === '2026-10-01')!
+    expect(foodOctober.by_end.value).toBe(100)
+    // From the change's day on, Max's money counts the card and keeps it out of Food.
+    expect(placementOf(view(r, 'food'), today)?.reason).toMatchObject({ kind: 'kept_out' })
+    expect(shownOf(r, 'max').spent.value).toBe(30)
+    expect(shownOf(r, 'max').settings.limit).toEqual(EUR(150))
   })
 
   it("applies an archived budget's rule as written to a rule that names it", () => {

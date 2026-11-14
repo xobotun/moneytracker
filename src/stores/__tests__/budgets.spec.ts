@@ -576,6 +576,65 @@ describe('useBudgetsStore', () => {
     expect(store.periodsOf(foodBudget, '2027-01-10', '2027-01-10')[0]?.start).toBe('2027-01-05')
   })
 
+  describe('a budget with no period changes from the day of the change (final review L4)', () => {
+    // Probe C: Max's money (no period, keep out of every group below) gets "or Max's card"
+    // from this period on; Food is below it. Food's October must not move.
+    it("leaves Food's October as it was", async () => {
+      const maxTag = (await tagsRepo.create({ kind: 'tag', name: 'max' })).id
+      const max = (
+        await store.createBudget(
+          { name: "Max's money", ...NAME },
+          food700({ rule: tagRule(maxTag), period_id: null, limit: EUR(100) }),
+          '2026-01-01',
+        )
+      ).id
+      const personal = await store.createGroup({
+        name: 'Personal',
+        icon: primeIcon('user'),
+        colour: '#8b5cf6',
+      })
+      await store.arrange(
+        () => ({
+          groups: [
+            {
+              group_id: personal.id,
+              inside: 'once',
+              below: { kind: 'keep_out_all' },
+              budget_ids: [max],
+            },
+          ],
+          ungrouped: [foodBudget],
+        }),
+        'all_history',
+        shownOf(foodBudget),
+      )
+      await transactionsRepo.create(expense(EUR(40), food, '2026-10-10', kztCard))
+      await transactionsRepo.create(expense(EUR(60), food, '2026-10-12'))
+      await store.load()
+      const october = () =>
+        store.view(foodBudget)!.history.find((p) => p.period.start === '2026-10-01')!.by_end.value
+      expect(october()).toBe(100)
+
+      const open = shownOf(max)
+      expect(open).toMatchObject({ start: '2026-01-01', end: null })
+      await store.changeSettings(
+        max,
+        (s) => ({
+          ...s,
+          rule: {
+            type: 'any',
+            negated: false,
+            children: [s.rule, { type: 'account', id: kztCard, negated: false }],
+          },
+        }),
+        'from_this',
+        open,
+      )
+      expect((await versionsOf(max)).map(([from]) => from)).toEqual(['2026-01-01', '2026-11-14'])
+      expect(october()).toBe(100)
+    })
+  })
+
   describe('a definition change keeps the old definition before it (§7)', () => {
     /** A period made on 14 Nov 2026, so its first definition is from that day, and a budget on it from 1 Jan. */
     async function madeToday() {

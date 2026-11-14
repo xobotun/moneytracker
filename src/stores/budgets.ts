@@ -491,6 +491,21 @@ export const useBudgetsStore = defineStore('budgets', () => {
     return effectiveVersions(snapshotNow(), id)
   }
 
+  /**
+   * Where a change counts from in `shown`: its start, but in a period with no
+   * end that holds today, today (final review L4). Such a period is a budget
+   * with no period: all it has is that one period, so "from this period on"
+   * counts from the day the change is made, for what the budget counts, for
+   * the groups below it and for the rules naming it. Its limit is the
+   * latest's whatever the day (the engine's `oneLimitWithoutPeriod`).
+   */
+  function fromChangeDay(shown: PeriodRange, scope: ChangeScope): PeriodRange {
+    const day = today.value
+    return scope !== 'all_history' && shown.end === null && shown.start < day
+      ? { ...shown, start: day }
+      : shown
+  }
+
   /** Whether `period` holds today: archiving and unarchiving count from it (§7: never for the past). */
   function holdsToday(period: PeriodRange): boolean {
     const day = today.value
@@ -600,17 +615,19 @@ export const useBudgetsStore = defineStore('budgets', () => {
   }
 
   /**
-   * Changes the budget's settings by `scope` (§7), counted from `shown`: the
+   * Changes the budget's settings by `scope` (§7), counted from `period`: the
    * budget's own period on screen (`view(id).shown.period`, or one from
-   * `periodsOf`), whose next period starts the day after its end. An archived
-   * stretch stays archived. Refuses a rule that reaches the budget again.
+   * `periodsOf`), whose next period starts the day after its end; a period
+   * with no end counts from today (`fromChangeDay`). An archived stretch
+   * stays archived. Refuses a rule that reaches the budget again.
    */
   async function changeSettings(
     id: ShortId,
     change: (s: BudgetSettings) => BudgetSettings,
     scope: ChangeScope,
-    shown: PeriodRange,
+    period: PeriodRange,
   ): Promise<void> {
+    const shown = fromChangeDay(period, scope)
     const versions = settingsInputs(id)
     if (versions.length === 0) throw new Error(`Budget ${id} not found.`)
     // Moving the start earlier is the budget form's own action (plan call 37).
@@ -808,7 +825,8 @@ export const useBudgetsStore = defineStore('budgets', () => {
 
   /**
    * Changes the page order and the groups' switches by `scope` (§5, §7),
-   * counted from `shown`. Before the first arrangement every budget is
+   * counted from `period` (from today in one with no end, `fromChangeDay`).
+   * Before the first arrangement every budget is
    * ungrouped (the groups policy with none in effect), so a change reaching
    * further back starts from an empty arrangement: from `shown`'s start, or
    * for all history from the first budget's start.
@@ -816,8 +834,9 @@ export const useBudgetsStore = defineStore('budgets', () => {
   async function arrange(
     change: (a: Arrangement) => Arrangement,
     scope: ChangeScope,
-    shown: PeriodRange,
+    period: PeriodRange,
   ): Promise<void> {
+    const shown = fromChangeDay(period, scope)
     const earliest =
       scope === 'all_history'
         ? lists.value.budgetVersions.reduce((a, v) => (v.from < a ? v.from : a), shown.start)
