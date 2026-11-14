@@ -527,6 +527,7 @@ interface Seed {
   t: Transaction
   part: number
   settings: BudgetSettings
+  day: string // its counting date for this budget (`countingSettings`)
   placement: Placement
   placements: readonly Placement[] // every budget's placement of the part
 }
@@ -559,13 +560,17 @@ function amountContexts(
 }
 
 /**
- * The settings a budget counts `t` with, and its counting date (§4.5): the
- * settings in effect on its accounted date when they count by it, else those
- * on the day it happened when they count by that. Null when neither holds
- * (no settings then, or the option flips between the two days).
+ * The settings a budget counts a row with, and its counting date (§4.5),
+ * from the budget's effective versions: the settings in effect on its
+ * accounted date when they count by it, else those on the day it happened
+ * when they count by that. When the two days' settings disagree (each sends
+ * the row to the other day: the date option changed between them), the
+ * accounted day's settings decide, on the accounted day, the default counting
+ * date, as the policy places the row. Null when the day the settings send it
+ * to has no settings (before the budget's start, or archived).
  */
-function countingSettings(
-  versions: Versions,
+export function countingSettings(
+  versions: readonly VersionInput<BudgetSettings | null>[],
   accounted: string,
   happened: string,
 ): { settings: BudgetSettings; day: string } | null {
@@ -573,6 +578,7 @@ function countingSettings(
   if (a !== null && a.options.date === 'accounted') return { settings: a, day: accounted }
   const h = versionAt(versions, happened)?.value ?? null
   if (h !== null && h.options.date === 'happened') return { settings: h, day: happened }
+  if (a !== null && h !== null) return { settings: a, day: accounted }
   return null
 }
 
@@ -604,7 +610,7 @@ function placementsOf(
     if (counting.length === 0) continue
     t.categories.forEach((_, part) => {
       const candidates: PolicyCandidate[] = []
-      const settingsOf = new Map<ShortId, BudgetSettings>()
+      const settingsOf = new Map<ShortId, { settings: BudgetSettings; day: string }>()
       for (const { id, settings: s, day } of counting) {
         const forced = overrides.get(pairKey(id, t.id)) ?? null
         const matches = ruleMatches(s.rule, t, part, day, ctx, id)
@@ -612,19 +618,13 @@ function placementsOf(
         // A forced-in transaction counts each part its flow can count (plan call 12).
         if (countPart(t, part, s.flow, intoOf(s), s.options, amounts(s.currency)) === null) continue
         candidates.push({ budget_id: id, matches, forced })
-        settingsOf.set(id, s)
+        settingsOf.set(id, { settings: s, day })
       }
       if (candidates.length === 0) return
       const placements = policy.place(accounted, candidates)
       for (const placement of placements) {
         const list = out.get(placement.budget_id) ?? []
-        list.push({
-          t,
-          part,
-          settings: settingsOf.get(placement.budget_id)!,
-          placement,
-          placements,
-        })
+        list.push({ t, part, ...settingsOf.get(placement.budget_id)!, placement, placements })
         out.set(placement.budget_id, list)
       }
     })
@@ -648,9 +648,12 @@ function rowsOf(
   const out = new Map<ShortId, Row[]>()
   for (const [id, list] of seeds) {
     const rows: Row[] = []
-    for (const { t, part, settings: s, placement, placements } of list) {
+    for (const { t, part, settings: s, day, placement, placements } of list) {
       const amount = countPart(t, part, s.flow, intoOf(s), s.options, amounts(s.currency))
-      if (amount !== null) rows.push({ row: { ...amount, placement }, placements })
+      // The counting date `countingSettings` chose: its own option's, unless the two days disagree.
+      if (amount !== null) {
+        rows.push({ row: { ...amount, counting_date: day, placement }, placements })
+      }
     }
     rows.sort((a, b) => compareDays(a.row.counting_date, b.row.counting_date))
     out.set(id, rows)

@@ -179,6 +179,46 @@ describe('the budget engine', () => {
     expect(view(happened, 'food').previous?.spent.value).toBe(40)
   })
 
+  it("counts a row whose two days' date options disagree by its accounted day's settings", () => {
+    // Food counts by the day accounted in October and by the day it happened from November:
+    // a row that happened on 30 Oct and is accounted for on 2 Nov is sent to the other day by
+    // each. The accounted day's settings decide, on that day, as the policy places it.
+    const byHappened = settings({
+      rule: tagRule('Food'),
+      options: { ...OPTIONS, date: 'happened' },
+    })
+    const late = spend('2026-10-30', 40, 'Food', { date_override: noon('2026-11-02') })
+    const versions = [
+      version('food', '2026-10-01', FOOD),
+      version('food', '2026-11-01', byHappened),
+    ]
+    const r = compute({ budgets: [budget('food')], budgetVersions: versions, transactions: [late] })
+    expect(shownOf(r, 'food').spent.value).toBe(40)
+    expect(view(r, 'food').previous?.spent.value).toBe(0)
+    expect(view(r, 'food').rows[0]).toMatchObject({ counting_date: '2026-11-02' })
+
+    // Max's money switches the same way: the lunch stays in it, kept out of Food.
+    const lunch = spend('2026-10-30', 12, 'Food', {
+      tags: [id('max')],
+      date_override: noon('2026-11-02'),
+    })
+    const byHappenedMax = settings({
+      rule: tagRule('max'),
+      options: { ...OPTIONS, date: 'happened' },
+    })
+    const g = compute({
+      ...grouped(),
+      budgetVersions: [
+        version('max', '2026-10-01', settings({ rule: tagRule('max') })),
+        version('max', '2026-11-01', byHappenedMax),
+        version('food', '2026-10-01', FOOD),
+      ],
+      transactions: [lunch],
+    })
+    expect(placementOf(view(g, 'max'), lunch)).toMatchObject({ counted: true })
+    expect(placementOf(view(g, 'food'), lunch)?.reason).toMatchObject({ kind: 'kept_out' })
+  })
+
   it('places a part by the arrangement in effect on its accounted date', () => {
     // Max's money keeps out of the groups below only from 1 Nov (plan call 10).
     const lunch = spend('2026-10-30', 12, 'Food', {

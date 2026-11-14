@@ -15,6 +15,7 @@ import { countingDate } from '@/aggregation/amounts'
 import { ruleCycle, ruleTagIds } from '@/aggregation/rule'
 import type { RuleNode } from '@/aggregation/types'
 import {
+  countingSettings,
   createBudgetEngine,
   effectiveVersions,
   namedPeriodAt as engineNamedPeriodAt,
@@ -831,16 +832,12 @@ export const useBudgetsStore = defineStore('budgets', () => {
     return writeThrough(['moves'], () => getBudgetRepositories().moves.restore(ids))
   }
 
-  /**
-   * The settings the budget counts `t` with, as the engine picks them: those on its accounted day
-   * when they count by that, else those on the day it happened when they count by that.
-   */
+  /** The settings the budget counts `t` with, as the engine picks them (`countingSettings`). */
   function countingSettingsOf(id: ShortId, t: Transaction): BudgetSettings | null {
-    const versions = settingsInputs(id)
-    const accounted = versionAt(versions, countingDate(t, 'accounted'))?.value ?? null
-    if (accounted?.options.date === 'accounted') return accounted
-    const happened = versionAt(versions, happenedOn(t))?.value ?? null
-    return happened?.options.date === 'happened' ? happened : null
+    return (
+      countingSettings(settingsInputs(id), countingDate(t, 'accounted'), happenedOn(t))?.settings ??
+      null
+    )
   }
 
   /**
