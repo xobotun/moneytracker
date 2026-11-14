@@ -355,6 +355,41 @@ describe('TagsRepository', () => {
     expect(await repo.findByName('location', 'berlin')).toBeNull()
   })
 
+  describe('findByName and archived tags', () => {
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    it('prefers an active tag over an older archived one of the same name', async () => {
+      // "Keep history" leaves the archived Coffee under Food and its copy under Leisure.
+      vi.useFakeTimers({ toFake: ['Date'] })
+      vi.setSystemTime(new Date('2026-11-14T10:00:00.000Z'))
+      const food = await repo.create({ kind: 'category', name: 'Food' })
+      const old = await repo.create({ kind: 'category', name: 'Coffee', parent_id: food.id })
+      await repo.archive(old.id)
+      vi.setSystemTime(new Date('2026-11-14T10:00:01.000Z'))
+      const leisure = await repo.create({ kind: 'category', name: 'Leisure' })
+      const copy = await repo.create({ kind: 'category', name: 'Coffee', parent_id: leisure.id })
+
+      expect((await repo.findByName('category', 'coffee'))?.id).toBe(copy.id)
+      // Only the archived one there: it is still found.
+      expect((await repo.findByName('category', 'coffee', food.id))?.id).toBe(old.id)
+    })
+
+    it('still lets an archived main name beat an active synonym', async () => {
+      const lidl = await repo.create({ kind: 'merchant', name: 'Lidl' })
+      await repo.archive(lidl.id)
+      const shops = await repo.create({ kind: 'merchant', name: 'Shops' })
+      await repo.create({
+        kind: 'merchant',
+        name: 'Discounter',
+        parent_id: shops.id,
+        synonyms: ['Lidl'],
+      })
+      expect((await repo.findByName('merchant', 'lidl'))?.id).toBe(lidl.id)
+    })
+  })
+
   describe('findByName through merged tags', () => {
     // A chain merged on two devices, as sync leaves it: job → work → employment,
     // with "job" on no live tag (Z took only "work" from Y).

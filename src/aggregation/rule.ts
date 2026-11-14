@@ -1,7 +1,6 @@
 import { mergeChainEnd } from '@/db/mergeChain'
 import type { ShortId } from '@/db/shortId'
 import type { Tag, TagKind, Transaction } from '@/db/types'
-import { subtreeIds } from '@/tags/tree'
 import type { RuleNode } from './types'
 
 // Which split parts a rule counts (budgets design §4.1, §4.3): the rule is
@@ -19,7 +18,7 @@ export const ANY_TRANSACTION: RuleNode = {
 export interface RuleContext {
   /** The tag's kind; null for an unknown tag. */
   tagKind(id: ShortId): TagKind | null
-  /** The tag, the end of its merge chain and that tag's live sub-tags. */
+  /** The tag, the end of its merge chain and every tag of its kind under that one, deleted ones included. */
   subtree(id: ShortId): ReadonlySet<ShortId>
   /**
    * The budget's rule in effect on `day` (an archived budget's last rule
@@ -30,14 +29,22 @@ export interface RuleContext {
 
 /**
  * A context over `tags` (deleted ones included: a rule naming a deleted tag
- * still matches the rows that carry it, §7.2). Subtrees are worked out once
- * per tag: the engine asks once per part per rule.
+ * still matches the rows that carry it, §7.2). A subtree walks every tag by
+ * its parent, deleted ones included, unlike the Tags page's live tree
+ * (`subtreeIds`): a deleted tag keeps its parent and still counts there, so
+ * deleting a leaf changes no budget's past (deleting a parent lifts its live
+ * sub-tags out of it, and that does). Subtrees are worked out once per tag:
+ * the engine asks once per part per rule.
  */
 export function makeRuleContext(
   tags: readonly Tag[],
   budgetRule: RuleContext['budgetRule'],
 ): RuleContext {
   const byId = new Map(tags.map((t) => [t.id, t]))
+  const children = new Map<ShortId, Tag[]>()
+  for (const t of tags) {
+    if (t.parent_id !== null) children.set(t.parent_id, [...(children.get(t.parent_id) ?? []), t])
+  }
   const subtrees = new Map<ShortId, ReadonlySet<ShortId>>()
   return {
     tagKind: (id) => byId.get(id)?.kind ?? null,
@@ -45,7 +52,19 @@ export function makeRuleContext(
       let ids = subtrees.get(id)
       if (ids === undefined) {
         const end = mergeChainEnd(id, (x) => byId.get(x as ShortId)?.merged_into_id ?? null)
-        ids = new Set([id, ...subtreeIds((end ?? id) as ShortId, tags)])
+        const root = (end ?? id) as ShortId
+        const kind = byId.get(root)?.kind
+        const found = new Set<ShortId>([id, root])
+        // A parent loop sync left behind is walked once.
+        const visit = (parent: ShortId) => {
+          for (const child of children.get(parent) ?? []) {
+            if (child.kind !== kind || found.has(child.id)) continue
+            found.add(child.id)
+            visit(child.id)
+          }
+        }
+        visit(root)
+        ids = found
         subtrees.set(id, ids)
       }
       return ids

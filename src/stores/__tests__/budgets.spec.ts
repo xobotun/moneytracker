@@ -920,6 +920,24 @@ describe('useBudgetsStore', () => {
       expect(await rulesOf(later)).toEqual([['2026-12-01', either(coffee, copy.id)]])
     })
 
+    it('widens a rule that names the old tag only from a later period', async () => {
+      // Food's rule turns to Coffee from December, saved "from the next period".
+      await store.changeSettings(
+        foodBudget,
+        (s) => ({ ...s, rule: tagRule(coffee) }),
+        'from_next',
+        shownOf(foodBudget),
+      )
+      await store.keepHistory({ kind: 'move', id: coffee, parent_id: leisure })
+      const copy = (await tagsRepo.list('category')).find(
+        (t) => t.name === 'Coffee' && t.id !== coffee,
+      )!
+      expect(await rulesOf(foodBudget)).toEqual([
+        ['2026-10-01', tagRule(food)],
+        ['2026-12-01', either(coffee, copy.id)],
+      ])
+    })
+
     it('keep history copies a location with its details', async () => {
       const berlin = (await tagsRepo.create({ kind: 'location', name: 'Berlin' })).id
       const munich = (await tagsRepo.create({ kind: 'location', name: 'Munich' })).id
@@ -949,6 +967,64 @@ describe('useBudgetsStore', () => {
         await detailsRepo.values(luna, 'location'),
       )
       expect((await detailsRepo.values(copy.id, 'location')).address).toBe('Weg 1')
+    })
+
+    it("keep history widens a payday month's salary rule, so the copy's salaries start it", async () => {
+      // Salary under Food starts a payday month on the 25th (25 Oct is a
+      // Sunday: the 23rd); no salary arrived, so the period holding today
+      // runs from the expected 23 Oct.
+      const salary = (await tagsRepo.create({ kind: 'category', name: 'Salary', parent_id: food }))
+        .id
+      const payMonth = (await store.createPeriod('Payday', payday(tagRule(salary)), '2020-01-01'))
+        .id
+      await store.keepHistory({ kind: 'move', id: salary, parent_id: leisure })
+
+      const copy = (await tagsRepo.list('category')).find(
+        (t) => t.name === 'Salary' && t.id !== salary,
+      )!
+      const definitions = (await repos.periods.listVersions())
+        .filter((v) => v.period_id === payMonth)
+        .map((v) => [v.from, v.definition.kind === 'months' ? v.definition.salary?.rule : null])
+      expect(definitions).toEqual([
+        ['2020-01-01', tagRule(salary)],
+        ['2026-10-23', either(salary, copy.id)],
+      ])
+      expect(store.namedPeriodAt(payMonth, '2026-11-14')).toMatchObject({
+        start: '2026-10-23',
+        cut_short: false,
+      })
+      // A salary tagged with the copy, booked inside November's window, starts the next period.
+      await transactionsRepo.create({
+        ...expense(EUR(3000), copy.id, '2026-11-20'),
+        account_id__from: null,
+        account_id__to: wallet,
+      })
+      await store.load()
+      expect(store.namedPeriodAt(payMonth, '2026-11-21')?.start).toBe('2026-11-20')
+    })
+
+    it('reads the journey dates when working an edit out', async () => {
+      // A journey period from the trip's typed dates, 1–20 Oct; its budget counts Food.
+      const trip = (await tagsRepo.create({ kind: 'journey', name: 'Trip' })).id
+      await detailsRepo.setJourney(trip, { start_date: '2026-10-01', end_date: '2026-10-20' })
+      const tripPeriod = (
+        await store.createPeriod('Trip', { kind: 'journey', journey_id: trip }, '2020-01-01')
+      ).id
+      const tripBudget = (
+        await store.createBudget(
+          { name: 'Trip food', ...NAME },
+          food700({ period_id: tripPeriod }),
+          '2026-10-01',
+        )
+      ).id
+      await transactionsRepo.create(expense(EUR(5), coffee, '2026-10-05'))
+      await store.load()
+
+      const impact = store.tagEditImpact({ kind: 'move', id: coffee, parent_id: leisure })
+      const forTrip = impact.find((b) => b.budget_id === tripBudget)
+      expect(forTrip?.periods.map((p) => [p.period.start, p.period.end, p.after.value])).toEqual([
+        ['2026-10-01', '2026-10-20', 0],
+      ])
     })
 
     it('a copy whose name is taken under the new parent changes nothing', async () => {

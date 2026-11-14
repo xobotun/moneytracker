@@ -91,7 +91,7 @@ One dialog creates and edits a tag of any kind ("New category", "Edit category")
 
 Plain tags get a tree like every kind (§2.1: any kind can have a parent). Until now none could be nested, and the account dialog relies on that: on save it turns each chip back into an id with `resolvePlainTags`, which looks only at top-level tags, and keeps a stored id only if that lookup returns it. Once #mia sits under #family, saving any account with #mia would create a new top-level #mia and swap the account over to it — a lost reference, against §1.
 
-*(my call)* `resolvePlainTags` takes the ids the account already has: a chip whose name is the current name or a synonym of one of those tags keeps that id. Any other typed name is looked up at any level (`findByName('tag', name)`: a main name beats a synonym, then the oldest tag), and only a name found nowhere creates a new top-level tag. Chips keep showing the bare name.
+*(my call)* `resolvePlainTags` takes the ids the account already has: a chip whose name is the current name or a synonym of one of those tags keeps that id. Any other typed name is looked up at any level (`findByName('tag', name)`: a main name beats a synonym, then an active tag an archived one, then the oldest tag), and only a name found nowhere creates a new top-level tag. Chips keep showing the bare name.
 
 ---
 

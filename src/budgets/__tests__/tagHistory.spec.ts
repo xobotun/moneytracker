@@ -228,6 +228,25 @@ describe('pastDifferences', () => {
     expect(changes).toEqual([])
   })
 
+  it('finds no change for a deleted leaf: its rows still count under its parent', () => {
+    // A 5 € October row at the merchant Rewe, under Shops; a budget on Shops.
+    const s = world({
+      tags: [
+        ...TAGS,
+        tag('shops', { kind: 'merchant', name: 'Shops' }),
+        tag('rewe', { kind: 'merchant', name: 'Rewe', parent_id: id('shops') }),
+      ],
+      transactions: [spend('2026-10-10', 5, 'groceries', { merchant_id: id('rewe') })],
+      budgets: [budget('shops')],
+      budgetVersions: [version('shops', '2026-10-01', settings({ rule: tagRule('shops') }))],
+    })
+    const engine = createBudgetEngine()
+    const after = simulateTagEdit(s.tags, s.transactions, { kind: 'delete', id: id('rewe') }, NOW)
+    const result = engine.compute({ ...s, ...after })
+    expect(result.budgets.get(id('shops'))!.history[0]!.by_end.value).toBe(5)
+    expect(impact(s, { kind: 'delete', id: id('rewe') })).toEqual([])
+  })
+
   it('finds a deleted parent: its sub-tags move up, out of its subtree', () => {
     const changes = impact(world(), { kind: 'delete', id: id('food') })
     expect(changes.map((c) => c.budget_id)).toEqual(['food'])
