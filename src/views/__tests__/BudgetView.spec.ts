@@ -705,6 +705,33 @@ describe('BudgetView', () => {
     ])
   })
 
+  // Final re-review, New Breakage 1: its one period starts on 1 Oct, and the rule changed today.
+  it('a budget with no period shows its rule as changed from today', async () => {
+    h.tick()
+    await h.store.changeSettings(
+      h.ids.workMoney,
+      (s) => ({ ...s, period_id: null }),
+      'all_history',
+      h.store.view(h.ids.workMoney)!.shown!.period,
+    )
+    const shown = h.store.view(h.ids.workMoney)!.shown!.period
+    expect(shown).toMatchObject({ start: '2026-10-01', end: null })
+    h.tick()
+    // "From today on": a change in a period with no end counts from today.
+    await h.store.changeSettings(
+      h.ids.workMoney,
+      (s) => ({ ...s, rule: allOf(tagCondition(h.ids.restaurants)) }),
+      'from_this',
+      shown,
+    )
+    expect(h.store.versionsOf(h.ids.workMoney).map((v) => v.from)).toEqual([
+      '2026-10-01',
+      '2026-11-14',
+    ])
+    await open(h.ids.workMoney)
+    expect(text('[data-rule]')).toBe('Restaurants')
+  })
+
   it('names the budget in its actions', async () => {
     await open(h.ids.foodBudget)
     for (const name of [
