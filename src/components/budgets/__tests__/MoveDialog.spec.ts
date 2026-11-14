@@ -1,0 +1,192 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { moneyAmount } from '@/db/MoneyAmount'
+import type { ShortId } from '@/db/shortId'
+import { settings } from '@/budgets/__tests__/fixtures'
+import { button, choose, input, pageText, settle, type } from '@/components/tags/__tests__/dom'
+import MoveDialog from '../MoveDialog.vue'
+import { held } from './dbInitMock'
+import { allOf, setupHarness, tagCondition, teardownHarness, type Harness } from './harness'
+
+vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/dbInitMock')).dbInit)
+
+let h: Harness
+let travel: ShortId
+let trip: ShortId
+beforeEach(async () => {
+  h = await setupHarness()
+  // Travel: 300 EUR a month; Trip: 100 000 KZT a month.
+  h.tick()
+  const category = (await held.tags!.create({ kind: 'category', name: 'Travel' })).id
+  h.tick()
+  const over = { rule: allOf(tagCondition(category)), period_id: h.ids.month }
+  travel = (
+    await h.store.createBudget(
+      { name: 'Travel', colour: null, icon: null },
+      settings({ ...over, limit: moneyAmount(30000, 2, 'EUR') }),
+      '2026-10-01',
+    )
+  ).id
+  h.tick()
+  trip = (
+    await h.store.createBudget(
+      { name: 'Trip', colour: null, icon: null },
+      settings({ ...over, currency: 'KZT', limit: moneyAmount(10000000, 2, 'KZT') }),
+      '2026-10-01',
+    )
+  ).id
+})
+afterEach(() => teardownHarness(h))
+
+const moves = () => h.repos.moves.list()
+
+function open(props: { move?: Awaited<ReturnType<typeof moves>>[number] | null } = {}) {
+  return h.mount(MoveDialog, {
+    props: {
+      visible: true,
+      move: props.move ?? null,
+      budgetId: h.ids.foodBudget,
+      day: '2026-11-14',
+    },
+  })
+}
+
+describe('MoveDialog', () => {
+  it("moves 50 € from Food's November to Travel's December", async () => {
+    const w = await open()
+    expect(pageText()).toContain('Move money')
+    // The To side starts unchosen.
+    expect(pageText()).toContain('Choose a budget')
+    await type('move-amount', '50')
+    await choose('move-to', 'Travel')
+    await choose('move-to-period', '1 Dec – 31 Dec')
+    button('Save').click()
+    await settle()
+    const [move, ...rest] = await moves()
+    expect(rest).toEqual([])
+    expect(move).toMatchObject({
+      from_budget_id: h.ids.foodBudget,
+      to_budget_id: travel,
+      to_date: '2026-12-01',
+      spread_of: null,
+      note: null,
+    })
+    expect(move!.from_date!.startsWith('2026-11')).toBe(true)
+    expect(move!.amount).toEqual({ value: 5000, scale: 2, currency: 'EUR' })
+    expect(w.emitted('saved')).toEqual([[]])
+    expect(w.emitted('update:visible')).toEqual([[false]])
+  })
+
+  it('does not save while the To side is not chosen', async () => {
+    const w = await open()
+    await type('move-amount', '50')
+    button('Save').click()
+    await settle()
+    expect(pageText()).toContain('Choose where the money goes.')
+    expect(await moves()).toEqual([])
+    expect(w.emitted('saved')).toBeUndefined()
+  })
+
+  it('a top-up from Outside is in the receiving currency', async () => {
+    await open()
+    await choose('move-from', 'Outside')
+    await choose('move-to', 'Trip')
+    await type('move-amount', '5000')
+    button('Save').click()
+    await settle()
+    const [move] = await moves()
+    expect(move).toMatchObject({ from_budget_id: null, from_date: null, to_budget_id: trip })
+    expect(move!.amount).toEqual({ value: 500000, scale: 2, currency: 'KZT' })
+  })
+
+  it('swaps the sides', async () => {
+    await open()
+    await choose('move-to', 'Travel')
+    await type('move-amount', '10')
+    button('Swap').click()
+    await settle()
+    button('Save').click()
+    await settle()
+    const [move] = await moves()
+    expect(move).toMatchObject({ from_budget_id: travel, to_budget_id: h.ids.foodBudget })
+    expect(move!.amount.currency).toBe('EUR')
+  })
+
+  it('edits a move', async () => {
+    h.tick()
+    const [made] = await h.store.createMoves([
+      {
+        made_on: '2026-11-14',
+        from_budget_id: h.ids.foodBudget,
+        from_date: '2026-11-10',
+        to_budget_id: travel,
+        to_date: '2026-12-01',
+        amount: moneyAmount(5000, 2, 'EUR'),
+        note: 'for the trip',
+        spread_of: null,
+      },
+    ])
+    await settle()
+    const w = await open({ move: made })
+    expect(pageText()).toContain('Edit move')
+    expect(input('move-amount').value).toBe('50.00')
+    expect(input('move-note').value).toBe('for the trip')
+    await type('move-amount', '70')
+    button('Save').click()
+    await settle()
+    const [move, ...rest] = await moves()
+    expect(rest).toEqual([])
+    expect(move).toMatchObject({
+      id: made!.id,
+      from_date: '2026-11-10',
+      made_on: '2026-11-14',
+      note: 'for the trip',
+    })
+    expect(move!.amount).toEqual({ value: 7000, scale: 2, currency: 'EUR' })
+    expect(w.emitted('saved')).toEqual([[]])
+  })
+
+  it('refuses the same period named by two different days', async () => {
+    h.tick()
+    const [made] = await h.store.createMoves([
+      {
+        made_on: '2026-11-14',
+        from_budget_id: h.ids.foodBudget,
+        from_date: '2026-11-10',
+        to_budget_id: h.ids.foodBudget,
+        to_date: '2026-11-01',
+        amount: moneyAmount(5000, 2, 'EUR'),
+        note: null,
+        spread_of: null,
+      },
+    ])
+    await settle()
+    await open({ move: made })
+    await type('move-amount', '60')
+    button('Save').click()
+    await settle()
+    expect(pageText()).toContain('That is the same period of the same budget.')
+    expect((await moves())[0]!.amount.value).toBe(5000)
+  })
+
+  it('Remove emits removed and the move is gone', async () => {
+    h.tick()
+    const [made] = await h.store.createMoves([
+      {
+        made_on: '2026-11-14',
+        from_budget_id: null,
+        from_date: null,
+        to_budget_id: travel,
+        to_date: '2026-11-01',
+        amount: moneyAmount(2500, 2, 'EUR'),
+        note: null,
+        spread_of: null,
+      },
+    ])
+    await settle()
+    const w = await open({ move: made })
+    button('Remove').click()
+    await settle()
+    expect(w.emitted('removed')).toEqual([[made!.id]])
+    expect(await moves()).toEqual([])
+  })
+})

@@ -1,16 +1,161 @@
 <script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
+import InputText from 'primevue/inputtext'
+import { moneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
 import type { CountedRow } from '@/budgets/engine'
+import type { PeriodRange } from '@/budgets/types'
+import { useToday } from '@/composables/useToday'
+import { formatMoney, usualDecimals } from '@/format/currency'
+import { addDays } from '@/money/dates'
+import { useBudgetsStore } from '@/stores/budgets'
+import { useTagsStore } from '@/stores/tags'
+import { parseAmountInput } from '@/transactions/entryInput'
+import { periodLabel } from './periodLabel'
+import { spreadError, spreadPrefill, spreadPurchase } from './spreadForm'
 
 /**
  * "Spread over periods…" (design §9): spreads the purchase `row` counts in
- * budget `budgetId` over this period and later ones. A shell: the pages
- * plan's task P6 fills it.
+ * budget `budgetId` over this period and later ones, one share per period
+ * (the first is this period's own). Saving writes a move from each later
+ * period into this one (`store.spread`).
  */
-defineProps<{ budgetId: ShortId; row: CountedRow }>()
+const props = defineProps<{ budgetId: ShortId; row: CountedRow }>()
 const visible = defineModel<boolean>('visible', { required: true })
-defineEmits<{ saved: [] }>()
+const emit = defineEmits<{ saved: [] }>()
+
+const store = useBudgetsStore()
+const tags = useTagsStore()
+const { today } = useToday()
+
+const view = computed(() => store.view(props.budgetId))
+const settings = computed(() => view.value?.shown?.settings ?? null)
+const currency = computed(() => settings.value?.currency ?? '')
+const decimals = computed(() => usualDecimals(currency.value))
+const purchase = computed(() => spreadPurchase(props.row))
+const transaction = computed(
+  () => store.transactions.find((t) => t.id === props.row.transaction_id) ?? null,
+)
+
+const description = computed(() => {
+  const t = transaction.value
+  if (t === null) return ''
+  const typed = t.description__user?.trim()
+  if (typed) return typed
+  const named = [t.merchant_id, t.categories[0]?.category_id ?? null]
+    .map((id) => (id === null ? '' : tags.nameOf(id)))
+    .find((name) => name !== '')
+  return named ?? props.row.happened_on
+})
+
+/** What blocks spreading, as the only thing the dialog then shows. */
+const blocked = computed(() => {
+  if (purchase.value === null) {
+    return `No ${props.row.amount.currency} → ${currency.value} rate yet: the purchase cannot be spread.`
+  }
+  if (settings.value === null || settings.value.limit === null) {
+    return 'Spread needs a limit to fill the periods.'
+  }
+  return null
+})
+
+const texts = ref<string[]>([])
+const attempted = ref(false)
+const failure = ref('')
+const busy = ref(false)
+
+const shareText = (n: number) => n.toFixed(decimals.value)
+
+watch(
+  visible,
+  (open) => {
+    if (!open) return
+    const v = view.value
+    texts.value = v && blocked.value === null ? spreadPrefill(v, props.row).map(shareText) : []
+    attempted.value = false
+    failure.value = ''
+  },
+  { immediate: true },
+)
+
+/** The periods of the shares: the purchase's own, then each next one (undefined where the budget has none). */
+const periods = computed<(PeriodRange | undefined)[]>(() => {
+  const found: (PeriodRange | undefined)[] = []
+  const first = store.periodsOf(props.budgetId, props.row.counting_date, props.row.counting_date)[0]
+  let period = first
+  for (let i = 0; i < texts.value.length; i++) {
+    found.push(period)
+    const next = period?.end == null ? null : addDays(period.end, 1)
+    period = next === null ? undefined : store.periodsOf(props.budgetId, next, next)[0]
+  }
+  return found
+})
+/** Another period can be added while the last has a successor. */
+const canAdd = computed(() => {
+  const last = periods.value[periods.value.length - 1]
+  return last?.end != null
+})
+
+function add() {
+  texts.value.push(shareText(0))
+}
+function removeLast() {
+  if (texts.value.length > 2) texts.value.pop()
+}
+
+const parsed = computed(() =>
+  texts.value.map((t) => {
+    const p = parseAmountInput(t, currency.value)
+    if ('amount' in p) return { amount: p.amount.value / 10 ** p.amount.scale }
+    return { error: 'empty' in p ? 'Type an amount.' : `${p.error}.` }
+  }),
+)
+
+const message = computed(() => {
+  const amounts: number[] = []
+  for (const p of parsed.value) {
+    if ('error' in p) return p.error
+    amounts.push(p.amount)
+  }
+  return purchase.value === null
+    ? null
+    : spreadError(amounts, purchase.value, decimals.value, currency.value)
+})
+
+const purchaseText = computed(() =>
+  purchase.value === null
+    ? ''
+    : formatMoney(
+        moneyAmount(Math.round(purchase.value * 10 ** decimals.value), decimals.value, currency.value),
+      ),
+)
+
+async function save() {
+  attempted.value = true
+  failure.value = ''
+  const t = transaction.value
+  if (message.value !== null) return
+  if (t === null) {
+    failure.value = 'This purchase is no longer there.'
+    return
+  }
+  busy.value = true
+  try {
+    await store.spread(
+      props.budgetId,
+      t,
+      parsed.value.map((p) => p.amount ?? 0),
+    )
+    emit('saved')
+    visible.value = false
+  } catch (e) {
+    failure.value = e instanceof Error ? e.message : String(e)
+  } finally {
+    busy.value = false
+  }
+}
 </script>
 
 <template>
@@ -20,5 +165,56 @@ defineEmits<{ saved: [] }>()
     header="Spread over periods"
     :draggable="false"
     class="w-[32rem] max-w-[calc(100vw-2rem)]"
-  />
+  >
+    <p v-if="blocked" role="alert">{{ blocked }}</p>
+    <form v-else class="flex flex-col gap-4" novalidate @submit.prevent="save">
+      <p>
+        <span class="font-medium">{{ description }}</span>
+        <span class="ml-2 tabular-nums">{{ purchaseText }}</span>
+      </p>
+      <div v-for="(_, i) in texts" :key="i" class="flex items-center gap-3">
+        <label :for="`spread-${i}`" class="flex-1">
+          {{ periods[i] ? periodLabel(periods[i]!, today) : 'No period' }}
+          <small v-if="i === 0" class="text-gray-500 dark:text-gray-400">(this period)</small>
+        </label>
+        <InputText
+          :id="`spread-${i}`"
+          v-model="texts[i]"
+          inputmode="decimal"
+          autocomplete="off"
+          class="w-32 text-right"
+          :invalid="attempted && message !== null"
+        />
+        <span class="w-10 text-gray-500 dark:text-gray-400">{{ currency }}</span>
+      </div>
+      <div class="flex gap-2">
+        <Button
+          type="button"
+          label="Add a period"
+          icon="pi pi-plus"
+          severity="secondary"
+          text
+          size="small"
+          :disabled="!canAdd"
+          @click="add"
+        />
+        <Button
+          type="button"
+          label="Remove the last period"
+          icon="pi pi-minus"
+          severity="secondary"
+          text
+          size="small"
+          :disabled="texts.length <= 2"
+          @click="removeLast"
+        />
+      </div>
+      <p v-if="attempted && message" role="alert" class="text-sm text-red-600">{{ message }}</p>
+      <p v-if="failure" role="alert" class="text-sm text-red-600">{{ failure }}</p>
+      <div class="flex justify-end gap-2">
+        <Button type="button" label="Cancel" severity="secondary" text @click="visible = false" />
+        <Button type="submit" label="Save" :disabled="busy" />
+      </div>
+    </form>
+  </Dialog>
 </template>
