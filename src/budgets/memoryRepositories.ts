@@ -5,6 +5,7 @@ import type {
   BudgetGroupInput,
   BudgetMoveInput,
   BudgetRepositories,
+  FollowingVersion,
   VersionInput,
 } from './repository'
 import type {
@@ -25,9 +26,9 @@ import { sameValue } from './versions'
 // In-memory implementation of the interfaces in ./repository.ts, used until
 // step 2 brings the tables. It follows the conventions of src/db/repositories/:
 // every write stamps updated_at_utc (a version list replaced writes only the
-// rows that change), deletes are soft, lists give live rows in
-// the documented order, and reads give copies so a caller cannot change what
-// is stored.
+// rows that change, a changed `follows` alone included), deletes are soft,
+// lists give live rows in the documented order, and reads give copies so a
+// caller cannot change what is stored.
 
 interface Row {
   created_at_utc: Date
@@ -119,6 +120,16 @@ function replaceVersionRows<T extends Row & { id: UUID; from: string }, V>(
   }
 }
 
+/** Each version's value with its `follows` (left out: false), compared and stored together. */
+function withFollows<T>(
+  versions: readonly FollowingVersion<T>[],
+): VersionInput<{ value: T; follows: boolean }>[] {
+  return versions.map((v) => ({
+    from: v.from,
+    value: { value: v.value, follows: v.follows ?? false },
+  }))
+}
+
 /** The repositories over plain maps. `now` is the clock; tests step it. */
 export function createMemoryBudgetRepositories(
   now: () => Date = () => new Date(),
@@ -155,6 +166,7 @@ export function createMemoryBudgetRepositories(
           budget_id: budget.id,
           from,
           settings: copy(settings),
+          follows: false,
           created_at_utc: at,
           updated_at_utc: at,
           deleted_at_utc: null,
@@ -215,20 +227,22 @@ export function createMemoryBudgetRepositories(
         replaceVersionRows(
           budgetVersions,
           (row) => row.budget_id === budgetId,
-          versions,
+          withFollows(versions),
           (from) => nameBasedId('budget_versions', budgetId, from),
-          (id, from, settings, at) => ({
+          (id, from, { value, follows }, at) => ({
             id,
             budget_id: budgetId,
             from,
-            settings: copy(settings),
+            settings: copy(value),
+            follows,
             created_at_utc: at,
             updated_at_utc: at,
             deleted_at_utc: null,
           }),
-          (row) => row.settings,
-          (row, settings) => {
-            row.settings = copy(settings)
+          (row) => ({ value: row.settings, follows: row.follows }),
+          (row, { value, follows }) => {
+            row.settings = copy(value)
+            row.follows = follows
           },
           now(),
         )
@@ -253,6 +267,7 @@ export function createMemoryBudgetRepositories(
           period_id: period.id,
           from,
           definition: copy(definition),
+          follows: false,
           created_at_utc: at,
           updated_at_utc: at,
           deleted_at_utc: null,
@@ -297,20 +312,22 @@ export function createMemoryBudgetRepositories(
         replaceVersionRows(
           periodVersions,
           (row) => row.period_id === periodId,
-          versions,
+          withFollows(versions),
           (from) => nameBasedId('budget_period_versions', periodId, from),
-          (id, from, definition, at) => ({
+          (id, from, { value, follows }, at) => ({
             id,
             period_id: periodId,
             from,
-            definition: copy(definition),
+            definition: copy(value),
+            follows,
             created_at_utc: at,
             updated_at_utc: at,
             deleted_at_utc: null,
           }),
-          (row) => row.definition,
-          (row, definition) => {
-            row.definition = copy(definition)
+          (row) => ({ value: row.definition, follows: row.follows }),
+          (row, { value, follows }) => {
+            row.definition = copy(value)
+            row.follows = follows
           },
           now(),
         )

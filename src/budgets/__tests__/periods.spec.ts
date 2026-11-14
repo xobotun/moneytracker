@@ -354,17 +354,24 @@ describe('definition changes', () => {
 
 // Final review L2: a definition saved "from the next period" on an expected payday names that
 // period, not the day: it applies from the period's actual start, the salary's day; a version
-// dated on any other day stays where it is.
+// dated on any other day stays where it is, and so does one not saved as a period's start
+// (Task 0b: only a version marked `follows` follows).
 describe('a definition change dated on an expected payday', () => {
   const paid = month25('previous', SALARY)
   const longer: MonthsDefinition = { ...paid, salary: { ...SALARY, days_after: 6 } }
   const fifteenth: MonthsDefinition = { ...paid, day: 15 }
-  /** Wed 25 Nov 2026 expected; saved on 20 Nov while Oct 23 – Nov 24 ran. */
-  const at = (value: MonthsDefinition, from: string, salaryDays: string[], today: string) =>
+  /** Wed 25 Nov 2026 expected; saved on 20 Nov while Oct 23 – Nov 24 ran, "from the next period". */
+  const at = (
+    value: MonthsDefinition,
+    from: string,
+    salaryDays: string[],
+    today: string,
+    follows = true,
+  ) =>
     ctx(paid, {
       versions: [
         { from: '2020-01-01', value: paid },
-        { from, value },
+        { from, value, follows },
       ],
       salaryDays,
       today,
@@ -403,6 +410,13 @@ describe('a definition change dated on an expected payday', () => {
       end: '2026-12-14',
       cut_short: true,
     })
+  })
+
+  it('an unmarked definition version stays on its day', () => {
+    // The early-salary case, the version not saved as a period's start: it cuts on 25 Nov.
+    const c = at(longer, '2026-11-25', ['2026-10-23', '2026-11-23'], '2026-11-24', false)
+    expect(periodAt(c, '2026-11-24')?.end).toBe('2026-11-24')
+    expect(periodAt(c, '2026-11-25')?.start).toBe('2026-11-25')
   })
 
   it('a change dated on another day stays on it', () => {

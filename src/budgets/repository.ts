@@ -24,14 +24,24 @@ import type {
 // Versions are written as a whole list per thing: the pure functions in
 // ./versions.ts work out the new list for an edit, and `replace…Versions`
 // upserts each by its name-based id and soft-deletes the ones left out, in one
-// database transaction. Only rows whose value or deleted state changes are
-// written: an unchanged one keeps its updated_at_utc, so a no-op never beats
-// another device's real edit in a sync merge.
+// database transaction. Only rows whose value, `follows` or deleted state
+// changes are written: an unchanged one keeps its updated_at_utc, so a no-op
+// never beats another device's real edit in a sync merge.
 
 /** A version as written: its id and timestamps come from the repository. */
 export interface VersionInput<T> {
   from: string // 'YYYY-MM-DD'
   value: T
+}
+
+/**
+ * A version as written. `follows`: its day was saved as the start of its period (from this or the
+ * next period on, this period only, drop this period, stop at the next, unarchive from a period's
+ * start), so it follows that period's actual start while the start moves (final review L2). Left
+ * out = false: the day stays (stop today, unarchive today, a start date, L3's copy).
+ */
+export interface FollowingVersion<T> extends VersionInput<T> {
+  follows?: boolean
 }
 
 export type BudgetCreateInput = Pick<Budget, 'name' | 'colour' | 'icon'>
@@ -53,7 +63,7 @@ export interface BudgetsRepository {
   /** Makes `versions` the budget's whole version list; `from` days must be distinct. */
   replaceVersions(
     budgetId: ShortId,
-    versions: readonly VersionInput<BudgetSettings | null>[],
+    versions: readonly FollowingVersion<BudgetSettings | null>[],
   ): Promise<void>
 }
 
@@ -69,7 +79,7 @@ export interface BudgetPeriodsRepository {
   listVersions(): Promise<BudgetPeriodVersion[]>
   replaceVersions(
     periodId: ShortId,
-    versions: readonly VersionInput<PeriodDefinition>[],
+    versions: readonly FollowingVersion<PeriodDefinition>[],
   ): Promise<void>
   /** Every live manual start, by date then id. */
   listStarts(): Promise<PeriodStart[]>

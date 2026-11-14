@@ -35,6 +35,7 @@ import type {
   BudgetGroupInput,
   BudgetMoveInput,
   BudgetUpdateInput,
+  FollowingVersion,
   VersionInput,
 } from '@/budgets/repository'
 import { moveDayIn } from '@/budgets/piles'
@@ -173,6 +174,37 @@ function changed<T>(
     throw new Error('This period has no end, so there is no next period.')
   }
   return applyChange(versions, change, scope, period.start, next, equal)
+}
+
+/** The days a change by `scope` saves as a period's start: its own start, the next period's, or both. */
+function scopeDays(scope: ChangeScope, start: string, next: string | null): (string | null)[] {
+  if (scope === 'from_this') return [start]
+  if (scope === 'from_next') return [next]
+  if (scope === 'this_only') return [start, next]
+  return []
+}
+
+/**
+ * `next`, the versions an edit writes, each with its `follows` (final review
+ * L2, Task 0b): the marker of the version `stored` holds for its day (the
+ * versions the edit started from, as the engine applies them: a moved one
+ * keeps its marker), or else whether the choice saved its day as a period's
+ * start (`namedDays`), as `arrange` does with a page order's period. So a
+ * version written back keeps its marker, and a later choice naming the day
+ * a stop or unarchive today cut its period at leaves it on that day.
+ */
+function marked<T>(
+  next: readonly VersionInput<T>[],
+  namedDays: readonly (string | null)[],
+  stored: readonly FollowingVersion<T>[],
+): FollowingVersion<T>[] {
+  const markers = new Map(stored.map((v) => [v.from, v.follows === true]))
+  const named = new Set(namedDays)
+  return next.map((v) => ({
+    from: v.from,
+    value: v.value,
+    follows: markers.get(v.from) ?? named.has(v.from),
+  }))
 }
 
 /** `versions` with `value` from `day` on when they start later (or there are none). */
@@ -494,11 +526,12 @@ export const useBudgetsStore = defineStore('budgets', () => {
 
   /**
    * The budget's versions as the engine applies them (each change on its
-   * period's start, plan call 47; those applying nowhere left out). Every
-   * version edit works on these and writes them back, so it acts on the
-   * periods shown, and the stored days become the days they apply from.
+   * period's start, plan call 47; those applying nowhere left out), with
+   * their `follows`. Every version edit works on these and writes them back
+   * (`marked`), so it acts on the periods shown, and the stored days become
+   * the days they apply from.
    */
-  function settingsInputs(id: ShortId): VersionInput<BudgetSettings | null>[] {
+  function settingsInputs(id: ShortId): FollowingVersion<BudgetSettings | null>[] {
     return effectiveVersions(snapshotNow(), id)
   }
 
@@ -534,6 +567,24 @@ export const useBudgetsStore = defineStore('budgets', () => {
     if (period.end === null) return null
     if (periodId === null) return addDays(period.end, 1)
     return nextPeriodDayOf(snapshotNow(), periodId, budgetId, period.end)
+  }
+
+  /**
+   * Refuses a choice counted from the next period when that period, saved
+   * as the salary's expected day while it is awaited (`nextDay`), starts on
+   * or before the budget's own start, `start` (final re-review Minor 3): a
+   * budget made after the expected payday has no version there to change.
+   */
+  function refuseNextBeforeStart(
+    next: string | null,
+    start: string | undefined,
+    instead: string,
+  ): void {
+    if (next === null || start === undefined || next > start) return
+    const d = (day: string) => formatShortDate(day, today.value)
+    throw new Error(
+      `The next period starts with the salary expected on ${d(next)}, before this budget's start on ${d(start)}. ${instead}`,
+    )
   }
 
   /** The named period the budget counts on in `period` (its settings on its first day). */
@@ -643,6 +694,7 @@ export const useBudgetsStore = defineStore('budgets', () => {
       )
     }
     if (from === first.from) return
+    // A start date is the day itself (follows false); the later versions keep their markers.
     const moved = [{ from, value: first.value }, ...versions.slice(1)]
     await writeThrough(['budgetVersions'], () =>
       getBudgetRepositories().budgets.replaceVersions(id, moved),
@@ -654,7 +706,9 @@ export const useBudgetsStore = defineStore('budgets', () => {
    * budget's own period on screen (`view(id).shown.period`, or one from
    * `periodsOf`), whose next period starts the day after its end; a period
    * with no end counts from today (`fromChangeDay`). An archived stretch
-   * stays archived. Refuses a rule that reaches the budget again.
+   * stays archived. The days the scope names follow their periods' starts
+   * (`marked`). Refuses a rule that reaches the budget again, and a next
+   * period that starts before the budget (`refuseNextBeforeStart`).
    */
   async function changeSettings(
     id: ShortId,
@@ -669,13 +723,14 @@ export const useBudgetsStore = defineStore('budgets', () => {
     if (scope !== 'all_history' && shown.start < versions[0]!.from) {
       throw new Error("That period is before the budget's start.")
     }
-    const next = changed(
+    const nextStart = nextDay(shown, periodIdIn(id, shown), id)
+    if (scope === 'from_next' || scope === 'this_only') {
+      refuseNextBeforeStart(nextStart, versions[0]!.from, 'Save it from this period on instead.')
+    }
+    const next = marked(
+      changed(versions, (s) => (s === null ? null : change(s)), scope, shown, nextStart, sameValue),
+      scopeDays(scope, shown.start, nextStart),
       versions,
-      (s) => (s === null ? null : change(s)),
-      scope,
-      shown,
-      nextDay(shown, periodIdIn(id, shown), id),
-      sameValue,
     )
     assertNoCycle(id, next)
     await writeThrough(['budgetVersions'], () =>
@@ -687,7 +742,9 @@ export const useBudgetsStore = defineStore('budgets', () => {
    * Archives the budget (§10.5): drop the period `shown` (it stops at its
    * start; refused in the budget's first period), stop today, or stop when
    * the next period starts. `shown` must hold today (§7: never for the past;
-   * `stop_today` ignores it). Its history stays.
+   * `stop_today` ignores it). Its history stays. Dropping the period and
+   * stopping at the next follow their periods' starts; stopping today stays
+   * on tomorrow (`marked`).
    */
   async function archive(id: ShortId, choice: ArchiveChoice, shown: PeriodRange): Promise<void> {
     if (choice !== 'stop_today' && !holdsToday(shown)) {
@@ -700,9 +757,16 @@ export const useBudgetsStore = defineStore('budgets', () => {
     if (choice === 'stop_next' && next === null) {
       throw new Error('This period has no end, so there is no next period to stop at.')
     }
-    let archived: VersionInput<BudgetSettings | null>[]
+    if (choice === 'stop_next') {
+      refuseNextBeforeStart(next, versions[0]?.from, 'Stop it today instead.')
+    }
+    let archived: FollowingVersion<BudgetSettings | null>[]
     try {
-      archived = archiveVersions(versions, choice, shown.start, today.value, next)
+      archived = marked(
+        archiveVersions(versions, choice, shown.start, today.value, next),
+        choice === 'drop_current' ? [shown.start] : choice === 'stop_next' ? [next] : [],
+        versions,
+      )
     } catch (e) {
       if (!(e instanceof RangeError)) throw e
       throw new Error(
@@ -722,7 +786,8 @@ export const useBudgetsStore = defineStore('budgets', () => {
   /**
    * Puts the budget back (§10.5) with its last settings: from the start of
    * the period `shown` (`periodIfUnarchived(id)`, which must hold today), from
-   * today, or from the next period.
+   * today, or from the next period. A period's start follows it; today stays
+   * (`marked`).
    */
   async function unarchive(
     id: ShortId,
@@ -738,15 +803,13 @@ export const useBudgetsStore = defineStore('budgets', () => {
     if (choice === 'next_start' && next === null) {
       throw new Error('This period has no end, so there is no next period to start at.')
     }
-    let restored: VersionInput<BudgetSettings | null>[]
+    const versions = settingsInputs(id)
+    let restored: FollowingVersion<BudgetSettings | null>[]
     try {
-      restored = unarchiveVersions(
-        settingsInputs(id),
-        choice,
-        shown.start,
-        today.value,
-        next,
-        sameValue,
+      restored = marked(
+        unarchiveVersions(versions, choice, shown.start, today.value, next, sameValue),
+        choice === 'current_start' ? [shown.start] : choice === 'next_start' ? [next] : [],
+        versions,
       )
     } catch (e) {
       if (!(e instanceof RangeError)) throw e
@@ -817,6 +880,8 @@ export const useBudgetsStore = defineStore('budgets', () => {
    * from a range before it) first gets a copy of it from an earlier day, the
    * earliest budget start (or the day before `shown`), so the days before
    * `shown` keep the definition they had, as they do after any other change.
+   * The days the scope names follow their periods' starts; the copy stays on
+   * its day (`marked`).
    */
   async function changePeriod(
     id: ShortId,
@@ -824,7 +889,8 @@ export const useBudgetsStore = defineStore('budgets', () => {
     scope: ChangeScope,
     shown: PeriodRange,
   ): Promise<void> {
-    // As they apply: one saved for an expected payday on the salary's day once it came (L2).
+    // As they apply: one saved as a period's start on an expected payday is on the salary's day
+    // once it came (L2).
     const versions = definitionsAsApplied(snapshotNow(), id)
     const first = versions[0]
     if (first === undefined) throw new Error(`Period ${id} not found.`)
@@ -832,7 +898,12 @@ export const useBudgetsStore = defineStore('budgets', () => {
       scope === 'all_history' || first.from < shown.start
         ? versions
         : [{ from: dayBefore(shown.start), value: first.value }, ...versions]
-    const next = changed(kept, change, scope, shown, nextDay(shown, id, null), sameValue)
+    const nextStart = nextDay(shown, id, null)
+    const next = marked(
+      changed(kept, change, scope, shown, nextStart, sameValue),
+      scopeDays(scope, shown.start, nextStart),
+      versions,
+    )
     await writeThrough(['periodVersions'], () =>
       getBudgetRepositories().periods.replaceVersions(id, next),
     )

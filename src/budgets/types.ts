@@ -72,6 +72,13 @@ export interface BudgetVersion {
   budget_id: ShortId
   from: string // 'YYYY-MM-DD'
   settings: BudgetSettings | null
+  /**
+   * `from` was saved as the start of its period (a period-relative choice:
+   * FollowingVersion in ./repository.ts): dated on an expected payday, the
+   * version follows the period's actual start, the salary's day (final
+   * review L2). False: `from` is the day itself (stop today, unarchive today).
+   */
+  follows: boolean
   created_at_utc: Date
   updated_at_utc: Date
   deleted_at_utc: Date | null
@@ -121,6 +128,7 @@ export interface BudgetPeriodVersion {
   period_id: ShortId
   from: string // 'YYYY-MM-DD'
   definition: PeriodDefinition
+  follows: boolean // as on BudgetVersion: `from` was saved as the start of its period
   created_at_utc: Date
   updated_at_utc: Date
   deleted_at_utc: Date | null
