@@ -1,14 +1,859 @@
 <script setup lang="ts">
+import { computed, ref, useTemplateRef, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import Button from 'primevue/button'
 import Card from 'primevue/card'
+import Message from 'primevue/message'
+import IconBadge from '@/components/icons/IconBadge.vue'
+import MoneyText from '@/components/MoneyText.vue'
 import PageTitle from '@/components/PageTitle.vue'
+import { DERIVED_CLASS } from '@/components/derived'
+import ArchiveChoiceDialog from '@/components/budgets/ArchiveChoiceDialog.vue'
+import BudgetEditDialog from '@/components/budgets/BudgetEditDialog.vue'
+import BudgetGauge from '@/components/budgets/BudgetGauge.vue'
+import CountInDialog from '@/components/budgets/CountInDialog.vue'
+import CountedRowItem from '@/components/budgets/CountedRowItem.vue'
+import MoveDialog from '@/components/budgets/MoveDialog.vue'
+import MoveRowItem from '@/components/budgets/MoveRowItem.vue'
+import PeriodStartDialog from '@/components/budgets/PeriodStartDialog.vue'
+import SpreadDialog from '@/components/budgets/SpreadDialog.vue'
+import TotalText from '@/components/budgets/TotalText.vue'
+import {
+  holdsDay,
+  movesIntoPeriod,
+  movesOfPeriod,
+  settingsChanges,
+  whyOf,
+  type SettingsChange,
+} from '@/components/budgets/budgetPage'
+import { budgetLook } from '@/components/budgets/budgetLook'
+import { gaugeInputOf, missingRateNote } from '@/components/budgets/gaugeModel'
+import { periodLabel } from '@/components/budgets/periodLabel'
+import { ruleSummary, useRuleNames } from '@/components/budgets/ruleText'
+import TransactionDialog from '@/components/transactions/dialog/TransactionDialog.vue'
+import UndoToast from '@/components/transactions/UndoToast.vue'
+import { MUTED } from '@/components/transactions/rowShared'
+import type { ShortId } from '@/db/shortId'
+import type { UUID } from '@/db/uuid'
+import type { BudgetPeriodView, CountedRow } from '@/budgets/engine'
+import { gaugeNumbers, verdict, type Verdict } from '@/budgets/gauge'
+import type { BudgetMove, BudgetSettings, PeriodRange } from '@/budgets/types'
+import { formatShortDate } from '@/format/date'
+import { addDays, isCalendarDate } from '@/money/dates'
+import { useBudgetsStore } from '@/stores/budgets'
+import { useLayoutStore } from '@/stores/layout'
+import { useTagsStore } from '@/stores/tags'
+import { useTransactionsStore } from '@/stores/transactions'
+import { useDialogOpeners } from './useDialogOpeners'
 
-// A budget's page, `/budgets/:id` (design §10.2, §11). A shell: the pages
-// plan's task P3 fills it.
+// A budget's page, `/budgets/:id` (design §10.2, §11): its period's gauge and
+// numbers, the transactions and moves of that period and why each counts,
+// any other period before or after it, its history, and its actions.
+
+/** Closed periods listed at first, and how many more each "Show 12 more" adds. */
+const HISTORY_STEP = 12
+const PROJECTED = 'Projected: the periods before it end at their by-the-end amounts'
+const ESTIMATED = 'Expected payday; moves when the salary arrives'
+
+const route = useRoute()
+const router = useRouter()
+const store = useBudgetsStore()
+const layout = useLayoutStore()
+const tags = useTagsStore()
+const transactionsStore = useTransactionsStore()
+const names = useRuleNames()
+
+const id = computed(() => String(route.params.id) as ShortId)
+const loadError = ref<string | null>(null)
+/** Why the last action on the page (a row forced, Hide…) failed. */
+const actionError = ref<string | null>(null)
+
+function messageOf(e: unknown): string {
+  return e instanceof Error ? e.message : String(e)
+}
+
+// --- Entering, and the date shown -----------------------------------------------------------
+
+/** The date in the URL (`?date=`), when it is one. */
+function dayFromQuery(): string | null {
+  const day = route.query.date
+  return typeof day === 'string' && isCalendarDate(day) ? day : null
+}
+
+/** Every entry (and another budget's page): today unless the URL names a date, 12 periods of history, the store read again. */
+async function enter() {
+  store.historyLength = HISTORY_STEP
+  store.shownDate = dayFromQuery() ?? store.today
+  loadError.value = null
+  actionError.value = null
+  try {
+    await store.load()
+  } catch (e) {
+    loadError.value = `Could not read the budgets. ${messageOf(e)}`
+  }
+}
+
+// Leaving for another page changes the route before this one goes: only this page's routes count.
+watch(
+  () => route.params.id,
+  (now) => {
+    if (route.name === 'budget' && now !== undefined) void enter()
+  },
+  { immediate: true },
+)
+watch(
+  () => route.query.date,
+  () => {
+    if (route.name === 'budget') store.shownDate = dayFromQuery() ?? store.today
+  },
+)
+
+/** Shows the period holding `day`: the URL keeps it, so Back and a reload do too. */
+function showDay(day: string) {
+  const query = Object.fromEntries(Object.entries(route.query).filter(([key]) => key !== 'date'))
+  void router.replace({ query: day === store.today ? query : { ...query, date: day } })
+}
+
+// --- The budget and the period shown --------------------------------------------------------
+
+const view = computed(() => store.view(id.value))
+const budget = computed(() => view.value?.budget ?? null)
+const shown = computed(() => view.value?.shown ?? null)
+const today = computed(() => store.today)
+
+/** The budget's versions, oldest first. */
+const versions = computed(() =>
+  [...store.versionsOf(id.value)].sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0)),
+)
+const start = computed(() => versions.value[0]?.from ?? null)
+/** The settings the page goes by: the shown period's, else the last the budget had. */
+const settings = computed<BudgetSettings | null>(
+  () =>
+    shown.value?.settings ??
+    [...versions.value].reverse().find((v) => v.settings !== null)?.settings ??
+    null,
+)
+const currency = computed(() => settings.value?.currency ?? '')
+const archived = computed(() => budget.value?.archived_at_utc != null)
+
+const look = computed(() =>
+  budget.value === null ? null : budgetLook(budget.value, settings.value?.rule ?? null, tags.byId),
+)
+const ruleText = computed(() =>
+  settings.value === null ? null : ruleSummary(settings.value.rule, names),
+)
+
+/**
+ * Today's period: the one holding today, or for an archived budget the one it would have
+ * (`periodIfUnarchived`); archiving and unarchiving count from it, never from another.
+ */
+const todaysPeriod = computed(() => store.periodIfUnarchived(id.value))
+const onTodaysPeriod = computed(() => {
+  const p = todaysPeriod.value
+  return p === null ? store.shownDate === today.value : holdsDay(p, store.shownDate)
+})
+
+const label = (p: PeriodRange) => periodLabel(p, today.value)
+const day = (d: string) => formatShortDate(d, today.value)
+
+/** With no period at the date shown: the period before it and the one after, if any. */
+const periodBefore = computed<PeriodRange | null>(() => {
+  if (shown.value !== null) return null
+  const at = [...versions.value].reverse().find((v) => v.from <= store.shownDate)
+  if (at === undefined) return null
+  const last = addDays(at.from, -1)
+  return store.periodsOf(id.value, last, last)[0] ?? null
+})
+const periodAfter = computed<PeriodRange | null>(() => {
+  if (shown.value !== null) return null
+  const next = versions.value.find((v) => v.from > store.shownDate && v.settings !== null)
+  return next === undefined ? null : (store.periodsOf(id.value, next.from, next.from)[0] ?? null)
+})
+
+function previousPeriod() {
+  const s = shown.value
+  if (s !== null) showDay(addDays(s.period.start, -1))
+  else if (periodBefore.value !== null) showDay(periodBefore.value.end ?? periodBefore.value.start)
+}
+function nextPeriod() {
+  const s = shown.value
+  if (s !== null) {
+    if (s.period.end !== null) showDay(addDays(s.period.end, 1))
+  } else if (periodAfter.value !== null) showDay(periodAfter.value.start)
+}
+const hasPrevious = computed(() =>
+  shown.value !== null
+    ? start.value !== null && shown.value.period.start > start.value
+    : periodBefore.value !== null,
+)
+const hasNext = computed(() =>
+  shown.value !== null ? shown.value.period.end !== null : periodAfter.value !== null,
+)
+
+/** Why there is no gauge at the date shown. */
+const noPeriodText = computed(() =>
+  start.value !== null && store.shownDate < start.value
+    ? `Starts ${day(start.value)}`
+    : `Not counting on ${day(store.shownDate)}`,
+)
+const bannerText = computed(() =>
+  shown.value !== null ? `Showing ${label(shown.value.period)}` : `Showing ${day(store.shownDate)}`,
+)
+
+// --- The numbers (§11) ----------------------------------------------------------------------
+
+const numbers = computed(() =>
+  shown.value === null ? null : gaugeNumbers(gaugeInputOf(shown.value), today.value),
+)
+const future = computed(() => shown.value !== null && shown.value.period.start > today.value)
+/** The available amount is approximate when a rate the pile needs is missing. */
+const availableNote = computed(() =>
+  shown.value === null ? null : missingRateNote(shown.value.missing_rates, currency.value),
+)
+
+/** The limit as the period has it (prorated when cut short), from the ledger. */
+function periodLimit(p: BudgetPeriodView): number {
+  const { available, credit } = p.ledger
+  return p.settings.limit_kind === 'at_most' ? available - credit : available + credit
+}
+
+const money = (value: number) => ({ value, currency: currency.value })
+
+const fullnessText = computed(() => {
+  const f = numbers.value?.fullness ?? null
+  const byEnd = shown.value?.by_end
+  if (f === null || byEnd === undefined) return null
+  const bound = byEnd.exact === null && byEnd.relation !== '≈' ? `${byEnd.relation} ` : ''
+  return `${bound}${Math.round(f * 100)} %`
+})
+
+const budgetName = (bid: ShortId) =>
+  store.budgets.find((b) => b.id === bid)?.name ?? 'Another budget'
+const groupName = (gid: ShortId) => store.groups.find((g) => g.id === gid)?.name ?? 'A group'
+
+// --- The transactions of the period ----------------------------------------------------------
+
+const byId = computed(() => new Map(store.transactions.map((t) => [t.id as string, t])))
+/** The period's rows, newest first, each with its transaction and why it counts as it does. */
+const rows = computed(() =>
+  [...(view.value?.rows ?? [])].reverse().flatMap((row) => {
+    const t = byId.value.get(row.transaction_id)
+    return t === undefined
+      ? []
+      : [{ row, t, why: whyOf(row, t, { group: groupName, budget: budgetName }) }]
+  }),
+)
+
+async function force(row: CountedRow, forced: 'in' | 'out' | null) {
+  actionError.value = null
+  try {
+    await store.force(id.value, row.transaction_id, forced)
+  } catch (e) {
+    actionError.value = `Could not change how the transaction counts. ${messageOf(e)}`
+  }
+}
+
+const countInVisible = ref(false)
+const spreadVisible = ref(false)
+const spreadRow = ref<CountedRow | null>(null)
+function openSpread(row: CountedRow) {
+  spreadRow.value = row
+  spreadVisible.value = true
+}
+
+// The transaction dialog, kept in the URL as on the Transactions page (`?edit=<id>`).
+const rowsList = useTemplateRef<HTMLElement>('rowsList')
+const page = useTemplateRef<HTMLElement>('page')
+const dialog = useTemplateRef<InstanceType<typeof TransactionDialog>>('dialog')
+const { dialogTarget, openRow, closeDialog, onDialogKind } = useDialogOpeners({
+  dialog: () => dialog.value,
+  list: () => rowsList.value,
+  scroller: () => page.value?.closest('main') ?? null,
+  panelOpen: () => false,
+  rewritten: () => Promise.resolve(),
+})
+
+// --- Moves ------------------------------------------------------------------------------------
+
+const moveRows = computed(() => {
+  const s = shown.value
+  if (s === null) return []
+  const dropped = new Set(store.result?.dropped_moves ?? [])
+  const sideLabel = (bid: ShortId, d: string) => {
+    const p = store.periodsOf(bid, d, d)[0]
+    return `${budgetName(bid)}, ${p === undefined ? day(d) : label(p)}`
+  }
+  return movesOfPeriod(store.moves, id.value, s.period, sideLabel, dropped).map((row) => ({
+    row,
+    incoming: movesIntoPeriod(row.move, id.value, s.period),
+  }))
+})
+
+const moveVisible = ref(false)
+const editingMove = ref<BudgetMove | null>(null)
+function openMove(move: BudgetMove | null) {
+  editingMove.value = move
+  moveVisible.value = true
+}
+
+async function removeMove(move: BudgetMove) {
+  actionError.value = null
+  try {
+    await store.removeMoves([move.id])
+  } catch (e) {
+    actionError.value = `Could not remove the move. ${messageOf(e)}`
+    return
+  }
+  offerUndo({ kind: 'moves', ids: [move.id] })
+}
+
+// --- Undo (design §9): a removed move, a deleted transaction --------------------------------
+
+type Undoable = { kind: 'moves'; ids: UUID[] } | { kind: 'transaction'; id: UUID }
+const UNDO_SECONDS = 10
+const undoable = ref<Undoable | null>(null)
+const undoError = ref<string | null>(null)
+const undoAttempts = ref(0)
+let undoing = false
+const undoKey = computed(() => {
+  const u = undoable.value
+  return u === null ? '' : u.kind === 'moves' ? u.ids.join() : u.id
+})
+const undoText = computed(() =>
+  undoable.value?.kind === 'transaction' ? 'Transaction deleted' : 'Move removed',
+)
+
+function offerUndo(u: Undoable) {
+  undoable.value = u
+  undoError.value = null
+  undoAttempts.value = 0
+}
+function onUndoExpired() {
+  if (!undoing) undoable.value = null
+}
+async function undo() {
+  const u = undoable.value
+  if (u === null || undoing) return
+  undoing = true
+  try {
+    if (u.kind === 'moves') await store.restoreMoves(u.ids)
+    else await transactionsStore.restore(u.id)
+  } catch (e) {
+    if (undoable.value === u) {
+      undoError.value = `Could not undo. ${messageOf(e)}`
+      undoAttempts.value++
+    }
+    return
+  } finally {
+    undoing = false
+  }
+  if (undoable.value === u) {
+    undoable.value = null
+    undoError.value = null
+  }
+}
+
+// --- History ------------------------------------------------------------------------------------
+
+const changes = computed(() =>
+  settingsChanges(
+    store.versionsOf(id.value),
+    names,
+    (pid) => store.periods.find((p) => p.id === pid)?.name ?? 'a deleted period',
+  ),
+)
+
+const VERDICT_WORDS: Record<Verdict, string> = {
+  within: 'within',
+  warning: 'within',
+  over: 'over',
+  reached: 'reached',
+  short: 'short',
+  none: 'no number',
+}
+
+type HistoryItem =
+  | { kind: 'period'; view: BudgetPeriodView; verdict: string }
+  | { kind: 'change'; change: SettingsChange }
+
+/**
+ * The closed periods and the settings changes, newest first: each change right after the period
+ * that holds its day, so next to the period it started; one in no period listed (the one shown,
+ * or one between it and the closed ones) in its place by date. Changes after the period shown,
+ * and before the oldest period listed while there are more to show, are left out.
+ */
+const history = computed<HistoryItem[]>(() => {
+  const v = view.value
+  if (v === undefined) return []
+  const closed = v.history
+  const upTo = shown.value?.period.end ?? store.shownDate
+  const more = closed.length === store.historyLength
+  const oldest = closed[closed.length - 1]?.period.start ?? null
+  const pending = changes.value
+    .filter((c) => c.from <= upTo && !(more && oldest !== null && c.from < oldest))
+    .reverse()
+  const items: HistoryItem[] = []
+  for (const p of closed) {
+    // What changed after this period ended: its own changes and newer ones come above it.
+    while (pending.length > 0 && pending[0]!.from > (p.period.end ?? p.period.start)) {
+      items.push({ kind: 'change', change: pending.shift()! })
+    }
+    const found = verdict(gaugeInputOf(p), today.value, layout.budgetThresholds)
+    items.push({ kind: 'period', view: p, verdict: VERDICT_WORDS[found] })
+  }
+  for (const change of pending) items.push({ kind: 'change', change })
+  return items
+})
+const historyCount = computed(() => view.value?.history.length ?? 0)
+const hasMoreHistory = computed(() => historyCount.value === store.historyLength)
+
+// --- Actions ----------------------------------------------------------------------------------
+
+const editVisible = ref(false)
+const startVisible = ref(false)
+const archiveVisible = ref(false)
+const periodId = computed(() => settings.value?.period_id ?? null)
+
+async function setHidden(hidden: boolean) {
+  actionError.value = null
+  try {
+    await (hidden ? store.hide(id.value) : store.unhide(id.value))
+  } catch (e) {
+    actionError.value = `Could not ${hidden ? 'hide' : 'unhide'} the budget. ${messageOf(e)}`
+  }
+}
+
+const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
 </script>
 
 <template>
   <Card>
-    <template #title><PageTitle>Budgets</PageTitle></template>
-    <template #content />
+    <template #title>
+      <div class="flex flex-wrap items-center gap-2">
+        <IconBadge v-if="look" :icon="look.icon" :colour="look.colour" :fallback="look.fallback" />
+        <PageTitle>{{ budget?.name ?? 'Budget' }}</PageTitle>
+        <div v-if="budget" class="ml-auto flex flex-wrap gap-2">
+          <Button
+            label="Edit"
+            icon="pi pi-pencil"
+            severity="secondary"
+            outlined
+            size="small"
+            :aria-label="`Edit ${budget.name}`"
+            :pt="ICON_ONLY_ON_PHONE"
+            @click="editVisible = true"
+          />
+          <Button
+            label="Move money"
+            icon="pi pi-arrow-right-arrow-left"
+            severity="secondary"
+            outlined
+            size="small"
+            aria-label="Move money"
+            :pt="ICON_ONLY_ON_PHONE"
+            @click="openMove(null)"
+          />
+          <Button
+            v-if="periodId !== null && !archived"
+            label="Start a new period"
+            icon="pi pi-step-forward"
+            severity="secondary"
+            outlined
+            size="small"
+            aria-label="Start a new period"
+            :pt="ICON_ONLY_ON_PHONE"
+            @click="startVisible = true"
+          />
+          <Button
+            v-if="onTodaysPeriod"
+            :label="archived ? 'Unarchive' : 'Archive'"
+            :icon="archived ? 'pi pi-replay' : 'pi pi-inbox'"
+            severity="secondary"
+            outlined
+            size="small"
+            :aria-label="`${archived ? 'Unarchive' : 'Archive'} ${budget.name}`"
+            :pt="ICON_ONLY_ON_PHONE"
+            @click="archiveVisible = true"
+          />
+          <Button
+            v-if="archived"
+            :label="budget.hidden_at_utc ? 'Unhide' : 'Hide'"
+            :icon="budget.hidden_at_utc ? 'pi pi-eye' : 'pi pi-eye-slash'"
+            severity="secondary"
+            outlined
+            size="small"
+            :aria-label="`${budget.hidden_at_utc ? 'Unhide' : 'Hide'} ${budget.name}`"
+            :pt="ICON_ONLY_ON_PHONE"
+            @click="setHidden(!budget.hidden_at_utc)"
+          />
+        </div>
+      </div>
+    </template>
+
+    <template #content>
+      <Message v-if="loadError" severity="error" :closable="false">{{ loadError }}</Message>
+      <p v-else-if="!store.loaded" :class="MUTED">Loading the budget…</p>
+      <p v-else-if="!view" :class="MUTED">This budget is not there.</p>
+      <div v-else ref="page" class="flex flex-col gap-6" data-budget-page>
+        <Message v-if="!onTodaysPeriod" severity="info" :closable="false" data-banner>
+          <div class="flex flex-wrap items-center gap-2">
+            <span>{{ bannerText }}</span>
+            <Button
+              label="Back to today"
+              icon="pi pi-calendar"
+              size="small"
+              text
+              @click="showDay(today)"
+            />
+          </div>
+        </Message>
+        <Message v-if="actionError" severity="error" :closable="false">{{ actionError }}</Message>
+
+        <div class="flex flex-col gap-1">
+          <div class="flex items-center gap-2">
+            <Button
+              icon="pi pi-chevron-left"
+              label="Previous period"
+              severity="secondary"
+              text
+              size="small"
+              aria-label="Previous period"
+              :disabled="!hasPrevious"
+              :pt="ICON_ONLY_ON_PHONE"
+              @click="previousPeriod"
+            />
+            <span class="flex-1 text-center font-medium">
+              <span
+                v-if="shown"
+                :class="shown.period.estimated ? DERIVED_CLASS : undefined"
+                :title="shown.period.estimated ? ESTIMATED : undefined"
+                data-period-label
+                >{{ label(shown.period) }}</span
+              >
+              <span v-else data-no-period>{{ noPeriodText }}</span>
+            </span>
+            <Button
+              v-if="hasNext || !shown"
+              icon="pi pi-chevron-right"
+              icon-pos="right"
+              label="Next period"
+              severity="secondary"
+              text
+              size="small"
+              aria-label="Next period"
+              :disabled="!hasNext"
+              :pt="ICON_ONLY_ON_PHONE"
+              @click="nextPeriod"
+            />
+          </div>
+          <p v-if="ruleText" class="text-center text-sm" :class="MUTED" data-rule>
+            {{ ruleText }}
+          </p>
+        </div>
+
+        <section
+          v-if="shown && numbers"
+          class="flex flex-col items-center gap-6 md:flex-row md:items-start"
+          aria-label="This period"
+        >
+          <BudgetGauge
+            :view="shown"
+            :look="layout.budgetPageGauge"
+            :today="today"
+            size="page"
+            :class="layout.budgetPageGauge === 'bar' ? 'w-full md:w-80' : undefined"
+          />
+          <dl class="grid w-full grid-cols-[auto_1fr] gap-x-4 gap-y-1 md:w-auto">
+            <div class="contents" data-number="spent">
+              <dt :class="MUTED">Spent so far</dt>
+              <dd><TotalText :total="shown.spent" :currency="currency" /></dd>
+            </div>
+            <div class="contents" data-number="booked">
+              <dt :class="MUTED">Booked for later</dt>
+              <dd><TotalText :total="shown.booked" :currency="currency" /></dd>
+            </div>
+            <div class="contents" data-number="by-end">
+              <dt :class="MUTED">By the end</dt>
+              <dd><TotalText :total="shown.by_end" :currency="currency" /></dd>
+            </div>
+            <div class="contents" data-number="available">
+              <dt :class="MUTED">Available</dt>
+              <dd class="tabular-nums">
+                <MoneyText
+                  :amount="money(shown.ledger.available)"
+                  :prefix="availableNote ? '≈' : undefined"
+                />
+                <template v-if="availableNote">
+                  {{ ' ' }}<span class="text-xs" :class="MUTED">{{ availableNote }}</span>
+                </template>
+              </dd>
+              <dd class="col-start-2 text-sm" :class="MUTED">
+                <ul class="flex flex-col">
+                  <li data-number="limit">
+                    {{ shown.settings.limit_kind === 'at_least' ? 'Target' : 'Limit' }}
+                    <MoneyText
+                      v-if="shown.settings.limit"
+                      :amount="money(periodLimit(shown))"
+                      class="tabular-nums"
+                    />
+                    <template v-else>none</template>
+                  </li>
+                  <li data-number="pile-at-start">
+                    Pile at the start
+                    <span
+                      class="tabular-nums"
+                      :class="future ? DERIVED_CLASS : undefined"
+                      :title="future ? PROJECTED : undefined"
+                      data-pile
+                      ><MoneyText :amount="money(shown.ledger.pile_at_start)"
+                    /></span>
+                  </li>
+                  <li v-if="shown.ledger.moves_in !== 0" data-number="moves-in">
+                    Moves in
+                    <MoneyText :amount="money(shown.ledger.moves_in)" class="tabular-nums" />
+                  </li>
+                  <li v-if="shown.ledger.moves_out !== 0" data-number="moves-out">
+                    Moves out
+                    <MoneyText :amount="money(-shown.ledger.moves_out)" class="tabular-nums" />
+                  </li>
+                  <li v-if="shown.ledger.carried_in !== 0" data-number="carried-in">
+                    Carried in
+                    <MoneyText :amount="money(shown.ledger.carried_in)" class="tabular-nums" />
+                  </li>
+                </ul>
+              </dd>
+            </div>
+            <div
+              v-if="numbers.pace !== null || shown.settings.pace === 'off'"
+              class="contents"
+              data-number="pace"
+            >
+              <dt :class="MUTED">Pace</dt>
+              <dd class="tabular-nums">
+                <MoneyText v-if="numbers.pace !== null" :amount="money(numbers.pace)" />
+                <template v-else>off</template>
+              </dd>
+            </div>
+            <div v-if="numbers.left_per_day !== null" class="contents" data-number="left-per-day">
+              <dt :class="MUTED">Left per day</dt>
+              <dd class="tabular-nums"><MoneyText :amount="money(numbers.left_per_day)" /></dd>
+            </div>
+            <div v-if="view.previous" class="contents" data-number="last-period">
+              <dt :class="MUTED">Last period</dt>
+              <dd>
+                <TotalText
+                  :total="view.previous.by_end"
+                  :currency="view.previous.settings.currency"
+                />
+                of
+                <MoneyText
+                  :amount="{
+                    value: view.previous.ledger.available,
+                    currency: view.previous.settings.currency,
+                  }"
+                  class="tabular-nums"
+                />
+                <span class="text-sm" :class="MUTED"> ({{ label(view.previous.period) }})</span>
+              </dd>
+            </div>
+            <div v-if="fullnessText" class="contents" data-number="fullness">
+              <dt :class="MUTED">Fullness</dt>
+              <dd class="tabular-nums">{{ fullnessText }}</dd>
+            </div>
+          </dl>
+        </section>
+
+        <div
+          v-if="view.also_counted_in.length > 0 || view.kept_out_by.length > 0"
+          class="flex flex-col gap-1 text-sm"
+        >
+          <p v-if="view.also_counted_in.length > 0" data-also-counted>
+            Also counted in:
+            <template v-for="(a, i) in view.also_counted_in" :key="a.budget_id"
+              >{{ i > 0 ? ', ' : '' }}{{ budgetName(a.budget_id) }}
+              <TotalText :total="a.total" :currency="currency"
+            /></template>
+          </p>
+          <p v-for="k in view.kept_out_by" :key="k.group_id" data-kept-out>
+            Kept out by {{ groupName(k.group_id) }}:
+            <TotalText :total="k.total" :currency="currency" />
+          </p>
+        </div>
+
+        <section v-if="shown" class="flex flex-col gap-2" aria-labelledby="budget-rows-heading">
+          <div class="flex flex-wrap items-center gap-2">
+            <h2 id="budget-rows-heading" class="text-lg font-semibold">Transactions</h2>
+            <Button
+              class="ml-auto"
+              label="Count a transaction in…"
+              icon="pi pi-plus-circle"
+              severity="secondary"
+              text
+              size="small"
+              aria-label="Count a transaction in…"
+              :pt="ICON_ONLY_ON_PHONE"
+              @click="countInVisible = true"
+            />
+          </div>
+          <ul
+            v-if="rows.length > 0"
+            ref="rowsList"
+            class="flex flex-col divide-y divide-gray-100 dark:divide-gray-800"
+            aria-label="Transactions of this period"
+          >
+            <CountedRowItem
+              v-for="r in rows"
+              :key="`${r.row.transaction_id}:${r.row.part}`"
+              :row="r.row"
+              :transaction="r.t"
+              :currency="currency"
+              :why="r.why"
+              :today="today"
+              @open="openRow"
+              @force="force(r.row, $event)"
+              @spread="openSpread(r.row)"
+            />
+          </ul>
+          <p v-else class="text-sm" :class="MUTED">Nothing counts in this period yet.</p>
+        </section>
+
+        <section
+          v-if="moveRows.length > 0"
+          class="flex flex-col gap-2"
+          aria-labelledby="budget-moves-heading"
+        >
+          <h2 id="budget-moves-heading" class="text-lg font-semibold">Moves</h2>
+          <ul class="flex flex-col divide-y divide-gray-100 dark:divide-gray-800">
+            <MoveRowItem
+              v-for="m in moveRows"
+              :key="m.row.move.id"
+              :row="m.row"
+              :incoming="m.incoming"
+              :today="today"
+              @edit="openMove(m.row.move)"
+              @remove="removeMove(m.row.move)"
+            />
+          </ul>
+        </section>
+
+        <section class="flex flex-col gap-2" aria-labelledby="budget-history-heading">
+          <h2 id="budget-history-heading" class="text-lg font-semibold">History</h2>
+          <ol
+            v-if="history.length > 0"
+            class="flex flex-col divide-y divide-gray-100 dark:divide-gray-800"
+          >
+            <template
+              v-for="item in history"
+              :key="
+                item.kind === 'period'
+                  ? `period:${item.view.period.start}`
+                  : `change:${item.change.from}`
+              "
+            >
+              <li
+                v-if="item.kind === 'period'"
+                class="flex flex-wrap items-center gap-x-4 gap-y-1 py-2"
+                :data-history="item.view.period.start"
+              >
+                <Button
+                  :label="label(item.view.period)"
+                  severity="secondary"
+                  text
+                  size="small"
+                  :aria-label="`Show ${label(item.view.period)}`"
+                  @click="showDay(item.view.period.start)"
+                />
+                <span class="text-sm" :class="MUTED">
+                  Limit
+                  <MoneyText v-if="item.view.settings.limit" :amount="item.view.settings.limit" />
+                  <template v-else>none</template>
+                </span>
+                <span class="text-sm">
+                  By the end
+                  <TotalText :total="item.view.by_end" :currency="item.view.settings.currency" />
+                </span>
+                <span class="ml-auto text-sm font-medium" data-verdict>{{ item.verdict }}</span>
+              </li>
+              <li v-else class="py-2 text-sm" :class="MUTED" :data-change="item.change.from">
+                From {{ day(item.change.from) }}:
+                <template v-for="(line, i) in item.change.lines" :key="i"
+                  >{{ i > 0 ? '; ' : ''
+                  }}<template v-if="typeof line === 'string'">{{ line }}</template
+                  ><template v-else
+                    >Limit <MoneyText v-if="line.from" :amount="line.from" /><template v-else
+                      >none</template
+                    >
+                    →
+                    <MoneyText v-if="line.to" :amount="line.to" /><template v-else
+                      >none</template
+                    ></template
+                  ></template
+                >
+              </li>
+            </template>
+          </ol>
+          <p v-else class="text-sm" :class="MUTED">No closed periods before this one.</p>
+          <Button
+            v-if="hasMoreHistory"
+            class="self-start"
+            label="Show 12 more"
+            icon="pi pi-angle-down"
+            severity="secondary"
+            text
+            size="small"
+            @click="store.historyLength += HISTORY_STEP"
+          />
+        </section>
+      </div>
+
+      <div class="pointer-events-none sticky bottom-4 z-10 mt-4 flex" data-undo-corner>
+        <UndoToast
+          v-if="undoable"
+          :key="undoKey"
+          :text="undoError ?? undoText"
+          :seconds="UNDO_SECONDS"
+          :attempt="undoAttempts"
+          @undo="undo"
+          @expire="onUndoExpired"
+        />
+      </div>
+
+      <template v-if="budget">
+        <BudgetEditDialog v-model:visible="editVisible" :budget="budget" />
+        <MoveDialog
+          v-model:visible="moveVisible"
+          :move="editingMove"
+          :budget-id="id"
+          :day="store.shownDate"
+          @removed="offerUndo({ kind: 'moves', ids: [$event] })"
+        />
+        <SpreadDialog
+          v-if="spreadRow"
+          v-model:visible="spreadVisible"
+          :budget-id="id"
+          :row="spreadRow"
+        />
+        <PeriodStartDialog
+          v-if="periodId !== null"
+          v-model:visible="startVisible"
+          :budget="budget"
+          :period-id="periodId"
+        />
+        <CountInDialog v-model:visible="countInVisible" :budget-id="id" />
+        <ArchiveChoiceDialog
+          v-model:visible="archiveVisible"
+          :budget="budget"
+          :mode="archived ? 'unarchive' : 'archive'"
+        />
+      </template>
+      <TransactionDialog
+        ref="dialog"
+        :target="dialogTarget"
+        :list-account-id="null"
+        @close="closeDialog"
+        @deleted="offerUndo({ kind: 'transaction', id: $event })"
+        @kind="onDialogKind"
+      />
+    </template>
   </Card>
 </template>
