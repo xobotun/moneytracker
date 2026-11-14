@@ -63,7 +63,9 @@ import {
  * is null. A simple budget needs a name, a condition and a limit; the rest
  * starts at its default, under "More". Name, colour and icon save as they
  * are; a change to anything kept per period asks which periods it applies
- * to (§7, ChangeScopeDialog), counted from the period on screen. A refusal
+ * to (§7, ChangeScopeDialog), counted from the period on screen. A new
+ * budget goes into its group from the period holding today, and asks the
+ * same when its start was set earlier (§5). A refusal
  * shows in the footer and the form stays open with what was typed. An
  * archived budget keeps its settings: only its name, look and start change.
  */
@@ -424,28 +426,52 @@ async function save() {
   }
 }
 
-/** A new budget from its start; a group places it there from the start (no past to ask about). */
+/**
+ * The period a new budget is placed in its group from (design §5): the period holding today
+ * of the period picked (or holding its start, when that is later); with no period, or none
+ * running then, from that day on.
+ */
+function placementPeriod(d: BudgetDraft): PeriodRange {
+  const day = d.start > store.today ? d.start : store.today
+  const choice = d.period
+  const range =
+    choice.kind === 'named'
+      ? store.namedPeriodAt(choice.id, day)
+      : choice.kind === 'new_calendar_month'
+        ? calendarMonthAt(day)
+        : null
+  return range ?? { start: day, end: null, cut_short: false, full_days: null, estimated: false }
+}
+
+/**
+ * A new budget from its start, placed in its group from the period holding today: a budget
+ * starting in it or later has no past for its group to change. One whose start was set
+ * earlier could keep its money out of other budgets' closed periods, so saving asks the scope
+ * first (from this period on by default; all history only after typing "rewrite history"),
+ * and the budget is made only once one is picked (`onScope`).
+ */
 async function saveNew() {
   const d = plainDraft()
-  const groupId = d.group_id
-  const start = d.start
+  const from = placementPeriod(d)
+  if (d.group_id !== null && d.start < from.start) {
+    scopePeriod.value = from
+    scopeOpen.value = true
+    return
+  }
+  await makeAndPlace(d, 'from_this', from)
+}
+
+async function makeAndPlace(d: BudgetDraft, scope: ChangeScope, from: PeriodRange) {
   let id = created.value
   if (id === null) {
     const periodId = await resolvePeriodId()
     const input: BudgetCreateInput = { name: d.name.trim(), colour: d.colour, icon: d.icon }
-    id = (await store.createBudget(input, settingsFromDraft(d, periodId), start)).id
+    id = (await store.createBudget(input, settingsFromDraft(d, periodId), d.start)).id
     created.value = id
   }
   const made = id
-  if (groupId !== null) {
-    await store.arrange((a) => placeInGroup(a, made, groupId), 'all_history', {
-      start,
-      end: null,
-      cut_short: false,
-      full_days: null,
-      estimated: false,
-    })
-  }
+  const groupId = d.group_id
+  if (groupId !== null) await store.arrange((a) => placeInGroup(a, made, groupId), scope, from)
   finish(made)
 }
 
@@ -482,11 +508,24 @@ async function saveExisting(budget: Budget) {
   scopeOpen.value = true
 }
 
-/** The settings and group as changed, from the periods `scope` names. */
+/** The settings and group as changed, from the periods `scope` names; a new budget, made and placed. */
 async function onScope(scope: ChangeScope) {
   const budget = current.value
   const period = scopePeriod.value
-  if (budget === null || period === null || openedSettings === null || saving.value) return
+  if (period === null || saving.value) return
+  if (budget === null) {
+    saving.value = true
+    error.value = null
+    try {
+      await makeAndPlace(plainDraft(), scope, period)
+    } catch (e) {
+      error.value = reasonOf(e)
+    } finally {
+      saving.value = false
+    }
+    return
+  }
+  if (openedSettings === null) return
   saving.value = true
   error.value = null
   try {
@@ -951,10 +990,10 @@ async function onScope(scope: ChangeScope) {
 
     <!-- Stacked on this one (each teleports to the body). -->
     <ChangeScopeDialog
-      v-if="scopePeriod && current"
+      v-if="scopePeriod"
       v-model:visible="scopeOpen"
       :period="scopePeriod"
-      :what="`${current.name}'s settings`"
+      :what="current ? `${current.name}'s settings` : `${draft.name.trim()}'s group`"
       @confirm="onScope"
     />
     <ArchiveChoiceDialog

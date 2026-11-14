@@ -332,6 +332,83 @@ describe('BudgetEditDialog', () => {
     expect(household.budget_ids).toEqual([h.ids.foodBudget, h.ids.eatingOut, made!.id])
   })
 
+  describe('a new budget is placed in its group from the period holding today (final review P1)', () => {
+    /** Arrangement versions as [from, Personal's budget names]. */
+    const personal = () =>
+      h.store.arrangements.map((a) => [
+        a.from,
+        (a.arrangement.groups.find((g) => g.group_id === h.ids.personal)?.budget_ids ?? []).map(
+          (id) => h.store.budgets.find((b) => b.id === id)?.name,
+        ),
+      ])
+    /** Food's October, by the end. */
+    const foodOctober = () =>
+      h.store.view(h.ids.foodBudget)!.history.find((p) => p.period.start === '2026-10-01')!.by_end
+        .value
+
+    async function maxsMoney(start: string | null) {
+      h.tick()
+      const max = (await useTagsStore().create({ kind: 'tag', name: 'max' })).id
+      await h.expense(80, h.ids.food, '2026-10-12', { tags: [max] })
+      expect(foodOctober()).toBe(80)
+      const w = await open()
+      await type('budget-name', "Max's money")
+      await pickCondition('max', 'Tag #max')
+      await type('budget-limit', '100')
+      await choose('budget-group', 'Personal')
+      if (start !== null) {
+        await press('More')
+        await type('budget-start', start)
+      }
+      await press('Add budget')
+      return w
+    }
+
+    it('starting today: placed from this period, nothing asked', async () => {
+      const w = await maxsMoney(null)
+      expect(headers()).toEqual([])
+      expect(personal()).toEqual([
+        ['2026-10-01', ['Work money']],
+        ['2026-11-01', ['Work money', "Max's money"]],
+      ])
+      expect(w.emitted('saved')).toHaveLength(1)
+    })
+
+    it('starting earlier: asks, and from this period on leaves a closed period as it was', async () => {
+      // Probe C of the pages review: all history used to be written without a word.
+      const w = await maxsMoney('2026-10-01')
+      expect(headers()).toEqual(['New budget', "Change Max's money's group"])
+      expect(madeHere()).toEqual([]) // nothing made before the scope is picked
+      await press('Apply')
+      expect(madeHere().map((b) => b.name)).toEqual(["Max's money"])
+      expect(personal()).toEqual([
+        ['2026-10-01', ['Work money']],
+        ['2026-11-01', ['Work money', "Max's money"]],
+      ])
+      expect(foodOctober()).toBe(80)
+      expect(w.emitted('saved')).toHaveLength(1)
+    })
+
+    it('starting earlier: all history after typing rewrite history keeps it out of the past too', async () => {
+      await maxsMoney('2026-10-01')
+      input('change-scope-all_history').click()
+      await settle()
+      await press('Apply')
+      await type('rewrite-history', 'rewrite history')
+      await press('Rewrite history')
+      expect(personal()).toEqual([['2026-10-01', ['Work money', "Max's money"]]])
+      expect(foodOctober()).toBe(0)
+    })
+
+    it('starting earlier: Cancel makes nothing and keeps the form', async () => {
+      const w = await maxsMoney('2026-10-01')
+      await press('Cancel')
+      expect(headers()).toEqual(['New budget'])
+      expect(madeHere()).toEqual([])
+      expect(w.emitted('saved')).toBeUndefined()
+    })
+  })
+
   it("an archived budget's settings cannot change", async () => {
     const today = h.store.today
     await h.store.archive(
