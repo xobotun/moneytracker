@@ -447,4 +447,48 @@ describe('GitHubCsvBackend', () => {
     const merged = await readRows(local, 'tags')
     expect(merged.map((r) => [r.id, r.name, r.is_income])).toEqual([[tagId, 'Food', null]])
   })
+
+  it('downloads a remote written before migration 008', async () => {
+    // A remote the last device wrote on the app before the budget tables: the
+    // metadata says schema 7, and there is no budget CSV file at all.
+    const { backend, remote } = setup()
+    const src = await migratedDb()
+    dbs.push(src)
+    const tagId = newId()
+    await src.run(
+      `INSERT INTO tags (id, kind, name, synonyms, moved_at_utc, created_at_utc, updated_at_utc)
+       VALUES (?, 'category', 'Food', '[]', ?, ?, ?)`,
+      [tagId, CUTOFF, CUTOFF, CUTOFF],
+    )
+    const older = SYNC_TABLES.filter((t) => !t.name.startsWith('budget'))
+    expect(older).toHaveLength(10)
+    remote.injectForeignCommit([
+      {
+        path: 'metadata.json',
+        content: JSON.stringify(META({ migrationVersion: 7, hash: 'sha256:x' })) + '\n',
+      },
+      ...(await Promise.all(
+        older.map(async (t) => ({
+          path: `data/${t.name}-0001.csv`,
+          content: (await exportTableToCsvFiles(src, t))[0]!,
+        })),
+      )),
+    ])
+
+    await backend.getMetadata()
+    const downloaded = await backend.downloadDatabase()
+    dbs.push(downloaded)
+    expect(
+      await downloaded.exec(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'budgets'",
+      ),
+    ).toEqual([])
+
+    await runMigrations(downloaded, ALL_MIGRATIONS)
+    const local = await migratedDb()
+    dbs.push(local)
+    await mergeDatabases(local, downloaded, cutoffDetector(CUTOFF))
+    const merged = await readRows(local, 'tags')
+    expect(merged.map((r) => [r.id, r.name])).toEqual([[tagId, 'Food']])
+  })
 })

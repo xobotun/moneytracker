@@ -16,9 +16,15 @@ describe('SYNC_TABLES', () => {
         'account_groupings',
         'accounts',
         'transactions',
+        'budget_periods',
+        'budget_groups',
+        'budgets',
+        'budget_moves',
+        'budget_overrides',
+        'budget_counts',
       ]),
     )
-    expect(names).toHaveLength(10)
+    expect(names).toHaveLength(16)
   })
 
   it('orders foreign-key parents before their children', () => {
@@ -33,6 +39,16 @@ describe('SYNC_TABLES', () => {
     expect(order.indexOf('account_groupings')).toBeLessThan(order.indexOf('accounts'))
     expect(order.indexOf('accounts')).toBeLessThan(order.indexOf('transactions'))
     expect(order.indexOf('tags')).toBeLessThan(order.indexOf('transactions'))
+    // Moves (a spread's `spread_of`), overrides and counts reference transactions;
+    // moves and overrides reference budgets, whose histories name periods and
+    // groups by JSON.
+    for (const child of ['budget_moves', 'budget_overrides', 'budget_counts']) {
+      expect(order.indexOf('transactions')).toBeLessThan(order.indexOf(child))
+    }
+    expect(order.indexOf('budget_periods')).toBeLessThan(order.indexOf('budgets'))
+    expect(order.indexOf('budget_groups')).toBeLessThan(order.indexOf('budgets'))
+    expect(order.indexOf('budgets')).toBeLessThan(order.indexOf('budget_moves'))
+    expect(order.indexOf('budgets')).toBeLessThan(order.indexOf('budget_overrides'))
   })
 
   it('keys the side tables by "tag_id" and every other table by "id"', () => {
@@ -48,6 +64,12 @@ describe('SYNC_TABLES', () => {
       account_groupings: 'id',
       accounts: 'id',
       transactions: 'id',
+      budget_periods: 'id',
+      budget_groups: 'id',
+      budgets: 'id',
+      budget_moves: 'id',
+      budget_overrides: 'id',
+      budget_counts: 'id',
     })
   })
 })

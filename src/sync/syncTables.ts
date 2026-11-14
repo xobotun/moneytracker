@@ -11,6 +11,10 @@ export interface SyncTable {
  *   - the side tables (`*_details`) reference tags
  *   - accounts reference account_groupings
  *   - transactions reference accounts and tags (merchant, location, journey)
+ *   - the budget tables (migration 008) come after transactions: budget moves
+ *     (a spread's `spread_of`), overrides and counts reference transactions,
+ *     and moves and overrides reference budgets. Periods and groups come
+ *     before budgets, whose histories name them by JSON.
  * `tags` also references itself (parent_id, merged_into_id), which no table
  * order can settle: `mergeDatabases` and `importAllTables` check foreign keys
  * at COMMIT. `applied_rates` and `currency_formats` have no foreign keys and
@@ -37,4 +41,10 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   { name: 'account_groupings', pk: 'id' },
   { name: 'accounts', pk: 'id' },
   { name: 'transactions', pk: 'id' },
+  { name: 'budget_periods', pk: 'id' },
+  { name: 'budget_groups', pk: 'id' },
+  { name: 'budgets', pk: 'id' },
+  { name: 'budget_moves', pk: 'id' },
+  { name: 'budget_overrides', pk: 'id' },
+  { name: 'budget_counts', pk: 'id' },
 ]

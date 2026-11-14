@@ -3,7 +3,7 @@ import { Database } from '../../db/Database'
 import { ALL_MIGRATIONS, runMigrations } from '../../db/migrations'
 import { hashDatabase, __resetHashCache } from '../hashDatabase'
 import { newId } from '../../db/uuid'
-import { seedAccount } from './helpers'
+import { seedAccount, seedTransaction } from './helpers'
 
 async function migratedDb(): Promise<Database> {
   const db = new Database()
@@ -136,5 +136,29 @@ describe('hashDatabase', () => {
     }
     await b.run("UPDATE accounts SET balance_value = 999 WHERE id = 'acc'")
     expect(await hashDatabase(a)).toBe(await hashDatabase(b))
+  })
+
+  it("ignores budget_counts' timestamps, not its lists", async () => {
+    const a = await migratedDb()
+    const b = await migratedDb()
+    const c = await migratedDb()
+    dbs.push(a, b, c)
+    const AT = '2026-05-01T00:00:00.000Z'
+    const count = (db: Database, counted: string, at: string) =>
+      db.run(
+        `INSERT INTO budget_counts (id, counted, not_counted, created_at_utc, updated_at_utc)
+         VALUES ('tx', ?, '[]', ?, ?)`,
+        [counted, at, at],
+      )
+    for (const db of [a, b, c]) {
+      await seedAccount(db, { id: 'acc', name: 'Cash', created: AT, updated: AT })
+      await seedTransaction(db, { id: 'tx', accountFrom: 'acc', created: AT, updated: AT })
+    }
+    // Every device computes the same row at its own moment.
+    await count(a, '["a"]', '2026-05-01T01:00:00.000Z')
+    await count(b, '["a"]', '2026-05-01T02:00:00.000Z')
+    await count(c, '["b"]', '2026-05-01T01:00:00.000Z')
+    expect(await hashDatabase(a)).toBe(await hashDatabase(b))
+    expect(await hashDatabase(a)).not.toBe(await hashDatabase(c))
   })
 })

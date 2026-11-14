@@ -1,32 +1,25 @@
 import type { MoneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
 import type { UUID } from '@/db/uuid'
-import type { Icon } from '@/icons/types'
 import type { CountedFlow, CountingOptions, RuleNode } from '@/aggregation/types'
+
+export type { Budget, BudgetPeriod, BudgetGroup, BudgetMove, BudgetOverride } from '@/db/types'
 
 // Budget domain types (docs/plans/2026-11-10-budgets-design.md), following
 // src/db/types.ts's conventions: ShortId / UUID ids, Date instants, MoneyAmount,
-// 'YYYY-MM-DD' civil dates, the three sync columns. Phase 1 step 1 keeps them
-// in memory behind the repository interfaces of ./repository.ts; step 2 moves
-// them into src/db/types.ts with their tables.
+// 'YYYY-MM-DD' civil dates, the three sync columns. The rows of the budget
+// tables (migration 008: Budget, BudgetPeriod, BudgetGroup, BudgetMove,
+// BudgetOverride) are defined in src/db/types.ts with the other row types and
+// re-exported above, so the budgets code imports them from here. The types
+// below are the expanded shape the engine and the store read; the tables keep
+// the versions as cumulative histories inside the budget, period and group
+// rows (docs/plans/2026-11-14-budgets-data-design.md §2). The interfaces of
+// ./repository.ts are still implemented in memory (./memoryRepositories.ts).
 //
 // What changes what counts or what is available is kept per period (design §7)
 // in version rows: each one applies from its `from` day until the next
 // version's. Their ids are name-based (thing + day), so the same day's version
 // written on two devices merges into one row.
-
-/** A budget itself: what is not kept per period (§7: names, colours and icons show everywhere). */
-export interface Budget {
-  id: ShortId
-  name: string
-  colour: string | null // null = derived from the rule's first tag
-  icon: Icon | null // null = derived from the rule's first tag
-  archived_at_utc: Date | null // when it was archived (§10.5): off the page and the pickers, history kept; null = active
-  hidden_at_utc: Date | null // when an archived budget was hidden from "Archived budgets"; null = shown
-  created_at_utc: Date
-  updated_at_utc: Date
-  deleted_at_utc: Date | null // never set by the app: budgets are archived, not deleted
-}
 
 /** What a capped pile does with what goes past its cap. */
 export type CarryTarget = { to: 'drop' } | { to: 'budget'; budget_id: ShortId }
@@ -123,16 +116,6 @@ export type PeriodDefinition =
   | { kind: 'range'; start: string; end: string } // one period, both days included
   | { kind: 'journey'; journey_id: ShortId } // one period: the journey's typed or derived dates
 
-/** A named period itself (§6.1); its definition is kept per period. */
-export interface BudgetPeriod {
-  id: ShortId
-  name: string
-  archived_at_utc: Date | null // an unused period can be archived (§10.5); null = active
-  created_at_utc: Date
-  updated_at_utc: Date
-  deleted_at_utc: Date | null // never set by the app
-}
-
 export interface BudgetPeriodVersion {
   id: UUID // nameBasedId('budget_period_versions', period_id, from)
   period_id: ShortId
@@ -152,17 +135,6 @@ export interface PeriodStart {
   created_at_utc: Date
   updated_at_utc: Date
   deleted_at_utc: Date | null
-}
-
-/** A group's look; its place and switches are in the arrangement, kept per period (§5). */
-export interface BudgetGroup {
-  id: ShortId
-  name: string
-  icon: Icon
-  colour: string
-  created_at_utc: Date
-  updated_at_utc: Date
-  deleted_at_utc: Date | null // never set by the app: a group is ended by leaving the arrangement
 }
 
 export type GroupInside = 'shared' | 'once'
@@ -200,38 +172,6 @@ export interface ArrangementVersion {
    * is the day itself.
    */
   period_id: ShortId | null
-  created_at_utc: Date
-  updated_at_utc: Date
-  deleted_at_utc: Date | null
-}
-
-/** A transaction counted in a budget whatever its rule, or left out of it (§4.7); removed by soft delete. */
-export interface BudgetOverride {
-  id: UUID // nameBasedId('budget_overrides', budget_id, transaction_id)
-  budget_id: ShortId
-  transaction_id: UUID
-  force: 'in' | 'out'
-  created_at_utc: Date
-  updated_at_utc: Date
-  deleted_at_utc: Date | null
-}
-
-/**
- * Money moved between piles (§9): between budgets, between periods of one
- * budget, or from or to Outside. A period is named by a day inside it, so a
- * move follows a change of the period's definition. Not a transaction: no
- * account or balance changes. Editable and removable (soft delete, Undo).
- */
-export interface BudgetMove {
-  id: UUID // UUIDv7
-  made_on: string // 'YYYY-MM-DD' the day it was made: the conversion's rate date
-  from_budget_id: ShortId | null // null = Outside
-  from_date: string | null // a day inside the giving period; null with Outside
-  to_budget_id: ShortId | null // null = Outside
-  to_date: string | null // a day inside the receiving period; null with Outside
-  amount: MoneyAmount // in the giving budget's currency; the receiving one's when from Outside
-  note: string | null
-  spread_of: UUID | null // the transaction a "Spread over periods" wrote it for; null = made by hand
   created_at_utc: Date
   updated_at_utc: Date
   deleted_at_utc: Date | null
