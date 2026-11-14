@@ -157,7 +157,7 @@ const asking = computed({
       </p>
       <div class="flex flex-col gap-1">
         <label for="rewrite-history">Type rewrite history to go on.</label>
-        <InputText id="rewrite-history" v-model="typed" autocomplete="off" />
+        <InputText id="rewrite-history" v-model="typed" autocomplete="off" autofocus />
       </div>
       <div class="flex justify-end gap-2">
         <Button type="button" label="Back" severity="secondary" text @click="rewriting = false" />

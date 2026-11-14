@@ -37,6 +37,7 @@ import CarryOverFields from './CarryOverFields.vue'
 import ChangeScopeDialog from './ChangeScopeDialog.vue'
 import PeriodEditDialog from './PeriodEditDialog.vue'
 import RuleEditor from './RuleEditor.vue'
+import { useCloseOnEscape } from './closeOnEscape'
 import TotalText from './TotalText.vue'
 import { budgetLook } from './budgetLook'
 import {
@@ -114,6 +115,7 @@ const stacked = computed(
     archiveOpen.value ||
     scopeOpen.value,
 )
+const closeOnEscape = useCloseOnEscape(() => stacked.value)
 
 /** The budget as the store holds it now (a save in this form may have renamed it). */
 const current = computed(() =>
@@ -499,7 +501,7 @@ async function onScope(scope: ChangeScope) {
     modal
     :header="budget ? 'Edit budget' : 'New budget'"
     :draggable="false"
-    :close-on-escape="!stacked"
+    :close-on-escape="closeOnEscape"
     class="w-[36rem] max-w-[calc(100vw-2rem)]"
   >
     <form class="flex flex-col gap-5" novalidate @submit.prevent="save">

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { config } from '@vue/test-utils'
 import type { PeriodRange } from '@/budgets/types'
 import { button, input, pageText, settle, type } from '@/components/tags/__tests__/dom'
 import ChangeScopeDialog from '../ChangeScopeDialog.vue'
@@ -46,6 +47,22 @@ describe('ChangeScopeDialog', () => {
     button('Apply').click()
     await settle()
     expect(w.emitted('confirm')).toEqual([['this_only']])
+  })
+
+  it('All history puts the cursor in the rewrite history field', async () => {
+    // With real transitions: a Dialog moves the focus in once it has entered.
+    const stubs = config.global.stubs
+    config.global.stubs = { ...stubs, transition: false }
+    try {
+      await ask()
+      radio('all_history').click()
+      await settle()
+      button('Apply').click()
+      await settle()
+      expect(document.activeElement).toBe(input('rewrite-history'))
+    } finally {
+      config.global.stubs = stubs
+    }
   })
 
   it('names the dates of each choice', async () => {

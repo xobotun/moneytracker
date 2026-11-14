@@ -9,7 +9,14 @@ import { button, choose, input, pageText, settle, type } from '@/components/tags
 import { useTagsStore } from '@/stores/tags'
 import { effectiveLook } from '@/tags/look'
 import BudgetEditDialog from '../BudgetEditDialog.vue'
-import { allOf, setupHarness, tagCondition, teardownHarness, type Harness } from './harness'
+import {
+  allOf,
+  escapeInPopover,
+  setupHarness,
+  tagCondition,
+  teardownHarness,
+  type Harness,
+} from './harness'
 
 vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/dbInitMock')).dbInit)
 
@@ -364,6 +371,22 @@ describe('BudgetEditDialog', () => {
       expect(input('budget-name').value).toBe('Groceries')
       // The calendar closed; the next Escape is the form's.
       expect(pick.getAttribute('aria-expanded')).toBe('false')
+      await escape()
+      expect(w.emitted('update:visible')).toEqual([[false]])
+    })
+
+    it("Escape from inside the start's calendar, as a browser sends it, leaves the form open", async () => {
+      const w = await open(budgetOf(h.ids.foodBudget))
+      await type('budget-name', 'Groceries')
+      await press('More')
+      const pick = button('Pick the start')
+      pick.click()
+      await settle()
+      await escapeInPopover()
+      await settle()
+      expect(pick.getAttribute('aria-expanded')).toBe('false')
+      expect(w.emitted('update:visible')).toBeUndefined()
+      expect(input('budget-name').value).toBe('Groceries')
       await escape()
       expect(w.emitted('update:visible')).toEqual([[false]])
     })

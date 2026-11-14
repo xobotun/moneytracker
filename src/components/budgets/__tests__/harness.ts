@@ -141,6 +141,23 @@ export function tagCondition(id: ShortId, negated = false): RuleNode {
   return { type: 'tag', id, negated }
 }
 
+/**
+ * Escape pressed inside an open popover (a date field's calendar), in the
+ * order a browser delivers it: the popover's own handler closes it, Vue
+ * re-renders in the microtask checkpoint between listeners, and only then do
+ * the document's listeners (every open dialog's) hear the key. A
+ * `document.dispatchEvent` from a test runs them all with no re-render
+ * between, which hides that order.
+ */
+export async function escapeInPopover(): Promise<void> {
+  const content = document.querySelector('.p-popover-content')
+  if (content === null) throw new Error('no popover open')
+  const key = { code: 'Escape', key: 'Escape' }
+  content.dispatchEvent(new KeyboardEvent('keydown', key)) // not bubbling: the popover's own
+  for (let i = 0; i < 5; i++) await Promise.resolve() // the checkpoint: microtasks only
+  document.dispatchEvent(new KeyboardEvent('keydown', key))
+}
+
 const wrappers: VueWrapper[] = []
 
 export async function setupHarness(): Promise<Harness> {

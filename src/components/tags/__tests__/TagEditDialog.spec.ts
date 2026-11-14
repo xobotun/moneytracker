@@ -309,6 +309,25 @@ describe('TagEditDialog', () => {
       expect(derived.className).toContain(DERIVED_CLASS)
     })
 
+    it('only the income value looks derived, not its label', async () => {
+      const food = await tagsRepo.create({ kind: 'category', name: 'Food' })
+      await open('category', food)
+      const label = document.querySelector('label[for=tag-is-income]')!
+      // Every ancestor up to the dialog's content: none fades the label.
+      for (
+        let el: Element | null = label;
+        el && !el.classList.contains('p-dialog-content');
+        el = el.parentElement
+      ) {
+        expect(el.className).not.toContain(DERIVED_CLASS)
+      }
+      expect(switchEl().closest(`.${DERIVED_CLASS}`)).not.toBeNull()
+      const inherited = [...document.querySelectorAll('span')].find(
+        (s) => s.textContent?.trim() === 'Inherited: the default',
+      )!
+      expect(inherited.className).toContain(DERIVED_CLASS)
+    })
+
     it('shows a top-level category as not income, inherited from the default', async () => {
       const food = await tagsRepo.create({ kind: 'category', name: 'Food' })
       await open('category', food)

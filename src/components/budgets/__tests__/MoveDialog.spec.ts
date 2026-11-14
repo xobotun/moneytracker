@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { config } from '@vue/test-utils'
 import { moneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
 import { settings } from '@/budgets/__tests__/fixtures'
@@ -74,6 +75,18 @@ describe('MoveDialog', () => {
     expect(move!.amount).toEqual({ value: 5000, scale: 2, currency: 'EUR' })
     expect(w.emitted('saved')).toEqual([[]])
     expect(w.emitted('update:visible')).toEqual([[false]])
+  })
+
+  it('opens with the cursor in the amount', async () => {
+    // With real transitions: a Dialog moves the focus in once it has entered.
+    const stubs = config.global.stubs
+    config.global.stubs = { ...stubs, transition: false }
+    try {
+      await open()
+      expect(document.activeElement).toBe(input('move-amount'))
+    } finally {
+      config.global.stubs = stubs
+    }
   })
 
   it('does not save while the To side is not chosen', async () => {

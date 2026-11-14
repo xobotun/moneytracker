@@ -197,6 +197,10 @@ function flip(path: RulePath) {
 
 /** One step in per level: pl-3 on a phone, pl-6 from md up. */
 const INDENT = 'pl-[calc(var(--level)*0.75rem)] md:pl-[calc(var(--level)*1.5rem)]'
+
+/** "not" reads as part of the rule only while its switch is on; off, it is the switch's faint name. */
+const notLook = (negated: boolean) =>
+  negated ? 'font-semibold' : 'text-gray-500 dark:text-gray-400'
 </script>
 
 <template>
@@ -228,7 +232,9 @@ const INDENT = 'pl-[calc(var(--level)*0.75rem)] md:pl-[calc(var(--level)*1.5rem)
               :pt="{ input: { 'data-not': keyOf(row.path) } }"
               @update:model-value="flip(row.path)"
             />
-            <label :for="notId(row.path)" class="text-sm">not</label>
+            <label :for="notId(row.path)" class="text-sm" :class="notLook(row.node.negated)"
+              >not</label
+            >
           </template>
           <TagChip
             v-if="shown(row.node).look"
@@ -264,7 +270,9 @@ const INDENT = 'pl-[calc(var(--level)*0.75rem)] md:pl-[calc(var(--level)*1.5rem)
             :pt="{ input: { 'data-not': keyOf(row.path) } }"
             @update:model-value="flip(row.path)"
           />
-          <label :for="notId(row.path)" class="text-sm">not</label>
+          <label :for="notId(row.path)" class="text-sm" :class="notLook(row.node.negated)"
+            >not</label
+          >
           <span class="text-sm"
             ><strong>{{ row.node.type }}</strong> of:</span
           >

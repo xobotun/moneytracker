@@ -50,6 +50,17 @@ async function pickCondition(query: string, option: string, path = '') {
 }
 
 describe('RuleEditor', () => {
+  it('"not" reads as part of the rule only while its switch is on', async () => {
+    await edit(allOf(tagCondition(h.ids.food)))
+    const not = () => document.querySelector('[data-condition="0"] label')!
+    expect(not().textContent?.trim()).toBe('not')
+    expect(not().className).toContain('text-gray-500')
+    document.querySelector<HTMLInputElement>('[data-not="0"]')!.click()
+    await settle()
+    expect(not().className).not.toContain('text-gray-500')
+    expect(not().className).toContain('font-semibold')
+  })
+
   it('picking a category replaces Any transaction', async () => {
     const w = await edit(ANY_TRANSACTION)
     expect(pageText()).toContain('Count transactions that match all of:')

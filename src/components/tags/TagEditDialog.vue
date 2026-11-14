@@ -742,12 +742,13 @@ async function setArchived(archived: boolean) {
       </div>
 
       <div v-if="kind === 'category'" class="flex flex-col gap-1">
-        <div
-          class="flex items-center gap-2"
-          :class="draft.is_income === null ? DERIVED_CLASS : undefined"
-          :title="draft.is_income === null ? `Inherited: ${incomeSource}` : undefined"
-        >
-          <ToggleSwitch v-model="shownIncome" input-id="tag-is-income" />
+        <div class="flex items-center gap-2">
+          <ToggleSwitch
+            v-model="shownIncome"
+            input-id="tag-is-income"
+            :class="draft.is_income === null ? DERIVED_CLASS : undefined"
+            :title="draft.is_income === null ? `Inherited: ${incomeSource}` : undefined"
+          />
           <label for="tag-is-income" class="text-sm font-medium">Income category</label>
         </div>
         <div class="flex min-h-8 items-center gap-2 text-sm">

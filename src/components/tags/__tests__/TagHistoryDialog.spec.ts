@@ -18,7 +18,7 @@ import { createMemoryBudgetRepositories } from '@/budgets/memoryRepositories'
 import type { BudgetImpact, TagEdit } from '@/budgets/tagHistory'
 import type { PeriodRange } from '@/budgets/types'
 import { CALENDAR_MONTH, EUR, settings, tagRule } from '@/budgets/__tests__/fixtures'
-import { formatDay } from '@/format/date'
+import { periodLabel } from '@/components/budgets/periodLabel'
 import { formatApprox, formatMoney } from '@/format/currency'
 import { useAccountsStore } from '@/stores/accounts'
 import { useBudgetsStore } from '@/stores/budgets'
@@ -177,7 +177,9 @@ describe('TagHistoryDialog', () => {
 
   it("lists each budget's newest changed period with before → after and the earlier ones", async () => {
     await open(impacts())
-    const october = `${formatDay('2026-10-01')} – ${formatDay('2026-10-31')}`
+    // As the budget pages name a period: no year within today's.
+    const october = periodLabel(month('2026-10-01', '2026-10-31'), '2026-11-14')
+    expect(october).not.toContain('2026')
     expect(rows()).toEqual([
       `Food: ${october}: ${formatMoney(EUR(55))} → ${formatMoney(EUR(50))}, and 2 earlier periods`,
       `Leisure: ${october}: ${formatMoney(EUR(0))} → ${formatMoney(EUR(5))}`,
@@ -201,7 +203,8 @@ describe('TagHistoryDialog', () => {
     expect(row).not.toContain('periods')
     expect(row).toContain(formatApprox({ value: 31.5, currency: 'EUR' }))
     expect(row).toContain('≥')
-    expect(row).toContain('no KZT rate')
+    // The app's note for a missing rate names both currencies, as on the Accounts page.
+    expect(row).toContain('no KZT → EUR rate')
   })
 
   it('"Rewrite history" stays disabled until the field holds exactly rewrite history', async () => {
@@ -272,6 +275,6 @@ describe('TagHistoryDialog', () => {
       missing_rates: ['KZT', 'USD'],
     }
     await open([{ ...food!, periods: [{ ...food!.periods[0]!, before: unknown }] }])
-    expect(rows()[0]).toContain(`no number (no KZT, USD rate) → ${formatMoney(EUR(50))}`)
+    expect(rows()[0]).toContain(`no number no KZT, USD → EUR rate → ${formatMoney(EUR(50))}`)
   })
 })
