@@ -49,6 +49,15 @@ describe('gaugeNumbers', () => {
     })
   })
 
+  it('leaves nothing per day once by the end reaches what is available, never less', () => {
+    // 795 by the end of 700: 95 over, which the gauge shows; nothing is left per day.
+    expect(gaugeNumbers(g(795), TODAY).left_per_day).toBe(0)
+    expect(gaugeNumbers(g(700), TODAY).left_per_day).toBe(0)
+    // An "at least" period past its target needs nothing more per day.
+    expect(gaugeNumbers(atLeast(900, NOVEMBER), TODAY).left_per_day).toBe(0)
+    expect(gaugeNumbers(atLeast(360, NOVEMBER), TODAY).left_per_day).toBe(20)
+  })
+
   it('gives no pace when the pace is off', () => {
     expect(gaugeNumbers(g(430, { pace: 'off' }), TODAY).pace).toBeNull()
   })

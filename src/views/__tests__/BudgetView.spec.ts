@@ -119,6 +119,13 @@ describe('BudgetView', () => {
     expect(el('[data-banner]')).toBeNull()
   })
 
+  it('leaves nothing per day on an overspent period, never a negative amount', async () => {
+    await h.expense(400, h.ids.food, '2026-11-12')
+    await open(h.ids.foodBudget)
+    expect(number('by-end')).toContain('830.00')
+    expect(text('[data-number="left-per-day"] dd')).toBe('0.00€')
+  })
+
   it('steps to the next period, whose pile looks projected', async () => {
     await open(h.ids.foodBudget)
     expect(el('[data-pile]')?.classList.contains(DERIVED_CLASS)).toBe(false)

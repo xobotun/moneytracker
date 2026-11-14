@@ -22,7 +22,12 @@ export interface GaugeNumbers {
   days_gone: number // from the start to today (or the end), both included; 0 before the start
   days_left: number | null // from today (or the start) to the end, both included; 0 after it; null = open-ended
   pace: number | null // straight: available × days gone / the period's days; null when off or open-ended
-  left_per_day: number | null // (available − by the end) / days left; for periods longer than a day with days left
+  /**
+   * (available − by the end) / days left, never below 0: past what is
+   * available nothing is left (the gauge shows how far over); for periods
+   * longer than a day with days left.
+   */
+  left_per_day: number | null
   fullness: number | null // by the end / available; null when nothing is available or by the end has no number
 }
 
@@ -43,7 +48,9 @@ export function gaugeNumbers(g: GaugeInput, today: string): GaugeNumbers {
     days_left: left,
     pace: g.pace === 'straight' ? (g.available * gone) / days : null,
     left_per_day:
-      days > 1 && left > 0 && g.by_end !== null ? (g.available - g.by_end) / left : null,
+      days > 1 && left > 0 && g.by_end !== null
+        ? Math.max(0, (g.available - g.by_end) / left)
+        : null,
     fullness,
   }
 }
