@@ -204,6 +204,11 @@ blockquote cite { display: block; font-style: normal; font-family: var(--font-di
 
 /* Formula */
 .formula { font-family: var(--font-mono); font-size: 0.85rem; background: var(--surface); border-radius: 8px; padding: 0.7rem 0.9rem; overflow-x: auto; white-space: nowrap; }
+.code { margin: 0; font-family: var(--font-mono); font-size: 0.78rem; line-height: 1.5; background: var(--surface); color: var(--ink); border-radius: 8px; padding: 0.8rem 1rem; white-space: pre; overflow-x: auto; }
+
+/* Outcome of an answered question, set between the question and its answer box. */
+.outcome { display: block; margin-top: 0.45rem; font-family: var(--font-display); font-size: 0.9rem; color: var(--ok); }
+.outcome b { font-weight: 600; }
 
 /* Phases */
 .phases { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.9rem; }
@@ -277,17 +282,17 @@ textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; 
 
   <main>
     <header class="head">
-      <div class="eyebrow">Moneytracker · design draft · 10 November 2026</div>
+      <div class="eyebrow">Moneytracker · design · 10 November 2026, updated 14 November</div>
       <h1>Budgets</h1>
       <p class="lede">A budget is a rule over categories and tags with a limit for a period. Its gauge says whether this period is within the limit or over it, where the period will end, and how it compares with earlier ones.</p>
       <div class="chips">
-        <span class="chip">Draft for Pavel's review</span>
-        <span class="chip ok">Second review folded in (11 Nov)</span>
-        <span class="chip wait">5 new questions in §17</span>
-        <span class="chip">Tables to discuss before the plan</span>
+        <span class="chip ok">Data design agreed 14 Nov</span>
+        <span class="chip ok">Implementation in progress</span>
+        <span class="chip">No open questions</span>
       </div>
       <div class="files">
         <span>Design: <code>docs/plans/2026-11-10-budgets-design.md</code></span>
+        <span>Data design: <code>docs/plans/2026-11-14-budgets-data-design.md</code></span>
         <span>Q&amp;A record: <code>docs/plans/2026-11-10-budgets-decisions.md</code></span>
       </div>
       <details class="toc-phone">
@@ -404,10 +409,13 @@ textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; 
         <ul>
           <li><strong>Spending</strong> (default): money from an account to the world. Income the rule matches is a <strong>refund</strong> and rolls the budget back (money back from REWE), unless it is in an <strong>income category</strong>: then it is earnings and is left out (the salary on the joint account). A switch can ignore refunds altogether.</li>
           <li><strong>Income</strong>: earnings, money from the world into an account in an income category; spending in an income category subtracts. Refunds are not income <span class="call">my call</span>.</li>
-          <li><strong>Savings</strong>: its own required field "Into accounts"; it counts transfers into them minus transfers out, spending straight from them subtracts, interest only with a switch <span class="call">my call</span>.</li>
+          <li><strong>Transfers into accounts</strong>: a savings goal on real accounts ("move at least 500 € to savings each month"). The budget names the accounts in a required field of its own, "Into accounts"; a rule, if any, only narrows further. It counts transfers into these accounts minus transfers out of them. Spending straight from them subtracts. Interest the bank pays in counts only when a switch on the budget says so <span class="call">my call</span>.</li>
+          <li><strong>Nothing: an envelope.</strong> The budget counts no transactions at all. Money reaches it only through moves and carry-over sent by other budgets, and leaves it by a move to the budget that spends it. A "Vacation fund" fed by Food's leftovers, later moved to "Lisbon 2026", is one. It usually has no period.</li>
         </ul>
+        <blockquote>I suppose a 'savings budget' is a 'budget with no rules, but with incoming transfers from other budgets'.<cite>Pavel, answers on the page, 14 Nov 2026. He confirmed the two kinds the same day: "Looks good."</cite></blockquote>
         <p><strong>Income categories.</strong> "Income and refund are different things." A category can be marked as an income category on the Tags page, like an account's cash flag; its sub-categories inherit it. No rule then needs "not Salary". So it is not one more thing to remember: a category created while entering an income starts as one (derived), the starter categories will ship with it on Salary, and a budget's list labels income rows "refund" or "earnings, not counted" with a link to the category <span class="call">my call</span>. Category reports are not affected.</p>
-        <p>Transfers between own accounts are never spending or income. The limit means "at most" for spending and "at least" for income and savings, with a switch either way. An "at least" budget shows no warning colour during a period (income often arrives in one payment), turns red only for a period that ended short, and sorts after the "at most" ones <span class="call">my call</span>.</p>
+        <p>The flag comes now, in phase 1 (Pavel, 14 Nov: "please make it an 'income' flag for now"). Later, in phase 2, when the transactions view gets its editing, an income transaction also gets a <strong>refund</strong> switch. It shows on incomes into an account and marks one income as a refund, or not, whatever its category.</p>
+        <p>Transfers between own accounts are never spending or income. The limit means "at most" for spending, and "at least" for income and for transfers into accounts; a switch on the budget can turn either way. An "at least" budget shows no warning colour during a period (income often arrives in one payment), turns red only for a period that ended short, and sorts after the "at most" ones <span class="call">my call</span>.</p>
         <h3>Splits count part by part</h3>
         <p>Category conditions look at each part's category; every other condition looks at the whole transaction. Amazon, 140 €, split into Clothing 60 € and Office 80 €, tagged #mia:</p>
       </div>
@@ -450,7 +458,7 @@ textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; 
       <div class="prose">
         <p>A <strong>group total</strong> shows when all its budgets share a period, each part counted once <span class="call">my call</span>. It has a limit (the sum of its budgets') only in a "once" group: in a shared group, Food and Eating out both count the same restaurant spending, so adding their limits would overstate the room.</p>
         <p>Pavel's Venn idea is not the editor: a picture shows who overlaps whom, not who wins. It returns with analytics as a read-only overlap map. Until then, a budget's page says in words where else its money counts.</p>
-        <p><strong>Built to be replaced.</strong> Groups with priorities may not be the final shape, so they are one <em>counting policy</em>: a module that takes the transactions' parts and the budgets' rules, and answers which budgets count each part, and why. Nothing else reads groups. Periods, limits, piles, moves, versions, the cache and the pages take only that answer, and group settings are stored apart from the budgets' own. Another policy can replace it later; only the cache is rebuilt.</p>
+        <p><strong>Built to be replaced.</strong> Groups with priorities may not be the final shape, so they are one <em>counting policy</em>: a module that takes the transactions' parts and the budgets' rules, and answers which budgets count each part, and why. Nothing else reads groups. Periods, limits, piles, moves, the settings' history and the pages take only that answer. A group's own settings live in the group's row; a budget's row only says which group the budget is in and its place there (§12). Another policy can replace groups later; then only what is computed from the answer is computed again: the totals kept in memory and the record of what counted where.</p>
       </div>
     </section>
 
@@ -478,7 +486,9 @@ textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; 
       <h2><span class="sec">§7</span>Limits and history</h2>
       <blockquote>Changing a budget rule that was active for five years will retroactively bastardize the history.<cite>Pavel, review, 10 Nov 2026</cite></blockquote>
       <div class="prose">
-        <p>Everything that changes what counts or what is available is kept per period: the limit, the rule, the counting options, the currency, carry-over, the period a budget uses, group switches and membership, the page order, and period definitions. Saving such a change asks how far it reaches. Names, colours and icons are not kept per period <span class="call">my call</span>.</p>
+        <p>In plain words: <strong>a budget remembers its old settings.</strong> Change Food's limit from 700 € to 800 € today, or change its rule, and October still shows October's limit and rule. The change shows from the period you pick when you save. This is about settings; no period is stored (see "What is stored" below).</p>
+        <p>What is remembered is everything that changes what counts or what is available: the limit, the rule and what the budget counts, the counting options, the currency, carry-over, and the period the budget uses. A group's two switches, which group a budget is in, the order on the page and a period's definition are remembered the same way. Names, colours and icons are not remembered per period, so a rename shows everywhere, past periods included <span class="call">my call</span>.</p>
+        <p>Saving such a change opens a pop-up that asks how far it reaches. Try it:</p>
       </div>
       <div class="mock">
         <div class="mock-label">Try it: the pop-up on saving a changed rule</div>
@@ -504,18 +514,18 @@ textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; 
       </div>
       <div class="prose">
         <ul>
-          <li>A new budget starts with the current period <span class="call">my call</span>; an earlier start date shows past spending without a verdict.</li>
-          <li><strong>Suggestions</strong> next to the limit: the median spending of the last 6 complete periods, rounded to 10 (default); median or average, spending or limits, 1, 3, 6 or 12 periods, the rounding, and skipping periods with a journey are all choices.</li>
+          <li><strong>A new budget starts on the day it is created</strong> (Pavel, 14 Nov). A period created together with it that is not tied to the calendar (every N days, or a chain of 7-day weeks from a date) starts that day too. A budget that picks an existing named period joins it as it runs: the period does not restart, and the budget's first period is cut short (its limit prorated by days, unless the budget keeps it whole). Its start date can be set earlier; periods before it show spending only, without a verdict.</li>
+          <li><strong>Suggestions</strong> sit next to the limit field. In phase 1 they are a placeholder (Pavel, 14 Nov: "Phase 1, that'll be a placeholder for now"): one suggestion, the median spending of the last 6 complete periods, rounded to 10 in the budget's currency <span class="call">my call</span>. Later they become configurable: median or average, spending or limits, the last 1, 3, 6 or 12 periods, the rounding, and leaving out periods that had a journey. Picking a suggestion makes it a typed value.</li>
           <li>Later, with analytics: a limit that follows history, recomputed each period, shown as a derived value.</li>
           <li>Budgets are never deleted, only archived (and then possibly hidden). Archiving asks how the current period ends, never touching the past (§10).</li>
         </ul>
         <h3>What is stored, and future periods</h3>
         <ul>
-          <li><strong>No period is stored as the truth, past or future.</strong> A period's gauge is computed from the settings in effect then and the transactions dated in it. Results are cached for speed (§13), but the cache is rebuilt whenever something under it changes.</li>
-          <li><strong>Why not store past periods?</strong> A stored period would be a second truth that goes stale: a purchase from last month entered today, a better rate for an old day, a row from the other phone, a tag merge. Past verdicts stay put because settings are kept per period; the cache gives the speed; tests check the cache always equals a fresh computation.</li>
-          <li><strong>Only decisions are stored, each from a date:</strong> setting versions and limits, manual period starts, moves, forced transactions. A future period gets rows only when something is decided for it; a transaction dated in it needs none.</li>
+          <li><strong>No period is stored as the truth, past or future.</strong> A period's gauge is computed from the settings in effect then and the transactions dated in it. The totals stay in memory for speed (§13) and are computed again whenever something under them changes.</li>
+          <li><strong>Why not store past periods?</strong> A stored period would be a second truth that goes stale: a purchase from last month entered today, a better rate for an old day, a row from the other phone, a tag merge. Past verdicts stay put because a budget remembers its old settings. Tests check that the totals in memory always equal a fresh computation.</li>
+          <li><strong>Only decisions are stored, each from a date:</strong> changes to settings (in each budget's, period's and group's history, §12), manual period starts, moves, forced transactions. A future period gets an entry only when something is decided for it; a transaction dated in it needs none.</li>
           <li><strong>Any period can be shown:</strong> the Budgets page has a date to show (a week or a month back or forward, or a picked date), and a budget's page steps into the future too.</li>
-          <li><strong>Next year's birthday:</strong> step Gifts to November 2027, raise the limit, pick "this period only". Two limit rows: the new one from that period, the old one again from the next.</li>
+          <li><strong>Next year's birthday:</strong> step Gifts to November 2027, raise the limit, pick "this period only". That writes two entries in Gifts' history: the new limit from that period, and the old one again from the next.</li>
           <li><strong>Estimates in a future gauge look derived</strong> (fainter, "≈"): the pile carried into it, a salary-linked period's expected days, and amounts in other currencies at the newest known rate <span class="call">my call</span>.</li>
         </ul>
         <h3>Tag changes and history</h3>
@@ -524,9 +534,32 @@ textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; 
           <li><strong>Merging</strong> Supermarket into Groceries rewrites every reference, rules included: a budget on Groceries now also counts Supermarket's old transactions, in past periods too. A merge says "these were always the same thing".</li>
           <li><strong>Moving</strong> Coffee from Food to Leisure takes it out of Food's past and into Leisure's.</li>
           <li><strong>Deleting</strong> a tag with sub-tags moves them up, out of its subtree. Deleting keeps references, so a rule naming a deleted tag still matches the transactions that carry it (struck through in the editor).</li>
-          <li>Renaming, recolouring and archiving change nothing.</li>
+          <li>Renaming, recolouring, archiving and other names change nothing.</li>
         </ul>
-        <p>Before such an edit the Tags page says which budgets' past changes and by how much ("Food: October 612 → 655 €, and 4 earlier periods"). Whether it also asks for "rewrite history" is a question in §17. A merge synced from the other phone was confirmed there and recomputes silently here.</p>
+        <blockquote>I'd prefer that tag renames and merges wouldn't affect the historical budgets, somehow.<cite>Pavel, answers on the page, 14 Nov 2026</cite></blockquote>
+        <p>So before such an edit, the Tags page works out which budgets' past periods would change and by how much ("Food: October 612 → 655 €, and 4 earlier periods"), and offers two ways. This is in phase 1.</p>
+        <ul>
+          <li><strong>Rewrite history:</strong> the edit goes ahead as asked, after you type "rewrite history".</li>
+          <li><strong>Keep history:</strong> the old tag is archived and a copy takes its place for what comes next. The archived tag carries a note that says what happened ("Replaced by Coffee under Leisure on 14 Nov 2026"). Budget rules that named the old tag get a new entry in their history, from the current period on, that names the copy (or the merge target) too, so they keep counting what comes next <span class="call">my call</span>.</li>
+        </ul>
+        <p>What "keep history" does for each edit:</p>
+        <ul>
+          <li>Moving Coffee from Food to Leisure: the archived Coffee stays under Food with its old transactions, and a new Coffee under Leisure gets the new ones.</li>
+          <li>Merging Supermarket into Groceries: Supermarket is archived instead of merged, and new purchases go to Groceries.</li>
+          <li>Deleting a parent that has sub-tags: the parent is archived instead, since archiving keeps the tree.</li>
+        </ul>
+        <p>When no budget's past would change, the edit goes ahead without asking. A rename never asks, because rules name tags by id and a rename changes no budget's numbers (Pavel, 14 Nov: "that's just a rename. Maybe for a typo, maybe for a clarification"). A merge that arrives by sync was confirmed on the other phone, so this phone recomputes without asking.</p>
+      </div>
+      <div class="mock">
+        <div class="mock-label">The Tags page, before moving Coffee from Food to Leisure</div>
+        <div class="popup" role="group" aria-labelledby="tag-edit-title">
+          <h3 id="tag-edit-title">Move Coffee under Leisure</h3>
+          <p>This changes the past of 2 budgets. Food: October 612 → 588 €, and 4 earlier periods. Leisure: October 140 → 164 €, and 4 earlier periods.</p>
+          <div role="radiogroup" aria-label="How to move Coffee">
+            <label><input type="radio" name="tag-edit" id="tag-edit-keep" value="keep" checked><span>Keep history<small>Archive this Coffee under Food with a note, and create a new Coffee under Leisure for what comes next. No past period changes. A budget whose rule names Coffee itself counts the new Coffee too, from this period on.</small></span></label>
+            <label><input type="radio" name="tag-edit" id="tag-edit-rewrite" value="rewrite"><span>Rewrite history<small>Move Coffee with all its transactions. Past periods of Food and Leisure change. You type "rewrite history" to go on.</small></span></label>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -546,7 +579,9 @@ textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; 
       <div class="prose">
         <p><strong>Budgets are envelopes, not accounts.</strong> A move shifts money between piles: from one budget's period to another budget's, between two periods of the same budget, or from or to <em>Outside</em> (a top-up like Max's 120 € already saved, or taking money out). A period is named by a date inside it, so a move survives a change of the period's definition. A move records when it was made, the amount and a note.</p>
         <p><strong>A move is not a transaction:</strong> no account, merchant, category, place or journey; no bank balance changes; it never counts as spending. The <strong>Move money</strong> dialog on a budget's page asks for the amount, from (budget and period, or Outside), to (budget and period, or Outside) and a note. Moves show in the budget's list as their own rows. Carry-over sending is computed, not written as moves <span class="call">my call</span>.</p>
-        <p><strong>Spreading a purchase.</strong> A transaction row on a budget's page offers <strong>Spread over periods…</strong>: amounts per period, prefilled with this period's room and the rest evenly, all editable. It writes moves that borrow from the later periods into this one, each noted "Spread: IKEA sofa". (Spreading the purchase itself instead is a question in §17.)</p>
+        <p><strong>A move can be edited and removed</strong> like a transaction, with Undo (Pavel, 14 Nov). He also asked for "an internal audit log just in case". The GitHub sync gives it: the history of the moves table there shows every move as it was at each sync, so no separate log table is needed (§12).</p>
+        <p><strong>Spreading a purchase.</strong> A transaction row on a budget's page offers <strong>Spread over periods…</strong>: amounts per period, prefilled with this period's room and the rest evenly, all editable. It writes moves that borrow from the later periods into this one, each noted "Spread: IKEA sofa". This is decided: the purchase stays one transaction at one moment, and the spread exists only in budgeting.</p>
+        <blockquote>The purchase happened at one moment in time in bulk sum. That what the bank sees. No, please make it visible only in budgeting.<cite>Pavel, answers on the page, 14 Nov 2026</cite></blockquote>
       </div>
       <div class="mock">
         <div class="mock-label">Furniture, 200 € a month: a 500 € sofa on 12 Nov, spread 200 / 150 / 150</div>
@@ -577,7 +612,7 @@ textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; 
       <h2><span class="sec">§10</span>Pages</h2>
       <div class="prose">
         <ul>
-          <li><strong>Budgets page</strong>, after Transactions in the navigation <span class="call">my call</span>: group blocks with bars (shown at the top of this page); a date to show, today by default; amber past the first warning threshold (80 %), red past the limit; a "Sort by fullness" toggle until you leave the page; the reorder mode; Add budget.</li>
+          <li><strong>Budgets page</strong>, after Transactions in the navigation <span class="call">my call</span>: group blocks with bars (shown at the top of this page); amber past the first warning threshold (80 %), red past the limit; a "Sort by fullness" toggle until you leave the page; the reorder mode; Add budget. It has a date to show, today by default. The date is a view choice only: leaving the page goes back to today, and nothing is saved on the device (Pavel, 14 Nov: "If that's a UI-only thing, don't make the device remember it").</li>
           <li><strong>A budget's page</strong>: a dial, previous / next period, history as a list of past periods (a chart waits for analytics), the transactions and moves counted and why ("forced in", "kept out by Personal", "refund"), "also counted in" and "kept out by" lines, and Edit, Move money, Spread, Start a new period.</li>
           <li><strong>The budget form</strong>: name and look, the rule, the limit with suggestions, the period, the group; everything else under "More". Saving a change opens the §7 pop-up.</li>
           <li><strong>The rule editor</strong>: "Count transactions that match all of:", conditions with a "not" switch, nested "any of" blocks, a plain summary and a live count underneath. It starts as "Any transaction"; one category replaces it with one condition.</li>
@@ -642,29 +677,106 @@ textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; 
     <section id="data" data-sec="12" data-title="Data">
       <h2><span class="sec">§12</span>Data</h2>
       <div class="prose">
-        <p>To be discussed with Pavel before the plan ("Let's discuss the data representation in tables a bit later"). Names are proposals <span class="call">my call</span>; the CLAUDE.md conventions apply. All are synced domain tables in one new migration (<code>008</code>; <code>007</code> is the income flag's, built in step 1), listed in <code>SYNC_TABLES</code> and <code>SYNC_COLUMNS</code>.</p>
+        <p>Pavel and Claude agreed the tables on 14 Nov, in the data discussion this design had left open. The details are in the data design (<code>docs/plans/2026-11-14-budgets-data-design.md</code>), which replaces the table list this section had before. Table and column names are proposals for the builder <span class="call">my call</span>, and the CLAUDE.md conventions apply.</p>
+        <p><strong>Fewer tables.</strong> The first proposal had nine tables, because budgets, periods and groups were each split into the thing itself and its versions. Pavel found that too many. Instead, a budget, a period and a group each keep their dated history inside their own row, as a JSON column. That leaves six tables:</p>
       </div>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>Table</th><th>Holds</th></tr></thead>
+          <thead><tr><th>Table</th><th>One row per</th><th>Holds</th></tr></thead>
           <tbody>
-            <tr><td><code>budget_periods</code></td><td>Named period definitions (a typed JSON definition).</td></tr>
-            <tr><td><code>budget_period_starts</code></td><td>Manual starts, one row each; a budget id when only for one budget.</td></tr>
-            <tr><td><code>budget_groups</code></td><td>Name, look, order, the two switches, the chosen groups to keep out of.</td></tr>
-            <tr><td><code>budgets</code></td><td>Name, look, group and order, what it counts, the rule tree, currency, period, start, archived, options, pace, carry-over.</td></tr>
-            <tr><td><code>budget_limits</code></td><td>The limit from a period start on (fixed; following history in phase 3).</td></tr>
-            <tr><td><code>budget_overrides</code></td><td>Forced in / left out, id <code>nameBasedId(budget, transaction)</code>.</td></tr>
-            <tr><td><code>budget_moves</code></td><td>When made; giving budget and a date in its period (or Outside); receiving budget and a date in its period (or Outside); amount; note.</td></tr>
-            <tr><td>income categories</td><td>A nullable <code>tags.is_income</code> column (NULL = inherited), migration <code>007</code>, built in step 1.</td></tr>
+            <tr><td><code>budgets</code></td><td>budget</td><td>Name, colour, icon, archived, hidden; its history of settings; its own manual period starts.</td></tr>
+            <tr><td><code>budget_periods</code></td><td>named period ("Payday month")</td><td>Name, archived; its history of definitions; the whole period's manual starts.</td></tr>
+            <tr><td><code>budget_groups</code></td><td>group</td><td>Name, icon, colour; its history: its place among groups, its two switches, and when it ended.</td></tr>
+            <tr><td><code>budget_moves</code></td><td>move between budgets, periods or Outside, spreads included</td><td>The day it was made; from and to (a budget and a day inside its period, or Outside); the amount; a note; the purchase it spreads, if any.</td></tr>
+            <tr><td><code>budget_overrides</code></td><td>transaction counted in or left out of a budget</td><td>The budget, the transaction, and "in" or "out". Its id is made from the budget and the transaction, so the same choice made on two phones merges into one row.</td></tr>
+            <tr><td><code>budget_counts</code></td><td>transaction</td><td>Which budgets it counted in, and which matched it but did not count it, with why (below).</td></tr>
           </tbody>
         </table>
       </div>
       <div class="prose">
+        <p>All six are synced domain tables. A row syncs as a whole, and the latest save wins, as with accounts and tags. If both phones edit the same budget before either syncs, the later save wins for that whole budget. The losing edit can still be seen in the GitHub history. Merging two histories entry by entry is a possible later refinement; it is not built now.</p>
+        <p>Manual period starts are JSON arrays on the period's or the budget's row. Two phones that add a start to the same period before syncing keep only one of them, as with any other edit of one row <span class="call">my call</span>.</p>
+        <h3>Histories are cumulative</h3>
+        <p>Pavel asked that a history not repeat the whole state when only one field changes. So:</p>
         <ul>
-          <li><strong>Versions:</strong> each budget, group and period is one row for the thing plus versions effective from a period start, id <code>nameBasedId(thing, date)</code> so two devices merge. Every period is computed with the versions in effect on its start date.</li>
-          <li><strong>Tags in rules</strong> become a third kind of reference in <code>tagReferences.ts</code>, so merges and <code>repairTags</code> redirect them. A deleted tag in a rule keeps matching the transactions that carry it, struck through (§7).</li>
+          <li>The first entry is complete. Each later entry holds only the fields that changed from its date on.</li>
+          <li>A changed field is stored whole: a new rule is the whole new rule tree, never a patch inside one.</li>
+          <li>A field that is turned off is stored as an explicit <code>null</code> (a cap removed, for example).</li>
+          <li>Entries are ordered by their <code>from</code> date, and no two share a date.</li>
+        </ul>
+        <p>Food's history as its row stores it: everything from 25 Aug with a limit of 650 €, a limit of 700 € from 23 Oct, and from 25 Nov a new rule that leaves out #work.</p>
+      </div>
+      <pre class="code" aria-label="Food's history as JSON">"history": [
+  { "from": "2026-08-25",
+    "set": { "flow": "spending", "rule": { "tag": "&lt;Food&gt;" },
+             "limit": { "value": 65000, "scale": 2, "currency": "EUR" }, "currency": "EUR",
+             "period_id": "&lt;Payday month&gt;", "group_id": "&lt;Household&gt;", "place": 1,
+             "carry_over": { … }, "options": { … }, … } },
+  { "from": "2026-10-23", "set": { "limit": { "value": 70000, "scale": 2, "currency": "EUR" } } },
+  { "from": "2026-11-25", "set": { "rule": { "all": [ { "tag": "&lt;Food&gt;" }, { "not": { "tag": "&lt;#work&gt;" } } ] } } }
+]</pre>
+      <div class="prose">
+        <p>What each choice of the save pop-up (§7) writes:</p>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Choice</th><th>Written</th></tr></thead>
+          <tbody>
+            <tr><td>From this period on</td><td>The changed fields go into the entry at the current period's start, which is created if missing.</td></tr>
+            <tr><td>From the next period on</td><td>The same, at the next period's start.</td></tr>
+            <tr><td>This period only</td><td>The new values at the current period's start, and the old values again at the next period's start.</td></tr>
+            <tr><td>All history (after typing "rewrite history")</td><td>The changed fields go into the first entry and are removed from every later entry; an entry left empty is dropped. The other fields keep their history.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="prose">
+        <p>An example of the last row: setting Food's limit to 750 € for all history sets it in the 25 Aug entry and removes the 23 Oct limit change. That entry is then empty, so it is dropped. The 25 Nov rule change stays.</p>
+        <p>A change scheduled later for <em>another</em> field keeps applying on top: setting the rule from November does not undo a limit change already set for December. A later entry for the <em>same</em> field still wins from its own date, and the pop-up says so ("A change on 25 Dec still sets 900 €") <span class="call">my call</span>. Periods keep the history of their definition the same way, and groups the history of their place, their two switches and their end.</p>
+        <h3>Where the page order lives</h3>
+        <p>As on the Accounts page, where an account's row holds its group and its place in it: a budget's group and its place in the group are fields of the budget's history. A budget with no group sits below the groups. A group's place among groups, its two switches (inside: shared or once; toward the groups below: shared or keep out) and its end are fields of the group's history. The order on any date is put together from both. Two budgets that end up with the same place on two phones are ordered by id, the same way on every phone <span class="call">my call</span>.</p>
+        <h3>A layer in memory between the database and the app</h3>
+        <p>Pavel asked for a layer that reads the budgets at startup and keeps their rules in memory, already expanded. There are well below 100 budgets, and they are mostly read.</p>
+        <ul>
+          <li><strong>At startup</strong> it reads the budgets, periods and groups tables once (a few dozen rows) and replays each history into complete settings per date. Food becomes: from 25 Aug, everything with 650 €; from 23 Oct, the same with 700 €; from 25 Nov, the same with the new rule.</li>
+          <li><strong>Rules are compiled</strong> against the tag tree: each tag condition becomes the set of that tag and its sub-tags, so matching a transaction is a set lookup.</li>
+          <li><strong>The rest of the app reads only this layer:</strong> the budget engine, the pages, and the Tags page's check of what an edit changes in the past. "Food's settings on 3 Sep" is one lookup in memory.</li>
+          <li><strong>Writes go through it</strong>, write-through like the app's stores: it works out the cumulative entry from the expanded settings, writes the row, then updates memory.</li>
+          <li><strong>It refreshes</strong> after a sync merge (it reads the three small tables again) and after a tag edit (it compiles the rules again).</li>
+          <li>Transactions, moves, overrides and counts are read from the database as needed.</li>
+        </ul>
+        <p><strong>Expanded tag sets for the whole app.</strong> Pavel asked that the expanded tag sets also serve the Transactions filter and other parts of the app. Today <code>subtreeIds</code> (<code>src/tags/tree.ts</code>) rebuilds the map of children on every call. The expansion moves next to the tags: a cache of each tag's subtree, rebuilt when tags change, and used by budgets, the Transactions filter and, later, reports. The tags store owns it <span class="call">my call</span>.</p>
+        <h3><code>budget_counts</code>: what counted, and why</h3>
+        <blockquote>Btw, please make an audit log that will show what counted and what not – it should be only visible to the github repo as a table, not on a UI.<cite>Pavel, notes on the calls, 14 Nov 2026</cite></blockquote>
+        <ul>
+          <li>The table has one row per transaction that counted in at least one budget, or that a budget's rule matched but that was kept out. The row's id is the transaction's id.</li>
+          <li><code>counted</code> lists the budgets it counted in. <code>not_counted</code> lists the budgets whose rule matched but that did not count it, each with a short reason: left out by hand, kept out by a group above, or an earlier budget in a group that counts once <span class="call">my call</span>.</li>
+          <li><strong>It is never shown in the app.</strong> It exists so that the GitHub repo holds, at every sync, which transaction counted where. The git history gives the "when"; the other tables at the same commit give the "why". The GitHub sync is the one that keeps this history; Supabase and S3 are backup options and keep only the latest state.</li>
+          <li><strong>It is kept up to date.</strong> A transaction's row is written in the same database transaction that writes the transaction, as the balance cache is. Rows are rewritten for the affected dates when a budget's rule, what it counts, its options or its start change, and when the page order, an override or the tag tree changes. They are checked after every sync merge. A limit or carry-over change counts nothing differently, so it rewrites no row. A transaction that leaves every budget keeps its row with empty lists, so nothing is ever deleted.</li>
+          <li><strong>It is derived, like <code>applied_rates</code>.</strong> Every phone computes the same rows, so their timestamps are left out of the merge comparison and the database hash. A difference in content is fixed by the next computation, not counted as a conflict.</li>
+        </ul>
+        <p>Three transactions, with the groups of §5 (the Personal group keeps whatever it counts out of every group below it):</p>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Transaction</th><th><code>counted</code></th><th><code>not_counted</code></th></tr></thead>
+          <tbody>
+            <tr><td>Max's lunch in Lisbon: #max, Food, journey Lisbon</td><td>Max's money</td><td>Food, kept out by Personal; Lisbon 2026, kept out by Personal</td></tr>
+            <tr><td>Family dinner in Lisbon: Food › Restaurants, journey Lisbon</td><td>Food, Eating out, Lisbon 2026</td><td>none</td></tr>
+            <tr><td>IKEA sofa, 500 €, Furniture, spread over three months (§9)</td><td>Furniture</td><td>none</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="prose">
+        <p>Eating out's rule (Food › Restaurants) does not match Max's lunch, so the lunch's row does not list it. The sofa's spread lives in the moves table: two moves into November, 150 € from December and 150 € from January, each naming the sofa. The sofa's row in <code>budget_counts</code> does not change.</p>
+        <h3>Also decided</h3>
+        <ul>
+          <li><strong>No cache table.</strong> The totals of closed periods are not stored until a measurement asks for it; totals stay in memory (§13).</li>
+          <li><strong>Migrations:</strong> <code>007</code> adds the income flag on categories and is built, on the <code>budgets</code> branch. <code>008</code> adds the six budget tables.</li>
+          <li><strong>Sync:</strong> <code>SYNC_TABLES</code> lists periods and groups, then budgets, then moves; overrides and counts come after <code>transactions</code>. <code>SYNC_COLUMNS</code> and <code>syncColumns.spec.ts</code> cover all six.</li>
+          <li><strong>Tags in rules:</strong> the tag ids inside every history entry's rule trees become a third kind of reference in <code>tagReferences.ts</code>, so a tag merge and <code>repairTags</code> rewrite them. A deleted tag in a rule keeps matching the transactions that carry it, struck through (§7).</li>
           <li><strong>Accounts</strong> named by a live rule cannot be deleted <span class="call">my call</span>; archiving stays possible.</li>
-          <li><strong>Device-local:</strong> gauge looks and thresholds (later: notifications, the pinned strip, the dialog's list). The fullness sort is not stored.</li>
+          <li><strong>Budgets</strong> are never deleted, so a rule, a move, an override or a count never points at a missing one.</li>
+          <li><strong>Device-local:</strong> gauge looks and warning thresholds (later: notifications, the pinned strip, the transaction dialog's list). The fullness sort and the date shown on the Budgets page are not stored.</li>
         </ul>
       </div>
     </section>
@@ -677,9 +789,9 @@ textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; 
           <li>One query reads the live transactions of the dates on screen; rules are evaluated in TypeScript.</li>
           <li>Rates for each day are ensured with <code>RateService.ensure</code> outside any database transaction; the gauge shows a bound until they arrive. A year of history needs the parked rates backfill from the year files, now a phase 1 dependency.</li>
           <li><strong>One pass:</strong> every live budget is computed together for the date shown; one query reads the transactions needed, each part is checked once against every rule, then the counting policy assigns it.</li>
-          <li><strong>In memory:</strong> results stay until something changes (a transaction, a budget setting, a move, rates for a shown day, a sync).</li>
-          <li><strong>Closed periods in the database:</strong> piles need every closed period since a budget began, so closed periods' totals live in a device-local cache table (not synced, never the truth). A change clears only what it touches: a transaction, the periods holding its old and new dates; a setting, its periods from that date; a sync, everything.</li>
-          <li>Tests check the cache equals a fresh computation over random edits; three years of demo data measure the page and a transaction save.</li>
+          <li><strong>In memory:</strong> the totals stay in memory until something changes (a transaction, a budget setting, a move, rates for a shown day, a sync). The budgets' settings come from the layer in memory described in §12, which keeps every budget's settings for every date ready.</li>
+          <li><strong>No cache table in the database.</strong> An earlier draft kept closed periods' totals in a device-local table. It is gone: totals stay in memory, and such a table comes only if a measurement asks for one.</li>
+          <li>Tests check that the totals in memory always equal a fresh computation over random edits. Three years of demo data measure the Budgets page and a transaction save on a desktop, with an estimate for phones.</li>
         </ul>
       </div>
     </section>
@@ -688,10 +800,10 @@ textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; 
       <h2><span class="sec">§14</span>Phases</h2>
       <div class="phases">
         <div class="phase first">
-          <span class="when">Phase 1 · planned next</span>
+          <span class="when">Phase 1 · in progress</span>
           <h3>The core, usable on its own</h3>
           <ul>
-            <li>The aggregation module, one pass and the cache; the rates backfill</li>
+            <li>The aggregation module, computed in one pass with totals in memory; the rates backfill</li>
             <li>Budgets: rules from "Any transaction", what they count, income categories, currency, limits, options, forcing, carry-over, versions and the pop-up</li>
             <li>Moves between budgets and periods; Spread over periods</li>
             <li>Named periods of every kind, payday by salary, manual starts</li>
@@ -703,6 +815,7 @@ textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; 
           <span class="when">Phase 2</span>
           <h3>Around the app</h3>
           <ul>
+            <li>A refund switch on income transactions, with the editing of the transactions view</li>
             <li>The transaction dialog's list: one budget always shown; several, those past the threshold, fullest first (per device)</li>
             <li>Transactions: filter by a budget, a strip of pinned budgets</li>
             <li>Notifications per device and per budget, synced purchases included</li>
@@ -719,7 +832,14 @@ textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; 
           </ul>
         </div>
       </div>
-      <div class="prose"><p>To decide later: more rule terms (purchase currency, cash or not, amount range, note text) and a daily digest.</p></div>
+      <div class="prose">
+        <p><strong>Phase 1 is built in two steps</strong> (Pavel, 14 Nov).</p>
+        <ul>
+          <li><strong>Step 1, without tables</strong>, in progress on the <code>budgets</code> branch: the logic, the API and the pages, over repository interfaces with an implementation in memory. They are shaped like the app's other repositories and stores, so the SQLite implementation slots in later. This step adds no budget tables. Its one storage change is the income flag on categories (migration <code>007</code>), which is built.</li>
+          <li><strong>Step 2, the tables</strong>, from the data design (§12): migration <code>008</code> with the six tables, their sync, and <code>budget_counts</code>.</li>
+        </ul>
+        <p>To decide later: more rule terms (purchase currency, cash or not, amount range, note text) and a daily digest.</p>
+      </div>
     </section>
 
     <section id="constraints" data-sec="15" data-title="Constraints">
@@ -735,12 +855,15 @@ textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; 
     </section>
 
     <section id="answers" data-sec="16" data-title="Answered questions">
-      <h2><span class="sec">§16</span>Answered in the review</h2>
+      <h2><span class="sec">§16</span>Answered questions</h2>
       <div class="answered prose">
-        <div><b>Moves between budgets</b><span>Envelopes with moves, not accounts.</span></div>
-        <div><b>Start a new period by hand</b><span>It asks each time: the whole named period, or only this budget.</span></div>
-        <div><b>Rules and groups over time</b><span>Kept per period. A change asks: from this period on (default), from the next, this period only, or all history after typing "rewrite history".</span></div>
-        <div><b>Second review, 11 Nov</b><span>Folded in: "Any transaction" (§4), income categories (§4), a replaceable counting policy (§5), not storing periods and the tag-history effects (§7), moves between periods and spreading (§9), archiving's three choices (§10), the cache (§13), graphs with analytics (§14).</span></div>
+        <div><b>Moves between budgets (10 Nov)</b><span>Envelopes with moves, not accounts.</span></div>
+        <div><b>Start a new period by hand (10 Nov)</b><span>It asks each time: the whole named period, or only this budget.</span></div>
+        <div><b>Rules and groups over time (10 Nov)</b><span>A budget remembers its old settings. A change asks: from this period on (default), from the next, this period only, or all history after typing "rewrite history".</span></div>
+        <div><b>Second review, 11 Nov</b><span>Folded in: "Any transaction" (§4), income categories (§4), a replaceable counting policy (§5), not storing periods and the tag-history effects (§7), moves between periods and spreading (§9), archiving's three choices (§10), totals kept in memory (§13), graphs with analytics (§14).</span></div>
+        <div><b>The five questions of 11 Nov, answered 14 Nov</b><span>The income flag now and a refund switch in phase 2 (§4). Moves can be edited and removed, with Undo (§9). A spread borrows from later periods and exists only in budgeting (§9). A tag edit that changes the past offers "rewrite history" or "keep history" (§7). Suggestions are a phase 1 placeholder (§7). Each answer is also shown under its question below.</span></div>
+        <div><b>Calls confirmed before Pavel left, 14 Nov</b><span>A rename never asks. With "keep history", rules that named the old tag also count the copy from the current period. Envelopes that count nothing are the savings budget, and "transfers into accounts" stays a kind of its own.</span></div>
+        <div><b>Questions for the next session: all resolved</b><span>Envelopes are confirmed (§4). The audit log became the <code>budget_counts</code> table (§12). The tables are the data design agreed on 14 Nov (§12). No question is open.</span></div>
       </div>
     </section>
 
@@ -754,49 +877,49 @@ textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; 
               <span class="answer-status"><span class="answer-state" id="call-empty-rule-state" role="status" aria-live="polite">Loading…</span><button type="button" class="btn ghost small answer-retry" id="call-empty-rule-retry" hidden>Retry<span class="vh"> saving the comment on: An empty rule matches nothing</span></button></span>
             </div>
           </li>
-          <li>"Tags only for now" read as none of the four extra terms; accounts and what a budget counts stay.
+          <li>You answered "Tags only for now" when asked which further terms a rule should filter on. I read that as: in phase 1 a rule has none of the four terms offered then (purchase currency, cash or not, amount range, text in the note); they wait on the list of things to decide later. Tags, accounts and the choice of what a budget counts stay in the rule, since a savings goal needs accounts.
             <div class="answer compact" id="answer-call-tags-only" data-answer="call-tags-only">
-              <div class="compact-row"><label for="call-tags-only-text">Comment<span class="vh"> on: Tags only for now</span></label><textarea id="call-tags-only-text" rows="1" maxlength="20000"></textarea></div>
-              <span class="answer-status"><span class="answer-state" id="call-tags-only-state" role="status" aria-live="polite">Loading…</span><button type="button" class="btn ghost small answer-retry" id="call-tags-only-retry" hidden>Retry<span class="vh"> saving the comment on: Tags only for now</span></button></span>
+              <div class="compact-row"><label for="call-tags-only-text">Comment<span class="vh"> on: Rule terms in phase 1</span></label><textarea id="call-tags-only-text" rows="1" maxlength="20000"></textarea></div>
+              <span class="answer-status"><span class="answer-state" id="call-tags-only-state" role="status" aria-live="polite">Loading…</span><button type="button" class="btn ghost small answer-retry" id="call-tags-only-retry" hidden>Retry<span class="vh"> saving the comment on: Rule terms in phase 1</span></button></span>
             </div>
           </li>
-          <li>The amount side: the one already in the budget's currency, else the account side, converted.
+          <li>Which amount of a transaction counts is a choice on each budget. By default it is the amount already in the budget's currency; otherwise the amount that left or reached the account, converted.
             <div class="answer compact" id="answer-call-amount-side" data-answer="call-amount-side">
               <div class="compact-row"><label for="call-amount-side-text">Comment<span class="vh"> on: The amount side</span></label><textarea id="call-amount-side-text" rows="1" maxlength="20000"></textarea></div>
               <span class="answer-status"><span class="answer-state" id="call-amount-side-state" role="status" aria-live="polite">Loading…</span><button type="button" class="btn ghost small answer-retry" id="call-amount-side-retry" hidden>Retry<span class="vh"> saving the comment on: The amount side</span></button></span>
             </div>
           </li>
-          <li>"At least" budgets: no warning colour during a period, red only when one ended short, sorted after the others.
+          <li>An "at least" budget (income, or transfers into accounts) shows no warning colour during a period. A period turns red only when it ended short of the target. These budgets sort after the "at most" ones.
             <div class="answer compact" id="answer-call-at-least" data-answer="call-at-least">
               <div class="compact-row"><label for="call-at-least-text">Comment<span class="vh"> on: At least budgets</span></label><textarea id="call-at-least-text" rows="1" maxlength="20000"></textarea></div>
               <span class="answer-status"><span class="answer-state" id="call-at-least-state" role="status" aria-live="polite">Loading…</span><button type="button" class="btn ghost small answer-retry" id="call-at-least-retry" hidden>Retry<span class="vh"> saving the comment on: At least budgets</span></button></span>
             </div>
           </li>
-          <li>A refund is income outside income categories; income budgets count only income categories. A category created on an income starts as one (derived); budgets' lists label "refund" / "earnings, not counted". Category reports are unaffected.
+          <li>Income in a category marked as an income category is earnings: a spending budget leaves it out, and an income budget counts only such income. Other income that a spending budget's rule matches is a refund and rolls the budget back. A category created while entering an income starts with the flag on, shown as derived. A budget's transaction list labels income rows "refund" or "earnings, not counted". The flag does not change category reports. In phase 2, an income transaction also gets its own refund switch.
             <div class="answer compact" id="answer-call-refunds-income" data-answer="call-refunds-income">
-              <div class="compact-row"><label for="call-refunds-income-text">Comment<span class="vh"> on: Refunds and income categories</span></label><textarea id="call-refunds-income-text" rows="1" maxlength="20000"></textarea></div>
-              <span class="answer-status"><span class="answer-state" id="call-refunds-income-state" role="status" aria-live="polite">Loading…</span><button type="button" class="btn ghost small answer-retry" id="call-refunds-income-retry" hidden>Retry<span class="vh"> saving the comment on: Refunds and income categories</span></button></span>
+              <div class="compact-row"><label for="call-refunds-income-text">Comment<span class="vh"> on: Refunds, income categories and the refund switch</span></label><textarea id="call-refunds-income-text" rows="1" maxlength="20000"></textarea></div>
+              <span class="answer-status"><span class="answer-state" id="call-refunds-income-state" role="status" aria-live="polite">Loading…</span><button type="button" class="btn ghost small answer-retry" id="call-refunds-income-retry" hidden>Retry<span class="vh"> saving the comment on: Refunds, income categories and the refund switch</span></button></span>
             </div>
           </li>
-          <li>A savings budget names its accounts in its own field; interest only with a switch.
+          <li>Saving comes in two kinds. "Transfers into accounts" is a goal on real accounts: the budget names the accounts in a field of its own, counts transfers into them minus transfers out, and counts the bank's interest only when a switch says so. "Nothing: an envelope" counts no transactions; other budgets feed it with moves and carry-over. Both were confirmed on 14 Nov.
             <div class="answer compact" id="answer-call-savings-accounts" data-answer="call-savings-accounts">
-              <div class="compact-row"><label for="call-savings-accounts-text">Comment<span class="vh"> on: Savings budgets name their accounts</span></label><textarea id="call-savings-accounts-text" rows="1" maxlength="20000"></textarea></div>
-              <span class="answer-status"><span class="answer-state" id="call-savings-accounts-state" role="status" aria-live="polite">Loading…</span><button type="button" class="btn ghost small answer-retry" id="call-savings-accounts-retry" hidden>Retry<span class="vh"> saving the comment on: Savings budgets name their accounts</span></button></span>
+              <div class="compact-row"><label for="call-savings-accounts-text">Comment<span class="vh"> on: Two kinds of saving</span></label><textarea id="call-savings-accounts-text" rows="1" maxlength="20000"></textarea></div>
+              <span class="answer-status"><span class="answer-state" id="call-savings-accounts-state" role="status" aria-live="polite">Loading…</span><button type="button" class="btn ghost small answer-retry" id="call-savings-accounts-retry" hidden>Retry<span class="vh"> saving the comment on: Two kinds of saving</span></button></span>
             </div>
           </li>
-          <li>Kept per period: everything that changes what counts or what is available; names and looks are not. Archiving uses the same pop-up. No end date on budgets.
+          <li>A budget remembers its old settings. When you change its limit, its rule, what it counts, its counting options, its currency, carry-over or its period, earlier periods keep the old values, and the change applies from the period you pick when saving. A group's switches, the page order and a period's definition are remembered the same way. This is about settings; no period is stored. Names, colours and icons are not remembered, so a rename shows in past periods too. A budget has no end date; it is archived instead.
             <div class="answer compact" id="answer-call-kept-per-period" data-answer="call-kept-per-period">
-              <div class="compact-row"><label for="call-kept-per-period-text">Comment<span class="vh"> on: Kept per period</span></label><textarea id="call-kept-per-period-text" rows="1" maxlength="20000"></textarea></div>
-              <span class="answer-status"><span class="answer-state" id="call-kept-per-period-state" role="status" aria-live="polite">Loading…</span><button type="button" class="btn ghost small answer-retry" id="call-kept-per-period-retry" hidden>Retry<span class="vh"> saving the comment on: Kept per period</span></button></span>
+              <div class="compact-row"><label for="call-kept-per-period-text">Comment<span class="vh"> on: A budget remembers its old settings</span></label><textarea id="call-kept-per-period-text" rows="1" maxlength="20000"></textarea></div>
+              <span class="answer-status"><span class="answer-state" id="call-kept-per-period-state" role="status" aria-live="polite">Loading…</span><button type="button" class="btn ghost small answer-retry" id="call-kept-per-period-retry" hidden>Retry<span class="vh"> saving the comment on: A budget remembers its old settings</span></button></span>
             </div>
           </li>
-          <li>Ungrouped budgets form a last default group. A group total only for a shared period, with a limit only in a "once" group.
+          <li>Budgets in no group sit below the groups and behave like one last group with both switches at their defaults. A group shows a total only when all its budgets use the same period, and sets it against a limit only when the group counts each transaction once.
             <div class="answer compact" id="answer-call-ungrouped-totals" data-answer="call-ungrouped-totals">
               <div class="compact-row"><label for="call-ungrouped-totals-text">Comment<span class="vh"> on: Ungrouped budgets and group totals</span></label><textarea id="call-ungrouped-totals-text" rows="1" maxlength="20000"></textarea></div>
               <span class="answer-status"><span class="answer-state" id="call-ungrouped-totals-state" role="status" aria-live="polite">Loading…</span><button type="button" class="btn ghost small answer-retry" id="call-ungrouped-totals-retry" hidden>Retry<span class="vh"> saving the comment on: Ungrouped budgets and group totals</span></button></span>
             </div>
           </li>
-          <li>The app starts with "Calendar month". Salary search ±7 days; no salary by then, the month starts on the expected day.
+          <li>The app starts with one named period, "Calendar month". A payday month looks for the salary from 7 days before to 7 days after the expected day; if no salary arrives by then, the month starts on the expected day.
             <div class="answer compact" id="answer-call-calendar-month-salary" data-answer="call-calendar-month-salary">
               <div class="compact-row"><label for="call-calendar-month-salary-text">Comment<span class="vh"> on: Calendar month and the salary search</span></label><textarea id="call-calendar-month-salary-text" rows="1" maxlength="20000"></textarea></div>
               <span class="answer-status"><span class="answer-state" id="call-calendar-month-salary-state" role="status" aria-live="polite">Loading…</span><button type="button" class="btn ghost small answer-retry" id="call-calendar-month-salary-retry" hidden>Retry<span class="vh"> saving the comment on: Calendar month and the salary search</span></button></span>
@@ -808,31 +931,31 @@ textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; 
               <span class="answer-status"><span class="answer-state" id="call-journey-period-state" role="status" aria-live="polite">Loading…</span><button type="button" class="btn ghost small answer-retry" id="call-journey-period-retry" hidden>Retry<span class="vh"> saving the comment on: A journey as the period</span></button></span>
             </div>
           </li>
-          <li>A new budget starts this period; budgets can be archived.
+          <li>A new budget starts on the day it is created. A period created with it that is not tied to the calendar (every N days, or 7-day weeks from a date) starts that day too. A budget that joins an existing named period does not restart it; the budget's first period is cut short. Budgets can be archived.
             <div class="answer compact" id="answer-call-new-budget-start" data-answer="call-new-budget-start">
-              <div class="compact-row"><label for="call-new-budget-start-text">Comment<span class="vh"> on: A new budget starts this period</span></label><textarea id="call-new-budget-start-text" rows="1" maxlength="20000"></textarea></div>
-              <span class="answer-status"><span class="answer-state" id="call-new-budget-start-state" role="status" aria-live="polite">Loading…</span><button type="button" class="btn ghost small answer-retry" id="call-new-budget-start-retry" hidden>Retry<span class="vh"> saving the comment on: A new budget starts this period</span></button></span>
+              <div class="compact-row"><label for="call-new-budget-start-text">Comment<span class="vh"> on: When a new budget starts</span></label><textarea id="call-new-budget-start-text" rows="1" maxlength="20000"></textarea></div>
+              <span class="answer-status"><span class="answer-state" id="call-new-budget-start-state" role="status" aria-live="polite">Loading…</span><button type="button" class="btn ghost small answer-retry" id="call-new-budget-start-retry" hidden>Retry<span class="vh"> saving the comment on: When a new budget starts</span></button></span>
             </div>
           </li>
-          <li>Piles computed, never stored as the truth; carry-over sending computed, moves by hand stored. A move names its periods by a date inside them; Spread prefills this period's room, then even amounts.
+          <li>Piles are computed from the history, never stored as the truth. Carry-over sent to another budget is computed too; only moves made by hand are stored. A move names its periods by a date inside them, and it can be edited and removed, with Undo. Spread prefills what this period has left, then even amounts over the next periods.
             <div class="answer compact" id="answer-call-piles-moves" data-answer="call-piles-moves">
               <div class="compact-row"><label for="call-piles-moves-text">Comment<span class="vh"> on: Piles, carry-over and moves</span></label><textarea id="call-piles-moves-text" rows="1" maxlength="20000"></textarea></div>
               <span class="answer-status"><span class="answer-state" id="call-piles-moves-state" role="status" aria-live="polite">Loading…</span><button type="button" class="btn ghost small answer-retry" id="call-piles-moves-retry" hidden>Retry<span class="vh"> saving the comment on: Piles, carry-over and moves</span></button></span>
             </div>
           </li>
-          <li>A deleted tag in a rule keeps matching its transactions, struck through; an account a live rule names cannot be deleted. Tag edits that change the past are announced with the differences; synced merges recompute silently.
+          <li>A deleted tag in a rule keeps matching the transactions that carry it, shown struck through. An account named by a live rule cannot be deleted. Before a tag edit that would change budgets' past (a merge, a move under another parent, deleting a parent), the Tags page shows the differences and offers "rewrite history" (typed) or "keep history" (the old tag is archived with a note and a copy takes its place). A rename never asks. A merge that arrives by sync recomputes without asking.
             <div class="answer compact" id="answer-call-deleted-tags" data-answer="call-deleted-tags">
-              <div class="compact-row"><label for="call-deleted-tags-text">Comment<span class="vh"> on: Deleted tags and accounts in rules</span></label><textarea id="call-deleted-tags-text" rows="1" maxlength="20000"></textarea></div>
-              <span class="answer-status"><span class="answer-state" id="call-deleted-tags-state" role="status" aria-live="polite">Loading…</span><button type="button" class="btn ghost small answer-retry" id="call-deleted-tags-retry" hidden>Retry<span class="vh"> saving the comment on: Deleted tags and accounts in rules</span></button></span>
+              <div class="compact-row"><label for="call-deleted-tags-text">Comment<span class="vh"> on: Deleted tags, accounts and tag edits</span></label><textarea id="call-deleted-tags-text" rows="1" maxlength="20000"></textarea></div>
+              <span class="answer-status"><span class="answer-state" id="call-deleted-tags-state" role="status" aria-live="polite">Loading…</span><button type="button" class="btn ghost small answer-retry" id="call-deleted-tags-retry" hidden>Retry<span class="vh"> saving the comment on: Deleted tags, accounts and tag edits</span></button></span>
             </div>
           </li>
-          <li>One pass, kept in memory; closed periods cached in a device-local table, tested against fresh computation. The Budgets page comes after Transactions.
+          <li>All budgets are computed together in one pass, and the totals stay in memory until something changes. There is no cache table in the database until a measurement asks for one. Tests check the totals against a fresh computation. The Budgets page comes after Transactions in the navigation.
             <div class="answer compact" id="answer-call-one-pass-cache" data-answer="call-one-pass-cache">
-              <div class="compact-row"><label for="call-one-pass-cache-text">Comment<span class="vh"> on: One pass and the cache</span></label><textarea id="call-one-pass-cache-text" rows="1" maxlength="20000"></textarea></div>
-              <span class="answer-status"><span class="answer-state" id="call-one-pass-cache-state" role="status" aria-live="polite">Loading…</span><button type="button" class="btn ghost small answer-retry" id="call-one-pass-cache-retry" hidden>Retry<span class="vh"> saving the comment on: One pass and the cache</span></button></span>
+              <div class="compact-row"><label for="call-one-pass-cache-text">Comment<span class="vh"> on: One pass, totals in memory</span></label><textarea id="call-one-pass-cache-text" rows="1" maxlength="20000"></textarea></div>
+              <span class="answer-status"><span class="answer-state" id="call-one-pass-cache-state" role="status" aria-live="polite">Loading…</span><button type="button" class="btn ghost small answer-retry" id="call-one-pass-cache-retry" hidden>Retry<span class="vh"> saving the comment on: One pass, totals in memory</span></button></span>
             </div>
           </li>
-          <li>No period stored as the truth; a future gauge's estimates look derived. The date to show steps by a week or a month and is not remembered. History on a budget's page is a list.
+          <li>No period is stored as the truth, and a future period's estimates look derived. The date shown on the Budgets page steps by a week or a month; it is a view choice only, and the device does not remember it. A budget's history is shown as a list of past periods.
             <div class="answer compact" id="answer-call-no-stored-periods" data-answer="call-no-stored-periods">
               <div class="compact-row"><label for="call-no-stored-periods-text">Comment<span class="vh"> on: No period stored as the truth</span></label><textarea id="call-no-stored-periods-text" rows="1" maxlength="20000"></textarea></div>
               <span class="answer-status"><span class="answer-state" id="call-no-stored-periods-state" role="status" aria-live="polite">Loading…</span><button type="button" class="btn ghost small answer-retry" id="call-no-stored-periods-retry" hidden>Retry<span class="vh"> saving the comment on: No period stored as the truth</span></button></span>
@@ -855,11 +978,12 @@ textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; 
       </div>
     </section>
 
-    <section id="questions" data-sec="17" data-title="New questions (11 Nov)">
-      <h2><span class="sec">§17</span>New questions for you (11 Nov)</h2>
+    <section id="questions" data-sec="17" data-title="Questions (answered 14 Nov)">
+      <h2><span class="sec">§17</span>Questions of 11 Nov, answered 14 Nov</h2>
       <div class="review">
         <ol>
           <li><strong>Income categories.</strong> A flag on a category, inherited by its sub-categories; a category created on an income starts with it on; income budgets count only income categories. Is this the shape you want, or should income and refunds be told apart another way (by merchant, or a "refund" switch in the transaction dialog)?
+            <span class="outcome"><b>Answered 14 Nov:</b> the income flag on categories now, and a refund switch on income transactions in phase 2 (§4).</span>
             <div class="answer" id="answer-q1" data-answer="q1" data-question="Income categories">
               <div class="answer-head">
                 <span class="answer-title" id="q1-title">Your answer<span class="vh"> to question 1, Income categories</span></span>
@@ -877,6 +1001,7 @@ textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; 
             </div>
           </li>
           <li><strong>Moves once made.</strong> Can a move be edited and removed like a transaction (with Undo), or does it stay once saved and get corrected by a move back, so history is never overwritten?
+            <span class="outcome"><b>Answered 14 Nov:</b> editable and removable, with Undo; the GitHub history of the moves table keeps every version (§9, §12).</span>
             <div class="answer" id="answer-q2" data-answer="q2" data-question="Moves once made">
               <div class="answer-head">
                 <span class="answer-title" id="q2-title">Your answer<span class="vh"> to question 2, Moves once made</span></span>
@@ -894,6 +1019,7 @@ textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; 
             </div>
           </li>
           <li><strong>Spreading a purchase.</strong> (a) Moves borrow from the next periods: November counts 500 € of 500 € available, December 0 € of 50 €. Or (b) the purchase itself is split: November counts 200 €, December 150 € of 200 €. The design has (a), since you named moves. Which do you want?
+            <span class="outcome"><b>Answered 14 Nov:</b> (a), moves borrow from later periods; the purchase stays one transaction, and the spread exists only in budgeting (§9).</span>
             <div class="answer" id="answer-q3" data-answer="q3" data-question="Spreading a purchase">
               <div class="answer-head">
                 <span class="answer-title" id="q3-title">Your answer<span class="vh"> to question 3, Spreading a purchase</span></span>
@@ -911,6 +1037,7 @@ textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; 
             </div>
           </li>
           <li><strong>Tag edits that change the past.</strong> When a merge, a move under another parent or a deleted parent changes past periods, should the Tags page only show the differences, or also ask you to type "rewrite history"?
+            <span class="outcome"><b>Answered 14 Nov:</b> the Tags page offers "rewrite history" (typed) or "keep history" (the old tag archived with a note, and a copy created), in phase 1 (§7).</span>
             <div class="answer" id="answer-q4" data-answer="q4" data-question="Tag edits that change the past">
               <div class="answer-head">
                 <span class="answer-title" id="q4-title">Your answer<span class="vh"> to question 4, Tag edits that change the past</span></span>
@@ -928,6 +1055,7 @@ textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; 
             </div>
           </li>
           <li><strong>Suggestions for a limit.</strong> You asked for them in the first round (median or average of the last 1–12 periods). Phase 1, or with analytics like the other "smart history"?
+            <span class="outcome"><b>Answered 14 Nov:</b> phase 1, as a placeholder with one default suggestion (§7).</span>
             <div class="answer" id="answer-q5" data-answer="q5" data-question="Suggestions for a limit">
               <div class="answer-head">
                 <span class="answer-title" id="q5-title">Your answer<span class="vh"> to question 5, Suggestions for a limit</span></span>
@@ -959,7 +1087,7 @@ textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; 
       </div>
     </section>
 
-    <footer>Drawn from the design and the Q&amp;A record of 10 November 2026. The Markdown files in <code>docs/plans/</code> stay the source of truth.</footer>
+    <footer>Drawn from the design of 10 November 2026, the data design of 14 November and the Q&amp;A record, as of 14 November. The Markdown files in <code>docs/plans/</code> stay the source of truth.</footer>
   </main>
 </div>
 
