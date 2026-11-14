@@ -64,10 +64,16 @@ const router = useRouter()
 // --- Entering: the store read again (a sync or a tag edit elsewhere shows at
 // once), twelve past periods, the date from the address ---
 
+/** This entry's read failed: what shows may be stale, so nothing is offered to change it. */
+const readFailed = ref(false)
+
 onMounted(() => {
   store.historyLength = 12
   // A failure is in store.error, shown on the page.
-  store.load().catch(() => {})
+  store.load().then(
+    () => (readFailed.value = false),
+    () => (readFailed.value = true),
+  )
 })
 
 /** The date to show, from `?date=` (a real day), else today. */
@@ -107,6 +113,12 @@ function typed(day: string | null) {
 // --- What the page lists ---
 
 const isEmpty = computed(() => store.loaded && store.budgets.length === 0)
+/**
+ * The page's actions and date controls: only over lists read in full. Before
+ * the first read lands (or when it failed) the lists are empty, and a reorder
+ * over them would write an arrangement replacing every stored one.
+ */
+const offering = computed(() => store.loaded && !readFailed.value && !isEmpty.value)
 const gaugeLook = computed(() => layout.budgetListGauge)
 const totals = computed(() => store.result?.group_totals ?? new Map<ShortId, null>())
 
@@ -347,6 +359,8 @@ function endDrag() {
 const nativeDrag = window.matchMedia?.('(any-pointer: fine)').matches ?? true
 
 function onDragStart(event: DragEvent, item: Dragged) {
+  // Outside reorder mode a row is a link, which a browser drags too: it moves nothing here.
+  if (!reordering.value) return
   dragged.value = item
   if (event.dataTransfer) {
     event.dataTransfer.effectAllowed = 'move'
@@ -523,7 +537,7 @@ async function arrange(scope: ChangeScope) {
     <template #title>
       <div class="flex flex-wrap items-center justify-between gap-2">
         <PageTitle>Budgets</PageTitle>
-        <div v-if="!isEmpty" class="ml-auto flex flex-wrap gap-2">
+        <div v-if="offering" class="ml-auto flex flex-wrap gap-2">
           <Button
             v-if="!reordering"
             label="Sort by fullness"
@@ -580,7 +594,7 @@ async function arrange(scope: ChangeScope) {
         </div>
       </div>
       <div
-        v-if="!isEmpty && !reordering"
+        v-if="offering && !reordering"
         class="mt-2 flex flex-wrap items-center gap-1"
         role="group"
         aria-label="Date shown"
@@ -653,6 +667,7 @@ async function arrange(scope: ChangeScope) {
           A budget sets a limit for what a category, a tag or an account spends in a period.
         </p>
         <Button
+          v-if="!readFailed"
           label="Add your first budget"
           icon="pi pi-plus"
           @click="budgetDialogVisible = true"

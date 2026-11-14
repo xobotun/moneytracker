@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { VueWrapper } from '@vue/test-utils'
 import type { ShortId } from '@/db/shortId'
-import { CALENDAR_WEEK, payday, settings } from '@/budgets/__tests__/fixtures'
+import { CALENDAR_WEEK, EUR, payday, settings } from '@/budgets/__tests__/fixtures'
 import { setBudgetRepositories } from '@/budgets/init'
 import { createMemoryBudgetRepositories } from '@/budgets/memoryRepositories'
 import type { Arrangement } from '@/budgets/types'
@@ -152,6 +152,103 @@ describe('BudgetsView', () => {
     vi.spyOn(h.repos.budgets, 'list').mockRejectedValueOnce(new Error('Disk gone'))
     await h.mount(BudgetsView)
     expect(pageText()).toContain('Could not read the budgets (Disk gone).')
+  })
+
+  /** Whether the page offers anything that changes budgets or the page order, or the date shown. */
+  const offered = () =>
+    [
+      'Reorder',
+      'Add budget',
+      'Sort budgets by fullness',
+      'One month later',
+      'Add your first budget',
+    ].filter((label) => {
+      try {
+        button(label)
+        return true
+      } catch {
+        return false
+      }
+    })
+
+  it('offers nothing to change while the budgets cannot be read', async () => {
+    // A read failing on a later entry: the lists read before stay on screen, unchangeable.
+    vi.spyOn(h.repos.budgets, 'list').mockRejectedValueOnce(new Error('Disk gone'))
+    const first = await h.mount(BudgetsView)
+    expect(pageText()).toContain('Could not read the budgets (Disk gone).')
+    expect(rowNames()).toEqual(['Work money', 'Food', 'Eating out'])
+    expect(offered()).toEqual([])
+    first.unmount()
+    // The first read of all failing: nothing to show and nothing to change.
+    h.store.loaded = false
+    vi.spyOn(h.repos.budgets, 'list').mockRejectedValueOnce(new Error('Disk gone'))
+    await h.mount(BudgetsView)
+    expect(pageText()).toContain('Could not read the budgets (Disk gone).')
+    expect(pageText()).not.toContain('Loading budgets')
+    expect(offered()).toEqual([])
+  })
+
+  it('offers nothing to change before the first read lands', async () => {
+    h.store.loaded = false
+    const list = h.repos.budgets.list.bind(h.repos.budgets)
+    let release = () => {}
+    vi.spyOn(h.repos.budgets, 'list').mockImplementationOnce(
+      () => new Promise((resolve) => (release = () => resolve(list()))),
+    )
+    await h.mount(BudgetsView)
+    expect(pageText()).toContain('Loading budgets…')
+    expect(offered()).toEqual([])
+    release()
+    await settle()
+    expect(offered()).toEqual([
+      'Reorder',
+      'Add budget',
+      'Sort budgets by fullness',
+      'One month later',
+    ])
+  })
+
+  it('turns a row amber past the first warning threshold, never an at least budget mid-period', async () => {
+    const amber = (name: string) => rowOf(name).className.includes('bg-amber-50')
+    h.tick()
+    await h.store.createBudget(
+      { name: 'Earned', colour: null, icon: null },
+      settings({
+        rule: allOf(tagCondition(h.ids.food)),
+        period_id: h.ids.month,
+        limit_kind: 'at_least',
+        limit: EUR(100),
+      }),
+      '2026-10-01',
+    )
+    await h.expense(170, h.ids.food, '2026-11-12') // Food: 600 of 700, past 80 %
+    await h.mount(BudgetsView)
+    expect(amber('Food')).toBe(true)
+    expect(amber('Eating out')).toBe(false)
+    // Six times its target, but an at least budget's period is still running.
+    expect(amber('Earned')).toBe(false)
+    // The device's own first threshold.
+    useLayoutStore().budgetThresholds = [0.9, 1]
+    await settle()
+    expect(amber('Food')).toBe(false)
+    // Over the limit is past it too.
+    await h.expense(200, h.ids.food, '2026-11-13')
+    expect(amber('Food')).toBe(true)
+  })
+
+  it('a drag outside reorder mode moves nothing and says nothing', async () => {
+    await h.mount(BudgetsView)
+    await dragRow('Food', 'Work money')
+    expect(text(document.querySelector('[aria-live]'))).toBe('')
+    expect(document.querySelector('[data-budget-list] .border-\\(--p-primary-color\\)')).toBeNull()
+    await enterReorder()
+    expect(sections()).toEqual([
+      'Personal: Work money',
+      'Household: Food, Eating out',
+      'Budgets in no group: ',
+    ])
+    await click(button('Done'))
+    expect(pageText()).not.toContain('Change the page order')
   })
 
   it('shows a group total only when its budgets share a period', async () => {

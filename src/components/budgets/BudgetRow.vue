@@ -6,12 +6,14 @@ import MoneyText from '@/components/MoneyText.vue'
 import { DERIVED_CLASS } from '@/components/derived'
 import { formatShortDate } from '@/format/date'
 import { useBudgetsStore } from '@/stores/budgets'
+import { useLayoutStore } from '@/stores/layout'
 import type { BudgetGaugeLook } from '@/stores/layout-types'
 import { useTagsStore } from '@/stores/tags'
 import BudgetGauge from './BudgetGauge.vue'
 import TotalText from './TotalText.vue'
 import { budgetLook } from './budgetLook'
 import { lookRule, type PageRow } from './budgetsPage'
+import { gaugeModel } from './gaugeModel'
 import { periodLabel } from './periodLabel'
 
 /**
@@ -20,8 +22,10 @@ import { periodLabel } from './periodLabel'
  * period, the gauge drawn as `look`, and what is spent against what is
  * available, with what is booked for later added ("+50 € later"); an
  * envelope says what it holds. With no period on the date, it says why
- * instead: it starts later, or it is not counting then. `faint` for an
- * archived budget.
+ * instead: it starts later, or it is not counting then. The row turns amber
+ * with its gauge, from the device's first warning threshold on (over the limit
+ * too); an "at least" budget never does while its period runs (§4.2).
+ * `faint` for an archived budget.
  */
 const props = defineProps<{
   row: PageRow
@@ -33,6 +37,7 @@ const props = defineProps<{
 
 const store = useBudgetsStore()
 const tags = useTagsStore()
+const layout = useLayoutStore()
 
 const budget = computed(() => props.row.budget)
 const shown = computed(() => props.row.view?.shown ?? null)
@@ -47,6 +52,17 @@ const available = computed(() =>
     : { value: shown.value.ledger.available, currency: shown.value.settings.currency },
 )
 const bookedLater = computed(() => (shown.value?.booked.value ?? 0) > 0)
+/** Past the first warning threshold, as the gauge's own colour says. */
+const warned = computed(() => {
+  if (shown.value === null || envelope.value) return false
+  const tone = gaugeModel(shown.value, props.today, layout.budgetThresholds).tone
+  return tone === 'warning' || tone === 'over'
+})
+const surface = computed(() =>
+  warned.value
+    ? 'border-amber-300 bg-amber-50 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/40 dark:hover:bg-amber-900/40'
+    : 'border-gray-200 bg-(--p-card-background) hover:bg-gray-50 dark:border-gray-700 dark:hover:bg-gray-800',
+)
 
 const day = (d: string) => formatShortDate(d, props.today)
 /** Why there is no period on the date shown. */
@@ -69,8 +85,8 @@ const to = computed(() => ({
   <RouterLink
     :to="to"
     data-budget-row
-    class="flex items-center gap-3 rounded-lg border border-gray-200 bg-(--p-card-background) p-3 transition-colors hover:bg-gray-50 focus-visible:outline-2 focus-visible:outline-(--p-primary-color) dark:border-gray-700 dark:hover:bg-gray-800"
-    :class="faint ? 'opacity-60' : undefined"
+    class="flex items-center gap-3 rounded-lg border p-3 transition-colors focus-visible:outline-2 focus-visible:outline-(--p-primary-color)"
+    :class="[surface, faint ? 'opacity-60' : undefined]"
   >
     <IconBadge :icon="badge.icon" :colour="badge.colour" :fallback="badge.fallback" />
     <span class="flex min-w-0 flex-1 flex-col gap-1">
