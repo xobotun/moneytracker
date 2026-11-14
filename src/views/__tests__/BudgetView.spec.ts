@@ -340,6 +340,7 @@ describe('BudgetView', () => {
       expect(el('#budget-moves-heading')).not.toBeNull()
       // Today's amount is what landed, not a projection.
       expect(el('[data-holds]')?.classList.contains(DERIVED_CLASS)).toBe(false)
+      expect(el('[data-banner]')).toBeNull()
     })
 
     it('a later date holds what lands by then, as a projection', async () => {
@@ -349,6 +350,9 @@ describe('BudgetView', () => {
       expect(text('[data-number="holds"] dd')).toContain('1,090.00€')
       const held = el('[data-holds]')!
       expect(held.classList.contains(DERIVED_CLASS)).toBe(true)
+      // Its one period holds today too, yet the amount is the date's: the banner names it.
+      expect(text('[data-banner]')).toContain('Showing 14 Dec')
+      expect(button('Archive')).toBeTruthy()
       expect(held.title).toBe(
         'Projected: what lands by 14 Dec, the periods sending it ending at their by-the-end amounts',
       )

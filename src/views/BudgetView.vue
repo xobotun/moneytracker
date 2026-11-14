@@ -205,8 +205,18 @@ const noPeriodText = computed(() =>
     ? `Starts ${day(start.value)}`
     : `Not counting on ${day(store.shownDate)}`,
 )
+/**
+ * An open-ended period holds today and every later day, yet its amounts are those of the
+ * date shown (what has landed by then): another date than today is named like another period.
+ */
+const onAnotherDay = computed(
+  () => shown.value?.period.end === null && store.shownDate !== today.value,
+)
+const bannerShown = computed(() => !onTodaysPeriod.value || onAnotherDay.value)
 const bannerText = computed(() =>
-  shown.value !== null ? `Showing ${label(shown.value.period)}` : `Showing ${day(store.shownDate)}`,
+  shown.value !== null && !onAnotherDay.value
+    ? `Showing ${label(shown.value.period)}`
+    : `Showing ${day(store.shownDate)}`,
 )
 
 // --- The numbers (§11) ----------------------------------------------------------------------
@@ -516,7 +526,7 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
         <Message v-if="archivedText" severity="secondary" :closable="false" data-archived>
           {{ archivedText }}
         </Message>
-        <Message v-if="!onTodaysPeriod" severity="info" :closable="false" data-banner>
+        <Message v-if="bannerShown" severity="info" :closable="false" data-banner>
           <div class="flex flex-wrap items-center gap-2">
             <span>{{ bannerText }}</span>
             <Button
