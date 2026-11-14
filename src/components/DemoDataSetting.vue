@@ -32,8 +32,11 @@ async function add(): Promise<void> {
     error.value = e instanceof Error ? e.message : String(e)
   } finally {
     // Also after a failure: accounts, tags and some rows may be written already.
+    // The budgets too, when there are any: the demo rows are written without
+    // their budget counts, which a load of the budgets writes.
     try {
       await Promise.all([accounts.load(), tags.load()])
+      await budgets.loadIfAny()
     } catch (e) {
       error.value ||= e instanceof Error ? e.message : String(e)
     }
@@ -58,9 +61,10 @@ async function addBudgets(): Promise<void> {
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
   } finally {
-    // Also after a failure: some budgets may be written already.
+    // Also after a failure: some budgets may be written already. Once there
+    // are any, the budgets are read, so the transactions' counts are kept.
     try {
-      if (budgets.loaded) await budgets.load()
+      await budgets.loadIfAny()
     } catch (e) {
       error.value ||= e instanceof Error ? e.message : String(e)
     }

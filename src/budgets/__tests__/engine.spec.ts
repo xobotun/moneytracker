@@ -4,6 +4,7 @@ import { asShortId } from '@/db/shortId'
 import type { AppliedRate, Tag, Transaction } from '@/db/types'
 import { addDays } from '@/money/dates'
 import { RateHistory } from '@/money/rateHistory'
+import { EMPTY_COUNTS } from '@/db/repositories/budgets/counts'
 import { applied, OPTIONS, part } from '@/aggregation/__tests__/fixtures'
 import { tag } from '@/tags/__tests__/fixtures'
 import { ANY_TRANSACTION } from '@/aggregation/rule'
@@ -1872,5 +1873,78 @@ describe('the memoized engine', () => {
       const changed = cut === null ? [] : changedBefore(before, last, cut.budget, cut.day)
       expect(changed, `edit ${i}, kind ${kind}`).toEqual([])
     }
+  })
+})
+
+describe('budget counts', () => {
+  /** A and B both count Food, in a group that counts each part once: A takes it first. */
+  function onceGroup(): Partial<EngineSnapshot> {
+    return {
+      tags: [...TAGS, tag('Transport')],
+      budgets: [budget('A'), budget('B')],
+      budgetVersions: [
+        version('A', '2026-10-01', settings({ rule: tagRule('Food') })),
+        version('B', '2026-10-01', settings({ rule: tagRule('Food') })),
+      ],
+      arrangements: [
+        arrangementVersion('2026-01-01', {
+          groups: [group('pair', 'once', { kind: 'shared' }, ['A', 'B'])],
+          ungrouped: [],
+        }),
+      ],
+    }
+  }
+
+  it('counts who counted a transaction and who matched but did not', () => {
+    const t = spend('2026-11-10', 10, 'Food')
+    const bus = spend('2026-11-11', 3, 'Transport')
+    const r = compute({ ...onceGroup(), transactions: [t, bus] })
+    expect(r.counts.get(t.id)).toEqual({
+      counted: ['A'],
+      not_counted: [{ budget_id: 'B', why: 'once' }],
+    })
+    expect(r.counts.has(bus.id)).toBe(false)
+  })
+
+  it('countsFor agrees with compute; a transaction no budget places gives EMPTY_COUNTS', () => {
+    const t = spend('2026-11-10', 10, 'Food')
+    const split = spend('2026-11-12', 30, 'Food', {
+      categories: [part('Transport', 1000), part('Food', 2000)],
+    })
+    const forcedOut = spend('2026-11-13', 5, 'Food')
+    const bus = spend('2026-11-11', 3, 'Transport')
+    const s = snapshot({
+      ...onceGroup(),
+      transactions: [t, split, forcedOut, bus],
+      overrides: [override('A', forcedOut.id, 'out')],
+    })
+    const engine = createBudgetEngine()
+    const r = engine.compute(s)
+    expect(r.counts.get(forcedOut.id)).toEqual({
+      counted: ['B'],
+      not_counted: [{ budget_id: 'A', why: 'left_out' }],
+    })
+    for (const x of [t, split, forcedOut]) {
+      expect(engine.countsFor(s, x)).toEqual(r.counts.get(x.id))
+    }
+    expect(engine.countsFor(s, bus)).toBe(EMPTY_COUNTS)
+    // A transaction the snapshot does not hold yet (one being saved) is counted by itself.
+    const fresh = spend('2026-11-14', 7, 'Food')
+    expect(engine.countsFor(s, fresh)).toEqual({
+      counted: ['A'],
+      not_counted: [{ budget_id: 'B', why: 'once' }],
+    })
+    // And asking leaves what compute worked out as it was.
+    expect(engine.compute(s)).toBe(r)
+  })
+
+  it('counts keeps its identity when only the shown date changes', () => {
+    const engine = createBudgetEngine()
+    const s = snapshot({ ...onceGroup(), transactions: NOVEMBER })
+    const first = engine.compute(s)
+    const later = engine.compute({ ...s, shownDate: '2026-10-15' })
+    expect(later).not.toBe(first)
+    expect(later.counts).toBe(first.counts)
+    expect(first.counts.size).toBe(NOVEMBER.length)
   })
 })

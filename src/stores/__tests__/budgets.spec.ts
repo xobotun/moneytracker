@@ -14,12 +14,16 @@ import {
 } from '@/db/repositories/TransactionsRepository'
 import { localMoment } from '@/db/LocalMoment'
 import { moneyAmount, zeroMoney, type MoneyAmount } from '@/db/MoneyAmount'
-import type { ShortId } from '@/db/shortId'
+import { newShortId, type ShortId } from '@/db/shortId'
+import type { UUID } from '@/db/uuid'
 import { primeIcon } from '@/icons/sets'
 import { ANY_TRANSACTION } from '@/aggregation/rule'
 import { setBudgetRepositories } from '@/budgets/init'
 import type { BudgetRepositories } from '@/budgets/repository'
 import { createSqliteBudgetRepositories } from '@/db/repositories/budgets'
+import { EMPTY_COUNTS } from '@/db/repositories/budgets/counts'
+import { cutoffDetector } from '@/sync/changeDetection'
+import { mergeDatabases } from '@/sync/mergeEngine'
 import { DuplicateTagNameError } from '@/db/errors'
 import type {
   Arrangement,
@@ -118,12 +122,15 @@ describe('useBudgetsStore', () => {
   })
 
   afterEach(async () => {
+    const budgets = useBudgetsStore()
     // Stop this test's stores: their date watchers (a "page shown again" in a
     // later test) would read through the next test's repositories.
-    for (const s of [useBudgetsStore(), useTransactionsStore(), useAccountsStore(), useTagsStore()])
+    for (const s of [budgets, useTransactionsStore(), useAccountsStore(), useTagsStore()])
       s.$dispose()
-    // Let reads still running in the background finish before the database closes.
+    // Let reads still running in the background finish before the database
+    // closes, and the counts check they may have started.
     await new Promise((resolve) => setTimeout(resolve, 10))
+    await budgets.whenCountsWritten()
     vi.useRealTimers()
     setBudgetRepositories(null)
     await db.close()
@@ -2001,6 +2008,211 @@ describe('useBudgetsStore', () => {
       ).toEqual(expect.arrayContaining([coffee, taken.id]))
       expect((await tagsRepo.list('category')).filter((t) => t.name === 'Coffee')).toHaveLength(2)
       expect(await rulesOf(budget)).toEqual([['2026-10-01', tagRule(coffee)]])
+    })
+  })
+
+  // `budget_counts` (data design §5): written with each transaction, and
+  // checked against what the engine places after every recompute.
+  describe('budget counts', () => {
+    const countsOf = async (id: UUID) => (await repos.counts.list()).find((c) => c.id === id)
+
+    it('load fills in the counts of transactions written before', async () => {
+      await store.whenCountsWritten()
+      transactionsRepo.setBudgetCounter(null) // written before the budgets were read
+      const t1 = await transactionsRepo.create(expense(EUR(10), food, '2026-11-10'))
+      expect(await repos.counts.list()).toEqual([])
+
+      await store.load()
+      await store.whenCountsWritten()
+      expect(await repos.counts.list()).toMatchObject([
+        { id: t1.id, counted: [foodBudget], not_counted: [] },
+      ])
+    })
+
+    it('a transaction saved after load carries its counts at once', async () => {
+      await store.whenCountsWritten()
+      const t = await transactionsRepo.create(expense(EUR(10), food, '2026-11-10'))
+      // No check has run: the store has not even read the transaction yet.
+      expect(store.transactions.some((x) => x.id === t.id)).toBe(false)
+      expect(await repos.counts.list()).toMatchObject([
+        { id: t.id, counted: [foodBudget], not_counted: [] },
+      ])
+    })
+
+    // Review focus 4: a change that writes no transaction rewrites exactly what it changes.
+    it('a rule change rewrites the counts it changes and no others', async () => {
+      const transport = (await tagsRepo.create({ kind: 'category', name: 'Transport' })).id
+      const fun = (await tagsRepo.create({ kind: 'category', name: 'Fun' })).id
+      const other = (
+        await store.createBudget(
+          { name: 'Other', ...NAME },
+          food700({ rule: tagRule(transport) }),
+          '2026-10-01',
+        )
+      ).id
+      const t1 = await transactionsRepo.create(expense(EUR(10), food, '2026-11-03'))
+      const t2 = await transactionsRepo.create(expense(EUR(20), food, '2026-11-04'))
+      const t3 = await transactionsRepo.create(expense(EUR(30), transport, '2026-11-05'))
+      const t4 = await transactionsRepo.create(expense(EUR(40), fun, '2026-11-06'))
+      await store.load()
+      await store.whenCountsWritten()
+      expect(await countsOf(t1.id)).toMatchObject({ counted: [foodBudget], not_counted: [] })
+      expect(await countsOf(t2.id)).toMatchObject({ counted: [foodBudget], not_counted: [] })
+      expect(await countsOf(t3.id)).toMatchObject({ counted: [other], not_counted: [] })
+      expect(await countsOf(t4.id)).toBeUndefined()
+      const t3Before = await countsOf(t3.id)
+
+      vi.setSystemTime(new Date(2026, 10, 14, 13, 0, 0)) // a later write would show
+      await store.changeSettings(
+        foodBudget,
+        (s) => ({ ...s, rule: tagRule(fun) }),
+        'all_history',
+        shownOf(foodBudget),
+      )
+      await store.whenCountsWritten()
+
+      const emptied = { counted: [], not_counted: [] }
+      expect(await countsOf(t1.id)).toMatchObject(emptied)
+      expect(await countsOf(t2.id)).toMatchObject(emptied)
+      expect((await countsOf(t1.id))!.updated_at_utc).toEqual(new Date(2026, 10, 14, 13, 0, 0))
+      expect(await countsOf(t4.id)).toMatchObject({ counted: [foodBudget], not_counted: [] })
+      expect(await countsOf(t3.id)).toEqual(t3Before)
+    })
+
+    it('checks one at a time: one asked meanwhile runs after it, with the newest counts', async () => {
+      const transport = (await tagsRepo.create({ kind: 'category', name: 'Transport' })).id
+      const t1 = await transactionsRepo.create(expense(EUR(10), food, '2026-11-03'))
+      const t2 = await transactionsRepo.create(expense(EUR(20), transport, '2026-11-04'))
+      await store.load()
+      await store.whenCountsWritten()
+
+      // The first check's write waits until the second change is made.
+      let release!: () => void
+      const held = new Promise<void>((resolve) => (release = resolve))
+      const write = repos.counts.write.bind(repos.counts)
+      let calls = 0
+      let running = 0
+      let most = 0
+      vi.spyOn(repos.counts, 'write').mockImplementation(async (rows) => {
+        calls++
+        running++
+        most = Math.max(most, running)
+        try {
+          if (calls === 1) await held
+          return await write(rows)
+        } finally {
+          running--
+        }
+      })
+      const ruleOn = (tagId: ShortId) =>
+        store.changeSettings(
+          foodBudget,
+          (s) => ({ ...s, rule: tagRule(tagId) }),
+          'all_history',
+          shownOf(foodBudget),
+        )
+      await ruleOn(transport) // t1 leaves Food, t2 joins it: the check waits
+      await ruleOn(furniture) // t2 leaves it again
+      release()
+      await store.whenCountsWritten()
+
+      expect(most).toBe(1)
+      expect(calls).toBe(2)
+      expect(await countsOf(t1.id)).toMatchObject({ counted: [], not_counted: [] })
+      expect(await countsOf(t2.id)).toMatchObject({ counted: [], not_counted: [] })
+    })
+
+    it('a transaction saved with a tag the budgets did not know yet is checked again', async () => {
+      // Everything but Furniture: a new sub-category of Furniture is not known
+      // to be one while the transaction is saved, so its write counts it.
+      const notFurniture = (
+        await store.createBudget(
+          { name: 'Not furniture', ...NAME },
+          food700({ rule: tagRule(furniture, true) }),
+          '2026-10-01',
+        )
+      ).id
+      await store.whenCountsWritten()
+      const chairs = newShortId()
+      const t = await transactionsRepo.create(expense(EUR(80), chairs, '2026-11-10'), [
+        { id: chairs, input: { kind: 'category', name: 'Chairs', parent_id: furniture } },
+      ])
+      expect(await countsOf(t.id)).toMatchObject({ counted: [notFurniture] })
+
+      // The tags read again, as the transactions store does after a write that
+      // made tags: no budget counts it, and the check empties its row.
+      await useTagsStore().load()
+      await nextTick()
+      await store.whenCountsWritten()
+      expect(await countsOf(t.id)).toMatchObject({ counted: [], not_counted: [] })
+    })
+
+    // A merge settles a budget_counts conflict silently (RECOMPUTED_TABLES):
+    // only the check after the sync (`loadIfAny`, as the Settings page calls
+    // it) makes the merged row right again.
+    it('a merge leaves no stale counts row once the budgets are read again', async () => {
+      await store.whenCountsWritten()
+      const t1 = await transactionsRepo.create(expense(EUR(10), food, '2026-11-10'))
+      await store.load()
+      await store.whenCountsWritten()
+      expect(await countsOf(t1.id)).toMatchObject({ counted: [foodBudget] })
+
+      // Another device, whose budgets counted t1 nowhere, synced after this one.
+      const remote = await newMigratedDb()
+      onTestFinished(() => remote.close())
+      await mergeDatabases(remote, db, cutoffDetector('2000-01-01T00:00:00.000Z'))
+      const later = new Date(2026, 10, 14, 13, 0, 0)
+      await createSqliteBudgetRepositories(remote, () => later).counts.write([
+        { id: t1.id, values: EMPTY_COUNTS },
+      ])
+      await mergeDatabases(db, remote, cutoffDetector(new Date(2026, 10, 14, 12, 30).toISOString()))
+      expect(await countsOf(t1.id)).toMatchObject({ counted: [], not_counted: [] })
+
+      vi.setSystemTime(new Date(2026, 10, 14, 13, 5, 0))
+      await store.loadIfAny()
+      await store.whenCountsWritten()
+      expect(await countsOf(t1.id)).toMatchObject({ counted: [foodBudget], not_counted: [] })
+    })
+
+    it('a counts write that fails is kept in error, not thrown', async () => {
+      await store.whenCountsWritten()
+      transactionsRepo.setBudgetCounter(null)
+      const t = await transactionsRepo.create(expense(EUR(10), food, '2026-11-10'))
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const write = vi.spyOn(repos.counts, 'write').mockRejectedValueOnce(new Error('disk full'))
+
+      await store.load()
+      await store.whenCountsWritten()
+      expect(store.error).toMatch(/Could not write which budgets counted the transactions/)
+      expect(store.error).toMatch(/disk full/)
+      expect(warn).toHaveBeenCalled()
+      expect(await countsOf(t.id)).toBeUndefined()
+
+      // The next check writes it.
+      await store.load()
+      await store.whenCountsWritten()
+      expect(write).toHaveBeenCalledTimes(2)
+      expect(await countsOf(t.id)).toMatchObject({ counted: [foodBudget] })
+    })
+
+    it('loadIfAny reads nothing while there is no budget', async () => {
+      await store.whenCountsWritten()
+      for (const s of [store, useTransactionsStore(), useAccountsStore(), useTagsStore()])
+        s.$dispose()
+      setActivePinia(createPinia())
+      const empty = await newMigratedDb()
+      onTestFinished(() => empty.close())
+      const emptyRepos = createSqliteBudgetRepositories(empty, () => new Date())
+      setBudgetRepositories(emptyRepos)
+      const fresh = useBudgetsStore()
+
+      await fresh.loadIfAny()
+      expect(fresh.loaded).toBe(false)
+
+      await emptyRepos.budgets.create({ name: 'Food', ...NAME }, '2026-10-01', food700())
+      await fresh.loadIfAny()
+      expect(fresh.loaded).toBe(true)
+      expect(fresh.budgets.map((b) => b.name)).toEqual(['Food'])
     })
   })
 })

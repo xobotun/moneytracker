@@ -111,9 +111,11 @@ describe('TagHistoryDialog', () => {
     wrapper?.unmount()
     wrapper = null
     document.body.innerHTML = ''
-    for (const s of [useBudgetsStore(), useTransactionsStore(), useAccountsStore(), useTagsStore()])
+    const budgets = useBudgetsStore()
+    for (const s of [budgets, useTransactionsStore(), useAccountsStore(), useTagsStore()])
       s.$dispose()
     await new Promise((resolve) => setTimeout(resolve, 10))
+    await budgets.whenCountsWritten()
     vi.useRealTimers()
     setBudgetRepositories(null)
     await db.close()

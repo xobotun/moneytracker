@@ -8,9 +8,10 @@ import {
   getTransactionsRepository,
 } from '@/db/init'
 import { mergeChainEnd } from '@/db/mergeChain'
+import { EMPTY_COUNTS, sameCounts } from '@/db/repositories/budgets/counts'
 import type { KeepHistoryInput } from '@/db/repositories/TagsRepository'
 import { newShortId, type ShortId } from '@/db/shortId'
-import type { Transaction } from '@/db/types'
+import type { BudgetCountValues, BudgetCounts, Transaction } from '@/db/types'
 import { nameBasedId, type UUID } from '@/db/uuid'
 import { countingDate } from '@/aggregation/amounts'
 import { ruleCycle, ruleTagIds } from '@/aggregation/rule'
@@ -156,6 +157,26 @@ const EMPTY_LISTS: Lists = {
 }
 
 const EMPTY_ARRANGEMENT: Arrangement = { groups: [], ungrouped: [] }
+
+/**
+ * The `budget_counts` rows to write: each id in `stored` or `computed` whose
+ * computed values differ from the stored ones (a missing id: EMPTY_COUNTS on
+ * either side), and each of `again` whatever the map says.
+ */
+function countsToWrite(
+  stored: ReadonlyMap<UUID, BudgetCountValues>,
+  computed: ReadonlyMap<UUID, BudgetCountValues>,
+  again: ReadonlySet<UUID>,
+): { id: UUID; values: BudgetCountValues }[] {
+  const rows: { id: UUID; values: BudgetCountValues }[] = []
+  for (const id of new Set([...stored.keys(), ...computed.keys(), ...again])) {
+    const values = computed.get(id) ?? EMPTY_COUNTS
+    if (again.has(id) || !sameCounts(values, stored.get(id) ?? EMPTY_COUNTS)) {
+      rows.push({ id, values })
+    }
+  }
+  return rows
+}
 
 function reasonOf(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
@@ -322,6 +343,15 @@ function withPeriodVersions(
  * RateService in the background, outside any database transaction: a gauge
  * never waits for the network, and shows a bound naming the currency until
  * the rate arrives (each day and pair asked once per `load()`).
+ *
+ * It also keeps `budget_counts` (data design §5) equal to what the engine
+ * places, though nothing in the app shows it. Once loaded, every transaction
+ * write stores its own row in its database transaction (the counter set on
+ * the transactions repository), and every computation whose counts changed
+ * checks the rest in the background: the rows that differ from the stored
+ * ones are written, so a change of a rule, the page order, an override or
+ * the tags rewrites what it changes, and `load()` (after a sync, from
+ * `loadIfAny`) rewrites what the merge left stale.
  */
 export const useBudgetsStore = defineStore('budgets', () => {
   const loaded = ref(false)
@@ -344,6 +374,22 @@ export const useBudgetsStore = defineStore('budgets', () => {
   const engine = createBudgetEngine()
   /** Rates asked for since the last load (`day|from|to`), so a computation asks each once. */
   const askedRates = new Set<string>()
+
+  /** `budget_counts` as last read (`load`) or written (a check), by transaction id; no row: no entry. */
+  let storedCounts: Map<UUID, BudgetCountValues> = new Map()
+  /**
+   * The transactions whose row a transaction write stored since (the
+   * counter): it may differ from `storedCounts`, so the next check writes
+   * them again (a no-op where the row already holds the values). A write
+   * that made a tag counts by the tags as they were before it.
+   */
+  const rowsWrittenByTransactions = new Set<UUID>()
+  /** The computed counts the last check was asked for: a computation that kept them checks nothing. */
+  let checkedCounts: ReadonlyMap<UUID, BudgetCountValues> | null = null
+  /** The newest counts to check, not yet taken by the check running. */
+  let countsToCheck: ReadonlyMap<UUID, BudgetCountValues> | null = null
+  /** The check running, if any. */
+  let countsCheck: Promise<void> | null = null
 
   // --- Reading and computing ---
 
@@ -414,6 +460,53 @@ export const useBudgetsStore = defineStore('budgets', () => {
     }
     result.value = computed
     askForRates(computed.rates_needed)
+    if (computed.counts !== checkedCounts) checkCounts(computed.counts)
+  }
+
+  /**
+   * Writes the rows of `budget_counts` that differ from `counts` in the
+   * background, one check at a time: one asked meanwhile runs after it, with
+   * the newest counts. Never throws: a failed write is kept in `error`, and
+   * the next check tries it again.
+   */
+  function checkCounts(counts: ReadonlyMap<UUID, BudgetCountValues>): void {
+    checkedCounts = counts
+    countsToCheck = counts
+    countsCheck ??= runCountsChecks()
+  }
+
+  async function runCountsChecks(): Promise<void> {
+    try {
+      // After the caller's turn, so `countsCheck` is set first, and the
+      // computations made in that turn are checked once, with the newest.
+      await Promise.resolve()
+      while (countsToCheck !== null) {
+        const counts = countsToCheck
+        countsToCheck = null
+        await writeCounts(counts)
+      }
+    } finally {
+      countsCheck = null
+    }
+  }
+
+  async function writeCounts(counts: ReadonlyMap<UUID, BudgetCountValues>): Promise<void> {
+    const again = new Set(rowsWrittenByTransactions)
+    rowsWrittenByTransactions.clear()
+    try {
+      const rows = countsToWrite(storedCounts, counts, again)
+      if (rows.length === 0) return
+      await getBudgetRepositories().counts.write(rows)
+      for (const { id, values } of rows) storedCounts.set(id, values)
+    } catch (e) {
+      for (const id of again) rowsWrittenByTransactions.add(id)
+      failedInBackground('Could not write which budgets counted the transactions', e)
+    }
+  }
+
+  /** The counts check in flight, if any; resolves when it is done, and never rejects. */
+  function whenCountsWritten(): Promise<void> {
+    return countsCheck ?? Promise.resolve()
   }
 
   /**
@@ -460,25 +553,48 @@ export const useBudgetsStore = defineStore('budgets', () => {
   /**
    * Reads every list and the tags (a sync or a tag merge may have changed
    * them: the rules, income categories and journey dates come from them),
-   * the accounts too when their store has not read them yet, then computes.
-   * Asks again for the rates still missing. Rejects, and says so in `error`,
-   * when a read fails.
+   * the accounts too when their store has not read them yet, and the stored
+   * `budget_counts`, then computes and checks the counts: so the rows a sync
+   * merge left stale, or transactions written while the budgets were not
+   * read, are written. From then on each transaction write stores its own
+   * counts (`setBudgetCounter`). Asks again for the rates still missing.
+   * Rejects, and says so in `error`, when a read fails.
    */
   async function load(): Promise<void> {
+    let stored: BudgetCounts[]
     try {
-      await Promise.all([
+      ;[, , , stored] = await Promise.all([
         tags.load(),
         accounts.loaded ? undefined : accounts.load(),
         reread(LIST_NAMES),
+        // After the check in flight, whose writes the map would miss otherwise.
+        whenCountsWritten().then(() => getBudgetRepositories().counts.list()),
       ])
     } catch (e) {
       error.value = `Could not read the budgets (${reasonOf(e)}).`
       throw e
     }
+    storedCounts = new Map(stored.map((row) => [row.id, row]))
+    checkedCounts = null
+    getTransactionsRepository().setBudgetCounter((t) => {
+      const values = engine.countsFor(snapshotNow(), t)
+      rowsWrittenByTransactions.add(t.id)
+      return values
+    })
     error.value = null
     askedRates.clear()
     loaded.value = true
     recompute()
+  }
+
+  /**
+   * `load()` when the store is loaded or any budget exists; else nothing (no
+   * budget counts anything). At startup, after a sync and after demo data,
+   * so the transactions' counts are kept while no Budgets page is open.
+   */
+  async function loadIfAny(): Promise<void> {
+    if (!loaded.value && (await getBudgetRepositories().budgets.list()).length === 0) return
+    await load()
   }
 
   watch(
@@ -1531,6 +1647,8 @@ export const useBudgetsStore = defineStore('budgets', () => {
     transactions,
     arrangement,
     load,
+    loadIfAny,
+    whenCountsWritten,
     view,
     preview,
     suggest,
