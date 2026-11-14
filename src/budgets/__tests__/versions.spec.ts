@@ -76,6 +76,11 @@ describe('versions', () => {
     expect(() => archiveVersions(vs, 'drop_current', '2026-01-01', '2026-01-10', '2026-02-01')).toThrow(RangeError)
     expect(() => archiveVersions(vs, 'stop_next', '2026-11-01', '2026-11-14', null)).toThrow(RangeError)
   })
+  it('refuses an archive day that would remove the whole history', () => {
+    // created Nov 10, archived from the Nov 1 period start
+    expect(() => archiveVersions([v('2026-11-10', 'S')], 'drop_current', '2026-11-01', '2026-11-14', '2026-12-01')).toThrow(RangeError)
+    expect(() => archiveVersions([v('2026-11-10', 'S')], 'stop_next', '2026-10-01', '2026-11-14', '2026-11-01')).toThrow(RangeError)
+  })
   it('stop_today rolls over a month end', () =>
     expect(archiveVersions([v('2026-01-01', 'S')], 'stop_today', '2026-12-01', '2026-12-31', null)).toEqual([
       v('2026-01-01', 'S'),
@@ -88,6 +93,13 @@ describe('versions', () => {
     expect(unarchiveVersions(archiveVersions(vs, 'stop_today', '2026-11-01', '2026-11-14', '2026-12-01'), 'today', '2026-11-01', '2026-11-14', '2026-12-01', eq)).toEqual(vs)
     expect(unarchiveVersions([v('2026-01-01', 'S'), v('2026-11-15', null)], 'next_start', '2026-11-01', '2026-11-14', '2026-12-01', eq)).toEqual([v('2026-01-01', 'S'), v('2026-11-15', null), v('2026-12-01', 'S')])
   })
+
+  it('unarchiving brings back the last settings, not those in effect on the chosen day', () =>
+    expect(
+      unarchiveVersions([v('2026-01-01', 'S'), v('2026-06-01', 'T'), v('2026-11-15', null)], 'current_start', '2026-03-01', '2026-11-14', null, eq),
+    ).toEqual([v('2026-01-01', 'S'), v('2026-03-01', 'T')]))
+  it('refuses to unarchive a budget that never had settings', () =>
+    expect(() => unarchiveVersions([v('2026-01-01', null)], 'today', '2026-11-01', '2026-11-14', null, eq)).toThrow(RangeError))
 
   it('compares structurally, ignoring key order', () => {
     expect(sameValue({ a: 1, b: [1, { c: 2 }] }, { b: [1, { c: 2 }], a: 1 })).toBe(true)

@@ -133,16 +133,14 @@ export function archiveVersions<T>(
 ): VersionInput<T | null>[] {
   const list = sortedCopy(versions)
   let day: string
-  if (choice === 'drop_current') {
-    day = periodStart
-    if (list.length > 0 && list[0]!.from === day) {
-      throw new RangeError('The budget has no earlier version to keep')
-    }
-  } else if (choice === 'stop_today') {
-    day = nextDay(today)
-  } else {
+  if (choice === 'drop_current') day = periodStart
+  else if (choice === 'stop_today') day = nextDay(today)
+  else {
     if (nextStart === null) throw new RangeError('stop_next needs a next period')
     day = nextStart
+  }
+  if (list.length > 0 && day <= list[0]!.from) {
+    throw new RangeError('Archiving that day would remove the budget\'s whole history')
   }
   return [...list.filter((v) => v.from < day), { from: day, value: null }]
 }
