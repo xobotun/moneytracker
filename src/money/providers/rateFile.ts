@@ -69,3 +69,24 @@ export function parseRateFile(body: unknown, home: string, provider: string): Ex
   }
   return { date, base_currency: home, provider, rates }
 }
+
+/**
+ * A year file of `home` (upper-case) as one reference row of `provider` per
+ * publication day: `{"year": "2025", "<home>": {"YYYY-MM-DD": {"<code>": n}}}`,
+ * in date order. Days with a malformed date or no valid rate are dropped, as
+ * are codes as in `parseRateFile`. Rejects a body that is not a year file of
+ * that currency.
+ */
+export function parseYearFile(body: unknown, home: string, provider: string): ExchangeRateInput[] {
+  const { [home.toLowerCase()]: days } = (body ?? {}) as Record<string, unknown>
+  if (typeof days !== 'object' || days === null) {
+    throw new Error(`${provider}: the response is not a ${home} year file`)
+  }
+  const rows: ExchangeRateInput[] = []
+  for (const date of Object.keys(days).sort()) {
+    if (!DATE.test(date)) continue
+    const row = parseRateFile({ date, [home.toLowerCase()]: (days as Record<string, unknown>)[date] }, home, provider)
+    if (Object.keys(row.rates).length > 0) rows.push(row)
+  }
+  return rows
+}
