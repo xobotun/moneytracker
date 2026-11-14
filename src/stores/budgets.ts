@@ -68,13 +68,16 @@ import type {
 } from '@/budgets/types'
 import {
   applyChange,
+  applyFieldChange,
   archiveVersions,
   lastSettingsAt,
+  laterFieldChanges,
   sameValue,
   unarchiveVersions,
   versionAt,
   type ArchiveChoice,
   type ChangeScope,
+  type LaterChange,
   type UnarchiveChoice,
 } from '@/budgets/versions'
 import { useToday } from '@/composables/useToday'
@@ -156,6 +159,8 @@ function reasonOf(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
 }
 
+const NO_NEXT_PERIOD = 'This period has no end, so there is no next period.'
+
 /**
  * The versions after a change by `scope` (design §7) counted from `period`,
  * whose next period is named by `next` (`nextDay`; null for an open-ended
@@ -172,9 +177,17 @@ function changed<T>(
   equal: (a: T, b: T) => boolean,
 ): VersionInput<T>[] {
   if ((scope === 'from_next' || scope === 'this_only') && next === null) {
-    throw new Error('This period has no end, so there is no next period.')
+    throw new Error(NO_NEXT_PERIOD)
   }
   return applyChange(versions, change, scope, period.start, next, equal)
+}
+
+/** A change of a budget's settings, worked out before it is applied (the store's `settingsEdit`). */
+interface SettingsEdit {
+  versions: FollowingVersion<BudgetSettings | null>[] // as the engine applies them, with markers
+  shown: PeriodRange // the period the change counts from: today in one with no end
+  nextStart: string | null // the day the next period is saved as
+  fromToday: boolean // `shown` starts today, a literal day ("from today on")
 }
 
 /**
@@ -599,21 +612,20 @@ export const useBudgetsStore = defineStore('budgets', () => {
   }
 
   /**
-   * Refuses a choice counted from the next period when that period, saved
-   * as the salary's expected day while it is awaited (`nextDay`), starts on
-   * or before the budget's own start, `start` (final re-review Minor 3): a
-   * budget made after the expected payday has no version there to change.
+   * Why a choice counted from the next period is refused when that period,
+   * saved as the salary's expected day while it is awaited (`nextDay`),
+   * starts on or before the budget's own start, `start` (final re-review
+   * Minor 3): a budget made after the expected payday has no version there
+   * to change. Null when it is not.
    */
-  function refuseNextBeforeStart(
+  function nextBeforeStart(
     next: string | null,
     start: string | undefined,
     instead: string,
-  ): void {
-    if (next === null || start === undefined || next > start) return
+  ): string | null {
+    if (next === null || start === undefined || next > start) return null
     const d = (day: string) => formatShortDate(day, today.value)
-    throw new Error(
-      `The next period starts with the salary expected on ${d(next)}, before this budget's start on ${d(start)}. ${instead}`,
-    )
+    return `The next period starts with the salary expected on ${d(next)}, before this budget's start on ${d(start)}. ${instead}`
   }
 
   /** The named period the budget counts on in `period` (its settings on its first day). */
@@ -731,36 +743,57 @@ export const useBudgetsStore = defineStore('budgets', () => {
   }
 
   /**
-   * Changes the budget's settings by `scope` (§7), counted from `period`: the
-   * budget's own period on screen (`view(id).shown.period`, or one from
-   * `periodsOf`), whose next period starts the day after its end; a period
-   * with no end counts from today (`fromChangeDay`). An archived stretch
-   * stays archived. The days the scope names follow their periods' starts
-   * (`marked`); "from today on" names today, which stays (coordinator ruling
-   * on Task 0b). Refuses a rule that reaches the budget again, and a next
-   * period that starts before the budget (`refuseNextBeforeStart`).
+   * What a change of the budget's settings by `scope`, counted from `period`,
+   * starts from (`changeSettings`, `saveSettings`, `laterChanges`): the
+   * versions it edits (`settingsInputs`), the period it counts from
+   * (`fromChangeDay`), the next one's start (`nextDay`), and whether it
+   * counts from today, a literal day. Or why it is refused: an unknown
+   * budget, a period before the budget's start (moving the start earlier is
+   * the budget form's own action, plan call 37), and for a scope that needs
+   * the next period, none, or one that starts before the budget
+   * (`nextBeforeStart`).
    */
-  async function changeSettings(
+  function settingsEdit(
     id: ShortId,
-    change: (s: BudgetSettings) => BudgetSettings,
     scope: ChangeScope,
     period: PeriodRange,
-  ): Promise<void> {
+  ): SettingsEdit | { refused: string } {
     const shown = fromChangeDay(period, scope)
     const versions = settingsInputs(id)
-    if (versions.length === 0) throw new Error(`Budget ${id} not found.`)
-    // Moving the start earlier is the budget form's own action (plan call 37).
-    if (scope !== 'all_history' && shown.start < versions[0]!.from) {
-      throw new Error("That period is before the budget's start.")
+    const first = versions[0]
+    if (first === undefined) return { refused: `Budget ${id} not found.` }
+    if (scope !== 'all_history' && shown.start < first.from) {
+      return { refused: "That period is before the budget's start." }
     }
     const nextStart = nextDay(shown, periodIdIn(id, shown), id)
     if (scope === 'from_next' || scope === 'this_only') {
-      refuseNextBeforeStart(nextStart, versions[0]!.from, 'Save it from this period on instead.')
+      if (nextStart === null) return { refused: NO_NEXT_PERIOD }
+      const tooEarly = nextBeforeStart(
+        nextStart,
+        first.from,
+        'Save it from this period on instead.',
+      )
+      if (tooEarly !== null) return { refused: tooEarly }
     }
     // "From today on" (`fromChangeDay` moved the start): today is a literal day.
-    const fromToday = shown.start !== period.start
+    return { versions, shown, nextStart, fromToday: shown.start !== period.start }
+  }
+
+  /**
+   * Writes `edited`, the versions `edit` started from as changed by `scope`:
+   * the days the scope names follow their periods' starts, "from today on"'s
+   * today stays (`marked`, coordinator ruling on Task 0b). Refuses a rule
+   * that reaches the budget again.
+   */
+  async function writeSettingsEdit(
+    id: ShortId,
+    scope: ChangeScope,
+    edit: SettingsEdit,
+    edited: readonly VersionInput<BudgetSettings | null>[],
+  ): Promise<void> {
+    const { versions, shown, nextStart, fromToday } = edit
     const next = marked(
-      changed(versions, (s) => (s === null ? null : change(s)), scope, shown, nextStart, sameValue),
+      edited,
       scopeDays(scope, fromToday ? null : shown.start, nextStart),
       versions,
       fromToday ? [shown.start] : [],
@@ -769,6 +802,70 @@ export const useBudgetsStore = defineStore('budgets', () => {
     await writeThrough(['budgetVersions'], () =>
       getBudgetRepositories().budgets.replaceVersions(id, next),
     )
+  }
+
+  /**
+   * Changes the budget's whole settings by `scope` (§7) with `change`, in
+   * every version the scope reaches: what "keep history" widens rules with
+   * (§7.2). Counted from `period`: the budget's own period on screen
+   * (`view(id).shown.period`, or one from `periodsOf`), whose next period
+   * starts the day after its end; a period with no end counts from today
+   * (`fromChangeDay`). An archived stretch stays archived. Refusals as in
+   * `settingsEdit` and `writeSettingsEdit`. The budget form saves with
+   * `saveSettings`.
+   */
+  async function changeSettings(
+    id: ShortId,
+    change: (s: BudgetSettings) => BudgetSettings,
+    scope: ChangeScope,
+    period: PeriodRange,
+  ): Promise<void> {
+    const edit = settingsEdit(id, scope, period)
+    if ('refused' in edit) throw new Error(edit.refused)
+    const edited = applyChange(
+      edit.versions,
+      (s) => (s === null ? null : change(s)),
+      scope,
+      edit.shown.start,
+      edit.nextStart,
+      sameValue,
+    )
+    await writeSettingsEdit(id, scope, edit, edited)
+  }
+
+  /**
+   * Saves the fields of `patch` by `scope` (§7), counted from `period` as in
+   * `changeSettings`, and writes only them (data design §2): a later change
+   * of the same field still wins from its day (`applyFieldChange`), while a
+   * later change of another field takes the new value with it. An archived
+   * stretch stays archived. Refusals as in `changeSettings`.
+   */
+  async function saveSettings(
+    id: ShortId,
+    patch: Partial<BudgetSettings>,
+    scope: ChangeScope,
+    period: PeriodRange,
+  ): Promise<void> {
+    const edit = settingsEdit(id, scope, period)
+    if ('refused' in edit) throw new Error(edit.refused)
+    const edited = applyFieldChange(edit.versions, patch, scope, edit.shown.start, edit.nextStart)
+    await writeSettingsEdit(id, scope, edit, edited)
+  }
+
+  /**
+   * The later changes that still set a field of `patch` after
+   * `saveSettings(id, patch, scope, period)` (`laterFieldChanges`): what the
+   * scope pop-up names for each choice. None where that save is refused.
+   */
+  function laterChanges(
+    id: ShortId,
+    patch: Partial<BudgetSettings>,
+    scope: ChangeScope,
+    period: PeriodRange,
+  ): LaterChange<BudgetSettings>[] {
+    const edit = settingsEdit(id, scope, period)
+    if ('refused' in edit) return []
+    return laterFieldChanges(edit.versions, patch, scope, edit.shown.start, edit.nextStart)
   }
 
   /**
@@ -790,9 +887,11 @@ export const useBudgetsStore = defineStore('budgets', () => {
     if (choice === 'stop_next' && next === null) {
       throw new Error('This period has no end, so there is no next period to stop at.')
     }
-    if (choice === 'stop_next') {
-      refuseNextBeforeStart(next, versions[0]?.from, 'Stop it today instead.')
-    }
+    const nextTooEarly =
+      choice === 'stop_next'
+        ? nextBeforeStart(next, versions[0]?.from, 'Stop it today instead.')
+        : null
+    if (nextTooEarly !== null) throw new Error(nextTooEarly)
     let archived: FollowingVersion<BudgetSettings | null>[]
     try {
       archived = marked(
@@ -1003,7 +1102,8 @@ export const useBudgetsStore = defineStore('budgets', () => {
    * counted from `period` (from today in one with no end, `fromChangeDay`),
    * a range of the named period `periodId` (the reorder's reference period;
    * null for none): the days the change saves as that period's starts follow
-   * them when a salary moves them (final review L2).
+   * them when a salary moves them (final review L2); "from today on"'s today
+   * names no period (Task 0b).
    * Before the first arrangement every budget is
    * ungrouped (the groups policy with none in effect), so a change reaching
    * further back starts from an empty arrangement: from `shown`'s start, or
@@ -1029,12 +1129,22 @@ export const useBudgetsStore = defineStore('budgets', () => {
       nextStart,
       sameValue,
     )
-    // The days this change names by `periodId` follow its starts (L2); the others keep theirs.
+    // As `marked` does for a budget's versions (Task 0b): "from today on" (`fromChangeDay` moved
+    // the start) names today, a literal day, whatever was saved on it. Any other day keeps the
+    // period it was saved with, else follows `periodId`'s starts when this change names it (L2).
+    const literal = shown.start !== period.start ? shown.start : null
     const saved = new Map(lists.value.arrangements.map((a) => [a.from, a.period_id]))
     const named = new Set([shown.start, nextStart])
     const anchored = next.map((v) => ({
       ...v,
-      period_id: saved.has(v.from) ? saved.get(v.from)! : named.has(v.from) ? periodId : null,
+      period_id:
+        v.from === literal
+          ? null
+          : saved.has(v.from)
+            ? saved.get(v.from)!
+            : named.has(v.from)
+              ? periodId
+              : null,
     }))
     await writeThrough(['arrangements'], () =>
       getBudgetRepositories().groups.replaceArrangements(anchored),
@@ -1326,6 +1436,8 @@ export const useBudgetsStore = defineStore('budgets', () => {
     updateBudget,
     setStart,
     changeSettings,
+    saveSettings,
+    laterChanges,
     archive,
     unarchive,
     hide,

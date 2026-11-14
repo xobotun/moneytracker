@@ -2,7 +2,7 @@ import type { ShortId } from '@/db/shortId'
 import { addDays } from '@/money/dates'
 import type { FollowingVersion } from './repository'
 import type { PeriodDefinition, PeriodRange, PeriodStart, Weekday } from './types'
-import { latestSaved } from './versions'
+import { latestSaved, latestSavedKeepingFollows } from './versions'
 
 // How a named period cuts time into ranges (design §6, §7.1). Days are
 // 'YYYY-MM-DD' civil dates, compared as text; nothing is stored, every range
@@ -280,19 +280,6 @@ function placedVersions(
     placed.push({ from, version })
   })
   return latestSavedKeepingFollows(placed)
-}
-
-/**
- * `latestSaved` for versions that may carry `follows`: one moved to the day
- * it applies from keeps its marker (and one left on its day, its object), so
- * a list written back keeps its markers.
- */
-export function latestSavedKeepingFollows<T>(
-  placed: readonly { from: string; version: FollowingVersion<T> }[],
-): FollowingVersion<T>[] {
-  return latestSaved(
-    placed.map((p) => ({ from: p.from, version: { from: p.version.from, value: p.version } })),
-  ).map(({ from, value: version }) => (from === version.from ? version : { ...version, from }))
 }
 
 function stretchesFrom(

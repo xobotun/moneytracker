@@ -3,6 +3,8 @@ import { moneyAmount } from '@/db/MoneyAmount'
 import { asShortId, type ShortId } from '@/db/shortId'
 import { ANY_TRANSACTION } from '@/aggregation/rule'
 import type { RuleNode } from '@/aggregation/types'
+import { formatMoney } from '@/format/currency'
+import { setDateTimeDisplay } from '@/format/date'
 import { primeIcon } from '@/icons/sets'
 import {
   DROP,
@@ -20,6 +22,7 @@ import {
   calendarMonthAt,
   defaultLimitKind,
   draftFromBudget,
+  laterChangeNote,
   newBudgetDraft,
   placeInGroup,
   settingsFromDraft,
@@ -200,6 +203,22 @@ describe('budgetForm', () => {
       rule,
       period_id: null,
     })
+  })
+
+  it('laterChangeNote names the day and what the later change sets', () => {
+    // Dates read "1 Dec" whatever the machine's locale orders them as.
+    setDateTimeDisplay({ time: '24h', date: 'day-first' })
+    try {
+      const today = '2026-11-14'
+      expect(laterChangeNote({ from: '2026-12-01', field: 'limit', value: EUR(900) }, today)).toBe(
+        `A change on 1 Dec still sets ${formatMoney(EUR(900))}.`,
+      )
+      expect(
+        laterChangeNote({ from: '2026-12-01', field: 'rule', value: all(tagRule('food')) }, today),
+      ).toBe('A change on 1 Dec still sets the rule.')
+    } finally {
+      setDateTimeDisplay({ time: 'system', date: 'system' })
+    }
   })
 
   it('settingsShown: the settings at the date shown, else the last the budget had', () => {

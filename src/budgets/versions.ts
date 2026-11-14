@@ -1,4 +1,4 @@
-import type { VersionInput } from './repository'
+import type { FollowingVersion, VersionInput } from './repository'
 
 // Settings kept per period (design §7): a list of versions, each in effect
 // from its `from` day (inclusive) until the next one. Pure functions: every
@@ -82,6 +82,19 @@ export function latestSaved<T>(
   return out
 }
 
+/**
+ * `latestSaved` for versions that may carry `follows`: one moved to the day
+ * it applies from keeps its marker (and one left on its day, its object), so
+ * a list written back keeps its markers.
+ */
+export function latestSavedKeepingFollows<T>(
+  placed: readonly { from: string; version: FollowingVersion<T> }[],
+): FollowingVersion<T>[] {
+  return latestSaved(
+    placed.map((p) => ({ from: p.from, version: { from: p.version.from, value: p.version } })),
+  ).map(({ from, value: version }) => (from === version.from ? version : { ...version, from }))
+}
+
 function sortedCopy<T>(versions: readonly VersionInput<T>[]): VersionInput<T>[] {
   return versions
     .map((v) => ({ ...v }))
@@ -112,15 +125,18 @@ function dropEqualNeighbours<T>(
 
 export type ChangeScope = 'from_this' | 'from_next' | 'this_only' | 'all_history'
 
-/** The change pop-up's four scopes (§7), applied to a version list. */
-export function applyChange<T>(
+/**
+ * The versions a change by `scope` edits: a sorted copy with a version on
+ * each day the scope names, and the edited days, lo ≤ from < hi (null: no
+ * bound). Throws a RangeError for a day before the first version, and for a
+ * scope that needs a next period without one.
+ */
+function scoped<T>(
   versions: readonly VersionInput<T>[],
-  change: (old: T) => T,
   scope: ChangeScope,
   periodStart: string,
   nextStart: string | null,
-  equal: (a: T, b: T) => boolean,
-): VersionInput<T>[] {
+): { list: VersionInput<T>[]; lo: string | null; hi: string | null } {
   const list = sortedCopy(versions)
   if (scope !== 'all_history') {
     if (list.length === 0 || periodStart < list[0]!.from) {
@@ -130,26 +146,123 @@ export function applyChange<T>(
       throw new RangeError(`The scope ${scope} needs a next period`)
     }
   }
-  let lo: string | null = null // changed: lo ≤ from < hi
-  let hi: string | null = null
   if (scope === 'from_this') {
     ensureAt(list, periodStart)
-    lo = periodStart
-  } else if (scope === 'from_next') {
+    return { list, lo: periodStart, hi: null }
+  }
+  if (scope === 'from_next') {
     ensureAt(list, nextStart!)
-    lo = nextStart
-  } else if (scope === 'this_only') {
+    return { list, lo: nextStart, hi: null }
+  }
+  if (scope === 'this_only') {
     ensureAt(list, periodStart)
     ensureAt(list, nextStart!)
-    lo = periodStart
-    hi = nextStart
+    return { list, lo: periodStart, hi: nextStart }
   }
+  return { list, lo: null, hi: null }
+}
+
+const within = (day: string, lo: string | null, hi: string | null) =>
+  (lo === null || day >= lo) && (hi === null || day < hi)
+
+/** The change pop-up's four scopes (§7), applied to a version list. */
+export function applyChange<T>(
+  versions: readonly VersionInput<T>[],
+  change: (old: T) => T,
+  scope: ChangeScope,
+  periodStart: string,
+  nextStart: string | null,
+  equal: (a: T, b: T) => boolean,
+): VersionInput<T>[] {
+  const { list, lo, hi } = scoped(versions, scope, periodStart, nextStart)
   const changed = list.map((v) =>
-    (lo === null || v.from >= lo) && (hi === null || v.from < hi)
-      ? { from: v.from, value: change(v.value) }
-      : v,
+    within(v.from, lo, hi) ? { from: v.from, value: change(v.value) } : v,
   )
   return dropEqualNeighbours(changed, equal)
+}
+
+/** A later version that still sets a field after a field-level change (`laterFieldChanges`). */
+export interface LaterChange<T> {
+  from: string // 'YYYY-MM-DD'
+  field: keyof T & string
+  value: unknown // the field's value from `from` on
+}
+
+/**
+ * Where each field of `patch` stops taking its new value: the index of the
+ * first version after `lo`, before `hi`, that changed the field itself,
+ * compared with the last non-null version before it (an archived stretch is
+ * skipped); `list.length` when none does, and for all history (lo null).
+ * Worked out on the versions as they were, before the change.
+ */
+function fieldStops<T extends object>(
+  list: readonly VersionInput<T | null>[],
+  fields: readonly (keyof T & string)[],
+  lo: string | null,
+  hi: string | null,
+): Map<keyof T & string, number> {
+  const stops = new Map(fields.map((f) => [f, list.length]))
+  if (lo === null) return stops
+  let before: T | null = null
+  list.forEach((v, i) => {
+    if (v.value === null) return
+    if (before !== null && v.from > lo && within(v.from, lo, hi)) {
+      for (const f of fields) {
+        if (stops.get(f) === list.length && !sameValue(v.value[f], before[f])) stops.set(f, i)
+      }
+    }
+    before = v.value
+  })
+  return stops
+}
+
+/**
+ * Sets `patch`'s fields by `scope`. From the scope's first day on, a field takes the new value
+ * until a later version that changed that field itself (compared with the version before it;
+ * archived (null) versions are skipped and stay null): that change still wins from its day.
+ * "This period only" puts each field's old value back at `nextStart`; "all history" sets the
+ * field in every version. Equal neighbours are dropped. Same RangeErrors as applyChange.
+ */
+export function applyFieldChange<T extends object>(
+  versions: readonly VersionInput<T | null>[],
+  patch: Partial<T>,
+  scope: ChangeScope,
+  periodStart: string,
+  nextStart: string | null,
+): VersionInput<T | null>[] {
+  const { list, lo, hi } = scoped(versions, scope, periodStart, nextStart)
+  const fields = Object.keys(patch) as (keyof T & string)[]
+  const stops = fieldStops(list, fields, lo, hi)
+  const changed = list.map((v, i) => {
+    if (v.value === null || !within(v.from, lo, hi)) return v
+    const value: T = { ...v.value }
+    for (const f of fields) if (i < stops.get(f)!) value[f] = patch[f] as T[typeof f]
+    return { from: v.from, value }
+  })
+  return dropEqualNeighbours(changed, sameValue)
+}
+
+/**
+ * The later versions that still set a field of `patch` after that change (none for all history):
+ * where `applyFieldChange` stops setting the field, when that version sets another value.
+ */
+export function laterFieldChanges<T extends object>(
+  versions: readonly VersionInput<T | null>[],
+  patch: Partial<T>,
+  scope: ChangeScope,
+  periodStart: string,
+  nextStart: string | null,
+): LaterChange<T>[] {
+  const { list, lo, hi } = scoped(versions, scope, periodStart, nextStart)
+  const fields = Object.keys(patch) as (keyof T & string)[]
+  const out: LaterChange<T>[] = []
+  for (const [field, i] of fieldStops(list, fields, lo, hi)) {
+    const value = list[i]?.value?.[field]
+    if (i < list.length && !sameValue(value, patch[field])) {
+      out.push({ from: list[i]!.from, field, value })
+    }
+  }
+  return out.sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0))
 }
 
 export type ArchiveChoice = 'drop_current' | 'stop_today' | 'stop_next'
