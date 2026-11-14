@@ -9,19 +9,24 @@ import { useTagsStore } from '@/stores/tags'
 import { budgetLook, type BudgetLook } from './budgetLook'
 
 /**
- * Picks a budget, each with its look. Archived budgets (hidden ones too) are
- * offered only while one is the picked value, labelled "(archived)", so a
- * move or a carry toward one never shows a blank side (design §10.5);
- * `exclude` leaves budgets out, unless one is the picked value. `outside`
- * offers "Outside" first, as null.
+ * Picks a budget, each with its look. The model: a budget's id; `null` =
+ * Outside, offered first only with `outside`; `undefined` = nothing picked
+ * yet, which shows the placeholder ("Choose a budget"), never Outside.
+ * Archived budgets (hidden ones too) are offered only while one is the picked
+ * value, labelled "(archived)", so a move or a carry toward one never shows a
+ * blank side (design §10.5); `exclude` leaves budgets out, unless one is the
+ * picked value.
  */
-const model = defineModel<ShortId | null>({ required: true })
-const props = defineProps<{
-  inputId: string
-  exclude?: ShortId[]
-  outside?: boolean
-  placeholder?: string
-}>()
+const model = defineModel<ShortId | null | undefined>()
+const props = withDefaults(
+  defineProps<{
+    inputId: string
+    exclude?: ShortId[]
+    outside?: boolean
+    placeholder?: string
+  }>(),
+  { exclude: () => [], outside: false, placeholder: 'Choose a budget' },
+)
 
 const store = useBudgetsStore()
 const tags = useTagsStore()
@@ -45,7 +50,7 @@ function ruleOf(id: ShortId): RuleNode | null {
 }
 
 const options = computed<Option[]>(() => {
-  const excluded = new Set(props.exclude ?? [])
+  const excluded = new Set(props.exclude)
   const budgets = store.budgets
     .filter((b) => b.id === model.value || (b.archived_at_utc === null && !excluded.has(b.id)))
     .map((b) => ({
@@ -56,10 +61,11 @@ const options = computed<Option[]>(() => {
   return props.outside ? [{ value: OUTSIDE, label: 'Outside' }, ...budgets] : budgets
 })
 
+// The Select's own value: the budget's id, the Outside sentinel, or null for nothing picked.
 const picked = computed<string | null>({
-  get: () => model.value ?? (props.outside ? OUTSIDE : null),
+  get: () => (model.value === null ? (props.outside ? OUTSIDE : null) : (model.value ?? null)),
   set: (value) => {
-    model.value = value === null || value === OUTSIDE ? null : (value as ShortId)
+    model.value = value === OUTSIDE ? null : value === null ? undefined : (value as ShortId)
   },
 })
 </script>

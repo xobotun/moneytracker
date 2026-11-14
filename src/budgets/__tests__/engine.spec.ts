@@ -906,6 +906,72 @@ describe('the budget engine', () => {
       })
     })
 
+    it("takes another budget's rule as the engine applies it, not as saved", () => {
+      // Eating out is on a payday month; its rule was changed from the
+      // expected payday, 25 Nov. The salary came early, on 20 Nov, so the
+      // engine applies the new rule (Groceries) from 20 Nov. A row on 22 Nov
+      // only the new rule matches: Food, counting "Eating out's rule", has it.
+      const viaEating = settings({ rule: budgetRule('eating') })
+      const groceries = spend('2026-11-22', 30, 'Groceries')
+      const s = snapshot({
+        tags: TAGS,
+        today: '2026-11-23',
+        shownDate: '2026-11-23',
+        ...PAYDAY,
+        periods: [namedPeriod('month'), ...PAYDAY.periods!],
+        periodVersions: [
+          periodVersion('month', '2020-01-01', CALENDAR_MONTH),
+          ...PAYDAY.periodVersions!,
+        ],
+        budgets: [budget('eating'), budget('food')],
+        budgetVersions: [
+          version(
+            'eating',
+            '2026-10-01',
+            settings({ rule: tagRule('Restaurants'), period_id: id('payday') }),
+          ),
+          version(
+            'eating',
+            '2026-11-25',
+            settings({ rule: tagRule('Groceries'), period_id: id('payday') }),
+          ),
+          version('food', '2026-10-01', viaEating),
+        ],
+        transactions: [earn('2026-11-20', 3000, 'Salary'), groceries],
+      })
+      const engine = createBudgetEngine()
+      const r = engine.compute(s)
+      expect(shownOf(r, 'eating').period.start).toBe('2026-11-20')
+      expect(shownOf(r, 'eating').settings.rule).toEqual(tagRule('Groceries'))
+      expect(shownOf(r, 'food').by_end.value).toBe(30)
+
+      const preview = engine.preview(s, viaEating, shownOf(r, 'food').period, id('food'))
+      expect(preview.transactions).toBe(1)
+      expect(preview.total.value).toBe(30)
+      // The standalone function counts the same, on an engine of its own.
+      expect(previewOf(s, viaEating, shownOf(r, 'food').period, id('food')).total.value).toBe(30)
+    })
+
+    it('reuses what compute worked out: a preview reads no list again', () => {
+      // Counts how often the transactions are filtered to the live ones: once per new list.
+      let filtered = 0
+      const transactions = new Proxy([...NOVEMBER], {
+        get(target, key, receiver) {
+          if (key === 'filter') filtered++
+          return Reflect.get(target, key, receiver) as unknown
+        },
+      })
+      const s = snapshot({ tags: TAGS, ...food(), transactions })
+      const engine = createBudgetEngine()
+      engine.compute(s)
+      expect(filtered).toBe(1)
+      const first = engine.preview({ ...s }, FOOD, NOV, id('food'))
+      const again = engine.preview({ ...s }, settings({ rule: ANY_TRANSACTION }), NOV, null)
+      expect(filtered).toBe(1)
+      expect(first).toMatchObject({ transactions: 3, total: { value: 430 } })
+      expect(again).toMatchObject({ transactions: 3, total: { value: 430 } })
+    })
+
     it("matches another budget's rule, and a rule reaching its owner matches nothing there", () => {
       const s = snapshot({ tags: TAGS, ...food(), transactions: NOVEMBER })
       const viaFood = settings({ rule: budgetRule('food') })

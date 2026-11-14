@@ -306,9 +306,10 @@ export async function setupHarness(): Promise<Harness> {
   return h
 }
 
-/** Unmounts what the test mounted and closes everything the harness opened. */
+/** Unmounts what the test mounted and left mounted, and closes everything the harness opened. */
 export async function teardownHarness(h: Harness | undefined): Promise<void> {
-  for (const wrapper of wrappers.splice(0)) wrapper.unmount()
+  // A test that left a page and entered it again has unmounted the first one itself.
+  for (const wrapper of wrappers.splice(0)) if (!wrapper.vm.$.isUnmounted) wrapper.unmount()
   document.body.innerHTML = ''
   setDateTimeDisplay({ time: 'system', date: 'system' })
   if (h === undefined) {

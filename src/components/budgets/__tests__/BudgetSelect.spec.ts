@@ -12,8 +12,9 @@ beforeEach(async () => {
 })
 afterEach(() => teardownHarness(h))
 
+/** Mounts the picker with nothing picked (`undefined`, as an unset draft side binds it), unless `props` say otherwise. */
 async function pick(props: Record<string, unknown> = {}) {
-  return h.mount(BudgetSelect, { props: { inputId: 'budget', modelValue: null, ...props } })
+  return h.mount(BudgetSelect, { props: { inputId: 'budget', modelValue: undefined, ...props } })
 }
 
 /** The option labels, opening the list and closing it again. */
@@ -38,8 +39,8 @@ async function archiveEatingOut(hide: boolean) {
 
 describe('BudgetSelect', () => {
   it('lists the live budgets with their look', async () => {
-    await pick({ placeholder: 'Pick a budget' })
-    expect(shown()).toBe('Pick a budget')
+    await pick()
+    expect(shown()).toBe('Choose a budget')
     const options = await optionsOf('budget')
     expect(options.map((o) => o.textContent?.trim())).toEqual(['Food', 'Eating out', 'Work money'])
     for (const option of options) expect(option.querySelector('[data-face]')).not.toBeNull()
@@ -70,15 +71,39 @@ describe('BudgetSelect', () => {
     expect(await labels()).toContain('Eating out (archived)')
   })
 
+  it('shows its own placeholder when given one', async () => {
+    await pick({ placeholder: 'Pick a budget' })
+    expect(shown()).toBe('Pick a budget')
+  })
+
+  it('an unpicked side reads as the placeholder, never as Outside', async () => {
+    const warn = vi.spyOn(console, 'warn')
+    const w = await pick({ outside: true })
+    // undefined is a value the model takes, not a missing or wrong prop.
+    expect(warn.mock.calls.flat().join(' ')).not.toContain('modelValue')
+    expect(shown()).toBe('Choose a budget')
+    await w.setProps({ modelValue: null })
+    expect(shown()).toBe('Outside')
+    await w.setProps({ modelValue: undefined })
+    expect(shown()).toBe('Choose a budget')
+  })
+
   it('offers Outside as null when asked', async () => {
     const w = await pick({ outside: true })
-    expect(shown()).toBe('Outside')
     expect((await labels())[0]).toBe('Outside')
+    await choose('budget', 'Outside')
+    await w.setProps({ modelValue: null })
+    expect(shown()).toBe('Outside')
     await choose('budget', 'Food')
     await w.setProps({ modelValue: h.ids.foodBudget })
     expect(shown()).toBe('Food')
-    await choose('budget', 'Outside')
-    expect(w.emitted('update:modelValue')).toEqual([[h.ids.foodBudget], [null]])
+    expect(w.emitted('update:modelValue')).toEqual([[null], [h.ids.foodBudget]])
+  })
+
+  it('without Outside, null is nothing picked and Outside is not offered', async () => {
+    await pick({ modelValue: null })
+    expect(shown()).toBe('Choose a budget')
+    expect(await labels()).toEqual(['Food', 'Eating out', 'Work money'])
   })
 
   it('leaves out the excluded ones', async () => {

@@ -144,6 +144,17 @@ export interface EngineResult {
 
 export interface BudgetEngine {
   compute(s: EngineSnapshot): EngineResult
+  /**
+   * What `settings` would count over `range` (`previewOf`), from the stages
+   * `compute` keeps: on an unchanged snapshot it reads no list again, so the
+   * budget form can ask on every keystroke.
+   */
+  preview(
+    s: EngineSnapshot,
+    settings: BudgetSettings,
+    range: PeriodRange,
+    owner: ShortId | null,
+  ): RulePreview
 }
 
 // ---- Memoizing --------------------------------------------------------------
@@ -1017,28 +1028,41 @@ export function createBudgetEngine(): BudgetEngine {
     }),
   )
 
+  /** The stages `compute` and `preview` share: each budget's versions as they apply, and the rule context over them. */
+  function applied(s: EngineSnapshot) {
+    const v = versions(s.budgetVersions)
+    const liveTransactions = transactions(s.transactions)
+    const defs = definitions(s.periodVersions)
+    const inputs = periodInputs(
+      defs,
+      s.periodStarts,
+      salaryDays(liveTransactions, defs, s.tags, v),
+      s.journeyDates,
+      s.today,
+    )
+    const sp = spans(v)
+    const eff = effective(v, sp, inputs)
+    return {
+      v,
+      liveTransactions,
+      index: tags(s.tags),
+      inputs,
+      sp,
+      eff,
+      ctx: ruleContext(s.tags, eff),
+    }
+  }
+
   return {
     compute(s) {
-      const v = versions(s.budgetVersions)
-      const liveTransactions = transactions(s.transactions)
-      const index = tags(s.tags)
-      const defs = definitions(s.periodVersions)
-      const inputs = periodInputs(
-        defs,
-        s.periodStarts,
-        salaryDays(liveTransactions, defs, s.tags, v),
-        s.journeyDates,
-        s.today,
-      )
-      const sp = spans(v)
+      const { v, liveTransactions, index, inputs, sp, eff, ctx } = applied(s)
       const ledgerMoves = moves(s.moves)
       const lists = periodLists(sp, inputs, horizon(sp, inputs, s.shownDate, ledgerMoves))
-      const eff = effective(v, sp, inputs)
       const placed = placements(
         liveTransactions,
         budgets(s.budgets),
         eff,
-        ruleContext(s.tags, eff),
+        ctx,
         overrides(s.overrides),
         arrangements(s.arrangements),
         index,
@@ -1052,6 +1076,10 @@ export function createBudgetEngine(): BudgetEngine {
         ratesNeeded(t, stage, s.rates, s.today),
         stage,
       )
+    },
+    preview(s, settings, range, owner) {
+      const { liveTransactions, index, ctx } = applied(s)
+      return previewCount(liveTransactions, index, ctx, s, settings, range, owner)
     },
   }
 }
@@ -1112,8 +1140,12 @@ export interface RulePreview {
  * today with later_dated off, that the rule matches and the flow counts
  * (sign ≠ 0). `owner` is the budget the rule is for (null for a new one), so
  * a rule reaching it again matches nothing there, as in the engine. Another
- * budget's rule is the one saved for the day; amounts convert at the rate of
- * the day they happened.
+ * budget's rule is the one the engine applies on the day (its versions moved
+ * to the period starts they apply from), so the count agrees with the gauges;
+ * amounts convert at the rate of the day they happened.
+ *
+ * On an engine of its own, so it works every stage out afresh: the store asks
+ * its engine's `preview`, which keeps them.
  */
 export function previewOf(
   s: EngineSnapshot,
@@ -1121,20 +1153,27 @@ export function previewOf(
   range: PeriodRange,
   owner: ShortId | null,
 ): RulePreview {
-  const versions = budgetVersionsOf(s.budgetVersions)
-  const ctx = makeRuleContext(
-    s.tags,
-    (id, day) => lastSettingsAt(versions.get(id) ?? [], day)?.rule ?? null,
-  )
+  return createBudgetEngine().preview(s, settings, range, owner)
+}
+
+function previewCount(
+  transactions: readonly Transaction[], // live ones
+  tags: TagIndex,
+  ctx: RuleContext,
+  s: EngineSnapshot,
+  settings: BudgetSettings,
+  range: PeriodRange,
+  owner: ShortId | null,
+): RulePreview {
   const amount: AmountContext = {
     currency: settings.currency,
-    isIncomeCategory: tagIndexOf(s.tags).isIncome,
+    isIncomeCategory: (id) => tags.isIncome(id),
     rateFor: (day) => s.rates.tableFor(day),
   }
   const into = intoOf(settings)
   const counted: CountedAmount[] = []
   const ids = new Set<UUID>()
-  for (const t of live(s.transactions)) {
+  for (const t of transactions) {
     const day = countingDate(t, settings.options.date)
     if (!holds(range, day) || (!settings.options.later_dated && day > s.today)) continue
     t.categories.forEach((_, part) => {
