@@ -9,8 +9,8 @@ import { RateHistory } from '@/money/rateHistory'
 import { addDemoTransactions } from '@/transactions/demoData'
 import { addDemoBudgets } from '../demoBudgets'
 import { createBudgetEngine } from '../engine'
-import { createMemoryBudgetRepositories } from '../memoryRepositories'
 import type { BudgetRepositories } from '../repository'
+import { createSqliteBudgetRepositories } from '@/db/repositories/budgets'
 
 const TODAY = '2026-11-14'
 
@@ -20,7 +20,7 @@ describe('addDemoBudgets', () => {
 
   beforeEach(async () => {
     db = await newMigratedDb()
-    repos = createMemoryBudgetRepositories()
+    repos = createSqliteBudgetRepositories(db)
   })
 
   afterEach(async () => {
@@ -73,6 +73,22 @@ describe('addDemoBudgets', () => {
 
     const periods = (await repos.periods.list()).map((p) => p.name)
     expect(periods).toEqual(['Calendar month', 'Demo Caucasus trip', 'Demo payday month'])
+  })
+
+  it('the demo budgets are read back from the database', async () => {
+    await seeded()
+    const names = (await createSqliteBudgetRepositories(db).budgets.list()).map((b) => b.name)
+    // Listed by when they were made, ties by id: compared as a set.
+    expect([...names].sort()).toEqual(
+      [
+        'Demo Food',
+        'Demo Eating out',
+        'Demo Caucasus trip',
+        'Demo work money',
+        'Demo income',
+        'Demo vacation fund',
+      ].sort(),
+    )
   })
 
   it('gives budgets the engine can show: spending counted, work money kept out of Household', async () => {

@@ -439,9 +439,11 @@ describe('BudgetEditDialog', () => {
     it('starting today: placed from this period, nothing asked', async () => {
       const w = await maxsMoney(null)
       expect(headers()).toEqual([])
+      // Placed from 1 Nov; stored, a place from before the budget's start folds into its first
+      // entry, so it reads back from its start, today (step 2 plan, call 36).
       expect(personal()).toEqual([
         ['2026-10-01', ['Work money']],
-        ['2026-11-01', ['Work money', "Max's money"]],
+        ['2026-11-14', ['Work money', "Max's money"]],
       ])
       expect(w.emitted('saved')).toHaveLength(1)
     })

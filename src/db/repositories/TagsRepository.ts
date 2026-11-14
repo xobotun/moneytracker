@@ -103,6 +103,13 @@ export type TagSaveInput = {
   details: TagDetailValues
 }
 
+/** "Keep history" on a tag edit (`TagsRepository.archiveWithHistory`). */
+export interface KeepHistoryInput {
+  id: ShortId // the old tag: its description becomes `description`, and it is archived
+  description: string
+  copy: { id: ShortId; input: TagCreateInput } | null // a move's copy, its id minted by the caller
+}
+
 export type TagUpdateInput = {
   name?: string
   description?: string | null
@@ -807,6 +814,33 @@ export class TagsRepository {
   /** Offers the live tag in pickers again. Unarchiving an active tag changes nothing. */
   async unarchive(id: ShortId): Promise<void> {
     await this.setArchived(id, false)
+  }
+
+  /**
+   * "Keep history" (budgets design §7.2) in one database transaction: inserts
+   * the copy, if any (checked as `create` checks it, so a name taken at its
+   * level refuses it), gives the old tag its noted description and archives
+   * it (an archived one keeps its archive date), then runs `alongside` on the
+   * same transaction (the budgets' widened rules). A refusal or a failure in
+   * any step changes nothing. `alongside` writes only through `tx` and awaits
+   * no network.
+   */
+  async archiveWithHistory(
+    input: KeepHistoryInput,
+    alongside: (tx: SqlExecutor) => Promise<void>,
+  ): Promise<void> {
+    const now = instantToColumn(new Date())
+    await this.db.transaction(async (tx) => {
+      await liveTagOrThrow(tx, input.id, 'Tag')
+      if (input.copy !== null) await insertTag(tx, input.copy.id, input.copy.input, now)
+      await tx.run(
+        `UPDATE tags SET description = ?, archived_at_utc = COALESCE(archived_at_utc, ?),
+                         updated_at_utc = ?
+         WHERE id = ?`,
+        [optionalTextToColumn(input.description), now, now, input.id],
+      )
+      await alongside(tx)
+    })
   }
 
   private async setArchived(id: ShortId, archived: boolean): Promise<void> {

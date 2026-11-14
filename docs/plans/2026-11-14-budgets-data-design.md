@@ -1,7 +1,7 @@
 # Budgets: data design
 
 **Status:** Agreed with Pavel, 2026-11-14, in the data discussion the budgets design left open ([budgets design](2026-11-10-budgets-design.md) §12, §17). It replaces the table list in that §12; everything else there still holds. Points marked *(my call)* were decided by Claude while writing this and can be vetoed.
-**For:** phase 1, step 2: the tables behind the repository interfaces that step 1 built (`src/budgets/repository.ts`, in memory today).
+**For:** phase 1, step 2: the tables behind the repository interfaces that step 1 built (`src/budgets/repository.ts`, in memory in step 1).
 
 ---
 

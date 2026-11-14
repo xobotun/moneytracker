@@ -19,10 +19,9 @@ import type {
 
 // The budget data's API: interfaces shaped like the app's repositories
 // (src/db/repositories/), implemented over the budget tables (migration 008)
-// in src/db/repositories/budgets/. The app still gets the in-memory stopgap of
-// ./memoryRepositories.ts from ./init.ts until it switches over. Lists return
-// live rows only (deleted_at_utc IS NULL), archived ones included, in a stable
-// order.
+// in src/db/repositories/budgets/, which the app gets from ./init.ts. Lists
+// return live rows only (deleted_at_utc IS NULL), archived ones included, in a
+// stable order.
 //
 // Versions are written as a whole list per thing: the pure functions in
 // ./versions.ts work out the new list for an edit, and `replace…Versions`

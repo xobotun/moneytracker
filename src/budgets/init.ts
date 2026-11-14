@@ -1,18 +1,20 @@
-import { createMemoryBudgetRepositories } from './memoryRepositories'
+import { getDatabase } from '@/db/init'
+import { createSqliteBudgetRepositories } from '@/db/repositories/budgets'
 import type { BudgetRepositories } from './repository'
 
-// Where the app gets the budget repositories. Step 2 swaps the SQLite
-// implementation in here; src/db/init.ts stays untouched until then.
+// Where the app gets the budget repositories: the SQLite ones
+// (src/db/repositories/budgets/) over the app's database, built on first use,
+// so the database is opened (initDatabase) by then.
 
 let current: BudgetRepositories | null = null
 
-/** The budget repositories: the in-memory ones, created on first use. */
+/** The budget repositories over the app's database, built on first use. */
 export function getBudgetRepositories(): BudgetRepositories {
-  current ??= createMemoryBudgetRepositories()
+  current ??= createSqliteBudgetRepositories(getDatabase())
   return current
 }
 
-/** Installs `repos`; null goes back to fresh in-memory ones on the next use (tests). */
+/** Installs `repos` (tests); null builds them again over the app's database on the next use. */
 export function setBudgetRepositories(repos: BudgetRepositories | null): void {
   current = repos
 }

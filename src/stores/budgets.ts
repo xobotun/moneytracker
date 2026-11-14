@@ -8,9 +8,10 @@ import {
   getTransactionsRepository,
 } from '@/db/init'
 import { mergeChainEnd } from '@/db/mergeChain'
-import type { ShortId } from '@/db/shortId'
+import type { KeepHistoryInput } from '@/db/repositories/TagsRepository'
+import { newShortId, type ShortId } from '@/db/shortId'
 import type { Transaction } from '@/db/types'
-import type { UUID } from '@/db/uuid'
+import { nameBasedId, type UUID } from '@/db/uuid'
 import { countingDate } from '@/aggregation/amounts'
 import { ruleCycle, ruleTagIds } from '@/aggregation/rule'
 import type { RuleNode } from '@/aggregation/types'
@@ -37,6 +38,7 @@ import type {
   BudgetMoveInput,
   BudgetUpdateInput,
   FollowingVersion,
+  VersionChanges,
   VersionInput,
 } from '@/budgets/repository'
 import { moveDayIn } from '@/budgets/piles'
@@ -247,16 +249,69 @@ function reachingBack<T>(
 }
 
 /**
+ * `rows` with the budget's versions replaced by `versions`, as they read back
+ * once written (`widenRules` works out the next lists on them). They keep the
+ * stamps of the budget's rows (one row holds them all).
+ */
+function withBudgetVersions(
+  rows: readonly BudgetVersion[],
+  budgetId: ShortId,
+  versions: readonly FollowingVersion<BudgetSettings | null>[],
+): BudgetVersion[] {
+  const held = rows.find((v) => v.budget_id === budgetId)
+  const at = new Date()
+  return [
+    ...rows.filter((v) => v.budget_id !== budgetId),
+    ...versions.map(
+      (v): BudgetVersion => ({
+        id: nameBasedId('budget_versions', budgetId, v.from),
+        budget_id: budgetId,
+        from: v.from,
+        settings: v.value,
+        follows: v.follows === true,
+        created_at_utc: held?.created_at_utc ?? at,
+        updated_at_utc: held?.updated_at_utc ?? at,
+        deleted_at_utc: null,
+      }),
+    ),
+  ]
+}
+
+/** `rows` with the named period's definitions replaced by `versions`, as `withBudgetVersions`. */
+function withPeriodVersions(
+  rows: readonly BudgetPeriodVersion[],
+  periodId: ShortId,
+  versions: readonly FollowingVersion<PeriodDefinition>[],
+): BudgetPeriodVersion[] {
+  const held = rows.find((v) => v.period_id === periodId)
+  const at = new Date()
+  return [
+    ...rows.filter((v) => v.period_id !== periodId),
+    ...versions.map(
+      (v): BudgetPeriodVersion => ({
+        id: nameBasedId('budget_period_versions', periodId, v.from),
+        period_id: periodId,
+        from: v.from,
+        definition: v.value,
+        follows: v.follows === true,
+        created_at_utc: held?.created_at_utc ?? at,
+        updated_at_utc: held?.updated_at_utc ?? at,
+        deleted_at_utc: null,
+      }),
+    ),
+  ]
+}
+
+/**
  * Budgets, worked out for one date: the write-through cache of the budget
  * data (design §13) and what the Budgets pages show.
  *
  * Write-through, like all financial data: every action writes through the
- * budget repositories (src/budgets/init.ts), then re-reads the lists it
- * touched and recomputes; a failed write rethrows and leaves the state as it
- * was (when a second write of one action fails, what the first wrote is read
- * again, so the state never shows less than the database holds). A re-read
- * that fails after the write landed is logged and kept in `error`, not
- * thrown: a caller told otherwise would write again.
+ * budget repositories (src/budgets/init.ts, SQLite) in one write, then
+ * re-reads the lists it touched and recomputes; a failed write rethrows and
+ * leaves the state as it was. A re-read that fails after the write landed is
+ * logged and kept in `error`, not thrown: a caller told otherwise would write
+ * again.
  *
  * The engine (src/budgets/engine.ts) recomputes every budget when an input
  * changes: this store's writes, a transaction write (the transactions store's
@@ -559,9 +614,13 @@ export const useBudgetsStore = defineStore('budgets', () => {
    * the days they apply from; except that a marked version stays on its
    * saved day while the start it follows is awaited (the engine snaps it
    * when it computes), so an edit while a salary is late never moves it.
+   * On `s`, the lists as held now unless a plan gives others (`widenRules`).
    */
-  function settingsInputs(id: ShortId): FollowingVersion<BudgetSettings | null>[] {
-    return effectiveVersions(snapshotNow(), id)
+  function settingsInputs(
+    id: ShortId,
+    s: EngineSnapshot = snapshotNow(),
+  ): FollowingVersion<BudgetSettings | null>[] {
+    return effectiveVersions(s, id)
   }
 
   /**
@@ -599,16 +658,17 @@ export const useBudgetsStore = defineStore('budgets', () => {
    * early or late (`nextPeriodDayOf`). `periodId` is the named period
    * `period` is a range of (null: none), `budgetId` the budget whose own
    * manual starts count (null: the named period's own). Null for a period
-   * with no end.
+   * with no end. On `s`, as `settingsInputs`.
    */
   function nextDay(
     period: PeriodRange,
     periodId: ShortId | null,
     budgetId: ShortId | null,
+    s: EngineSnapshot = snapshotNow(),
   ): string | null {
     if (period.end === null) return null
     if (periodId === null) return addDays(period.end, 1)
-    return nextPeriodDayOf(snapshotNow(), periodId, budgetId, period.end)
+    return nextPeriodDayOf(s, periodId, budgetId, period.end)
   }
 
   /**
@@ -628,9 +688,13 @@ export const useBudgetsStore = defineStore('budgets', () => {
     return `The next period starts with the salary expected on ${d(next)}, before this budget's start on ${d(start)}. ${instead}`
   }
 
-  /** The named period the budget counts on in `period` (its settings on its first day). */
-  function periodIdIn(id: ShortId, period: PeriodRange): ShortId | null {
-    return lastSettingsAt(settingsInputs(id), period.start)?.period_id ?? null
+  /** The named period the budget counts on in `period` (its settings on its first day); on `s`. */
+  function periodIdIn(
+    id: ShortId,
+    period: PeriodRange,
+    s: EngineSnapshot = snapshotNow(),
+  ): ShortId | null {
+    return lastSettingsAt(settingsInputs(id, s), period.start)?.period_id ?? null
   }
 
   /** Whether `period` holds today: archiving and unarchiving count from it (§7: never for the past). */
@@ -639,9 +703,9 @@ export const useBudgetsStore = defineStore('budgets', () => {
     return period.start <= day && (period.end === null || day <= period.end)
   }
 
-  /** A day before `day`: the earliest budget start when it is earlier, else the day before. */
-  function dayBefore(day: string): string {
-    return lists.value.budgetVersions.reduce((a, v) => (v.from < a ? v.from : a), addDays(day, -1))
+  /** A day before `day`: the earliest budget start in `rows` when it is earlier, else the day before. */
+  function dayBefore(day: string, rows: readonly BudgetVersion[]): string {
+    return rows.reduce((a, v) => (v.from < a ? v.from : a), addDays(day, -1))
   }
 
   function arrangementInputs(): VersionInput<Arrangement>[] {
@@ -655,41 +719,28 @@ export const useBudgetsStore = defineStore('budgets', () => {
   // --- Writing ---
 
   /**
-   * Runs `write`, then re-reads `touched` and recomputes. When it fails, the
-   * state stays as it was, unless a write in it already landed (`landed()`):
-   * then what landed is read again first.
+   * Runs `write`, one write to the database, then re-reads `touched` and
+   * recomputes. When it fails, the state stays as it was.
    */
   async function writeThrough<T>(
     touched: readonly ListName[],
-    write: (landed: () => void) => Promise<T>,
+    write: () => Promise<T>,
   ): Promise<T> {
-    let landed = false
-    let value: T
-    try {
-      value = await write(() => {
-        landed = true
-      })
-    } catch (e) {
-      if (landed) {
-        await refresh(touched).catch((re) =>
-          failedInBackground('Could not read the budgets again', re),
-        )
-      }
-      throw e
-    }
+    const value = await write()
     await refresh(touched).catch((e) =>
       failedInBackground('Saved, but could not read the budgets again', e),
     )
     return value
   }
 
-  /** Refuses rules that reach `budgetId` again through other budgets' rules (§4.1). */
+  /** Refuses rules that reach `budgetId` again through other budgets' rules in `rows` (§4.1). */
   function assertNoCycle(
     budgetId: ShortId,
     versions: readonly VersionInput<BudgetSettings | null>[],
+    rows: readonly BudgetVersion[],
   ) {
     const rulesOf = (id: ShortId): RuleNode[] =>
-      versionsOf(id).flatMap((v) => (v.settings === null ? [] : [v.settings.rule]))
+      rows.flatMap((v) => (v.budget_id !== id || v.settings === null ? [] : [v.settings.rule]))
     for (const { value } of versions) {
       if (value === null) continue
       const cycle = ruleCycle(budgetId, value.rule, rulesOf)
@@ -722,8 +773,10 @@ export const useBudgetsStore = defineStore('budgets', () => {
 
   /**
    * Moves the budget's start earlier to `from` (§7, plan call 37): the
-   * periods before the old start get its first settings; nothing else
-   * changes. A later start would delete history, so it is refused.
+   * periods before the old start get its first settings, and a place on the
+   * page held from the old start moves with it (step 2 call 36: the
+   * repository moves it, so the page orders are read again too); nothing
+   * else changes. A later start would delete history, so it is refused.
    */
   async function setStart(id: ShortId, from: string): Promise<void> {
     const versions = settingsInputs(id)
@@ -737,7 +790,7 @@ export const useBudgetsStore = defineStore('budgets', () => {
     if (from === first.from) return
     // A start date is the day itself (follows false); the later versions keep their markers.
     const moved = [{ from, value: first.value }, ...versions.slice(1)]
-    await writeThrough(['budgetVersions'], () =>
+    await writeThrough(['budgetVersions', 'arrangements'], () =>
       getBudgetRepositories().budgets.replaceVersions(id, moved),
     )
   }
@@ -751,21 +804,22 @@ export const useBudgetsStore = defineStore('budgets', () => {
    * budget, a period before the budget's start (moving the start earlier is
    * the budget form's own action, plan call 37), and for a scope that needs
    * the next period, none, or one that starts before the budget
-   * (`nextBeforeStart`).
+   * (`nextBeforeStart`). On `s`, as `settingsInputs`.
    */
   function settingsEdit(
     id: ShortId,
     scope: ChangeScope,
     period: PeriodRange,
+    s: EngineSnapshot = snapshotNow(),
   ): SettingsEdit | { refused: string } {
     const shown = fromChangeDay(period, scope)
-    const versions = settingsInputs(id)
+    const versions = settingsInputs(id, s)
     const first = versions[0]
     if (first === undefined) return { refused: `Budget ${id} not found.` }
     if (scope !== 'all_history' && shown.start < first.from) {
       return { refused: "That period is before the budget's start." }
     }
-    const nextStart = nextDay(shown, periodIdIn(id, shown), id)
+    const nextStart = nextDay(shown, periodIdIn(id, shown, s), id, s)
     if (scope === 'from_next' || scope === 'this_only') {
       if (nextStart === null) return { refused: NO_NEXT_PERIOD }
       const tooEarly = nextBeforeStart(
@@ -780,17 +834,18 @@ export const useBudgetsStore = defineStore('budgets', () => {
   }
 
   /**
-   * Writes `edited`, the versions `edit` started from as changed by `scope`:
-   * the days the scope names follow their periods' starts, "from today on"'s
-   * today stays (`marked`, coordinator ruling on Task 0b). Refuses a rule
-   * that reaches the budget again.
+   * `edited`, the versions `edit` started from as changed by `scope`, as they
+   * are written: the days the scope names follow their periods' starts,
+   * "from today on"'s today stays (`marked`, coordinator ruling on Task 0b).
+   * Refuses a rule that reaches the budget again through the budgets' `rows`.
    */
-  async function writeSettingsEdit(
+  function settingsWritten(
     id: ShortId,
     scope: ChangeScope,
     edit: SettingsEdit,
     edited: readonly VersionInput<BudgetSettings | null>[],
-  ): Promise<void> {
+    rows: readonly BudgetVersion[] = lists.value.budgetVersions,
+  ): FollowingVersion<BudgetSettings | null>[] {
     const { versions, shown, nextStart, fromToday } = edit
     const next = marked(
       edited,
@@ -798,9 +853,17 @@ export const useBudgetsStore = defineStore('budgets', () => {
       versions,
       fromToday ? [shown.start] : [],
     )
-    assertNoCycle(id, next)
-    await writeThrough(['budgetVersions'], () =>
-      getBudgetRepositories().budgets.replaceVersions(id, next),
+    assertNoCycle(id, next, rows)
+    return next
+  }
+
+  /** Makes `versions` the budget's whole version list. */
+  function writeVersions(
+    id: ShortId,
+    versions: readonly FollowingVersion<BudgetSettings | null>[],
+  ): Promise<void> {
+    return writeThrough(['budgetVersions'], () =>
+      getBudgetRepositories().budgets.replaceVersions(id, versions),
     )
   }
 
@@ -811,7 +874,7 @@ export const useBudgetsStore = defineStore('budgets', () => {
    * (`view(id).shown.period`, or one from `periodsOf`), whose next period
    * starts the day after its end; a period with no end counts from today
    * (`fromChangeDay`). An archived stretch stays archived. Refusals as in
-   * `settingsEdit` and `writeSettingsEdit`. The budget form saves with
+   * `settingsEdit` and `settingsWritten`. The budget form saves with
    * `saveSettings`.
    */
   async function changeSettings(
@@ -820,17 +883,28 @@ export const useBudgetsStore = defineStore('budgets', () => {
     scope: ChangeScope,
     period: PeriodRange,
   ): Promise<void> {
-    const edit = settingsEdit(id, scope, period)
+    await writeVersions(id, settingsChange(snapshotNow(), id, change, scope, period))
+  }
+
+  /** The versions `changeSettings` writes, worked out on `s`; throws its refusals. */
+  function settingsChange(
+    s: EngineSnapshot,
+    id: ShortId,
+    change: (settings: BudgetSettings) => BudgetSettings,
+    scope: ChangeScope,
+    period: PeriodRange,
+  ): FollowingVersion<BudgetSettings | null>[] {
+    const edit = settingsEdit(id, scope, period, s)
     if ('refused' in edit) throw new Error(edit.refused)
     const edited = applyChange(
       edit.versions,
-      (s) => (s === null ? null : change(s)),
+      (v) => (v === null ? null : change(v)),
       scope,
       edit.shown.start,
       edit.nextStart,
       sameValue,
     )
-    await writeSettingsEdit(id, scope, edit, edited)
+    return settingsWritten(id, scope, edit, edited, s.budgetVersions)
   }
 
   /**
@@ -849,7 +923,7 @@ export const useBudgetsStore = defineStore('budgets', () => {
     const edit = settingsEdit(id, scope, period)
     if ('refused' in edit) throw new Error(edit.refused)
     const edited = applyFieldChange(edit.versions, patch, scope, edit.shown.start, edit.nextStart)
-    await writeSettingsEdit(id, scope, edit, edited)
+    await writeVersions(id, settingsWritten(id, scope, edit, edited))
   }
 
   /**
@@ -908,12 +982,10 @@ export const useBudgetsStore = defineStore('budgets', () => {
           : 'The budget starts after that day: there is nothing to stop.',
       )
     }
-    await writeThrough(['budgets', 'budgetVersions'], async (landed) => {
-      const repo = getBudgetRepositories().budgets
-      await repo.replaceVersions(id, archived)
-      landed()
-      await repo.setArchived(id, true)
-    })
+    // The versions and the mark in one write: a failure leaves both as they were.
+    await writeThrough(['budgets', 'budgetVersions'], () =>
+      getBudgetRepositories().budgets.setArchived(id, true, archived),
+    )
   }
 
   /**
@@ -949,12 +1021,9 @@ export const useBudgetsStore = defineStore('budgets', () => {
       if (!(e instanceof RangeError)) throw e
       throw new Error('The budget never had settings to bring back.')
     }
-    await writeThrough(['budgets', 'budgetVersions'], async (landed) => {
-      const repo = getBudgetRepositories().budgets
-      await repo.replaceVersions(id, restored)
-      landed()
-      await repo.setArchived(id, false)
-    })
+    await writeThrough(['budgets', 'budgetVersions'], () =>
+      getBudgetRepositories().budgets.setArchived(id, false, restored),
+    )
   }
 
   /** Takes an archived budget out of "Archived budgets"; nothing else changes. */
@@ -1023,23 +1092,34 @@ export const useBudgetsStore = defineStore('budgets', () => {
     scope: ChangeScope,
     shown: PeriodRange,
   ): Promise<void> {
+    const next = periodChange(snapshotNow(), id, change, scope, shown)
+    await writeThrough(['periodVersions'], () =>
+      getBudgetRepositories().periods.replaceVersions(id, next),
+    )
+  }
+
+  /** The definitions `changePeriod` writes, worked out on `s`. */
+  function periodChange(
+    s: EngineSnapshot,
+    id: ShortId,
+    change: (d: PeriodDefinition) => PeriodDefinition,
+    scope: ChangeScope,
+    shown: PeriodRange,
+  ): FollowingVersion<PeriodDefinition>[] {
     // As they apply: one saved as a period's start on an expected payday is on the salary's day
     // once it came (L2).
-    const versions = definitionsAsApplied(snapshotNow(), id)
+    const versions = definitionsAsApplied(s, id)
     const first = versions[0]
     if (first === undefined) throw new Error(`Period ${id} not found.`)
     const kept =
       scope === 'all_history' || first.from < shown.start
         ? versions
-        : [{ from: dayBefore(shown.start), value: first.value }, ...versions]
-    const nextStart = nextDay(shown, id, null)
-    const next = marked(
+        : [{ from: dayBefore(shown.start, s.budgetVersions), value: first.value }, ...versions]
+    const nextStart = nextDay(shown, id, null, s)
+    return marked(
       changed(kept, change, scope, shown, nextStart, sameValue),
       scopeDays(scope, shown.start, nextStart),
       versions,
-    )
-    await writeThrough(['periodVersions'], () =>
-      getBudgetRepositories().periods.replaceVersions(id, next),
     )
   }
 
@@ -1300,15 +1380,18 @@ export const useBudgetsStore = defineStore('budgets', () => {
    * under the archived tag); a merge leaves the target as it is. Then every
    * budget whose rule names the old tag (or a tag merged into it, plan call 7)
    * from its current period on gets a new version from that period, naming
-   * the copy or the merge target too (`widenRule`, "from this period on"),
+   * the copy or the merge target too (`widenRules`, "from this period on"),
    * and so does every named period's salary search that names it (from its
    * period holding today). A budget with no period today or later (archived)
    * is left as it is.
    *
-   * Several writes, not one transaction: the copy comes first, as it is what
-   * a name already taken refuses, so a refusal changes nothing. Whatever
-   * happens, the tags and budgets are read again afterwards (a re-read that
-   * fails after the writes landed is kept in `error`, not thrown).
+   * It reads first (the old tag, a move's details, the merge target, the
+   * tags), works out every change (the copy's id, the note, the widened
+   * version lists), then writes them in one database transaction
+   * (`archiveWithHistory`): a refusal (the copy's name taken under the new
+   * parent) or a failed write changes nothing. Whatever happens, the tags and
+   * budgets are read again afterwards (a re-read that fails after the write
+   * landed is kept in `error`, not thrown).
    */
   async function keepHistory(edit: TagEdit): Promise<void> {
     if (!loaded.value) await load()
@@ -1316,19 +1399,23 @@ export const useBudgetsStore = defineStore('budgets', () => {
       const repo = getTagsRepository()
       const old = await repo.findById(editedTagId(edit))
       if (old === null) throw new Error(`Tag ${editedTagId(edit)} not found.`)
+      let copy: KeepHistoryInput['copy'] = null
       let replacement: ShortId | null = null
       if (edit.kind === 'move') {
         const details = await getTagDetailsRepository().values(old.id, old.kind)
-        const copy = await repo.create({
-          kind: old.kind,
-          name: old.name,
-          parent_id: edit.parent_id,
-          synonyms: old.synonyms,
-          colour: old.colour,
-          icon: old.icon,
-          is_income: old.is_income,
-          details,
-        })
+        copy = {
+          id: newShortId(),
+          input: {
+            kind: old.kind,
+            name: old.name,
+            parent_id: edit.parent_id,
+            synonyms: old.synonyms,
+            colour: old.colour,
+            icon: old.icon,
+            is_income: old.is_income,
+            details,
+          },
+        }
         replacement = copy.id
       } else if (edit.kind === 'merge') {
         if ((await repo.findById(edit.target_id)) === null) {
@@ -1336,26 +1423,31 @@ export const useBudgetsStore = defineStore('budgets', () => {
         }
         replacement = edit.target_id
       }
-      await tags.load() // the names the note gives, as they are now
+      await tags.load() // the names the note gives and the merges rules follow, as they are now
       const note = historyNote(edit, tags.byId, today.value)
-      await repo.update(old.id, { description: withNote(old.description, note) })
-      await repo.archive(old.id)
-      await tags.load()
-      if (replacement !== null) await widenRules(old.id, replacement)
+      const changes = replacement === null ? {} : widenRules(old.id, replacement)
+      await repo.archiveWithHistory(
+        { id: old.id, description: withNote(old.description, note), copy },
+        (tx) => getBudgetRepositories().writeVersionsIn(tx, changes),
+      )
     } finally {
       await load().catch((e) => failedInBackground('Could not read the budgets again', e))
     }
   }
 
   /**
-   * Rules that name `oldId` (or a tag merged into it, plan call 7) name
-   * `newId` too, from the current period on (§7.2): each named period's
-   * salary search, from the period holding today (so salaries tagged with
-   * the copy still start payday months), then each budget's rule, from its
-   * period holding today, or its first one when it starts later. Archived
-   * periods and budgets with no period then are left as they are.
+   * The version lists that make rules naming `oldId` (or a tag merged into
+   * it, plan call 7) name `newId` too, from the current period on (§7.2):
+   * each named period's salary search, from the period holding today (so
+   * salaries tagged with the copy still start payday months), then each
+   * budget's rule, from its period holding today, or its first one when it
+   * starts later. Archived periods and budgets with no period then are left
+   * as they are. Writes nothing: each list is worked out as `changePeriod`
+   * or `changeSettings` would work it out had the lists before it been
+   * written already (the budgets on the widened period definitions). Throws
+   * their refusals.
    */
-  async function widenRules(oldId: ShortId, newId: ShortId): Promise<void> {
+  function widenRules(oldId: ShortId, newId: ShortId): VersionChanges {
     const all = toRaw(tags.tags)
     const mergedInto = (id: string) => all.find((t) => t.id === id)?.merged_into_id ?? null
     const standsFor = (id: ShortId) => id === oldId || mergeChainEnd(id, mergedInto) === oldId
@@ -1371,17 +1463,21 @@ export const useBudgetsStore = defineStore('budgets', () => {
       ...versions.filter((v) => v.from > start),
     ]
     const day = today.value
+    /** The engine's input with the lists worked out so far in it. */
+    let s = snapshotNow()
 
+    const periods = new Map<ShortId, FollowingVersion<PeriodDefinition>[]>()
     for (const period of lists.value.periods) {
       if (period.archived_at_utc !== null) continue
-      const shown = namedPeriodAt(period.id, day)
+      const shown = engineNamedPeriodAt(s, period.id, day)
       if (shown === null) continue
-      const versions = lists.value.periodVersions
+      const versions = s.periodVersions
         .filter((v) => v.period_id === period.id)
         .map((v) => ({ from: v.from, value: v.definition }))
       const salaryRule = (d: PeriodDefinition) => (d.kind === 'months' ? d.salary?.rule : undefined)
       if (!fromOn(versions, shown.start).some((v) => names(salaryRule(v.value)))) continue
-      await changePeriod(
+      const next = periodChange(
+        s,
         period.id,
         (d) =>
           d.kind === 'months' && d.salary !== null
@@ -1390,18 +1486,30 @@ export const useBudgetsStore = defineStore('budgets', () => {
         'from_this',
         shown,
       )
+      periods.set(period.id, next)
+      s = { ...s, periodVersions: withPeriodVersions(s.periodVersions, period.id, next) }
     }
 
+    const budgets = new Map<ShortId, FollowingVersion<BudgetSettings | null>[]>()
     for (const { id } of lists.value.budgets) {
-      const versions = settingsInputs(id)
+      const versions = settingsInputs(id, s)
       const first = versions[0]
       if (first === undefined) continue
       const from = first.from > day ? first.from : day
-      const period = periodsOf(id, from, from)[0]
+      const period = enginePeriodsOf(s, id, from, from)[0]
       if (period === undefined) continue
       if (!fromOn(versions, period.start).some((v) => names(v.value?.rule))) continue
-      await changeSettings(id, (s) => ({ ...s, rule: widen(s.rule) }), 'from_this', period)
+      const next = settingsChange(
+        s,
+        id,
+        (settings) => ({ ...settings, rule: widen(settings.rule) }),
+        'from_this',
+        period,
+      )
+      budgets.set(id, next)
+      s = { ...s, budgetVersions: withBudgetVersions(s.budgetVersions, id, next) }
     }
+    return { budgets, periods }
   }
 
   return {

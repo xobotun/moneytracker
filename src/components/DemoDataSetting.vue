@@ -84,9 +84,6 @@ async function addBudgets(): Promise<void> {
     <Message severity="warn" :closable="false" class="text-sm">
       Demo rows sync like any others.
     </Message>
-    <Message severity="warn" :closable="false" class="text-sm">
-      Demo budgets live in memory until the budget tables come: a reload loses them.
-    </Message>
     <Message v-if="added !== null" severity="success" :closable="false" class="text-sm">
       Added {{ added }} demo transactions.
     </Message>

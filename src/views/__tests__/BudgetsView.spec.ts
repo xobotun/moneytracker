@@ -1,10 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { VueWrapper } from '@vue/test-utils'
 import { moneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
 import { CALENDAR_WEEK, EUR, payday, settings } from '@/budgets/__tests__/fixtures'
 import { setBudgetRepositories } from '@/budgets/init'
-import { createMemoryBudgetRepositories } from '@/budgets/memoryRepositories'
+import { createSqliteBudgetRepositories } from '@/db/repositories/budgets'
+import { newMigratedDb } from '@/sync/__tests__/helpers'
 import type { Arrangement } from '@/budgets/types'
 import BudgetEditDialog from '@/components/budgets/BudgetEditDialog.vue'
 import { button, input, pageText, settle, type } from '@/components/tags/__tests__/dom'
@@ -758,7 +759,9 @@ describe('BudgetsView', () => {
   })
 
   it('shows the empty state and offers the first budget', async () => {
-    setBudgetRepositories(createMemoryBudgetRepositories(() => new Date()))
+    const empty = await newMigratedDb()
+    onTestFinished(() => empty.close())
+    setBudgetRepositories(createSqliteBudgetRepositories(empty, () => new Date()))
     const w: VueWrapper = await h.mount(BudgetsView)
     expect(pageText()).toContain(
       'A budget sets a limit for what a category, a tag or an account spends in a period.',

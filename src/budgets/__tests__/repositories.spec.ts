@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { Database } from '@/db/Database'
 import { getBudgetRepositories, setBudgetRepositories } from '../init'
 import { createSqliteBudgetRepositories } from '@/db/repositories/budgets'
 import { AccountsRepository } from '@/db/repositories/AccountsRepository'
@@ -9,6 +10,15 @@ import { newShortId } from '@/db/shortId'
 import { primeIcon } from '@/icons/sets'
 import { newMigratedDb } from '@/sync/__tests__/helpers'
 import { describeBudgetRepositories } from './repositoryContract'
+
+/** The app's database, as `@/db/init` hands it out. */
+let appDb: Database | null = null
+vi.mock('@/db/init', () => ({
+  getDatabase: () => {
+    if (appDb === null) throw new Error('Database not initialized. Call initDatabase() first.')
+    return appDb
+  },
+}))
 
 describeBudgetRepositories('SQLite', async (now) => {
   const db = await newMigratedDb()
@@ -52,15 +62,21 @@ describeBudgetRepositories('SQLite', async (now) => {
 })
 
 describe('getBudgetRepositories', () => {
-  afterEach(() => setBudgetRepositories(null))
+  afterEach(async () => {
+    setBudgetRepositories(null)
+    await appDb?.close()
+    appDb = null
+  })
 
-  it('hands out one set until it is reset, then a new empty one', async () => {
+  it('hands out SQLite repositories over the app database until reset', async () => {
+    appDb = await newMigratedDb()
     const first = getBudgetRepositories()
     expect(getBudgetRepositories()).toBe(first)
     await first.periods.create('Month', '2026-11-14', { kind: 'month_weeks' })
+    expect(await appDb.exec('SELECT name FROM budget_periods')).toEqual([{ name: 'Month' }])
     setBudgetRepositories(null)
     const second = getBudgetRepositories()
     expect(second).not.toBe(first)
-    expect(await second.periods.list()).toEqual([])
+    expect((await second.periods.list()).map((p) => p.name)).toEqual(['Month'])
   })
 })
