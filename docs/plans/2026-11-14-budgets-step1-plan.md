@@ -20,10 +20,10 @@
   ```
   Slugs: `periods`, `aggregation`, `versions`, `piles` (Tasks 4 and 5 share it), `rates`, `memory`, `income`, `engine`, `store`, `tag-history`.
 - **Waves.** Wave 1 = Tasks 1–8, in parallel, sharing only the contract. Task 4 (tests) runs first on `budgets-piles`; Task 5 continues on the same branch. Task 4's commit is never merged alone: its tests fail until Task 5, and the gate needs green. Wave 2 = Tasks 9, then 10, after wave 1 is merged. Wave 3 = the pages, in a second plan (below). Wave 4 = Task 11.
-- **The gate** before the manager merges a task into `budgets`: `npm run lint`, `npm run type-check`, `npm run test:unit -- --run`, `npm run build`, all green in the task's worktree. A single-file run (`npx vitest run <path>`) is for iterating only.
+- **The gate** before the manager merges a task into `budgets`: `npm run lint`, `npm run type-check -- --force`, `npm run test:unit -- --run`, `npm run build`, all green in the task's worktree; the manager runs it again on `budgets` after each merge. `--force` because a worktree's `node_modules` is the symlink above: `vue-tsc --build` keeps its build info in `node_modules/.tmp`, shared by every worktree, and judges it up to date by file times. A single-file run (`npx vitest run <path>`) is for iterating only.
 - **Each executor reports** the checks it ran and their results ("not run" when one could not run), the TASKS.md lines its work completes (the manager edits TASKS.md when merging, so parallel tasks do not collide there), and any contract change it made.
 - **Commits** end with the line `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
-- **Fixtures.** Build a `Tag` with `tag(id, over)` from `src/tags/__tests__/fixtures.ts`, never a literal: Task 8 adds a field to `Tag`, and the builder is the one place that changes. Transactions come from Task 2's `src/aggregation/__tests__/fixtures.ts`.
+- **Fixtures.** Build a `Tag` with `tag(id, over)` from `src/tags/__tests__/fixtures.ts`, never a literal: Task 8 adds a field to `Tag`, and the builder is the one place that changes. Transactions come from Task 2's `src/aggregation/__tests__/fixtures.ts`. The snippets write ids as bare strings for brevity, but spec files are type-checked (`tsconfig.vitest.json`): test helpers take plain strings and cast (`asShortId`, `asUuid`), or the spec wraps the literals. In wave 1, budget test helpers (a `BudgetSettings` or `CarryOver` builder) stay inside each task's own spec files: no wave-1 task creates `src/budgets/__tests__/fixtures.ts`, since two tasks adding it would collide on merge; Task 9 may gather them there.
 
 ## Global constraints
 
@@ -95,7 +95,7 @@
 
 **Rules the tests do not fully determine** (write them as the module comment):
 1. Calendar kinds give regular starts: `months` on `day` (past a month's end = its last day) every `every` months counted from `anchor`, moved by `weekend_shift` when it falls on a `weekend` day (previous working day, next one, or none); `years` on `month`/`day` (Feb 29 → Feb 28 in other years) every `every` years from `anchor`; `calendar_weeks` on `week_start` every `every` weeks from the week holding `anchor`, cut at each month's end when `cut_at_month_end` (both pieces `cut_short`, `full_days` 7·every); `month_weeks` on the 1st, 8th, 15th, 22nd and 29th (the 29–end piece `cut_short`, `full_days` 7; none in a 28-day February). Chains: `days` every `every` days and `week_chain` every 7·`every` days from `anchor`. One-offs: `range` and `journey` give one range; a day outside it has none; a journey with no end gives `end: null, full_days: null`. Every recurring kind also runs back before its anchor.
-2. Salary months (`salary` set): for each month the expected day E is the fixed day after the weekend shift; the window is [E − days_before, E + days_after]. The period starts on the first salary day inside the window; with none and the window over (today > E + days_after), on E. For the first month whose window is not over and has no salary yet, the running period ends today when today ≥ E, else on E − 1, and the next one starts the day after; every later boundary sits on its expected day. Every range whose start or end comes from such a pending month has `estimated: true`.
+2. Salary months (`salary` set): for each month the expected day E is the fixed day after the weekend shift; the window is [E − days_before, E + days_after]. The period starts on the first salary day inside the window; with none and the window over (today > E + days_after), on E. For the first month whose window is not over and has no salary yet, the running period ends today when today ≥ E, else on E − 1, and the next one starts the day after; every later boundary sits on its expected day. Every range whose start or end comes from a month whose window is not over and has no salary yet (the first such month and every later one: their boundaries are expected days, design §7.1) has `estimated: true`.
 3. Versions: each version after the first starts a period on its `from` (D). `days`/`week_chain` count from D. For calendar kinds, when D is not a regular start of the new definition, the range from D to the next regular start is `cut_short` with `full_days` = the new definition's regular period holding D; the range D cuts off at its end is `cut_short` with its own definition's `full_days`. One-offs are clipped to their version's stretch.
 4. Manual starts (filtered by `budgetId`): a start D ends the running range on D − 1 and starts one on D. The first regular start S after D is skipped when `daysBetween(D, S) − 1 < floor(L / 2)`, L = the length of the regular period holding D. Chains re-anchor at D. Ranges next to a manual start are not cut short (`full_days` = their own length).
 5. A range that is not cut short has `full_days` = its own length.
@@ -103,6 +103,10 @@
 - [ ] **Step 1: Write the failing tests.** Helpers in the spec: `month25(shift = 'previous', salary = null)` = `{ kind: 'months', every: 1, day: 25, anchor: '2020-01', weekend_shift: shift, weekend: [6, 7], salary }`; `ctx(def, over)` = versions `[{ from: '2020-01-01', value: def }]`, no starts, `budgetId: null`, no salary days, `journeyDates: () => null`, `today: '2026-11-14'`; `r(start, end, over)` = `{ start, end, cut_short: false, full_days: daysBetween(start, end), estimated: false, ...over }`; `SALARY = { rule: { type: 'everything' }, days_before: 7, days_after: 7 }`.
   ```ts
   // periods.spec.ts
+  it('counts days inclusively', () => { // r() builds its full_days with daysBetween, so it is pinned here first
+    expect(daysBetween('2026-11-01', '2026-11-30')).toBe(30)
+    expect(daysBetween('2025-10-24', '2025-11-24')).toBe(32)
+  })
   it('moves a payday on Saturday 25 Oct 2025 to Friday 24 Oct', () =>
     expect(periodAt(ctx(month25()), '2025-10-30')).toEqual(r('2025-10-24', '2025-11-24'))) // full_days 32
   it('shifts to the next working day or not at all', () => {
@@ -263,7 +267,7 @@
 
 - [ ] **Step 1: Contract change.** In `src/aggregation/types.ts` make `Total.value: number | null` and extend its comment: "null when no bound can be given (amounts of both signs, or all of them, could not be converted): the gauge names `missing_rates` instead of a number".
 - [ ] **Step 2: Write `fixtures.ts`**: `id = asShortId`; `part(category, cents, cur = 'EUR', toCents = cents, toCur = cur): CategoryPart`; `tx(over: Partial<Transaction>): Transaction` (an expense of 10.00 EUR from `'card'` on `2025-11-10T12:00:00.000+01:00` Europe/Berlin, one part `Groceries`); `applied(date, a, b, rate): AppliedRate`; `tables(byDay: Record<string, AppliedRate[]>): (day: string) => RateTable`.
-- [ ] **Step 3: Write the failing tests.** Tags: categories `Food` > `Restaurants`, `Clothing`, `Office`, `Groceries`, `Salary`; `supermarket` merged into `groceries`; `mia` (kind `tag`); a deleted category `old`. `INCOME = new Set(['Salary'])`.
+- [ ] **Step 3: Write the failing tests.** Tags: categories `Food` > `Restaurants`, `Clothing`, `Office`, `Groceries`, `Salary`; `supermarket` merged into `Groceries`; `mia` (kind `tag`); a deleted category `old`. `INCOME = new Set(['Salary'])`.
   ```ts
   // rule.spec.ts
   const amazon = tx({ amount__from: eur(140), amount__to: eur(140), tags: ['mia'], categories: [part('Clothing', 6000), part('Office', 8000)] })
@@ -274,7 +278,7 @@
     expect(counted(all([tagRule('mia'), tagRule('Office', true)]))).toBe(60)
   })
   it('takes a tag with its sub-tags', () => expect(ruleMatches(tagRule('Food'), tx({ categories: [part('Restaurants', 1000)] }), 0, D, ctx)).toBe(true))
-  it('follows a merged tag to where it was merged', () => expect(ruleMatches(tagRule('supermarket'), tx({ categories: [part('groceries', 1000)] }), 0, D, ctx)).toBe(true))
+  it('follows a merged tag to where it was merged', () => expect(ruleMatches(tagRule('supermarket'), tx({ categories: [part('Groceries', 1000)] }), 0, D, ctx)).toBe(true))
   it('still matches a deleted tag on the rows that carry it', () => expect(ruleMatches(tagRule('old'), tx({ categories: [part('old', 1000)] }), 0, D, ctx)).toBe(true))
   it('matches an account on either leg', () => expect(ruleMatches(accountRule('savings'), tx({ account_id__from: 'card', account_id__to: 'savings' }), 0, D, ctx)).toBe(true))
   it('matches nothing with an empty block, an unknown tag or a cycle', () => {
@@ -468,10 +472,10 @@
   - 'an overspend eats the oldest layer first': same, P3 counted 130 → `result 30, dropped 10, kept 20`.
   - 'clears the pile at the first period of a new year': expiry `year_end`, Nov, Dec 2026, Jan 2027, leftover OWN; counted 60, 100 → Dec `result 40, dropped 40, kept 0`; Jan `pile_at_start 0`.
   - 'converts the pile when the currency changes': Oct EUR counted 60 (leftover OWN), Nov GEL; `convert` ×3 → Nov `pile_at_start 120`.
-  - 'projects future periods from their by-the-end amounts': today '2026-11-14'; Oct, Nov, Dec, leftover OWN; Nov counted 60 → Dec `pile_at_start 40`; Oct `closed true`, Nov `closed false`.
+  - 'projects future periods from their by-the-end amounts': today '2026-11-14'; Oct, Nov, Dec, leftover OWN; Oct counted 100, Nov counted 60 → Dec `pile_at_start 40`; Oct `closed true`, Nov `closed false`.
   - 'holds what reaches an envelope without a limit': B `limit: null`, counted 0, receiving A's Oct leftover 40 → B Nov `available 40, result 40`.
   - 'lets budgets feed each other in a circle': A and B, Oct and Nov, leftover of each to the other; A Oct counted 60, B Oct counted 70 → A Nov `carried_in 30, available 130`, B Nov `carried_in 40, available 140`.
-  - 'drops a carry toward an archived budget': B `archived_from '2026-11-01'`, A Oct leftover to B → A Oct `sent [], dropped 40`.
+  - 'drops a carry toward an archived budget': B with periods Oct and Nov (so only `archived_from` can stop the carry) and `archived_from '2026-11-01'`; A Oct counted 60, leftover to B → A Oct `sent [], dropped 40`; B Nov `carried_in 0`.
   - 'never carries out of an open-ended period': one period `{ start: '2026-03-01', end: null }` (leftover `drop`) counted 60 → `result 40, kept 40, sent [], dropped 0, closed false`.
   moves.spec.ts:
   - 'moves money between two budgets': 50 EUR from A (from_date '2026-11-10') to B (to_date '2026-11-20') → A Nov `moves_out 50, available 50`; B Nov `moves_in 50, available 150`.
@@ -480,7 +484,7 @@
   - 'converts at the day it was made': 50 EUR from A to B (GEL), made_on '2026-11-10', convert ×3 that day, ×2.9 otherwise → B `moves_in 150`.
   - 'a move lands in the period holding its day after the definition changed' (Review focus 4): A's periods Oct 1–31, Nov 1–24 (`cut_short`, full_days 31), Nov 25–Dec 24; move M1 to_date '2026-11-10' → Nov 1–24 `moves_in`; M2 to_date '2026-11-28' → Nov 25–Dec 24 `moves_in`.
   - 'drops a move outside every period': to_date '2027-05-01' past A's last period → `dropped_moves ['m1']`, the giving side unchanged too.
-  - 'drops a move toward an archived budget from its archive day on': B `archived_from '2026-11-15'`, periods Nov 1–14 (cut): to_date '2026-11-20' → dropped; to_date '2026-11-10' → lands.
+  - 'drops a move toward an archived budget from its archive day on': B `archived_from '2026-11-15'` with a period Nov 1–30 (so only `archived_from` can drop it): to_date '2026-11-20' → dropped; to_date '2026-11-10' → lands.
   - 'drops a move without a rate and names the currency': EUR → GEL with `convert` returning null → `dropped_moves ['m1'], missing_rates ['EUR']`.
   - spreadPlan: `(500, 200, 200, 2)` → `[200, 150, 150]`; `(150, 200, 200, 2)` → `[150]`; `(100, 0, 45, 2)` → `[0, 33.33, 33.33, 33.34]`; `(500, -30, 200, 2)` → `[0, 166.66, 166.66, 166.68]`; limit 0 throws `RangeError`.
   - spreadMoves: budget 'food', transaction 'tx', period_days `['2026-11-14', '2026-12-01', '2027-01-01']`, amounts `[200, 150, 150]`, EUR, scale 2, made_on '2026-11-14', description 'IKEA' → two moves, the first `{ made_on: '2026-11-14', from_budget_id: 'food', from_date: '2026-12-01', to_budget_id: 'food', to_date: '2026-11-14', amount: moneyAmount(15000, 2, 'EUR'), note: 'Spread: IKEA', spread_of: 'tx' }`; an amount of 0 writes no move.
@@ -633,7 +637,7 @@
 
 ### Task 8: Income categories
 
-**Files:** create `src/db/migrations/007_income_categories.ts`, `src/tags/income.ts`, tests `src/db/__tests__/incomeCategories.spec.ts`, `src/tags/__tests__/income.spec.ts`; modify `src/db/migrations/index.ts`, `src/db/types.ts` (`Tag.is_income: boolean | null`), `src/db/columnMappers.ts` (+ spec), `src/db/repositories/TagsRepository.ts` (+ spec), `src/sync/syncColumns.ts` (`syncColumns.spec.ts` must stay green), `src/components/tags/tagForm.ts` and `TagEditDialog.vue` (+ specs), `src/transactions/draft.ts` (+ `draft.spec.ts`), `src/transactions/demoData.ts`, every `Tag` literal and raw `INSERT INTO tags` the type-check or the suite points at (start with `src/tags/__tests__/fixtures.ts`; `grep -rn "retired_names" src`), CLAUDE.md (Tags paragraph).
+**Files:** create `src/db/migrations/007_income_categories.ts`, `src/tags/income.ts`, tests `src/db/__tests__/incomeCategories.spec.ts`, `src/tags/__tests__/income.spec.ts`; modify `src/db/migrations/index.ts`, `src/db/types.ts` (`Tag.is_income: boolean | null`), `src/db/columnMappers.ts` (+ spec), `src/db/repositories/TagsRepository.ts` (+ spec), `src/sync/syncColumns.ts` (`syncColumns.spec.ts` must stay green), `src/components/tags/tagForm.ts` and `TagEditDialog.vue` (+ specs), `src/transactions/draft.ts` (+ `draft.spec.ts`), `src/transactions/demoData.ts`, every `Tag` literal and raw `INSERT INTO tags` the type-check or the suite points at (start with `src/tags/__tests__/fixtures.ts`; `grep -rn "retired_names" src`), CLAUDE.md (Tags paragraph; the flags sentence of "Type affinity awareness").
 
 **Interfaces**
 - Produces:
@@ -650,7 +654,7 @@
 - Tag dialog, categories only: a `ToggleSwitch` "Income category". While the draft's `is_income` is null it shows `inheritedIncome(...)` in `DERIVED_CLASS` with a title naming the source ("Inherited from Earnings", or "Not inherited: a top-level category"); switching it makes it typed; a small reset `Button` (on hover or focus, `aria-label="Inherit the income flag"`) brings back null.
 - Transaction dialog: in `newTagsOf` (`draft.ts`), a new category on an income draft (`d.kind === 'income'`) gets `is_income: true`, stored, not shown as derived (a call).
 - `demoData.ts`: the `Demo Earnings` category is created with `is_income: true`.
-- CLAUDE.md Tags paragraph, one sentence: categories carry `is_income` (NULL inherits the parent's, a top-level NULL is not income; `isIncomeCategory` in `src/tags/income.ts`): income in an income category is earnings, elsewhere a refund (budgets design §4.2).
+- CLAUDE.md Tags paragraph, one sentence: categories carry `is_income` (NULL inherits the parent's, a top-level NULL is not income; `isIncomeCategory` in `src/tags/income.ts`): income in an income category is earnings, elsewhere a refund (budgets design §4.2). And the flags sentence of "Type affinity awareness" ("Flags are `INTEGER NOT NULL DEFAULT 0 …`") gains the exception: `tags.is_income` is nullable, NULL = inherited.
 
 - [ ] **Step 1: Write the failing tests.**
   - incomeCategories.spec.ts: 'adds a nullable income flag that takes only 0 and 1': after `ALL_MIGRATIONS`, inserting a tag with `is_income` NULL, 0 and 1 succeeds; 2 throws a CHECK error; `PRAGMA table_info(tags)`'s last row is `{ name: 'is_income', type: 'INTEGER', notnull: 0 }`.
@@ -866,3 +870,4 @@ Written as `docs/plans/2026-11-14-budgets-step1-pages-plan.md` once Task 10's st
 36. The pace line counts today as a day gone, and "left per day" counts today as a day left, so on any day both include today.
 37. Changing a budget's settings "from this period on" or "this period only" for a period before the budget's start is refused; moving the start date earlier is its own action in the budget form.
 38. When a period's total has no number because amounts of both signs could not be converted, its pile is carried from the part that could be converted, and that period and every later one fed by its pile name the missing currencies, so the gauge shows the pile as approximate instead of silently smaller.
+39. Carry-over sent to another budget lands on the day after the sending period ends, in the receiver's period that holds that day, converted at that day's rate. Landing on the last day itself would put it into a receiver's period that ends the same day, so two monthly budgets feeding each other could not both be worked out; this keeps "every amount moves forward in time" (design §8, which says "on the day the sending period ends") true.
