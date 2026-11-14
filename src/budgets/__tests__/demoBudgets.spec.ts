@@ -106,7 +106,18 @@ describe('addDemoBudgets', () => {
       end: '2026-11-30',
     })
     expect(now.get(idOf('Demo Food'))?.rows.length).toBeGreaterThan(0)
-    expect(now.get(idOf('Demo vacation fund'))?.shown?.ledger.moves_in).toBe(120)
+    // The fund holds the move and what Food's closed periods sent it, landed by today; nothing
+    // from November (lands 1 Dec) or December (1 Jan), periods that have not ended.
+    const fund = idOf('Demo vacation fund')
+    const landed = now
+      .get(idOf('Demo Food'))!
+      .history.flatMap((p) => p.ledger.sent)
+      .filter((s) => s.budget_id === fund)
+      .reduce((sum, s) => sum + s.amount, 0)
+    const held = now.get(fund)!.shown!.ledger
+    expect(held.moves_in).toBe(120)
+    expect(held.carried_in).toBeCloseTo(landed, 9)
+    expect(held.available).toBeCloseTo(120 + landed, 9)
     const keptOut = months.flatMap((m) =>
       m.budgets
         .get(idOf('Demo Eating out'))!

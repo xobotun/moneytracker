@@ -369,6 +369,51 @@ describe('the budget engine', () => {
     expect(shownOf(r, 'food').ledger.available).toBe(800)
   })
 
+  describe('an envelope with no period', () => {
+    const FUND = settings({
+      flow: 'nothing',
+      rule: ANY_TRANSACTION,
+      limit: null,
+      period_id: null,
+      pace: 'off',
+    })
+    /** Food sends its leftover to the fund; October's lands on 1 Nov, November's on 1 Dec, December's on 1 Jan. */
+    const feeding = (fund: BudgetSettings = FUND): Partial<EngineSnapshot> => ({
+      budgets: [budget('fund'), budget('food')],
+      budgetVersions: [
+        version('fund', '2026-10-01', fund),
+        version(
+          'food',
+          '2026-10-01',
+          settings({
+            rule: tagRule('Food'),
+            carry_over: { ...DROP, leftover: { to: 'budget', budget_id: id('fund') } },
+          }),
+        ),
+      ],
+      transactions: NOVEMBER, // October 50, November 430 (both under 700)
+    })
+
+    it('holds only what landed by the date shown, a later date projecting up to it', () => {
+      const held = (shownDate: string) => shownOf(compute({ ...feeding(), shownDate }), 'fund')
+      // Today: October's leftover (650) only; November's lands 1 Dec, December's 1 Jan.
+      expect(held('2026-11-14').ledger).toMatchObject({ carried_in: 650, available: 650 })
+      expect(held('2026-12-14').ledger).toMatchObject({ carried_in: 920, available: 920 })
+      expect(held('2027-01-14').ledger).toMatchObject({ carried_in: 1620, available: 1620 })
+      // Before October's lands: nothing yet.
+      expect(held('2026-10-20').ledger).toMatchObject({ carried_in: 0, available: 0 })
+    })
+
+    it('names a missing rate only for a carry landed by the date shown', () => {
+      const gel = settings({ ...FUND, currency: 'GEL' })
+      const shown = (shownDate: string) =>
+        shownOf(compute({ ...feeding(gel), transactions: [], shownDate }), 'fund')
+      // October's leftover (700 EUR) lands on 1 Nov with no EUR → GEL rate.
+      expect(shown('2026-10-20').missing_rates).toEqual([])
+      expect(shown('2026-11-14').missing_rates).toEqual(['EUR'])
+    })
+  })
+
   it('lands moves from later periods (Spread) and drops one before the start', () => {
     const r = compute({
       ...food(),

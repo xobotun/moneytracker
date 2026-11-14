@@ -11,6 +11,7 @@ import {
   p,
   periodOf,
   run,
+  same,
   sendTo,
 } from './ledgerHelpers'
 
@@ -744,5 +745,30 @@ describe('computeLedger: open-ended periods (design §6.3, §8)', () => {
     expectPeriod(ledger, 'A', '2026-03-01', { result: -30, kept: -30, sent: [], dropped: 0 })
     expectPeriod(ledger, 'B', '2026-10-01', { carried_in: 0 })
     expectPeriod(ledger, 'B', '2026-11-01', { carried_in: 0 })
+  })
+
+  it('holds only the carries landed by the day shown', () => {
+    // Money counts in an open-ended period from the day it lands: October's
+    // leftover lands on 1 Nov, November's on 1 Dec, December's on 1 Jan.
+    const fund = () => budget('Fund', [p('2026-01-01', null, { limit: null })])
+    const feeder = () =>
+      budget(
+        'A',
+        ['2026-10', '2026-11', '2026-12'].map((m, i) =>
+          month(m, { counted: [60, 0, 100][i]!, carry_over: carry({ leftover: sendTo('Fund') }) }),
+        ),
+      )
+    const asOf = (day: string) => run([feeder(), fund()], [], '2026-11-14', same, day)
+
+    const today = asOf('2026-11-14')
+    expectPeriod(today, 'Fund', '2026-01-01', { carried_in: 40, available: 40, result: 40 })
+    // The sender's periods do not depend on the day shown: their leftovers left them.
+    expectPeriod(today, 'A', '2026-11-01', { result: 100, sent: [['Fund', 100]], dropped: 0 })
+    expectPeriod(today, 'A', '2026-12-01', { result: 0, sent: [], dropped: 0 })
+
+    expectPeriod(asOf('2026-12-01'), 'Fund', '2026-01-01', { carried_in: 140, available: 140 })
+    expectPeriod(asOf('2027-01-01'), 'Fund', '2026-01-01', { carried_in: 140, available: 140 })
+    // Before anything landed: nothing.
+    expectPeriod(asOf('2026-10-15'), 'Fund', '2026-01-01', { carried_in: 0, available: 0 })
   })
 })

@@ -744,6 +744,7 @@ function ledgerOf(
   versions: ReadonlyMap<ShortId, Versions>,
   rates: RateHistory,
   today: string,
+  shownDate: string,
 ): LedgerStage {
   const budgets: LedgerBudgetInput[] = [...totals].map(([id, list]) => ({
     budget_id: id,
@@ -762,6 +763,7 @@ function ledgerOf(
     budgets,
     moves,
     today,
+    as_of: shownDate,
     convert(value, from, to, day) {
       if (day <= today && !rates.hasOwn(day, from, to))
         needs.set(`${day}|${from}|${to}`, { day, from, to })
@@ -803,12 +805,14 @@ function ratesNeededOf(
  * Per budget and period, the currencies its totals miss, and those of every
  * earlier period feeding its pile: its own previous one when that keeps a
  * leftover or an overspend, and any period whose carry-over lands in it (plan
- * call 38). A pile or carry that itself cannot be converted names the
- * sender's currency.
+ * call 38); in an open-ended period, only a carry landed by `shownDate`, as
+ * the ledger holds it. A pile or carry that itself cannot be converted names
+ * the sender's currency.
  */
 function missingRatesOf(
   totals: ReadonlyMap<ShortId, PeriodTotals[]>,
   rates: RateHistory,
+  shownDate: string,
 ): Map<ShortId, string[][]> {
   const sets = new Map<ShortId, Set<string>[]>()
   for (const [id, list] of totals)
@@ -840,8 +844,9 @@ function missingRatesOf(
       if (r.to === 'own' && r.past_cap.to === 'budget') receivers.add(r.past_cap.budget_id)
     }
     for (const to of receivers) {
-      const j = (totals.get(to) ?? []).findIndex((x) => holds(x.period, landing))
-      if (j >= 0) feed(to, j, landing)
+      const list = totals.get(to) ?? []
+      const j = list.findIndex((x) => holds(x.period, landing))
+      if (j >= 0 && (list[j]!.period.end !== null || landing <= shownDate)) feed(to, j, landing)
     }
   }
   return new Map([...sets].map(([id, list]) => [id, list.map((set) => [...set].sort())]))
@@ -857,7 +862,7 @@ function viewsOf(
   shownDate: string,
   historyLength: number,
 ): Map<ShortId, BudgetView> {
-  const missing = missingRatesOf(totals, rates)
+  const missing = missingRatesOf(totals, rates, shownDate)
   const out = new Map<ShortId, BudgetView>()
   for (const budget of budgets) {
     const list = totals.get(budget.id) ?? []
@@ -1068,7 +1073,7 @@ export function createBudgetEngine(): BudgetEngine {
         index,
       )
       const t = totals(rows(placed, s.rates, index), lists, eff, s.today)
-      const stage = ledger(t, ledgerMoves, v, s.rates, s.today)
+      const stage = ledger(t, ledgerMoves, v, s.rates, s.today, s.shownDate)
       const budgetViews = views(budgets(s.budgets), t, stage, s.rates, s.shownDate, s.historyLength)
       return result(
         budgetViews,

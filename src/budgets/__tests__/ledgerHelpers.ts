@@ -107,17 +107,19 @@ const near = (actual: number, expected: number, label: string) =>
   expect(actual, label).toBeCloseTo(expected, 9)
 
 /**
- * Computes the ledger and checks, for every period of every budget, the
- * identities of the interface: credit, available and result by their formulas,
- * result = kept + Σ sent + dropped, and closed = end < today.
+ * Computes the ledger as of `asOf` (the day shown; today unless given) and
+ * checks, for every period of every budget, the identities of the interface:
+ * credit, available and result by their formulas, result = kept + Σ sent +
+ * dropped, and closed = end < today.
  */
 export function run(
   budgets: LedgerBudgetInput[],
   moves: LedgerMove[] = [],
   today = '2027-06-30',
   convert: Convert = same,
+  asOf = today,
 ): LedgerResult {
-  const ledger: LedgerResult = computeLedger({ budgets, moves, convert, today })
+  const ledger: LedgerResult = computeLedger({ budgets, moves, convert, today, as_of: asOf })
   for (const input of budgets) {
     const periods: LedgerPeriod[] | undefined = ledger.budgets.get(input.budget_id)
     expect(periods, `the periods of ${input.budget_id}`).toBeDefined()
