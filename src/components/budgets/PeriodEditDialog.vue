@@ -71,6 +71,17 @@ const attempted = ref(false)
 const error = ref<string | null>(null)
 const saving = ref(false)
 const scopeOpen = ref(false)
+// Overlays stacked on this dialog: while one is open, Escape is its own.
+const calendarOpen = ref({ anchor: false, start: false, end: false })
+const picking = ref(false)
+const stacked = computed(
+  () =>
+    scopeOpen.value ||
+    picking.value ||
+    calendarOpen.value.anchor ||
+    calendarOpen.value.start ||
+    calendarOpen.value.end,
+)
 let before: PeriodDefinition = d.value
 
 /** The definition in effect on the day shown (the first one before any version starts). */
@@ -264,7 +275,7 @@ function setArchived(archived: boolean) {
     modal
     :header="period ? 'Edit period' : 'New period'"
     :draggable="false"
-    :close-on-escape="!scopeOpen"
+    :close-on-escape="!stacked"
     class="w-[32rem] max-w-[calc(100vw-2rem)]"
   >
     <form class="flex flex-col gap-4" novalidate @submit.prevent="save">
@@ -337,7 +348,12 @@ function setArchived(archived: boolean) {
         <template v-if="d.salary">
           <div class="flex flex-col gap-1">
             <span id="period-salary-label" class="text-sm font-medium">The salary looks like</span>
-            <RuleEditor v-model="d.salary.rule" :owner="null" labelledby="period-salary-label" />
+            <RuleEditor
+              v-model="d.salary.rule"
+              v-model:picking="picking"
+              :owner="null"
+              labelledby="period-salary-label"
+            />
           </div>
           <div class="grid grid-cols-2 gap-3">
             <div class="flex flex-col gap-1">
@@ -444,8 +460,10 @@ function setArchived(archived: boolean) {
         <div v-if="d.every > 1" class="flex flex-col gap-1">
           <label for="period-anchor" class="text-sm font-medium">Counted from the week of</label>
           <DateInput
+            v-model:open="calendarOpen.anchor"
             :model-value="d.anchor"
             input-id="period-anchor"
+            pick-label="Pick a day of the week it is counted from"
             @update:model-value="d.anchor = $event ?? ''"
           />
         </div>
@@ -471,8 +489,10 @@ function setArchived(archived: boolean) {
         <div class="flex flex-col gap-1">
           <label for="period-anchor" class="text-sm font-medium">Counted from</label>
           <DateInput
+            v-model:open="calendarOpen.anchor"
             :model-value="d.anchor"
             input-id="period-anchor"
+            pick-label="Pick the day it is counted from"
             @update:model-value="d.anchor = $event ?? ''"
           />
         </div>
@@ -528,18 +548,22 @@ function setArchived(archived: boolean) {
         <div class="flex flex-col gap-1">
           <label for="period-range-start" class="text-sm font-medium">From</label>
           <DateInput
+            v-model:open="calendarOpen.start"
             :model-value="d.start"
             input-id="period-range-start"
             required
+            pick-label="Pick the first day"
             @update:model-value="d.start = $event ?? ''"
           />
         </div>
         <div class="flex flex-col gap-1">
           <label for="period-range-end" class="text-sm font-medium">To (included)</label>
           <DateInput
+            v-model:open="calendarOpen.end"
             :model-value="d.end"
             input-id="period-range-end"
             required
+            pick-label="Pick the last day"
             @update:model-value="d.end = $event ?? ''"
           />
         </div>

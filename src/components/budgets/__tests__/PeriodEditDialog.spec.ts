@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { config } from '@vue/test-utils'
 import { CALENDAR_MONTH, EUR, settings } from '@/budgets/__tests__/fixtures'
 import type { BudgetPeriod } from '@/budgets/types'
 import { button, choose, input, pageText, settle, type } from '@/components/tags/__tests__/dom'
@@ -29,6 +30,9 @@ async function typeNumber(id: string, value: string): Promise<void> {
   input(id).dispatchEvent(new Event('blur'))
   await settle()
 }
+/** The open dialogs' headers. */
+const headers = () =>
+  [...document.querySelectorAll('[role=dialog] .p-dialog-title')].map((e) => e.textContent?.trim())
 const shiftShown = () => input('period-shift').closest('.p-select')?.textContent?.trim()
 
 describe('PeriodEditDialog', () => {
@@ -176,5 +180,47 @@ describe('PeriodEditDialog', () => {
     button('Unarchive').click()
     await settle()
     expect(periodOf(spare.id).archived_at_utc).toBeNull()
+  })
+  describe('with real transitions (a Dialog listens for Escape once it has entered)', () => {
+    const stubs = config.global.stubs
+    beforeEach(() => {
+      config.global.stubs = { ...stubs, transition: false }
+    })
+    afterEach(() => {
+      config.global.stubs = stubs
+    })
+    const escape = async () => {
+      // Every open dialog and overlay hears Escape on the document.
+      document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape' }))
+      await settle()
+    }
+
+    it("Escape in the salary search's picker closes the picker, not the period dialog", async () => {
+      const w = await edit(null)
+      await type('period-name', 'Payday month')
+      await choose('period-start-on', 'The salary')
+      document.querySelector<HTMLButtonElement>('[data-add-condition=""]')!.click()
+      await settle()
+      expect(headers()).toEqual(['New period', 'Add a condition'])
+      await escape()
+      expect(w.emitted('update:visible')).toBeUndefined()
+      expect(input('period-name').value).toBe('Payday month')
+      await escape()
+      expect(w.emitted('update:visible')).toEqual([[false]])
+    })
+
+    it("Escape in a day's calendar closes the calendar, not the period dialog", async () => {
+      const w = await edit(null)
+      await choose('period-kind', 'Every N days')
+      const pick = button('Pick the day it is counted from')
+      pick.click()
+      await settle()
+      expect(pick.getAttribute('aria-expanded')).toBe('true')
+      await escape()
+      expect(w.emitted('update:visible')).toBeUndefined()
+      expect(pick.getAttribute('aria-expanded')).toBe('false')
+      await escape()
+      expect(w.emitted('update:visible')).toEqual([[false]])
+    })
   })
 })
