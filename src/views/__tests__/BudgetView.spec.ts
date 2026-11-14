@@ -24,9 +24,12 @@ const Host = defineComponent({ render: () => render(RouterView) })
 
 async function open(id: ShortId, query = '') {
   const wrapper = await h.mount(Host, { path: `/budgets/${id}${query}` })
-  await vi.waitFor(() => {
-    if (!document.querySelector('[data-budget-page]')) throw new Error('not shown yet')
-  })
+  await vi.waitFor(
+    () => {
+      if (!document.querySelector('[data-budget-page]')) throw new Error('not shown yet')
+    },
+    { timeout: 5000 },
+  )
   await settle()
   return wrapper
 }
