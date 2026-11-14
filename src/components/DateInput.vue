@@ -22,7 +22,9 @@ import { useCommittedText } from './useCommittedText'
  * pick commits that day and closes it. The focus goes back to the field, which holds nothing to
  * confirm, so the next Enter saves the form (on the Button it would open the calendar again); on
  * a phone it goes back on the Button, as a field focused there raises the keyboard. A `source`
- * marks the day as derived: faint, with the source as its title.
+ * marks the day as derived: faint, with the source as its title. `open` (`v-model:open`) is true
+ * while the calendar is open, so a dialog holding the field leaves Escape to the calendar: every
+ * open dialog hears it.
  */
 const props = defineProps<{
   modelValue: string | null
@@ -65,8 +67,8 @@ const { text, error, commit, onEnter } = useCommittedText<string>({
 
 const calendar = ref<InstanceType<typeof Popover> | null>(null)
 const calendarBody = ref<HTMLElement | null>(null)
-/** Whether the calendar is open, for its Button's `aria-expanded`. */
-const calendarOpen = ref(false)
+/** Whether the calendar is open: its Button's `aria-expanded`, and what a dialog around it reads. */
+const calendarOpen = defineModel<boolean>('open', { default: false })
 const pickId = computed(() => `${props.inputId}-pick`)
 const phone = useIsPhone()
 const pickName = computed(() => props.pickLabel ?? 'Pick a date')
