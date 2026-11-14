@@ -75,10 +75,13 @@ export interface CountedAmount {
 /**
  * A sum in one target currency (a budget's). `exact` is the exact sum when
  * every amount already was in that currency; otherwise `value` is converted,
- * an approximation, or a bound (≥ / ≤) leaving out `missing_rates`.
+ * an approximation, or a bound (≥ / ≤) leaving out `missing_rates`. `value`
+ * is null when no bound can be given (amounts of both signs, or all of them in
+ * one currency, could not be converted): the gauge names `missing_rates`
+ * instead of a number.
  */
 export interface Total {
-  value: number
+  value: number | null
   exact: MoneyAmount | null
   relation: Relation
   missing_rates: string[]
