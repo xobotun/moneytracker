@@ -73,8 +73,8 @@ import { lastSettingsAt, latestSaved, versionAt } from './versions'
 // works on these "effective" versions: each settings change moved to where it
 // applies, the one saved for the later day winning where they meet, so the
 // settings in effect on any day are those of the period holding it; except in
-// a stretch with no period, whose one period changes what it counts on a
-// change's own day and shows the settings of the date shown (`viewsOf`).
+// a stretch with no period, whose one period counts each row by its own
+// counting day's settings and shows those of the date shown (`viewsOf`).
 //
 // Memoized: each stage keeps its last inputs and result, and recomputes only
 // when one of its inputs is a different object (or string). A stage whose
@@ -109,10 +109,11 @@ export interface BudgetPeriodView {
   /** The budget's own range: cut at its start, archive or period switch (the `periodStart` a change scope takes). */
   period: PeriodRange
   /**
-   * The settings the period goes by. For the shown view of a period with no
-   * end, the settings in effect on the shown date: what is counted goes by
-   * that day. For a budget with no period, the limit, limit kind, currency,
-   * prorating, pace and carry-over are the latest version's, as
+   * The settings the period goes by. For the shown view of a budget with no
+   * period (a stretch with no named period, archived or not), the settings in
+   * effect on the shown date: what is counted goes by that day, and each row
+   * was counted by its own counting day's. Its limit, limit kind, currency,
+   * prorating, pace and carry-over are the stretch's latest version's, as
    * `oneLimitWithoutPeriod` gives them. Every other period keeps the settings
    * in effect on its start.
    */
@@ -775,8 +776,9 @@ function totalsOf(
     const list: PeriodTotals[] = []
     for (const period of ranges) {
       // The effective settings only change at period starts, so the start's hold for the period.
-      // A stretch with no period is the exception: what it counts changes on a change's own day,
-      // and only its limit and the like hold for the whole period (`oneLimitWithoutPeriod`).
+      // A stretch with no period is the exception: what it counts changes on a change's own day
+      // (each row by its own counting day's settings), and only its limit and the like hold for
+      // the whole period (`oneLimitWithoutPeriod`).
       const settings = versionAt(versions, period.start)?.value ?? null
       while (next < listed.length && listed[next]!.row.counting_date < period.start) next++
       const inPeriod: Row[] = []
@@ -785,9 +787,18 @@ function totalsOf(
         next++
       }
       if (settings === null) continue // cannot happen: a period lies inside a span with settings
-      const shown = settings.options.later_dated
-        ? inPeriod
-        : inPeriod.filter((r) => r.row.counting_date <= today)
+      // A row dated after today is listed only while later-dated rows count: in a stretch with no
+      // period, by the settings of the row's own counting day, as all else it counts by.
+      const shown =
+        settings.period_id === null
+          ? inPeriod.filter(
+              (r) =>
+                r.row.counting_date <= today ||
+                (versionAt(versions, r.row.counting_date)?.value ?? settings).options.later_dated,
+            )
+          : settings.options.later_dated
+            ? inPeriod
+            : inPeriod.filter((r) => r.row.counting_date <= today)
       const counted = shown.filter((r) => r.row.placement.counted).map((r) => r.row)
       const spent = counted.filter((a) => a.counting_date <= today)
       const booked = counted.filter((a) => a.counting_date > today)
@@ -968,10 +979,10 @@ function viewsOf(
     const at = list.findIndex((pt) => holds(pt.period, shownDate))
     const periods: BudgetPeriodView[] = list.map((pt, k) => ({
       period: pt.period,
-      // A period with no end shows the settings of the date shown: in a budget with no period,
-      // what it counts changes on a change's own day (`landingOf`), its one limit is the latest's.
+      // A stretch with no period, archived or not, shows the settings of the date shown: what it
+      // counts changes on a change's own day (`landingOf`), its one limit is the latest's.
       settings:
-        k === at && pt.period.end === null
+        k === at && pt.settings.period_id === null
           ? (versionAt(effective.get(budget.id) ?? [], shownDate)?.value ?? pt.settings)
           : pt.settings,
       ledger: ledger[k]!,

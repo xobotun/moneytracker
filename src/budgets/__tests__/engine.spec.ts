@@ -1135,6 +1135,69 @@ describe('the budget engine', () => {
     expect(before.settings.limit).toEqual(EUR(150))
   })
 
+  // Coordinator's ruling on Task 0a: archived too, its one period shows the date's settings.
+  it('a budget with no period changed from today on, then stopped today, shows the new rule today', () => {
+    const r = compute({
+      budgets: [budget('fund')],
+      budgetVersions: [
+        version(
+          'fund',
+          '2026-01-01',
+          settings({ period_id: null, rule: tagRule('food'), limit: EUR(100) }),
+        ),
+        version(
+          'fund',
+          '2026-11-14',
+          settings({ period_id: null, rule: tagRule('furniture'), limit: EUR(150) }),
+        ),
+        version('fund', '2026-11-15', null),
+      ],
+    })
+    const today = shownOf(r, 'fund')
+    expect(today.period).toMatchObject({ start: '2026-01-01', end: '2026-11-14' })
+    expect(today.settings.rule).toEqual(tagRule('furniture'))
+    expect(today.settings.limit).toEqual(EUR(150))
+  })
+
+  // Coordinator's ruling on Task 0a (step 1 ruling L4): in a budget with no period, each row
+  // counts by the settings of its own counting day, whether later-dated rows count included.
+  it('a budget with no period counts a later-dated row by the settings of its own day', () => {
+    const laterDated = (on: boolean) =>
+      settings({ period_id: null, rule: tagRule('Food'), options: { ...OPTIONS, later_dated: on } })
+    const transactions = [
+      spend('2026-11-10', 10, 'Food'),
+      spend('2026-11-16', 20, 'Food'),
+      spend('2026-11-20', 30, 'Food'),
+    ]
+    // Turned off from today on: neither row dated after today counts.
+    const off = compute({
+      budgets: [budget('fund')],
+      budgetVersions: [
+        version('fund', '2026-01-01', laterDated(true)),
+        version('fund', '2026-11-14', laterDated(false)),
+      ],
+      transactions,
+    })
+    expect(shownOf(off, 'fund').booked.value).toBe(0)
+    expect(shownOf(off, 'fund').by_end.value).toBe(10)
+    expect(view(off, 'fund').rows.map((row) => row.counting_date)).toEqual(['2026-11-10'])
+    // Turned off from 18 Nov: the row of 16 Nov counts, the one of 20 Nov does not, whatever
+    // the settings on the budget's start or on the date shown say.
+    const fromLater = compute({
+      budgets: [budget('fund')],
+      budgetVersions: [
+        version('fund', '2026-01-01', laterDated(true)),
+        version('fund', '2026-11-18', laterDated(false)),
+      ],
+      transactions,
+    })
+    expect(shownOf(fromLater, 'fund').booked.value).toBe(20)
+    expect(view(fromLater, 'fund').rows.map((row) => row.counting_date)).toEqual([
+      '2026-11-10',
+      '2026-11-16',
+    ])
+  })
+
   it("applies an archived budget's rule as written to a rule that names it", () => {
     const r = compute({
       budgets: [budget('eating_out'), budget('dining')],
