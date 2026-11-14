@@ -1,0 +1,110 @@
+import { describe, expect, it } from 'vitest'
+import { gaugeNumbers, verdict, type GaugeInput } from '../gauge'
+import type { PeriodRange } from '../types'
+
+const NOVEMBER: PeriodRange = {
+  start: '2026-11-01',
+  end: '2026-11-30',
+  cut_short: false,
+  full_days: 30,
+  estimated: false,
+}
+const TODAY = '2026-11-14'
+
+/** November, 700 available, `byEnd` by the end; the result as the ledger gives it. */
+function g(byEnd: number | null, over: Partial<GaugeInput> = {}): GaugeInput {
+  const input: GaugeInput = {
+    period: NOVEMBER,
+    available: 700,
+    by_end: byEnd,
+    result: 700 - (byEnd ?? 0),
+    limit_kind: 'at_most',
+    pace: 'straight',
+    ...over,
+  }
+  return input
+}
+
+/** An "at least" gauge: the result is counted − available (more is better). */
+function atLeast(byEnd: number, period: PeriodRange): GaugeInput {
+  return g(byEnd, { limit_kind: 'at_least', result: byEnd - 700, period })
+}
+
+describe('gaugeNumbers', () => {
+  it('works out the days, the pace, what is left per day and the fullness', () => {
+    const n = gaugeNumbers(g(430), TODAY)
+    expect(n.days_gone).toBe(14)
+    expect(n.days_left).toBe(17)
+    expect(n.pace).toBeCloseTo(326.67, 2)
+    expect(n.left_per_day).toBeCloseTo(15.88, 2)
+    expect(n.fullness).toBeCloseTo(0.6143, 4)
+  })
+
+  it('counts no day gone before the start and none left after the end', () => {
+    expect(gaugeNumbers(g(0), '2026-10-20')).toMatchObject({ days_gone: 0, days_left: 30 })
+    expect(gaugeNumbers(g(0), '2026-12-05')).toMatchObject({
+      days_gone: 30,
+      days_left: 0,
+      left_per_day: null,
+    })
+  })
+
+  it('gives no pace when the pace is off', () => {
+    expect(gaugeNumbers(g(430, { pace: 'off' }), TODAY).pace).toBeNull()
+  })
+
+  it('gives an open-ended period no pace, no left per day and no days left', () => {
+    const open: PeriodRange = { ...NOVEMBER, end: null, full_days: null }
+    expect(gaugeNumbers(g(430, { period: open }), TODAY)).toEqual({
+      days_gone: 14,
+      days_left: null,
+      pace: null,
+      left_per_day: null,
+      fullness: 430 / 700,
+    })
+  })
+
+  it('gives a one-day period no left per day', () => {
+    const day: PeriodRange = { ...NOVEMBER, end: '2026-11-01', full_days: 1 }
+    expect(gaugeNumbers(g(10, { period: day }), '2026-11-01').left_per_day).toBeNull()
+  })
+
+  it('gives no fullness with nothing available or no number by the end', () => {
+    expect(gaugeNumbers(g(430, { available: 0 }), TODAY).fullness).toBeNull()
+    expect(gaugeNumbers(g(430, { available: -50 }), TODAY).fullness).toBeNull()
+    expect(gaugeNumbers(g(null), TODAY)).toMatchObject({ fullness: null, left_per_day: null })
+  })
+})
+
+describe('verdict', () => {
+  it('weighs an "at most" budget by its fullness and the sign of its result', () => {
+    expect([559, 560, 700, 701].map((byEnd) => verdict(g(byEnd), TODAY))).toEqual([
+      'within',
+      'warning',
+      'warning',
+      'over',
+    ])
+  })
+
+  it("trusts the ledger's result over a comparison of the two numbers", () => {
+    // Float dust: the ledger snapped the result to 0, so it is not over.
+    expect(verdict(g(700.0000000000001, { result: 0 }), TODAY)).toBe('warning')
+  })
+
+  it('takes the first threshold as the warning', () => {
+    expect(verdict(g(430), TODAY, [0.5, 1])).toBe('warning')
+    expect(verdict(g(430), TODAY, [0.7, 1])).toBe('within')
+  })
+
+  it('gives an "at least" budget no verdict while its period runs, then reached or short', () => {
+    expect(verdict(atLeast(650, NOVEMBER), TODAY)).toBe('none')
+    expect(verdict(atLeast(650, NOVEMBER), '2026-12-01')).toBe('short')
+    expect(verdict(atLeast(700, NOVEMBER), '2026-12-01')).toBe('reached')
+    const open: PeriodRange = { ...NOVEMBER, end: null, full_days: null }
+    expect(verdict(atLeast(800, open), '2027-12-01')).toBe('none')
+  })
+
+  it('gives no verdict without a number by the end', () => {
+    expect(verdict(g(null, { result: 100 }), TODAY)).toBe('none')
+  })
+})

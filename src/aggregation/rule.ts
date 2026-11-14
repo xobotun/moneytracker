@@ -72,9 +72,11 @@ function carried(kind: TagKind, t: Transaction, part: number): readonly (ShortId
 
 /**
  * Whether `rule` holds for part `part` of `t`, counted on `day` (the day that
- * picks the version of another budget's rule). An empty `all` or `any`, an
- * unknown tag, a budget with no rule, and a budget reached again inside its
- * own evaluation each match nothing, before `negated` is applied.
+ * picks the version of another budget's rule). `owner` is the budget whose
+ * rule this is (null for a rule of no budget, such as a salary search). An
+ * empty `all` or `any`, an unknown tag, a budget with no rule, and a budget
+ * reached again inside its own evaluation (the owner included: a loop only
+ * sync can make, plan call 8) each match nothing, before `negated` is applied.
  */
 export function ruleMatches(
   rule: RuleNode,
@@ -82,8 +84,9 @@ export function ruleMatches(
   part: number,
   day: string,
   ctx: RuleContext,
+  owner: ShortId | null = null,
 ): boolean {
-  const visiting = new Set<ShortId>()
+  const visiting = new Set<ShortId>(owner === null ? [] : [owner])
   const matches = (node: RuleNode): boolean => {
     if (node.type === 'everything') return true
     return holds(node) !== node.negated

@@ -1,0 +1,1077 @@
+import { moneyToNumber } from '@/db/MoneyAmount'
+import type { ShortId } from '@/db/shortId'
+import type { Account, Tag, Transaction } from '@/db/types'
+import type { UUID } from '@/db/uuid'
+import { countingDate, countPart, type AmountContext } from '@/aggregation/amounts'
+import { makeRuleContext, ruleMatches, type RuleContext } from '@/aggregation/rule'
+import { totalOf } from '@/aggregation/totals'
+import type { CountedAmount, Total } from '@/aggregation/types'
+import { addDays } from '@/money/dates'
+import type { RateHistory } from '@/money/rateHistory'
+import { RateTable } from '@/money/rates'
+import { isIncomeCategory } from '@/tags/income'
+import { happenedOn } from '@/transactions/rowModel'
+import { budgetPeriodsBetween, budgetSpans, type BudgetSpan } from './budgetPeriods'
+import { groupsPolicy } from './groupsPolicy'
+import { daysBetween, periodsBetween, type PeriodContext } from './periods'
+import {
+  computeLedger,
+  type LedgerBudgetInput,
+  type LedgerMove,
+  type LedgerPeriod,
+  type LedgerResult,
+} from './piles'
+import type { Placement, PolicyCandidate } from './policy'
+import type { VersionInput } from './repository'
+import { suggestLimit } from './suggestions'
+import type {
+  Arrangement,
+  ArrangementVersion,
+  Budget,
+  BudgetMove,
+  BudgetOverride,
+  BudgetPeriod,
+  BudgetPeriodVersion,
+  BudgetSettings,
+  BudgetVersion,
+  PeriodDefinition,
+  PeriodRange,
+  PeriodStart,
+} from './types'
+import { lastSettingsAt, versionAt } from './versions'
+
+// The budgets engine (design §13): every budget computed in one pass for the
+// date shown, kept until an input changes. One pass: each budget's periods
+// from its start up to the shown period's end; each split part checked once
+// against every budget's rule and placed by the counting policy (§5); the
+// placements summed per period (spent, booked for later, by the end); the
+// ledger (piles, carry-over, moves) over every budget's periods at once.
+// Nothing is stored and nothing is fetched: the rates a total lacks are
+// reported (`rates_needed`) for the caller to fetch outside any database
+// transaction, and the totals show a bound naming the currency meanwhile.
+//
+// Settings kept per period (§7): a settings change (a version on the same
+// named period as the one before it) applies from the start of that named
+// period nearest to its `from` day, the later one on a tie (plan call 47):
+// the period's own starts, salary arrivals and manual starts included, never
+// the budget's own start, archive, unarchive or switch days. A change saved
+// for the next period at an estimated payday so follows the salary, early or
+// late, "this period only" restores the old settings at the right start, and
+// archiving or switching periods never moves a change onto a period that ran.
+// Only a budget's start, archive, unarchive or a switch to another named
+// period cut a period short (`budgetSpans`), at their own days. The engine
+// works on these "effective" versions: each settings change moved to where it
+// applies, the one saved for the later day winning where they meet, so the
+// settings in effect on any day are those of the period holding it.
+//
+// Memoized: each stage keeps its last inputs and result, and recomputes only
+// when one of its inputs is a different object (or string). A stage whose
+// fresh result equals its last one keeps the last, so the stages after it
+// keep theirs too: an unchanged snapshot gives the same result object.
+
+export interface EngineSnapshot {
+  today: string // 'YYYY-MM-DD'
+  shownDate: string // 'YYYY-MM-DD': every budget shows its period holding it (§10.1)
+  historyLength: number // closed periods listed per budget: 12 on the pages; Infinity for tag history
+  transactions: readonly Transaction[] // live ones
+  tags: readonly Tag[] // deleted ones included: a rule naming a deleted tag still matches (§7.2)
+  accounts: readonly Account[] // not read yet: account conditions and into_accounts name ids
+  budgets: readonly Budget[]
+  budgetVersions: readonly BudgetVersion[]
+  periods: readonly BudgetPeriod[]
+  periodVersions: readonly BudgetPeriodVersion[]
+  periodStarts: readonly PeriodStart[]
+  arrangements: readonly ArrangementVersion[]
+  overrides: readonly BudgetOverride[]
+  moves: readonly BudgetMove[]
+  rates: RateHistory
+  journeyDates: ReadonlyMap<ShortId, { start: string | null; end: string | null }>
+}
+
+/** An amount listed on a budget, and whether and why it counts there. */
+export interface CountedRow extends CountedAmount {
+  placement: Placement
+}
+
+export interface BudgetPeriodView {
+  /** The budget's own range: cut at its start, archive or period switch (the `periodStart` a change scope takes). */
+  period: PeriodRange
+  settings: BudgetSettings
+  ledger: LedgerPeriod
+  spent: Total // counted rows dated up to today
+  booked: Total // counted rows dated after today; zero when the budget does not count them (later_dated off)
+  by_end: Total // both
+  /**
+   * Currencies this period's totals, or any earlier period feeding its pile
+   * (its own leftover or overspend kept, or carry-over sent to it), could not
+   * convert: the pile, and so what is available, is then approximate (plan
+   * call 38). Sorted.
+   */
+  missing_rates: string[]
+}
+
+export interface BudgetView {
+  budget: Budget
+  shown: BudgetPeriodView | null // the period holding shownDate; null when the budget does not count then
+  previous: BudgetPeriodView | null // "Last period" (§11): the one before the shown period (or before shownDate)
+  /** The shown period's rows, counted or not (kept out, once, forced out), by counting date; with later_dated off, none after today. */
+  rows: CountedRow[]
+  also_counted_in: { budget_id: ShortId; total: Total }[] // this budget's counted amounts another budget counted too, in policy order
+  kept_out_by: { group_id: ShortId; total: Total }[]
+  history: BudgetPeriodView[] // closed periods before the shown one, newest first, at most historyLength
+  suggestion: number | null // suggestLimit over every closed period before the shown one (those with a number)
+}
+
+export interface RateNeed {
+  day: string
+  from: string
+  to: string
+}
+
+export interface EngineResult {
+  budgets: ReadonlyMap<ShortId, BudgetView> // every live budget, archived and hidden ones too
+  /**
+   * §5: per group of the arrangement in effect on shownDate, what its active
+   * budgets counted in their shown periods, each part once; null unless they
+   * all share the named period, its end and the currency (and for a group with
+   * none).
+   */
+  group_totals: ReadonlyMap<ShortId, Total | null>
+  rates_needed: RateNeed[] // converted amounts dated today or earlier whose day has no rate of its own (plan call 25)
+  dropped_moves: UUID[] // moves that could not land (plan call 20)
+  missing_rates: string[] // currencies a move, a carry or a pile could not be converted from (the ledger's)
+}
+
+export interface BudgetEngine {
+  compute(s: EngineSnapshot): EngineResult
+}
+
+// ---- Memoizing --------------------------------------------------------------
+
+/**
+ * `fn` keeping its last arguments and result; with `same`, a fresh result
+ * equal to the last one is replaced by the last one.
+ */
+function memo<A extends readonly unknown[], R>(
+  fn: (...args: A) => R,
+  same?: (a: R, b: R) => boolean,
+): (...args: A) => R {
+  let last: { args: A; result: R } | null = null
+  return (...args: A) => {
+    if (last !== null && args.every((a, i) => a === last!.args[i])) return last.result
+    const fresh = fn(...args)
+    const result =
+      last !== null && same !== undefined && same(last.result, fresh) ? last.result : fresh
+    last = { args, result }
+    return result
+  }
+}
+
+// ---- Inputs, live rows only -------------------------------------------------
+
+type Versions = readonly VersionInput<BudgetSettings | null>[]
+
+const byFrom = <T extends { from: string }>(a: T, b: T) =>
+  a.from < b.from ? -1 : a.from > b.from ? 1 : 0
+
+function budgetVersionsOf(rows: readonly BudgetVersion[]): Map<ShortId, Versions> {
+  const out = new Map<ShortId, VersionInput<BudgetSettings | null>[]>()
+  for (const v of rows) {
+    if (v.deleted_at_utc !== null) continue
+    const list = out.get(v.budget_id) ?? []
+    list.push({ from: v.from, value: v.settings })
+    out.set(v.budget_id, list)
+  }
+  for (const list of out.values()) list.sort(byFrom)
+  return out
+}
+
+function definitionsOf(
+  rows: readonly BudgetPeriodVersion[],
+): Map<ShortId, VersionInput<PeriodDefinition>[]> {
+  const out = new Map<ShortId, VersionInput<PeriodDefinition>[]>()
+  for (const v of rows) {
+    if (v.deleted_at_utc !== null) continue
+    const list = out.get(v.period_id) ?? []
+    list.push({ from: v.from, value: v.definition })
+    out.set(v.period_id, list)
+  }
+  for (const list of out.values()) list.sort(byFrom)
+  return out
+}
+
+const live = <T extends { deleted_at_utc: Date | null }>(rows: readonly T[]): T[] =>
+  rows.filter((r) => r.deleted_at_utc === null)
+
+function arrangementsOf(rows: readonly ArrangementVersion[]): VersionInput<Arrangement>[] {
+  return live(rows)
+    .map((a) => ({ from: a.from, value: a.arrangement }))
+    .sort(byFrom)
+}
+
+const pairKey = (budgetId: ShortId, transactionId: UUID) => `${budgetId}|${transactionId}`
+
+function overridesOf(rows: readonly BudgetOverride[]): Map<string, 'in' | 'out'> {
+  return new Map(live(rows).map((o) => [pairKey(o.budget_id, o.transaction_id), o.force]))
+}
+
+function movesOf(rows: readonly BudgetMove[]): LedgerMove[] {
+  return live(rows).map((m) => ({
+    id: m.id,
+    made_on: m.made_on,
+    from_budget_id: m.from_budget_id,
+    from_date: m.from_date,
+    to_budget_id: m.to_budget_id,
+    to_date: m.to_date,
+    amount: moneyToNumber(m.amount),
+    currency: m.amount.currency,
+  }))
+}
+
+interface TagIndex {
+  tags: readonly Tag[]
+  isIncome(id: ShortId): boolean
+}
+
+function tagIndexOf(tags: readonly Tag[]): TagIndex {
+  const byId = new Map(tags.map((t) => [t.id, t]))
+  const income = new Map<ShortId, boolean>()
+  return {
+    tags,
+    isIncome(id) {
+      let found = income.get(id)
+      if (found === undefined) {
+        found = isIncomeCategory(id, byId)
+        income.set(id, found)
+      }
+      return found
+    },
+  }
+}
+
+// ---- Periods ----------------------------------------------------------------
+
+/** What every named period's ranges are computed from. */
+interface PeriodInputs {
+  definitions: ReadonlyMap<ShortId, readonly VersionInput<PeriodDefinition>[]>
+  starts: readonly PeriodStart[]
+  salaryDays: ReadonlyMap<ShortId, readonly string[]>
+  journeyDates: EngineSnapshot['journeyDates']
+  today: string
+}
+
+function periodInputsOf(
+  definitions: PeriodInputs['definitions'],
+  starts: readonly PeriodStart[],
+  salaryDays: PeriodInputs['salaryDays'],
+  journeyDates: PeriodInputs['journeyDates'],
+  today: string,
+): PeriodInputs {
+  return { definitions, starts: live(starts), salaryDays, journeyDates, today }
+}
+
+/** Each named period's context for one budget (its own manual starts count too). */
+function contextsFor(
+  inputs: PeriodInputs,
+  budgetId: ShortId | null,
+): (periodId: ShortId) => PeriodContext {
+  const made = new Map<ShortId, PeriodContext>()
+  const journeyDates = (id: ShortId) => {
+    const dates = inputs.journeyDates.get(id)
+    // A journey with no start makes no period (plan call 4).
+    return dates === undefined || dates.start === null
+      ? null
+      : { start: dates.start, end: dates.end }
+  }
+  return (periodId) => {
+    let ctx = made.get(periodId)
+    if (ctx === undefined) {
+      ctx = {
+        versions: inputs.definitions.get(periodId) ?? [],
+        starts: inputs.starts.filter((s) => s.period_id === periodId),
+        budgetId,
+        salaryDays: inputs.salaryDays.get(periodId) ?? [],
+        journeyDates,
+        today: inputs.today,
+      }
+      made.set(periodId, ctx)
+    }
+    return ctx
+  }
+}
+
+/**
+ * Per named period with a salary search, the sorted days transactions its
+ * salary rule matches happened on (plan call 5), each matched against the
+ * definition in effect on that day. A budget condition inside a salary rule
+ * takes the other budget's version in effect on the day itself: the periods
+ * that move versions to their period's start are what is being worked out.
+ */
+function salaryDaysOf(
+  transactions: readonly Transaction[],
+  definitions: PeriodInputs['definitions'],
+  tags: readonly Tag[],
+  versions: ReadonlyMap<ShortId, Versions>,
+): Map<ShortId, readonly string[]> {
+  const out = new Map<ShortId, readonly string[]>()
+  let ctx: RuleContext | null = null
+  for (const [periodId, defs] of definitions) {
+    if (!defs.some((d) => d.value.kind === 'months' && d.value.salary !== null)) continue
+    ctx ??= makeRuleContext(
+      tags,
+      (id, day) => lastSettingsAt(versions.get(id) ?? [], day)?.rule ?? null,
+    )
+    const days = new Set<string>()
+    for (const t of transactions) {
+      const day = happenedOn(t)
+      const definition = (versionAt(defs, day) ?? defs[0]!).value
+      if (definition.kind !== 'months' || definition.salary === null) continue
+      const rule = definition.salary.rule
+      if (t.categories.some((_, part) => ruleMatches(rule, t, part, day, ctx!))) days.add(day)
+    }
+    out.set(periodId, [...days].sort())
+  }
+  return out
+}
+
+function sameSalaryDays(
+  a: ReadonlyMap<ShortId, readonly string[]>,
+  b: ReadonlyMap<ShortId, readonly string[]>,
+): boolean {
+  if (a.size !== b.size) return false
+  for (const [id, days] of a) {
+    const other = b.get(id)
+    if (other === undefined || other.length !== days.length) return false
+    if (days.some((d, i) => d !== other[i])) return false
+  }
+  return true
+}
+
+function spansOf(versions: ReadonlyMap<ShortId, Versions>): Map<ShortId, BudgetSpan[]> {
+  return new Map([...versions].map(([id, list]) => [id, budgetSpans(list)]))
+}
+
+/**
+ * The last day every budget's periods must reach: the latest of shownDate,
+ * the shown periods' ends and the moves' days (a move from a later period must
+ * find it), plus one so a shown period's carry finds where it lands.
+ */
+function horizonOf(
+  spans: ReadonlyMap<ShortId, BudgetSpan[]>,
+  inputs: PeriodInputs,
+  shownDate: string,
+  moves: readonly LedgerMove[],
+): string {
+  let last = shownDate
+  const later = (day: string | null) => {
+    if (day !== null && day > last) last = day
+  }
+  for (const [id, list] of spans) {
+    const shown = budgetPeriodsBetween(list, contextsFor(inputs, id), shownDate, shownDate)[0]
+    later(shown?.end ?? null)
+  }
+  for (const m of moves) {
+    later(m.from_date)
+    later(m.to_date)
+  }
+  return addDays(last, 1)
+}
+
+/** Each budget's periods from its start to the horizon. */
+function periodListsOf(
+  spans: ReadonlyMap<ShortId, BudgetSpan[]>,
+  inputs: PeriodInputs,
+  horizon: string,
+): Map<ShortId, PeriodRange[]> {
+  const out = new Map<ShortId, PeriodRange[]>()
+  for (const [id, list] of spans) {
+    const first = list[0]
+    out.set(
+      id,
+      first ? budgetPeriodsBetween(list, contextsFor(inputs, id), first.from, horizon) : [],
+    )
+  }
+  return out
+}
+
+/**
+ * The start of a named period nearest to `day`, the later one on a tie: its
+ * own starts as `periodsBetween` gives them for the context's budget (regular
+ * starts, salary arrivals, manual starts for the whole period or this budget).
+ * `day` itself when the period has no start at all.
+ */
+function nearestPeriodStart(ctx: PeriodContext, day: string): string {
+  // The start on or before the day: of the range holding it, or of the last
+  // one before it (a one-off's gap; ten years back at most).
+  let before = periodsBetween(ctx, day, day)[0]?.start ?? null
+  if (before === null) {
+    const earlier = periodsBetween(ctx, addDays(day, -3660), day)
+    before = earlier[earlier.length - 1]?.start ?? null
+  }
+  // The first start after it; only one as near as `before` can win.
+  const reach = before === null ? 3660 : daysBetween(before, day) - 1
+  const after =
+    reach > 0
+      ? (periodsBetween(ctx, addDays(day, 1), addDays(day, reach)).find((p) => p.start > day)
+          ?.start ?? null)
+      : null
+  if (before === null || after === null) return before ?? after ?? day
+  return daysBetween(day, after) <= daysBetween(before, day) ? after : before
+}
+
+/**
+ * Where a settings change made from `day`, inside the budget's stretch
+ * `span`, applies (plan call 47): from its named period's start nearest to
+ * `day` (`nearestPeriodStart`), or from the stretch's first day when that
+ * start comes before it. A start at or past the stretch's end leaves it
+ * nowhere (null): past an archive nothing counts, and wherever it would land
+ * later (in a later stretch, or at the next stretch's first day after an
+ * archive), that stretch begins with a version saved for a later day, which
+ * wins (`latestSaved`). A budget with no period applies it from its
+ * stretch's start.
+ */
+function landingOf(
+  day: string,
+  span: BudgetSpan,
+  ctxFor: (periodId: ShortId) => PeriodContext,
+): string | null {
+  if (span.period_id === null) return span.from
+  const start = nearestPeriodStart(ctxFor(span.period_id), day)
+  if (start < span.from) return span.from
+  return span.to === null || start < span.to ? start : null
+}
+
+/**
+ * The settings in effect from each day, from versions placed on the days they
+ * apply from: where several apply, the one saved for the latest `from` wins
+ * (the switch's own version over a change that lands on its day).
+ */
+function latestSaved(
+  placed: readonly { from: string; version: VersionInput<BudgetSettings | null> }[],
+): VersionInput<BudgetSettings | null>[] {
+  const order = placed
+    .map((p, saved) => ({ from: p.from, saved }))
+    .sort((a, b) => compareDays(a.from, b.from) || a.saved - b.saved)
+  const out: VersionInput<BudgetSettings | null>[] = []
+  let winner = -1
+  for (let n = 0; n < order.length; ) {
+    const day = order[n]!.from
+    const was = winner
+    for (; n < order.length && order[n]!.from === day; n++)
+      winner = Math.max(winner, order[n]!.saved)
+    if (winner === was) continue
+    const { version } = placed[winner]!
+    out.push(version.from === day ? version : { from: day, value: version.value })
+  }
+  return out
+}
+
+/**
+ * Each budget's versions as they apply: every settings change placed by
+ * `landingOf` (or left out when it applies nowhere), the versions that start a
+ * span (the start, an unarchive, a switch to another named period) and the
+ * archives on their own days, then `latestSaved`.
+ */
+function effectiveVersionsOf(
+  versions: ReadonlyMap<ShortId, Versions>,
+  spans: ReadonlyMap<ShortId, BudgetSpan[]>,
+  inputs: PeriodInputs,
+): Map<ShortId, Versions> {
+  const out = new Map<ShortId, Versions>()
+  for (const [id, list] of versions) {
+    const ctxFor = contextsFor(inputs, id)
+    const own = spans.get(id) ?? []
+    const placed: { from: string; version: VersionInput<BudgetSettings | null> }[] = []
+    let open: { period_id: ShortId | null } | null = null
+    for (const v of list) {
+      if (v.value === null || open === null || v.value.period_id !== open.period_id) {
+        placed.push({ from: v.from, version: v })
+        open = v.value === null ? null : { period_id: v.value.period_id }
+        continue
+      }
+      const span = own.find((s) => s.from <= v.from && (s.to === null || v.from < s.to))
+      const from = span === undefined ? v.from : landingOf(v.from, span, ctxFor)
+      if (from !== null) placed.push({ from, version: v })
+    }
+    out.set(id, latestSaved(placed))
+  }
+  return out
+}
+
+function sameVersions(a: ReadonlyMap<ShortId, Versions>, b: ReadonlyMap<ShortId, Versions>) {
+  if (a.size !== b.size) return false
+  for (const [id, list] of a) {
+    const other = b.get(id)
+    if (other === undefined || other.length !== list.length) return false
+    if (list.some((v, i) => v.from !== other[i]!.from || v.value !== other[i]!.value)) return false
+  }
+  return true
+}
+
+// ---- Placing parts ----------------------------------------------------------
+
+/** One budget's listing of one part, before it is converted. */
+interface Seed {
+  t: Transaction
+  part: number
+  settings: BudgetSettings
+  placement: Placement
+  placements: readonly Placement[] // every budget's placement of the part
+}
+
+const intoAccounts = new WeakMap<BudgetSettings, ReadonlySet<ShortId>>()
+
+function intoOf(s: BudgetSettings): ReadonlySet<ShortId> {
+  let set = intoAccounts.get(s)
+  if (set === undefined) {
+    set = new Set(s.into_accounts)
+    intoAccounts.set(s, set)
+  }
+  return set
+}
+
+/** Amount contexts per currency over `rateFor`. */
+function amountContexts(
+  tags: TagIndex,
+  rateFor: (day: string) => RateTable,
+): (currency: string) => AmountContext {
+  const made = new Map<string, AmountContext>()
+  return (currency) => {
+    let ctx = made.get(currency)
+    if (ctx === undefined) {
+      ctx = { currency, isIncomeCategory: (id) => tags.isIncome(id), rateFor }
+      made.set(currency, ctx)
+    }
+    return ctx
+  }
+}
+
+/**
+ * The settings a budget counts `t` with, and its counting date (§4.5): the
+ * settings in effect on its accounted date when they count by it, else those
+ * on the day it happened when they count by that. Null when neither holds
+ * (no settings then, or the option flips between the two days).
+ */
+function countingSettings(
+  versions: Versions,
+  accounted: string,
+  happened: string,
+): { settings: BudgetSettings; day: string } | null {
+  const a = versionAt(versions, accounted)?.value ?? null
+  if (a !== null && a.options.date === 'accounted') return { settings: a, day: accounted }
+  const h = versionAt(versions, happened)?.value ?? null
+  if (h !== null && h.options.date === 'happened') return { settings: h, day: happened }
+  return null
+}
+
+/**
+ * Every part of every transaction, placed (§5): the candidates are the
+ * budgets with settings on their own counting date whose kind of counting
+ * lists the part and whose rule holds there, or that have it forced in or
+ * out; the policy places them on the part's accounted date (plan call 10).
+ */
+function placementsOf(
+  transactions: readonly Transaction[],
+  budgets: readonly Budget[],
+  effective: ReadonlyMap<ShortId, Versions>,
+  ctx: RuleContext,
+  overrides: ReadonlyMap<string, 'in' | 'out'>,
+  arrangements: readonly VersionInput<Arrangement>[],
+  tags: TagIndex,
+): Map<ShortId, Seed[]> {
+  const policy = groupsPolicy(arrangements)
+  const amounts = amountContexts(tags, () => RateTable.empty)
+  const out = new Map<ShortId, Seed[]>()
+  for (const t of transactions) {
+    const accounted = countingDate(t, 'accounted')
+    const happened = happenedOn(t)
+    const counting = budgets.flatMap((b) => {
+      const found = countingSettings(effective.get(b.id) ?? [], accounted, happened)
+      return found === null ? [] : [{ id: b.id, ...found }]
+    })
+    if (counting.length === 0) continue
+    t.categories.forEach((_, part) => {
+      const candidates: PolicyCandidate[] = []
+      const settingsOf = new Map<ShortId, BudgetSettings>()
+      for (const { id, settings: s, day } of counting) {
+        const forced = overrides.get(pairKey(id, t.id)) ?? null
+        const matches = ruleMatches(s.rule, t, part, day, ctx, id)
+        if (!matches && forced === null) continue
+        // A forced-in transaction counts each part its flow can count (plan call 12).
+        if (countPart(t, part, s.flow, intoOf(s), s.options, amounts(s.currency)) === null) continue
+        candidates.push({ budget_id: id, matches, forced })
+        settingsOf.set(id, s)
+      }
+      if (candidates.length === 0) return
+      const placements = policy.place(accounted, candidates)
+      for (const placement of placements) {
+        const list = out.get(placement.budget_id) ?? []
+        list.push({
+          t,
+          part,
+          settings: settingsOf.get(placement.budget_id)!,
+          placement,
+          placements,
+        })
+        out.set(placement.budget_id, list)
+      }
+    })
+  }
+  return out
+}
+
+/** A listed amount with every budget's placement of its part. */
+interface Row {
+  row: CountedRow
+  placements: readonly Placement[]
+}
+
+/** The seeds converted at the rate of the day each happened, by counting date. */
+function rowsOf(
+  seeds: ReadonlyMap<ShortId, Seed[]>,
+  rates: RateHistory,
+  tags: TagIndex,
+): Map<ShortId, Row[]> {
+  const amounts = amountContexts(tags, (day) => rates.tableFor(day))
+  const out = new Map<ShortId, Row[]>()
+  for (const [id, list] of seeds) {
+    const rows: Row[] = []
+    for (const { t, part, settings: s, placement, placements } of list) {
+      const amount = countPart(t, part, s.flow, intoOf(s), s.options, amounts(s.currency))
+      if (amount !== null) rows.push({ row: { ...amount, placement }, placements })
+    }
+    rows.sort((a, b) => compareDays(a.row.counting_date, b.row.counting_date))
+    out.set(id, rows)
+  }
+  return out
+}
+
+// ---- Totals per period --------------------------------------------------------
+
+interface PeriodTotals {
+  period: PeriodRange
+  settings: BudgetSettings
+  rows: Row[] // listed in the period; with later_dated off, none after today
+  spent: Total
+  booked: Total
+  by_end: Total
+  counted: number // by the end for the ledger: its value, or the converted part of it (plan call 38)
+}
+
+function totalsOf(
+  rows: ReadonlyMap<ShortId, Row[]>,
+  periods: ReadonlyMap<ShortId, PeriodRange[]>,
+  effective: ReadonlyMap<ShortId, Versions>,
+  today: string,
+): Map<ShortId, PeriodTotals[]> {
+  const out = new Map<ShortId, PeriodTotals[]>()
+  for (const [id, ranges] of periods) {
+    const versions = effective.get(id) ?? []
+    const listed = rows.get(id) ?? []
+    let next = 0
+    const list: PeriodTotals[] = []
+    for (const period of ranges) {
+      // The effective settings only change at period starts, so the start's hold for the period.
+      const settings = versionAt(versions, period.start)?.value ?? null
+      while (next < listed.length && listed[next]!.row.counting_date < period.start) next++
+      const inPeriod: Row[] = []
+      while (next < listed.length && holds(period, listed[next]!.row.counting_date)) {
+        inPeriod.push(listed[next]!)
+        next++
+      }
+      if (settings === null) continue // cannot happen: a period lies inside a span with settings
+      const shown = settings.options.later_dated
+        ? inPeriod
+        : inPeriod.filter((r) => r.row.counting_date <= today)
+      const counted = shown.filter((r) => r.row.placement.counted).map((r) => r.row)
+      const spent = counted.filter((a) => a.counting_date <= today)
+      const booked = counted.filter((a) => a.counting_date > today)
+      const byEnd = totalOf(counted, settings.currency)
+      list.push({
+        period,
+        settings,
+        rows: shown,
+        spent: totalOf(spent, settings.currency),
+        booked: totalOf(booked, settings.currency),
+        by_end: byEnd,
+        counted:
+          byEnd.value ??
+          counted.reduce((sum, a) => sum + (a.sign === 0 ? 0 : (a.converted ?? 0)), 0),
+      })
+    }
+    out.set(id, list)
+  }
+  return out
+}
+
+// ---- The ledger and the rates it needs ----------------------------------------
+
+/** The prorated limit (§6.5): limit × days / full days when cut short and prorated. */
+function limitOf(s: BudgetSettings, period: PeriodRange): number | null {
+  if (s.limit === null) return null
+  const limit = moneyToNumber(s.limit)
+  if (!period.cut_short || !s.prorate_cut_short || period.end === null || !period.full_days) {
+    return limit
+  }
+  return (limit * daysBetween(period.start, period.end)) / period.full_days
+}
+
+/** The first day nothing more lands in the budget: an archive with nothing after it. */
+function archivedFrom(versions: Versions): string | null {
+  const last = versions[versions.length - 1]
+  return last !== undefined && last.value === null ? last.from : null
+}
+
+interface LedgerStage {
+  ledger: LedgerResult
+  needs: RateNeed[] // conversions the ledger made on days up to today with no rate of their own
+}
+
+function ledgerOf(
+  totals: ReadonlyMap<ShortId, PeriodTotals[]>,
+  moves: readonly LedgerMove[],
+  versions: ReadonlyMap<ShortId, Versions>,
+  rates: RateHistory,
+  today: string,
+): LedgerStage {
+  const budgets: LedgerBudgetInput[] = [...totals].map(([id, list]) => ({
+    budget_id: id,
+    periods: list.map((pt) => ({
+      period: pt.period,
+      limit_kind: pt.settings.limit_kind,
+      currency: pt.settings.currency,
+      limit: limitOf(pt.settings, pt.period),
+      counted: pt.counted,
+      carry_over: pt.settings.carry_over,
+    })),
+    archived_from: archivedFrom(versions.get(id) ?? []),
+  }))
+  const needs = new Map<string, RateNeed>()
+  const ledger = computeLedger({
+    budgets,
+    moves,
+    today,
+    convert(value, from, to, day) {
+      if (day <= today && !rates.hasOwn(day, from, to))
+        needs.set(`${day}|${from}|${to}`, { day, from, to })
+      return rates.tableFor(day).convert(value, from, to)
+    },
+  })
+  return { ledger, needs: [...needs.values()] }
+}
+
+/** Every converted amount up to today in the periods computed, and the ledger's, without a rate of its own. */
+function ratesNeededOf(
+  totals: ReadonlyMap<ShortId, PeriodTotals[]>,
+  stage: LedgerStage,
+  rates: RateHistory,
+  today: string,
+): RateNeed[] {
+  const needs = new Map<string, RateNeed>()
+  for (const list of totals.values()) {
+    for (const { settings, rows } of list) {
+      for (const { row } of rows) {
+        const { happened_on: day, amount } = row
+        if (row.sign === 0 || amount.currency === settings.currency || day > today) continue
+        if (rates.hasOwn(day, amount.currency, settings.currency)) continue
+        needs.set(`${day}|${amount.currency}|${settings.currency}`, {
+          day,
+          from: amount.currency,
+          to: settings.currency,
+        })
+      }
+    }
+  }
+  for (const need of stage.needs) needs.set(`${need.day}|${need.from}|${need.to}`, need)
+  return [...needs.values()].sort(
+    (a, b) => compareDays(a.day, b.day) || compareDays(a.from, b.from) || compareDays(a.to, b.to),
+  )
+}
+
+/**
+ * Per budget and period, the currencies its totals miss, and those of every
+ * earlier period feeding its pile: its own previous one when that keeps a
+ * leftover or an overspend, and any period whose carry-over lands in it (plan
+ * call 38). A pile or carry that itself cannot be converted names the
+ * sender's currency.
+ */
+function missingRatesOf(
+  totals: ReadonlyMap<ShortId, PeriodTotals[]>,
+  rates: RateHistory,
+): Map<ShortId, string[][]> {
+  const sets = new Map<ShortId, Set<string>[]>()
+  for (const [id, list] of totals)
+    sets.set(
+      id,
+      list.map((pt) => new Set(pt.by_end.missing_rates)),
+    )
+  const order = [...totals].flatMap(([id, list]) => list.map((pt, k) => ({ id, k, pt })))
+  order.sort((a, b) => compareEnds(a.pt.period.end, b.pt.period.end))
+  for (const { id, k, pt } of order) {
+    if (pt.period.end === null) continue // an open-ended period never ends: nothing leaves it
+    const missing = sets.get(id)![k]!
+    const currency = pt.settings.currency
+    const feed = (to: ShortId, j: number, day: string) => {
+      const into = sets.get(to)![j]!
+      for (const c of missing) into.add(c)
+      const target = totals.get(to)![j]!.settings.currency
+      if (currency !== target && rates.tableFor(day).convert(1, currency, target) === null) {
+        into.add(currency)
+      }
+    }
+    const rules = [pt.settings.carry_over.leftover, pt.settings.carry_over.overspend]
+    const next = totals.get(id)![k + 1]
+    if (next !== undefined && rules.some((r) => r.to === 'own')) feed(id, k + 1, next.period.start)
+    const landing = addDays(pt.period.end, 1)
+    const receivers = new Set<ShortId>()
+    for (const r of rules) {
+      if (r.to === 'budget') receivers.add(r.budget_id)
+      if (r.to === 'own' && r.past_cap.to === 'budget') receivers.add(r.past_cap.budget_id)
+    }
+    for (const to of receivers) {
+      const j = (totals.get(to) ?? []).findIndex((x) => holds(x.period, landing))
+      if (j >= 0) feed(to, j, landing)
+    }
+  }
+  return new Map([...sets].map(([id, list]) => [id, list.map((set) => [...set].sort())]))
+}
+
+// ---- Views ------------------------------------------------------------------
+
+function viewsOf(
+  budgets: readonly Budget[],
+  totals: ReadonlyMap<ShortId, PeriodTotals[]>,
+  stage: LedgerStage,
+  rates: RateHistory,
+  shownDate: string,
+  historyLength: number,
+): Map<ShortId, BudgetView> {
+  const missing = missingRatesOf(totals, rates)
+  const out = new Map<ShortId, BudgetView>()
+  for (const budget of budgets) {
+    const list = totals.get(budget.id) ?? []
+    const ledger = stage.ledger.budgets.get(budget.id) ?? []
+    const gaps = missing.get(budget.id) ?? []
+    const periods: BudgetPeriodView[] = list.map((pt, k) => ({
+      period: pt.period,
+      settings: pt.settings,
+      ledger: ledger[k]!,
+      spent: pt.spent,
+      booked: pt.booked,
+      by_end: pt.by_end,
+      missing_rates: gaps[k] ?? [],
+    }))
+    const at = list.findIndex((pt) => holds(pt.period, shownDate))
+    const before =
+      at >= 0
+        ? periods.slice(0, at)
+        : periods.filter((p) => p.period.end !== null && p.period.end < shownDate)
+    const closed = before.filter((p) => p.ledger.closed)
+    const rows = at >= 0 ? list[at]!.rows : []
+    const currency = list[at]?.settings.currency ?? ''
+    out.set(budget.id, {
+      budget,
+      shown: periods[at] ?? null,
+      previous: before[before.length - 1] ?? null,
+      rows: rows.map((r) => r.row),
+      also_counted_in: alsoCountedIn(budget.id, rows, currency),
+      kept_out_by: keptOutBy(rows, currency),
+      history: closed.slice(Math.max(0, closed.length - historyLength)).reverse(),
+      suggestion: suggestLimit(
+        closed.flatMap((p) => (p.by_end.value === null ? [] : [p.by_end.value])),
+      ),
+    })
+  }
+  return out
+}
+
+/** The budget's counted amounts that other budgets counted too, per budget in policy order. */
+function alsoCountedIn(self: ShortId, rows: readonly Row[], currency: string) {
+  const by = new Map<ShortId, CountedAmount[]>()
+  for (const { row, placements } of rows) {
+    if (!row.placement.counted) continue
+    for (const p of placements) {
+      if (p.budget_id === self || !p.counted) continue
+      by.set(p.budget_id, [...(by.get(p.budget_id) ?? []), row])
+    }
+  }
+  return [...by].map(([budget_id, amounts]) => ({ budget_id, total: totalOf(amounts, currency) }))
+}
+
+/** What groups above kept out of the budget, per group. */
+function keptOutBy(rows: readonly Row[], currency: string) {
+  const by = new Map<ShortId, CountedAmount[]>()
+  for (const { row } of rows) {
+    const reason = row.placement.reason
+    if (reason.kind !== 'kept_out') continue
+    by.set(reason.group_id, [...(by.get(reason.group_id) ?? []), row])
+  }
+  return [...by].map(([group_id, amounts]) => ({ group_id, total: totalOf(amounts, currency) }))
+}
+
+/**
+ * §5's group totals over the arrangement in effect on shownDate. A group's
+ * budgets here are those not archived that count on shownDate; they share a
+ * period when they use the same named period with the same end, in one
+ * currency (a total needs one).
+ */
+function groupTotalsOf(
+  views: ReadonlyMap<ShortId, BudgetView>,
+  arrangements: readonly VersionInput<Arrangement>[],
+  shownDate: string,
+): Map<ShortId, Total | null> {
+  const out = new Map<ShortId, Total | null>()
+  for (const group of versionAt(arrangements, shownDate)?.value.groups ?? []) {
+    const members = group.budget_ids.flatMap((id) => {
+      const v = views.get(id)
+      return v !== undefined && v.budget.archived_at_utc === null && v.shown !== null
+        ? [{ v, shown: v.shown }]
+        : []
+    })
+    const first = members[0]?.shown
+    const shared =
+      first !== undefined &&
+      members.every(
+        ({ shown }) =>
+          shown.settings.period_id === first.settings.period_id &&
+          shown.settings.currency === first.settings.currency &&
+          shown.period.end === first.period.end,
+      )
+    if (!shared) {
+      out.set(group.group_id, null)
+      continue
+    }
+    const parts = new Map<string, CountedAmount>()
+    for (const { v } of members) {
+      for (const row of v.rows) {
+        const key = `${row.transaction_id}|${row.part}`
+        if (row.placement.counted && !parts.has(key)) parts.set(key, row)
+      }
+    }
+    out.set(group.group_id, totalOf([...parts.values()], first.settings.currency))
+  }
+  return out
+}
+
+// ---- Days -------------------------------------------------------------------
+
+function holds(period: PeriodRange, day: string): boolean {
+  return period.start <= day && (period.end === null || day <= period.end)
+}
+
+function compareDays(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0
+}
+
+/** Last days in order, an open end after every day (as the ledger orders periods). */
+function compareEnds(a: string | null, b: string | null): number {
+  if (a === b) return 0
+  if (a === null) return 1
+  if (b === null) return -1
+  return compareDays(a, b)
+}
+
+// ---- The engine ---------------------------------------------------------------
+
+export function createBudgetEngine(): BudgetEngine {
+  const versions = memo(budgetVersionsOf)
+  const definitions = memo(definitionsOf)
+  const budgets = memo(live<Budget>)
+  const transactions = memo(live<Transaction>)
+  const tags = memo(tagIndexOf)
+  const arrangements = memo(arrangementsOf)
+  const overrides = memo(overridesOf)
+  const moves = memo(movesOf)
+  const salaryDays = memo(salaryDaysOf, sameSalaryDays)
+  const periodInputs = memo(periodInputsOf)
+  const spans = memo(spansOf)
+  const horizon = memo(horizonOf)
+  const periodLists = memo(periodListsOf)
+  const effective = memo(effectiveVersionsOf, sameVersions)
+  const ruleContext = memo(
+    (tagList: readonly Tag[], effectiveVersions: ReadonlyMap<ShortId, Versions>) =>
+      makeRuleContext(
+        tagList,
+        (id, day) => lastSettingsAt(effectiveVersions.get(id) ?? [], day)?.rule ?? null,
+      ),
+  )
+  const placements = memo(placementsOf)
+  const rows = memo(rowsOf)
+  const totals = memo(totalsOf)
+  const ledger = memo(ledgerOf)
+  const ratesNeeded = memo(ratesNeededOf)
+  const views = memo(viewsOf)
+  const groupTotals = memo(groupTotalsOf)
+  const result = memo(
+    (
+      budgetViews: ReadonlyMap<ShortId, BudgetView>,
+      groups: ReadonlyMap<ShortId, Total | null>,
+      needed: RateNeed[],
+      stage: LedgerStage,
+    ): EngineResult => ({
+      budgets: budgetViews,
+      group_totals: groups,
+      rates_needed: needed,
+      dropped_moves: stage.ledger.dropped_moves,
+      missing_rates: stage.ledger.missing_rates,
+    }),
+  )
+
+  return {
+    compute(s) {
+      const v = versions(s.budgetVersions)
+      const liveTransactions = transactions(s.transactions)
+      const index = tags(s.tags)
+      const defs = definitions(s.periodVersions)
+      const inputs = periodInputs(
+        defs,
+        s.periodStarts,
+        salaryDays(liveTransactions, defs, s.tags, v),
+        s.journeyDates,
+        s.today,
+      )
+      const sp = spans(v)
+      const ledgerMoves = moves(s.moves)
+      const lists = periodLists(sp, inputs, horizon(sp, inputs, s.shownDate, ledgerMoves))
+      const eff = effective(v, sp, inputs)
+      const placed = placements(
+        liveTransactions,
+        budgets(s.budgets),
+        eff,
+        ruleContext(s.tags, eff),
+        overrides(s.overrides),
+        arrangements(s.arrangements),
+        index,
+      )
+      const t = totals(rows(placed, s.rates, index), lists, eff, s.today)
+      const stage = ledger(t, ledgerMoves, v, s.rates, s.today)
+      const budgetViews = views(budgets(s.budgets), t, stage, s.rates, s.shownDate, s.historyLength)
+      return result(
+        budgetViews,
+        groupTotals(budgetViews, arrangements(s.arrangements), s.shownDate),
+        ratesNeeded(t, stage, s.rates, s.today),
+        stage,
+      )
+    },
+  }
+}
+
+/** The budget's periods overlapping [from, to], as the engine works them out (for Spread and the pages). */
+export function periodsOf(
+  s: EngineSnapshot,
+  budgetId: ShortId,
+  from: string,
+  to: string,
+): PeriodRange[] {
+  const versions = budgetVersionsOf(s.budgetVersions)
+  const definitions = definitionsOf(s.periodVersions)
+  const inputs = periodInputsOf(
+    definitions,
+    s.periodStarts,
+    salaryDaysOf(live(s.transactions), definitions, s.tags, versions),
+    s.journeyDates,
+    s.today,
+  )
+  const spans = budgetSpans(versions.get(budgetId) ?? [])
+  return budgetPeriodsBetween(spans, contextsFor(inputs, budgetId), from, to)
+}

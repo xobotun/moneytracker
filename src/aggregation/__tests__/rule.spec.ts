@@ -127,6 +127,21 @@ describe('ruleMatches', () => {
     expect(ruleMatches(budget('A'), tx({}), 0, D, cyclic)).toBe(false)
   })
 
+  it('matches nothing for the budget being evaluated when its own rule reaches it, before negation', () => {
+    // B's rule is "not budget A" and A's is "budget B": a loop only sync can make.
+    // Evaluated as B's, the inner "budget B" matches nothing, so A's rule fails and
+    // "not A" holds. Without the owner, B's rule would run again inside itself.
+    const loop = makeRuleContext(TAGS, (budgetId) => {
+      if (budgetId === 'A') return budget('B')
+      if (budgetId === 'B') return budget('A', true)
+      return null
+    })
+    expect(ruleMatches(budget('A', true), tx({}), 0, D, loop, id('B'))).toBe(true)
+    // A rule naming its own budget directly: the condition matches nothing, then its "not".
+    expect(ruleMatches(budget('B', true), tx({}), 0, D, loop, id('B'))).toBe(true)
+    expect(ruleMatches(budget('B'), tx({}), 0, D, loop, id('B'))).toBe(false)
+  })
+
   it('matches nothing for a budget without a rule, before negation', () => {
     expect(ruleMatches(budget('none'), tx({}), 0, D, ctx)).toBe(false)
     expect(ruleMatches(budget('none', true), tx({}), 0, D, ctx)).toBe(true)
