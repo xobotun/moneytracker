@@ -17,6 +17,7 @@ import { useBudgetsStore } from '@/stores/budgets'
 import { useTagsStore } from '@/stores/tags'
 import ChangeScopeDialog from './ChangeScopeDialog.vue'
 import RuleEditor from './RuleEditor.vue'
+import { useCloseOnEscape } from './closeOnEscape'
 import {
   DEFAULT_SALARY,
   PERIOD_KIND_LABELS,
@@ -82,6 +83,7 @@ const stacked = computed(
     calendarOpen.value.start ||
     calendarOpen.value.end,
 )
+const closeOnEscape = useCloseOnEscape(() => stacked.value)
 let before: PeriodDefinition = d.value
 
 /** The definition in effect on the day shown (the first one before any version starts). */
@@ -124,6 +126,8 @@ watch(
 )
 
 function onKind(next: PeriodKind) {
+  // The old kind's day fields go, and a calendar open in one with them.
+  calendarOpen.value = { anchor: false, start: false, end: false }
   kind.value = next
   d.value = defaultDefinition(next, today.value)
   shiftPicked.value = false
@@ -275,7 +279,7 @@ function setArchived(archived: boolean) {
     modal
     :header="period ? 'Edit period' : 'New period'"
     :draggable="false"
-    :close-on-escape="!stacked"
+    :close-on-escape="closeOnEscape"
     class="w-[32rem] max-w-[calc(100vw-2rem)]"
   >
     <form class="flex flex-col gap-4" novalidate @submit.prevent="save">

@@ -1,11 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { config } from '@vue/test-utils'
+import Select from 'primevue/select'
 import { CALENDAR_MONTH, EUR, settings } from '@/budgets/__tests__/fixtures'
 import type { BudgetPeriod } from '@/budgets/types'
 import { button, choose, input, pageText, settle, type } from '@/components/tags/__tests__/dom'
 import PeriodEditDialog from '../PeriodEditDialog.vue'
 import RuleEditor from '../RuleEditor.vue'
-import { allOf, setupHarness, tagCondition, teardownHarness, type Harness } from './harness'
+import {
+  allOf,
+  escapeInPopover,
+  setupHarness,
+  tagCondition,
+  teardownHarness,
+  type Harness,
+} from './harness'
 
 vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/dbInitMock')).dbInit)
 
@@ -205,6 +213,35 @@ describe('PeriodEditDialog', () => {
       await escape()
       expect(w.emitted('update:visible')).toBeUndefined()
       expect(input('period-name').value).toBe('Payday month')
+      await escape()
+      expect(w.emitted('update:visible')).toEqual([[false]])
+    })
+
+    it("Escape from inside a day's calendar, as a browser sends it, leaves the dialog open", async () => {
+      const w = await edit(null)
+      await choose('period-kind', 'A date range')
+      const pick = button('Pick the last day')
+      pick.click()
+      await settle()
+      await escapeInPopover()
+      await settle()
+      expect(pick.getAttribute('aria-expanded')).toBe('false')
+      expect(w.emitted('update:visible')).toBeUndefined()
+      await escape()
+      expect(w.emitted('update:visible')).toEqual([[false]])
+    })
+
+    it('a calendar open when the kind changes does not keep Escape from the dialog', async () => {
+      const w = await edit(null)
+      await choose('period-kind', 'A date range')
+      button('Pick the last day').click()
+      await settle()
+      // From the keyboard: the calendar stays open while the kind changes under it.
+      w.findAllComponents(Select)
+        .find((c) => c.props('inputId') === 'period-kind')!
+        .vm.$emit('update:modelValue', 'days')
+      await settle()
+      expect(document.getElementById('period-range-end')).toBeNull()
       await escape()
       expect(w.emitted('update:visible')).toEqual([[false]])
     })
