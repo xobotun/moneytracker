@@ -17,7 +17,7 @@ import {
   type HistoryEntry,
   type Place,
 } from '../history'
-import type { Arrangement, PeriodDefinition } from '../types'
+import type { Arrangement, BudgetSettings, PeriodDefinition } from '../types'
 import { CALENDAR_MONTH, CALENDAR_WEEK, EUR, group, settings, tagRule } from './fixtures'
 
 const id = asShortId
@@ -76,6 +76,28 @@ describe('budget histories', () => {
       { from: '2026-08-25', set: { ...S750, counting: true, group_id: null, place: null } },
       { from: '2026-11-25', set: { rule: R } },
     ])
+  })
+
+  it('compares deep fields by value, not identity or key order', () => {
+    // As a form builds them: fresh objects, the rule's keys in another order.
+    const rebuilt: BudgetSettings = JSON.parse(
+      JSON.stringify({
+        ...S,
+        rule: { children: R.children, negated: false, type: 'all' },
+        limit: EUR(700),
+      }),
+    )
+    const entries = encodeBudgetHistory({
+      settings: [
+        { from: '2026-08-25', value: { ...S, rule: R } },
+        { from: '2026-10-23', value: rebuilt },
+      ],
+      places: [],
+    })
+    expect(entries[1]).toStrictEqual({
+      from: '2026-10-23',
+      set: { limit: { value: 70000, scale: 2, currency: 'EUR' } },
+    })
   })
 
   it('stores a field turned off as null', () => {
@@ -264,6 +286,21 @@ describe('group histories', () => {
     ])
     expect(decodeGroupHistory(entries, 'Household')).toEqual(versions)
   })
+
+  it('a group keeps the period its change was saved as', () => {
+    const state: GroupState = { place: 0, inside: 'once', below: { kind: 'shared' }, ended: false }
+    const versions = [
+      placed('2026-11-01', state),
+      placed('2026-11-25', { ...state, inside: 'shared' as const }, 'pay'),
+    ]
+    const entries = encodeGroupHistory(versions)
+    expect(entries[1]).toStrictEqual({
+      from: '2026-11-25',
+      set: { inside: 'shared' },
+      period_id: 'pay',
+    })
+    expect(decodeGroupHistory(entries, 'Household')).toEqual(versions)
+  })
 })
 
 describe('the page order', () => {
@@ -320,6 +357,14 @@ describe('the page order', () => {
     ])
     const out = assembleArrangements(places, new Map())
     expect(out.map((v) => v.value.ungrouped)).toEqual([['a1', 'b2']])
+  })
+
+  it('drops an order equal to the one before', () => {
+    const places = new Map<ShortId, Anchored<Place>[]>([
+      [id('a'), [placed('2026-11-01', place(null, 0))]],
+      [id('b'), [placed('2026-11-14', NOT_PLACED)]],
+    ])
+    expect(assembleArrangements(places, new Map()).map((v) => v.from)).toEqual(['2026-11-01'])
   })
 
   it('drops a leading empty order', () => {
