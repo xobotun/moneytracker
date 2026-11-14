@@ -12,6 +12,7 @@ import { useTagsStore } from '@/stores/tags'
 import BudgetGauge from './BudgetGauge.vue'
 import TotalText from './TotalText.vue'
 import { budgetLook } from './budgetLook'
+import { openEndedProjection } from './budgetPage'
 import { lookRule, type PageRow } from './budgetsPage'
 import { gaugeModel } from './gaugeModel'
 import { periodLabel } from './periodLabel'
@@ -50,6 +51,12 @@ const available = computed(() =>
   shown.value === null
     ? null
     : { value: shown.value.ledger.available, currency: shown.value.settings.currency },
+)
+/** Why the amount available (or held) is not plain: projected past today in an open-ended period. */
+const availableSource = computed(() =>
+  shown.value === null
+    ? null
+    : openEndedProjection(shown.value.period, props.dateQuery ?? props.today, props.today),
 )
 const bookedLater = computed(() => (shown.value?.booked.value ?? 0) > 0)
 /** Past the first warning threshold, as the gauge's own colour says. */
@@ -107,12 +114,23 @@ const to = computed(() => ({
         </span>
         <span v-if="!shown" class="text-sm text-gray-500 dark:text-gray-400">{{ noPeriod }}</span>
         <span v-else-if="envelope" class="text-sm tabular-nums">
-          Holds <MoneyText :amount="available!" />
+          Holds
+          <span
+            :class="availableSource ? DERIVED_CLASS : undefined"
+            :title="availableSource ?? undefined"
+            data-available
+            ><MoneyText :amount="available!"
+          /></span>
         </span>
         <span v-else class="text-sm tabular-nums">
           <TotalText :total="shown.spent" :currency="shown.settings.currency" />
           /
-          <MoneyText :amount="available!" />
+          <span
+            :class="availableSource ? DERIVED_CLASS : undefined"
+            :title="availableSource ?? undefined"
+            data-available
+            ><MoneyText :amount="available!"
+          /></span>
           <span v-if="bookedLater" class="text-gray-500 dark:text-gray-400">
             +<TotalText :total="shown.booked" :currency="shown.settings.currency" /> later
           </span>

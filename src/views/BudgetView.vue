@@ -21,6 +21,7 @@ import {
   holdsDay,
   movesIntoPeriod,
   movesOfPeriod,
+  openEndedProjection,
   periodLimit,
   settingsChanges,
   whyOf,
@@ -207,6 +208,14 @@ const numbers = computed(() =>
   shown.value === null ? null : gaugeNumbers(gaugeInputOf(shown.value), today.value),
 )
 const future = computed(() => shown.value !== null && shown.value.period.start > today.value)
+/** An envelope counts nothing (§4.2): its page says what it holds and how money came and went. */
+const envelope = computed(() => shown.value?.settings.flow === 'nothing')
+/** An open-ended period's amount past today is a projection (§7.1): why, for its title. */
+const projectedTo = computed(() =>
+  shown.value === null
+    ? null
+    : openEndedProjection(shown.value.period, store.shownDate, today.value),
+)
 /** The available amount is approximate when a rate the pile needs is missing. */
 const availableNote = computed(() =>
   shown.value === null ? null : missingRateNote(shown.value.missing_rates, currency.value),
@@ -281,10 +290,13 @@ const moveRows = computed(() => {
     const p = store.periodsOf(bid, d, d)[0]
     return `${budgetName(bid)}, ${p === undefined ? day(d) : label(p)}`
   }
-  return movesOfPeriod(store.moves, id.value, s.period, sideLabel, dropped).map((row) => ({
-    row,
-    incoming: movesIntoPeriod(row.move, id.value, s.period),
-  }))
+  return movesOfPeriod(store.moves, id.value, s.period, sideLabel, dropped).map((row) => {
+    const incoming = movesIntoPeriod(row.move, id.value, s.period)
+    // An open-ended period holds a move from its day on this side: one dated after the date shown is not in yet.
+    const onDay = incoming ? row.move.to_date : row.move.from_date
+    const later = s.period.end === null && onDay !== null && onDay > store.shownDate
+    return { row, incoming, landsOn: later ? onDay : null }
+  })
 })
 
 const moveVisible = ref(false)
@@ -557,6 +569,7 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
           aria-label="This period"
         >
           <BudgetGauge
+            v-if="!envelope"
             :view="shown"
             :look="layout.budgetPageGauge"
             :today="today"
@@ -564,32 +577,38 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
             :class="layout.budgetPageGauge === 'bar' ? 'w-full md:w-80' : undefined"
           />
           <dl class="grid w-full grid-cols-[auto_1fr] gap-x-4 gap-y-1 md:w-auto">
-            <div class="contents" data-number="spent">
-              <dt :class="MUTED">Spent so far</dt>
-              <dd><TotalText :total="shown.spent" :currency="currency" /></dd>
-            </div>
-            <div class="contents" data-number="booked">
-              <dt :class="MUTED">Booked for later</dt>
-              <dd><TotalText :total="shown.booked" :currency="currency" /></dd>
-            </div>
-            <div class="contents" data-number="by-end">
-              <dt :class="MUTED">By the end</dt>
-              <dd><TotalText :total="shown.by_end" :currency="currency" /></dd>
-            </div>
-            <div class="contents" data-number="available">
-              <dt :class="MUTED">Available</dt>
+            <template v-if="!envelope">
+              <div class="contents" data-number="spent">
+                <dt :class="MUTED">Spent so far</dt>
+                <dd><TotalText :total="shown.spent" :currency="currency" /></dd>
+              </div>
+              <div class="contents" data-number="booked">
+                <dt :class="MUTED">Booked for later</dt>
+                <dd><TotalText :total="shown.booked" :currency="currency" /></dd>
+              </div>
+              <div class="contents" data-number="by-end">
+                <dt :class="MUTED">By the end</dt>
+                <dd><TotalText :total="shown.by_end" :currency="currency" /></dd>
+              </div>
+            </template>
+            <div class="contents" :data-number="envelope ? 'holds' : 'available'">
+              <dt :class="MUTED">{{ envelope ? 'Holds' : 'Available' }}</dt>
               <dd class="tabular-nums">
-                <MoneyText
-                  :amount="money(shown.ledger.available)"
-                  :prefix="availableNote ? '≈' : undefined"
-                />
+                <span
+                  :class="projectedTo ? DERIVED_CLASS : undefined"
+                  :title="projectedTo ?? undefined"
+                  :data-holds="envelope ? '' : undefined"
+                  ><MoneyText
+                    :amount="money(shown.ledger.available)"
+                    :prefix="availableNote ? '≈' : undefined"
+                /></span>
                 <template v-if="availableNote">
                   {{ ' ' }}<span class="text-xs" :class="MUTED">{{ availableNote }}</span>
                 </template>
               </dd>
               <dd class="col-start-2 text-sm" :class="MUTED">
                 <ul class="flex flex-col">
-                  <li data-number="limit">
+                  <li v-if="!envelope" data-number="limit">
                     {{ shown.settings.limit_kind === 'at_least' ? 'Target' : 'Limit' }}
                     <span
                       v-if="shownLimit"
@@ -601,7 +620,10 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
                     /></span>
                     <template v-else>none</template>
                   </li>
-                  <li data-number="pile-at-start">
+                  <li
+                    v-if="!envelope || shown.ledger.pile_at_start !== 0"
+                    data-number="pile-at-start"
+                  >
                     Pile at the start
                     <span
                       class="tabular-nums"
@@ -623,11 +645,21 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
                     Carried in
                     <MoneyText :amount="money(shown.ledger.carried_in)" class="tabular-nums" />
                   </li>
+                  <template v-if="envelope">
+                    <li
+                      v-for="(sent, i) in shown.ledger.sent"
+                      :key="`${sent.budget_id}:${i}`"
+                      data-number="carried-out"
+                    >
+                      Carried out to {{ budgetName(sent.budget_id) }}
+                      <MoneyText :amount="money(-sent.amount)" class="tabular-nums" />
+                    </li>
+                  </template>
                 </ul>
               </dd>
             </div>
             <div
-              v-if="numbers.pace !== null || shown.settings.pace === 'off'"
+              v-if="!envelope && (numbers.pace !== null || shown.settings.pace === 'off')"
               class="contents"
               data-number="pace"
             >
@@ -637,11 +669,15 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
                 <template v-else>off</template>
               </dd>
             </div>
-            <div v-if="numbers.left_per_day !== null" class="contents" data-number="left-per-day">
+            <div
+              v-if="!envelope && numbers.left_per_day !== null"
+              class="contents"
+              data-number="left-per-day"
+            >
               <dt :class="MUTED">Left per day</dt>
               <dd class="tabular-nums"><MoneyText :amount="money(numbers.left_per_day)" /></dd>
             </div>
-            <div v-if="view.previous" class="contents" data-number="last-period">
+            <div v-if="!envelope && view.previous" class="contents" data-number="last-period">
               <dt :class="MUTED">Last period</dt>
               <dd>
                 <TotalText
@@ -659,7 +695,7 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
                 <span class="text-sm" :class="MUTED"> ({{ label(view.previous.period) }})</span>
               </dd>
             </div>
-            <div v-if="fullnessText" class="contents" data-number="fullness">
+            <div v-if="!envelope && fullnessText" class="contents" data-number="fullness">
               <dt :class="MUTED">Fullness</dt>
               <dd class="tabular-nums">{{ fullnessText }}</dd>
             </div>
@@ -683,11 +719,14 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
           </p>
         </div>
 
-        <section v-if="shown" class="flex flex-col gap-2" aria-labelledby="budget-rows-heading">
+        <section
+          v-if="shown && !envelope"
+          class="flex flex-col gap-2"
+          aria-labelledby="budget-rows-heading"
+        >
           <div class="flex flex-wrap items-center gap-2">
             <h2 id="budget-rows-heading" class="text-lg font-semibold">Transactions</h2>
             <Button
-              v-if="shown.settings.flow !== 'nothing'"
               class="ml-auto"
               label="Count a transaction in…"
               icon="pi pi-plus-circle"
@@ -722,22 +761,27 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
         </section>
 
         <section
-          v-if="moveRows.length > 0"
+          v-if="moveRows.length > 0 || (shown && envelope)"
           class="flex flex-col gap-2"
           aria-labelledby="budget-moves-heading"
         >
           <h2 id="budget-moves-heading" class="text-lg font-semibold">Moves</h2>
-          <ul class="flex flex-col divide-y divide-gray-100 dark:divide-gray-800">
+          <ul
+            v-if="moveRows.length > 0"
+            class="flex flex-col divide-y divide-gray-100 dark:divide-gray-800"
+          >
             <MoveRowItem
               v-for="m in moveRows"
               :key="m.row.move.id"
               :row="m.row"
               :incoming="m.incoming"
+              :lands-on="m.landsOn"
               :today="today"
               @edit="openMove(m.row.move)"
               @remove="removeMove(m.row.move)"
             />
           </ul>
+          <p v-else class="text-sm" :class="MUTED">No money moved in or out yet.</p>
         </section>
 
         <section class="flex flex-col gap-2" aria-labelledby="budget-history-heading">

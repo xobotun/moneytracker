@@ -400,6 +400,40 @@ describe('BudgetsView', () => {
     expect(rowOf('Food').querySelector<HTMLElement>('[data-period-label]')!.title).toBe('')
   })
 
+  it("an envelope's holdings past today look projected", async () => {
+    const food = h.store.versionsOf(h.ids.foodBudget)[0]!.settings!
+    h.tick()
+    const fund = await h.store.createBudget(
+      { name: 'Holiday fund', colour: null, icon: null },
+      { ...food, flow: 'nothing', limit: null, period_id: null, pace: 'off' },
+      '2026-10-01',
+    )
+    h.tick()
+    await h.store.createMoves([
+      {
+        made_on: '2026-11-03',
+        from_budget_id: null,
+        from_date: null,
+        to_budget_id: fund.id,
+        to_date: '2026-11-03',
+        amount: EUR(120),
+        note: null,
+        spread_of: null,
+      },
+    ])
+    await h.mount(BudgetsView)
+    const held = () => rowOf('Holiday fund').querySelector<HTMLElement>('[data-available]')!
+    expect(text(rowOf('Holiday fund'))).toContain('Holds 120.00€')
+    expect(held().className).not.toContain('opacity-80')
+    await click(button('One month later'))
+    expect(held().className).toContain('opacity-80')
+    expect(held().title).toBe(
+      'Projected: what lands by 14 Dec, the periods sending it ending at their by-the-end amounts',
+    )
+    // A budget with an end to its period is not one: its pile's projection shows on its page.
+    expect(rowOf('Food').querySelector<HTMLElement>('[data-available]')!.title).toBe('')
+  })
+
   it('sorts by fullness until the page is left', async () => {
     const first = await h.mount(BudgetsView)
     const toggle = button('Sort budgets by fullness')
