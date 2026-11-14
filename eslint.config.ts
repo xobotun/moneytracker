@@ -34,6 +34,8 @@ export default defineConfigWithVueTs(
       ...pluginVitest.configs.recommended.rules,
       // Vitest supports `expect(value, message)`; allow the message argument.
       'vitest/valid-expect': ['error', { maxArgs: 2 }],
+      // Helpers named expect… (expectPeriod, expectBase, expectCsvRoundTrip) assert too.
+      'vitest/expect-expect': ['error', { assertFunctionNames: ['expect', 'expect*'] }],
     },
   },
 
