@@ -12,16 +12,17 @@
 
 ## How this plan runs
 
-- **Base.** Step 1's final fix wave (`budgets-final-fixes`, head bb6559d) is merged into `budgets` first. Each task branches from `budgets` when its wave starts.
+- **Base.** `budgets` with step 1's final fix wave merged (8eba9ef, the merge of `budgets-final-fixes`, head bb6559d). Each task branches from `budgets` when its wave starts. Wave 0 fixes the two Important findings of the final re-review (`.superpowers/sdd/2026-11-14-budgets-step1-pages-plan/final-rereview.md`, New Breakage 1 and 2, plus its Minor 3). The coordinator's rulings on them are binding.
 - **Worktrees.** One per task, merged into `budgets` by the manager after review. Never push, never touch `main`, never merge `main` (a docs pass does that).
   ```bash
   cd /Users/pavel.maminov/work/playground/moneytracker
   git worktree add .claude/worktrees/budgets2-<slug> -b budgets2-<slug> budgets
   ln -s ../../../node_modules .claude/worktrees/budgets2-<slug>/node_modules
   ```
-  Slugs: `schema`, `history`, `fields`, `subtrees`, `sqlite`, `references`, `switch`, `counts`, `sync`, `measure`.
+  Slugs: `noperiod`, `follows`, `schema`, `history`, `fields`, `subtrees`, `sqlite`, `references`, `switch`, `counts`, `sync`, `measure`.
 - **Waves.**
-  - Wave 1: Tasks 1–4 run in parallel.
+  - Wave 0: Task 0a, then Task 0b. Both edit `engine.ts` and `engine.spec.ts`, so they do not run side by side. Task 0a touches the engine only and needs no table.
+  - Wave 1: Tasks 1–4 run in parallel, once wave 0 is merged.
   - Wave 2: Tasks 5 and 6 run in parallel, once wave 1 is merged.
   - Wave 3: Task 7.
   - Wave 4: Task 8.
@@ -79,6 +80,8 @@
 
 | File | Task | Responsibility |
 |---|---|---|
+| `src/budgets/engine.ts` (`viewsOf`) | 0a | A period with no end shows the settings of the shown date |
+| `src/budgets/types.ts`, `repository.ts`, `memoryRepositories.ts`, `engine.ts` (`spanDayOf`), `periods.ts` (`placedVersions`), `src/budgets/__tests__/fixtures.ts` | 0b | The `follows` marker: only versions saved as a period's start follow it |
 | `src/db/migrations/008_budgets.ts`, `index.ts` | 1 | The six tables |
 | `src/db/types.ts`, `src/budgets/types.ts` | 1 | Row types in the db layer; the budgets module re-exports them |
 | `src/sync/syncTables.ts`, `syncColumns.ts`, `mergeEngine.ts`, `csvCodec.ts`, `GitHubCsvBackend.ts` | 1 | Sync registration, `budget_counts` merge rules, older remotes |
@@ -89,9 +92,134 @@
 | `src/aggregation/ruleReferences.ts`, `src/db/tagReferences.ts`, `src/db/budgetReferences.ts`, `AccountsRepository.ts`, `src/db/errors.ts` | 6 | Tag ids in rule trees; accounts named by rules |
 | `src/budgets/init.ts`, `memoryRepositories.ts` (deleted), `TagsRepository.ts`, the test files using the memory repos | 7 | SQLite in the app; archive and "keep history" atomic |
 | `src/budgets/counts.ts`, `engine.ts`, `TransactionsRepository.ts`, `src/main.ts`, `SettingsView.vue`, `DemoDataSetting.vue` | 8 | `budget_counts` |
-| `src/stores/budgets.ts` | 3, 7, 8 | One task per wave |
+| `src/stores/budgets.ts` | 0b, 3, 7, 8 | One task per wave |
 | `src/sync/__tests__/budgets.spec.ts`, `devices.ts` | 9 | Sync scenarios |
 | `src/transactions/demoData.ts`, `src/budgets/demoBudgets.ts`, docs, TASKS.md | 10 | Three-years measurement; docs sweep |
+
+---
+
+## Wave 0: step 1's last two bugs
+
+### Task 0a: A budget with no period shows the settings of the shown date
+
+Final re-review, New Breakage 1:
+- `engine.ts:766` takes a period's settings from its start, and `engine.ts:571` merges in only the latest limit fields.
+- So after a change "From today on", a budget with no period still shows its first version's rule, flow and options. Both readers show them: the page summary (`BudgetView.vue:133-153`) and the form (`BudgetEditDialog.vue:162`, through `budgetForm.ts:140` `settingsShown`).
+
+The ruling: for an open-ended budget, the engine exposes the settings in effect on the shown date. Rule, flow and options go by the day; the one limit is the latest. Both readers use them. Only the engine changes: both readers read `view.shown.settings` already, and the tests pin them.
+
+**Files:**
+- Modify `src/budgets/engine.ts`.
+- Tests: `src/budgets/__tests__/engine.spec.ts`, `src/views/__tests__/BudgetView.spec.ts`, `src/components/budgets/__tests__/BudgetEditDialog.spec.ts`.
+
+**Interfaces:**
+- Produces: `BudgetPeriodView.settings` keeps its type; its comment says the following.
+  - For the shown view of a period with no end, it is the settings in effect on the shown date: what is counted goes by that day.
+  - For a budget with no period, the limit, limit kind, currency, prorating, pace and carry-over are the latest version's, as `oneLimitWithoutPeriod` gives them.
+  - Every other period keeps the settings in effect on its start.
+- `viewsOf` gains the effective versions as a parameter; the memoized stage passes `eff`.
+
+- [ ] **Step 1: Write the failing tests.**
+  - engine.spec "a budget with no period shows the settings in effect on the shown date, with its one limit":
+    - Fund: `period_id: null`, from `2026-01-01` with `rule: tagRule('food')`, `limit: EUR(100)`; a version from `2026-11-14` with `rule: tagRule('furniture')`, `limit: EUR(150)`
+    - with `shownDate: '2026-11-14'`, `view.shown.settings` has `rule` `tagRule('furniture')` and `limit` `EUR(150)`
+    - with `shownDate: '2026-11-01'`, it has `tagRule('food')` and `EUR(150)`
+  - BudgetView.spec "a budget with no period shows its rule as changed from today" (harness):
+    - Work money is set to no period (`all_history`)
+    - then its rule goes to Restaurants with `changeSettings(…, 'from_this', shown)` (labelled "From today on")
+    - `[data-rule]` reads Restaurants. Today it reads `#work`, the reviewer's probe.
+  - BudgetEditDialog.spec "the form of a budget with no period opens on the rule changed from today": the same setup; Edit opens with the rule Restaurants, not `#work`.
+- [ ] **Step 2: Run the tests; they fail.** Command: `npx vitest run src/budgets/__tests__/engine.spec.ts src/views/__tests__/BudgetView.spec.ts src/components/budgets/__tests__/BudgetEditDialog.spec.ts`
+- [ ] **Step 3: Implement it in `viewsOf`.**
+- [ ] **Step 4: Run the tests, then the gate.** Both pass.
+- [ ] **Step 5: Commit.** `git add src && git commit -m "fix(budgets): a budget with no period shows the settings of the date shown"`
+
+### Task 0b: Only versions saved as a period's start follow it
+
+Final re-review, New Breakage 2 and Minor 3:
+- `spanDayOf` (`engine.ts:480`) moves any archive, unarchive or switch dated on an expected payday. So "stop today" (`versions.ts:168` writes tomorrow) and "unarchive today" (`:193`) follow the salary on a payday: corners 1a–1d.
+- On a budget made after the expected payday while the salary is awaited, "from the next period" and "this period only" are refused with the raw "No version in effect on 2026-11-25". "Stop at the next" gets the wrong message.
+
+The ruling: a version saved from a period-relative choice carries a marker saying it follows its period's start, as `ArrangementVersion.period_id` does for page orders. Only marked versions move; unmarked ones stay literal. The marker goes into the cumulative history entries (Task 2). The refusals get user-facing words.
+
+**Files:**
+- Modify:
+  - `src/budgets/types.ts`, `repository.ts`, `memoryRepositories.ts`
+  - `src/budgets/engine.ts`
+  - `src/budgets/periods.ts`
+  - `src/stores/budgets.ts`
+  - `src/budgets/__tests__/fixtures.ts`: `version` and `periodVersion` take `follows`, default false
+- Tests: `repositoryContract.ts`, `engine.spec.ts`, `periods.spec.ts`, `src/stores/__tests__/budgets.spec.ts`.
+- The existing L2 tests that save period-relative versions (engine.spec "a span change saved for an estimated payday", periods.spec "a definition change dated on an expected payday", the store spec "choices counted from an estimated payday follow the salary") mark those versions `follows: true`. Their expected values stay.
+
+**Interfaces:**
+```ts
+// repository.ts
+/**
+ * A version as written. `follows`: its day was saved as the start of its period (from this or the
+ * next period on, this period only, drop this period, stop at the next, unarchive from a period's
+ * start), so it follows that period's actual start while the start moves (final review L2). Left
+ * out = false: the day stays (stop today, unarchive today, a start date, L3's copy).
+ */
+export interface FollowingVersion<T> extends VersionInput<T> { follows?: boolean }
+// BudgetsRepository.replaceVersions(budgetId, versions: readonly FollowingVersion<BudgetSettings | null>[])
+// BudgetPeriodsRepository.replaceVersions(periodId, versions: readonly FollowingVersion<PeriodDefinition>[])
+// types.ts
+BudgetVersion.follows: boolean
+BudgetPeriodVersion.follows: boolean
+```
+
+**Rules:**
+1. **The days a choice names:**
+
+   | Choice | Days named |
+   |---|---|
+   | `from_this` | the shown start |
+   | `from_next` | the next day (`nextDay`) |
+   | `this_only` | both |
+   | `all_history` | none new |
+   | archive `drop_current` | the shown start |
+   | archive `stop_next` | the next day |
+   | archive `stop_today` | none |
+   | unarchive `current_start` | the shown start |
+   | unarchive `next_start` | the next day |
+   | unarchive `today` | none |
+   | `setStart` | none |
+   | L3's copy in `changePeriod` | none |
+
+   `changePeriod`'s scopes name days as settings choices do.
+2. **The written list.** A store helper, `marked(next, namedDays, storedMarkers)`, makes each version `follows: true` when the stored version for its day was marked, or else when the choice named its day, as `arrange` does with `saved` and `named`. `effectiveVersions` and `definitionsAsApplied` (for writing) keep each version's `follows`, so a list written back keeps its markers. In the memory repository, a changed `follows` alone is a change (L6).
+3. **The engine.**
+   - `spanDayOf` moves a version only when it is marked.
+   - `periods.ts` `placedVersions`: a definition version follows (`isExpectedStartIn`, `followedIn`) only when it is marked.
+   - Settings changes inside a stretch keep landing by call 47. Every one comes from a period-relative choice.
+4. **Refusals.** When the next day a choice names is on or before the budget's first version's day, the store throws before any write (`d` = `formatShortDate(day, today)`):
+   - `from_next` and `this_only`: `The next period starts with the salary expected on ${d(next)}, before this budget's start on ${d(start)}. Save it from this period on instead.`
+   - `stop_next`: the same, ending `Stop it today instead.`
+
+The setup is the reviewer's store probes (`/private/tmp/claude-501/-Users-pavel-maminov-work-playground-moneytracker/5de26a40-d652-4b95-b6dc-297789e37dc0/scratchpad/rereview-probes/rr_storeProbes.block.ts`):
+- Payday, `payday(tagRule(salary))` from 2020-01-01
+- Payday food: 700 EUR on Payday, from `2026-10-01`
+- a salary on 23 Oct
+
+- [ ] **Step 1: Write the failing tests.**
+  - Contract "replaceVersions keeps follows as written, false when left out; a changed follows alone is a change", for budgets and for periods: `listVersions().map((v) => v.follows)` is `[false, true]`; flipping one marker stamps only that version.
+  - periods.spec "an unmarked definition version stays on its day": the existing early-salary case with the version unmarked → a range ends on 24 Nov and the next starts on 25 Nov.
+  - Store spec, porting corners 1a–1d:
+    - "stop today keeps its day after an early salary" (1a): salary on 23 Nov; today 24 Nov; spend 30 on 23 Nov and 20 on 24 Nov; `archive(…, 'stop_today', shown)` → `view.shown.period` is `2026-11-23`–`2026-11-24`, `cut_short: true`, `spent.value` 50.
+    - "stop today keeps its day when the salary comes late" (1b): today 24 Nov; spend 20; stop today; spend 40 on 25 Nov and 10 on 26 Nov; salary on 27 Nov; today 28 Nov → `previous.period` is `2026-10-23`–`2026-11-24`, `cut_short: true`, `spent.value` 20.
+    - "unarchive today counts from today while the salary is awaited" (1c): on 14 Nov stop today; today 25 Nov; spend 15 on 25 Nov; unarchive `today` → `shown.period.start` is `'2026-11-25'` and `spent.value` 15. The same on 26 Nov.
+    - "unarchive today after an early salary counts from today" (1d): on 14 Nov stop today; salary on 23 Nov; spend 30 on 23 Nov; today 25 Nov; unarchive `today` → `shown.period.start` is `'2026-11-25'` and `spent.value` 0.
+  - Store spec, two more:
+    - "a stored marker survives a later edit": on 24 Nov while the salary is awaited, `stop_next` (stored on 25 Nov, `follows: true`); then a `from_this` change of the limit → the 25 Nov version still has `follows: true`.
+    - "the next period before a new budget's start is refused in words" (Minor 3): today 26 Nov, the salary awaited, Late made on Payday from 26 Nov.
+      - `changeSettings(late, …, 'from_next', shown)` rejects with `'The next period starts with the salary expected on 25 Nov, before this budget's start on 26 Nov. Save it from this period on instead.'`; `'this_only'` likewise.
+      - `archive(late, 'stop_next', shown)` rejects with `'The next period starts with the salary expected on 25 Nov, before this budget's start on 26 Nov. Stop it today instead.'`
+      - Nothing is written.
+- [ ] **Step 2: Run the tests; they fail.** Command: `npx vitest run src/budgets/__tests__ src/stores/__tests__/budgets.spec.ts`
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run the tests, then the gate.** Both pass.
+- [ ] **Step 5: Commit.** `git add src && git commit -m "fix(budgets): only versions saved as a period's start follow it; stop and unarchive today keep their day"`
 
 ---
 
@@ -185,7 +313,7 @@
 **Interfaces:**
 - Consumes:
   - `BudgetSettings`, `PeriodDefinition`, `Arrangement`, `GroupInside`, `GroupBelow` (types.ts)
-  - `VersionInput`, `ArrangementVersionInput` (repository.ts, with `period_id?`)
+  - `VersionInput`, `ArrangementVersionInput` (repository.ts, with `period_id?`), `FollowingVersion` (Task 0b)
   - `sameValue`, `versionAt` (versions.ts)
 - Produces:
   ```ts
@@ -194,17 +322,18 @@
     from: string // 'YYYY-MM-DD'
     set: Record<string, unknown> // the fields that change from `from` on; the first entry has them all
     period_id?: ShortId // page-order fields only: the named period whose start `from` was saved as (step 1 L2); never inherited
+    follows?: true // the settings (a budget) or the definition (a period) starting on `from` were saved as their period's start (Task 0b); never inherited
   }
   export interface Anchored<T> extends VersionInput<T> { period_id: ShortId | null }
   /** A budget's place on the page; place null = not placed (the groups policy lists it after the placed ungrouped budgets). */
   export interface Place { group_id: ShortId | null; place: number | null }
   export const NOT_PLACED: Place // { group_id: null, place: null }
-  export interface BudgetTimelines { settings: VersionInput<BudgetSettings | null>[]; places: Anchored<Place>[] }
+  export interface BudgetTimelines { settings: FollowingVersion<BudgetSettings | null>[]; places: Anchored<Place>[] }
   export interface GroupState { place: number; inside: GroupInside; below: GroupBelow; ended: boolean }
   export function encodeBudgetHistory(t: BudgetTimelines): HistoryEntry[]
   export function decodeBudgetHistory(entries: readonly HistoryEntry[], what: string): BudgetTimelines
-  export function encodePeriodHistory(versions: readonly VersionInput<PeriodDefinition>[]): HistoryEntry[]
-  export function decodePeriodHistory(entries: readonly HistoryEntry[], what: string): VersionInput<PeriodDefinition>[]
+  export function encodePeriodHistory(versions: readonly FollowingVersion<PeriodDefinition>[]): HistoryEntry[]
+  export function decodePeriodHistory(entries: readonly HistoryEntry[], what: string): FollowingVersion<PeriodDefinition>[]
   export function encodeGroupHistory(versions: readonly Anchored<GroupState>[]): HistoryEntry[]
   export function decodeGroupHistory(entries: readonly HistoryEntry[], what: string): Anchored<GroupState>[]
   export function assembleArrangements(
@@ -230,11 +359,13 @@
    - The state on a day is the settings in effect, plus the place in effect (`NOT_PLACED` before any).
    - An entry sets each field that differs (`sameValue`) from the day before. An entry that would set nothing is dropped.
    - An entry carries `period_id` when a places version with a non-null `period_id` starts on its day and changes the place.
+   - An entry carries `follows: true` when the settings version starting on its day is marked (`follows`, Task 0b).
 3. **Decoding a budget** replays the entries.
    - Days must strictly increase. Otherwise it throws `<what>: history days out of order`.
    - Each `set` must be an object.
    - Both timelines drop equal neighbours. A places version takes the `period_id` of the entry that changed it.
-4. **Periods.** The first entry is the whole definition. A later definition of another kind is stored whole; one of the same kind stores its changed keys. On decode, an entry whose `kind` differs from the definition before it replaces that definition; otherwise it merges into it.
+   - A settings version starting on an entry with `follows: true` gets `follows: true`; every other has no `follows` key.
+4. **Periods.** The first entry is the whole definition. A later definition of another kind is stored whole; one of the same kind stores its changed keys. On decode, an entry whose `kind` differs from the definition before it replaces that definition; otherwise it merges into it. `follows` is stored as in rules 2 and 3.
 5. **Groups.** The first entry is complete. `period_id` works as in rule 2. Equal neighbours are dropped. A group never placed has `[]`.
 6. **Assembling the page order:**
    - The days are every `from` of every places and group version.
@@ -285,6 +416,7 @@ Spec constants: `S = settings({ period_id: 'pay', limit: EUR(650) })`, `S700 = {
     - places `[Aug 25 NOT_PLACED null, Dec 1 {household, 0} 'pay']` → entry `{ from: '2026-12-01', set: { group_id: 'household', place: 0 }, period_id: 'pay' }`
     - decode gives back `period_id: 'pay'` on Dec 1
   - "a place from before the start folds into the first entry": places `[Jan 1 {null, 2}]`, settings `[Aug 25 S]` → one entry, with `place: 2`.
+  - "a version saved as its period's start keeps its marker": settings `[Aug 25 S, { from: '2026-11-25', value: S700, follows: true }]` → the second entry is `{ from: '2026-11-25', set: { limit: {70000, 2, 'EUR'} }, follows: true }`; decode gives back `follows: true` on Nov 25 and no `follows` key on Aug 25. The same for a period definition.
   - "stores a definition change of the same kind as its keys, another kind whole": `[Jan 1 CALENDAR_MONTH, Mar 1 {…CALENDAR_MONTH, day: 25}, May 1 CALENDAR_WEEK]` → `[{Jan 1 CALENDAR_MONTH}, {Mar 1 {day: 25}}, {May 1 CALENDAR_WEEK}]`, and round-trips.
   - "a group's history: complete first entry, ended later": `[Nov 1 {0, 'once', {kind: 'keep_out_all'}, false}, Dec 1 {…, ended: true}]` → `[{Nov 1 all four}, {Dec 1 {ended: true}}]`, and round-trips.
   - "assembles the page order on each day":
@@ -339,7 +471,7 @@ Spec constants: `S = settings({ period_id: 'pay', limit: EUR(650) })`, `S700 = {
   // ChangeScopeDialog prop
   notes?: (scope: ChangeScope) => string[] // shown under the choices, for the chosen scope
   ```
-- `saveSettings` takes `changeSettings`'s guards, day choices and cycle check, but uses `applyFieldChange`.
+- `saveSettings` takes `changeSettings`'s guards, day choices, markers and refusals (Task 0b) and cycle check, but uses `applyFieldChange`.
 - `changeSettings` stays: "keep history" widens every version's rule with it.
 - `BudgetEditDialog.onScope` calls `saveSettings(budget.id, patch, scope, period)`.
 - The dialog's `notes` is built from `store.laterChanges` with the same patch, using `periodIdFor(d.period)`.
@@ -448,7 +580,7 @@ The Transactions filter keeps live sub-tags only. Budget rules keep deleted sub-
 - Produces:
   ```ts
   // repository.ts (contract changes)
-  setArchived(id: ShortId, archived: boolean, versions?: readonly VersionInput<BudgetSettings | null>[]): Promise<void> // one row update
+  setArchived(id: ShortId, archived: boolean, versions?: readonly FollowingVersion<BudgetSettings | null>[]): Promise<void> // one row update
   // addStart: one start per (period, budget or the whole period, day); adding it again returns the one there; throws for an unknown period or budget
   export interface BudgetCountsRepository {
     list(): Promise<BudgetCounts[]> // every row, by id
@@ -456,8 +588,8 @@ The Transactions filter keeps live sub-tags only. Budget rules keep deleted sub-
     write(rows: readonly { id: UUID; values: BudgetCountValues }[]): Promise<number>
   }
   export interface VersionChanges {
-    budgets?: ReadonlyMap<ShortId, readonly VersionInput<BudgetSettings | null>[]>
-    periods?: ReadonlyMap<ShortId, readonly VersionInput<PeriodDefinition>[]>
+    budgets?: ReadonlyMap<ShortId, readonly FollowingVersion<BudgetSettings | null>[]>
+    periods?: ReadonlyMap<ShortId, readonly FollowingVersion<PeriodDefinition>[]>
   }
   export interface BudgetRepositories {
     budgets; periods; groups; moves; overrides // as before
@@ -485,6 +617,7 @@ The Transactions filter keeps live sub-tags only. Budget rules keep deleted sub-
    - `create`: the history is `encodeBudgetHistory({ settings: [{ from, value: settings }], places: [{ from, value: NOT_PLACED, period_id: null }] })`; `starts` is `'[]'`.
    - `listVersions` decodes each live row and gives its settings timeline as `BudgetVersion`s:
      - `id`: `nameBasedId('budget_versions', budget_id, from)`
+     - `follows`: `true` where the entry has it, else `false`. `replaceVersions` and `setArchived` take `FollowingVersion`s, so a changed marker alone changes the column text and is written.
      - `created_at_utc` / `updated_at_utc`: the row's
      - `deleted_at_utc`: null
      - order: `budget_id`, then `from`
@@ -510,7 +643,7 @@ The Transactions filter keeps live sub-tags only. Budget rules keep deleted sub-
 6. **Every repository** stamps from `now()` and writes nothing when nothing changes.
 
 **Contract changes** (`repositoryContract.ts`). The factory's result gains `reopen(): Promise<BudgetRepositories>`: repositories built again over the same store.
-- "replaceVersions stamps only the rows it changes" now checks the budget row: the same list leaves `findById(b).updated_at_utc` unchanged, and a change moves it on. "replaceVersions leaves other budgets alone" also checks the other row's `updated_at_utc`. The periods test does the same with `findById(p)`.
+- "replaceVersions stamps only the rows it changes" now checks the budget row: the same list leaves `findById(b).updated_at_utc` unchanged, and a change moves it on. "replaceVersions leaves other budgets alone" also checks the other row's `updated_at_utc`. The periods test does the same with `findById(p)`. Task 0b's `follows` test now checks the row: `follows` reads back `[false, true]`, and flipping it alone moves the row's `updated_at_utc` on.
 - "replaces arrangements":
   - the same list again leaves `groups.list()` and `budgets.list()` stamps unchanged
   - `period_id`s read back `[null, month]`
@@ -652,10 +785,10 @@ The rewrite works on rows of any liveness, from the raw `HistoryEntry` JSON. A r
   ```
 
 **The store:**
-- `archive` / `unarchive` make one `setArchived(id, archived, versions)` call.
+- `archive` / `unarchive` make one `setArchived(id, archived, versions)` call, with the versions marked as Task 0b marks them.
 - `keepHistory` reads first, plans, then writes once:
   1. Reads: the old tag, a move's details, and the merge target.
-  2. Plans: the copy's id (`newShortId()`), the note (`historyNote`, `withNote`), and every widened version list as `VersionChanges`. `widenRules` becomes a pure planner. The budget lists are planned on the snapshot with the widened period definitions already in it, as the sequential writes used to see them.
+  2. Plans: the copy's id (`newShortId()`), the note (`historyNote`, `withNote`), and every widened version list as `VersionChanges`, marked as `from_this` marks them (Task 0b). `widenRules` becomes a pure planner. The budget lists are planned on the snapshot with the widened period definitions already in it, as the sequential writes used to see them.
   3. Writes: `getTagsRepository().archiveWithHistory(input, (tx) => getBudgetRepositories().writeVersionsIn(tx, changes))`.
   4. Then it re-reads, as before.
 
@@ -870,3 +1003,8 @@ Each scenario runs for both backends, as `describe.each(['memory', 'github'] as 
 27. Besides the primary keys, the budget tables get no index, and the only foreign keys are those of moves and overrides (to budgets and transactions) and of counts (to the transaction).
 28. A write that changes nothing writes nothing, including archiving a budget that is already archived.
 29. The flip side of call 25: a budget whose first history entry lacks a known field cannot be read. A settings field added later must therefore come with a default for older histories (or a rewrite of them), or every budget stops loading.
+30. A budget with no period, like any other period with no end, shows its settings, and opens its form, as they are on the date shown; its limit, kind of limit, currency, prorating, pace and carry-over are still those of its latest version.
+31. A budget version or a period definition follows its period's actual start only when it was saved from a choice that names a period's start: from this or the next period on, this period only, dropping this period, stopping at the next, or unarchiving from a period's start. "Stop today", "unarchive today", a start date, and the copy that keeps an old definition for earlier days all stay on their own day.
+32. That marker is stored in the history entry as `follows: true` and never passed on to later entries, and a changed marker alone counts as a change to the row.
+33. Settings changes within a stretch keep landing at their named period's nearest start (call 47), marked or not, because every one of them comes from a period-relative choice.
+34. On a budget created after an expected payday whose salary has not come yet, "from the next period", "this period only" and "stop at the next" are refused with a message that names both days and the choice to make instead.
