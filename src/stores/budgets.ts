@@ -482,6 +482,11 @@ export const useBudgetsStore = defineStore('budgets', () => {
     return period.start <= day && (period.end === null || day <= period.end)
   }
 
+  /** A day before `day`: the earliest budget start when it is earlier, else the day before. */
+  function dayBefore(day: string): string {
+    return lists.value.budgetVersions.reduce((a, v) => (v.from < a ? v.from : a), addDays(day, -1))
+  }
+
   function arrangementInputs(): VersionInput<Arrangement>[] {
     return lists.value.arrangements.map((a) => ({ from: a.from, value: a.arrangement }))
   }
@@ -733,8 +738,11 @@ export const useBudgetsStore = defineStore('budgets', () => {
    * Changes the named period's definition by `scope` (§7), counted from
    * `shown`: the named period's own range on screen (`namedPeriodAt`, never
    * a budget's cut one). Every budget on it follows.
-   * The first definition also governs the days before it (plan call 3), so a
-   * change on a range before it starts from a copy of it there.
+   * The first definition also governs the days before it (plan call 3): a
+   * change that would rewrite the first version (one counted from its day or
+   * from a range before it) first gets a copy of it from an earlier day, the
+   * earliest budget start (or the day before `shown`), so the days before
+   * `shown` keep the definition they had, as they do after any other change.
    */
   async function changePeriod(
     id: ShortId,
@@ -747,13 +755,11 @@ export const useBudgetsStore = defineStore('budgets', () => {
       .map((v) => ({ from: v.from, value: v.definition }))
     const first = versions[0]
     if (first === undefined) throw new Error(`Period ${id} not found.`)
-    const next = changed(
-      reachingBack(versions, shown.start, first.value),
-      change,
-      scope,
-      shown,
-      sameValue,
-    )
+    const kept =
+      scope === 'all_history' || first.from < shown.start
+        ? versions
+        : [{ from: dayBefore(shown.start), value: first.value }, ...versions]
+    const next = changed(kept, change, scope, shown, sameValue)
     await writeThrough(['periodVersions'], () =>
       getBudgetRepositories().periods.replaceVersions(id, next),
     )

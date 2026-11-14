@@ -20,7 +20,7 @@ import { ANY_TRANSACTION } from '@/aggregation/rule'
 import { setBudgetRepositories } from '@/budgets/init'
 import { createMemoryBudgetRepositories } from '@/budgets/memoryRepositories'
 import type { BudgetRepositories } from '@/budgets/repository'
-import type { Arrangement, BudgetSettings, PeriodRange } from '@/budgets/types'
+import type { Arrangement, BudgetSettings, PeriodDefinition, PeriodRange } from '@/budgets/types'
 import {
   budgetRule,
   CALENDAR_MONTH,
@@ -574,6 +574,58 @@ describe('useBudgetsStore', () => {
       '2026-12-01',
     ])
     expect(store.periodsOf(foodBudget, '2027-01-10', '2027-01-10')[0]?.start).toBe('2027-01-05')
+  })
+
+  describe('a definition change keeps the old definition before it (§7)', () => {
+    /** A period made on 14 Nov 2026, so its first definition is from that day, and a budget on it from 1 Jan. */
+    async function madeToday() {
+      const later = (await store.createPeriod('Months', CALENDAR_MONTH, '2026-11-14')).id
+      const budget = (
+        await store.createBudget(
+          { name: 'Rent', ...NAME },
+          food700({ period_id: later }),
+          '2026-01-01',
+        )
+      ).id
+      const starts = (from: string, to: string) =>
+        store.periodsOf(budget, from, to).map((p) => `${p.start}..${p.end}`)
+      return { later, budget, starts }
+    }
+    const fifteenth = (d: PeriodDefinition): PeriodDefinition =>
+      d.kind === 'months' ? { ...d, day: 15 } : d
+
+    it('"from this period on" in the period it was made in leaves the months before it', async () => {
+      const { later, starts } = await madeToday()
+      const shown = store.namedPeriodAt(later, '2026-11-14')!
+      expect(shown).toMatchObject({ start: '2026-11-01', end: '2026-11-30' })
+      await store.changePeriod(later, fifteenth, 'from_this', shown)
+      expect(starts('2026-09-01', '2026-10-31')).toEqual([
+        '2026-09-01..2026-09-30',
+        '2026-10-01..2026-10-31',
+      ])
+      expect(starts('2026-11-01', '2026-12-20')).toEqual([
+        '2026-11-01..2026-11-14',
+        '2026-11-15..2026-12-14',
+        '2026-12-15..2027-01-14',
+      ])
+    })
+
+    it('"this period only" on a month before its first version changes that month alone', async () => {
+      // Probe E of the final review: March shown, the period made in November.
+      const { later, starts } = await madeToday()
+      const march = store.namedPeriodAt(later, '2026-03-10')!
+      expect(march).toMatchObject({ start: '2026-03-01', end: '2026-03-31' })
+      await store.changePeriod(later, fifteenth, 'this_only', march)
+      expect(starts('2026-01-01', '2026-02-28')).toEqual([
+        '2026-01-01..2026-01-31',
+        '2026-02-01..2026-02-28',
+      ])
+      expect(starts('2026-03-01', '2026-04-30')).toEqual([
+        '2026-03-01..2026-03-14',
+        '2026-03-15..2026-03-31',
+        '2026-04-01..2026-04-30',
+      ])
+    })
   })
 
   it('rearranges groups this period only', async () => {
