@@ -51,13 +51,15 @@ import { lastSettingsAt, versionAt } from './versions'
 // transaction, and the totals show a bound naming the currency meanwhile.
 //
 // Settings kept per period (§7): a settings change (a version on the same
-// named period as the one before it) applies from the start of the budget's
-// period that holds its `from` day (plan call 47), so a change saved for the
-// next period at an estimated payday follows the salary. Only a budget's
-// start, archive, unarchive or a switch to another named period cut a period
-// short (`budgetSpans`). The engine works on these "effective" versions: each
-// settings change moved to the start of the period holding it, so the
-// settings in effect on any day are those of the period holding it.
+// named period as the one before it) applies from the budget's period start
+// nearest to its `from` day, the later one on a tie (plan call 47). A change
+// saved for the next period at an estimated payday so follows the salary,
+// early or late, and "this period only" restores the old settings at the
+// right start too. Only a budget's start, archive, unarchive or a switch to
+// another named period cut a period short (`budgetSpans`), at their own days.
+// The engine works on these "effective" versions: each settings change moved
+// to its nearest period start, so the settings in effect on any day are those
+// of the period holding it.
 //
 // Memoized: each stage keeps its last inputs and result, and recomputes only
 // when one of its inputs is a different object (or string). A stage whose
@@ -390,10 +392,38 @@ function periodListsOf(
 }
 
 /**
- * Each budget's versions with every settings change moved to the start of
- * the budget's period that holds its `from` (plan call 47). Versions that
- * start a span (the start, an unarchive, a switch to another named period)
- * and archives keep their day. Of two changes moved to one day, the later wins.
+ * The budget's period start nearest to `day` (plan call 47): the start of the
+ * period holding it, or the next period's when that is as near or nearer (a
+ * tie goes to the later start). The next start counts only when a period of
+ * the same span begins there, so a change never moves past an archive, a
+ * switch to another named period, or into a one-off period's gap. A day no
+ * period holds keeps its own day.
+ */
+function nearestStart(
+  day: string,
+  spans: readonly BudgetSpan[],
+  ctxFor: (periodId: ShortId) => PeriodContext,
+): string {
+  const holding = budgetPeriodsBetween(spans, ctxFor, day, day)[0]
+  if (holding === undefined) return day
+  if (holding.end === null) return holding.start
+  const next = addDays(holding.end, 1)
+  const span = spans.find((s) => s.from <= day && (s.to === null || day < s.to))
+  if (span === undefined || (span.to !== null && next >= span.to)) return holding.start
+  if (budgetPeriodsBetween([span], ctxFor, next, next)[0]?.start !== next) return holding.start
+  // Days from the holding start to `day`, and from `day` to the next start.
+  const sinceStart = daysBetween(holding.start, day) - 1
+  const untilNext = daysBetween(day, next) - 1
+  return untilNext <= sinceStart ? next : holding.start
+}
+
+/**
+ * Each budget's versions with every settings change moved to its period start
+ * nearest to its `from` (plan call 47, `nearestStart`). Versions that start a
+ * span (the start, an unarchive, a switch to another named period) and
+ * archives keep their day. Of two changes moved to one day, the later wins.
+ * The nearest start never goes back as a day goes forward, so the moved
+ * versions stay in order.
  */
 function effectiveVersionsOf(
   versions: ReadonlyMap<ShortId, Versions>,
@@ -412,8 +442,7 @@ function effectiveVersionsOf(
         open = v.value === null ? null : { period_id: v.value.period_id }
         continue
       }
-      const holding = budgetPeriodsBetween(own, ctxFor, v.from, v.from)[0]
-      const from = holding?.start ?? v.from
+      const from = nearestStart(v.from, own, ctxFor)
       while (effective.length > 0 && effective[effective.length - 1]!.from === from) effective.pop()
       effective.push(from === v.from ? v : { from, value: v.value })
     }

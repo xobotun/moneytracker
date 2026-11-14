@@ -14,7 +14,7 @@ import {
   type EngineSnapshot,
 } from '../engine'
 import { applyChange, sameValue, type ChangeScope } from '../versions'
-import type { Arrangement, BudgetSettings } from '../types'
+import type { Arrangement, BudgetSettings, BudgetVersion } from '../types'
 import {
   arrangementVersion,
   budget,
@@ -386,19 +386,21 @@ describe('the budget engine', () => {
     })
   })
 
-  // Plan call 47: a settings version applies from the start of the budget's
-  // period that holds its day. A change saved "from the next period" while the
-  // next payday was estimated for 25 Nov carries 25 Nov as its day.
+  // Plan call 47: a settings version applies from the budget's period start
+  // nearest to its day; on a tie, the later start. A change saved "from the
+  // next period" while the next payday was estimated for 25 Nov carries 25 Nov
+  // as its day, and follows the salary whichever side of it the salary comes.
   describe('a settings change saved for an estimated payday', () => {
-    const versions = [
-      version('food', '2026-10-01', settings({ rule: tagRule('Food'), period_id: id('payday') })),
-      version(
-        'food',
-        '2026-11-25',
-        settings({ rule: tagRule('Food'), period_id: id('payday'), limit: EUR(800) }),
-      ),
-    ]
-    const at = (salary: string, today: string) =>
+    const PAYDAY_FOOD = settings({ rule: tagRule('Food'), period_id: id('payday') })
+    const limited = (units: number) => ({ ...PAYDAY_FOOD, limit: EUR(units) })
+    const at = (
+      salary: string,
+      today: string,
+      versions = [
+        version('food', '2026-10-01', PAYDAY_FOOD),
+        version('food', '2026-11-25', limited(800)),
+      ],
+    ) =>
       compute({
         ...PAYDAY,
         budgets: [budget('food')],
@@ -416,12 +418,96 @@ describe('the budget engine', () => {
       expect(v.previous?.settings.limit).toEqual(EUR(700))
     })
 
-    it('applies to the period that holds its day when the salary comes late (the ruling as written)', () => {
+    it('applies from the period the late salary starts, leaving the running one as it was', () => {
       const v = view(at('2026-11-27', '2026-11-28'), 'food')
       expect(v.previous?.period).toMatchObject({ start: '2026-10-23', end: '2026-11-26' })
-      expect(v.previous?.settings.limit).toEqual(EUR(800))
-      expect(v.shown?.period.start).toBe('2026-11-27')
+      expect(v.previous?.settings.limit).toEqual(EUR(700))
+      expect(v.shown?.period).toMatchObject({ start: '2026-11-27', cut_short: false })
+      expect(v.shown?.settings.limit).toEqual(EUR(800))
     })
+
+    it('keeps "this period only" in its period when the salary comes late', () => {
+      // Saved while Oct 23 – Nov 24 (estimated) ran: 900 from its start, 700 again from Nov 25.
+      const thisOnly = [
+        version('food', '2026-10-01', PAYDAY_FOOD),
+        version('food', '2026-10-23', limited(900)),
+        version('food', '2026-11-25', limited(700)),
+      ]
+      const v = view(at('2026-11-27', '2026-11-28', thisOnly), 'food')
+      expect(v.previous?.period).toMatchObject({ start: '2026-10-23', end: '2026-11-26' })
+      expect(v.previous?.settings.limit).toEqual(EUR(900))
+      expect(v.shown?.settings.limit).toEqual(EUR(700))
+    })
+  })
+
+  it('applies a settings change from the nearest period start, the later one on a tie', () => {
+    const changedOn = (day: string, shownDate: string) =>
+      shownOf(
+        compute({
+          budgets: [budget('food')],
+          budgetVersions: [
+            version('food', '2026-10-01', FOOD),
+            version('food', day, settings({ rule: tagRule('Food'), limit: EUR(800) })),
+          ],
+          shownDate,
+        }),
+        'food',
+      ).settings.limit
+    // 16 Nov is 15 days after 1 Nov and 15 days before 1 Dec: December's.
+    expect(changedOn('2026-11-16', '2026-11-14')).toEqual(EUR(700))
+    expect(changedOn('2026-11-16', '2026-12-05')).toEqual(EUR(800))
+    // 15 Nov is nearer 1 Nov: November's.
+    expect(changedOn('2026-11-15', '2026-11-14')).toEqual(EUR(800))
+  })
+
+  it('never moves a settings change past its stretch on the period, or into a gap', () => {
+    // A change from 20 Nov is nearer 1 Dec, but no period of the same stretch
+    // starts then: it applies from November's start.
+    const food800 = settings({ rule: tagRule('Food'), limit: EUR(800) })
+    const until = (end: BudgetVersion) =>
+      compute({
+        budgets: [budget('food')],
+        budgetVersions: [
+          version('food', '2026-10-01', FOOD),
+          version('food', '2026-11-20', food800),
+          end,
+        ],
+      })
+    // Archived from 1 Dec.
+    expect(shownOf(until(version('food', '2026-12-01', null)), 'food').settings.limit).toEqual(
+      EUR(800),
+    )
+    // Switched to calendar weeks from 1 Dec: a week starts then, on another stretch.
+    const weekly = version(
+      'food',
+      '2026-12-01',
+      settings({ rule: tagRule('Food'), period_id: id('week') }),
+    )
+    expect(shownOf(until(weekly), 'food').settings.limit).toEqual(EUR(800))
+    // A journey's one period (20 Oct – 5 Nov): a change from 4 Nov is nearer the
+    // day after it, where no period starts, so it applies from the journey's start.
+    const trip = compute({
+      periods: [namedPeriod('trip')],
+      periodVersions: [
+        periodVersion('trip', '2020-01-01', { kind: 'journey', journey_id: id('lisbon') }),
+      ],
+      journeyDates: new Map([[id('lisbon'), { start: '2026-10-20', end: '2026-11-05' }]]),
+      budgets: [budget('lisbon')],
+      budgetVersions: [
+        version(
+          'lisbon',
+          '2026-10-01',
+          settings({ rule: tagRule('lisbon'), period_id: id('trip') }),
+        ),
+        version(
+          'lisbon',
+          '2026-11-04',
+          settings({ rule: tagRule('lisbon'), period_id: id('trip'), limit: EUR(900) }),
+        ),
+      ],
+      shownDate: '2026-11-01',
+    })
+    expect(shownOf(trip, 'lisbon').settings.limit).toEqual(EUR(900))
   })
 
   it("applies an archived budget's rule as written to a rule that names it", () => {
