@@ -28,6 +28,19 @@ describe('AppliedRatesRepository', () => {
     await db.close()
   })
 
+  it('lists every live row, empty ones too', async () => {
+    await repo.saveAuto({ date: '2025-10-02', x: 'EUR', y: 'USD', resolution: DIRECT })
+    await repo.saveAuto({ date: '2025-10-01', x: 'EUR', y: 'GEL', resolution: DIRECT })
+    await repo.saveAuto({ date: '2025-10-01', x: 'AMD', y: 'EUR', resolution: null })
+    expect(
+      (await repo.listAll()).map((r) => [r.date, r.currency_a, r.currency_b, r.rate === null]),
+    ).toEqual([
+      ['2025-10-01', 'AMD', 'EUR', true],
+      ['2025-10-01', 'EUR', 'GEL', false],
+      ['2025-10-02', 'EUR', 'USD', false],
+    ])
+  })
+
   it('stores a pair in alphabetical order, with the rate turned to match', async () => {
     expect(await repo.saveAuto({ date: D, x: 'USD', y: 'EUR', resolution: DIRECT })).toBe(true)
     const row = await repo.find(D, 'USD', 'EUR')

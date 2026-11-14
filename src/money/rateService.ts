@@ -52,6 +52,11 @@ export class RateService {
     string,
     { job: Promise<boolean>; done: boolean; failedAt: number | null }
   >()
+  /**
+   * The newest publication day of each loaded year file, by fetch key
+   * (`provider|years/YYYY`, see `yearKey`); null when it holds none.
+   */
+  private yearNewest = new Map<string, string | null>()
   /** Pairs being resolved: `date|a|b` → whether a row was written. */
   private ensuring = new Map<string, Promise<boolean>>()
 
@@ -75,6 +80,32 @@ export class RateService {
   async ensure(date: string, pairs: readonly (readonly [string, string])[]): Promise<number> {
     const written = await Promise.all(pairs.map(([x, y]) => this.ensureOne(date, x, y, true)))
     return written.filter(Boolean).length
+  }
+
+  /**
+   * Like `ensure` for many days: first downloads the year files of the
+   * providers that have them (once per session; a failed one falls back to
+   * the day files), so the days resolve from the library without a day file
+   * each. Returns how many rows were written.
+   */
+  async ensureMany(
+    days: readonly string[],
+    pairs: readonly (readonly [string, string])[],
+  ): Promise<number> {
+    const years = new Set<number>()
+    for (const day of days) {
+      years.add(Number(day.slice(0, 4)))
+      // The newest rate of a day near 1 January may be last year's.
+      const back = addDays(day, -LOOKBACK_DAYS)
+      years.add(Number(back.slice(0, 4)))
+    }
+    const withYears = this.deps.providers.filter((p) => p.fetchYear)
+    await Promise.all(
+      withYears.flatMap((p) => [...years].map((year) => this.fetchYear(p, year))),
+    )
+    const jobs: Promise<boolean>[] = []
+    for (const day of days) for (const [x, y] of pairs) jobs.push(this.ensureOne(day, x, y, true))
+    return (await Promise.all(jobs)).filter(Boolean).length
   }
 
   /**
@@ -173,8 +204,18 @@ export class RateService {
    * provider's publication of that very day, the file has nothing more.
    */
   private mayAdd(provider: RateProvider, date: string, rows: readonly ExchangeRate[]): boolean {
+    // A loaded year file with a publication on or after the day holds every
+    // publication up to it, so the day file has nothing more.
+    const newest = this.yearNewest.get(this.yearKey(provider, Number(date.slice(0, 4))))
+    if (newest != null && newest >= date) return false
     if (fileOf(provider, date, this.deps.today()) === LATEST_FILE) return true
     return !rows.some((r) => r.provider === provider.id && r.date === date)
+  }
+
+  private yearKey(provider: RateProvider, year: number): string {
+    const today = this.deps.today()
+    const file = `years/${year}`
+    return `${provider.id}|${String(year) === today.slice(0, 4) ? `${file}@${today}` : file}`
   }
 
   /**
@@ -184,11 +225,32 @@ export class RateService {
    * without asking or remembering anything.
    */
   private fetchDay(provider: RateProvider, date: string): Promise<boolean> {
-    if (!this.isOnline()) return Promise.resolve(false)
-    const now = this.deps.now ?? Date.now
     const today = this.deps.today()
     const file = fileOf(provider, date, today)
     const key = `${provider.id}|${file === LATEST_FILE ? `${file}@${today}` : file}`
+    return this.fetchOnce(key, `the ${provider.id} rates for ${date}`, async () => {
+      const rows = await provider.fetchDay(date, today)
+      for (const row of rows) await this.deps.exchangeRates.save(row)
+    })
+  }
+
+  /** Like `fetchDay` for a provider's year file; remembers its newest publication day. */
+  private fetchYear(provider: RateProvider, year: number): Promise<boolean> {
+    const key = this.yearKey(provider, year)
+    return this.fetchOnce(key, `the ${provider.id} rates of ${year}`, async () => {
+      const rows = await provider.fetchYear!(year, this.deps.today())
+      let newest: string | null = null
+      for (const row of rows) {
+        await this.deps.exchangeRates.save(row)
+        if (newest === null || row.date > newest) newest = row.date
+      }
+      this.yearNewest.set(key, newest)
+    })
+  }
+
+  private fetchOnce(key: string, what: string, run: () => Promise<void>): Promise<boolean> {
+    if (!this.isOnline()) return Promise.resolve(false)
+    const now = this.deps.now ?? Date.now
     const known = this.fetches.get(key)
     if (known && (known.failedAt === null || now() - known.failedAt < RETRY_FAILED_FETCH_MS)) {
       return known.job
@@ -196,11 +258,10 @@ export class RateService {
     const entry = { job: Promise.resolve(false), done: false, failedAt: null as number | null }
     entry.job = (async () => {
       try {
-        const rows = await provider.fetchDay(date, today)
-        for (const row of rows) await this.deps.exchangeRates.save(row)
+        await run()
         return true
       } catch (e) {
-        console.warn(`Could not fetch the ${provider.id} rates for ${date}.`, e)
+        console.warn(`Could not fetch ${what}.`, e)
         entry.failedAt = now()
         return false
       } finally {
