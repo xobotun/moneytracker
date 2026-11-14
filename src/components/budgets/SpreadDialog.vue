@@ -13,6 +13,7 @@ import { addDays } from '@/money/dates'
 import { useBudgetsStore } from '@/stores/budgets'
 import { useTagsStore } from '@/stores/tags'
 import { parseAmountInput } from '@/transactions/entryInput'
+import { DERIVED_CLASS } from '@/components/derived'
 import { periodLabel } from './periodLabel'
 import { spreadError, spreadPrefill, spreadPurchase } from './spreadForm'
 
@@ -62,6 +63,10 @@ const blocked = computed(() => {
 })
 
 const texts = ref<string[]>([])
+/** Per share: typed by the user (true) or still the offered value (false, shown fainter). */
+const typed = ref<boolean[]>([])
+/** What each share is while not typed: the offer, 0 for an added period. */
+const offered = ref<string[]>([])
 const attempted = ref(false)
 const failure = ref('')
 const busy = ref(false)
@@ -73,7 +78,9 @@ watch(
   (open) => {
     if (!open) return
     const v = view.value
-    texts.value = v && blocked.value === null ? spreadPrefill(v, props.row).map(shareText) : []
+    offered.value = v && blocked.value === null ? spreadPrefill(v, props.row).map(shareText) : []
+    texts.value = [...offered.value]
+    typed.value = offered.value.map(() => false)
     attempted.value = false
     failure.value = ''
   },
@@ -99,10 +106,27 @@ const canAdd = computed(() => {
 })
 
 function add() {
+  offered.value[texts.value.length] = shareText(0)
   texts.value.push(shareText(0))
+  typed.value.push(false)
 }
 function removeLast() {
-  if (texts.value.length > 2) texts.value.pop()
+  if (texts.value.length > 2) {
+    texts.value.pop()
+    typed.value.pop()
+    offered.value.length = Math.min(offered.value.length, texts.value.length)
+  }
+}
+
+const sourceOf = (i: number) =>
+  i === 0 ? "This period's room, from the limit" : 'The rest, spread evenly over the next periods'
+
+/** An erased share goes back to the offered value. */
+function committed(i: number) {
+  if (texts.value[i]!.trim() === '') {
+    texts.value[i] = offered.value[i] ?? shareText(0)
+    typed.value[i] = false
+  }
 }
 
 const parsed = computed(() =>
@@ -183,6 +207,10 @@ async function save() {
           inputmode="decimal"
           autocomplete="off"
           class="w-32 text-right"
+          :class="typed[i] ? undefined : DERIVED_CLASS"
+          :title="typed[i] ? undefined : sourceOf(i)"
+          @input="typed[i] = true"
+          @change="committed(i)"
           :invalid="attempted && message !== null"
         />
         <span class="w-10 text-gray-500 dark:text-gray-400">{{ currency }}</span>

@@ -4,6 +4,7 @@ import type { ShortId } from '@/db/shortId'
 import type { CountedRow } from '@/budgets/engine'
 import { settings } from '@/budgets/__tests__/fixtures'
 import { button, input, pageText, settle, type } from '@/components/tags/__tests__/dom'
+import { DERIVED_CLASS } from '@/components/derived'
 import SpreadDialog from '../SpreadDialog.vue'
 import { held } from './dbInitMock'
 import { allOf, setupHarness, tagCondition, teardownHarness, type Harness } from './harness'
@@ -76,6 +77,23 @@ describe('SpreadDialog', () => {
     expect(moves.map((m) => m.from_date)).toEqual(['2026-12-01', '2027-01-01'])
     expect(h.store.view(furniture)!.shown!.ledger.available).toBe(500)
     expect(w.emitted('saved')).toEqual([[]])
+  })
+
+  it('offered shares look derived until typed over, and come back when erased', async () => {
+    const { row } = await sofa()
+    await h.mount(SpreadDialog, { props: { visible: true, budgetId: furniture, row } })
+    const faint = (i: number) => input(`spread-${i}`).classList.contains(DERIVED_CLASS)
+    expect([0, 1, 2].map(faint)).toEqual([true, true, true])
+    expect(input('spread-0').title).toBe("This period's room, from the limit")
+    await type('spread-2', '160')
+    expect([0, 1, 2].map(faint)).toEqual([true, true, false])
+    expect(input('spread-2').title).toBe('')
+    // Erased: back to the offer.
+    await type('spread-2', '')
+    input('spread-2').dispatchEvent(new Event('change'))
+    await settle()
+    expect(input('spread-2').value).toBe('150.00')
+    expect(faint(2)).toBe(true)
   })
 
   it('adds and removes periods', async () => {
