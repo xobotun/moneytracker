@@ -121,7 +121,6 @@ export interface BudgetView {
   also_counted_in: { budget_id: ShortId; total: Total }[] // this budget's counted amounts another budget counted too, in policy order
   kept_out_by: { group_id: ShortId; total: Total }[]
   history: BudgetPeriodView[] // closed periods before the shown one, newest first, at most historyLength
-  suggestion: number | null // suggestLimit over every closed period before the shown one (those with a number)
 }
 
 export interface RateNeed {
@@ -158,6 +157,13 @@ export interface BudgetEngine {
     range: PeriodRange,
     owner: ShortId | null,
   ): RulePreview
+  /** The limit `settings` would be suggested (`suggestionOf`), from the stages `compute` keeps. */
+  suggest(
+    s: EngineSnapshot,
+    settings: BudgetSettings,
+    owner: ShortId | null,
+    definition?: PeriodDefinition,
+  ): number | null
 }
 
 // ---- Memoizing --------------------------------------------------------------
@@ -901,9 +907,6 @@ function viewsOf(
       also_counted_in: alsoCountedIn(budget.id, rows, currency),
       kept_out_by: keptOutBy(rows, currency),
       history: closed.slice(Math.max(0, closed.length - historyLength)).reverse(),
-      suggestion: suggestLimit(
-        closed.flatMap((p) => (p.by_end.value === null ? [] : [p.by_end.value])),
-      ),
     })
   }
   return out
@@ -1005,6 +1008,9 @@ function compareEnds(a: string | null, b: string | null): number {
 
 // ---- The engine ---------------------------------------------------------------
 
+/** How many complete periods a limit suggestion looks back over (design §7). */
+const SUGGESTION_PERIODS = 6
+
 export function createBudgetEngine(): BudgetEngine {
   const versions = memo(budgetVersionsOf)
   const definitions = memo(definitionsOf)
@@ -1101,6 +1107,23 @@ export function createBudgetEngine(): BudgetEngine {
     preview(s, settings, range, owner) {
       const { liveTransactions, index, ctx } = applied(s)
       return previewCount(liveTransactions, index, ctx, s, settings, range, owner)
+    },
+    suggest(s, settings, owner, definition) {
+      const { liveTransactions, index, ctx, inputs } = applied(s)
+      let periods: PeriodContext | null = null
+      if (definition !== undefined) {
+        periods = {
+          versions: [{ from: s.today, value: definition }],
+          starts: [],
+          budgetId: null,
+          salaryDays: [],
+          journeyDates: () => null,
+          today: s.today,
+        }
+      } else if (settings.period_id !== null && inputs.definitions.has(settings.period_id)) {
+        periods = contextsFor(inputs, null)(settings.period_id)
+      }
+      return suggestionCount(liveTransactions, index, ctx, s, settings, periods, owner)
     },
   }
 }
@@ -1206,6 +1229,74 @@ function previewCount(
     })
   }
   return { transactions: ids.size, total: totalOf(counted, settings.currency) }
+}
+
+/**
+ * The limit suggested for `settings` (design §7, phase 1's placeholder): the
+ * median, rounded to 10, of what the rule as drafted counts (before groups
+ * and overrides, as `previewOf`) in the last six complete, full-length
+ * periods of its named period before the one holding today, from the first
+ * transaction on, before the budget's start too: a new budget gets one from
+ * the spending before it. Periods the calendar or a version cuts short are
+ * left out, and so is one whose total lacks a rate. `definition` stands for
+ * a named period the save will make. Null with no named period, or none of
+ * its periods complete.
+ */
+export function suggestionOf(
+  s: EngineSnapshot,
+  settings: BudgetSettings,
+  owner: ShortId | null,
+  definition?: PeriodDefinition,
+): number | null {
+  return createBudgetEngine().suggest(s, settings, owner, definition)
+}
+
+function suggestionCount(
+  transactions: readonly Transaction[], // live ones
+  tags: TagIndex,
+  ctx: RuleContext,
+  s: EngineSnapshot,
+  settings: BudgetSettings,
+  periods: PeriodContext | null,
+  owner: ShortId | null,
+): number | null {
+  if (periods === null) return null
+  let earliest: string | null = null
+  for (const t of transactions) {
+    const day = countingDate(t, settings.options.date)
+    if (earliest === null || day < earliest) earliest = day
+  }
+  if (earliest === null) return null
+  const holding = periodsBetween(periods, s.today, s.today)[0]
+  const last = addDays(holding?.start ?? s.today, -1)
+  if (last < earliest) return null
+  const ranges = periodsBetween(periods, earliest, last)
+    .filter((r) => r.end !== null && r.end <= last && !r.cut_short)
+    .slice(-SUGGESTION_PERIODS)
+  if (ranges.length === 0) return null
+  const amount: AmountContext = {
+    currency: settings.currency,
+    isIncomeCategory: (id) => tags.isIncome(id),
+    rateFor: (day) => s.rates.tableFor(day),
+  }
+  const into = intoOf(settings)
+  const counted = ranges.map((): CountedAmount[] => [])
+  for (const t of transactions) {
+    const day = countingDate(t, settings.options.date)
+    const k = ranges.findIndex((r) => holds(r, day))
+    if (k < 0) continue
+    t.categories.forEach((_, part) => {
+      if (!ruleMatches(settings.rule, t, part, day, ctx, owner)) return
+      const found = countPart(t, part, settings.flow, into, settings.options, amount)
+      if (found !== null && found.sign !== 0) counted[k]!.push(found)
+    })
+  }
+  return suggestLimit(
+    counted.flatMap((amounts) => {
+      const total = totalOf(amounts, settings.currency)
+      return total.value === null || total.missing_rates.length > 0 ? [] : [total.value]
+    }),
+  )
 }
 
 /**

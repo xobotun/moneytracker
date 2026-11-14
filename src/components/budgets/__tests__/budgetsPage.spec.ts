@@ -49,7 +49,6 @@ function viewOf(b: Budget, shown: BudgetPeriodView | null): BudgetView {
     also_counted_in: [],
     kept_out_by: [],
     history: [],
-    suggestion: null,
   }
 }
 

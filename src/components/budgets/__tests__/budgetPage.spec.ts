@@ -164,7 +164,6 @@ describe('countInCandidates', () => {
       also_counted_in: [],
       kept_out_by: [],
       history: [],
-      suggestion: null,
     }
   }
   const ids = (ts: Transaction[]) => ts.map((t) => t.id as string)

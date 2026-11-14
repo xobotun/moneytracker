@@ -1,7 +1,10 @@
 // The limit suggestion next to the limit field (design §7), phase 1's
 // placeholder: one number, the median of what the last six complete periods
 // counted, rounded to 10 in the budget's currency. With fewer periods, the
-// median of those there are (plan call 35); with none, no suggestion.
+// median of those there are (plan call 35); with none, no suggestion. Which
+// periods, and what they counted, is the engine's `suggestionOf`: the named
+// period's full-length ones, before the budget's start too, with the rule
+// as drafted.
 
 const PERIODS = 6
 

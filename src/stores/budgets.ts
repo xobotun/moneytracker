@@ -433,6 +433,21 @@ export const useBudgetsStore = defineStore('budgets', () => {
     return engine.preview(snapshotNow(), settings, range, owner)
   }
 
+  /**
+   * The limit suggested for `settings` (design §7, `suggestionOf`): the
+   * median of what the rule as drafted counted in the named period's last six
+   * complete, full-length periods. Through this store's engine, so a call per
+   * keystroke reads no list again. `owner` is the budget being edited (null
+   * for a new one); `definition` stands for a named period the save makes.
+   */
+  function suggest(
+    settings: BudgetSettings,
+    owner: ShortId | null,
+    definition?: PeriodDefinition,
+  ): number | null {
+    return engine.suggest(snapshotNow(), settings, owner, definition)
+  }
+
   /** The budget's settings versions, oldest first (its start is the first one's `from`). */
   function versionsOf(id: ShortId): BudgetVersion[] {
     return lists.value.budgetVersions.filter((v) => v.budget_id === id)
@@ -1093,6 +1108,7 @@ export const useBudgetsStore = defineStore('budgets', () => {
     load,
     view,
     preview,
+    suggest,
     versionsOf,
     periodsOf,
     namedPeriodAt,

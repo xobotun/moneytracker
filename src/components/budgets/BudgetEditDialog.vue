@@ -269,15 +269,28 @@ const countWords = computed(() => {
 
 // --- The limit and its suggestion ---
 
-/** The suggested limit (§7: the middle of the last periods), in the budget's currency; null when there is none. */
+/**
+ * The suggested limit (§7): the middle of what the rule as drafted counted in the last six
+ * complete, full-length periods of the period picked, before the budget's start too, so a new
+ * budget has one; in the drafted currency. Null when there is none.
+ */
 const suggestion = computed<MoneyAmount | null>(() => {
-  if (props.budget === null || draft.value.flow === 'nothing') return null
-  const view = store.view(props.budget.id)
-  const value = view?.suggestion ?? null
-  const currency = view?.shown?.settings.currency
-  if (value === null || value <= 0 || currency === undefined) return null
-  if (currency !== normaliseCurrencyCode(draft.value.currency)) return null
-  return moneyAmount(value, 0, currency)
+  if (draft.value.flow === 'nothing' || currencyCodeError(draft.value.currency) !== null)
+    return null
+  const choice = draft.value.period
+  let value: number | null
+  try {
+    value = store.suggest(
+      settingsFromDraft(draft.value, periodIdFor(choice)),
+      owner.value,
+      choice.kind === 'new_calendar_month' ? CALENDAR_MONTH : undefined,
+    )
+  } catch (e) {
+    console.warn('Could not work out a limit to suggest.', e)
+    return null
+  }
+  if (value === null || value <= 0) return null
+  return moneyAmount(value, 0, normaliseCurrencyCode(draft.value.currency))
 })
 
 function useSuggestion() {

@@ -154,7 +154,6 @@ describe('BudgetEditDialog', () => {
 
   it('picking the suggestion types the limit', async () => {
     await h.expense(630, h.ids.food, '2026-10-15')
-    expect(h.store.view(h.ids.foodBudget)!.suggestion).toBe(630)
     await open(budgetOf(h.ids.foodBudget))
     expect(input('budget-limit').value).toBe('700.00')
     const suggestion = document.querySelector<HTMLButtonElement>('[data-suggestion]')!
@@ -163,6 +162,20 @@ describe('BudgetEditDialog', () => {
     await settle()
     expect(input('budget-limit').value).toBe('630')
     expect(input('budget-limit').className).not.toContain(DERIVED_CLASS)
+  })
+
+  it('suggests a limit for a new budget from the spending before it, as its rule is drafted', async () => {
+    await h.expense(630, h.ids.food, '2026-10-15')
+    await h.expense(50, h.ids.restaurants, '2026-09-15')
+    await open()
+    // Any transaction: September 50, October 630 → 340.
+    expect(document.querySelector('[data-suggestion]')?.textContent).toMatch(/^Use 340/)
+    await pickCondition('Food', 'Category Food')
+    // Food with its sub-category Restaurants: the same.
+    expect(document.querySelector('[data-suggestion]')?.textContent).toMatch(/^Use 340/)
+    await pickCondition('work', 'Tag #work')
+    // Food and #work: nothing was spent so, and a limit of 0 is no suggestion.
+    expect(document.querySelector('[data-suggestion]')).toBeNull()
   })
 
   it("shows the rule's summary and live count", async () => {
