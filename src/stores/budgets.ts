@@ -176,8 +176,16 @@ function changed<T>(
   return applyChange(versions, change, scope, period.start, next, equal)
 }
 
-/** The days a change by `scope` saves as a period's start: its own start, the next period's, or both. */
-function scopeDays(scope: ChangeScope, start: string, next: string | null): (string | null)[] {
+/**
+ * The days a change by `scope` saves as a period's start: its own start, the
+ * next period's, or both. `start` null: the change counts from a literal day
+ * ("from today on", `fromChangeDay`), which names no period's start.
+ */
+function scopeDays(
+  scope: ChangeScope,
+  start: string | null,
+  next: string | null,
+): (string | null)[] {
   if (scope === 'from_this') return [start]
   if (scope === 'from_next') return [next]
   if (scope === 'this_only') return [start, next]
@@ -529,7 +537,9 @@ export const useBudgetsStore = defineStore('budgets', () => {
    * period's start, plan call 47; those applying nowhere left out), with
    * their `follows`. Every version edit works on these and writes them back
    * (`marked`), so it acts on the periods shown, and the stored days become
-   * the days they apply from.
+   * the days they apply from; except that a marked version stays on its
+   * saved day while the start it follows is awaited (the engine snaps it
+   * when it computes), so an edit while a salary is late never moves it.
    */
   function settingsInputs(id: ShortId): FollowingVersion<BudgetSettings | null>[] {
     return effectiveVersions(snapshotNow(), id)
@@ -541,7 +551,9 @@ export const useBudgetsStore = defineStore('budgets', () => {
    * with no period: all it has is that one period, so "from this period on"
    * counts from the day the change is made, for what the budget counts, for
    * the groups below it and for the rules naming it. Its limit is the
-   * latest's whatever the day (the engine's `oneLimitWithoutPeriod`).
+   * latest's whatever the day (the engine's `oneLimitWithoutPeriod`). Today
+   * is a literal day, not a period's start: a version saved on it is
+   * unmarked (`scopeDays`).
    */
   function fromChangeDay(shown: PeriodRange, scope: ChangeScope): PeriodRange {
     const day = today.value
@@ -707,7 +719,8 @@ export const useBudgetsStore = defineStore('budgets', () => {
    * `periodsOf`), whose next period starts the day after its end; a period
    * with no end counts from today (`fromChangeDay`). An archived stretch
    * stays archived. The days the scope names follow their periods' starts
-   * (`marked`). Refuses a rule that reaches the budget again, and a next
+   * (`marked`); "from today on" names today, which stays (coordinator ruling
+   * on Task 0b). Refuses a rule that reaches the budget again, and a next
    * period that starts before the budget (`refuseNextBeforeStart`).
    */
   async function changeSettings(
@@ -729,7 +742,7 @@ export const useBudgetsStore = defineStore('budgets', () => {
     }
     const next = marked(
       changed(versions, (s) => (s === null ? null : change(s)), scope, shown, nextStart, sameValue),
-      scopeDays(scope, shown.start, nextStart),
+      scopeDays(scope, shown.start === period.start ? shown.start : null, nextStart),
       versions,
     )
     assertNoCycle(id, next)

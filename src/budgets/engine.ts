@@ -466,20 +466,25 @@ function periodListsOf(
  * nowhere (null): past an archive nothing counts, and wherever it would land
  * later (in a later stretch, or at the next stretch's first day after an
  * archive), that stretch begins with a version saved for a later day, which
- * wins (`latestSaved`). A budget with no period applies it from its
- * stretch's start.
+ * wins (`latestSaved`). A budget with no period applies it from its own
+ * day, never before the stretch's start. `keepWhileEstimated` (writing a marked version back):
+ * while that start hangs on a salary not arrived yet, the change stays on
+ * `day`, the expected payday it was saved for, so an edit while the salary
+ * is late does not move it onto tomorrow (coordinator ruling on Task 0b).
  */
 function landingOf(
   day: string,
   span: BudgetSpan,
   ctxFor: (periodId: ShortId) => PeriodContext,
+  keepWhileEstimated: boolean,
 ): string | null {
   // No period: one period for the whole stretch, so a change of what it counts applies from its
   // own day (final review L4); its limit and the like are the latest's (`oneLimitWithoutPeriod`).
   if (span.period_id === null) return day < span.from ? span.from : day
-  const start = nearestPeriodStart(ctxFor(span.period_id), day).day
-  if (start < span.from) return span.from
-  return span.to === null || start < span.to ? start : null
+  const start = nearestPeriodStart(ctxFor(span.period_id), day)
+  if (keepWhileEstimated && start.estimated) return day
+  if (start.day < span.from) return span.from
+  return span.to === null || start.day < span.to ? start.day : null
 }
 
 /**
@@ -520,8 +525,9 @@ function spanDayOf(
  * stretch by `landingOf` (or left out when it applies nowhere); then
  * `latestSaved`, each version keeping its `follows`, and, for computing, a
  * stretch with no period gets one limit (`oneLimitWithoutPeriod`).
- * `forWriting`: see `spanDayOf`; it also leaves each version's own
- * settings, as stored.
+ * `forWriting`: a marked version stays on its saved day while the start it
+ * follows is an estimate (`spanDayOf`, `landingOf`); it also leaves each
+ * version's own settings, as stored.
  */
 function effectiveVersionsOf(
   versions: ReadonlyMap<ShortId, Versions>,
@@ -557,7 +563,10 @@ function effectiveVersionsOf(
       if (p.span) return [p]
       const v = p.version
       const span = own.find((s) => s.from <= v.from && (s.to === null || v.from < s.to))
-      const from = span === undefined ? v.from : landingOf(v.from, span, ctxFor)
+      const from =
+        span === undefined
+          ? v.from
+          : landingOf(v.from, span, ctxFor, forWriting && v.follows === true)
       return from === null ? [] : [{ from, version: v }]
     })
     // One limit per stretch with no period is for computing only: a list written back keeps
@@ -1285,11 +1294,11 @@ export function periodsOf(
 
 /**
  * The budget's settings versions as the engine applies them, oldest first:
- * each change on the day it applies from (plan call 47), an archive, unarchive
- * or switch saved as a period's start on the period start it follows once
- * that start is known (final review L2: while it is an estimate, on its own
- * day, so it keeps following), the versions that apply nowhere left out,
- * each keeping its `follows`. The store edits these, not the saved days, so
+ * each change on the day it applies from (plan call 47), and any version
+ * saved as a period's start on the period start it follows once that start
+ * is known (final review L2: while it is an estimate, on its own day, so it
+ * keeps following), the versions that apply nowhere left out, each keeping
+ * its `follows`. The store edits these, not the saved days, so
  * an edit works on the periods the user sees, and writes the markers back.
  */
 export function effectiveVersions(

@@ -1205,6 +1205,74 @@ describe('useBudgetsStore', () => {
       })
     })
 
+    // Coordinator ruling (c): "from today on" names today, a literal day, not a period's start.
+    it('a switch "from today on" of a budget with no period lands today while the payday is awaited', async () => {
+      const fund = (
+        await store.createBudget(
+          { name: 'Fund', ...NAME },
+          food700({ period_id: null }),
+          '2026-10-01',
+        )
+      ).id
+      await dayIs('2026-11-25')
+      await store.changeSettings(
+        fund,
+        (s) => ({ ...s, period_id: paydayMonth }),
+        'from_this',
+        shownOf(fund),
+      )
+      expect(store.view(fund)!.shown).toMatchObject({
+        period: { start: '2026-11-25' },
+        settings: { period_id: paydayMonth },
+      })
+      expect(await markersOf(fund)).toEqual([
+        ['2026-10-01', false],
+        ['2026-11-25', false],
+      ])
+    })
+
+    // Coordinator ruling (e): writing back, a marked version keeps its stored day while the start
+    // it follows is awaited; the engine snaps it when it computes.
+    it('a change saved for the payday stays on it through edits while the salary is late', async () => {
+      await dayIs('2026-11-24')
+      await store.changeSettings(
+        paydayFood,
+        (s) => ({ ...s, limit: EUR(800) }),
+        'from_next',
+        shownOf(paydayFood),
+      )
+      await dayIs('2026-11-26')
+      await store.changeSettings(
+        paydayFood,
+        (s) => ({ ...s, pace: 'off' }),
+        'all_history',
+        shownOf(paydayFood),
+      )
+      await dayIs('2026-11-27')
+      await store.changeSettings(
+        paydayFood,
+        (s) => ({ ...s, pace: 'straight' }),
+        'all_history',
+        shownOf(paydayFood),
+      )
+      expect(await markersOf(paydayFood)).toEqual([
+        ['2026-10-01', false],
+        ['2026-11-25', true],
+      ])
+      // The salary comes on the 28th: the change applies from it.
+      await paid('2026-11-28')
+      await dayIs('2026-11-29')
+      const v = store.view(paydayFood)!
+      expect(v.shown).toMatchObject({
+        period: { start: '2026-11-28' },
+        settings: { limit: EUR(800) },
+      })
+      expect(v.previous).toMatchObject({
+        period: { start: '2026-10-23', end: '2026-11-27' },
+        settings: { limit: EUR(700) },
+      })
+    })
+
     it("the next period before a new budget's start is refused in words", async () => {
       await dayIs('2026-11-26')
       const late = (
