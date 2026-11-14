@@ -195,6 +195,42 @@ export function describeBudgetRepositories(
         expect(await repos.budgets.listVersions()).toHaveLength(2)
       })
 
+      // A re-stamp is an edit to sync: an unchanged row must keep its updated_at_utc, or it
+      // would win a merge against another device's real edit of it.
+      it('replaceVersions stamps only the rows it changes', async () => {
+        const b = await repos.budgets.create(
+          { name: 'Food', colour: null, icon: null },
+          '2026-11-14',
+          S,
+        )
+        await repos.budgets.replaceVersions(b.id, [
+          { from: '2026-11-14', value: S },
+          { from: '2026-12-01', value: S2 },
+          { from: '2027-01-01', value: S3 },
+        ])
+        const before = await repos.budgets.listVersions()
+        const stamp = (rows: typeof before, from: string) =>
+          rows.find((v) => v.from === from)!.updated_at_utc.getTime()
+
+        // The same list again: nothing changes.
+        await repos.budgets.replaceVersions(b.id, [
+          { from: '2026-11-14', value: structuredClone(S) },
+          { from: '2026-12-01', value: structuredClone(S2) },
+          { from: '2027-01-01', value: structuredClone(S3) },
+        ])
+        expect(await repos.budgets.listVersions()).toEqual(before)
+
+        // One changed, one dropped: only those two are stamped.
+        await repos.budgets.replaceVersions(b.id, [
+          { from: '2026-11-14', value: S },
+          { from: '2026-12-01', value: S3 },
+        ])
+        const after = await repos.budgets.listVersions()
+        expect(stamp(after, '2026-11-14')).toBe(stamp(before, '2026-11-14'))
+        expect(stamp(after, '2026-12-01')).toBeGreaterThan(stamp(before, '2026-12-01'))
+        expect(after.map((v) => v.from)).toEqual(['2026-11-14', '2026-12-01'])
+      })
+
       it('replaceVersions leaves other budgets alone', async () => {
         const a = await repos.budgets.create(
           { name: 'A', colour: null, icon: null },
@@ -274,6 +310,12 @@ export function describeBudgetRepositories(
         const two = await repos.periods.listVersions()
         expect(two.map((v) => v.from)).toEqual(['2026-11-14', '2027-01-01'])
         expect(two[1]!.id).toBe(nameBasedId('budget_period_versions', p.id, '2027-01-01'))
+        // The same list again stamps nothing (an unchanged row is no edit to sync).
+        await repos.periods.replaceVersions(p.id, [
+          { from: '2026-11-14', value: structuredClone(MONTHLY) },
+          { from: '2027-01-01', value: structuredClone(WEEKLY) },
+        ])
+        expect(await repos.periods.listVersions()).toEqual(two)
         await repos.periods.replaceVersions(p.id, [{ from: '2026-11-14', value: MONTHLY }])
         expect(await repos.periods.listVersions()).toHaveLength(1)
         await expect(
@@ -343,6 +385,27 @@ export function describeBudgetRepositories(
           id: nameBasedId('budget_arrangements', '2026-11-14'),
           arrangement: arr,
         })
+
+        // The same list again stamps nothing.
+        await repos.groups.replaceArrangements([
+          { from: '2026-11-14', value: structuredClone(arr) },
+          { from: '2026-12-01', value: { groups: [], ungrouped: [] } },
+        ])
+        expect(await repos.groups.listArrangements()).toEqual(two)
+        // The named period a version's day was saved as: kept as written, null when left out.
+        expect(two.map((v) => v.period_id)).toEqual([null, null])
+        const month = (await repos.periods.create('Month', '2026-11-14', MONTHLY)).id
+        await repos.groups.replaceArrangements([
+          { from: '2026-11-14', value: arr },
+          { from: '2026-12-01', value: empty, period_id: month },
+        ])
+        const anchored = await repos.groups.listArrangements()
+        expect(anchored.map((v) => v.period_id)).toEqual([null, month])
+        // A changed period_id alone is a change: that row is stamped, the other is not.
+        expect(anchored[0]!.updated_at_utc).toEqual(two[0]!.updated_at_utc)
+        expect(anchored[1]!.updated_at_utc.getTime()).toBeGreaterThan(
+          two[1]!.updated_at_utc.getTime(),
+        )
 
         await repos.groups.replaceArrangements([{ from: '2026-11-14', value: empty }])
         const one = await repos.groups.listArrangements()

@@ -8,6 +8,7 @@ import IconBadge from '@/components/icons/IconBadge.vue'
 import MoneyText from '@/components/MoneyText.vue'
 import { DERIVED_CLASS } from '@/components/derived'
 import ArchiveChoiceDialog from '@/components/budgets/ArchiveChoiceDialog.vue'
+import AvailableText from '@/components/budgets/AvailableText.vue'
 import BudgetEditDialog from '@/components/budgets/BudgetEditDialog.vue'
 import BudgetGauge from '@/components/budgets/BudgetGauge.vue'
 import CountInDialog from '@/components/budgets/CountInDialog.vue'
@@ -29,7 +30,7 @@ import {
   type SettingsChange,
 } from '@/components/budgets/budgetPage'
 import { budgetLook } from '@/components/budgets/budgetLook'
-import { gaugeInputOf, missingRateNote } from '@/components/budgets/gaugeModel'
+import { gaugeInputOf } from '@/components/budgets/gaugeModel'
 import { periodLabel } from '@/components/budgets/periodLabel'
 import { ruleSummary, useRuleNames } from '@/components/budgets/ruleText'
 import TransactionDialog from '@/components/transactions/dialog/TransactionDialog.vue'
@@ -233,11 +234,6 @@ const projectedTo = computed(() =>
     ? null
     : openEndedProjection(shown.value.period, store.shownDate, today.value),
 )
-/** The available amount is approximate when a rate the pile needs is missing. */
-const availableNote = computed(() =>
-  shown.value === null ? null : missingRateNote(shown.value.missing_rates, currency.value),
-)
-
 /** The limit its verdict goes by, prorated when the period is cut short. */
 const shownLimit = computed(() => (shown.value === null ? null : periodLimit(shown.value)))
 
@@ -336,7 +332,10 @@ async function removeMove(move: BudgetMove) {
 
 // --- Undo (design §9): a removed move, a deleted transaction --------------------------------
 
-type Undoable = { kind: 'moves'; ids: UUID[] } | { kind: 'transaction'; id: UUID }
+type Undoable =
+  | { kind: 'moves'; ids: UUID[] }
+  | { kind: 'transaction'; id: UUID }
+  | { kind: 'start'; id: UUID }
 const UNDO_SECONDS = 10
 const undoable = ref<Undoable | null>(null)
 const undoError = ref<string | null>(null)
@@ -346,9 +345,12 @@ const undoKey = computed(() => {
   const u = undoable.value
   return u === null ? '' : u.kind === 'moves' ? u.ids.join() : u.id
 })
-const undoText = computed(() =>
-  undoable.value?.kind === 'transaction' ? 'Transaction deleted' : 'Move removed',
-)
+const UNDO_TEXT: Record<Undoable['kind'], string> = {
+  moves: 'Move removed',
+  transaction: 'Transaction deleted',
+  start: 'New period started',
+}
+const undoText = computed(() => (undoable.value === null ? '' : UNDO_TEXT[undoable.value.kind]))
 
 function offerUndo(u: Undoable) {
   undoable.value = u
@@ -364,6 +366,7 @@ async function undo() {
   undoing = true
   try {
     if (u.kind === 'moves') await store.restoreMoves(u.ids)
+    else if (u.kind === 'start') await store.removeStart(u.id)
     else await transactionsStore.restore(u.id)
   } catch (e) {
     if (undoable.value === u) {
@@ -473,7 +476,8 @@ const hasMoreHistory = computed(() => historyCount.value === store.historyLength
 const editVisible = ref(false)
 const startVisible = ref(false)
 const archiveVisible = ref(false)
-const periodId = computed(() => settings.value?.period_id ?? null)
+/** The named period the budget is on today: what "Start a new period" restarts, whatever period is shown. */
+const periodToday = computed(() => store.settingsAt(id.value)?.period_id ?? null)
 
 async function setHidden(hidden: boolean) {
   actionError.value = null
@@ -511,18 +515,18 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
             severity="secondary"
             outlined
             size="small"
-            aria-label="Move money"
+            :aria-label="`Move money from ${budget.name}`"
             :pt="ICON_ONLY_ON_PHONE"
             @click="openMove(null)"
           />
           <Button
-            v-if="periodId !== null && !archived"
+            v-if="periodToday !== null && !archived"
             label="Start a new period"
             icon="pi pi-step-forward"
             severity="secondary"
             outlined
             size="small"
-            aria-label="Start a new period"
+            :aria-label="`Start a new period for ${budget.name}`"
             :pt="ICON_ONLY_ON_PHONE"
             @click="startVisible = true"
           />
@@ -647,18 +651,14 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
             </template>
             <div class="contents" :data-number="envelope ? 'holds' : 'available'">
               <dt :class="MUTED">{{ envelope ? 'Holds' : 'Available' }}</dt>
-              <dd class="tabular-nums">
-                <span
-                  :class="projectedTo ? DERIVED_CLASS : undefined"
-                  :title="projectedTo ?? undefined"
+              <dd>
+                <AvailableText
+                  :value="shown.ledger.available"
+                  :currency="currency"
+                  :missing="shown.available_missing_rates"
+                  :derived="projectedTo"
                   :data-holds="envelope ? '' : undefined"
-                  ><MoneyText
-                    :amount="money(shown.ledger.available)"
-                    :prefix="availableNote ? '≈' : undefined"
-                /></span>
-                <template v-if="availableNote">
-                  {{ ' ' }}<span class="text-xs" :class="MUTED">{{ availableNote }}</span>
-                </template>
+                />
               </dd>
               <dd class="col-start-2 text-sm" :class="MUTED">
                 <ul class="flex flex-col">
@@ -697,7 +697,14 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
                   </li>
                   <li v-if="shown.ledger.carried_in !== 0" data-number="carried-in">
                     Carried in
-                    <MoneyText :amount="money(shown.ledger.carried_in)" class="tabular-nums" />
+                    <!-- Past today a carry is projected: as the pile in a later period, as what it holds in an open-ended one. -->
+                    <span
+                      class="tabular-nums"
+                      :class="projectedTo || future ? DERIVED_CLASS : undefined"
+                      :title="projectedTo ?? (future ? PROJECTED : undefined)"
+                      data-carried
+                      ><MoneyText :amount="money(shown.ledger.carried_in)"
+                    /></span>
                   </li>
                   <template v-if="envelope">
                     <li
@@ -739,12 +746,10 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
                   :currency="view.previous.settings.currency"
                 />
                 of
-                <MoneyText
-                  :amount="{
-                    value: view.previous.ledger.available,
-                    currency: view.previous.settings.currency,
-                  }"
-                  class="tabular-nums"
+                <AvailableText
+                  :value="view.previous.ledger.available"
+                  :currency="view.previous.settings.currency"
+                  :missing="view.previous.available_missing_rates"
                 />
                 <span class="text-sm" :class="MUTED"> ({{ label(view.previous.period) }})</span>
               </dd>
@@ -787,7 +792,7 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
               severity="secondary"
               text
               size="small"
-              aria-label="Count a transaction in…"
+              :aria-label="`Count a transaction in ${budget?.name ?? 'this budget'}…`"
               :pt="ICON_ONLY_ON_PHONE"
               @click="countInVisible = true"
             />
@@ -835,7 +840,7 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
               @remove="removeMove(m.row.move)"
             />
           </ul>
-          <p v-else class="text-sm" :class="MUTED">No money moved in or out yet.</p>
+          <p v-else class="text-sm" :class="MUTED">No moves yet.</p>
         </section>
 
         <section class="flex flex-col gap-2" aria-labelledby="budget-history-heading">
@@ -870,13 +875,10 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
                 <template v-if="item.held">
                   <span class="text-sm md:min-w-36" data-held>
                     Held
-                    <MoneyText
-                      :amount="{
-                        value: item.view.ledger.available,
-                        currency: item.view.settings.currency,
-                      }"
-                      :prefix="item.view.missing_rates.length > 0 ? '≈' : undefined"
-                      class="tabular-nums"
+                    <AvailableText
+                      :value="item.view.ledger.available"
+                      :currency="item.view.settings.currency"
+                      :missing="item.view.available_missing_rates"
                     />
                   </span>
                   <span v-if="item.held.length > 0" class="text-sm" :class="MUTED" data-held-flows>
@@ -971,10 +973,11 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
           :row="spreadRow"
         />
         <PeriodStartDialog
-          v-if="periodId !== null"
+          v-if="periodToday !== null"
           v-model:visible="startVisible"
           :budget="budget"
-          :period-id="periodId"
+          :period-id="periodToday"
+          @done="offerUndo({ kind: 'start', id: $event.id })"
         />
         <CountInDialog v-model:visible="countInVisible" :budget-id="id" />
         <ArchiveChoiceDialog

@@ -90,6 +90,17 @@ describe('PeriodEditDialog', () => {
     expect(w.emitted('saved')).toBeUndefined()
   })
 
+  it('shows its field errors red in both themes', async () => {
+    await edit(null)
+    await choose('period-start-on', 'The salary')
+    button('Save').click()
+    await settle()
+    const errorOf = (words: string) =>
+      [...document.querySelectorAll('small')].find((e) => e.textContent?.includes(words))
+    expect(errorOf('Give the period a name.')?.className).toContain('dark:text-red-400')
+    expect(errorOf('Pick what the salary looks like')?.className).toContain('dark:text-red-400')
+  })
+
   it('the picked weekend shift resets to the derived one', async () => {
     await edit(null)
     await typeNumber('period-day', '25')

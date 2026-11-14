@@ -118,7 +118,12 @@ describe('central bank providers', () => {
         }),
       )
       expect(await createCentralBank(kzt, fetchFn).fetchYear!(2025, TODAY)).toEqual([
-        { date: '2025-01-02', base_currency: 'KZT', provider: 'nbk', rates: { EUR: 0.0019, USD: 0.002 } },
+        {
+          date: '2025-01-02',
+          base_currency: 'KZT',
+          provider: 'nbk',
+          rates: { EUR: 0.0019, USD: 0.002 },
+        },
         { date: '2025-01-03', base_currency: 'KZT', provider: 'nbk', rates: { EUR: 0.00191 } },
       ])
       expect(urls).toEqual([

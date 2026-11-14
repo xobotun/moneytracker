@@ -161,8 +161,19 @@ export function group(
   return { group_id: asShortId(id), inside, below, budget_ids: budgetIds.map(asShortId) }
 }
 
-export function arrangementVersion(from: string, arrangement: Arrangement): ArrangementVersion {
-  return { id: asUuid(`arr-${from}`), from, arrangement, ...SYNC }
+/** A page order from `from`; `periodId` names the period whose start `from` was saved as (null: the day itself). */
+export function arrangementVersion(
+  from: string,
+  arrangement: Arrangement,
+  periodId: string | null = null,
+): ArrangementVersion {
+  return {
+    id: asUuid(`arr-${from}`),
+    from,
+    arrangement,
+    period_id: periodId === null ? null : asShortId(periodId),
+    ...SYNC,
+  }
 }
 
 export function override(
@@ -274,7 +285,7 @@ export function periodView(
     spent?: number
     booked?: number
     totals?: Partial<Pick<BudgetPeriodView, 'spent' | 'booked' | 'by_end'>>
-    missing_rates?: string[]
+    available_missing_rates?: string[]
     today?: string
   } = {},
 ): BudgetPeriodView {
@@ -312,6 +323,6 @@ export function periodView(
     spent,
     booked,
     by_end: byEnd,
-    missing_rates: o.missing_rates ?? byEnd.missing_rates,
+    available_missing_rates: o.available_missing_rates ?? [],
   }
 }

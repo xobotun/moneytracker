@@ -11,6 +11,7 @@ import {
   createBudgetEngine,
   periodsOf,
   previewOf,
+  suggestionOf,
   type BudgetPeriodView,
   type BudgetView,
   type EngineResult,
@@ -23,7 +24,9 @@ import {
   unarchiveVersions,
   type ChangeScope,
 } from '../versions'
-import type { Arrangement, BudgetSettings, BudgetVersion, PeriodRange } from '../types'
+import { moveDayIn } from '../piles'
+import { spreadMoves } from '../spread'
+import type { Arrangement, BudgetMove, BudgetSettings, BudgetVersion, PeriodRange } from '../types'
 import {
   arrangementVersion,
   budget,
@@ -177,6 +180,46 @@ describe('the budget engine', () => {
     })
     expect(shownOf(happened, 'food').spent.value).toBe(0)
     expect(view(happened, 'food').previous?.spent.value).toBe(40)
+  })
+
+  it("counts a row whose two days' date options disagree by its accounted day's settings", () => {
+    // Food counts by the day accounted in October and by the day it happened from November:
+    // a row that happened on 30 Oct and is accounted for on 2 Nov is sent to the other day by
+    // each. The accounted day's settings decide, on that day, as the policy places it.
+    const byHappened = settings({
+      rule: tagRule('Food'),
+      options: { ...OPTIONS, date: 'happened' },
+    })
+    const late = spend('2026-10-30', 40, 'Food', { date_override: noon('2026-11-02') })
+    const versions = [
+      version('food', '2026-10-01', FOOD),
+      version('food', '2026-11-01', byHappened),
+    ]
+    const r = compute({ budgets: [budget('food')], budgetVersions: versions, transactions: [late] })
+    expect(shownOf(r, 'food').spent.value).toBe(40)
+    expect(view(r, 'food').previous?.spent.value).toBe(0)
+    expect(view(r, 'food').rows[0]).toMatchObject({ counting_date: '2026-11-02' })
+
+    // Max's money switches the same way: the lunch stays in it, kept out of Food.
+    const lunch = spend('2026-10-30', 12, 'Food', {
+      tags: [id('max')],
+      date_override: noon('2026-11-02'),
+    })
+    const byHappenedMax = settings({
+      rule: tagRule('max'),
+      options: { ...OPTIONS, date: 'happened' },
+    })
+    const g = compute({
+      ...grouped(),
+      budgetVersions: [
+        version('max', '2026-10-01', settings({ rule: tagRule('max') })),
+        version('max', '2026-11-01', byHappenedMax),
+        version('food', '2026-10-01', FOOD),
+      ],
+      transactions: [lunch],
+    })
+    expect(placementOf(view(g, 'max'), lunch)).toMatchObject({ counted: true })
+    expect(placementOf(view(g, 'food'), lunch)?.reason).toMatchObject({ kind: 'kept_out' })
   })
 
   it('places a part by the arrangement in effect on its accounted date', () => {
@@ -479,8 +522,8 @@ describe('the budget engine', () => {
       const shown = (shownDate: string) =>
         shownOf(compute({ ...feeding(gel), transactions: [], shownDate }), 'fund')
       // October's leftover (700 EUR) lands on 1 Nov with no EUR → GEL rate.
-      expect(shown('2026-10-20').missing_rates).toEqual([])
-      expect(shown('2026-11-14').missing_rates).toEqual(['EUR'])
+      expect(shown('2026-10-20').available_missing_rates).toEqual([])
+      expect(shown('2026-11-14').available_missing_rates).toEqual(['EUR'])
     })
   })
 
@@ -508,6 +551,47 @@ describe('the budget engine', () => {
       end: '2026-11-24',
       estimated: true,
     })
+  })
+
+  it('keeps a spread over payday months in its period when the next salary comes late', () => {
+    // 20 Nov: a 500 € sofa against 200 € a payday month, spread 200 / 150 / 150 as
+    // store.spread writes it, the later periods named by moveDayIn. The salary comes
+    // on Fri 27 Nov, two days after the expected 25 Nov.
+    const home = settings({ rule: tagRule('Food'), period_id: id('payday'), limit: EUR(200) })
+    const sofa = spend('2026-11-20', 500, 'Food')
+    const at = (today: string, salaries: string[], moves: BudgetMove[] = []) =>
+      snapshot({
+        tags: TAGS,
+        ...PAYDAY,
+        budgets: [budget('home')],
+        budgetVersions: [version('home', '2026-01-01', home)],
+        transactions: [...salaries.map((d) => earn(d, 3000, 'Salary')), sofa],
+        moves,
+        today,
+        shownDate: today,
+      })
+    const before = at('2026-11-20', ['2026-10-23'])
+    const ranges = periodsOf(before, id('home'), '2026-11-20', '2027-01-20')
+    expect(ranges.map((r) => r.start)).toEqual(['2026-10-23', '2026-11-25', '2026-12-25'])
+    const written = spreadMoves({
+      budget_id: id('home'),
+      transaction_id: sofa.id,
+      period_days: ['2026-11-20', ...ranges.slice(1).map((r) => moveDayIn(r, '2026-11-20'))],
+      amounts: [200, 150, 150],
+      currency: 'EUR',
+      scale: 2,
+      made_on: '2026-11-20',
+      description: 'Sofa',
+    })
+    const moves = written.map((m, i) => ({ ...move(`spread-${i}`, 0, null, null), ...m }))
+    const late = {
+      ...at('2026-11-27', ['2026-10-23', '2026-11-27'], moves),
+      shownDate: '2026-11-20',
+    }
+    const november = createBudgetEngine().compute(late).budgets.get(id('home'))!.shown!
+    expect(november.period).toMatchObject({ start: '2026-10-23', end: '2026-11-26' })
+    expect(november.ledger).toMatchObject({ moves_in: 300, moves_out: 0, available: 500 })
+    expect(november.ledger.result).toBe(0)
   })
 
   // Plan call 47: a settings version applies from the budget's period start
@@ -561,6 +645,142 @@ describe('the budget engine', () => {
       expect(v.previous?.period).toMatchObject({ start: '2026-10-23', end: '2026-11-26' })
       expect(v.previous?.settings.limit).toEqual(EUR(900))
       expect(v.shown?.settings.limit).toEqual(EUR(700))
+    })
+  })
+
+  // Final review L2: an archive, unarchive or switch saved for "the next period" while the
+  // payday was estimated (25 Nov) names that period: it follows the salary, early or late.
+  // One dated on another day (stop today) stays on it. Probe B of the final review.
+  describe('a span change saved for an estimated payday', () => {
+    const PAYDAY_FOOD = settings({ rule: tagRule('Food'), period_id: id('payday') })
+    const WEEKLY_FOOD = settings({ rule: tagRule('Food'), period_id: id('week') })
+    const at = (salary: string | null, today: string, versions: BudgetVersion[]) =>
+      compute({
+        periods: [namedPeriod('payday'), namedPeriod('week')],
+        periodVersions: [
+          periodVersion('payday', '2020-01-01', payday(tagRule('Salary'))),
+          periodVersion('week', '2020-01-01', CALENDAR_WEEK),
+        ],
+        budgets: [budget('food')],
+        budgetVersions: versions,
+        transactions: [
+          earn('2026-10-23', 3000, 'Salary'),
+          ...(salary === null ? [] : [earn(salary, 3000, 'Salary')]),
+          spend('2026-11-23', 120, 'Food'),
+        ],
+        today,
+        shownDate: today,
+      })
+    /** Archived on 20 Nov, "count this period and stop at the next". */
+    const stopNext = [
+      version('food', '2026-10-01', PAYDAY_FOOD),
+      version('food', '2026-11-25', null),
+    ]
+
+    it('"stop at the next period" stops where an early salary starts it', () => {
+      const v = view(at('2026-11-23', '2026-11-24', stopNext), 'food')
+      expect(v.shown).toBeNull()
+      expect(v.previous?.period).toMatchObject({
+        start: '2026-10-23',
+        end: '2026-11-22',
+        cut_short: false,
+      })
+    })
+
+    it('"stop at the next period" counts the running period to a late salary', () => {
+      const v = view(at('2026-11-27', '2026-11-28', stopNext), 'food')
+      expect(v.shown).toBeNull()
+      expect(v.previous?.period).toMatchObject({
+        start: '2026-10-23',
+        end: '2026-11-26',
+        cut_short: false,
+      })
+      // While the salary is awaited, the running period runs on.
+      const waiting = view(at(null, '2026-11-26', stopNext), 'food')
+      expect(waiting.shown?.period).toMatchObject({
+        start: '2026-10-23',
+        end: '2026-11-26',
+        cut_short: false,
+      })
+    })
+
+    it('"start at the next period" starts on an early salary, with a whole period', () => {
+      const unarchived = [
+        version('food', '2026-09-01', PAYDAY_FOOD),
+        version('food', '2026-10-23', null),
+        version('food', '2026-11-25', PAYDAY_FOOD),
+      ]
+      const v = view(at('2026-11-23', '2026-11-24', unarchived), 'food')
+      expect(v.shown?.period).toMatchObject({ start: '2026-11-23', cut_short: false })
+      expect(v.shown?.spent.value).toBe(120)
+    })
+
+    it('a switch "from the next period" switches on an early salary', () => {
+      const switched = [
+        version('food', '2026-10-01', PAYDAY_FOOD),
+        version('food', '2026-11-25', WEEKLY_FOOD),
+      ]
+      const v = view(at('2026-11-23', '2026-11-24', switched), 'food')
+      expect(v.previous?.period).toMatchObject({ start: '2026-10-23', end: '2026-11-22' })
+      // Mon 23 Nov starts a whole calendar week.
+      expect(v.shown?.period).toMatchObject({
+        start: '2026-11-23',
+        end: '2026-11-29',
+        cut_short: false,
+      })
+      expect(v.shown?.settings.period_id).toBe('week')
+    })
+
+    it('a page order saved "from the next period" of a payday month follows its salary', () => {
+      // Max's money keeps out of the groups below from the next payday month, saved on 20 Nov
+      // for 25 Nov against the payday month (the reorder's reference period).
+      const lunch = spend('2026-11-24', 12, 'Food', { tags: [id('max')] })
+      const arranged = (periodId: string | null) =>
+        compute({
+          ...grouped(),
+          periods: [namedPeriod('payday'), namedPeriod('month')],
+          periodVersions: [
+            periodVersion('payday', '2020-01-01', payday(tagRule('Salary'))),
+            periodVersion('month', '2020-01-01', CALENDAR_MONTH),
+          ],
+          arrangements: [
+            arrangementVersion('2026-01-01', {
+              groups: [HOUSEHOLD, TRIPS],
+              ungrouped: [id('max')],
+            }),
+            arrangementVersion(
+              '2026-11-25',
+              { groups: [PERSONAL, HOUSEHOLD, TRIPS], ungrouped: [] },
+              periodId,
+            ),
+          ],
+          transactions: [
+            earn('2026-10-23', 3000, 'Salary'),
+            earn('2026-11-23', 3000, 'Salary'),
+            lunch,
+          ],
+          today: '2026-11-24',
+          shownDate: '2026-11-24',
+        })
+      // The salary came early, on 23 Nov: the new order applies from then.
+      expect(placementOf(view(arranged('payday'), 'food'), lunch)?.reason).toMatchObject({
+        kind: 'kept_out',
+      })
+      // Saved for the day itself, it waits for 25 Nov.
+      expect(placementOf(view(arranged(null), 'food'), lunch)?.reason).toEqual({ kind: 'rule' })
+    })
+
+    it('"stop today" stays on its day', () => {
+      const stopToday = [
+        version('food', '2026-10-01', PAYDAY_FOOD),
+        version('food', '2026-11-21', null),
+      ]
+      const v = view(at('2026-11-23', '2026-11-24', stopToday), 'food')
+      expect(v.previous?.period).toMatchObject({
+        start: '2026-10-23',
+        end: '2026-11-20',
+        cut_short: true,
+      })
     })
   })
 
@@ -838,7 +1058,7 @@ describe('the budget engine', () => {
     expect(shownOf(early, 'other').spent.value).toBe(40)
   })
 
-  it('applies a change of a budget with no period from its start', () => {
+  it('gives a budget with no period its latest limit and currency for its one period', () => {
     const r = compute({
       budgets: [budget('fund')],
       budgetVersions: [
@@ -848,6 +1068,42 @@ describe('the budget engine', () => {
     })
     expect(shownOf(r, 'fund').period).toMatchObject({ start: '2026-10-01', end: null })
     expect(shownOf(r, 'fund').settings.limit).toEqual(EUR(1200))
+    expect(shownOf(r, 'fund').ledger.available).toBe(1200)
+  })
+
+  // Final review L4: a budget with no period has one period, so a change of what it counts
+  // cannot wait for a next one: it counts from its own day, for the budget and for the groups
+  // and rules that read it; a past period of another budget never moves (design §2).
+  it("applies a change of what a budget with no period counts from the change's day", () => {
+    const maxCard = { account_id__from: id('maxcard') }
+    const october = spend('2026-10-10', 40, 'Food', maxCard)
+    const today = spend('2026-11-14', 30, 'Food', maxCard)
+    const max = settings({ rule: tagRule('max'), period_id: null, limit: EUR(100) })
+    const orCard = {
+      ...max,
+      rule: {
+        type: 'any' as const,
+        negated: false,
+        children: [tagRule('max'), { type: 'account' as const, id: id('maxcard'), negated: false }],
+      },
+      limit: EUR(150),
+    }
+    const r = compute({
+      ...grouped(),
+      budgetVersions: [
+        version('max', '2026-01-01', max),
+        version('max', '2026-11-14', orCard),
+        version('food', '2026-01-01', FOOD),
+      ],
+      transactions: [october, spend('2026-10-12', 60, 'Food'), today],
+    })
+    // Food's October keeps Max's card spending: Max's rule did not name the card then.
+    const foodOctober = view(r, 'food').history.find((p) => p.period.start === '2026-10-01')!
+    expect(foodOctober.by_end.value).toBe(100)
+    // From the change's day on, Max's money counts the card and keeps it out of Food.
+    expect(placementOf(view(r, 'food'), today)?.reason).toMatchObject({ kind: 'kept_out' })
+    expect(shownOf(r, 'max').spent.value).toBe(30)
+    expect(shownOf(r, 'max').settings.limit).toEqual(EUR(150))
   })
 
   it("applies an archived budget's rule as written to a rule that names it", () => {
@@ -882,7 +1138,9 @@ describe('the budget engine', () => {
     const r = compute({ ...food(), transactions: [...NOVEMBER, spendKzt('2026-11-06', 5000)] })
     const shown = shownOf(r, 'food')
     expect(shown.spent).toMatchObject({ value: 430, relation: '≥', missing_rates: ['KZT'] })
-    expect(shown.missing_rates).toEqual(['KZT'])
+    expect(shown.by_end.missing_rates).toEqual(['KZT'])
+    // What is available lacks no rate: nothing feeds its pile (final review P3).
+    expect(shown.available_missing_rates).toEqual([])
     expect(r.rates_needed).toContainEqual({ day: '2026-11-06', from: 'KZT', to: 'EUR' })
 
     const october = [spend('2026-10-10', 100, 'Food'), spendKzt('2026-10-12', 5000)]
@@ -890,11 +1148,14 @@ describe('the budget engine', () => {
       ...food(settings({ rule: tagRule('Food'), carry_over: { ...DROP, leftover: OWN } })),
       transactions: october,
     })
-    expect(view(kept, 'food').previous?.missing_rates).toEqual(['KZT'])
+    expect(view(kept, 'food').previous?.by_end.missing_rates).toEqual(['KZT'])
+    expect(view(kept, 'food').previous?.available_missing_rates).toEqual([])
     expect(shownOf(kept, 'food').spent.missing_rates).toEqual([])
-    expect(shownOf(kept, 'food').missing_rates).toEqual(['KZT'])
+    expect(shownOf(kept, 'food').available_missing_rates).toEqual(['KZT'])
     // Dropped, October's leftover feeds nothing: November is exact.
-    expect(shownOf(compute({ ...food(), transactions: october }), 'food').missing_rates).toEqual([])
+    expect(
+      shownOf(compute({ ...food(), transactions: october }), 'food').available_missing_rates,
+    ).toEqual([])
   })
 
   it('carries the converted part of a period with no number, naming what it lacks', () => {
@@ -913,7 +1174,7 @@ describe('the budget engine', () => {
     expect(view(r, 'food').previous?.by_end).toMatchObject({ value: null, missing_rates: ['KZT'] })
     expect(view(r, 'food').previous?.ledger.result).toBe(600)
     expect(shownOf(r, 'food').ledger.available).toBe(1300)
-    expect(shownOf(r, 'food').missing_rates).toEqual(['KZT'])
+    expect(shownOf(r, 'food').available_missing_rates).toEqual(['KZT'])
   })
 
   it('gives a journey with no start no period, and one with a start its dates', () => {
@@ -972,8 +1233,69 @@ describe('the budget engine', () => {
     expect(v.history).toHaveLength(12)
     expect(v.history[0]?.period.start).toBe('2026-10-01')
     expect(v.history[11]?.period.start).toBe('2025-11-01')
-    expect(v.suggestion).toBe(630)
     expect(view(compute({ ...over, historyLength: Infinity }), 'food').history).toHaveLength(14)
+  })
+
+  // Design §7 and the final review (L5): the median of the last six complete, full-length
+  // periods of the named period, before the budget's start included, counted with the rule as
+  // drafted; cut-short periods are left out.
+  describe('suggestionOf', () => {
+    const SIX: [string, number][] = [
+      ['2026-05-10', 598],
+      ['2026-06-10', 640],
+      ['2026-07-10', 700],
+      ['2026-08-10', 580],
+      ['2026-09-10', 655],
+      ['2026-10-10', 612],
+    ]
+    const spending = SIX.map(([d, u]) => spend(d, u, 'Food'))
+
+    it('suggests for a new budget from the spending before it exists', () => {
+      // November, the period holding today, is not complete: its spending is left out.
+      const s = snapshot({ tags: TAGS, transactions: [...spending, ...NOVEMBER.slice(1)] })
+      expect(suggestionOf(s, FOOD, null)).toBe(630)
+      // The rule as drafted: nothing is spent in Groceries.
+      expect(suggestionOf(s, settings({ rule: tagRule('Groceries') }), null)).toBe(0)
+      // No named period, no periods to take a median of.
+      expect(suggestionOf(s, settings({ rule: tagRule('Food'), period_id: null }), null)).toBeNull()
+    })
+
+    it("counts whole periods of the named period, not a budget's first one cut short", () => {
+      // Food starts on 14 Oct: its own October is cut short, the named period's is not.
+      const s = snapshot({
+        tags: TAGS,
+        ...food(FOOD, '2026-10-14'),
+        transactions: [spend('2026-10-03', 300, 'Food'), spend('2026-10-20', 100, 'Food')],
+      })
+      expect(suggestionOf(s, FOOD, id('food'))).toBe(400)
+    })
+
+    it('leaves out the periods the calendar cuts short', () => {
+      // Weeks restarting on the 1st: 29–31 Oct is cut short and left out.
+      const weeks = snapshot({
+        tags: TAGS,
+        periods: [namedPeriod('mw')],
+        periodVersions: [periodVersion('mw', '2020-01-01', { kind: 'month_weeks' })],
+        today: '2026-11-03',
+        shownDate: '2026-11-03',
+        transactions: [
+          ['2026-10-02', 70],
+          ['2026-10-09', 80],
+          ['2026-10-16', 90],
+          ['2026-10-23', 100],
+          ['2026-10-30', 10],
+        ].map(([d, u]) => spend(d as string, u as number, 'Food')),
+      })
+      const weekly = settings({ rule: tagRule('Food'), period_id: id('mw') })
+      expect(suggestionOf(weeks, weekly, null)).toBe(90) // median of 70, 80, 90, 100: 85 → 90
+    })
+
+    it('takes a definition for a period the save makes', () => {
+      const s = snapshot({ tags: TAGS, periods: [], periodVersions: [], transactions: spending })
+      const made = settings({ rule: tagRule('Food'), period_id: id('made-on-save') })
+      expect(suggestionOf(s, made, null)).toBeNull()
+      expect(suggestionOf(s, made, null, CALENDAR_MONTH)).toBe(630)
+    })
   })
 
   describe('previewOf', () => {

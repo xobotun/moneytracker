@@ -141,7 +141,7 @@ export function periodsAround(
 
 /**
  * `periodsAround` as picker options for a move made `today`: the label, and as
- * the value the day the move names the period by (`moveDayIn`: its first day,
+ * the value the day the move names the period by (`moveDayIn`: its middle day,
  * or today for an open-ended one).
  */
 export function periodOptions(

@@ -1,0 +1,39 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import MoneyText from '@/components/MoneyText.vue'
+import { DERIVED_CLASS } from '@/components/derived'
+import { missingRateNote } from './gaugeModel'
+
+/**
+ * An amount available (design §11), what an envelope holds, or several
+ * added together: exact in full, or ≈ with the currencies it lacks a rate
+ * for ("no KZT → EUR rate") when a pile, a carry or a move feeding it could
+ * not be converted (`missing`: a view's `available_missing_rates`), never a
+ * plain number that is off (design §2). Its own period's totals lacking a
+ * rate do not make it approximate: they show their own ≈ (TotalText).
+ * `derived` names the source of a value worked out rather than counted (a
+ * prorated limit, a projection): it then looks derived, the source on hover.
+ * Through MoneyText, so Hide amounts holds.
+ */
+const props = defineProps<{
+  value: number
+  currency: string
+  missing: readonly string[]
+  derived?: string | null
+}>()
+
+const note = computed(() => missingRateNote(props.missing, props.currency))
+</script>
+
+<template>
+  <span
+    class="tabular-nums"
+    :class="derived ? DERIVED_CLASS : undefined"
+    :title="derived ?? undefined"
+  >
+    <MoneyText :amount="{ value, currency }" :prefix="note ? '≈' : undefined" />
+    <template v-if="note">
+      {{ ' ' }}<span class="text-xs text-gray-500 dark:text-gray-400">{{ note }}</span>
+    </template>
+  </span>
+</template>

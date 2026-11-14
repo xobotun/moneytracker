@@ -20,7 +20,7 @@ import { ANY_TRANSACTION } from '@/aggregation/rule'
 import { setBudgetRepositories } from '@/budgets/init'
 import { createMemoryBudgetRepositories } from '@/budgets/memoryRepositories'
 import type { BudgetRepositories } from '@/budgets/repository'
-import type { Arrangement, BudgetSettings, PeriodRange } from '@/budgets/types'
+import type { Arrangement, BudgetSettings, PeriodDefinition, PeriodRange } from '@/budgets/types'
 import {
   budgetRule,
   CALENDAR_MONTH,
@@ -521,8 +521,9 @@ describe('useBudgetsStore', () => {
 
     const moves = await store.spread(sofaBudget, sofa, [200, 150, 150])
     expect(moves.map((m) => [m.from_date, m.to_date, m.amount, m.note, m.spread_of])).toEqual([
-      ['2026-12-01', '2026-11-10', EUR(150), 'Spread: sofa', sofa.id],
-      ['2027-01-01', '2026-11-10', EUR(150), 'Spread: sofa', sofa.id],
+      // Each later period named by its middle day (final review L1).
+      ['2026-12-16', '2026-11-10', EUR(150), 'Spread: sofa', sofa.id],
+      ['2027-01-16', '2026-11-10', EUR(150), 'Spread: sofa', sofa.id],
     ])
     expect(store.view(sofaBudget)?.shown?.ledger.available).toBe(500)
     expect(store.moves).toHaveLength(2)
@@ -575,6 +576,147 @@ describe('useBudgetsStore', () => {
     expect(store.periodsOf(foodBudget, '2027-01-10', '2027-01-10')[0]?.start).toBe('2027-01-05')
   })
 
+  describe('a budget with no period changes from the day of the change (final review L4)', () => {
+    it('keeps the history of its settings through later edits, its limit the latest', async () => {
+      const fund = (
+        await store.createBudget(
+          { name: 'Fund', ...NAME },
+          food700({ period_id: null, limit: EUR(100) }),
+          '2026-01-01',
+        )
+      ).id
+      await store.changeSettings(
+        fund,
+        (s) => ({ ...s, limit: EUR(150) }),
+        'from_this',
+        shownOf(fund),
+      )
+      await dayIs('2026-11-20')
+      await store.changeSettings(
+        fund,
+        (s) => ({ ...s, rule: tagRule(furniture) }),
+        'from_this',
+        shownOf(fund),
+      )
+      // Each change stays where it was made, with its own limit: the page lists them.
+      expect(await versionsOf(fund)).toEqual([
+        ['2026-01-01', EUR(100)],
+        ['2026-11-14', EUR(150)],
+        ['2026-11-20', EUR(150)],
+      ])
+      expect(store.view(fund)?.shown?.settings.limit).toEqual(EUR(150))
+    })
+
+    // Probe C: Max's money (no period, keep out of every group below) gets "or Max's card"
+    // from this period on; Food is below it. Food's October must not move.
+    it("leaves Food's October as it was", async () => {
+      const maxTag = (await tagsRepo.create({ kind: 'tag', name: 'max' })).id
+      const max = (
+        await store.createBudget(
+          { name: "Max's money", ...NAME },
+          food700({ rule: tagRule(maxTag), period_id: null, limit: EUR(100) }),
+          '2026-01-01',
+        )
+      ).id
+      const personal = await store.createGroup({
+        name: 'Personal',
+        icon: primeIcon('user'),
+        colour: '#8b5cf6',
+      })
+      await store.arrange(
+        () => ({
+          groups: [
+            {
+              group_id: personal.id,
+              inside: 'once',
+              below: { kind: 'keep_out_all' },
+              budget_ids: [max],
+            },
+          ],
+          ungrouped: [foodBudget],
+        }),
+        'all_history',
+        shownOf(foodBudget),
+      )
+      await transactionsRepo.create(expense(EUR(40), food, '2026-10-10', kztCard))
+      await transactionsRepo.create(expense(EUR(60), food, '2026-10-12'))
+      await store.load()
+      const october = () =>
+        store.view(foodBudget)!.history.find((p) => p.period.start === '2026-10-01')!.by_end.value
+      expect(october()).toBe(100)
+
+      const open = shownOf(max)
+      expect(open).toMatchObject({ start: '2026-01-01', end: null })
+      await store.changeSettings(
+        max,
+        (s) => ({
+          ...s,
+          rule: {
+            type: 'any',
+            negated: false,
+            children: [s.rule, { type: 'account', id: kztCard, negated: false }],
+          },
+        }),
+        'from_this',
+        open,
+      )
+      expect((await versionsOf(max)).map(([from]) => from)).toEqual(['2026-01-01', '2026-11-14'])
+      expect(october()).toBe(100)
+    })
+  })
+
+  describe('a definition change keeps the old definition before it (§7)', () => {
+    /** A period made on 14 Nov 2026, so its first definition is from that day, and a budget on it from 1 Jan. */
+    async function madeToday() {
+      const later = (await store.createPeriod('Months', CALENDAR_MONTH, '2026-11-14')).id
+      const budget = (
+        await store.createBudget(
+          { name: 'Rent', ...NAME },
+          food700({ period_id: later }),
+          '2026-01-01',
+        )
+      ).id
+      const starts = (from: string, to: string) =>
+        store.periodsOf(budget, from, to).map((p) => `${p.start}..${p.end}`)
+      return { later, budget, starts }
+    }
+    const fifteenth = (d: PeriodDefinition): PeriodDefinition =>
+      d.kind === 'months' ? { ...d, day: 15 } : d
+
+    it('"from this period on" in the period it was made in leaves the months before it', async () => {
+      const { later, starts } = await madeToday()
+      const shown = store.namedPeriodAt(later, '2026-11-14')!
+      expect(shown).toMatchObject({ start: '2026-11-01', end: '2026-11-30' })
+      await store.changePeriod(later, fifteenth, 'from_this', shown)
+      expect(starts('2026-09-01', '2026-10-31')).toEqual([
+        '2026-09-01..2026-09-30',
+        '2026-10-01..2026-10-31',
+      ])
+      expect(starts('2026-11-01', '2026-12-20')).toEqual([
+        '2026-11-01..2026-11-14',
+        '2026-11-15..2026-12-14',
+        '2026-12-15..2027-01-14',
+      ])
+    })
+
+    it('"this period only" on a month before its first version changes that month alone', async () => {
+      // Probe E of the final review: March shown, the period made in November.
+      const { later, starts } = await madeToday()
+      const march = store.namedPeriodAt(later, '2026-03-10')!
+      expect(march).toMatchObject({ start: '2026-03-01', end: '2026-03-31' })
+      await store.changePeriod(later, fifteenth, 'this_only', march)
+      expect(starts('2026-01-01', '2026-02-28')).toEqual([
+        '2026-01-01..2026-01-31',
+        '2026-02-01..2026-02-28',
+      ])
+      expect(starts('2026-03-01', '2026-04-30')).toEqual([
+        '2026-03-01..2026-03-14',
+        '2026-03-15..2026-03-31',
+        '2026-04-01..2026-04-30',
+      ])
+    })
+  })
+
   it('rearranges groups this period only', async () => {
     const group = await store.createGroup({
       name: 'Household',
@@ -611,6 +753,35 @@ describe('useBudgetsStore', () => {
 
     await store.removeStart(start.id)
     expect(store.view(foodBudget)?.shown?.period.start).toBe('2026-11-01')
+  })
+
+  describe('a start by hand never re-cuts closed periods unasked (final review P2)', () => {
+    it('takes days from the start of the period holding today on', async () => {
+      expect(store.periodStartFloor(month, null)).toBe('2026-11-01')
+      await store.startPeriod(month, null, '2026-11-01')
+      await store.startPeriod(month, null, '2026-11-10')
+      expect(store.periodStarts.map((s) => s.date)).toEqual(['2026-11-01', '2026-11-10'])
+    })
+
+    it('refuses an earlier day unless history is to be rewritten', async () => {
+      await expect(store.startPeriod(month, null, '2026-10-10')).rejects.toThrow('rewrite history')
+      expect(store.periodStarts).toEqual([])
+      expect(store.view(foodBudget)!.history[0]!.period).toMatchObject({
+        start: '2026-10-01',
+        end: '2026-10-31',
+      })
+      await store.startPeriod(month, null, '2026-10-10', true)
+      expect(store.periodStarts.map((s) => s.date)).toEqual(['2026-10-10'])
+    })
+
+    it("for one budget, counts from that budget's own period", async () => {
+      await store.startPeriod(month, foodBudget, '2026-11-10')
+      expect(store.periodStartFloor(month, foodBudget)).toBe('2026-11-10')
+      expect(store.periodStartFloor(month, null)).toBe('2026-11-01')
+      await expect(store.startPeriod(month, foodBudget, '2026-11-05')).rejects.toThrow(
+        'rewrite history',
+      )
+    })
   })
 
   it('archives a named period only once no budget uses it', async () => {
@@ -791,6 +962,117 @@ describe('useBudgetsStore', () => {
     })
     await store.startPeriod(month, null, '2026-11-12') // the whole period's
     expect(store.namedPeriodAt(month, '2026-11-14')?.start).toBe('2026-11-12')
+  })
+
+  // Final review L2: what "the next period" names on a payday month follows the salary.
+  describe('choices counted from an estimated payday follow the salary', () => {
+    let salary: ShortId
+    let paydayMonth: ShortId
+    let paydayFood: ShortId
+    beforeEach(async () => {
+      salary = (await tagsRepo.create({ kind: 'category', name: 'Salary' })).id
+      paydayMonth = (await store.createPeriod('Payday', payday(tagRule(salary)), '2020-01-01')).id
+      paydayFood = (
+        await store.createBudget(
+          { name: 'Payday food', ...NAME },
+          food700({ period_id: paydayMonth }),
+          '2026-10-01',
+        )
+      ).id
+      await paid('2026-10-23')
+      await dayIs('2026-11-20')
+    })
+    async function paid(day: string) {
+      await transactionsRepo.create({
+        ...expense(EUR(3000), salary, day),
+        account_id__from: null,
+        account_id__to: wallet,
+      })
+      await store.load()
+    }
+    const definitionDays = () =>
+      store.periodVersions.filter((v) => v.period_id === paydayMonth).map((v) => v.from)
+
+    it('"stop at the next period" stays on the payday while the salary is awaited, then follows it', async () => {
+      expect(shownOf(paydayFood)).toMatchObject({ start: '2026-10-23', end: '2026-11-24' })
+      await store.archive(paydayFood, 'stop_next', shownOf(paydayFood))
+      expect((await versionsOf(paydayFood)).map(([from]) => from)).toEqual([
+        '2026-10-01',
+        '2026-11-25',
+      ])
+      // 26 Nov, no salary yet: another edit writes the archive back on 25 Nov, not on tomorrow.
+      await dayIs('2026-11-26')
+      await store.unarchive(paydayFood, 'today', store.periodIfUnarchived(paydayFood)!)
+      await store.archive(paydayFood, 'stop_next', shownOf(paydayFood))
+      expect((await versionsOf(paydayFood)).map(([from]) => from)).toEqual([
+        '2026-10-01',
+        '2026-11-25',
+      ])
+      // The salary comes on the 27th: the running period was counted to its end.
+      await paid('2026-11-27')
+      await dayIs('2026-11-28')
+      expect(store.view(paydayFood)?.shown).toBeNull()
+      expect(store.view(paydayFood)?.previous?.period).toMatchObject({
+        start: '2026-10-23',
+        end: '2026-11-26',
+        cut_short: false,
+      })
+    })
+
+    it('a page order from the next period names the payday month, and follows its salary', async () => {
+      const group = await store.createGroup({
+        name: 'Household',
+        icon: primeIcon('home'),
+        colour: '#16a34a',
+      })
+      const order = (inside: 'shared' | 'once'): Arrangement => ({
+        groups: [
+          { group_id: group.id, inside, below: { kind: 'shared' }, budget_ids: [paydayFood] },
+        ],
+        ungrouped: [],
+      })
+      await store.arrange(() => order('shared'), 'all_history', shownOf(paydayFood), paydayMonth)
+      await store.arrange(() => order('once'), 'from_next', shownOf(paydayFood), paydayMonth)
+      expect(store.arrangements.map((v) => [v.from, v.period_id])).toEqual([
+        ['2026-10-01', null],
+        ['2026-11-25', paydayMonth],
+      ])
+      await paid('2026-11-23')
+      await dayIs('2026-11-24')
+      expect(store.arrangement).toEqual(order('once'))
+    })
+
+    it('a definition changed from the next period, then again once the salary came', async () => {
+      const longer = (d: PeriodDefinition): PeriodDefinition =>
+        d.kind === 'months' && d.salary !== null
+          ? { ...d, salary: { ...d.salary, days_after: 6 } }
+          : d
+      await store.changePeriod(
+        paydayMonth,
+        longer,
+        'from_next',
+        store.namedPeriodAt(paydayMonth, '2026-11-20')!,
+      )
+      expect(definitionDays()).toEqual(['2020-01-01', '2026-11-25'])
+      await paid('2026-11-23')
+      await dayIs('2026-11-24')
+      expect(store.namedPeriodAt(paydayMonth, '2026-11-24')).toMatchObject({
+        start: '2026-11-23',
+        cut_short: false,
+      })
+      // Again from this period on: the change lands on the definition that applies, from 23 Nov.
+      const fifteenth = (d: PeriodDefinition): PeriodDefinition =>
+        d.kind === 'months' ? { ...d, day: 15 } : d
+      await store.changePeriod(
+        paydayMonth,
+        fifteenth,
+        'from_this',
+        store.namedPeriodAt(paydayMonth, '2026-11-24')!,
+      )
+      expect(definitionDays()).toEqual(['2020-01-01', '2026-11-23'])
+      const latest = store.periodVersions.find((v) => v.from === '2026-11-23')!.definition
+      expect(latest).toMatchObject({ day: 15, salary: { days_after: 6 } })
+    })
   })
 
   describe('edits work on the versions as the engine applies them', () => {

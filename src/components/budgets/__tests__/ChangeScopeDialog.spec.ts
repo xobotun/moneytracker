@@ -84,6 +84,16 @@ describe('ChangeScopeDialog', () => {
     expect(pageText()).toContain('This period has no end, so there is no next period.')
   })
 
+  it('counts a period with no end from today, and says so', async () => {
+    // Final review L4: such a period is all a budget with no period has.
+    await ask({ ...NOVEMBER, start: '2026-01-01', end: null, full_days: null })
+    expect(pageText()).toContain('From today on (from 14 Nov)')
+    expect(pageText()).not.toContain('From this period on')
+    // One starting later counts from its start.
+    await ask({ ...NOVEMBER, start: '2026-12-01', end: null, full_days: null })
+    expect(pageText()).toContain('From this period on (from 1 Dec)')
+  })
+
   it('"All history" asks for rewrite history, typed exactly', async () => {
     const w = await ask()
     radio('all_history').click()

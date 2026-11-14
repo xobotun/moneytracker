@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
+import Message from 'primevue/message'
 import { moneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
 import type { CountedRow } from '@/budgets/engine'
@@ -199,7 +200,7 @@ async function save() {
     :draggable="false"
     class="w-[32rem] max-w-[calc(100vw-2rem)]"
   >
-    <p v-if="blocked" role="alert">{{ blocked }}</p>
+    <Message v-if="blocked" severity="warn" :closable="false">{{ blocked }}</Message>
     <form v-else class="flex flex-col gap-4" novalidate @submit.prevent="save">
       <p>
         <span class="font-medium">{{ description }}</span>
@@ -279,8 +280,10 @@ async function save() {
           @click="removeLast"
         />
       </div>
-      <p v-if="attempted && message" role="alert" class="text-sm text-red-600">{{ message }}</p>
-      <p v-if="failure" role="alert" class="text-sm text-red-600">{{ failure }}</p>
+      <Message v-if="attempted && message" severity="error" :closable="false">{{
+        message
+      }}</Message>
+      <Message v-if="failure" severity="error" :closable="false">{{ failure }}</Message>
       <div class="flex justify-end gap-2">
         <Button type="button" label="Cancel" severity="secondary" text @click="visible = false" />
         <Button type="submit" label="Save" :disabled="busy" />

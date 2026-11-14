@@ -5,7 +5,6 @@ import Button from 'primevue/button'
 import Card from 'primevue/card'
 import Message from 'primevue/message'
 import DateInput from '@/components/DateInput.vue'
-import MoneyText from '@/components/MoneyText.vue'
 import PageTitle from '@/components/PageTitle.vue'
 import IconBadge from '@/components/icons/IconBadge.vue'
 import { GROUPING_ICON } from '@/components/accounts/groupingForm'
@@ -14,13 +13,14 @@ import BudgetEditDialog from '@/components/budgets/BudgetEditDialog.vue'
 import BudgetRow from '@/components/budgets/BudgetRow.vue'
 import ChangeScopeDialog from '@/components/budgets/ChangeScopeDialog.vue'
 import GroupEditDialog from '@/components/budgets/GroupEditDialog.vue'
+import AvailableText from '@/components/budgets/AvailableText.vue'
 import TotalText from '@/components/budgets/TotalText.vue'
 import { budgetLook } from '@/components/budgets/budgetLook'
 import {
   byFullness,
   lookRule,
   pageSections,
-  scopePeriod,
+  scopeReference,
   stepDate,
   stepEdit,
   withUnlisted,
@@ -158,7 +158,10 @@ function counting(s: PageSection) {
 function totalCurrency(s: PageSection): string {
   return counting(s)[0]?.settings.currency ?? ''
 }
-function availableTogether(s: PageSection): { value: number; currency: string } | null {
+/** Their available amounts added up, approximate when any of them lacks a rate. */
+function availableTogether(
+  s: PageSection,
+): { value: number; currency: string; missing: string[] } | null {
   if (s.arranged?.inside !== 'once') return null
   const shown = counting(s)
   const first = shown[0]
@@ -166,6 +169,7 @@ function availableTogether(s: PageSection): { value: number; currency: string } 
   return {
     value: shown.reduce((sum, v) => sum + v.ledger.available, 0),
     currency: first.settings.currency,
+    missing: [...new Set(shown.flatMap((v) => v.available_missing_rates))].sort(),
   }
 }
 
@@ -497,6 +501,8 @@ function endGroup() {
 
 const scopeVisible = ref(false)
 const scopeRange = shallowRef<PeriodRange | null>(null)
+/** The named period `scopeRange` is a range of: the reorder's versions follow its starts. */
+const scopePeriodId = ref<ShortId | null>(null)
 
 function done() {
   // Edits that undo each other change nothing: no version to write.
@@ -504,7 +510,9 @@ function done() {
     stopReordering()
     return
   }
-  scopeRange.value = scopePeriod(rows.value, store.shownDate, store.namedPeriodAt)
+  const reference = scopeReference(rows.value, store.shownDate, store.namedPeriodAt)
+  scopeRange.value = reference.period
+  scopePeriodId.value = reference.period_id
   scopeVisible.value = true
 }
 
@@ -531,6 +539,7 @@ async function arrange(scope: ChangeScope) {
       (a) => applyArrangementEdits(listing ? withUnlisted(a, budgets) : a, all),
       scope,
       period,
+      scopePeriodId.value,
     )
     stopReordering()
   } catch (e) {
@@ -825,7 +834,12 @@ async function arrange(scope: ChangeScope) {
                 Together
                 <TotalText :total="section.total" :currency="totalCurrency(section)" />
                 <template v-if="availableTogether(section)">
-                  of <MoneyText :amount="availableTogether(section)!" />
+                  of
+                  <AvailableText
+                    :value="availableTogether(section)!.value"
+                    :currency="availableTogether(section)!.currency"
+                    :missing="availableTogether(section)!.missing"
+                  />
                 </template>
               </p>
             </div>

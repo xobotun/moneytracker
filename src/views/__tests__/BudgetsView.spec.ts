@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { VueWrapper } from '@vue/test-utils'
+import { moneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
 import { CALENDAR_WEEK, EUR, payday, settings } from '@/budgets/__tests__/fixtures'
 import { setBudgetRepositories } from '@/budgets/init'
@@ -319,6 +320,62 @@ describe('BudgetsView', () => {
     expect(section('Household').querySelector('[data-group-total]')).toBeNull()
   })
 
+  describe('an amount lacking a rate shows ≈ and the currency, and only then (final review P3)', () => {
+    const keepLeftover = (id: ShortId) =>
+      h.store.changeSettings(
+        id,
+        (s) => ({
+          ...s,
+          carry_over: {
+            ...s.carry_over,
+            leftover: { to: 'own', cap: null, past_cap: { to: 'drop' } },
+          },
+        }),
+        'all_history',
+        h.store.view(id)!.shown!.period,
+      )
+
+    it("a row's available fed by a pile without a rate", async () => {
+      await keepLeftover(h.ids.foodBudget)
+      await h.expense(moneyAmount(500000, 2, 'KZT'), h.ids.food, '2026-10-11')
+      await h.mount(BudgetsView)
+      const available = text(rowOf('Food').querySelector('[data-available]'))
+      expect(available).toContain('≈')
+      expect(available).toContain('no KZT → EUR rate')
+      expect(text(rowOf('Eating out').querySelector('[data-available]'))).not.toContain('≈')
+    })
+
+    it("a row's own spending without a rate leaves its available exact", async () => {
+      await h.expense(moneyAmount(500000, 2, 'KZT'), h.ids.food, '2026-11-11')
+      await h.mount(BudgetsView)
+      const available = text(rowOf('Food').querySelector('[data-available]'))
+      expect(available).toBe('700.00€')
+    })
+
+    it("a group's available together lacks what its budgets' lack", async () => {
+      await keepLeftover(h.ids.eatingOut)
+      const kzt = moneyAmount(500000, 2, 'KZT')
+      await h.expense(kzt, h.ids.restaurants, '2026-10-11')
+      h.tick()
+      await h.store.arrange(
+        (a) => ({
+          groups: a.groups.map((g) =>
+            g.group_id === h.ids.personal
+              ? { ...g, budget_ids: [h.ids.workMoney, h.ids.eatingOut] }
+              : { ...g, budget_ids: g.budget_ids.filter((b) => b !== h.ids.eatingOut) },
+          ),
+          ungrouped: a.ungrouped,
+        }),
+        'all_history',
+        h.store.view(h.ids.foodBudget)!.shown!.period,
+      )
+      await h.mount(BudgetsView)
+      const together = text(section('Personal').querySelector('[data-group-total]'))
+      expect(together).toContain('of ≈')
+      expect(together).toContain('no KZT → EUR rate')
+    })
+  })
+
   it('steps the date by a month and offers Back to today', async () => {
     await h.mount(BudgetsView)
     expect(pageText()).not.toContain('Showing')
@@ -562,6 +619,8 @@ describe('BudgetsView', () => {
       await applyScope('from_this')
       expect(h.store.groups.map((g) => g.name)).toEqual(['Personal', 'Household', 'Trips'])
       expect(h.store.arrangements.map((v) => v.from)).toEqual(['2026-10-01', '2026-11-01'])
+      // Counted from Calendar month's November: the new version names it (final review L2).
+      expect(h.store.arrangements.map((v) => v.period_id)).toEqual([null, h.ids.month])
       expect(arranged(h.store.arrangement)).toEqual([
         'Personal: Work money',
         'Trips: Eating out',

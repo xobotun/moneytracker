@@ -13,8 +13,8 @@ import { periodLabel } from './periodLabel'
 
 /**
  * Which periods a change applies to (design §7), counted from `period`, the
- * period on screen: from it on (preselected), from the next one on, it only,
- * or all history. All history first asks for "rewrite history", typed
+ * period on screen: from it on (preselected; from today in a period with no
+ * end), from the next one on, it only, or all history. All history first asks for "rewrite history", typed
  * exactly, in a second dialog. `what` completes the header "Change …"
  * ("Food's settings", "the page order", "Calendar month").
  */
@@ -41,10 +41,18 @@ watch(visible, (open) => {
 const day = (d: string) => formatShortDate(d, today.value)
 const nextStart = computed(() => (props.period.end === null ? null : addDays(props.period.end, 1)))
 
+/**
+ * A period with no end holding today is all a budget with no period has: a change counts
+ * from today there (the store's `fromChangeDay`, final review L4).
+ */
+const fromToday = computed(() => props.period.end === null && props.period.start < today.value)
+
 const choices = computed<{ value: ChangeScope; label: string; disabled: string | null }[]>(() => [
   {
     value: 'from_this',
-    label: `From this period on (from ${day(props.period.start)})`,
+    label: fromToday.value
+      ? `From today on (from ${day(today.value)})`
+      : `From this period on (from ${day(props.period.start)})`,
     disabled: null,
   },
   {

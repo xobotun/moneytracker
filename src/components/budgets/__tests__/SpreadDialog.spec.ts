@@ -77,7 +77,8 @@ describe('SpreadDialog', () => {
       })
       expect(m.amount).toEqual({ value: 15000, scale: 2, currency: 'EUR' })
     }
-    expect(moves.map((m) => m.from_date)).toEqual(['2026-12-01', '2027-01-01'])
+    // Each later period named by its middle day (final review L1).
+    expect(moves.map((m) => m.from_date)).toEqual(['2026-12-16', '2027-01-16'])
     expect(h.store.view(furniture)!.shown!.ledger.available).toBe(500)
     expect(w.emitted('saved')).toEqual([[]])
   })
@@ -135,6 +136,8 @@ describe('SpreadDialog', () => {
     button('Save').click()
     await settle()
     expect(pageText()).toContain('The shares add up to 480.00€, not 500.00€.')
+    // A refusal shows as the app's other dialogs show theirs.
+    expect(document.querySelector('.p-message-error')?.textContent).toContain('not 500.00€')
     expect(await h.repos.moves.list()).toEqual([])
     expect(w.emitted('saved')).toBeUndefined()
   })
@@ -168,6 +171,7 @@ describe('SpreadDialog', () => {
     expect(found.converted).toBeNull()
     await h.mount(SpreadDialog, { props: { visible: true, budgetId: furniture, row: found } })
     expect(pageText()).toContain('No KZT → EUR rate yet: the purchase cannot be spread.')
+    expect(document.querySelector('.p-message')?.textContent).toContain('No KZT → EUR rate yet')
     expect(input('spread-0')).toBeNull()
   })
 

@@ -2,13 +2,13 @@
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import IconBadge from '@/components/icons/IconBadge.vue'
-import MoneyText from '@/components/MoneyText.vue'
 import { DERIVED_CLASS } from '@/components/derived'
 import { formatShortDate } from '@/format/date'
 import { useBudgetsStore } from '@/stores/budgets'
 import { useLayoutStore } from '@/stores/layout'
 import type { BudgetGaugeLook } from '@/stores/layout-types'
 import { useTagsStore } from '@/stores/tags'
+import AvailableText from './AvailableText.vue'
 import BudgetGauge from './BudgetGauge.vue'
 import TotalText from './TotalText.vue'
 import { budgetLook } from './budgetLook'
@@ -48,11 +48,6 @@ const badge = computed(() =>
   budgetLook(budget.value, lookRule(props.row, versions.value), tags.byId),
 )
 const envelope = computed(() => shown.value?.settings.flow === 'nothing')
-const available = computed(() =>
-  shown.value === null
-    ? null
-    : { value: shown.value.ledger.available, currency: shown.value.settings.currency },
-)
 /**
  * Why the amount available (or held) is derived, for its title: its limit prorated to a
  * period cut short ("Prorated: 17 of 30 days", as on the budget's page), or projected past
@@ -123,22 +118,24 @@ const to = computed(() => ({
         <span v-if="!shown" class="text-sm text-gray-500 dark:text-gray-400">{{ noPeriod }}</span>
         <span v-else-if="envelope" class="text-sm tabular-nums">
           Holds
-          <span
-            :class="availableSource ? DERIVED_CLASS : undefined"
-            :title="availableSource ?? undefined"
+          <AvailableText
+            :value="shown.ledger.available"
+            :currency="shown.settings.currency"
+            :missing="shown.available_missing_rates"
+            :derived="availableSource"
             data-available
-            ><MoneyText :amount="available!"
-          /></span>
+          />
         </span>
         <span v-else class="text-sm tabular-nums">
           <TotalText :total="shown.spent" :currency="shown.settings.currency" />
           /
-          <span
-            :class="availableSource ? DERIVED_CLASS : undefined"
-            :title="availableSource ?? undefined"
+          <AvailableText
+            :value="shown.ledger.available"
+            :currency="shown.settings.currency"
+            :missing="shown.available_missing_rates"
+            :derived="availableSource"
             data-available
-            ><MoneyText :amount="available!"
-          /></span>
+          />
           <span v-if="bookedLater" class="text-gray-500 dark:text-gray-400">
             +<TotalText :total="shown.booked" :currency="shown.settings.currency" /> later
           </span>

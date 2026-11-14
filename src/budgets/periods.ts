@@ -2,6 +2,7 @@ import type { ShortId } from '@/db/shortId'
 import { addDays } from '@/money/dates'
 import type { VersionInput } from './repository'
 import type { PeriodDefinition, PeriodRange, PeriodStart, Weekday } from './types'
+import { latestSaved } from './versions'
 
 // How a named period cuts time into ranges (design §6, §7.1). Days are
 // 'YYYY-MM-DD' civil dates, compared as text; nothing is stored, every range
@@ -37,7 +38,17 @@ import type { PeriodDefinition, PeriodRange, PeriodStart, Weekday } from './type
 //    months give: windows so wide that two months find the same salary make
 //    one period of the two.
 // 3. Versions: each version after the first starts a period on its `from`
-//    (D); the first also governs every day before its `from`. `days` and
+//    (D); the first also governs every day before its `from`. A version
+//    dated on a regular expected start of the definition before it (its
+//    expected payday, the weekend shift applied, salary and manual starts
+//    left out) names that period, not the day ("from the next period"
+//    saved while the payday was estimated, final review L2): it applies
+//    from the actual start nearest to D (`nearestPeriodStart` over the
+//    versions before it: the salary's day, early or late, or tomorrow while
+//    a late one is awaited), never before the first version; any other D
+//    stays where it is. Where two versions then start on one day, the one
+//    saved for the later `from` wins (as budgets' settings changes do).
+//    `days` and
 //    `week_chain` count from D. For calendar kinds, when D is not a regular
 //    start of the new definition, the range from D to the next regular start
 //    is cut short with full_days = that of the new definition's regular range
@@ -80,24 +91,131 @@ export function periodAt(ctx: PeriodContext, day: string): PeriodRange | null {
 
 /** The ranges overlapping [from, to], whole, in order. */
 export function periodsBetween(ctx: PeriodContext, from: string, to: string): PeriodRange[] {
-  const ranges: PeriodRange[] = []
-  if (to < from) return ranges
-  for (const stretch of stretchesOf(ctx)) {
+  return piecesBetween(ctx, stretchesOf(ctx), from, to).map((piece) => ({
+    start: piece.start,
+    end: piece.end,
+    cut_short: piece.cut_short,
+    full_days: piece.full_days,
+    estimated: piece.startEstimated || piece.endEstimated,
+  }))
+}
+
+/** The pieces of `stretches` overlapping [from, to], whole, in order. */
+function piecesBetween(
+  ctx: PeriodContext,
+  stretches: readonly Stretch[],
+  from: string,
+  to: string,
+): Piece[] {
+  const pieces: Piece[] = []
+  if (to < from) return pieces
+  for (const stretch of stretches) {
     if (stretch.first !== null && stretch.first > to) break
     if (stretch.last !== null && stretch.last < from) continue
     const a = stretch.first !== null && stretch.first > from ? stretch.first : from
     const b = stretch.last !== null && stretch.last < to ? stretch.last : to
-    for (const piece of piecesOf(ctx, stretch, a, b)) {
-      ranges.push({
-        start: piece.start,
-        end: piece.end,
-        cut_short: piece.cut_short,
-        full_days: piece.full_days,
-        estimated: piece.startEstimated || piece.endEstimated,
-      })
-    }
+    pieces.push(...piecesOf(ctx, stretch, a, b))
   }
-  return ranges
+  return pieces
+}
+
+/** A period start, and whether it hangs on a salary not arrived yet. */
+export interface PeriodStartDay {
+  day: string
+  estimated: boolean
+}
+
+/**
+ * The period start nearest to `day`, the later one on a tie: its starts as
+ * `periodsBetween` gives them (regular starts, salary arrivals, manual
+ * starts for the whole period or the context's budget). `day` itself when
+ * the period has no start at all.
+ */
+export function nearestPeriodStart(ctx: PeriodContext, day: string): PeriodStartDay {
+  return nearestStartIn(ctx, stretchesOf(ctx), day)
+}
+
+function nearestStartIn(
+  ctx: PeriodContext,
+  stretches: readonly Stretch[],
+  day: string,
+): PeriodStartDay {
+  const startOf = (p: Piece | undefined): PeriodStartDay | null =>
+    p === undefined ? null : { day: p.start, estimated: p.startEstimated }
+  // The start on or before the day: of the range holding it, or of the last
+  // one before it (a one-off's gap; ten years back at most).
+  let before = startOf(piecesBetween(ctx, stretches, day, day)[0])
+  if (before === null) {
+    const earlier = piecesBetween(ctx, stretches, addDays(day, -3660), day)
+    before = startOf(earlier[earlier.length - 1])
+  }
+  // The first start after it; only one as near as `before` can win.
+  const reach = before === null ? 3660 : daysBetween(before.day, day) - 1
+  const after =
+    reach > 0
+      ? startOf(
+          piecesBetween(ctx, stretches, addDays(day, 1), addDays(day, reach)).find(
+            (p) => p.start > day,
+          ),
+        )
+      : null
+  if (before === null || after === null) return before ?? after ?? { day, estimated: false }
+  return daysBetween(day, after.day) <= daysBetween(before.day, day) ? after : before
+}
+
+/**
+ * Whether `day` is a regular expected start of the definition in effect on
+ * it: its grid's start (a payday month's expected day after the weekend
+ * shift; no salary, no manual start). Never for a one-off.
+ */
+function isExpectedStartIn(ctx: PeriodContext, stretches: readonly Stretch[], day: string) {
+  const stretch = stretches.find(
+    (s) => (s.first === null || s.first <= day) && (s.last === null || day <= s.last),
+  )
+  if (stretch === undefined) return false
+  const definition = stretch.definition
+  if (definition.kind === 'range' || definition.kind === 'journey') return false
+  const regular = definition.kind === 'months' ? { ...definition, salary: null } : definition
+  return gridOf(ctx, regular, stretch.first)(day).start === day
+}
+
+/**
+ * The day that names the period starting the day after `end`: that day; or,
+ * while that start hangs on a salary not arrived yet (a payday month awaiting
+ * a late salary starts tomorrow, every day anew), its regular expected start,
+ * which a version or a span change dated on it follows to the actual start
+ * (rule 3, final review L2). What "from the next period" is saved as.
+ */
+export function nextPeriodDay(ctx: PeriodContext, end: string): string {
+  const day = addDays(end, 1)
+  const stretches = stretchesOf(ctx)
+  if (piecesBetween(ctx, stretches, day, day)[0]?.startEstimated !== true) return day
+  const stretch = stretches.find(
+    (s) => (s.first === null || s.first <= day) && (s.last === null || day <= s.last),
+  )
+  const definition = stretch?.definition
+  if (definition === undefined || definition.kind !== 'months') return day
+  return gridOf(ctx, { ...definition, salary: null }, stretch!.first)(day).start
+}
+
+/**
+ * Where something dated `day` relative to this named period applies from
+ * (final review L2): a regular expected start follows the period it names
+ * to its actual start (`nearestPeriodStart`); any other day stays. Null
+ * when it stays.
+ */
+export function followedStart(ctx: PeriodContext, day: string): PeriodStartDay | null {
+  return followedIn(ctx, stretchesOf(ctx), day)
+}
+
+function followedIn(
+  ctx: PeriodContext,
+  stretches: readonly Stretch[],
+  day: string,
+): PeriodStartDay | null {
+  if (!isExpectedStartIn(ctx, stretches, day)) return null
+  const near = nearestStartIn(ctx, stretches, day)
+  return near.day === day ? null : near
 }
 
 /** The number of days from `from` to `to`, both included: ('2026-11-01', '2026-11-30') → 30. */
@@ -114,8 +232,51 @@ interface Stretch {
   starts: string[] // the manual starts after `first`, up to `last`, sorted
 }
 
+/** Each context's stretches, worked out once: a context is never changed. */
+const stretchCache = new WeakMap<PeriodContext, Stretch[]>()
+
 function stretchesOf(ctx: PeriodContext): Stretch[] {
+  let found = stretchCache.get(ctx)
+  if (found === undefined) {
+    found = stretchesFrom(ctx, placedVersions(ctx, false))
+    stretchCache.set(ctx, found)
+  }
+  return found
+}
+
+/**
+ * The definitions as they apply, oldest first (rule 3): each placed on the
+ * day it applies from, those overridden left out. `forWriting` keeps a
+ * version on its own day while the start it follows is still an estimate,
+ * so a list written back keeps following the salary.
+ */
+export function effectiveDefinitions(ctx: PeriodContext): VersionInput<PeriodDefinition>[] {
+  return placedVersions(ctx, true)
+}
+
+function placedVersions(ctx: PeriodContext, forWriting: boolean): VersionInput<PeriodDefinition>[] {
   const versions = [...ctx.versions].sort((x, y) => compare(x.from, y.from))
+  const first = versions[0]
+  if (first === undefined) return []
+  const placed: { from: string; version: VersionInput<PeriodDefinition> }[] = []
+  versions.forEach((version, i) => {
+    let from = version.from
+    if (i > 0) {
+      const before = stretchesFrom(ctx, latestSaved(placed))
+      const followed = followedIn(ctx, before, version.from)
+      if (followed !== null && followed.day > first.from && !(forWriting && followed.estimated)) {
+        from = followed.day
+      }
+    }
+    placed.push({ from, version })
+  })
+  return latestSaved(placed)
+}
+
+function stretchesFrom(
+  ctx: PeriodContext,
+  versions: readonly VersionInput<PeriodDefinition>[],
+): Stretch[] {
   const starts = [
     ...new Set(
       ctx.starts

@@ -27,7 +27,8 @@ export class RateHistory {
       else byPair.set(key, [r])
       own.add(`${r.date}|${key}`)
     }
-    for (const list of byPair.values()) list.sort((p, q) => (p.date < q.date ? -1 : p.date > q.date ? 1 : 0))
+    for (const list of byPair.values())
+      list.sort((p, q) => (p.date < q.date ? -1 : p.date > q.date ? 1 : 0))
     return new RateHistory(byPair, own)
   }
 

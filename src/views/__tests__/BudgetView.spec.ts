@@ -4,7 +4,7 @@ import { RouterView } from 'vue-router'
 import { moneyAmount, type MoneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
 import type { Transaction } from '@/db/types'
-import { EUR } from '@/budgets/__tests__/fixtures'
+import { CALENDAR_WEEK, EUR } from '@/budgets/__tests__/fixtures'
 import { DERIVED_CLASS } from '@/components/derived'
 import { PAGE_BAR } from '@/components/pageBar'
 import MoveDialog from '@/components/budgets/MoveDialog.vue'
@@ -358,6 +358,43 @@ describe('BudgetView', () => {
       )
     })
 
+    it('a later date shows what is carried in as a projection too', async () => {
+      const fund = await holidayFund()
+      await open(fund.id)
+      expect(el('[data-carried]')?.classList.contains(DERIVED_CLASS)).toBe(false)
+      await h.router!.push({ query: { date: '2026-12-14' } })
+      await settle()
+      // 700 from October and 270 from November, landing on 1 Dec.
+      expect(number('carried-in')).toContain('970.00€')
+      const carried = el('[data-carried]')!
+      expect(carried.classList.contains(DERIVED_CLASS)).toBe(true)
+      expect(carried.title).toBe(el('[data-holds]')!.title)
+    })
+
+    it('with no moves, says so plainly beside what was carried in', async () => {
+      const food = h.store.versionsOf(h.ids.foodBudget)[0]!.settings!
+      h.tick()
+      const fund = await h.store.createBudget(
+        { name: 'Holiday fund', colour: null, icon: null },
+        { ...food, flow: 'nothing', limit: null, period_id: null, pace: 'off' },
+        '2026-10-01',
+      )
+      h.tick()
+      await h.store.changeSettings(
+        h.ids.foodBudget,
+        (s) => ({
+          ...s,
+          carry_over: { ...s.carry_over, leftover: { to: 'budget', budget_id: fund.id } },
+        }),
+        'all_history',
+        h.store.view(h.ids.foodBudget)!.shown!.period,
+      )
+      await open(fund.id)
+      expect(number('carried-in')).toContain('700.00€')
+      expect(pageText()).toContain('No moves yet.')
+      expect(pageText()).not.toContain('No money moved in or out yet.')
+    })
+
     it('lists a move dated after the date shown as not in yet', async () => {
       const fund = await holidayFund()
       h.tick()
@@ -483,6 +520,45 @@ describe('BudgetView', () => {
     expect(number('spent')).toContain('430.00')
     expect(number('spent')).toContain('no KZT → EUR rate')
     expect(rowOf(t)?.querySelector('[data-converted]')?.textContent).toContain('no KZT → EUR rate')
+  })
+
+  describe('an amount lacking a rate shows ≈ and the currency, and only then (final review P3)', () => {
+    it("this period's row without a rate leaves what is available exact", async () => {
+      await h.expense(moneyAmount(500000, 2, 'KZT'), h.ids.food, '2026-11-11')
+      await open(h.ids.foodBudget)
+      expect(number('by-end')).toContain('no KZT → EUR rate')
+      const available = text('[data-number="available"] dd')!
+      expect(available).toContain('700.00€')
+      expect(available).not.toContain('≈')
+      expect(available).not.toContain('no KZT')
+    })
+
+    it("a pile fed by a row without a rate makes what is available, and Last period's, approximate", async () => {
+      await h.store.changeSettings(
+        h.ids.foodBudget,
+        (s) => ({
+          ...s,
+          carry_over: {
+            ...s.carry_over,
+            leftover: { to: 'own', cap: null, past_cap: { to: 'drop' } },
+          },
+        }),
+        'all_history',
+        h.store.view(h.ids.foodBudget)!.shown!.period,
+      )
+      await h.expense(moneyAmount(500000, 2, 'KZT'), h.ids.food, '2026-10-11')
+      await open(h.ids.foodBudget)
+      const available = text('[data-number="available"] dd')!
+      expect(available).toContain('≈')
+      expect(available).toContain('no KZT → EUR rate')
+      // October itself: its pile had nothing fed in, so its available is exact.
+      expect(number('last-period')).not.toContain('≈')
+      // December's Last period is November, whose available the pile fed.
+      await h.router!.push({ query: { date: '2026-12-14' } })
+      await settle()
+      expect(number('last-period')).toContain('≈')
+      expect(number('last-period')).toContain('no KZT → EUR rate')
+    })
   })
 
   it("lists the period's moves; Remove offers Undo, and Undo brings the move back", async () => {
@@ -629,6 +705,18 @@ describe('BudgetView', () => {
     ])
   })
 
+  it('names the budget in its actions', async () => {
+    await open(h.ids.foodBudget)
+    for (const name of [
+      'Edit Food',
+      'Move money from Food',
+      'Start a new period for Food',
+      'Count a transaction in Food…',
+    ]) {
+      expect(el(`button[aria-label="${name}"]`), name).not.toBeNull()
+    }
+  })
+
   it('Start a new period asks the whole named period or only this budget', async () => {
     await open(h.ids.foodBudget)
     button('Start a new period').click()
@@ -658,6 +746,40 @@ describe('BudgetView', () => {
       { period: h.ids.month, budget: null, date: '2026-11-14' },
       { period: h.ids.month, budget: h.ids.foodBudget, date: '2026-11-20' },
     ])
+  })
+
+  it('Start a new period offers Undo, and Undo takes the start back', async () => {
+    await open(h.ids.foodBudget)
+    button('Start a new period').click()
+    await settle()
+    input('period-start-one').click()
+    await settle()
+    button('Start').click()
+    await settle()
+    expect(h.store.periodStarts.map((s) => s.date)).toEqual(['2026-11-14'])
+    expect(text('[data-undo-corner]')).toContain('New period started')
+    button('Undo').click()
+    await settle()
+    expect(h.store.periodStarts).toEqual([])
+    expect(text('[data-undo-corner]')).toBe('')
+  })
+
+  it('Start a new period restarts the period the budget is on today, whatever period is shown', async () => {
+    h.tick()
+    const week = await h.store.createPeriod('Week', CALENDAR_WEEK, '2020-01-01')
+    h.tick()
+    await h.store.changeSettings(
+      h.ids.foodBudget,
+      (s) => ({ ...s, period_id: week.id }),
+      'from_next',
+      h.store.view(h.ids.foodBudget)!.shown!.period,
+    )
+    await open(h.ids.foodBudget, '?date=2026-12-10')
+    expect(text('[data-period-label]')).toContain('7 Dec')
+    button('Start a new period').click()
+    await settle()
+    expect(pageText()).toContain('Calendar month: 3 budgets')
+    expect(pageText()).not.toContain('Week:')
   })
 
   it('an archived budget offers Unarchive and Hide; Hide then Unhide', async () => {

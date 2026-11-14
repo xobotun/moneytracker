@@ -8,7 +8,6 @@ import type {
   VersionInput,
 } from './repository'
 import type {
-  Arrangement,
   ArrangementVersion,
   Budget,
   BudgetGroup,
@@ -21,10 +20,12 @@ import type {
   PeriodDefinition,
   PeriodStart,
 } from './types'
+import { sameValue } from './versions'
 
 // In-memory implementation of the interfaces in ./repository.ts, used until
 // step 2 brings the tables. It follows the conventions of src/db/repositories/:
-// every write stamps updated_at_utc, deletes are soft, lists give live rows in
+// every write stamps updated_at_utc (a version list replaced writes only the
+// rows that change), deletes are soft, lists give live rows in
 // the documented order, and reads give copies so a caller cannot change what
 // is stored.
 
@@ -80,7 +81,10 @@ function assertDistinctDays(versions: readonly { from: string }[]): void {
 /**
  * Makes `inputs` the whole list of the live versions in `rows` that belong to
  * `owns`: each upserted by its name-based id (a soft-deleted one comes back),
- * the others soft-deleted.
+ * the others soft-deleted. Only a row whose value or deleted state changes is
+ * written and stamped: `updated_at_utc` is part of a row's sync hash, and an
+ * unchanged row stamped anew would win a merge against another device's real
+ * edit of it (CLAUDE.md: a refresh is not an edit).
  */
 function replaceVersionRows<T extends Row & { id: UUID; from: string }, V>(
   rows: Map<string, T>,
@@ -88,6 +92,7 @@ function replaceVersionRows<T extends Row & { id: UUID; from: string }, V>(
   inputs: readonly VersionInput<V>[],
   idFor: (from: string) => UUID,
   create: (id: UUID, from: string, value: V, now: Date) => T,
+  valueOf: (row: T) => V,
   assign: (row: T, value: V) => void,
   now: Date,
 ): void {
@@ -98,6 +103,7 @@ function replaceVersionRows<T extends Row & { id: UUID; from: string }, V>(
     kept.add(id)
     const existing = rows.get(id)
     if (existing) {
+      if (existing.deleted_at_utc === null && sameValue(valueOf(existing), input.value)) continue
       assign(existing, input.value)
       existing.deleted_at_utc = null
       existing.updated_at_utc = now
@@ -220,6 +226,7 @@ export function createMemoryBudgetRepositories(
             updated_at_utc: at,
             deleted_at_utc: null,
           }),
+          (row) => row.settings,
           (row, settings) => {
             row.settings = copy(settings)
           },
@@ -301,6 +308,7 @@ export function createMemoryBudgetRepositories(
             updated_at_utc: at,
             deleted_at_utc: null,
           }),
+          (row) => row.definition,
           (row, definition) => {
             row.definition = copy(definition)
           },
@@ -380,21 +388,28 @@ export function createMemoryBudgetRepositories(
         )
       },
       async replaceArrangements(versions) {
-        replaceVersionRows<ArrangementVersion, Arrangement>(
+        type Value = Pick<ArrangementVersion, 'arrangement' | 'period_id'>
+        replaceVersionRows<ArrangementVersion, Value>(
           arrangements,
           () => true,
-          versions,
+          versions.map((v) => ({
+            from: v.from,
+            value: { arrangement: v.value, period_id: v.period_id ?? null },
+          })),
           (from) => nameBasedId('budget_arrangements', from),
-          (id, from, arrangement, at) => ({
+          (id, from, value, at) => ({
             id,
             from,
-            arrangement: copy(arrangement),
+            arrangement: copy(value.arrangement),
+            period_id: value.period_id,
             created_at_utc: at,
             updated_at_utc: at,
             deleted_at_utc: null,
           }),
-          (row, arrangement) => {
-            row.arrangement = copy(arrangement)
+          (row) => ({ arrangement: row.arrangement, period_id: row.period_id }),
+          (row, value) => {
+            row.arrangement = copy(value.arrangement)
+            row.period_id = value.period_id
           },
           now(),
         )

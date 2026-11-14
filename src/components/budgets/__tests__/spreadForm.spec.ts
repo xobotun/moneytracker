@@ -23,7 +23,9 @@ const viewOf = (o: Parameters<typeof periodView>[0]): BudgetView =>
 
 describe('spreadForm', () => {
   it('500 € in a 200 € month with nothing else spent → [200, 150, 150]', () => {
-    expect(spreadPrefill(viewOf({ available: 200, spent: 500 }), row(-500))).toEqual([200, 150, 150])
+    expect(spreadPrefill(viewOf({ available: 200, spent: 500 }), row(-500))).toEqual([
+      200, 150, 150,
+    ])
   })
 
   it('an overspent month offers no room → [0, 166.66, 166.66, 166.68]', () => {
