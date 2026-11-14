@@ -132,6 +132,14 @@ export async function importCsvIntoTable(
   )
 }
 
+/** The tables `db` has: a database built at an older schema version lacks the later ones. */
+export async function tableNames(db: SqlExecutor): Promise<Set<string>> {
+  const rows = await db.exec<{ name: string }>(
+    "SELECT name FROM sqlite_master WHERE type = 'table'",
+  )
+  return new Set(rows.map((r) => r.name))
+}
+
 function selectExpressionFor(c: ColumnDescriptor): string {
   const path = `'$.${c.name}'`
   // Nullable columns round-trip NULL as an empty CSV cell; nullif() turns
@@ -180,13 +188,20 @@ export async function exportAllTables(
  * cleared before its rows are imported, as the bundle has its own copy of
  * every seeded row. A database with rows that others reference cannot be
  * cleared (ON DELETE RESTRICT acts at once, deferred checks or not) and fails.
+ *
+ * A table the database does not have, with no entry in the bundle, is skipped:
+ * a remote written before the migration that adds it (the budget tables,
+ * migration 008) is built at its own schema version and has no such files;
+ * the migrations add the table, empty, before the merge.
  */
 export async function importAllTables(db: Database, bundle: Map<string, string[]>): Promise<void> {
   await loadPapa() // before the lock — see exportAllTables
   await db.transaction(async (tx) => {
     await tx.run('PRAGMA defer_foreign_keys = ON')
+    const present = await tableNames(tx)
     for (const t of SYNC_TABLES) {
       const csvs = bundle.get(t.name)
+      if (csvs === undefined && !present.has(t.name)) continue
       if (csvs === undefined) {
         throw new Error(`csvCodec.importAllTables: missing CSV for "${t.name}"`)
       }

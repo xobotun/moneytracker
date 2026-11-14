@@ -3,7 +3,7 @@ import type { Database } from '../../db/Database'
 import { cutoffDetector } from '../changeDetection'
 import { mergeTable } from '../mergeEngine'
 import { readRows } from '../rows'
-import { newMigratedDb, seedAccount, seedTag } from './helpers'
+import { newMigratedDb, seedAccount, seedTag, seedTransaction } from './helpers'
 
 const TAGS = { name: 'tags', pk: 'id' }
 const CUTOFF = '2026-05-01T00:00:00.000Z'
@@ -176,5 +176,31 @@ describe('mergeTable', () => {
       cutoffDetector(CUTOFF),
     )
     expect(conflicts).toHaveLength(0)
+  })
+
+  it('settles a budget_counts row both sides changed by the newer, without a conflict', async () => {
+    local = await newMigratedDb()
+    remote = await newMigratedDb()
+    const count = (db: Database, counted: string, updated: string) =>
+      db.run(
+        `INSERT INTO budget_counts (id, counted, not_counted, created_at_utc, updated_at_utc)
+         VALUES ('tx', ?, '[]', ?, ?)`,
+        [counted, CUTOFF, updated],
+      )
+    for (const db of [local, remote]) {
+      await seedAccount(db, { id: 'acc', name: 'Cash', created: CUTOFF, updated: CUTOFF })
+      await seedTransaction(db, { id: 'tx', accountFrom: 'acc', created: CUTOFF, updated: CUTOFF })
+    }
+    await count(local, '["a"]', '2026-05-01T01:00:00.000Z')
+    await count(remote, '["b"]', '2026-05-01T02:00:00.000Z')
+    // Both rows were stamped after the cutoff: both sides changed them.
+    const conflicts = await mergeTable(
+      local,
+      remote,
+      { name: 'budget_counts', pk: 'id' },
+      cutoffDetector(CUTOFF),
+    )
+    expect(conflicts).toEqual([])
+    expect((await readRows(local, 'budget_counts')).map((r) => r.counted)).toEqual(['["b"]'])
   })
 })
