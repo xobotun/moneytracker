@@ -24,7 +24,9 @@ import type {
 // Versions are written as a whole list per thing: the pure functions in
 // ./versions.ts work out the new list for an edit, and `replace…Versions`
 // upserts each by its name-based id and soft-deletes the ones left out, in one
-// database transaction.
+// database transaction. Only rows whose value or deleted state changes are
+// written: an unchanged one keeps its updated_at_utc, so a no-op never beats
+// another device's real edit in a sync merge.
 
 /** A version as written: its id and timestamps come from the repository. */
 export interface VersionInput<T> {
