@@ -105,3 +105,15 @@ export class MergeConflictError extends Error {
     this.name = 'MergeConflictError'
   }
 }
+
+/**
+ * An account a budget's or a named period's rule names (any version: a
+ * budget's rule or its `into_accounts`, a payday month's salary rule) cannot
+ * be deleted; it can be archived. `names`: those budgets and periods, sorted.
+ */
+export class AccountInBudgetsError extends Error {
+  constructor(readonly names: string[]) {
+    super(`It is named in the rules of ${names.join(', ')}.`)
+    this.name = 'AccountInBudgetsError'
+  }
+}

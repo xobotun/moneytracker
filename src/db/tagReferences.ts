@@ -1,3 +1,5 @@
+import { redirectRuleTags } from '@/aggregation/ruleReferences'
+import type { RuleNode } from '@/aggregation/types'
 import type { SqlExecutor } from './Database'
 import type { ShortId } from './shortId'
 import type { CategoryPart } from './types'
@@ -12,7 +14,9 @@ import {
 
 // Every place a tag id is stored, apart from the tags table's own merged_into_id
 // (a merge chain is history: sync follows it to its end). Keep these lists in
-// step with the schema when a column referencing tags is added.
+// step with the schema when a column referencing tags is added: the id
+// columns, the JSON lists of ids, the category parts, and the `history` JSON
+// of budgets and named periods (`HISTORY_TABLES`).
 
 /** Columns holding a single tag id, as [table, column]. */
 const SINGLE_REFERENCES = [
@@ -25,6 +29,66 @@ const SINGLE_REFERENCES = [
 
 /** Tables with a `tags` column: a JSON array of plain-tag ids. */
 const TAG_LIST_TABLES = ['transactions', 'accounts'] as const
+
+type Fields = Record<string, unknown>
+
+function isFields(value: unknown): value is Fields {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/** A budget history entry's `set` with the tags of its rule redirected; the same object when none is. */
+function redirectBudgetSet(set: Fields, redirects: TagRedirects): Fields {
+  if (!isFields(set.rule)) return set
+  const rule = redirectRuleTags(set.rule as RuleNode, redirects)
+  return rule === set.rule ? set : { ...set, rule }
+}
+
+/**
+ * A named period's history entry's `set` with the tags of its salary rule and
+ * its journey redirected; the same object when none is. A merged journey has
+ * no dates of its own any more: a journey period left naming one would make
+ * no period.
+ */
+function redirectPeriodSet(set: Fields, redirects: TagRedirects): Fields {
+  let next = set
+  if (isFields(set.salary) && isFields(set.salary.rule)) {
+    const rule = redirectRuleTags(set.salary.rule as RuleNode, redirects)
+    if (rule !== set.salary.rule) next = { ...next, salary: { ...set.salary, rule } }
+  }
+  if (typeof set.journey_id === 'string') {
+    const to = redirects.get(set.journey_id as ShortId)
+    if (to !== undefined) next = { ...next, journey_id: to }
+  }
+  return next
+}
+
+/** Tables with a `history` column (data design §2) naming tags, and how one entry's `set` names them. */
+const HISTORY_TABLES = [
+  ['budgets', redirectBudgetSet],
+  ['budget_periods', redirectPeriodSet],
+] as const
+
+/**
+ * The `history` value with each entry's `set` redirected (`redirectSet`);
+ * null when no entry changes. Throws when it is not a list of entries
+ * ({ from, set }). The rest of the JSON keeps its keys and their order, so
+ * every device that makes the same rewrite writes the same text.
+ */
+function redirectHistory(history: string, redirectSet: (set: Fields) => Fields): string | null {
+  const entries: unknown = JSON.parse(history)
+  if (!Array.isArray(entries)) throw new Error('A history is a list of entries')
+  let changed = false
+  const rewritten = entries.map((entry: unknown) => {
+    if (!isFields(entry) || !isFields(entry.set)) {
+      throw new Error('A history entry has a `set` object')
+    }
+    const set = redirectSet(entry.set)
+    if (set === entry.set) return entry
+    changed = true
+    return { ...entry, set }
+  })
+  return changed ? JSON.stringify(rewritten) : null
+}
 
 // The JSON columns are valid JSON (a CHECK), but nothing guarantees their
 // shape. These guards keep one malformed row from being misread or failing a
@@ -85,10 +149,12 @@ export function redirectParts(
  * Rewrites every reference to `fromId` into `toId`, in rows of any liveness:
  * the transactions' merchant, location, journey, plain tags and category
  * parts, the accounts' plain tags, a location's merchant, a merchant's
- * default category, and the parent of `fromId`'s children. A list that would
- * hold `toId` twice keeps it once; two parts of one category are summed.
- * Writes plain SQL, without the repositories' rules: rows may keep references
- * to deleted tags.
+ * default category, the parent of `fromId`'s children, and in every entry of
+ * a history, a budget's rule, a named period's salary rule and a journey
+ * period's journey. A list that would hold `toId` twice keeps it once; two
+ * parts of one category are summed. A history none of whose entries names
+ * `fromId` is not written. Writes plain SQL, without the repositories' rules:
+ * rows may keep references to deleted tags.
  *
  * `bump`: set `updated_at_utc` to `now` (default: the current instant) on the
  * rewritten live rows — a merge is a user edit — and `moved_at_utc` on the
@@ -110,11 +176,12 @@ export async function redirectTagReferences(
  * `redirectTagReferences` for many tags at once: every reference to a key of
  * `redirects` moves to its value (the values are final — not redirected
  * again). Runs the same statements whatever the number of redirects: one per
- * single-id column, a read and a write per JSON column.
+ * single-id column, a read and a write per JSON column (the write only when a
+ * row changes).
  *
- * A row whose JSON column is valid JSON but not a list of ids / parts cannot
- * be rewritten: it is skipped and left as it is (with a warning), so one
- * malformed row does not block every merge and sync.
+ * A row whose JSON column is valid JSON but not a list of ids / parts /
+ * history entries cannot be rewritten: it is skipped and left as it is (with
+ * a warning), so one malformed row does not block every merge and sync.
  */
 export async function redirectTagReferencesByMap(
   tx: SqlExecutor,
@@ -163,17 +230,19 @@ export async function redirectTagReferencesByMap(
   )
 
   // JSON columns: rewritten here, then written back in one statement per
-  // column (each awaited call into the database is costly).
+  // column (each awaited call into the database is costly). `rewrite` gives
+  // null for a row it leaves as it is.
   const writeBack = async <R extends { id: string }>(
     table: string,
     column: string,
     rows: R[],
-    rewrite: (row: R) => string,
+    rewrite: (row: R) => string | null,
   ) => {
     const rewritten: { id: string; value: string }[] = []
     for (const row of rows) {
       try {
-        rewritten.push({ id: row.id, value: rewrite(row) })
+        const value = rewrite(row)
+        if (value !== null) rewritten.push({ id: row.id, value })
       } catch (e) {
         console.warn(`Left ${table}.${column} of ${row.id} as it is: not a valid list.`, e)
       }
@@ -217,6 +286,17 @@ export async function redirectTagReferencesByMap(
     )
     return categoryPartsToColumn(redirectParts(parts, map))
   })
+
+  // Histories: every row is read (budgets and named periods are few) and only
+  // the ones naming a redirected tag are written.
+  for (const [table, redirectSet] of HISTORY_TABLES) {
+    const histories = await tx.exec<{ id: string; history: string }>(
+      `SELECT id, history FROM ${table}`,
+    )
+    await writeBack(table, 'history', histories, (row) =>
+      redirectHistory(row.history, (set) => redirectSet(set, map)),
+    )
+  }
 }
 
 /**

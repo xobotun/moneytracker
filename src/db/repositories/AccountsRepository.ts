@@ -1,5 +1,7 @@
 import type { Database, SqlExecutor } from '../Database'
 import { recalculateBalances, sumsAfter } from '../balances'
+import { namesNamingAccount } from '../budgetReferences'
+import { AccountInBudgetsError } from '../errors'
 import type { MoneyAmount } from '../MoneyAmount'
 import type { Account } from '../types'
 import { assertListedOnce, assertTagReferences, plainTagReferences } from './transactionRules'
@@ -282,12 +284,21 @@ export class AccountsRepository {
     })
   }
 
+  /**
+   * Soft-deletes the account. Refused with `AccountInBudgetsError` while a
+   * budget's or a named period's rule names it in any version (budgets design
+   * §12): archiving stays possible.
+   */
   async softDelete(id: ShortId): Promise<void> {
     const now = instantToColumn(new Date())
-    await this.db.run('UPDATE accounts SET deleted_at_utc = ?, updated_at_utc = ? WHERE id = ?', [
-      now,
-      now,
-      id,
-    ])
+    await this.db.transaction(async (tx) => {
+      const names = await namesNamingAccount(tx, id)
+      if (names.length > 0) throw new AccountInBudgetsError(names)
+      await tx.run('UPDATE accounts SET deleted_at_utc = ?, updated_at_utc = ? WHERE id = ?', [
+        now,
+        now,
+        id,
+      ])
+    })
   }
 }
