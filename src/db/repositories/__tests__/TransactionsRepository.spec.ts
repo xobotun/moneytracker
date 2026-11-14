@@ -4,6 +4,7 @@ import { Database } from '../../Database'
 import { runMigrations } from '../../migrations'
 import { migration as settingsMigration } from '../../migrations/001_settings'
 import { migration as domainSchemaMigration } from '../../migrations/002_domain_schema'
+import { migration as incomeMigration } from '../../migrations/007_income_categories'
 import { TransactionsRepository, TRANSACTION_ORDER_BY } from '../TransactionsRepository'
 import { AccountsRepository } from '../AccountsRepository'
 import { TagsRepository } from '../TagsRepository'
@@ -33,7 +34,7 @@ describe('TransactionsRepository', () => {
   beforeEach(async () => {
     db = new Database()
     await db.init()
-    await runMigrations(db, [settingsMigration, domainSchemaMigration])
+    await runMigrations(db, [settingsMigration, domainSchemaMigration, incomeMigration])
     repo = new TransactionsRepository(db)
 
     // Seed test data: two accounts and one location tag

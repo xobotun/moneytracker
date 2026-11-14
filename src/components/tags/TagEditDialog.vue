@@ -7,6 +7,7 @@ import Textarea from 'primevue/textarea'
 import Select from 'primevue/select'
 import DatePicker from 'primevue/datepicker'
 import Checkbox from 'primevue/checkbox'
+import ToggleSwitch from 'primevue/toggleswitch'
 import Button from 'primevue/button'
 import Message from 'primevue/message'
 import IconBadge from '@/components/icons/IconBadge.vue'
@@ -26,6 +27,7 @@ import { asShortId, type ShortId } from '@/db/shortId'
 import type { Tag, TagKind } from '@/db/types'
 import { KIND_ICONS, effectiveLook, inheritedLook, type TagLook } from '@/tags/look'
 import { effectiveCurrency, inheritedCurrency, newParentName } from '@/tags/journeys'
+import { inheritedIncome } from '@/tags/income'
 import type { Icon } from '@/icons/types'
 import {
   carriedNames,
@@ -299,6 +301,16 @@ const shownIcon = computed({
 const lookSource = (from: Tag | null) => (from ? `from ${from.name}` : 'the default')
 const colourSource = computed(() => lookSource(inherited.value.colourFrom))
 const iconSource = computed(() => lookSource(inherited.value.iconFrom))
+
+// What a category under the chosen parent inherits for the income flag.
+const incomeInherited = computed(() => inheritedIncome(draft.value.parent_id, lookById.value))
+const incomeSource = computed(() =>
+  incomeInherited.value.from ? `from ${incomeInherited.value.from.name}` : 'the default',
+)
+const shownIncome = computed({
+  get: () => draft.value.is_income ?? incomeInherited.value.value,
+  set: (income: boolean) => (draft.value.is_income = income),
+})
 
 // --- Other names ---
 
@@ -650,6 +662,36 @@ async function setArchived(archived: boolean) {
             @click="draft.icon = null"
           />
         </div>
+      </div>
+
+      <div v-if="kind === 'category'" class="flex flex-col gap-1">
+        <div
+          class="flex items-center gap-2"
+          :class="draft.is_income === null ? DERIVED_CLASS : undefined"
+          :title="draft.is_income === null ? `Inherited: ${incomeSource}` : undefined"
+        >
+          <ToggleSwitch v-model="shownIncome" input-id="tag-is-income" />
+          <label for="tag-is-income" class="text-sm font-medium">Income category</label>
+        </div>
+        <div class="flex min-h-8 items-center gap-2 text-sm">
+          <span v-if="draft.is_income === null" :class="DERIVED_CLASS">
+            Inherited: {{ incomeSource }}
+          </span>
+          <Button
+            v-else
+            type="button"
+            label="Reset"
+            icon="pi pi-undo"
+            severity="secondary"
+            text
+            size="small"
+            aria-label="Inherit the income flag"
+            @click="draft.is_income = null"
+          />
+        </div>
+        <small class="text-gray-500 dark:text-gray-400">
+          Income here counts as earnings; income in other categories is treated as a refund.
+        </small>
       </div>
 
       <template v-if="kind === 'location'">

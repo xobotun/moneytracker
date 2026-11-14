@@ -38,6 +38,8 @@ import { newParentName } from '@/tags/journeys'
 import { effectiveLook } from '@/tags/look'
 import { todayLocal } from '@/money/dates'
 import {
+  booleanFromNullableColumn,
+  booleanToNullableColumn,
   iconFromNullableColumn,
   iconToNullableColumn,
   instantFromColumn,
@@ -61,6 +63,7 @@ export type TagRow = {
   retired_names: string
   colour: string | null
   icon: string | null
+  is_income: number | null
   merged_into_id: string | null
   archived_at_utc: string | null
   created_at_utc: string
@@ -76,6 +79,8 @@ export type TagCreateInput = {
   synonyms?: string[]
   colour?: string | null
   icon?: Icon | null
+  /** A category's: null = inherited; other kinds store null whatever this says. */
+  is_income?: boolean | null
   /** The details of a location, merchant or journey, written in the same transaction. */
   details?: TagDetailValues
 }
@@ -92,6 +97,8 @@ export type TagSaveInput = {
   otherNames: OtherNamesEdit
   colour: string | null // null = inherited
   icon: Icon | null // null = inherited
+  /** A category's: null = inherited; ignored for other kinds. */
+  is_income: boolean | null
   /** The fields of the tag's kind are saved; the others are ignored. */
   details: TagDetailValues
 }
@@ -102,6 +109,8 @@ export type TagUpdateInput = {
   synonyms?: string[]
   colour?: string | null
   icon?: Icon | null
+  /** A category's: null = inherited; ignored for other kinds. */
+  is_income?: boolean | null
 }
 
 export function rowToTag(row: TagRow): Tag {
@@ -116,6 +125,7 @@ export function rowToTag(row: TagRow): Tag {
     retired_names: jsonArrayFromColumn<string>(row.retired_names),
     colour: row.colour,
     icon: iconFromNullableColumn(row.icon),
+    is_income: booleanFromNullableColumn(row.is_income),
     merged_into_id: shortIdFromNullableColumn(row.merged_into_id),
     archived_at_utc: instantFromNullableColumn(row.archived_at_utc),
     created_at_utc: instantFromColumn(row.created_at_utc),
@@ -219,6 +229,11 @@ function detailsOfKind(kind: TagKind, values: TagDetailValues): TagDetailValues 
   return next
 }
 
+/** The income flag as stored: only categories carry one. */
+function incomeToColumn(kind: TagKind, isIncome: boolean | null): number | null {
+  return kind === 'category' ? booleanToNullableColumn(isIncome) : null
+}
+
 /** The fields of the kind where source and target both have a value and the values differ. */
 async function detailConflictsIn(
   ex: SqlExecutor,
@@ -313,8 +328,8 @@ export async function insertTag(
   await assertNamesFree(tx, input.kind, parentId, [input.name, ...synonyms])
   await tx.run(
     `INSERT INTO tags (id, kind, name, parent_id, moved_at_utc, description, synonyms, colour,
-                       icon, created_at_utc, updated_at_utc)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                       icon, is_income, created_at_utc, updated_at_utc)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       id,
       input.kind,
@@ -325,6 +340,7 @@ export async function insertTag(
       jsonArrayToColumn(synonyms),
       optionalTextToColumn(input.colour),
       iconToNullableColumn(input.icon ?? null),
+      incomeToColumn(input.kind, input.is_income ?? null),
       now,
       now,
     ],
@@ -474,6 +490,8 @@ export class TagsRepository {
       if (colour !== tag.colour) set('colour', colour)
       const icon = iconToNullableColumn(input.icon)
       if (icon !== iconToNullableColumn(tag.icon)) set('icon', icon)
+      const income = incomeToColumn(tag.kind, input.is_income)
+      if (income !== booleanToNullableColumn(tag.is_income)) set('is_income', income)
       if (moves) {
         set('parent_id', parentId)
         set('moved_at_utc', now)
@@ -618,12 +636,21 @@ export class TagsRepository {
       sets.push('icon = ?')
       params.push(iconToNullableColumn(patch.icon))
     }
+    if (patch.is_income !== undefined) {
+      // The value is replaced inside the transaction, once the tag's kind is read.
+      sets.push('is_income = ?')
+      params.push(booleanToNullableColumn(patch.is_income))
+    }
     if (sets.length === 0) return
     sets.push('updated_at_utc = ?')
     params.push(instantToColumn(new Date()))
     params.push(id)
 
     await this.db.transaction(async (tx) => {
+      if (patch.is_income !== undefined) {
+        const { kind } = await liveTagOrThrow(tx, id, 'Tag')
+        params[sets.indexOf('is_income = ?')] = incomeToColumn(kind, patch.is_income)
+      }
       if (patch.name !== undefined || patch.synonyms !== undefined) {
         const tag = await liveTagOrThrow(tx, id, 'Tag')
         const had = new Set(namesOf(tag).map(foldCase))

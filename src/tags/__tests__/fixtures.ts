@@ -16,6 +16,7 @@ export function tag(id: string, over: Partial<Tag> = {}): Tag {
     retired_names: [],
     colour: null,
     icon: null,
+    is_income: null,
     merged_into_id: null,
     archived_at_utc: null,
     created_at_utc: AT,

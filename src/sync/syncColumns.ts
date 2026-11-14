@@ -101,6 +101,8 @@ export const SYNC_COLUMNS: Record<string, ColumnDescriptor[]> = {
     { name: 'created_at_utc', sqlType: 'TEXT', nullable: false },
     { name: 'updated_at_utc', sqlType: 'TEXT', nullable: false },
     { name: 'deleted_at_utc', sqlType: 'TEXT', nullable: true },
+    // Added by migration 007, so it comes last in the table.
+    { name: 'is_income', sqlType: 'INTEGER', nullable: true },
   ],
 
   location_details: [

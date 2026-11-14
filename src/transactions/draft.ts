@@ -881,6 +881,8 @@ function newTagsOf(d: TransactionDraft, r: ResolvedDraft): NewTagInput[] {
         parent_id: null,
         ...newTagLook(t.kind),
       }
+      // A category created on an income is where earnings go (stored, not derived: a call).
+      if (t.kind === 'category' && d.kind === 'income') input.is_income = true
       if (t.kind === 'location') {
         input.details = {
           ...noDetails(),

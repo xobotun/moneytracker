@@ -22,6 +22,7 @@ export interface TagDraft {
   description: string
   colour: string | null // null = inherited
   icon: Icon | null // null = inherited
+  is_income: boolean | null // a category's; null = inherited (src/tags/income.ts)
   address: string
   latitude: number | null
   longitude: number | null
@@ -77,6 +78,7 @@ export function newTagDraft(
     description: '',
     colour: look.colour,
     icon: look.icon,
+    is_income: null,
     address: '',
     latitude: null,
     longitude: null,
@@ -133,6 +135,7 @@ export function draftFromTag(
     description: tag.description ?? '',
     colour: tag.colour,
     icon: tag.icon,
+    is_income: tag.is_income,
     ...detailDraft(details),
   }
 }
@@ -200,6 +203,7 @@ export function saveInputFromDraft(draft: TagDraft, shown: readonly string[]): T
     otherNames: { shown: [...shown], kept: [...draft.otherNames] },
     colour: draft.colour,
     icon: draft.icon,
+    is_income: draft.is_income,
     details: detailsFromDraft(draft),
   }
 }
@@ -214,6 +218,7 @@ export function createInputFromDraft(kind: TagKind, draft: TagDraft): TagCreateI
     synonyms: cleanOtherNames(name, draft.otherNames),
     colour: draft.colour,
     icon: draft.icon,
+    is_income: draft.is_income,
     details: detailsFromDraft(draft),
   }
 }

@@ -4,6 +4,7 @@ import { Database } from '../../Database'
 import { runMigrations } from '../../migrations'
 import { migration as settingsMigration } from '../../migrations/001_settings'
 import { migration as domainMigration } from '../../migrations/002_domain_schema'
+import { migration as incomeMigration } from '../../migrations/007_income_categories'
 import {
   CategoryInUseError,
   DeletedTagError,
@@ -34,7 +35,7 @@ describe('TagsRepository', () => {
   beforeEach(async () => {
     db = new Database()
     await db.init()
-    await runMigrations(db, [settingsMigration, domainMigration])
+    await runMigrations(db, [settingsMigration, domainMigration, incomeMigration])
     repo = new TagsRepository(db)
   })
 
@@ -775,9 +776,35 @@ describe('TagsRepository', () => {
         otherNames: { shown, kept: shown },
         colour: tag.colour,
         icon: tag.icon,
+        is_income: tag.is_income,
         details: await readDetailValues(db, id, tag.kind),
       }
     }
+
+    it("stores a category's income flag, null by default", async () => {
+      const plain = await repo.create({ kind: 'category', name: 'Food' })
+      expect(plain.is_income).toBeNull()
+      const earnings = await repo.create({ kind: 'category', name: 'Earnings', is_income: true })
+      expect(earnings.is_income).toBe(true)
+      expect((await repo.findById(earnings.id))!.is_income).toBe(true)
+
+      await repo.save(earnings.id, { ...(await asIs(earnings.id)), is_income: false })
+      expect((await repo.findById(earnings.id))!.is_income).toBe(false)
+
+      await repo.update(earnings.id, { is_income: null })
+      expect((await repo.findById(earnings.id))!.is_income).toBeNull()
+      await repo.update(earnings.id, { is_income: true })
+      expect((await repo.findById(earnings.id))!.is_income).toBe(true)
+    })
+
+    it('keeps the flag off other kinds', async () => {
+      const shop = await repo.create({ kind: 'merchant', name: 'Shop', is_income: true })
+      expect(shop.is_income).toBeNull()
+      await repo.save(shop.id, { ...(await asIs(shop.id)), is_income: true })
+      expect((await repo.findById(shop.id))!.is_income).toBeNull()
+      await repo.update(shop.id, { is_income: true })
+      expect((await repo.findById(shop.id))!.is_income).toBeNull()
+    })
 
     /** `asIs`, with only `kept` left of the other names it shows. */
     async function keeping(id: ShortId, kept: string[]): Promise<TagSaveInput> {
@@ -1303,6 +1330,7 @@ describe('TagsRepository', () => {
           otherNames: { shown: [], kept: [] },
           colour: null,
           icon: null,
+          is_income: null,
           details: { ...none, currency },
         })
       await save('lari')

@@ -129,10 +129,11 @@ async function ensureTag(
   name: string,
   parent: ShortId | null = null,
   details?: TagDetailValues,
+  isIncome: boolean | null = null,
 ): Promise<ShortId> {
   const existing = await repo.findByName(kind, name, parent)
   if (existing) return existing.id
-  return (await repo.create({ kind, name, parent_id: parent, details })).id
+  return (await repo.create({ kind, name, parent_id: parent, details, is_income: isIncome })).id
 }
 
 async function ensureDemo(db: Database): Promise<Demo> {
@@ -154,7 +155,9 @@ async function ensureDemo(db: Database): Promise<Demo> {
     'Demo Money moves': ['Demo Transfers'],
   }
   for (const [group, leaves] of Object.entries(groups)) {
-    const parent = await ensureTag(tags, 'category', group)
+    // The earnings group is an income category; its leaves inherit that.
+    const isIncome = group === 'Demo Earnings' ? true : null
+    const parent = await ensureTag(tags, 'category', group, null, undefined, isIncome)
     for (const leaf of leaves) cat[leaf] = await ensureTag(tags, 'category', leaf, parent)
   }
 

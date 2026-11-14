@@ -25,6 +25,7 @@ function saveInput(tag: Tag, over: Partial<TagSaveInput> = {}): TagSaveInput {
     otherNames: { shown: tag.synonyms, kept: tag.synonyms },
     colour: tag.colour,
     icon: tag.icon,
+    is_income: tag.is_income,
     details: noDetails(),
     ...over,
   }
