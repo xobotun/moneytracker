@@ -18,6 +18,18 @@ export const routes: RouteRecordRaw[] = [
     component: () => import('../views/TransactionsView.vue'),
   },
   {
+    path: '/budgets',
+    name: 'budgets',
+    meta: { title: 'Budgets' },
+    component: () => import('../views/BudgetsView.vue'),
+  },
+  {
+    path: '/budgets/:id',
+    name: 'budget',
+    meta: { title: 'Budget' },
+    component: () => import('../views/BudgetView.vue'),
+  },
+  {
     path: '/accounts',
     name: 'accounts',
     meta: { title: 'Accounts' },

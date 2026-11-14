@@ -11,6 +11,7 @@ import RadioButton from 'primevue/radiobutton'
 import Button from 'primevue/button'
 import Message from 'primevue/message'
 import BaseCurrencySetting from '@/components/BaseCurrencySetting.vue'
+import BudgetSettingsSection from '@/components/budgets/BudgetSettingsSection.vue'
 import { formatMoment } from '@/format/date'
 import { useSettingsOptions } from './useSettingsOptions'
 import { useSyncSettings } from './useSyncSettings'
@@ -356,6 +357,11 @@ async function onValidateS3(): Promise<void> {
           </Message>
         </div>
       </div>
+
+      <Divider align="left" type="solid">
+        <b>Budgets</b>
+      </Divider>
+      <BudgetSettingsSection />
 
       <Divider align="left" type="solid">
         <b>This device</b>

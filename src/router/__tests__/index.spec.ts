@@ -10,6 +10,17 @@ describe('router', () => {
     expect(router.currentRoute.value.query).toEqual({ new: 'expense' })
   })
 
+  it("has the Budgets page and a budget's page", async () => {
+    const router = createRouter({ history: createMemoryHistory(), routes })
+    await router.push('/budgets')
+    expect(router.currentRoute.value.name).toBe('budgets')
+    expect(router.currentRoute.value.meta.title).toBe('Budgets')
+    await router.push('/budgets/abc')
+    expect(router.currentRoute.value.name).toBe('budget')
+    expect(router.currentRoute.value.params.id).toBe('abc')
+    expect(router.currentRoute.value.meta.title).toBe('Budget')
+  })
+
   it('has no Home page any more', () => {
     expect(routes.some((r) => r.name === 'home')).toBe(false)
   })

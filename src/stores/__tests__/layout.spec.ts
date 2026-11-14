@@ -177,6 +177,64 @@ describe('useLayoutStore', () => {
     expect(third.amountKeyboard).toBe('full')
   })
 
+  it('keeps the budget gauge looks and thresholds on this device', async () => {
+    const store = useLayoutStore()
+    expect(store.budgetListGauge).toBe('bar')
+    expect(store.budgetPageGauge).toBe('dial')
+    expect(store.budgetThresholds).toEqual([0.8, 1])
+
+    mockStore.set('budgets.listGauge', 'dial')
+    mockStore.set('budgets.pageGauge', 'bar')
+    mockStore.set('budgets.thresholds', [0.5, 0.9, 1.2])
+    await store.hydrate()
+    expect(store.budgetListGauge).toBe('dial')
+    expect(store.budgetPageGauge).toBe('bar')
+    expect(store.budgetThresholds).toEqual([0.5, 0.9, 1.2])
+
+    for (const bad of [
+      [1, 0.8],
+      [],
+      [0.8, 0.8],
+      [0, 1],
+      [0.8, 11],
+      [0.1, 0.2, 0.3, 0.4, 0.5, 0.6],
+      ['0.8'],
+      [NaN],
+      0.8,
+    ]) {
+      setActivePinia(createPinia())
+      const other = useLayoutStore()
+      mockStore.set('budgets.listGauge', 'pie')
+      mockStore.set('budgets.thresholds', bad)
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      await other.hydrate()
+      expect(warn).toHaveBeenCalledTimes(2)
+      warn.mockRestore()
+      expect(other.budgetListGauge).toBe('bar')
+      expect(other.budgetThresholds, JSON.stringify(bad)).toEqual([0.8, 1])
+    }
+
+    setActivePinia(createPinia())
+    const third = useLayoutStore()
+    await third.setBudgetListGauge('dial')
+    await third.setBudgetPageGauge('bar')
+    await third.setBudgetThresholds([0.5, 0.9])
+    expect(mockStore.get('budgets.listGauge')).toBe('dial')
+    expect(mockStore.get('budgets.pageGauge')).toBe('bar')
+    expect(mockStore.get('budgets.thresholds')).toEqual([0.5, 0.9])
+
+    writeMode.value = 'hang'
+    void third.setBudgetThresholds([0.7, 1])
+    expect(third.budgetThresholds).toEqual([0.7, 1]) // shown before the save settles
+    writeMode.value = 'fail'
+    await expect(third.setBudgetThresholds([0.6, 1])).rejects.toThrow('disk full')
+    expect(third.budgetThresholds).toEqual([0.7, 1])
+    await expect(third.setBudgetListGauge('bar')).rejects.toThrow('disk full')
+    expect(third.budgetListGauge).toBe('dial')
+    await expect(third.setBudgetPageGauge('dial')).rejects.toThrow('disk full')
+    expect(third.budgetPageGauge).toBe('bar')
+  })
+
   it('rememberAccounts keeps the other side', async () => {
     const store = useLayoutStore()
     await store.rememberAccounts({ from: 'aaaaaaaaaaaa' as ShortId })
