@@ -521,8 +521,8 @@ describe('the budget engine', () => {
       const shown = (shownDate: string) =>
         shownOf(compute({ ...feeding(gel), transactions: [], shownDate }), 'fund')
       // October's leftover (700 EUR) lands on 1 Nov with no EUR → GEL rate.
-      expect(shown('2026-10-20').missing_rates).toEqual([])
-      expect(shown('2026-11-14').missing_rates).toEqual(['EUR'])
+      expect(shown('2026-10-20').available_missing_rates).toEqual([])
+      expect(shown('2026-11-14').available_missing_rates).toEqual(['EUR'])
     })
   })
 
@@ -965,7 +965,9 @@ describe('the budget engine', () => {
     const r = compute({ ...food(), transactions: [...NOVEMBER, spendKzt('2026-11-06', 5000)] })
     const shown = shownOf(r, 'food')
     expect(shown.spent).toMatchObject({ value: 430, relation: '≥', missing_rates: ['KZT'] })
-    expect(shown.missing_rates).toEqual(['KZT'])
+    expect(shown.by_end.missing_rates).toEqual(['KZT'])
+    // What is available lacks no rate: nothing feeds its pile (final review P3).
+    expect(shown.available_missing_rates).toEqual([])
     expect(r.rates_needed).toContainEqual({ day: '2026-11-06', from: 'KZT', to: 'EUR' })
 
     const october = [spend('2026-10-10', 100, 'Food'), spendKzt('2026-10-12', 5000)]
@@ -973,11 +975,14 @@ describe('the budget engine', () => {
       ...food(settings({ rule: tagRule('Food'), carry_over: { ...DROP, leftover: OWN } })),
       transactions: october,
     })
-    expect(view(kept, 'food').previous?.missing_rates).toEqual(['KZT'])
+    expect(view(kept, 'food').previous?.by_end.missing_rates).toEqual(['KZT'])
+    expect(view(kept, 'food').previous?.available_missing_rates).toEqual([])
     expect(shownOf(kept, 'food').spent.missing_rates).toEqual([])
-    expect(shownOf(kept, 'food').missing_rates).toEqual(['KZT'])
+    expect(shownOf(kept, 'food').available_missing_rates).toEqual(['KZT'])
     // Dropped, October's leftover feeds nothing: November is exact.
-    expect(shownOf(compute({ ...food(), transactions: october }), 'food').missing_rates).toEqual([])
+    expect(
+      shownOf(compute({ ...food(), transactions: october }), 'food').available_missing_rates,
+    ).toEqual([])
   })
 
   it('carries the converted part of a period with no number, naming what it lacks', () => {
@@ -996,7 +1001,7 @@ describe('the budget engine', () => {
     expect(view(r, 'food').previous?.by_end).toMatchObject({ value: null, missing_rates: ['KZT'] })
     expect(view(r, 'food').previous?.ledger.result).toBe(600)
     expect(shownOf(r, 'food').ledger.available).toBe(1300)
-    expect(shownOf(r, 'food').missing_rates).toEqual(['KZT'])
+    expect(shownOf(r, 'food').available_missing_rates).toEqual(['KZT'])
   })
 
   it('gives a journey with no start no period, and one with a start its dates', () => {

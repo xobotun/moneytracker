@@ -522,6 +522,45 @@ describe('BudgetView', () => {
     expect(rowOf(t)?.querySelector('[data-converted]')?.textContent).toContain('no KZT → EUR rate')
   })
 
+  describe('an amount lacking a rate shows ≈ and the currency, and only then (final review P3)', () => {
+    it("this period's row without a rate leaves what is available exact", async () => {
+      await h.expense(moneyAmount(500000, 2, 'KZT'), h.ids.food, '2026-11-11')
+      await open(h.ids.foodBudget)
+      expect(number('by-end')).toContain('no KZT → EUR rate')
+      const available = text('[data-number="available"] dd')!
+      expect(available).toContain('700.00€')
+      expect(available).not.toContain('≈')
+      expect(available).not.toContain('no KZT')
+    })
+
+    it("a pile fed by a row without a rate makes what is available, and Last period's, approximate", async () => {
+      await h.store.changeSettings(
+        h.ids.foodBudget,
+        (s) => ({
+          ...s,
+          carry_over: {
+            ...s.carry_over,
+            leftover: { to: 'own', cap: null, past_cap: { to: 'drop' } },
+          },
+        }),
+        'all_history',
+        h.store.view(h.ids.foodBudget)!.shown!.period,
+      )
+      await h.expense(moneyAmount(500000, 2, 'KZT'), h.ids.food, '2026-10-11')
+      await open(h.ids.foodBudget)
+      const available = text('[data-number="available"] dd')!
+      expect(available).toContain('≈')
+      expect(available).toContain('no KZT → EUR rate')
+      // October itself: its pile had nothing fed in, so its available is exact.
+      expect(number('last-period')).not.toContain('≈')
+      // December's Last period is November, whose available the pile fed.
+      await h.router!.push({ query: { date: '2026-12-14' } })
+      await settle()
+      expect(number('last-period')).toContain('≈')
+      expect(number('last-period')).toContain('no KZT → EUR rate')
+    })
+  })
+
   it("lists the period's moves; Remove offers Undo, and Undo brings the move back", async () => {
     const [made] = await h.store.createMoves([
       {

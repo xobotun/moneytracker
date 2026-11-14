@@ -102,12 +102,14 @@ export interface BudgetPeriodView {
   booked: Total // counted rows dated after today; zero when the budget does not count them (later_dated off)
   by_end: Total // both
   /**
-   * Currencies this period's totals, or any earlier period feeding its pile
-   * (its own leftover or overspend kept, or carry-over sent to it), could not
-   * convert: the pile, and so what is available, is then approximate (plan
-   * call 38). Sorted.
+   * Currencies what is available lacks a rate for: those of every earlier
+   * period feeding its pile (its own leftover or overspend kept, or
+   * carry-over sent to it), whose totals or the conversion of what they send
+   * could not be converted (plan call 38). Not this period's own totals:
+   * `spent`, `booked` and `by_end` name theirs, so each amount shows ≈ and
+   * the currency exactly when it lacks a rate itself. Sorted.
    */
-  missing_rates: string[]
+  available_missing_rates: string[]
 }
 
 export interface BudgetView {
@@ -806,12 +808,13 @@ function ratesNeededOf(
 }
 
 /**
- * Per budget and period, the currencies its totals miss, and those of every
- * earlier period feeding its pile: its own previous one when that keeps a
- * leftover or an overspend, and any period whose carry-over lands in it (plan
- * call 38); in an open-ended period, only a carry landed by `shownDate`, as
- * the ledger holds it. A pile or carry that itself cannot be converted names
- * the sender's currency.
+ * Per budget and period, the currencies what is available lacks a rate for:
+ * those of every earlier period feeding its pile, its own previous one when
+ * that keeps a leftover or an overspend, and any period whose carry-over
+ * lands in it (plan call 38); in an open-ended period, only a carry landed by
+ * `shownDate`, as the ledger holds it. A feeding period passes on what its
+ * own result lacks (its totals' gaps and its own available's), and a pile or
+ * carry that itself cannot be converted names the sender's currency.
  */
 function missingRatesOf(
   totals: ReadonlyMap<ShortId, PeriodTotals[]>,
@@ -822,13 +825,14 @@ function missingRatesOf(
   for (const [id, list] of totals)
     sets.set(
       id,
-      list.map((pt) => new Set(pt.by_end.missing_rates)),
+      list.map(() => new Set<string>()),
     )
   const order = [...totals].flatMap(([id, list]) => list.map((pt, k) => ({ id, k, pt })))
   order.sort((a, b) => compareEnds(a.pt.period.end, b.pt.period.end))
   for (const { id, k, pt } of order) {
     if (pt.period.end === null) continue // an open-ended period never ends: nothing leaves it
-    const missing = sets.get(id)![k]!
+    // Its result, and so what it sends, lacks what its totals and its available lack.
+    const missing = new Set([...pt.by_end.missing_rates, ...sets.get(id)![k]!])
     const currency = pt.settings.currency
     const feed = (to: ShortId, j: number, day: string) => {
       const into = sets.get(to)![j]!
@@ -879,7 +883,7 @@ function viewsOf(
       spent: pt.spent,
       booked: pt.booked,
       by_end: pt.by_end,
-      missing_rates: gaps[k] ?? [],
+      available_missing_rates: gaps[k] ?? [],
     }))
     const at = list.findIndex((pt) => holds(pt.period, shownDate))
     const before =

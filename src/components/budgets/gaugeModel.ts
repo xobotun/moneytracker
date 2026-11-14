@@ -146,7 +146,7 @@ function totalText(t: Total, currency: string): string | null {
  */
 export function gaugeLabel(v: BudgetPeriodView, m: GaugeModel, amountsShown: boolean): string {
   const currency = v.settings.currency
-  const missing = [...new Set([...v.by_end.missing_rates, ...v.missing_rates])].sort()
+  const missing = [...new Set([...v.by_end.missing_rates, ...v.available_missing_rates])].sort()
   const note = missingRateNote(missing, currency)
   const tail = note === null ? '' : `; ${note}`
   const available = formatApprox({ value: v.ledger.available, currency })

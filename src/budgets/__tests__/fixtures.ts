@@ -274,7 +274,7 @@ export function periodView(
     spent?: number
     booked?: number
     totals?: Partial<Pick<BudgetPeriodView, 'spent' | 'booked' | 'by_end'>>
-    missing_rates?: string[]
+    available_missing_rates?: string[]
     today?: string
   } = {},
 ): BudgetPeriodView {
@@ -312,6 +312,6 @@ export function periodView(
     spent,
     booked,
     by_end: byEnd,
-    missing_rates: o.missing_rates ?? byEnd.missing_rates,
+    available_missing_rates: o.available_missing_rates ?? [],
   }
 }

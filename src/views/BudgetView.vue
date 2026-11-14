@@ -8,6 +8,7 @@ import IconBadge from '@/components/icons/IconBadge.vue'
 import MoneyText from '@/components/MoneyText.vue'
 import { DERIVED_CLASS } from '@/components/derived'
 import ArchiveChoiceDialog from '@/components/budgets/ArchiveChoiceDialog.vue'
+import AvailableText from '@/components/budgets/AvailableText.vue'
 import BudgetEditDialog from '@/components/budgets/BudgetEditDialog.vue'
 import BudgetGauge from '@/components/budgets/BudgetGauge.vue'
 import CountInDialog from '@/components/budgets/CountInDialog.vue'
@@ -29,7 +30,7 @@ import {
   type SettingsChange,
 } from '@/components/budgets/budgetPage'
 import { budgetLook } from '@/components/budgets/budgetLook'
-import { gaugeInputOf, missingRateNote } from '@/components/budgets/gaugeModel'
+import { gaugeInputOf } from '@/components/budgets/gaugeModel'
 import { periodLabel } from '@/components/budgets/periodLabel'
 import { ruleSummary, useRuleNames } from '@/components/budgets/ruleText'
 import TransactionDialog from '@/components/transactions/dialog/TransactionDialog.vue'
@@ -233,11 +234,6 @@ const projectedTo = computed(() =>
     ? null
     : openEndedProjection(shown.value.period, store.shownDate, today.value),
 )
-/** The available amount is approximate when a rate the pile needs is missing. */
-const availableNote = computed(() =>
-  shown.value === null ? null : missingRateNote(shown.value.missing_rates, currency.value),
-)
-
 /** The limit its verdict goes by, prorated when the period is cut short. */
 const shownLimit = computed(() => (shown.value === null ? null : periodLimit(shown.value)))
 
@@ -647,18 +643,14 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
             </template>
             <div class="contents" :data-number="envelope ? 'holds' : 'available'">
               <dt :class="MUTED">{{ envelope ? 'Holds' : 'Available' }}</dt>
-              <dd class="tabular-nums">
-                <span
-                  :class="projectedTo ? DERIVED_CLASS : undefined"
-                  :title="projectedTo ?? undefined"
+              <dd>
+                <AvailableText
+                  :value="shown.ledger.available"
+                  :currency="currency"
+                  :missing="shown.available_missing_rates"
+                  :derived="projectedTo"
                   :data-holds="envelope ? '' : undefined"
-                  ><MoneyText
-                    :amount="money(shown.ledger.available)"
-                    :prefix="availableNote ? '≈' : undefined"
-                /></span>
-                <template v-if="availableNote">
-                  {{ ' ' }}<span class="text-xs" :class="MUTED">{{ availableNote }}</span>
-                </template>
+                />
               </dd>
               <dd class="col-start-2 text-sm" :class="MUTED">
                 <ul class="flex flex-col">
@@ -746,12 +738,10 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
                   :currency="view.previous.settings.currency"
                 />
                 of
-                <MoneyText
-                  :amount="{
-                    value: view.previous.ledger.available,
-                    currency: view.previous.settings.currency,
-                  }"
-                  class="tabular-nums"
+                <AvailableText
+                  :value="view.previous.ledger.available"
+                  :currency="view.previous.settings.currency"
+                  :missing="view.previous.available_missing_rates"
                 />
                 <span class="text-sm" :class="MUTED"> ({{ label(view.previous.period) }})</span>
               </dd>
@@ -877,13 +867,10 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
                 <template v-if="item.held">
                   <span class="text-sm md:min-w-36" data-held>
                     Held
-                    <MoneyText
-                      :amount="{
-                        value: item.view.ledger.available,
-                        currency: item.view.settings.currency,
-                      }"
-                      :prefix="item.view.missing_rates.length > 0 ? '≈' : undefined"
-                      class="tabular-nums"
+                    <AvailableText
+                      :value="item.view.ledger.available"
+                      :currency="item.view.settings.currency"
+                      :missing="item.view.available_missing_rates"
                     />
                   </span>
                   <span v-if="item.held.length > 0" class="text-sm" :class="MUTED" data-held-flows>
