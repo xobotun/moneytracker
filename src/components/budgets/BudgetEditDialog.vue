@@ -1,15 +1,503 @@
 <script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
+import InputText from 'primevue/inputtext'
+import Message from 'primevue/message'
+import MultiSelect from 'primevue/multiselect'
+import RadioButton from 'primevue/radiobutton'
+import Select from 'primevue/select'
+import ToggleSwitch from 'primevue/toggleswitch'
+import CurrencyInput from '@/components/CurrencyInput.vue'
+import DateInput from '@/components/DateInput.vue'
+import MoneyText from '@/components/MoneyText.vue'
+import IconBadge from '@/components/icons/IconBadge.vue'
+import ColourPicker from '@/components/accounts/ColourPicker.vue'
+import IconPicker from '@/components/accounts/IconPicker.vue'
+import { currenciesByUse } from '@/components/accounts/accountForm'
+import { DERIVED_CLASS } from '@/components/derived'
+import { moneyAmount, type MoneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
-import type { Budget } from '@/budgets/types'
+import type { Icon } from '@/icons/types'
+import { currencyCodeError, normaliseCurrencyCode } from '@/format/currency'
+import { isCalendarDate } from '@/money/dates'
+import type { CountedFlow } from '@/aggregation/types'
+import type { RulePreview } from '@/budgets/engine'
+import type { BudgetCreateInput } from '@/budgets/repository'
+import type { Budget, BudgetPeriod, BudgetSettings, PeriodRange } from '@/budgets/types'
+import { sameValue, type ChangeScope } from '@/budgets/versions'
+import { useAccountsStore } from '@/stores/accounts'
+import { useBudgetsStore } from '@/stores/budgets'
+import { useLayoutStore } from '@/stores/layout'
+import { useMoneySettingsStore } from '@/stores/moneySettings'
+import { useTagsStore } from '@/stores/tags'
+import { amountInputText } from '@/transactions/entryInput'
+import ArchiveChoiceDialog from './ArchiveChoiceDialog.vue'
+import CarryOverFields from './CarryOverFields.vue'
+import ChangeScopeDialog from './ChangeScopeDialog.vue'
+import PeriodEditDialog from './PeriodEditDialog.vue'
+import RuleEditor from './RuleEditor.vue'
+import TotalText from './TotalText.vue'
+import { budgetLook } from './budgetLook'
+import {
+  CALENDAR_MONTH,
+  CALENDAR_MONTH_NAME,
+  calendarMonthAt,
+  draftFromBudget,
+  groupOf,
+  limitKindOf,
+  newBudgetDraft,
+  placeInGroup,
+  settingsFromDraft,
+  settingsPatch,
+  validateBudgetDraft,
+  type BudgetDraft,
+  type BudgetDraftErrors,
+  type PeriodChoice,
+} from './budgetForm'
 
 /**
  * The budget form (design §10.3): edits `budget`, or makes a new one when it
- * is null. A shell: the pages plan's task P4 fills it.
+ * is null. A simple budget needs a name, a condition and a limit; the rest
+ * starts at its default, under "More". Name, colour and icon save as they
+ * are; a change to anything kept per period asks which periods it applies
+ * to (§7, ChangeScopeDialog), counted from the period on screen. A refusal
+ * shows in the footer and the form stays open with what was typed. An
+ * archived budget keeps its settings: only its name, look and start change.
  */
-defineProps<{ budget: Budget | null }>()
+const props = defineProps<{ budget: Budget | null }>()
 const visible = defineModel<boolean>('visible', { required: true })
-defineEmits<{ saved: [id: ShortId] }>()
+const emit = defineEmits<{ saved: [id: ShortId] }>()
+
+const store = useBudgetsStore()
+const tags = useTagsStore()
+const accounts = useAccountsStore()
+const money = useMoneySettingsStore()
+const layout = useLayoutStore()
+
+/** Stands for the Calendar month a save makes, while telling what changed. */
+const MADE_ON_SAVE = '(made on save)' as ShortId
+/** A new budget has no id yet: its default colour is the one this picks. */
+const NO_ID = '' as ShortId
+
+const draft = ref<BudgetDraft>(newBudgetDraft(money.baseCurrency, null, store.today))
+/** What an existing budget's form opened with: a save changes what differs from it. */
+let openedSettings: BudgetSettings | null = null
+let openedGroup: ShortId | null = null
+const submitted = ref(false)
+const saving = ref(false)
+const error = ref<string | null>(null)
+const moreOpen = ref(false)
+const startError = ref<string | null>(null)
+const startField = ref<InstanceType<typeof DateInput> | null>(null)
+/** A new budget an earlier Save made before placing it failed: Save only places it again. */
+const created = ref<ShortId | null>(null)
+
+// Dialogs stacked on this one: while one is open, Escape is its own.
+const iconDialogOpen = ref(false)
+const currencyListOpen = ref(false)
+const picking = ref(false)
+const periodDialogOpen = ref(false)
+const editingPeriod = ref<BudgetPeriod | null>(null)
+const archiveOpen = ref(false)
+const scopeOpen = ref(false)
+const scopePeriod = ref<PeriodRange | null>(null)
+const stacked = computed(
+  () =>
+    iconDialogOpen.value ||
+    currencyListOpen.value ||
+    picking.value ||
+    periodDialogOpen.value ||
+    archiveOpen.value ||
+    scopeOpen.value,
+)
+
+/** The budget as the store holds it now (a save in this form may have renamed it). */
+const current = computed(() =>
+  props.budget ? (store.budgets.find((b) => b.id === props.budget!.id) ?? props.budget) : null,
+)
+const archived = computed(() => current.value?.archived_at_utc != null)
+const owner = computed(() => props.budget?.id ?? null)
+
+function calendarMonthId(): ShortId | null {
+  return (
+    store.periods.find((p) => p.archived_at_utc === null && p.name === CALENDAR_MONTH_NAME)?.id ??
+    null
+  )
+}
+
+/** The named period a choice stands for; MADE_ON_SAVE for one Save makes. */
+function periodIdFor(choice: PeriodChoice): ShortId | null {
+  return choice.kind === 'named' ? choice.id : choice.kind === 'none' ? null : MADE_ON_SAVE
+}
+
+/** The settings the form shows: those of the period on screen, else the latest the budget had. */
+function shownSettings(id: ShortId): BudgetSettings | null {
+  const shown = store.view(id)?.shown?.settings
+  if (shown) return shown
+  const versions = store.versionsOf(id)
+  for (let i = versions.length - 1; i >= 0; i--) {
+    const settings = versions[i]!.settings
+    if (settings !== null) return settings
+  }
+  return null
+}
+
+// Start from a fresh draft each time the dialog opens.
+watch(
+  visible,
+  (open) => {
+    if (open) reset()
+  },
+  { immediate: true },
+)
+
+function reset() {
+  submitted.value = false
+  saving.value = false
+  error.value = null
+  moreOpen.value = false
+  startError.value = null
+  created.value = null
+  scopeOpen.value = false
+  archiveOpen.value = false
+  const budget = current.value
+  const settings = budget ? shownSettings(budget.id) : null
+  const d =
+    budget && settings
+      ? draftFromBudget(
+          budget,
+          settings,
+          groupOf(store.arrangement, budget.id),
+          store.versionsOf(budget.id)[0]?.from ?? store.today,
+        )
+      : newBudgetDraft(money.baseCurrency, calendarMonthId(), store.today)
+  // A copy: the draft's nested values are edited in place (the counting options).
+  openedSettings =
+    budget && settings
+      ? (JSON.parse(JSON.stringify(settingsFromDraft(d, periodIdFor(d.period)))) as BudgetSettings)
+      : null
+  openedGroup = d.group_id
+  draft.value = d
+}
+
+const errors = computed(() => validateBudgetDraft(draft.value))
+// Errors appear only after the first save attempt, not while typing.
+const shownErrors = computed<BudgetDraftErrors>(() => (submitted.value ? errors.value : {}))
+
+// --- Colour and icon: the rule's first tag's until picked ---
+
+const look = computed(() =>
+  budgetLook(
+    { id: props.budget?.id ?? NO_ID, colour: draft.value.colour, icon: draft.value.icon },
+    draft.value.rule,
+    tags.byId,
+  ),
+)
+/** The rule's first tag, which the look comes from while it is not picked. */
+const lookTag = computed(
+  () =>
+    budgetLook(
+      { id: props.budget?.id ?? NO_ID, colour: null, icon: null },
+      draft.value.rule,
+      tags.byId,
+    ).colourFrom,
+)
+const lookSource = computed(() =>
+  lookTag.value ? `From ${lookTag.value.name}` : "The budget's own default",
+)
+const resetLookLabel = computed(() =>
+  lookTag.value ? `Use ${lookTag.value.name}'s look` : 'Use the default look',
+)
+const shownColour = computed({
+  get: () => look.value.colour,
+  set: (colour: string) => (draft.value.colour = colour),
+})
+const shownIcon = computed({
+  get: () => look.value.icon,
+  set: (icon: Icon) => (draft.value.icon = icon),
+})
+
+function resetLook() {
+  draft.value.colour = null
+  draft.value.icon = null
+}
+
+// --- What it counts ---
+
+const FLOWS: { value: CountedFlow; label: string }[] = [
+  { value: 'spending', label: 'Spending' },
+  { value: 'income', label: 'Income' },
+  { value: 'transfers_in', label: 'Transfers into accounts' },
+  { value: 'nothing', label: 'Nothing: an envelope' },
+]
+
+const intoOptions = computed(() =>
+  accounts.accounts
+    .filter((a) => a.archived_at_utc === null || draft.value.into_accounts.includes(a.id))
+    .map((a) => ({
+      value: a.id,
+      label: a.archived_at_utc === null ? a.name : `${a.name} (archived)`,
+    })),
+)
+
+// --- The live count: what the rule counts in the period holding today ---
+
+/** Where the live count counts: the named period at today, this calendar month, or from the start. */
+const previewRange = computed<PeriodRange | null>(() => {
+  const choice = draft.value.period
+  if (choice.kind === 'named') return store.namedPeriodAt(choice.id, store.today)
+  if (choice.kind === 'new_calendar_month') return calendarMonthAt(store.today)
+  const start = draft.value.start
+  return isCalendarDate(start)
+    ? { start, end: null, cut_short: false, full_days: null, estimated: false }
+    : null
+})
+
+const preview = computed<RulePreview | null>(() => {
+  const range = previewRange.value
+  if (draft.value.flow === 'nothing' || range === null) return null
+  if (currencyCodeError(draft.value.currency) !== null) return null
+  try {
+    return store.preview(settingsFromDraft(draft.value, null), range, owner.value)
+  } catch (e) {
+    console.warn('Could not count what the rule matches.', e)
+    return null
+  }
+})
+
+const countWords = computed(() => {
+  const n = preview.value?.transactions ?? 0
+  const where = draft.value.period.kind === 'none' ? 'since the start' : 'in this period'
+  return `${n} transaction${n === 1 ? '' : 's'} ${where}, `
+})
+
+// --- The limit and its suggestion ---
+
+/** The suggested limit (§7: the middle of the last periods), in the budget's currency; null when there is none. */
+const suggestion = computed<MoneyAmount | null>(() => {
+  if (props.budget === null || draft.value.flow === 'nothing') return null
+  const view = store.view(props.budget.id)
+  const value = view?.suggestion ?? null
+  const currency = view?.shown?.settings.currency
+  if (value === null || value <= 0 || currency === undefined) return null
+  if (currency !== normaliseCurrencyCode(draft.value.currency)) return null
+  return moneyAmount(value, 0, currency)
+})
+
+function useSuggestion() {
+  if (suggestion.value) draft.value.limit = amountInputText(suggestion.value)
+}
+
+const preferredCurrencies = computed(() => currenciesByUse(accounts.accounts))
+
+// --- Period and group ---
+
+const periodKey = computed({
+  get: () => {
+    const choice = draft.value.period
+    return choice.kind === 'named' ? `named:${choice.id}` : choice.kind
+  },
+  set: (key: string) => {
+    draft.value.period =
+      key === 'none'
+        ? { kind: 'none' }
+        : key === 'new_calendar_month'
+          ? { kind: 'new_calendar_month' }
+          : { kind: 'named', id: key.slice('named:'.length) as ShortId }
+  },
+})
+
+const periodOptions = computed(() => {
+  const picked = draft.value.period.kind === 'named' ? draft.value.period.id : null
+  const named = store.periods
+    .filter((p) => p.archived_at_utc === null || p.id === picked)
+    .map((p) => ({
+      value: `named:${p.id}`,
+      label: p.archived_at_utc === null ? p.name : `${p.name} (archived)`,
+    }))
+  const madeOnSave =
+    calendarMonthId() === null
+      ? [{ value: 'new_calendar_month', label: `${CALENDAR_MONTH_NAME} (made on save)` }]
+      : []
+  return [...named, ...madeOnSave, { value: 'none', label: 'No period' }]
+})
+
+const pickedPeriod = computed(() => {
+  const choice = draft.value.period
+  return choice.kind === 'named' ? (store.periods.find((p) => p.id === choice.id) ?? null) : null
+})
+
+function openPeriod(period: BudgetPeriod | null) {
+  editingPeriod.value = period
+  periodDialogOpen.value = true
+}
+
+function onPeriodSaved(period: BudgetPeriod) {
+  draft.value.period = { kind: 'named', id: period.id }
+}
+
+const groupOptions = computed(() => [
+  { value: null, label: 'No group' },
+  ...store.arrangement.groups.map((g) => ({
+    value: g.group_id,
+    label: store.groups.find((x) => x.id === g.group_id)?.name ?? '',
+  })),
+])
+
+// --- More: the limit's meaning, counting options, pace ---
+
+const limitKind = computed({
+  get: () => limitKindOf(draft.value),
+  set: (kind: 'at_most' | 'at_least') => (draft.value.limit_kind = kind),
+})
+const LIMIT_KINDS = [
+  { value: 'at_most', label: 'At most: a limit' },
+  { value: 'at_least', label: 'At least: a target' },
+] as const
+
+const DATE_OPTIONS = [
+  { value: 'accounted', label: 'The date it is accounted for' },
+  { value: 'happened', label: 'The day it happened' },
+]
+const AMOUNT_SIDE_OPTIONS = [
+  { value: 'auto', label: "The side already in the budget's currency" },
+  { value: 'account', label: "Always the account's side" },
+  { value: 'price', label: "Always the price's side" },
+]
+const PACE_OPTIONS = [
+  { value: 'straight', label: 'Straight: evenly through the period' },
+  { value: 'off', label: 'Off' },
+]
+const refundsSubtract = computed({
+  get: () => draft.value.options.refunds === 'subtract',
+  set: (on: boolean) => (draft.value.options.refunds = on ? 'subtract' : 'ignore'),
+})
+
+// --- Saving ---
+
+const reasonOf = (e: unknown) => (e instanceof Error ? e.message : String(e))
+
+/** The draft as plain data: what the store writes is copied, and a reactive proxy cannot be. */
+const plainDraft = (): BudgetDraft => JSON.parse(JSON.stringify(draft.value)) as BudgetDraft
+
+function finish(id: ShortId) {
+  emit('saved', id)
+  visible.value = false
+}
+
+/** The draft's period as saved: Calendar month made now when it was picked so (and kept, for a retry). */
+async function resolvePeriodId(): Promise<ShortId | null> {
+  const choice = draft.value.period
+  if (choice.kind === 'named') return choice.id
+  if (choice.kind === 'none') return null
+  const id =
+    calendarMonthId() ??
+    (await store.createPeriod(CALENDAR_MONTH_NAME, CALENDAR_MONTH, store.today)).id
+  draft.value.period = { kind: 'named', id }
+  return id
+}
+
+async function save() {
+  if (saving.value) return
+  startField.value?.commit()
+  submitted.value = true
+  if (errors.value.carry_over || startError.value) moreOpen.value = true
+  if (Object.keys(errors.value).length > 0 || startError.value !== null) return
+  saving.value = true
+  error.value = null
+  try {
+    if (current.value) await saveExisting(current.value)
+    else await saveNew()
+  } catch (e) {
+    error.value = reasonOf(e)
+  } finally {
+    saving.value = false
+  }
+}
+
+/** A new budget from its start; a group places it there from the start (no past to ask about). */
+async function saveNew() {
+  const d = plainDraft()
+  const groupId = d.group_id
+  const start = d.start
+  let id = created.value
+  if (id === null) {
+    const periodId = await resolvePeriodId()
+    const input: BudgetCreateInput = { name: d.name.trim(), colour: d.colour, icon: d.icon }
+    id = (await store.createBudget(input, settingsFromDraft(d, periodId), start)).id
+    created.value = id
+  }
+  const made = id
+  if (groupId !== null) {
+    await store.arrange((a) => placeInGroup(a, made, groupId), 'all_history', {
+      start,
+      end: null,
+      cut_short: false,
+      full_days: null,
+      estimated: false,
+    })
+  }
+  finish(made)
+}
+
+/**
+ * The start first (a later one is refused and nothing else is written), then
+ * the name and look; a change kept per period asks its scope (onScope).
+ */
+async function saveExisting(budget: Budget) {
+  const id = budget.id
+  const d = plainDraft()
+  const first = store.versionsOf(id)[0]?.from
+  if (first !== undefined && d.start !== first) await store.setStart(id, d.start)
+  const look: Partial<BudgetCreateInput> = {}
+  if (d.name.trim() !== budget.name) look.name = d.name.trim()
+  if (d.colour !== budget.colour) look.colour = d.colour
+  if (!sameValue(d.icon, budget.icon)) look.icon = d.icon
+  if (Object.keys(look).length > 0) await store.updateBudget(id, look)
+
+  const settingsChanged =
+    openedSettings !== null &&
+    Object.keys(settingsPatch(openedSettings, settingsFromDraft(d, periodIdFor(d.period)))).length >
+      0
+  const groupChanged = d.group_id !== openedGroup
+  if (archived.value || (!settingsChanged && !groupChanged)) {
+    finish(id)
+    return
+  }
+  const start = store.versionsOf(id)[0]?.from
+  const period =
+    store.view(id)?.shown?.period ??
+    (start === undefined ? undefined : store.periodsOf(id, start, start)[0])
+  if (period === undefined) throw new Error('The budget has no period to change from.')
+  scopePeriod.value = period
+  scopeOpen.value = true
+}
+
+/** The settings and group as changed, from the periods `scope` names. */
+async function onScope(scope: ChangeScope) {
+  const budget = current.value
+  const period = scopePeriod.value
+  if (budget === null || period === null || openedSettings === null || saving.value) return
+  saving.value = true
+  error.value = null
+  try {
+    const d = plainDraft()
+    const groupId = d.group_id
+    const patch = settingsPatch(openedSettings, settingsFromDraft(d, await resolvePeriodId()))
+    if (Object.keys(patch).length > 0) {
+      await store.changeSettings(budget.id, (s) => ({ ...s, ...patch }), scope, period)
+    }
+    if (groupId !== openedGroup) {
+      await store.arrange((a) => placeInGroup(a, budget.id, groupId), scope, period)
+    }
+    finish(budget.id)
+  } catch (e) {
+    error.value = reasonOf(e)
+  } finally {
+    saving.value = false
+  }
+}
 </script>
 
 <template>
@@ -18,6 +506,459 @@ defineEmits<{ saved: [id: ShortId] }>()
     modal
     :header="budget ? 'Edit budget' : 'New budget'"
     :draggable="false"
+    :close-on-escape="!stacked"
     class="w-[36rem] max-w-[calc(100vw-2rem)]"
-  />
+  >
+    <form class="flex flex-col gap-5" novalidate @submit.prevent="save">
+      <div class="flex items-start gap-3">
+        <IconBadge
+          :icon="shownIcon"
+          :colour="shownColour"
+          :fallback="look.fallback"
+          large
+          class="mt-6"
+        />
+        <div class="flex min-w-0 flex-1 flex-col gap-1">
+          <label for="budget-name" class="text-sm font-medium">Name</label>
+          <InputText
+            id="budget-name"
+            v-model="draft.name"
+            autofocus
+            maxlength="60"
+            autocomplete="off"
+            :invalid="!!shownErrors.name"
+            :aria-describedby="shownErrors.name ? 'budget-name-error' : undefined"
+          />
+          <small
+            v-if="shownErrors.name"
+            id="budget-name-error"
+            class="text-red-600 dark:text-red-400"
+          >
+            {{ shownErrors.name }}
+          </small>
+        </div>
+      </div>
+
+      <fieldset class="flex min-w-0 flex-col gap-2">
+        <legend class="mb-2 text-sm font-medium">Colour</legend>
+        <div
+          data-look="colour"
+          :class="draft.colour === null ? DERIVED_CLASS : undefined"
+          :title="draft.colour === null ? lookSource : undefined"
+        >
+          <ColourPicker v-model="shownColour" />
+        </div>
+      </fieldset>
+      <fieldset class="flex min-w-0 flex-col gap-2">
+        <legend class="mb-2 text-sm font-medium">Icon</legend>
+        <div
+          data-look="icon"
+          :class="draft.icon === null ? DERIVED_CLASS : undefined"
+          :title="draft.icon === null ? lookSource : undefined"
+        >
+          <IconPicker
+            v-model="shownIcon"
+            v-model:open="iconDialogOpen"
+            :colour="shownColour"
+            owner-noun="budget"
+            :fallback="look.fallback"
+          />
+        </div>
+        <div v-if="draft.colour !== null || draft.icon !== null">
+          <Button
+            type="button"
+            :label="resetLookLabel"
+            icon="pi pi-undo"
+            severity="secondary"
+            text
+            size="small"
+            @click="resetLook"
+          />
+        </div>
+      </fieldset>
+
+      <Message v-if="archived" severity="secondary" :closable="false">
+        Unarchive the budget to change its settings.
+      </Message>
+
+      <fieldset :disabled="archived" class="flex min-w-0 flex-col gap-5">
+        <fieldset class="flex min-w-0 flex-col gap-2">
+          <legend class="mb-2 text-sm font-medium">What it counts</legend>
+          <div v-for="flow in FLOWS" :key="flow.value" class="flex items-center gap-2">
+            <RadioButton
+              v-model="draft.flow"
+              :input-id="`budget-flow-${flow.value}`"
+              name="budget-flow"
+              :value="flow.value"
+              :disabled="archived"
+            />
+            <label :for="`budget-flow-${flow.value}`" class="text-sm">{{ flow.label }}</label>
+          </div>
+        </fieldset>
+
+        <div v-if="draft.flow === 'transfers_in'" class="flex flex-col gap-1">
+          <label for="budget-into-accounts" class="text-sm font-medium">Into accounts</label>
+          <MultiSelect
+            v-model="draft.into_accounts"
+            input-id="budget-into-accounts"
+            :options="intoOptions"
+            option-label="label"
+            option-value="value"
+            display="chip"
+            placeholder="Choose accounts"
+            :invalid="!!shownErrors.into_accounts"
+            :disabled="archived"
+            fluid
+          />
+          <small v-if="shownErrors.into_accounts" class="text-red-600 dark:text-red-400">
+            {{ shownErrors.into_accounts }}
+          </small>
+        </div>
+
+        <div class="flex flex-col gap-1">
+          <span id="budget-rule-label" class="text-sm font-medium">Which transactions</span>
+          <p v-if="draft.flow === 'nothing'" class="text-sm text-gray-500 dark:text-gray-400">
+            An envelope counts no transactions; money comes in by moves and carry-over.
+          </p>
+          <template v-else>
+            <RuleEditor
+              v-model="draft.rule"
+              v-model:picking="picking"
+              :owner="owner"
+              labelledby="budget-rule-label"
+            />
+            <p
+              v-if="preview"
+              data-live-count
+              class="text-sm"
+              :class="DERIVED_CLASS"
+              title="What the rule counts in the period holding today"
+            >
+              {{ countWords
+              }}<TotalText
+                :total="preview.total"
+                :currency="normaliseCurrencyCode(draft.currency)"
+              />
+            </p>
+          </template>
+        </div>
+
+        <div v-if="draft.flow !== 'nothing'" class="flex flex-col gap-1">
+          <label for="budget-limit" class="text-sm font-medium">Limit</label>
+          <div class="flex flex-wrap items-center gap-2">
+            <InputText
+              id="budget-limit"
+              v-model="draft.limit"
+              inputmode="decimal"
+              autocomplete="off"
+              class="w-40"
+              :invalid="!!shownErrors.limit"
+              :aria-describedby="shownErrors.limit ? 'budget-limit-error' : undefined"
+              :disabled="archived"
+            />
+            <Button
+              v-if="suggestion"
+              type="button"
+              severity="secondary"
+              text
+              size="small"
+              data-suggestion
+              title="The middle of what the last periods counted, rounded"
+              @click="useSuggestion"
+            >
+              <template v-if="layout.hideAmounts">Use the suggested limit</template>
+              <template v-else>Use <MoneyText :amount="suggestion" /></template>
+            </Button>
+          </div>
+          <small
+            v-if="shownErrors.limit"
+            id="budget-limit-error"
+            class="text-red-600 dark:text-red-400"
+          >
+            {{ shownErrors.limit }}
+          </small>
+        </div>
+
+        <div class="flex flex-col gap-1">
+          <label for="budget-currency" class="text-sm font-medium">Currency</label>
+          <CurrencyInput
+            v-model="draft.currency"
+            :preferred="preferredCurrencies"
+            input-id="budget-currency"
+            fluid
+            :invalid="!!shownErrors.currency"
+            :disabled="archived"
+            :describedby="shownErrors.currency ? 'budget-currency-error' : undefined"
+            @show="currencyListOpen = true"
+            @hide="currencyListOpen = false"
+          />
+          <small
+            v-if="shownErrors.currency"
+            id="budget-currency-error"
+            class="text-red-600 dark:text-red-400"
+          >
+            {{ shownErrors.currency }}
+          </small>
+        </div>
+
+        <div class="flex flex-col gap-1">
+          <label for="budget-period" class="text-sm font-medium">Period</label>
+          <Select
+            v-model="periodKey"
+            input-id="budget-period"
+            :options="periodOptions"
+            option-label="label"
+            option-value="value"
+            :disabled="archived"
+            fluid
+          />
+          <div class="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              label="New period…"
+              icon="pi pi-plus"
+              severity="secondary"
+              text
+              size="small"
+              @click="openPeriod(null)"
+            />
+            <Button
+              v-if="pickedPeriod"
+              type="button"
+              :label="`Edit ${pickedPeriod.name}…`"
+              icon="pi pi-pencil"
+              severity="secondary"
+              text
+              size="small"
+              @click="openPeriod(pickedPeriod)"
+            />
+          </div>
+        </div>
+
+        <div class="flex flex-col gap-1">
+          <label for="budget-group" class="text-sm font-medium">Group</label>
+          <Select
+            v-model="draft.group_id"
+            input-id="budget-group"
+            :options="groupOptions"
+            option-label="label"
+            option-value="value"
+            placeholder="No group"
+            :disabled="archived"
+            fluid
+          />
+        </div>
+      </fieldset>
+
+      <div>
+        <Button
+          type="button"
+          :label="moreOpen ? 'Less' : 'More'"
+          :icon="moreOpen ? 'pi pi-chevron-up' : 'pi pi-chevron-down'"
+          severity="secondary"
+          text
+          size="small"
+          :aria-expanded="moreOpen"
+          aria-controls="budget-more"
+          @click="moreOpen = !moreOpen"
+        />
+      </div>
+
+      <div v-if="moreOpen" id="budget-more" class="flex flex-col gap-5">
+        <fieldset :disabled="archived" class="flex min-w-0 flex-col gap-2">
+          <legend class="mb-2 text-sm font-medium">Carry-over</legend>
+          <CarryOverFields
+            v-model="draft.carry_over"
+            :limit-kind="limitKind"
+            :currency="draft.currency"
+            :owner="owner"
+            :disabled="archived"
+          />
+          <small v-if="shownErrors.carry_over" class="text-red-600 dark:text-red-400">
+            {{ shownErrors.carry_over }}
+          </small>
+        </fieldset>
+
+        <div class="flex flex-col gap-1">
+          <label for="budget-start" class="text-sm font-medium">Start</label>
+          <DateInput
+            ref="startField"
+            :model-value="draft.start || null"
+            input-id="budget-start"
+            required
+            :invalid="startError !== null"
+            :describedby="startError ? 'budget-start-error' : 'budget-start-hint'"
+            pick-label="Pick the start"
+            @update:model-value="draft.start = $event ?? ''"
+            @error="startError = $event"
+          />
+          <small v-if="startError" id="budget-start-error" class="text-red-600 dark:text-red-400">
+            {{ startError }}
+          </small>
+          <small v-else id="budget-start-hint" class="text-gray-500 dark:text-gray-400">
+            The first day it counts. A budget's start can only move earlier.
+          </small>
+        </div>
+
+        <fieldset :disabled="archived" class="flex min-w-0 flex-col gap-5">
+          <div class="flex flex-col gap-1">
+            <span id="budget-limit-kind-label" class="text-sm font-medium">The limit means</span>
+            <div
+              role="radiogroup"
+              aria-labelledby="budget-limit-kind-label"
+              data-limit-kind
+              class="flex flex-wrap items-center gap-x-4 gap-y-2"
+              :class="draft.limit_kind === null ? DERIVED_CLASS : undefined"
+              :title="draft.limit_kind === null ? 'From what it counts' : undefined"
+            >
+              <div v-for="kind in LIMIT_KINDS" :key="kind.value" class="flex items-center gap-2">
+                <RadioButton
+                  v-model="limitKind"
+                  :input-id="`budget-limit-kind-${kind.value}`"
+                  name="budget-limit-kind"
+                  :value="kind.value"
+                  :disabled="archived"
+                />
+                <label :for="`budget-limit-kind-${kind.value}`" class="text-sm">
+                  {{ kind.label }}
+                </label>
+              </div>
+              <Button
+                v-if="draft.limit_kind !== null"
+                type="button"
+                label="Reset"
+                icon="pi pi-undo"
+                severity="secondary"
+                text
+                size="small"
+                aria-label="Use the limit's meaning from what it counts"
+                @click="draft.limit_kind = null"
+              />
+            </div>
+          </div>
+
+          <fieldset class="flex min-w-0 flex-col gap-3">
+            <legend class="mb-2 text-sm font-medium">Counting</legend>
+            <div class="flex flex-col gap-1">
+              <label for="budget-date" class="text-sm">Which date counts</label>
+              <Select
+                v-model="draft.options.date"
+                input-id="budget-date"
+                :options="DATE_OPTIONS"
+                option-label="label"
+                option-value="value"
+                :disabled="archived"
+                fluid
+              />
+            </div>
+            <div class="flex flex-col gap-1">
+              <label for="budget-amount-side" class="text-sm">Which amount counts</label>
+              <Select
+                v-model="draft.options.amount_side"
+                input-id="budget-amount-side"
+                :options="AMOUNT_SIDE_OPTIONS"
+                option-label="label"
+                option-value="value"
+                :disabled="archived"
+                fluid
+              />
+            </div>
+            <div v-if="draft.flow === 'spending'" class="flex items-center gap-2">
+              <ToggleSwitch
+                v-model="refundsSubtract"
+                input-id="budget-refunds"
+                :disabled="archived"
+              />
+              <label for="budget-refunds" class="text-sm">Refunds take from what it counts</label>
+            </div>
+            <div v-if="draft.flow === 'transfers_in'" class="flex items-center gap-2">
+              <ToggleSwitch
+                v-model="draft.options.interest"
+                input-id="budget-interest"
+                :disabled="archived"
+              />
+              <label for="budget-interest" class="text-sm"
+                >Interest paid into these accounts counts</label
+              >
+            </div>
+            <div class="flex items-center gap-2">
+              <ToggleSwitch
+                v-model="draft.options.later_dated"
+                input-id="budget-later-dated"
+                :disabled="archived"
+              />
+              <label for="budget-later-dated" class="text-sm">
+                Transactions dated later count, as booked for later
+              </label>
+            </div>
+            <div class="flex items-center gap-2">
+              <ToggleSwitch
+                v-model="draft.prorate_cut_short"
+                input-id="budget-prorate"
+                :disabled="archived"
+              />
+              <label for="budget-prorate" class="text-sm"
+                >A period cut short gets a share of the limit</label
+              >
+            </div>
+          </fieldset>
+
+          <div class="flex flex-col gap-1">
+            <label for="budget-pace" class="text-sm font-medium">Pace</label>
+            <Select
+              v-model="draft.pace"
+              input-id="budget-pace"
+              :options="PACE_OPTIONS"
+              option-label="label"
+              option-value="value"
+              :disabled="archived"
+              fluid
+            />
+          </div>
+        </fieldset>
+      </div>
+
+      <Message v-if="error" severity="error" :closable="false">{{ error }}</Message>
+      <div class="flex flex-wrap items-center gap-2">
+        <Button
+          v-if="current && !archived"
+          type="button"
+          label="Archive"
+          icon="pi pi-inbox"
+          severity="secondary"
+          text
+          :aria-label="`Archive ${current.name}`"
+          :pt="{ label: { class: 'hidden md:inline' } }"
+          :disabled="saving"
+          @click="archiveOpen = true"
+        />
+        <!-- Kept together on the right, on a line of their own on a narrow screen. -->
+        <div class="ml-auto flex gap-2">
+          <Button type="button" label="Cancel" severity="secondary" text @click="visible = false" />
+          <Button type="submit" :label="budget ? 'Save' : 'Add budget'" :loading="saving" />
+        </div>
+      </div>
+    </form>
+
+    <!-- Stacked on this one (each teleports to the body). -->
+    <ChangeScopeDialog
+      v-if="scopePeriod && current"
+      v-model:visible="scopeOpen"
+      :period="scopePeriod"
+      :what="`${current.name}'s settings`"
+      @confirm="onScope"
+    />
+    <ArchiveChoiceDialog
+      v-if="current"
+      v-model:visible="archiveOpen"
+      :budget="current"
+      mode="archive"
+      @done="visible = false"
+    />
+    <PeriodEditDialog
+      v-model:visible="periodDialogOpen"
+      :period="editingPeriod"
+      @saved="onPeriodSaved"
+    />
+  </Dialog>
 </template>

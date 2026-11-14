@@ -1,0 +1,397 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { VueWrapper } from '@vue/test-utils'
+import type { ShortId } from '@/db/shortId'
+import { COLOUR_PRESET_NAMES } from '@/format/colours'
+import { CALENDAR_MONTH, EUR, settings } from '@/budgets/__tests__/fixtures'
+import type { Budget } from '@/budgets/types'
+import { DERIVED_CLASS } from '@/components/derived'
+import { button, choose, input, pageText, settle, type } from '@/components/tags/__tests__/dom'
+import { useTagsStore } from '@/stores/tags'
+import { effectiveLook } from '@/tags/look'
+import BudgetEditDialog from '../BudgetEditDialog.vue'
+import { allOf, setupHarness, tagCondition, teardownHarness, type Harness } from './harness'
+
+vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/dbInitMock')).dbInit)
+
+let h: Harness
+beforeEach(async () => {
+  h = await setupHarness()
+})
+afterEach(() => teardownHarness(h))
+
+const budgetOf = (id: ShortId): Budget => h.store.budgets.find((b) => b.id === id)!
+
+/** The form over `budget` (null: a new one), open. */
+function open(budget: Budget | null = null): Promise<VueWrapper> {
+  return h.mount(BudgetEditDialog, { props: { budget, visible: true } })
+}
+
+/** Adds the condition named `option` ("Category Food") to the rule's top block. */
+async function pickCondition(query: string, option: string) {
+  document.querySelector<HTMLButtonElement>('[data-add-condition=""]')!.click()
+  await settle()
+  await type('condition-search', query)
+  button(option).click()
+  await settle()
+}
+
+async function press(label: string) {
+  button(label).click()
+  await settle()
+}
+
+/** The budgets made since the seed: the harness made Food, Eating out and Work money. */
+const madeHere = () =>
+  h.store.budgets.filter(
+    (b) => ![h.ids.foodBudget, h.ids.eatingOut, h.ids.workMoney].includes(b.id),
+  )
+
+/** Food's versions as [from, limit in cents]. */
+const foodLimits = () =>
+  h.store.versionsOf(h.ids.foodBudget).map((v) => [v.from, v.settings?.limit?.value ?? null])
+
+/**
+ * A preset colour other than the one the tag shows (a preset picked by its
+ * random id): picking the colour already shown changes nothing.
+ */
+function otherColourThan(tagId: ShortId): [hex: string, name: string] {
+  const tags = useTagsStore()
+  const shown = effectiveLook(tags.byId.get(tagId)!, tags.byId).colour
+  return Object.entries(COLOUR_PRESET_NAMES).find(([hex]) => hex !== shown)!
+}
+
+/** The open dialogs' headers. */
+const headers = () =>
+  [...document.querySelectorAll('[role=dialog] .p-dialog-title')].map((e) => e.textContent?.trim())
+
+describe('BudgetEditDialog', () => {
+  it('creates Food, 700 € a month, from a name, a category and an amount', async () => {
+    const w = await open()
+    expect(headers()).toEqual(['New budget'])
+    await type('budget-name', 'Food')
+    await pickCondition('Food', 'Category Food')
+    await type('budget-limit', '700')
+    await press('Add budget')
+
+    const [made] = madeHere()
+    expect(made).toMatchObject({ name: 'Food', colour: null, icon: null })
+    expect(h.store.versionsOf(made!.id)).toMatchObject([
+      {
+        from: '2026-11-14',
+        settings: settings({
+          rule: allOf(tagCondition(h.ids.food)),
+          limit: EUR(700),
+          period_id: h.ids.month,
+        }),
+      },
+    ])
+    expect(w.emitted('saved')).toEqual([[made!.id]])
+    expect(w.emitted('update:visible')).toEqual([[false]])
+    // Ungrouped: no arrangement written for it.
+    expect(h.store.arrangement.groups.flatMap((g) => g.budget_ids)).not.toContain(made!.id)
+  })
+
+  it('makes Calendar month on save when no period has that name', async () => {
+    await h.store.renamePeriod(h.ids.month, 'Monthly')
+    await open()
+    const shownPeriod = () =>
+      input('budget-period').closest('.p-select')?.querySelector('.p-select-label')?.textContent
+    expect(shownPeriod()?.trim()).toBe('Calendar month (made on save)')
+    // The live count already counts this calendar month.
+    expect(document.querySelector('[data-live-count]')?.textContent).toContain('in this period')
+    await type('budget-name', 'Food')
+    await pickCondition('Food', 'Category Food')
+    await type('budget-limit', '700')
+    await press('Add budget')
+
+    const made = h.store.periods.find((p) => p.name === 'Calendar month')!
+    expect(made.id).not.toBe(h.ids.month)
+    expect(h.store.periodVersions.filter((v) => v.period_id === made.id)).toMatchObject([
+      { from: '2026-11-14', definition: CALENDAR_MONTH },
+    ])
+    expect(h.store.versionsOf(madeHere()[0]!.id)[0]!.settings!.period_id).toBe(made.id)
+  })
+
+  it("colour and icon come from the rule's first tag until picked, and the reset brings them back", async () => {
+    await open()
+    const food = useTagsStore().byId.get(h.ids.food)!
+    const foodColour = effectiveLook(food, useTagsStore().byId).colour
+    const look = () => document.querySelector<HTMLElement>('[data-look="colour"]')!
+    const pressed = () =>
+      [...look().querySelectorAll<HTMLButtonElement>('button[aria-pressed="true"]')].map((b) =>
+        b.getAttribute('aria-label'),
+      )
+    await pickCondition('Food', 'Category Food')
+    expect(look().title).toBe('From Food')
+    expect(look().className).toContain(DERIVED_CLASS)
+    expect(pressed()).toEqual([COLOUR_PRESET_NAMES[foodColour as keyof typeof COLOUR_PRESET_NAMES]])
+    expect(() => button("Use Food's look")).toThrow()
+
+    const other = otherColourThan(h.ids.food)
+    await press(other[1])
+    expect(look().title).toBe('')
+    expect(look().className).not.toContain(DERIVED_CLASS)
+    expect(pressed()).toEqual([other[1]])
+
+    await press("Use Food's look")
+    expect(look().title).toBe('From Food')
+    expect(pressed()).toEqual([COLOUR_PRESET_NAMES[foodColour as keyof typeof COLOUR_PRESET_NAMES]])
+
+    // Picked again and saved: the budget keeps the colour picked, the icon stays derived.
+    await press(other[1])
+    await type('budget-name', 'Groceries')
+    await type('budget-limit', '300')
+    await press('Add budget')
+    expect(madeHere()[0]).toMatchObject({ colour: other[0], icon: null })
+  })
+
+  it('picking the suggestion types the limit', async () => {
+    await h.expense(630, h.ids.food, '2026-10-15')
+    expect(h.store.view(h.ids.foodBudget)!.suggestion).toBe(630)
+    await open(budgetOf(h.ids.foodBudget))
+    expect(input('budget-limit').value).toBe('700.00')
+    const suggestion = document.querySelector<HTMLButtonElement>('[data-suggestion]')!
+    expect(suggestion.textContent).toMatch(/^Use 630/)
+    suggestion.click()
+    await settle()
+    expect(input('budget-limit').value).toBe('630')
+    expect(input('budget-limit').className).not.toContain(DERIVED_CLASS)
+  })
+
+  it("shows the rule's summary and live count", async () => {
+    await open(budgetOf(h.ids.foodBudget))
+    const summary = document.querySelector<HTMLElement>('[data-rule-summary]')!
+    expect(summary.textContent?.trim()).toBe('Food')
+    const count = document.querySelector<HTMLElement>('[data-live-count]')!
+    expect(count.textContent?.replace(/\s+/g, ' ')).toMatch(/^3 transactions in this period, 430/)
+    expect(count.className).toContain(DERIVED_CLASS)
+    expect(count.title).not.toBe('')
+    // It follows the rule as edited.
+    await h.expense(20, h.ids.restaurants, '2026-11-12')
+    expect(count.textContent?.replace(/\s+/g, ' ')).toMatch(/^4 transactions in this period, 450/)
+  })
+
+  it('saving only the name asks nothing', async () => {
+    const before = h.store.versionsOf(h.ids.foodBudget)
+    const w = await open(budgetOf(h.ids.foodBudget))
+    expect(headers()).toEqual(['Edit budget'])
+    await type('budget-name', 'Groceries')
+    await press('Save')
+    expect(headers()).toEqual([])
+    expect(budgetOf(h.ids.foodBudget).name).toBe('Groceries')
+    expect(h.store.versionsOf(h.ids.foodBudget)).toEqual(before)
+    expect(w.emitted('saved')).toEqual([[h.ids.foodBudget]])
+  })
+
+  it('a changed limit asks the scope; this period only writes two versions', async () => {
+    const w = await open(budgetOf(h.ids.foodBudget))
+    await type('budget-limit', '800')
+    await press('Save')
+    expect(headers()).toEqual(['Edit budget', "Change Food's settings"])
+    input('change-scope-this_only').click()
+    await settle()
+    await press('Apply')
+    expect(foodLimits()).toEqual([
+      ['2026-10-01', 70000],
+      ['2026-11-01', 80000],
+      ['2026-12-01', 70000],
+    ])
+    expect(w.emitted('saved')).toEqual([[h.ids.foodBudget]])
+    expect(headers()).toEqual([])
+  })
+
+  it('a changed rule, look and group save from this period on', async () => {
+    await open(budgetOf(h.ids.foodBudget))
+    await pickCondition('work', 'Tag #work')
+    document.querySelector<HTMLElement>('[data-not="1"]')!.click()
+    await settle()
+    const [hex, name] = otherColourThan(h.ids.food)
+    await press(name)
+    await choose('budget-group', 'Personal')
+    // The name and look are not kept per period: saved before the scope is asked.
+    await press('Save')
+    expect(budgetOf(h.ids.foodBudget).colour).toBe(hex)
+    expect(headers()).toEqual(['Edit budget', "Change Food's settings"])
+    await press('Apply')
+    const rules = h.store.versionsOf(h.ids.foodBudget).map((v) => [v.from, v.settings?.rule])
+    expect(rules).toEqual([
+      ['2026-10-01', allOf(tagCondition(h.ids.food))],
+      ['2026-11-01', allOf(tagCondition(h.ids.food), tagCondition(h.ids.work, true))],
+    ])
+    const groups = h.store.arrangements.map((a) => [
+      a.from,
+      a.arrangement.groups.map((g) => g.budget_ids.length),
+    ])
+    expect(groups).toEqual([
+      ['2026-10-01', [1, 2]],
+      ['2026-11-01', [2, 1]],
+    ])
+    expect(h.store.arrangement.groups[0]!.budget_ids).toEqual([h.ids.workMoney, h.ids.foodBudget])
+  })
+
+  it('all history after typing rewrite history changes every version', async () => {
+    const november = h.store.view(h.ids.foodBudget)!.shown!.period
+    await h.store.changeSettings(
+      h.ids.foodBudget,
+      (s) => ({ ...s, limit: EUR(750) }),
+      'from_next',
+      november,
+    )
+    expect(foodLimits()).toEqual([
+      ['2026-10-01', 70000],
+      ['2026-12-01', 75000],
+    ])
+    await open(budgetOf(h.ids.foodBudget))
+    await type('budget-limit', '800')
+    await press('Save')
+    input('change-scope-all_history').click()
+    await settle()
+    await press('Apply')
+    await type('rewrite-history', 'rewrite history')
+    await press('Rewrite history')
+    expect(foodLimits()).toEqual([['2026-10-01', 80000]])
+  })
+
+  it('refuses a rule that reaches itself and keeps the form', async () => {
+    const w = await open(budgetOf(h.ids.foodBudget))
+    // Allowed while Eating out's rule does not name Food.
+    await pickCondition('Eat', 'Budget Eating out')
+    const eatingOut = h.store.view(h.ids.eatingOut)!.shown!.period
+    await h.store.changeSettings(
+      h.ids.eatingOut,
+      (s) => ({ ...s, rule: allOf({ type: 'budget', id: h.ids.foodBudget, negated: false }) }),
+      'all_history',
+      eatingOut,
+    )
+    const before = h.store.versionsOf(h.ids.foodBudget)
+    await press('Save')
+    await press('Apply')
+    expect(pageText()).toContain(
+      "A budget's rule cannot count the budget itself: Food → Eating out → Food.",
+    )
+    expect(headers()).toEqual(['Edit budget'])
+    expect(w.emitted('update:visible')).toBeUndefined()
+    expect(w.emitted('saved')).toBeUndefined()
+    // What was typed is still there.
+    expect(document.querySelector('[data-condition="1"]')?.textContent).toContain(
+      "Eating out's rule",
+    )
+    expect(h.store.versionsOf(h.ids.foodBudget)).toEqual(before)
+  })
+
+  it('moves the start earlier, and shows the refusal for a later one', async () => {
+    const w = await open(budgetOf(h.ids.foodBudget))
+    await press('More')
+    expect(input('budget-start').value).toBe('2026-10-01')
+    await type('budget-start', '2026-10-15')
+    await type('budget-limit', '800')
+    await press('Save')
+    expect(pageText()).toContain(
+      "A budget's start can only move earlier: a later start would delete its history.",
+    )
+    // Nothing else was written: no scope asked, the limit and the start as they were.
+    expect(headers()).toEqual(['Edit budget'])
+    expect(foodLimits()).toEqual([['2026-10-01', 70000]])
+
+    await type('budget-start', '2026-09-01')
+    await type('budget-limit', '700')
+    await press('Save')
+    expect(h.store.versionsOf(h.ids.foodBudget)[0]!.from).toBe('2026-09-01')
+    expect(foodLimits()).toEqual([['2026-09-01', 70000]])
+    expect(w.emitted('saved')).toEqual([[h.ids.foodBudget]])
+  })
+
+  it('a group picked for a new budget places it there', async () => {
+    await open()
+    await type('budget-name', 'Furniture')
+    await type('budget-limit', '300')
+    await choose('budget-group', 'Household')
+    await press('Add budget')
+    const [made] = madeHere()
+    const household = h.store.arrangement.groups.find((g) => g.group_id === h.ids.household)!
+    expect(household.budget_ids).toEqual([h.ids.foodBudget, h.ids.eatingOut, made!.id])
+  })
+
+  it("an archived budget's settings cannot change", async () => {
+    const today = h.store.today
+    await h.store.archive(
+      h.ids.foodBudget,
+      'stop_today',
+      h.store.periodsOf(h.ids.foodBudget, today, today)[0]!,
+    )
+    await open(budgetOf(h.ids.foodBudget))
+    expect(pageText()).toContain('Unarchive the budget to change its settings.')
+    expect(input('budget-limit').disabled).toBe(true)
+    expect(input('budget-flow-income').disabled).toBe(true)
+    // The rule editor's controls, through the disabled fieldset around them.
+    const addCondition = document.querySelector<HTMLButtonElement>('[data-add-condition=""]')!
+    expect(addCondition.matches(':disabled')).toBe(true)
+    addCondition.click()
+    await settle()
+    expect(headers()).toEqual(['Edit budget'])
+    // No Archive for an archived one; the name still saves.
+    expect(() => button('Archive Food')).toThrow()
+    await type('budget-name', 'Old food')
+    await press('Save')
+    expect(budgetOf(h.ids.foodBudget).name).toBe('Old food')
+  })
+
+  it('Archive asks how the current period ends', async () => {
+    await open(budgetOf(h.ids.foodBudget))
+    await press('Archive Food')
+    expect(headers()).toEqual(['Edit budget', 'Archive Food'])
+  })
+
+  it('carries the leftover and the overspend the same way until split, and asks for the budget picked', async () => {
+    await open(budgetOf(h.ids.foodBudget))
+    await press('More')
+    expect(input('carry-same').checked).toBe(true)
+    expect(pageText()).toContain('Leftover and overspend')
+    await choose('carry-both-to', 'Send it to another budget')
+    // No budget chosen yet: Save says so, and writes nothing.
+    await press('Save')
+    expect(pageText()).toContain('Choose the budget the money goes to.')
+    expect(headers()).toEqual(['Edit budget'])
+    await choose('carry-both-budget', 'Eating out')
+    // Split: both start where they were together; then the overspend goes its own way.
+    input('carry-same').click()
+    await settle()
+    const label = (id: string) =>
+      input(id).closest('.p-select')?.querySelector('.p-select-label')?.textContent?.trim()
+    expect(label('carry-overspend-to')).toBe('Send it to another budget')
+    expect(label('carry-overspend-budget')).toBe('Eating out')
+    await choose('carry-overspend-to', 'Drop it')
+    await press('Save')
+    await press('Apply')
+    const carry = h.store.versionsOf(h.ids.foodBudget).map((v) => v.settings?.carry_over)
+    expect(carry).toEqual([
+      settings().carry_over,
+      {
+        leftover: { to: 'budget', budget_id: h.ids.eatingOut },
+        overspend: { to: 'drop' },
+        expiry: { kind: 'never' },
+      },
+    ])
+  })
+
+  it('an at least budget says doing better and falling short', async () => {
+    await open()
+    input('budget-flow-income').click()
+    await settle()
+    await press('More')
+    expect(pageText()).toContain('Doing better and falling short')
+    const kind = document.querySelector<HTMLElement>('[data-limit-kind]')!
+    expect(input('budget-limit-kind-at_least').checked).toBe(true)
+    expect(kind.title).toBe('From what it counts')
+    // Set by hand, it stays when what it counts changes; the reset brings the derived one back.
+    input('budget-limit-kind-at_most').click()
+    await settle()
+    expect(kind.title).toBe('')
+    input('budget-flow-transfers_in').click()
+    await settle()
+    expect(input('budget-limit-kind-at_most').checked).toBe(true)
+    expect(pageText()).toContain('Leftover and overspend')
+    await press("Use the limit's meaning from what it counts")
+    expect(input('budget-limit-kind-at_least').checked).toBe(true)
+  })
+})
