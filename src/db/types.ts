@@ -40,6 +40,7 @@ export interface Tag {
   retired_names: string[] // names that no longer find the tag through a tag merged into it (src/tags/otherNames.ts)
   colour: string | null // null = inherited from the parent (see src/tags/look.ts)
   icon: Icon | null // null = inherited from the parent (see src/tags/look.ts)
+  is_income: boolean | null // categories only: null = inherited from the parent, top-level null = not income (src/tags/income.ts); other kinds null
   merged_into_id: ShortId | null // the tag this one was merged into (then also deleted); null = not merged
   archived_at_utc: Date | null // when it was archived: still live (on its transactions, found by name), no longer offered in pickers; null = active
   created_at_utc: Date

@@ -79,6 +79,7 @@ describe('tag merges on several devices', () => {
       otherNames: { shown: work.synonyms, kept: [] },
       colour: null,
       icon: null,
+      is_income: null,
       details: await a.details.values(y, 'tag'),
     })
     at(minute(4))

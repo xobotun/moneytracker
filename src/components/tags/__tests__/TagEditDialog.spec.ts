@@ -264,6 +264,82 @@ describe('TagEditDialog', () => {
     expect(await tagsRepo.findById(snacks.id)).toMatchObject({ colour: null })
   })
 
+  describe('income flag', () => {
+    const switchEl = () => input('tag-is-income')
+
+    it("shows a sub-category's inherited income flag as derived", async () => {
+      const earnings = await tagsRepo.create({
+        kind: 'category',
+        name: 'Earnings',
+        is_income: true,
+      })
+      const salary = await tagsRepo.create({
+        kind: 'category',
+        name: 'Salary',
+        parent_id: earnings.id,
+      })
+      await open('category', salary)
+      expect(switchEl().checked).toBe(true)
+      const derived = switchEl().closest('[title]')!
+      expect(derived.getAttribute('title')).toBe('Inherited: from Earnings')
+      expect(derived.className).toContain(DERIVED_CLASS)
+    })
+
+    it('shows a top-level category as not income, inherited from the default', async () => {
+      const food = await tagsRepo.create({ kind: 'category', name: 'Food' })
+      await open('category', food)
+      expect(switchEl().checked).toBe(false)
+      expect(switchEl().closest('[title]')!.getAttribute('title')).toBe('Inherited: the default')
+    })
+
+    it('saves an own income flag and resets it to inherited', async () => {
+      const earnings = await tagsRepo.create({
+        kind: 'category',
+        name: 'Earnings',
+        is_income: true,
+      })
+      const refunds = await tagsRepo.create({
+        kind: 'category',
+        name: 'Refunds',
+        parent_id: earnings.id,
+      })
+      await open('category', refunds)
+      switchEl().click() // on -> off: typed, no longer derived
+      await settle()
+      expect(switchEl().checked).toBe(false)
+      expect(switchEl().closest('[title]')).toBeNull() // no longer derived
+      await save()
+      expect((await tagsRepo.findById(refunds.id))!.is_income).toBe(false)
+
+      wrapper!.unmount()
+      wrapper = null
+      document.body.innerHTML = ''
+      await open('category', (await tagsRepo.findById(refunds.id))!)
+      expect(switchEl().checked).toBe(false)
+      button('Inherit the income flag').click()
+      await settle()
+      expect(switchEl().checked).toBe(true)
+      expect(switchEl().closest('[title]')!.getAttribute('title')).toBe('Inherited: from Earnings')
+      await save()
+      expect((await tagsRepo.findById(refunds.id))!.is_income).toBeNull()
+    })
+
+    it('creates a category with a typed income flag', async () => {
+      await open('category', null)
+      await type('tag-name', 'Salary')
+      switchEl().click()
+      await settle()
+      await save('Add category')
+      expect((await tagsRepo.findByName('category', 'Salary', null))!.is_income).toBe(true)
+    })
+
+    it('shows no income switch for a merchant', async () => {
+      const shop = await tagsRepo.create({ kind: 'merchant', name: 'Shop' })
+      await open('merchant', shop)
+      expect(document.getElementById('tag-is-income')).toBeNull()
+    })
+  })
+
   it("edits a location's address, position and merchant", async () => {
     const rewe = await tagsRepo.create({ kind: 'merchant', name: 'Rewe' })
     const shop = await tagsRepo.create({ kind: 'location', name: 'Shop' })

@@ -4,6 +4,7 @@ import { Database } from '../../Database'
 import { runMigrations } from '../../migrations'
 import { migration as settingsMigration } from '../../migrations/001_settings'
 import { migration as domainMigration } from '../../migrations/002_domain_schema'
+import { migration as incomeMigration } from '../../migrations/007_income_categories'
 import { AccountsRepository } from '../AccountsRepository'
 import { AccountGroupingsRepository } from '../AccountGroupingsRepository'
 import { TagsRepository } from '../TagsRepository'
@@ -25,7 +26,7 @@ describe('AccountsRepository', () => {
   beforeEach(async () => {
     db = new Database()
     await db.init()
-    await runMigrations(db, [settingsMigration, domainMigration])
+    await runMigrations(db, [settingsMigration, domainMigration, incomeMigration])
     repo = new AccountsRepository(db)
     groupings = new AccountGroupingsRepository(db)
     tags = new TagsRepository(db)

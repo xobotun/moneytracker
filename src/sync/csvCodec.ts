@@ -89,8 +89,8 @@ export async function importCsvIntoTable(
   table: SyncTable,
   csvText: string,
 ): Promise<void> {
-  const columns = SYNC_COLUMNS[table.name]
-  if (!columns) throw new Error(`csvCodec: no syncColumns descriptor for "${table.name}"`)
+  const described = SYNC_COLUMNS[table.name]
+  if (!described) throw new Error(`csvCodec: no syncColumns descriptor for "${table.name}"`)
 
   const Papa = await loadPapa()
   const parsed = Papa.parse<Record<string, string>>(csvText, {
@@ -113,6 +113,14 @@ export async function importCsvIntoTable(
   }
   if (parsed.data.length === 0) return
 
+  // Only the columns this database has: a remote written at an older schema is
+  // imported as it is and brought up to date by the migrations afterwards, so a
+  // column a later migration added (`SYNC_COLUMNS` lists it) is not in its CSV
+  // or in the database built at that version.
+  const present = new Set(
+    (await db.exec<{ name: string }>(`PRAGMA table_info(${table.name})`)).map((c) => c.name),
+  )
+  const columns = described.filter((c) => present.has(c.name))
   const columnList = columns.map((c) => c.name).join(', ')
   const selectList = columns.map(selectExpressionFor).join(',\n  ')
   await db.run(

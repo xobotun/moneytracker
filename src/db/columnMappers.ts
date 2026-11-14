@@ -180,6 +180,15 @@ export function booleanFromColumn(n: number): boolean {
   return n === 1
 }
 
+/** A flag where NULL means "inherited" (`tags.is_income`), not false. */
+export function booleanToNullableColumn(b: boolean | null): number | null {
+  return b === null ? null : booleanToColumn(b)
+}
+
+export function booleanFromNullableColumn(n: number | null): boolean | null {
+  return n === null ? null : booleanFromColumn(n)
+}
+
 // ---------- Date (Instant) ↔ ISO 8601 UTC TEXT column ----------
 //
 // SQLite stores `_utc` timestamps as ISO 8601 TEXT (e.g. '2026-03-15T14:30:00.000Z').

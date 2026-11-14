@@ -1052,6 +1052,24 @@ describe('the transaction draft', () => {
     expect(patched.newTags.map((t) => t.input.details?.default_category_id)).toEqual([null])
   })
 
+  it('a category created on an income starts as an income category', () => {
+    let d = setAccount(newDraft('income', OPENED), 'to', id('Revolut'))
+    d = typeAmount(d, 'to', eur(250000))
+    const category = createTag(d, 'category', 'Salary')
+    d = setTag(category.draft, 'category', category.id)
+    const { newTags } = toCreate(d, resolveDraft(d, ctx()))
+    expect(newTags.map((t) => t.input.is_income)).toEqual([true])
+  })
+
+  it('one created on an expense does not', () => {
+    let d = setAccount(newDraft('expense', OPENED), 'from', id('Revolut'))
+    d = typeAmount(d, 'to', eur(1250))
+    const category = createTag(d, 'category', 'Pizza night')
+    d = setTag(category.draft, 'category', category.id)
+    const { newTags } = toCreate(d, resolveDraft(d, ctx()))
+    expect(newTags.map((t) => t.input.is_income)).toEqual([undefined])
+  })
+
   it('a tag created and then replaced is not created', () => {
     let d = setAccount(newDraft('expense', OPENED), 'from', id('Revolut'))
     d = typeAmount(d, 'to', eur(1250))

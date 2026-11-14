@@ -14,6 +14,8 @@ import {
   jsonObjectFromNullableColumn,
   booleanToColumn,
   booleanFromColumn,
+  booleanToNullableColumn,
+  booleanFromNullableColumn,
   categoryPartsToColumn,
   categoryPartsFromColumn,
   iconToColumn,
@@ -170,6 +172,17 @@ describe('booleanToColumn / booleanFromColumn', () => {
     expect(booleanToColumn(false)).toBe(0)
     expect(booleanFromColumn(1)).toBe(true)
     expect(booleanFromColumn(0)).toBe(false)
+  })
+})
+
+describe('booleanToNullableColumn / booleanFromNullableColumn', () => {
+  it('keeps null (inherited) apart from false', () => {
+    expect(booleanToNullableColumn(null)).toBeNull()
+    expect(booleanToNullableColumn(true)).toBe(1)
+    expect(booleanToNullableColumn(false)).toBe(0)
+    expect(booleanFromNullableColumn(null)).toBeNull()
+    expect(booleanFromNullableColumn(1)).toBe(true)
+    expect(booleanFromNullableColumn(0)).toBe(false)
   })
 })
 
