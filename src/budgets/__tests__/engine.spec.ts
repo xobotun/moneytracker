@@ -6,9 +6,11 @@ import { addDays } from '@/money/dates'
 import { RateHistory } from '@/money/rateHistory'
 import { applied, OPTIONS, part } from '@/aggregation/__tests__/fixtures'
 import { tag } from '@/tags/__tests__/fixtures'
+import { ANY_TRANSACTION } from '@/aggregation/rule'
 import {
   createBudgetEngine,
   periodsOf,
+  previewOf,
   type BudgetPeriodView,
   type BudgetView,
   type EngineResult,
@@ -21,7 +23,7 @@ import {
   unarchiveVersions,
   type ChangeScope,
 } from '../versions'
-import type { Arrangement, BudgetSettings, BudgetVersion } from '../types'
+import type { Arrangement, BudgetSettings, BudgetVersion, PeriodRange } from '../types'
 import {
   arrangementVersion,
   budget,
@@ -857,6 +859,125 @@ describe('the budget engine', () => {
     expect(v.history[11]?.period.start).toBe('2025-11-01')
     expect(v.suggestion).toBe(630)
     expect(view(compute({ ...over, historyLength: Infinity }), 'food').history).toHaveLength(14)
+  })
+
+  describe('previewOf', () => {
+    const NOV: PeriodRange = {
+      start: '2026-11-01',
+      end: '2026-11-30',
+      cut_short: false,
+      full_days: 30,
+      estimated: false,
+    }
+
+    it('counts the parts the rule and flow list, before groups and overrides', () => {
+      const forcedOut = NOVEMBER[1]!
+      const s = snapshot({
+        tags: TAGS,
+        ...grouped(),
+        transactions: NOVEMBER,
+        overrides: [override('food', forcedOut.id, 'out')],
+      })
+      // The engine leaves the forced-out row out of Food's own total...
+      expect(shownOf(createBudgetEngine().compute(s), 'food').spent.value).toBe(330)
+      // ...but the preview of Food's rule still counts it.
+      const preview = previewOf(s, FOOD, NOV, id('food'))
+      expect(preview.transactions).toBe(3)
+      expect(preview.total.value).toBe(430)
+      expect(preview.total.exact).toEqual(EUR(430))
+    })
+
+    it('leaves out what its flow does not count, and rows after today with later_dated off', () => {
+      const salary = earn('2026-11-03', 3000, 'Salary')
+      const later = spend('2026-11-20', 50, 'Food')
+      const s = snapshot({ tags: TAGS, transactions: [...NOVEMBER, salary, later] })
+      const any = settings({ rule: ANY_TRANSACTION })
+      expect(previewOf(s, any, NOV, null)).toMatchObject({
+        transactions: 4,
+        total: { value: 480 },
+      })
+      const upToToday = settings({
+        rule: ANY_TRANSACTION,
+        options: { ...OPTIONS, later_dated: false },
+      })
+      expect(previewOf(s, upToToday, NOV, null)).toMatchObject({
+        transactions: 3,
+        total: { value: 430 },
+      })
+    })
+
+    it("takes another budget's rule as the engine applies it, not as saved", () => {
+      // Eating out is on a payday month; its rule was changed from the
+      // expected payday, 25 Nov. The salary came early, on 20 Nov, so the
+      // engine applies the new rule (Groceries) from 20 Nov. A row on 22 Nov
+      // only the new rule matches: Food, counting "Eating out's rule", has it.
+      const viaEating = settings({ rule: budgetRule('eating') })
+      const groceries = spend('2026-11-22', 30, 'Groceries')
+      const s = snapshot({
+        tags: TAGS,
+        today: '2026-11-23',
+        shownDate: '2026-11-23',
+        ...PAYDAY,
+        periods: [namedPeriod('month'), ...PAYDAY.periods!],
+        periodVersions: [
+          periodVersion('month', '2020-01-01', CALENDAR_MONTH),
+          ...PAYDAY.periodVersions!,
+        ],
+        budgets: [budget('eating'), budget('food')],
+        budgetVersions: [
+          version(
+            'eating',
+            '2026-10-01',
+            settings({ rule: tagRule('Restaurants'), period_id: id('payday') }),
+          ),
+          version(
+            'eating',
+            '2026-11-25',
+            settings({ rule: tagRule('Groceries'), period_id: id('payday') }),
+          ),
+          version('food', '2026-10-01', viaEating),
+        ],
+        transactions: [earn('2026-11-20', 3000, 'Salary'), groceries],
+      })
+      const engine = createBudgetEngine()
+      const r = engine.compute(s)
+      expect(shownOf(r, 'eating').period.start).toBe('2026-11-20')
+      expect(shownOf(r, 'eating').settings.rule).toEqual(tagRule('Groceries'))
+      expect(shownOf(r, 'food').by_end.value).toBe(30)
+
+      const preview = engine.preview(s, viaEating, shownOf(r, 'food').period, id('food'))
+      expect(preview.transactions).toBe(1)
+      expect(preview.total.value).toBe(30)
+      // The standalone function counts the same, on an engine of its own.
+      expect(previewOf(s, viaEating, shownOf(r, 'food').period, id('food')).total.value).toBe(30)
+    })
+
+    it('reuses what compute worked out: a preview reads no list again', () => {
+      // Counts how often the transactions are filtered to the live ones: once per new list.
+      let filtered = 0
+      const transactions = new Proxy([...NOVEMBER], {
+        get(target, key, receiver) {
+          if (key === 'filter') filtered++
+          return Reflect.get(target, key, receiver) as unknown
+        },
+      })
+      const s = snapshot({ tags: TAGS, ...food(), transactions })
+      const engine = createBudgetEngine()
+      engine.compute(s)
+      expect(filtered).toBe(1)
+      const first = engine.preview({ ...s }, FOOD, NOV, id('food'))
+      const again = engine.preview({ ...s }, settings({ rule: ANY_TRANSACTION }), NOV, null)
+      expect(filtered).toBe(1)
+      expect(first).toMatchObject({ transactions: 3, total: { value: 430 } })
+      expect(again).toMatchObject({ transactions: 3, total: { value: 430 } })
+    })
+
+    it("matches another budget's rule, and a rule reaching its owner matches nothing there", () => {
+      const s = snapshot({ tags: TAGS, ...food(), transactions: NOVEMBER })
+      const viaFood = settings({ rule: budgetRule('food') })
+      expect(previewOf(s, viaFood, NOV, id('eating_out')).transactions).toBe(3)
+      expect(previewOf(s, viaFood, NOV, id('food')).transactions).toBe(0)
+    })
   })
 
   it('gives each budget its periods for a range', () => {

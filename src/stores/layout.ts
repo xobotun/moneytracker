@@ -10,6 +10,8 @@ import {
   LayoutKeys,
   isAmountKeyboard,
   isBalanceRows,
+  isBudgetGaugeLook,
+  isBudgetThresholds,
   isBoolean,
   isBoundStyle,
   isGroupNeighbours,
@@ -25,6 +27,7 @@ import {
   isTransactionRowStyle,
   type AmountKeyboard,
   type BalanceRows,
+  type BudgetGaugeLook,
   type GroupNeighbours,
   type LastAccounts,
   type NavPosition,
@@ -38,6 +41,7 @@ import {
 export {
   type AmountKeyboard,
   type BalanceRows,
+  type BudgetGaugeLook,
   type GroupNeighbours,
   type LastAccounts,
   type NavPosition,
@@ -125,10 +129,15 @@ export const useLayoutStore = defineStore('layout', () => {
   const lastAccounts = ref<LastAccounts>({ from: null, to: null })
   const onJourney = ref(false)
   const offeredJourneys = ref<ShortId[]>([])
+  /** Settings → Budgets (keys `budgets.*`): how gauges are drawn and where they turn amber. */
+  const budgetListGauge = ref<BudgetGaugeLook>('bar')
+  const budgetPageGauge = ref<BudgetGaugeLook>('dial')
+  const budgetThresholds = ref<number[]>([0.8, 1])
   const isTemporarilyToggled = ref(false)
 
   const navItems = ref([
     { label: 'Transactions', icon: 'pi pi-list', route: '/transactions' },
+    { label: 'Budgets', icon: 'pi pi-chart-pie', route: '/budgets' },
     { label: 'Accounts', icon: 'pi pi-wallet', route: '/accounts' },
     { label: 'Tags', icon: 'pi pi-tags', route: '/tags' },
     { label: 'Page Two', icon: 'pi pi-file', route: '/page-two' },
@@ -155,6 +164,9 @@ export const useLayoutStore = defineStore('layout', () => {
       hydrateRef(LayoutKeys.lastAccounts, lastAccounts, isLastAccounts),
       hydrateRef(LayoutKeys.onJourney, onJourney, isBoolean),
       hydrateRef(LayoutKeys.offeredJourneys, offeredJourneys, isShortIdArray),
+      hydrateRef(LayoutKeys.budgetListGauge, budgetListGauge, isBudgetGaugeLook),
+      hydrateRef(LayoutKeys.budgetPageGauge, budgetPageGauge, isBudgetGaugeLook),
+      hydrateRef(LayoutKeys.budgetThresholds, budgetThresholds, isBudgetThresholds),
     ])
     mirrorDateTimeDisplay()
   }
@@ -206,6 +218,19 @@ export const useLayoutStore = defineStore('layout', () => {
       ...offeredJourneys.value,
       id,
     ])
+  }
+
+  async function setBudgetListGauge(value: BudgetGaugeLook): Promise<void> {
+    await persistOptimistic(LayoutKeys.budgetListGauge, budgetListGauge, value)
+  }
+
+  async function setBudgetPageGauge(value: BudgetGaugeLook): Promise<void> {
+    await persistOptimistic(LayoutKeys.budgetPageGauge, budgetPageGauge, value)
+  }
+
+  /** `value` must pass `isBudgetThresholds` (`parseThresholds` gives such). */
+  async function setBudgetThresholds(value: number[]): Promise<void> {
+    await persistOptimistic(LayoutKeys.budgetThresholds, budgetThresholds, value)
   }
 
   async function setNavPosition(value: NavPosition): Promise<void> {
@@ -279,6 +304,9 @@ export const useLayoutStore = defineStore('layout', () => {
     lastAccounts,
     onJourney,
     offeredJourneys,
+    budgetListGauge,
+    budgetPageGauge,
+    budgetThresholds,
     isTemporarilyToggled,
     navItems,
     hydrate,
@@ -300,6 +328,9 @@ export const useLayoutStore = defineStore('layout', () => {
     rememberAccounts,
     setOnJourney,
     markJourneyOffered,
+    setBudgetListGauge,
+    setBudgetPageGauge,
+    setBudgetThresholds,
     effectivePosition,
     pageInBar,
     isVertical,

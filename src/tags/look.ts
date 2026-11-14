@@ -89,12 +89,20 @@ function lookFrom(
     current = current.parent_id === null ? undefined : byId.get(current.parent_id)
   }
   return {
-    colour: colourFrom?.colour ?? COLOUR_PRESETS[stringHash(top) % COLOUR_PRESETS.length]!,
+    colour: colourFrom?.colour ?? presetColourOf(top),
     icon: iconFrom?.icon ?? KIND_ICONS[kind],
     fallback: KIND_ICONS[kind],
     colourFrom,
     iconFrom,
   }
+}
+
+/**
+ * The preset colour picked by `id`: the same on every device, for anything
+ * that shows a colour of its own until one is set (a top-level tag, a budget).
+ */
+export function presetColourOf(id: string): string {
+  return COLOUR_PRESETS[stringHash(id) % COLOUR_PRESETS.length]!
 }
 
 /**
