@@ -6,6 +6,7 @@ import InputText from 'primevue/inputtext'
 import Select from 'primevue/select'
 import type { ShortId } from '@/db/shortId'
 import type { UUID } from '@/db/uuid'
+import { moveDayIn } from '@/budgets/piles'
 import type { BudgetMove } from '@/budgets/types'
 import { useBudgetsStore } from '@/stores/budgets'
 import { useToday } from '@/composables/useToday'
@@ -75,18 +76,27 @@ function rangesOf(side: MoveSide) {
 const fromRanges = computed(() => rangesOf(draft.value.from))
 const toRanges = computed(() => rangesOf(draft.value.to))
 
-const optionsOf = (ranges: ReturnType<typeof rangesOf>) =>
-  ranges.map((p) => ({ label: periodLabel(p, today.value), day: p.start }))
+/** The day the move is made: today for a new one, its own day for one being edited. */
+const madeOn = computed(() => props.move?.made_on ?? today.value)
 
-/** The period a side's day lies in: the day of a range's start, for the picker and the comparison. */
-function startOf(side: MoveSide, ranges: ReturnType<typeof rangesOf>): string | null {
+/** Each period as an option, named by the day the move names it by (`moveDayIn`). */
+const optionsOf = (ranges: ReturnType<typeof rangesOf>) =>
+  ranges.map((p) => ({ label: periodLabel(p, today.value), day: moveDayIn(p, madeOn.value) }))
+
+/** The range a side's day lies in, if any. */
+function holdingOf(side: MoveSide, ranges: ReturnType<typeof rangesOf>) {
   const day = side.day
-  if (day === null) return null
-  const holding = ranges.find((p) => p.start <= day && (p.end === null || day <= p.end))
-  return holding?.start ?? null
+  if (day === null) return undefined
+  return ranges.find((p) => p.start <= day && (p.end === null || day <= p.end))
 }
 
-/** Each side's day moved to the start of its period, so the same period reads as the same day (for validating only: what is saved keeps the day as it was). */
+/** The period a side's day lies in, as the day its option carries: for the picker and the comparison. */
+function startOf(side: MoveSide, ranges: ReturnType<typeof rangesOf>): string | null {
+  const holding = holdingOf(side, ranges)
+  return holding === undefined ? null : moveDayIn(holding, madeOn.value)
+}
+
+/** Each side's day moved to its period's option day, so the same period reads as the same day (for validating only). */
 const normalised = computed<MoveDraft>(() => {
   const d = draft.value
   const snap = (side: MoveSide, ranges: ReturnType<typeof rangesOf>): MoveSide => ({
@@ -94,6 +104,20 @@ const normalised = computed<MoveDraft>(() => {
     day: startOf(side, ranges) ?? side.day,
   })
   return { ...d, from: snap(d.from, fromRanges.value), to: snap(d.to, toRanges.value) }
+})
+
+/**
+ * The draft as saved: a side in a period with an end keeps the day it has; one in an
+ * open-ended period is named by the day the move is made (`moveDayIn`), whatever day the
+ * dialog opened on or the picker held, since such a period holds money from the day it lands.
+ */
+const saved = computed<MoveDraft>(() => {
+  const d = draft.value
+  const fix = (side: MoveSide, ranges: ReturnType<typeof rangesOf>): MoveSide => {
+    const holding = holdingOf(side, ranges)
+    return holding?.end === null ? { ...side, day: moveDayIn(holding, madeOn.value) } : side
+  }
+  return { ...d, from: fix(d.from, fromRanges.value), to: fix(d.to, toRanges.value) }
 })
 
 const errors = computed(() => {
@@ -139,9 +163,9 @@ async function save() {
   try {
     const m = props.move
     if (m === null) {
-      await store.createMoves([moveInput(draft.value, cur, today.value, null)])
+      await store.createMoves([moveInput(saved.value, cur, madeOn.value, null)])
     } else {
-      await store.updateMove(m.id, moveInput(draft.value, cur, m.made_on, m.spread_of))
+      await store.updateMove(m.id, moveInput(saved.value, cur, madeOn.value, m.spread_of))
     }
     emit('saved')
     visible.value = false

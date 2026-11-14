@@ -15,6 +15,7 @@ import {
 } from '@/budgets/__tests__/fixtures'
 import {
   byFullness,
+  inPageOrder,
   lookRule,
   pageSections,
   scopePeriod,
@@ -66,6 +67,15 @@ const arrangement: Arrangement = {
   ungrouped: [id('x')],
 }
 const groups = [budgetGroup('personal'), budgetGroup('household')]
+
+describe('inPageOrder', () => {
+  it('lists the active budgets as the page does, then the archived ones', () => {
+    const budgets = [archived('a'), budget('y'), budget('e'), budget('x'), budget('w'), budget('f')]
+    const order = inPageOrder(arrangement, budgets, groups).map((b) => b.name)
+    // Groups top to bottom, then those in no group, then those listed nowhere; archived last.
+    expect(order).toEqual(['w', 'f', 'e', 'x', 'y', 'a'])
+  })
+})
 
 describe('pageSections', () => {
   it('follows the arrangement and puts unlisted budgets last', () => {

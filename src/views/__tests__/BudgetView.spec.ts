@@ -119,6 +119,13 @@ describe('BudgetView', () => {
     expect(el('[data-banner]')).toBeNull()
   })
 
+  it('leaves nothing per day on an overspent period, never a negative amount', async () => {
+    await h.expense(400, h.ids.food, '2026-11-12')
+    await open(h.ids.foodBudget)
+    expect(number('by-end')).toContain('830.00')
+    expect(text('[data-number="left-per-day"] dd')).toBe('0.00€')
+  })
+
   it('steps to the next period, whose pile looks projected', async () => {
     await open(h.ids.foodBudget)
     expect(el('[data-pile]')?.classList.contains(DERIVED_CLASS)).toBe(false)
@@ -275,6 +282,197 @@ describe('BudgetView', () => {
     await vi.waitFor(() => expect(text('h1')).toBe('Holiday fund'))
     await settle()
     expect(() => button('Count a transaction in…')).toThrow()
+  })
+
+  describe('an envelope', () => {
+    /** A Holiday fund with no period that Food sends its leftover to, 120 € moved in on 3 Nov. */
+    async function holidayFund() {
+      const food = h.store.versionsOf(h.ids.foodBudget)[0]!.settings!
+      h.tick()
+      const fund = await h.store.createBudget(
+        { name: 'Holiday fund', colour: null, icon: null },
+        { ...food, flow: 'nothing', limit: null, period_id: null, pace: 'off' },
+        '2026-10-01',
+      )
+      h.tick()
+      await h.store.changeSettings(
+        h.ids.foodBudget,
+        (s) => ({
+          ...s,
+          carry_over: { ...s.carry_over, leftover: { to: 'budget', budget_id: fund.id } },
+        }),
+        'all_history',
+        h.store.view(h.ids.foodBudget)!.shown!.period,
+      )
+      h.tick()
+      await h.store.createMoves([
+        {
+          made_on: '2026-11-03',
+          from_budget_id: null,
+          from_date: null,
+          to_budget_id: fund.id,
+          to_date: '2026-11-03',
+          amount: EUR(120),
+          note: null,
+          spread_of: null,
+        },
+      ])
+      return fund
+    }
+
+    it('shows what it holds, its moves and carries, and no spending numbers', async () => {
+      const fund = await holidayFund()
+      await open(fund.id)
+      // October's 700 left over in Food landed on 1 Nov; November's lands on 1 Dec.
+      expect(number('holds')).toContain('Holds')
+      expect(text('[data-number="holds"] dd')).toContain('820.00€')
+      expect(number('moves-in')).toContain('120.00€')
+      expect(number('carried-in')).toContain('700.00€')
+      for (const gone of ['spent', 'booked', 'by-end', 'available', 'pace', 'left-per-day']) {
+        expect(number(gone), gone).toBeNull()
+      }
+      expect(number('fullness')).toBeNull()
+      expect(number('last-period')).toBeNull()
+      expect(el('[role=img]')).toBeNull() // no dial
+      expect(el('[data-number="limit"]')).toBeNull()
+      // It counts no transaction: no list of them, only the moves.
+      expect(el('#budget-rows-heading')).toBeNull()
+      expect(el('#budget-moves-heading')).not.toBeNull()
+      // Today's amount is what landed, not a projection.
+      expect(el('[data-holds]')?.classList.contains(DERIVED_CLASS)).toBe(false)
+      expect(el('[data-banner]')).toBeNull()
+    })
+
+    it('a later date holds what lands by then, as a projection', async () => {
+      const fund = await holidayFund()
+      await open(fund.id, '?date=2026-12-14')
+      // + November's leftover (700 − 430), landing on 1 Dec.
+      expect(text('[data-number="holds"] dd')).toContain('1,090.00€')
+      const held = el('[data-holds]')!
+      expect(held.classList.contains(DERIVED_CLASS)).toBe(true)
+      // Its one period holds today too, yet the amount is the date's: the banner names it.
+      expect(text('[data-banner]')).toContain('Showing 14 Dec')
+      expect(button('Archive')).toBeTruthy()
+      expect(held.title).toBe(
+        'Projected: what lands by 14 Dec, the periods sending it ending at their by-the-end amounts',
+      )
+    })
+
+    it('lists a move dated after the date shown as not in yet', async () => {
+      const fund = await holidayFund()
+      h.tick()
+      const [later] = await h.store.createMoves([
+        {
+          made_on: '2026-11-14',
+          from_budget_id: null,
+          from_date: null,
+          to_budget_id: fund.id,
+          to_date: '2026-12-05',
+          amount: EUR(30),
+          note: null,
+          spread_of: null,
+        },
+      ])
+      await open(fund.id)
+      expect(text('[data-number="holds"] dd')).toContain('820.00€')
+      const row = el(`li[data-move="${later!.id}"]`)!
+      expect(row.querySelector('[data-lands-on]')?.textContent).toBe('lands 5 Dec')
+      expect(row.querySelector('[data-move-text]')?.className).toContain('text-gray-500')
+      const earlier = el('li[data-move]:not([data-move="' + later!.id + '"])')!
+      expect(earlier.querySelector('[data-lands-on]')).toBeNull()
+
+      await h.router!.push({ query: { date: '2026-12-05' } })
+      await settle()
+      expect(text('[data-number="holds"] dd')).toContain('1,120.00€') // + 270 carried, + 30
+      expect(el(`li[data-move="${later!.id}"] [data-lands-on]`)).toBeNull()
+    })
+
+    it('names where a periodic envelope carries what it holds', async () => {
+      const food = h.store.versionsOf(h.ids.foodBudget)[0]!.settings!
+      h.tick()
+      const jar = await h.store.createBudget(
+        { name: 'Coffee jar', colour: null, icon: null },
+        {
+          ...food,
+          flow: 'nothing',
+          limit: null,
+          pace: 'off',
+          carry_over: {
+            ...food.carry_over,
+            leftover: { to: 'budget', budget_id: h.ids.foodBudget },
+          },
+        },
+        '2026-10-01',
+      )
+      h.tick()
+      await h.store.createMoves([
+        {
+          made_on: '2026-11-03',
+          from_budget_id: null,
+          from_date: null,
+          to_budget_id: jar.id,
+          to_date: '2026-11-03',
+          amount: EUR(50),
+          note: null,
+          spread_of: null,
+        },
+      ])
+      await open(jar.id)
+      expect(text('[data-number="holds"] dd')).toContain('50.00€')
+      expect(text('[data-number="carried-out"]')).toBe('Carried out to Food −50.00€')
+    })
+
+    it('its history says what it held at the end of each period, and how money came and went', async () => {
+      const food = h.store.versionsOf(h.ids.foodBudget)[0]!.settings!
+      h.tick()
+      const jar = await h.store.createBudget(
+        { name: 'Coffee jar', colour: null, icon: null },
+        {
+          ...food,
+          flow: 'nothing',
+          limit: null,
+          pace: 'off',
+          carry_over: {
+            ...food.carry_over,
+            leftover: { to: 'budget', budget_id: h.ids.foodBudget },
+          },
+        },
+        '2026-10-01',
+      )
+      h.tick()
+      await h.store.createMoves([
+        {
+          made_on: '2026-10-03',
+          from_budget_id: null,
+          from_date: null,
+          to_budget_id: jar.id,
+          to_date: '2026-10-03',
+          amount: EUR(80),
+          note: null,
+          spread_of: null,
+        },
+        {
+          made_on: '2026-10-20',
+          from_budget_id: jar.id,
+          from_date: '2026-10-20',
+          to_budget_id: null,
+          to_date: null,
+          amount: EUR(30),
+          note: null,
+          spread_of: null,
+        },
+      ])
+      await open(jar.id)
+      const october = text('[data-history="2026-10-01"]')!
+      expect(october).toContain('Held 50.00€')
+      expect(text('[data-history="2026-10-01"] [data-held-flows]')).toBe(
+        'Moves in 80.00€ · Moves out −30.00€ · Carried out to Food −50.00€',
+      )
+      for (const gone of ['Limit', 'By the end', 'within', 'none']) {
+        expect(october, gone).not.toContain(gone)
+      }
+      expect(el('[data-history="2026-10-01"] [data-verdict]')).toBeNull()
+    })
   })
 
   it('a row without a rate makes the total a bound naming KZT', async () => {
@@ -468,16 +666,25 @@ describe('BudgetView', () => {
     await open(h.ids.foodBudget)
     expect(text('[data-no-period]')).toBe('Not counting on 14 Nov')
     expect(el('[data-banner]')).toBeNull()
+    // The page says so, not only its actions.
+    expect(text('[data-archived]')).toBe('Archived on 14 Nov')
     expect(() => button('Archive')).toThrow()
     expect(button('Unarchive')).toBeTruthy()
     button('Hide').click()
     await settle()
     const food = () => h.store.budgets.find((b) => b.id === h.ids.foodBudget)!
     expect(food().hidden_at_utc).not.toBeNull()
+    expect(text('[data-archived]')).toBe('Archived on 14 Nov · Hidden')
     button('Unhide').click()
     await settle()
     expect(food().hidden_at_utc).toBeNull()
+    expect(text('[data-archived]')).toBe('Archived on 14 Nov')
     expect(button('Hide')).toBeTruthy()
+  })
+
+  it('an active budget has no archived banner', async () => {
+    await open(h.ids.foodBudget)
+    expect(el('[data-archived]')).toBeNull()
   })
 
   it("offers Archive only on today's period", async () => {

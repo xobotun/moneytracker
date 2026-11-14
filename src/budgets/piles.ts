@@ -12,6 +12,12 @@ import type { CarryCap, CarryOver, PeriodRange } from './types'
 // period's pile is projected from the "by the end" amounts of the periods
 // before it, like a closed one's (§7.1): `today` only decides `closed`.
 //
+// An open-ended period (an envelope with no period) has no end to count by,
+// so it holds money from the day the money lands: as of `as_of` (the date
+// shown), a move whose day on its side is later, or a carry landing later,
+// has not reached it yet. The other side is unchanged: a sender's leftover
+// leaves it whatever the date shown.
+//
 // A budget's own pile is a list of layers, one per period that added money,
 // oldest first and all of one sign. An overspend eats the oldest layers first,
 // a cap trims the newest, and an expiry of N periods drops a layer at the end
@@ -44,11 +50,26 @@ export interface LedgerMove {
   currency: string
 }
 
+/**
+ * The day a move made on `madeOn` names `period` by, on either side (§9): a
+ * period with an end by its first day (any day inside names it); an
+ * open-ended one, which holds money from the day it lands, by the day the
+ * move is made, or by its first day when it starts later. Never an
+ * open-ended period's first day for a move made after it: the move would
+ * then count at dates before it was made.
+ */
+export function moveDayIn(period: PeriodRange, madeOn: string): string {
+  if (period.end !== null) return period.start
+  return madeOn > period.start ? madeOn : period.start
+}
+
 export interface LedgerInput {
   budgets: readonly LedgerBudgetInput[]
   moves: readonly LedgerMove[]
   convert(value: number, from: string, to: string, day: string): number | null
   today: string
+  /** The date shown: an open-ended period holds only the moves and carries landed by it. */
+  as_of: string
 }
 
 export interface LedgerPeriod {
@@ -109,7 +130,7 @@ interface Slot {
 }
 
 export function computeLedger(input: LedgerInput): LedgerResult {
-  const { convert, today } = input
+  const { convert, today, as_of: asOf } = input
   const missing = new Set<string>()
   const droppedMoves: UUID[] = []
   const states = new Map<ShortId, BudgetState>()
@@ -138,6 +159,9 @@ export function computeLedger(input: LedgerInput): LedgerResult {
   const outOf = (slot: Slot): LedgerPeriod => slot.state.out[slot.index]!
   const exchange: Exchange = (value, from, to, day) =>
     from === to ? value : convert(value, from, to, day)
+  /** Whether money on `day` has reached the slot's period by the date shown: only an open-ended one waits. */
+  const reached = (slot: Slot, day: string): boolean =>
+    slot.state.input.periods[slot.index]!.period.end !== null || day <= asOf
 
   // Moves first: they do not depend on any period's result. Money can still be
   // taken out of an archived budget; only what goes toward one is refused.
@@ -159,8 +183,8 @@ export function computeLedger(input: LedgerInput): LedgerResult {
       missing.add(move.currency)
       continue
     }
-    if (giver) outOf(giver).moves_out += outgoing
-    if (receiver) outOf(receiver).moves_in += incoming
+    if (giver && reached(giver, move.from_date!)) outOf(giver).moves_out += outgoing
+    if (receiver && reached(receiver, move.to_date!)) outOf(receiver).moves_in += incoming
   }
 
   /**
@@ -179,7 +203,7 @@ export function computeLedger(input: LedgerInput): LedgerResult {
     if (target) {
       const landed = exchange(amount, given.currency, currencyOf(target), day)
       if (landed !== null) {
-        outOf(target).carried_in += landed
+        if (reached(target, day)) outOf(target).carried_in += landed
         from.sent.push({ budget_id: to, amount })
         return
       }

@@ -133,8 +133,9 @@ export interface EngineResult {
   /**
    * §5: per group of the arrangement in effect on shownDate, what its active
    * budgets counted in their shown periods, each part once; null unless they
-   * all share the named period, its end and the currency (and for a group with
-   * none).
+   * are like with like: two or more, sharing the named period, its end, the
+   * currency, the flow and the limit kind. Envelopes (flow 'nothing') take no
+   * part.
    */
   group_totals: ReadonlyMap<ShortId, Total | null>
   rates_needed: RateNeed[] // converted amounts dated today or earlier whose day has no rate of its own (plan call 25)
@@ -744,6 +745,7 @@ function ledgerOf(
   versions: ReadonlyMap<ShortId, Versions>,
   rates: RateHistory,
   today: string,
+  shownDate: string,
 ): LedgerStage {
   const budgets: LedgerBudgetInput[] = [...totals].map(([id, list]) => ({
     budget_id: id,
@@ -762,6 +764,7 @@ function ledgerOf(
     budgets,
     moves,
     today,
+    as_of: shownDate,
     convert(value, from, to, day) {
       if (day <= today && !rates.hasOwn(day, from, to))
         needs.set(`${day}|${from}|${to}`, { day, from, to })
@@ -803,12 +806,14 @@ function ratesNeededOf(
  * Per budget and period, the currencies its totals miss, and those of every
  * earlier period feeding its pile: its own previous one when that keeps a
  * leftover or an overspend, and any period whose carry-over lands in it (plan
- * call 38). A pile or carry that itself cannot be converted names the
- * sender's currency.
+ * call 38); in an open-ended period, only a carry landed by `shownDate`, as
+ * the ledger holds it. A pile or carry that itself cannot be converted names
+ * the sender's currency.
  */
 function missingRatesOf(
   totals: ReadonlyMap<ShortId, PeriodTotals[]>,
   rates: RateHistory,
+  shownDate: string,
 ): Map<ShortId, string[][]> {
   const sets = new Map<ShortId, Set<string>[]>()
   for (const [id, list] of totals)
@@ -840,8 +845,9 @@ function missingRatesOf(
       if (r.to === 'own' && r.past_cap.to === 'budget') receivers.add(r.past_cap.budget_id)
     }
     for (const to of receivers) {
-      const j = (totals.get(to) ?? []).findIndex((x) => holds(x.period, landing))
-      if (j >= 0) feed(to, j, landing)
+      const list = totals.get(to) ?? []
+      const j = list.findIndex((x) => holds(x.period, landing))
+      if (j >= 0 && (list[j]!.period.end !== null || landing <= shownDate)) feed(to, j, landing)
     }
   }
   return new Map([...sets].map(([id, list]) => [id, list.map((set) => [...set].sort())]))
@@ -857,7 +863,7 @@ function viewsOf(
   shownDate: string,
   historyLength: number,
 ): Map<ShortId, BudgetView> {
-  const missing = missingRatesOf(totals, rates)
+  const missing = missingRatesOf(totals, rates, shownDate)
   const out = new Map<ShortId, BudgetView>()
   for (const budget of budgets) {
     const list = totals.get(budget.id) ?? []
@@ -922,9 +928,11 @@ function keptOutBy(rows: readonly Row[], currency: string) {
 
 /**
  * §5's group totals over the arrangement in effect on shownDate. A group's
- * budgets here are those not archived that count on shownDate; they share a
- * period when they use the same named period with the same end, in one
- * currency (a total needs one).
+ * budgets here are those not archived that count something (no envelope) on
+ * shownDate. A total adds only like with like: they use the same named period
+ * with the same end, in one currency (a total needs one), and count the same
+ * flow against the same kind of limit (spending at most with spending at
+ * most). A group with one such budget gets none: it would only repeat the row.
  */
 function groupTotalsOf(
   views: ReadonlyMap<ShortId, BudgetView>,
@@ -935,17 +943,23 @@ function groupTotalsOf(
   for (const group of versionAt(arrangements, shownDate)?.value.groups ?? []) {
     const members = group.budget_ids.flatMap((id) => {
       const v = views.get(id)
-      return v !== undefined && v.budget.archived_at_utc === null && v.shown !== null
+      return v !== undefined &&
+        v.budget.archived_at_utc === null &&
+        v.shown !== null &&
+        v.shown.settings.flow !== 'nothing'
         ? [{ v, shown: v.shown }]
         : []
     })
     const first = members[0]?.shown
     const shared =
       first !== undefined &&
+      members.length > 1 &&
       members.every(
         ({ shown }) =>
           shown.settings.period_id === first.settings.period_id &&
           shown.settings.currency === first.settings.currency &&
+          shown.settings.flow === first.settings.flow &&
+          shown.settings.limit_kind === first.settings.limit_kind &&
           shown.period.end === first.period.end,
       )
     if (!shared) {
@@ -1068,7 +1082,7 @@ export function createBudgetEngine(): BudgetEngine {
         index,
       )
       const t = totals(rows(placed, s.rates, index), lists, eff, s.today)
-      const stage = ledger(t, ledgerMoves, v, s.rates, s.today)
+      const stage = ledger(t, ledgerMoves, v, s.rates, s.today, s.shownDate)
       const budgetViews = views(budgets(s.budgets), t, stage, s.rates, s.shownDate, s.historyLength)
       return result(
         budgetViews,

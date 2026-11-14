@@ -9,6 +9,7 @@ import type { BudgetPeriodView, BudgetView, CountedRow } from '@/budgets/engine'
 import { daysBetween } from '@/budgets/periods'
 import type { BudgetMove, BudgetSettings, BudgetVersion, PeriodRange } from '@/budgets/types'
 import { sameValue } from '@/budgets/versions'
+import { formatShortDate } from '@/format/date'
 import { ruleSummary, type RuleNames } from './ruleText'
 
 // What a budget's page (design §10.2) works out from the store's lists:
@@ -95,6 +96,22 @@ export function periodLimit(p: BudgetPeriodView): PeriodLimit | null {
   }
   const days = daysBetween(start, end)
   return { value: (whole * days) / full_days, prorated: `Prorated: ${days} of ${full_days} days` }
+}
+
+/**
+ * Why an open-ended period's amount at `shownDate` is a projection (§7.1), for
+ * its `title`; null when it is not one. Such a period holds what has landed by
+ * the date shown (the ledger's `as_of`): past today, that counts moves dated
+ * by then and the carries of periods still running.
+ */
+export function openEndedProjection(
+  period: PeriodRange,
+  shownDate: string,
+  today: string,
+): string | null {
+  if (period.end !== null || shownDate <= today) return null
+  const day = formatShortDate(shownDate, today)
+  return `Projected: what lands by ${day}, the periods sending it ending at their by-the-end amounts`
 }
 
 /** A move listed on a budget's period (§9). */

@@ -27,7 +27,7 @@ export interface PageSection {
   group: BudgetGroup | null // null: the budgets in no group, below the groups
   arranged: ArrangedGroup | null // the group's place and switches; null with `group`
   rows: PageRow[]
-  total: Total | null // the group's total (§5) when its budgets share a period
+  total: Total | null // the group's total (§5) when its budgets are like with like (`group_totals`)
 }
 
 /**
@@ -66,6 +66,22 @@ export function pageSections(
   const unlisted = rowsOf(budgets.map((b) => b.id).filter((id) => !placed.has(id)))
   sections.push({ group: null, arranged: null, rows: [...ungrouped, ...unlisted], total: null })
   return sections
+}
+
+/**
+ * The budgets in page order (§5), as pickers offer them: the active ones as
+ * the Budgets page lists them under `a` (`pageSections`: groups top to
+ * bottom, then those in no group), then the archived ones in the order given.
+ */
+export function inPageOrder(
+  a: Arrangement,
+  budgets: readonly Budget[],
+  groups: readonly BudgetGroup[],
+): Budget[] {
+  const active = pageSections(a, budgets, groups, () => undefined, new Map()).flatMap((s) =>
+    s.rows.map((r) => r.budget),
+  )
+  return [...active, ...budgets.filter((b) => b.archived_at_utc !== null)]
 }
 
 /**

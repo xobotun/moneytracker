@@ -80,6 +80,22 @@ describe('moveForm', () => {
     expect(out).toMatchObject({ from_budget_id: null, from_date: null })
   })
 
+  it('periodOptions names an open-ended period by the day the move is made', () => {
+    const open: PeriodRange = {
+      start: '2026-10-01',
+      end: null,
+      cut_short: false,
+      full_days: null,
+      estimated: false,
+    }
+    const options = periodOptions(
+      (from) => (from >= '2026-10-01' ? [open] : []),
+      '2026-11-14',
+      '2026-11-14',
+    )
+    expect(options).toEqual([{ label: 'from 1 Oct', day: '2026-11-14' }])
+  })
+
   it('periodOptions lists 25 periods around the day, labelled', () => {
     const month = (from: string): PeriodRange[] => {
       const d = new Date(`${from}T00:00:00Z`)
@@ -90,7 +106,11 @@ describe('moveForm', () => {
         { start: iso(start), end: iso(end), cut_short: false, full_days: 30, estimated: false },
       ]
     }
-    const options = periodOptions((from, to) => (from === to ? month(from) : []), '2026-11-14', '2026-11-14')
+    const options = periodOptions(
+      (from, to) => (from === to ? month(from) : []),
+      '2026-11-14',
+      '2026-11-14',
+    )
     expect(options).toHaveLength(25)
     expect(options[12]).toEqual({ label: '1 Nov – 30 Nov', day: '2026-11-01' })
     expect(options[13]!.day).toBe('2026-12-01')

@@ -38,11 +38,12 @@ async function archiveEatingOut(hide: boolean) {
 }
 
 describe('BudgetSelect', () => {
-  it('lists the live budgets with their look', async () => {
+  it('lists the live budgets with their look, in page order', async () => {
     await pick()
     expect(shown()).toBe('Choose a budget')
     const options = await optionsOf('budget')
-    expect(options.map((o) => o.textContent?.trim())).toEqual(['Food', 'Eating out', 'Work money'])
+    // Personal (Work money) above Household (Food, Eating out), not the order they were made in.
+    expect(options.map((o) => o.textContent?.trim())).toEqual(['Work money', 'Food', 'Eating out'])
     for (const option of options) expect(option.querySelector('[data-face]')).not.toBeNull()
   })
 
@@ -58,10 +59,11 @@ describe('BudgetSelect', () => {
   it('shows an archived or hidden budget only while it is selected, labelled (archived)', async () => {
     await archiveEatingOut(false)
     const w = await pick()
-    expect(await labels()).toEqual(['Food', 'Work money'])
+    expect(await labels()).toEqual(['Work money', 'Food'])
     await w.setProps({ modelValue: h.ids.eatingOut })
     expect(shown()).toBe('Eating out (archived)')
-    expect(await labels()).toEqual(['Food', 'Eating out (archived)', 'Work money'])
+    // Archived last.
+    expect(await labels()).toEqual(['Work money', 'Food', 'Eating out (archived)'])
   })
 
   it('a hidden budget still shows while it is the selected value', async () => {
@@ -103,11 +105,28 @@ describe('BudgetSelect', () => {
   it('without Outside, null is nothing picked and Outside is not offered', async () => {
     await pick({ modelValue: null })
     expect(shown()).toBe('Choose a budget')
-    expect(await labels()).toEqual(['Food', 'Eating out', 'Work money'])
+    expect(await labels()).toEqual(['Work money', 'Food', 'Eating out'])
   })
 
   it('leaves out the excluded ones', async () => {
     await pick({ exclude: [h.ids.foodBudget] satisfies ShortId[] })
-    expect(await labels()).toEqual(['Eating out', 'Work money'])
+    expect(await labels()).toEqual(['Work money', 'Eating out'])
+  })
+
+  it('follows the page order in effect today, whatever date the page shows', async () => {
+    const today = h.store.arrangements[0]!.arrangement
+    h.tick()
+    await h.repos.groups.replaceArrangements([
+      { from: '2026-10-01', value: today },
+      {
+        from: '2026-12-01',
+        value: { groups: [], ungrouped: [h.ids.eatingOut, h.ids.foodBudget, h.ids.workMoney] },
+      },
+    ])
+    await h.store.load()
+    h.store.shownDate = '2026-12-14'
+    await settle()
+    await pick()
+    expect(await labels()).toEqual(['Work money', 'Food', 'Eating out'])
   })
 })

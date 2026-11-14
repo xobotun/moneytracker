@@ -359,6 +359,76 @@ describe('the budget engine', () => {
     expect(totalOf(ownStart)).toBeNull()
   })
 
+  it('adds up a group only like with like: one flow and limit kind, two budgets or more, no envelope', () => {
+    const monthly = settings({ rule: tagRule('Restaurants'), limit: EUR(200) })
+    const envelope = settings({ flow: 'nothing', limit: null, period_id: null, pace: 'off' })
+    const totalOf = (members: [string, BudgetSettings][]) =>
+      compute({
+        budgets: members.map(([b]) => budget(b)),
+        budgetVersions: members.map(([b, s]) => version(b, '2026-10-01', s)),
+        arrangements: [
+          arrangementVersion('2026-01-01', {
+            groups: [
+              group(
+                'household',
+                'shared',
+                { kind: 'shared' },
+                members.map(([b]) => b),
+              ),
+            ],
+            ungrouped: [],
+          }),
+        ],
+        transactions: [spend('2026-11-03', 40, 'Restaurants')],
+      }).group_totals.get(id('household'))
+
+    expect(
+      totalOf([
+        ['food', FOOD],
+        ['eating_out', monthly],
+      ])?.value,
+    ).toBe(40)
+    // An envelope counts nothing: it takes no part, so it neither adds nor stops a total.
+    expect(
+      totalOf([
+        ['food', FOOD],
+        ['eating_out', monthly],
+        ['fund', envelope],
+      ])?.value,
+    ).toBe(40)
+    // Income beside savings, both "at least": no total; nor "at least" beside "at most".
+    const income = settings({ flow: 'income', limit_kind: 'at_least', rule: tagRule('Salary') })
+    const savings = settings({ flow: 'transfers_in', limit_kind: 'at_least', limit: EUR(500) })
+    expect(
+      totalOf([
+        ['income', income],
+        ['savings', savings],
+      ]),
+    ).toBeNull()
+    expect(
+      totalOf([
+        ['food', FOOD],
+        ['income', income],
+      ]),
+    ).toBeNull()
+    const atLeast = { ...monthly, limit_kind: 'at_least' as const }
+    expect(
+      totalOf([
+        ['food', FOOD],
+        ['eating_out', atLeast],
+      ]),
+    ).toBeNull()
+    // One budget that counts would only repeat its row.
+    expect(totalOf([['food', FOOD]])).toBeNull()
+    expect(
+      totalOf([
+        ['food', FOOD],
+        ['fund', envelope],
+      ]),
+    ).toBeNull()
+    expect(totalOf([['fund', envelope]])).toBeNull()
+  })
+
   it('carries the pile from the start', () => {
     const r = compute({
       ...food(settings({ rule: tagRule('Food'), carry_over: { ...DROP, leftover: OWN } })),
@@ -367,6 +437,51 @@ describe('the budget engine', () => {
     expect(view(r, 'food').previous?.by_end.value).toBe(600)
     expect(shownOf(r, 'food').ledger.pile_at_start).toBe(100)
     expect(shownOf(r, 'food').ledger.available).toBe(800)
+  })
+
+  describe('an envelope with no period', () => {
+    const FUND = settings({
+      flow: 'nothing',
+      rule: ANY_TRANSACTION,
+      limit: null,
+      period_id: null,
+      pace: 'off',
+    })
+    /** Food sends its leftover to the fund; October's lands on 1 Nov, November's on 1 Dec, December's on 1 Jan. */
+    const feeding = (fund: BudgetSettings = FUND): Partial<EngineSnapshot> => ({
+      budgets: [budget('fund'), budget('food')],
+      budgetVersions: [
+        version('fund', '2026-10-01', fund),
+        version(
+          'food',
+          '2026-10-01',
+          settings({
+            rule: tagRule('Food'),
+            carry_over: { ...DROP, leftover: { to: 'budget', budget_id: id('fund') } },
+          }),
+        ),
+      ],
+      transactions: NOVEMBER, // October 50, November 430 (both under 700)
+    })
+
+    it('holds only what landed by the date shown, a later date projecting up to it', () => {
+      const held = (shownDate: string) => shownOf(compute({ ...feeding(), shownDate }), 'fund')
+      // Today: October's leftover (650) only; November's lands 1 Dec, December's 1 Jan.
+      expect(held('2026-11-14').ledger).toMatchObject({ carried_in: 650, available: 650 })
+      expect(held('2026-12-14').ledger).toMatchObject({ carried_in: 920, available: 920 })
+      expect(held('2027-01-14').ledger).toMatchObject({ carried_in: 1620, available: 1620 })
+      // Before October's lands: nothing yet.
+      expect(held('2026-10-20').ledger).toMatchObject({ carried_in: 0, available: 0 })
+    })
+
+    it('names a missing rate only for a carry landed by the date shown', () => {
+      const gel = settings({ ...FUND, currency: 'GEL' })
+      const shown = (shownDate: string) =>
+        shownOf(compute({ ...feeding(gel), transactions: [], shownDate }), 'fund')
+      // October's leftover (700 EUR) lands on 1 Nov with no EUR → GEL rate.
+      expect(shown('2026-10-20').missing_rates).toEqual([])
+      expect(shown('2026-11-14').missing_rates).toEqual(['EUR'])
+    })
   })
 
   it('lands moves from later periods (Spread) and drops one before the start', () => {

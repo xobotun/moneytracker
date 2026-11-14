@@ -158,6 +158,81 @@ describe('MoveDialog', () => {
     expect(w.emitted('saved')).toEqual([[]])
   })
 
+  describe('an envelope with no period', () => {
+    /** Holiday fund: an envelope with no period from 1 Oct, so one open-ended period. */
+    async function holidayFund(): Promise<ShortId> {
+      h.tick()
+      return (
+        await h.store.createBudget(
+          { name: 'Holiday fund', colour: null, icon: null },
+          settings({ flow: 'nothing', limit: null, period_id: null, pace: 'off' }),
+          '2026-10-01',
+        )
+      ).id
+    }
+    const heldOn = async (fund: ShortId, day: string) => {
+      h.store.shownDate = day
+      await settle()
+      return h.store.view(fund)!.shown!.ledger.moves_in
+    }
+
+    it('is named by the day the move is made, never by its first day', async () => {
+      const fund = await holidayFund()
+      await open()
+      await type('move-amount', '50')
+      await choose('move-to', 'Holiday fund')
+      // Its one period, picked by hand: the option is the day the move is made.
+      await choose('move-to-period', 'from 1 Oct')
+      button('Save').click()
+      await settle()
+      const [move] = await moves()
+      expect(move).toMatchObject({
+        made_on: '2026-11-14',
+        to_budget_id: fund,
+        to_date: '2026-11-14',
+      })
+      // A move made today is not in the fund before today.
+      expect(await heldOn(fund, '2026-11-13')).toBe(0)
+      expect(await heldOn(fund, '2026-11-14')).toBe(50)
+    })
+
+    it('opened at another date, still names it by the day the move is made', async () => {
+      const fund = await holidayFund()
+      await h.mount(MoveDialog, {
+        props: { visible: true, move: null, budgetId: fund, day: '2026-10-15' },
+      })
+      await type('move-amount', '20')
+      await choose('move-to', 'Outside')
+      button('Save').click()
+      await settle()
+      const [move] = await moves()
+      expect(move).toMatchObject({ from_budget_id: fund, from_date: '2026-11-14' })
+    })
+
+    it('an edited move keeps the day it was made', async () => {
+      const fund = await holidayFund()
+      h.tick()
+      const [made] = await h.store.createMoves([
+        {
+          made_on: '2026-11-03',
+          from_budget_id: null,
+          from_date: null,
+          to_budget_id: fund,
+          to_date: '2026-10-01', // as the picker used to write it: the period's first day
+          amount: moneyAmount(5000, 2, 'EUR'),
+          note: null,
+          spread_of: null,
+        },
+      ])
+      await settle()
+      await open({ move: made })
+      await type('move-amount', '60')
+      button('Save').click()
+      await settle()
+      expect((await moves())[0]).toMatchObject({ made_on: '2026-11-03', to_date: '2026-11-03' })
+    })
+  })
+
   it('refuses the same period named by two different days', async () => {
     h.tick()
     const [made] = await h.store.createMoves([

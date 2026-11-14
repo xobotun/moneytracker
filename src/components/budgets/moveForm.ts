@@ -1,6 +1,7 @@
 import { moneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
 import type { UUID } from '@/db/uuid'
+import { moveDayIn } from '@/budgets/piles'
 import type { BudgetMoveInput } from '@/budgets/repository'
 import type { BudgetMove, PeriodRange } from '@/budgets/types'
 import { usualDecimals } from '@/format/currency'
@@ -48,7 +49,8 @@ export function draftFromMove(m: BudgetMove): MoveDraft {
 
 /** The giving budget's currency; the receiving budget's when the money comes from Outside; null while neither is chosen. */
 export function moveCurrency(d: MoveDraft, currencyOf: CurrencyOf): string | null {
-  const side = typeof d.from.budget_id === 'string' ? d.from : d.from.budget_id === null ? d.to : null
+  const side =
+    typeof d.from.budget_id === 'string' ? d.from : d.from.budget_id === null ? d.to : null
   return side !== null && typeof side.budget_id === 'string' ? currencyOf(side.budget_id) : null
 }
 
@@ -137,7 +139,11 @@ export function periodsAround(
   return [...before, holding, ...after]
 }
 
-/** `periodsAround` as picker options: the label, and the period's first day as the value. */
+/**
+ * `periodsAround` as picker options for a move made `today`: the label, and as
+ * the value the day the move names the period by (`moveDayIn`: its first day,
+ * or today for an open-ended one).
+ */
 export function periodOptions(
   periodsOf: (from: string, to: string) => PeriodRange[],
   day: string,
@@ -145,6 +151,6 @@ export function periodOptions(
 ): { label: string; day: string }[] {
   return periodsAround(periodsOf, day).map((p) => ({
     label: periodLabel(p, today),
-    day: p.start,
+    day: moveDayIn(p, today),
   }))
 }

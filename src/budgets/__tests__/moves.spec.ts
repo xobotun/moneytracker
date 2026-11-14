@@ -3,7 +3,7 @@ import { moneyAmount, moneyToNumber } from '@/db/MoneyAmount'
 import { asShortId } from '@/db/shortId'
 import { asUuid } from '@/db/uuid'
 import type { BudgetMoveInput } from '../repository'
-import type { LedgerMove } from '../piles'
+import { moveDayIn, type LedgerMove } from '../piles'
 import { spreadMoves, spreadPlan } from '../spread'
 import {
   budget,
@@ -16,6 +16,7 @@ import {
   p,
   periodOf,
   run,
+  same,
   sendTo,
 } from './ledgerHelpers'
 
@@ -205,6 +206,36 @@ describe('computeLedger: moves (design §9)', () => {
       available: 450,
       result: 20,
     })
+  })
+
+  it('names a period by its first day, an open-ended one by the day the move is made', () => {
+    const november = month('2026-11').period
+    expect(moveDayIn(november, '2026-11-14')).toBe('2026-11-01')
+    const open = p('2026-10-01', null).period
+    expect(moveDayIn(open, '2026-11-14')).toBe('2026-11-14')
+    // Made before an open-ended period starts: its first day, the earliest it can hold money.
+    expect(moveDayIn(p('2026-12-01', null).period, '2026-11-14')).toBe('2026-12-01')
+  })
+
+  it('holds only the moves landed by the day shown, each side by its own day', () => {
+    const moves = [
+      move('in-now', { amount: 50, to: ['Fund', '2026-11-10'] }),
+      move('in-later', { amount: 70, to: ['Fund', '2026-12-05'] }),
+      move('out-now', { amount: 20, from: ['Fund', '2026-11-12'] }),
+      move('out-later', { amount: 30, from: ['Fund', '2026-12-20'], to: ['A', '2026-12-20'] }),
+    ]
+    const budgets = () => [
+      budget('Fund', [p('2026-01-01', null, { limit: null })]),
+      budget('A', [month('2026-11'), month('2026-12')]),
+    ]
+    const today = run(budgets(), moves, '2026-11-14', same, '2026-11-14')
+    expectPeriod(today, 'Fund', '2026-01-01', { moves_in: 50, moves_out: 20, available: 30 })
+    // A closed-ended period takes a move on any day inside it: December's is a projection.
+    expectPeriod(today, 'A', '2026-12-01', { moves_in: 30, available: 130 })
+    expect(today.dropped_moves).toEqual([])
+
+    const later = run(budgets(), moves, '2026-11-14', same, '2026-12-31')
+    expectPeriod(later, 'Fund', '2026-01-01', { moves_in: 120, moves_out: 50, available: 70 })
   })
 })
 

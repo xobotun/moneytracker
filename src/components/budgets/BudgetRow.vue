@@ -12,6 +12,7 @@ import { useTagsStore } from '@/stores/tags'
 import BudgetGauge from './BudgetGauge.vue'
 import TotalText from './TotalText.vue'
 import { budgetLook } from './budgetLook'
+import { openEndedProjection, periodLimit } from './budgetPage'
 import { lookRule, type PageRow } from './budgetsPage'
 import { gaugeModel } from './gaugeModel'
 import { periodLabel } from './periodLabel'
@@ -21,7 +22,8 @@ import { periodLabel } from './periodLabel'
  * page on the date shown (`dateQuery`, null for today): its look, name and
  * period, the gauge drawn as `look`, and what is spent against what is
  * available, with what is booked for later added ("+50 € later"); an
- * envelope says what it holds. With no period on the date, it says why
+ * envelope says what it holds. An amount available that is prorated or
+ * projected looks derived. With no period on the date, it says why
  * instead: it starts later, or it is not counting then. The row turns amber
  * with its gauge, from the device's first warning threshold on (over the limit
  * too); an "at least" budget never does while its period runs (§4.2).
@@ -51,6 +53,19 @@ const available = computed(() =>
     ? null
     : { value: shown.value.ledger.available, currency: shown.value.settings.currency },
 )
+/**
+ * Why the amount available (or held) is derived, for its title: its limit prorated to a
+ * period cut short ("Prorated: 17 of 30 days", as on the budget's page), or projected past
+ * today in an open-ended period. Null for a plain one.
+ */
+const availableSource = computed(() => {
+  const s = shown.value
+  if (s === null) return null
+  return (
+    periodLimit(s)?.prorated ??
+    openEndedProjection(s.period, props.dateQuery ?? props.today, props.today)
+  )
+})
 const bookedLater = computed(() => (shown.value?.booked.value ?? 0) > 0)
 /** Past the first warning threshold, as the gauge's own colour says. */
 const warned = computed(() => {
@@ -107,12 +122,23 @@ const to = computed(() => ({
         </span>
         <span v-if="!shown" class="text-sm text-gray-500 dark:text-gray-400">{{ noPeriod }}</span>
         <span v-else-if="envelope" class="text-sm tabular-nums">
-          Holds <MoneyText :amount="available!" />
+          Holds
+          <span
+            :class="availableSource ? DERIVED_CLASS : undefined"
+            :title="availableSource ?? undefined"
+            data-available
+            ><MoneyText :amount="available!"
+          /></span>
         </span>
         <span v-else class="text-sm tabular-nums">
           <TotalText :total="shown.spent" :currency="shown.settings.currency" />
           /
-          <MoneyText :amount="available!" />
+          <span
+            :class="availableSource ? DERIVED_CLASS : undefined"
+            :title="availableSource ?? undefined"
+            data-available
+            ><MoneyText :amount="available!"
+          /></span>
           <span v-if="bookedLater" class="text-gray-500 dark:text-gray-400">
             +<TotalText :total="shown.booked" :currency="shown.settings.currency" /> later
           </span>

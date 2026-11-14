@@ -4,18 +4,21 @@ import Select from 'primevue/select'
 import TagOptionLabel from '@/components/tags/TagOptionLabel.vue'
 import type { ShortId } from '@/db/shortId'
 import type { RuleNode } from '@/aggregation/types'
+import { versionAt } from '@/budgets/versions'
 import { useBudgetsStore } from '@/stores/budgets'
 import { useTagsStore } from '@/stores/tags'
 import { budgetLook, type BudgetLook } from './budgetLook'
+import { inPageOrder } from './budgetsPage'
 
 /**
- * Picks a budget, each with its look. The model: a budget's id; `null` =
- * Outside, offered first only with `outside`; `undefined` = nothing picked
- * yet, which shows the placeholder ("Choose a budget"), never Outside.
- * Archived budgets (hidden ones too) are offered only while one is the picked
- * value, labelled "(archived)", so a move or a carry toward one never shows a
- * blank side (design §10.5); `exclude` leaves budgets out, unless one is the
- * picked value.
+ * Picks a budget, each with its look, in page order: the Budgets page's
+ * arrangement in effect today (whatever date a page shows), archived ones
+ * last. The model: a budget's id; `null` = Outside, offered first only with
+ * `outside`; `undefined` = nothing picked yet, which shows the placeholder
+ * ("Choose a budget"), never Outside. Archived budgets (hidden ones too) are
+ * offered only while one is the picked value, labelled "(archived)", so a
+ * move or a carry toward one never shows a blank side (design §10.5);
+ * `exclude` leaves budgets out, unless one is the picked value.
  */
 const model = defineModel<ShortId | null | undefined>()
 const props = withDefaults(
@@ -49,9 +52,18 @@ function ruleOf(id: ShortId): RuleNode | null {
   return null
 }
 
+/** The page order in effect today. */
+const todays = computed(
+  () =>
+    versionAt(
+      store.arrangements.map((a) => ({ from: a.from, value: a.arrangement })),
+      store.today,
+    )?.value ?? { groups: [], ungrouped: [] },
+)
+
 const options = computed<Option[]>(() => {
   const excluded = new Set(props.exclude)
-  const budgets = store.budgets
+  const budgets = inPageOrder(todays.value, store.budgets, store.groups)
     .filter((b) => b.id === model.value || (b.archived_at_utc === null && !excluded.has(b.id)))
     .map((b) => ({
       value: b.id,

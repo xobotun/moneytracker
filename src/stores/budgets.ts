@@ -34,6 +34,7 @@ import type {
   BudgetUpdateInput,
   VersionInput,
 } from '@/budgets/repository'
+import { moveDayIn } from '@/budgets/piles'
 import { spreadMoves } from '@/budgets/spread'
 import {
   editedTagId,
@@ -895,7 +896,8 @@ export const useBudgetsStore = defineStore('budgets', () => {
       if (period === undefined) {
         throw new Error(`The budget has no period for share ${i + 1} of the spread.`)
       }
-      days.push(i === 0 ? day : period.start)
+      // A later period is named by its first day; an open-ended one by the day the spread is made.
+      days.push(i === 0 ? day : moveDayIn(period, today.value))
       const next = nextStartOf(period)
       period = next === null ? undefined : periodsOf(budgetId, next, next)[0]
     }
