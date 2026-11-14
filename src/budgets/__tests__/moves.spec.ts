@@ -3,7 +3,7 @@ import { moneyAmount, moneyToNumber } from '@/db/MoneyAmount'
 import { asShortId } from '@/db/shortId'
 import { asUuid } from '@/db/uuid'
 import type { BudgetMoveInput } from '../repository'
-import type { LedgerMove } from '../piles'
+import { moveDayIn, type LedgerMove } from '../piles'
 import { spreadMoves, spreadPlan } from '../spread'
 import {
   budget,
@@ -206,6 +206,15 @@ describe('computeLedger: moves (design §9)', () => {
       available: 450,
       result: 20,
     })
+  })
+
+  it('names a period by its first day, an open-ended one by the day the move is made', () => {
+    const november = month('2026-11').period
+    expect(moveDayIn(november, '2026-11-14')).toBe('2026-11-01')
+    const open = p('2026-10-01', null).period
+    expect(moveDayIn(open, '2026-11-14')).toBe('2026-11-14')
+    // Made before an open-ended period starts: its first day, the earliest it can hold money.
+    expect(moveDayIn(p('2026-12-01', null).period, '2026-11-14')).toBe('2026-12-01')
   })
 
   it('holds only the moves landed by the day shown, each side by its own day', () => {

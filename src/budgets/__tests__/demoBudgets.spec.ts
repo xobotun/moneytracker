@@ -100,6 +100,9 @@ describe('addDemoBudgets', () => {
     const months = ['2026-09-15', '2026-10-15', TODAY].map((shownDate) =>
       engine.compute({ ...snapshot, shownDate }),
     )
+    // The demo's move is made today: the fund does not hold it the day before.
+    const yesterday = engine.compute({ ...snapshot, shownDate: '2026-11-13' })
+    expect(yesterday.budgets.get(idOf('Demo vacation fund'))?.shown?.ledger.moves_in).toBe(0)
     const now = months[2]!.budgets
     expect(now.get(idOf('Demo Food'))?.shown?.period).toMatchObject({
       start: '2026-11-01',

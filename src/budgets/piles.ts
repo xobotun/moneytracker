@@ -50,6 +50,19 @@ export interface LedgerMove {
   currency: string
 }
 
+/**
+ * The day a move made on `madeOn` names `period` by, on either side (§9): a
+ * period with an end by its first day (any day inside names it); an
+ * open-ended one, which holds money from the day it lands, by the day the
+ * move is made, or by its first day when it starts later. Never an
+ * open-ended period's first day for a move made after it: the move would
+ * then count at dates before it was made.
+ */
+export function moveDayIn(period: PeriodRange, madeOn: string): string {
+  if (period.end !== null) return period.start
+  return madeOn > period.start ? madeOn : period.start
+}
+
 export interface LedgerInput {
   budgets: readonly LedgerBudgetInput[]
   moves: readonly LedgerMove[]

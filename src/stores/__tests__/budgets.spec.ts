@@ -528,6 +528,39 @@ describe('useBudgetsStore', () => {
     expect(store.moves).toHaveLength(2)
   })
 
+  it('spreads a purchase over a later stretch with no period by the day the spread is made', async () => {
+    // Furniture counts by calendar month in October, then with no period from 1 Nov.
+    const sofaBudget = (
+      await store.createBudget(
+        { name: 'Furniture', ...NAME },
+        food700({ rule: tagRule(furniture), limit: EUR(200) }),
+        '2026-10-01',
+      )
+    ).id
+    await store.changeSettings(
+      sofaBudget,
+      (s) => ({ ...s, period_id: null }),
+      'from_this',
+      store.periodsOf(sofaBudget, '2026-11-14', '2026-11-14')[0]!,
+    )
+    expect(store.periodsOf(sofaBudget, '2026-11-14', '2026-11-14')[0]).toMatchObject({
+      start: '2026-11-01',
+      end: null,
+    })
+    const sofa = await useTransactionsStore().create({
+      ...expense(EUR(300), furniture, '2026-10-20'),
+      description__user: 'sofa',
+    })
+    await vi.waitFor(() => expect(store.transactions.some((t) => t.id === sofa.id)).toBe(true))
+
+    const moves = await store.spread(sofaBudget, sofa, [200, 100])
+    // The open-ended stretch gives from today, the day the spread is made, not from 1 Nov:
+    // it holds money from the day it lands, so the loan is not taken at dates before today.
+    expect(moves.map((m) => [m.made_on, m.from_date, m.to_date])).toEqual([
+      ['2026-11-14', '2026-11-14', '2026-10-20'],
+    ])
+  })
+
   it('changes a period definition from the next period', async () => {
     await store.changePeriod(
       month,
