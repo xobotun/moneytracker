@@ -10,14 +10,14 @@ Personal money tracker application. Must work as a standalone app on PCs and mob
 
 - `npm run dev` — the Vite dev server. Before handing a review server to Pavel after agents ran their own, restart it with `npm run dev -- --port <port> --strictPort --force`: agents' servers rewrite the shared `node_modules/.vite/deps`, and a stale cache once rendered every PrimeVue dialog transparent.
 - `npm run test:unit -- --run` — all unit tests once; one file: `npx vitest run <path>`.
-- `npm run type-check`, `npm run lint`, `npm run build`.
+- `npm run type-check`, `npm run lint`, `npm run build`. In a worktree whose `node_modules` is a symlink to the main checkout's, run `npm run type-check -- --force`: `vue-tsc --build` keeps its build info in `node_modules/.tmp` (`tsBuildInfoFile` in the tsconfigs), which every such worktree shares, so another worktree's build can make it skip files that changed.
 - `npm run test:live` (needs `.env.test.local`), `npm run test:e2e` (Playwright).
 
 Keep this list current: when a command gets run again and again in a session, add it here with what it is for, and say that you did.
 
 ## Workflow
 
-- Code: `src/db/` (Database, repositories, migrations, column mappers, balances), `src/sync/` (providers, merge, sync base), `src/money/` (rates, splits, totals), `src/aggregation/` (rules, amounts, totals), `src/budgets/` (periods, versions, policy, ledger, engine; in-memory repositories until step 2), `src/format/`, `src/tags/`, `src/transactions/` (transaction dialog drafts, day totals, demo data), `src/stores/` (Pinia), `src/views/` and `src/components/`, `src/icons/`.
+- Code: `src/db/` (Database, repositories, migrations, column mappers, balances), `src/sync/` (providers, merge, sync base), `src/money/` (rates, splits, totals), `src/aggregation/` (rules, amounts, totals), `src/budgets/` (periods, versions, the counting policy, piles and moves, spreads, the engine, gauge numbers, suggestions, tag history, demo budgets; repository interfaces with in-memory repositories until step 2), `src/format/`, `src/tags/`, `src/transactions/` (transaction dialog drafts, day totals, demo data), `src/stores/` (Pinia), `src/router/`, `src/composables/`, `src/views/` and `src/components/`, `src/icons/`.
 - Backlog: TASKS.md. Design records: `docs/plans/` (dated; `-design`, `-plan`, `-decisions`), `docs/scenarios/`, `docs/ideas/`.
 - Feature work goes on a branch; agents' worktrees live in `.claude/worktrees/` (git-ignored). Merge into `main` locally; push only when Pavel asks.
 - Diagrams in docs are Mermaid fenced blocks; render them through the Playwright browser and look before committing.
@@ -95,8 +95,8 @@ See [REQUIREMENTS.md](REQUIREMENTS.md) for the full list. Key domain concepts:
 - Multi-account, multi-currency expense/income/transfer tracking.
 - Dual-currency transactions (account currency vs. purchase currency) with exchange rate history.
 - Tags of five kinds (categories, merchants, locations, journeys = named time periods, plain #tags) with hierarchy and synonyms (data layer, Tags page and transaction dialog built); date overrides.
-- Budgets (next, before reports): rules over tags and accounts with limits per named period, groups with priorities, carry-over piles, gauges with history. Not built yet. What Pavel answered is in docs/plans/2026-11-10-budgets-decisions.md (the Q&A record, his words quoted); what to build is in docs/plans/2026-11-10-budgets-design.md. Read both before touching budgets.
-- Aggregation across many dimensions (time, tags, accounts, currencies, cash/non-cash). Its first slice is built with budgets (design §13), as a module reports reuse.
+- Budgets (next, before reports): rules over tags and accounts with limits per named period, groups with priorities, carry-over piles, gauges with history. Phase 1 step 1 (logic, store and pages over in-memory repositories, and the income flag on categories) is built on the `budgets` branch; step 2 (the tables) is next. What Pavel answered is in docs/plans/2026-11-10-budgets-decisions.md (the Q&A record, his words quoted); what to build is in docs/plans/2026-11-10-budgets-design.md, and the tables in docs/plans/2026-11-14-budgets-data-design.md. The plans: docs/plans/2026-11-14-budgets-step1-plan.md and 2026-11-14-budgets-step1-pages-plan.md (each ending with the calls made while building), 2026-11-14-budgets-step2-plan.md. Read the decisions and the designs before touching budgets.
+- Aggregation across many dimensions (time, tags, accounts, currencies, cash/non-cash). Its first slice is built with budgets (design §13, `src/aggregation/`), as a module reports reuse.
 - Bank statement and push notification import.
 
 ## Repository

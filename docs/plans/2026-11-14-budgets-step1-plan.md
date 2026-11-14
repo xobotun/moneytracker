@@ -6,6 +6,8 @@
 
 **Architecture:** Pure modules in `src/aggregation/` (rules, amounts, totals: reports' first slice) and `src/budgets/` (periods, versions, counting policy, piles, engine) over the committed contract (df42df0). Budget data lives behind the five repository interfaces of `src/budgets/repository.ts`, implemented in memory and handed out by `src/budgets/init.ts`; step 2 swaps in SQLite there. The only schema change is migration `007_income_categories` (Pavel, 14 Nov: "Small things, such as income category flag, refund flag on a transaction, or edits to the tags table are ok.").
 
+**Status:** built on the `budgets` branch on 14 Nov 2026, with the pages plan, a final whole-branch review and its fix wave; the calls made while building are at the end, marked.
+
 **Tech stack:** Vue 3 + TypeScript, Pinia, Vitest, wa-sqlite (tests use the in-memory `Database`), PrimeVue for the one dialog switch.
 
 **Spec:** [2026-11-10-budgets-design.md](2026-11-10-budgets-design.md) (all of it), [decisions §8.7–§8.9](2026-11-10-budgets-decisions.md), TASKS.md "Budgets (next)". The contract: `src/aggregation/types.ts`, `src/budgets/types.ts`, `src/budgets/repository.ts`. Read the spec and the contract before your task; this plan references them and does not repeat them.
@@ -678,11 +680,11 @@
 
 **Interfaces**
 - Consumes: Tasks 1, 2, 3, 5, 6 as their Interfaces blocks give them; `isIncomeCategory` (Task 8).
-- Produces:
+- Produces (as built, with what the pages and the final review added; the plan's first version is in git history):
   ```ts
   export interface EngineSnapshot {
     today: string; shownDate: string; historyLength: number // 12 on the pages; Infinity for Task 11
-    transactions: readonly Transaction[]; tags: readonly Tag[] /* deleted included */; accounts: readonly Account[]
+    transactions: readonly Transaction[]; tags: readonly Tag[] /* deleted included */; accounts: readonly Account[] /* not read yet */
     budgets: readonly Budget[]; budgetVersions: readonly BudgetVersion[]
     periods: readonly BudgetPeriod[]; periodVersions: readonly BudgetPeriodVersion[]; periodStarts: readonly PeriodStart[]
     arrangements: readonly ArrangementVersion[]; overrides: readonly BudgetOverride[]; moves: readonly BudgetMove[]
@@ -690,40 +692,60 @@
   }
   export interface CountedRow extends CountedAmount { placement: Placement }
   export interface BudgetPeriodView {
-    period: PeriodRange; settings: BudgetSettings; ledger: LedgerPeriod; spent: Total; booked: Total; by_end: Total
-    missing_rates: string[] // currencies this period's totals, or any earlier period feeding its pile, could not convert: the pile is then approximate
+    period: PeriodRange // the budget's own range, cut at its start, archive or switch: the periodStart a change scope takes
+    settings: BudgetSettings; ledger: LedgerPeriod; spent: Total; booked: Total; by_end: Total
+    available_missing_rates: string[] // currencies what is available lacks a rate for, through earlier periods feeding its pile (call 38); not this period's own totals, which name theirs
   }
   export interface BudgetView {
     budget: Budget
     shown: BudgetPeriodView | null // the period holding shownDate; null when the budget does not count then
     previous: BudgetPeriodView | null // "Last period" (§11)
-    rows: CountedRow[] // the shown period's rows, counted or not (kept out, once, forced out), by counting date
+    rows: CountedRow[] // the shown period's rows, counted or not (kept out, once, forced out), by counting date; with later_dated off, none after today
     also_counted_in: { budget_id: ShortId; total: Total }[] // this budget's amounts that another budget counted too
     kept_out_by: { group_id: ShortId; total: Total }[]
     history: BudgetPeriodView[] // closed periods before the shown one, newest first, at most historyLength
-    suggestion: number | null // suggestLimit over the closed periods' by_end values
   }
+  export interface RateNeed { day: string; from: string; to: string }
   export interface EngineResult {
     budgets: ReadonlyMap<ShortId, BudgetView>
-    group_totals: ReadonlyMap<ShortId, Total | null> // §5: only when all the group's budgets share a period
-    rates_needed: { day: string; from: string; to: string }[] // converted amounts dated today or earlier whose day has no rate of its own
+    group_totals: ReadonlyMap<ShortId, Total | null> // §5: like with like only (pages plan call 6)
+    rates_needed: RateNeed[] // converted amounts dated today or earlier whose day has no rate of its own
     dropped_moves: UUID[]
+    missing_rates: string[] // the ledger's: currencies a move, a carry or a pile could not be converted from
+    arrangements: readonly VersionInput<Arrangement>[] // the page orders as they apply (call 47)
   }
-  export interface BudgetEngine { compute(s: EngineSnapshot): EngineResult }
+  export interface BudgetEngine {
+    compute(s: EngineSnapshot): EngineResult
+    preview(s: EngineSnapshot, settings: BudgetSettings, range: PeriodRange, owner: ShortId | null): RulePreview // the form's live count
+    suggest(s: EngineSnapshot, settings: BudgetSettings, owner: ShortId | null, definition?: PeriodDefinition): number | null // call 35
+  }
   export function createBudgetEngine(): BudgetEngine
   export function periodsOf(s: EngineSnapshot, budgetId: ShortId, from: string, to: string): PeriodRange[] // for Spread and the pages
+  export function effectiveVersions(s: EngineSnapshot, budgetId: ShortId): VersionInput<BudgetSettings | null>[] // as they apply, for the store to edit
+  export function countingSettings(versions: readonly VersionInput<BudgetSettings | null>[], accounted: string, happened: string): { settings: BudgetSettings; day: string } | null
+  export function previewOf(s: EngineSnapshot, settings: BudgetSettings, range: PeriodRange, owner: ShortId | null): RulePreview
+  export function suggestionOf(s: EngineSnapshot, settings: BudgetSettings, owner: ShortId | null, definition?: PeriodDefinition): number | null
+  export function nextPeriodDayOf(s: EngineSnapshot, periodId: ShortId, budgetId: ShortId | null, end: string): string
+  export function definitionsAsApplied(s: EngineSnapshot, periodId: ShortId): VersionInput<PeriodDefinition>[]
+  export function namedPeriodAt(s: EngineSnapshot, periodId: ShortId, day: string): PeriodRange | null
   // gauge.ts
-  export interface GaugeInput { period: PeriodRange; available: number; by_end: number | null; limit_kind: 'at_most' | 'at_least'; pace: 'straight' | 'off' }
-  export interface GaugeNumbers { days_gone: number; days_left: number; pace: number | null; left_per_day: number | null; fullness: number | null }
+  export interface GaugeInput {
+    period: PeriodRange; available: number; by_end: number | null
+    result: number // the ledger's result, snapped within dust: its sign is the verdict
+    limit_kind: 'at_most' | 'at_least'; pace: 'straight' | 'off'
+  }
+  export interface GaugeNumbers { days_gone: number; days_left: number | null /* null = open-ended */; pace: number | null; left_per_day: number | null; fullness: number | null }
   export type Verdict = 'within' | 'warning' | 'over' | 'none' | 'reached' | 'short'
   export function gaugeNumbers(g: GaugeInput, today: string): GaugeNumbers
-  export function verdict(g: GaugeInput, today: string, thresholds: readonly number[]): Verdict // thresholds default [0.8, 1]
+  export function verdict(g: GaugeInput, today: string, thresholds: readonly number[] = [0.8, 1]): Verdict
   // suggestions.ts
   export function suggestLimit(spending: readonly number[]): number | null // oldest first; the median of the last 6, rounded to 10
+  // src/aggregation/rule.ts (changed)
+  export function ruleMatches(rule: RuleNode, t: Transaction, part: number, day: string, ctx: RuleContext, owner: ShortId | null = null): boolean // owner: the budget whose rule this is; reaching it again matches nothing
   ```
 - **One pass:** per budget, its spans and periods from its first version up to the shown period's end (salary days: the days transactions matching the period's salary rule happened, by `happenedOn`); per transaction part, the policy day is its accounted date (override, else the day it happened); the candidates are the budgets whose settings are non-null on their own counting date; `matches` = the rule holds and `countPart` lists the part; overrides set `forced`; a forced-in transaction counts each part its flow can count. Placements feed each budget's periods; spent = counting date ≤ today, booked = later (only with `later_dated`), by_end = both. Limits are prorated (`limit × days / full_days`) when cut short and `prorate_cut_short`. `computeLedger` gets every budget's periods, the moves (`amount` as a number in its currency) and `convert` via `rates.tableFor(day)`; `counted` = `by_end.value`, or the sum of the converted amounts when it is null.
 - **Memoized:** each stage caches on the identity of its inputs (rule context ← tags, budget versions; periods ← period versions, starts, salary days, today; placements ← transactions, overrides, arrangements, rule context; totals ← placements, rates; ledger ← totals, moves). `compute` with an unchanged snapshot returns the same object.
-- Gauge: `days_gone` = days from the start to min(today, end), inclusive, 0 before the start; `days_left` = days from max(today, start) to the end, inclusive, 0 after it; `pace` = available × days_gone / period days when `straight`; `left_per_day` = (available − by_end) / days_left for periods longer than a day with days left; `fullness` = by_end / available (null when available ≤ 0 or by_end null); open-ended periods give null pace and left per day. `verdict`: at_most → `over` when by_end > available, `warning` when fullness ≥ thresholds[0], else `within`; at_least → `none` while not closed, then `reached` or `short`.
+- Gauge: `days_gone` = days from the start to min(today, end), inclusive, 0 before the start; `days_left` = days from max(today, start) to the end, inclusive, 0 after it; `pace` = available × days_gone / period days when `straight`; `left_per_day` = (available − by_end) / days_left, never below 0 (call 36), for periods longer than a day with days left; `fullness` = by_end / available (null when available ≤ 0 or by_end null); open-ended periods give null days left, pace and left per day. `verdict` (as built: by the sign of the ledger's `result`, never by comparing by_end with available, which float dust can flip): with by_end null → `none`; at_most → `over` when result < 0, `warning` when fullness ≥ thresholds[0], else `within`; at_least → `none` while not closed, then `reached` (result ≥ 0) or `short`.
 
 - [ ] **Step 1: Write the failing tests** (Task 2's fixtures, `tag()` fixtures, `createMemoryBudgetRepositories` not needed: snapshots are plain arrays).
   - engine.spec.ts: Food (category Food, 700 EUR, calendar month from 2026-10-01), today '2026-11-14', shownDate today.
@@ -735,7 +757,7 @@
     - 'carries the pile from the start': leftover OWN, Oct by_end 600 → Nov `ledger.available 800`.
     - 'starts payday periods on salary days': a 25th payday period with a salary rule on category Salary and a salary that happened on 2026-10-23 → `shown.period.start '2026-10-23'`.
     - 'applies an archived budget's rule as written to a rule that names it'.
-    - 'names a missing rate': a KZT row with no rate → `shown.spent.relation '≥'`, `shown.spent.missing_rates ['KZT']`, `shown.missing_rates ['KZT']`, and `rates_needed` holds `{ day: <its day>, from: 'KZT', to: 'EUR' }`; with leftover OWN and that row in October, November's `missing_rates` is `['KZT']` too.
+    - 'names a missing rate': a KZT row with no rate → `shown.spent.relation '≥'`, `shown.spent.missing_rates ['KZT']`, `shown.missing_rates ['KZT']`, and `rates_needed` holds `{ day: <its day>, from: 'KZT', to: 'EUR' }`; with leftover OWN and that row in October, November's `missing_rates` is `['KZT']` too. (As built, after the final review: the field is `available_missing_rates`, and the shown period's own KZT row leaves it `[]`; only October's carried pile makes November's `['KZT']`.)
     - 'lists history newest first, at most historyLength': 14 closed months, historyLength 12 → 12 entries, the first Oct 2026.
     - 'returns the same result for an unchanged snapshot': `compute(s) === compute(s)`.
     - 'memoized results equal a fresh computation after random edits': a seeded PRNG (mulberry32, seed 1) makes 60 edits (add, change or remove a transaction; a limit change through `applyChange` with a random scope; a move; an override; an arrangement version), each a new snapshot sharing the unchanged arrays; after each, `expect(engine.compute(s)).toEqual(createBudgetEngine().compute(s))`.
@@ -806,7 +828,9 @@ Written as `docs/plans/2026-11-14-budgets-step1-pages-plan.md` once Task 10's st
 - Produces:
   ```ts
   export type TagEdit = { kind: 'merge'; source_id: ShortId; target_id: ShortId } | { kind: 'move'; id: ShortId; parent_id: ShortId | null } | { kind: 'delete'; id: ShortId }
-  export interface BudgetImpact { budget_id: ShortId; periods: { period: PeriodRange; before: Total; after: Total }[] } // closed periods that change, newest first
+  export interface PastChange { period: PeriodRange; currency: string; before: Total; after: Total } // as built: the budget's currency in that period
+  export interface BudgetImpact { budget_id: ShortId; periods: PastChange[] } // closed periods that change, newest first
+  export function editedTagId(edit: TagEdit): ShortId // as built: the tag archived when history is kept
   export function simulateTagEdit(tags: readonly Tag[], transactions: readonly Transaction[], edit: TagEdit, now: Date): { tags: Tag[]; transactions: Transaction[] }
   export function pastDifferences(before: EngineResult, after: EngineResult): BudgetImpact[]
   export function historyNote(edit: TagEdit, byId: ReadonlyMap<ShortId, Tag>, day: string): string // 'Replaced by Coffee under Leisure on 14 Nov 2026' | 'Replaced by Groceries on 14 Nov 2026' | 'Archived instead of deleted on 14 Nov 2026'
@@ -814,6 +838,7 @@ Written as `docs/plans/2026-11-14-budgets-step1-pages-plan.md` once Task 10's st
   export function widenRule(rule: RuleNode, oldId: ShortId, newId: ShortId): RuleNode // each condition on oldId → { type: 'any', negated, children: [old, new] }
   // store
   tagEditImpact(edit: TagEdit): BudgetImpact[] // two fresh engine runs, historyLength Infinity
+  impactOfTagEdit(edit: TagEdit): Promise<BudgetImpact[]> // as built: loads the store first, for the Tags page
   keepHistory(edit: TagEdit): Promise<void>
   ```
 - Keep history: a move archives the tag and creates a copy under the new parent (its name, synonyms, look, income flag and details; its sub-tags stay under the archived tag); a merge archives the source instead of merging; deleting a parent archives it instead. The archived tag's `description` gets `withNote(...)`. For a move or merge, every budget whose rule names the old tag gets `widenRule` (old OR copy, or old OR merge target) through `changeSettings(..., 'from_this', <its current period>)`, and every named period whose salary search names it the same through `changePeriod(..., 'from_this', namedPeriodAt(id, today))` (coordinator ruling). Rewrite history: the edit as asked, after the user types "rewrite history". No impact: the edit goes ahead without asking. A rename asks nothing (not a `TagEdit`).
@@ -832,9 +857,11 @@ Written as `docs/plans/2026-11-14-budgets-step1-pages-plan.md` once Task 10's st
 
 ## Calls made (for Pavel to veto)
 
+Calls 1–38 were in the plan as written. Those marked *(ruled during the build)* were made after it, while step 1 was built on 14 Nov: at the pre-flight check, by the coordinator after a task's report or review, or in the final whole-branch review; a marked sentence added to an older call is the part ruled then. *(Changed during the build)* says what a call replaced. *(Found during the build)* marks behaviour as built that a review noticed and nobody ruled on; "Left for Pavel's call" marks what waits for his decision. The pages' own calls are in [the pages plan](2026-11-14-budgets-step1-pages-plan.md).
+
 1. A manual start on day D ends the running period on D − 1 and starts a new one on D; the next regular start is skipped when it comes less than half of the regular period holding D after D (the manual start stood in for it); every-N-days and week chains count on from D; and the periods next to a manual start are not treated as cut short.
 2. When a named period's definition changes from day D, D always starts a period; chains count on from D, and for calendar-based definitions the stretch from D to the new definition's next start, and the old period that D cuts, are both treated as cut short, so their limits are prorated like a budget joining a running period.
-3. A named period's first definition also governs every day before the period was created, so a budget with an earlier start date has periods back to that date.
+3. A named period's first definition also governs every day before the period was created, so a budget with an earlier start date has periods back to that date. *(ruled during the build)* A definition changed from a later period keeps the old definition for every earlier day, those before the period was created included: when the change would replace the first definition, a copy of that definition is first written from an earlier day (the earliest budget start, or the day before the period shown).
 4. A journey with a start but no end yet makes one open-ended period from its start; a journey with no start makes no period.
 5. The salary that starts a payday month is found by the day the transaction happened, not by its date override.
 6. While the salary window is still open and no salary has come, the running period ends today when the expected day has passed (or the day before the expected day when it has not), the next period starts the day after, and every later boundary sits on its expected day; all these ranges are marked as estimated.
@@ -857,7 +884,7 @@ Written as `docs/plans/2026-11-14-budgets-step1-pages-plan.md` once Task 10's st
 23. Once a bank's year file is loaded, no day file is fetched for a day that the year file already covers; the previous year's file is loaded too for days in the first week of January; and the current year's file, which still grows, is fetched once per device day.
 24. A read-only `AppliedRatesRepository.listAll()` is added, returning every live applied rate including the empty ones, so the budgets can convert each amount at its own day's rate.
 25. The engine asks for rates only for days up to today that have no rate of their own; later days and days that already have one use the newest earlier rate.
-26. The budgets store reads every live transaction with the existing `TransactionsRepository.list()`; narrowing the read to the dates budgets need waits for step 2's cache table.
+26. The budgets store reads every live transaction with the existing `TransactionsRepository.list()`; narrowing the read to the dates budgets need waits for the three-years measurement, since the data design keeps no cache table. *(Changed during the build: it waited for step 2's cache table.)*
 27. The in-memory budget repositories hand out copies of their rows and take an injectable clock, and `getBudgetRepositories()` creates them on first use; step 2 swaps the SQLite ones in at that same place.
 28. The income flag is a nullable column: empty means "inherited from the parent", and a top-level category with nothing set is not income; this is a deliberate exception to the app's rule that flags are never empty, the same way colours and icons inherit.
 29. The income flag is stored only on categories; merchants, places, journeys and plain tags always keep it empty.
@@ -866,19 +893,46 @@ Written as `docs/plans/2026-11-14-budgets-step1-pages-plan.md` once Task 10's st
 32. Demo budgets live in memory until the budget tables come, so reloading the app loses them; their button sits next to "Add demo transactions" in Settings (development builds only).
 33. Keeping history on a tag move copies the tag's name, synonyms, look, income flag and details to the new tag, while its sub-tags stay under the archived one; rules that named the old tag get a new version from their current period that names the old tag or the copy.
 34. The note on an archived tag ("Replaced by Coffee under Leisure on 14 Nov 2026") is appended to the tag's description after any text already there, so no new column is needed and nothing the user wrote is lost.
-35. With fewer than six complete periods, the limit suggestion is the median of the periods there are; with none, there is no suggestion.
-36. The pace line counts today as a day gone, and "left per day" counts today as a day left, so on any day both include today.
-37. Changing a budget's settings "from this period on" or "this period only" for a period before the budget's start is refused; moving the start date earlier is its own action in the budget form.
+35. The limit suggestion is the median, rounded to 10 in the budget's currency, of what the rule as drafted in the form counts (before groups and forced transactions) in the last six complete, full-length periods of the budget's named period before the one holding today, from the first transaction on, the days before the budget's start included, so a new budget gets a suggestion too. Periods cut short and periods whose total lacks a rate are left out; with fewer than six such periods it is the median of those there are, and with none, or with no named period, there is no suggestion. A period that starts before the first transaction still counts as complete. *(Changed during the build, final review: the plan took the budget's own closed periods, its cut-short first one included, and gave a new budget no suggestion.)*
+36. The pace line counts today as a day gone, and "left per day" counts today as a day left, so on any day both include today. *(ruled during the build)* "Left per day" is never below 0: past what is available nothing is left, and the gauge shows how far over.
+37. Changing a budget's settings "from this period on" or "this period only" for a period before the budget's start is refused; moving the start date earlier is its own action in the budget form. *(ruled during the build)* A budget's start can only move earlier; a later start is refused, because it would delete the budget's history.
 38. When a period's total has no number because amounts of both signs could not be converted, its pile is carried from the part that could be converted, and that period and every later one fed by its pile name the missing currencies, so the gauge shows the pile as approximate instead of silently smaller.
-39. Carry-over sent to another budget lands on the day after the sending period ends, in the receiver's period that holds that day, converted at that day's rate. Landing on the last day itself would put it into a receiver's period that ends the same day, so two monthly budgets feeding each other could not both be worked out; this keeps "every amount moves forward in time" (design §8 now says so too) true.
-40. A salary booked ahead of today, inside its window, counts as arrived, because the salary is already known.
-41. Salary-month starts are a set of days, one per month; when windows are so wide that two months find the same salary, the two months make one period, with no gap and no overlap.
-42. For the rule that skips a regular start after a manual start, a calendar week's cut at the month's end and the 1st of a month-week piece count as regular starts like any other, and the length compared with is that of the regular range holding the manual start, so a manual start on a regular start changes nothing.
-43. In a one-off period (a range or a journey), a manual start inside the range splits it into two periods, each at its own length, while a manual start outside the range is ignored because there is no length to give the new period.
-44. A period with no end, such as a journey that has not ended, is not treated as cut short when a version or a stretch edge cuts it, because it has no full length to prorate against; its full length is its own length once it has an end, and empty while it is open.
-45. A manual start on the day a settings version starts changes nothing; a range or journey whose end comes before its start gives no period; an "every" below 1 counts as 1; and a weekend that covers all seven days moves nothing.
-46. When an archive or a switch to another period cuts a salary-based period, the cut range keeps showing as estimated even if only its cut-off end was the estimate, because a range has one estimate flag and the cut edge does not clear it; this only affects whether the end is drawn faint.
-47. A settings change applies from the start of the budget's period that holds its date, so a change saved for "the next period" of a payday month lands on the right period even when the salary comes early or late; only a budget's start, archive, unarchive or a switch to another period cut a period short.
-48. When a budget's currency changes between periods, its pile converts at the rate of the first day of the next period, the same day a carry from another budget lands; without a rate it carries nothing it cannot convert and names the currency as missing.
-49. In a "once" group, a budget with a transaction forced into it counts that transaction even after an earlier budget of the group took the part, and the earlier budget keeps the part too.
-50. A total over several currencies that all lack a rate, all on one side of zero, shows as a bound ("≥ 0 €") naming the currencies, like the day headers do.
+39. Carry-over sent to another budget lands on the day after the sending period ends, in the receiver's period that holds that day, converted at that day's rate. Landing on the last day itself would put it into a receiver's period that ends the same day, so two monthly budgets feeding each other could not both be worked out; this keeps "every amount moves forward in time" (design §8 now says so too) true. *(ruled during the build)*
+40. A salary booked ahead of today, inside its window, counts as arrived, because the salary is already known. *(ruled during the build)*
+41. Salary-month starts are a set of days, one per month; when windows are so wide that two months find the same salary, the two months make one period, with no gap and no overlap. *(ruled during the build)*
+42. For the rule that skips a regular start after a manual start, a calendar week's cut at the month's end and the 1st of a month-week piece count as regular starts like any other, and the length compared with is that of the regular range holding the manual start, so a manual start on a regular start changes nothing. *(ruled during the build)*
+43. In a one-off period (a range or a journey), a manual start inside the range splits it into two periods, each at its own length, while a manual start outside the range is ignored because there is no length to give the new period. *(ruled during the build)*
+44. A period with no end, such as a journey that has not ended, is not treated as cut short when a version or a stretch edge cuts it, because it has no full length to prorate against; its full length is its own length once it has an end, and empty while it is open. *(ruled during the build)*
+45. A manual start on the day a settings version starts changes nothing; a range or journey whose end comes before its start gives no period; an "every" below 1 counts as 1; and a weekend that covers all seven days moves nothing. *(ruled during the build)*
+46. When an archive or a switch to another period cuts a salary-based period, the cut range keeps showing as estimated even if only its cut-off end was the estimate, because a range has one estimate flag and the cut edge does not clear it; this only affects whether the end is drawn faint. *(ruled during the build)*
+47. A settings change applies from the start of its named period nearest to the day it was saved for, the later start on a tie, counting the period's regular starts, salary arrivals and manual starts but never the budget's own start, archive, unarchive or switch days. When that start comes before the budget's current stretch, the change applies from the stretch's first day; when it falls at or past the stretch's end, the change applies nowhere. A change saved for "the next period" of a payday month therefore lands on the right period whether the salary comes early or late, "this period only" restores the old settings at the right start, and archiving or switching periods never moves a change onto a period that has run. Only a budget's start, archive, unarchive or a switch to another named period cut a period short. An archive, an unarchive, a switch, a page order and a period definition dated on a regular expected start of its named period follow that period's actual start the same way (never before the first version or the budget's own start), while one dated on any other day stays on its day. While the next period's start still waits for a salary, "the next period" is saved as its expected payday, and the store writes a version back on that payday until the salary has come. Known until step 2: "keep the current period but stop counting" and unarchiving "from today" also follow the salary when their day falls on an expected payday, and "count this period and stop at the next" on a budget created after an expected payday whose salary is still awaited is refused with the wrong message. *(Changed during the build, three times: the plan applied a change from the start of the budget's period holding its day, which misfiled changes when a salary came late; the coordinator ruled the nearest period start, then the named period's own starts; the final review extended the rule to archives, unarchives, switches, page orders and period definitions.)*
+48. When a budget's currency changes between periods, its pile converts at the rate of the first day of the next period, the same day a carry from another budget lands. Without a rate it carries nothing it cannot convert: that amount counts as kept in the period that ends, the next period starts without it, and the missing currency is named. *(ruled during the build)*
+49. In a "once" group, a budget with a transaction forced into it counts that transaction even after an earlier budget of the group took the part, and the earlier budget keeps the part too. *(ruled during the build)*
+50. A total over several currencies that all lack a rate, all on one side of zero, shows as a bound ("≥ 0 €") naming the currencies, like the day headers do. *(ruled during the build)*
+51. Saving a budget is refused only when its rule reaches that budget itself through other budgets' rules; a loop among other budgets that does not come back to it is not refused, and at runtime such a loop (one only sync can make) matches nothing. *(ruled during the build)*
+52. A move into an "at least" budget lowers its target for that period, and a move out raises it, the same way money moved into an "at most" budget raises what it may spend. *(ruled during the build)*
+53. Nothing lands in an archived budget from its archive day on, that day included: a move or a carry toward it is judged by the day it would land. Carry-over that a budget sends to itself arrives in its next period as "carried in", like carry-over from another budget. *(ruled during the build)*
+54. An overspend kept in a budget's own pile expires the way a leftover does (after N periods, or at the end of the year), so an expiry also forgives an overspend that was carried. *(ruled during the build)* Left for Pavel's call.
+55. An amount within a billionth of zero counts as zero before any decision on its sign, so floating-point dust is never sent, dropped, kept as a layer of the pile or judged over the limit. *(ruled during the build)*
+56. A settings change that reaches later versions leaves an archived stretch archived, so no change brings a budget back after its archive. *(ruled during the build)*
+57. Every change to a budget's settings history works on the versions as they apply (each moved to the period start it applies from, those applying nowhere left out) and writes them back, so the stored days become the days the changes apply from and a later edit acts on the periods the user sees. *(ruled during the build)*
+58. A tag in a budget rule stands for that tag and every tag of its kind under it, deleted ones included, because a deleted tag keeps its parent: deleting a tag that has no sub-tags therefore changes no budget's past and goes ahead without asking, while deleting one with sub-tags lifts them out and asks first. The Tags page's own tree and the Transactions filter still use live tags only. *(ruled during the build)*
+59. Looking a tag up by name prefers an active tag to an archived one with the same main name, so a lookup finds the copy that "keep history" makes; an archived tag whose main name matches still beats an active tag that has the name only as a synonym. *(ruled during the build)* The second half is left for Pavel's call.
+60. Keeping history on a tag move or merge also widens every named period's salary search that names the old tag, from the period holding today, so salaries tagged with the copy still start payday months. *(ruled during the build)*
+61. When the budgets cannot be read, a tag edit that needs the history check is not saved and the dialog says it could not save, rather than letting the edit change budgets' past unchecked. *(ruled during the build)*
+62. Keeping history on a tag move that also edits other fields first saves those edits on the tag where it is, so the archived tag and its copy both carry them; the copy gets no description. *(ruled during the build)*
+63. Keeping history widens a budget's rule from its period holding today, or from its first period when it starts later. A budget archived by then is not widened, so unarchiving it gives back a rule that names only the archived tag. A budget with no period has no closed periods, so a tag edit never lists it among the changes, and its rule is widened from today. *(ruled during the build)*
+64. A condition naming another budget uses that budget's rule as the engine applies it on the day; a budget condition inside a salary search uses the version saved for the day instead, so that periods, salary days and rules do not depend on each other in a circle. *(ruled during the build)*
+65. Salary days are matched with the salary search of the period definition saved for the transaction's own day. *(ruled during the build)*
+66. When a budget's counting-date option differs between a transaction's two days, the settings in effect on its accounted day decide and it counts on its accounted day; it drops out only when the day those settings send it to has no settings (before the budget's start, or archived). *(Changed during the build: the engine first left such a transaction out; the final review ruled that the accounted day decides.)*
+67. Each budget's periods are worked out up to the latest of the date shown, the shown periods' ends and the days of every move, plus one day, so a spread from a later period and the carry-over of the shown period find where they land. *(ruled during the build)*
+68. With "later-dated transactions" off, a budget's page does not list the rows dated after today either, because its gauge shows only up to today. *(ruled during the build)*
+69. A period passes the currencies it lacks a rate for on to its own next period when either carry rule keeps money in its pile, and to a receiving budget when either rule, or what passes a cap, sends money there, whatever the sign of its result. *(ruled during the build)*
+70. A gauge gives no verdict when the amount by the end has no number, and an open-ended period has no "days left". *(ruled during the build)*
+71. A move or a spread names each period by a day inside it: a period with an end by its middle day (its start plus half its length, rounded down), so the move stays in that period when an early or late salary moves a payday month's estimated edges; an open-ended period by the day the move is made, or by its first day when it starts later, so the move never counts at dates before it was made. The spread's own share names the purchase's counting date, and an edited move keeps the day it has for a period with an end until another period is picked for that side. *(Changed during the build: the store first named a spread's later periods by their first day, and the Move dialog a side by the date it opened on.)*
+72. Replacing a budget's, a named period's or the page order's list of versions writes only the rows whose value or deleted state changes; an unchanged row keeps its timestamps. *(ruled during the build)*
+73. A budget with no period has one period, so a change of what it counts (its rule, what it counts, its accounts, its counting options, its place in a group) applies from the day the change is made, and the save pop-up offers "From today on" for it; its one limit, with the limit's kind, its currency, prorating, pace and carry-over, is always that of its latest version, and "all history" still rewrites everything. Known until step 2: after such a change its page and form still show the rule, flow and options it started with, although it counts by the new ones. *(ruled during the build)* Left for Pavel's call.
+74. A refund into one of a "transfers into accounts" budget's accounts counts nothing (it is income into the account, counted only with the interest switch, and then as interest), although the spending from that account that it reverses counted against the budget. *(found during the build)* Left for Pavel's call.
+75. Merging a category into another keeps the target's own income flag, as it keeps its colour and icon, so the incomes of a merged income category can land in a category that is not one. *(found during the build)* Left for Pavel's call.
+76. Deleting a parent category lifts its children to its own parent (to the top level when it has none), and a child that inherits the income flag then inherits it from there: under "Earnings" (an income category) with no flag of its own, "Salary" stops being an income category when "Earnings" is deleted and it lands at the top level. *(found during the build)* Left for Pavel's call.
+77. A journey period follows the journey's dates as the Tags page has them (typed, or derived from its transactions), and the budgets are worked out again when those dates change, after a transaction is written too. *(ruled during the build)*
