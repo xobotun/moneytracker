@@ -2,10 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { config, type VueWrapper } from '@vue/test-utils'
 import type { ShortId } from '@/db/shortId'
 import { COLOUR_PRESET_NAMES } from '@/format/colours'
+import { formatMoney } from '@/format/currency'
 import { CALENDAR_MONTH, EUR, settings } from '@/budgets/__tests__/fixtures'
 import type { Budget } from '@/budgets/types'
 import { DERIVED_CLASS } from '@/components/derived'
 import { button, choose, input, pageText, settle, type } from '@/components/tags/__tests__/dom'
+import { useLayoutStore } from '@/stores/layout'
 import { useTagsStore } from '@/stores/tags'
 import { effectiveLook } from '@/tags/look'
 import BudgetEditDialog from '../BudgetEditDialog.vue'
@@ -245,6 +247,49 @@ describe('BudgetEditDialog', () => {
     ])
     expect(w.emitted('saved')).toEqual([[h.ids.foodBudget]])
     expect(headers()).toEqual([])
+  })
+
+  // Data design §2: a save writes only the fields it changes, so a later change of the same
+  // field still wins from its own day, and the pop-up says so.
+  it('the scope pop-up names a later change of the same field', async () => {
+    const november = h.store.view(h.ids.foodBudget)!.shown!.period
+    await h.store.changeSettings(
+      h.ids.foodBudget,
+      (s) => ({ ...s, limit: EUR(900) }),
+      'from_next',
+      november,
+    )
+    await open(budgetOf(h.ids.foodBudget))
+    await type('budget-limit', '800')
+    await press('Save')
+    expect(headers()).toEqual(['Edit budget', "Change Food's settings"])
+    expect(pageText()).toContain(`A change on 1 Dec still sets ${formatMoney(EUR(900))}.`)
+    await press('Apply')
+    expect(foodLimits()).toEqual([
+      ['2026-10-01', 70000],
+      ['2026-11-01', 80000],
+      ['2026-12-01', 90000],
+    ])
+  })
+
+  // Coordinator ruling on Task 3: the note's amount honours Hide amounts like every amount.
+  it("the scope pop-up's note hides its amount under Hide amounts until revealed", async () => {
+    const november = h.store.view(h.ids.foodBudget)!.shown!.period
+    await h.store.changeSettings(
+      h.ids.foodBudget,
+      (s) => ({ ...s, limit: EUR(900) }),
+      'from_next',
+      november,
+    )
+    useLayoutStore().hideAmounts = true
+    await open(budgetOf(h.ids.foodBudget))
+    await type('budget-limit', '800')
+    await press('Save')
+    const note = () => document.querySelector<HTMLElement>('[data-scope-notes]')?.textContent ?? ''
+    expect(note()).toContain('A change on 1 Dec still sets')
+    expect(note()).not.toContain(formatMoney(EUR(900)))
+    await press('Amount hidden, show it')
+    expect(note()).toContain(`A change on 1 Dec still sets ${formatMoney(EUR(900))}.`)
   })
 
   it('a changed rule, look and group save from this period on', async () => {

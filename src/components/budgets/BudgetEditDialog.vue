@@ -46,6 +46,7 @@ import {
   calendarMonthAt,
   draftFromBudget,
   groupOf,
+  laterChangeNote,
   limitKindOf,
   newBudgetDraft,
   placeInGroup,
@@ -55,6 +56,7 @@ import {
   validateBudgetDraft,
   type BudgetDraft,
   type BudgetDraftErrors,
+  type NotePart,
   type PeriodChoice,
 } from './budgetForm'
 
@@ -63,7 +65,9 @@ import {
  * is null. A simple budget needs a name, a condition and a limit; the rest
  * starts at its default, under "More". Name, colour and icon save as they
  * are; a change to anything kept per period asks which periods it applies
- * to (§7, ChangeScopeDialog), counted from the period on screen. A new
+ * to (§7, ChangeScopeDialog), counted from the period on screen, and saves
+ * only the settings changed (data design §2): a later change of the same
+ * setting still wins from its day, and the pop-up names it. A new
  * budget goes into its group from the period holding today, and asks the
  * same when its start was set earlier (§5). A refusal
  * shows in the footer and the form stays open with what was typed. An
@@ -511,6 +515,21 @@ async function saveExisting(budget: Budget) {
   scopeOpen.value = true
 }
 
+/**
+ * The scope pop-up's notes for `scope` (data design §2): the later changes that still set a
+ * setting this save changes. None for a new budget, whose pop-up asks only for its group.
+ */
+function scopeNotes(scope: ChangeScope): NotePart[][] {
+  const budget = current.value
+  const period = scopePeriod.value
+  if (budget === null || period === null || openedSettings === null) return []
+  const d = plainDraft()
+  const patch = settingsPatch(openedSettings, settingsFromDraft(d, periodIdFor(d.period)))
+  return store
+    .laterChanges(budget.id, patch, scope, period)
+    .map((change) => laterChangeNote(change, store.today))
+}
+
 /** The settings and group as changed, from the periods `scope` names; a new budget, made and placed. */
 async function onScope(scope: ChangeScope) {
   const budget = current.value
@@ -535,9 +554,7 @@ async function onScope(scope: ChangeScope) {
     const d = plainDraft()
     const groupId = d.group_id
     const patch = settingsPatch(openedSettings, settingsFromDraft(d, await resolvePeriodId()))
-    if (Object.keys(patch).length > 0) {
-      await store.changeSettings(budget.id, (s) => ({ ...s, ...patch }), scope, period)
-    }
+    if (Object.keys(patch).length > 0) await store.saveSettings(budget.id, patch, scope, period)
     if (groupId !== openedGroup) {
       const periodId = store.settingsAt(budget.id, period.start)?.period_id ?? null
       await store.arrange((a) => placeInGroup(a, budget.id, groupId), scope, period, periodId)
@@ -998,6 +1015,7 @@ async function onScope(scope: ChangeScope) {
       v-model:visible="scopeOpen"
       :period="scopePeriod"
       :what="current ? `${current.name}'s settings` : `${draft.name.trim()}'s group`"
+      :notes="current ? scopeNotes : undefined"
       @confirm="onScope"
     />
     <ArchiveChoiceDialog

@@ -3,12 +3,15 @@ import { computed, ref, watch } from 'vue'
 import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
+import Message from 'primevue/message'
 import RadioButton from 'primevue/radiobutton'
 import type { PeriodRange } from '@/budgets/types'
 import type { ChangeScope } from '@/budgets/versions'
 import { useToday } from '@/composables/useToday'
 import { formatShortDate } from '@/format/date'
 import { addDays } from '@/money/dates'
+import MoneyText from '@/components/MoneyText.vue'
+import type { NotePart } from './budgetForm'
 import { periodLabel } from './periodLabel'
 
 /**
@@ -16,9 +19,16 @@ import { periodLabel } from './periodLabel'
  * period on screen: from it on (preselected; from today in a period with no
  * end), from the next one on, it only, or all history. All history first asks for "rewrite history", typed
  * exactly, in a second dialog. `what` completes the header "Change …"
- * ("Food's settings", "the page order", "Calendar month").
+ * ("Food's settings", "the page order", "Calendar month"). `notes` gives the
+ * notes shown under the choices for the scope chosen ("A change on 1 Dec
+ * still sets 900.00 €.", data design §2), each as its parts: an amount in
+ * one shows through MoneyText, so Hide amounts hides it.
  */
-const props = defineProps<{ period: PeriodRange; what: string }>()
+const props = defineProps<{
+  period: PeriodRange
+  what: string
+  notes?: (scope: ChangeScope) => NotePart[][]
+}>()
 const visible = defineModel<boolean>('visible', { required: true })
 const emit = defineEmits<{ confirm: [scope: ChangeScope] }>()
 
@@ -70,6 +80,8 @@ const choices = computed<{ value: ChangeScope; label: string; disabled: string |
   },
   { value: 'all_history', label: 'All history', disabled: null },
 ])
+
+const shownNotes = computed(() => props.notes?.(scope.value) ?? [])
 
 function finish(chosen: ChangeScope) {
   emit('confirm', chosen)
@@ -144,6 +156,14 @@ const asking = computed({
           </div>
         </div>
       </fieldset>
+      <Message v-if="shownNotes.length > 0" severity="info" :closable="false" data-scope-notes>
+        <p v-for="(note, n) in shownNotes" :key="n">
+          <template v-for="(part, p) in note" :key="p">
+            <template v-if="typeof part === 'string'">{{ part }}</template>
+            <MoneyText v-else :amount="part" />
+          </template>
+        </p>
+      </Message>
       <div class="flex justify-end gap-2">
         <Button type="button" label="Cancel" severity="secondary" text @click="visible = false" />
         <Button type="submit" label="Apply" />

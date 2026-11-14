@@ -17,7 +17,6 @@ import {
   daysBetween,
   effectiveDefinitions,
   followedStart,
-  latestSavedKeepingFollows,
   nearestPeriodStart,
   nextPeriodDay,
   periodsBetween,
@@ -47,7 +46,7 @@ import type {
   PeriodRange,
   PeriodStart,
 } from './types'
-import { lastSettingsAt, latestSaved, versionAt } from './versions'
+import { lastSettingsAt, latestSaved, latestSavedKeepingFollows, versionAt } from './versions'
 
 // The budgets engine (design §13): every budget computed in one pass for the
 // date shown, kept until an input changes. One pass: each budget's periods

@@ -248,6 +248,83 @@ describe('useBudgetsStore', () => {
     expect(store.view(foodBudget)?.shown?.settings.limit).toEqual(EUR(900))
   })
 
+  // Data design §2: a save writes only the fields it changes.
+  it('saveSettings from this period on keeps a later limit', async () => {
+    const groceries = (
+      await store.createBudget(
+        { name: 'Groceries', ...NAME },
+        settings({ period_id: month, limit: EUR(700) }),
+        '2026-10-01',
+      )
+    ).id
+    await repos.budgets.replaceVersions(groceries, [
+      { from: '2026-10-01', value: settings({ period_id: month, limit: EUR(700) }) },
+      { from: '2026-12-01', value: settings({ period_id: month, limit: EUR(900) }) },
+    ])
+    await store.load()
+    const nov: PeriodRange = {
+      start: '2026-11-01',
+      end: '2026-11-30',
+      cut_short: false,
+      full_days: 30,
+      estimated: false,
+    }
+    const later = () => store.laterChanges(groceries, { limit: EUR(800) }, 'from_this', nov)
+    // What the scope pop-up names before the save, and still after it.
+    expect(later()).toEqual([{ from: '2026-12-01', field: 'limit', value: EUR(900) }])
+    await store.saveSettings(groceries, { limit: EUR(800) }, 'from_this', nov)
+    expect(store.versionsOf(groceries).map((v) => [v.from, v.settings?.limit?.value])).toEqual([
+      ['2026-10-01', 70000],
+      ['2026-11-01', 80000],
+      ['2026-12-01', 90000],
+    ])
+    expect(later()).toEqual([{ from: '2026-12-01', field: 'limit', value: EUR(900) }])
+  })
+
+  // Task 3 review, Important 1 (probe S1): 800 from December, 950 from January; then 800 from
+  // November. December's 800 overrides nothing; January's 950 still wins, and the note names it.
+  it('laterChanges names a later change past one to the same value', async () => {
+    const limit = (n: number) => ({ limit: EUR(n) })
+    const periodAt = (day: string) => store.periodsOf(foodBudget, day, day)[0]!
+    await store.saveSettings(foodBudget, limit(800), 'from_next', periodAt('2026-11-14'))
+    await store.saveSettings(foodBudget, limit(950), 'from_next', periodAt('2026-12-15'))
+    const nov = periodAt('2026-11-14')
+    expect(store.laterChanges(foodBudget, limit(800), 'from_this', nov)).toEqual([
+      { from: '2027-01-01', field: 'limit', value: EUR(950) },
+    ])
+    await store.saveSettings(foodBudget, limit(800), 'from_this', nov)
+    expect(store.versionsOf(foodBudget).map((v) => [v.from, v.settings?.limit?.value])).toEqual([
+      ['2026-10-01', 70000],
+      ['2026-11-01', 80000],
+      ['2027-01-01', 95000],
+    ])
+  })
+
+  // Task 0b's rule for literal days: "from today on" names today, never a period's start.
+  it('a page order saved from today on names no period, whatever today had', async () => {
+    const trip = (await tagsRepo.create({ kind: 'journey', name: 'Trip' })).id
+    await detailsRepo.setJourney(trip, { start_date: '2026-10-01', end_date: null })
+    const tripPeriod = (
+      await store.createPeriod('Trip', { kind: 'journey', journey_id: trip }, '2020-01-01')
+    ).id
+    await store.load()
+    const open = store.namedPeriodAt(tripPeriod, '2026-11-14')!
+    expect(open).toMatchObject({ start: '2026-10-01', end: null })
+    const order = (ids: ShortId[]): Arrangement => ({ groups: [], ungrouped: ids })
+    const days = () => store.arrangements.map((a) => [a.from, a.period_id])
+
+    await store.arrange(() => order([foodBudget]), 'from_this', open, tripPeriod)
+    expect(days()).toEqual([['2026-11-14', null]])
+
+    // One stored for today as the trip's start gives way to the literal day too.
+    await repos.groups.replaceArrangements([
+      { from: '2026-11-14', value: order([foodBudget]), period_id: tripPeriod },
+    ])
+    await store.load()
+    await store.arrange(() => order([]), 'from_this', open, tripPeriod)
+    expect(days()).toEqual([['2026-11-14', null]])
+  })
+
   it('an all-history change keeps an archived stretch archived', async () => {
     await store.archive(foodBudget, 'stop_next', shownOf(foodBudget))
     await store.changeSettings(

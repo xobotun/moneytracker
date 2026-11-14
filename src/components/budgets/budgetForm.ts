@@ -2,11 +2,12 @@ import { moneyAmount, type MoneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
 import type { Icon } from '@/icons/types'
 import { currencyCodeError, normaliseCurrencyCode, usualDecimals } from '@/format/currency'
+import { formatShortDate } from '@/format/date'
 import { ANY_TRANSACTION } from '@/aggregation/rule'
 import type { CountedFlow, CountingOptions, RuleNode } from '@/aggregation/types'
 import type { BudgetView } from '@/budgets/engine'
 import { periodAt } from '@/budgets/periods'
-import { lastSettingsAt, sameValue } from '@/budgets/versions'
+import { lastSettingsAt, sameValue, type LaterChange } from '@/budgets/versions'
 import type {
   Arrangement,
   Budget,
@@ -301,6 +302,36 @@ export function settingsPatch(
     if (!sameValue(before[key], after[key])) patch[key] = after[key]
   }
   return patch as Partial<BudgetSettings>
+}
+
+/** What a later change of each setting is named as in the scope pop-up; the limit names its amount. */
+const LATER_FIELD_NAMES: Record<Exclude<keyof BudgetSettings, 'limit'>, string> = {
+  flow: 'what it counts',
+  rule: 'the rule',
+  into_accounts: 'the accounts',
+  limit_kind: 'the kind of limit',
+  currency: 'the currency',
+  period_id: 'the period',
+  options: 'the counting options',
+  prorate_cut_short: 'prorating',
+  pace: 'the pace',
+  carry_over: 'the carry-over',
+}
+
+/**
+ * A piece of a note: text, or an amount, which shows through MoneyText so Hide amounts hides it
+ * like every amount the app shows.
+ */
+export type NotePart = string | MoneyAmount
+
+/**
+ * The scope pop-up's note on a later change that still sets a field the save changes (data
+ * design §2): "A change on 1 Dec still sets 900.00 €.", its amount a part of its own.
+ */
+export function laterChangeNote(change: LaterChange<BudgetSettings>, today: string): NotePart[] {
+  const lead = `A change on ${formatShortDate(change.from, today)} still sets `
+  if (change.field !== 'limit') return [`${lead}${LATER_FIELD_NAMES[change.field]}.`]
+  return change.value === null ? [`${lead}no limit.`] : [lead, change.value as MoneyAmount, '.']
 }
 
 /** The group the budget is in (null: below the groups). */
