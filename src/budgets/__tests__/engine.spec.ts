@@ -1106,6 +1106,35 @@ describe('the budget engine', () => {
     expect(shownOf(r, 'max').settings.limit).toEqual(EUR(150))
   })
 
+  // Final re-review, New Breakage 1: its one period starts at the budget's start, yet what it
+  // counts changed from the change's day, so its page and its form go by the date shown.
+  it('a budget with no period shows the settings in effect on the shown date, with its one limit', () => {
+    const fund = (shownDate: string) =>
+      compute({
+        shownDate,
+        budgets: [budget('fund')],
+        budgetVersions: [
+          version(
+            'fund',
+            '2026-01-01',
+            settings({ period_id: null, rule: tagRule('food'), limit: EUR(100) }),
+          ),
+          version(
+            'fund',
+            '2026-11-14',
+            settings({ period_id: null, rule: tagRule('furniture'), limit: EUR(150) }),
+          ),
+        ],
+      })
+    const today = shownOf(fund('2026-11-14'), 'fund')
+    expect(today.period).toMatchObject({ start: '2026-01-01', end: null })
+    expect(today.settings.rule).toEqual(tagRule('furniture'))
+    expect(today.settings.limit).toEqual(EUR(150))
+    const before = shownOf(fund('2026-11-01'), 'fund')
+    expect(before.settings.rule).toEqual(tagRule('food'))
+    expect(before.settings.limit).toEqual(EUR(150))
+  })
+
   it("applies an archived budget's rule as written to a rule that names it", () => {
     const r = compute({
       budgets: [budget('eating_out'), budget('dining')],

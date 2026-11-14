@@ -72,7 +72,9 @@ import { lastSettingsAt, latestSaved, versionAt } from './versions'
 // actual start (`spanDayOf`, final review L2). The engine
 // works on these "effective" versions: each settings change moved to where it
 // applies, the one saved for the later day winning where they meet, so the
-// settings in effect on any day are those of the period holding it.
+// settings in effect on any day are those of the period holding it; except in
+// a stretch with no period, whose one period changes what it counts on a
+// change's own day and shows the settings of the date shown (`viewsOf`).
 //
 // Memoized: each stage keeps its last inputs and result, and recomputes only
 // when one of its inputs is a different object (or string). A stage whose
@@ -106,6 +108,14 @@ export interface CountedRow extends CountedAmount {
 export interface BudgetPeriodView {
   /** The budget's own range: cut at its start, archive or period switch (the `periodStart` a change scope takes). */
   period: PeriodRange
+  /**
+   * The settings the period goes by. For the shown view of a period with no
+   * end, the settings in effect on the shown date: what is counted goes by
+   * that day. For a budget with no period, the limit, limit kind, currency,
+   * prorating, pace and carry-over are the latest version's, as
+   * `oneLimitWithoutPeriod` gives them. Every other period keeps the settings
+   * in effect on its start.
+   */
   settings: BudgetSettings
   ledger: LedgerPeriod
   spent: Total // counted rows dated up to today
@@ -765,6 +775,8 @@ function totalsOf(
     const list: PeriodTotals[] = []
     for (const period of ranges) {
       // The effective settings only change at period starts, so the start's hold for the period.
+      // A stretch with no period is the exception: what it counts changes on a change's own day,
+      // and only its limit and the like hold for the whole period (`oneLimitWithoutPeriod`).
       const settings = versionAt(versions, period.start)?.value ?? null
       while (next < listed.length && listed[next]!.row.counting_date < period.start) next++
       const inPeriod: Row[] = []
@@ -941,6 +953,7 @@ function missingRatesOf(
 function viewsOf(
   budgets: readonly Budget[],
   totals: ReadonlyMap<ShortId, PeriodTotals[]>,
+  effective: ReadonlyMap<ShortId, Versions>,
   stage: LedgerStage,
   rates: RateHistory,
   shownDate: string,
@@ -952,16 +965,21 @@ function viewsOf(
     const list = totals.get(budget.id) ?? []
     const ledger = stage.ledger.budgets.get(budget.id) ?? []
     const gaps = missing.get(budget.id) ?? []
+    const at = list.findIndex((pt) => holds(pt.period, shownDate))
     const periods: BudgetPeriodView[] = list.map((pt, k) => ({
       period: pt.period,
-      settings: pt.settings,
+      // A period with no end shows the settings of the date shown: in a budget with no period,
+      // what it counts changes on a change's own day (`landingOf`), its one limit is the latest's.
+      settings:
+        k === at && pt.period.end === null
+          ? (versionAt(effective.get(budget.id) ?? [], shownDate)?.value ?? pt.settings)
+          : pt.settings,
       ledger: ledger[k]!,
       spent: pt.spent,
       booked: pt.booked,
       by_end: pt.by_end,
       available_missing_rates: gaps[k] ?? [],
     }))
-    const at = list.findIndex((pt) => holds(pt.period, shownDate))
     const before =
       at >= 0
         ? periods.slice(0, at)
@@ -1172,7 +1190,15 @@ export function createBudgetEngine(): BudgetEngine {
       )
       const t = totals(rows(placed, s.rates, index), lists, eff, s.today)
       const stage = ledger(t, ledgerMoves, eff, s.rates, s.today, s.shownDate)
-      const budgetViews = views(budgets(s.budgets), t, stage, s.rates, s.shownDate, s.historyLength)
+      const budgetViews = views(
+        budgets(s.budgets),
+        t,
+        eff,
+        stage,
+        s.rates,
+        s.shownDate,
+        s.historyLength,
+      )
       return result(
         budgetViews,
         groupTotals(budgetViews, orders, s.shownDate),

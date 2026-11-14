@@ -191,6 +191,33 @@ describe('BudgetEditDialog', () => {
     expect(count.textContent?.replace(/\s+/g, ' ')).toMatch(/^4 transactions in this period, 450/)
   })
 
+  // Final re-review, New Breakage 1: its one period starts on 1 Oct, and the rule changed today.
+  it('the form of a budget with no period opens on the rule changed from today', async () => {
+    h.tick()
+    await h.store.changeSettings(
+      h.ids.workMoney,
+      (s) => ({ ...s, period_id: null }),
+      'all_history',
+      h.store.view(h.ids.workMoney)!.shown!.period,
+    )
+    h.tick()
+    // "From today on": a change in a period with no end counts from today.
+    await h.store.changeSettings(
+      h.ids.workMoney,
+      (s) => ({ ...s, rule: allOf(tagCondition(h.ids.restaurants)) }),
+      'from_this',
+      h.store.view(h.ids.workMoney)!.shown!.period,
+    )
+    expect(h.store.versionsOf(h.ids.workMoney).map((v) => v.from)).toEqual([
+      '2026-10-01',
+      '2026-11-14',
+    ])
+    await open(budgetOf(h.ids.workMoney))
+    const summary = document.querySelector<HTMLElement>('[data-rule-summary]')!
+    expect(summary.textContent?.trim()).toBe('Restaurants')
+    expect(document.querySelector('[data-condition="0"]')?.textContent).toContain('Restaurants')
+  })
+
   it('saving only the name asks nothing', async () => {
     const before = h.store.versionsOf(h.ids.foodBudget)
     const w = await open(budgetOf(h.ids.foodBudget))
