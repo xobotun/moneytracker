@@ -104,6 +104,7 @@ export function describeBudgetRepositories(
             budget_id: b.id,
             from: '2026-11-14',
             settings: S,
+            follows: false,
             deleted_at_utc: null,
           },
         ])
@@ -231,6 +232,32 @@ export function describeBudgetRepositories(
         expect(after.map((v) => v.from)).toEqual(['2026-11-14', '2026-12-01'])
       })
 
+      // Task 0b: a version saved as its period's start follows that start; the marker is part of
+      // the row, so changing it alone is an edit to sync (L6).
+      it('replaceVersions keeps follows as written, false when left out; a changed follows alone is a change', async () => {
+        const b = await repos.budgets.create(
+          { name: 'Food', colour: null, icon: null },
+          '2026-11-14',
+          S,
+        )
+        await repos.budgets.replaceVersions(b.id, [
+          { from: '2026-11-14', value: S },
+          { from: '2026-12-01', value: S2, follows: true },
+        ])
+        const before = await repos.budgets.listVersions()
+        expect(before.map((v) => v.follows)).toEqual([false, true])
+
+        await repos.budgets.replaceVersions(b.id, [
+          { from: '2026-11-14', value: S, follows: false },
+          { from: '2026-12-01', value: S2 },
+        ])
+        const after = await repos.budgets.listVersions()
+        expect(after.map((v) => v.follows)).toEqual([false, false])
+        const stamp = (rows: typeof before, i: number) => rows[i]!.updated_at_utc.getTime()
+        expect(stamp(after, 0)).toBe(stamp(before, 0))
+        expect(stamp(after, 1)).toBeGreaterThan(stamp(before, 1))
+      })
+
       it('replaceVersions leaves other budgets alone', async () => {
         const a = await repos.budgets.create(
           { name: 'A', colour: null, icon: null },
@@ -278,6 +305,7 @@ export function describeBudgetRepositories(
             period_id: p.id,
             from: '2026-11-14',
             definition: MONTHLY,
+            follows: false,
           },
         ])
         expect(await repos.periods.findById(asShortId('nope00000000'))).toBeNull()
@@ -324,6 +352,26 @@ export function describeBudgetRepositories(
             { from: '2026-11-14', value: WEEKLY },
           ]),
         ).rejects.toThrow()
+      })
+
+      it('replaceVersions keeps follows as written, false when left out; a changed follows alone is a change', async () => {
+        const p = await repos.periods.create('Month', '2026-11-14', MONTHLY)
+        await repos.periods.replaceVersions(p.id, [
+          { from: '2026-11-14', value: MONTHLY },
+          { from: '2027-01-01', value: WEEKLY, follows: true },
+        ])
+        const before = await repos.periods.listVersions()
+        expect(before.map((v) => v.follows)).toEqual([false, true])
+
+        await repos.periods.replaceVersions(p.id, [
+          { from: '2026-11-14', value: MONTHLY, follows: false },
+          { from: '2027-01-01', value: WEEKLY },
+        ])
+        const after = await repos.periods.listVersions()
+        expect(after.map((v) => v.follows)).toEqual([false, false])
+        const stamp = (rows: typeof before, i: number) => rows[i]!.updated_at_utc.getTime()
+        expect(stamp(after, 0)).toBe(stamp(before, 0))
+        expect(stamp(after, 1)).toBeGreaterThan(stamp(before, 1))
       })
 
       it('adds and removes manual starts', async () => {

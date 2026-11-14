@@ -81,12 +81,19 @@ export function budget(id: string, over: Partial<Budget> = {}): Budget {
   }
 }
 
-export function version(budgetId: string, from: string, s: BudgetSettings | null): BudgetVersion {
+/** A budget version; `follows`: saved as its period's start (a period-relative choice). */
+export function version(
+  budgetId: string,
+  from: string,
+  s: BudgetSettings | null,
+  follows = false,
+): BudgetVersion {
   return {
     id: asUuid(`bv-${budgetId}-${from}`),
     budget_id: asShortId(budgetId),
     from,
     settings: s,
+    follows,
     ...SYNC,
   }
 }
@@ -95,16 +102,19 @@ export function namedPeriod(id: string): BudgetPeriod {
   return { id: asShortId(id), name: id, archived_at_utc: null, ...SYNC }
 }
 
+/** A definition version; `follows` as on `version`. */
 export function periodVersion(
   periodId: string,
   from: string,
   definition: PeriodDefinition,
+  follows = false,
 ): BudgetPeriodVersion {
   return {
     id: asUuid(`pv-${periodId}-${from}`),
     period_id: asShortId(periodId),
     from,
     definition,
+    follows,
     ...SYNC,
   }
 }

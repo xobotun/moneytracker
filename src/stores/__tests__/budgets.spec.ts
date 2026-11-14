@@ -30,6 +30,7 @@ import {
   settings,
   tagRule,
 } from '@/budgets/__tests__/fixtures'
+import { formatShortDate } from '@/format/date'
 import { useAccountsStore } from '../accounts'
 import { useBudgetsStore } from '../budgets'
 import { useTagsStore } from '../tags'
@@ -1000,6 +1001,11 @@ describe('useBudgetsStore', () => {
         '2026-10-01',
         '2026-11-25',
       ])
+      // Saved as the next period's start: it follows the salary.
+      expect(await markersOf(paydayFood)).toEqual([
+        ['2026-10-01', false],
+        ['2026-11-25', true],
+      ])
       // 26 Nov, no salary yet: another edit writes the archive back on 25 Nov, not on tomorrow.
       await dayIs('2026-11-26')
       await store.unarchive(paydayFood, 'today', store.periodIfUnarchived(paydayFood)!)
@@ -1070,8 +1076,362 @@ describe('useBudgetsStore', () => {
         store.namedPeriodAt(paydayMonth, '2026-11-24')!,
       )
       expect(definitionDays()).toEqual(['2020-01-01', '2026-11-23'])
-      const latest = store.periodVersions.find((v) => v.from === '2026-11-23')!.definition
-      expect(latest).toMatchObject({ day: 15, salary: { days_after: 6 } })
+      const latest = store.periodVersions.find((v) => v.from === '2026-11-23')!
+      expect(latest.definition).toMatchObject({ day: 15, salary: { days_after: 6 } })
+      // Written back on the salary's day, it keeps the marker it was saved with.
+      expect(latest.follows).toBe(true)
+    })
+
+    // Task 0b (final re-review, New Breakage 2 and Minor 3): only a version saved as a period's
+    // start follows it. "Stop today" and "unarchive today" keep their day, even when it is an
+    // expected payday.
+    async function spend(day: string, units: number) {
+      await transactionsRepo.create(expense(EUR(units), food, day))
+      await store.load()
+    }
+    /** The budget's stored versions as [from, follows]. */
+    async function markersOf(id: ShortId) {
+      return (await repos.budgets.listVersions())
+        .filter((v) => v.budget_id === id)
+        .map((v) => [v.from, v.follows])
+    }
+
+    it('stop today keeps its day after an early salary', async () => {
+      await paid('2026-11-23')
+      await dayIs('2026-11-24')
+      await spend('2026-11-23', 30)
+      await spend('2026-11-24', 20)
+      await store.archive(paydayFood, 'stop_today', shownOf(paydayFood))
+      const shown = store.view(paydayFood)!.shown!
+      expect(shown.period).toMatchObject({
+        start: '2026-11-23',
+        end: '2026-11-24',
+        cut_short: true,
+      })
+      expect(shown.spent.value).toBe(50)
+    })
+
+    it('stop today keeps its day when the salary comes late', async () => {
+      await dayIs('2026-11-24')
+      await spend('2026-11-24', 20)
+      await store.archive(paydayFood, 'stop_today', shownOf(paydayFood))
+      await spend('2026-11-25', 40)
+      await spend('2026-11-26', 10)
+      await paid('2026-11-27')
+      await dayIs('2026-11-28')
+      const previous = store.view(paydayFood)!.previous!
+      expect(previous.period).toMatchObject({
+        start: '2026-10-23',
+        end: '2026-11-24',
+        cut_short: true,
+      })
+      expect(previous.spent.value).toBe(20)
+    })
+
+    it('unarchive today counts from today while the salary is awaited', async () => {
+      await dayIs('2026-11-14')
+      await store.archive(paydayFood, 'stop_today', shownOf(paydayFood))
+      await dayIs('2026-11-25')
+      await spend('2026-11-25', 15)
+      await store.unarchive(paydayFood, 'today', store.periodIfUnarchived(paydayFood)!)
+      expect(store.view(paydayFood)!.shown).toMatchObject({
+        period: { start: '2026-11-25' },
+        spent: { value: 15 },
+      })
+      await dayIs('2026-11-26')
+      expect(store.view(paydayFood)!.shown).toMatchObject({
+        period: { start: '2026-11-25' },
+        spent: { value: 15 },
+      })
+    })
+
+    it('unarchive today after an early salary counts from today', async () => {
+      await dayIs('2026-11-14')
+      await store.archive(paydayFood, 'stop_today', shownOf(paydayFood))
+      await paid('2026-11-23')
+      await spend('2026-11-23', 30)
+      await dayIs('2026-11-25')
+      await store.unarchive(paydayFood, 'today', store.periodIfUnarchived(paydayFood)!)
+      expect(store.view(paydayFood)!.shown).toMatchObject({
+        period: { start: '2026-11-25' },
+        spent: { value: 0 },
+      })
+    })
+
+    it('a stored marker survives a later edit', async () => {
+      await dayIs('2026-11-24')
+      await store.archive(paydayFood, 'stop_next', shownOf(paydayFood))
+      expect(await markersOf(paydayFood)).toEqual([
+        ['2026-10-01', false],
+        ['2026-11-25', true],
+      ])
+      await store.changeSettings(
+        paydayFood,
+        (s) => ({ ...s, limit: EUR(800) }),
+        'from_this',
+        shownOf(paydayFood),
+      )
+      expect(await markersOf(paydayFood)).toEqual([
+        ['2026-10-01', false],
+        ['2026-10-23', true],
+        ['2026-11-25', true],
+      ])
+    })
+
+    // The stored version's marker wins over the day a later choice names, as `arrange` keeps a
+    // stored row's period: a change "from this period on" names the unarchive's day, the start of
+    // the period it cut, and must not make it follow the salary.
+    it('a change from this period keeps an unarchive today on its day', async () => {
+      await dayIs('2026-11-14')
+      await store.archive(paydayFood, 'stop_today', shownOf(paydayFood))
+      await dayIs('2026-11-25')
+      await spend('2026-11-25', 15)
+      await store.unarchive(paydayFood, 'today', store.periodIfUnarchived(paydayFood)!)
+      await store.changeSettings(
+        paydayFood,
+        (s) => ({ ...s, limit: EUR(800) }),
+        'from_this',
+        shownOf(paydayFood),
+      )
+      expect(await markersOf(paydayFood)).toEqual([
+        ['2026-10-01', false],
+        ['2026-11-15', false],
+        ['2026-11-25', false],
+      ])
+      expect(store.view(paydayFood)!.shown).toMatchObject({
+        period: { start: '2026-11-25' },
+        spent: { value: 15 },
+        settings: { limit: EUR(800) },
+      })
+    })
+
+    // Coordinator ruling (c): "from today on" names today, a literal day, not a period's start.
+    it('a switch "from today on" of a budget with no period lands today while the payday is awaited', async () => {
+      const fund = (
+        await store.createBudget(
+          { name: 'Fund', ...NAME },
+          food700({ period_id: null }),
+          '2026-10-01',
+        )
+      ).id
+      await dayIs('2026-11-25')
+      await store.changeSettings(
+        fund,
+        (s) => ({ ...s, period_id: paydayMonth }),
+        'from_this',
+        shownOf(fund),
+      )
+      expect(store.view(fund)!.shown).toMatchObject({
+        period: { start: '2026-11-25' },
+        settings: { period_id: paydayMonth },
+      })
+      expect(await markersOf(fund)).toEqual([
+        ['2026-10-01', false],
+        ['2026-11-25', false],
+      ])
+    })
+
+    // Coordinator ruling (e): writing back, a marked version keeps its stored day while the start
+    // it follows is awaited; the engine snaps it when it computes.
+    it('a change saved for the payday stays on it through edits while the salary is late', async () => {
+      await dayIs('2026-11-24')
+      await store.changeSettings(
+        paydayFood,
+        (s) => ({ ...s, limit: EUR(800) }),
+        'from_next',
+        shownOf(paydayFood),
+      )
+      await dayIs('2026-11-26')
+      await store.changeSettings(
+        paydayFood,
+        (s) => ({ ...s, pace: 'off' }),
+        'all_history',
+        shownOf(paydayFood),
+      )
+      await dayIs('2026-11-27')
+      await store.changeSettings(
+        paydayFood,
+        (s) => ({ ...s, pace: 'straight' }),
+        'all_history',
+        shownOf(paydayFood),
+      )
+      expect(await markersOf(paydayFood)).toEqual([
+        ['2026-10-01', false],
+        ['2026-11-25', true],
+      ])
+      // The salary comes on the 28th: the change applies from it.
+      await paid('2026-11-28')
+      await dayIs('2026-11-29')
+      const v = store.view(paydayFood)!
+      expect(v.shown).toMatchObject({
+        period: { start: '2026-11-28' },
+        settings: { limit: EUR(800) },
+      })
+      expect(v.previous).toMatchObject({
+        period: { start: '2026-10-23', end: '2026-11-27' },
+        settings: { limit: EUR(700) },
+      })
+    })
+
+    // Review fix round 1, Important 1: a literal choice (stop today, unarchive today, from today
+    // on) writes its day unmarked, whatever version it replaces there (probes X1–X3).
+    it('stop today keeps its day after a change from the next period, the salary late', async () => {
+      await store.changeSettings(
+        paydayFood,
+        (s) => ({ ...s, limit: EUR(800) }),
+        'from_next',
+        shownOf(paydayFood),
+      )
+      await dayIs('2026-11-24')
+      await spend('2026-11-24', 20)
+      await store.archive(paydayFood, 'stop_today', shownOf(paydayFood))
+      await spend('2026-11-25', 40)
+      await spend('2026-11-26', 10)
+      await paid('2026-11-27')
+      await dayIs('2026-11-28')
+      const previous = store.view(paydayFood)!.previous!
+      expect(previous.period).toMatchObject({
+        start: '2026-10-23',
+        end: '2026-11-24',
+        cut_short: true,
+      })
+      expect(previous.spent.value).toBe(20)
+      expect(await markersOf(paydayFood)).toEqual([
+        ['2026-10-01', false],
+        ['2026-11-25', false],
+      ])
+    })
+
+    it('stop today keeps its day after a change from the next period, the salary that day', async () => {
+      await store.changeSettings(
+        paydayFood,
+        (s) => ({ ...s, limit: EUR(800) }),
+        'from_next',
+        shownOf(paydayFood),
+      )
+      await dayIs('2026-11-24')
+      await spend('2026-11-24', 20)
+      await store.archive(paydayFood, 'stop_today', shownOf(paydayFood))
+      await paid('2026-11-24')
+      const shown = store.view(paydayFood)!.shown!
+      expect(shown.period).toMatchObject({
+        start: '2026-11-24',
+        end: '2026-11-24',
+        cut_short: true,
+      })
+      expect(shown.spent.value).toBe(20)
+    })
+
+    it('stop today keeps its day after a change for this period only, the salary late', async () => {
+      await store.changeSettings(
+        paydayFood,
+        (s) => ({ ...s, limit: EUR(900) }),
+        'this_only',
+        shownOf(paydayFood),
+      )
+      await dayIs('2026-11-24')
+      await spend('2026-11-24', 20)
+      await store.archive(paydayFood, 'stop_today', shownOf(paydayFood))
+      await spend('2026-11-25', 40)
+      await spend('2026-11-26', 10)
+      await paid('2026-11-27')
+      await dayIs('2026-11-28')
+      const previous = store.view(paydayFood)!.previous!
+      expect(previous.period).toMatchObject({
+        start: '2026-10-23',
+        end: '2026-11-24',
+        cut_short: true,
+      })
+      expect(previous.spent.value).toBe(20)
+    })
+
+    // Review fix round 1, Important 2: what is in effect on a day is what the engine computes
+    // with, not the list edits write back (which keeps a marked version on its saved day while
+    // the salary is late).
+    it('reads the settings in effect as the page shows them while the salary is late', async () => {
+      await store.changeSettings(
+        paydayFood,
+        (s) => ({ ...s, limit: EUR(800) }),
+        'from_next',
+        shownOf(paydayFood),
+      )
+      await dayIs('2026-11-26')
+      expect(store.view(paydayFood)!.shown!.settings.limit).toEqual(EUR(700))
+      expect(store.settingsAt(paydayFood)?.limit).toEqual(EUR(700))
+      expect(store.settingsAt(paydayFood, '2026-11-27')?.limit).toEqual(EUR(800))
+    })
+
+    it('counts in by the settings the page shows while the salary is late', async () => {
+      await store.changeSettings(
+        paydayFood,
+        (s) => ({ ...s, flow: 'nothing' }),
+        'from_next',
+        shownOf(paydayFood),
+      )
+      await dayIs('2026-11-26')
+      const t = await transactionsRepo.create(expense(EUR(10), food, '2026-11-26'))
+      await store.load()
+      expect(store.view(paydayFood)!.shown!.settings.flow).toBe('spending')
+      await store.force(paydayFood, t.id, 'in')
+      expect((await repos.overrides.list()).map((o) => [o.transaction_id, o.force])).toEqual([
+        [t.id, 'in'],
+      ])
+    })
+
+    it('spreads by the settings the page shows while the salary is late', async () => {
+      await store.archive(paydayFood, 'stop_next', shownOf(paydayFood))
+      await dayIs('2026-11-26')
+      const t = await transactionsRepo.create(expense(EUR(50), food, '2026-11-26'))
+      await store.load()
+      // The archive waits for the salary: 26 Nov still counts.
+      expect(store.view(paydayFood)!.shown!.period).toMatchObject({
+        start: '2026-10-23',
+        end: '2026-11-26',
+      })
+      // One share, all in the purchase's own period: no move to write.
+      await expect(store.spread(paydayFood, t, [50])).resolves.toEqual([])
+    })
+
+    it('a budget switching away from the next period still uses its period while the salary is late', async () => {
+      await store.changeSettings(
+        paydayFood,
+        (s) => ({ ...s, period_id: month }),
+        'from_next',
+        shownOf(paydayFood),
+      )
+      await dayIs('2026-11-26')
+      expect(store.view(paydayFood)!.shown!.settings.period_id).toBe(paydayMonth)
+      expect(store.budgetsUsing(paydayMonth)).toEqual([paydayFood])
+    })
+
+    it("the next period before a new budget's start is refused in words", async () => {
+      await dayIs('2026-11-26')
+      const late = (
+        await store.createBudget(
+          { name: 'Late', ...NAME },
+          food700({ period_id: paydayMonth }),
+          '2026-11-26',
+        )
+      ).id
+      const stored = await repos.budgets.listVersions()
+      const limit800 = (s: BudgetSettings) => ({ ...s, limit: EUR(800) })
+      // "25 Nov" and "26 Nov" in the app's words; the test's locale may order them otherwise.
+      const d = (day: string) => formatShortDate(day, '2026-11-26')
+      const refusal = (instead: string) =>
+        new Error(
+          `The next period starts with the salary expected on ${d('2026-11-25')}, before this budget's start on ${d('2026-11-26')}. ${instead}`,
+        )
+      await expect(
+        store.changeSettings(late, limit800, 'from_next', shownOf(late)),
+      ).rejects.toThrow(refusal('Save it from this period on instead.'))
+      await expect(
+        store.changeSettings(late, limit800, 'this_only', shownOf(late)),
+      ).rejects.toThrow(refusal('Save it from this period on instead.'))
+      await expect(store.archive(late, 'stop_next', shownOf(late))).rejects.toThrow(
+        refusal('Stop it today instead.'),
+      )
+      expect(await repos.budgets.listVersions()).toEqual(stored)
+      expect((await repos.budgets.findById(late))!.archived_at_utc).toBeNull()
     })
   })
 
@@ -1132,6 +1492,12 @@ describe('useBudgetsStore', () => {
         ['2026-11-20', EUR(800)],
         ['2026-11-22', null],
       ])
+      // The change written back on the salary's day keeps its marker; stopping today has none.
+      expect(
+        (await repos.budgets.listVersions())
+          .filter((v) => v.budget_id === paydayFood)
+          .map((v) => v.follows),
+      ).toEqual([false, true, false])
       expect(shownOf(paydayFood)).toMatchObject({ start: '2026-11-20', end: '2026-11-21' })
       expect(store.view(paydayFood)?.shown?.settings.limit).toEqual(EUR(800))
     })

@@ -650,7 +650,9 @@ describe('the budget engine', () => {
 
   // Final review L2: an archive, unarchive or switch saved for "the next period" while the
   // payday was estimated (25 Nov) names that period: it follows the salary, early or late.
-  // One dated on another day (stop today) stays on it. Probe B of the final review.
+  // One dated on another day (stop today) stays on it, and so does one on the payday that was
+  // not saved as a period's start (Task 0b: only a version marked `follows` follows).
+  // Probe B of the final review.
   describe('a span change saved for an estimated payday', () => {
     const PAYDAY_FOOD = settings({ rule: tagRule('Food'), period_id: id('payday') })
     const WEEKLY_FOOD = settings({ rule: tagRule('Food'), period_id: id('week') })
@@ -674,7 +676,7 @@ describe('the budget engine', () => {
     /** Archived on 20 Nov, "count this period and stop at the next". */
     const stopNext = [
       version('food', '2026-10-01', PAYDAY_FOOD),
-      version('food', '2026-11-25', null),
+      version('food', '2026-11-25', null, true),
     ]
 
     it('"stop at the next period" stops where an early salary starts it', () => {
@@ -708,7 +710,7 @@ describe('the budget engine', () => {
       const unarchived = [
         version('food', '2026-09-01', PAYDAY_FOOD),
         version('food', '2026-10-23', null),
-        version('food', '2026-11-25', PAYDAY_FOOD),
+        version('food', '2026-11-25', PAYDAY_FOOD, true),
       ]
       const v = view(at('2026-11-23', '2026-11-24', unarchived), 'food')
       expect(v.shown?.period).toMatchObject({ start: '2026-11-23', cut_short: false })
@@ -718,7 +720,7 @@ describe('the budget engine', () => {
     it('a switch "from the next period" switches on an early salary', () => {
       const switched = [
         version('food', '2026-10-01', PAYDAY_FOOD),
-        version('food', '2026-11-25', WEEKLY_FOOD),
+        version('food', '2026-11-25', WEEKLY_FOOD, true),
       ]
       const v = view(at('2026-11-23', '2026-11-24', switched), 'food')
       expect(v.previous?.period).toMatchObject({ start: '2026-10-23', end: '2026-11-22' })
@@ -781,6 +783,21 @@ describe('the budget engine', () => {
         end: '2026-11-20',
         cut_short: true,
       })
+    })
+
+    it('"stop today" on the eve of the payday stays on its day after an early salary', () => {
+      // Stopped on 24 Nov: the archive is dated on the expected payday, 25 Nov, unmarked.
+      const stopToday = [
+        version('food', '2026-10-01', PAYDAY_FOOD),
+        version('food', '2026-11-25', null),
+      ]
+      const v = view(at('2026-11-23', '2026-11-24', stopToday), 'food')
+      expect(v.shown?.period).toMatchObject({
+        start: '2026-11-23',
+        end: '2026-11-24',
+        cut_short: true,
+      })
+      expect(v.shown?.spent.value).toBe(120)
     })
   })
 

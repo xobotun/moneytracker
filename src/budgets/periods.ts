@@ -1,6 +1,6 @@
 import type { ShortId } from '@/db/shortId'
 import { addDays } from '@/money/dates'
-import type { VersionInput } from './repository'
+import type { FollowingVersion } from './repository'
 import type { PeriodDefinition, PeriodRange, PeriodStart, Weekday } from './types'
 import { latestSaved } from './versions'
 
@@ -39,15 +39,17 @@ import { latestSaved } from './versions'
 //    one period of the two.
 // 3. Versions: each version after the first starts a period on its `from`
 //    (D); the first also governs every day before its `from`. A version
-//    dated on a regular expected start of the definition before it (its
-//    expected payday, the weekend shift applied, salary and manual starts
-//    left out) names that period, not the day ("from the next period"
-//    saved while the payday was estimated, final review L2): it applies
-//    from the actual start nearest to D (`nearestPeriodStart` over the
-//    versions before it: the salary's day, early or late, or tomorrow while
-//    a late one is awaited), never before the first version; any other D
-//    stays where it is. Where two versions then start on one day, the one
-//    saved for the later `from` wins (as budgets' settings changes do).
+//    saved as the start of its period (`follows`: "from the next period"
+//    and the other period-relative choices) and dated on a regular expected
+//    start of the definition before it (its expected payday, the weekend
+//    shift applied, salary and manual starts left out) names that period,
+//    not the day (final review L2): it applies from the actual start
+//    nearest to D (`nearestPeriodStart` over the versions before it: the
+//    salary's day, early or late, or tomorrow while a late one is awaited),
+//    never before the first version. Any other D stays where it is, and so
+//    does an unmarked version's, whatever its day (L3's copy). Where two
+//    versions then start on one day, the one saved for the later `from`
+//    wins (as budgets' settings changes do).
 //    `days` and
 //    `week_chain` count from D. For calendar kinds, when D is not a regular
 //    start of the new definition, the range from D to the next regular start
@@ -72,7 +74,7 @@ import { latestSaved } from './versions'
 
 export interface PeriodContext {
   /** One named period's definitions, by `from`; the first also governs every day before its `from`. */
-  versions: readonly VersionInput<PeriodDefinition>[]
+  versions: readonly FollowingVersion<PeriodDefinition>[]
   /** Manual starts; those whose budget_id is neither null nor `budgetId` are ignored. */
   starts: readonly Pick<PeriodStart, 'budget_id' | 'date'>[]
   /** null = the named period itself. */
@@ -183,8 +185,9 @@ function isExpectedStartIn(ctx: PeriodContext, stretches: readonly Stretch[], da
  * The day that names the period starting the day after `end`: that day; or,
  * while that start hangs on a salary not arrived yet (a payday month awaiting
  * a late salary starts tomorrow, every day anew), its regular expected start,
- * which a version or a span change dated on it follows to the actual start
- * (rule 3, final review L2). What "from the next period" is saved as.
+ * which a version or a span change saved as a period's start (`follows`) and
+ * dated on it follows to the actual start (rule 3, final review L2). What
+ * "from the next period" is saved as.
  */
 export function nextPeriodDay(ctx: PeriodContext, end: string): string {
   const day = addDays(end, 1)
@@ -199,10 +202,11 @@ export function nextPeriodDay(ctx: PeriodContext, end: string): string {
 }
 
 /**
- * Where something dated `day` relative to this named period applies from
- * (final review L2): a regular expected start follows the period it names
- * to its actual start (`nearestPeriodStart`); any other day stays. Null
- * when it stays.
+ * Where something saved as the start of a period of this named period, and
+ * dated `day`, applies from (final review L2): a regular expected start
+ * follows the period it names to its actual start (`nearestPeriodStart`);
+ * any other day stays. Null when it stays. The caller asks only for what
+ * was saved as a period's start (`follows`, a page order's `period_id`).
  */
 export function followedStart(ctx: PeriodContext, day: string): PeriodStartDay | null {
   return followedIn(ctx, stretchesOf(ctx), day)
@@ -246,22 +250,27 @@ function stretchesOf(ctx: PeriodContext): Stretch[] {
 
 /**
  * The definitions as they apply, oldest first (rule 3): each placed on the
- * day it applies from, those overridden left out. `forWriting` keeps a
- * version on its own day while the start it follows is still an estimate,
- * so a list written back keeps following the salary.
+ * day it applies from, those overridden left out, each keeping its
+ * `follows`. `forWriting` keeps a version on its own day while the start it
+ * follows is still an estimate, so a list written back keeps following the
+ * salary.
  */
-export function effectiveDefinitions(ctx: PeriodContext): VersionInput<PeriodDefinition>[] {
+export function effectiveDefinitions(ctx: PeriodContext): FollowingVersion<PeriodDefinition>[] {
   return placedVersions(ctx, true)
 }
 
-function placedVersions(ctx: PeriodContext, forWriting: boolean): VersionInput<PeriodDefinition>[] {
+function placedVersions(
+  ctx: PeriodContext,
+  forWriting: boolean,
+): FollowingVersion<PeriodDefinition>[] {
   const versions = [...ctx.versions].sort((x, y) => compare(x.from, y.from))
   const first = versions[0]
   if (first === undefined) return []
-  const placed: { from: string; version: VersionInput<PeriodDefinition> }[] = []
+  const placed: { from: string; version: FollowingVersion<PeriodDefinition> }[] = []
   versions.forEach((version, i) => {
     let from = version.from
-    if (i > 0) {
+    // Only a version saved as its period's start follows it (Task 0b).
+    if (i > 0 && version.follows === true) {
       const before = stretchesFrom(ctx, latestSaved(placed))
       const followed = followedIn(ctx, before, version.from)
       if (followed !== null && followed.day > first.from && !(forWriting && followed.estimated)) {
@@ -270,12 +279,25 @@ function placedVersions(ctx: PeriodContext, forWriting: boolean): VersionInput<P
     }
     placed.push({ from, version })
   })
-  return latestSaved(placed)
+  return latestSavedKeepingFollows(placed)
+}
+
+/**
+ * `latestSaved` for versions that may carry `follows`: one moved to the day
+ * it applies from keeps its marker (and one left on its day, its object), so
+ * a list written back keeps its markers.
+ */
+export function latestSavedKeepingFollows<T>(
+  placed: readonly { from: string; version: FollowingVersion<T> }[],
+): FollowingVersion<T>[] {
+  return latestSaved(
+    placed.map((p) => ({ from: p.from, version: { from: p.version.from, value: p.version } })),
+  ).map(({ from, value: version }) => (from === version.from ? version : { ...version, from }))
 }
 
 function stretchesFrom(
   ctx: PeriodContext,
-  versions: readonly VersionInput<PeriodDefinition>[],
+  versions: readonly FollowingVersion<PeriodDefinition>[],
 ): Stretch[] {
   const starts = [
     ...new Set(
