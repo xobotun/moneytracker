@@ -20,7 +20,16 @@ import { setBudgetRepositories } from '@/budgets/init'
 import { createMemoryBudgetRepositories } from '@/budgets/memoryRepositories'
 import type { BudgetRepositories } from '@/budgets/repository'
 import type { Arrangement, BudgetSettings, PeriodRange } from '@/budgets/types'
-import { budgetRule, CALENDAR_MONTH, EUR, settings, tagRule } from '@/budgets/__tests__/fixtures'
+import {
+  budgetRule,
+  CALENDAR_MONTH,
+  CALENDAR_WEEK,
+  EUR,
+  payday,
+  settings,
+  tagRule,
+} from '@/budgets/__tests__/fixtures'
+import { useAccountsStore } from '../accounts'
 import { useBudgetsStore } from '../budgets'
 import { useTagsStore } from '../tags'
 import { useTransactionsStore } from '../transactions'
@@ -99,6 +108,12 @@ describe('useBudgetsStore', () => {
   })
 
   afterEach(async () => {
+    // Stop this test's stores: their date watchers (a "page shown again" in a
+    // later test) would read through the next test's repositories.
+    for (const s of [useBudgetsStore(), useTransactionsStore(), useAccountsStore(), useTagsStore()])
+      s.$dispose()
+    // Let reads still running in the background finish before the database closes.
+    await new Promise((resolve) => setTimeout(resolve, 10))
     vi.useRealTimers()
     setBudgetRepositories(null)
     await db.close()
@@ -514,5 +529,196 @@ describe('useBudgetsStore', () => {
     await store.archive(foodBudget, 'drop_current', shownOf(foodBudget))
     await store.archivePeriod(month, true)
     expect(store.periods[0]?.archived_at_utc).not.toBeNull()
+  })
+
+  /** Moves the device's date to `day` (noon) as the page shown again would. */
+  async function dayIs(day: string): Promise<void> {
+    const [y, m, d] = day.split('-').map(Number)
+    vi.setSystemTime(new Date(y!, m! - 1, d!, 12, 0, 0))
+    document.dispatchEvent(new Event('visibilitychange'))
+    await nextTick()
+  }
+
+  describe('archive and unarchive count from the period holding today (§7, §10.5)', () => {
+    it('refuses to drop or stop at the end of a past period', async () => {
+      // October is not this budget's first period, so only the rule below refuses it.
+      const old = (await store.createBudget({ name: 'Old', ...NAME }, food700(), '2026-09-01')).id
+      store.shownDate = '2026-10-15'
+      await nextTick()
+      const october = shownOf(old)
+      expect(october).toMatchObject({ start: '2026-10-01', end: '2026-10-31' })
+      for (const choice of ['drop_current', 'stop_next'] as const) {
+        await expect(store.archive(old, choice, october)).rejects.toThrow(
+          'the period that holds today',
+        )
+      }
+      expect(await versionsOf(old)).toEqual([['2026-09-01', EUR(700)]])
+      expect(store.view(old)?.budget.archived_at_utc).toBeNull()
+      // Stopping today needs no period on screen: it is always today.
+      await store.archive(old, 'stop_today', october)
+      expect(await versionsOf(old)).toEqual([
+        ['2026-09-01', EUR(700)],
+        ['2026-11-15', null],
+      ])
+    })
+
+    it('refuses to unarchive from a past period, and offers the one holding today', async () => {
+      await store.archive(foodBudget, 'drop_current', shownOf(foodBudget))
+      store.shownDate = '2026-10-15'
+      await nextTick()
+      const october = store.view(foodBudget)!.shown!.period
+      for (const choice of ['current_start', 'next_start'] as const) {
+        await expect(store.unarchive(foodBudget, choice, october)).rejects.toThrow(
+          'the period that holds today',
+        )
+      }
+      expect(store.periodIfUnarchived(foodBudget)).toMatchObject({
+        start: '2026-11-01',
+        end: '2026-11-30',
+      })
+    })
+  })
+
+  it('a transaction on a journey with no typed dates gives its budget a period', async () => {
+    const lisbon = (await tagsRepo.create({ kind: 'journey', name: 'Lisbon' })).id
+    const trip = (
+      await store.createPeriod('Lisbon', { kind: 'journey', journey_id: lisbon }, '2020-01-01')
+    ).id
+    const budget = (
+      await store.createBudget(
+        { name: 'Lisbon 2026', ...NAME },
+        food700({ rule: tagRule(lisbon), period_id: trip }),
+        '2026-10-01',
+      )
+    ).id
+    store.shownDate = '2026-11-10'
+    await nextTick()
+    expect(store.view(budget)?.shown).toBeNull() // no dates yet: no period
+
+    await useTransactionsStore().create({
+      ...expense(EUR(40), food, '2026-11-10'),
+      journey_id: lisbon,
+    })
+    await vi.waitFor(() =>
+      expect(store.view(budget)?.shown?.period).toMatchObject({
+        start: '2026-11-10',
+        end: '2026-11-10',
+      }),
+    )
+    expect(store.view(budget)?.shown?.spent.value).toBe(40)
+  })
+
+  describe('setStart', () => {
+    it('moves the start earlier: earlier periods get the first settings', async () => {
+      await store.changeSettings(
+        foodBudget,
+        (s) => ({ ...s, limit: EUR(800) }),
+        'from_this',
+        shownOf(foodBudget),
+      )
+      await store.setStart(foodBudget, '2026-09-01')
+      expect(await versionsOf(foodBudget)).toEqual([
+        ['2026-09-01', EUR(700)],
+        ['2026-11-01', EUR(800)],
+      ])
+      store.shownDate = '2026-09-15'
+      await nextTick()
+      expect(store.view(foodBudget)?.shown?.period.start).toBe('2026-09-01')
+      expect(store.view(foodBudget)?.shown?.settings.limit).toEqual(EUR(700))
+    })
+
+    it('refuses a later start, which would delete history', async () => {
+      await expect(store.setStart(foodBudget, '2026-10-02')).rejects.toThrow(
+        "A budget's start can only move earlier",
+      )
+      expect(await versionsOf(foodBudget)).toEqual([['2026-10-01', EUR(700)]])
+    })
+  })
+
+  it("gives a named period's own range, not a budget's cut one", async () => {
+    const fresh = await store.createBudget({ name: 'New', ...NAME }, food700(), '2026-11-05')
+    await store.startPeriod(month, foodBudget, '2026-11-10') // Food's own start
+    expect(shownOf(fresh.id).start).toBe('2026-11-05')
+    expect(shownOf(foodBudget).start).toBe('2026-11-10')
+    expect(store.namedPeriodAt(month, '2026-11-14')).toMatchObject({
+      start: '2026-11-01',
+      end: '2026-11-30',
+      cut_short: false,
+    })
+    await store.startPeriod(month, null, '2026-11-12') // the whole period's
+    expect(store.namedPeriodAt(month, '2026-11-14')?.start).toBe('2026-11-12')
+  })
+
+  describe('edits work on the versions as the engine applies them', () => {
+    // A payday month on the 25th (Wed 25 Nov 2026), started by a Salary
+    // transaction; Payday food: 700 from 1 Oct, then 800 "from the next
+    // period", saved on 14 Nov for the expected payday, 25 Nov. The salary
+    // comes early, on 20 Nov: the 800 applies from 20 Nov.
+    let paydayFood: ShortId
+    let week: ShortId
+    /** What the setup saw on 14 Nov, before the salary: the period and the saved versions. */
+    let before: { shown: PeriodRange; saved: unknown[] }
+
+    beforeEach(async () => {
+      const salary = (await tagsRepo.create({ kind: 'category', name: 'Salary' })).id
+      const paydayMonth = (
+        await store.createPeriod('Payday', payday(tagRule(salary)), '2020-01-01')
+      ).id
+      week = (await store.createPeriod('Week', CALENDAR_WEEK, '2020-01-01')).id
+      paydayFood = (
+        await store.createBudget(
+          { name: 'Payday food', ...NAME },
+          food700({ period_id: paydayMonth }),
+          '2026-10-01',
+        )
+      ).id
+      const shown = shownOf(paydayFood)
+      await store.changeSettings(
+        paydayFood,
+        (s) => ({ ...s, limit: EUR(800) }),
+        'from_next',
+        shownOf(paydayFood),
+      )
+      before = { shown, saved: await versionsOf(paydayFood) }
+      await transactionsRepo.create({
+        ...expense(EUR(3000), salary, '2026-11-20'),
+        account_id__from: null,
+        account_id__to: wallet,
+      })
+      await store.load()
+      await dayIs('2026-11-21')
+    })
+
+    it('the setup: 800 saved for 25 Nov applies from the early payday, 20 Nov', () => {
+      expect(before.shown).toMatchObject({ start: '2026-10-23', end: '2026-11-24' })
+      expect(before.saved).toEqual([
+        ['2026-10-01', EUR(700)],
+        ['2026-11-25', EUR(800)],
+      ])
+      expect(shownOf(paydayFood)).toMatchObject({ start: '2026-11-20' })
+      expect(store.view(paydayFood)?.shown?.settings.limit).toEqual(EUR(800))
+    })
+
+    it('stopping today keeps the change that applies from the early payday', async () => {
+      await store.archive(paydayFood, 'stop_today', shownOf(paydayFood))
+      expect(await versionsOf(paydayFood)).toEqual([
+        ['2026-10-01', EUR(700)],
+        ['2026-11-20', EUR(800)],
+        ['2026-11-22', null],
+      ])
+      expect(shownOf(paydayFood)).toMatchObject({ start: '2026-11-20', end: '2026-11-21' })
+      expect(store.view(paydayFood)?.shown?.settings.limit).toEqual(EUR(800))
+    })
+
+    it('a switch to weeks from this period copies the settings in effect', async () => {
+      await store.changeSettings(
+        paydayFood,
+        (s) => ({ ...s, period_id: week }),
+        'from_this',
+        shownOf(paydayFood),
+      )
+      expect(shownOf(paydayFood)).toMatchObject({ start: '2026-11-20', end: '2026-11-22' })
+      expect(store.view(paydayFood)?.shown?.settings.limit).toEqual(EUR(800))
+    })
   })
 })

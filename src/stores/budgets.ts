@@ -9,6 +9,8 @@ import { ruleCycle } from '@/aggregation/rule'
 import type { RuleNode } from '@/aggregation/types'
 import {
   createBudgetEngine,
+  effectiveVersions,
+  namedPeriodAt as engineNamedPeriodAt,
   periodsOf as enginePeriodsOf,
   type BudgetView,
   type EngineResult,
@@ -202,8 +204,6 @@ export const useBudgetsStore = defineStore('budgets', () => {
   const accounts = useAccountsStore()
   const transactions = useTransactionsStore()
   const engine = createBudgetEngine()
-  /** What `result` was computed from: what `periodsOf` works on. */
-  let snapshot: EngineSnapshot | null = null
   /** Rates asked for since the last load (`day|from|to`), so a computation asks each once. */
   const askedRates = new Set<string>()
 
@@ -240,9 +240,10 @@ export const useBudgetsStore = defineStore('budgets', () => {
     error.value = `${what} (${reasonOf(e)}).`
   }
 
-  function recompute(): void {
+  /** The engine's input as the lists and stores hold it now. */
+  function snapshotNow(): EngineSnapshot {
     const l = lists.value
-    const s: EngineSnapshot = {
+    return {
       today: today.value,
       shownDate: shownDate.value,
       historyLength: HISTORY_LENGTH,
@@ -263,14 +264,16 @@ export const useBudgetsStore = defineStore('budgets', () => {
       // A journey with no start makes no period: the engine reads only start and end.
       journeyDates: toRaw(tags.journeyDatesById),
     }
+  }
+
+  function recompute(): void {
     let computed: EngineResult
     try {
-      computed = engine.compute(s)
+      computed = engine.compute(snapshotNow())
     } catch (e) {
       failedInBackground('Could not work out the budgets', e)
       return
     }
-    snapshot = s
     result.value = computed
     askForRates(computed.rates_needed)
   }
@@ -344,7 +347,8 @@ export const useBudgetsStore = defineStore('budgets', () => {
     () => transactions.revision,
     () => {
       if (!loaded.value) return
-      refresh(['transactions']).catch((e) =>
+      // The tags too: a journey's dates, when not typed, come from its transactions.
+      Promise.all([refresh(['transactions']), tags.load()]).catch((e) =>
         failedInBackground('Could not read the transactions again for the budgets', e),
       )
     },
@@ -385,28 +389,48 @@ export const useBudgetsStore = defineStore('budgets', () => {
     return lists.value.budgetVersions.filter((v) => v.budget_id === id)
   }
 
-  /** The budget's periods overlapping [from, to], as the engine works them out. */
+  /** The budget's periods overlapping [from, to], as the engine works them out (cut at its own edges). */
   function periodsOf(budgetId: ShortId, from: string, to: string): PeriodRange[] {
-    return snapshot === null ? [] : enginePeriodsOf(snapshot, budgetId, from, to)
+    return enginePeriodsOf(snapshotNow(), budgetId, from, to)
   }
 
   /**
-   * The period holding `day` were the budget never archived: the period its
-   * unarchive choices count from (§10.5). Null when it has none then.
+   * The named period's own range holding `day`: never cut at a budget's
+   * start or moved by one budget's manual start. What a change to the
+   * period's definition counts from (`changePeriod`).
    */
-  function periodIfUnarchived(id: ShortId, day: string = shownDate.value): PeriodRange | null {
-    if (snapshot === null) return null
+  function namedPeriodAt(periodId: ShortId, day: string): PeriodRange | null {
+    return engineNamedPeriodAt(snapshotNow(), periodId, day)
+  }
+
+  /**
+   * The period holding `day` (today by default) were the budget never
+   * archived: the `shown` its unarchive choices count from (§10.5). Null
+   * when it has none then.
+   */
+  function periodIfUnarchived(id: ShortId, day: string = today.value): PeriodRange | null {
+    const now = snapshotNow()
     const restored: EngineSnapshot = {
-      ...snapshot,
-      budgetVersions: snapshot.budgetVersions.filter(
-        (v) => v.budget_id !== id || v.settings !== null,
-      ),
+      ...now,
+      budgetVersions: now.budgetVersions.filter((v) => v.budget_id !== id || v.settings !== null),
     }
     return enginePeriodsOf(restored, id, day, day)[0] ?? null
   }
 
+  /**
+   * The budget's versions as the engine applies them (each change on its
+   * period's start, plan call 47; those applying nowhere left out). Every
+   * version edit works on these and writes them back, so it acts on the
+   * periods shown, and the stored days become the days they apply from.
+   */
   function settingsInputs(id: ShortId): VersionInput<BudgetSettings | null>[] {
-    return versionsOf(id).map((v) => ({ from: v.from, value: v.settings }))
+    return effectiveVersions(snapshotNow(), id)
+  }
+
+  /** Whether `period` holds today: archiving and unarchiving count from it (§7: never for the past). */
+  function holdsToday(period: PeriodRange): boolean {
+    const day = today.value
+    return period.start <= day && (period.end === null || day <= period.end)
   }
 
   function arrangementInputs(): VersionInput<Arrangement>[] {
@@ -486,6 +510,27 @@ export const useBudgetsStore = defineStore('budgets', () => {
   }
 
   /**
+   * Moves the budget's start earlier to `from` (§7, plan call 37): the
+   * periods before the old start get its first settings; nothing else
+   * changes. A later start would delete history, so it is refused.
+   */
+  async function setStart(id: ShortId, from: string): Promise<void> {
+    const versions = settingsInputs(id)
+    const first = versions[0]
+    if (first === undefined) throw new Error(`Budget ${id} not found.`)
+    if (from > first.from) {
+      throw new Error(
+        "A budget's start can only move earlier: a later start would delete its history.",
+      )
+    }
+    if (from === first.from) return
+    const moved = [{ from, value: first.value }, ...versions.slice(1)]
+    await writeThrough(['budgetVersions'], () =>
+      getBudgetRepositories().budgets.replaceVersions(id, moved),
+    )
+  }
+
+  /**
    * Changes the budget's settings by `scope` (§7), counted from `shown`: the
    * budget's own period on screen (`view(id).shown.period`, or one from
    * `periodsOf`), whose next period starts the day after its end. An archived
@@ -513,9 +558,15 @@ export const useBudgetsStore = defineStore('budgets', () => {
   /**
    * Archives the budget (§10.5): drop the period `shown` (it stops at its
    * start; refused in the budget's first period), stop today, or stop when
-   * the next period starts. Its history stays.
+   * the next period starts. `shown` must hold today (§7: never for the past;
+   * `stop_today` ignores it). Its history stays.
    */
   async function archive(id: ShortId, choice: ArchiveChoice, shown: PeriodRange): Promise<void> {
+    if (choice !== 'stop_today' && !holdsToday(shown)) {
+      throw new Error(
+        'Archiving never changes the past: only the period that holds today can be dropped or counted to its end.',
+      )
+    }
     const versions = settingsInputs(id)
     const next = nextStartOf(shown)
     if (choice === 'stop_next' && next === null) {
@@ -542,14 +593,19 @@ export const useBudgetsStore = defineStore('budgets', () => {
 
   /**
    * Puts the budget back (§10.5) with its last settings: from the start of
-   * the period `shown` (see `periodIfUnarchived`), from today, or from the
-   * next period.
+   * the period `shown` (`periodIfUnarchived(id)`, which must hold today), from
+   * today, or from the next period.
    */
   async function unarchive(
     id: ShortId,
     choice: UnarchiveChoice,
     shown: PeriodRange,
   ): Promise<void> {
+    if (choice !== 'today' && !holdsToday(shown)) {
+      throw new Error(
+        'Unarchiving never changes the past: it counts from the period that holds today.',
+      )
+    }
     const next = nextStartOf(shown)
     if (choice === 'next_start' && next === null) {
       throw new Error('This period has no end, so there is no next period to start at.')
@@ -626,7 +682,8 @@ export const useBudgetsStore = defineStore('budgets', () => {
 
   /**
    * Changes the named period's definition by `scope` (§7), counted from
-   * `shown`: the named period's range on screen. Every budget on it follows.
+   * `shown`: the named period's own range on screen (`namedPeriodAt`, never
+   * a budget's cut one). Every budget on it follows.
    * The first definition also governs the days before it (plan call 3), so a
    * change on a range before it starts from a copy of it there.
    */
@@ -809,10 +866,12 @@ export const useBudgetsStore = defineStore('budgets', () => {
     view,
     versionsOf,
     periodsOf,
+    namedPeriodAt,
     periodIfUnarchived,
     budgetsUsing,
     createBudget,
     updateBudget,
+    setStart,
     changeSettings,
     archive,
     unarchive,
