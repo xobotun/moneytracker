@@ -16,6 +16,7 @@ import { localMoment } from '@/db/LocalMoment'
 import { moneyAmount, zeroMoney, type MoneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
 import { primeIcon } from '@/icons/sets'
+import { ANY_TRANSACTION } from '@/aggregation/rule'
 import { setBudgetRepositories } from '@/budgets/init'
 import { createMemoryBudgetRepositories } from '@/budgets/memoryRepositories'
 import type { BudgetRepositories } from '@/budgets/repository'
@@ -632,6 +633,59 @@ describe('useBudgetsStore', () => {
         "A budget's start can only move earlier",
       )
       expect(await versionsOf(foodBudget)).toEqual([['2026-10-01', EUR(700)]])
+    })
+  })
+
+  describe('what the pages read', () => {
+    it('exposes the transactions as read', async () => {
+      await transactionsRepo.create(expense(EUR(100), food, '2026-11-02'))
+      await transactionsRepo.create(expense(EUR(200), food, '2026-11-05'))
+      await store.load()
+      expect(store.transactions).toHaveLength(2)
+      const added = await useTransactionsStore().create(expense(EUR(130), food, '2026-11-10'))
+      await vi.waitFor(() => expect(store.transactions).toHaveLength(3))
+      expect(store.transactions.map((t) => t.id)).toContain(added.id)
+    })
+
+    it('shows more history when asked', async () => {
+      await store.setStart(foodBudget, '2025-09-01')
+      for (let m = 0; m < 14; m++) {
+        const day = new Date(Date.UTC(2025, 8 + m, 10)).toISOString().slice(0, 10)
+        await transactionsRepo.create(expense(EUR(10), food, day))
+      }
+      await store.load()
+      expect(store.historyLength).toBe(12)
+      expect(store.view(foodBudget)?.history).toHaveLength(12)
+      store.historyLength = 24
+      await nextTick()
+      expect(store.view(foodBudget)?.history).toHaveLength(14)
+      expect(store.view(foodBudget)?.history[13]?.period.start).toBe('2025-09-01')
+    })
+
+    it('previews a draft rule over a period', async () => {
+      const salary = (await tagsRepo.create({ kind: 'category', name: 'Salary', is_income: true }))
+        .id
+      for (const [units, day] of [
+        [100, '2026-11-02'],
+        [200, '2026-11-05'],
+        [130, '2026-11-10'],
+      ] as const) {
+        await transactionsRepo.create(expense(EUR(units), food, day))
+      }
+      await transactionsRepo.create({
+        ...expense(EUR(3000), salary, '2026-11-03'),
+        account_id__from: null,
+        account_id__to: wallet,
+      })
+      await store.load()
+      const november = shownOf(foodBudget)
+      const preview = store.preview(food700(), november, foodBudget)
+      expect(preview.transactions).toBe(3)
+      expect(preview.total.value).toBe(430)
+      // Any transaction: the salary is earnings, which a spending budget lists but never counts.
+      const any = store.preview(food700({ rule: ANY_TRANSACTION }), november, null)
+      expect(any.transactions).toBe(3)
+      expect(any.total.value).toBe(430)
     })
   })
 

@@ -6,9 +6,11 @@ import { addDays } from '@/money/dates'
 import { RateHistory } from '@/money/rateHistory'
 import { applied, OPTIONS, part } from '@/aggregation/__tests__/fixtures'
 import { tag } from '@/tags/__tests__/fixtures'
+import { ANY_TRANSACTION } from '@/aggregation/rule'
 import {
   createBudgetEngine,
   periodsOf,
+  previewOf,
   type BudgetPeriodView,
   type BudgetView,
   type EngineResult,
@@ -21,7 +23,7 @@ import {
   unarchiveVersions,
   type ChangeScope,
 } from '../versions'
-import type { Arrangement, BudgetSettings, BudgetVersion } from '../types'
+import type { Arrangement, BudgetSettings, BudgetVersion, PeriodRange } from '../types'
 import {
   arrangementVersion,
   budget,
@@ -857,6 +859,59 @@ describe('the budget engine', () => {
     expect(v.history[11]?.period.start).toBe('2025-11-01')
     expect(v.suggestion).toBe(630)
     expect(view(compute({ ...over, historyLength: Infinity }), 'food').history).toHaveLength(14)
+  })
+
+  describe('previewOf', () => {
+    const NOV: PeriodRange = {
+      start: '2026-11-01',
+      end: '2026-11-30',
+      cut_short: false,
+      full_days: 30,
+      estimated: false,
+    }
+
+    it('counts the parts the rule and flow list, before groups and overrides', () => {
+      const forcedOut = NOVEMBER[1]!
+      const s = snapshot({
+        tags: TAGS,
+        ...grouped(),
+        transactions: NOVEMBER,
+        overrides: [override('food', forcedOut.id, 'out')],
+      })
+      // The engine leaves the forced-out row out of Food's own total...
+      expect(shownOf(createBudgetEngine().compute(s), 'food').spent.value).toBe(330)
+      // ...but the preview of Food's rule still counts it.
+      const preview = previewOf(s, FOOD, NOV, id('food'))
+      expect(preview.transactions).toBe(3)
+      expect(preview.total.value).toBe(430)
+      expect(preview.total.exact).toEqual(EUR(430))
+    })
+
+    it('leaves out what its flow does not count, and rows after today with later_dated off', () => {
+      const salary = earn('2026-11-03', 3000, 'Salary')
+      const later = spend('2026-11-20', 50, 'Food')
+      const s = snapshot({ tags: TAGS, transactions: [...NOVEMBER, salary, later] })
+      const any = settings({ rule: ANY_TRANSACTION })
+      expect(previewOf(s, any, NOV, null)).toMatchObject({
+        transactions: 4,
+        total: { value: 480 },
+      })
+      const upToToday = settings({
+        rule: ANY_TRANSACTION,
+        options: { ...OPTIONS, later_dated: false },
+      })
+      expect(previewOf(s, upToToday, NOV, null)).toMatchObject({
+        transactions: 3,
+        total: { value: 430 },
+      })
+    })
+
+    it("matches another budget's rule, and a rule reaching its owner matches nothing there", () => {
+      const s = snapshot({ tags: TAGS, ...food(), transactions: NOVEMBER })
+      const viaFood = settings({ rule: budgetRule('food') })
+      expect(previewOf(s, viaFood, NOV, id('eating_out')).transactions).toBe(3)
+      expect(previewOf(s, viaFood, NOV, id('food')).transactions).toBe(0)
+    })
   })
 
   it('gives each budget its periods for a range', () => {

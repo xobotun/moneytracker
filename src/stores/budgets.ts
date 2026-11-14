@@ -12,10 +12,12 @@ import {
   effectiveVersions,
   namedPeriodAt as engineNamedPeriodAt,
   periodsOf as enginePeriodsOf,
+  previewOf,
   type BudgetView,
   type EngineResult,
   type EngineSnapshot,
   type RateNeed,
+  type RulePreview,
 } from '@/budgets/engine'
 import { getBudgetRepositories } from '@/budgets/init'
 import type {
@@ -60,7 +62,7 @@ import { useAccountsStore } from './accounts'
 import { useTagsStore } from './tags'
 import { useTransactionsStore } from './transactions'
 
-/** Closed periods listed per budget on the pages (design §10.2). */
+/** Closed periods listed per budget on the pages at first (design §10.2); "Show 12 more" raises it. */
 const HISTORY_LENGTH = 12
 
 /** The rows the engine computes from, as last read. */
@@ -195,6 +197,8 @@ export const useBudgetsStore = defineStore('budgets', () => {
   /** The date every budget shows its period of (§10.1): today on every page entry; never saved. */
   const shownDate = ref(today.value)
   const result = shallowRef<EngineResult | null>(null)
+  /** Closed periods each view's `history` lists, newest first: 12 on entering a page, raised by "Show 12 more". */
+  const historyLength = ref(HISTORY_LENGTH)
 
   const lists = shallowRef<Lists>(EMPTY_LISTS)
   /** Per list, bumped by every read: an overtaken read drops its rows. */
@@ -202,7 +206,7 @@ export const useBudgetsStore = defineStore('budgets', () => {
 
   const tags = useTagsStore()
   const accounts = useAccountsStore()
-  const transactions = useTransactionsStore()
+  const transactionsStore = useTransactionsStore()
   const engine = createBudgetEngine()
   /** Rates asked for since the last load (`day|from|to`), so a computation asks each once. */
   const askedRates = new Set<string>()
@@ -246,7 +250,7 @@ export const useBudgetsStore = defineStore('budgets', () => {
     return {
       today: today.value,
       shownDate: shownDate.value,
-      historyLength: HISTORY_LENGTH,
+      historyLength: historyLength.value,
       transactions: l.transactions,
       // Raw arrays: the engine is memoized on their identity, and reads
       // every element (a reactive proxy would track each read).
@@ -344,7 +348,7 @@ export const useBudgetsStore = defineStore('budgets', () => {
   }
 
   watch(
-    () => transactions.revision,
+    () => transactionsStore.revision,
     () => {
       if (!loaded.value) return
       // The tags too: a journey's dates, when not typed, come from its transactions.
@@ -353,9 +357,18 @@ export const useBudgetsStore = defineStore('budgets', () => {
       )
     },
   )
-  watch([() => tags.tags, () => tags.journeyDatesById, () => accounts.accounts, shownDate], () => {
-    if (loaded.value) recompute()
-  })
+  watch(
+    [
+      () => tags.tags,
+      () => tags.journeyDatesById,
+      () => accounts.accounts,
+      shownDate,
+      historyLength,
+    ],
+    () => {
+      if (loaded.value) recompute()
+    },
+  )
   // A page showing today keeps showing today after midnight.
   watch(today, (now, before) => {
     if (shownDate.value === before) shownDate.value = now
@@ -373,6 +386,8 @@ export const useBudgetsStore = defineStore('budgets', () => {
   const arrangements = computed(() => lists.value.arrangements)
   const moves = computed(() => lists.value.moves)
   const overrides = computed(() => lists.value.overrides)
+  /** The live transactions as last read (the engine's input): Spread and "Count a transaction in…" pick from them. */
+  const transactions = computed(() => lists.value.transactions)
 
   /** The page order and the groups' switches in effect on `shownDate` (§5). */
   const arrangement = computed<Arrangement>(
@@ -382,6 +397,19 @@ export const useBudgetsStore = defineStore('budgets', () => {
   /** Every budget worked out for `shownDate`, archived and hidden ones included. */
   function view(id: ShortId): BudgetView | undefined {
     return result.value?.budgets.get(id)
+  }
+
+  /**
+   * What `settings` would count over `range`, before groups and overrides:
+   * the budget form's live count (§10.4). `owner` is the budget being edited
+   * (null for a new one).
+   */
+  function preview(
+    settings: BudgetSettings,
+    range: PeriodRange,
+    owner: ShortId | null,
+  ): RulePreview {
+    return previewOf(snapshotNow(), settings, range, owner)
   }
 
   /** The budget's settings versions, oldest first (its start is the first one's `from`). */
@@ -851,6 +879,7 @@ export const useBudgetsStore = defineStore('budgets', () => {
     error,
     today,
     shownDate,
+    historyLength,
     result,
     budgets,
     budgetVersions,
@@ -861,9 +890,11 @@ export const useBudgetsStore = defineStore('budgets', () => {
     arrangements,
     moves,
     overrides,
+    transactions,
     arrangement,
     load,
     view,
+    preview,
     versionsOf,
     periodsOf,
     namedPeriodAt,

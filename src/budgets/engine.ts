@@ -1099,6 +1099,55 @@ export function effectiveVersions(
   ]
 }
 
+/** What a draft rule would count over a range (the budget form's live count, §10.4). */
+export interface RulePreview {
+  transactions: number // distinct transactions with a part counted
+  total: Total // in the settings' currency
+}
+
+/**
+ * The parts `settings` would count over `range`, before groups and overrides
+ * (the budget form's live count, §10.4): every live transaction part whose
+ * counting date (by `settings.options.date`) lies in `range`, only up to
+ * today with later_dated off, that the rule matches and the flow counts
+ * (sign ≠ 0). `owner` is the budget the rule is for (null for a new one), so
+ * a rule reaching it again matches nothing there, as in the engine. Another
+ * budget's rule is the one saved for the day; amounts convert at the rate of
+ * the day they happened.
+ */
+export function previewOf(
+  s: EngineSnapshot,
+  settings: BudgetSettings,
+  range: PeriodRange,
+  owner: ShortId | null,
+): RulePreview {
+  const versions = budgetVersionsOf(s.budgetVersions)
+  const ctx = makeRuleContext(
+    s.tags,
+    (id, day) => lastSettingsAt(versions.get(id) ?? [], day)?.rule ?? null,
+  )
+  const amount: AmountContext = {
+    currency: settings.currency,
+    isIncomeCategory: tagIndexOf(s.tags).isIncome,
+    rateFor: (day) => s.rates.tableFor(day),
+  }
+  const into = intoOf(settings)
+  const counted: CountedAmount[] = []
+  const ids = new Set<UUID>()
+  for (const t of live(s.transactions)) {
+    const day = countingDate(t, settings.options.date)
+    if (!holds(range, day) || (!settings.options.later_dated && day > s.today)) continue
+    t.categories.forEach((_, part) => {
+      if (!ruleMatches(settings.rule, t, part, day, ctx, owner)) return
+      const found = countPart(t, part, settings.flow, into, settings.options, amount)
+      if (found === null || found.sign === 0) return
+      counted.push(found)
+      ids.add(t.id)
+    })
+  }
+  return { transactions: ids.size, total: totalOf(counted, settings.currency) }
+}
+
 /**
  * The named period's own range holding `day`: its definitions, salary
  * arrivals and the manual starts for the whole period, never a budget's cut
