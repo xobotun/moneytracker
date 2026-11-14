@@ -1,0 +1,405 @@
+import { describe, expect, it } from 'vitest'
+import { asShortId } from '@/db/shortId'
+import { addDays } from '@/money/dates'
+import { daysBetween, periodAt, periodsBetween, type PeriodContext } from '../periods'
+import type { PeriodDefinition, PeriodRange, SalarySearch } from '../types'
+
+type MonthsDefinition = Extract<PeriodDefinition, { kind: 'months' }>
+type JourneyDates = ReturnType<PeriodContext['journeyDates']>
+
+const SALARY: SalarySearch = { rule: { type: 'everything' }, days_before: 7, days_after: 7 }
+
+function month25(
+  shift: MonthsDefinition['weekend_shift'] = 'previous',
+  salary: SalarySearch | null = null,
+): MonthsDefinition {
+  return {
+    kind: 'months',
+    every: 1,
+    day: 25,
+    anchor: '2020-01',
+    weekend_shift: shift,
+    weekend: [6, 7],
+    salary,
+  }
+}
+
+function ctx(def: PeriodDefinition, over: Partial<PeriodContext> = {}): PeriodContext {
+  return {
+    versions: [{ from: '2020-01-01', value: def }],
+    starts: [],
+    budgetId: null,
+    salaryDays: [],
+    journeyDates: () => null,
+    today: '2026-11-14',
+    ...over,
+  }
+}
+
+function r(start: string, end: string, over: Partial<PeriodRange> = {}): PeriodRange {
+  return {
+    start,
+    end,
+    cut_short: false,
+    full_days: daysBetween(start, end),
+    estimated: false,
+    ...over,
+  }
+}
+
+describe('calendar periods', () => {
+  it('counts days inclusively', () => {
+    // r() builds its full_days with daysBetween, so it is pinned here first
+    expect(daysBetween('2026-11-01', '2026-11-30')).toBe(30)
+    expect(daysBetween('2025-10-24', '2025-11-24')).toBe(32)
+  })
+
+  it('moves a payday on Saturday 25 Oct 2025 to Friday 24 Oct', () =>
+    expect(periodAt(ctx(month25()), '2025-10-30')).toEqual(r('2025-10-24', '2025-11-24'))) // full_days 32
+
+  it('shifts to the next working day or not at all', () => {
+    expect(periodAt(ctx(month25('next')), '2025-10-30')!.start).toBe('2025-10-27')
+    expect(periodAt(ctx(month25('none')), '2025-10-30')!.start).toBe('2025-10-25')
+  })
+
+  it('takes a month day past the end as the last day', () => {
+    const def = { ...month25('none'), day: 31 }
+    expect(periodAt(ctx(def), '2026-02-15')).toEqual(r('2026-01-31', '2026-02-27'))
+    expect(periodAt(ctx(def), '2026-02-28')).toEqual(r('2026-02-28', '2026-03-30'))
+  })
+
+  it('counts every 3 months from the anchor, before it too', () => {
+    const q = { ...month25('none'), day: 1, every: 3, anchor: '2026-01' }
+    expect(periodAt(ctx(q), '2026-11-14')).toEqual(r('2026-10-01', '2026-12-31'))
+    expect(periodAt(ctx(q), '2025-12-01')).toEqual(r('2025-10-01', '2025-12-31'))
+  })
+
+  it('puts Feb 29 on Feb 28 in other years', () => {
+    const y: PeriodDefinition = { kind: 'years', every: 1, month: 2, day: 29, anchor: 2024 }
+    expect(periodAt(ctx(y), '2025-06-01')).toEqual(r('2025-02-28', '2026-02-27'))
+    expect(periodAt(ctx(y), '2024-03-01')).toEqual(r('2024-02-29', '2025-02-27'))
+  })
+
+  it('chains days, before the anchor too', () => {
+    const d: PeriodDefinition = { kind: 'days', every: 10, anchor: '2026-11-01' }
+    expect(periodAt(ctx(d), '2026-11-14')).toEqual(r('2026-11-11', '2026-11-20'))
+    expect(periodAt(ctx(d), '2026-10-25')).toEqual(r('2026-10-22', '2026-10-31'))
+  })
+
+  it('chains weeks', () =>
+    expect(
+      periodAt(ctx({ kind: 'week_chain', every: 2, anchor: '2026-11-02' }), '2026-11-20'),
+    ).toEqual(r('2026-11-16', '2026-11-29')))
+
+  it('cuts calendar weeks at the month end', () => {
+    const w: PeriodDefinition = {
+      kind: 'calendar_weeks',
+      every: 1,
+      week_start: 1,
+      cut_at_month_end: true,
+      anchor: '2026-11-02',
+    }
+    expect(periodAt(ctx(w), '2026-11-14')).toEqual(r('2026-11-09', '2026-11-15'))
+    expect(periodAt(ctx(w), '2026-11-30')).toEqual(
+      r('2026-11-30', '2026-11-30', { cut_short: true, full_days: 7 }),
+    )
+    expect(periodAt(ctx(w), '2026-12-01')).toEqual(
+      r('2026-12-01', '2026-12-06', { cut_short: true, full_days: 7 }),
+    )
+  })
+
+  it('leaves a calendar week that fits its month whole', () => {
+    const w: PeriodDefinition = {
+      kind: 'calendar_weeks',
+      every: 1,
+      week_start: 1,
+      cut_at_month_end: true,
+      anchor: '2026-11-02',
+    }
+    expect(periodAt(ctx(w), '2026-06-03')).toEqual(r('2026-06-01', '2026-06-07')) // starts on the 1st
+    expect(periodAt(ctx(w), '2026-05-30')).toEqual(r('2026-05-25', '2026-05-31')) // ends on the 31st
+  })
+
+  it('restarts month weeks on the 1st', () => {
+    const m = ctx({ kind: 'month_weeks' })
+    expect(periodAt(m, '2026-11-22')).toEqual(r('2026-11-22', '2026-11-28'))
+    expect(periodAt(m, '2026-11-29')).toEqual(
+      r('2026-11-29', '2026-11-30', { cut_short: true, full_days: 7 }),
+    )
+    expect(periodsBetween(m, '2026-02-01', '2026-02-28').slice(-1)[0]).toEqual(
+      r('2026-02-22', '2026-02-28'),
+    )
+  })
+})
+
+describe('one-off periods', () => {
+  it('gives a date range one period', () => {
+    const c = ctx({ kind: 'range', start: '2026-12-20', end: '2027-01-05' })
+    expect(periodAt(c, '2026-12-25')).toEqual(r('2026-12-20', '2027-01-05')) // full_days 17
+    expect(periodAt(c, '2027-01-06')).toBeNull()
+  })
+
+  it("takes a journey's dates", () => {
+    const j = (dates: JourneyDates) =>
+      ctx({ kind: 'journey', journey_id: asShortId('lisbon') }, { journeyDates: () => dates })
+    expect(periodAt(j({ start: '2026-06-01', end: '2026-06-10' }), '2026-06-05')).toEqual(
+      r('2026-06-01', '2026-06-10'),
+    )
+    expect(periodAt(j({ start: '2026-06-01', end: null }), '2026-07-01')).toEqual({
+      start: '2026-06-01',
+      end: null,
+      cut_short: false,
+      full_days: null,
+      estimated: false,
+    })
+    expect(periodAt(j(null), '2026-06-05')).toBeNull()
+  })
+
+  it('splits a one-off at a manual start inside it and ignores one outside it', () =>
+    expect(
+      periodsBetween(
+        ctx(
+          { kind: 'range', start: '2026-12-20', end: '2027-01-05' },
+          {
+            starts: [
+              { budget_id: null, date: '2026-12-28' },
+              { budget_id: null, date: '2027-02-01' },
+            ],
+          },
+        ),
+        '2026-12-01',
+        '2027-02-28',
+      ),
+    ).toEqual([r('2026-12-20', '2026-12-27'), r('2026-12-28', '2027-01-05')]))
+})
+
+describe('salary months', () => {
+  it('starts on the salary day inside the window', () => {
+    const c = ctx(month25('previous', SALARY), {
+      salaryDays: ['2025-09-25', '2025-10-23', '2025-11-25'],
+      today: '2025-12-01',
+    })
+    expect(periodAt(c, '2025-10-23')).toEqual(r('2025-10-23', '2025-11-24'))
+    expect(periodAt(c, '2025-10-22')!.start).toBe('2025-09-25')
+  })
+
+  it('a salary that never arrives starts the period on the expected day', () => {
+    // Review focus 3
+    const c = ctx(month25('previous', SALARY), {
+      salaryDays: ['2025-09-25', '2025-11-25'],
+      today: '2025-12-01',
+    })
+    expect(periodAt(c, '2025-10-30')).toEqual(r('2025-10-24', '2025-11-24'))
+  })
+
+  it('lets the running period run on while a late salary is awaited', () => {
+    const c = ctx(month25('previous', SALARY), { salaryDays: ['2025-09-25'], today: '2025-10-28' })
+    expect(periodAt(c, '2025-10-28')).toEqual(r('2025-09-25', '2025-10-28', { estimated: true }))
+    expect(periodAt(c, '2025-10-29')).toEqual(r('2025-10-29', '2025-11-24', { estimated: true }))
+  })
+
+  it('estimates the boundary before the expected day while the window is open', () => {
+    const c = ctx(month25('previous', SALARY), { salaryDays: ['2025-09-25'], today: '2025-10-20' })
+    expect(periodAt(c, '2025-10-20')).toEqual(r('2025-09-25', '2025-10-23', { estimated: true }))
+    expect(periodAt(c, '2025-11-01')).toEqual(r('2025-10-24', '2025-11-24', { estimated: true }))
+  })
+
+  it('starts on a salary that came after the expected day', () => {
+    const c = ctx(month25('previous', SALARY), {
+      salaryDays: ['2025-09-25', '2025-10-29'],
+      today: '2025-11-05',
+    })
+    expect(periodAt(c, '2025-10-28')).toEqual(r('2025-09-25', '2025-10-28'))
+    expect(periodAt(c, '2025-10-29')!.start).toBe('2025-10-29')
+  })
+
+  it('takes a salary booked ahead of today as arrived', () => {
+    const c = ctx(month25('previous', SALARY), {
+      salaryDays: ['2025-09-25', '2025-10-22'],
+      today: '2025-10-20',
+    })
+    expect(periodAt(c, '2025-10-20')).toEqual(r('2025-09-25', '2025-10-21'))
+    expect(periodAt(c, '2025-11-01')).toEqual(r('2025-10-22', '2025-11-24', { estimated: true }))
+  })
+
+  it('does not estimate a boundary a definition change sets', () => {
+    const c = ctx(month25('previous', SALARY), {
+      versions: [
+        { from: '2020-01-01', value: month25('previous', SALARY) },
+        { from: '2025-10-20', value: month25('none') },
+      ],
+      salaryDays: ['2025-09-25'],
+      today: '2025-10-28',
+    })
+    // Uncut, the running period would be Sep 25 – Oct 28, its end an estimate.
+    expect(periodAt(c, '2025-10-10')).toEqual(
+      r('2025-09-25', '2025-10-19', { cut_short: true, full_days: 34 }),
+    )
+  })
+})
+
+describe('manual starts', () => {
+  // 25 Oct 2026 is a Sunday, so these use weekend_shift 'none'.
+  it('skips a regular start less than half a period after a manual start', () =>
+    expect(
+      periodsBetween(
+        ctx(month25('none'), { starts: [{ budget_id: null, date: '2026-11-20' }] }),
+        '2026-10-25',
+        '2026-12-31',
+      ),
+    ).toEqual([
+      r('2026-10-25', '2026-11-19'),
+      r('2026-11-20', '2026-12-24'),
+      r('2026-12-25', '2027-01-24'),
+    ]))
+
+  it('keeps a regular start more than half a period after a manual start', () =>
+    expect(
+      periodsBetween(
+        ctx(month25('none'), { starts: [{ budget_id: null, date: '2026-11-02' }] }),
+        '2026-10-25',
+        '2026-12-24',
+      ),
+    ).toEqual([
+      r('2026-10-25', '2026-11-01'),
+      r('2026-11-02', '2026-11-24'),
+      r('2026-11-25', '2026-12-24'),
+    ]))
+
+  it('changes nothing with a manual start on a regular start', () =>
+    expect(
+      periodsBetween(
+        ctx(month25('none'), { starts: [{ budget_id: null, date: '2026-11-25' }] }),
+        '2026-10-25',
+        '2026-12-24',
+      ),
+    ).toEqual([r('2026-10-25', '2026-11-24'), r('2026-11-25', '2026-12-24')]))
+
+  it('re-anchors a chain at a manual start', () => {
+    const c = ctx(
+      { kind: 'days', every: 10, anchor: '2026-11-01' },
+      { starts: [{ budget_id: null, date: '2026-11-14' }] },
+    )
+    expect(periodAt(c, '2026-11-13')).toEqual(r('2026-11-11', '2026-11-13'))
+    expect(periodAt(c, '2026-11-14')).toEqual(r('2026-11-14', '2026-11-23'))
+  })
+
+  it("ignores another budget's manual start", () =>
+    expect(
+      periodAt(
+        ctx(month25('none'), {
+          budgetId: asShortId('food'),
+          starts: [{ budget_id: asShortId('gifts'), date: '2026-11-20' }],
+        }),
+        '2026-11-21',
+      ),
+    ).toEqual(r('2026-10-25', '2026-11-24')))
+})
+
+describe('definition changes', () => {
+  it('starts a period on a definition change, cut short', () => {
+    const c = ctx(month25('none'), {
+      versions: [
+        { from: '2020-01-01', value: { ...month25('none'), day: 1 } },
+        { from: '2026-11-01', value: month25('none') },
+      ],
+    })
+    expect(periodAt(c, '2026-10-15')).toEqual(r('2026-10-01', '2026-10-31'))
+    expect(periodAt(c, '2026-11-10')).toEqual(
+      r('2026-11-01', '2026-11-24', { cut_short: true, full_days: 31 }),
+    )
+    expect(periodAt(c, '2026-11-30')).toEqual(r('2026-11-25', '2026-12-24'))
+  })
+
+  it('re-anchors a chain at a definition change and cuts the period before', () => {
+    const c = ctx(
+      { kind: 'days', every: 10, anchor: '2026-01-01' },
+      {
+        versions: [
+          { from: '2020-01-01', value: { kind: 'days', every: 10, anchor: '2026-01-01' } },
+          { from: '2026-11-14', value: { kind: 'days', every: 7, anchor: '2026-01-01' } },
+        ],
+      },
+    )
+    expect(periodAt(c, '2026-11-13')).toEqual(
+      r('2026-11-07', '2026-11-13', { cut_short: true, full_days: 10 }),
+    )
+    expect(periodAt(c, '2026-11-14')).toEqual(r('2026-11-14', '2026-11-20'))
+  })
+
+  it('clips a one-off to its version', () => {
+    const range = ctx(month25('none'), {
+      versions: [
+        { from: '2020-01-01', value: { kind: 'range', start: '2026-12-20', end: '2027-01-05' } },
+        { from: '2026-12-25', value: { ...month25('none'), day: 1 } },
+      ],
+    })
+    expect(periodAt(range, '2026-12-22')).toEqual(
+      r('2026-12-20', '2026-12-24', { cut_short: true, full_days: 17 }),
+    )
+    expect(periodAt(range, '2026-12-26')).toEqual(
+      r('2026-12-25', '2026-12-31', { cut_short: true, full_days: 31 }),
+    )
+    // A journey with no end yet has no full length to prorate against.
+    const journey = ctx(month25('none'), {
+      versions: [
+        { from: '2020-01-01', value: { kind: 'journey', journey_id: asShortId('lisbon') } },
+        { from: '2026-07-01', value: { ...month25('none'), day: 1 } },
+      ],
+      journeyDates: () => ({ start: '2026-06-01', end: null }),
+    })
+    expect(periodAt(journey, '2026-06-15')).toEqual(r('2026-06-01', '2026-06-30'))
+  })
+})
+
+describe('every recurring kind', () => {
+  const definitions: PeriodDefinition[] = [
+    month25('previous', SALARY),
+    { ...month25('next'), day: 31, every: 2 },
+    { kind: 'years', every: 2, month: 2, day: 29, anchor: 2023 },
+    { kind: 'days', every: 9, anchor: '2025-05-05' },
+    { kind: 'week_chain', every: 3, anchor: '2025-05-05' },
+    {
+      kind: 'calendar_weeks',
+      every: 2,
+      week_start: 3,
+      cut_at_month_end: true,
+      anchor: '2025-01-01',
+    },
+    { kind: 'month_weeks' },
+  ]
+
+  it('tiles the days with the ranges periodAt gives, through definition changes and manual starts', () => {
+    for (const before of definitions) {
+      for (const after of definitions) {
+        const c = ctx(before, {
+          versions: [
+            { from: '2020-01-01', value: before },
+            { from: '2025-08-13', value: after },
+          ],
+          starts: [
+            { budget_id: null, date: '2025-03-10' },
+            { budget_id: null, date: '2025-09-02' },
+            { budget_id: null, date: '2025-09-04' },
+          ],
+          salaryDays: ['2025-01-24', '2025-03-27', '2025-06-25', '2025-10-30'],
+          today: '2025-10-20',
+        })
+        const ranges = periodsBetween(c, '2024-12-01', '2026-03-01')
+        expect(ranges[0]!.start <= '2024-12-01').toBe(true)
+        expect(ranges.slice(-1)[0]!.end! >= '2026-03-01').toBe(true)
+        // Each range starts the day after the one before ends.
+        expect(ranges.slice(1).map((range) => range.start)).toEqual(
+          ranges.slice(0, -1).map((range) => addDays(range.end!, 1)),
+        )
+        ranges.forEach((range) => {
+          const days = daysBetween(range.start, range.end!)
+          expect(days).toBeGreaterThan(0)
+          expect(range.cut_short ? range.full_days! > days : range.full_days === days).toBe(true)
+          expect(periodAt(c, range.start)).toEqual(range)
+          expect(periodAt(c, range.end!)).toEqual(range)
+        })
+      }
+    }
+  })
+})
