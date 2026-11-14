@@ -392,6 +392,20 @@ export function describeBudgetRepositories(
           { from: '2026-12-01', value: { groups: [], ungrouped: [] } },
         ])
         expect(await repos.groups.listArrangements()).toEqual(two)
+        // The named period a version's day was saved as: kept as written, null when left out.
+        expect(two.map((v) => v.period_id)).toEqual([null, null])
+        const month = (await repos.periods.create('Month', '2026-11-14', MONTHLY)).id
+        await repos.groups.replaceArrangements([
+          { from: '2026-11-14', value: arr },
+          { from: '2026-12-01', value: empty, period_id: month },
+        ])
+        const anchored = await repos.groups.listArrangements()
+        expect(anchored.map((v) => v.period_id)).toEqual([null, month])
+        // A changed period_id alone is a change: that row is stamped, the other is not.
+        expect(anchored[0]!.updated_at_utc).toEqual(two[0]!.updated_at_utc)
+        expect(anchored[1]!.updated_at_utc.getTime()).toBeGreaterThan(
+          two[1]!.updated_at_utc.getTime(),
+        )
 
         await repos.groups.replaceArrangements([{ from: '2026-11-14', value: empty }])
         const one = await repos.groups.listArrangements()

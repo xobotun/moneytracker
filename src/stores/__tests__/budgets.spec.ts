@@ -577,6 +577,36 @@ describe('useBudgetsStore', () => {
   })
 
   describe('a budget with no period changes from the day of the change (final review L4)', () => {
+    it('keeps the history of its settings through later edits, its limit the latest', async () => {
+      const fund = (
+        await store.createBudget(
+          { name: 'Fund', ...NAME },
+          food700({ period_id: null, limit: EUR(100) }),
+          '2026-01-01',
+        )
+      ).id
+      await store.changeSettings(
+        fund,
+        (s) => ({ ...s, limit: EUR(150) }),
+        'from_this',
+        shownOf(fund),
+      )
+      await dayIs('2026-11-20')
+      await store.changeSettings(
+        fund,
+        (s) => ({ ...s, rule: tagRule(furniture) }),
+        'from_this',
+        shownOf(fund),
+      )
+      // Each change stays where it was made, with its own limit: the page lists them.
+      expect(await versionsOf(fund)).toEqual([
+        ['2026-01-01', EUR(100)],
+        ['2026-11-14', EUR(150)],
+        ['2026-11-20', EUR(150)],
+      ])
+      expect(store.view(fund)?.shown?.settings.limit).toEqual(EUR(150))
+    })
+
     // Probe C: Max's money (no period, keep out of every group below) gets "or Max's card"
     // from this period on; Food is below it. Food's October must not move.
     it("leaves Food's October as it was", async () => {

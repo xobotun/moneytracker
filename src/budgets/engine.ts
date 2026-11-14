@@ -498,8 +498,9 @@ function spanDayOf(
  * stretch (the start on its own day; archives, unarchives and switches by
  * `spanDayOf`) make the stretches; every settings change is placed in its
  * stretch by `landingOf` (or left out when it applies nowhere); then
- * `latestSaved`, and a stretch with no period gets one limit
- * (`oneLimitWithoutPeriod`). `forWriting`: see `spanDayOf`.
+ * `latestSaved`, and, for computing, a stretch with no period gets one limit
+ * (`oneLimitWithoutPeriod`). `forWriting`: see `spanDayOf`; it also leaves
+ * each version's own settings, as stored.
  */
 function effectiveVersionsOf(
   versions: ReadonlyMap<ShortId, Versions>,
@@ -532,7 +533,10 @@ function effectiveVersionsOf(
       const from = span === undefined ? v.from : landingOf(v.from, span, ctxFor)
       return from === null ? [] : [{ from, version: v }]
     })
-    out.set(id, oneLimitWithoutPeriod(latestSaved(landed), own))
+    // One limit per stretch with no period is for computing only: a list written back keeps
+    // each version's own settings, so the budget's page still lists its changes (§7).
+    const applied = latestSaved(landed)
+    out.set(id, forWriting ? applied : oneLimitWithoutPeriod(applied, own))
   }
   return out
 }
