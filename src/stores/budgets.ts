@@ -1,0 +1,896 @@
+import { computed, ref, shallowRef, toRaw, watch } from 'vue'
+import { defineStore } from 'pinia'
+import { getAppliedRatesRepository, getRateService, getTransactionsRepository } from '@/db/init'
+import type { ShortId } from '@/db/shortId'
+import type { Transaction } from '@/db/types'
+import type { UUID } from '@/db/uuid'
+import { countingDate } from '@/aggregation/amounts'
+import { ruleCycle } from '@/aggregation/rule'
+import type { RuleNode } from '@/aggregation/types'
+import {
+  createBudgetEngine,
+  effectiveVersions,
+  namedPeriodAt as engineNamedPeriodAt,
+  periodsOf as enginePeriodsOf,
+  type BudgetView,
+  type EngineResult,
+  type EngineSnapshot,
+  type RateNeed,
+} from '@/budgets/engine'
+import { getBudgetRepositories } from '@/budgets/init'
+import type {
+  BudgetCreateInput,
+  BudgetGroupInput,
+  BudgetMoveInput,
+  BudgetUpdateInput,
+  VersionInput,
+} from '@/budgets/repository'
+import { spreadMoves } from '@/budgets/spread'
+import type {
+  Arrangement,
+  ArrangementVersion,
+  Budget,
+  BudgetGroup,
+  BudgetMove,
+  BudgetOverride,
+  BudgetPeriod,
+  BudgetPeriodVersion,
+  BudgetSettings,
+  BudgetVersion,
+  PeriodDefinition,
+  PeriodRange,
+  PeriodStart,
+} from '@/budgets/types'
+import {
+  applyChange,
+  archiveVersions,
+  sameValue,
+  unarchiveVersions,
+  versionAt,
+  type ArchiveChoice,
+  type ChangeScope,
+  type UnarchiveChoice,
+} from '@/budgets/versions'
+import { useToday } from '@/composables/useToday'
+import { usualDecimals } from '@/format/currency'
+import { addDays } from '@/money/dates'
+import { RateHistory } from '@/money/rateHistory'
+import { happenedOn } from '@/transactions/rowModel'
+import { useAccountsStore } from './accounts'
+import { useTagsStore } from './tags'
+import { useTransactionsStore } from './transactions'
+
+/** Closed periods listed per budget on the pages (design §10.2). */
+const HISTORY_LENGTH = 12
+
+/** The rows the engine computes from, as last read. */
+interface Lists {
+  budgets: Budget[]
+  budgetVersions: BudgetVersion[]
+  periods: BudgetPeriod[]
+  periodVersions: BudgetPeriodVersion[]
+  periodStarts: PeriodStart[]
+  groups: BudgetGroup[]
+  arrangements: ArrangementVersion[]
+  overrides: BudgetOverride[]
+  moves: BudgetMove[]
+  transactions: Transaction[]
+  rates: RateHistory
+}
+type ListName = keyof Lists
+
+const LIST_NAMES: readonly ListName[] = [
+  'budgets',
+  'budgetVersions',
+  'periods',
+  'periodVersions',
+  'periodStarts',
+  'groups',
+  'arrangements',
+  'overrides',
+  'moves',
+  'transactions',
+  'rates',
+]
+
+const READERS: { [K in ListName]: () => Promise<Lists[K]> } = {
+  budgets: () => getBudgetRepositories().budgets.list(),
+  budgetVersions: () => getBudgetRepositories().budgets.listVersions(),
+  periods: () => getBudgetRepositories().periods.list(),
+  periodVersions: () => getBudgetRepositories().periods.listVersions(),
+  periodStarts: () => getBudgetRepositories().periods.listStarts(),
+  groups: () => getBudgetRepositories().groups.list(),
+  arrangements: () => getBudgetRepositories().groups.listArrangements(),
+  overrides: () => getBudgetRepositories().overrides.list(),
+  moves: () => getBudgetRepositories().moves.list(),
+  // Every live transaction (plan call 26); step 2's cache table narrows this.
+  transactions: () => getTransactionsRepository().list(),
+  rates: async () => RateHistory.fromApplied(await getAppliedRatesRepository().listAll()),
+}
+
+const EMPTY_LISTS: Lists = {
+  budgets: [],
+  budgetVersions: [],
+  periods: [],
+  periodVersions: [],
+  periodStarts: [],
+  groups: [],
+  arrangements: [],
+  overrides: [],
+  moves: [],
+  transactions: [],
+  rates: RateHistory.fromApplied([]),
+}
+
+const EMPTY_ARRANGEMENT: Arrangement = { groups: [], ungrouped: [] }
+
+function reasonOf(e: unknown): string {
+  return e instanceof Error ? e.message : String(e)
+}
+
+/** The day after the period's end: the next period's start; null for an open-ended period. */
+function nextStartOf(period: PeriodRange): string | null {
+  return period.end === null ? null : addDays(period.end, 1)
+}
+
+/**
+ * The versions after a change by `scope` (design §7) counted from `period`,
+ * whose next period starts the day after its end. The caller makes sure a
+ * version is in effect on `period.start` (applyChange's RangeError otherwise);
+ * a scope that needs a next period is refused for an open-ended one.
+ */
+function changed<T>(
+  versions: readonly VersionInput<T>[],
+  change: (old: T) => T,
+  scope: ChangeScope,
+  period: PeriodRange,
+  equal: (a: T, b: T) => boolean,
+): VersionInput<T>[] {
+  const next = nextStartOf(period)
+  if ((scope === 'from_next' || scope === 'this_only') && next === null) {
+    throw new Error('This period has no end, so there is no next period.')
+  }
+  return applyChange(versions, change, scope, period.start, next, equal)
+}
+
+/** `versions` with `value` from `day` on when they start later (or there are none). */
+function reachingBack<T>(
+  versions: readonly VersionInput<T>[],
+  day: string,
+  value: T,
+): VersionInput<T>[] {
+  const first = versions[0]
+  return first !== undefined && first.from <= day
+    ? [...versions]
+    : [{ from: day, value }, ...versions]
+}
+
+/**
+ * Budgets, worked out for one date: the write-through cache of the budget
+ * data (design §13) and what the Budgets pages show.
+ *
+ * Write-through, like all financial data: every action writes through the
+ * budget repositories (src/budgets/init.ts), then re-reads the lists it
+ * touched and recomputes; a failed write rethrows and leaves the state as it
+ * was (when a second write of one action fails, what the first wrote is read
+ * again, so the state never shows less than the database holds). A re-read
+ * that fails after the write landed is logged and kept in `error`, not
+ * thrown: a caller told otherwise would write again.
+ *
+ * The engine (src/budgets/engine.ts) recomputes every budget when an input
+ * changes: this store's writes, a transaction write (the transactions store's
+ * `revision`, which re-reads the transactions), the tags and accounts stores'
+ * lists, rates arriving, `shownDate` and the date. The engine is memoized on
+ * the identity of each input, so only the lists a change touched are read
+ * again. After each computation, the rates it lacks are asked of the
+ * RateService in the background, outside any database transaction: a gauge
+ * never waits for the network, and shows a bound naming the currency until
+ * the rate arrives (each day and pair asked once per `load()`).
+ */
+export const useBudgetsStore = defineStore('budgets', () => {
+  const loaded = ref(false)
+  /** The last failure to read or work out the budgets; cleared by the next successful `load()`. */
+  const error = ref<string | null>(null)
+  const { today } = useToday()
+  /** The date every budget shows its period of (§10.1): today on every page entry; never saved. */
+  const shownDate = ref(today.value)
+  const result = shallowRef<EngineResult | null>(null)
+
+  const lists = shallowRef<Lists>(EMPTY_LISTS)
+  /** Per list, bumped by every read: an overtaken read drops its rows. */
+  const runs = Object.fromEntries(LIST_NAMES.map((n) => [n, 0])) as Record<ListName, number>
+
+  const tags = useTagsStore()
+  const accounts = useAccountsStore()
+  const transactions = useTransactionsStore()
+  const engine = createBudgetEngine()
+  /** Rates asked for since the last load (`day|from|to`), so a computation asks each once. */
+  const askedRates = new Set<string>()
+
+  // --- Reading and computing ---
+
+  /**
+   * Reads `names` again into new arrays (and a new RateHistory), never
+   * changing a list in place: the engine is memoized on each input's
+   * identity, so a list changed in place would give a stale result. The
+   * lists not read keep their identity, so the engine's stages over them hit.
+   */
+  async function reread(names: readonly ListName[]): Promise<void> {
+    const tickets = names.map((n) => ++runs[n])
+    const values = await Promise.all(names.map((n) => READERS[n]()))
+    const next: Record<ListName, unknown> = { ...lists.value }
+    let fresh = false
+    names.forEach((n, i) => {
+      if (tickets[i] !== runs[n]) return
+      next[n] = values[i]
+      fresh = true
+    })
+    if (fresh) lists.value = next as unknown as Lists
+  }
+
+  /** Re-reads `names`, then recomputes (once loaded). */
+  async function refresh(names: readonly ListName[]): Promise<void> {
+    await reread(names)
+    if (loaded.value) recompute()
+  }
+
+  /** A failure no caller hears of: logged and kept in `error`. */
+  function failedInBackground(what: string, e: unknown): void {
+    console.warn(`${what}.`, e)
+    error.value = `${what} (${reasonOf(e)}).`
+  }
+
+  /** The engine's input as the lists and stores hold it now. */
+  function snapshotNow(): EngineSnapshot {
+    const l = lists.value
+    return {
+      today: today.value,
+      shownDate: shownDate.value,
+      historyLength: HISTORY_LENGTH,
+      transactions: l.transactions,
+      // Raw arrays: the engine is memoized on their identity, and reads
+      // every element (a reactive proxy would track each read).
+      tags: toRaw(tags.tags), // deleted ones included; income categories come from them
+      accounts: toRaw(accounts.accounts),
+      budgets: l.budgets,
+      budgetVersions: l.budgetVersions,
+      periods: l.periods,
+      periodVersions: l.periodVersions,
+      periodStarts: l.periodStarts,
+      arrangements: l.arrangements,
+      overrides: l.overrides,
+      moves: l.moves,
+      rates: l.rates,
+      // A journey with no start makes no period: the engine reads only start and end.
+      journeyDates: toRaw(tags.journeyDatesById),
+    }
+  }
+
+  function recompute(): void {
+    let computed: EngineResult
+    try {
+      computed = engine.compute(snapshotNow())
+    } catch (e) {
+      failedInBackground('Could not work out the budgets', e)
+      return
+    }
+    result.value = computed
+    askForRates(computed.rates_needed)
+  }
+
+  /**
+   * Asks the RateService for the rates the budgets lack, in the background:
+   * one `ensureMany` per pair with the days it lacks (`ensureMany` asks every
+   * day for every pair it is given). When rows were written, the rates are
+   * read again, which recomputes. A rate still missing afterwards (the
+   * service records a gap) is not asked again until the next load.
+   */
+  function askForRates(needed: readonly RateNeed[]): void {
+    const byPair = new Map<string, { pair: [string, string]; days: string[] }>()
+    for (const { day, from, to } of needed) {
+      const key = `${day}|${from}|${to}`
+      if (askedRates.has(key)) continue
+      askedRates.add(key)
+      const pairKey = `${from}|${to}`
+      let entry = byPair.get(pairKey)
+      if (entry === undefined) {
+        entry = { pair: [from, to], days: [] }
+        byPair.set(pairKey, entry)
+      }
+      entry.days.push(day)
+    }
+    if (byPair.size > 0) void fetchRates([...byPair.values()])
+  }
+
+  async function fetchRates(asks: readonly { pair: [string, string]; days: string[] }[]) {
+    try {
+      const service = getRateService()
+      const results = await Promise.allSettled(
+        asks.map((a) => service.ensureMany(a.days, [a.pair])),
+      )
+      let written = 0
+      for (const r of results) {
+        if (r.status === 'fulfilled') written += r.value
+        else console.warn('Could not fetch the exchange rates the budgets need.', r.reason)
+      }
+      if (written > 0) await refresh(['rates'])
+    } catch (e) {
+      failedInBackground('Could not read the exchange rates the budgets need', e)
+    }
+  }
+
+  /**
+   * Reads every list and the tags (a sync or a tag merge may have changed
+   * them: the rules, income categories and journey dates come from them),
+   * the accounts too when their store has not read them yet, then computes.
+   * Asks again for the rates still missing. Rejects, and says so in `error`,
+   * when a read fails.
+   */
+  async function load(): Promise<void> {
+    try {
+      await Promise.all([
+        tags.load(),
+        accounts.loaded ? undefined : accounts.load(),
+        reread(LIST_NAMES),
+      ])
+    } catch (e) {
+      error.value = `Could not read the budgets (${reasonOf(e)}).`
+      throw e
+    }
+    error.value = null
+    askedRates.clear()
+    loaded.value = true
+    recompute()
+  }
+
+  watch(
+    () => transactions.revision,
+    () => {
+      if (!loaded.value) return
+      // The tags too: a journey's dates, when not typed, come from its transactions.
+      Promise.all([refresh(['transactions']), tags.load()]).catch((e) =>
+        failedInBackground('Could not read the transactions again for the budgets', e),
+      )
+    },
+  )
+  watch([() => tags.tags, () => tags.journeyDatesById, () => accounts.accounts, shownDate], () => {
+    if (loaded.value) recompute()
+  })
+  // A page showing today keeps showing today after midnight.
+  watch(today, (now, before) => {
+    if (shownDate.value === before) shownDate.value = now
+    else if (loaded.value) recompute()
+  })
+
+  // --- Reading the state ---
+
+  const budgets = computed(() => lists.value.budgets)
+  const budgetVersions = computed(() => lists.value.budgetVersions)
+  const periods = computed(() => lists.value.periods)
+  const periodVersions = computed(() => lists.value.periodVersions)
+  const periodStarts = computed(() => lists.value.periodStarts)
+  const groups = computed(() => lists.value.groups)
+  const arrangements = computed(() => lists.value.arrangements)
+  const moves = computed(() => lists.value.moves)
+  const overrides = computed(() => lists.value.overrides)
+
+  /** The page order and the groups' switches in effect on `shownDate` (§5). */
+  const arrangement = computed<Arrangement>(
+    () => versionAt(arrangementInputs(), shownDate.value)?.value ?? EMPTY_ARRANGEMENT,
+  )
+
+  /** Every budget worked out for `shownDate`, archived and hidden ones included. */
+  function view(id: ShortId): BudgetView | undefined {
+    return result.value?.budgets.get(id)
+  }
+
+  /** The budget's settings versions, oldest first (its start is the first one's `from`). */
+  function versionsOf(id: ShortId): BudgetVersion[] {
+    return lists.value.budgetVersions.filter((v) => v.budget_id === id)
+  }
+
+  /** The budget's periods overlapping [from, to], as the engine works them out (cut at its own edges). */
+  function periodsOf(budgetId: ShortId, from: string, to: string): PeriodRange[] {
+    return enginePeriodsOf(snapshotNow(), budgetId, from, to)
+  }
+
+  /**
+   * The named period's own range holding `day`: never cut at a budget's
+   * start or moved by one budget's manual start. What a change to the
+   * period's definition counts from (`changePeriod`).
+   */
+  function namedPeriodAt(periodId: ShortId, day: string): PeriodRange | null {
+    return engineNamedPeriodAt(snapshotNow(), periodId, day)
+  }
+
+  /**
+   * The period holding `day` (today by default) were the budget never
+   * archived: the `shown` its unarchive choices count from (§10.5). Null
+   * when it has none then.
+   */
+  function periodIfUnarchived(id: ShortId, day: string = today.value): PeriodRange | null {
+    const now = snapshotNow()
+    const restored: EngineSnapshot = {
+      ...now,
+      budgetVersions: now.budgetVersions.filter((v) => v.budget_id !== id || v.settings !== null),
+    }
+    return enginePeriodsOf(restored, id, day, day)[0] ?? null
+  }
+
+  /**
+   * The budget's versions as the engine applies them (each change on its
+   * period's start, plan call 47; those applying nowhere left out). Every
+   * version edit works on these and writes them back, so it acts on the
+   * periods shown, and the stored days become the days they apply from.
+   */
+  function settingsInputs(id: ShortId): VersionInput<BudgetSettings | null>[] {
+    return effectiveVersions(snapshotNow(), id)
+  }
+
+  /** Whether `period` holds today: archiving and unarchiving count from it (§7: never for the past). */
+  function holdsToday(period: PeriodRange): boolean {
+    const day = today.value
+    return period.start <= day && (period.end === null || day <= period.end)
+  }
+
+  function arrangementInputs(): VersionInput<Arrangement>[] {
+    return lists.value.arrangements.map((a) => ({ from: a.from, value: a.arrangement }))
+  }
+
+  function nameOf(id: ShortId): string {
+    return lists.value.budgets.find((b) => b.id === id)?.name ?? id
+  }
+
+  // --- Writing ---
+
+  /**
+   * Runs `write`, then re-reads `touched` and recomputes. When it fails, the
+   * state stays as it was, unless a write in it already landed (`landed()`):
+   * then what landed is read again first.
+   */
+  async function writeThrough<T>(
+    touched: readonly ListName[],
+    write: (landed: () => void) => Promise<T>,
+  ): Promise<T> {
+    let landed = false
+    let value: T
+    try {
+      value = await write(() => {
+        landed = true
+      })
+    } catch (e) {
+      if (landed) {
+        await refresh(touched).catch((re) =>
+          failedInBackground('Could not read the budgets again', re),
+        )
+      }
+      throw e
+    }
+    await refresh(touched).catch((e) =>
+      failedInBackground('Saved, but could not read the budgets again', e),
+    )
+    return value
+  }
+
+  /** Refuses rules that reach `budgetId` again through other budgets' rules (§4.1). */
+  function assertNoCycle(
+    budgetId: ShortId,
+    versions: readonly VersionInput<BudgetSettings | null>[],
+  ) {
+    const rulesOf = (id: ShortId): RuleNode[] =>
+      versionsOf(id).flatMap((v) => (v.settings === null ? [] : [v.settings.rule]))
+    for (const { value } of versions) {
+      if (value === null) continue
+      const cycle = ruleCycle(budgetId, value.rule, rulesOf)
+      if (cycle !== null) {
+        throw new Error(
+          `A budget's rule cannot count the budget itself: ${cycle.map(nameOf).join(' → ')}.`,
+        )
+      }
+    }
+  }
+
+  /**
+   * A new budget from `from` (its start). No rule can reach it yet, so it
+   * needs no cycle check: nothing names a budget before it exists.
+   */
+  function createBudget(
+    input: BudgetCreateInput,
+    settings: BudgetSettings,
+    from: string,
+  ): Promise<Budget> {
+    return writeThrough(['budgets', 'budgetVersions'], () =>
+      getBudgetRepositories().budgets.create(input, from, settings),
+    )
+  }
+
+  /** Name, colour, icon: not kept per period, so they change everywhere. */
+  function updateBudget(id: ShortId, patch: BudgetUpdateInput): Promise<void> {
+    return writeThrough(['budgets'], () => getBudgetRepositories().budgets.update(id, patch))
+  }
+
+  /**
+   * Moves the budget's start earlier to `from` (§7, plan call 37): the
+   * periods before the old start get its first settings; nothing else
+   * changes. A later start would delete history, so it is refused.
+   */
+  async function setStart(id: ShortId, from: string): Promise<void> {
+    const versions = settingsInputs(id)
+    const first = versions[0]
+    if (first === undefined) throw new Error(`Budget ${id} not found.`)
+    if (from > first.from) {
+      throw new Error(
+        "A budget's start can only move earlier: a later start would delete its history.",
+      )
+    }
+    if (from === first.from) return
+    const moved = [{ from, value: first.value }, ...versions.slice(1)]
+    await writeThrough(['budgetVersions'], () =>
+      getBudgetRepositories().budgets.replaceVersions(id, moved),
+    )
+  }
+
+  /**
+   * Changes the budget's settings by `scope` (§7), counted from `shown`: the
+   * budget's own period on screen (`view(id).shown.period`, or one from
+   * `periodsOf`), whose next period starts the day after its end. An archived
+   * stretch stays archived. Refuses a rule that reaches the budget again.
+   */
+  async function changeSettings(
+    id: ShortId,
+    change: (s: BudgetSettings) => BudgetSettings,
+    scope: ChangeScope,
+    shown: PeriodRange,
+  ): Promise<void> {
+    const versions = settingsInputs(id)
+    if (versions.length === 0) throw new Error(`Budget ${id} not found.`)
+    // Moving the start earlier is the budget form's own action (plan call 37).
+    if (scope !== 'all_history' && shown.start < versions[0]!.from) {
+      throw new Error("That period is before the budget's start.")
+    }
+    const next = changed(versions, (s) => (s === null ? null : change(s)), scope, shown, sameValue)
+    assertNoCycle(id, next)
+    await writeThrough(['budgetVersions'], () =>
+      getBudgetRepositories().budgets.replaceVersions(id, next),
+    )
+  }
+
+  /**
+   * Archives the budget (§10.5): drop the period `shown` (it stops at its
+   * start; refused in the budget's first period), stop today, or stop when
+   * the next period starts. `shown` must hold today (§7: never for the past;
+   * `stop_today` ignores it). Its history stays.
+   */
+  async function archive(id: ShortId, choice: ArchiveChoice, shown: PeriodRange): Promise<void> {
+    if (choice !== 'stop_today' && !holdsToday(shown)) {
+      throw new Error(
+        'Archiving never changes the past: only the period that holds today can be dropped or counted to its end.',
+      )
+    }
+    const versions = settingsInputs(id)
+    const next = nextStartOf(shown)
+    if (choice === 'stop_next' && next === null) {
+      throw new Error('This period has no end, so there is no next period to stop at.')
+    }
+    let archived: VersionInput<BudgetSettings | null>[]
+    try {
+      archived = archiveVersions(versions, choice, shown.start, today.value, next)
+    } catch (e) {
+      if (!(e instanceof RangeError)) throw e
+      throw new Error(
+        choice === 'drop_current'
+          ? "This is the budget's first period: dropping it would leave nothing to unarchive. Stop counting today or at the next period instead."
+          : 'The budget starts after that day: there is nothing to stop.',
+      )
+    }
+    await writeThrough(['budgets', 'budgetVersions'], async (landed) => {
+      const repo = getBudgetRepositories().budgets
+      await repo.replaceVersions(id, archived)
+      landed()
+      await repo.setArchived(id, true)
+    })
+  }
+
+  /**
+   * Puts the budget back (§10.5) with its last settings: from the start of
+   * the period `shown` (`periodIfUnarchived(id)`, which must hold today), from
+   * today, or from the next period.
+   */
+  async function unarchive(
+    id: ShortId,
+    choice: UnarchiveChoice,
+    shown: PeriodRange,
+  ): Promise<void> {
+    if (choice !== 'today' && !holdsToday(shown)) {
+      throw new Error(
+        'Unarchiving never changes the past: it counts from the period that holds today.',
+      )
+    }
+    const next = nextStartOf(shown)
+    if (choice === 'next_start' && next === null) {
+      throw new Error('This period has no end, so there is no next period to start at.')
+    }
+    let restored: VersionInput<BudgetSettings | null>[]
+    try {
+      restored = unarchiveVersions(
+        settingsInputs(id),
+        choice,
+        shown.start,
+        today.value,
+        next,
+        sameValue,
+      )
+    } catch (e) {
+      if (!(e instanceof RangeError)) throw e
+      throw new Error('The budget never had settings to bring back.')
+    }
+    await writeThrough(['budgets', 'budgetVersions'], async (landed) => {
+      const repo = getBudgetRepositories().budgets
+      await repo.replaceVersions(id, restored)
+      landed()
+      await repo.setArchived(id, false)
+    })
+  }
+
+  /** Takes an archived budget out of "Archived budgets"; nothing else changes. */
+  function hide(id: ShortId): Promise<void> {
+    return writeThrough(['budgets'], () => getBudgetRepositories().budgets.setHidden(id, true))
+  }
+
+  function unhide(id: ShortId): Promise<void> {
+    return writeThrough(['budgets'], () => getBudgetRepositories().budgets.setHidden(id, false))
+  }
+
+  // --- Named periods ---
+
+  function createPeriod(
+    name: string,
+    definition: PeriodDefinition,
+    from: string,
+  ): Promise<BudgetPeriod> {
+    return writeThrough(['periods', 'periodVersions'], () =>
+      getBudgetRepositories().periods.create(name, from, definition),
+    )
+  }
+
+  function renamePeriod(id: ShortId, name: string): Promise<void> {
+    return writeThrough(['periods'], () => getBudgetRepositories().periods.rename(id, name))
+  }
+
+  /** The budgets whose settings use the named period today or later. */
+  function budgetsUsing(periodId: ShortId): ShortId[] {
+    const day = today.value
+    return lists.value.budgets
+      .map((b) => b.id)
+      .filter((id) => {
+        const versions = settingsInputs(id)
+        const now = versionAt(versions, day)
+        return [now, ...versions.filter((v) => v.from > day)].some(
+          (v) => v?.value != null && v.value.period_id === periodId,
+        )
+      })
+  }
+
+  /** Archives or brings back a named period; one is archived only once no budget uses it (§10.5). */
+  async function archivePeriod(id: ShortId, archived: boolean): Promise<void> {
+    if (archived) {
+      const users = budgetsUsing(id)
+      if (users.length > 0) throw new Error(`It is used by ${users.map(nameOf).join(', ')}.`)
+    }
+    await writeThrough(['periods'], () => getBudgetRepositories().periods.setArchived(id, archived))
+  }
+
+  /**
+   * Changes the named period's definition by `scope` (§7), counted from
+   * `shown`: the named period's own range on screen (`namedPeriodAt`, never
+   * a budget's cut one). Every budget on it follows.
+   * The first definition also governs the days before it (plan call 3), so a
+   * change on a range before it starts from a copy of it there.
+   */
+  async function changePeriod(
+    id: ShortId,
+    change: (d: PeriodDefinition) => PeriodDefinition,
+    scope: ChangeScope,
+    shown: PeriodRange,
+  ): Promise<void> {
+    const versions = lists.value.periodVersions
+      .filter((v) => v.period_id === id)
+      .map((v) => ({ from: v.from, value: v.definition }))
+    const first = versions[0]
+    if (first === undefined) throw new Error(`Period ${id} not found.`)
+    const next = changed(
+      reachingBack(versions, shown.start, first.value),
+      change,
+      scope,
+      shown,
+      sameValue,
+    )
+    await writeThrough(['periodVersions'], () =>
+      getBudgetRepositories().periods.replaceVersions(id, next),
+    )
+  }
+
+  /** "Start a new period on a date" (§6.4): for the whole named period (budgetId null) or one budget. */
+  function startPeriod(
+    periodId: ShortId,
+    budgetId: ShortId | null,
+    date: string,
+  ): Promise<PeriodStart> {
+    return writeThrough(['periodStarts'], () =>
+      getBudgetRepositories().periods.addStart(periodId, budgetId, date),
+    )
+  }
+
+  function removeStart(id: UUID): Promise<void> {
+    return writeThrough(['periodStarts'], () => getBudgetRepositories().periods.removeStart(id))
+  }
+
+  // --- Groups and the page order ---
+
+  /** A new group; `arrange` puts it on the page. */
+  function createGroup(input: BudgetGroupInput): Promise<BudgetGroup> {
+    return writeThrough(['groups'], () => getBudgetRepositories().groups.create(input))
+  }
+
+  function updateGroup(id: ShortId, patch: Partial<BudgetGroupInput>): Promise<void> {
+    return writeThrough(['groups'], () => getBudgetRepositories().groups.update(id, patch))
+  }
+
+  /**
+   * Changes the page order and the groups' switches by `scope` (§5, §7),
+   * counted from `shown`. Before the first arrangement every budget is
+   * ungrouped (the groups policy with none in effect), so a change reaching
+   * further back starts from an empty arrangement: from `shown`'s start, or
+   * for all history from the first budget's start.
+   */
+  async function arrange(
+    change: (a: Arrangement) => Arrangement,
+    scope: ChangeScope,
+    shown: PeriodRange,
+  ): Promise<void> {
+    const earliest =
+      scope === 'all_history'
+        ? lists.value.budgetVersions.reduce((a, v) => (v.from < a ? v.from : a), shown.start)
+        : shown.start
+    const next = changed(
+      reachingBack(arrangementInputs(), earliest, EMPTY_ARRANGEMENT),
+      change,
+      scope,
+      shown,
+      sameValue,
+    )
+    await writeThrough(['arrangements'], () =>
+      getBudgetRepositories().groups.replaceArrangements(next),
+    )
+  }
+
+  // --- Moves and forcing ---
+
+  function createMoves(inputs: readonly BudgetMoveInput[]): Promise<BudgetMove[]> {
+    return writeThrough(['moves'], () => getBudgetRepositories().moves.create(inputs))
+  }
+
+  function updateMove(id: UUID, patch: Partial<BudgetMoveInput>): Promise<void> {
+    return writeThrough(['moves'], () => getBudgetRepositories().moves.update(id, patch))
+  }
+
+  /** Removes the moves (soft delete); `restoreMoves` is the Undo (§9). */
+  function removeMoves(ids: readonly UUID[]): Promise<void> {
+    return writeThrough(['moves'], () => getBudgetRepositories().moves.remove(ids))
+  }
+
+  function restoreMoves(ids: readonly UUID[]): Promise<void> {
+    return writeThrough(['moves'], () => getBudgetRepositories().moves.restore(ids))
+  }
+
+  /** Counts the transaction in the budget whatever its rule ('in'), leaves it out ('out'), or back to the rule (null) (§4.7). */
+  function force(
+    budgetId: ShortId,
+    transactionId: UUID,
+    forced: 'in' | 'out' | null,
+  ): Promise<void> {
+    const repo = () => getBudgetRepositories().overrides
+    return writeThrough(['overrides'], () =>
+      forced === null
+        ? repo().clear(budgetId, transactionId)
+        : repo().set(budgetId, transactionId, forced),
+    )
+  }
+
+  /**
+   * "Spread over periods…" (§9): `amounts[0]` is the purchase period's own
+   * share, each later one borrowed from the next period by a move into the
+   * purchase's period, noted "Spread: <the purchase>" (`spreadMoves`).
+   */
+  async function spread(
+    budgetId: ShortId,
+    transaction: Transaction,
+    amounts: readonly number[],
+  ): Promise<BudgetMove[]> {
+    const settings = versionAt(
+      settingsInputs(budgetId),
+      countingDate(transaction, 'accounted'),
+    )?.value
+    if (!settings) throw new Error('The budget does not count on the day of this purchase.')
+    const day = countingDate(transaction, settings.options.date)
+    const days: string[] = []
+    let period = periodsOf(budgetId, day, day)[0]
+    for (let i = 0; i < amounts.length; i++) {
+      if (period === undefined) {
+        throw new Error(`The budget has no period for share ${i + 1} of the spread.`)
+      }
+      days.push(i === 0 ? day : period.start)
+      const next = nextStartOf(period)
+      period = next === null ? undefined : periodsOf(budgetId, next, next)[0]
+    }
+    const inputs = spreadMoves({
+      budget_id: budgetId,
+      transaction_id: transaction.id,
+      period_days: days,
+      amounts,
+      currency: settings.currency,
+      scale: usualDecimals(settings.currency),
+      made_on: today.value,
+      description: purchaseName(transaction),
+    })
+    return createMoves(inputs)
+  }
+
+  /** How a spread's note names the purchase: its description, else its merchant or category, else its day. */
+  function purchaseName(t: Transaction): string {
+    const typed = t.description__user?.trim()
+    if (typed) return typed
+    const tagged = [t.merchant_id, t.categories[0]?.category_id ?? null]
+      .map((id) => (id === null ? '' : tags.nameOf(id)))
+      .find((name) => name !== '')
+    return tagged ?? happenedOn(t)
+  }
+
+  return {
+    loaded,
+    error,
+    today,
+    shownDate,
+    result,
+    budgets,
+    budgetVersions,
+    periods,
+    periodVersions,
+    periodStarts,
+    groups,
+    arrangements,
+    moves,
+    overrides,
+    arrangement,
+    load,
+    view,
+    versionsOf,
+    periodsOf,
+    namedPeriodAt,
+    periodIfUnarchived,
+    budgetsUsing,
+    createBudget,
+    updateBudget,
+    setStart,
+    changeSettings,
+    archive,
+    unarchive,
+    hide,
+    unhide,
+    createPeriod,
+    renamePeriod,
+    archivePeriod,
+    changePeriod,
+    startPeriod,
+    removeStart,
+    createGroup,
+    updateGroup,
+    arrange,
+    createMoves,
+    updateMove,
+    removeMoves,
+    restoreMoves,
+    force,
+    spread,
+  }
+})

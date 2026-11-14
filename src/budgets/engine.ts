@@ -1056,6 +1056,18 @@ export function createBudgetEngine(): BudgetEngine {
   }
 }
 
+/** The period inputs of a snapshot, salary days included, for the lookups below (not memoized). */
+function snapshotInputs(s: EngineSnapshot, versions: ReadonlyMap<ShortId, Versions>): PeriodInputs {
+  const definitions = definitionsOf(s.periodVersions)
+  return periodInputsOf(
+    definitions,
+    s.periodStarts,
+    salaryDaysOf(live(s.transactions), definitions, s.tags, versions),
+    s.journeyDates,
+    s.today,
+  )
+}
+
 /** The budget's periods overlapping [from, to], as the engine works them out (for Spread and the pages). */
 export function periodsOf(
   s: EngineSnapshot,
@@ -1064,14 +1076,40 @@ export function periodsOf(
   to: string,
 ): PeriodRange[] {
   const versions = budgetVersionsOf(s.budgetVersions)
-  const definitions = definitionsOf(s.periodVersions)
-  const inputs = periodInputsOf(
-    definitions,
-    s.periodStarts,
-    salaryDaysOf(live(s.transactions), definitions, s.tags, versions),
-    s.journeyDates,
-    s.today,
-  )
   const spans = budgetSpans(versions.get(budgetId) ?? [])
-  return budgetPeriodsBetween(spans, contextsFor(inputs, budgetId), from, to)
+  return budgetPeriodsBetween(spans, contextsFor(snapshotInputs(s, versions), budgetId), from, to)
+}
+
+/**
+ * The budget's settings versions as the engine applies them, oldest first:
+ * each change on the day it applies from (plan call 47), the versions that
+ * apply nowhere left out. The store edits these, not the saved days, so an
+ * edit works on the periods the user sees.
+ */
+export function effectiveVersions(
+  s: EngineSnapshot,
+  budgetId: ShortId,
+): VersionInput<BudgetSettings | null>[] {
+  const versions = budgetVersionsOf(s.budgetVersions)
+  const own = versions.get(budgetId)
+  if (own === undefined) return []
+  const one = new Map([[budgetId, own]])
+  return [
+    ...(effectiveVersionsOf(one, spansOf(one), snapshotInputs(s, versions)).get(budgetId) ?? []),
+  ]
+}
+
+/**
+ * The named period's own range holding `day`: its definitions, salary
+ * arrivals and the manual starts for the whole period, never a budget's cut
+ * or its own manual starts. Null when the period does not run on `day`.
+ */
+export function namedPeriodAt(
+  s: EngineSnapshot,
+  periodId: ShortId,
+  day: string,
+): PeriodRange | null {
+  const inputs = snapshotInputs(s, budgetVersionsOf(s.budgetVersions))
+  if (!inputs.definitions.has(periodId)) return null
+  return periodsBetween(contextsFor(inputs, null)(periodId), day, day)[0] ?? null
 }

@@ -14,6 +14,7 @@ import BaseCurrencySetting from '@/components/BaseCurrencySetting.vue'
 import { formatMoment } from '@/format/date'
 import { useSettingsOptions } from './useSettingsOptions'
 import { useSyncSettings } from './useSyncSettings'
+import { useBudgetsStore } from '@/stores/budgets'
 import { useCurrencyFormatsStore } from '@/stores/currencyFormats'
 import { applyProviderConfig, getDatabase, getSyncBackend } from '@/db/init'
 import { GitHubTransport } from '@/sync/GitHubTransport'
@@ -62,13 +63,17 @@ const {
 // the live registry each time: saving the provider config rebuilds the
 // backend, and "Sync now" / availability follow it without a reload.
 // After a sync, the currency formats are read again: the merge may have
-// changed them.
+// changed them. So are the budgets, once read: the merge may have brought
+// transactions and rates.
 const currencyFormats = useCurrencyFormatsStore()
+const budgets = useBudgetsStore()
 const sync = useSyncSettings({
   db: getDatabase(),
   backend: getSyncBackend,
   onProviderConfigSaved: applyProviderConfig,
-  afterSync: () => currencyFormats.load(),
+  afterSync: async () => {
+    await Promise.all([currencyFormats.load(), budgets.loaded ? budgets.load() : undefined])
+  },
 })
 const backendAvailable = sync.backendAvailable
 
