@@ -14,7 +14,9 @@ import {
   move,
   OWN,
   p,
+  periodOf,
   run,
+  sendTo,
 } from './ledgerHelpers'
 
 // Moves between budgets and periods, and Spread over periods: design §9, §8
@@ -92,6 +94,30 @@ describe('computeLedger: moves (design §9)', () => {
     )
     expectPeriod(ledger, 'A', '2026-11-01', { moves_out: 50, available: 50 })
     expectPeriod(ledger, 'B', '2026-11-01', { moves_in: 150, available: 250 })
+  })
+
+  it('converts a move made before the budget’s currency changed', () => {
+    // Fix round 1 ruling (design §9): each side takes the amount from the currency
+    // the move was made in, at the day it was made. B counts in EUR in October and
+    // in GEL from November; both moves were made in October, in EUR.
+    const onMadeOn: Convert = (value, from, to, day) =>
+      from === to
+        ? value
+        : from === 'EUR' && to === 'GEL'
+          ? value * (day === '2026-10-20' ? 3 : 2.9)
+          : null
+    const ledger = run(
+      [budget('B', [month('2026-10'), month('2026-11', { currency: 'GEL' })])],
+      [
+        move('m1', { amount: 50, made_on: '2026-10-20', to: ['B', '2026-11-10'] }),
+        move('m2', { amount: 10, made_on: '2026-10-20', from: ['B', '2026-11-12'] }),
+      ],
+      undefined,
+      onMadeOn,
+    )
+    expectPeriod(ledger, 'B', '2026-11-01', { moves_in: 150, moves_out: 30, available: 220 })
+    expect(ledger.dropped_moves).toEqual([])
+    expect(ledger.missing_rates).toEqual([])
   })
 
   it('needs no rate for a move from or to Outside', () => {
@@ -258,6 +284,17 @@ describe('computeLedger: moves that cannot land (design §9, §10.5)', () => {
     expectPeriod(ledger, 'A', '2026-11-01', { moves_out: 0, available: 100 })
     expectPeriod(ledger, 'B', '2026-11-01', { moves_in: 0, available: 100 })
   })
+
+  it('drops a move made before the budget’s currency changed when there is no rate', () => {
+    // Fix round 1 ruling (design §9): a top-up made in EUR into B's GEL period.
+    const ledger = run(
+      [budget('B', [month('2026-10'), month('2026-11', { currency: 'GEL' })])],
+      [move('m1', { amount: 50, made_on: '2026-10-20', to: ['B', '2026-11-10'] })],
+    )
+    expect(ledger.dropped_moves).toEqual([asUuid('m1')])
+    expect(ledger.missing_rates).toEqual(['EUR'])
+    expectPeriod(ledger, 'B', '2026-11-01', { moves_in: 0, available: 100 })
+  })
 })
 
 /** spreadPlan, also checking that the shares add up to the purchase exactly. */
@@ -383,5 +420,72 @@ describe('Spread over periods, end to end (design §9)', () => {
     expectPeriod(ledger, 'food', '2026-11-01', { moves_in: 300, available: 500, result: 0 })
     expectPeriod(ledger, 'food', '2026-12-01', { moves_out: 150, available: 50 })
     expectPeriod(ledger, 'food', '2027-01-01', { moves_out: 150, available: 50 })
+  })
+
+  /** A purchase spread over Food's November and December, the moves as the ledger takes them. */
+  function spreadInCents(purchase: number, limit: number): LedgerMove[] {
+    const amounts = spreadPlan(purchase, limit, limit, 2)
+    const written = spreadMoves({
+      budget_id: asShortId('food'),
+      transaction_id: asUuid('tx'),
+      period_days: ['2026-11-14', '2026-12-01'],
+      amounts,
+      currency: 'EUR',
+      scale: 2,
+      made_on: '2026-11-14',
+      description: 'Lamp',
+    })
+    return written.map((m: BudgetMoveInput, i: number) => ({
+      id: asUuid(`s${i + 1}`),
+      made_on: m.made_on,
+      from_budget_id: m.from_budget_id,
+      from_date: m.from_date,
+      to_budget_id: m.to_budget_id,
+      to_date: m.to_date,
+      amount: moneyToNumber(m.amount),
+      currency: m.amount.currency,
+    }))
+  }
+
+  it('leaves no leftover to send after a spread in cents', () => {
+    // Fix round 1: 5 € + 1.06 € is 6.0600000000000005 in floating point, so the
+    // period's result came out 8.9e-16 and that "leftover" was sent to Travel.
+    const toTravel = carry({ leftover: sendTo('Travel') })
+    const ledger = run(
+      [
+        budget('food', [
+          month('2026-11', { limit: 5, counted: 6.06, carry_over: toTravel }),
+          month('2026-12', { limit: 5, carry_over: toTravel }),
+        ]),
+        budget('Travel', [month('2026-11'), month('2026-12')]),
+      ],
+      spreadInCents(6.06, 5),
+      '2026-11-14',
+    )
+    expectPeriod(ledger, 'food', '2026-11-01', { moves_in: 1.06, available: 6.06, sent: [] })
+    expect(periodOf(ledger, 'food', '2026-11-01').result).toBe(0)
+    expect(periodOf(ledger, 'food', '2026-11-01').dropped).toBe(0)
+    expect(periodOf(ledger, 'Travel', '2026-12-01').carried_in).toBe(0)
+  })
+
+  it('ends a spread in cents at exactly what it holds, not over it', () => {
+    // Fix round 1: 10 € + 2.13 € is 12.129999999999999 in floating point, below
+    // the 12.13 € counted, so the period came out 1.8e-15 overspent.
+    const toFamily = carry({ overspend: sendTo('Family') })
+    const ledger = run(
+      [
+        budget('food', [
+          month('2026-11', { limit: 10, counted: 12.13, carry_over: toFamily }),
+          month('2026-12', { limit: 10, carry_over: toFamily }),
+        ]),
+        budget('Family', [month('2026-11'), month('2026-12')]),
+      ],
+      spreadInCents(12.13, 10),
+      '2026-11-14',
+    )
+    expectPeriod(ledger, 'food', '2026-11-01', { moves_in: 2.13, available: 12.13, sent: [] })
+    expect(periodOf(ledger, 'food', '2026-11-01').result).toBe(0)
+    expect(periodOf(ledger, 'food', '2026-11-01').dropped).toBe(0)
+    expect(periodOf(ledger, 'Family', '2026-12-01').carried_in).toBe(0)
   })
 })

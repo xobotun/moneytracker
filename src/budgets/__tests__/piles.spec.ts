@@ -9,6 +9,7 @@ import {
   month,
   OWN,
   p,
+  periodOf,
   run,
   sendTo,
 } from './ledgerHelpers'
@@ -328,6 +329,30 @@ describe('computeLedger: caps (design §8)', () => {
     expectPeriod(ledger, 'Family', '2026-11-01', { carried_in: -30, available: 70 })
   })
 
+  it('sends nothing past a cap the pile reaches exactly', () => {
+    // Fix round 1: 0.10 + 0.20 is 0.30000000000000004 in floating point, which
+    // passed the 0.30 cap by 5.6e-17 and sent that dust to B.
+    const c = carry({
+      leftover: {
+        to: 'own',
+        cap: { kind: 'amount', amount: moneyAmount(30, 2, 'EUR') },
+        past_cap: { to: 'budget', budget_id: asShortId('B') },
+      },
+    })
+    const ledger = run([
+      budget('A', [
+        month('2026-09', { limit: 0.1, carry_over: c }),
+        month('2026-10', { limit: 0.2, carry_over: c }),
+        month('2026-11', { carry_over: c }),
+      ]),
+      budget('B', [month('2026-10'), month('2026-11')]),
+    ])
+    expectPeriod(ledger, 'A', '2026-10-01', { result: 0.3, kept: 0.3, sent: [], dropped: 0 })
+    expect(periodOf(ledger, 'A', '2026-10-01').dropped).toBe(0)
+    expect(periodOf(ledger, 'B', '2026-11-01').carried_in).toBe(0)
+    expectPeriod(ledger, 'A', '2026-11-01', { pile_at_start: 0.3 })
+  })
+
   it('trims the newest money past the cap', () => {
     // Cap 50 and an expiry of 2 periods. October's 70 passes the cap by 20: the
     // trim takes it from October's own layer, so September's 40 stays whole and
@@ -403,6 +428,23 @@ describe('computeLedger: expiry (design §8)', () => {
       kept: 20,
     })
     expectPeriod(ledger, 'A', '2026-12-01', { pile_at_start: 20 })
+  })
+
+  it('uses up a layer eaten down to dust', () => {
+    // Fix round 1: in floating point, November's net of −9.99 left 1.8e-15 of
+    // September's 9.99 as a layer, which expired as dropped dust at November's end.
+    const ledger = run([
+      budget('A', [
+        month('2026-09', { limit: 10, counted: 0.01, carry_over: afterTwo }),
+        month('2026-10', { limit: 10, counted: 5, carry_over: afterTwo }),
+        month('2026-11', { limit: 10, counted: 19.99, carry_over: afterTwo }),
+        month('2026-12', { limit: 10, carry_over: afterTwo }),
+      ]),
+    ])
+    expectPeriod(ledger, 'A', '2026-10-01', { result: 14.99, kept: 14.99 })
+    expectPeriod(ledger, 'A', '2026-11-01', { pile_at_start: 14.99, result: 5, kept: 5 })
+    expect(periodOf(ledger, 'A', '2026-11-01').dropped).toBe(0)
+    expectPeriod(ledger, 'A', '2026-12-01', { pile_at_start: 5 })
   })
 
   it('an overspend bigger than the pile starts a layer of its own', () => {

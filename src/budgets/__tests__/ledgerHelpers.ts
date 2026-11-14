@@ -146,7 +146,8 @@ export function run(
   return ledger
 }
 
-function periodOf(ledger: LedgerResult, budgetId: string, start: string): LedgerPeriod {
+/** A budget's period, found by its first day: for checks that must be exact, not close. */
+export function periodOf(ledger: LedgerResult, budgetId: string, start: string): LedgerPeriod {
   const periods: LedgerPeriod[] = ledger.budgets.get(asShortId(budgetId)) ?? []
   const found = periods.find((x: LedgerPeriod) => x.period.start === start)
   if (!found) throw new Error(`${budgetId} has no period starting ${start}`)

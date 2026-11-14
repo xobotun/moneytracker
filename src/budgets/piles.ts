@@ -59,7 +59,11 @@ export interface LedgerPeriod {
   carried_in: number // carry-over sent by other budgets (or by this one), in this period's currency
   credit: number // pile_at_start + moves_in − moves_out + carried_in
   available: number // at_most: (limit ?? 0) + credit; at_least (the target): (limit ?? 0) − credit
-  result: number // at_most: available − counted; at_least: counted − available; + = leftover / doing better
+  /**
+   * at_most: available − counted; at_least: counted − available; + = leftover /
+   * doing better. Exactly 0 when it is within dust of 0 (see DUST).
+   */
+  result: number
   kept: number // in the own pile after the cap and the expiry
   sent: { budget_id: ShortId; amount: number }[] // in this period's currency
   dropped: number // result = kept + Σ sent + dropped
@@ -73,6 +77,19 @@ export interface LedgerResult {
 }
 
 type Exchange = LedgerInput['convert']
+
+/**
+ * Below this an amount is floating-point dust, not money: sums of cents are not
+ * exact in binary (5 + 1.06 is 6.0600000000000005). It is a tenth of the
+ * smallest unit any currency here uses (BTC's satoshi, 1e-8). Every decision on
+ * an amount's sign treats dust as 0, so dust is never sent, dropped or kept as a
+ * layer of its own.
+ */
+const DUST = 1e-9
+
+function isDust(amount: number): boolean {
+  return Math.abs(amount) < DUST
+}
 
 /** Money one period added to its budget's own pile; `origin` is that period's index. */
 interface Layer {
@@ -111,7 +128,7 @@ export function computeLedger(input: LedgerInput): LedgerResult {
     const index = state.input.periods.findIndex(({ period }) => holds(period, day))
     return index < 0 ? null : { state, index }
   }
-  /** Where money for the budget lands on `day`: `find`, but none from its archive day on (§10.5). */
+  /** Where money for the budget lands on `day`: `find`, but none from its archive day (§10.5). */
   const landing = (budgetId: ShortId, day: string | null): Slot | null => {
     const slot = find(budgetId, day)
     if (!slot || day === null) return null
@@ -190,13 +207,15 @@ export function computeLedger(input: LedgerInput): LedgerResult {
     out.pile_at_start = sum(state.pile)
     out.credit = out.pile_at_start + out.moves_in - out.moves_out + out.carried_in
     const limit = given.limit ?? 0
-    if (given.limit_kind === 'at_most') {
-      out.available = limit + out.credit
-      out.result = out.available - given.counted
-    } else {
-      out.available = limit - out.credit
-      out.result = given.counted - out.available
-    }
+    const atMost = given.limit_kind === 'at_most'
+    out.available = atMost ? limit + out.credit : limit - out.credit
+    // The result's sign says where the money goes (and the gauge's verdict), so
+    // dust is exactly 0. Only the result snaps: `available` is the sum of its own
+    // parts and must not depend on what was counted, so it stays that sum, and
+    // result = available − counted holds up to the snap. Whoever weighs the two
+    // reads the result's sign rather than comparing them again.
+    const result = atMost ? out.available - given.counted : given.counted - out.available
+    out.result = isDust(result) ? 0 : result
 
     // An open-ended period never ends: nothing leaves it.
     if (given.period.end === null) {
@@ -281,25 +300,28 @@ function sum(layers: readonly Layer[]): number {
 /**
  * The pile after a period's own net (its result less the pile it started with):
  * with the pile's sign it becomes a layer of its own; against it, it eats the
- * oldest layers first and what remains becomes a layer of its own.
+ * oldest layers first and what remains becomes a layer of its own. A layer eaten
+ * down to dust is used up, and dust left over joins the newest layer, so the
+ * layers keep adding up to the result without a layer of dust.
  */
 function addToPile(pile: readonly Layer[], net: number, origin: number): Layer[] {
   const layers = pile.map((layer) => ({ ...layer }))
-  if (net === 0) return layers
   let rest = net
-  if (layers.length > 0 && Math.sign(layers[0]!.amount) !== Math.sign(net)) {
-    while (layers.length > 0 && rest !== 0) {
+  if (layers.length > 0 && !isDust(rest) && Math.sign(layers[0]!.amount) !== Math.sign(rest)) {
+    while (layers.length > 0 && !isDust(rest)) {
       const oldest = layers[0]!
-      if (Math.abs(rest) < Math.abs(oldest.amount)) {
-        oldest.amount += rest
+      const left = oldest.amount + rest
+      if (Math.sign(left) === Math.sign(oldest.amount) && !isDust(left)) {
+        oldest.amount = left
         rest = 0
       } else {
-        rest += oldest.amount
         layers.shift()
+        rest = left
       }
     }
   }
-  if (rest !== 0) layers.push({ origin, amount: rest })
+  if (!isDust(rest)) layers.push({ origin, amount: rest })
+  else if (layers.length > 0) layers[layers.length - 1]!.amount += rest
   return layers
 }
 
@@ -311,19 +333,28 @@ function capOf(cap: CarryCap | null, given: LedgerPeriodInput): number {
   return Math.max(0, value)
 }
 
-/** Trims what passes the cap off the newest layers, in place (plan call 17); returns it, signed. */
+/**
+ * Trims what passes the cap off the newest layers, in place (plan call 17), and
+ * returns it, signed: exactly 0 when the pile is within dust of the cap. A layer
+ * that would be left with dust goes whole.
+ */
 function trimNewest(layers: Layer[], cap: number): number {
   let excess = Math.abs(sum(layers)) - cap
-  if (excess <= 0) return 0
+  if (!(excess >= DUST)) return 0
   const sign = Math.sign(layers[0]!.amount)
   let trimmed = 0
-  while (layers.length > 0 && excess > 0) {
+  while (layers.length > 0 && excess >= DUST) {
     const newest = layers[layers.length - 1]!
-    const take = Math.min(Math.abs(newest.amount), excess)
-    newest.amount -= sign * take
-    if (newest.amount === 0) layers.pop()
-    excess -= take
-    trimmed += take
+    const size = Math.abs(newest.amount)
+    if (size - excess < DUST) {
+      layers.pop()
+      trimmed += size
+      excess -= size
+    } else {
+      newest.amount -= sign * excess
+      trimmed += excess
+      excess = 0
+    }
   }
   return sign * trimmed
 }
