@@ -8,7 +8,13 @@ import { EUR } from '@/budgets/__tests__/fixtures'
 import { DERIVED_CLASS } from '@/components/derived'
 import MoveDialog from '@/components/budgets/MoveDialog.vue'
 import { button, input, pageText, settle, type } from '@/components/tags/__tests__/dom'
-import { setupHarness, teardownHarness, type Harness } from '@/components/budgets/__tests__/harness'
+import {
+  allOf,
+  setupHarness,
+  tagCondition,
+  teardownHarness,
+  type Harness,
+} from '@/components/budgets/__tests__/harness'
 import { useTagsStore } from '@/stores/tags'
 
 vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/dbInitMock')).dbInit)
@@ -182,6 +188,14 @@ describe('BudgetView', () => {
     const office = await category('Office')
     const paper = await h.expense(15, office, '2026-11-07', { description__user: 'Paper' })
     await h.expense(20, office, '2026-10-20', { description__user: 'October paper' })
+    // A transfer: forcing it into a spending budget could count nothing.
+    const kzt = moneyAmount(1500000, 2, 'KZT')
+    await h.expense(30, office, '2026-11-08', {
+      account_id__to: h.ids.kztCard,
+      amount__to: kzt,
+      categories: [{ category_id: office, amount__from: EUR(30), amount__to: kzt }],
+      description__user: 'To the card',
+    })
     await open(h.ids.foodBudget)
     button('Count a transaction in…').click()
     await settle()
@@ -201,6 +215,40 @@ describe('BudgetView', () => {
     ).toEqual([[h.ids.foodBudget, paper.id, 'in', null]])
     expect(rowOf(paper)?.querySelector('[data-why]')?.textContent?.trim()).toBe('forced in')
     expect(number('spent')).toContain('445.00')
+  })
+
+  it("Count a transaction in… offers only what the budget's kind of counting can count", async () => {
+    const food = h.store.versionsOf(h.ids.foodBudget)[0]!.settings!
+    const salary = await income(1000, h.ids.salary, '2026-11-03')
+    h.tick()
+    const earnings = await h.store.createBudget(
+      { name: 'Earnings', colour: null, icon: null },
+      { ...food, flow: 'income', limit_kind: 'at_least', rule: allOf(tagCondition(h.ids.work)) },
+      '2026-10-01',
+    )
+    await open(earnings.id)
+    button('Count a transaction in…').click()
+    await settle()
+    // The salary, not the Food expenses: an income budget counts income in income categories.
+    expect(
+      [...document.querySelectorAll<HTMLElement>('[role=dialog] [data-candidate]')].map(
+        (li) => li.dataset.candidate,
+      ),
+    ).toEqual([salary.id])
+    button('Close').click()
+    await settle()
+
+    // An envelope counts no transaction: it offers none.
+    h.tick()
+    const envelope = await h.store.createBudget(
+      { name: 'Holiday fund', colour: null, icon: null },
+      { ...food, flow: 'nothing', limit: null },
+      '2026-10-01',
+    )
+    await h.router!.push(`/budgets/${envelope.id}`)
+    await vi.waitFor(() => expect(text('h1')).toBe('Holiday fund'))
+    await settle()
+    expect(() => button('Count a transaction in…')).toThrow()
   })
 
   it('a row without a rate makes the total a bound naming KZT', async () => {
@@ -286,6 +334,40 @@ describe('BudgetView', () => {
     expect(periods()[15]).toBe('2025-07-01')
     expect(text('li:last-child[data-change="2025-07-01"]')).toBe('From 1 Jul 2025: Started')
     expect(() => button('Show 12 more')).toThrow()
+  })
+
+  it("a cut-short period's history row shows the prorated limit its verdict goes by", async () => {
+    h.tick()
+    const snacks = await h.store.createBudget(
+      { name: 'Snacks', colour: null, icon: null },
+      h.store.versionsOf(h.ids.foodBudget)[0]!.settings!,
+      '2026-10-14',
+    )
+    await h.expense(450, h.ids.food, '2026-10-20')
+    await open(snacks.id)
+    const october = el('li[data-history="2026-10-14"]')!
+    // 700 € × 18 of October's 31 days: 406.45 €, which 450 € is over.
+    const limit = october.querySelector<HTMLElement>('[data-limit]')!
+    expect(limit.textContent?.trim()).toBe('406.45€')
+    expect(limit.classList.contains(DERIVED_CLASS)).toBe(true)
+    expect(limit.title).toBe('Prorated: 18 of 31 days')
+    expect(october.querySelector('[data-verdict]')?.textContent).toBe('over')
+    // Shown, the period's numbers name the same limit.
+    button('Show 14 Oct – 31 Oct').click()
+    await settle()
+    const shownLimit = el('[data-number="limit"] [data-limit]')!
+    expect(shownLimit.textContent?.trim()).toBe('406.45€')
+    expect(shownLimit.title).toBe('Prorated: 18 of 31 days')
+    button('Back to today').click()
+    await settle()
+    // A whole period's limit is the setting as it is.
+    await h.store.setStart(snacks.id, '2026-09-01')
+    await settle()
+    const whole = el('li[data-history="2026-10-01"] [data-limit]')!
+    expect(whole.textContent?.trim()).toBe('700.00€')
+    expect(whole.classList.contains(DERIVED_CLASS)).toBe(false)
+    expect(whole.title).toBe('')
+    expect(el('li[data-history="2026-10-01"] [data-verdict]')?.textContent).toBe('within')
   })
 
   it('shows each settings change next to the period it started', async () => {

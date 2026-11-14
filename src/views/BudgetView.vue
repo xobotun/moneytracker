@@ -22,8 +22,10 @@ import {
   holdsDay,
   movesIntoPeriod,
   movesOfPeriod,
+  periodLimit,
   settingsChanges,
   whyOf,
+  type PeriodLimit,
   type SettingsChange,
 } from '@/components/budgets/budgetPage'
 import { budgetLook } from '@/components/budgets/budgetLook'
@@ -211,11 +213,8 @@ const availableNote = computed(() =>
   shown.value === null ? null : missingRateNote(shown.value.missing_rates, currency.value),
 )
 
-/** The limit as the period has it (prorated when cut short), from the ledger. */
-function periodLimit(p: BudgetPeriodView): number {
-  const { available, credit } = p.ledger
-  return p.settings.limit_kind === 'at_most' ? available - credit : available + credit
-}
+/** The limit its verdict goes by, prorated when the period is cut short. */
+const shownLimit = computed(() => (shown.value === null ? null : periodLimit(shown.value)))
 
 const money = (value: number) => ({ value, currency: currency.value })
 
@@ -373,7 +372,7 @@ const VERDICT_WORDS: Record<Verdict, string> = {
 }
 
 type HistoryItem =
-  | { kind: 'period'; view: BudgetPeriodView; verdict: string }
+  | { kind: 'period'; view: BudgetPeriodView; limit: PeriodLimit | null; verdict: string }
   | { kind: 'change'; change: SettingsChange }
 
 /**
@@ -399,7 +398,7 @@ const history = computed<HistoryItem[]>(() => {
       items.push({ kind: 'change', change: pending.shift()! })
     }
     const found = verdict(gaugeInputOf(p), today.value, layout.budgetThresholds)
-    items.push({ kind: 'period', view: p, verdict: VERDICT_WORDS[found] })
+    items.push({ kind: 'period', view: p, limit: periodLimit(p), verdict: VERDICT_WORDS[found] })
   }
   for (const change of pending) items.push({ kind: 'change', change })
   return items
@@ -591,11 +590,14 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
                 <ul class="flex flex-col">
                   <li data-number="limit">
                     {{ shown.settings.limit_kind === 'at_least' ? 'Target' : 'Limit' }}
-                    <MoneyText
-                      v-if="shown.settings.limit"
-                      :amount="money(periodLimit(shown))"
+                    <span
+                      v-if="shownLimit"
                       class="tabular-nums"
-                    />
+                      :class="shownLimit.prorated ? DERIVED_CLASS : undefined"
+                      :title="shownLimit.prorated ?? undefined"
+                      data-limit
+                      ><MoneyText :amount="money(shownLimit.value)"
+                    /></span>
                     <template v-else>none</template>
                   </li>
                   <li data-number="pile-at-start">
@@ -684,6 +686,7 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
           <div class="flex flex-wrap items-center gap-2">
             <h2 id="budget-rows-heading" class="text-lg font-semibold">Transactions</h2>
             <Button
+              v-if="shown.settings.flow !== 'nothing'"
               class="ml-auto"
               label="Count a transaction in…"
               icon="pi pi-plus-circle"
@@ -764,8 +767,15 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
                   @click="showDay(item.view.period.start)"
                 />
                 <span class="text-sm" :class="MUTED">
-                  Limit
-                  <MoneyText v-if="item.view.settings.limit" :amount="item.view.settings.limit" />
+                  {{ item.view.settings.limit_kind === 'at_least' ? 'Target' : 'Limit' }}
+                  <span
+                    v-if="item.limit"
+                    :class="item.limit.prorated ? DERIVED_CLASS : undefined"
+                    :title="item.limit.prorated ?? undefined"
+                    data-limit
+                    ><MoneyText
+                      :amount="{ value: item.limit.value, currency: item.view.settings.currency }"
+                  /></span>
                   <template v-else>none</template>
                 </span>
                 <span class="text-sm">

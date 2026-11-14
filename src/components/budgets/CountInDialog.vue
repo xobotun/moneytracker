@@ -17,6 +17,7 @@ import type { Transaction } from '@/db/types'
 import { countingDate } from '@/aggregation/amounts'
 import { formatShortDate } from '@/format/date'
 import { useBudgetsStore } from '@/stores/budgets'
+import { isIncomeCategory } from '@/tags/income'
 import { liveTag, rowText, transactionKind } from '@/transactions/rowModel'
 import { countInCandidates } from './budgetPage'
 
@@ -50,7 +51,12 @@ const candidates = computed<Candidate[]>(() => {
   const v = view.value
   if (!visible.value || v === undefined || v.shown === null) return []
   const date = v.shown.settings.options.date
-  return countInCandidates(store.transactions, v, date).map((t) => {
+  const byId = ctx.value.tagsById
+  const counting = {
+    today: store.today,
+    isIncomeCategory: (id: ShortId) => isIncomeCategory(id, byId),
+  }
+  return countInCandidates(store.transactions, v, date, counting).map((t) => {
     const text = rowText(t, ctx.value)
     const categories = t.categories.map((p) => liveTag(p.category_id, ctx.value.tagsById)?.name)
     return {

@@ -1,10 +1,12 @@
-import type { MoneyAmount } from '@/db/MoneyAmount'
+import { moneyToNumber, type MoneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
 import type { Transaction } from '@/db/types'
 import type { UUID } from '@/db/uuid'
 import { countingDate } from '@/aggregation/amounts'
 import type { CountedFlow, CountingOptions } from '@/aggregation/types'
-import type { BudgetView, CountedRow } from '@/budgets/engine'
+import { countsAnyPart } from '@/budgets/countable'
+import type { BudgetPeriodView, BudgetView, CountedRow } from '@/budgets/engine'
+import { daysBetween } from '@/budgets/periods'
 import type { BudgetMove, BudgetSettings, BudgetVersion, PeriodRange } from '@/budgets/types'
 import { sameValue } from '@/budgets/versions'
 import { ruleSummary, type RuleNames } from './ruleText'
@@ -72,6 +74,29 @@ export function whyOf(
   }
 }
 
+/** The limit a period's verdict goes by, and how it was prorated ("Prorated: 18 of 31 days"; null when whole). */
+export interface PeriodLimit {
+  value: number
+  prorated: string | null
+}
+
+/**
+ * The period's limit as the engine counts it (§6.5, §11; `limitOf` in the
+ * engine): the setting, prorated by days when the period is cut short and the
+ * budget prorates. Null without a limit (an envelope).
+ */
+export function periodLimit(p: BudgetPeriodView): PeriodLimit | null {
+  const s = p.settings
+  if (s.limit === null) return null
+  const whole = moneyToNumber(s.limit)
+  const { start, end, cut_short, full_days } = p.period
+  if (!cut_short || !s.prorate_cut_short || end === null || !full_days) {
+    return { value: whole, prorated: null }
+  }
+  const days = daysBetween(start, end)
+  return { value: (whole * days) / full_days, prorated: `Prorated: ${days} of ${full_days} days` }
+}
+
 /** A move listed on a budget's period (§9). */
 export interface MoveRow {
   move: BudgetMove
@@ -135,21 +160,33 @@ function instantOf(t: Transaction): number {
  * counting date (by `date`) lies in the shown period and that the budget does
  * not count there: none listed, or listed but not counted (left out, kept out
  * by a group above, counted once elsewhere). Forcing in wins over all of
- * these. Newest first. None without a shown period.
+ * these. Left out too is what forcing in could not count: a transaction its
+ * kind of counting lists no part of (a transfer in a spending budget,
+ * anything in an envelope, `countsAnyPart`), and one dated after today while
+ * the budget counts only up to today. Newest first. None without a shown
+ * period.
  */
 export function countInCandidates(
   transactions: readonly Transaction[],
   view: BudgetView,
   date: CountingOptions['date'],
+  ctx: { today: string; isIncomeCategory(id: ShortId): boolean },
 ): Transaction[] {
   const shown = view.shown
   if (shown === null) return []
+  const s = shown.settings
   const counted = new Set(
     view.rows.filter((r) => r.placement.counted).map((r) => r.transaction_id as string),
   )
   return transactions
-    .filter((t) => !counted.has(t.id) && holdsDay(shown.period, countingDate(t, date)))
     .map((t) => ({ t, day: countingDate(t, date), at: instantOf(t) }))
+    .filter(
+      ({ t, day }) =>
+        !counted.has(t.id) &&
+        holdsDay(shown.period, day) &&
+        (s.options.later_dated || day <= ctx.today) &&
+        countsAnyPart(t, s, (id) => ctx.isIncomeCategory(id)),
+    )
     .sort((a, b) =>
       a.day !== b.day
         ? a.day < b.day

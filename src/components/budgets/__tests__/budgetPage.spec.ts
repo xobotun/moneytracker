@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { asShortId, type ShortId } from '@/db/shortId'
 import type { Transaction } from '@/db/types'
 import { asUuid } from '@/db/uuid'
-import { part } from '@/aggregation/__tests__/fixtures'
+import { OPTIONS, part } from '@/aggregation/__tests__/fixtures'
 import type { AmountRole } from '@/aggregation/types'
 import type { BudgetView, CountedRow } from '@/budgets/engine'
 import {
@@ -19,6 +19,7 @@ import type { BudgetMove, PeriodRange, PlacementReason } from '@/budgets/types'
 import {
   countInCandidates,
   movesOfPeriod,
+  periodLimit,
   settingsChanges,
   whyOf,
   type MoveRow,
@@ -147,6 +148,27 @@ describe('movesOfPeriod', () => {
 })
 
 describe('countInCandidates', () => {
+  /** Today 14 Nov 2026; Salary is the income category. */
+  const CTX = { today: '2026-11-14', isIncomeCategory: (id: ShortId) => id === 'salary' }
+
+  /** Food's view of November 2026 with `rows` and `settings`. */
+  function viewOf(
+    rows: CountedRow[] = [],
+    over: Parameters<typeof periodView>[0] = {},
+  ): BudgetView {
+    return {
+      budget: budget('food'),
+      shown: periodView(over),
+      previous: null,
+      rows,
+      also_counted_in: [],
+      kept_out_by: [],
+      history: [],
+      suggestion: null,
+    }
+  }
+  const ids = (ts: Transaction[]) => ts.map((t) => t.id as string)
+
   it('offers what the budget does not count in the shown period, newest first', () => {
     const counted = spend('2026-11-05', 20, 'food')
     const keptOut = spend('2026-11-06', 30, 'restaurants')
@@ -159,41 +181,72 @@ describe('countInCandidates', () => {
       group_id: asShortId('personal'),
       by_budget_id: asShortId('work'),
     }
-    const view: BudgetView = {
-      budget: budget('food'),
-      shown: periodView(),
-      previous: null,
-      rows: [row(counted, 'expense'), row(keptOut, 'expense', keptOutReason)],
-      also_counted_in: [],
-      kept_out_by: [],
-      history: [],
-      suggestion: null,
-    }
-    const ids = (ts: Transaction[]) => ts.map((t) => t.id as string)
+    const view = viewOf([row(counted, 'expense'), row(keptOut, 'expense', keptOutReason)])
     expect(
       ids(
-        countInCandidates([counted, keptOut, older, newer, october, december], view, 'accounted'),
+        countInCandidates(
+          [counted, keptOut, older, newer, october, december],
+          view,
+          'accounted',
+          CTX,
+        ),
       ),
     ).toEqual([newer.id, keptOut.id, older.id])
-    expect(countInCandidates([older], { ...view, shown: null }, 'accounted')).toEqual([])
+    expect(countInCandidates([older], { ...view, shown: null }, 'accounted', CTX)).toEqual([])
   })
 
   it('goes by the counting date the budget uses', () => {
     const overridden = spend('2026-10-30', 20, 'office', {
       date_override: { local: '2026-11-02T00:00:00.000+01:00', zone: 'Europe/Berlin' },
     } as Partial<Transaction>)
-    const view: BudgetView = {
-      budget: budget('food'),
-      shown: periodView(),
-      previous: null,
-      rows: [],
-      also_counted_in: [],
-      kept_out_by: [],
-      history: [],
-      suggestion: null,
-    }
-    expect(countInCandidates([overridden], view, 'accounted')).toHaveLength(1)
-    expect(countInCandidates([overridden], view, 'happened')).toHaveLength(0)
+    expect(countInCandidates([overridden], viewOf(), 'accounted', CTX)).toHaveLength(1)
+    expect(countInCandidates([overridden], viewOf(), 'happened', CTX)).toHaveLength(0)
+  })
+
+  it('leaves out what the budget can never count, whatever its rule', () => {
+    const expense = spend('2026-11-05', 20, 'office')
+    const transfer = spend('2026-11-06', 30, 'office', { account_id__to: asShortId('savings') })
+    const salary = spend('2026-11-07', 900, 'salary', {
+      account_id__from: null,
+      account_id__to: asShortId('card'),
+    })
+    const all = [expense, transfer, salary]
+    // Spending: no transfer.
+    expect(ids(countInCandidates(all, viewOf(), 'accounted', CTX))).toEqual([salary.id, expense.id])
+    // Income: only what is in an income category.
+    const income = viewOf([], { settings: { flow: 'income' } })
+    expect(ids(countInCandidates(all, income, 'accounted', CTX))).toEqual([salary.id])
+    // An envelope counts no transaction at all.
+    const envelope = viewOf([], { settings: { flow: 'nothing', limit: null } })
+    expect(countInCandidates(all, envelope, 'accounted', CTX)).toEqual([])
+  })
+
+  it('leaves out what is dated after today while the budget counts only up to today', () => {
+    const before = spend('2026-11-14', 20, 'office')
+    const after = spend('2026-11-20', 30, 'office')
+    const upToToday = viewOf([], { settings: { options: { ...OPTIONS, later_dated: false } } })
+    expect(ids(countInCandidates([before, after], upToToday, 'accounted', CTX))).toEqual([
+      before.id,
+    ])
+    expect(ids(countInCandidates([before, after], viewOf(), 'accounted', CTX))).toEqual([
+      after.id,
+      before.id,
+    ])
+  })
+})
+
+describe('periodLimit', () => {
+  it('prorates a cut-short period by days, as the engine counts it', () => {
+    const cut = { start: '2026-10-14', end: '2026-10-31', cut_short: true, full_days: 31 }
+    expect(periodLimit(periodView({ period: cut }))).toEqual({
+      value: (700 * 18) / 31,
+      prorated: 'Prorated: 18 of 31 days',
+    })
+    expect(
+      periodLimit(periodView({ period: cut, settings: { prorate_cut_short: false } })),
+    ).toEqual({ value: 700, prorated: null })
+    expect(periodLimit(periodView())).toEqual({ value: 700, prorated: null })
+    expect(periodLimit(periodView({ settings: { flow: 'nothing', limit: null } }))).toBeNull()
   })
 })
 
