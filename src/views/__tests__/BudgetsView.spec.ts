@@ -1,0 +1,564 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { VueWrapper } from '@vue/test-utils'
+import type { ShortId } from '@/db/shortId'
+import { CALENDAR_WEEK, payday, settings } from '@/budgets/__tests__/fixtures'
+import { setBudgetRepositories } from '@/budgets/init'
+import { createMemoryBudgetRepositories } from '@/budgets/memoryRepositories'
+import type { Arrangement } from '@/budgets/types'
+import BudgetEditDialog from '@/components/budgets/BudgetEditDialog.vue'
+import { button, input, pageText, settle, type } from '@/components/tags/__tests__/dom'
+import {
+  allOf,
+  setupHarness,
+  tagCondition,
+  teardownHarness,
+  type Harness,
+} from '@/components/budgets/__tests__/harness'
+import { useLayoutStore } from '@/stores/layout'
+import BudgetsView from '../BudgetsView.vue'
+
+vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/dbInitMock')).dbInit)
+
+let h: Harness
+beforeEach(async () => {
+  h = await setupHarness()
+})
+afterEach(() => teardownHarness(h))
+
+const text = (el: Element | null | undefined) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim()
+
+/** The page's budget rows (archived ones apart), in order, by name. */
+const rowNames = () =>
+  [...document.querySelectorAll('[data-budget-list] [data-budget-row]')].map((r) =>
+    text(r.querySelector('[data-budget-name]')),
+  )
+
+/** The page's sections (group blocks, then the budgets in no group) as "label: budgets". */
+const sections = () =>
+  [...document.querySelectorAll<HTMLElement>('[data-budget-list] > section')].map(
+    (s) =>
+      `${s.getAttribute('aria-label')}: ${[...s.querySelectorAll('[data-budget-row]')]
+        .map((r) => text(r.querySelector('[data-budget-name]')))
+        .join(', ')}`,
+  )
+
+const section = (label: string) =>
+  document.querySelector<HTMLElement>(`[data-budget-list] > section[aria-label="${label}"]`)!
+
+/** The row of the budget named `name`, wherever it is listed. */
+const rowOf = (name: string) =>
+  [...document.querySelectorAll<HTMLElement>('[data-budget-row]')].find(
+    (r) => text(r.querySelector('[data-budget-name]')) === name,
+  )!
+
+/** The arrangement in effect on `day`, as group names and budget names. */
+function arranged(a: Arrangement) {
+  const nameOf = (id: ShortId) =>
+    h.store.budgets.find((b) => b.id === id)?.name ??
+    h.store.groups.find((g) => g.id === id)?.name ??
+    id
+  return [
+    ...a.groups.map((g) => `${nameOf(g.group_id)}: ${g.budget_ids.map(nameOf).join(', ')}`),
+    `ungrouped: ${a.ungrouped.map(nameOf).join(', ')}`,
+  ]
+}
+const versionOn = (from: string) => h.store.arrangements.find((v) => v.from === from)!.arrangement
+
+async function click(el: HTMLElement | null) {
+  el!.click()
+  await settle()
+}
+
+async function enterReorder() {
+  await click(button('Reorder'))
+}
+
+/** Asks the scope pop-up for `scope` and applies it. */
+async function applyScope(scope: 'from_this' | 'this_only') {
+  expect(pageText()).toContain('Change the page order')
+  await click(input(`change-scope-${scope}`))
+  await click(button('Apply'))
+}
+
+/** Drags the row `from` onto the row `to` with the mouse (native drag and drop). */
+async function dragRow(from: string, to: string) {
+  const li = (name: string) => rowOf(name).closest('li')!
+  li(from).dispatchEvent(new Event('dragstart', { bubbles: true }))
+  li(to).dispatchEvent(new Event('dragover', { bubbles: true, cancelable: true }))
+  li(to).dispatchEvent(new Event('drop', { bubbles: true, cancelable: true }))
+  await settle()
+}
+
+/** Opens "Add group" in reorder mode, names the group and adds it. */
+async function addGroup(name: string) {
+  await click(button('Add group'))
+  await type('budget-group-name', name)
+  await click(button('Add group'))
+}
+
+describe('BudgetsView', () => {
+  it('lists groups in priority order with their budgets', async () => {
+    await h.mount(BudgetsView)
+    expect(sections()).toEqual(['Personal: Work money', 'Household: Food, Eating out'])
+    expect(rowNames()).toEqual(['Work money', 'Food', 'Eating out'])
+    const food = text(rowOf('Food'))
+    expect(food).toContain('430')
+    expect(food).toContain('700')
+    expect(food).toContain('1 Nov – 30 Nov')
+    expect(rowOf('Food').querySelector('[role=img]')?.getAttribute('aria-label')).toContain(
+      '61 % of the limit',
+    )
+  })
+
+  it('names no amount while amounts are hidden', async () => {
+    useLayoutStore().hideAmounts = true
+    await h.expense(50, h.ids.food, '2026-11-20')
+    await h.mount(BudgetsView)
+    const read = [
+      pageText(),
+      ...[...document.querySelectorAll('[aria-label], [title]')].flatMap((el) => [
+        el.getAttribute('aria-label') ?? '',
+        el.getAttribute('title') ?? '',
+      ]),
+    ].join(' | ')
+    for (const amount of ['430', '700', '150', '50.00']) expect(read).not.toContain(amount)
+    expect(text(rowOf('Food'))).toContain('later')
+    useLayoutStore().hideAmounts = false
+  })
+
+  it('shows what is booked for later next to what is spent', async () => {
+    await h.expense(50, h.ids.food, '2026-11-20')
+    await h.mount(BudgetsView)
+    expect(text(rowOf('Food'))).toMatch(/430\S* .*\/ .*700.*\+.*50.* later/)
+    expect(text(rowOf('Eating out'))).not.toContain('later')
+  })
+
+  it('reads the store again on every entry', async () => {
+    const first = await h.mount(BudgetsView)
+    h.tick()
+    await h.repos.budgets.create(
+      { name: 'Snacks', colour: null, icon: null },
+      '2026-10-01',
+      settings({ rule: allOf(tagCondition(h.ids.food)), period_id: h.ids.month }),
+    )
+    await settle()
+    expect(rowNames()).not.toContain('Snacks')
+    first.unmount()
+    await h.mount(BudgetsView)
+    expect(rowNames()).toEqual(['Work money', 'Food', 'Eating out', 'Snacks'])
+  })
+
+  it('shows the error when the store cannot read the budgets', async () => {
+    vi.spyOn(h.repos.budgets, 'list').mockRejectedValueOnce(new Error('Disk gone'))
+    await h.mount(BudgetsView)
+    expect(pageText()).toContain('Could not read the budgets (Disk gone).')
+  })
+
+  it('shows a group total only when its budgets share a period', async () => {
+    await h.mount(BudgetsView)
+    const household = section('Household').querySelector('[data-group-total]')
+    expect(text(household)).toContain('430')
+    // A shared group's budgets nest (Eating out inside Food): no sum of what they hold.
+    expect(text(household)).not.toContain(' of ')
+    // A group counting once is set against what its budgets have available.
+    expect(text(section('Personal').querySelector('[data-group-total]'))).toMatch(/0.* of .*150/)
+
+    h.tick()
+    const week = await h.store.createPeriod('Calendar week', CALENDAR_WEEK, '2020-01-01')
+    await h.store.changeSettings(
+      h.ids.eatingOut,
+      (s) => ({ ...s, period_id: week.id }),
+      'all_history',
+      h.store.view(h.ids.eatingOut)!.shown!.period,
+    )
+    await settle()
+    expect(section('Household').querySelector('[data-group-total]')).toBeNull()
+    expect(section('Personal').querySelector('[data-group-total]')).not.toBeNull()
+  })
+
+  it('steps the date by a month and offers Back to today', async () => {
+    await h.mount(BudgetsView)
+    expect(pageText()).not.toContain('Showing')
+    await click(button('One month later'))
+    expect(h.store.shownDate).toBe('2026-12-14')
+    expect(h.router!.currentRoute.value.query).toEqual({ date: '2026-12-14' })
+    expect(pageText()).toContain('Showing 14 Dec')
+    expect(text(rowOf('Food'))).toContain('1 Dec – 31 Dec')
+    // A row opens the budget on the date shown.
+    expect(rowOf('Food').closest('a')!.getAttribute('href')).toBe(
+      `/budgets/${h.ids.foodBudget}?date=2026-12-14`,
+    )
+    await click(button('One week earlier'))
+    expect(h.store.shownDate).toBe('2026-12-07')
+
+    await click(button('Back to today'))
+    expect(h.store.shownDate).toBe('2026-11-14')
+    expect(h.router!.currentRoute.value.query).toEqual({})
+    expect(pageText()).not.toContain('Showing')
+    expect(rowOf('Food').closest('a')!.getAttribute('href')).toBe(`/budgets/${h.ids.foodBudget}`)
+  })
+
+  it('starts on the date in the address, and on today without a valid one', async () => {
+    await h.mount(BudgetsView, { path: '/budgets?date=2026-10-05' })
+    expect(h.store.shownDate).toBe('2026-10-05')
+    expect(text(rowOf('Food'))).toContain('1 Oct – 31 Oct')
+    // Budgets in the navigation: today again.
+    await h.router!.push('/budgets')
+    await settle()
+    expect(h.store.shownDate).toBe('2026-11-14')
+    await h.router!.push('/budgets?date=2026-02-30')
+    await settle()
+    expect(h.store.shownDate).toBe('2026-11-14')
+  })
+
+  it('takes a date typed in the date field', async () => {
+    await h.mount(BudgetsView)
+    await type('budgets-date', '2026-12-24')
+    input('budgets-date').dispatchEvent(new Event('blur'))
+    await settle()
+    expect(h.store.shownDate).toBe('2026-12-24')
+    expect(h.router!.currentRoute.value.query).toEqual({ date: '2026-12-24' })
+  })
+
+  it('a budget that starts after the date shown says when it starts', async () => {
+    h.tick()
+    await h.store.createBudget(
+      { name: 'Gifts', colour: null, icon: null },
+      settings({ rule: allOf(tagCondition(h.ids.food)), period_id: h.ids.month }),
+      '2026-12-01',
+    )
+    await h.mount(BudgetsView)
+    const gifts = rowOf('Gifts')
+    expect(text(gifts)).toContain('Starts 1 Dec')
+    expect(gifts.querySelector('[role=img]')).toBeNull()
+    // On a date it counts, it has its period and gauge.
+    await click(button('One month later'))
+    expect(text(rowOf('Gifts'))).not.toContain('Starts')
+    expect(rowOf('Gifts').querySelector('[role=img]')).not.toBeNull()
+  })
+
+  it("an estimated period's label looks derived", async () => {
+    h.tick()
+    const paydays = await h.store.createPeriod(
+      'Payday',
+      payday(allOf(tagCondition(h.ids.salary))),
+      '2020-01-01',
+    )
+    h.tick()
+    await h.store.createBudget(
+      { name: 'Payday food', colour: null, icon: null },
+      settings({ rule: allOf(tagCondition(h.ids.food)), period_id: paydays.id }),
+      '2026-10-01',
+    )
+    await h.mount(BudgetsView)
+    const label = rowOf('Payday food').querySelector<HTMLElement>('[data-period-label]')!
+    expect(label.title).toBe('Expected payday; moves when the salary arrives')
+    expect(label.className).toContain('opacity-80')
+    expect(rowOf('Food').querySelector<HTMLElement>('[data-period-label]')!.title).toBe('')
+  })
+
+  it('sorts by fullness until the page is left', async () => {
+    const first = await h.mount(BudgetsView)
+    const toggle = button('Sort budgets by fullness')
+    expect(toggle.getAttribute('aria-pressed')).toBe('false')
+    await click(toggle)
+    expect(button('Sort budgets by fullness').getAttribute('aria-pressed')).toBe('true')
+    // Food is 61 % full; the others are empty and keep their page order.
+    expect(rowNames()).toEqual(['Food', 'Work money', 'Eating out'])
+    expect(sections()).toEqual([])
+    first.unmount()
+    await h.mount(BudgetsView)
+    expect(sections()).toEqual(['Personal: Work money', 'Household: Food, Eating out'])
+  })
+
+  describe('reorder mode', () => {
+    it('reorder: a budget moved to another group asks the scope and arranges this period only', async () => {
+      const october = versionOn('2026-10-01')
+      await h.mount(BudgetsView)
+      await enterReorder()
+      await dragRow('Work money', 'Eating out')
+      expect(sections()).toEqual([
+        'Personal: ',
+        'Household: Food, Work money, Eating out',
+        'Budgets in no group: ',
+      ])
+      expect(h.store.arrangements).toHaveLength(1)
+      await click(button('Done'))
+      await applyScope('this_only')
+      expect(h.store.arrangements.map((v) => v.from)).toEqual([
+        '2026-10-01',
+        '2026-11-01',
+        '2026-12-01',
+      ])
+      expect(arranged(versionOn('2026-11-01'))).toEqual([
+        'Personal: ',
+        'Household: Food, Work money, Eating out',
+        'ungrouped: ',
+      ])
+      expect(versionOn('2026-12-01')).toEqual(october)
+      // The mode is left, showing what was saved.
+      expect(() => button('Done')).toThrow()
+      expect(sections()).toEqual(['Personal: ', 'Household: Food, Work money, Eating out'])
+    })
+
+    it('reorder: Cancel leaves the arrangement as it was', async () => {
+      await h.mount(BudgetsView)
+      const before = h.store.arrangements
+      await enterReorder()
+      await click(document.querySelector(`[data-move="${h.ids.workMoney}:down"]`))
+      await addGroup('Trips')
+      expect(sections()).toEqual([
+        'Personal: ',
+        'Household: Work money, Food, Eating out',
+        'Trips: ',
+        'Budgets in no group: ',
+      ])
+      await click(button('Cancel'))
+      expect(h.store.arrangements).toBe(before)
+      expect(h.store.groups.map((g) => g.name)).toEqual(['Personal', 'Household'])
+      expect(sections()).toEqual(['Personal: Work money', 'Household: Food, Eating out'])
+    })
+
+    it('Done with nothing changed just leaves', async () => {
+      await h.mount(BudgetsView)
+      const before = h.store.arrangements
+      await enterReorder()
+      await click(button('Done'))
+      expect(pageText()).not.toContain('Change the page order')
+      expect(() => button('Done')).toThrow()
+      expect(h.store.arrangements).toBe(before)
+      // Moves that undo each other change nothing either.
+      await enterReorder()
+      await click(button('Move Work money down'))
+      await click(button('Move Work money up'))
+      await click(button('Done'))
+      expect(pageText()).not.toContain('Change the page order')
+      expect(() => button('Done')).toThrow()
+      expect(h.store.arrangements).toBe(before)
+    })
+
+    it("the scope pop-up's Cancel keeps the draft and writes nothing", async () => {
+      await h.mount(BudgetsView)
+      await enterReorder()
+      await addGroup('Trips')
+      await click(button('Done'))
+      await click(button('Cancel'))
+      expect(h.store.groups.map((g) => g.name)).toEqual(['Personal', 'Household'])
+      expect(h.store.arrangements).toHaveLength(1)
+      expect(sections()).toContain('Trips: ')
+    })
+
+    it('reorder: a new group is created only on Done, where it was put', async () => {
+      await h.mount(BudgetsView)
+      await enterReorder()
+      await addGroup('Trips')
+      expect(h.store.groups.map((g) => g.name)).toEqual(['Personal', 'Household'])
+      await click(button('Move group Trips up'))
+      await click(button('Move Eating out up'))
+      await click(button('Move Eating out up'))
+      expect(sections()).toEqual([
+        'Personal: Work money',
+        'Trips: Eating out',
+        'Household: Food',
+        'Budgets in no group: ',
+      ])
+      await click(button('Done'))
+      await applyScope('from_this')
+      expect(h.store.groups.map((g) => g.name)).toEqual(['Personal', 'Household', 'Trips'])
+      expect(h.store.arrangements.map((v) => v.from)).toEqual(['2026-10-01', '2026-11-01'])
+      expect(arranged(h.store.arrangement)).toEqual([
+        'Personal: Work money',
+        'Trips: Eating out',
+        'Household: Food',
+        'ungrouped: ',
+      ])
+      expect(h.store.arrangement.groups[1]).toMatchObject({
+        inside: 'shared',
+        below: { kind: 'shared' },
+      })
+    })
+
+    it('a refusal shows, keeps the mode, and a retry creates the new group once', async () => {
+      await h.mount(BudgetsView)
+      await enterReorder()
+      await addGroup('Trips')
+      vi.spyOn(h.repos.groups, 'replaceArrangements').mockRejectedValueOnce(
+        new Error('The disk is full.'),
+      )
+      await click(button('Done'))
+      await applyScope('from_this')
+      expect(pageText()).toContain('The disk is full.')
+      expect(sections()).toContain('Trips: ')
+      expect(h.store.groups.map((g) => g.name)).toEqual(['Personal', 'Household', 'Trips'])
+      await click(button('Done'))
+      await applyScope('from_this')
+      expect(h.store.groups.map((g) => g.name)).toEqual(['Personal', 'Household', 'Trips'])
+      expect(arranged(h.store.arrangement)).toContain('Trips: ')
+      expect(pageText()).not.toContain('The disk is full.')
+    })
+
+    it('the up and down Buttons move a budget into the next group', async () => {
+      await h.mount(BudgetsView)
+      await enterReorder()
+      expect(button('Move Work money up').disabled).toBe(true)
+      await click(button('Move Work money down'))
+      expect(sections()).toEqual([
+        'Personal: ',
+        'Household: Work money, Food, Eating out',
+        'Budgets in no group: ',
+      ])
+      await click(button('Move Eating out down'))
+      expect(sections()).toEqual([
+        'Personal: ',
+        'Household: Work money, Food',
+        'Budgets in no group: Eating out',
+      ])
+      expect(button('Move Eating out down').disabled).toBe(true)
+      await click(button('Move Food up'))
+      await click(button('Done'))
+      await applyScope('from_this')
+      expect(arranged(h.store.arrangement)).toEqual([
+        'Personal: ',
+        'Household: Food, Work money',
+        'ungrouped: Eating out',
+      ])
+    })
+
+    it("edits a group's switches into the draft, its look at once, and ends a group", async () => {
+      await h.mount(BudgetsView)
+      await enterReorder()
+      await click(button('Edit group Household'))
+      await type('budget-group-name', 'Home')
+      await click(input('group-inside-once'))
+      await click(button('Save'))
+      // The name is saved at once; the switch waits for Done.
+      expect(h.store.groups.map((g) => g.name)).toEqual(['Personal', 'Home'])
+      expect(h.store.arrangement.groups[1]!.inside).toBe('shared')
+      await click(button('Edit group Personal'))
+      await click(button('End group'))
+      expect(sections()).toEqual(['Home: Food, Eating out', 'Budgets in no group: Work money'])
+      await click(button('Done'))
+      await applyScope('from_this')
+      expect(arranged(h.store.arrangement)).toEqual([
+        'Home: Food, Eating out',
+        'ungrouped: Work money',
+      ])
+      expect(h.store.arrangement.groups[0]!.inside).toBe('once')
+    })
+
+    it('keeps a group out of chosen groups below, and asks for at least one', async () => {
+      await h.mount(BudgetsView)
+      await enterReorder()
+      await click(button('Edit group Household'))
+      // Nothing is below the last group to choose from.
+      expect(input('group-below-keep_out').disabled).toBe(true)
+      await click(button('Cancel'))
+      await click(button('Edit group Personal'))
+      await click(input('group-below-keep_out'))
+      await click(button('Save'))
+      expect(pageText()).toContain('Choose a group to keep out of, or another option.')
+      await click(input(`group-below-${h.ids.household}`))
+      await click(button('Save'))
+      await click(button('Done'))
+      await applyScope('from_this')
+      expect(h.store.arrangement.groups[0]!.below).toEqual({
+        kind: 'keep_out',
+        group_ids: [h.ids.household],
+      })
+    })
+
+    it('drags a group to the place of another', async () => {
+      await h.mount(BudgetsView)
+      await enterReorder()
+      const header = (name: string) =>
+        section(name).querySelector<HTMLElement>(`[data-drop-key^="header:"]`)!
+      header('Household').dispatchEvent(new Event('dragstart', { bubbles: true }))
+      header('Personal').dispatchEvent(new Event('dragover', { bubbles: true, cancelable: true }))
+      header('Personal').dispatchEvent(new Event('drop', { bubbles: true, cancelable: true }))
+      await settle()
+      expect(sections()).toEqual([
+        'Household: Food, Eating out',
+        'Personal: Work money',
+        'Budgets in no group: ',
+      ])
+    })
+
+    it('keeps a budget listed nowhere in its place when another moves past it', async () => {
+      h.tick()
+      await h.store.createBudget(
+        { name: 'Snacks', colour: null, icon: null },
+        settings({ rule: allOf(tagCondition(h.ids.food)), period_id: h.ids.month }),
+        '2026-10-01',
+      )
+      await h.mount(BudgetsView)
+      expect(sections()).toContain('Budgets in no group: Snacks')
+      await enterReorder()
+      await click(button('Move Eating out down'))
+      await click(button('Move Eating out down'))
+      expect(sections()).toContain('Budgets in no group: Snacks, Eating out')
+      await click(button('Done'))
+      await applyScope('from_this')
+      expect(sections()).toContain('Budgets in no group: Snacks, Eating out')
+    })
+  })
+
+  it('shows the empty state and offers the first budget', async () => {
+    setBudgetRepositories(createMemoryBudgetRepositories(() => new Date()))
+    const w: VueWrapper = await h.mount(BudgetsView)
+    expect(pageText()).toContain(
+      'A budget sets a limit for what a category, a tag or an account spends in a period.',
+    )
+    await click(button('Add your first budget'))
+    const dialog = w.findComponent(BudgetEditDialog)
+    expect(dialog.props('budget')).toBeNull()
+    expect(dialog.props('visible')).toBe(true)
+  })
+
+  describe('archived budgets', () => {
+    async function archiveToday(id: ShortId) {
+      const shown = h.store.periodsOf(id, h.store.today, h.store.today)[0]!
+      await h.store.archive(id, 'stop_today', shown)
+    }
+
+    beforeEach(async () => {
+      await archiveToday(h.ids.workMoney)
+      await archiveToday(h.ids.eatingOut)
+      await h.store.hide(h.ids.eatingOut)
+    })
+
+    it('lists archived budgets collapsed with their count, and hidden ones behind Show hidden (N)', async () => {
+      await h.mount(BudgetsView)
+      expect(rowNames()).toEqual(['Food'])
+      const toggle = button('Archived budgets (1)')
+      expect(toggle.getAttribute('aria-expanded')).toBe('false')
+      expect(rowOf('Work money')).toBeUndefined()
+      await click(toggle)
+      const archived = rowOf('Work money')
+      expect(archived.closest('a')!.getAttribute('href')).toBe(`/budgets/${h.ids.workMoney}`)
+      expect(archived.className).toContain('opacity')
+      expect(rowOf('Eating out')).toBeUndefined()
+      await click(button('Show hidden (1)'))
+      expect(rowOf('Eating out').className).toContain('opacity')
+      expect(button('Unhide Eating out')).toBeDefined()
+    })
+
+    it('Unhide brings a hidden budget back to the archived list', async () => {
+      await h.mount(BudgetsView)
+      await click(button('Archived budgets (1)'))
+      await click(button('Show hidden (1)'))
+      await click(button('Unhide Eating out'))
+      expect(h.store.budgets.find((b) => b.id === h.ids.eatingOut)!.hidden_at_utc).toBeNull()
+      expect(button('Archived budgets (2)')).toBeDefined()
+      expect(() => button('Unhide Eating out')).toThrow()
+      expect(pageText()).not.toContain('Show hidden')
+    })
+
+    it('an archived budget says it is not counting on a date after it stopped', async () => {
+      await h.mount(BudgetsView)
+      await click(button('One month later'))
+      await click(button('Archived budgets (1)'))
+      expect(text(rowOf('Work money'))).toContain('Not counting on 14 Dec')
+      expect(rowOf('Work money').querySelector('[role=img]')).toBeNull()
+    })
+  })
+})
