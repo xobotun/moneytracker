@@ -332,7 +332,10 @@ async function removeMove(move: BudgetMove) {
 
 // --- Undo (design §9): a removed move, a deleted transaction --------------------------------
 
-type Undoable = { kind: 'moves'; ids: UUID[] } | { kind: 'transaction'; id: UUID }
+type Undoable =
+  | { kind: 'moves'; ids: UUID[] }
+  | { kind: 'transaction'; id: UUID }
+  | { kind: 'start'; id: UUID }
 const UNDO_SECONDS = 10
 const undoable = ref<Undoable | null>(null)
 const undoError = ref<string | null>(null)
@@ -342,9 +345,12 @@ const undoKey = computed(() => {
   const u = undoable.value
   return u === null ? '' : u.kind === 'moves' ? u.ids.join() : u.id
 })
-const undoText = computed(() =>
-  undoable.value?.kind === 'transaction' ? 'Transaction deleted' : 'Move removed',
-)
+const UNDO_TEXT: Record<Undoable['kind'], string> = {
+  moves: 'Move removed',
+  transaction: 'Transaction deleted',
+  start: 'New period started',
+}
+const undoText = computed(() => (undoable.value === null ? '' : UNDO_TEXT[undoable.value.kind]))
 
 function offerUndo(u: Undoable) {
   undoable.value = u
@@ -360,6 +366,7 @@ async function undo() {
   undoing = true
   try {
     if (u.kind === 'moves') await store.restoreMoves(u.ids)
+    else if (u.kind === 'start') await store.removeStart(u.id)
     else await transactionsStore.restore(u.id)
   } catch (e) {
     if (undoable.value === u) {
@@ -469,7 +476,8 @@ const hasMoreHistory = computed(() => historyCount.value === store.historyLength
 const editVisible = ref(false)
 const startVisible = ref(false)
 const archiveVisible = ref(false)
-const periodId = computed(() => settings.value?.period_id ?? null)
+/** The named period the budget is on today: what "Start a new period" restarts, whatever period is shown. */
+const periodToday = computed(() => store.settingsAt(id.value)?.period_id ?? null)
 
 async function setHidden(hidden: boolean) {
   actionError.value = null
@@ -512,7 +520,7 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
             @click="openMove(null)"
           />
           <Button
-            v-if="periodId !== null && !archived"
+            v-if="periodToday !== null && !archived"
             label="Start a new period"
             icon="pi pi-step-forward"
             severity="secondary"
@@ -965,10 +973,11 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
           :row="spreadRow"
         />
         <PeriodStartDialog
-          v-if="periodId !== null"
+          v-if="periodToday !== null"
           v-model:visible="startVisible"
           :budget="budget"
-          :period-id="periodId"
+          :period-id="periodToday"
+          @done="offerUndo({ kind: 'start', id: $event.id })"
         />
         <CountInDialog v-model:visible="countInVisible" :budget-id="id" />
         <ArchiveChoiceDialog

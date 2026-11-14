@@ -74,6 +74,7 @@ import {
 } from '@/budgets/versions'
 import { useToday } from '@/composables/useToday'
 import { usualDecimals } from '@/format/currency'
+import { formatShortDate } from '@/format/date'
 import { addDays } from '@/money/dates'
 import { RateHistory } from '@/money/rateHistory'
 import { isIncomeCategory } from '@/tags/income'
@@ -448,6 +449,11 @@ export const useBudgetsStore = defineStore('budgets', () => {
     return engine.suggest(snapshotNow(), settings, owner, definition)
   }
 
+  /** The budget's settings in effect on `day` (today by default), as the engine applies them; null when it does not count then. */
+  function settingsAt(id: ShortId, day: string = today.value): BudgetSettings | null {
+    return versionAt(settingsInputs(id), day)?.value ?? null
+  }
+
   /** The budget's settings versions, oldest first (its start is the first one's `from`). */
   function versionsOf(id: ShortId): BudgetVersion[] {
     return lists.value.budgetVersions.filter((v) => v.budget_id === id)
@@ -797,12 +803,40 @@ export const useBudgetsStore = defineStore('budgets', () => {
     )
   }
 
-  /** "Start a new period on a date" (§6.4): for the whole named period (budgetId null) or one budget. */
+  /**
+   * The earliest day "Start a new period on a date" takes without "rewrite
+   * history" (§6.4, final review P2): the start of the period holding today,
+   * the named period's own for a start of the whole period (budgetId null),
+   * the budget's own for one budget; today when none holds it. A start
+   * before it would re-cut periods that have closed, and their verdicts.
+   */
+  function periodStartFloor(periodId: ShortId, budgetId: ShortId | null): string {
+    const day = today.value
+    const holding =
+      budgetId === null ? namedPeriodAt(periodId, day) : (periodsOf(budgetId, day, day)[0] ?? null)
+    return holding?.start ?? day
+  }
+
+  /**
+   * "Start a new period on a date" (§6.4): for the whole named period
+   * (budgetId null) or one budget. A day before `periodStartFloor` is refused
+   * unless `rewriteHistory` (the user typed "rewrite history"). Returns the
+   * start, which `removeStart` takes back (Undo).
+   */
   function startPeriod(
     periodId: ShortId,
     budgetId: ShortId | null,
     date: string,
+    rewriteHistory = false,
   ): Promise<PeriodStart> {
+    const floor = periodStartFloor(periodId, budgetId)
+    if (date < floor && !rewriteHistory) {
+      return Promise.reject(
+        new Error(
+          `The period holding today starts on ${formatShortDate(floor, today.value)}: a new period before it would change periods that have closed. Type rewrite history to start it anyway.`,
+        ),
+      )
+    }
     return writeThrough(['periodStarts'], () =>
       getBudgetRepositories().periods.addStart(periodId, budgetId, date),
     )
@@ -1128,6 +1162,7 @@ export const useBudgetsStore = defineStore('budgets', () => {
     view,
     preview,
     suggest,
+    settingsAt,
     versionsOf,
     periodsOf,
     namedPeriodAt,
@@ -1145,6 +1180,7 @@ export const useBudgetsStore = defineStore('budgets', () => {
     renamePeriod,
     archivePeriod,
     changePeriod,
+    periodStartFloor,
     startPeriod,
     removeStart,
     createGroup,

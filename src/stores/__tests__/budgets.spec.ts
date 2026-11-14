@@ -725,6 +725,35 @@ describe('useBudgetsStore', () => {
     expect(store.view(foodBudget)?.shown?.period.start).toBe('2026-11-01')
   })
 
+  describe('a start by hand never re-cuts closed periods unasked (final review P2)', () => {
+    it('takes days from the start of the period holding today on', async () => {
+      expect(store.periodStartFloor(month, null)).toBe('2026-11-01')
+      await store.startPeriod(month, null, '2026-11-01')
+      await store.startPeriod(month, null, '2026-11-10')
+      expect(store.periodStarts.map((s) => s.date)).toEqual(['2026-11-01', '2026-11-10'])
+    })
+
+    it('refuses an earlier day unless history is to be rewritten', async () => {
+      await expect(store.startPeriod(month, null, '2026-10-10')).rejects.toThrow('rewrite history')
+      expect(store.periodStarts).toEqual([])
+      expect(store.view(foodBudget)!.history[0]!.period).toMatchObject({
+        start: '2026-10-01',
+        end: '2026-10-31',
+      })
+      await store.startPeriod(month, null, '2026-10-10', true)
+      expect(store.periodStarts.map((s) => s.date)).toEqual(['2026-10-10'])
+    })
+
+    it("for one budget, counts from that budget's own period", async () => {
+      await store.startPeriod(month, foodBudget, '2026-11-10')
+      expect(store.periodStartFloor(month, foodBudget)).toBe('2026-11-10')
+      expect(store.periodStartFloor(month, null)).toBe('2026-11-01')
+      await expect(store.startPeriod(month, foodBudget, '2026-11-05')).rejects.toThrow(
+        'rewrite history',
+      )
+    })
+  })
+
   it('archives a named period only once no budget uses it', async () => {
     await expect(store.archivePeriod(month, true)).rejects.toThrow('It is used by Food.')
     expect(store.periods[0]?.archived_at_utc).toBeNull()

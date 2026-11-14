@@ -4,7 +4,7 @@ import { RouterView } from 'vue-router'
 import { moneyAmount, type MoneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
 import type { Transaction } from '@/db/types'
-import { EUR } from '@/budgets/__tests__/fixtures'
+import { CALENDAR_WEEK, EUR } from '@/budgets/__tests__/fixtures'
 import { DERIVED_CLASS } from '@/components/derived'
 import { PAGE_BAR } from '@/components/pageBar'
 import MoveDialog from '@/components/budgets/MoveDialog.vue'
@@ -746,6 +746,40 @@ describe('BudgetView', () => {
       { period: h.ids.month, budget: null, date: '2026-11-14' },
       { period: h.ids.month, budget: h.ids.foodBudget, date: '2026-11-20' },
     ])
+  })
+
+  it('Start a new period offers Undo, and Undo takes the start back', async () => {
+    await open(h.ids.foodBudget)
+    button('Start a new period').click()
+    await settle()
+    input('period-start-one').click()
+    await settle()
+    button('Start').click()
+    await settle()
+    expect(h.store.periodStarts.map((s) => s.date)).toEqual(['2026-11-14'])
+    expect(text('[data-undo-corner]')).toContain('New period started')
+    button('Undo').click()
+    await settle()
+    expect(h.store.periodStarts).toEqual([])
+    expect(text('[data-undo-corner]')).toBe('')
+  })
+
+  it('Start a new period restarts the period the budget is on today, whatever period is shown', async () => {
+    h.tick()
+    const week = await h.store.createPeriod('Week', CALENDAR_WEEK, '2020-01-01')
+    h.tick()
+    await h.store.changeSettings(
+      h.ids.foodBudget,
+      (s) => ({ ...s, period_id: week.id }),
+      'from_next',
+      h.store.view(h.ids.foodBudget)!.shown!.period,
+    )
+    await open(h.ids.foodBudget, '?date=2026-12-10')
+    expect(text('[data-period-label]')).toContain('7 Dec')
+    button('Start a new period').click()
+    await settle()
+    expect(pageText()).toContain('Calendar month: 3 budgets')
+    expect(pageText()).not.toContain('Week:')
   })
 
   it('an archived budget offers Unarchive and Hide; Hide then Unhide', async () => {
