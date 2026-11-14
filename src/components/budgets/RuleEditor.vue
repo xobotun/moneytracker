@@ -33,7 +33,9 @@ import {
  * The rule editor (design §10.4): a budget's rule, or a salary search's
  * (`owner` null), as a tree of conditions; labelled by the element whose id
  * is `labelledby`. "Count transactions that match all of:" over the root's
- * conditions, each with a "not" and Remove; a block reads "any of:" or "all
+ * conditions (`heading` words its start: the salary search's reads "The
+ * salary is the first transaction that matches all of:"), each with a "not"
+ * and Remove; a block reads "any of:" or "all
  * of:" over its own, one step in, and blocks nest down to MAX_DEPTH. A rule
  * starting as Any transaction: the first condition picked replaces it.
  * Under it, the rule in plain words, as a derived value. `picking` is true
@@ -42,7 +44,10 @@ import {
  */
 const rule = defineModel<RuleNode>({ required: true })
 const picking = defineModel<boolean>('picking', { default: false })
-const props = defineProps<{ owner: ShortId | null; labelledby: string }>()
+const props = withDefaults(
+  defineProps<{ owner: ShortId | null; labelledby: string; heading?: string }>(),
+  { heading: 'Count transactions that match' },
+)
 
 const tags = useTagsStore()
 const accounts = useAccountsStore()
@@ -211,7 +216,7 @@ const notLook = (negated: boolean) =>
     class="flex flex-col gap-2"
   >
     <p class="text-sm">
-      Count transactions that match <strong>{{ root.type }}</strong> of:
+      {{ heading }} <strong>{{ root.type }}</strong> of:
     </p>
     <ul class="flex flex-col gap-1">
       <li

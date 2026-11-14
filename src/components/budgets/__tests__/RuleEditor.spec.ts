@@ -79,6 +79,19 @@ describe('RuleEditor', () => {
     expect(ruleOf(w)).toEqual(ANY_TRANSACTION)
   })
 
+  it('takes a heading of its own instead of the budget wording', async () => {
+    await h.mount(RuleEditor, {
+      props: {
+        modelValue: allOf(tagCondition(h.ids.salary)),
+        owner: null,
+        labelledby: 'rule-label',
+        heading: 'The salary is the first transaction that matches',
+      },
+    })
+    expect(pageText()).toContain('The salary is the first transaction that matches all of:')
+    expect(pageText()).not.toContain('Count transactions')
+  })
+
   it('a block nests with its own not', async () => {
     const w = await edit(allOf(tagCondition(h.ids.food)))
     await press('data-add-block')

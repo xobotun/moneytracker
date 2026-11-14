@@ -357,6 +357,7 @@ function setArchived(archived: boolean) {
               v-model:picking="picking"
               :owner="null"
               labelledby="period-salary-label"
+              heading="The salary is the first transaction that matches"
             />
           </div>
           <div class="grid grid-cols-2 gap-3">

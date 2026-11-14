@@ -72,6 +72,13 @@ describe('PeriodEditDialog', () => {
     expect(w.emitted('update:visible')).toEqual([[false]])
   })
 
+  it('words the salary search as a salary, not as what a budget counts', async () => {
+    await edit(null)
+    await choose('period-start-on', 'The salary')
+    expect(pageText()).toContain('The salary is the first transaction that matches all of:')
+    expect(pageText()).not.toContain('Count transactions')
+  })
+
   it('refuses a salary rule with no condition and stays open', async () => {
     const w = await edit(null)
     await type('period-name', 'Payday month')
