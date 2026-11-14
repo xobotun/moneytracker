@@ -114,7 +114,9 @@ function replaceVersionRows<T extends Row & { id: UUID; from: string }, V>(
 }
 
 /** The repositories over plain maps. `now` is the clock; tests step it. */
-export function createMemoryBudgetRepositories(now: () => Date = () => new Date()): BudgetRepositories {
+export function createMemoryBudgetRepositories(
+  now: () => Date = () => new Date(),
+): BudgetRepositories {
   const budgets = new Map<string, Budget>()
   const budgetVersions = new Map<string, BudgetVersion>()
   const periods = new Map<string, BudgetPeriod>()
@@ -133,7 +135,7 @@ export function createMemoryBudgetRepositories(now: () => Date = () => new Date(
           id: newShortId(),
           name: input.name,
           colour: input.colour,
-          icon: input.icon,
+          icon: copy(input.icon),
           archived_at_utc: null,
           hidden_at_utc: null,
           created_at_utc: at,
@@ -146,7 +148,7 @@ export function createMemoryBudgetRepositories(now: () => Date = () => new Date(
           id,
           budget_id: budget.id,
           from,
-          settings,
+          settings: copy(settings),
           created_at_utc: at,
           updated_at_utc: at,
           deleted_at_utc: null,
@@ -159,14 +161,18 @@ export function createMemoryBudgetRepositories(now: () => Date = () => new Date(
       },
       async list() {
         return copies(
-          sortedBy(live(budgets.values()), (b) => b.created_at_utc.getTime(), (b) => b.id),
+          sortedBy(
+            live(budgets.values()),
+            (b) => b.created_at_utc.getTime(),
+            (b) => b.id,
+          ),
         )
       },
       async update(id, patch) {
         const row = mustFind(budgets, id, 'Budget')
         if (patch.name !== undefined) row.name = patch.name
         if (patch.colour !== undefined) row.colour = patch.colour
-        if (patch.icon !== undefined) row.icon = patch.icon
+        if (patch.icon !== undefined) row.icon = copy(patch.icon)
         row.updated_at_utc = now()
       },
       async setArchived(id, archived) {
@@ -191,7 +197,11 @@ export function createMemoryBudgetRepositories(now: () => Date = () => new Date(
       },
       async listVersions() {
         return copies(
-          sortedBy(live(budgetVersions.values()), (v) => v.budget_id, (v) => v.from),
+          sortedBy(
+            live(budgetVersions.values()),
+            (v) => v.budget_id,
+            (v) => v.from,
+          ),
         )
       },
       async replaceVersions(budgetId: ShortId, versions) {
@@ -247,7 +257,13 @@ export function createMemoryBudgetRepositories(now: () => Date = () => new Date(
         return row && row.deleted_at_utc === null ? copy(row) : null
       },
       async list() {
-        return copies(sortedBy(live(periods.values()), (p) => p.name, (p) => p.id))
+        return copies(
+          sortedBy(
+            live(periods.values()),
+            (p) => p.name,
+            (p) => p.id,
+          ),
+        )
       },
       async rename(id, name) {
         const row = mustFind(periods, id, 'Period')
@@ -262,7 +278,11 @@ export function createMemoryBudgetRepositories(now: () => Date = () => new Date(
       },
       async listVersions() {
         return copies(
-          sortedBy(live(periodVersions.values()), (v) => v.period_id, (v) => v.from),
+          sortedBy(
+            live(periodVersions.values()),
+            (v) => v.period_id,
+            (v) => v.from,
+          ),
         )
       },
       async replaceVersions(periodId: ShortId, versions) {
@@ -288,7 +308,13 @@ export function createMemoryBudgetRepositories(now: () => Date = () => new Date(
         )
       },
       async listStarts() {
-        return copies(sortedBy(live(periodStarts.values()), (s) => s.date, (s) => s.id))
+        return copies(
+          sortedBy(
+            live(periodStarts.values()),
+            (s) => s.date,
+            (s) => s.id,
+          ),
+        )
       },
       async addStart(periodId, budgetId, date) {
         const at = now()
@@ -330,7 +356,11 @@ export function createMemoryBudgetRepositories(now: () => Date = () => new Date(
       },
       async list() {
         return copies(
-          sortedBy(live(groups.values()), (g) => g.created_at_utc.getTime(), (g) => g.id),
+          sortedBy(
+            live(groups.values()),
+            (g) => g.created_at_utc.getTime(),
+            (g) => g.id,
+          ),
         )
       },
       async update(id, patch) {
@@ -341,7 +371,13 @@ export function createMemoryBudgetRepositories(now: () => Date = () => new Date(
         row.updated_at_utc = now()
       },
       async listArrangements() {
-        return copies(sortedBy(live(arrangements.values()), (a) => a.from, (a) => a.id))
+        return copies(
+          sortedBy(
+            live(arrangements.values()),
+            (a) => a.from,
+            (a) => a.id,
+          ),
+        )
       },
       async replaceArrangements(versions) {
         replaceVersionRows<ArrangementVersion, Arrangement>(
@@ -368,18 +404,26 @@ export function createMemoryBudgetRepositories(now: () => Date = () => new Date(
     moves: {
       async create(inputs: readonly BudgetMoveInput[]) {
         const at = now()
-        const created = inputs.map((input): BudgetMove => ({
-          id: newId(),
-          ...copy(input),
-          created_at_utc: at,
-          updated_at_utc: at,
-          deleted_at_utc: null,
-        }))
+        const created = inputs.map(
+          (input): BudgetMove => ({
+            id: newId(),
+            ...copy(input),
+            created_at_utc: at,
+            updated_at_utc: at,
+            deleted_at_utc: null,
+          }),
+        )
         for (const move of created) moves.set(move.id, move)
         return copies(created)
       },
       async list() {
-        return copies(sortedBy(live(moves.values()), (m) => m.made_on, (m) => m.id))
+        return copies(
+          sortedBy(
+            live(moves.values()),
+            (m) => m.made_on,
+            (m) => m.id,
+          ),
+        )
       },
       async update(id, patch) {
         const row = mustFind(moves, id, 'Move')
@@ -409,7 +453,11 @@ export function createMemoryBudgetRepositories(now: () => Date = () => new Date(
     overrides: {
       async list() {
         return copies(
-          sortedBy(live(overrides.values()), (o) => o.budget_id, (o) => o.transaction_id),
+          sortedBy(
+            live(overrides.values()),
+            (o) => o.budget_id,
+            (o) => o.transaction_id,
+          ),
         )
       },
       async set(budgetId, transactionId, force) {

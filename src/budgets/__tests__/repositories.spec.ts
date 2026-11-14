@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { getBudgetRepositories, setBudgetRepositories } from '../init'
 import { createMemoryBudgetRepositories } from '../memoryRepositories'
+import { newId } from '@/db/uuid'
 import { describeBudgetRepositories } from './repositoryContract'
 
 describeBudgetRepositories('in memory', async (now) => ({
   repos: createMemoryBudgetRepositories(now),
+  newTransactionId: async () => newId(),
 }))
 
 describe('getBudgetRepositories', () => {

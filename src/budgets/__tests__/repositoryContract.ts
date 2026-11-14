@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { asShortId, type ShortId } from '@/db/shortId'
-import { asUuid, nameBasedId } from '@/db/uuid'
+import { nameBasedId, type UUID } from '@/db/uuid'
 import type { BudgetMoveInput, BudgetRepositories } from '../repository'
 import type { Arrangement, BudgetSettings, PeriodDefinition } from '../types'
 
@@ -42,12 +42,12 @@ const WEEKLY: PeriodDefinition = { kind: 'month_weeks' }
 
 const UUID_V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7/
 
-function move(over: Partial<BudgetMoveInput> = {}): BudgetMoveInput {
+function move(toBudget: ShortId, over: Partial<BudgetMoveInput> = {}): BudgetMoveInput {
   return {
     made_on: '2026-11-14',
     from_budget_id: null,
     from_date: null,
-    to_budget_id: asShortId('toBudget0001'),
+    to_budget_id: toBudget,
     to_date: '2026-11-20',
     amount: { value: 1000, scale: 2, currency: 'EUR' },
     note: null,
@@ -56,20 +56,34 @@ function move(over: Partial<BudgetMoveInput> = {}): BudgetMoveInput {
   }
 }
 
+/**
+ * Runs the contract against the implementation `make` builds. Rows the
+ * repositories can reference are created through the repositories themselves,
+ * so the ids point at real rows (foreign keys may be on). The one thing no
+ * budget repository can create is a transaction: `newTransactionId` is the
+ * caller's fixture hook, giving the id of a transaction that exists in the
+ * implementation's store (the in-memory run returns a fresh id; the SQLite run
+ * inserts a real transaction).
+ */
 export function describeBudgetRepositories(
   name: string,
-  make: (now: () => Date) => Promise<{ repos: BudgetRepositories; close?: () => Promise<void> }>,
+  make: (now: () => Date) => Promise<{
+    repos: BudgetRepositories
+    close?: () => Promise<void>
+    newTransactionId: () => Promise<UUID>
+  }>,
 ): void {
   describe(`${name}`, () => {
     let repos: BudgetRepositories
     let close: (() => Promise<void>) | undefined
+    let newTransactionId: () => Promise<UUID>
     let tick: number
 
     beforeEach(async () => {
       tick = 0
       // A stepping clock: a second per call, from 2026-11-14T10:00:00.000Z.
       const now = () => new Date(Date.parse('2026-11-14T10:00:00.000Z') + 1000 * tick++)
-      ;({ repos, close } = await make(now))
+      ;({ repos, close, newTransactionId } = await make(now))
     })
     afterEach(async () => {
       await close?.()
@@ -77,7 +91,11 @@ export function describeBudgetRepositories(
 
     describe('budgets', () => {
       it('creates a budget with its first version', async () => {
-        const b = await repos.budgets.create({ name: 'Food', colour: null, icon: null }, '2026-11-14', S)
+        const b = await repos.budgets.create(
+          { name: 'Food', colour: null, icon: null },
+          '2026-11-14',
+          S,
+        )
         expect(b.id).toHaveLength(12)
         expect(b).toMatchObject({ name: 'Food', archived_at_utc: null, hidden_at_utc: null })
         expect(await repos.budgets.listVersions()).toMatchObject([
@@ -92,13 +110,25 @@ export function describeBudgetRepositories(
       })
 
       it('lists budgets by creation then id', async () => {
-        const a = await repos.budgets.create({ name: 'Zeta', colour: null, icon: null }, '2026-11-14', S)
-        const b = await repos.budgets.create({ name: 'Alpha', colour: null, icon: null }, '2026-11-14', S)
+        const a = await repos.budgets.create(
+          { name: 'Zeta', colour: null, icon: null },
+          '2026-11-14',
+          S,
+        )
+        const b = await repos.budgets.create(
+          { name: 'Alpha', colour: null, icon: null },
+          '2026-11-14',
+          S,
+        )
         expect((await repos.budgets.list()).map((x) => x.id)).toEqual([a.id, b.id])
       })
 
       it('update changes only name, colour and icon, and moves updated_at_utc', async () => {
-        const b = await repos.budgets.create({ name: 'Food', colour: null, icon: null }, '2026-11-14', S)
+        const b = await repos.budgets.create(
+          { name: 'Food', colour: null, icon: null },
+          '2026-11-14',
+          S,
+        )
         await repos.budgets.update(b.id, { name: 'Groceries', colour: '#ff0000' })
         const after = (await repos.budgets.findById(b.id))!
         expect(after).toMatchObject({ name: 'Groceries', colour: '#ff0000', icon: null })
@@ -111,7 +141,11 @@ export function describeBudgetRepositories(
       })
 
       it('unarchiving clears hidden; hiding an active budget throws', async () => {
-        const b = await repos.budgets.create({ name: 'Food', colour: null, icon: null }, '2026-11-14', S)
+        const b = await repos.budgets.create(
+          { name: 'Food', colour: null, icon: null },
+          '2026-11-14',
+          S,
+        )
         await expect(repos.budgets.setHidden(b.id, true)).rejects.toThrow()
         await repos.budgets.setArchived(b.id, true)
         expect((await repos.budgets.findById(b.id))!.archived_at_utc).toBeInstanceOf(Date)
@@ -125,7 +159,11 @@ export function describeBudgetRepositories(
       })
 
       it('replaceVersions upserts by day and soft-deletes the rest', async () => {
-        const b = await repos.budgets.create({ name: 'Food', colour: null, icon: null }, '2026-11-14', S)
+        const b = await repos.budgets.create(
+          { name: 'Food', colour: null, icon: null },
+          '2026-11-14',
+          S,
+        )
         await repos.budgets.replaceVersions(b.id, [
           { from: '2026-11-14', value: S },
           { from: '2026-12-01', value: S2 },
@@ -158,16 +196,30 @@ export function describeBudgetRepositories(
       })
 
       it('replaceVersions leaves other budgets alone', async () => {
-        const a = await repos.budgets.create({ name: 'A', colour: null, icon: null }, '2026-11-14', S)
-        const b = await repos.budgets.create({ name: 'B', colour: null, icon: null }, '2026-11-14', S)
+        const a = await repos.budgets.create(
+          { name: 'A', colour: null, icon: null },
+          '2026-11-14',
+          S,
+        )
+        const b = await repos.budgets.create(
+          { name: 'B', colour: null, icon: null },
+          '2026-11-14',
+          S,
+        )
         await repos.budgets.replaceVersions(a.id, [{ from: '2026-11-01', value: S2 }])
         const versions = await repos.budgets.listVersions()
         expect(versions.filter((v) => v.budget_id === b.id)).toHaveLength(1)
-        expect(versions.filter((v) => v.budget_id === a.id).map((v) => v.from)).toEqual(['2026-11-01'])
+        expect(versions.filter((v) => v.budget_id === a.id).map((v) => v.from)).toEqual([
+          '2026-11-01',
+        ])
       })
 
       it('replaceVersions accepts a null settings version (archived)', async () => {
-        const b = await repos.budgets.create({ name: 'Food', colour: null, icon: null }, '2026-11-14', S)
+        const b = await repos.budgets.create(
+          { name: 'Food', colour: null, icon: null },
+          '2026-11-14',
+          S,
+        )
         await repos.budgets.replaceVersions(b.id, [
           { from: '2026-11-14', value: S },
           { from: '2026-12-01', value: null },
@@ -180,7 +232,10 @@ export function describeBudgetRepositories(
       it('creates a period with its first definition', async () => {
         const p = await repos.periods.create('Month', '2026-11-14', MONTHLY)
         expect(p.id).toHaveLength(12)
-        expect(await repos.periods.findById(p.id)).toMatchObject({ name: 'Month', archived_at_utc: null })
+        expect(await repos.periods.findById(p.id)).toMatchObject({
+          name: 'Month',
+          archived_at_utc: null,
+        })
         expect(await repos.periods.listVersions()).toMatchObject([
           {
             id: nameBasedId('budget_period_versions', p.id, '2026-11-14'),
@@ -232,9 +287,14 @@ export function describeBudgetRepositories(
       it('adds and removes manual starts', async () => {
         const p = await repos.periods.create('Month', '2026-11-14', MONTHLY)
         const late = await repos.periods.addStart(p.id, null, '2026-11-20')
-        const early = await repos.periods.addStart(p.id, asShortId('budget000001'), '2026-11-18')
+        const food = await repos.budgets.create(
+          { name: 'Food', colour: null, icon: null },
+          '2026-11-14',
+          S,
+        )
+        const early = await repos.periods.addStart(p.id, food.id, '2026-11-18')
         expect(late.id).toMatch(UUID_V7)
-        expect(early).toMatchObject({ period_id: p.id, budget_id: 'budget000001', date: '2026-11-18' })
+        expect(early).toMatchObject({ period_id: p.id, budget_id: food.id, date: '2026-11-18' })
         expect((await repos.periods.listStarts()).map((s) => s.id)).toEqual([early.id, late.id])
         await repos.periods.removeStart(late.id)
         expect((await repos.periods.listStarts()).map((s) => s.id)).toEqual([early.id])
@@ -242,7 +302,11 @@ export function describeBudgetRepositories(
     })
 
     describe('groups', () => {
-      const look = { name: 'Fixed', icon: { kind: 'emoji', emoji: '🏠' }, colour: '#112233' } as const
+      const look = {
+        name: 'Fixed',
+        icon: { kind: 'emoji', emoji: '🏠' },
+        colour: '#112233',
+      } as const
 
       it('creates, lists by creation and updates', async () => {
         const a = await repos.groups.create(look)
@@ -256,11 +320,17 @@ export function describeBudgetRepositories(
       })
 
       it('replaces arrangements', async () => {
+        const group = await repos.groups.create(look)
+        const food = await repos.budgets.create(
+          { name: 'Food', colour: null, icon: null },
+          '2026-11-14',
+          S,
+        )
         const arr: Arrangement = {
           groups: [
-            { group_id: asShortId('group0000001'), inside: 'shared', below: { kind: 'shared' }, budget_ids: [] },
+            { group_id: group.id, inside: 'shared', below: { kind: 'shared' }, budget_ids: [] },
           ],
-          ungrouped: [asShortId('budget000001')],
+          ungrouped: [food.id],
         }
         const empty: Arrangement = { groups: [], ungrouped: [] }
         await repos.groups.replaceArrangements([
@@ -269,7 +339,10 @@ export function describeBudgetRepositories(
         ])
         const two = await repos.groups.listArrangements()
         expect(two.map((v) => v.from)).toEqual(['2026-11-14', '2026-12-01'])
-        expect(two[0]).toMatchObject({ id: nameBasedId('budget_arrangements', '2026-11-14'), arrangement: arr })
+        expect(two[0]).toMatchObject({
+          id: nameBasedId('budget_arrangements', '2026-11-14'),
+          arrangement: arr,
+        })
 
         await repos.groups.replaceArrangements([{ from: '2026-11-14', value: empty }])
         const one = await repos.groups.listArrangements()
@@ -284,11 +357,18 @@ export function describeBudgetRepositories(
     })
 
     describe('moves', () => {
+      let dest: ShortId
+      beforeEach(async () => {
+        dest = (
+          await repos.budgets.create({ name: 'Holiday', colour: null, icon: null }, '2026-11-14', S)
+        ).id
+      })
+
       it('creates several in one call, lists by made_on then id', async () => {
         const created = await repos.moves.create([
-          move({ made_on: '2026-11-15' }),
-          move({ made_on: '2026-11-13' }),
-          move({ made_on: '2026-11-15' }),
+          move(dest, { made_on: '2026-11-15' }),
+          move(dest, { made_on: '2026-11-13' }),
+          move(dest, { made_on: '2026-11-15' }),
         ])
         expect(created).toHaveLength(3)
         expect(created[0]!.id).toMatch(UUID_V7)
@@ -298,7 +378,7 @@ export function describeBudgetRepositories(
       })
 
       it('update changes the note', async () => {
-        const [m] = await repos.moves.create([move()])
+        const [m] = await repos.moves.create([move(dest)])
         await repos.moves.update(m!.id, { note: 'Holiday pot' })
         const after = (await repos.moves.list())[0]!
         expect(after).toMatchObject({ note: 'Holiday pot', made_on: '2026-11-14' })
@@ -306,7 +386,10 @@ export function describeBudgetRepositories(
       })
 
       it('remove and restore (Undo)', async () => {
-        const [m, other] = await repos.moves.create([move(), move({ made_on: '2026-11-16' })])
+        const [m, other] = await repos.moves.create([
+          move(dest),
+          move(dest, { made_on: '2026-11-16' }),
+        ])
         const before = (await repos.moves.list()).find((x) => x.id === m!.id)!
         await repos.moves.remove([m!.id])
         expect((await repos.moves.list()).map((x) => x.id)).toEqual([other!.id])
@@ -318,19 +401,29 @@ export function describeBudgetRepositories(
     })
 
     describe('overrides', () => {
-      const b = asShortId('budget000001') as ShortId
-      const t = asUuid('0192f0e0-0000-7000-8000-000000000001')
+      let b: ShortId
+      let t: UUID
+      beforeEach(async () => {
+        b = (
+          await repos.budgets.create({ name: 'Food', colour: null, icon: null }, '2026-11-14', S)
+        ).id
+        t = await newTransactionId()
+      })
 
       it('sets, switches and clears one row per pair', async () => {
         await repos.overrides.set(b, t, 'in')
         const id = nameBasedId('budget_overrides', b, t)
-        expect(await repos.overrides.list()).toMatchObject([{ id, budget_id: b, transaction_id: t, force: 'in' }])
+        expect(await repos.overrides.list()).toMatchObject([
+          { id, budget_id: b, transaction_id: t, force: 'in' },
+        ])
         await repos.overrides.set(b, t, 'out')
         expect(await repos.overrides.list()).toMatchObject([{ id, force: 'out' }])
         await repos.overrides.clear(b, t)
         expect(await repos.overrides.list()).toEqual([])
         await repos.overrides.set(b, t, 'in')
-        expect(await repos.overrides.list()).toMatchObject([{ id, force: 'in', deleted_at_utc: null }])
+        expect(await repos.overrides.list()).toMatchObject([
+          { id, force: 'in', deleted_at_utc: null },
+        ])
       })
 
       it('clear of an unknown pair does nothing', async () => {
@@ -340,8 +433,44 @@ export function describeBudgetRepositories(
     })
 
     describe('copies', () => {
+      it("keeps what it was given apart from the caller's objects", async () => {
+        const icon = { kind: 'emoji', emoji: '🍎' } as const
+        const settings = structuredClone(S)
+        const input = { name: 'Food', colour: null, icon: { ...icon } }
+        const b = await repos.budgets.create(input, '2026-11-14', settings)
+        input.icon.emoji = 'X'
+        settings.pace = 'off'
+        const patch = { icon: { ...icon } }
+        await repos.budgets.update(b.id, patch)
+        patch.icon.emoji = 'Y'
+        expect((await repos.budgets.findById(b.id))!.icon).toEqual(icon)
+        expect((await repos.budgets.listVersions())[0]!.settings!.pace).toBe('straight')
+
+        const g = await repos.groups.create({ name: 'G', icon: { ...icon }, colour: '#000000' })
+        const gp = { icon: { ...icon } }
+        await repos.groups.update(g.id, gp)
+        gp.icon.emoji = 'Z'
+        expect((await repos.groups.list())[0]!.icon).toEqual(icon)
+
+        const def: PeriodDefinition = { kind: 'range', start: '2026-11-01', end: '2026-11-30' }
+        await repos.periods.create('R', '2026-11-14', def)
+        def.end = '2030-01-01'
+        expect((await repos.periods.listVersions())[0]!.definition).toMatchObject({
+          end: '2026-11-30',
+        })
+
+        const mi = move(b.id)
+        const [m] = await repos.moves.create([mi])
+        mi.amount.value = 1
+        expect((await repos.moves.list()).find((x) => x.id === m!.id)!.amount.value).toBe(1000)
+      })
+
       it('hands out copies', async () => {
-        const created = await repos.budgets.create({ name: 'Food', colour: null, icon: null }, '2026-11-14', S)
+        const created = await repos.budgets.create(
+          { name: 'Food', colour: null, icon: null },
+          '2026-11-14',
+          S,
+        )
         const listed = await repos.budgets.list()
         listed[0]!.name = 'Changed'
         created.name = 'Changed too'
