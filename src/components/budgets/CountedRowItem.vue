@@ -121,7 +121,7 @@ const ACTION_PT = { label: { class: 'hidden md:inline' } }
         </p>
       </div>
       <div class="flex shrink-0 flex-col items-end text-right tabular-nums">
-        <span :class="row.sign === 0 ? MUTED : undefined" data-amount>
+        <span :class="row.sign === 0 || !counted ? MUTED : undefined" data-amount>
           <MoneyText :amount="signed" />
         </span>
         <span v-if="otherCurrency" class="text-sm" :class="MUTED" data-converted>

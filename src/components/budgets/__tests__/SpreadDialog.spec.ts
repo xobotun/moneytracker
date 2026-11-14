@@ -5,6 +5,8 @@ import type { CountedRow } from '@/budgets/engine'
 import { settings } from '@/budgets/__tests__/fixtures'
 import { button, input, pageText, settle, type } from '@/components/tags/__tests__/dom'
 import { DERIVED_CLASS } from '@/components/derived'
+import { formatApprox, formatMoney } from '@/format/currency'
+import { useLayoutStore } from '@/stores/layout'
 import SpreadDialog from '../SpreadDialog.vue'
 import { held } from './dbInitMock'
 import { allOf, setupHarness, tagCondition, teardownHarness, type Harness } from './harness'
@@ -135,6 +137,29 @@ describe('SpreadDialog', () => {
     expect(pageText()).toContain('The shares add up to 480.00€, not 500.00€.')
     expect(await h.repos.moves.list()).toEqual([])
     expect(w.emitted('saved')).toBeUndefined()
+  })
+
+  it('names a purchase in another currency by its own amount, the converted one as such', async () => {
+    await held.appliedRates!.setManual('2026-11-10', 'EUR', 'KZT', 500)
+    const t = await h.expense(moneyAmount(25000000, 2, 'KZT'), category, '2026-11-10', {
+      description__user: 'sofa',
+    })
+    await h.store.load()
+    const found = rowOf(t.id)
+    expect(found.converted).toBe(500)
+    await h.mount(SpreadDialog, { props: { visible: true, budgetId: furniture, row: found } })
+    const purchase = document.querySelector('[data-purchase]')!.textContent!.replace(/\s+/g, ' ')
+    expect(purchase).toContain(formatMoney(moneyAmount(25000000, 2, 'KZT')))
+    expect(purchase).toContain(`≈ ${formatApprox({ value: 500, currency: 'EUR' })}`)
+  })
+
+  it('hides the purchase under Hide amounts', async () => {
+    const { row } = await sofa()
+    useLayoutStore().hideAmounts = true
+    await h.mount(SpreadDialog, { props: { visible: true, budgetId: furniture, row } })
+    expect(pageText()).toContain('sofa')
+    expect(document.querySelector('[data-purchase]')!.textContent).not.toContain('500')
+    useLayoutStore().hideAmounts = false
   })
 
   it('says why when there is no rate', async () => {

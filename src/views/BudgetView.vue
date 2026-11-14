@@ -6,7 +6,6 @@ import Card from 'primevue/card'
 import Message from 'primevue/message'
 import IconBadge from '@/components/icons/IconBadge.vue'
 import MoneyText from '@/components/MoneyText.vue'
-import PageTitle from '@/components/PageTitle.vue'
 import { DERIVED_CLASS } from '@/components/derived'
 import ArchiveChoiceDialog from '@/components/budgets/ArchiveChoiceDialog.vue'
 import BudgetEditDialog from '@/components/budgets/BudgetEditDialog.vue'
@@ -430,7 +429,8 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
     <template #title>
       <div class="flex flex-wrap items-center gap-2">
         <IconBadge v-if="look" :icon="look.icon" :colour="look.colour" :fallback="look.fallback" />
-        <PageTitle>{{ budget?.name ?? 'Budget' }}</PageTitle>
+        <!-- Always shown: on a phone the top bar names only the route ("Budget"), not which one. -->
+        <h1>{{ budget?.name ?? 'Budget' }}</h1>
         <div v-if="budget" class="ml-auto flex flex-wrap gap-2">
           <Button
             label="Edit"
@@ -499,7 +499,8 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
             <span>{{ bannerText }}</span>
             <Button
               label="Back to today"
-              icon="pi pi-calendar"
+              icon="pi pi-replay"
+              severity="secondary"
               size="small"
               text
               @click="showDay(today)"
@@ -763,10 +764,11 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
                   severity="secondary"
                   text
                   size="small"
+                  class="md:min-w-48 md:justify-start!"
                   :aria-label="`Show ${label(item.view.period)}`"
                   @click="showDay(item.view.period.start)"
                 />
-                <span class="text-sm" :class="MUTED">
+                <span class="text-sm md:min-w-36" :class="MUTED">
                   {{ item.view.settings.limit_kind === 'at_least' ? 'Target' : 'Limit' }}
                   <span
                     v-if="item.limit"

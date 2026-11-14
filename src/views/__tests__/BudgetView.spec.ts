@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { defineComponent, h as render } from 'vue'
+import { defineComponent, h as render, provide, ref } from 'vue'
 import { RouterView } from 'vue-router'
 import { moneyAmount, type MoneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
 import type { Transaction } from '@/db/types'
 import { EUR } from '@/budgets/__tests__/fixtures'
 import { DERIVED_CLASS } from '@/components/derived'
+import { PAGE_BAR } from '@/components/pageBar'
 import MoveDialog from '@/components/budgets/MoveDialog.vue'
 import { button, input, pageText, settle, type } from '@/components/tags/__tests__/dom'
 import {
@@ -85,6 +86,26 @@ const seeded = (units: number) =>
   h.store.transactions.find((t) => t.amount__from.value === units * 100)!
 
 describe('BudgetView', () => {
+  it("names the budget on a phone too, where the top bar only says 'Budget'", async () => {
+    // A narrow screen with the nav at the top: the bar shows the route's title.
+    const PhoneHost = defineComponent({
+      setup() {
+        provide(PAGE_BAR, { inBar: ref(true), titleHidden: ref(false) })
+        return () => render(RouterView)
+      },
+    })
+    await h.mount(PhoneHost, { path: `/budgets/${h.ids.foodBudget}` })
+    await vi.waitFor(
+      () => {
+        if (!document.querySelector('[data-budget-page]')) throw new Error('not shown yet')
+      },
+      { timeout: 5000 },
+    )
+    const heading = el('h1')!
+    expect(heading.textContent?.trim()).toBe('Food')
+    expect(heading.className).not.toContain('sr-only')
+  })
+
   it("shows the shown period's numbers", async () => {
     await open(h.ids.foodBudget)
     expect(text('h1')).toBe('Food')
@@ -177,10 +198,15 @@ describe('BudgetView', () => {
     await settle()
     expect(rowOf(t)?.dataset.reason).toBe('forced_out')
     expect(rowOf(t)?.querySelector('[data-why]')?.textContent?.trim()).toBe('left out')
+    // An amount that does not count is not set like the ones that do.
+    const amountFaint = () =>
+      rowOf(t)?.querySelector('[data-amount]')?.classList.contains('text-gray-500')
+    expect(amountFaint()).toBe(true)
     expect(number('spent')).toContain('330.00')
     rowButton(t, 'Count Food again').click()
     await settle()
     expect(rowOf(t)?.dataset.reason).toBe('rule')
+    expect(amountFaint()).toBe(false)
     expect(number('spent')).toContain('430.00')
   })
 

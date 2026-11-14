@@ -8,12 +8,13 @@ import type { ShortId } from '@/db/shortId'
 import type { CountedRow } from '@/budgets/engine'
 import type { PeriodRange } from '@/budgets/types'
 import { useToday } from '@/composables/useToday'
-import { formatMoney, usualDecimals } from '@/format/currency'
+import { usualDecimals } from '@/format/currency'
 import { addDays } from '@/money/dates'
 import { useBudgetsStore } from '@/stores/budgets'
 import { useTagsStore } from '@/stores/tags'
 import { parseAmountInput } from '@/transactions/entryInput'
 import { DERIVED_CLASS } from '@/components/derived'
+import MoneyText from '@/components/MoneyText.vue'
 import { periodLabel } from './periodLabel'
 import { spreadError, spreadPrefill, spreadPurchase } from './spreadForm'
 
@@ -150,17 +151,19 @@ const message = computed(() => {
     : spreadError(amounts, purchase.value, decimals.value, currency.value)
 })
 
-const purchaseText = computed(() =>
-  purchase.value === null
-    ? ''
-    : formatMoney(
-        moneyAmount(
-          Math.round(purchase.value * 10 ** decimals.value),
-          decimals.value,
-          currency.value,
-        ),
-      ),
-)
+/** The purchase in the budget's currency: exact when it is the purchase's own, else converted. */
+const purchaseShown = computed(() => {
+  if (purchase.value === null) return null
+  if (props.row.amount.currency !== currency.value) {
+    return { value: purchase.value, currency: currency.value }
+  }
+  return moneyAmount(
+    Math.round(purchase.value * 10 ** decimals.value),
+    decimals.value,
+    currency.value,
+  )
+})
+const otherCurrency = computed(() => props.row.amount.currency !== currency.value)
 
 async function save() {
   attempted.value = true
@@ -200,12 +203,29 @@ async function save() {
     <form v-else class="flex flex-col gap-4" novalidate @submit.prevent="save">
       <p>
         <span class="font-medium">{{ description }}</span>
-        <span class="ml-2 tabular-nums">{{ purchaseText }}</span>
+        <span v-if="purchaseShown" class="ml-2 tabular-nums" data-purchase>
+          <template v-if="otherCurrency">
+            <MoneyText :amount="row.amount" />{{ ' ' }}
+            <MoneyText
+              :amount="purchaseShown"
+              prefix="≈"
+              class="text-gray-500 dark:text-gray-400"
+            />
+          </template>
+          <MoneyText v-else :amount="purchaseShown" />
+        </span>
       </p>
-      <div v-for="(_, i) in texts" :key="i" class="group flex items-center gap-3">
-        <label :for="`spread-${i}`" class="flex-1">
+      <!-- A phone puts the period above its field; from md up, beside it. -->
+      <div
+        v-for="(_, i) in texts"
+        :key="i"
+        class="group flex flex-wrap items-center gap-x-3 gap-y-1 md:flex-nowrap"
+      >
+        <label :for="`spread-${i}`" class="w-full md:w-auto md:flex-1">
           {{ periods[i] ? periodLabel(periods[i]!, today) : 'No period' }}
-          <small v-if="i === 0" class="text-gray-500 dark:text-gray-400">(this period)</small>
+          <small v-if="i === 0" class="whitespace-nowrap text-gray-500 dark:text-gray-400"
+            >(this period)</small
+          >
         </label>
         <InputText
           :id="`spread-${i}`"
@@ -219,6 +239,7 @@ async function save() {
           @change="committed(i)"
           :invalid="attempted && message !== null"
         />
+        <span class="w-10 text-gray-500 dark:text-gray-400">{{ currency }}</span>
         <span class="w-8 shrink-0 md:w-20">
           <Button
             v-if="typed[i]"
@@ -235,9 +256,8 @@ async function save() {
             @click="reset(i)"
           />
         </span>
-        <span class="w-10 text-gray-500 dark:text-gray-400">{{ currency }}</span>
       </div>
-      <div class="flex gap-2">
+      <div class="flex flex-wrap gap-2">
         <Button
           type="button"
           label="Add a period"

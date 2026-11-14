@@ -70,10 +70,7 @@ const currency = computed(() => moveCurrency(draft.value, currencyOf))
 function rangesOf(side: MoveSide) {
   const id = side.budget_id
   if (typeof id !== 'string') return []
-  return periodsAround(
-    (from, to) => store.periodsOf(id, from, to),
-    side.day ?? props.day,
-  )
+  return periodsAround((from, to) => store.periodsOf(id, from, to), side.day ?? props.day)
 }
 const fromRanges = computed(() => rangesOf(draft.value.from))
 const toRanges = computed(() => rangesOf(draft.value.to))
@@ -194,6 +191,7 @@ const sides = [
             v-model="draft.amount"
             inputmode="decimal"
             autocomplete="off"
+            autofocus
             class="w-40"
             :invalid="attempted && errors.amount !== undefined"
             :aria-describedby="attempted && errors.amount ? 'move-amount-error' : undefined"
@@ -209,7 +207,7 @@ const sides = [
         <div class="flex flex-col gap-1">
           <label :for="`move-${s.which}`">{{ s.title }}</label>
           <div class="flex flex-col gap-2 md:flex-row">
-            <div class="md:flex-1">
+            <div class="min-w-0 md:flex-3">
               <BudgetSelect
                 :model-value="draft[s.which].budget_id"
                 :input-id="`move-${s.which}`"
@@ -217,7 +215,7 @@ const sides = [
                 @update:model-value="pick(s.which, $event)"
               />
             </div>
-            <div v-if="typeof draft[s.which].budget_id === 'string'" class="md:flex-1">
+            <div v-if="typeof draft[s.which].budget_id === 'string'" class="min-w-0 md:flex-2">
               <Select
                 :model-value="startOf(draft[s.which], s.which === 'from' ? fromRanges : toRanges)"
                 :input-id="`move-${s.which}-period`"

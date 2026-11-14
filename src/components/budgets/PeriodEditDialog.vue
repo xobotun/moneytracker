@@ -548,7 +548,8 @@ function setArchived(archived: boolean) {
         </div>
       </template>
 
-      <div v-else-if="d.kind === 'range'" class="grid grid-cols-2 gap-3">
+      <!-- One per row: side by side, a field's calendar Button loses its label to the wrap. -->
+      <div v-else-if="d.kind === 'range'" class="flex flex-col gap-3">
         <div class="flex flex-col gap-1">
           <label for="period-range-start" class="text-sm font-medium">From</label>
           <DateInput
