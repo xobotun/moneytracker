@@ -69,6 +69,22 @@ export function pageSections(
 }
 
 /**
+ * The budgets in page order (§5), as pickers offer them: the active ones as
+ * the Budgets page lists them under `a` (`pageSections`: groups top to
+ * bottom, then those in no group), then the archived ones in the order given.
+ */
+export function inPageOrder(
+  a: Arrangement,
+  budgets: readonly Budget[],
+  groups: readonly BudgetGroup[],
+): Budget[] {
+  const active = pageSections(a, budgets, groups, () => undefined, new Map()).flatMap((s) =>
+    s.rows.map((r) => r.budget),
+  )
+  return [...active, ...budgets.filter((b) => b.archived_at_utc !== null)]
+}
+
+/**
  * The rows fullest first (§11 Fullness): "at most" budgets by how full they
  * are by the end, most first; then "at least" ones, the least reached first;
  * then envelopes and rows with no number (no period on the date, no amount
