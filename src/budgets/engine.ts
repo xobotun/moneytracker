@@ -1300,6 +1300,7 @@ export function periodsOf(
  * keeps following), the versions that apply nowhere left out, each keeping
  * its `follows`. The store edits these, not the saved days, so
  * an edit works on the periods the user sees, and writes the markers back.
+ * What is in effect on a day is `versionsInEffect`'s.
  */
 export function effectiveVersions(
   s: EngineSnapshot,
@@ -1310,6 +1311,26 @@ export function effectiveVersions(
   if (own === undefined) return []
   const one = new Map([[budgetId, own]])
   return [...(effectiveVersionsOf(one, snapshotInputs(s, versions), true).get(budgetId) ?? [])]
+}
+
+/**
+ * The budget's settings versions exactly as the engine computes with them,
+ * oldest first: each on the day it applies from, a start that awaits a
+ * salary included (`effectiveVersionsOf`, not for writing), so the settings
+ * in effect on a day are those its periods and rows go by. Read these for
+ * what is in effect; edits write `effectiveVersions` back instead, which
+ * keep a version saved as a period's start on its saved day while that
+ * start is an estimate.
+ */
+export function versionsInEffect(
+  s: EngineSnapshot,
+  budgetId: ShortId,
+): VersionInput<BudgetSettings | null>[] {
+  const versions = budgetVersionsOf(s.budgetVersions)
+  const own = versions.get(budgetId)
+  if (own === undefined) return []
+  const one = new Map([[budgetId, own]])
+  return [...(effectiveVersionsOf(one, snapshotInputs(s, versions)).get(budgetId) ?? [])]
 }
 
 /** What a draft rule would count over a range (the budget form's live count, §10.4). */

@@ -19,6 +19,7 @@ import {
   createBudgetEngine,
   definitionsAsApplied,
   effectiveVersions,
+  versionsInEffect,
   namedPeriodAt as engineNamedPeriodAt,
   nextPeriodDayOf,
   periodsOf as enginePeriodsOf,
@@ -194,24 +195,29 @@ function scopeDays(
 
 /**
  * `next`, the versions an edit writes, each with its `follows` (final review
- * L2, Task 0b): the marker of the version `stored` holds for its day (the
- * versions the edit started from, as the engine applies them: a moved one
- * keeps its marker), or else whether the choice saved its day as a period's
- * start (`namedDays`), as `arrange` does with a page order's period. So a
- * version written back keeps its marker, and a later choice naming the day
- * a stop or unarchive today cut its period at leaves it on that day.
+ * L2, Task 0b). The day a literal choice writes (`literalDays`: stop today's
+ * tomorrow, unarchive today's and "from today on"'s today) is unmarked,
+ * whatever version it replaces there. Any other day takes the marker of the
+ * version `stored` holds for it (the versions the edit started from, as the
+ * engine applies them: a moved one keeps its marker), or else whether the
+ * choice saved it as a period's start (`namedDays`), as `arrange` does with
+ * a page order's period. So a version written back keeps its marker, and a
+ * later choice naming the day a stop or unarchive today cut its period at
+ * leaves it on that day.
  */
 function marked<T>(
   next: readonly VersionInput<T>[],
   namedDays: readonly (string | null)[],
   stored: readonly FollowingVersion<T>[],
+  literalDays: readonly string[] = [],
 ): FollowingVersion<T>[] {
   const markers = new Map(stored.map((v) => [v.from, v.follows === true]))
   const named = new Set(namedDays)
+  const literal = new Set(literalDays)
   return next.map((v) => ({
     from: v.from,
     value: v.value,
-    follows: markers.get(v.from) ?? named.has(v.from),
+    follows: !literal.has(v.from) && (markers.get(v.from) ?? named.has(v.from)),
   }))
 }
 
@@ -496,7 +502,7 @@ export const useBudgetsStore = defineStore('budgets', () => {
 
   /** The budget's settings in effect on `day` (today by default), as the engine applies them; null when it does not count then. */
   function settingsAt(id: ShortId, day: string = today.value): BudgetSettings | null {
-    return versionAt(settingsInputs(id), day)?.value ?? null
+    return versionAt(settingsInEffect(id), day)?.value ?? null
   }
 
   /** The budget's settings versions, oldest first (its start is the first one's `from`). */
@@ -543,6 +549,17 @@ export const useBudgetsStore = defineStore('budgets', () => {
    */
   function settingsInputs(id: ShortId): FollowingVersion<BudgetSettings | null>[] {
     return effectiveVersions(snapshotNow(), id)
+  }
+
+  /**
+   * The budget's versions exactly as the engine computes with them
+   * (`versionsInEffect`): what is in effect on a day, for every reader that
+   * is not an edit (`settingsAt`, `budgetsUsing`, counting in, spreading).
+   * While a salary is late they can differ from `settingsInputs`, which only
+   * edits write back.
+   */
+  function settingsInEffect(id: ShortId): VersionInput<BudgetSettings | null>[] {
+    return versionsInEffect(snapshotNow(), id)
   }
 
   /**
@@ -740,10 +757,13 @@ export const useBudgetsStore = defineStore('budgets', () => {
     if (scope === 'from_next' || scope === 'this_only') {
       refuseNextBeforeStart(nextStart, versions[0]!.from, 'Save it from this period on instead.')
     }
+    // "From today on" (`fromChangeDay` moved the start): today is a literal day.
+    const fromToday = shown.start !== period.start
     const next = marked(
       changed(versions, (s) => (s === null ? null : change(s)), scope, shown, nextStart, sameValue),
-      scopeDays(scope, shown.start === period.start ? shown.start : null, nextStart),
+      scopeDays(scope, fromToday ? null : shown.start, nextStart),
       versions,
+      fromToday ? [shown.start] : [],
     )
     assertNoCycle(id, next)
     await writeThrough(['budgetVersions'], () =>
@@ -779,6 +799,7 @@ export const useBudgetsStore = defineStore('budgets', () => {
         archiveVersions(versions, choice, shown.start, today.value, next),
         choice === 'drop_current' ? [shown.start] : choice === 'stop_next' ? [next] : [],
         versions,
+        choice === 'stop_today' ? [addDays(today.value, 1)] : [],
       )
     } catch (e) {
       if (!(e instanceof RangeError)) throw e
@@ -823,6 +844,7 @@ export const useBudgetsStore = defineStore('budgets', () => {
         unarchiveVersions(versions, choice, shown.start, today.value, next, sameValue),
         choice === 'current_start' ? [shown.start] : choice === 'next_start' ? [next] : [],
         versions,
+        choice === 'today' ? [today.value] : [],
       )
     } catch (e) {
       if (!(e instanceof RangeError)) throw e
@@ -867,7 +889,7 @@ export const useBudgetsStore = defineStore('budgets', () => {
     return lists.value.budgets
       .map((b) => b.id)
       .filter((id) => {
-        const versions = settingsInputs(id)
+        const versions = settingsInEffect(id)
         const now = versionAt(versions, day)
         return [now, ...versions.filter((v) => v.from > day)].some(
           (v) => v?.value != null && v.value.period_id === periodId,
@@ -1041,8 +1063,8 @@ export const useBudgetsStore = defineStore('budgets', () => {
   /** The settings the budget counts `t` with, as the engine picks them (`countingSettings`). */
   function countingSettingsOf(id: ShortId, t: Transaction): BudgetSettings | null {
     return (
-      countingSettings(settingsInputs(id), countingDate(t, 'accounted'), happenedOn(t))?.settings ??
-      null
+      countingSettings(settingsInEffect(id), countingDate(t, 'accounted'), happenedOn(t))
+        ?.settings ?? null
     )
   }
 
@@ -1088,7 +1110,7 @@ export const useBudgetsStore = defineStore('budgets', () => {
     amounts: readonly number[],
   ): Promise<BudgetMove[]> {
     const settings = versionAt(
-      settingsInputs(budgetId),
+      settingsInEffect(budgetId),
       countingDate(transaction, 'accounted'),
     )?.value
     if (!settings) throw new Error('The budget does not count on the day of this purchase.')
