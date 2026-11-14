@@ -2,6 +2,7 @@ import type { ShortId } from '@/db/shortId'
 import type { Tag, TagKind } from '@/db/types'
 import { effectiveLook, type TagLook } from './look'
 import { foldCase } from './otherNames'
+import { subtreesOf } from './subtrees'
 
 // The tags of one kind as the Tags page shows them: a tree, its filter, and
 // the path labels the pickers use. Sync can leave a parent loop or a parent
@@ -161,18 +162,7 @@ export function pathLabel(path: readonly string[]): string {
 
 /** The tag and its live descendants: where it cannot be moved or merged into. */
 export function subtreeIds(id: ShortId, tags: readonly Tag[]): Set<ShortId> {
-  const tag = tags.find((t) => t.id === id)
-  const children = tag ? liveChildren(tags, tag.kind).children : new Map<ShortId | null, Tag[]>()
-  const ids = new Set<ShortId>([id])
-  const visit = (parent: ShortId) => {
-    for (const child of children.get(parent) ?? []) {
-      if (ids.has(child.id)) continue
-      ids.add(child.id)
-      visit(child.id)
-    }
-  }
-  visit(id)
-  return ids
+  return new Set(subtreesOf(tags).live(id))
 }
 
 /** A tag as a picker lists it: its path, and the icon and colour it shows. */

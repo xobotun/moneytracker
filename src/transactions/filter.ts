@@ -5,7 +5,8 @@ import type { Tag, TagKind } from '@/db/types'
 import type { UUID } from '@/db/uuid'
 import { isCalendarDate } from '@/money/dates'
 import { foldCase, mergedNamesByTag } from '@/tags/otherNames'
-import { subtreeIds, tagMatches } from '@/tags/tree'
+import { subtreesOf } from '@/tags/subtrees'
+import { tagMatches } from '@/tags/tree'
 import { liveTag } from './rowModel'
 
 /** The tag kinds the list filters by, each its own picker, in the Filter panel's order. */
@@ -142,10 +143,11 @@ export function repairFilter(
 
 /** The tags `ids` that are known, each with its sub-tags, every id once. */
 function withSubtrees(ids: readonly ShortId[], tags: readonly Tag[]): ShortId[] {
+  const subtrees = subtreesOf(tags)
   const all = new Set<ShortId>()
   for (const id of ids) {
-    if (!tags.some((t) => t.id === id)) continue
-    for (const sub of subtreeIds(id, tags)) all.add(sub)
+    if (subtrees.kindOf(id) === null) continue
+    for (const sub of subtrees.live(id)) all.add(sub)
   }
   return [...all]
 }
