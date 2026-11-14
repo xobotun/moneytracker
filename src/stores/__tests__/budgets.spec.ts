@@ -22,6 +22,7 @@ import type { BudgetRepositories } from '@/budgets/repository'
 import type { Arrangement, BudgetSettings, PeriodRange } from '@/budgets/types'
 import { budgetRule, CALENDAR_MONTH, EUR, settings, tagRule } from '@/budgets/__tests__/fixtures'
 import { useBudgetsStore } from '../budgets'
+import { useTagsStore } from '../tags'
 import { useTransactionsStore } from '../transactions'
 
 // Real repositories over an in-memory database, the in-memory budget
@@ -188,6 +189,31 @@ describe('useBudgetsStore', () => {
     await nextTick()
     expect(store.today).toBe('2026-12-02')
     expect(store.shownDate).toBe('2026-10-15')
+  })
+
+  it('recomputes when the tags change, without a transaction write', async () => {
+    const groceries = (
+      await tagsRepo.create({ kind: 'category', name: 'Groceries', parent_id: food })
+    ).id
+    await transactionsRepo.create(expense(EUR(20), groceries, '2026-11-10'))
+    await store.load()
+    expect(store.view(foodBudget)?.shown?.spent.value).toBe(20)
+
+    await tagsRepo.move(groceries, null) // no longer under Food
+    await useTagsStore().load()
+    await nextTick()
+    expect(store.view(foodBudget)?.shown?.spent.value).toBe(0)
+  })
+
+  it('reads the tags again on load, as a sync may have changed them', async () => {
+    // A sync merge brings a sub-category of Food with a row in it; the tags store
+    // was read before.
+    const groceries = (
+      await tagsRepo.create({ kind: 'category', name: 'Groceries', parent_id: food })
+    ).id
+    await transactionsRepo.create(expense(EUR(20), groceries, '2026-11-10'))
+    await store.load()
+    expect(store.view(foodBudget)?.shown?.spent.value).toBe(20)
   })
 
   it('this period only writes two versions', async () => {

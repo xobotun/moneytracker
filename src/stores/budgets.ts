@@ -317,14 +317,16 @@ export const useBudgetsStore = defineStore('budgets', () => {
   }
 
   /**
-   * Reads every list (the tags and accounts too, when their stores have not
-   * yet), then computes. Asks again for the rates still missing. Rejects, and
-   * says so in `error`, when a read fails.
+   * Reads every list and the tags (a sync or a tag merge may have changed
+   * them: the rules, income categories and journey dates come from them),
+   * the accounts too when their store has not read them yet, then computes.
+   * Asks again for the rates still missing. Rejects, and says so in `error`,
+   * when a read fails.
    */
   async function load(): Promise<void> {
     try {
       await Promise.all([
-        tags.loaded ? undefined : tags.load(),
+        tags.load(),
         accounts.loaded ? undefined : accounts.load(),
         reread(LIST_NAMES),
       ])
