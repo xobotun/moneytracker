@@ -235,6 +235,20 @@ describe('versions', () => {
       expect(later('from_this')).toEqual([{ from: '2026-12-01', field: 'limit', value: 900 }])
       expect(later('all_history')).toEqual([])
     })
+    // Task 3 review, Important 1: a later change to the new value overrides nothing (left out,
+    // the accepted call), but the one after it that sets another value still wins.
+    const laterThan800 = (vs: VersionInput<T | null>[]) =>
+      laterFieldChanges<T>(vs, { limit: 800 }, 'from_this', '2026-11-01', '2026-12-01')
+    it('laterFieldChanges names nothing for a later change to the same value', () =>
+      expect(laterThan800([v('2026-10-01', 700, 'a'), v('2026-12-01', 800, 'a')])).toEqual([]))
+    it('laterFieldChanges looks past a later change to the same value', () =>
+      expect(
+        laterThan800([
+          v('2026-10-01', 700, 'a'),
+          v('2026-12-01', 800, 'a'),
+          v('2027-01-01', 950, 'a'),
+        ]),
+      ).toEqual([{ from: '2027-01-01', field: 'limit', value: 950 }]))
     it('refuses a day before the first version', () =>
       expect(() =>
         fc([v('2026-10-01', 700, 'a')], 'from_this', '2026-09-01', '2026-10-01'),

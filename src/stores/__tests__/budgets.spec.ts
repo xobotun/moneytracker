@@ -281,6 +281,25 @@ describe('useBudgetsStore', () => {
     expect(later()).toEqual([{ from: '2026-12-01', field: 'limit', value: EUR(900) }])
   })
 
+  // Task 3 review, Important 1 (probe S1): 800 from December, 950 from January; then 800 from
+  // November. December's 800 overrides nothing; January's 950 still wins, and the note names it.
+  it('laterChanges names a later change past one to the same value', async () => {
+    const limit = (n: number) => ({ limit: EUR(n) })
+    const periodAt = (day: string) => store.periodsOf(foodBudget, day, day)[0]!
+    await store.saveSettings(foodBudget, limit(800), 'from_next', periodAt('2026-11-14'))
+    await store.saveSettings(foodBudget, limit(950), 'from_next', periodAt('2026-12-15'))
+    const nov = periodAt('2026-11-14')
+    expect(store.laterChanges(foodBudget, limit(800), 'from_this', nov)).toEqual([
+      { from: '2027-01-01', field: 'limit', value: EUR(950) },
+    ])
+    await store.saveSettings(foodBudget, limit(800), 'from_this', nov)
+    expect(store.versionsOf(foodBudget).map((v) => [v.from, v.settings?.limit?.value])).toEqual([
+      ['2026-10-01', 70000],
+      ['2026-11-01', 80000],
+      ['2027-01-01', 95000],
+    ])
+  })
+
   // Task 0b's rule for literal days: "from today on" names today, never a period's start.
   it('a page order saved from today on names no period, whatever today had', async () => {
     const trip = (await tagsRepo.create({ kind: 'journey', name: 'Trip' })).id

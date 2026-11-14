@@ -244,7 +244,9 @@ export function applyFieldChange<T extends object>(
 
 /**
  * The later versions that still set a field of `patch` after that change (none for all history):
- * where `applyFieldChange` stops setting the field, when that version sets another value.
+ * from where `applyFieldChange` stops setting the field, the field keeps its own history, so the
+ * first version there (before `nextStart` for this period only) that sets another value. A later
+ * change to the new value overrides nothing and is not named; one after it can still be.
  */
 export function laterFieldChanges<T extends object>(
   versions: readonly VersionInput<T | null>[],
@@ -256,10 +258,12 @@ export function laterFieldChanges<T extends object>(
   const { list, lo, hi } = scoped(versions, scope, periodStart, nextStart)
   const fields = Object.keys(patch) as (keyof T & string)[]
   const out: LaterChange<T>[] = []
-  for (const [field, i] of fieldStops(list, fields, lo, hi)) {
-    const value = list[i]?.value?.[field]
-    if (i < list.length && !sameValue(value, patch[field])) {
-      out.push({ from: list[i]!.from, field, value })
+  for (const [field, stop] of fieldStops(list, fields, lo, hi)) {
+    for (const v of list.slice(stop)) {
+      if (v.value === null || !within(v.from, lo, hi)) continue
+      if (sameValue(v.value[field], patch[field])) continue
+      out.push({ from: v.from, field, value: v.value[field] })
+      break
     }
   }
   return out.sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0))
