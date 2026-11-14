@@ -1,12 +1,7 @@
 import { moneyAmount, type MoneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
 import type { Icon } from '@/icons/types'
-import {
-  currencyCodeError,
-  formatMoney,
-  normaliseCurrencyCode,
-  usualDecimals,
-} from '@/format/currency'
+import { currencyCodeError, normaliseCurrencyCode, usualDecimals } from '@/format/currency'
 import { formatShortDate } from '@/format/date'
 import { ANY_TRANSACTION } from '@/aggregation/rule'
 import type { CountedFlow, CountingOptions, RuleNode } from '@/aggregation/types'
@@ -324,17 +319,19 @@ const LATER_FIELD_NAMES: Record<Exclude<keyof BudgetSettings, 'limit'>, string> 
 }
 
 /**
- * The scope pop-up's note on a later change that still sets a field the save changes (data
- * design §2): "A change on 1 Dec still sets 900.00 €."
+ * A piece of a note: text, or an amount, which shows through MoneyText so Hide amounts hides it
+ * like every amount the app shows.
  */
-export function laterChangeNote(change: LaterChange<BudgetSettings>, today: string): string {
-  const what =
-    change.field === 'limit'
-      ? change.value === null
-        ? 'no limit'
-        : formatMoney(change.value as MoneyAmount)
-      : LATER_FIELD_NAMES[change.field]
-  return `A change on ${formatShortDate(change.from, today)} still sets ${what}.`
+export type NotePart = string | MoneyAmount
+
+/**
+ * The scope pop-up's note on a later change that still sets a field the save changes (data
+ * design §2): "A change on 1 Dec still sets 900.00 €.", its amount a part of its own.
+ */
+export function laterChangeNote(change: LaterChange<BudgetSettings>, today: string): NotePart[] {
+  const lead = `A change on ${formatShortDate(change.from, today)} still sets `
+  if (change.field !== 'limit') return [`${lead}${LATER_FIELD_NAMES[change.field]}.`]
+  return change.value === null ? [`${lead}no limit.`] : [lead, change.value as MoneyAmount, '.']
 }
 
 /** The group the budget is in (null: below the groups). */

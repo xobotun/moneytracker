@@ -3,7 +3,6 @@ import { moneyAmount } from '@/db/MoneyAmount'
 import { asShortId, type ShortId } from '@/db/shortId'
 import { ANY_TRANSACTION } from '@/aggregation/rule'
 import type { RuleNode } from '@/aggregation/types'
-import { formatMoney } from '@/format/currency'
 import { setDateTimeDisplay } from '@/format/date'
 import { primeIcon } from '@/icons/sets'
 import {
@@ -210,12 +209,16 @@ describe('budgetForm', () => {
     setDateTimeDisplay({ time: '24h', date: 'day-first' })
     try {
       const today = '2026-11-14'
-      expect(laterChangeNote({ from: '2026-12-01', field: 'limit', value: EUR(900) }, today)).toBe(
-        `A change on 1 Dec still sets ${formatMoney(EUR(900))}.`,
-      )
+      // The amount is a part of its own, which the pop-up shows through MoneyText.
+      expect(
+        laterChangeNote({ from: '2026-12-01', field: 'limit', value: EUR(900) }, today),
+      ).toEqual(['A change on 1 Dec still sets ', EUR(900), '.'])
+      expect(laterChangeNote({ from: '2026-12-01', field: 'limit', value: null }, today)).toEqual([
+        'A change on 1 Dec still sets no limit.',
+      ])
       expect(
         laterChangeNote({ from: '2026-12-01', field: 'rule', value: all(tagRule('food')) }, today),
-      ).toBe('A change on 1 Dec still sets the rule.')
+      ).toEqual(['A change on 1 Dec still sets the rule.'])
     } finally {
       setDateTimeDisplay({ time: 'system', date: 'system' })
     }

@@ -10,6 +10,8 @@ import type { ChangeScope } from '@/budgets/versions'
 import { useToday } from '@/composables/useToday'
 import { formatShortDate } from '@/format/date'
 import { addDays } from '@/money/dates'
+import MoneyText from '@/components/MoneyText.vue'
+import type { NotePart } from './budgetForm'
 import { periodLabel } from './periodLabel'
 
 /**
@@ -19,12 +21,13 @@ import { periodLabel } from './periodLabel'
  * exactly, in a second dialog. `what` completes the header "Change …"
  * ("Food's settings", "the page order", "Calendar month"). `notes` gives the
  * notes shown under the choices for the scope chosen ("A change on 1 Dec
- * still sets 900.00 €.", data design §2).
+ * still sets 900.00 €.", data design §2), each as its parts: an amount in
+ * one shows through MoneyText, so Hide amounts hides it.
  */
 const props = defineProps<{
   period: PeriodRange
   what: string
-  notes?: (scope: ChangeScope) => string[]
+  notes?: (scope: ChangeScope) => NotePart[][]
 }>()
 const visible = defineModel<boolean>('visible', { required: true })
 const emit = defineEmits<{ confirm: [scope: ChangeScope] }>()
@@ -154,7 +157,12 @@ const asking = computed({
         </div>
       </fieldset>
       <Message v-if="shownNotes.length > 0" severity="info" :closable="false" data-scope-notes>
-        <p v-for="note in shownNotes" :key="note">{{ note }}</p>
+        <p v-for="(note, n) in shownNotes" :key="n">
+          <template v-for="(part, p) in note" :key="p">
+            <template v-if="typeof part === 'string'">{{ part }}</template>
+            <MoneyText v-else :amount="part" />
+          </template>
+        </p>
       </Message>
       <div class="flex justify-end gap-2">
         <Button type="button" label="Cancel" severity="secondary" text @click="visible = false" />

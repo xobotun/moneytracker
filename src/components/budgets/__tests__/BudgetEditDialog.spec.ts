@@ -7,6 +7,7 @@ import { CALENDAR_MONTH, EUR, settings } from '@/budgets/__tests__/fixtures'
 import type { Budget } from '@/budgets/types'
 import { DERIVED_CLASS } from '@/components/derived'
 import { button, choose, input, pageText, settle, type } from '@/components/tags/__tests__/dom'
+import { useLayoutStore } from '@/stores/layout'
 import { useTagsStore } from '@/stores/tags'
 import { effectiveLook } from '@/tags/look'
 import BudgetEditDialog from '../BudgetEditDialog.vue'
@@ -269,6 +270,26 @@ describe('BudgetEditDialog', () => {
       ['2026-11-01', 80000],
       ['2026-12-01', 90000],
     ])
+  })
+
+  // Coordinator ruling on Task 3: the note's amount honours Hide amounts like every amount.
+  it("the scope pop-up's note hides its amount under Hide amounts until revealed", async () => {
+    const november = h.store.view(h.ids.foodBudget)!.shown!.period
+    await h.store.changeSettings(
+      h.ids.foodBudget,
+      (s) => ({ ...s, limit: EUR(900) }),
+      'from_next',
+      november,
+    )
+    useLayoutStore().hideAmounts = true
+    await open(budgetOf(h.ids.foodBudget))
+    await type('budget-limit', '800')
+    await press('Save')
+    const note = () => document.querySelector<HTMLElement>('[data-scope-notes]')?.textContent ?? ''
+    expect(note()).toContain('A change on 1 Dec still sets')
+    expect(note()).not.toContain(formatMoney(EUR(900)))
+    await press('Amount hidden, show it')
+    expect(note()).toContain(`A change on 1 Dec still sets ${formatMoney(EUR(900))}.`)
   })
 
   it('a changed rule, look and group save from this period on', async () => {

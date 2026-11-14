@@ -4,6 +4,7 @@ import type { PeriodRange } from '@/budgets/types'
 import type { ChangeScope } from '@/budgets/versions'
 import { button, input, pageText, settle, type } from '@/components/tags/__tests__/dom'
 import ChangeScopeDialog from '../ChangeScopeDialog.vue'
+import type { NotePart } from '../budgetForm'
 import { setupHarness, teardownHarness, type Harness } from './harness'
 
 vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/dbInitMock')).dbInit)
@@ -22,7 +23,7 @@ const NOVEMBER: PeriodRange = {
   estimated: false,
 }
 
-function ask(period: PeriodRange = NOVEMBER, notes?: (scope: ChangeScope) => string[]) {
+function ask(period: PeriodRange = NOVEMBER, notes?: (scope: ChangeScope) => NotePart[][]) {
   return h.mount(ChangeScopeDialog, {
     props: { visible: true, period, what: "Food's settings", notes },
   })
@@ -97,7 +98,7 @@ describe('ChangeScopeDialog', () => {
 
   it('shows the notes for the chosen scope', async () => {
     const note = 'A change on 1 Dec still sets the rule.'
-    await ask(NOVEMBER, (s) => (s === 'all_history' ? [] : [note]))
+    await ask(NOVEMBER, (s) => (s === 'all_history' ? [] : [[note]]))
     expect(pageText()).toContain(note)
     radio('all_history').click()
     await settle()

@@ -56,6 +56,7 @@ import {
   validateBudgetDraft,
   type BudgetDraft,
   type BudgetDraftErrors,
+  type NotePart,
   type PeriodChoice,
 } from './budgetForm'
 
@@ -518,7 +519,7 @@ async function saveExisting(budget: Budget) {
  * The scope pop-up's notes for `scope` (data design §2): the later changes that still set a
  * setting this save changes. None for a new budget, whose pop-up asks only for its group.
  */
-function scopeNotes(scope: ChangeScope): string[] {
+function scopeNotes(scope: ChangeScope): NotePart[][] {
   const budget = current.value
   const period = scopePeriod.value
   if (budget === null || period === null || openedSettings === null) return []
