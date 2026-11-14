@@ -354,6 +354,13 @@ Per [docs/plans/2026-10-25-exchange-rates-decisions.md](docs/plans/2026-10-25-ex
   (five `latest` files, plus fawazahmed0 for a code no bank knows); RUB from
   `cbr` directly, not NBK's cross; a refresh upgraded the previous day's
   fawazahmed0 rows to bank rates
+- Backfill from the year files, done on the `budgets` branch (budgets step 1 plan, Task 6):
+  `RateService.ensureMany` (`src/money/rateService.ts`) downloads the year files of
+  the providers that have a `fetchYear` (the central banks, `providers/centralBanks.ts`)
+  once per session, so many days resolve without a day file each; a failed year file
+  falls back to the day files. `RateHistory` (`src/money/rateHistory.ts`) builds each
+  day's `RateTable` from one list of applied rates, read with
+  `AppliedRatesRepository.listAll()`
 
 
 ---
@@ -629,7 +636,6 @@ Phases 1 and 2 (the app side) are done (see Done above). Next:
 
 2. Rates repo — live at [xobotun/exchange-rates](https://github.com/xobotun/exchange-rates) (its README is the contract; updated twice a day; history is being backfilled one year at a time). The app reads ECB, NBG, NBK, CBA and CBR from it since 2026-10-26 (see Done). Left:
     - When a new provider or older data arrives, re-resolve the non-final `applied_rates` rows older than 8 days too (`refresh` only covers the last 8 days). Only converted totals change; stored amounts and balances do not
-    - Backfill history from the year files (`v1/<bank>/years/<YYYY>/…`, one request per bank and year) instead of one day file per date, once reports or a statement import need many past dates. Needed by Budgets phase 1: a gauge's history converts a year of mixed currencies at each day's rate (budgets step 1 plan, Task 6)
 3. openexchangerates (App ID per device; priority 30) — not a priority yet
 4. UI for manual overrides (`setManual` / `removeManual` exist) and the review list (`applied_rates` rows with `via` set or a NULL rate) — not a priority yet
 5. Optional: Google Sheet provider; Czech / Polish central banks (direct CZK ↔ PLN)

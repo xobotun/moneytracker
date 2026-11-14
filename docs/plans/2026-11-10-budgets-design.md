@@ -233,7 +233,7 @@ A pile starts at 0: a starting amount was offered as a setting and not picked. M
 
 What a period has available = its limit (prorated if cut short) + the pile at its start + moves in − moves out.
 
-Piles are **computed from the history, never stored** *(my call)*: they follow the periods' totals, so a corrected transaction from last month corrects this month's pile. Something sent to another budget lands in that budget's pile on the day the sending period ends, whatever the receiver's period. Budgets feeding each other in a circle are fine, since every amount moves forward in time.
+Piles are **computed from the history, never stored** *(my call)*: they follow the periods' totals, so a corrected transaction from last month corrects this month's pile. Something sent to another budget lands in that budget's pile on the day after the sending period ends, whatever the receiver's period. Budgets feeding each other in a circle are fine, since every amount moves forward in time.
 
 ## 9. Moves between budgets and periods
 
