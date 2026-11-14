@@ -14,12 +14,14 @@ export type { Budget, BudgetPeriod, BudgetGroup, BudgetMove, BudgetOverride } fr
 // below are the expanded shape the engine and the store read; the tables keep
 // the versions as cumulative histories inside the budget, period and group
 // rows (docs/plans/2026-11-14-budgets-data-design.md §2). The interfaces of
-// ./repository.ts are still implemented in memory (./memoryRepositories.ts).
+// ./repository.ts are implemented over the tables in
+// src/db/repositories/budgets/; the app still uses the in-memory stopgap
+// (./memoryRepositories.ts).
 //
 // What changes what counts or what is available is kept per period (design §7)
-// in version rows: each one applies from its `from` day until the next
-// version's. Their ids are name-based (thing + day), so the same day's version
-// written on two devices merges into one row.
+// in versions: each one applies from its `from` day until the next version's.
+// They are stored as entries of their thing's history; their ids are
+// name-based (thing + day) and their timestamps the row's.
 
 /** What a capped pile does with what goes past its cap. */
 export type CarryTarget = { to: 'drop' } | { to: 'budget'; budget_id: ShortId }
@@ -136,7 +138,7 @@ export interface BudgetPeriodVersion {
 
 /** "Start a new period now / on a date" (§6.4): for the whole named period, or for one budget only. */
 export interface PeriodStart {
-  id: UUID // UUIDv7: two devices adding starts both keep theirs
+  id: UUID // nameBasedId('budget_period_starts', period_id, budget_id ?? 'all', date): one start per period, budget (or all) and day
   period_id: ShortId
   budget_id: ShortId | null // null = every budget on the period
   date: string // 'YYYY-MM-DD': the new period's first day

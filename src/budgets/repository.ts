@@ -1,4 +1,6 @@
+import type { SqlExecutor } from '@/db/Database'
 import type { ShortId } from '@/db/shortId'
+import type { BudgetCounts, BudgetCountValues } from '@/db/types'
 import type { UUID } from '@/db/uuid'
 import type {
   Arrangement,
@@ -15,18 +17,22 @@ import type {
   PeriodStart,
 } from './types'
 
-// The budget data's API (phase 1 step 1): interfaces shaped like the app's
-// repositories (src/db/repositories/), implemented in memory by
-// ./memoryRepositories.ts until step 2 brings the tables and a SQLite
-// implementation behind the same interfaces. Lists return live rows only
-// (deleted_at_utc IS NULL), archived ones included, in a stable order.
+// The budget data's API: interfaces shaped like the app's repositories
+// (src/db/repositories/), implemented over the budget tables (migration 008)
+// in src/db/repositories/budgets/. The app still gets the in-memory stopgap of
+// ./memoryRepositories.ts from ./init.ts until it switches over. Lists return
+// live rows only (deleted_at_utc IS NULL), archived ones included, in a stable
+// order.
 //
 // Versions are written as a whole list per thing: the pure functions in
 // ./versions.ts work out the new list for an edit, and `replace…Versions`
-// upserts each by its name-based id and soft-deletes the ones left out, in one
-// database transaction. Only rows whose value, `follows` or deleted state
-// changes are written: an unchanged one keeps its updated_at_utc, so a no-op
-// never beats another device's real edit in a sync merge.
+// makes it the thing's list. A budget's settings versions, a period's
+// definitions, the page orders and the manual starts are kept inside the
+// budget, period and group rows (cumulative histories, data design §2, and
+// `starts` arrays); the versions handed out take their ids from name-based
+// keys and their timestamps from the row that holds them. A write that changes
+// nothing writes nothing: an unchanged row keeps its updated_at_utc, so a
+// no-op never beats another device's real edit in a sync merge.
 
 /** A version as written: its id and timestamps come from the repository. */
 export interface VersionInput<T> {
@@ -54,8 +60,15 @@ export interface BudgetsRepository {
   /** Every live budget, archived and hidden ones too, by created_at_utc then id. */
   list(): Promise<Budget[]>
   update(id: ShortId, patch: BudgetUpdateInput): Promise<void>
-  /** Sets or clears archived_at_utc (clearing also clears hidden_at_utc). */
-  setArchived(id: ShortId, archived: boolean): Promise<void>
+  /**
+   * Sets or clears archived_at_utc (clearing also clears hidden_at_utc), and with `versions`
+   * makes them the budget's version list, as `replaceVersions` would: one row update.
+   */
+  setArchived(
+    id: ShortId,
+    archived: boolean,
+    versions?: readonly FollowingVersion<BudgetSettings | null>[],
+  ): Promise<void>
   /** Sets or clears hidden_at_utc; only an archived budget can be hidden. */
   setHidden(id: ShortId, hidden: boolean): Promise<void>
   /** Every live version of every budget, by budget_id then `from`. */
@@ -83,7 +96,12 @@ export interface BudgetPeriodsRepository {
   ): Promise<void>
   /** Every live manual start, by date then id. */
   listStarts(): Promise<PeriodStart[]>
+  /**
+   * One start per period, budget (null: the whole period) and day: adding it again gives the one
+   * there. Throws for an unknown period or budget.
+   */
   addStart(periodId: ShortId, budgetId: ShortId | null, date: string): Promise<PeriodStart>
+  /** Takes the start out; an unknown id does nothing. */
   removeStart(id: UUID): Promise<void>
 }
 
@@ -136,6 +154,23 @@ export interface BudgetOverridesRepository {
   clear(budgetId: ShortId, transactionId: UUID): Promise<void>
 }
 
+/** `budget_counts`: which budgets each transaction counted in (data design §5); never shown. */
+export interface BudgetCountsRepository {
+  /** Every row, by id. */
+  list(): Promise<BudgetCounts[]>
+  /**
+   * Each row whose values differ from the stored ones (no row = empty), in one database
+   * transaction; returns how many it wrote. Never deletes a row.
+   */
+  write(rows: readonly { id: UUID; values: BudgetCountValues }[]): Promise<number>
+}
+
+/** New version lists for several budgets and periods, written by `writeVersionsIn`. */
+export interface VersionChanges {
+  budgets?: ReadonlyMap<ShortId, readonly FollowingVersion<BudgetSettings | null>[]>
+  periods?: ReadonlyMap<ShortId, readonly FollowingVersion<PeriodDefinition>[]>
+}
+
 /** The budget data's repositories together, as ./init.ts hands them out. */
 export interface BudgetRepositories {
   budgets: BudgetsRepository
@@ -143,4 +178,7 @@ export interface BudgetRepositories {
   groups: BudgetGroupsRepository
   moves: BudgetMovesRepository
   overrides: BudgetOverridesRepository
+  counts: BudgetCountsRepository
+  /** replaceVersions' writes for several budgets and periods, on a database transaction the caller holds. */
+  writeVersionsIn(tx: SqlExecutor, changes: VersionChanges): Promise<void>
 }

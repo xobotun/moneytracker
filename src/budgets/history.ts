@@ -1,5 +1,5 @@
 import type { ShortId } from '@/db/shortId'
-import type { ArrangementVersionInput, VersionInput } from './repository'
+import type { ArrangementVersionInput, FollowingVersion, VersionInput } from './repository'
 import type {
   ArrangedGroup,
   BudgetSettings,
@@ -73,15 +73,6 @@ export interface HistoryEntry {
   set: Record<string, unknown> // the fields that change from `from` on; the first entry has them all
   period_id?: ShortId // page-order fields only: the named period whose start `from` was saved as (step 1 L2); never inherited
   follows?: true // the settings (a budget) or the definition (a period) starting on `from` were saved as their period's start; never inherited
-}
-
-/**
- * A version and whether its day was saved as its period's start. Stands in
- * for the `FollowingVersion` that the follows marker (plan Task 0b) adds to
- * ./repository.ts, with the same shape; this module imports that one then.
- */
-interface FollowingVersion<T> extends VersionInput<T> {
-  follows?: boolean
 }
 
 /** A version and the named period whose start its day was saved as (null: the day itself). */

@@ -22,6 +22,10 @@ import {
   iconFromColumn,
   iconToNullableColumn,
   iconFromNullableColumn,
+  historyToColumn,
+  historyFromColumn,
+  countValuesToColumns,
+  countValuesFromRow,
 } from '../columnMappers'
 import { asShortId } from '../shortId'
 import { asUuid } from '../uuid'
@@ -230,5 +234,49 @@ describe('iconToColumn / iconFromColumn', () => {
     expect(iconFromNullableColumn(null)).toBeNull()
     expect(iconFromNullableColumn('{"kind":"emoji","emoji":"🛒"}')).toEqual(emojiIcon('🛒'))
     expect(iconToNullableColumn(emojiIcon('🛒'))).toBe('{"kind":"emoji","emoji":"🛒"}')
+  })
+})
+
+describe('historyToColumn / historyFromColumn', () => {
+  it('round-trips a list of history entries', () => {
+    const text = '[{"from":"2026-01-01","set":{}}]'
+    expect(historyFromColumn(text, 'X')).toEqual([{ from: '2026-01-01', set: {} }])
+    expect(historyToColumn(historyFromColumn(text, 'X'))).toBe(text)
+    const marked = '[{"from":"2026-01-01","set":{"place":0},"period_id":"pay","follows":true}]'
+    expect(historyToColumn(historyFromColumn(marked, 'X'))).toBe(marked)
+    expect(historyFromColumn('[]', 'X')).toEqual([])
+  })
+
+  it('refuses anything else, naming what it belongs to', () => {
+    for (const text of [
+      '[{"from":1,"set":{}}]', // a day that is not text
+      '{"a":1}', // not a list
+      '[{"from":"2026-01-01"}]', // no fields set
+      '[{"from":"2026-01-01","set":[]}]', // fields not an object
+      '[null]',
+      'not JSON',
+    ]) {
+      expect(() => historyFromColumn(text, 'X')).toThrow(
+        /^X: its history is not a list of entries$/,
+      )
+    }
+  })
+})
+
+describe('countValuesToColumns / countValuesFromRow', () => {
+  it('writes one key order and reads the ids back', () => {
+    const columns = countValuesToColumns({
+      counted: [asShortId('b1')],
+      // Built with its keys in another order: written as {budget_id, why}.
+      not_counted: [{ why: 'kept_out', budget_id: asShortId('b2') }],
+    })
+    expect(columns).toEqual({
+      counted: '["b1"]',
+      not_counted: '[{"budget_id":"b2","why":"kept_out"}]',
+    })
+    expect(countValuesFromRow(columns)).toEqual({
+      counted: ['b1'],
+      not_counted: [{ budget_id: 'b2', why: 'kept_out' }],
+    })
   })
 })
