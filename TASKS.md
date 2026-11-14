@@ -651,7 +651,7 @@ Agreed with Pavel 2026-11-10, before reports (his wife's priority): [Q&A record]
 
 - **Phase 1, the core** (usable on its own):
     - Tag edits that would change budgets' past offer "rewrite history" (typed) or keep history: archive the old tag with a note and create a copy; rules get a new version naming the copy (design §7.2)
-    - Budgets that count nothing (envelopes), fed only by moves and carry-over (design §4.2; to confirm with Pavel)
+    - Budgets that count nothing (envelopes), fed only by moves and carry-over (design §4.2; confirmed by Pavel 14 Nov)
     - Moves editable and removable with Undo; a dedicated agent writes the tests for piles and moves (Pavel, 14 Nov)
     - Suggestions for a limit as a placeholder: one default suggestion (design §7)
     - Step 2: an audit log table, synced, never shown in the app (design §12)

@@ -65,7 +65,7 @@ Each budget says what it counts, in the rule's part of the form:
 - **Spending** (default): expenses, money from an account to the world. Income the rule matches is a **refund** and subtracts (money back from REWE), unless it is in an **income category** (below): then it is earnings, and a spending budget leaves it out (the salary on the joint account). Per budget, refunds can also be ignored altogether.
 - **Income**: earnings, money from the world to an account in an income category. Spending in an income category subtracts (a salary paid back). Refunds in other categories are not income *(my call)*.
 - **Transfers into accounts**, a savings goal on real accounts ("move at least 500 € to savings each month", picked in round 2) *(my call)*: the budget names the real accounts in a field of its own ("Into accounts", required); the rule, if any, only narrows further (category Savings, a tag). It counts transfers from any other account into these accounts, minus transfers from them to any other account. A transfer between two of them counts nothing. Money spent straight from them subtracts. Interest that the bank pays into such an account is income, not a transfer, so it does not count unless a switch on the budget says so.
-- **Nothing: an envelope** (Pavel, 14 Nov: "I suppose a 'savings budget' is a 'budget with no rules, but with incoming transfers from other budgets'"): the budget counts no transactions at all. What it holds comes only from moves and carry-over sent by other budgets (§8, §9), and money leaves it by a move to the budget that spends it. A "Vacation fund" fed by Food's leftovers, later moved to "Lisbon 2026", is one. It usually has no period *(my call, to confirm: §17)*.
+- **Nothing: an envelope** (Pavel, 14 Nov: "I suppose a 'savings budget' is a 'budget with no rules, but with incoming transfers from other budgets'"): the budget counts no transactions at all. What it holds comes only from moves and carry-over sent by other budgets (§8, §9), and money leaves it by a move to the budget that spends it. A "Vacation fund" fed by Food's leftovers, later moved to "Lisbon 2026", is one. It usually has no period. Confirmed by Pavel, 14 Nov: "Looks good".
 
 Transfers between own accounts never count as spending or income, the same rule reports will follow (TASKS "Aggregation & reporting").
 
@@ -433,11 +433,12 @@ Marked *(my call)* above; collected here for review:
 
 **Answered on the page (14 Nov)**, folded in above: 1, the income flag now and a refund switch on income transactions in phase 2 (§4.2); 2, moves are editable and removable with Undo, plus an audit log (§9, §12); 3, (a), the spread exists only in budgeting (§9); 4, "rewrite history" or keep history by archiving the old tag and making a copy, in phase 1 (§7.2); 5, phase 1, as a placeholder (§7). On the calls: the amount side is a selector in the budget (as designed); a new budget starts on the day it is created (§7); the date shown on the Budgets page is a view choice only (§10.1); "kept per period" is explained in plain words (§7); a dedicated agent writes the tests for piles and moves; the audit log (§12).
 
+Confirmed by Pavel (14 Nov, in the terminal): a rename asks nothing ("that's just a rename. Maybe for a typo, maybe for a clarification"); with "keep history", rules that named the old tag also count the copy from the current period ("yup"); envelopes that count nothing are the "savings budget", and "transfers into accounts" stays a kind of its own ("Looks good").
+
 ### Questions for the next session
 
-1. **Envelopes (§4.2).** A budget that counts nothing and only holds money moved or carried into it: is that your "savings budget", while "transfers into accounts" stays for a goal like "move at least 500 € to savings each month"? Or should the two be one thing?
-2. **The audit log (§12).** One row per budget-related write, plus one row per closed period with what it counted and left out: is that what you meant, and does the closed-period row belong in it?
-3. **The tables (§12).** The data discussion you asked for, before the tables are built.
+1. **The audit log (§12).** One row per budget-related write, plus one row per closed period with what it counted and left out: is that what you meant, and does the closed-period row belong in it?
+2. **The tables (§12).** The data discussion you asked for, before the tables are built.
 
 ## 18. Left to the builder
 

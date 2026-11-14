@@ -479,7 +479,13 @@ Then, in the terminal: "I'm running out of time, I need to go – and I still ha
 
 Where each went: design §4.2 (income flag now, refund switch in phase 2; envelopes), §7 (a budget's start; suggestions as a placeholder; "kept per period" in plain words), §7.2 (rewrite or keep history), §9 (moves editable with Undo; spread only in budgeting), §10.1 (the date shown is a view choice), §12 (audit log), §14 (phase 1 in two steps, tables after the data discussion), §17 (questions for the next session).
 
-### 8.9 Approval
+### 8.9 Calls confirmed before leaving (14 Nov)
+
+- Renaming a tag never changes budget numbers: "Yeah, that's just a rename. Maybe for a typo, maybe for a clarification – but I doubt it'll be a drastic change of category."
+- With "keep history", rules that named the old tag also count the copy from the current period: "yup".
+- The "savings budget with no rules" became an envelope (a budget that counts nothing, fed by moves and carry-over); "transfers into accounts" stays its own kind: "Looks good."
+
+### 8.10 Approval
 
 *Asked:* "Approve the design so I write the phase 1 plan?"
 
