@@ -629,7 +629,7 @@ Phases 1 and 2 (the app side) are done (see Done above). Next:
 
 2. Rates repo — live at [xobotun/exchange-rates](https://github.com/xobotun/exchange-rates) (its README is the contract; updated twice a day; history is being backfilled one year at a time). The app reads ECB, NBG, NBK, CBA and CBR from it since 2026-10-26 (see Done). Left:
     - When a new provider or older data arrives, re-resolve the non-final `applied_rates` rows older than 8 days too (`refresh` only covers the last 8 days). Only converted totals change; stored amounts and balances do not
-    - Backfill history from the year files (`v1/<bank>/years/<YYYY>/…`, one request per bank and year) instead of one day file per date, once reports or a statement import need many past dates. Needed by Budgets phase 1: a gauge's history converts a year of mixed currencies at each day's rate
+    - Backfill history from the year files (`v1/<bank>/years/<YYYY>/…`, one request per bank and year) instead of one day file per date, once reports or a statement import need many past dates. Needed by Budgets phase 1: a gauge's history converts a year of mixed currencies at each day's rate (budgets step 1 plan, Task 6)
 3. openexchangerates (App ID per device; priority 30) — not a priority yet
 4. UI for manual overrides (`setManual` / `removeManual` exist) and the review list (`applied_rates` rows with `via` set or a NULL rate) — not a priority yet
 5. Optional: Google Sheet provider; Czech / Polish central banks (direct CZK ↔ PLN)
@@ -647,7 +647,7 @@ Phases 1 and 2 (the app side) are done (see Done above). Next:
 
 ### Budgets (next)
 
-Agreed with Pavel 2026-11-10, before reports (his wife's priority): [Q&A record](docs/plans/2026-11-10-budgets-decisions.md), [design](docs/plans/2026-11-10-budgets-design.md). Pavel handed phase 1 to implementation on 14 Nov, **without the tables**: step 1 builds logic, API and pages over repository interfaces with an in-memory implementation (no migration, nothing changed in `src/db/` or `src/sync/`); step 2, after the data discussion with Pavel (design §12, §17), adds the tables, migration, sync, the cache table and the audit log.
+Agreed with Pavel 2026-11-10, before reports (his wife's priority): [Q&A record](docs/plans/2026-11-10-budgets-decisions.md), [design](docs/plans/2026-11-10-budgets-design.md). Pavel handed phase 1 to implementation on 14 Nov, **without the tables**: step 1 builds logic, API and pages over repository interfaces with an in-memory implementation (no tables for budget data; the income flag is the exception, built in step 1 with migration 007, Pavel 14 Nov: "Small things, such as income category flag, refund flag on a transaction, or edits to the tags table are ok."); step 2, after the data discussion with Pavel (design §12, §17), adds the tables, migration, sync, the cache table and the audit log. Step 1 plan: [docs/plans/2026-11-14-budgets-step1-plan.md](docs/plans/2026-11-14-budgets-step1-plan.md).
 
 - **Phase 1, the core** (usable on its own):
     - Tag edits that would change budgets' past offer "rewrite history" (typed) or keep history: archive the old tag with a note and create a copy; rules get a new version naming the copy (design §7.2)
@@ -659,7 +659,7 @@ Agreed with Pavel 2026-11-10, before reports (his wife's priority): [Q&A record]
     - Computing: all budgets in one pass, kept in memory until something changes; closed periods' totals in a device-local cache table cleared by what touches them; tests that the cache equals a fresh computation; a three-years measurement (design §13)
     - Budgets: a rule (starting as "Any transaction"; tags of every kind with and / or / not, accounts, another budget's rule), what it counts (spending, income, savings), "at most / at least", currency, limit, start date, archive
     - Changes kept per period (design §7): limits, rules, counting options, carry-over, groups, the page order and periods have versions; saving asks from this period on (default) / from the next / this period only / all history, the last only after typing "rewrite history"
-    - Income categories: a flag on categories (Tags page), inherited, derived on for a category created while entering an income; refunds vs earnings in budgets (design §4.2)
+    - Income categories: a flag on categories (Tags page; a nullable `tags.is_income`, migration 007, built in step 1), inherited, set and stored on a category created while entering an income; refunds vs earnings in budgets (design §4.2)
     - Counting options per budget: which date counts, refunds, later-dated rows, which amount side, prorating periods cut short; forcing a transaction in or leaving it out
     - Named periods: every N days; every N weeks (calendar weeks from a chosen weekday, optionally cut at month end; weeks restarting on the 1st; a 7×N-day chain from a date); every N months from a chosen day, the start a fixed day (weekend shift: previous / next / none, which days are the weekend) or the salary transaction found by a rule (a late salary makes the month run on); every N years; one-off date range, journey, or no period; Start a new period now / on a date
     - Groups: page order = priority; inside shared / once; keep out of every group below or of chosen groups below; a group total when its budgets share a period. Built as a replaceable counting policy (design §5)
@@ -670,7 +670,7 @@ Agreed with Pavel 2026-11-10, before reports (his wife's priority): [Q&A record]
     - A budget's page: dial, period navigation, history as a list of past periods, the transactions counted and why, "also counted in" / "kept out by", suggestions for the limit (median or average, spending or limits, 1–12 periods, rounding, skipping journey periods)
     - Budget form and rule editor (design §10.3, §10.4); Settings → Budgets: gauge looks (bars / dials), warning thresholds
     - No delete (design §10.5): Archive / Unarchive in the form and on a budget's page (drop the current period / stop counting today / stop at the next period; never the past), an "Archived budgets (N)" section, Hide / Unhide for archived ones ("Show hidden (N)"); groups are ended and unused periods archived, never deleted
-    - Schema: one migration, synced domain tables (`SYNC_TABLES`, `SYNC_COLUMNS`, `syncColumns.spec.ts`); rule trees join `tagReferences.ts` so merges and `repairTags` redirect their tags; an account named by a live rule cannot be deleted
+    - Schema (step 2): one migration (008), synced domain tables (`SYNC_TABLES`, `SYNC_COLUMNS`, `syncColumns.spec.ts`); rule trees join `tagReferences.ts` so merges and `repairTags` redirect their tags; an account named by a live rule cannot be deleted
 - **Phase 2, around the app:**
     - A refund switch on income transactions, with the transactions view's editing (design §4.2)
     - Transaction dialog: the budgets the transaction touches and what is left. Per device: one budget touched, always shown; several, those past the threshold, fullest first; or all; or none

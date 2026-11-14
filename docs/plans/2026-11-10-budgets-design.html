@@ -642,7 +642,7 @@ textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; 
     <section id="data" data-sec="12" data-title="Data">
       <h2><span class="sec">§12</span>Data</h2>
       <div class="prose">
-        <p>To be discussed with Pavel before the plan ("Let's discuss the data representation in tables a bit later"). Names are proposals <span class="call">my call</span>; the CLAUDE.md conventions apply. All are synced domain tables in one new migration (<code>007</code>), listed in <code>SYNC_TABLES</code> and <code>SYNC_COLUMNS</code>.</p>
+        <p>To be discussed with Pavel before the plan ("Let's discuss the data representation in tables a bit later"). Names are proposals <span class="call">my call</span>; the CLAUDE.md conventions apply. All are synced domain tables in one new migration (<code>008</code>; <code>007</code> is the income flag's, built in step 1), listed in <code>SYNC_TABLES</code> and <code>SYNC_COLUMNS</code>.</p>
       </div>
       <div class="table-wrap">
         <table>
@@ -655,7 +655,7 @@ textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; 
             <tr><td><code>budget_limits</code></td><td>The limit from a period start on (fixed; following history in phase 3).</td></tr>
             <tr><td><code>budget_overrides</code></td><td>Forced in / left out, id <code>nameBasedId(budget, transaction)</code>.</td></tr>
             <tr><td><code>budget_moves</code></td><td>When made; giving budget and a date in its period (or Outside); receiving budget and a date in its period (or Outside); amount; note.</td></tr>
-            <tr><td>income categories</td><td>A flag on category tags; where it lives is for the data discussion.</td></tr>
+            <tr><td>income categories</td><td>A nullable <code>tags.is_income</code> column (NULL = inherited), migration <code>007</code>, built in step 1.</td></tr>
           </tbody>
         </table>
       </div>

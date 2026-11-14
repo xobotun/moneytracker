@@ -479,6 +479,8 @@ Then, in the terminal: "I'm running out of time, I need to go – and I still ha
 
 Where each went: design §4.2 (income flag now, refund switch in phase 2; envelopes), §7 (a budget's start; suggestions as a placeholder; "kept per period" in plain words), §7.2 (rewrite or keep history), §9 (moves editable with Undo; spread only in budgeting), §10.1 (the date shown is a view choice), §12 (audit log), §14 (phase 1 in two steps, tables after the data discussion), §17 (questions for the next session).
 
+*Note, 14 Nov (later the same day):* Pavel then told the `budgets-implementer-manager` session directly: "Small things, such as income category flag, refund flag on a transaction, or edits to the tags table are ok." So the income-category flag is built in step 1, with its own migration (`007_income_categories`, a nullable `tags.is_income`); budget data still gets no tables until the data discussion. The refund switch stays in phase 2, as his answer above has it ("schedule it for later"). Where it went: design §12 and §14, the [step 1 plan](2026-11-14-budgets-step1-plan.md).
+
 ### 8.9 Calls confirmed before leaving (14 Nov)
 
 - Renaming a tag never changes budget numbers: "Yeah, that's just a rename. Maybe for a typo, maybe for a clarification – but I doubt it'll be a drastic change of category."
