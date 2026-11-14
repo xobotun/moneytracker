@@ -445,7 +445,41 @@ And: "If you have some more questions after I've written the stuff above, please
 
 Where each went in the design: 1 → §4.1; 2 → §4.2 (income categories); 3 and 4 → §9 (moves between periods, Spread over periods); 5 → §5 (a replaceable counting policy); 6 → §14 (later, with analytics; history as a list); 7 → §7.1; 8 → §10.5; 9 → §7.2 (the tables wait, §12); 10 → §13 (one pass, in memory, a device-local cache of closed periods). Five new questions were added at the end of design §17.
 
-### 8.8 Approval
+### 8.8 Answers on the page (14 Nov), as written
+
+Pavel answered on the HTML page's answer boxes (read back from its database).
+
+New questions:
+- 1, income categories: "A 'refund' flag sounds interesting – but please make it an 'income' flag for now. ...Or maybe both. Let's add a refund flag visible on incomes to the account – but schedule it for later (phase 2, iirc), once we'll edit the transactions view."
+- 2, moves once made: picked "Editable and removable, with Undo"; "Editable and removable – but please create an internal audit log just in case."
+- 3, spreading a purchase: picked "(a) Moves borrow from later periods"; "The purchase happened at one moment in time in bulk sum. That what the bank sees. No, please make it visible only in budgeting."
+- 4, tag edits that change the past: "Answered somewhere above – please add an option to enter 'rewrite history', or to archive the old one, and create a copy of the tag. Maybe add a note to the archived tag what happened to it, as well. May do in the phase 1, I think."
+- 5, suggestions for a limit: picked "Phase 1"; "Phase 1, that'll be a placeholder for now."
+
+Calls to check:
+- empty rule: "+"
+- "tags only for now": "This statement lacks context – please make a note to write a bit fuller sentences rather than referring to 'the four extra terms' from the beginning of the document. Still, this is true."
+- amount side: "Make a selector in the budget, yeah"
+- "at least" budgets: "Makes sense."
+- refunds and income: "Not entirely sure on the representation, but please go ahead."
+- savings accounts: "Err. Interest budgets? Like 4% p.a.? I suppose a 'savings budget' is a 'budget with no rules, but with incoming transfers from other budgets'."
+- kept per period: "Again, not enough context. Is it about persisting the periods? Store the period names too? Not sure what you meant."
+- ungrouped budgets and group totals: "I think so, yeah."
+- calendar month and salary search: "Good."
+- journey as the period: "Good idea, thanks!"
+- new budget start: "What is 'this period'? But yeah, when a budget is created, and a non-calendar-bound period is created alongside it, start the period from the day of creation. If a budget joins an existing period, do not relaunch it. Budgets can be archived."
+- piles and moves: "Looks good. Make sure to dedicate an agent to write tests on that."
+- deleted tags and tag edits: "Hmm. I'd prefer that tag renames and merges wouldn't affect the historical budgets, somehow. Maybe offer two variants when renaming such a tag? One to change history, and another one to archive an old tag an create a new one?"
+- one pass and the cache: "Yup."
+- no stored periods, the date shown: "> The date to show steps by a week or a month and is not remembered. Again, not sure what you meant. If that's a UI-only thing, don't make the device remember it."
+- archiving: "Yup, looks good."
+- notes on the calls: "Btw, please make an audit log that will show what counted and what not – it should be only visible to the github repo as a table, not on a UI."
+
+Then, in the terminal: "I'm running out of time, I need to go – and I still haven't discussed the database with you. :/ Please tell `budgets-implementer-manager` session what needs to be done, after you are done processing my answers. Don't let it work on the database layer, though. API, though it can – but not the tables yet. I hope this won't make this part of the project too different from the other ones..."
+
+Where each went: design §4.2 (income flag now, refund switch in phase 2; envelopes), §7 (a budget's start; suggestions as a placeholder; "kept per period" in plain words), §7.2 (rewrite or keep history), §9 (moves editable with Undo; spread only in budgeting), §10.1 (the date shown is a view choice), §12 (audit log), §14 (phase 1 in two steps, tables after the data discussion), §17 (questions for the next session).
+
+### 8.9 Approval
 
 *Asked:* "Approve the design so I write the phase 1 plan?"
 

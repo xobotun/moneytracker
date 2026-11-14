@@ -1,6 +1,6 @@
 # Budgets: design
 
-**Status:** Draft for Pavel's review, 2026-11-10; a builder check ran, the three open questions are answered (§16). Pavel's second review (11 Nov) is folded in, with new questions at the end of §17; the tables are to be discussed before the plan. Points marked *(my call)* were decided by Claude while writing this and can be vetoed. The questions and answers it comes from are in [the Q&A record](2026-11-10-budgets-decisions.md). A page to read it with mock-ups: [2026-11-10-budgets-design.html](2026-11-10-budgets-design.html) (this file stays the source of truth).
+**Status:** Draft for Pavel's review, 2026-11-10; a builder check ran, the three open questions are answered (§16). Pavel's second review (11 Nov) and his answers on the page (14 Nov) are folded in. Pavel handed phase 1 to implementation on 14 Nov, without the tables: those wait for the data discussion (§12, §17). Points marked *(my call)* were decided by Claude while writing this and can be vetoed. The questions and answers it comes from are in [the Q&A record](2026-11-10-budgets-decisions.md). A page to read it with mock-ups: [2026-11-10-budgets-design.html](2026-11-10-budgets-design.html) (this file stays the source of truth).
 **Builds on:** [category-vs-tag decisions](2026-10-26-category-vs-tag-decisions.md) (categories are the budget buckets: "if a transaction should be counted in exactly one bucket for budgeting, it is a category"; §2.2 reporting; §2.3 typed and derived values), [exchange-rates decisions](2026-10-25-exchange-rates-decisions.md) (reports convert each transaction at its own date's rate), [transaction dialog](2026-11-01-transaction-dialog-design.md), the Accounts page (groups and the reorder mode, TASKS "Accounts UI").
 **Users:** Pavel and his wife, one shared household database synced between their devices.
 
@@ -64,7 +64,8 @@ A new budget's rule starts as **Any transaction**, a condition that matches ever
 Each budget says what it counts, in the rule's part of the form:
 - **Spending** (default): expenses, money from an account to the world. Income the rule matches is a **refund** and subtracts (money back from REWE), unless it is in an **income category** (below): then it is earnings, and a spending budget leaves it out (the salary on the joint account). Per budget, refunds can also be ignored altogether.
 - **Income**: earnings, money from the world to an account in an income category. Spending in an income category subtracts (a salary paid back). Refunds in other categories are not income *(my call)*.
-- **Savings** *(my call)*: a savings budget names its savings accounts in a field of its own ("Into accounts", required), not in the rule; the rule, if any, only narrows further (category Savings, a tag). It counts transfers from any other account into these accounts, minus transfers from them to any other account. A transfer between two of them counts nothing. Money spent straight from them subtracts. Income paid straight into them (interest) does not count, unless a switch says so.
+- **Transfers into accounts**, a savings goal on real accounts ("move at least 500 € to savings each month", picked in round 2) *(my call)*: the budget names the real accounts in a field of its own ("Into accounts", required); the rule, if any, only narrows further (category Savings, a tag). It counts transfers from any other account into these accounts, minus transfers from them to any other account. A transfer between two of them counts nothing. Money spent straight from them subtracts. Interest that the bank pays into such an account is income, not a transfer, so it does not count unless a switch on the budget says so.
+- **Nothing: an envelope** (Pavel, 14 Nov: "I suppose a 'savings budget' is a 'budget with no rules, but with incoming transfers from other budgets'"): the budget counts no transactions at all. What it holds comes only from moves and carry-over sent by other budgets (§8, §9), and money leaves it by a move to the budget that spends it. A "Vacation fund" fed by Food's leftovers, later moved to "Lisbon 2026", is one. It usually has no period *(my call, to confirm: §17)*.
 
 Transfers between own accounts never count as spending or income, the same rule reports will follow (TASKS "Aggregation & reporting").
 
@@ -73,9 +74,9 @@ Transfers between own accounts never count as spending or income, the same rule 
 - the starter categories, when they come (TASKS, Later), ship with it set on Salary and the like;
 - a budget's transaction list labels income rows "refund" or "earnings, not counted", with a link to the category, so a wrong flag shows where it matters.
 
-The flag is for budgets; category reports keep netting expenses and income (category decisions §2.2) *(my call)*. Whether it is the right shape is asked in §17.
+The flag is for budgets; category reports keep netting expenses and income (category decisions §2.2) *(my call)*. Pavel, 14 Nov: "please make it an 'income' flag for now". Later, in phase 2 with the editing of the transactions view, an income transaction also gets a **refund** switch (shown on incomes into an account), to mark one income as a refund, or not, whatever its category.
 
-**The limit means "at most" for spending and "at least" for income and savings.** A switch can turn either way *(my call: "everything configurable")*.
+**The limit means "at most" for spending and "at least" for income and for transfers into accounts.** A switch can turn either way *(my call: "everything configurable")*.
 
 An **"at least" budget** *(my calls)*:
 - Its gauge shows the progress toward the target. During a period it shows no warning colour, since income often arrives in one payment. The pace tick is shown, without colour.
@@ -181,10 +182,10 @@ A period is **cut short** when the calendar cuts it: the short last week of "wee
   - **from the next period on**: the current period finishes under the old setting;
   - **this period only**: the next period goes back to the old setting;
   - **all history**: every period, past ones included, uses the new setting. A second pop-up asks the user to type "rewrite history" first.
-- Names, colours and icons are not kept per period: a rename shows everywhere *(my call)*.
+- In plain words: **a budget remembers its old settings.** Change Food's limit from 700 € to 800 € today, or its rule, and October still shows October's limit and rule; the change shows from the period the pop-up says. This is about settings, not about storing periods (§7.1). Names, colours and icons are the exception: they are not remembered per period, so a rename shows everywhere, past periods included *(my call)*.
 - The budget's page shows the history of its settings (limit changes, rule changes) next to the periods they started.
-- A new budget starts with the current period *(my call)*. Its start date can be set earlier; periods before it show spending only, without a verdict. That spending still feeds the suggestions.
-- **Suggestions** sit next to the limit field: the median of the spending over the last 6 complete periods, rounded to 10 in the budget's currency (default). Configurable: median or average, spending or limits, the last 1, 3, 6 or 12 periods (or any number), the rounding, and leaving out periods that had a journey. Picking a suggestion makes it a typed value.
+- **When a new budget starts** (Pavel, 14 Nov): on the day it is created. A period created together with it that is not tied to the calendar (every N days, or a chain of 7-day weeks from a date) starts that day too. A budget that picks an existing named period joins it as it runs: the period is not restarted, and the budget's first period is cut short (prorated or not, §6.5). Its start date can be set earlier; periods before it show spending only, without a verdict, and that spending still feeds the suggestions.
+- **Suggestions** sit next to the limit field. Phase 1 has them as a placeholder (Pavel, 14 Nov: "Phase 1, that'll be a placeholder for now"): one suggestion, the median of the spending over the last 6 complete periods, rounded to 10 in the budget's currency *(my reading of "placeholder")*. Later they become configurable: median or average, spending or limits, the last 1, 3, 6 or 12 periods (or any number), the rounding, and leaving out periods that had a journey. Picking a suggestion makes it a typed value.
 - **A limit that follows history** (later, with analytics; per budget): instead of a fixed amount, the limit is recomputed at the start of each period by the suggestion maths. It is shown as a derived value (fainter, its source on hover).
 - A budget is never deleted, only archived (and then possibly hidden): it leaves the page and keeps its history. Archiving takes it out of the priority list at the start of the current period, today, or at the next period; never for the past (§10.5).
 
@@ -211,7 +212,11 @@ Pavel asked (11 Nov) how merging tags affects budget history. Rules name tags by
 - **Deleting** a tag that has sub-tags: they move up to its parent, out of its subtree. Deleting itself keeps the references (`TagsRepository.softDelete`), so a rule that names a deleted tag still matches the transactions that carry it; the editor shows it struck through. A category in use cannot be deleted at all.
 - Renaming, recolouring, archiving and other names change nothing.
 
-Before such an edit, the Tags page works out which budgets' past periods change and by how much, and says so ("Food: October 612 → 655 €, and 4 earlier periods"). Whether it then also asks for "rewrite history" is asked in §17. A merge that arrives by sync was confirmed on the other device; this one recomputes without asking.
+Before such an edit, the Tags page works out which budgets' past periods change and by how much ("Food: October 612 → 655 €, and 4 earlier periods") and offers two ways (Pavel, 14 Nov: "I'd prefer that tag renames and merges wouldn't affect the historical budgets"; "add an option to enter 'rewrite history', or to archive the old one, and create a copy of the tag"; phase 1):
+- **Rewrite history:** the edit as asked, after typing "rewrite history".
+- **Keep history:** the old tag is archived and a copy takes its place for what comes next. Moving Coffee from Food to Leisure: the archived Coffee stays under Food with its old transactions, and a new Coffee under Leisure gets the new ones. Merging Supermarket into Groceries: Supermarket is archived instead of merged, and new purchases go to Groceries. Deleting a parent with sub-tags: the parent is archived instead (archiving keeps the tree). The archived tag carries a note saying what happened ("Replaced by Coffee under Leisure on 14 Nov 2026"). Budget rules that named the old tag get a new version, from the current period on, that names the copy (or the merge target) too, so they keep counting what comes next *(my call)*.
+
+When no budget's past would change, the edit goes ahead as today, without asking. Renaming never changes a budget's numbers (rules name tags by id), so a rename asks nothing *(my call: Pavel suggested the two ways for renames too; they only matter for merges, moves and deleted parents)*. A merge that arrives by sync was confirmed on the other device; this one recomputes without asking.
 
 ## 8. Carry-over
 
@@ -239,9 +244,9 @@ Budgets are envelopes, not accounts (decided 2026-11-10, "Envelopes + moves"; bu
 
 **A move is not a transaction** (Pavel, 11 Nov: "I doubt we will need a similar UI with merchant, categories and locations. But comments/description seem plausible"). It has no account, merchant, category, place or journey; no bank balance or Accounts total changes; it never counts as spending. It raises what the receiving period has available and lowers the giving one's.
 
-**The Move dialog**, from a budget's page: amount, from (budget and period, or Outside), to (budget and period, or Outside), note. Moves show in the budget's transaction list as their own rows ("50 € to Travel, November").
+**The Move dialog**, from a budget's page: amount, from (budget and period, or Outside), to (budget and period, or Outside), note. Moves show in the budget's transaction list as their own rows ("50 € to Travel, November"). A move can be edited and removed like a transaction, with Undo (Pavel, 14 Nov); every change to one is also written to the audit log (§12).
 
-**Spreading a purchase over periods** (Pavel, 11 Nov: 500 € of furniture against 200 € a month, "200 EUR for the current month, and 150 for each next and the 3rd"). A transaction row on a budget's page offers **Spread over periods…**: one amount per period, prefilled with what this period has left and the rest evenly over the next ones (200 now, 150 in December, 150 in January), all editable. It writes moves that borrow from those periods into this one, each noted "Spread: <the purchase>". November then holds the whole 500 €, and December shows 50 € available. The alternative, spreading the purchase's amount itself, is asked in §17.
+**Spreading a purchase over periods** (Pavel, 11 Nov: 500 € of furniture against 200 € a month, "200 EUR for the current month, and 150 for each next and the 3rd"). A transaction row on a budget's page offers **Spread over periods…**: one amount per period, prefilled with what this period has left and the rest evenly over the next ones (200 now, 150 in December, 150 in January), all editable. It writes moves that borrow from those periods into this one, each noted "Spread: <the purchase>". November then holds the whole 500 €, and December shows 50 € available. Decided (Pavel, 14 Nov): the purchase stays one transaction at one moment, "what the bank sees"; the spread exists only in budgeting.
 
 Carry-over sending (§8) is computed, not written as moves *(my call)*. Moves made by hand are rows and sync.
 
@@ -253,7 +258,7 @@ A new page "Budgets" in the navigation, after Transactions *(my call)*.
 - Group blocks in priority order, as on Accounts (the block's tint derived from the group's colour), each budget a row: icon and colour, name, period label, a bar, "430 / 700 €".
 - The bar shows spent so far (solid), booked for later (lighter), the pace tick, the limit; a part past the limit is red, and the row turns amber past the first warning threshold (80 % by default).
 - A group shows its total under its header when it has one (§5).
-- **A date to show** (§7.1): today by default; step back or forward by a week or a month, or pick a date. Every budget shows its period that holds that date (next week's weekly ones, next month's monthly ones, next year's birthday Gifts). A banner names the date, with Back to today. Not remembered *(my call)*.
+- **A date to show** (§7.1): today by default; step back or forward by a week or a month, or pick a date. Every budget shows its period that holds that date (next week's weekly ones, next month's monthly ones, next year's birthday Gifts). A banner names the date, with Back to today. It is a view choice only: leaving the page goes back to today, and nothing is saved on the device (Pavel, 14 Nov: "If that's a UI-only thing, don't make the device remember it").
 - **Sort by fullness**: a toggle (like Accounts' "Show by currency") that lists all budgets fullest first, groups set aside, until the user leaves the page. It is not remembered.
 - **Reorder** mode, as on Accounts: add, edit and end groups (name, icon, colour, the two switches; ending one moves its budgets below the groups from a period on, §10.5); reorder groups and budgets and move budgets between groups, by drag or by the up/down buttons.
 - **Add budget**; an empty state that explains a budget in one sentence and offers the first one.
@@ -331,7 +336,9 @@ Table and column names are proposals for the builder *(my call)*; the convention
 - `budget_moves`: UUIDv7, the date it was made, the giving budget and a date inside its period (NULL = Outside), the receiving budget and a date inside its period (NULL = Outside), amount, note.
 - Income categories (§4.2): a flag on category tags; where it lives (a column, or a category side table like the other kinds') is for the data discussion.
 
-The table list is to be discussed with Pavel before the plan (11 Nov: "Let's discuss the data representation in tables a bit later").
+The table list is to be discussed with Pavel before the plan (11 Nov: "Let's discuss the data representation in tables a bit later"). Until then (14 Nov), phase 1 is built without tables: logic, API and pages over an in-memory store behind repository interfaces (§14).
+
+**Audit log** (Pavel, 14 Nov: "please make an audit log that will show what counted and what not – it should be only visible to the github repo as a table, not on a UI"; for moves: "please create an internal audit log just in case"). A synced, append-only table that the app never shows, so it reaches the GitHub sync as a CSV table. A proposal for the data discussion: one row per budget-related write (a move created, edited or removed; a setting version; archive, unarchive, hide; a transaction forced in or left out; a spread; a tag edit that kept or rewrote history), with when, which device, what, and the values before and after; and, when a period closes, a row listing what it counted, what it left out, and why.
 
 **Versions (§7).** The list above is drawn flat. What §7 keeps per period lives in version rows: each budget, group and period is one row for the thing itself (id, name, look, archived) plus its versions, each effective from a period start. The page order and group membership are versioned too. A version's id is `nameBasedId(thing, date)`, so the same date's version written on two devices merges into one row. "This period only" writes two versions: the new one, and the old one again from the next period. "All history" retires the older versions. How the rows are split is left to the builder; the rule is that every period is computed with the versions in effect on its start date, and every transaction with those in effect on its counting date.
 
@@ -359,7 +366,10 @@ Device-local: the gauge looks and thresholds (the `settings` table, through the 
 
 **Phase 1, the core (usable on its own):** the aggregation module, computed in one pass and cached (§13); budgets with rules (starting as "Any transaction"), what they count, income categories on the Tags page, currency, limits over time, counting options, forcing in and out, carry-over; moves between budgets and periods, and spreading a purchase; named periods of every kind, including the payday month and the manual start; groups with the two switches, as a replaceable counting policy; the Budgets page (bars, a date to show, sort by fullness, reorder mode); a budget's page (dial, history as a list, period navigation, transactions, suggestions); archive and hide; the Tags page's warning when an edit changes budgets' past (§7.2); Settings → Budgets (looks, thresholds); the rates backfill.
 
+**Phase 1 is built in two steps** (Pavel, 14 Nov): first everything except the tables, over repository interfaces with an in-memory implementation, shaped like the app's other repositories and stores so the SQLite implementation slots in later; then, after the data discussion, the tables, the migration, sync, the cache table and the audit log. The first step adds no migration and changes nothing in `src/db/` or `src/sync/`. The income flag and the archived tag's note need storage, so their Tags page parts wait for the second step; the budget logic takes them as inputs already.
+
 **Phase 2, around the app:**
+- A **refund** switch on income transactions, with the editing of the transactions view (§4.2).
 - The transaction dialog: the budgets the transaction touches and what is left in them. Per device: with one budget touched, always show it; with several, show those past the threshold, fullest first; or all; or none.
 - The Transactions page: a budget as a filter (a gauge opens the list filtered to it), and a strip of pinned budgets.
 - Notifications at the thresholds: on or off per device and per budget, and whether a purchase synced from the other phone notifies too. They fire only while the app runs or syncs (a PWA has no server push here).
@@ -420,6 +430,14 @@ Marked *(my call)* above; collected here for review:
    The design has (a), since you named moves. Which do you want?
 4. **Tag edits that change budgets' past (§7.2).** When a merge, a move under another parent or a deleted parent changes past periods, should the Tags page only show the differences, or also ask you to type "rewrite history"?
 5. **Suggestions for a limit (§7).** You asked for them in the first round (median or average of the last 1–12 periods). Do they stay in phase 1, or wait for analytics with the other "smart history"?
+
+**Answered on the page (14 Nov)**, folded in above: 1, the income flag now and a refund switch on income transactions in phase 2 (§4.2); 2, moves are editable and removable with Undo, plus an audit log (§9, §12); 3, (a), the spread exists only in budgeting (§9); 4, "rewrite history" or keep history by archiving the old tag and making a copy, in phase 1 (§7.2); 5, phase 1, as a placeholder (§7). On the calls: the amount side is a selector in the budget (as designed); a new budget starts on the day it is created (§7); the date shown on the Budgets page is a view choice only (§10.1); "kept per period" is explained in plain words (§7); a dedicated agent writes the tests for piles and moves; the audit log (§12).
+
+### Questions for the next session
+
+1. **Envelopes (§4.2).** A budget that counts nothing and only holds money moved or carried into it: is that your "savings budget", while "transfers into accounts" stays for a goal like "move at least 500 € to savings each month"? Or should the two be one thing?
+2. **The audit log (§12).** One row per budget-related write, plus one row per closed period with what it counted and left out: is that what you meant, and does the closed-period row belong in it?
+3. **The tables (§12).** The data discussion you asked for, before the tables are built.
 
 ## 18. Left to the builder
 

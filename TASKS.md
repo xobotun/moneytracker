@@ -647,9 +647,14 @@ Phases 1 and 2 (the app side) are done (see Done above). Next:
 
 ### Budgets (next)
 
-Agreed with Pavel 2026-11-10, before reports (his wife's priority): [Q&A record](docs/plans/2026-11-10-budgets-decisions.md), [design](docs/plans/2026-11-10-budgets-design.md). The design is a draft until Pavel approves it (second review folded in 11 Nov; new questions at the end of its §17; the tables are to be discussed); the plan follows.
+Agreed with Pavel 2026-11-10, before reports (his wife's priority): [Q&A record](docs/plans/2026-11-10-budgets-decisions.md), [design](docs/plans/2026-11-10-budgets-design.md). Pavel handed phase 1 to implementation on 14 Nov, **without the tables**: step 1 builds logic, API and pages over repository interfaces with an in-memory implementation (no migration, nothing changed in `src/db/` or `src/sync/`); step 2, after the data discussion with Pavel (design §12, §17), adds the tables, migration, sync, the cache table and the audit log.
 
 - **Phase 1, the core** (usable on its own):
+    - Tag edits that would change budgets' past offer "rewrite history" (typed) or keep history: archive the old tag with a note and create a copy; rules get a new version naming the copy (design §7.2)
+    - Budgets that count nothing (envelopes), fed only by moves and carry-over (design §4.2; to confirm with Pavel)
+    - Moves editable and removable with Undo; a dedicated agent writes the tests for piles and moves (Pavel, 14 Nov)
+    - Suggestions for a limit as a placeholder: one default suggestion (design §7)
+    - Step 2: an audit log table, synced, never shown in the app (design §12)
     - Aggregation module, reports' first slice: totals per rule and period, each amount converted at the applied rate of the day it happened (never its override, exchange-rates rule 6), a bound and the missing currency when a rate is missing (design §13). Depends on the rates backfill from the year files (Exchange rates above)
     - Computing: all budgets in one pass, kept in memory until something changes; closed periods' totals in a device-local cache table cleared by what touches them; tests that the cache equals a fresh computation; a three-years measurement (design §13)
     - Budgets: a rule (starting as "Any transaction"; tags of every kind with and / or / not, accounts, another budget's rule), what it counts (spending, income, savings), "at most / at least", currency, limit, start date, archive
@@ -667,6 +672,7 @@ Agreed with Pavel 2026-11-10, before reports (his wife's priority): [Q&A record]
     - No delete (design §10.5): Archive / Unarchive in the form and on a budget's page (drop the current period / stop counting today / stop at the next period; never the past), an "Archived budgets (N)" section, Hide / Unhide for archived ones ("Show hidden (N)"); groups are ended and unused periods archived, never deleted
     - Schema: one migration, synced domain tables (`SYNC_TABLES`, `SYNC_COLUMNS`, `syncColumns.spec.ts`); rule trees join `tagReferences.ts` so merges and `repairTags` redirect their tags; an account named by a live rule cannot be deleted
 - **Phase 2, around the app:**
+    - A refund switch on income transactions, with the transactions view's editing (design §4.2)
     - Transaction dialog: the budgets the transaction touches and what is left. Per device: one budget touched, always shown; several, those past the threshold, fullest first; or all; or none
     - Transactions page: a budget as a filter (a gauge opens the list filtered to it), a strip of pinned budgets
     - Notifications at the thresholds: per device and per budget on/off, and whether a purchase synced from the other phone notifies too
