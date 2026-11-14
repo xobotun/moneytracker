@@ -1,11 +1,18 @@
 import { computed, ref, shallowRef, toRaw, watch } from 'vue'
 import { defineStore } from 'pinia'
-import { getAppliedRatesRepository, getRateService, getTransactionsRepository } from '@/db/init'
+import {
+  getAppliedRatesRepository,
+  getRateService,
+  getTagDetailsRepository,
+  getTagsRepository,
+  getTransactionsRepository,
+} from '@/db/init'
+import { mergeChainEnd } from '@/db/mergeChain'
 import type { ShortId } from '@/db/shortId'
 import type { Transaction } from '@/db/types'
 import type { UUID } from '@/db/uuid'
 import { countingDate } from '@/aggregation/amounts'
-import { ruleCycle } from '@/aggregation/rule'
+import { ruleCycle, ruleTagIds } from '@/aggregation/rule'
 import type { RuleNode } from '@/aggregation/types'
 import {
   createBudgetEngine,
@@ -26,6 +33,16 @@ import type {
   VersionInput,
 } from '@/budgets/repository'
 import { spreadMoves } from '@/budgets/spread'
+import {
+  editedTagId,
+  historyNote,
+  pastDifferences,
+  simulateTagEdit,
+  widenRule,
+  withNote,
+  type BudgetImpact,
+  type TagEdit,
+} from '@/budgets/tagHistory'
 import type {
   Arrangement,
   ArrangementVersion,
@@ -846,6 +863,122 @@ export const useBudgetsStore = defineStore('budgets', () => {
     return tagged ?? happenedOn(t)
   }
 
+  // --- Tag edits and budget history (§7.2) ---
+
+  /**
+   * The closed periods whose totals `edit` would change, per budget, newest
+   * first: every budget worked out twice by a fresh engine (the store's own
+   * stays memoized on what the pages show), as the tags and transactions are
+   * and as the edit would leave them, with all history, seen from today
+   * whatever date the pages show. Reads only the lists as held now: see
+   * `impactOfTagEdit`.
+   */
+  function tagEditImpact(edit: TagEdit): BudgetImpact[] {
+    if (lists.value.budgets.length === 0) return []
+    const now = { ...snapshotNow(), shownDate: today.value, historyLength: Infinity }
+    const after = simulateTagEdit(now.tags, now.transactions, edit, new Date())
+    const engine = createBudgetEngine()
+    const before = engine.compute(now)
+    return pastDifferences(before, engine.compute({ ...now, ...after }))
+  }
+
+  /**
+   * `tagEditImpact` for the Tags page, which may come before any budget page:
+   * the budgets are read first when they are not loaded yet. With no budget
+   * at all nothing else is read (no transactions), and nothing changes.
+   */
+  async function impactOfTagEdit(edit: TagEdit): Promise<BudgetImpact[]> {
+    if (!loaded.value) {
+      if ((await getBudgetRepositories().budgets.list()).length === 0) return []
+      await load()
+    }
+    return tagEditImpact(edit)
+  }
+
+  /**
+   * "Keep history" (§7.2): instead of `edit`, the old tag is archived with a
+   * note appended to its description (`historyNote`), so past periods keep
+   * what they counted. A move first makes a copy under the new parent (the
+   * name, other names, look, income flag and details; the sub-tags stay
+   * under the archived tag); a merge leaves the target as it is. Then every
+   * budget whose rule names the old tag (or a tag merged into it, plan call 7)
+   * from its current period on gets a new version from that period, naming
+   * the copy or the merge target too (`widenRule`, "from this period on").
+   * A budget with no period today or later (archived) is left as it is.
+   *
+   * Several writes, not one transaction: the copy comes first, as it is what
+   * a name already taken refuses, so a refusal changes nothing. Whatever
+   * happens, the tags and budgets are read again afterwards (a re-read that
+   * fails after the writes landed is kept in `error`, not thrown).
+   */
+  async function keepHistory(edit: TagEdit): Promise<void> {
+    if (!loaded.value) await load()
+    try {
+      const repo = getTagsRepository()
+      const old = await repo.findById(editedTagId(edit))
+      if (old === null) throw new Error(`Tag ${editedTagId(edit)} not found.`)
+      let replacement: ShortId | null = null
+      if (edit.kind === 'move') {
+        const details = await getTagDetailsRepository().values(old.id, old.kind)
+        const copy = await repo.create({
+          kind: old.kind,
+          name: old.name,
+          parent_id: edit.parent_id,
+          synonyms: old.synonyms,
+          colour: old.colour,
+          icon: old.icon,
+          is_income: old.is_income,
+          details,
+        })
+        replacement = copy.id
+      } else if (edit.kind === 'merge') {
+        if ((await repo.findById(edit.target_id)) === null) {
+          throw new Error(`Tag ${edit.target_id} not found.`)
+        }
+        replacement = edit.target_id
+      }
+      await tags.load() // the names the note gives, as they are now
+      const note = historyNote(edit, tags.byId, today.value)
+      await repo.update(old.id, { description: withNote(old.description, note) })
+      await repo.archive(old.id)
+      await tags.load()
+      if (replacement !== null) await widenRules(old.id, replacement)
+    } finally {
+      await load().catch((e) => failedInBackground('Could not read the budgets again', e))
+    }
+  }
+
+  /** Each budget naming `oldId` from its current period on names `newId` too from then (§7.2). */
+  async function widenRules(oldId: ShortId, newId: ShortId): Promise<void> {
+    const all = toRaw(tags.tags)
+    const mergedInto = (id: string) => all.find((t) => t.id === id)?.merged_into_id ?? null
+    const standsFor = (id: ShortId) => id === oldId || mergeChainEnd(id, mergedInto) === oldId
+    const day = today.value
+    for (const { id } of lists.value.budgets) {
+      const versions = settingsInputs(id)
+      const first = versions[0]
+      if (first === undefined) continue
+      // The period holding today; for a budget that starts later, its first one.
+      const from = first.from > day ? first.from : day
+      const period = periodsOf(id, from, from)[0]
+      if (period === undefined) continue
+      const inEffect = [
+        versionAt(versions, period.start),
+        ...versions.filter((v) => v.from > period.start),
+      ]
+      const named = new Set(
+        inEffect.flatMap((v) => (v?.value ? ruleTagIds(v.value.rule).filter(standsFor) : [])),
+      )
+      if (named.size === 0) continue
+      await changeSettings(
+        id,
+        (s) => ({ ...s, rule: [...named].reduce((rule, n) => widenRule(rule, n, newId), s.rule) }),
+        'from_this',
+        period,
+      )
+    }
+  }
+
   return {
     loaded,
     error,
@@ -892,5 +1025,8 @@ export const useBudgetsStore = defineStore('budgets', () => {
     restoreMoves,
     force,
     spread,
+    tagEditImpact,
+    impactOfTagEdit,
+    keepHistory,
   }
 })

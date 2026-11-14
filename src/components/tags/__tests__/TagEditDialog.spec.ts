@@ -10,6 +10,16 @@ import { ALL_MIGRATIONS, runMigrations } from '@/db/migrations'
 import { TagsRepository } from '@/db/repositories/TagsRepository'
 import { TagDetailsRepository, noDetails } from '@/db/repositories/TagDetailsRepository'
 import { SettingsRepository } from '@/db/repositories/SettingsRepository'
+import { AccountsRepository } from '@/db/repositories/AccountsRepository'
+import { AccountGroupingsRepository } from '@/db/repositories/AccountGroupingsRepository'
+import { AppliedRatesRepository } from '@/db/repositories/AppliedRatesRepository'
+import { TransactionsRepository } from '@/db/repositories/TransactionsRepository'
+import { setBudgetRepositories } from '@/budgets/init'
+import { createMemoryBudgetRepositories } from '@/budgets/memoryRepositories'
+import { CALENDAR_MONTH, settings, tagRule } from '@/budgets/__tests__/fixtures'
+import { useAccountsStore } from '@/stores/accounts'
+import { useBudgetsStore } from '@/stores/budgets'
+import { useTransactionsStore } from '@/stores/transactions'
 import { LayoutKeys } from '@/stores/layout-types'
 import { useLayoutStore } from '@/stores/layout'
 import type { Tag, TagKind } from '@/db/types'
@@ -27,10 +37,20 @@ import { addAccount, spend } from './records'
 let tagsRepo: TagsRepository
 let detailsRepo: TagDetailsRepository
 let settingsRepo: SettingsRepository
+// What the budgets store reads, for the edits that may change budgets' past.
+let accountsRepo: AccountsRepository
+let groupingsRepo: AccountGroupingsRepository
+let transactionsRepo: TransactionsRepository
+let appliedRepo: AppliedRatesRepository
 vi.mock('@/db/init', () => ({
   getTagsRepository: () => tagsRepo,
   getTagDetailsRepository: () => detailsRepo,
   getSettingsRepository: () => settingsRepo,
+  getAccountsRepository: () => accountsRepo,
+  getAccountGroupingsRepository: () => groupingsRepo,
+  getTransactionsRepository: () => transactionsRepo,
+  getAppliedRatesRepository: () => appliedRepo,
+  getRateService: () => ({ ensureMany: async () => 0 }),
 }))
 
 // Leaflet does not run in jsdom: the map is a button that picks Munich, and
@@ -72,6 +92,10 @@ describe('TagEditDialog', () => {
     tagsRepo = new TagsRepository(db)
     detailsRepo = new TagDetailsRepository(db)
     settingsRepo = new SettingsRepository(db)
+    accountsRepo = new AccountsRepository(db)
+    groupingsRepo = new AccountGroupingsRepository(db)
+    transactionsRepo = new TransactionsRepository(db)
+    appliedRepo = new AppliedRatesRepository(db)
   })
 
   afterEach(async () => {
@@ -1029,5 +1053,123 @@ describe('TagEditDialog', () => {
       .dispatchEvent(new Event('click'))
     await settle()
     expect(w.emitted('merge')![0]).toEqual([food])
+  })
+
+  describe("budgets' past (design §7.2)", () => {
+    let food: Tag
+    let coffee: Tag
+    let leisure: Tag
+
+    beforeEach(async () => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      vi.setSystemTime(new Date(2026, 10, 14, 12, 0, 0)) // today: 14 Nov 2026
+      const repos = createMemoryBudgetRepositories(() => new Date())
+      setBudgetRepositories(repos)
+      food = await tagsRepo.create({ kind: 'category', name: 'Food' })
+      coffee = await tagsRepo.create({
+        kind: 'category',
+        name: 'Coffee',
+        parent_id: food.id,
+        description: 'Beans',
+      })
+      leisure = await tagsRepo.create({ kind: 'category', name: 'Leisure' })
+      await spend(db, await addAccount(db), coffee.id) // 5 € on 1 Jul 2026
+      const month = (await repos.periods.create('Calendar month', '2020-01-01', CALENDAR_MONTH)).id
+      await repos.budgets.create(
+        { name: 'Food', colour: null, icon: null },
+        '2026-01-01',
+        settings({ rule: tagRule(food.id), period_id: month }),
+      )
+    })
+
+    afterEach(async () => {
+      for (const s of [useBudgetsStore(), useTransactionsStore(), useAccountsStore()]) s.$dispose()
+      await new Promise((resolve) => setTimeout(resolve, 10))
+      vi.useRealTimers()
+      setBudgetRepositories(null)
+    })
+
+    const historyDialog = () =>
+      [...document.querySelectorAll('[role=dialog]')].find((d) =>
+        d.textContent?.includes("This changes budgets' past"),
+      )
+
+    async function moveCoffeeUnderLeisure() {
+      const w = await open('category', coffee)
+      await choose('tag-parent', 'Leisure')
+      await save()
+      return w
+    }
+
+    it("a move that changes a budget's past asks first", async () => {
+      const w = await moveCoffeeUnderLeisure()
+      expect(historyDialog()).toBeDefined()
+      expect(historyDialog()!.querySelector('[data-budget]')!.textContent).toContain('Food')
+      expect((await tagsRepo.findById(coffee.id))!.parent_id).toBe(food.id)
+      // Cancel leaves the tag where it is and the edit open.
+      button('Cancel').click()
+      await settle()
+      expect(historyDialog()).toBeUndefined()
+      expect((await tagsRepo.findById(coffee.id))!.parent_id).toBe(food.id)
+      expect(w.emitted('update:visible')).toBeUndefined()
+    })
+
+    it('rewrites history once asked to, typed', async () => {
+      const w = await moveCoffeeUnderLeisure()
+      await type('tag-history-confirm', 'rewrite history')
+      button('Rewrite history').click()
+      await settle()
+      expect((await tagsRepo.findById(coffee.id))!.parent_id).toBe(leisure.id)
+      expect(w.emitted('update:visible')).toEqual([[false]])
+    })
+
+    it('keeps history: the tag stays, archived with a note, and a copy goes under the new parent', async () => {
+      const w = await open('category', coffee)
+      await type('tag-name', 'Café')
+      await choose('tag-parent', 'Leisure')
+      await save()
+      button('Keep history').click()
+      await settle()
+      const old = await tagsRepo.findById(coffee.id)
+      // The rename shows everywhere, on the archived tag too (keep the old name: on by default).
+      expect(old).toMatchObject({
+        name: 'Café',
+        parent_id: food.id,
+        description: 'Beans\n\nReplaced by Café under Leisure on 14 Nov 2026',
+      })
+      expect(old!.archived_at_utc).not.toBeNull()
+      const copy = (await tagsRepo.list('category')).find(
+        (t) => t.name === 'Café' && t.id !== coffee.id,
+      )
+      expect(copy).toMatchObject({ parent_id: leisure.id, synonyms: ['Coffee'] })
+      expect(w.emitted('update:visible')).toEqual([[false]])
+    })
+
+    it('a move that changes nothing saves at once', async () => {
+      // Leisure has no transactions: under Food it changes no total.
+      const w = await open('category', leisure)
+      await choose('tag-parent', 'Food')
+      await save()
+      expect(historyDialog()).toBeUndefined()
+      expect((await tagsRepo.findById(leisure.id))!.parent_id).toBe(food.id)
+      expect(w.emitted('update:visible')).toEqual([[false]])
+      expect(useBudgetsStore().loaded).toBe(true) // it looked
+    })
+
+    it("a delete that changes a budget's past asks first; keeping history archives instead", async () => {
+      const w = await open('category', food)
+      button('Delete Food').click()
+      await settle()
+      await save('Delete category')
+      expect(historyDialog()).toBeDefined()
+      expect(await tagsRepo.findById(food.id)).not.toBeNull()
+      button('Keep history').click()
+      await settle()
+      const kept = await tagsRepo.findById(food.id)
+      expect(kept).toMatchObject({ description: 'Archived instead of deleted on 14 Nov 2026' })
+      expect(kept!.archived_at_utc).not.toBeNull()
+      expect((await tagsRepo.findById(coffee.id))!.parent_id).toBe(food.id)
+      expect(w.emitted('update:visible')).toEqual([[false]])
+    })
   })
 })

@@ -50,7 +50,7 @@ export const PART_CATEGORY_ID = `CASE element.type WHEN 'object' THEN json_extra
 export type TagRedirects = ReadonlyMap<ShortId, ShortId>
 
 /** The ids, each redirected, each kept once, in its first place. */
-function redirectIds(ids: readonly ShortId[], redirects: TagRedirects): ShortId[] {
+export function redirectIds(ids: readonly ShortId[], redirects: TagRedirects): ShortId[] {
   return [...new Set(ids.map((id) => redirects.get(id) ?? id))]
 }
 
@@ -59,7 +59,10 @@ function redirectIds(ids: readonly ShortId[], redirects: TagRedirects): ShortId[
  * in the first one's place, each side summed exactly: the transaction's
  * amounts do not change, so the parts still add up to them.
  */
-function redirectParts(parts: readonly CategoryPart[], redirects: TagRedirects): CategoryPart[] {
+export function redirectParts(
+  parts: readonly CategoryPart[],
+  redirects: TagRedirects,
+): CategoryPart[] {
   const result: CategoryPart[] = []
   for (const part of parts) {
     const category_id = redirects.get(part.category_id) ?? part.category_id

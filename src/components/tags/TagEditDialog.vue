@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
 import InputNumber from 'primevue/inputnumber'
@@ -16,11 +16,14 @@ import IconPicker from '@/components/accounts/IconPicker.vue'
 import CurrencyInput from '@/components/CurrencyInput.vue'
 import ChipsInput from '@/components/ChipsInput.vue'
 import { DERIVED_CLASS } from '@/components/derived'
+import { useBudgetsStore } from '@/stores/budgets'
 import { useLayoutStore } from '@/stores/layout'
 import { useTagsStore } from '@/stores/tags'
+import type { BudgetImpact, TagEdit } from '@/budgets/tagHistory'
 import { CategoryInUseError, DuplicateTagNameError, TagLoopError } from '@/db/errors'
 import { DEFAULT_LOCATION_RADIUS_METRES, noDetails } from '@/db/repositories/TagDetailsRepository'
 import LocationMap from './LocationMap.vue'
+import TagHistoryDialog from './TagHistoryDialog.vue'
 import TagOptionLabel from './TagOptionLabel.vue'
 import type { LatLon } from './mapView'
 import { asShortId, type ShortId } from '@/db/shortId'
@@ -399,6 +402,56 @@ const shownCurrency = computed({
 })
 const currencySource = computed(() => `from ${inheritedCur.value.from?.name ?? ''}`)
 
+// --- Budgets' past: a move or a delete may change it (design §7.2) ---
+
+const budgets = useBudgetsStore()
+const historyVisible = ref(false)
+/** The edit the history dialog asks about, and what each answer does. */
+const asking = shallowRef<{
+  edit: TagEdit
+  impacts: BudgetImpact[]
+  rewrite: () => Promise<void>
+  keep: () => Promise<void>
+  failed: (e: unknown) => string
+} | null>(null)
+
+/**
+ * Does `edit` as asked (`rewrite`) when it changes no budget's past, and
+ * says whether it did; otherwise opens the history dialog, whose answer runs
+ * `rewrite` or `keep` ("Keep history").
+ */
+async function unlessPastChanges(
+  edit: TagEdit,
+  rewrite: () => Promise<void>,
+  keep: () => Promise<void>,
+  failed: (e: unknown) => string,
+): Promise<boolean> {
+  const impacts = await budgets.impactOfTagEdit(edit)
+  if (impacts.length === 0) {
+    await rewrite()
+    return true
+  }
+  asking.value = { edit, impacts, rewrite, keep, failed }
+  historyVisible.value = true
+  return false
+}
+
+async function answer(choice: 'keep' | 'rewrite') {
+  const a = asking.value
+  if (!a) return
+  saving.value = true
+  error.value = null
+  try {
+    await (choice === 'keep' ? a.keep() : a.rewrite())
+    visible.value = false
+  } catch (e) {
+    error.value = a.failed(e)
+    confirmingDelete.value = false
+  } finally {
+    saving.value = false
+  }
+}
+
 // --- Save, delete, merge ---
 
 function saveError(e: unknown): string {
@@ -434,11 +487,26 @@ async function save() {
   error.value = null
   try {
     if (props.tag) {
+      const tag = props.tag
       const input = saveInputFromDraft(draft.value, shownNames.value)
       if (renamed.value && keepOldName.value) {
-        input.otherNames.kept = withOtherName(input.otherNames.kept, props.tag.name)
+        input.otherNames.kept = withOtherName(input.otherNames.kept, tag.name)
       }
-      await store.save(props.tag.id, input)
+      const parentNow = (store.byId.get(tag.id) ?? tag).parent_id
+      if (input.parent_id !== parentNow) {
+        const move: TagEdit = { kind: 'move', id: tag.id, parent_id: input.parent_id }
+        const done = await unlessPastChanges(
+          move,
+          () => store.save(tag.id, input),
+          // The other changes go to the tag where it is; the copy takes them along.
+          async () => {
+            await store.save(tag.id, { ...input, parent_id: parentNow })
+            await budgets.keepHistory(move)
+          },
+          saveError,
+        )
+        if (!done) return
+      } else await store.save(tag.id, input)
     } else if (props.continues) {
       await store.continueJourney(props.continues.id, createInputFromDraft(props.kind, draft.value))
       await turnOnJourney()
@@ -468,18 +536,27 @@ async function askDelete() {
   }
 }
 
+function deleteError(e: unknown): string {
+  return e instanceof CategoryInUseError
+    ? `Every transaction needs a category, so a category in use can only be merged into another one.`
+    : `Could not delete the ${noun.value}. ${(e as Error).message}`
+}
+
 async function remove() {
   if (!props.tag) return
+  const id = props.tag.id
   saving.value = true
   error.value = null
   try {
-    await store.remove(props.tag.id)
-    visible.value = false
+    const done = await unlessPastChanges(
+      { kind: 'delete', id },
+      () => store.remove(id),
+      () => budgets.keepHistory({ kind: 'delete', id }),
+      deleteError,
+    )
+    if (done) visible.value = false
   } catch (e) {
-    error.value =
-      e instanceof CategoryInUseError
-        ? `Every transaction needs a category, so a category in use can only be merged into another one.`
-        : `Could not delete the ${noun.value}. ${(e as Error).message}`
+    error.value = deleteError(e)
     confirmingDelete.value = false
   } finally {
     saving.value = false
@@ -520,7 +597,7 @@ async function setArchived(archived: boolean) {
     modal
     :header="`${tag ? 'Edit' : 'New'} ${noun}`"
     :draggable="false"
-    :close-on-escape="closeOnEscape && !iconDialogOpen"
+    :close-on-escape="closeOnEscape && !iconDialogOpen && !historyVisible"
     class="w-[34rem] max-w-[calc(100vw-2rem)]"
   >
     <form class="flex flex-col gap-5" novalidate @submit.prevent="save">
@@ -1061,5 +1138,13 @@ async function setArchived(archived: boolean) {
         </div>
       </div>
     </form>
+    <TagHistoryDialog
+      v-if="asking"
+      v-model:visible="historyVisible"
+      :edit="asking.edit"
+      :impacts="asking.impacts"
+      @keep="answer('keep')"
+      @rewrite="answer('rewrite')"
+    />
   </Dialog>
 </template>

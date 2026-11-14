@@ -721,4 +721,243 @@ describe('useBudgetsStore', () => {
       expect(store.view(paydayFood)?.shown?.settings.limit).toEqual(EUR(800))
     })
   })
+
+  describe('tag edits and budget history (§7.2)', () => {
+    let coffee: ShortId
+    let leisure: ShortId
+
+    beforeEach(async () => {
+      coffee = (
+        await tagsRepo.create({
+          kind: 'category',
+          name: 'Coffee',
+          parent_id: food,
+          description: 'Beans and cups',
+          synonyms: ['Café'],
+          colour: '#7c3aed',
+          icon: primeIcon('star'),
+        })
+      ).id
+      leisure = (await tagsRepo.create({ kind: 'category', name: 'Leisure' })).id
+    })
+
+    /** The budget's versions as [from, rule] (null when archived from then). */
+    async function rulesOf(id: ShortId) {
+      return (await repos.budgets.listVersions())
+        .filter((v) => v.budget_id === id)
+        .map((v) => [v.from, v.settings === null ? null : v.settings.rule])
+    }
+
+    const either = (a: ShortId, b: ShortId) => ({
+      type: 'any',
+      negated: false,
+      children: [tagRule(a), tagRule(b)],
+    })
+
+    it('works out the past periods a tag edit changes, for today whatever date is shown', async () => {
+      const leisureBudget = (
+        await store.createBudget(
+          { name: 'Leisure', ...NAME },
+          food700({ rule: tagRule(leisure) }),
+          '2026-10-01',
+        )
+      ).id
+      await transactionsRepo.create(expense(EUR(5), coffee, '2026-10-10'))
+      await transactionsRepo.create(expense(EUR(9), coffee, '2026-11-10')) // the period holding today
+      await store.load()
+      store.shownDate = '2026-10-15' // October is not history seen from here, but it is past
+
+      const impact = store.tagEditImpact({ kind: 'move', id: coffee, parent_id: leisure })
+      // Budgets made in one faked instant come in id order: compare by budget.
+      expect(
+        Object.fromEntries(
+          impact.map((b) => [
+            b.budget_id,
+            b.periods.map((p) => [p.period.start, p.before.value, p.after.value]),
+          ]),
+        ),
+      ).toEqual({
+        [foodBudget]: [['2026-10-01', 5, 0]],
+        [leisureBudget]: [['2026-10-01', 0, 5]],
+      })
+      expect(store.tagEditImpact({ kind: 'move', id: leisure, parent_id: food })).toEqual([])
+    })
+
+    it('reads the budgets before working an edit out, and nothing more when there are none', async () => {
+      await transactionsRepo.create(expense(EUR(5), coffee, '2026-10-10'))
+      /** A new set of stores, the old ones stopped (their date watchers would read on). */
+      const freshStores = () => {
+        for (const s of [
+          useBudgetsStore(),
+          useTransactionsStore(),
+          useAccountsStore(),
+          useTagsStore(),
+        ])
+          s.$dispose()
+        setActivePinia(createPinia())
+        return useBudgetsStore()
+      }
+      const fresh = freshStores()
+      const impact = await fresh.impactOfTagEdit({ kind: 'move', id: coffee, parent_id: leisure })
+      expect(fresh.loaded).toBe(true)
+      expect(impact.map((b) => b.budget_id)).toEqual([foodBudget])
+
+      setBudgetRepositories(createMemoryBudgetRepositories(() => new Date()))
+      const empty = freshStores()
+      const list = vi.spyOn(transactionsRepo, 'list')
+      expect(await empty.impactOfTagEdit({ kind: 'delete', id: food })).toEqual([])
+      expect(empty.loaded).toBe(false)
+      expect(list).not.toHaveBeenCalled()
+    })
+
+    it('keep history on a move archives, copies, notes and widens', async () => {
+      const coffeeBudget = (
+        await store.createBudget(
+          { name: 'Coffee', ...NAME },
+          food700({ rule: tagRule(coffee, true) }),
+          '2026-10-01',
+        )
+      ).id
+      await store.keepHistory({ kind: 'move', id: coffee, parent_id: leisure })
+
+      const old = await tagsRepo.findById(coffee)
+      expect(old).toMatchObject({
+        parent_id: food,
+        description: 'Beans and cups\n\nReplaced by Coffee under Leisure on 14 Nov 2026',
+      })
+      expect(old!.archived_at_utc).not.toBeNull()
+      const copies = (await tagsRepo.list('category')).filter(
+        (t) => t.name === 'Coffee' && t.id !== coffee,
+      )
+      expect(copies).toHaveLength(1)
+      const copy = copies[0]!
+      expect(copy).toMatchObject({
+        parent_id: leisure,
+        synonyms: ['Café'],
+        colour: '#7c3aed',
+        icon: primeIcon('star'),
+        is_income: null,
+        description: null,
+        archived_at_utc: null,
+      })
+      // "Not Coffee" becomes "not either Coffee" from the current period on.
+      expect(await rulesOf(coffeeBudget)).toEqual([
+        ['2026-10-01', tagRule(coffee, true)],
+        ['2026-11-01', { ...either(coffee, copy.id), negated: true }],
+      ])
+      expect(await rulesOf(foodBudget)).toEqual([['2026-10-01', tagRule(food)]])
+      // The stores show it all.
+      expect(useTagsStore().byId.get(copy.id)).toBeDefined()
+      expect(store.view(coffeeBudget)?.shown?.settings.rule).toEqual({
+        ...either(coffee, copy.id),
+        negated: true,
+      })
+    })
+
+    it('keep history on a merge archives the source instead and its rules count the target too', async () => {
+      const groceries = (await tagsRepo.create({ kind: 'category', name: 'Groceries' })).id
+      const coffeeBudget = (
+        await store.createBudget(
+          { name: 'Coffee', ...NAME },
+          food700({ rule: tagRule(coffee) }),
+          '2026-10-01',
+        )
+      ).id
+      // Written past the transactions store (as a merge's rewrite is): no revision bump.
+      await transactionsRepo.create(expense(EUR(4), groceries, '2026-11-10'))
+      await store.keepHistory({ kind: 'merge', source_id: coffee, target_id: groceries })
+
+      // Read again afterwards: the widened rule counts the Groceries row.
+      expect(store.view(coffeeBudget)?.shown?.spent.value).toBe(4)
+      const old = await tagsRepo.findById(coffee)
+      expect(old).toMatchObject({
+        merged_into_id: null,
+        description: 'Beans and cups\n\nReplaced by Groceries on 14 Nov 2026',
+      })
+      expect(old!.archived_at_utc).not.toBeNull()
+      expect(await rulesOf(coffeeBudget)).toEqual([
+        ['2026-10-01', tagRule(coffee)],
+        ['2026-11-01', either(coffee, groceries)],
+      ])
+    })
+
+    it('keep history on a delete archives the tag with a note and changes no rule', async () => {
+      await store.keepHistory({ kind: 'delete', id: food })
+      const old = await tagsRepo.findById(food)
+      expect(old).toMatchObject({ description: 'Archived instead of deleted on 14 Nov 2026' })
+      expect(old!.archived_at_utc).not.toBeNull()
+      expect((await tagsRepo.findById(coffee))!.parent_id).toBe(food)
+      expect(await rulesOf(foodBudget)).toEqual([['2026-10-01', tagRule(food)]])
+    })
+
+    it('widens a rule naming a tag merged into the old one, and a budget that starts later', async () => {
+      const snacks = (await tagsRepo.create({ kind: 'category', name: 'Snacks' })).id
+      const snackBudget = (
+        await store.createBudget(
+          { name: 'Snacks', ...NAME },
+          food700({ rule: tagRule(snacks) }),
+          '2026-10-01',
+        )
+      ).id
+      const later = (
+        await store.createBudget(
+          { name: 'Later', ...NAME },
+          food700({ rule: tagRule(coffee) }),
+          '2026-12-01',
+        )
+      ).id
+      await tagsRepo.merge(snacks, coffee) // the rule still names Snacks (plan call 7)
+      await store.load()
+      await store.keepHistory({ kind: 'move', id: coffee, parent_id: leisure })
+
+      const copy = (await tagsRepo.list('category')).find(
+        (t) => t.name === 'Coffee' && t.id !== coffee,
+      )!
+      expect(await rulesOf(snackBudget)).toEqual([
+        ['2026-10-01', tagRule(snacks)],
+        ['2026-11-01', either(snacks, copy.id)],
+      ])
+      expect(await rulesOf(later)).toEqual([['2026-12-01', either(coffee, copy.id)]])
+    })
+
+    it('keep history copies a location with its details', async () => {
+      const berlin = (await tagsRepo.create({ kind: 'location', name: 'Berlin' })).id
+      const munich = (await tagsRepo.create({ kind: 'location', name: 'Munich' })).id
+      const luna = (
+        await tagsRepo.create({ kind: 'location', name: 'Café Luna', parent_id: berlin })
+      ).id
+      await detailsRepo.setLocation(luna, {
+        address: 'Weg 1',
+        latitude: 52.5,
+        longitude: 13.4,
+        merchant_id: null,
+        radius_metres: 40,
+        auto_match: false,
+      })
+      await store.createBudget(
+        { name: 'Luna', ...NAME },
+        food700({ rule: tagRule(luna) }),
+        '2026-10-01',
+      )
+      await store.keepHistory({ kind: 'move', id: luna, parent_id: munich })
+
+      const copy = (await tagsRepo.list('location')).find(
+        (t) => t.name === 'Café Luna' && t.id !== luna,
+      )!
+      expect(copy.parent_id).toBe(munich)
+      expect(await detailsRepo.values(copy.id, 'location')).toEqual(
+        await detailsRepo.values(luna, 'location'),
+      )
+      expect((await detailsRepo.values(copy.id, 'location')).address).toBe('Weg 1')
+    })
+
+    it('a copy whose name is taken under the new parent changes nothing', async () => {
+      await tagsRepo.create({ kind: 'category', name: 'Coffee', parent_id: leisure })
+      await expect(
+        store.keepHistory({ kind: 'move', id: coffee, parent_id: leisure }),
+      ).rejects.toThrow()
+      const old = await tagsRepo.findById(coffee)
+      expect(old).toMatchObject({ archived_at_utc: null, description: 'Beans and cups' })
+    })
+  })
 })
