@@ -27,7 +27,7 @@ export interface PageSection {
   group: BudgetGroup | null // null: the budgets in no group, below the groups
   arranged: ArrangedGroup | null // the group's place and switches; null with `group`
   rows: PageRow[]
-  total: Total | null // the group's total (§5) when its budgets share a period
+  total: Total | null // the group's total (§5) when its budgets are like with like (`group_totals`)
 }
 
 /**

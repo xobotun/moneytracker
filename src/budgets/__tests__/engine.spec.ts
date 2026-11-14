@@ -359,6 +359,76 @@ describe('the budget engine', () => {
     expect(totalOf(ownStart)).toBeNull()
   })
 
+  it('adds up a group only like with like: one flow and limit kind, two budgets or more, no envelope', () => {
+    const monthly = settings({ rule: tagRule('Restaurants'), limit: EUR(200) })
+    const envelope = settings({ flow: 'nothing', limit: null, period_id: null, pace: 'off' })
+    const totalOf = (members: [string, BudgetSettings][]) =>
+      compute({
+        budgets: members.map(([b]) => budget(b)),
+        budgetVersions: members.map(([b, s]) => version(b, '2026-10-01', s)),
+        arrangements: [
+          arrangementVersion('2026-01-01', {
+            groups: [
+              group(
+                'household',
+                'shared',
+                { kind: 'shared' },
+                members.map(([b]) => b),
+              ),
+            ],
+            ungrouped: [],
+          }),
+        ],
+        transactions: [spend('2026-11-03', 40, 'Restaurants')],
+      }).group_totals.get(id('household'))
+
+    expect(
+      totalOf([
+        ['food', FOOD],
+        ['eating_out', monthly],
+      ])?.value,
+    ).toBe(40)
+    // An envelope counts nothing: it takes no part, so it neither adds nor stops a total.
+    expect(
+      totalOf([
+        ['food', FOOD],
+        ['eating_out', monthly],
+        ['fund', envelope],
+      ])?.value,
+    ).toBe(40)
+    // Income beside savings, both "at least": no total; nor "at least" beside "at most".
+    const income = settings({ flow: 'income', limit_kind: 'at_least', rule: tagRule('Salary') })
+    const savings = settings({ flow: 'transfers_in', limit_kind: 'at_least', limit: EUR(500) })
+    expect(
+      totalOf([
+        ['income', income],
+        ['savings', savings],
+      ]),
+    ).toBeNull()
+    expect(
+      totalOf([
+        ['food', FOOD],
+        ['income', income],
+      ]),
+    ).toBeNull()
+    const atLeast = { ...monthly, limit_kind: 'at_least' as const }
+    expect(
+      totalOf([
+        ['food', FOOD],
+        ['eating_out', atLeast],
+      ]),
+    ).toBeNull()
+    // One budget that counts would only repeat its row.
+    expect(totalOf([['food', FOOD]])).toBeNull()
+    expect(
+      totalOf([
+        ['food', FOOD],
+        ['fund', envelope],
+      ]),
+    ).toBeNull()
+    expect(totalOf([['fund', envelope]])).toBeNull()
+  })
+
   it('carries the pile from the start', () => {
     const r = compute({
       ...food(settings({ rule: tagRule('Food'), carry_over: { ...DROP, leftover: OWN } })),

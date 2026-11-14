@@ -145,13 +145,22 @@ const sectionKey = (s: PageSection) => s.group?.id ?? 'ungrouped'
 const sortByFullness = ref(false)
 const sorted = computed(() => byFullness(rows.value, store.today, layout.budgetThresholds))
 
-/** A group's total (§5) is in its budgets' currency; a group counting once sets it against what they have available. */
+/**
+ * The shown periods a group's total (§5) adds up: its budgets' that count something. An
+ * envelope holds money but counts nothing, so it takes no part.
+ */
+function counting(s: PageSection) {
+  return s.rows.flatMap((r) =>
+    r.view?.shown && r.view.shown.settings.flow !== 'nothing' ? [r.view.shown] : [],
+  )
+}
+/** A group's total is in its budgets' currency; a group counting once sets it against what they have available. */
 function totalCurrency(s: PageSection): string {
-  return s.rows.find((r) => r.view?.shown)?.view?.shown?.settings.currency ?? ''
+  return counting(s)[0]?.settings.currency ?? ''
 }
 function availableTogether(s: PageSection): { value: number; currency: string } | null {
   if (s.arranged?.inside !== 'once') return null
-  const shown = s.rows.flatMap((r) => (r.view?.shown ? [r.view.shown] : []))
+  const shown = counting(s)
   const first = shown[0]
   if (first === undefined) return null
   return {

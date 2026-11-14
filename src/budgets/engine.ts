@@ -133,8 +133,9 @@ export interface EngineResult {
   /**
    * §5: per group of the arrangement in effect on shownDate, what its active
    * budgets counted in their shown periods, each part once; null unless they
-   * all share the named period, its end and the currency (and for a group with
-   * none).
+   * are like with like: two or more, sharing the named period, its end, the
+   * currency, the flow and the limit kind. Envelopes (flow 'nothing') take no
+   * part.
    */
   group_totals: ReadonlyMap<ShortId, Total | null>
   rates_needed: RateNeed[] // converted amounts dated today or earlier whose day has no rate of its own (plan call 25)
@@ -927,9 +928,11 @@ function keptOutBy(rows: readonly Row[], currency: string) {
 
 /**
  * §5's group totals over the arrangement in effect on shownDate. A group's
- * budgets here are those not archived that count on shownDate; they share a
- * period when they use the same named period with the same end, in one
- * currency (a total needs one).
+ * budgets here are those not archived that count something (no envelope) on
+ * shownDate. A total adds only like with like: they use the same named period
+ * with the same end, in one currency (a total needs one), and count the same
+ * flow against the same kind of limit (spending at most with spending at
+ * most). A group with one such budget gets none: it would only repeat the row.
  */
 function groupTotalsOf(
   views: ReadonlyMap<ShortId, BudgetView>,
@@ -940,17 +943,23 @@ function groupTotalsOf(
   for (const group of versionAt(arrangements, shownDate)?.value.groups ?? []) {
     const members = group.budget_ids.flatMap((id) => {
       const v = views.get(id)
-      return v !== undefined && v.budget.archived_at_utc === null && v.shown !== null
+      return v !== undefined &&
+        v.budget.archived_at_utc === null &&
+        v.shown !== null &&
+        v.shown.settings.flow !== 'nothing'
         ? [{ v, shown: v.shown }]
         : []
     })
     const first = members[0]?.shown
     const shared =
       first !== undefined &&
+      members.length > 1 &&
       members.every(
         ({ shown }) =>
           shown.settings.period_id === first.settings.period_id &&
           shown.settings.currency === first.settings.currency &&
+          shown.settings.flow === first.settings.flow &&
+          shown.settings.limit_kind === first.settings.limit_kind &&
           shown.period.end === first.period.end,
       )
     if (!shared) {

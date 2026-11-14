@@ -257,8 +257,8 @@ describe('BudgetsView', () => {
     expect(text(household)).toContain('430')
     // A shared group's budgets nest (Eating out inside Food): no sum of what they hold.
     expect(text(household)).not.toContain(' of ')
-    // A group counting once is set against what its budgets have available.
-    expect(text(section('Personal').querySelector('[data-group-total]'))).toMatch(/0.* of .*150/)
+    // Personal holds Work money alone: a total would only repeat its row.
+    expect(section('Personal').querySelector('[data-group-total]')).toBeNull()
 
     h.tick()
     const week = await h.store.createPeriod('Calendar week', CALENDAR_WEEK, '2020-01-01')
@@ -270,7 +270,53 @@ describe('BudgetsView', () => {
     )
     await settle()
     expect(section('Household').querySelector('[data-group-total]')).toBeNull()
-    expect(section('Personal').querySelector('[data-group-total]')).not.toBeNull()
+  })
+
+  it("sets a group counting once against its budgets' available amounts, envelopes left out", async () => {
+    const food = h.store.versionsOf(h.ids.foodBudget)[0]!.settings!
+    h.tick()
+    const fund = await h.store.createBudget(
+      { name: 'Holiday fund', colour: null, icon: null },
+      { ...food, flow: 'nothing', limit: null, period_id: null, pace: 'off' },
+      '2026-10-01',
+    )
+    h.tick()
+    await h.store.createMoves([
+      {
+        made_on: '2026-11-03',
+        from_budget_id: null,
+        from_date: null,
+        to_budget_id: fund.id,
+        to_date: '2026-11-03',
+        amount: EUR(1000),
+        note: null,
+        spread_of: null,
+      },
+    ])
+    h.tick()
+    await h.store.arrange(
+      (a) => ({
+        groups: a.groups.map((g) =>
+          g.group_id === h.ids.personal
+            ? { ...g, budget_ids: [h.ids.workMoney, h.ids.eatingOut, fund.id] }
+            : { ...g, budget_ids: g.budget_ids.filter((b) => b !== h.ids.eatingOut) },
+        ),
+        ungrouped: a.ungrouped,
+      }),
+      'all_history',
+      h.store.view(h.ids.foodBudget)!.shown!.period,
+    )
+    await h.mount(BudgetsView)
+    expect(sections()).toEqual([
+      'Personal: Work money, Eating out, Holiday fund',
+      'Household: Food',
+    ])
+    // 150 + 200 available: the fund's 1,000 is money it holds, not a limit counted against.
+    expect(text(section('Personal').querySelector('[data-group-total]'))).toBe(
+      'Together 0.00€ of 350.00€',
+    )
+    // Food alone now: no total.
+    expect(section('Household').querySelector('[data-group-total]')).toBeNull()
   })
 
   it('steps the date by a month and offers Back to today', async () => {
