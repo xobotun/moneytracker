@@ -619,6 +619,8 @@ describe('BudgetsView', () => {
       await applyScope('from_this')
       expect(h.store.groups.map((g) => g.name)).toEqual(['Personal', 'Household', 'Trips'])
       expect(h.store.arrangements.map((v) => v.from)).toEqual(['2026-10-01', '2026-11-01'])
+      // Counted from Calendar month's November: the new version names it (final review L2).
+      expect(h.store.arrangements.map((v) => v.period_id)).toEqual([null, h.ids.month])
       expect(arranged(h.store.arrangement)).toEqual([
         'Personal: Work money',
         'Trips: Eating out',

@@ -13,7 +13,15 @@ import { isIncomeCategory } from '@/tags/income'
 import { happenedOn } from '@/transactions/rowModel'
 import { budgetPeriodsBetween, budgetSpans, type BudgetSpan } from './budgetPeriods'
 import { groupsPolicy } from './groupsPolicy'
-import { daysBetween, periodsBetween, type PeriodContext } from './periods'
+import {
+  daysBetween,
+  effectiveDefinitions,
+  followedStart,
+  nearestPeriodStart,
+  nextPeriodDay,
+  periodsBetween,
+  type PeriodContext,
+} from './periods'
 import {
   computeLedger,
   type LedgerBudgetInput,
@@ -38,7 +46,7 @@ import type {
   PeriodRange,
   PeriodStart,
 } from './types'
-import { lastSettingsAt, versionAt } from './versions'
+import { lastSettingsAt, latestSaved, versionAt } from './versions'
 
 // The budgets engine (design §13): every budget computed in one pass for the
 // date shown, kept until an input changes. One pass: each budget's periods
@@ -142,6 +150,7 @@ export interface EngineResult {
   rates_needed: RateNeed[] // converted amounts dated today or earlier whose day has no rate of its own (plan call 25)
   dropped_moves: UUID[] // moves that could not land (plan call 20)
   missing_rates: string[] // currencies a move, a carry or a pile could not be converted from (the ledger's)
+  arrangements: readonly VersionInput<Arrangement>[] // the page orders as they apply (`arrangementsOf`), by `from`
 }
 
 export interface BudgetEngine {
@@ -223,10 +232,29 @@ function definitionsOf(
 const live = <T extends { deleted_at_utc: Date | null }>(rows: readonly T[]): T[] =>
   rows.filter((r) => r.deleted_at_utc === null)
 
-function arrangementsOf(rows: readonly ArrangementVersion[]): VersionInput<Arrangement>[] {
-  return live(rows)
-    .map((a) => ({ from: a.from, value: a.arrangement }))
-    .sort(byFrom)
+/**
+ * The page orders as they apply (§5): each from its day, or one saved for its
+ * reference period's expected payday from that period's actual start
+ * (`followedStart`, final review L2; never before the first order); where two
+ * then start on one day, the one saved for the later day wins.
+ */
+function arrangementsOf(
+  rows: readonly ArrangementVersion[],
+  inputs: PeriodInputs,
+): VersionInput<Arrangement>[] {
+  const sorted = live(rows).sort(byFrom)
+  const first = sorted[0]?.from ?? ''
+  const ctxFor = contextsFor(inputs, null)
+  return latestSaved(
+    sorted.map((a) => {
+      const version = { from: a.from, value: a.arrangement }
+      if (a.period_id === null || !inputs.definitions.has(a.period_id)) {
+        return { from: a.from, version }
+      }
+      const followed = followedStart(ctxFor(a.period_id), a.from)
+      return { from: followed !== null && followed.day > first ? followed.day : a.from, version }
+    }),
+  )
 }
 
 const pairKey = (budgetId: ShortId, transactionId: UUID) => `${budgetId}|${transactionId}`
@@ -415,31 +443,6 @@ function periodListsOf(
 }
 
 /**
- * The start of a named period nearest to `day`, the later one on a tie: its
- * own starts as `periodsBetween` gives them for the context's budget (regular
- * starts, salary arrivals, manual starts for the whole period or this budget).
- * `day` itself when the period has no start at all.
- */
-function nearestPeriodStart(ctx: PeriodContext, day: string): string {
-  // The start on or before the day: of the range holding it, or of the last
-  // one before it (a one-off's gap; ten years back at most).
-  let before = periodsBetween(ctx, day, day)[0]?.start ?? null
-  if (before === null) {
-    const earlier = periodsBetween(ctx, addDays(day, -3660), day)
-    before = earlier[earlier.length - 1]?.start ?? null
-  }
-  // The first start after it; only one as near as `before` can win.
-  const reach = before === null ? 3660 : daysBetween(before, day) - 1
-  const after =
-    reach > 0
-      ? (periodsBetween(ctx, addDays(day, 1), addDays(day, reach)).find((p) => p.start > day)
-          ?.start ?? null)
-      : null
-  if (before === null || after === null) return before ?? after ?? day
-  return daysBetween(day, after) <= daysBetween(before, day) ? after : before
-}
-
-/**
  * Where a settings change made from `day`, inside the budget's stretch
  * `span`, applies (plan call 47): from its named period's start nearest to
  * `day` (`nearestPeriodStart`), or from the stretch's first day when that
@@ -458,64 +461,78 @@ function landingOf(
   // No period: one period for the whole stretch, so a change of what it counts applies from its
   // own day (final review L4); its limit and the like are the latest's (`oneLimitWithoutPeriod`).
   if (span.period_id === null) return day < span.from ? span.from : day
-  const start = nearestPeriodStart(ctxFor(span.period_id), day)
+  const start = nearestPeriodStart(ctxFor(span.period_id), day).day
   if (start < span.from) return span.from
   return span.to === null || start < span.to ? start : null
 }
 
 /**
- * The settings in effect from each day, from versions placed on the days they
- * apply from: where several apply, the one saved for the latest `from` wins
- * (the switch's own version over a change that lands on its day).
+ * Where a version that starts or ends a stretch applies from (final review
+ * L2): an archive, an unarchive or a switch dated on a regular expected start
+ * of the period it leaves (else the one it enters) names that period, not the
+ * day ("count this period and stop at the next" saved while the payday was
+ * estimated): it follows the period's actual start (`followedStart`, the
+ * nearest start, as settings changes do). Any other day stays (stop today,
+ * unarchive today), and a start never moves before the budget's own.
+ * `forWriting` keeps the day while the start it follows is an estimate, so a
+ * list written back keeps following the salary.
  */
-function latestSaved(
-  placed: readonly { from: string; version: VersionInput<BudgetSettings | null> }[],
-): VersionInput<BudgetSettings | null>[] {
-  const order = placed
-    .map((p, saved) => ({ from: p.from, saved }))
-    .sort((a, b) => compareDays(a.from, b.from) || a.saved - b.saved)
-  const out: VersionInput<BudgetSettings | null>[] = []
-  let winner = -1
-  for (let n = 0; n < order.length; ) {
-    const day = order[n]!.from
-    const was = winner
-    for (; n < order.length && order[n]!.from === day; n++)
-      winner = Math.max(winner, order[n]!.saved)
-    if (winner === was) continue
-    const { version } = placed[winner]!
-    out.push(version.from === day ? version : { from: day, value: version.value })
+function spanDayOf(
+  day: string,
+  periods: readonly (ShortId | null | undefined)[],
+  budgetStart: string,
+  ctxFor: (periodId: ShortId) => PeriodContext,
+  forWriting: boolean,
+): string {
+  for (const periodId of periods) {
+    if (periodId === null || periodId === undefined) continue
+    const followed = followedStart(ctxFor(periodId), day)
+    if (followed === null) continue
+    return followed.day > budgetStart && !(forWriting && followed.estimated) ? followed.day : day
   }
-  return out
+  return day
 }
 
 /**
- * Each budget's versions as they apply: every settings change placed by
- * `landingOf` (or left out when it applies nowhere), the versions that start a
- * span (the start, an unarchive, a switch to another named period) and the
- * archives on their own days, then `latestSaved`.
+ * Each budget's versions as they apply. The versions that start or end a
+ * stretch (the start on its own day; archives, unarchives and switches by
+ * `spanDayOf`) make the stretches; every settings change is placed in its
+ * stretch by `landingOf` (or left out when it applies nowhere); then
+ * `latestSaved`, and a stretch with no period gets one limit
+ * (`oneLimitWithoutPeriod`). `forWriting`: see `spanDayOf`.
  */
 function effectiveVersionsOf(
   versions: ReadonlyMap<ShortId, Versions>,
-  spans: ReadonlyMap<ShortId, BudgetSpan[]>,
   inputs: PeriodInputs,
+  forWriting = false,
 ): Map<ShortId, Versions> {
   const out = new Map<ShortId, Versions>()
   for (const [id, list] of versions) {
     const ctxFor = contextsFor(inputs, id)
-    const own = spans.get(id) ?? []
-    const placed: { from: string; version: VersionInput<BudgetSettings | null> }[] = []
-    let open: { period_id: ShortId | null } | null = null
-    for (const v of list) {
-      if (v.value === null || open === null || v.value.period_id !== open.period_id) {
-        placed.push({ from: v.from, version: v })
-        open = v.value === null ? null : { period_id: v.value.period_id }
-        continue
+    const start = list[0]?.from ?? ''
+    const placed: { from: string; version: VersionInput<BudgetSettings | null>; span: boolean }[] =
+      []
+    // The named period counted on (null: no period), undefined while not counting.
+    let open: ShortId | null | undefined = undefined
+    list.forEach((v, i) => {
+      const entered = v.value === null ? undefined : v.value.period_id
+      if (open !== undefined && entered === open) {
+        placed.push({ from: v.from, version: v, span: false })
+        return
       }
+      const from = i === 0 ? v.from : spanDayOf(v.from, [open, entered], start, ctxFor, forWriting)
+      placed.push({ from, version: v, span: true })
+      open = entered
+    })
+    const own = budgetSpans(latestSaved(placed.filter((p) => p.span)))
+    const landed = placed.flatMap((p) => {
+      if (p.span) return [p]
+      const v = p.version
       const span = own.find((s) => s.from <= v.from && (s.to === null || v.from < s.to))
       const from = span === undefined ? v.from : landingOf(v.from, span, ctxFor)
-      if (from !== null) placed.push({ from, version: v })
-    }
-    out.set(id, oneLimitWithoutPeriod(latestSaved(placed), own))
+      return from === null ? [] : [{ from, version: v }]
+    })
+    out.set(id, oneLimitWithoutPeriod(latestSaved(landed), own))
   }
   return out
 }
@@ -1072,7 +1089,10 @@ export function createBudgetEngine(): BudgetEngine {
   const spans = memo(spansOf)
   const horizon = memo(horizonOf)
   const periodLists = memo(periodListsOf)
-  const effective = memo(effectiveVersionsOf, sameVersions)
+  const effective = memo(
+    (v: ReadonlyMap<ShortId, Versions>, inputs: PeriodInputs) => effectiveVersionsOf(v, inputs),
+    sameVersions,
+  )
   const ruleContext = memo(
     (tagList: readonly Tag[], effectiveVersions: ReadonlyMap<ShortId, Versions>) =>
       makeRuleContext(
@@ -1093,12 +1113,14 @@ export function createBudgetEngine(): BudgetEngine {
       groups: ReadonlyMap<ShortId, Total | null>,
       needed: RateNeed[],
       stage: LedgerStage,
+      orders: readonly VersionInput<Arrangement>[],
     ): EngineResult => ({
       budgets: budgetViews,
       group_totals: groups,
       rates_needed: needed,
       dropped_moves: stage.ledger.dropped_moves,
       missing_rates: stage.ledger.missing_rates,
+      arrangements: orders,
     }),
   )
 
@@ -1114,8 +1136,8 @@ export function createBudgetEngine(): BudgetEngine {
       s.journeyDates,
       s.today,
     )
-    const sp = spans(v)
-    const eff = effective(v, sp, inputs)
+    const eff = effective(v, inputs)
+    const sp = spans(eff)
     return {
       v,
       liveTransactions,
@@ -1129,26 +1151,28 @@ export function createBudgetEngine(): BudgetEngine {
 
   return {
     compute(s) {
-      const { v, liveTransactions, index, inputs, sp, eff, ctx } = applied(s)
+      const { liveTransactions, index, inputs, sp, eff, ctx } = applied(s)
       const ledgerMoves = moves(s.moves)
       const lists = periodLists(sp, inputs, horizon(sp, inputs, s.shownDate, ledgerMoves))
+      const orders = arrangements(s.arrangements, inputs)
       const placed = placements(
         liveTransactions,
         budgets(s.budgets),
         eff,
         ctx,
         overrides(s.overrides),
-        arrangements(s.arrangements),
+        orders,
         index,
       )
       const t = totals(rows(placed, s.rates, index), lists, eff, s.today)
-      const stage = ledger(t, ledgerMoves, v, s.rates, s.today, s.shownDate)
+      const stage = ledger(t, ledgerMoves, eff, s.rates, s.today, s.shownDate)
       const budgetViews = views(budgets(s.budgets), t, stage, s.rates, s.shownDate, s.historyLength)
       return result(
         budgetViews,
-        groupTotals(budgetViews, arrangements(s.arrangements), s.shownDate),
+        groupTotals(budgetViews, orders, s.shownDate),
         ratesNeeded(t, stage, s.rates, s.today),
         stage,
+        orders,
       )
     },
     preview(s, settings, range, owner) {
@@ -1195,15 +1219,20 @@ export function periodsOf(
   to: string,
 ): PeriodRange[] {
   const versions = budgetVersionsOf(s.budgetVersions)
-  const spans = budgetSpans(versions.get(budgetId) ?? [])
-  return budgetPeriodsBetween(spans, contextsFor(snapshotInputs(s, versions), budgetId), from, to)
+  const own = versions.get(budgetId)
+  if (own === undefined) return []
+  const inputs = snapshotInputs(s, versions)
+  const applied = effectiveVersionsOf(new Map([[budgetId, own]]), inputs).get(budgetId) ?? []
+  return budgetPeriodsBetween(budgetSpans(applied), contextsFor(inputs, budgetId), from, to)
 }
 
 /**
  * The budget's settings versions as the engine applies them, oldest first:
- * each change on the day it applies from (plan call 47), the versions that
- * apply nowhere left out. The store edits these, not the saved days, so an
- * edit works on the periods the user sees.
+ * each change on the day it applies from (plan call 47), an archive, unarchive
+ * or switch on the period start it follows once that start is known (final
+ * review L2: while it is an estimate, on its own day, so it keeps following),
+ * the versions that apply nowhere left out. The store edits these, not the
+ * saved days, so an edit works on the periods the user sees.
  */
 export function effectiveVersions(
   s: EngineSnapshot,
@@ -1213,9 +1242,7 @@ export function effectiveVersions(
   const own = versions.get(budgetId)
   if (own === undefined) return []
   const one = new Map([[budgetId, own]])
-  return [
-    ...(effectiveVersionsOf(one, spansOf(one), snapshotInputs(s, versions)).get(budgetId) ?? []),
-  ]
+  return [...(effectiveVersionsOf(one, snapshotInputs(s, versions), true).get(budgetId) ?? [])]
 }
 
 /** What a draft rule would count over a range (the budget form's live count, §10.4). */
@@ -1344,6 +1371,37 @@ function suggestionCount(
       return total.value === null || total.missing_rates.length > 0 ? [] : [total.value]
     }),
   )
+}
+
+/**
+ * The day "the next period" after `end` is saved as, on the named period
+ * (for one budget's own starts, or none): the day after `end`, or while that
+ * start awaits a salary its expected start, which the engine follows to the
+ * actual one (`nextPeriodDay`, final review L2).
+ */
+export function nextPeriodDayOf(
+  s: EngineSnapshot,
+  periodId: ShortId,
+  budgetId: ShortId | null,
+  end: string,
+): string {
+  const inputs = snapshotInputs(s, budgetVersionsOf(s.budgetVersions))
+  if (!inputs.definitions.has(periodId)) return addDays(end, 1)
+  return nextPeriodDay(contextsFor(inputs, budgetId)(periodId), end)
+}
+
+/**
+ * The named period's definitions as they apply, oldest first, for the store
+ * to edit (`effectiveDefinitions`): a version dated on an expected payday is
+ * on the salary's day once it came, on its own day while it is awaited.
+ */
+export function definitionsAsApplied(
+  s: EngineSnapshot,
+  periodId: ShortId,
+): VersionInput<PeriodDefinition>[] {
+  const inputs = snapshotInputs(s, budgetVersionsOf(s.budgetVersions))
+  if (!inputs.definitions.has(periodId)) return []
+  return effectiveDefinitions(contextsFor(inputs, null)(periodId))
 }
 
 /**

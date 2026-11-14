@@ -8,7 +8,6 @@ import type {
   VersionInput,
 } from './repository'
 import type {
-  Arrangement,
   ArrangementVersion,
   Budget,
   BudgetGroup,
@@ -389,22 +388,28 @@ export function createMemoryBudgetRepositories(
         )
       },
       async replaceArrangements(versions) {
-        replaceVersionRows<ArrangementVersion, Arrangement>(
+        type Value = Pick<ArrangementVersion, 'arrangement' | 'period_id'>
+        replaceVersionRows<ArrangementVersion, Value>(
           arrangements,
           () => true,
-          versions,
+          versions.map((v) => ({
+            from: v.from,
+            value: { arrangement: v.value, period_id: v.period_id ?? null },
+          })),
           (from) => nameBasedId('budget_arrangements', from),
-          (id, from, arrangement, at) => ({
+          (id, from, value, at) => ({
             id,
             from,
-            arrangement: copy(arrangement),
+            arrangement: copy(value.arrangement),
+            period_id: value.period_id,
             created_at_utc: at,
             updated_at_utc: at,
             deleted_at_utc: null,
           }),
-          (row) => row.arrangement,
-          (row, arrangement) => {
-            row.arrangement = copy(arrangement)
+          (row) => ({ arrangement: row.arrangement, period_id: row.period_id }),
+          (row, value) => {
+            row.arrangement = copy(value.arrangement)
+            row.period_id = value.period_id
           },
           now(),
         )

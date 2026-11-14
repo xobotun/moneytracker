@@ -193,6 +193,13 @@ export interface ArrangementVersion {
   id: UUID // nameBasedId('budget_arrangements', from)
   from: string // 'YYYY-MM-DD'
   arrangement: Arrangement
+  /**
+   * The named period whose start `from` was saved as (a reorder counted from
+   * that period): dated on its expected payday, the order follows the
+   * period's actual start, the salary's day (final review L2). Null: `from`
+   * is the day itself.
+   */
+  period_id: ShortId | null
   created_at_utc: Date
   updated_at_utc: Date
   deleted_at_utc: Date | null

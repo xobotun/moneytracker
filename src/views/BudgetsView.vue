@@ -20,7 +20,7 @@ import {
   byFullness,
   lookRule,
   pageSections,
-  scopePeriod,
+  scopeReference,
   stepDate,
   stepEdit,
   withUnlisted,
@@ -501,6 +501,8 @@ function endGroup() {
 
 const scopeVisible = ref(false)
 const scopeRange = shallowRef<PeriodRange | null>(null)
+/** The named period `scopeRange` is a range of: the reorder's versions follow its starts. */
+const scopePeriodId = ref<ShortId | null>(null)
 
 function done() {
   // Edits that undo each other change nothing: no version to write.
@@ -508,7 +510,9 @@ function done() {
     stopReordering()
     return
   }
-  scopeRange.value = scopePeriod(rows.value, store.shownDate, store.namedPeriodAt)
+  const reference = scopeReference(rows.value, store.shownDate, store.namedPeriodAt)
+  scopeRange.value = reference.period
+  scopePeriodId.value = reference.period_id
   scopeVisible.value = true
 }
 
@@ -535,6 +539,7 @@ async function arrange(scope: ChangeScope) {
       (a) => applyArrangementEdits(listing ? withUnlisted(a, budgets) : a, all),
       scope,
       period,
+      scopePeriodId.value,
     )
     stopReordering()
   } catch (e) {

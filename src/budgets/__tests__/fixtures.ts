@@ -161,8 +161,19 @@ export function group(
   return { group_id: asShortId(id), inside, below, budget_ids: budgetIds.map(asShortId) }
 }
 
-export function arrangementVersion(from: string, arrangement: Arrangement): ArrangementVersion {
-  return { id: asUuid(`arr-${from}`), from, arrangement, ...SYNC }
+/** A page order from `from`; `periodId` names the period whose start `from` was saved as (null: the day itself). */
+export function arrangementVersion(
+  from: string,
+  arrangement: Arrangement,
+  periodId: string | null = null,
+): ArrangementVersion {
+  return {
+    id: asUuid(`arr-${from}`),
+    from,
+    arrangement,
+    period_id: periodId === null ? null : asShortId(periodId),
+    ...SYNC,
+  }
 }
 
 export function override(

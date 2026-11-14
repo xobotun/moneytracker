@@ -144,6 +144,19 @@ export function scopePeriod(
   shownDate: string,
   namedPeriodAt: (id: ShortId, day: string) => PeriodRange | null,
 ): PeriodRange {
+  return scopeReference(rows, shownDate, namedPeriodAt).period
+}
+
+/**
+ * `scopePeriod` with the named period it is a range of (`period_id`, null for
+ * the calendar month), which the reorder's versions follow when a salary
+ * moves that period's start (final review L2).
+ */
+export function scopeReference(
+  rows: readonly PageRow[],
+  shownDate: string,
+  namedPeriodAt: (id: ShortId, day: string) => PeriodRange | null,
+): { period: PeriodRange; period_id: ShortId | null } {
   const counts = new Map<ShortId, number>() // in page order of first use
   for (const row of rows) {
     const id = row.view?.shown?.settings.period_id
@@ -152,7 +165,10 @@ export function scopePeriod(
   }
   let most: ShortId | null = null
   for (const [id, n] of counts) if (most === null || n > counts.get(most)!) most = id
-  return (most === null ? null : namedPeriodAt(most, shownDate)) ?? calendarMonth(shownDate)
+  const range = most === null ? null : namedPeriodAt(most, shownDate)
+  return range === null
+    ? { period: calendarMonth(shownDate), period_id: null }
+    : { period: range, period_id: most }
 }
 
 /**

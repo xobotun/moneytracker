@@ -352,6 +352,66 @@ describe('definition changes', () => {
   })
 })
 
+// Final review L2: a definition saved "from the next period" on an expected payday names that
+// period, not the day: it applies from the period's actual start, the salary's day; a version
+// dated on any other day stays where it is.
+describe('a definition change dated on an expected payday', () => {
+  const paid = month25('previous', SALARY)
+  const longer: MonthsDefinition = { ...paid, salary: { ...SALARY, days_after: 6 } }
+  const fifteenth: MonthsDefinition = { ...paid, day: 15 }
+  /** Wed 25 Nov 2026 expected; saved on 20 Nov while Oct 23 – Nov 24 ran. */
+  const at = (value: MonthsDefinition, from: string, salaryDays: string[], today: string) =>
+    ctx(paid, {
+      versions: [
+        { from: '2020-01-01', value: paid },
+        { from, value },
+      ],
+      salaryDays,
+      today,
+    })
+
+  it('starts on an early salary, cutting nothing', () => {
+    // Probe A of the final review: a 2-day stub, 23–24 Nov, cut short, came before.
+    const c = at(longer, '2026-11-25', ['2026-10-23', '2026-11-23'], '2026-11-24')
+    expect(periodsBetween(c, '2026-11-01', '2026-11-30')).toEqual([
+      r('2026-10-23', '2026-11-22'),
+      r('2026-11-23', '2026-12-24', { estimated: true }),
+    ])
+  })
+
+  it('waits for a late salary, the running period running on', () => {
+    const c = at(longer, '2026-11-25', ['2026-10-23', '2026-11-27'], '2026-11-28')
+    expect(periodsBetween(c, '2026-11-01', '2026-11-30')).toEqual([
+      r('2026-10-23', '2026-11-26'),
+      r('2026-11-27', '2026-12-24', { estimated: true }),
+    ])
+    // Not arrived yet: the running period runs on to today, the new one from tomorrow.
+    const waiting = at(longer, '2026-11-25', ['2026-10-23'], '2026-11-26')
+    expect(periodAt(waiting, '2026-11-26')).toMatchObject({
+      start: '2026-10-23',
+      end: '2026-11-26',
+    })
+    expect(periodAt(waiting, '2026-11-27')!.start).toBe('2026-11-27')
+  })
+
+  it('a new definition that moves the day starts on the salary too', () => {
+    const c = at(fifteenth, '2026-11-25', ['2026-10-23', '2026-11-23'], '2026-11-24')
+    expect(periodAt(c, '2026-11-22')).toEqual(r('2026-10-23', '2026-11-22'))
+    // From the salary to the new definition's first regular start, 15 Dec: cut short.
+    expect(periodAt(c, '2026-11-23')).toMatchObject({
+      start: '2026-11-23',
+      end: '2026-12-14',
+      cut_short: true,
+    })
+  })
+
+  it('a change dated on another day stays on it', () => {
+    const c = at(longer, '2026-11-20', ['2026-10-23', '2026-11-23'], '2026-11-24')
+    expect(periodAt(c, '2026-11-19')).toMatchObject({ start: '2026-10-23', end: '2026-11-19' })
+    expect(periodAt(c, '2026-11-20')).toMatchObject({ start: '2026-11-20', end: '2026-11-22' })
+  })
+})
+
 describe('every recurring kind', () => {
   const definitions: PeriodDefinition[] = [
     month25('previous', SALARY),

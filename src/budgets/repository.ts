@@ -79,6 +79,11 @@ export interface BudgetPeriodsRepository {
 
 export type BudgetGroupInput = Pick<BudgetGroup, 'name' | 'icon' | 'colour'>
 
+/** A page order as written: `period_id` as on ArrangementVersion (left out: null). */
+export interface ArrangementVersionInput extends VersionInput<Arrangement> {
+  period_id?: ShortId | null
+}
+
 export interface BudgetGroupsRepository {
   create(input: BudgetGroupInput): Promise<BudgetGroup>
   /** Every live group, ended ones too (they stay named in old arrangements), by created_at_utc then id. */
@@ -86,7 +91,7 @@ export interface BudgetGroupsRepository {
   update(id: ShortId, patch: Partial<BudgetGroupInput>): Promise<void>
   /** Every live arrangement version, by `from`. */
   listArrangements(): Promise<ArrangementVersion[]>
-  replaceArrangements(versions: readonly VersionInput<Arrangement>[]): Promise<void>
+  replaceArrangements(versions: readonly ArrangementVersionInput[]): Promise<void>
 }
 
 export type BudgetMoveInput = Pick<

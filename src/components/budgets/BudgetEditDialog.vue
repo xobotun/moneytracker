@@ -471,7 +471,10 @@ async function makeAndPlace(d: BudgetDraft, scope: ChangeScope, from: PeriodRang
   }
   const made = id
   const groupId = d.group_id
-  if (groupId !== null) await store.arrange((a) => placeInGroup(a, made, groupId), scope, from)
+  if (groupId !== null) {
+    const periodId = await resolvePeriodId()
+    await store.arrange((a) => placeInGroup(a, made, groupId), scope, from, periodId)
+  }
   finish(made)
 }
 
@@ -536,7 +539,8 @@ async function onScope(scope: ChangeScope) {
       await store.changeSettings(budget.id, (s) => ({ ...s, ...patch }), scope, period)
     }
     if (groupId !== openedGroup) {
-      await store.arrange((a) => placeInGroup(a, budget.id, groupId), scope, period)
+      const periodId = store.settingsAt(budget.id, period.start)?.period_id ?? null
+      await store.arrange((a) => placeInGroup(a, budget.id, groupId), scope, period, periodId)
     }
     finish(budget.id)
   } catch (e) {

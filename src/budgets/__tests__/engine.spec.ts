@@ -648,6 +648,142 @@ describe('the budget engine', () => {
     })
   })
 
+  // Final review L2: an archive, unarchive or switch saved for "the next period" while the
+  // payday was estimated (25 Nov) names that period: it follows the salary, early or late.
+  // One dated on another day (stop today) stays on it. Probe B of the final review.
+  describe('a span change saved for an estimated payday', () => {
+    const PAYDAY_FOOD = settings({ rule: tagRule('Food'), period_id: id('payday') })
+    const WEEKLY_FOOD = settings({ rule: tagRule('Food'), period_id: id('week') })
+    const at = (salary: string | null, today: string, versions: BudgetVersion[]) =>
+      compute({
+        periods: [namedPeriod('payday'), namedPeriod('week')],
+        periodVersions: [
+          periodVersion('payday', '2020-01-01', payday(tagRule('Salary'))),
+          periodVersion('week', '2020-01-01', CALENDAR_WEEK),
+        ],
+        budgets: [budget('food')],
+        budgetVersions: versions,
+        transactions: [
+          earn('2026-10-23', 3000, 'Salary'),
+          ...(salary === null ? [] : [earn(salary, 3000, 'Salary')]),
+          spend('2026-11-23', 120, 'Food'),
+        ],
+        today,
+        shownDate: today,
+      })
+    /** Archived on 20 Nov, "count this period and stop at the next". */
+    const stopNext = [
+      version('food', '2026-10-01', PAYDAY_FOOD),
+      version('food', '2026-11-25', null),
+    ]
+
+    it('"stop at the next period" stops where an early salary starts it', () => {
+      const v = view(at('2026-11-23', '2026-11-24', stopNext), 'food')
+      expect(v.shown).toBeNull()
+      expect(v.previous?.period).toMatchObject({
+        start: '2026-10-23',
+        end: '2026-11-22',
+        cut_short: false,
+      })
+    })
+
+    it('"stop at the next period" counts the running period to a late salary', () => {
+      const v = view(at('2026-11-27', '2026-11-28', stopNext), 'food')
+      expect(v.shown).toBeNull()
+      expect(v.previous?.period).toMatchObject({
+        start: '2026-10-23',
+        end: '2026-11-26',
+        cut_short: false,
+      })
+      // While the salary is awaited, the running period runs on.
+      const waiting = view(at(null, '2026-11-26', stopNext), 'food')
+      expect(waiting.shown?.period).toMatchObject({
+        start: '2026-10-23',
+        end: '2026-11-26',
+        cut_short: false,
+      })
+    })
+
+    it('"start at the next period" starts on an early salary, with a whole period', () => {
+      const unarchived = [
+        version('food', '2026-09-01', PAYDAY_FOOD),
+        version('food', '2026-10-23', null),
+        version('food', '2026-11-25', PAYDAY_FOOD),
+      ]
+      const v = view(at('2026-11-23', '2026-11-24', unarchived), 'food')
+      expect(v.shown?.period).toMatchObject({ start: '2026-11-23', cut_short: false })
+      expect(v.shown?.spent.value).toBe(120)
+    })
+
+    it('a switch "from the next period" switches on an early salary', () => {
+      const switched = [
+        version('food', '2026-10-01', PAYDAY_FOOD),
+        version('food', '2026-11-25', WEEKLY_FOOD),
+      ]
+      const v = view(at('2026-11-23', '2026-11-24', switched), 'food')
+      expect(v.previous?.period).toMatchObject({ start: '2026-10-23', end: '2026-11-22' })
+      // Mon 23 Nov starts a whole calendar week.
+      expect(v.shown?.period).toMatchObject({
+        start: '2026-11-23',
+        end: '2026-11-29',
+        cut_short: false,
+      })
+      expect(v.shown?.settings.period_id).toBe('week')
+    })
+
+    it('a page order saved "from the next period" of a payday month follows its salary', () => {
+      // Max's money keeps out of the groups below from the next payday month, saved on 20 Nov
+      // for 25 Nov against the payday month (the reorder's reference period).
+      const lunch = spend('2026-11-24', 12, 'Food', { tags: [id('max')] })
+      const arranged = (periodId: string | null) =>
+        compute({
+          ...grouped(),
+          periods: [namedPeriod('payday'), namedPeriod('month')],
+          periodVersions: [
+            periodVersion('payday', '2020-01-01', payday(tagRule('Salary'))),
+            periodVersion('month', '2020-01-01', CALENDAR_MONTH),
+          ],
+          arrangements: [
+            arrangementVersion('2026-01-01', {
+              groups: [HOUSEHOLD, TRIPS],
+              ungrouped: [id('max')],
+            }),
+            arrangementVersion(
+              '2026-11-25',
+              { groups: [PERSONAL, HOUSEHOLD, TRIPS], ungrouped: [] },
+              periodId,
+            ),
+          ],
+          transactions: [
+            earn('2026-10-23', 3000, 'Salary'),
+            earn('2026-11-23', 3000, 'Salary'),
+            lunch,
+          ],
+          today: '2026-11-24',
+          shownDate: '2026-11-24',
+        })
+      // The salary came early, on 23 Nov: the new order applies from then.
+      expect(placementOf(view(arranged('payday'), 'food'), lunch)?.reason).toMatchObject({
+        kind: 'kept_out',
+      })
+      // Saved for the day itself, it waits for 25 Nov.
+      expect(placementOf(view(arranged(null), 'food'), lunch)?.reason).toEqual({ kind: 'rule' })
+    })
+
+    it('"stop today" stays on its day', () => {
+      const stopToday = [
+        version('food', '2026-10-01', PAYDAY_FOOD),
+        version('food', '2026-11-21', null),
+      ]
+      const v = view(at('2026-11-23', '2026-11-24', stopToday), 'food')
+      expect(v.previous?.period).toMatchObject({
+        start: '2026-10-23',
+        end: '2026-11-20',
+        cut_short: true,
+      })
+    })
+  })
+
   it('applies a settings change from the nearest period start, the later one on a tie', () => {
     const changedOn = (day: string, shownDate: string) =>
       shownOf(

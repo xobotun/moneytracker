@@ -19,6 +19,7 @@ import {
   lookRule,
   pageSections,
   scopePeriod,
+  scopeReference,
   stepDate,
   stepEdit,
   withUnlisted,
@@ -211,6 +212,15 @@ describe('scopePeriod', () => {
       full_days: 28,
       estimated: false,
     })
+  })
+
+  it('names the period it counts from, none for the calendar month (final review L2)', () => {
+    const mostlyWeeks = [row('a', on('month')), row('b', on('week')), row('c', on('week'))]
+    expect(scopeReference(mostlyWeeks, '2026-11-14', namedPeriodAt)).toEqual({
+      period: named.week,
+      period_id: 'week',
+    })
+    expect(scopeReference([row('a', on('week'))], '2026-12-31', namedPeriodAt).period_id).toBeNull()
   })
 
   it('falls back to the calendar month when the named period has no range on the date', () => {

@@ -53,6 +53,35 @@ export function sameValue(a: unknown, b: unknown): boolean {
   return ka.every((k) => k in ob && sameValue((a as Record<string, unknown>)[k], ob[k]))
 }
 
+/**
+ * The versions in effect from each day, from versions placed on the days
+ * they apply from (in the order saved: `placed[i]` was saved for an earlier
+ * `from` than `placed[i + 1]`): where several apply on one day, or one saved
+ * for a later day lands before another, the one saved for the latest `from`
+ * wins from its day on. A version keeps its object when it stays on its own
+ * day.
+ */
+export function latestSaved<T>(
+  placed: readonly { from: string; version: VersionInput<T> }[],
+): VersionInput<T>[] {
+  const order = placed
+    .map((p, saved) => ({ from: p.from, saved }))
+    .sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : a.saved - b.saved))
+  const out: VersionInput<T>[] = []
+  let winner = -1
+  for (let n = 0; n < order.length; ) {
+    const day = order[n]!.from
+    const was = winner
+    for (; n < order.length && order[n]!.from === day; n++) {
+      winner = Math.max(winner, order[n]!.saved)
+    }
+    if (winner === was) continue
+    const { version } = placed[winner]!
+    out.push(version.from === day ? version : { from: day, value: version.value })
+  }
+  return out
+}
+
 function sortedCopy<T>(versions: readonly VersionInput<T>[]): VersionInput<T>[] {
   return versions
     .map((v) => ({ ...v }))
