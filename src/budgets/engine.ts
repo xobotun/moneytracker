@@ -51,15 +51,17 @@ import { lastSettingsAt, versionAt } from './versions'
 // transaction, and the totals show a bound naming the currency meanwhile.
 //
 // Settings kept per period (§7): a settings change (a version on the same
-// named period as the one before it) applies from the budget's period start
-// nearest to its `from` day, the later one on a tie (plan call 47). A change
-// saved for the next period at an estimated payday so follows the salary,
-// early or late, and "this period only" restores the old settings at the
-// right start too. Only a budget's start, archive, unarchive or a switch to
-// another named period cut a period short (`budgetSpans`), at their own days.
-// The engine works on these "effective" versions: each settings change moved
-// to its nearest period start, so the settings in effect on any day are those
-// of the period holding it.
+// named period as the one before it) applies from the budget's boundary
+// nearest to its `from` day, the later one on a tie (plan call 47): a period
+// start in any stretch, or the end of a stretch. A change saved for the next
+// period at an estimated payday so follows the salary, early or late, and
+// "this period only" restores the old settings at the right start too. A
+// change nearest a stretch's end (an archive, a switch to another named
+// period) applies nowhere, so neither ever changes a period that ran. Only a
+// budget's start, archive, unarchive or a switch to another named period cut
+// a period short (`budgetSpans`), at their own days. The engine works on these
+// "effective" versions: each settings change moved to its boundary, so the
+// settings in effect on any day are those of the period holding it.
 //
 // Memoized: each stage keeps its last inputs and result, and recomputes only
 // when one of its inputs is a different object (or string). A stage whose
@@ -392,39 +394,48 @@ function periodListsOf(
 }
 
 /**
- * The budget's period start nearest to `day` (plan call 47): the start of the
- * period holding it, or the next period's when that is as near or nearer (a
- * tie goes to the later start). The next start counts only when a period of
- * the same span begins there, so a change never moves past an archive, a
- * switch to another named period, or into a one-off period's gap. A day no
- * period holds keeps its own day.
+ * Where a settings change made from `day` applies (plan call 47): from the
+ * budget's boundary nearest to `day`, the later one on a tie. The boundaries
+ * are every start of the budget's periods, in any stretch, and every end of a
+ * stretch (an archive day, or a switch to another named period, whose day the
+ * new stretch also starts). Null when that boundary starts no period of the
+ * change's own stretch, so the change applies nowhere: an archive day, or a
+ * switch day, where the switch's own settings take over. A change never moves
+ * onto a period that began before the boundary nearest to it, so archiving or
+ * switching never changes a period that ran (design §2, §10.5).
  */
-function nearestStart(
+function boundaryOf(
   day: string,
   spans: readonly BudgetSpan[],
   ctxFor: (periodId: ShortId) => PeriodContext,
-): string {
-  const holding = budgetPeriodsBetween(spans, ctxFor, day, day)[0]
-  if (holding === undefined) return day
-  if (holding.end === null) return holding.start
-  const next = addDays(holding.end, 1)
-  const span = spans.find((s) => s.from <= day && (s.to === null || day < s.to))
-  if (span === undefined || (span.to !== null && next >= span.to)) return holding.start
-  if (budgetPeriodsBetween([span], ctxFor, next, next)[0]?.start !== next) return holding.start
-  // Days from the holding start to `day`, and from `day` to the next start.
-  const sinceStart = daysBetween(holding.start, day) - 1
-  const untilNext = daysBetween(day, next) - 1
-  return untilNext <= sinceStart ? next : holding.start
+): string | null {
+  const k = spans.findIndex((s) => s.from <= day && (s.to === null || day < s.to))
+  const span = spans[k]
+  if (span === undefined) return day // cannot happen: a settings change lies inside its stretch
+  const own = [span]
+  // The nearest boundary on or before the day: the start of the period holding
+  // it, or of the last one before it in its stretch, or the previous stretch's end.
+  let before = budgetPeriodsBetween(own, ctxFor, day, day)[0]?.start ?? null
+  if (before === null) {
+    const earlier = budgetPeriodsBetween(own, ctxFor, span.from, day)
+    before = earlier[earlier.length - 1]?.start ?? spans[k - 1]?.to ?? null
+  }
+  // The nearest one after it: a later period start in the stretch, or its end.
+  // Only one as near as `before` can win, so the search stops there.
+  const reach = before === null ? addDays(day, 3660) : addDays(day, daysBetween(before, day) - 1)
+  const last = span.to !== null && span.to <= reach ? addDays(span.to, -1) : reach
+  let after =
+    day < last
+      ? (budgetPeriodsBetween(own, ctxFor, addDays(day, 1), last).find((p) => p.start > day)
+          ?.start ?? null)
+      : null
+  if (span.to !== null && (after === null || span.to < after)) after = span.to
+  let nearest: string
+  if (before === null || after === null) nearest = before ?? after ?? day
+  else nearest = daysBetween(day, after) <= daysBetween(before, day) ? after : before
+  return budgetPeriodsBetween(own, ctxFor, nearest, nearest)[0]?.start === nearest ? nearest : null
 }
 
-/**
- * Each budget's versions with every settings change moved to its period start
- * nearest to its `from` (plan call 47, `nearestStart`). Versions that start a
- * span (the start, an unarchive, a switch to another named period) and
- * archives keep their day. Of two changes moved to one day, the later wins.
- * The nearest start never goes back as a day goes forward, so the moved
- * versions stay in order.
- */
 function effectiveVersionsOf(
   versions: ReadonlyMap<ShortId, Versions>,
   spans: ReadonlyMap<ShortId, BudgetSpan[]>,
@@ -442,7 +453,8 @@ function effectiveVersionsOf(
         open = v.value === null ? null : { period_id: v.value.period_id }
         continue
       }
-      const from = nearestStart(v.from, own, ctxFor)
+      const from = boundaryOf(v.from, own, ctxFor)
+      if (from === null) continue
       while (effective.length > 0 && effective[effective.length - 1]!.from === from) effective.pop()
       effective.push(from === v.from ? v : { from, value: v.value })
     }
