@@ -610,16 +610,25 @@ describe('BudgetView', () => {
     await open(h.ids.foodBudget)
     expect(text('[data-no-period]')).toBe('Not counting on 14 Nov')
     expect(el('[data-banner]')).toBeNull()
+    // The page says so, not only its actions.
+    expect(text('[data-archived]')).toBe('Archived on 14 Nov')
     expect(() => button('Archive')).toThrow()
     expect(button('Unarchive')).toBeTruthy()
     button('Hide').click()
     await settle()
     const food = () => h.store.budgets.find((b) => b.id === h.ids.foodBudget)!
     expect(food().hidden_at_utc).not.toBeNull()
+    expect(text('[data-archived]')).toBe('Archived on 14 Nov · Hidden')
     button('Unhide').click()
     await settle()
     expect(food().hidden_at_utc).toBeNull()
+    expect(text('[data-archived]')).toBe('Archived on 14 Nov')
     expect(button('Hide')).toBeTruthy()
+  })
+
+  it('an active budget has no archived banner', async () => {
+    await open(h.ids.foodBudget)
+    expect(el('[data-archived]')).toBeNull()
   })
 
   it("offers Archive only on today's period", async () => {

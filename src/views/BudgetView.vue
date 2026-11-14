@@ -41,7 +41,7 @@ import type { BudgetPeriodView, CountedRow } from '@/budgets/engine'
 import { gaugeNumbers, verdict, type Verdict } from '@/budgets/gauge'
 import type { BudgetMove, BudgetSettings, PeriodRange } from '@/budgets/types'
 import { formatShortDate } from '@/format/date'
-import { addDays, isCalendarDate } from '@/money/dates'
+import { addDays, isCalendarDate, todayLocal } from '@/money/dates'
 import { useBudgetsStore } from '@/stores/budgets'
 import { useLayoutStore } from '@/stores/layout'
 import { useTagsStore } from '@/stores/tags'
@@ -137,6 +137,13 @@ const settings = computed<BudgetSettings | null>(
 )
 const currency = computed(() => settings.value?.currency ?? '')
 const archived = computed(() => budget.value?.archived_at_utc != null)
+/** "Archived on 14 Nov", "· Hidden" after it while hidden (§10.5); null for an active budget. */
+const archivedText = computed(() => {
+  const at = budget.value?.archived_at_utc ?? null
+  if (at === null) return null
+  const hidden = budget.value?.hidden_at_utc != null ? ' · Hidden' : ''
+  return `Archived on ${day(todayLocal(at))}${hidden}`
+})
 
 const look = computed(() =>
   budget.value === null ? null : budgetLook(budget.value, settings.value?.rule ?? null, tags.byId),
@@ -506,6 +513,9 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
       <p v-else-if="!store.loaded" :class="MUTED">Loading the budget…</p>
       <p v-else-if="!view" :class="MUTED">This budget is not there.</p>
       <div v-else ref="page" class="flex flex-col gap-6" data-budget-page>
+        <Message v-if="archivedText" severity="secondary" :closable="false" data-archived>
+          {{ archivedText }}
+        </Message>
         <Message v-if="!onTodaysPeriod" severity="info" :closable="false" data-banner>
           <div class="flex flex-wrap items-center gap-2">
             <span>{{ bannerText }}</span>
