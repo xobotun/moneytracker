@@ -29,6 +29,7 @@ import { createMemoryBudgetRepositories } from '@/budgets/memoryRepositories'
 import type { BudgetRepositories } from '@/budgets/repository'
 import type { ArrangedGroup } from '@/budgets/types'
 import { CALENDAR_MONTH, EUR, settings } from '@/budgets/__tests__/fixtures'
+import { setDateTimeDisplay } from '@/format/date'
 import { primeIcon } from '@/icons/sets'
 import { routes } from '@/router'
 import { useAccountsStore } from '@/stores/accounts'
@@ -42,7 +43,8 @@ import { held } from './dbInitMock'
 // The component-test harness of the budget pages (pages plan, "Component-test
 // recipe"): the real stores and engine over a migrated in-memory database,
 // the in-memory budget repositories and a stub rate service, with a small
-// household of budgets seeded. Each spec starts with:
+// household of budgets seeded. Dates show day first ("1 Nov", "20 Dec 2025"),
+// times on a 24-hour clock, whatever the machine's locale. Each spec starts with:
 //
 //   vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/dbInitMock')).dbInit)
 //   let h: Harness
@@ -147,6 +149,8 @@ export async function setupHarness(): Promise<Harness> {
   vi.setSystemTime(HARNESS_NOW)
   const tick = () => vi.setSystemTime(Date.now() + 1)
   stubBrowser()
+  // Dates read "1 Nov" whatever the machine's locale orders them as.
+  setDateTimeDisplay({ time: '24h', date: 'day-first' })
 
   const pinia = createPinia()
   setActivePinia(pinia)
@@ -306,6 +310,7 @@ export async function setupHarness(): Promise<Harness> {
 export async function teardownHarness(h: Harness | undefined): Promise<void> {
   for (const wrapper of wrappers.splice(0)) wrapper.unmount()
   document.body.innerHTML = ''
+  setDateTimeDisplay({ time: 'system', date: 'system' })
   if (h === undefined) {
     vi.useRealTimers()
     vi.unstubAllGlobals()

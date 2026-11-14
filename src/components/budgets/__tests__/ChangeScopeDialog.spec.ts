@@ -1,0 +1,112 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { PeriodRange } from '@/budgets/types'
+import { button, input, pageText, settle, type } from '@/components/tags/__tests__/dom'
+import ChangeScopeDialog from '../ChangeScopeDialog.vue'
+import { setupHarness, teardownHarness, type Harness } from './harness'
+
+vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/dbInitMock')).dbInit)
+
+let h: Harness
+beforeEach(async () => {
+  h = await setupHarness()
+})
+afterEach(() => teardownHarness(h))
+
+const NOVEMBER: PeriodRange = {
+  start: '2026-11-01',
+  end: '2026-11-30',
+  cut_short: false,
+  full_days: 30,
+  estimated: false,
+}
+
+function ask(period: PeriodRange = NOVEMBER) {
+  return h.mount(ChangeScopeDialog, {
+    props: { visible: true, period, what: "Food's settings" },
+  })
+}
+
+const radio = (scope: string) => input(`change-scope-${scope}`)
+
+describe('ChangeScopeDialog', () => {
+  it('preselects from this period on and emits it', async () => {
+    const w = await ask()
+    expect(pageText()).toContain("Change Food's settings")
+    expect(radio('from_this').checked).toBe(true)
+    button('Apply').click()
+    await settle()
+    expect(w.emitted('confirm')).toEqual([['from_this']])
+    expect(w.emitted('update:visible')).toEqual([[false]])
+  })
+
+  it('emits the scope picked', async () => {
+    const w = await ask()
+    radio('this_only').click()
+    await settle()
+    button('Apply').click()
+    await settle()
+    expect(w.emitted('confirm')).toEqual([['this_only']])
+  })
+
+  it('names the dates of each choice', async () => {
+    await ask()
+    const text = pageText()
+    expect(text).toContain('From this period on (from 1 Nov)')
+    expect(text).toContain('From the next period on (from 1 Dec)')
+    expect(text).toContain('This period only (1 Nov – 30 Nov)')
+    expect(text).toContain('All history')
+  })
+
+  it('disables the next-period choices for an open-ended period', async () => {
+    await ask({ ...NOVEMBER, end: null, full_days: null })
+    expect(radio('from_this').disabled).toBe(false)
+    expect(radio('from_this').checked).toBe(true)
+    expect(radio('from_next').disabled).toBe(true)
+    expect(radio('this_only').disabled).toBe(true)
+    expect(radio('all_history').disabled).toBe(false)
+    expect(pageText()).toContain('This period has no end, so there is no next period.')
+  })
+
+  it('"All history" asks for rewrite history, typed exactly', async () => {
+    const w = await ask()
+    radio('all_history').click()
+    await settle()
+    button('Apply').click()
+    await settle()
+    expect(w.emitted('confirm')).toBeUndefined()
+    expect(pageText()).toContain('Type rewrite history')
+    const confirm = () => button('Rewrite history')
+    expect(confirm().disabled).toBe(true)
+    for (const almost of ['Rewrite history', 'rewrite history ', 'rewrite  history']) {
+      await type('rewrite-history', almost)
+      expect(confirm().disabled, almost).toBe(true)
+    }
+    await type('rewrite-history', 'rewrite history')
+    expect(confirm().disabled).toBe(false)
+    confirm().click()
+    await settle()
+    expect(w.emitted('confirm')).toEqual([['all_history']])
+    expect(w.emitted('update:visible')).toEqual([[false]])
+  })
+
+  it('backs out of rewriting history to the choices', async () => {
+    const w = await ask()
+    radio('all_history').click()
+    await settle()
+    button('Apply').click()
+    await settle()
+    button('Back').click()
+    await settle()
+    expect(w.emitted('confirm')).toBeUndefined()
+    expect(radio('all_history').checked).toBe(true)
+    expect(document.getElementById('rewrite-history')).toBeNull()
+  })
+
+  it('Cancel emits nothing', async () => {
+    const w = await ask()
+    button('Cancel').click()
+    await settle()
+    expect(w.emitted('confirm')).toBeUndefined()
+    expect(w.emitted('update:visible')).toEqual([[false]])
+  })
+})

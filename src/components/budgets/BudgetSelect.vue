@@ -1,0 +1,87 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import Select from 'primevue/select'
+import TagOptionLabel from '@/components/tags/TagOptionLabel.vue'
+import type { ShortId } from '@/db/shortId'
+import type { RuleNode } from '@/aggregation/types'
+import { useBudgetsStore } from '@/stores/budgets'
+import { useTagsStore } from '@/stores/tags'
+import { budgetLook, type BudgetLook } from './budgetLook'
+
+/**
+ * Picks a budget, each with its look. Archived budgets (hidden ones too) are
+ * offered only while one is the picked value, labelled "(archived)", so a
+ * move or a carry toward one never shows a blank side (design §10.5);
+ * `exclude` leaves budgets out, unless one is the picked value. `outside`
+ * offers "Outside" first, as null.
+ */
+const model = defineModel<ShortId | null>({ required: true })
+const props = defineProps<{
+  inputId: string
+  exclude?: ShortId[]
+  outside?: boolean
+  placeholder?: string
+}>()
+
+const store = useBudgetsStore()
+const tags = useTagsStore()
+
+// A Select takes null for "nothing picked": Outside needs a value of its own.
+const OUTSIDE = '\u0000outside'
+
+interface Option extends Partial<BudgetLook> {
+  value: string
+  label: string
+}
+
+/** The budget's latest rule, which its look comes from. */
+function ruleOf(id: ShortId): RuleNode | null {
+  const versions = store.versionsOf(id)
+  for (let i = versions.length - 1; i >= 0; i--) {
+    const settings = versions[i]!.settings
+    if (settings !== null) return settings.rule
+  }
+  return null
+}
+
+const options = computed<Option[]>(() => {
+  const excluded = new Set(props.exclude ?? [])
+  const budgets = store.budgets
+    .filter((b) => b.id === model.value || (b.archived_at_utc === null && !excluded.has(b.id)))
+    .map((b) => ({
+      value: b.id,
+      label: b.archived_at_utc === null ? b.name : `${b.name} (archived)`,
+      ...budgetLook(b, ruleOf(b.id), tags.byId),
+    }))
+  return props.outside ? [{ value: OUTSIDE, label: 'Outside' }, ...budgets] : budgets
+})
+
+const picked = computed<string | null>({
+  get: () => model.value ?? (props.outside ? OUTSIDE : null),
+  set: (value) => {
+    model.value = value === null || value === OUTSIDE ? null : (value as ShortId)
+  },
+})
+</script>
+
+<template>
+  <Select
+    v-model="picked"
+    :input-id="inputId"
+    :options="options"
+    option-label="label"
+    option-value="value"
+    :placeholder="placeholder"
+    fluid
+  >
+    <template #value="{ value, placeholder: shownPlaceholder }">
+      <TagOptionLabel
+        :option="options.find((o) => o.value === value)"
+        :placeholder="shownPlaceholder"
+      />
+    </template>
+    <template #option="{ option }">
+      <TagOptionLabel :option="option" />
+    </template>
+  </Select>
+</template>

@@ -5,8 +5,8 @@ import type { Transaction } from '@/db/types'
 import { asUuid } from '@/db/uuid'
 import { RateHistory } from '@/money/rateHistory'
 import { OPTIONS, part, tx } from '@/aggregation/__tests__/fixtures'
-import type { RuleNode } from '@/aggregation/types'
-import type { EngineSnapshot } from '../engine'
+import type { RuleNode, Total } from '@/aggregation/types'
+import type { BudgetPeriodView, EngineSnapshot } from '../engine'
 import type {
   ArrangedGroup,
   Arrangement,
@@ -21,6 +21,7 @@ import type {
   CarryOver,
   CarryRule,
   PeriodDefinition,
+  PeriodRange,
   PeriodStart,
 } from '../types'
 
@@ -250,5 +251,67 @@ export function snapshot(over: Partial<EngineSnapshot> = {}): EngineSnapshot {
     rates: RateHistory.fromApplied([]),
     journeyDates: new Map(),
     ...over,
+  }
+}
+
+/** An exact total of `units` EUR, as `totalOf` gives one. */
+export function eurTotal(units: number): Total {
+  return { value: units, exact: EUR(units), relation: '≈', missing_rates: [] }
+}
+
+/**
+ * A shown period as the engine gives it, for gauge and page tests: `spent`
+ * and `booked` EUR (by the end their sum) against `available` EUR, in
+ * November 2026 by default, with `settings()`. `totals` replaces a total (a
+ * bound, or no number); the ledger's result follows by the end and the limit
+ * kind; the period is closed when it ends before `today` (14 Nov 2026).
+ */
+export function periodView(
+  o: {
+    period?: Partial<PeriodRange>
+    settings?: Partial<BudgetSettings>
+    available?: number
+    spent?: number
+    booked?: number
+    totals?: Partial<Pick<BudgetPeriodView, 'spent' | 'booked' | 'by_end'>>
+    missing_rates?: string[]
+    today?: string
+  } = {},
+): BudgetPeriodView {
+  const period: PeriodRange = {
+    start: '2026-11-01',
+    end: '2026-11-30',
+    cut_short: false,
+    full_days: 30,
+    estimated: false,
+    ...o.period,
+  }
+  const s = settings(o.settings)
+  const available = o.available ?? 700
+  const spent = o.totals?.spent ?? eurTotal(o.spent ?? 0)
+  const booked = o.totals?.booked ?? eurTotal(o.booked ?? 0)
+  const byEnd = o.totals?.by_end ?? eurTotal((o.spent ?? 0) + (o.booked ?? 0))
+  const counted = byEnd.value ?? 0
+  return {
+    period,
+    settings: s,
+    ledger: {
+      period,
+      pile_at_start: 0,
+      moves_in: 0,
+      moves_out: 0,
+      carried_in: 0,
+      credit: 0,
+      available,
+      result: s.limit_kind === 'at_most' ? available - counted : counted - available,
+      kept: 0,
+      sent: [],
+      dropped: 0,
+      closed: period.end !== null && period.end < (o.today ?? '2026-11-14'),
+    },
+    spent,
+    booked,
+    by_end: byEnd,
+    missing_rates: o.missing_rates ?? byEnd.missing_rates,
   }
 }

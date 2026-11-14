@@ -1,0 +1,173 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import Button from 'primevue/button'
+import Dialog from 'primevue/dialog'
+import InputText from 'primevue/inputtext'
+import RadioButton from 'primevue/radiobutton'
+import type { PeriodRange } from '@/budgets/types'
+import type { ChangeScope } from '@/budgets/versions'
+import { useToday } from '@/composables/useToday'
+import { formatShortDate } from '@/format/date'
+import { addDays } from '@/money/dates'
+import { periodLabel } from './periodLabel'
+
+/**
+ * Which periods a change applies to (design §7), counted from `period`, the
+ * period on screen: from it on (preselected), from the next one on, it only,
+ * or all history. All history first asks for "rewrite history", typed
+ * exactly, in a second dialog. `what` completes the header "Change …"
+ * ("Food's settings", "the page order", "Calendar month").
+ */
+const props = defineProps<{ period: PeriodRange; what: string }>()
+const visible = defineModel<boolean>('visible', { required: true })
+const emit = defineEmits<{ confirm: [scope: ChangeScope] }>()
+
+const NO_NEXT = 'This period has no end, so there is no next period.'
+const CONFIRM_TEXT = 'rewrite history'
+
+const { today } = useToday()
+const scope = ref<ChangeScope>('from_this')
+/** The second dialog, asking for "rewrite history", is open. */
+const rewriting = ref(false)
+const typed = ref('')
+
+watch(visible, (open) => {
+  if (!open) return
+  scope.value = 'from_this'
+  rewriting.value = false
+  typed.value = ''
+})
+
+const day = (d: string) => formatShortDate(d, today.value)
+const nextStart = computed(() => (props.period.end === null ? null : addDays(props.period.end, 1)))
+
+const choices = computed<{ value: ChangeScope; label: string; disabled: string | null }[]>(() => [
+  {
+    value: 'from_this',
+    label: `From this period on (from ${day(props.period.start)})`,
+    disabled: null,
+  },
+  {
+    value: 'from_next',
+    label:
+      nextStart.value === null
+        ? 'From the next period on'
+        : `From the next period on (from ${day(nextStart.value)})`,
+    disabled: nextStart.value === null ? NO_NEXT : null,
+  },
+  {
+    value: 'this_only',
+    label: `This period only (${periodLabel(props.period, today.value)})`,
+    disabled: nextStart.value === null ? NO_NEXT : null,
+  },
+  { value: 'all_history', label: 'All history', disabled: null },
+])
+
+function finish(chosen: ChangeScope) {
+  emit('confirm', chosen)
+  rewriting.value = false
+  visible.value = false
+}
+
+function apply() {
+  if (scope.value === 'all_history') {
+    typed.value = ''
+    rewriting.value = true
+  } else {
+    finish(scope.value)
+  }
+}
+
+function rewrite() {
+  if (typed.value === CONFIRM_TEXT) finish('all_history')
+}
+
+// One dialog at a time: the choices hide while the second one asks. Closing
+// the second (Escape, Back) goes back to the choices; closing the first
+// closes it all.
+const choosing = computed({
+  get: () => visible.value && !rewriting.value,
+  set: (open: boolean) => {
+    if (!open) visible.value = false
+  },
+})
+const asking = computed({
+  get: () => visible.value && rewriting.value,
+  set: (open: boolean) => {
+    if (!open) rewriting.value = false
+  },
+})
+</script>
+
+<template>
+  <Dialog
+    v-model:visible="choosing"
+    modal
+    :header="`Change ${what}`"
+    :draggable="false"
+    class="w-[30rem] max-w-[calc(100vw-2rem)]"
+  >
+    <form class="flex flex-col gap-4" novalidate @submit.prevent="apply">
+      <fieldset class="flex flex-col gap-3">
+        <legend class="mb-2 text-sm">Apply the change to:</legend>
+        <div v-for="c in choices" :key="c.value" class="flex items-start gap-2">
+          <RadioButton
+            v-model="scope"
+            :input-id="`change-scope-${c.value}`"
+            name="change-scope"
+            :value="c.value"
+            :disabled="c.disabled !== null"
+            :aria-describedby="c.disabled ? `change-scope-${c.value}-why` : undefined"
+          />
+          <div class="flex flex-col">
+            <label
+              :for="`change-scope-${c.value}`"
+              :class="c.disabled ? 'text-gray-400 dark:text-gray-500' : undefined"
+            >
+              {{ c.label }}
+            </label>
+            <small
+              v-if="c.disabled"
+              :id="`change-scope-${c.value}-why`"
+              class="text-gray-500 dark:text-gray-400"
+            >
+              {{ c.disabled }}
+            </small>
+          </div>
+        </div>
+      </fieldset>
+      <div class="flex justify-end gap-2">
+        <Button type="button" label="Cancel" severity="secondary" text @click="visible = false" />
+        <Button type="submit" label="Apply" />
+      </div>
+    </form>
+  </Dialog>
+
+  <Dialog
+    v-model:visible="asking"
+    modal
+    header="Rewrite history"
+    :draggable="false"
+    class="w-[30rem] max-w-[calc(100vw-2rem)]"
+  >
+    <form class="flex flex-col gap-4" novalidate @submit.prevent="rewrite">
+      <p>
+        Every period, past ones included, will use the change, and their verdicts may change with
+        it.
+      </p>
+      <div class="flex flex-col gap-1">
+        <label for="rewrite-history">Type rewrite history to go on.</label>
+        <InputText id="rewrite-history" v-model="typed" autocomplete="off" />
+      </div>
+      <div class="flex justify-end gap-2">
+        <Button type="button" label="Back" severity="secondary" text @click="rewriting = false" />
+        <Button
+          type="submit"
+          label="Rewrite history"
+          severity="danger"
+          :disabled="typed !== CONFIRM_TEXT"
+        />
+      </div>
+    </form>
+  </Dialog>
+</template>
