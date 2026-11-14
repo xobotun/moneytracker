@@ -28,7 +28,7 @@
   - Wave 4: Task 8.
   - Wave 5: Tasks 9 and 10 run in parallel.
 
-  Tasks in one wave touch disjoint files (see the file map). Tasks 3, 7 and 8 all edit `src/stores/budgets.ts`, so they run in different waves.
+  Tasks in one wave touch disjoint files (see the file map), except CLAUDE.md in wave 2: Tasks 5 and 6 edit different bullets of it, merged one after the other. Tasks 3, 7 and 8 all edit `src/stores/budgets.ts`, so they run in different waves.
 - **The gate** runs before a merge, in the task's worktree: `npm run lint && npm run type-check -- --force && npm run test:unit -- --run && npm run build`. The manager runs it again on `budgets` after each merge. `--force` is needed because the symlinked `node_modules` shares one `tsbuildinfo` (step 1 ruling R8).
 - **UI checks** (Task 3's dialog, Task 10's measurement) need a worktree with a real `npm ci`: Vite cannot serve the wa-sqlite wasm through the symlink (step 1 ruling).
 - **Reports:** each task reports the checks it ran with their results ("not run" when one could not run) and any contract change it made. Only the manager edits TASKS.md, when merging. The one exception is Task 10's performance numbers.
@@ -88,9 +88,9 @@
 | `src/budgets/history.ts` | 2 | Cumulative history codec; page order from histories |
 | `src/budgets/versions.ts`, `src/components/budgets/ChangeScopeDialog.vue`, `BudgetEditDialog.vue`, `budgetForm.ts` | 3 | Field-level saves and the scope pop-up's note |
 | `src/tags/subtrees.ts`, `tree.ts`, `src/transactions/filter.ts`, `src/aggregation/rule.ts`, `src/stores/tags.ts` | 4 | The tag subtree cache |
-| `src/budgets/repository.ts`, `src/db/columnMappers.ts`, `src/db/repositories/budgets/*` | 5 | SQLite repositories and contract changes |
+| `src/budgets/repository.ts`, `src/budgets/types.ts` (a comment), `src/db/columnMappers.ts`, `src/db/repositories/budgets/*` | 5 | SQLite repositories and contract changes |
 | `src/aggregation/ruleReferences.ts`, `src/db/tagReferences.ts`, `src/db/budgetReferences.ts`, `AccountsRepository.ts`, `src/db/errors.ts` | 6 | Tag ids in rule trees; accounts named by rules |
-| `src/budgets/init.ts`, `memoryRepositories.ts` (deleted), `TagsRepository.ts`, the test files using the memory repos | 7 | SQLite in the app; archive and "keep history" atomic |
+| `src/budgets/init.ts`, `memoryRepositories.ts` (deleted), `TagsRepository.ts`, `DemoDataSetting.vue` (its in-memory warning), the test files using the memory repos | 7 | SQLite in the app; archive and "keep history" atomic |
 | `src/budgets/counts.ts`, `engine.ts`, `TransactionsRepository.ts`, `src/main.ts`, `SettingsView.vue`, `DemoDataSetting.vue` | 8 | `budget_counts` |
 | `src/stores/budgets.ts` | 0b, 3, 7, 8 | One task per wave |
 | `src/sync/__tests__/budgets.spec.ts`, `devices.ts` | 9 | Sync scenarios |
@@ -145,7 +145,7 @@ The ruling: a version saved from a period-relative choice carries a marker sayin
 **Files:**
 - Modify:
   - `src/budgets/types.ts`, `repository.ts`, `memoryRepositories.ts`
-  - `src/budgets/engine.ts`
+  - `src/budgets/engine.ts`, its header comment (lines 64-70) and `spanDayOf`'s doc included: only a marked version follows its period's start. The `budgets-docs` branch rewords the same header lines; on a merge conflict, this task's wording wins.
   - `src/budgets/periods.ts`
   - `src/stores/budgets.ts`
   - `src/budgets/__tests__/fixtures.ts`: `version` and `periodVersion` take `follows`, default false
@@ -566,6 +566,7 @@ The Transactions filter keeps live sub-tags only. Budget rules keep deleted sub-
 - Test: `src/db/repositories/budgets/__tests__/storage.spec.ts`.
 - Modify:
   - `src/budgets/repository.ts` (the contract)
+  - `src/budgets/types.ts`: the `PeriodStart.id` comment (name-based on period, budget or all, and day; no longer UUIDv7)
   - `src/db/columnMappers.ts` (+ spec)
   - `src/budgets/__tests__/repositoryContract.ts`
   - `src/budgets/__tests__/repositories.spec.ts`: the contract runs on SQLite only; `memoryRepositories.ts` stays until Task 7 but no longer meets the contract.
@@ -621,7 +622,7 @@ The Transactions filter keeps live sub-tags only. Budget rules keep deleted sub-
      - `created_at_utc` / `updated_at_utc`: the row's
      - `deleted_at_utc`: null
      - order: `budget_id`, then `from`
-   - `replaceVersions` checks for distinct days before any write, keeps the row's places, encodes, and writes `history` and `updated_at_utc` only when the column text changes.
+   - `replaceVersions` checks for distinct days before any write, keeps the row's places, encodes, and writes `history` and `updated_at_utc` only when the column text changes. When the first settings day moves earlier (`setStart`), the first place (the old first entry's) moves to the new first day with it: a place folded into the first entry (a new budget placed from the period holding today) holds from the start, as the first settings do.
    - `setArchived`, with or without `versions`, is one UPDATE that is skipped when nothing changes. Clearing it also clears `hidden_at_utc`.
 2. **Periods.**
    - The same as budgets, with `encodePeriodHistory`; versions use `nameBasedId('budget_period_versions', period_id, from)`.
@@ -642,7 +643,7 @@ The Transactions filter keeps live sub-tags only. Budget rules keep deleted sub-
 5. **Overrides** behave as in step 1.
 6. **Every repository** stamps from `now()` and writes nothing when nothing changes.
 
-**Contract changes** (`repositoryContract.ts`). The factory's result gains `reopen(): Promise<BudgetRepositories>`: repositories built again over the same store.
+**Contract changes** (`repositoryContract.ts`). The factory's result gains `reopen(): Promise<BudgetRepositories>`: repositories built again over the same store. Versions and page orders now take their rows' stamps (call 4), so the per-version and per-order stamp assertions (`stamp(after, '2026-11-14')` equal to before; `anchored[0].updated_at_utc` equal to `two[0]`'s) are replaced by the row checks below, not kept.
 - "replaceVersions stamps only the rows it changes" now checks the budget row: the same list leaves `findById(b).updated_at_utc` unchanged, and a change moves it on. "replaceVersions leaves other budgets alone" also checks the other row's `updated_at_utc`. The periods test does the same with `findById(p)`. Task 0b's `follows` test now checks the row: `follows` reads back `[false, true]`, and flipping it alone moves the row's `updated_at_utc` on.
 - "replaces arrangements":
   - the same list again leaves `groups.list()` and `budgets.list()` stamps unchanged
@@ -676,6 +677,7 @@ The Transactions filter keeps live sub-tags only. Budget rules keep deleted sub-
   - "starts: a budget's own with their period, the whole period's as days": `budgets.starts` is `` `[{"period_id":"${p}","date":"2026-11-18"}]` `` and `budget_periods.starts` is `'["2026-11-20"]'`.
   - "a move's columns" → `[null, null, dest, '2026-11-20', 1000, 2, 'EUR', null, null]` for `budget_id__from, period_date__from, budget_id__to, period_date__to, amount_value, amount_scale, amount_currency, note, spread_of`.
   - "a replaceVersions that changes nothing writes nothing" (Review focus 2): `db.mutationCounter` and the row's `updated_at_utc` are the same before and after.
+  - "moving the start earlier keeps the first place": Food created on 14 Nov, an order from 1 Nov puts it in group g (folded into the 14 Nov entry); `replaceVersions` with the first version on 1 Nov → the 1 Nov entry has `group_id: g`, and `listArrangements()` lists Food in g from 1 Nov.
   - "refuses a malformed history, naming the budget": `UPDATE budgets SET history = '{"a":1}'` → `listVersions()` rejects `/Food: its history is not a list of entries/`.
   - "writeVersionsIn writes nothing when the caller's transaction fails": inside `db.transaction`, call `writeVersionsIn(tx, { budgets: new Map([[b, [Nov 14 S, Dec 1 S2]]]) })`, then throw → `listVersions()` is unchanged.
   - columnMappers.spec: `historyFromColumn('[{"from":"2026-01-01","set":{}}]', 'X')` round-trips; `'[{"from":1,"set":{}}]'` throws `/X: its history is not a list of entries/`.
@@ -697,7 +699,7 @@ The Transactions filter keeps live sub-tags only. Budget rules keep deleted sub-
   - `src/db/tagReferences.ts`
   - `src/db/repositories/AccountsRepository.ts` (`softDelete`)
   - `src/db/errors.ts`
-  - CLAUDE.md, the Tags bullet: "rewrites every reference" now includes rule trees in budget and period histories; accounts named by rules cannot be deleted.
+  - CLAUDE.md, the Tags bullet: "rewrites every reference" now includes rule trees in budget and period histories, and a journey period's journey; accounts named by rules cannot be deleted.
 - Tests: `tagReferences.spec.ts`, `src/sync/__tests__/repairTags.spec.ts`, `AccountsRepository.spec.ts`.
 - Budget rows are inserted with raw SQL and literal history JSON; no Task 5 code is needed.
 
@@ -716,6 +718,7 @@ export class AccountInBudgetsError extends Error { constructor(readonly names: s
 `redirectTagReferencesByMap` also rewrites:
 - each history entry's `set.rule` in `budgets`
 - each entry's `set.salary.rule` in `budget_periods`, when `set.salary` is an object
+- each entry's `set.journey_id` in `budget_periods`, when it is a string: merged journeys drop out of `allJourneyDates`, so a journey period left naming one would make no period
 
 The rewrite works on rows of any liveness, from the raw `HistoryEntry` JSON. A row whose text does not change is not written. `bump: true` stamps live rows. A history that is not a list of entries is left as it is, with a `console.warn`, as `writeBack` does today.
 
@@ -732,6 +735,7 @@ The rewrite works on rows of any liveness, from the raw `HistoryEntry` JSON. A r
   - tagReferences.spec, three more:
     - "a sync repair rewrites it without a stamp" (`bump: false`) → `updated_at_utc` is still `'2026-01-01…'`.
     - "a salary rule in a named period's history is rewritten".
+    - "a journey period's journey is rewritten": a period `{ kind: 'journey', journey_id: trip }`, trip merged into tour → the entry names tour.
     - "a history that is not a list is left as it is, with a warning".
   - repairTags.spec "redirects a merged tag inside a budget rule without a stamp" (Review focus 5): coffee is merged into groceries; the budget's rule is `tagRule('coffee')`, updated `T0` → after `repairTags`, the rule names groceries and `updated_at_utc` is `T0`.
   - AccountsRepository.spec:
@@ -756,6 +760,7 @@ The rewrite works on rows of any liveness, from the raw `HistoryEntry` JSON. A r
   - `src/stores/budgets.ts` (`archive`, `unarchive`, `keepHistory`, `widenRules`)
   - `src/db/repositories/TagsRepository.ts`
   - `src/budgets/demoBudgets.ts`: the header now says the budgets persist.
+  - `src/components/DemoDataSetting.vue`: the warning "Demo budgets live in memory until the budget tables come: a reload loses them." goes, and with it its test in `DemoDataSetting.spec.ts` ("says the demo budgets live in memory").
   - CLAUDE.md: line 20, "in-memory repositories until step 2" becomes the SQLite repositories.
   - docs/plans/2026-11-14-budgets-step1-plan.md: call 32 gets a dated note, "2026-11-14, step 2: demo budgets persist".
 - Delete `src/budgets/memoryRepositories.ts`.
@@ -946,7 +951,7 @@ Each scenario runs for both backends, as `describe.each(['memory', 'github'] as 
   - CLAUDE.md:
     - the Requirements budgets bullet: phase 1 built, data in six tables, with a link to the data design
     - the Tags bullet: one sentence on `subtreesOf`
-  - `docs/plans/2026-11-10-budgets-design.md`:
+  - `docs/plans/2026-11-10-budgets-design.md` (the docs pass on `budgets-docs` already rewrites its status line, §12 and §13, and the store's "step 2's cache table" comment; edit only what is still untrue once it has merged, and add the numbers):
     - the §12 status line: the table list is replaced by the data design
     - §13: no closed-period cache table until a measurement asks; the numbers measured
 
@@ -1008,3 +1013,5 @@ Each scenario runs for both backends, as `describe.each(['memory', 'github'] as 
 32. That marker is stored in the history entry as `follows: true` and never passed on to later entries, and a changed marker alone counts as a change to the row.
 33. Settings changes within a stretch keep landing at their named period's nearest start (call 47), marked or not, because every one of them comes from a period-relative choice.
 34. On a budget created after an expected payday whose salary has not come yet, "from the next period", "this period only" and "stop at the next" are refused with a message that names both days and the choice to make instead.
+35. A tag merge, and the sync repair after one, also moves a journey period to the journey it was merged into, as it moves the tags in rules: a merged journey has no dates of its own, so the period would otherwise end.
+36. Moving a budget's start earlier carries its first place on the page back with it, as it carries its first settings: a new budget placed from the start of the period holding today keeps that place when its start moves to that day.
