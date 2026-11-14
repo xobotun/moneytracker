@@ -434,7 +434,7 @@ export function describeBudgetRepositories(
 
     describe('copies', () => {
       it("keeps what it was given apart from the caller's objects", async () => {
-        const icon = { kind: 'emoji', emoji: '🍎' } as const
+        const icon: { kind: 'emoji'; emoji: string } = { kind: 'emoji', emoji: '🍎' }
         const settings = structuredClone(S)
         const input = { name: 'Food', colour: null, icon: { ...icon } }
         const b = await repos.budgets.create(input, '2026-11-14', settings)
@@ -459,7 +459,7 @@ export function describeBudgetRepositories(
           end: '2026-11-30',
         })
 
-        const mi = move(b.id)
+        const mi = { ...move(b.id), amount: { value: 1000, scale: 2, currency: 'EUR' } }
         const [m] = await repos.moves.create([mi])
         mi.amount.value = 1
         expect((await repos.moves.list()).find((x) => x.id === m!.id)!.amount.value).toBe(1000)
