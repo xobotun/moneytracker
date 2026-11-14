@@ -17,7 +17,7 @@ Keep this list current: when a command gets run again and again in a session, ad
 
 ## Workflow
 
-- Code: `src/db/` (Database, repositories, migrations, column mappers, balances), `src/sync/` (providers, merge, sync base), `src/money/` (rates, splits, totals), `src/format/`, `src/tags/`, `src/transactions/` (transaction dialog drafts, day totals, demo data), `src/stores/` (Pinia), `src/views/` and `src/components/`, `src/icons/`.
+- Code: `src/db/` (Database, repositories, migrations, column mappers, balances), `src/sync/` (providers, merge, sync base), `src/money/` (rates, splits, totals), `src/aggregation/` (rules, amounts, totals), `src/budgets/` (periods, versions, policy, ledger, engine; in-memory repositories until step 2), `src/format/`, `src/tags/`, `src/transactions/` (transaction dialog drafts, day totals, demo data), `src/stores/` (Pinia), `src/views/` and `src/components/`, `src/icons/`.
 - Backlog: TASKS.md. Design records: `docs/plans/` (dated; `-design`, `-plan`, `-decisions`), `docs/scenarios/`, `docs/ideas/`.
 - Feature work goes on a branch; agents' worktrees live in `.claude/worktrees/` (git-ignored). Merge into `main` locally; push only when Pavel asks.
 - Diagrams in docs are Mermaid fenced blocks; render them through the Playwright browser and look before committing.
