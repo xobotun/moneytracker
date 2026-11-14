@@ -1,0 +1,159 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { moneyAmount } from '@/db/MoneyAmount'
+import type { ShortId } from '@/db/shortId'
+import type { CountedRow } from '@/budgets/engine'
+import { settings } from '@/budgets/__tests__/fixtures'
+import { button, input, pageText, settle, type } from '@/components/tags/__tests__/dom'
+import { DERIVED_CLASS } from '@/components/derived'
+import SpreadDialog from '../SpreadDialog.vue'
+import { held } from './dbInitMock'
+import { allOf, setupHarness, tagCondition, teardownHarness, type Harness } from './harness'
+
+vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/dbInitMock')).dbInit)
+
+let h: Harness
+let furniture: ShortId
+let category: ShortId
+beforeEach(async () => {
+  h = await setupHarness()
+  h.tick()
+  category = (await held.tags!.create({ kind: 'category', name: 'Furniture' })).id
+  h.tick()
+  furniture = (
+    await h.store.createBudget(
+      { name: 'Furniture', colour: null, icon: null },
+      settings({
+        rule: allOf(tagCondition(category)),
+        period_id: h.ids.month,
+        limit: moneyAmount(20000, 2, 'EUR'),
+      }),
+      '2026-10-01',
+    )
+  ).id
+})
+afterEach(() => teardownHarness(h))
+
+/** The row of the transaction in Furniture's shown period. */
+function rowOf(id: string, budget = furniture): CountedRow {
+  return h.store.view(budget)!.rows.find((r) => r.transaction_id === id)!
+}
+
+async function sofa() {
+  const t = await h.expense(500, category, '2026-11-10', { description__user: 'sofa' })
+  return { t, row: rowOf(t.id) }
+}
+
+describe('SpreadDialog', () => {
+  it("prefills 200, 150, 150 with the periods' labels", async () => {
+    const { row } = await sofa()
+    await h.mount(SpreadDialog, { props: { visible: true, budgetId: furniture, row } })
+    expect(pageText()).toContain('sofa')
+    expect(pageText()).toContain('500.00€')
+    expect([0, 1, 2].map((i) => input(`spread-${i}`).value)).toEqual(['200.00', '150.00', '150.00'])
+    expect(input('spread-3')).toBeNull()
+    const label = (i: number) => document.querySelector(`label[for=spread-${i}]`)!.textContent!.trim()
+    expect(label(0)).toBe('1 Nov – 30 Nov (this period)')
+    expect(label(1)).toBe('1 Dec – 31 Dec')
+    expect(label(2)).toBe('1 Jan 2027 – 31 Jan 2027')
+  })
+
+  it('writes moves noted Spread: sofa', async () => {
+    const { t, row } = await sofa()
+    const w = await h.mount(SpreadDialog, { props: { visible: true, budgetId: furniture, row } })
+    button('Save').click()
+    await settle()
+    const moves = await h.repos.moves.list()
+    expect(moves).toHaveLength(2)
+    for (const m of moves) {
+      expect(m).toMatchObject({
+        from_budget_id: furniture,
+        to_budget_id: furniture,
+        to_date: '2026-11-10',
+        note: 'Spread: sofa',
+        spread_of: t.id,
+      })
+      expect(m.amount).toEqual({ value: 15000, scale: 2, currency: 'EUR' })
+    }
+    expect(moves.map((m) => m.from_date)).toEqual(['2026-12-01', '2027-01-01'])
+    expect(h.store.view(furniture)!.shown!.ledger.available).toBe(500)
+    expect(w.emitted('saved')).toEqual([[]])
+  })
+
+  it('offered shares look derived until typed over, and come back when erased', async () => {
+    const { row } = await sofa()
+    await h.mount(SpreadDialog, { props: { visible: true, budgetId: furniture, row } })
+    const faint = (i: number) => input(`spread-${i}`).classList.contains(DERIVED_CLASS)
+    expect([0, 1, 2].map(faint)).toEqual([true, true, true])
+    expect(input('spread-0').title).toBe("This period's room, from the limit")
+    await type('spread-2', '160')
+    expect([0, 1, 2].map(faint)).toEqual([true, true, false])
+    expect(input('spread-2').title).toBe('')
+    // Erased: back to the offer.
+    await type('spread-2', '')
+    input('spread-2').dispatchEvent(new Event('change'))
+    await settle()
+    expect(input('spread-2').value).toBe('150.00')
+    expect(faint(2)).toBe(true)
+  })
+
+  it('a typed share has a reset button that brings the offer back', async () => {
+    const { row } = await sofa()
+    await h.mount(SpreadDialog, { props: { visible: true, budgetId: furniture, row } })
+    expect(document.querySelector('[aria-label^="Reset share"]')).toBeNull()
+    await type('spread-2', '160')
+    button('Reset share 3 to the offered value').click()
+    await settle()
+    expect(input('spread-2').value).toBe('150.00')
+    expect(input('spread-2').classList.contains(DERIVED_CLASS)).toBe(true)
+    expect(document.querySelector('[aria-label^="Reset share"]')).toBeNull()
+  })
+
+  it('adds and removes periods', async () => {
+    const { row } = await sofa()
+    await h.mount(SpreadDialog, { props: { visible: true, budgetId: furniture, row } })
+    button('Add a period').click()
+    await settle()
+    expect(input('spread-3')).not.toBeNull()
+    button('Remove the last period').click()
+    button('Remove the last period').click()
+    await settle()
+    expect(input('spread-2')).toBeNull()
+    expect(button('Remove the last period').disabled).toBe(true)
+  })
+
+  it('refuses shares that do not add up', async () => {
+    const { row } = await sofa()
+    const w = await h.mount(SpreadDialog, { props: { visible: true, budgetId: furniture, row } })
+    await type('spread-2', '130')
+    button('Save').click()
+    await settle()
+    expect(pageText()).toContain('The shares add up to 480.00€, not 500.00€.')
+    expect(await h.repos.moves.list()).toEqual([])
+    expect(w.emitted('saved')).toBeUndefined()
+  })
+
+  it('says why when there is no rate', async () => {
+    const t = await h.expense(moneyAmount(250000, 2, 'KZT'), category, '2026-11-10')
+    const found = rowOf(t.id)
+    expect(found.converted).toBeNull()
+    await h.mount(SpreadDialog, { props: { visible: true, budgetId: furniture, row: found } })
+    expect(pageText()).toContain('No KZT → EUR rate yet: the purchase cannot be spread.')
+    expect(input('spread-0')).toBeNull()
+  })
+
+  it('says why when there is no limit', async () => {
+    h.tick()
+    const open = (
+      await h.store.createBudget(
+        { name: 'Open', colour: null, icon: null },
+        settings({ rule: allOf(tagCondition(category)), period_id: h.ids.month, limit: null }),
+        '2026-10-01',
+      )
+    ).id
+    const t = await h.expense(500, category, '2026-11-10')
+    await h.mount(SpreadDialog, {
+      props: { visible: true, budgetId: open, row: rowOf(t.id, open) },
+    })
+    expect(pageText()).toContain('Spread needs a limit to fill the periods.')
+  })
+})
