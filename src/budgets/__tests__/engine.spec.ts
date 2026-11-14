@@ -467,9 +467,9 @@ describe('the budget engine', () => {
     expect(changedOn('2026-11-15', '2026-11-14')).toEqual(EUR(800))
   })
 
-  it('applies a settings change nearest the end of its stretch nowhere', () => {
+  it('applies a settings change whose nearest start is past its stretch nowhere', () => {
     // A change from 20 Nov is nearer 1 Dec (11 days) than 1 Nov (19 days), and
-    // 1 Dec ends Food's stretch on calendar months: November keeps 700.
+    // Food's stretch on calendar months ends on 1 Dec: November keeps 700.
     const food800 = settings({ rule: tagRule('Food'), limit: EUR(800) })
     const until = (end: BudgetVersion) =>
       compute({
@@ -480,11 +480,11 @@ describe('the budget engine', () => {
           end,
         ],
       })
-    // Archived from 1 Dec: no period starts then.
+    // Archived from 1 Dec: nothing counts from then on.
     expect(shownOf(until(version('food', '2026-12-01', null)), 'food').settings.limit).toEqual(
       EUR(700),
     )
-    // Switched to calendar weeks from 1 Dec: the switch's own settings take over then.
+    // Switched to calendar weeks from 1 Dec: the switch's version, saved for a later day, wins then.
     const weekly = version(
       'food',
       '2026-12-01',
@@ -514,7 +514,7 @@ describe('the budget engine', () => {
 
   it("applies a settings change in a one-off period's gap from the period before it", () => {
     // A journey's one period (20 Oct – 5 Nov): a change from 4 Nov is nearer the
-    // day after it, but no boundary is there, so it applies from the journey's start.
+    // day after it, but the journey starts no period there, so it applies from its start.
     const trip = compute({
       periods: [namedPeriod('trip')],
       periodVersions: [
@@ -602,9 +602,13 @@ describe('the budget engine', () => {
         '2026-11-25',
         sameValue,
       )
-      const after = periodFrom(run(switched), '2026-09-25')
+      const r = run(switched)
+      const after = periodFrom(r, '2026-09-25')
       expect(after?.period.end).toBe('2026-10-26')
       expect([after?.settings.limit, after?.ledger.result]).toEqual([EUR(700), -50])
+      // The Oct 23 change and the switch both land on 27 Oct; the switch, saved for the later day, wins.
+      const weeks = periodFrom(r, '2026-10-27')
+      expect([weeks?.settings.period_id, weeks?.settings.limit]).toEqual([id('week'), EUR(800)])
     })
 
     it('keeps a closed period\'s "this period only" value after "drop the current period"', () => {
@@ -633,6 +637,100 @@ describe('the budget engine', () => {
       expect(after?.period.end).toBe('2026-11-26')
       expect(after?.settings.limit).toEqual(EUR(900))
     })
+
+    it('lets a stretch saved for a later day win over a change that lands in it', () => {
+      // Weeks "from the next period" saved at the estimated 23 Oct; a change from
+      // 20 Oct is nearest the payday the late salary starts, 27 Oct, inside the
+      // weeks: the weeks, saved for the later day, keep their own settings.
+      const r = run([
+        { from: '2026-09-25', value: limited(700) },
+        { from: '2026-10-20', value: limited(800) },
+        { from: '2026-10-23', value: { ...PAYDAY_FOOD, period_id: id('week'), limit: EUR(150) } },
+      ])
+      const weeks = periodFrom(r, '2026-11-02')
+      expect([weeks?.settings.period_id, weeks?.settings.limit]).toEqual([id('week'), EUR(150)])
+      expect(periodFrom(r, '2026-09-25')?.settings.limit).toEqual(EUR(700))
+    })
+  })
+
+  it('keeps the running period\'s settings when archived with "stop today"', () => {
+    // 800 "from the next period" saved at the estimated 25 Nov; the salary comes
+    // early, on 20 Nov, so 800 applies from 20 Nov. Stopping today (26 Nov) cuts
+    // that period short; it keeps 800.
+    const PAYDAY_FOOD = settings({ rule: tagRule('Food'), period_id: id('payday') })
+    const versions = [
+      { from: '2026-10-01', value: PAYDAY_FOOD },
+      { from: '2026-11-25', value: { ...PAYDAY_FOOD, limit: EUR(800) } },
+    ]
+    const shown = (vs: { from: string; value: BudgetSettings | null }[]) =>
+      shownOf(
+        compute({
+          ...PAYDAY,
+          today: '2026-11-26',
+          shownDate: '2026-11-26',
+          budgets: [budget('food')],
+          budgetVersions: vs.map((v) => version('food', v.from, v.value)),
+          transactions: [earn('2026-10-23', 3000, 'Salary'), earn('2026-11-20', 3000, 'Salary')],
+        }),
+        'food',
+      )
+    expect(shown(versions).period.start).toBe('2026-11-20')
+    expect(shown(versions).settings.limit).toEqual(EUR(800))
+    const stopped = shown(archiveVersions(versions, 'stop_today', '2026-11-20', '2026-11-26', null))
+    expect(stopped.period).toMatchObject({
+      start: '2026-11-20',
+      end: '2026-11-26',
+      cut_short: true,
+    })
+    expect(stopped.settings.limit).toEqual(EUR(800))
+  })
+
+  it("snaps a change to its named period's starts, not the budget's own start", () => {
+    // Food joins calendar months on 10 Nov. A change from 20 Nov is nearer 1 Dec
+    // (11 days) than 1 Nov (19 days): it applies from December; Nov 10 – 30 keeps 700.
+    const r = (shownDate: string) =>
+      compute({
+        budgets: [budget('food')],
+        budgetVersions: [
+          version('food', '2026-11-10', FOOD),
+          version('food', '2026-11-20', settings({ rule: tagRule('Food'), limit: EUR(800) })),
+        ],
+        shownDate,
+      })
+    expect(shownOf(r('2026-11-14'), 'food').period.start).toBe('2026-11-10')
+    expect(shownOf(r('2026-11-14'), 'food').settings.limit).toEqual(EUR(700))
+    expect(shownOf(r('2026-12-05'), 'food').settings.limit).toEqual(EUR(800))
+    // A change from 12 Nov is nearest 1 Nov, before Food joined: it applies from
+    // 10 Nov, so Food still keeps nothing out before it joined.
+    const early = compute({
+      budgets: [budget('food'), budget('other')],
+      budgetVersions: [
+        version('food', '2026-11-10', FOOD),
+        version('food', '2026-11-12', settings({ rule: tagRule('Food'), limit: EUR(800) })),
+        version('other', '2026-10-01', FOOD),
+      ],
+      arrangements: [
+        arrangementVersion('2026-01-01', {
+          groups: [group('first', 'shared', { kind: 'keep_out_all' }, ['food'])],
+          ungrouped: [id('other')],
+        }),
+      ],
+      transactions: [spend('2026-11-05', 40, 'Food')],
+    })
+    expect(shownOf(early, 'food').settings.limit).toEqual(EUR(800))
+    expect(shownOf(early, 'other').spent.value).toBe(40)
+  })
+
+  it('applies a change of a budget with no period from its start', () => {
+    const r = compute({
+      budgets: [budget('fund')],
+      budgetVersions: [
+        version('fund', '2026-10-01', settings({ period_id: null, limit: EUR(1000) })),
+        version('fund', '2026-11-20', settings({ period_id: null, limit: EUR(1200) })),
+      ],
+    })
+    expect(shownOf(r, 'fund').period).toMatchObject({ start: '2026-10-01', end: null })
+    expect(shownOf(r, 'fund').settings.limit).toEqual(EUR(1200))
   })
 
   it("applies an archived budget's rule as written to a rule that names it", () => {
@@ -920,6 +1018,11 @@ describe('the memoized engine', () => {
       }
     }
     /** The budget's periods ending before `day` whose settings or result changed, by range. */
+    /**
+     * The budget's periods ending before `day` that the edit changed: one with
+     * the same range in its settings or result, one it cut short ("stop today"
+     * cuts the running period) in its settings.
+     */
     const changedBefore = (was: EngineResult, now: EngineResult, b: string, day: string) => {
       const ran = (r: EngineResult) => {
         const v = view(r, b)
@@ -927,14 +1030,19 @@ describe('the memoized engine', () => {
       }
       const key = (p: BudgetPeriodView) => `${p.period.start}..${p.period.end}`
       const old = new Map(ran(was).map((p) => [key(p), p]))
+      const oldByStart = new Map(ran(was).map((p) => [p.period.start, p]))
       return ran(now)
         .filter((p) => p.period.end !== null && p.period.end < day)
         .flatMap((p) => {
           const o = old.get(key(p))
-          const same =
-            o === undefined ||
-            (sameValue(o.settings, p.settings) && o.ledger.result === p.ledger.result)
-          return same ? [] : [`${b} ${key(p)}`]
+          if (o !== undefined) {
+            const same = sameValue(o.settings, p.settings) && o.ledger.result === p.ledger.result
+            return same ? [] : [`${b} ${key(p)}`]
+          }
+          const uncut = oldByStart.get(p.period.start)
+          return uncut === undefined || sameValue(uncut.settings, p.settings)
+            ? []
+            : [`${b} ${key(p)} (cut short)`]
         })
     }
 
@@ -1064,15 +1172,18 @@ describe('the memoized engine', () => {
         }
       } else {
         // A limit change from a day that starts no period, as a moved salary or a
-        // manual start leaves one: any day, or one of the last days before the shown period.
+        // manual start leaves one: one of the last days before the shown period,
+        // one of the days just before today, or any day.
         const b = pick(LIMITED)
         const own = versionsOf(b)
         const shownStart = view(last, b).shown?.period.start ?? null
-        const near = shownStart === null ? null : addDays(shownStart, -int(1, 3))
+        const near = pick([
+          shownStart === null ? null : addDays(shownStart, -int(1, 3)),
+          addDays(s.today, -int(0, 3)),
+          null,
+        ])
         const from =
-          near !== null && near > own[0]!.from && rnd() < 0.5
-            ? near
-            : addDays(own[0]!.from, int(1, 150))
+          near !== null && near > own[0]!.from ? near : addDays(own[0]!.from, int(1, 150))
         const units = int(50, 900)
         write(
           b,
@@ -1089,7 +1200,8 @@ describe('the memoized engine', () => {
       const before = last
       last = engine.compute(s)
       expect(last, `edit ${i}, kind ${kind}`).toEqual(createBudgetEngine().compute(s))
-      // Archiving, unarchiving or switching periods never changes a period that ran.
+      // Archiving, unarchiving or switching periods never changes a period that ran,
+      // nor the running period's settings when it stops today.
       const changed = cut === null ? [] : changedBefore(before, last, cut.budget, cut.day)
       expect(changed, `edit ${i}, kind ${kind}`).toEqual([])
     }
