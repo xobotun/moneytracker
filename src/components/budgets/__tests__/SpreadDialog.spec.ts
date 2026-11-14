@@ -51,7 +51,8 @@ describe('SpreadDialog', () => {
     expect(pageText()).toContain('500.00€')
     expect([0, 1, 2].map((i) => input(`spread-${i}`).value)).toEqual(['200.00', '150.00', '150.00'])
     expect(input('spread-3')).toBeNull()
-    const label = (i: number) => document.querySelector(`label[for=spread-${i}]`)!.textContent!.trim()
+    const label = (i: number) =>
+      document.querySelector(`label[for=spread-${i}]`)!.textContent!.trim()
     expect(label(0)).toBe('1 Nov – 30 Nov (this period)')
     expect(label(1)).toBe('1 Dec – 31 Dec')
     expect(label(2)).toBe('1 Jan 2027 – 31 Jan 2027')
@@ -101,6 +102,10 @@ describe('SpreadDialog', () => {
     await h.mount(SpreadDialog, { props: { visible: true, budgetId: furniture, row } })
     expect(document.querySelector('[aria-label^="Reset share"]')).toBeNull()
     await type('spread-2', '160')
+    // Labelled "Reset" where there is room (md up), the icon alone on a phone.
+    const label = button('Reset share 3 to the offered value').querySelector('.p-button-label')
+    expect(label?.textContent).toBe('Reset')
+    expect(label?.className).toContain('hidden md:inline')
     button('Reset share 3 to the offered value').click()
     await settle()
     expect(input('spread-2').value).toBe('150.00')

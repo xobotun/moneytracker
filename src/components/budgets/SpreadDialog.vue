@@ -154,7 +154,11 @@ const purchaseText = computed(() =>
   purchase.value === null
     ? ''
     : formatMoney(
-        moneyAmount(Math.round(purchase.value * 10 ** decimals.value), decimals.value, currency.value),
+        moneyAmount(
+          Math.round(purchase.value * 10 ** decimals.value),
+          decimals.value,
+          currency.value,
+        ),
       ),
 )
 
@@ -215,17 +219,19 @@ async function save() {
           @change="committed(i)"
           :invalid="attempted && message !== null"
         />
-        <span class="w-8">
+        <span class="w-8 shrink-0 md:w-20">
           <Button
             v-if="typed[i]"
             type="button"
+            label="Reset"
             icon="pi pi-undo"
             severity="secondary"
             text
             size="small"
+            :pt="{ label: { class: 'hidden md:inline' } }"
             :aria-label="`Reset share ${i + 1} to the offered value`"
             :title="`Back to the offered value: ${offered[i] ?? shareText(0)}`"
-            class="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus:opacity-100"
+            class="opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus:opacity-100"
             @click="reset(i)"
           />
         </span>
