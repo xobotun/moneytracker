@@ -159,7 +159,8 @@ merge, in the same transaction, `repairTags` mends them in this order:
    the tag with the latest `updated_at_utc` is restored from the side where it was live, stamped
    `max(the cycle's latest updated_at_utc + 1 ms, that row's updated_at_utc)`. Reported as `loop-undone`.
 2. **References to merged tags** move to the end of each merge chain (transactions, accounts, the details
-   tables, child tags). No timestamp is bumped.
+   tables, child tags, and the budgets' and named periods' histories: rules, salary rules, a journey period's
+   journey). No timestamp is bumped.
 3. **Categories in use** are restored: a deleted, unmerged category that a live transaction uses comes back from
    the side where it was live (or as its tombstone, when no side had it live), stamped
    `max(deleted_at_utc + 1 ms, that row's updated_at_utc)`. Reported as `delete-undone`.

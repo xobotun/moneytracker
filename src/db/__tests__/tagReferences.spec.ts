@@ -1,4 +1,5 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { payday, settings, tagRule } from '@/budgets/__tests__/fixtures'
 import { Database } from '../Database'
 import { ALL_MIGRATIONS, runMigrations } from '../migrations'
 import { asShortId, type ShortId } from '../shortId'
@@ -377,6 +378,161 @@ describe('tag references', () => {
 
     expect(await row('tags', 'id', y)).toMatchObject({ parent_id: x })
     expect(await row('tags', 'id', sibling)).toMatchObject({ parent_id: y })
+  })
+
+  describe('in budget and period histories', () => {
+    const STAMPED = '2026-01-01T00:00:00.000Z'
+    const MERGED_AT = '2026-11-14T10:00:00.000Z'
+
+    async function budgetRow(id: string, history: unknown, opts: { deleted?: boolean } = {}) {
+      await db.run(
+        `INSERT INTO budgets (id, name, history, created_at_utc, updated_at_utc, deleted_at_utc)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        [id, id, JSON.stringify(history), STAMPED, STAMPED, opts.deleted ? STAMPED : null],
+      )
+      return asShortId(id)
+    }
+
+    async function periodRow(id: string, history: unknown) {
+      await db.run(
+        `INSERT INTO budget_periods (id, name, history, created_at_utc, updated_at_utc)
+         VALUES (?, ?, ?, ?, ?)`,
+        [id, id, JSON.stringify(history), STAMPED, STAMPED],
+      )
+      return asShortId(id)
+    }
+
+    /** A budget on `tagId` from October, its rule widened to `tagId` or tea from December. */
+    const budgetHistory = (tagId: string) => [
+      {
+        from: '2026-10-01',
+        set: {
+          ...settings({ rule: tagRule(tagId) }),
+          counting: true,
+          group_id: null,
+          place: null,
+        },
+      },
+      {
+        from: '2026-12-01',
+        set: {
+          rule: { type: 'any', negated: false, children: [tagRule(tagId), tagRule('tea')] },
+        },
+      },
+    ]
+
+    const coffee = asShortId('coffee')
+    const groceries = asShortId('groceries')
+
+    it('a merge rewrites a tag inside a budget rule in every entry and stamps the row', async () => {
+      const food = await budgetRow('food', budgetHistory('coffee'))
+      const drinks = await budgetRow('drinks', budgetHistory('juice'))
+      const old = await budgetRow('old', budgetHistory('coffee'), { deleted: true })
+
+      await db.transaction((tx) =>
+        redirectTagReferences(tx, coffee, groceries, { bump: true, now: MERGED_AT }),
+      )
+
+      // Written as the same JSON with the ids replaced: every device that
+      // makes the rewrite writes the same text.
+      expect(await row('budgets', 'id', food)).toMatchObject({
+        history: JSON.stringify(budgetHistory('groceries')),
+        updated_at_utc: MERGED_AT,
+      })
+      // A row naming no merged tag is not written; a deleted one is rewritten unstamped.
+      expect(await row('budgets', 'id', drinks)).toMatchObject({
+        history: JSON.stringify(budgetHistory('juice')),
+        updated_at_utc: STAMPED,
+      })
+      expect(await row('budgets', 'id', old)).toMatchObject({
+        history: JSON.stringify(budgetHistory('groceries')),
+        updated_at_utc: STAMPED,
+      })
+    })
+
+    it('a sync repair rewrites it without a stamp', async () => {
+      const food = await budgetRow('food', budgetHistory('coffee'))
+
+      await db.transaction((tx) =>
+        redirectTagReferences(tx, coffee, groceries, { bump: false, now: MERGED_AT }),
+      )
+
+      expect(await row('budgets', 'id', food)).toMatchObject({
+        history: JSON.stringify(budgetHistory('groceries')),
+        updated_at_utc: STAMPED,
+      })
+    })
+
+    it("a salary rule in a named period's history is rewritten", async () => {
+      const periodHistory = (tagId: string) => [
+        { from: '2026-10-01', set: payday(tagRule(tagId)) },
+        {
+          from: '2026-12-01',
+          set: { salary: { rule: tagRule(tagId, true), days_before: 3, days_after: 3 } },
+        },
+        { from: '2027-01-01', set: { salary: null } },
+      ]
+      const month = await periodRow('payday', periodHistory('coffee'))
+
+      await db.transaction((tx) =>
+        redirectTagReferences(tx, coffee, groceries, { bump: true, now: MERGED_AT }),
+      )
+
+      expect(await row('budget_periods', 'id', month)).toMatchObject({
+        history: JSON.stringify(periodHistory('groceries')),
+        updated_at_utc: MERGED_AT,
+      })
+    })
+
+    it("a journey period's journey is rewritten", async () => {
+      // A merged journey has no dates of its own any more: a period still
+      // naming it would make no period.
+      const trip = asShortId('trip')
+      const tour = asShortId('tour')
+      const periodHistory = (journeyId: string) => [
+        { from: '2026-10-01', set: { kind: 'journey', journey_id: journeyId } },
+      ]
+      const holiday = await periodRow('holiday', periodHistory(trip))
+      const other = await periodRow('other', periodHistory('elsewhere'))
+
+      await db.transaction((tx) =>
+        redirectTagReferences(tx, trip, tour, { bump: true, now: MERGED_AT }),
+      )
+
+      expect(await row('budget_periods', 'id', holiday)).toMatchObject({
+        history: JSON.stringify(periodHistory(tour)),
+        updated_at_utc: MERGED_AT,
+      })
+      expect(await row('budget_periods', 'id', other)).toMatchObject({
+        history: JSON.stringify(periodHistory('elsewhere')),
+        updated_at_utc: STAMPED,
+      })
+    })
+
+    it('a history that is not a list is left as it is, with a warning', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const entry = budgetHistory('coffee')[0]
+      const lone = await budgetRow('lone', entry)
+      const food = await budgetRow('food', budgetHistory('coffee'))
+
+      await db.transaction((tx) =>
+        redirectTagReferences(tx, coffee, groceries, { bump: true, now: MERGED_AT }),
+      )
+
+      expect(await row('budgets', 'id', lone)).toMatchObject({
+        history: JSON.stringify(entry),
+        updated_at_utc: STAMPED,
+      })
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining('budgets.history of lone'),
+        expect.anything(),
+      )
+      // The other rows are still rewritten.
+      expect((await row('budgets', 'id', food)).history).toBe(
+        JSON.stringify(budgetHistory('groceries')),
+      )
+      warn.mockRestore()
+    })
   })
 
   it('counts live transactions and accounts using a tag, each once', async () => {

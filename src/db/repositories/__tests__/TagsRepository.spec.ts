@@ -1,10 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { primeIcon } from '@/icons/sets'
 import { Database } from '../../Database'
-import { runMigrations } from '../../migrations'
-import { migration as settingsMigration } from '../../migrations/001_settings'
-import { migration as domainMigration } from '../../migrations/002_domain_schema'
-import { migration as incomeMigration } from '../../migrations/007_income_categories'
+import { ALL_MIGRATIONS, runMigrations } from '../../migrations'
 import {
   CategoryInUseError,
   DeletedTagError,
@@ -35,7 +32,7 @@ describe('TagsRepository', () => {
   beforeEach(async () => {
     db = new Database()
     await db.init()
-    await runMigrations(db, [settingsMigration, domainMigration, incomeMigration])
+    await runMigrations(db, ALL_MIGRATIONS)
     repo = new TagsRepository(db)
   })
 

@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { settings, tagRule } from '@/budgets/__tests__/fixtures'
 import type { Database, SqlExecutor } from '../../db/Database'
 import type { SyncRow } from '../types'
 import { readRows } from '../rows'
@@ -365,6 +366,32 @@ describe('repairTags', () => {
     }
 
     expect(await statementsFor(10)).toBe(await statementsFor(1))
+  })
+
+  it('redirects a merged tag inside a budget rule without a stamp', async () => {
+    // Review focus 5: the merge reached this device by sync. Every device
+    // makes the same rewrite, so none stamps it (a stamp would win the next
+    // merge against a real edit made elsewhere).
+    const T0 = '2026-04-01T00:00:00.000Z'
+    await tag('groceries')
+    await tag('coffee', { mergedInto: 'groceries', deleted: T1 })
+    const history = (tagId: string) => [
+      {
+        from: '2026-04-01',
+        set: { ...settings({ rule: tagRule(tagId) }), counting: true, group_id: null, place: null },
+      },
+    ]
+    await db.run(
+      `INSERT INTO budgets (id, name, history, created_at_utc, updated_at_utc)
+       VALUES ('food', 'Food', ?, ?, ?)`,
+      [JSON.stringify(history('coffee')), T0, T0],
+    )
+
+    await repair(await side(), await side())
+
+    expect(
+      (await db.exec("SELECT history, updated_at_utc FROM budgets WHERE id = 'food'"))[0],
+    ).toEqual({ history: JSON.stringify(history('groceries')), updated_at_utc: T0 })
   })
 
   describe('a deleted category in use', () => {
