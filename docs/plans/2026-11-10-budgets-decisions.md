@@ -481,6 +481,8 @@ Where each went: design §4.2 (income flag now, refund switch in phase 2; envelo
 
 *Note, 14 Nov (later the same day):* Pavel then told the `budgets-implementer-manager` session directly: "Small things, such as income category flag, refund flag on a transaction, or edits to the tags table are ok." So the income-category flag is built in step 1, with its own migration (`007_income_categories`, a nullable `tags.is_income`); budget data still gets no tables until the data discussion. The refund switch stays in phase 2, as his answer above has it ("schedule it for later"). Where it went: design §12 and §14, the [step 1 plan](2026-11-14-budgets-step1-plan.md).
 
+*Note, 14 Nov (the data discussion, later the same day):* the audit log and the cache took another shape in [the data design](2026-11-14-budgets-data-design.md). What counted where is the synced `budget_counts` table, and the moves' change history is the GitHub history of `budget_moves` (§5); closed periods' totals stay in memory, with no cache table until a measurement asks for one (§1). Where it went: design §12, §13, §14.
+
 ### 8.9 Calls confirmed before leaving (14 Nov)
 
 - Renaming a tag never changes budget numbers: "Yeah, that's just a rename. Maybe for a typo, maybe for a clarification – but I doubt it'll be a drastic change of category."

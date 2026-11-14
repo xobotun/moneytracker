@@ -67,7 +67,9 @@ import { lastSettingsAt, latestSaved, versionAt } from './versions'
 // late, "this period only" restores the old settings at the right start, and
 // archiving or switching periods never moves a change onto a period that ran.
 // Only a budget's start, archive, unarchive or a switch to another named
-// period cut a period short (`budgetSpans`), at their own days. The engine
+// period cut a period short (`budgetSpans`), at their own days, except that
+// one dated on a regular expected start of its period follows that period's
+// actual start (`spanDayOf`, final review L2). The engine
 // works on these "effective" versions: each settings change moved to where it
 // applies, the one saved for the later day winning where they meet, so the
 // settings in effect on any day are those of the period holding it.

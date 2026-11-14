@@ -129,7 +129,7 @@ const READERS: { [K in ListName]: () => Promise<Lists[K]> } = {
   arrangements: () => getBudgetRepositories().groups.listArrangements(),
   overrides: () => getBudgetRepositories().overrides.list(),
   moves: () => getBudgetRepositories().moves.list(),
-  // Every live transaction (plan call 26); step 2's cache table narrows this.
+  // Every live transaction (plan call 26); narrowing waits for the three-years measurement.
   transactions: () => getTransactionsRepository().list(),
   rates: async () => RateHistory.fromApplied(await getAppliedRatesRepository().listAll()),
 }
