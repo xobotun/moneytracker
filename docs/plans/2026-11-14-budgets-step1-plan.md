@@ -239,14 +239,14 @@
 **Files:** create `src/aggregation/rule.ts`, `amounts.ts`, `totals.ts`, `src/aggregation/__tests__/fixtures.ts`; tests `src/aggregation/__tests__/rule.spec.ts`, `amounts.spec.ts`, `totals.spec.ts`. Modify (contract change) `src/aggregation/types.ts`: `Total.value: number | null`.
 
 **Interfaces**
-- Consumes: contract types; `Transaction`, `Tag`, `TagKind`; `subtreeIds` (`src/tags/tree.ts`), `mergeChainEnd` (`src/db/mergeChain.ts`), `happenedOn` (`src/transactions/rowModel.ts`), `RateTable`, `sumConverted`, `sumMoney`, `moneyToNumber`.
+- Consumes: contract types; `Transaction`, `Tag`, `TagKind`; `subtreeIds` (`src/tags/tree.ts`; no longer since the Task 11 ruling: the rule context walks deleted tags too, the Tags page's tree does not), `mergeChainEnd` (`src/db/mergeChain.ts`), `happenedOn` (`src/transactions/rowModel.ts`), `RateTable`, `sumConverted`, `sumMoney`, `moneyToNumber`.
 - Produces:
   ```ts
   // rule.ts
   export const ANY_TRANSACTION: RuleNode // { type: 'all', negated: false, children: [{ type: 'everything' }] }
   export interface RuleContext {
     tagKind(id: ShortId): TagKind | null // null = unknown tag
-    subtree(id: ShortId): ReadonlySet<ShortId> // the tag, the end of its merge chain and that tag's live sub-tags
+    subtree(id: ShortId): ReadonlySet<ShortId> // the tag, the end of its merge chain and every tag of its kind under that one, deleted ones included (Task 11 ruling: a deleted tag still counts under its parent)
     budgetRule(id: ShortId, day: string): RuleNode | null // the rule in effect on `day` (lastSettingsAt: an archived budget's rule still applies); null = none
   }
   export function makeRuleContext(tags: readonly Tag[], budgetRule: RuleContext['budgetRule']): RuleContext // tags: deleted ones included
@@ -816,7 +816,7 @@ Written as `docs/plans/2026-11-14-budgets-step1-pages-plan.md` once Task 10's st
   tagEditImpact(edit: TagEdit): BudgetImpact[] // two fresh engine runs, historyLength Infinity
   keepHistory(edit: TagEdit): Promise<void>
   ```
-- Keep history: a move archives the tag and creates a copy under the new parent (its name, synonyms, look, income flag and details; its sub-tags stay under the archived tag); a merge archives the source instead of merging; deleting a parent archives it instead. The archived tag's `description` gets `withNote(...)`. For a move or merge, every budget whose rule names the old tag gets `widenRule` (old OR copy, or old OR merge target) through `changeSettings(..., 'from_this', <its current period>)`. Rewrite history: the edit as asked, after the user types "rewrite history". No impact: the edit goes ahead without asking. A rename asks nothing (not a `TagEdit`).
+- Keep history: a move archives the tag and creates a copy under the new parent (its name, synonyms, look, income flag and details; its sub-tags stay under the archived tag); a merge archives the source instead of merging; deleting a parent archives it instead. The archived tag's `description` gets `withNote(...)`. For a move or merge, every budget whose rule names the old tag gets `widenRule` (old OR copy, or old OR merge target) through `changeSettings(..., 'from_this', <its current period>)`, and every named period whose salary search names it the same through `changePeriod(..., 'from_this', namedPeriodAt(id, today))` (coordinator ruling). Rewrite history: the edit as asked, after the user types "rewrite history". No impact: the edit goes ahead without asking. A rename asks nothing (not a `TagEdit`).
 
 - [ ] **Step 1: Write the failing tests.**
   - tagHistory.spec.ts: categories Food › Coffee and Leisure; budgets Food (category Food) and Leisure (category Leisure), calendar months; a Coffee row of 5 EUR and a Groceries-under-Food row of 50 EUR on 2026-10-10, today '2026-11-14' → moving Coffee under Leisure: `[{ budget_id: 'food', periods: [{ Oct, before 55, after 50 }] }, { budget_id: 'leisure', periods: [{ Oct, before 0, after 5 }] }]`; an edit no rule reaches → `[]`; `historyNote({ kind: 'move', id: 'coffee', parent_id: 'leisure' }, byId, '2026-11-14')` → `'Replaced by Coffee under Leisure on 14 Nov 2026'`; `withNote('Beans and cups', n)` → `'Beans and cups\n\n' + n`, `withNote(null, n)` → `n`; `widenRule({ type: 'tag', id: 'coffee', negated: true }, 'coffee', 'coffee2')` → `{ type: 'any', negated: true, children: [{ type: 'tag', id: 'coffee', negated: false }, { type: 'tag', id: 'coffee2', negated: false }] }`; simulating a merge points the source's rows at the target and marks the source merged.

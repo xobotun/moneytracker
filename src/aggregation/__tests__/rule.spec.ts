@@ -167,18 +167,32 @@ describe('makeRuleContext', () => {
     expect(ctx.tagKind(id('nope'))).toBeNull()
   })
 
-  it('gives the tag, the end of its merge chain and that tag’s live sub-tags', () => {
+  it('gives the tag, the end of its merge chain and every tag under that one, deleted ones included', () => {
+    // A deleted tag keeps its parent and still counts there (§7.2): deleting
+    // a leaf changes no budget's past.
     const tags = [
       ...TAGS,
       tag('Bakery', { parent_id: id('Groceries') }),
       tag('Closed', { parent_id: id('Groceries'), deleted_at_utc: DELETED }),
+      tag('Kiosk', { parent_id: id('Closed'), deleted_at_utc: DELETED }),
+      tag('shopping', { kind: 'tag', parent_id: id('Groceries') }), // another kind: not under it
     ]
     const sorted = (ids: ReadonlySet<ShortId>) => [...ids].sort()
     expect(sorted(makeRuleContext(tags, () => null).subtree(id('supermarket')))).toEqual([
       'Bakery',
+      'Closed',
       'Groceries',
+      'Kiosk',
       'supermarket',
     ])
+  })
+
+  it('walks a parent loop sync left behind once', () => {
+    const tags = [
+      tag('A', { parent_id: id('B') }),
+      tag('B', { parent_id: id('A'), deleted_at_utc: DELETED }),
+    ]
+    expect([...makeRuleContext(tags, () => null).subtree(id('A'))].sort()).toEqual(['A', 'B'])
   })
 
   it('works out a tag’s subtree once', () => {

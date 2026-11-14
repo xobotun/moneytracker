@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { pickerDateFormat } from '@/format/date'
-import { computed, ref, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import Dialog from 'primevue/dialog'
 import Select from 'primevue/select'
 import RadioButton from 'primevue/radiobutton'
@@ -10,7 +10,9 @@ import DatePicker from 'primevue/datepicker'
 import Button from 'primevue/button'
 import Message from 'primevue/message'
 import CurrencyInput from '@/components/CurrencyInput.vue'
+import { useBudgetsStore } from '@/stores/budgets'
 import { useTagsStore } from '@/stores/tags'
+import type { BudgetImpact, TagEdit } from '@/budgets/tagHistory'
 import { MergeConflictError, TagLoopError } from '@/db/errors'
 import type { ShortId } from '@/db/shortId'
 import type { Tag, TagDetailConflict, TagDetailField, TagDetailValues } from '@/db/types'
@@ -21,6 +23,7 @@ import { KIND_NOUNS, KIND_PLURALS } from './tagForm'
 import TagOptionLabel from './TagOptionLabel.vue'
 import TagChip from './TagChip.vue'
 import NamePills from './NamePills.vue'
+import TagHistoryDialog from './TagHistoryDialog.vue'
 import { formatMetres } from '@/format/distance'
 import { answerError, emptyAnswer, typedValue, type Answer } from './mergeForm'
 
@@ -156,6 +159,42 @@ const canMerge = computed(
   () => target.value !== undefined && !checking.value && !merging.value && answered.value,
 )
 
+// --- Budgets' past: a merge may change it (design §7.2) ---
+
+const budgets = useBudgetsStore()
+const historyVisible = ref(false)
+/** The merge the history dialog asks about, with the details chosen for it. */
+const asking = shallowRef<{
+  edit: Extract<TagEdit, { kind: 'merge' }>
+  impacts: BudgetImpact[]
+  resolved: Partial<TagDetailValues>
+} | null>(null)
+
+/**
+ * The merge as asked. It rewrites the transactions, which the budgets store
+ * hears of from no transaction write: it reads them again (when loaded).
+ */
+async function mergeAsAsked(
+  edit: Extract<TagEdit, { kind: 'merge' }>,
+  resolved: Partial<TagDetailValues>,
+) {
+  await store.merge(edit.source_id, edit.target_id, resolved)
+  if (budgets.loaded) {
+    await budgets.load().catch((e) => console.warn('Could not read the budgets again.', e))
+  }
+}
+
+async function showError(e: unknown) {
+  if (e instanceof MergeConflictError) {
+    await readConflicts()
+    error.value = 'The details changed meanwhile (a sync?). Choose again.'
+  } else if (e instanceof TagLoopError) {
+    error.value = `A ${noun.value} cannot be merged into its own sub-${noun.value}: ${e.path.join(' > ')}.`
+  } else {
+    error.value = `Could not merge. ${(e as Error).message}`
+  }
+}
+
 async function merge() {
   if (!canMerge.value || targetId.value === null) return
   const resolved: Partial<TagDetailValues> = {}
@@ -165,21 +204,40 @@ async function merge() {
       a.choice === 'source' ? c.source : a.choice === 'target' ? c.target : typedValue(c.field, a)
     ;(resolved as Record<TagDetailField, unknown>)[c.field] = value
   }
+  const edit = { kind: 'merge', source_id: props.source.id, target_id: targetId.value } as const
   merging.value = true
   error.value = null
   try {
-    await store.merge(props.source.id, targetId.value, resolved)
+    // A merge that changes budgets' past asks first: rewrite or keep history.
+    const impacts = await budgets.impactOfTagEdit(edit)
+    if (impacts.length > 0) {
+      asking.value = { edit, impacts, resolved }
+      historyVisible.value = true
+      return
+    }
+    await mergeAsAsked(edit, resolved)
     visible.value = false
     emit('merged')
   } catch (e) {
-    if (e instanceof MergeConflictError) {
-      await readConflicts()
-      error.value = 'The details changed meanwhile (a sync?). Choose again.'
-    } else if (e instanceof TagLoopError) {
-      error.value = `A ${noun.value} cannot be merged into its own sub-${noun.value}: ${e.path.join(' > ')}.`
-    } else {
-      error.value = `Could not merge. ${(e as Error).message}`
-    }
+    await showError(e)
+  } finally {
+    merging.value = false
+  }
+}
+
+/** "Keep history" archives the source instead of merging it; "Rewrite history" merges. */
+async function answer(choice: 'keep' | 'rewrite') {
+  const a = asking.value
+  if (!a) return
+  merging.value = true
+  error.value = null
+  try {
+    if (choice === 'keep') await budgets.keepHistory(a.edit)
+    else await mergeAsAsked(a.edit, a.resolved)
+    visible.value = false
+    emit('merged')
+  } catch (e) {
+    await showError(e)
   } finally {
     merging.value = false
   }
@@ -192,6 +250,7 @@ async function merge() {
     modal
     :header="`Merge “${source.name}”`"
     :draggable="false"
+    :close-on-escape="!historyVisible"
     class="w-[34rem] max-w-[calc(100vw-2rem)]"
   >
     <form class="flex flex-col gap-5" novalidate @submit.prevent="merge">
@@ -372,5 +431,13 @@ async function merge() {
         <Button type="submit" label="Merge" :loading="merging" :disabled="!canMerge" />
       </div>
     </form>
+    <TagHistoryDialog
+      v-if="asking"
+      v-model:visible="historyVisible"
+      :edit="asking.edit"
+      :impacts="asking.impacts"
+      @keep="answer('keep')"
+      @rewrite="answer('rewrite')"
+    />
   </Dialog>
 </template>
