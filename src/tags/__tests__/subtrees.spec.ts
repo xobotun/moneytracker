@@ -36,7 +36,7 @@ describe('subtreesOf', () => {
     )
   })
 
-  it('forRules keeps only the end tag\'s kind', () => {
+  it("forRules keeps only the end tag's kind", () => {
     const tags = [...TAGS, tag('mia', { kind: 'tag', parent_id: id('food') })]
     expect(subtreesOf(tags).forRules(id('food')).has(id('mia'))).toBe(false)
     expect(subtreesOf(tags).live(id('food')).has(id('mia'))).toBe(false)
