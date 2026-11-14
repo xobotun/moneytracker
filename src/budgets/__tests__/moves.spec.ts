@@ -1,163 +1,28 @@
-/* eslint vitest/expect-expect: ["error", { "assertFunctionNames": ["expect", "expectPeriod"] }] -- expectPeriod asserts */
 import { describe, expect, it } from 'vitest'
 import { moneyAmount, moneyToNumber } from '@/db/MoneyAmount'
 import { asShortId } from '@/db/shortId'
 import { asUuid } from '@/db/uuid'
 import type { BudgetMoveInput } from '../repository'
-import type { CarryOver, CarryRule } from '../types'
-import {
-  computeLedger,
-  type LedgerBudgetInput,
-  type LedgerMove,
-  type LedgerPeriod,
-  type LedgerPeriodInput,
-  type LedgerResult,
-} from '../piles'
+import type { LedgerMove } from '../piles'
 import { spreadMoves, spreadPlan } from '../spread'
+import {
+  budget,
+  carry,
+  type Convert,
+  expectPeriod,
+  month,
+  move,
+  OWN,
+  p,
+  run,
+} from './ledgerHelpers'
 
 // Moves between budgets and periods, and Spread over periods: design §9, §8
 // ("what a period has available") and §10.5 (toward an archived budget), against
 // the interface of the step 1 plan's Task 5 (docs/plans/2026-11-14-budgets-step1-plan.md).
 // Written before the implementation: every expected value is worked out by hand
-// from the spec. Months are 2026 unless a year is written.
-
-type Convert = (value: number, from: string, to: string, day: string) => number | null
-
-const DROP: CarryOver = {
-  leftover: { to: 'drop' },
-  overspend: { to: 'drop' },
-  expiry: { kind: 'never' },
-}
-const OWN: CarryRule = { to: 'own', cap: null, past_cap: { to: 'drop' } }
-
-function daysIn(start: string, end: string): number {
-  const ms = Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)
-  return Math.round(ms / 86_400_000) + 1
-}
-
-/** A period from `start` to `end` (both included), not cut short. */
-function p(start: string, end: string, over: Partial<LedgerPeriodInput> = {}): LedgerPeriodInput {
-  return {
-    period: { start, end, cut_short: false, full_days: daysIn(start, end), estimated: false },
-    limit_kind: 'at_most',
-    currency: 'EUR',
-    limit: 100,
-    counted: 0,
-    carry_over: DROP,
-    ...over,
-  }
-}
-
-/** A calendar month: '2026-10' is October 2026. */
-function month(yearMonth: string, over: Partial<LedgerPeriodInput> = {}): LedgerPeriodInput {
-  const year = Number(yearMonth.slice(0, 4))
-  const monthNumber = Number(yearMonth.slice(5, 7))
-  const lastDay = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate()
-  return p(`${yearMonth}-01`, `${yearMonth}-${String(lastDay).padStart(2, '0')}`, over)
-}
-
-function budget(
-  id: string,
-  periods: LedgerPeriodInput[],
-  archivedFrom: string | null = null,
-): LedgerBudgetInput {
-  return { budget_id: asShortId(id), periods, archived_from: archivedFrom }
-}
-
-/** A move; a side left out is Outside. */
-function move(
-  id: string,
-  m: {
-    amount: number
-    currency?: string
-    made_on?: string
-    from?: [string, string] // [budget, a day inside its period]
-    to?: [string, string]
-  },
-): LedgerMove {
-  return {
-    id: asUuid(id),
-    made_on: m.made_on ?? '2026-11-10',
-    from_budget_id: m.from ? asShortId(m.from[0]) : null,
-    from_date: m.from ? m.from[1] : null,
-    to_budget_id: m.to ? asShortId(m.to[0]) : null,
-    to_date: m.to ? m.to[1] : null,
-    amount: m.amount,
-    currency: m.currency ?? 'EUR',
-  }
-}
-
-/** No rates at all: an amount converts only into its own currency. */
-const same: Convert = (value, from, to) => (from === to ? value : null)
-
-const near = (actual: number, expected: number, label: string) =>
-  expect(actual, label).toBeCloseTo(expected, 9)
-
-/**
- * Computes the ledger and checks, for every period of every budget, the
- * identities of the interface: credit, available and result by their formulas,
- * result = kept + Σ sent + dropped, and closed = end < today.
- */
-function run(
-  budgets: LedgerBudgetInput[],
-  moves: LedgerMove[] = [],
-  today = '2027-06-30',
-  convert: Convert = same,
-): LedgerResult {
-  const ledger: LedgerResult = computeLedger({ budgets, moves, convert, today })
-  for (const input of budgets) {
-    const periods: LedgerPeriod[] | undefined = ledger.budgets.get(input.budget_id)
-    expect(periods, `the periods of ${input.budget_id}`).toBeDefined()
-    expect(periods!.length, `the period count of ${input.budget_id}`).toBe(input.periods.length)
-    for (const given of input.periods) {
-      const label = `${input.budget_id} ${given.period.start}`
-      const out = periods!.find((x: LedgerPeriod) => x.period.start === given.period.start)
-      expect(out, label).toBeDefined()
-      const o = out!
-      expect(o.period, `${label} period`).toEqual(given.period)
-      near(o.credit, o.pile_at_start + o.moves_in - o.moves_out + o.carried_in, `${label} credit`)
-      const limit = given.limit ?? 0
-      if (given.limit_kind === 'at_most') {
-        near(o.available, limit + o.credit, `${label} available`)
-        near(o.result, o.available - given.counted, `${label} result`)
-      } else {
-        near(o.available, limit - o.credit, `${label} available`)
-        near(o.result, given.counted - o.available, `${label} result`)
-      }
-      const sent = o.sent.reduce((sum: number, s: { amount: number }) => sum + s.amount, 0)
-      near(o.result, o.kept + sent + o.dropped, `${label} result = kept + Σ sent + dropped`)
-      const end = given.period.end
-      expect(o.closed, `${label} closed`).toBe(end !== null && end < today)
-    }
-  }
-  return ledger
-}
-
-function periodOf(ledger: LedgerResult, budgetId: string, start: string): LedgerPeriod {
-  const periods: LedgerPeriod[] = ledger.budgets.get(asShortId(budgetId)) ?? []
-  const found = periods.find((x: LedgerPeriod) => x.period.start === start)
-  if (!found) throw new Error(`${budgetId} has no period starting ${start}`)
-  return found
-}
-
-interface Expected {
-  pile_at_start?: number
-  moves_in?: number
-  moves_out?: number
-  carried_in?: number
-  credit?: number
-  available?: number
-  result?: number
-  kept?: number
-  dropped?: number
-}
-
-function expectPeriod(ledger: LedgerResult, budgetId: string, start: string, expected: Expected) {
-  const o = periodOf(ledger, budgetId, start)
-  for (const [key, value] of Object.entries(expected)) {
-    near((o as unknown as Record<string, number>)[key]!, value, `${budgetId} ${start} ${key}`)
-  }
-}
+// from the spec. Months are 2026 unless a year is written. `run` checks the
+// interface's identities on every period (./ledgerHelpers.ts).
 
 const sorted = (ids: readonly string[]) => [...ids].sort()
 
@@ -288,7 +153,7 @@ describe('computeLedger: moves (design §9)', () => {
 
   it('keeps a top-up in the pile while the budget keeps its leftover', () => {
     // §8: "Money a budget already has (Max's 120 € saved) comes in as a move from outside".
-    const c: CarryOver = { ...DROP, leftover: OWN }
+    const c = carry({ leftover: OWN })
     const ledger = run(
       [budget('Max', [month('2026-10', { carry_over: c }), month('2026-11', { carry_over: c })])],
       [move('m1', { amount: 120, made_on: '2026-10-01', to: ['Max', '2026-10-01'] })],
@@ -419,6 +284,8 @@ describe('spreadPlan (design §9)', () => {
     expect(plan(100, 0, 45, 2)).toEqual([0, 33.33, 33.33, 33.34])
     expect(plan(100, 0, 40, 0)).toEqual([0, 33, 33, 34])
     expect(plan(500, 123.45, 200, 2)).toEqual([123.45, 188.27, 188.28])
+    // A room in cents: 19.99 is 1999 minor units, not the 1998 a truncation gives.
+    expect(plan(100, 19.99, 40, 2)).toEqual([19.99, 26.67, 26.67, 26.67])
   })
 
   it('offers no room in a period that is already overspent', () => {
@@ -470,15 +337,16 @@ describe('spreadMoves (design §9)', () => {
   })
 
   it('writes the amounts in exact minor units', () => {
-    // 33.33 × 100 is 3332.9999999999995 in floating point.
+    // In floating point 19.99 × 100 is 1998.9999999999998 and 0.29 × 100 is
+    // 28.999999999999996: truncating them would write 19.98 and 0.28.
     const moves: BudgetMoveInput[] = spreadMoves({
       ...base,
       period_days: ['2026-11-14', '2026-12-01', '2027-01-01', '2027-02-01'],
-      amounts: [0, 33.33, 33.33, 33.34],
+      amounts: [0, 19.99, 0.29, 33.34],
     })
     expect(moves.map((m: BudgetMoveInput) => [m.from_date, m.amount])).toEqual([
-      ['2026-12-01', moneyAmount(3333, 2, 'EUR')],
-      ['2027-01-01', moneyAmount(3333, 2, 'EUR')],
+      ['2026-12-01', moneyAmount(1999, 2, 'EUR')],
+      ['2027-01-01', moneyAmount(29, 2, 'EUR')],
       ['2027-02-01', moneyAmount(3334, 2, 'EUR')],
     ])
   })

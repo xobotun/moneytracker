@@ -1,172 +1,28 @@
-/* eslint vitest/expect-expect: ["error", { "assertFunctionNames": ["expect", "expectPeriod"] }] -- expectPeriod asserts */
 import { describe, expect, it } from 'vitest'
 import { moneyAmount } from '@/db/MoneyAmount'
 import { asShortId } from '@/db/shortId'
-import type { CarryOver, CarryRule } from '../types'
 import {
-  computeLedger,
-  type LedgerBudgetInput,
-  type LedgerMove,
-  type LedgerPeriod,
-  type LedgerPeriodInput,
-  type LedgerResult,
-} from '../piles'
+  budget,
+  carry,
+  type Convert,
+  expectPeriod,
+  month,
+  OWN,
+  p,
+  run,
+  sendTo,
+} from './ledgerHelpers'
 
 // The ledger's piles and carry-over: design §8 (carry-over), §4.2 ("at least"
 // budgets), §11 (available) and §10.5 (toward an archived budget), against the
 // interface of the step 1 plan's Task 5 (docs/plans/2026-11-14-budgets-step1-plan.md).
 // Written before the implementation: every expected value is worked out by hand
-// from the spec. Months are 2026 unless a year is written.
-
-type Convert = (value: number, from: string, to: string, day: string) => number | null
-
-const DROP: CarryOver = {
-  leftover: { to: 'drop' },
-  overspend: { to: 'drop' },
-  expiry: { kind: 'never' },
-}
-const OWN: CarryRule = { to: 'own', cap: null, past_cap: { to: 'drop' } }
-
-function carry(over: Partial<CarryOver>): CarryOver {
-  return { ...DROP, ...over }
-}
-
-function sendTo(budgetId: string): CarryRule {
-  return { to: 'budget', budget_id: asShortId(budgetId) }
-}
-
-function daysIn(start: string, end: string): number {
-  const ms = Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)
-  return Math.round(ms / 86_400_000) + 1
-}
-
-/** A period from `start` to `end` (both included; null = open-ended), not cut short. */
-function p(
-  start: string,
-  end: string | null,
-  over: Partial<LedgerPeriodInput> = {},
-): LedgerPeriodInput {
-  return {
-    period: {
-      start,
-      end,
-      cut_short: false,
-      full_days: end === null ? null : daysIn(start, end),
-      estimated: false,
-    },
-    limit_kind: 'at_most',
-    currency: 'EUR',
-    limit: 100,
-    counted: 0,
-    carry_over: DROP,
-    ...over,
-  }
-}
-
-/** A calendar month: '2026-10' is October 2026. */
-function month(yearMonth: string, over: Partial<LedgerPeriodInput> = {}): LedgerPeriodInput {
-  const year = Number(yearMonth.slice(0, 4))
-  const monthNumber = Number(yearMonth.slice(5, 7))
-  const lastDay = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate()
-  return p(`${yearMonth}-01`, `${yearMonth}-${String(lastDay).padStart(2, '0')}`, over)
-}
-
-function budget(
-  id: string,
-  periods: LedgerPeriodInput[],
-  archivedFrom: string | null = null,
-): LedgerBudgetInput {
-  return { budget_id: asShortId(id), periods, archived_from: archivedFrom }
-}
-
-/** No rates at all: an amount converts only into its own currency. */
-const same: Convert = (value, from, to) => (from === to ? value : null)
+// from the spec. Months are 2026 unless a year is written. `run` checks the
+// interface's identities on every period (./ledgerHelpers.ts).
 
 /** EUR → GEL at ×3 on every day. */
 const eurGelTimes3: Convert = (value, from, to) =>
   from === to ? value : from === 'EUR' && to === 'GEL' ? value * 3 : null
-
-const near = (actual: number, expected: number, label: string) =>
-  expect(actual, label).toBeCloseTo(expected, 9)
-
-/**
- * Computes the ledger and checks, for every period of every budget, the
- * identities of the interface: credit, available and result by their formulas,
- * result = kept + Σ sent + dropped, and closed = end < today.
- */
-function run(
-  budgets: LedgerBudgetInput[],
-  moves: LedgerMove[] = [],
-  today = '2027-06-30',
-  convert: Convert = same,
-): LedgerResult {
-  const ledger: LedgerResult = computeLedger({ budgets, moves, convert, today })
-  for (const input of budgets) {
-    const periods: LedgerPeriod[] | undefined = ledger.budgets.get(input.budget_id)
-    expect(periods, `the periods of ${input.budget_id}`).toBeDefined()
-    expect(periods!.length, `the period count of ${input.budget_id}`).toBe(input.periods.length)
-    for (const given of input.periods) {
-      const label = `${input.budget_id} ${given.period.start}`
-      const out = periods!.find((x: LedgerPeriod) => x.period.start === given.period.start)
-      expect(out, label).toBeDefined()
-      const o = out!
-      expect(o.period, `${label} period`).toEqual(given.period)
-      near(o.credit, o.pile_at_start + o.moves_in - o.moves_out + o.carried_in, `${label} credit`)
-      const limit = given.limit ?? 0
-      if (given.limit_kind === 'at_most') {
-        near(o.available, limit + o.credit, `${label} available`)
-        near(o.result, o.available - given.counted, `${label} result`)
-      } else {
-        near(o.available, limit - o.credit, `${label} available`)
-        near(o.result, given.counted - o.available, `${label} result`)
-      }
-      const sent = o.sent.reduce((sum: number, s: { amount: number }) => sum + s.amount, 0)
-      near(o.result, o.kept + sent + o.dropped, `${label} result = kept + Σ sent + dropped`)
-      const end = given.period.end
-      expect(o.closed, `${label} closed`).toBe(end !== null && end < today)
-    }
-  }
-  return ledger
-}
-
-function periodOf(ledger: LedgerResult, budgetId: string, start: string): LedgerPeriod {
-  const periods: LedgerPeriod[] = ledger.budgets.get(asShortId(budgetId)) ?? []
-  const found = periods.find((x: LedgerPeriod) => x.period.start === start)
-  if (!found) throw new Error(`${budgetId} has no period starting ${start}`)
-  return found
-}
-
-interface Expected {
-  pile_at_start?: number
-  moves_in?: number
-  moves_out?: number
-  carried_in?: number
-  credit?: number
-  available?: number
-  result?: number
-  kept?: number
-  dropped?: number
-  sent?: [string, number][] // [budget id, amount]
-  closed?: boolean
-}
-
-function expectPeriod(ledger: LedgerResult, budgetId: string, start: string, expected: Expected) {
-  const o = periodOf(ledger, budgetId, start)
-  const label = `${budgetId} ${start}`
-  const { sent, closed, ...numbers } = expected
-  for (const [key, value] of Object.entries(numbers)) {
-    near((o as unknown as Record<string, number>)[key]!, value, `${label} ${key}`)
-  }
-  if (closed !== undefined) expect(o.closed, `${label} closed`).toBe(closed)
-  if (sent !== undefined) {
-    const actual: { budget_id: string; amount: number }[] = o.sent
-    expect(
-      actual.map((s) => s.budget_id),
-      `${label} sent to`,
-    ).toEqual(sent.map(([id]) => id))
-    sent.forEach(([, amount], i) => near(actual[i]!.amount, amount, `${label} sent[${i}]`))
-  }
-}
 
 describe('computeLedger: a budget’s own pile (design §8)', () => {
   it('drops a leftover by default', () => {
@@ -249,6 +105,43 @@ describe('computeLedger: a budget’s own pile (design §8)', () => {
     )
     expectPeriod(ledger, 'A', '2026-10-01', { kept: 40 })
     expectPeriod(ledger, 'A', '2026-11-01', { pile_at_start: 120, available: 220 })
+  })
+
+  it('converts the pile at the rate of the next period’s first day', () => {
+    // Manager's ruling (fix round 1): the period's end + 1, the day a carry lands (Call 39).
+    const onNextStart: Convert = (value, from, to, day) =>
+      from === to
+        ? value
+        : from === 'EUR' && to === 'GEL'
+          ? value * (day === '2026-11-01' ? 3 : 2.9)
+          : null
+    const c = carry({ leftover: OWN })
+    const ledger = run(
+      [
+        budget('A', [
+          month('2026-10', { counted: 60, carry_over: c }),
+          month('2026-11', { currency: 'GEL', carry_over: c }),
+        ]),
+      ],
+      [],
+      undefined,
+      onNextStart,
+    )
+    expectPeriod(ledger, 'A', '2026-11-01', { pile_at_start: 120, available: 220 })
+  })
+
+  it('carries no pile it cannot convert and names the currency', () => {
+    // Manager's ruling (fix round 1): the same rule as a carry with no rate.
+    const c = carry({ leftover: OWN })
+    const ledger = run([
+      budget('A', [
+        month('2026-10', { counted: 60, carry_over: c }),
+        month('2026-11', { currency: 'GEL', carry_over: c }),
+      ]),
+    ])
+    expectPeriod(ledger, 'A', '2026-10-01', { result: 40 })
+    expectPeriod(ledger, 'A', '2026-11-01', { pile_at_start: 0, credit: 0, available: 100 })
+    expect(ledger.missing_rates).toEqual(['EUR'])
   })
 
   it('projects future periods from their by-the-end amounts', () => {
