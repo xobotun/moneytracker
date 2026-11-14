@@ -400,6 +400,25 @@ describe('BudgetsView', () => {
     expect(rowOf('Food').querySelector<HTMLElement>('[data-period-label]')!.title).toBe('')
   })
 
+  it('a prorated amount available looks derived, naming the days', async () => {
+    h.tick()
+    await h.store.createBudget(
+      { name: 'Groceries', colour: null, icon: null },
+      settings({ rule: allOf(tagCondition(h.ids.food)), limit: EUR(300), period_id: h.ids.month }),
+      '2026-11-14',
+    )
+    await h.mount(BudgetsView)
+    const available = rowOf('Groceries').querySelector<HTMLElement>('[data-available]')!
+    // Its first period runs 14 Nov – 30 Nov: 300 € × 17 / 30.
+    expect(text(available)).toBe('170.00€')
+    expect(available.className).toContain('opacity-80')
+    expect(available.title).toBe('Prorated: 17 of 30 days')
+    // A whole period's limit is the one typed.
+    const food = rowOf('Food').querySelector<HTMLElement>('[data-available]')!
+    expect(food.className).not.toContain('opacity-80')
+    expect(food.title).toBe('')
+  })
+
   it("an envelope's holdings past today look projected", async () => {
     const food = h.store.versionsOf(h.ids.foodBudget)[0]!.settings!
     h.tick()
