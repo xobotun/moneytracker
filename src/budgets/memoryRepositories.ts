@@ -1,5 +1,7 @@
 import { newId, nameBasedId, type UUID } from '@/db/uuid'
 import { newShortId, type ShortId } from '@/db/shortId'
+import type { BudgetCounts } from '@/db/types'
+import { EMPTY_COUNTS, sameCounts } from '@/db/repositories/budgets/counts'
 import type {
   BudgetCreateInput,
   BudgetGroupInput,
@@ -23,12 +25,16 @@ import type {
 } from './types'
 import { sameValue } from './versions'
 
-// In-memory implementation of the interfaces in ./repository.ts, used until
-// step 2 brings the tables. It follows the conventions of src/db/repositories/:
-// every write stamps updated_at_utc (a version list replaced writes only the
-// rows that change, a changed `follows` alone included), deletes are soft,
-// lists give live rows in the documented order, and reads give copies so a
-// caller cannot change what is stored.
+// In-memory implementation of the interfaces in ./repository.ts: a stopgap the
+// app and some tests still use until they move to the SQLite ones
+// (src/db/repositories/budgets/). It no longer meets the whole contract
+// (src/budgets/__tests__/repositoryContract.ts): versions and page orders are
+// rows of their own here, with their own stamps, and starts get fresh ids. It
+// follows the conventions of src/db/repositories/: every write stamps
+// updated_at_utc (a version list replaced writes only the rows that change, a
+// changed `follows` alone included), deletes are soft, lists give live rows in
+// the documented order, and reads give copies so a caller cannot change what
+// is stored. `writeVersionsIn` ignores the caller's transaction.
 
 interface Row {
   created_at_utc: Date
@@ -143,8 +149,9 @@ export function createMemoryBudgetRepositories(
   const arrangements = new Map<string, ArrangementVersion>()
   const moves = new Map<string, BudgetMove>()
   const overrides = new Map<string, BudgetOverride>()
+  const counts = new Map<string, BudgetCounts>()
 
-  return {
+  const repos: BudgetRepositories = {
     budgets: {
       async create(input: BudgetCreateInput, from: string, settings: BudgetSettings) {
         const at = now()
@@ -193,8 +200,9 @@ export function createMemoryBudgetRepositories(
         if (patch.icon !== undefined) row.icon = copy(patch.icon)
         row.updated_at_utc = now()
       },
-      async setArchived(id, archived) {
+      async setArchived(id, archived, versions) {
         const row = mustFind(budgets, id, 'Budget')
+        if (versions !== undefined) await repos.budgets.replaceVersions(id, versions)
         const at = now()
         if (archived) {
           row.archived_at_utc ??= at
@@ -520,5 +528,38 @@ export function createMemoryBudgetRepositories(
         row.updated_at_utc = at
       },
     },
+
+    counts: {
+      async list() {
+        return copies(sortedBy([...counts.values()], (c) => c.id))
+      },
+      async write(rows) {
+        let written = 0
+        for (const { id, values } of rows) {
+          const stored = counts.get(id)
+          if (sameCounts(values, stored ?? EMPTY_COUNTS)) continue
+          const at = now()
+          counts.set(id, {
+            id,
+            ...copy(values),
+            created_at_utc: stored?.created_at_utc ?? at,
+            updated_at_utc: at,
+            deleted_at_utc: null,
+          })
+          written++
+        }
+        return written
+      },
+    },
+
+    async writeVersionsIn(_tx, changes) {
+      for (const [id, versions] of changes.budgets ?? []) {
+        await repos.budgets.replaceVersions(id, versions)
+      }
+      for (const [id, versions] of changes.periods ?? []) {
+        await repos.periods.replaceVersions(id, versions)
+      }
+    },
   }
+  return repos
 }

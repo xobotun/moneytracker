@@ -1,11 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { asShortId, type ShortId } from '@/db/shortId'
-import { nameBasedId, type UUID } from '@/db/uuid'
+import { asUuid, nameBasedId, type UUID } from '@/db/uuid'
+import { EMPTY_COUNTS } from '@/db/repositories/budgets/counts'
 import type { BudgetMoveInput, BudgetRepositories } from '../repository'
 import type { Arrangement, BudgetSettings, PeriodDefinition } from '../types'
 
-// The contract every implementation of the budget repositories keeps. Step 1
-// runs it against the in-memory one; step 2 calls it again with a SQLite factory.
+// The contract the budget repositories keep. Step 1 ran it against the
+// in-memory ones; step 2 runs it against the SQLite ones
+// (src/db/repositories/budgets/), where settings versions, definitions, page
+// orders and manual starts live inside the budget, period and group rows and
+// take those rows' timestamps: a write that changes nothing keeps the row's
+// updated_at_utc, a change moves it on.
 
 const S: BudgetSettings = {
   flow: 'spending',
@@ -56,35 +61,46 @@ function move(toBudget: ShortId, over: Partial<BudgetMoveInput> = {}): BudgetMov
   }
 }
 
+/** What the contract runs against. */
+export interface BudgetRepositoriesUnderTest {
+  repos: BudgetRepositories
+  close?: () => Promise<void>
+  /** The id of a transaction that exists in the store (the SQLite run inserts a real one). */
+  newTransactionId: () => Promise<UUID>
+  /** Repositories built again over the same store: what a reload reads back. */
+  reopen: () => Promise<BudgetRepositories>
+}
+
 /**
  * Runs the contract against the implementation `make` builds. Rows the
  * repositories can reference are created through the repositories themselves,
- * so the ids point at real rows (foreign keys may be on). The one thing no
+ * so the ids point at real rows (foreign keys are on). The one thing no
  * budget repository can create is a transaction: `newTransactionId` is the
- * caller's fixture hook, giving the id of a transaction that exists in the
- * implementation's store (the in-memory run returns a fresh id; the SQLite run
- * inserts a real transaction).
+ * caller's fixture hook.
  */
 export function describeBudgetRepositories(
   name: string,
-  make: (now: () => Date) => Promise<{
-    repos: BudgetRepositories
-    close?: () => Promise<void>
-    newTransactionId: () => Promise<UUID>
-  }>,
+  make: (now: () => Date) => Promise<BudgetRepositoriesUnderTest>,
 ): void {
   describe(`${name}`, () => {
     let repos: BudgetRepositories
     let close: (() => Promise<void>) | undefined
     let newTransactionId: () => Promise<UUID>
+    let reopen: () => Promise<BudgetRepositories>
     let tick: number
 
     beforeEach(async () => {
       tick = 0
       // A stepping clock: a second per call, from 2026-11-14T10:00:00.000Z.
       const now = () => new Date(Date.parse('2026-11-14T10:00:00.000Z') + 1000 * tick++)
-      ;({ repos, close, newTransactionId } = await make(now))
+      ;({ repos, close, newTransactionId, reopen } = await make(now))
     })
+
+    /** The budget row's updated_at_utc: versions are kept inside it. */
+    const budgetStamp = async (id: ShortId) =>
+      (await repos.budgets.findById(id))!.updated_at_utc.getTime()
+    const periodStamp = async (id: ShortId) =>
+      (await repos.periods.findById(id))!.updated_at_utc.getTime()
     afterEach(async () => {
       await close?.()
     })
@@ -210,25 +226,24 @@ export function describeBudgetRepositories(
           { from: '2027-01-01', value: S3 },
         ])
         const before = await repos.budgets.listVersions()
-        const stamp = (rows: typeof before, from: string) =>
-          rows.find((v) => v.from === from)!.updated_at_utc.getTime()
+        const stamped = await budgetStamp(b.id)
 
-        // The same list again: nothing changes.
+        // The same list again, as fresh objects with `follows` left out or false: nothing changes.
         await repos.budgets.replaceVersions(b.id, [
-          { from: '2026-11-14', value: structuredClone(S) },
+          { from: '2026-11-14', value: structuredClone(S), follows: false },
           { from: '2026-12-01', value: structuredClone(S2) },
-          { from: '2027-01-01', value: structuredClone(S3) },
+          { from: '2027-01-01', value: structuredClone(S3), follows: false },
         ])
         expect(await repos.budgets.listVersions()).toEqual(before)
+        expect(await budgetStamp(b.id)).toBe(stamped)
 
-        // One changed, one dropped: only those two are stamped.
+        // One changed, one dropped: the row is stamped.
         await repos.budgets.replaceVersions(b.id, [
           { from: '2026-11-14', value: S },
           { from: '2026-12-01', value: S3 },
         ])
         const after = await repos.budgets.listVersions()
-        expect(stamp(after, '2026-11-14')).toBe(stamp(before, '2026-11-14'))
-        expect(stamp(after, '2026-12-01')).toBeGreaterThan(stamp(before, '2026-12-01'))
+        expect(await budgetStamp(b.id)).toBeGreaterThan(stamped)
         expect(after.map((v) => v.from)).toEqual(['2026-11-14', '2026-12-01'])
       })
 
@@ -246,6 +261,7 @@ export function describeBudgetRepositories(
         ])
         const before = await repos.budgets.listVersions()
         expect(before.map((v) => v.follows)).toEqual([false, true])
+        const stamped = await budgetStamp(b.id)
 
         await repos.budgets.replaceVersions(b.id, [
           { from: '2026-11-14', value: S, follows: false },
@@ -253,9 +269,7 @@ export function describeBudgetRepositories(
         ])
         const after = await repos.budgets.listVersions()
         expect(after.map((v) => v.follows)).toEqual([false, false])
-        const stamp = (rows: typeof before, i: number) => rows[i]!.updated_at_utc.getTime()
-        expect(stamp(after, 0)).toBe(stamp(before, 0))
-        expect(stamp(after, 1)).toBeGreaterThan(stamp(before, 1))
+        expect(await budgetStamp(b.id)).toBeGreaterThan(stamped)
       })
 
       it('replaceVersions leaves other budgets alone', async () => {
@@ -269,12 +283,14 @@ export function describeBudgetRepositories(
           '2026-11-14',
           S,
         )
+        const bStamped = await budgetStamp(b.id)
         await repos.budgets.replaceVersions(a.id, [{ from: '2026-11-01', value: S2 }])
         const versions = await repos.budgets.listVersions()
         expect(versions.filter((v) => v.budget_id === b.id)).toHaveLength(1)
         expect(versions.filter((v) => v.budget_id === a.id).map((v) => v.from)).toEqual([
           '2026-11-01',
         ])
+        expect(await budgetStamp(b.id)).toBe(bStamped)
       })
 
       it('replaceVersions accepts a null settings version (archived)', async () => {
@@ -288,6 +304,38 @@ export function describeBudgetRepositories(
           { from: '2026-12-01', value: null },
         ])
         expect((await repos.budgets.listVersions())[1]).toMatchObject({ settings: null })
+      })
+
+      it('archives with its versions in one call', async () => {
+        const b = await repos.budgets.create(
+          { name: 'Food', colour: null, icon: null },
+          '2026-11-14',
+          S,
+        )
+        const archived = [
+          { from: '2026-11-14', value: S },
+          { from: '2026-12-01', value: null },
+        ]
+        await repos.budgets.setArchived(b.id, true, archived)
+        expect((await repos.budgets.findById(b.id))!.archived_at_utc).toBeInstanceOf(Date)
+        expect((await repos.budgets.listVersions()).map((v) => v.settings)).toEqual([S, null])
+
+        // Archiving it again with the same versions is no change (call 28).
+        const stamped = await budgetStamp(b.id)
+        await repos.budgets.setArchived(b.id, true, structuredClone(archived))
+        expect(await budgetStamp(b.id)).toBe(stamped)
+
+        await repos.budgets.setHidden(b.id, true)
+        await repos.budgets.setArchived(b.id, false, [
+          { from: '2026-11-14', value: S },
+          { from: '2026-12-01', value: null },
+          { from: '2027-01-01', value: S },
+        ])
+        expect(await repos.budgets.findById(b.id)).toMatchObject({
+          archived_at_utc: null,
+          hidden_at_utc: null,
+        })
+        expect((await repos.budgets.listVersions()).map((v) => v.settings)).toEqual([S, null, S])
       })
     })
 
@@ -338,14 +386,17 @@ export function describeBudgetRepositories(
         const two = await repos.periods.listVersions()
         expect(two.map((v) => v.from)).toEqual(['2026-11-14', '2027-01-01'])
         expect(two[1]!.id).toBe(nameBasedId('budget_period_versions', p.id, '2027-01-01'))
+        const stamped = await periodStamp(p.id)
         // The same list again stamps nothing (an unchanged row is no edit to sync).
         await repos.periods.replaceVersions(p.id, [
-          { from: '2026-11-14', value: structuredClone(MONTHLY) },
+          { from: '2026-11-14', value: structuredClone(MONTHLY), follows: false },
           { from: '2027-01-01', value: structuredClone(WEEKLY) },
         ])
         expect(await repos.periods.listVersions()).toEqual(two)
+        expect(await periodStamp(p.id)).toBe(stamped)
         await repos.periods.replaceVersions(p.id, [{ from: '2026-11-14', value: MONTHLY }])
         expect(await repos.periods.listVersions()).toHaveLength(1)
+        expect(await periodStamp(p.id)).toBeGreaterThan(stamped)
         await expect(
           repos.periods.replaceVersions(p.id, [
             { from: '2026-11-14', value: MONTHLY },
@@ -362,6 +413,7 @@ export function describeBudgetRepositories(
         ])
         const before = await repos.periods.listVersions()
         expect(before.map((v) => v.follows)).toEqual([false, true])
+        const stamped = await periodStamp(p.id)
 
         await repos.periods.replaceVersions(p.id, [
           { from: '2026-11-14', value: MONTHLY, follows: false },
@@ -369,9 +421,7 @@ export function describeBudgetRepositories(
         ])
         const after = await repos.periods.listVersions()
         expect(after.map((v) => v.follows)).toEqual([false, false])
-        const stamp = (rows: typeof before, i: number) => rows[i]!.updated_at_utc.getTime()
-        expect(stamp(after, 0)).toBe(stamp(before, 0))
-        expect(stamp(after, 1)).toBeGreaterThan(stamp(before, 1))
+        expect(await periodStamp(p.id)).toBeGreaterThan(stamped)
       })
 
       it('adds and removes manual starts', async () => {
@@ -383,11 +433,36 @@ export function describeBudgetRepositories(
           S,
         )
         const early = await repos.periods.addStart(p.id, food.id, '2026-11-18')
-        expect(late.id).toMatch(UUID_V7)
+        expect(late.id).toBe(nameBasedId('budget_period_starts', p.id, 'all', '2026-11-20'))
+        expect(early.id).toBe(nameBasedId('budget_period_starts', p.id, food.id, '2026-11-18'))
+        expect(late).toMatchObject({ period_id: p.id, budget_id: null, date: '2026-11-20' })
         expect(early).toMatchObject({ period_id: p.id, budget_id: food.id, date: '2026-11-18' })
-        expect((await repos.periods.listStarts()).map((s) => s.id)).toEqual([early.id, late.id])
+        expect(await repos.periods.listStarts()).toEqual([early, late])
+
+        // One start per period, budget (or all) and day: adding it again gives the one there.
+        expect(await repos.periods.addStart(p.id, null, '2026-11-20')).toEqual(late)
+        expect(await repos.periods.listStarts()).toHaveLength(2)
+
         await repos.periods.removeStart(late.id)
         expect((await repos.periods.listStarts()).map((s) => s.id)).toEqual([early.id])
+        await repos.periods.removeStart(early.id)
+        expect(await repos.periods.listStarts()).toEqual([])
+      })
+
+      it('addStart throws for an unknown period or budget', async () => {
+        const p = await repos.periods.create('Month', '2026-11-14', MONTHLY)
+        const food = await repos.budgets.create(
+          { name: 'Food', colour: null, icon: null },
+          '2026-11-14',
+          S,
+        )
+        const nope = asShortId('nope00000000')
+        await expect(repos.periods.addStart(nope, null, '2026-11-20')).rejects.toThrow(/not found/)
+        await expect(repos.periods.addStart(nope, food.id, '2026-11-20')).rejects.toThrow(
+          /not found/,
+        )
+        await expect(repos.periods.addStart(p.id, nope, '2026-11-20')).rejects.toThrow(/not found/)
+        expect(await repos.periods.listStarts()).toEqual([])
       })
     })
 
@@ -434,30 +509,40 @@ export function describeBudgetRepositories(
           arrangement: arr,
         })
 
+        // Page orders live in the budgets' and groups' rows.
+        const stamps = async () =>
+          [...(await repos.groups.list()), ...(await repos.budgets.list())].map((row) => [
+            row.id,
+            row.updated_at_utc.getTime(),
+          ])
+        const stamped = await stamps()
+        const groupStamp = async () =>
+          (await repos.groups.list()).find((g) => g.id === group.id)!.updated_at_utc.getTime()
+
         // The same list again stamps nothing.
         await repos.groups.replaceArrangements([
           { from: '2026-11-14', value: structuredClone(arr) },
-          { from: '2026-12-01', value: { groups: [], ungrouped: [] } },
+          { from: '2026-12-01', value: { groups: [], ungrouped: [] }, period_id: null },
         ])
         expect(await repos.groups.listArrangements()).toEqual(two)
+        expect(await stamps()).toEqual(stamped)
         // The named period a version's day was saved as: kept as written, null when left out.
         expect(two.map((v) => v.period_id)).toEqual([null, null])
         const month = (await repos.periods.create('Month', '2026-11-14', MONTHLY)).id
+        const before = await groupStamp()
         await repos.groups.replaceArrangements([
           { from: '2026-11-14', value: arr },
           { from: '2026-12-01', value: empty, period_id: month },
         ])
         const anchored = await repos.groups.listArrangements()
         expect(anchored.map((v) => v.period_id)).toEqual([null, month])
-        // A changed period_id alone is a change: that row is stamped, the other is not.
-        expect(anchored[0]!.updated_at_utc).toEqual(two[0]!.updated_at_utc)
-        expect(anchored[1]!.updated_at_utc.getTime()).toBeGreaterThan(
-          two[1]!.updated_at_utc.getTime(),
-        )
+        // A changed period_id alone is a change: the group's row is stamped.
+        expect(await groupStamp()).toBeGreaterThan(before)
 
+        // A leading empty order is no order.
         await repos.groups.replaceArrangements([{ from: '2026-11-14', value: empty }])
         const one = await repos.groups.listArrangements()
-        expect(one).toMatchObject([{ id: two[0]!.id, arrangement: empty }])
+        expect(one).toEqual([])
         await expect(
           repos.groups.replaceArrangements([
             { from: '2026-11-14', value: arr },
@@ -494,6 +579,12 @@ export function describeBudgetRepositories(
         const after = (await repos.moves.list())[0]!
         expect(after).toMatchObject({ note: 'Holiday pot', made_on: '2026-11-14' })
         expect(after.updated_at_utc.getTime()).toBeGreaterThan(m!.updated_at_utc.getTime())
+      })
+
+      it('moves.update ignores a key given as undefined', async () => {
+        const [m] = await repos.moves.create([move(dest, { note: 'x' })])
+        await repos.moves.update(m!.id, { note: undefined, made_on: '2026-11-15' })
+        expect((await repos.moves.list())[0]).toMatchObject({ note: 'x', made_on: '2026-11-15' })
       })
 
       it('remove and restore (Undo)', async () => {
@@ -540,6 +631,175 @@ export function describeBudgetRepositories(
       it('clear of an unknown pair does nothing', async () => {
         await repos.overrides.clear(b, t)
         expect(await repos.overrides.list()).toEqual([])
+      })
+    })
+
+    describe('counts', () => {
+      it('counts are written only when they change, and never deleted', async () => {
+        const b = (
+          await repos.budgets.create({ name: 'Food', colour: null, icon: null }, '2026-11-14', S)
+        ).id
+        const t1 = await newTransactionId()
+        const t2 = await newTransactionId()
+        const counted = { counted: [b], not_counted: [] }
+
+        expect(await repos.counts.write([{ id: t1, values: counted }])).toBe(1)
+        expect(await repos.counts.write([{ id: t1, values: structuredClone(counted) }])).toBe(0)
+        expect(await repos.counts.list()).toMatchObject([{ id: t1, counted: [b], not_counted: [] }])
+
+        // A transaction that counts nowhere keeps its row, emptied.
+        expect(await repos.counts.write([{ id: t1, values: EMPTY_COUNTS }])).toBe(1)
+        expect(await repos.counts.list()).toMatchObject([{ id: t1, counted: [], not_counted: [] }])
+
+        // One that never counted gets no row.
+        expect(await repos.counts.write([{ id: t2, values: EMPTY_COUNTS }])).toBe(0)
+        expect((await repos.counts.list()).map((row) => row.id)).toEqual([t1])
+
+        const kept = { counted: [], not_counted: [{ budget_id: b, why: 'once' as const }] }
+        expect(await repos.counts.write([{ id: t2, values: kept }])).toBe(1)
+        expect((await repos.counts.list()).find((row) => row.id === t2)).toMatchObject(kept)
+      })
+    })
+
+    describe('unknown ids', () => {
+      it('edits of an unknown id throw; removals of one change nothing', async () => {
+        const b = await repos.budgets.create(
+          { name: 'Food', colour: null, icon: null },
+          '2026-11-14',
+          S,
+        )
+        const p = await repos.periods.create('Month', '2026-11-14', MONTHLY)
+        await repos.periods.addStart(p.id, null, '2026-11-20')
+        await repos.periods.addStart(p.id, b.id, '2026-11-18')
+        const t = await newTransactionId()
+        await repos.overrides.set(b.id, t, 'in')
+        const [m] = await repos.moves.create([move(b.id)])
+        await repos.moves.remove([m!.id])
+        await repos.moves.create([move(b.id)])
+        const everything = async () => ({
+          budgets: await repos.budgets.list(),
+          versions: await repos.budgets.listVersions(),
+          periods: await repos.periods.list(),
+          definitions: await repos.periods.listVersions(),
+          starts: await repos.periods.listStarts(),
+          groups: await repos.groups.list(),
+          arrangements: await repos.groups.listArrangements(),
+          moves: await repos.moves.list(),
+          overrides: await repos.overrides.list(),
+          counts: await repos.counts.list(),
+        })
+        const before = await everything()
+
+        const nope = asShortId('nope00000000')
+        const nopeUuid = asUuid('00000000-0000-7000-8000-000000000000')
+        for (const write of [
+          () => repos.budgets.update(nope, { name: 'X' }),
+          () => repos.budgets.setArchived(nope, true),
+          () => repos.budgets.setHidden(nope, true),
+          () => repos.budgets.replaceVersions(nope, [{ from: '2026-11-14', value: S }]),
+          () => repos.periods.rename(nope, 'X'),
+          () => repos.periods.setArchived(nope, true),
+          () => repos.periods.replaceVersions(nope, [{ from: '2026-11-14', value: MONTHLY }]),
+          () => repos.groups.update(nope, { name: 'X' }),
+          () => repos.moves.update(nopeUuid, { note: 'X' }),
+        ]) {
+          await expect(write()).rejects.toThrow(/not found/)
+        }
+        await repos.moves.remove([nopeUuid])
+        await repos.moves.restore([nopeUuid])
+        await repos.overrides.clear(nope, t)
+        await repos.overrides.clear(b.id, nopeUuid)
+        await repos.periods.removeStart(nopeUuid)
+        expect(await everything()).toEqual(before)
+      })
+    })
+
+    describe('read back', () => {
+      it('what was written reads back the same from new repositories', async () => {
+        const b = await repos.budgets.create(
+          { name: 'Food', colour: '#ff0000', icon: { kind: 'emoji', emoji: '🍎' } },
+          '2026-11-14',
+          S,
+        )
+        const p = await repos.periods.create('Month', '2026-11-14', MONTHLY)
+        await repos.periods.replaceVersions(p.id, [
+          { from: '2026-11-14', value: MONTHLY },
+          { from: '2027-01-01', value: WEEKLY, follows: true },
+        ])
+        // A null stretch: archived from 1 Dec, with the settings before it kept.
+        await repos.budgets.setArchived(b.id, true, [
+          { from: '2026-11-14', value: S2 },
+          { from: '2026-11-20', value: S, follows: true },
+          { from: '2026-12-01', value: null, follows: true },
+        ])
+        await repos.periods.addStart(p.id, b.id, '2026-11-18')
+        await repos.periods.addStart(p.id, null, '2026-11-25')
+        const g = await repos.groups.create({
+          name: 'Fixed',
+          icon: { kind: 'emoji', emoji: '🏠' },
+          colour: '#112233',
+        })
+        await repos.groups.replaceArrangements([
+          {
+            from: '2026-11-14',
+            value: {
+              groups: [
+                {
+                  group_id: g.id,
+                  inside: 'once',
+                  below: { kind: 'keep_out_all' },
+                  budget_ids: [b.id],
+                },
+              ],
+              ungrouped: [],
+            },
+            period_id: p.id,
+          },
+        ])
+        const t = await newTransactionId()
+        await repos.moves.create([move(b.id, { note: 'Holiday pot', spread_of: t })])
+        await repos.overrides.set(b.id, t, 'out')
+        await repos.counts.write([
+          { id: t, values: { counted: [], not_counted: [{ budget_id: b.id, why: 'left_out' }] } },
+        ])
+
+        const everything = async (r: BudgetRepositories) => ({
+          budgets: await r.budgets.list(),
+          versions: await r.budgets.listVersions(),
+          periods: await r.periods.list(),
+          definitions: await r.periods.listVersions(),
+          starts: await r.periods.listStarts(),
+          groups: await r.groups.list(),
+          arrangements: await r.groups.listArrangements(),
+          moves: await r.moves.list(),
+          overrides: await r.overrides.list(),
+          counts: await r.counts.list(),
+        })
+        const written = await everything(repos)
+        const reopened = await reopen()
+        expect(await everything(reopened)).toEqual(written)
+        expect(written.versions.map((v) => [v.settings, v.follows])).toEqual([
+          [S2, false],
+          [S, true],
+          [null, true],
+        ])
+
+        // Unarchiving after the reload brings back the last settings, S.
+        const kept = written.versions.map((v) => ({
+          from: v.from,
+          value: v.settings,
+          follows: v.follows,
+        }))
+        await reopened.budgets.setArchived(b.id, false, [
+          ...kept,
+          { from: '2027-01-01', value: kept[1]!.value },
+        ])
+        expect((await reopened.budgets.listVersions()).map((v) => v.settings)).toEqual([
+          S2,
+          S,
+          null,
+          S,
+        ])
       })
     })
 
