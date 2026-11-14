@@ -364,6 +364,63 @@ describe('useBudgetsStore', () => {
     expect(store.view(foodBudget)?.shown?.spent.value).toBe(30)
   })
 
+  it('force in counts a transaction its rule does not match', async () => {
+    const t = await transactionsRepo.create(expense(EUR(30), furniture, '2026-11-10'))
+    await store.load()
+    await store.force(foodBudget, t.id, 'in')
+    const row = store.view(foodBudget)?.rows.find((r) => r.transaction_id === t.id)
+    expect(row?.placement.reason).toEqual({ kind: 'forced_in' })
+    expect(store.view(foodBudget)?.shown?.spent.value).toBe(30)
+  })
+
+  it('force in counts income in an income category in an income budget', async () => {
+    const salary = (await tagsRepo.create({ kind: 'category', name: 'Salary', is_income: true })).id
+    const pay = await transactionsRepo.create({
+      ...expense(EUR(900), salary, '2026-11-03'),
+      account_id__from: null,
+      account_id__to: wallet,
+    })
+    const earnings = (
+      await store.createBudget(
+        { name: 'Earnings', ...NAME },
+        food700({ flow: 'income', limit_kind: 'at_least', rule: tagRule(furniture) }),
+        '2026-10-01',
+      )
+    ).id
+    await store.load()
+    await store.force(earnings, pay.id, 'in')
+    expect(store.view(earnings)?.shown?.spent.value).toBe(900)
+  })
+
+  it('force in refuses what the budget can never count, and writes nothing', async () => {
+    const transfer = await transactionsRepo.create({
+      ...expense(EUR(30), food, '2026-11-10'),
+      account_id__to: kztCard,
+      amount__to: moneyAmount(1500000, 2, 'KZT'),
+      categories: [
+        { category_id: food, amount__from: EUR(30), amount__to: moneyAmount(1500000, 2, 'KZT') },
+      ],
+    })
+    const lunch = await transactionsRepo.create(expense(EUR(12), food, '2026-11-11'))
+    const envelope = (
+      await store.createBudget(
+        { name: 'Holiday fund', ...NAME },
+        settings({ flow: 'nothing', limit: null, period_id: null }),
+        '2026-10-01',
+      )
+    ).id
+    await store.load()
+
+    await expect(store.force(foodBudget, transfer.id, 'in')).rejects.toThrow(
+      'Food cannot count this transaction: it counts spending and refunds, and this is neither.',
+    )
+    await expect(store.force(envelope, lunch.id, 'in')).rejects.toThrow(
+      'Holiday fund cannot count this transaction: it is an envelope, which counts no transactions.',
+    )
+    expect(await repos.overrides.list()).toEqual([])
+    expect(store.overrides).toEqual([])
+  })
+
   it('a failed write leaves the state as it was', async () => {
     setBudgetRepositories({
       ...repos,

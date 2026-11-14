@@ -18,6 +18,9 @@ const layoutStore = useLayoutStore()
 const route = useRoute()
 const bar = usePageBar()
 
+/** The item's page is shown: itself, or a page under it (a budget's under Budgets). */
+const isCurrent = (to: string) => route.path === to || route.path.startsWith(`${to}/`)
+
 const menuItems = computed(() =>
   layoutStore.navItems.map((item) => ({
     label: item.label,
@@ -51,12 +54,12 @@ const pt = computed(() => {
     <!-- Render items as real links (href, middle-click, active state)
          instead of click handlers calling router.push. -->
     <template #item="{ item, props }">
-      <RouterLink v-slot="{ href, navigate, isExactActive }" :to="item.route" custom>
+      <RouterLink v-slot="{ href, navigate }" :to="item.route" custom>
         <a
           :href="href"
           v-bind="props.action"
-          :aria-current="isExactActive ? 'page' : undefined"
-          :class="{ 'font-semibold': isExactActive }"
+          :aria-current="isCurrent(item.route) ? 'page' : undefined"
+          :class="{ 'font-semibold': isCurrent(item.route) }"
           @click="navigate"
         >
           <span :class="item.icon" />

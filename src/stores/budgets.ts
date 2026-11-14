@@ -25,6 +25,7 @@ import {
   type RateNeed,
   type RulePreview,
 } from '@/budgets/engine'
+import { countsAnyPart, UNCOUNTABLE } from '@/budgets/countable'
 import { getBudgetRepositories } from '@/budgets/init'
 import type {
   BudgetCreateInput,
@@ -73,6 +74,7 @@ import { useToday } from '@/composables/useToday'
 import { usualDecimals } from '@/format/currency'
 import { addDays } from '@/money/dates'
 import { RateHistory } from '@/money/rateHistory'
+import { isIncomeCategory } from '@/tags/income'
 import { happenedOn } from '@/transactions/rowModel'
 import { useAccountsStore } from './accounts'
 import { useTagsStore } from './tags'
@@ -828,12 +830,41 @@ export const useBudgetsStore = defineStore('budgets', () => {
     return writeThrough(['moves'], () => getBudgetRepositories().moves.restore(ids))
   }
 
-  /** Counts the transaction in the budget whatever its rule ('in'), leaves it out ('out'), or back to the rule (null) (§4.7). */
-  function force(
+  /**
+   * The settings the budget counts `t` with, as the engine picks them: those on its accounted day
+   * when they count by that, else those on the day it happened when they count by that.
+   */
+  function countingSettingsOf(id: ShortId, t: Transaction): BudgetSettings | null {
+    const versions = settingsInputs(id)
+    const accounted = versionAt(versions, countingDate(t, 'accounted'))?.value ?? null
+    if (accounted?.options.date === 'accounted') return accounted
+    const happened = versionAt(versions, happenedOn(t))?.value ?? null
+    return happened?.options.date === 'happened' ? happened : null
+  }
+
+  /**
+   * Counts the transaction in the budget whatever its rule ('in'), leaves it out ('out'), or back
+   * to the rule (null) (§4.7). Counting in is refused for a transaction the budget can never count
+   * (a transfer in a spending budget, anything in an envelope): the engine would drop it, so the
+   * override would count nothing.
+   */
+  async function force(
     budgetId: ShortId,
     transactionId: UUID,
     forced: 'in' | 'out' | null,
   ): Promise<void> {
+    if (forced === 'in') {
+      const t = lists.value.transactions.find((x) => x.id === transactionId)
+      if (t === undefined) throw new Error('This transaction is not there any more.')
+      const s = countingSettingsOf(budgetId, t)
+      if (s === null) {
+        throw new Error(`${nameOf(budgetId)} does not count on the day of this transaction.`)
+      }
+      const byId = tags.byId
+      if (!countsAnyPart(t, s, (id) => isIncomeCategory(id, byId))) {
+        throw new Error(`${nameOf(budgetId)} cannot count this transaction: ${UNCOUNTABLE[s.flow]}`)
+      }
+    }
     const repo = () => getBudgetRepositories().overrides
     return writeThrough(['overrides'], () =>
       forced === null

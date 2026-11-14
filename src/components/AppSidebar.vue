@@ -2,10 +2,15 @@
 import { computed, ref } from 'vue'
 import Menu from 'primevue/menu'
 import Button from 'primevue/button'
+import { useRoute } from 'vue-router'
 import { useLayoutStore } from '@/stores/layout'
 
 const layoutStore = useLayoutStore()
+const route = useRoute()
 const isHovered = ref(false)
+
+/** The item's page is shown: itself, or a page under it (a budget's under Budgets). */
+const isCurrent = (to: string) => route.path === to || route.path.startsWith(`${to}/`)
 
 const isExpanded = computed(() => {
   if (layoutStore.collapseMode === 'always-expanded') {
@@ -76,13 +81,13 @@ function toggleSidebar() {
       <!-- Render items as real links (href, middle-click, active state)
            instead of click handlers calling router.push. -->
       <template #item="{ item, props }">
-        <RouterLink v-slot="{ href, navigate, isExactActive }" :to="item.route" custom>
+        <RouterLink v-slot="{ href, navigate }" :to="item.route" custom>
           <a
             :href="href"
             v-bind="props.action"
             :aria-label="item.label ? undefined : item.ariaLabel"
-            :aria-current="isExactActive ? 'page' : undefined"
-            :class="{ 'font-semibold': isExactActive }"
+            :aria-current="isCurrent(item.route) ? 'page' : undefined"
+            :class="{ 'font-semibold': isCurrent(item.route) }"
             @click="navigate"
           >
             <span :class="item.icon" />

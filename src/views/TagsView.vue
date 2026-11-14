@@ -438,6 +438,19 @@ function openEditById(id: ShortId) {
   if (tag) openEdit(tag)
 }
 
+// A link to one tag (`?open=<id>`, from a budget's "earnings, not counted") opens its dialog once
+// the tags are loaded, then leaves the URL: a reload or a tab switch would open it again.
+watch(
+  [() => store.loaded, () => route.query.open],
+  ([loaded, open]) => {
+    if (!loaded || typeof open !== 'string') return
+    openEditById(open as ShortId)
+    const rest = Object.fromEntries(Object.entries(route.query).filter(([key]) => key !== 'open'))
+    void router.replace({ query: rest })
+  },
+  { immediate: true },
+)
+
 // Locations too close together on the map to zoom apart: picked from a list,
 // in the order the map gave them (by name).
 const pickVisible = ref(false)

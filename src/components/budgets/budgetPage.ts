@@ -1,0 +1,296 @@
+import { moneyToNumber, type MoneyAmount } from '@/db/MoneyAmount'
+import type { ShortId } from '@/db/shortId'
+import type { Transaction } from '@/db/types'
+import type { UUID } from '@/db/uuid'
+import { countingDate } from '@/aggregation/amounts'
+import type { CountedFlow, CountingOptions } from '@/aggregation/types'
+import { countsAnyPart } from '@/budgets/countable'
+import type { BudgetPeriodView, BudgetView, CountedRow } from '@/budgets/engine'
+import { daysBetween } from '@/budgets/periods'
+import type { BudgetMove, BudgetSettings, BudgetVersion, PeriodRange } from '@/budgets/types'
+import { sameValue } from '@/budgets/versions'
+import { ruleSummary, type RuleNames } from './ruleText'
+
+// What a budget's page (design §10.2) works out from the store's lists:
+// why a row counts as it does, the period's moves, what "Count a transaction
+// in…" offers, and the settings changes its history shows.
+
+/** Whether `day` lies in `period` (an open-ended one has no last day). */
+export function holdsDay(period: PeriodRange, day: string): boolean {
+  return period.start <= day && (period.end === null || day <= period.end)
+}
+
+/**
+ * Why a row is listed as it is, when it is not plain (§10.2): "forced in",
+ * "kept out by Personal", "refund". `tagId` is the tag the words name, for a
+ * link to it (the income category of "earnings, not counted"). Null for a
+ * plain row: an expense, earnings, a transfer in, counted by the rule.
+ */
+export type Why = { text: string; tagId?: ShortId } | null
+
+export function whyOf(
+  row: CountedRow,
+  t: Transaction,
+  names: { group(id: ShortId): string; budget(id: ShortId): string },
+): Why {
+  const reason = row.placement.reason
+  switch (reason.kind) {
+    case 'forced_in':
+      return { text: 'forced in' }
+    case 'forced_out':
+      return { text: 'left out' }
+    case 'kept_out':
+      return { text: `kept out by ${names.group(reason.group_id)}` }
+    case 'once':
+      return { text: `counted in ${names.budget(reason.by_budget_id)}` }
+    case 'rule':
+      break
+  }
+  switch (row.role) {
+    case 'refund':
+      return { text: 'refund' }
+    case 'refund_ignored':
+      return { text: 'refund, not counted' }
+    case 'earnings_ignored': {
+      const category = t.categories[row.part]?.category_id
+      return category === undefined
+        ? { text: 'earnings, not counted' }
+        : { text: 'earnings, not counted', tagId: category }
+    }
+    case 'paid_back':
+      return { text: 'paid back' }
+    case 'transfer_out':
+      return { text: 'moved out' }
+    case 'spent_from':
+      return { text: 'spent from it' }
+    case 'interest':
+      return { text: 'interest' }
+    case 'interest_ignored':
+      return { text: 'interest, not counted' }
+    case 'expense':
+    case 'earnings':
+    case 'transfer_in':
+      return null
+  }
+}
+
+/** The limit a period's verdict goes by, and how it was prorated ("Prorated: 18 of 31 days"; null when whole). */
+export interface PeriodLimit {
+  value: number
+  prorated: string | null
+}
+
+/**
+ * The period's limit as the engine counts it (§6.5, §11; `limitOf` in the
+ * engine): the setting, prorated by days when the period is cut short and the
+ * budget prorates. Null without a limit (an envelope).
+ */
+export function periodLimit(p: BudgetPeriodView): PeriodLimit | null {
+  const s = p.settings
+  if (s.limit === null) return null
+  const whole = moneyToNumber(s.limit)
+  const { start, end, cut_short, full_days } = p.period
+  if (!cut_short || !s.prorate_cut_short || end === null || !full_days) {
+    return { value: whole, prorated: null }
+  }
+  const days = daysBetween(start, end)
+  return { value: (whole * days) / full_days, prorated: `Prorated: ${days} of ${full_days} days` }
+}
+
+/** A move listed on a budget's period (§9). */
+export interface MoveRow {
+  move: BudgetMove
+  /** in: this budget receives it; out: it gives it; within: both sides are this budget (a spread). */
+  direction: 'in' | 'out' | 'within'
+  /** The other side: '<budget>, <period label>', or 'Outside'. */
+  other: string
+  /** It could not land (§9, plan call 20): neither side changed. */
+  dropped: boolean
+}
+
+/** Whether `move` lands in this budget's `period` (its receiving side is here). */
+export function movesIntoPeriod(move: BudgetMove, budgetId: ShortId, period: PeriodRange): boolean {
+  return move.to_budget_id === budgetId && move.to_date !== null && holdsDay(period, move.to_date)
+}
+
+function givesFromPeriod(move: BudgetMove, budgetId: ShortId, period: PeriodRange): boolean {
+  return (
+    move.from_budget_id === budgetId && move.from_date !== null && holdsDay(period, move.from_date)
+  )
+}
+
+/**
+ * The live moves that give from or land in the budget's `period`, in the
+ * store's order. `other` names the side that is not this period's: its
+ * budget and the period holding its day (`label`), or Outside.
+ */
+export function movesOfPeriod(
+  moves: readonly BudgetMove[],
+  budgetId: ShortId,
+  period: PeriodRange,
+  label: (budgetId: ShortId, day: string) => string,
+  dropped: ReadonlySet<UUID>,
+): MoveRow[] {
+  const out: MoveRow[] = []
+  for (const move of moves) {
+    if (move.deleted_at_utc !== null) continue
+    const into = movesIntoPeriod(move, budgetId, period)
+    if (!into && !givesFromPeriod(move, budgetId, period)) continue
+    const within = move.from_budget_id === budgetId && move.to_budget_id === budgetId
+    const [otherBudget, otherDay] = into
+      ? [move.from_budget_id, move.from_date]
+      : [move.to_budget_id, move.to_date]
+    out.push({
+      move,
+      direction: within ? 'within' : into ? 'in' : 'out',
+      other: otherBudget === null || otherDay === null ? 'Outside' : label(otherBudget, otherDay),
+      dropped: dropped.has(move.id),
+    })
+  }
+  return out
+}
+
+/** A transaction's moment as an instant, for ordering (its local text carries the offset). */
+function instantOf(t: Transaction): number {
+  return Date.parse(t.transaction_at.local)
+}
+
+/**
+ * What "Count a transaction in…" offers (§10.2, §4.7): the transactions whose
+ * counting date (by `date`) lies in the shown period and that the budget does
+ * not count there: none listed, or listed but not counted (left out, kept out
+ * by a group above, counted once elsewhere). Forcing in wins over all of
+ * these. Left out too is what forcing in could not count: a transaction its
+ * kind of counting lists no part of (a transfer in a spending budget,
+ * anything in an envelope, `countsAnyPart`), and one dated after today while
+ * the budget counts only up to today. Newest first. None without a shown
+ * period.
+ */
+export function countInCandidates(
+  transactions: readonly Transaction[],
+  view: BudgetView,
+  date: CountingOptions['date'],
+  ctx: { today: string; isIncomeCategory(id: ShortId): boolean },
+): Transaction[] {
+  const shown = view.shown
+  if (shown === null) return []
+  const s = shown.settings
+  const counted = new Set(
+    view.rows.filter((r) => r.placement.counted).map((r) => r.transaction_id as string),
+  )
+  return transactions
+    .map((t) => ({ t, day: countingDate(t, date), at: instantOf(t) }))
+    .filter(
+      ({ t, day }) =>
+        !counted.has(t.id) &&
+        holdsDay(shown.period, day) &&
+        (s.options.later_dated || day <= ctx.today) &&
+        countsAnyPart(t, s, (id) => ctx.isIncomeCategory(id)),
+    )
+    .sort((a, b) =>
+      a.day !== b.day
+        ? a.day < b.day
+          ? 1
+          : -1
+        : a.at !== b.at
+          ? b.at - a.at
+          : a.t.id < b.t.id
+            ? 1
+            : -1,
+    )
+    .map(({ t }) => t)
+}
+
+/** A limit change, its amounts shown through MoneyText (Hide amounts); null = no limit. */
+export interface LimitChange {
+  kind: 'limit'
+  from: MoneyAmount | null
+  to: MoneyAmount | null
+}
+
+/** One line of a settings change: words, or a limit change. */
+export type ChangeLine = string | LimitChange
+
+/** A settings change the history shows next to the period it started (§10.2). */
+export interface SettingsChange {
+  from: string // 'YYYY-MM-DD': the day it applies from
+  lines: ChangeLine[]
+}
+
+const FLOW_WORDS: Record<CountedFlow, string> = {
+  spending: 'spending',
+  income: 'income',
+  transfers_in: 'savings',
+  nothing: 'nothing (an envelope)',
+}
+
+const KIND_WORDS: Record<BudgetSettings['limit_kind'], string> = {
+  at_most: 'at most',
+  at_least: 'at least',
+}
+
+/** What changed from `a` to `b`, one line per change. */
+function differences(
+  a: BudgetSettings,
+  b: BudgetSettings,
+  names: RuleNames,
+  periodName: (id: ShortId) => string,
+): ChangeLine[] {
+  const lines: ChangeLine[] = []
+  const period = (id: ShortId | null) => (id === null ? 'No period' : periodName(id))
+  if (a.flow !== b.flow) lines.push(`Counts ${FLOW_WORDS[a.flow]} → ${FLOW_WORDS[b.flow]}`)
+  if (!sameValue(a.rule, b.rule)) lines.push(`Rule: ${ruleSummary(b.rule, names)}`)
+  if (a.limit_kind !== b.limit_kind) {
+    lines.push(`Limit kind: ${KIND_WORDS[a.limit_kind]} → ${KIND_WORDS[b.limit_kind]}`)
+  }
+  if (!sameValue(a.limit, b.limit)) lines.push({ kind: 'limit', from: a.limit, to: b.limit })
+  else if (a.currency !== b.currency) lines.push(`Currency ${a.currency} → ${b.currency}`)
+  if (a.period_id !== b.period_id) {
+    lines.push(`Period: ${period(a.period_id)} → ${period(b.period_id)}`)
+  }
+  if (a.pace !== b.pace) lines.push(`Pace: ${a.pace} → ${b.pace}`)
+  if (!sameValue(a.carry_over, b.carry_over)) lines.push('Carry-over changed')
+  if (
+    !sameValue(a.options, b.options) ||
+    a.prorate_cut_short !== b.prorate_cut_short ||
+    !sameValue(a.into_accounts, b.into_accounts)
+  ) {
+    lines.push('Counting options changed')
+  }
+  return lines
+}
+
+/**
+ * The budget's settings changes, oldest first: its start, then each version
+ * that changed something ("Limit 700 € → 800 €", "Rule: Food, but not
+ * #work", "Period: Calendar month → Payday month"), archived, unarchived
+ * (with what changed since its last settings). A version that changed
+ * nothing is left out. `versions` are one budget's, as stored.
+ */
+export function settingsChanges(
+  versions: readonly BudgetVersion[],
+  names: RuleNames,
+  periodName: (id: ShortId) => string,
+): SettingsChange[] {
+  const sorted = versions
+    .filter((v) => v.deleted_at_utc === null)
+    .sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0))
+  const out: SettingsChange[] = []
+  let last: BudgetSettings | null = null
+  let archived = false
+  for (const [i, v] of sorted.entries()) {
+    let lines: ChangeLine[]
+    if (i === 0) lines = [v.settings === null ? 'Archived' : 'Started']
+    else if (v.settings === null) lines = archived ? [] : ['Archived']
+    else if (archived || last === null) {
+      lines = [
+        'Unarchived',
+        ...(last === null ? [] : differences(last, v.settings, names, periodName)),
+      ]
+    } else lines = differences(last, v.settings, names, periodName)
+    if (v.settings !== null) last = v.settings
+    archived = v.settings === null
+    if (lines.length > 0) out.push({ from: v.from, lines })
+  }
+  return out
+}

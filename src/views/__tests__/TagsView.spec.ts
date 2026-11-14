@@ -157,6 +157,18 @@ describe('TagsView', () => {
     expect(document.querySelector('[role=tab][aria-selected=true]')!.textContent).toBe('Merchants')
   })
 
+  it('opens the tag named by ?open=', async () => {
+    const salary = await tagsRepo.create({ kind: 'category', name: 'Salary', is_income: true })
+    await tagsRepo.create({ kind: 'category', name: 'Food' })
+    await mountView(`/tags?kind=category&open=${salary.id}`)
+    expect(document.querySelector('[role=dialog] .p-dialog-title')?.textContent).toBe(
+      'Edit category',
+    )
+    expect(input('tag-name').value).toBe('Salary')
+    // Dropped once open: a reload or a tab switch does not open it again.
+    expect(router.currentRoute.value.query).toEqual({ kind: 'category' })
+  })
+
   it('pins the tabs and the filter row over the list as it scrolls', async () => {
     await foodTree()
     await mountView('/tags?kind=category')

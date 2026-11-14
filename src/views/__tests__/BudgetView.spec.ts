@@ -1,0 +1,485 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { defineComponent, h as render } from 'vue'
+import { RouterView } from 'vue-router'
+import { moneyAmount, type MoneyAmount } from '@/db/MoneyAmount'
+import type { ShortId } from '@/db/shortId'
+import type { Transaction } from '@/db/types'
+import { EUR } from '@/budgets/__tests__/fixtures'
+import { DERIVED_CLASS } from '@/components/derived'
+import MoveDialog from '@/components/budgets/MoveDialog.vue'
+import { button, input, pageText, settle, type } from '@/components/tags/__tests__/dom'
+import {
+  allOf,
+  setupHarness,
+  tagCondition,
+  teardownHarness,
+  type Harness,
+} from '@/components/budgets/__tests__/harness'
+import { useTagsStore } from '@/stores/tags'
+
+vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/dbInitMock')).dbInit)
+
+let h: Harness
+beforeEach(async () => {
+  h = await setupHarness()
+})
+afterEach(() => teardownHarness(h))
+
+// Under a RouterView, as in the app: the dialog's route guards belong to the routed page.
+const Host = defineComponent({ render: () => render(RouterView) })
+
+async function open(id: ShortId, query = '') {
+  const wrapper = await h.mount(Host, { path: `/budgets/${id}${query}` })
+  await vi.waitFor(
+    () => {
+      if (!document.querySelector('[data-budget-page]')) throw new Error('not shown yet')
+    },
+    { timeout: 5000 },
+  )
+  await settle()
+  return wrapper
+}
+
+const el = (selector: string) => document.querySelector<HTMLElement>(selector)
+const text = (selector: string) => el(selector)?.textContent?.replace(/\s+/g, ' ').trim() ?? null
+const number = (name: string) => text(`[data-number="${name}"]`)
+const query = () => h.router!.currentRoute.value.query
+/** The row of `t` (its first listed part). */
+const rowOf = (t: Transaction) => el(`li[data-id="${t.id}"]`)
+const rowButton = (t: Transaction, name: string) => {
+  const found = [...(rowOf(t)?.querySelectorAll('button') ?? [])].find(
+    (b) => b.getAttribute('aria-label') === name,
+  )
+  if (!found) throw new Error(`no button "${name}" on the row`)
+  return found
+}
+
+async function category(name: string, isIncome = false): Promise<ShortId> {
+  h.tick()
+  const id = (await useTagsStore().create({ kind: 'category', name, is_income: isIncome })).id
+  return id
+}
+
+/** An income of `units` EUR into Wallet, in `cat`. */
+function income(units: number, cat: ShortId, day: string, over: Record<string, unknown> = {}) {
+  return h.expense(units, cat, day, {
+    account_id__from: null,
+    account_id__to: h.ids.wallet,
+    ...over,
+  })
+}
+
+/** A split of `parts` (EUR units per category) from Wallet. */
+function split(day: string, parts: [ShortId, number][]) {
+  const total = parts.reduce((sum, [, units]) => sum + units, 0)
+  return h.expense(total, parts[0]![0], day, {
+    categories: parts.map(([id, units]) => ({
+      category_id: id,
+      amount__from: EUR(units),
+      amount__to: EUR(units),
+    })),
+  })
+}
+
+const seeded = (units: number) =>
+  h.store.transactions.find((t) => t.amount__from.value === units * 100)!
+
+describe('BudgetView', () => {
+  it("shows the shown period's numbers", async () => {
+    await open(h.ids.foodBudget)
+    expect(text('h1')).toBe('Food')
+    expect(text('[data-period-label]')).toBe('1 Nov – 30 Nov')
+    expect(number('spent')).toContain('430.00')
+    expect(number('available')).toContain('700.00')
+    expect(number('left-per-day')).toContain('15.88')
+    expect(number('pace')).toContain('326.67')
+    expect(number('fullness')).toContain('61 %')
+    expect(el('[role=img]')?.getAttribute('aria-label')).toContain('of the limit')
+    expect(el('[data-banner]')).toBeNull()
+  })
+
+  it('steps to the next period, whose pile looks projected', async () => {
+    await open(h.ids.foodBudget)
+    expect(el('[data-pile]')?.classList.contains(DERIVED_CLASS)).toBe(false)
+    button('Next period').click()
+    await settle()
+    expect(h.store.shownDate).toBe('2026-12-01')
+    expect(query().date).toBe('2026-12-01')
+    expect(text('[data-period-label]')).toBe('1 Dec – 31 Dec')
+    const pile = el('[data-pile]')!
+    expect(pile.classList.contains(DERIVED_CLASS)).toBe(true)
+    expect(pile.title).toBe('Projected: the periods before it end at their by-the-end amounts')
+    button('Previous period').click()
+    await settle()
+    expect(h.store.shownDate).toBe('2026-11-30')
+    expect(text('[data-period-label]')).toBe('1 Nov – 30 Nov')
+  })
+
+  it("a date before the budget's start says when it starts", async () => {
+    await open(h.ids.foodBudget, '?date=2026-09-15')
+    expect(h.store.shownDate).toBe('2026-09-15')
+    expect(text('[data-no-period]')).toBe('Starts 1 Oct')
+    expect(el('[role=img]')).toBeNull()
+    expect(text('[data-banner]')).toContain('Back to today')
+    button('Next period').click()
+    await settle()
+    expect(text('[data-period-label]')).toBe('1 Oct – 31 Oct')
+  })
+
+  it('lists counted rows with why', async () => {
+    const office = await category('Office')
+    const lunch = await h.expense(25, h.ids.restaurants, '2026-11-06', { tags: [h.ids.work] })
+    const paper = await h.expense(15, office, '2026-11-07')
+    await h.store.force(h.ids.eatingOut, paper.id, 'in')
+    const rewe = await income(12, h.ids.restaurants, '2026-11-08', { description__user: 'REWE' })
+    const salary = await income(1000, h.ids.salary, '2026-11-03', { tags: [h.ids.work] })
+    await h.expense(40, h.ids.restaurants, '2026-11-09')
+
+    await open(h.ids.eatingOut)
+    const why = (t: Transaction) => rowOf(t)?.querySelector('[data-why]')?.textContent?.trim()
+    expect(why(lunch)).toBe('kept out by Personal')
+    expect(why(paper)).toBe('forced in')
+    expect(why(rewe)).toBe('refund')
+    expect(rowOf(rewe)?.querySelector('[data-amount]')?.textContent).toContain('−12.00')
+    expect(text('[data-kept-out]')).toContain('Kept out by Personal: 25.00')
+    // Household shares: the dinner (40) and the refund (−12) count in Food too.
+    expect(text('[data-also-counted]')).toBe('Also counted in: Food 28.00€')
+
+    await h.router!.push(`/budgets/${h.ids.workMoney}`)
+    await vi.waitFor(() => expect(text('h1')).toBe('Work money'))
+    await settle()
+    const link = rowOf(salary)?.querySelector<HTMLAnchorElement>('a[data-why]')
+    expect(link?.textContent?.trim()).toBe('earnings, not counted')
+    expect(link?.getAttribute('href')).toBe(`/tags?kind=category&open=${h.ids.salary}`)
+    // Work money's own row of the lunch is counted, so it says nothing.
+    expect(rowOf(lunch)?.querySelector('[data-why]')).toBeNull()
+  })
+
+  it('a split shows the part that counts', async () => {
+    const office = await category('Office')
+    const t = await split('2026-11-09', [
+      [h.ids.food, 60],
+      [office, 80],
+    ])
+    await open(h.ids.foodBudget)
+    const amount = rowOf(t)?.querySelector('[data-amount]')?.textContent ?? ''
+    expect(amount).toContain('60.00')
+    expect(amount).not.toContain('140.00')
+    expect(rowOf(t)?.textContent).toContain('Food')
+    expect(number('spent')).toContain('490.00')
+  })
+
+  it('Leave out moves a row to left out, and Count it again restores it', async () => {
+    await open(h.ids.foodBudget)
+    const t = seeded(100)
+    expect(rowOf(t)?.dataset.reason).toBe('rule')
+    rowButton(t, 'Leave Food out of this budget').click()
+    await settle()
+    expect(rowOf(t)?.dataset.reason).toBe('forced_out')
+    expect(rowOf(t)?.querySelector('[data-why]')?.textContent?.trim()).toBe('left out')
+    expect(number('spent')).toContain('330.00')
+    rowButton(t, 'Count Food again').click()
+    await settle()
+    expect(rowOf(t)?.dataset.reason).toBe('rule')
+    expect(number('spent')).toContain('430.00')
+  })
+
+  it('Count a transaction in… lists what this budget does not count and forces the picked one in', async () => {
+    const office = await category('Office')
+    const paper = await h.expense(15, office, '2026-11-07', { description__user: 'Paper' })
+    await h.expense(20, office, '2026-10-20', { description__user: 'October paper' })
+    // A transfer: forcing it into a spending budget could count nothing.
+    const kzt = moneyAmount(1500000, 2, 'KZT')
+    await h.expense(30, office, '2026-11-08', {
+      account_id__to: h.ids.kztCard,
+      amount__to: kzt,
+      categories: [{ category_id: office, amount__from: EUR(30), amount__to: kzt }],
+      description__user: 'To the card',
+    })
+    await open(h.ids.foodBudget)
+    button('Count a transaction in…').click()
+    await settle()
+    const candidates = () =>
+      [...document.querySelectorAll<HTMLElement>('[role=dialog] [data-candidate]')].map(
+        (li) => li.dataset.candidate,
+      )
+    expect(candidates()).toEqual([paper.id])
+    await type('count-in-search', 'nothing like it')
+    expect(candidates()).toEqual([])
+    await type('count-in-search', 'pap')
+    button('Count Paper, 7 Nov in Food').click()
+    await settle()
+    expect(document.querySelector('[role=dialog]')).toBeNull()
+    expect(
+      h.store.overrides.map((o) => [o.budget_id, o.transaction_id, o.force, o.deleted_at_utc]),
+    ).toEqual([[h.ids.foodBudget, paper.id, 'in', null]])
+    expect(rowOf(paper)?.querySelector('[data-why]')?.textContent?.trim()).toBe('forced in')
+    expect(number('spent')).toContain('445.00')
+  })
+
+  it("Count a transaction in… offers only what the budget's kind of counting can count", async () => {
+    const food = h.store.versionsOf(h.ids.foodBudget)[0]!.settings!
+    const salary = await income(1000, h.ids.salary, '2026-11-03')
+    h.tick()
+    const earnings = await h.store.createBudget(
+      { name: 'Earnings', colour: null, icon: null },
+      { ...food, flow: 'income', limit_kind: 'at_least', rule: allOf(tagCondition(h.ids.work)) },
+      '2026-10-01',
+    )
+    await open(earnings.id)
+    button('Count a transaction in…').click()
+    await settle()
+    // The salary, not the Food expenses: an income budget counts income in income categories.
+    expect(
+      [...document.querySelectorAll<HTMLElement>('[role=dialog] [data-candidate]')].map(
+        (li) => li.dataset.candidate,
+      ),
+    ).toEqual([salary.id])
+    button('Close').click()
+    await settle()
+
+    // An envelope counts no transaction: it offers none.
+    h.tick()
+    const envelope = await h.store.createBudget(
+      { name: 'Holiday fund', colour: null, icon: null },
+      { ...food, flow: 'nothing', limit: null },
+      '2026-10-01',
+    )
+    await h.router!.push(`/budgets/${envelope.id}`)
+    await vi.waitFor(() => expect(text('h1')).toBe('Holiday fund'))
+    await settle()
+    expect(() => button('Count a transaction in…')).toThrow()
+  })
+
+  it('a row without a rate makes the total a bound naming KZT', async () => {
+    const kzt: MoneyAmount = moneyAmount(500000, 2, 'KZT')
+    const t = await h.expense(kzt, h.ids.food, '2026-11-11')
+    await open(h.ids.foodBudget)
+    expect(number('spent')).toContain('≥')
+    expect(number('spent')).toContain('430.00')
+    expect(number('spent')).toContain('no KZT → EUR rate')
+    expect(rowOf(t)?.querySelector('[data-converted]')?.textContent).toContain('no KZT → EUR rate')
+  })
+
+  it("lists the period's moves; Remove offers Undo, and Undo brings the move back", async () => {
+    const [made] = await h.store.createMoves([
+      {
+        made_on: '2026-11-03',
+        from_budget_id: null,
+        from_date: null,
+        to_budget_id: h.ids.foodBudget,
+        to_date: '2026-11-03',
+        amount: EUR(50),
+        note: 'Birthday money',
+        spread_of: null,
+      },
+    ])
+    const wrapper = await open(h.ids.foodBudget)
+    const moveRow = () => el(`li[data-move="${made!.id}"]`)
+    expect(moveRow()?.textContent?.replace(/\s+/g, ' ')).toContain('50.00€ from Outside')
+    expect(moveRow()?.textContent).toContain('Birthday money')
+    expect(number('available')).toContain('750.00')
+
+    button('Remove the move from Outside').click()
+    await settle()
+    expect(h.store.moves.map((m) => m.id)).toEqual([])
+    expect(moveRow()).toBeNull()
+    expect(pageText()).toContain('Move removed')
+    button('Undo').click()
+    await settle()
+    expect(h.store.moves.map((m) => m.id)).toEqual([made!.id])
+    expect(moveRow()).not.toBeNull()
+    expect(pageText()).not.toContain('Move removed')
+
+    // The Move dialog's own Remove offers the same Undo.
+    await h.store.removeMoves([made!.id])
+    wrapper.findComponent(MoveDialog).vm.$emit('removed', made!.id)
+    await settle()
+    expect(pageText()).toContain('Move removed')
+    button('Undo').click()
+    await settle()
+    expect(h.store.moves.map((m) => m.id)).toEqual([made!.id])
+  })
+
+  it('tapping a row opens the transaction dialog', async () => {
+    await open(h.ids.foodBudget)
+    const t = seeded(200)
+    ;(rowOf(t)!.querySelector('[data-row-button]') as HTMLElement).click()
+    await vi.waitFor(() => expect(input('transaction-amount')).not.toBeNull())
+    await settle()
+    expect(query().edit).toBe(t.id)
+    h.router!.back()
+    await settle()
+    await settle()
+    expect(query().edit).toBeUndefined()
+    expect(document.querySelector('[role=dialog]')).toBeNull()
+  })
+
+  it('history lists 12 closed periods newest first, and Show 12 more shows the rest', async () => {
+    await h.store.setStart(h.ids.foodBudget, '2025-07-01')
+    await open(h.ids.foodBudget)
+    const periods = () =>
+      [...document.querySelectorAll<HTMLElement>('li[data-history]')].map(
+        (li) => li.dataset.history,
+      )
+    expect(periods()).toHaveLength(12)
+    expect(periods()[0]).toBe('2026-10-01')
+    expect(periods()[11]).toBe('2025-11-01')
+    // Its start shows once the period it started is listed.
+    expect(el('[data-change="2025-07-01"]')).toBeNull()
+    button('Show 12 more').click()
+    await settle()
+    expect(h.store.historyLength).toBe(24)
+    expect(periods()).toHaveLength(16)
+    expect(periods()[15]).toBe('2025-07-01')
+    expect(text('li:last-child[data-change="2025-07-01"]')).toBe('From 1 Jul 2025: Started')
+    expect(() => button('Show 12 more')).toThrow()
+  })
+
+  it("a cut-short period's history row shows the prorated limit its verdict goes by", async () => {
+    h.tick()
+    const snacks = await h.store.createBudget(
+      { name: 'Snacks', colour: null, icon: null },
+      h.store.versionsOf(h.ids.foodBudget)[0]!.settings!,
+      '2026-10-14',
+    )
+    await h.expense(450, h.ids.food, '2026-10-20')
+    await open(snacks.id)
+    const october = el('li[data-history="2026-10-14"]')!
+    // 700 € × 18 of October's 31 days: 406.45 €, which 450 € is over.
+    const limit = october.querySelector<HTMLElement>('[data-limit]')!
+    expect(limit.textContent?.trim()).toBe('406.45€')
+    expect(limit.classList.contains(DERIVED_CLASS)).toBe(true)
+    expect(limit.title).toBe('Prorated: 18 of 31 days')
+    expect(october.querySelector('[data-verdict]')?.textContent).toBe('over')
+    // Shown, the period's numbers name the same limit.
+    button('Show 14 Oct – 31 Oct').click()
+    await settle()
+    const shownLimit = el('[data-number="limit"] [data-limit]')!
+    expect(shownLimit.textContent?.trim()).toBe('406.45€')
+    expect(shownLimit.title).toBe('Prorated: 18 of 31 days')
+    button('Back to today').click()
+    await settle()
+    // A whole period's limit is the setting as it is.
+    await h.store.setStart(snacks.id, '2026-09-01')
+    await settle()
+    const whole = el('li[data-history="2026-10-01"] [data-limit]')!
+    expect(whole.textContent?.trim()).toBe('700.00€')
+    expect(whole.classList.contains(DERIVED_CLASS)).toBe(false)
+    expect(whole.title).toBe('')
+    expect(el('li[data-history="2026-10-01"] [data-verdict]')?.textContent).toBe('within')
+  })
+
+  it('shows each settings change next to the period it started', async () => {
+    await h.store.setStart(h.ids.foodBudget, '2026-08-01')
+    const october = h.store.periodsOf(h.ids.foodBudget, '2026-10-01', '2026-10-01')[0]!
+    await h.store.changeSettings(
+      h.ids.foodBudget,
+      (s) => ({ ...s, limit: EUR(800) }),
+      'from_this',
+      october,
+    )
+    const november = h.store.periodsOf(h.ids.foodBudget, '2026-11-14', '2026-11-14')[0]!
+    // This period only: the change back from 1 Dec is not history yet.
+    await h.store.changeSettings(
+      h.ids.foodBudget,
+      (s) => ({ ...s, pace: 'off' }),
+      'this_only',
+      november,
+    )
+    expect(h.store.versionsOf(h.ids.foodBudget).map((v) => v.from)).toContain('2026-12-01')
+    await open(h.ids.foodBudget)
+    const items = [...document.querySelectorAll<HTMLElement>('[data-history], [data-change]')].map(
+      (li) =>
+        li.dataset.history !== undefined
+          ? `period ${li.dataset.history}`
+          : `change ${li.dataset.change}: ${li.textContent!.replace(/\s+/g, ' ').trim()}`,
+    )
+    expect(items).toEqual([
+      'change 2026-11-01: From 1 Nov: Pace: straight → off',
+      'period 2026-10-01',
+      'change 2026-10-01: From 1 Oct: Limit 700.00€ → 800.00€',
+      'period 2026-09-01',
+      'period 2026-08-01',
+      'change 2026-08-01: From 1 Aug: Started',
+    ])
+  })
+
+  it('Start a new period asks the whole named period or only this budget', async () => {
+    await open(h.ids.foodBudget)
+    button('Start a new period').click()
+    await settle()
+    expect(pageText()).toContain('Calendar month: 3 budgets')
+    expect(pageText()).toContain('Only Food')
+    expect(button('Start').disabled).toBe(true)
+    input('period-start-all').click()
+    await settle()
+    button('Start').click()
+    await settle()
+    const starts = () =>
+      h.store.periodStarts.map((s) => ({ period: s.period_id, budget: s.budget_id, date: s.date }))
+    expect(starts()).toEqual([{ period: h.ids.month, budget: null, date: '2026-11-14' }])
+    expect(document.querySelector('[role=dialog]')).toBeNull()
+
+    button('Start a new period').click()
+    await settle()
+    input('period-start-on-date').click()
+    await settle()
+    await type('period-start-date', '2026-11-20')
+    input('period-start-one').click()
+    await settle()
+    button('Start').click()
+    await settle()
+    expect(starts()).toEqual([
+      { period: h.ids.month, budget: null, date: '2026-11-14' },
+      { period: h.ids.month, budget: h.ids.foodBudget, date: '2026-11-20' },
+    ])
+  })
+
+  it('an archived budget offers Unarchive and Hide; Hide then Unhide', async () => {
+    const today = h.store.periodsOf(h.ids.foodBudget, '2026-11-14', '2026-11-14')[0]!
+    await h.store.archive(h.ids.foodBudget, 'drop_current', today)
+    await open(h.ids.foodBudget)
+    expect(text('[data-no-period]')).toBe('Not counting on 14 Nov')
+    expect(el('[data-banner]')).toBeNull()
+    expect(() => button('Archive')).toThrow()
+    expect(button('Unarchive')).toBeTruthy()
+    button('Hide').click()
+    await settle()
+    const food = () => h.store.budgets.find((b) => b.id === h.ids.foodBudget)!
+    expect(food().hidden_at_utc).not.toBeNull()
+    button('Unhide').click()
+    await settle()
+    expect(food().hidden_at_utc).toBeNull()
+    expect(button('Hide')).toBeTruthy()
+  })
+
+  it("offers Archive only on today's period", async () => {
+    await open(h.ids.foodBudget)
+    expect(button('Archive')).toBeTruthy()
+    button('Next period').click()
+    await settle()
+    expect(() => button('Archive')).toThrow()
+    expect(text('[data-banner]')).toContain('Showing 1 Dec – 31 Dec')
+    button('Back to today').click()
+    await settle()
+    expect(query().date).toBeUndefined()
+    expect(h.store.shownDate).toBe('2026-11-14')
+    expect(el('[data-banner]')).toBeNull()
+    expect(button('Archive')).toBeTruthy()
+  })
+
+  it('reads the store again on every entry', async () => {
+    await open(h.ids.foodBudget)
+    // Written behind the store's back, as a sync would.
+    await h.repos.budgets.update(h.ids.foodBudget, { name: 'Groceries' })
+    h.store.historyLength = 24
+    await h.router!.push('/budgets')
+    await settle()
+    h.store.shownDate = '2027-01-01'
+    await h.router!.push(`/budgets/${h.ids.foodBudget}`)
+    await vi.waitFor(() => expect(text('h1')).toBe('Groceries'))
+    expect(h.store.historyLength).toBe(12)
+    expect(h.store.shownDate).toBe('2026-11-14')
+  })
+})
