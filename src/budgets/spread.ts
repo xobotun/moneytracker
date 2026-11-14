@@ -40,11 +40,10 @@ export function spreadPlan(
 
 /**
  * The moves a spread writes: one from each later period (named by a day in it:
- * its first day, or for an open-ended one the day the spread is made,
- * `moveDayIn`) into the purchase's period, `period_days[0]`, for each share
- * that is not 0,
- * noted "Spread: <the purchase>". `amounts[0]` is the purchase period's own
- * share and needs no move.
+ * its middle day, or for an open-ended one the day the spread is made,
+ * `moveDayIn`) into the purchase's period, `period_days[0]` (the purchase's
+ * own counting date), for each share that is not 0, noted "Spread: <the
+ * purchase>". `amounts[0]` is the purchase period's own share and needs no move.
  */
 export function spreadMoves(input: {
   budget_id: ShortId

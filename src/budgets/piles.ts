@@ -2,6 +2,7 @@ import { moneyToNumber } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
 import type { UUID } from '@/db/uuid'
 import { addDays } from '@/money/dates'
+import { daysBetween } from './periods'
 import type { CarryCap, CarryOver, PeriodRange } from './types'
 
 // The ledger: what each budget period has available and where its result goes
@@ -52,14 +53,19 @@ export interface LedgerMove {
 
 /**
  * The day a move made on `madeOn` names `period` by, on either side (§9): a
- * period with an end by its first day (any day inside names it); an
- * open-ended one, which holds money from the day it lands, by the day the
- * move is made, or by its first day when it starts later. Never an
- * open-ended period's first day for a move made after it: the move would
+ * period with an end by its middle day, start + floor(length / 2), far from
+ * both edges, so the move stays in that period when a payday month's
+ * estimated start moves with an early or late salary (any day inside names
+ * it, but a first day would fall into the period before when the salary
+ * comes late); an open-ended one, which holds money from the day it lands, by
+ * the day the move is made, or by its first day when it starts later. Never
+ * an open-ended period's first day for a move made after it: the move would
  * then count at dates before it was made.
  */
 export function moveDayIn(period: PeriodRange, madeOn: string): string {
-  if (period.end !== null) return period.start
+  if (period.end !== null) {
+    return addDays(period.start, Math.floor(daysBetween(period.start, period.end) / 2))
+  }
   return madeOn > period.start ? madeOn : period.start
 }
 

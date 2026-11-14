@@ -521,8 +521,9 @@ describe('useBudgetsStore', () => {
 
     const moves = await store.spread(sofaBudget, sofa, [200, 150, 150])
     expect(moves.map((m) => [m.from_date, m.to_date, m.amount, m.note, m.spread_of])).toEqual([
-      ['2026-12-01', '2026-11-10', EUR(150), 'Spread: sofa', sofa.id],
-      ['2027-01-01', '2026-11-10', EUR(150), 'Spread: sofa', sofa.id],
+      // Each later period named by its middle day (final review L1).
+      ['2026-12-16', '2026-11-10', EUR(150), 'Spread: sofa', sofa.id],
+      ['2027-01-16', '2026-11-10', EUR(150), 'Spread: sofa', sofa.id],
     ])
     expect(store.view(sofaBudget)?.shown?.ledger.available).toBe(500)
     expect(store.moves).toHaveLength(2)

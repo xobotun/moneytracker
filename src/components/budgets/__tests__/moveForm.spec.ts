@@ -112,9 +112,10 @@ describe('moveForm', () => {
       '2026-11-14',
     )
     expect(options).toHaveLength(25)
-    expect(options[12]).toEqual({ label: '1 Nov – 30 Nov', day: '2026-11-01' })
-    expect(options[13]!.day).toBe('2026-12-01')
-    expect(options[0]!.day).toBe('2025-11-01')
-    expect(options[24]!.day).toBe('2027-11-01')
+    // Each named by its middle day (final review L1).
+    expect(options[12]).toEqual({ label: '1 Nov – 30 Nov', day: '2026-11-16' })
+    expect(options[13]!.day).toBe('2026-12-16')
+    expect(options[0]!.day).toBe('2025-11-16')
+    expect(options[24]!.day).toBe('2027-11-16')
   })
 })

@@ -893,7 +893,8 @@ export const useBudgetsStore = defineStore('budgets', () => {
       if (period === undefined) {
         throw new Error(`The budget has no period for share ${i + 1} of the spread.`)
       }
-      // A later period is named by its first day; an open-ended one by the day the spread is made.
+      // A later period is named by its middle day, which stays in it whatever an early or late
+      // salary does to its estimated edges; an open-ended one by the day the spread is made.
       days.push(i === 0 ? day : moveDayIn(period, today.value))
       const next = nextStartOf(period)
       period = next === null ? undefined : periodsOf(budgetId, next, next)[0]

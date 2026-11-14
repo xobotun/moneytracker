@@ -77,7 +77,8 @@ describe('SpreadDialog', () => {
       })
       expect(m.amount).toEqual({ value: 15000, scale: 2, currency: 'EUR' })
     }
-    expect(moves.map((m) => m.from_date)).toEqual(['2026-12-01', '2027-01-01'])
+    // Each later period named by its middle day (final review L1).
+    expect(moves.map((m) => m.from_date)).toEqual(['2026-12-16', '2027-01-16'])
     expect(h.store.view(furniture)!.shown!.ledger.available).toBe(500)
     expect(w.emitted('saved')).toEqual([[]])
   })

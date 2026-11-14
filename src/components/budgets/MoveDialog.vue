@@ -108,17 +108,29 @@ const normalised = computed<MoveDraft>(() => {
 })
 
 /**
- * The draft as saved: a side in a period with an end keeps the day it has; one in an
- * open-ended period is named by the day the move is made (`moveDayIn`), whatever day the
- * dialog opened on or the picker held, since such a period holds money from the day it lands.
+ * The draft as saved: each side's period named by the day `moveDayIn` gives, whatever day
+ * the dialog opened on: a period with an end by its middle day, which stays in it when a
+ * payday month's estimated start moves; an open-ended one by the day the move is made,
+ * since such a period holds money from the day it lands. An edited move's side in a period
+ * with an end keeps the day it was saved with until another period is picked for it.
  */
 const saved = computed<MoveDraft>(() => {
   const d = draft.value
-  const fix = (side: MoveSide, ranges: ReturnType<typeof rangesOf>): MoveSide => {
+  const fix = (
+    side: MoveSide,
+    ranges: ReturnType<typeof rangesOf>,
+    stored: string | null | undefined,
+  ): MoveSide => {
     const holding = holdingOf(side, ranges)
-    return holding?.end === null ? { ...side, day: moveDayIn(holding, madeOn.value) } : side
+    if (holding === undefined) return side
+    if (holding.end !== null && side.day !== null && side.day === stored) return side
+    return { ...side, day: moveDayIn(holding, madeOn.value) }
   }
-  return { ...d, from: fix(d.from, fromRanges.value), to: fix(d.to, toRanges.value) }
+  return {
+    ...d,
+    from: fix(d.from, fromRanges.value, props.move?.from_date),
+    to: fix(d.to, toRanges.value, props.move?.to_date),
+  }
 })
 
 const errors = computed(() => {

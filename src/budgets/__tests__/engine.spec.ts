@@ -23,7 +23,9 @@ import {
   unarchiveVersions,
   type ChangeScope,
 } from '../versions'
-import type { Arrangement, BudgetSettings, BudgetVersion, PeriodRange } from '../types'
+import { moveDayIn } from '../piles'
+import { spreadMoves } from '../spread'
+import type { Arrangement, BudgetMove, BudgetSettings, BudgetVersion, PeriodRange } from '../types'
 import {
   arrangementVersion,
   budget,
@@ -548,6 +550,47 @@ describe('the budget engine', () => {
       end: '2026-11-24',
       estimated: true,
     })
+  })
+
+  it('keeps a spread over payday months in its period when the next salary comes late', () => {
+    // 20 Nov: a 500 € sofa against 200 € a payday month, spread 200 / 150 / 150 as
+    // store.spread writes it, the later periods named by moveDayIn. The salary comes
+    // on Fri 27 Nov, two days after the expected 25 Nov.
+    const home = settings({ rule: tagRule('Food'), period_id: id('payday'), limit: EUR(200) })
+    const sofa = spend('2026-11-20', 500, 'Food')
+    const at = (today: string, salaries: string[], moves: BudgetMove[] = []) =>
+      snapshot({
+        tags: TAGS,
+        ...PAYDAY,
+        budgets: [budget('home')],
+        budgetVersions: [version('home', '2026-01-01', home)],
+        transactions: [...salaries.map((d) => earn(d, 3000, 'Salary')), sofa],
+        moves,
+        today,
+        shownDate: today,
+      })
+    const before = at('2026-11-20', ['2026-10-23'])
+    const ranges = periodsOf(before, id('home'), '2026-11-20', '2027-01-20')
+    expect(ranges.map((r) => r.start)).toEqual(['2026-10-23', '2026-11-25', '2026-12-25'])
+    const written = spreadMoves({
+      budget_id: id('home'),
+      transaction_id: sofa.id,
+      period_days: ['2026-11-20', ...ranges.slice(1).map((r) => moveDayIn(r, '2026-11-20'))],
+      amounts: [200, 150, 150],
+      currency: 'EUR',
+      scale: 2,
+      made_on: '2026-11-20',
+      description: 'Sofa',
+    })
+    const moves = written.map((m, i) => ({ ...move(`spread-${i}`, 0, null, null), ...m }))
+    const late = {
+      ...at('2026-11-27', ['2026-10-23', '2026-11-27'], moves),
+      shownDate: '2026-11-20',
+    }
+    const november = createBudgetEngine().compute(late).budgets.get(id('home'))!.shown!
+    expect(november.period).toMatchObject({ start: '2026-10-23', end: '2026-11-26' })
+    expect(november.ledger).toMatchObject({ moves_in: 300, moves_out: 0, available: 500 })
+    expect(november.ledger.result).toBe(0)
   })
 
   // Plan call 47: a settings version applies from the budget's period start
