@@ -85,7 +85,11 @@ export function parseYearFile(body: unknown, home: string, provider: string): Ex
   const rows: ExchangeRateInput[] = []
   for (const date of Object.keys(days).sort()) {
     if (!DATE.test(date)) continue
-    const row = parseRateFile({ date, [home.toLowerCase()]: (days as Record<string, unknown>)[date] }, home, provider)
+    const row = parseRateFile(
+      { date, [home.toLowerCase()]: (days as Record<string, unknown>)[date] },
+      home,
+      provider,
+    )
     if (Object.keys(row.rates).length > 0) rows.push(row)
   }
   return rows

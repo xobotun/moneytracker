@@ -15,7 +15,10 @@ interface Level {
 
 const UNGROUPED_ID = 'ungrouped' as ShortId
 
-function levelsOf(arrangement: Arrangement | null, candidates: readonly PolicyCandidate[]): Level[] {
+function levelsOf(
+  arrangement: Arrangement | null,
+  candidates: readonly PolicyCandidate[],
+): Level[] {
   const levels: Level[] = (arrangement?.groups ?? []).map((g) => ({
     group_id: g.group_id,
     inside: g.inside,
@@ -36,7 +39,10 @@ function levelsOf(arrangement: Arrangement | null, candidates: readonly PolicyCa
 }
 
 function keepsOut(below: GroupBelow, groupId: ShortId): boolean {
-  return below.kind === 'keep_out_all' || (below.kind === 'keep_out' && below.group_ids.includes(groupId))
+  return (
+    below.kind === 'keep_out_all' ||
+    (below.kind === 'keep_out' && below.group_ids.includes(groupId))
+  )
 }
 
 export function groupsPolicy(arrangements: readonly VersionInput<Arrangement>[]): CountingPolicy {
@@ -54,7 +60,8 @@ export function groupsPolicy(arrangements: readonly VersionInput<Arrangement>[])
         const keeper = counters.find((c) => keepsOut(c.level.below, level.group_id))
         for (const id of level.budget_ids) {
           const cand = byId.get(id)
-          if (cand === undefined || seen.has(id) || (!cand.matches && cand.forced === null)) continue
+          if (cand === undefined || seen.has(id) || (!cand.matches && cand.forced === null))
+            continue
           seen.add(id)
           if (cand.forced === 'out') {
             placements.push({ budget_id: id, counted: false, reason: { kind: 'forced_out' } })
@@ -65,10 +72,18 @@ export function groupsPolicy(arrangements: readonly VersionInput<Arrangement>[])
             placements.push({
               budget_id: id,
               counted: false,
-              reason: { kind: 'kept_out', group_id: keeper.level.group_id, by_budget_id: keeper.first },
+              reason: {
+                kind: 'kept_out',
+                group_id: keeper.level.group_id,
+                by_budget_id: keeper.first,
+              },
             })
           } else if (level.inside === 'once' && first !== null) {
-            placements.push({ budget_id: id, counted: false, reason: { kind: 'once', by_budget_id: first } })
+            placements.push({
+              budget_id: id,
+              counted: false,
+              reason: { kind: 'once', by_budget_id: first },
+            })
           } else {
             placements.push({ budget_id: id, counted: true, reason: { kind: 'rule' } })
             first ??= id

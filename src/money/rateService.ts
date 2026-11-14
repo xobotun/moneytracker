@@ -100,9 +100,7 @@ export class RateService {
       years.add(Number(back.slice(0, 4)))
     }
     const withYears = this.deps.providers.filter((p) => p.fetchYear)
-    await Promise.all(
-      withYears.flatMap((p) => [...years].map((year) => this.fetchYear(p, year))),
-    )
+    await Promise.all(withYears.flatMap((p) => [...years].map((year) => this.fetchYear(p, year))))
     const jobs: Promise<boolean>[] = []
     for (const day of days) for (const [x, y] of pairs) jobs.push(this.ensureOne(day, x, y, true))
     return (await Promise.all(jobs)).filter(Boolean).length

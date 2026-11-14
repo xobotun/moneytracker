@@ -54,7 +54,9 @@ export function sameValue(a: unknown, b: unknown): boolean {
 }
 
 function sortedCopy<T>(versions: readonly VersionInput<T>[]): VersionInput<T>[] {
-  return versions.map((v) => ({ ...v })).sort((x, y) => (x.from < y.from ? -1 : x.from > y.from ? 1 : 0))
+  return versions
+    .map((v) => ({ ...v }))
+    .sort((x, y) => (x.from < y.from ? -1 : x.from > y.from ? 1 : 0))
 }
 
 /** Ensures a version starts on `day`: a copy of the one in effect there. */
@@ -140,7 +142,7 @@ export function archiveVersions<T>(
     day = nextStart
   }
   if (list.length > 0 && day <= list[0]!.from) {
-    throw new RangeError('Archiving that day would remove the budget\'s whole history')
+    throw new RangeError("Archiving that day would remove the budget's whole history")
   }
   return [...list.filter((v) => v.from < day), { from: day, value: null }]
 }

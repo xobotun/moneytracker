@@ -323,7 +323,10 @@ describe('RateService', () => {
         async fetchYear(year: number) {
           yb.yearCalls.push(year)
           if (yb.failYear) throw new Error('down')
-          return yb.published.filter((d) => d.startsWith(String(year))).sort().map(pub)
+          return yb.published
+            .filter((d) => d.startsWith(String(year)))
+            .sort()
+            .map(pub)
         },
       }) as YearProvider
       svc = new RateService({
