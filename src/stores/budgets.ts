@@ -773,8 +773,10 @@ export const useBudgetsStore = defineStore('budgets', () => {
 
   /**
    * Moves the budget's start earlier to `from` (§7, plan call 37): the
-   * periods before the old start get its first settings; nothing else
-   * changes. A later start would delete history, so it is refused.
+   * periods before the old start get its first settings, and a place on the
+   * page held from the old start moves with it (step 2 call 36: the
+   * repository moves it, so the page orders are read again too); nothing
+   * else changes. A later start would delete history, so it is refused.
    */
   async function setStart(id: ShortId, from: string): Promise<void> {
     const versions = settingsInputs(id)
@@ -788,7 +790,7 @@ export const useBudgetsStore = defineStore('budgets', () => {
     if (from === first.from) return
     // A start date is the day itself (follows false); the later versions keep their markers.
     const moved = [{ from, value: first.value }, ...versions.slice(1)]
-    await writeThrough(['budgetVersions'], () =>
+    await writeThrough(['budgetVersions', 'arrangements'], () =>
       getBudgetRepositories().budgets.replaceVersions(id, moved),
     )
   }

@@ -21,12 +21,19 @@ import { setBudgetRepositories } from '@/budgets/init'
 import type { BudgetRepositories } from '@/budgets/repository'
 import { createSqliteBudgetRepositories } from '@/db/repositories/budgets'
 import { DuplicateTagNameError } from '@/db/errors'
-import type { Arrangement, BudgetSettings, PeriodDefinition, PeriodRange } from '@/budgets/types'
+import type {
+  Arrangement,
+  ArrangementVersion,
+  BudgetSettings,
+  PeriodDefinition,
+  PeriodRange,
+} from '@/budgets/types'
 import {
   budgetRule,
   CALENDAR_MONTH,
   CALENDAR_WEEK,
   EUR,
+  group,
   payday,
   settings,
   tagRule,
@@ -990,6 +997,42 @@ describe('useBudgetsStore', () => {
         "A budget's start can only move earlier",
       )
       expect(await versionsOf(foodBudget)).toEqual([['2026-10-01', EUR(700)]])
+    })
+
+    // Task 7 review, Important 1: stored, a budget's first place moves with its start (call 36),
+    // so the store reads the page orders again too; a later rearrangement keeps that place.
+    it('a place on the old start moves with it, and the store holds the page orders stored', async () => {
+      const personal = (
+        await store.createGroup({ name: 'Personal', icon: primeIcon('user'), colour: '#8b5cf6' })
+      ).id
+      const order = (ids: string[]): Arrangement => ({
+        groups: [group(personal, 'shared', { kind: 'shared' }, ids)],
+        ungrouped: [],
+      })
+      await repos.groups.replaceArrangements([{ from: '2026-10-01', value: order([foodBudget]) }])
+      await store.load()
+      // A new budget placed from the period holding today: stored from its start, today.
+      const max = (await store.createBudget({ name: 'Max', ...NAME }, food700(), '2026-11-14')).id
+      const nov = store.namedPeriodAt(month, '2026-11-14')!
+      await store.arrange(() => order([foodBudget, max]), 'from_this', nov, month)
+      const orders = (list: readonly ArrangementVersion[]) =>
+        list.map((a) => [a.from, a.arrangement.groups[0]!.budget_ids])
+      expect(orders(store.arrangements)).toEqual([
+        ['2026-10-01', [foodBudget]],
+        ['2026-11-14', [foodBudget, max]],
+      ])
+
+      await store.setStart(max, '2026-10-01')
+      const stored = await repos.groups.listArrangements()
+      expect(orders(stored)).toEqual([['2026-10-01', [foodBudget, max]]])
+      expect(orders(store.arrangements)).toEqual(orders(stored))
+
+      // Max before Food from December: October and November keep Max where it was stored.
+      await store.arrange(() => order([max, foodBudget]), 'from_next', nov, month)
+      expect(orders(await repos.groups.listArrangements())).toEqual([
+        ['2026-10-01', [foodBudget, max]],
+        ['2026-12-01', [max, foodBudget]],
+      ])
     })
   })
 
