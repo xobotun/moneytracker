@@ -80,7 +80,7 @@
 
 | File | Task | Responsibility |
 |---|---|---|
-| `src/budgets/engine.ts` (`viewsOf`) | 0a | A period with no end shows the settings of the shown date |
+| `src/budgets/engine.ts` (`viewsOf`) | 0a | A stretch with no named period shows the settings of the shown date |
 | `src/budgets/types.ts`, `repository.ts`, `memoryRepositories.ts`, `engine.ts` (`spanDayOf`), `periods.ts` (`placedVersions`), `src/budgets/__tests__/fixtures.ts` | 0b | The `follows` marker: only versions saved as a period's start follow it |
 | `src/db/migrations/008_budgets.ts`, `index.ts` | 1 | The six tables |
 | `src/db/types.ts`, `src/budgets/types.ts` | 1 | Row types in the db layer; the budgets module re-exports them |
@@ -114,7 +114,7 @@ The ruling: for an open-ended budget, the engine exposes the settings in effect 
 
 **Interfaces:**
 - Produces: `BudgetPeriodView.settings` keeps its type; its comment says the following.
-  - For the shown view of a period with no end, it is the settings in effect on the shown date: what is counted goes by that day.
+  - For the shown view of a stretch with no named period, it is the settings in effect on the shown date: what is counted goes by that day.
   - For a budget with no period, the limit, limit kind, currency, prorating, pace and carry-over are the latest version's, as `oneLimitWithoutPeriod` gives them.
   - Every other period keeps the settings in effect on its start.
 - `viewsOf` gains the effective versions as a parameter; the memoized stage passes `eff`.
@@ -1002,16 +1002,28 @@ Each scenario runs for both backends, as `describe.each(['memory', 'github'] as 
 21. Archiving and unarchiving write the settings and the archived mark in one update of the budget row.
 22. "Keep history" on a tag edit is first planned in full (the copy's id, the note, every widened rule) and then written in one database transaction together with the tag changes.
 23. Demo budgets now persist in the database; the three-years dataset is reachable only from the browser console, for the measurement.
-24. No closed-period cache table is built; the three-years measurement reports whether one is needed (the Budgets page taking over 1 second, or a transaction save slowed by more than 100 ms, on a desktop).
+24. No closed-period cache table is built; the three-years measurement reports whether one is needed (the Budgets page taking over 1 second, or a transaction save slowed by more than 100 ms, on a desktop). Measured 15 Nov with 15,000 transactions over three years: the app opened on the Budgets page showed its first bar in 0.8–0.9 s and a save took 41 ms against 22 ms with no budget, so none is needed; the numbers, the phone estimate and what else the measurement found are in TASKS.md "Performance follow-ups".
 25. Fields in a budget's history that this app does not know are kept through reading and writing, so settings added by a newer app survive an edit from an older one.
 26. A budget history that cannot be read stops the budgets from loading, with a message naming the budget, rather than leaving that budget out.
 27. Besides the primary keys, the budget tables get no index, and the only foreign keys are those of moves and overrides (to budgets and transactions) and of counts (to the transaction).
 28. A write that changes nothing writes nothing, including archiving a budget that is already archived.
 29. The flip side of call 25: a budget whose first history entry lacks a known field cannot be read. A settings field added later must therefore come with a default for older histories (or a rewrite of them), or every budget stops loading.
-30. A budget with no period, like any other period with no end, shows its settings, and opens its form, as they are on the date shown; its limit, kind of limit, currency, prorating, pace and carry-over are still those of its latest version.
+30. A budget in a stretch with no named period, archived or not, shows its settings, and opens its form, as they are on the date shown, and counts each transaction by the settings in effect on that transaction's own counting day, later-dated ones included; its limit, kind of limit, currency, prorating, pace and carry-over are still those of its latest version. *(Changed during the build: the plan said "like any other period with no end"; the coordinator ruled that it holds for a stretch with no named period, and that each row counts by its own day's settings.)*
 31. A budget version or a period definition follows its period's actual start only when it was saved from a choice that names a period's start: from this or the next period on, this period only, dropping this period, stopping at the next, or unarchiving from a period's start. "Stop today", "unarchive today", a start date, and the copy that keeps an old definition for earlier days all stay on their own day.
 32. That marker is stored in the history entry as `follows: true` and never passed on to later entries, and a changed marker alone counts as a change to the row.
 33. Settings changes within a stretch keep landing at their named period's nearest start (call 47), marked or not, because every one of them comes from a period-relative choice.
 34. On a budget created after an expected payday whose salary has not come yet, "from the next period", "this period only" and "stop at the next" are refused with a message that names both days and the choice to make instead.
 35. A tag merge, and the sync repair after one, also moves a journey period to the journey it was merged into, as it moves the tags in rules: a merged journey has no dates of its own, so the period would otherwise end.
 36. Moving a budget's start earlier carries its first place on the page back with it, as it carries its first settings: a new budget placed from the start of the period holding today keeps that place when its start moves to that day.
+37. When two choices that each name a period's start save a version on the same day, the stored version keeps its marker; a literal choice (stop counting today, unarchive today, "from today on") always writes its day unmarked, whatever version it replaces there. *(ruled during the build)*
+38. "From today on", which a budget with no period offers instead of "from this period on", names a literal day: its version is unmarked and stays on that day. *(ruled during the build)*
+39. A marked version keeps the day it was saved on only while the period start it follows is an estimate; once the salary has come, the store writes it at the period's actual start, still marked. *(ruled during the build)*
+40. What the store shows and checks reads the engine's effective versions: the settings on a day (`settingsAt`), the count-in guard (`countingSettingsOf`), a spread, and the budgets using a named period (`budgetsUsing`); the stored versions (`settingsInputs`) are read only to write. *(ruled during the build)*
+41. The scope pop-up's note about a later change shows its amounts through the app's money display, so Hide amounts hides them. *(ruled during the build)*
+42. A later change whose value equals the new value is left out of the scope pop-up's note and dropped by the save. *(ruled during the build)*
+43. A page-order write rebuilds each group's history from the four fields this app knows (place, inside, below, ended), unlike a budget's history (call 25): a field added to group histories later must come with a migration. *(ruled during the build)*
+44. The tag and account repositories' tests run every migration, since a tag merge and an account delete read the budget tables. *(ruled during the build)*
+45. A new budget's first place on the page folds into its first history entry, from its own start day rather than from the start of the period holding today: it counts nothing before its start, so no group keeps out anything differently. *(ruled during the build)*
+46. The counts check after a save always rewrites the row that save's counter wrote, whatever the stored copy says: a tag created in the same save is unknown to the counter until the tags are read again. *(ruled during the build)*
+47. `main.ts` imports the budgets store dynamically after the app mounts, so the store and its engine stay out of the first bundle. *(ruled during the build)*
+48. A counts check never writes a row for a transaction the store has not read: a row a save stored waits for a read of the transactions started after that save, and `TransactionsRepository.deletedIds()` tells a deleted transaction, whose row is emptied, from one not read yet. *(ruled during the build)*
