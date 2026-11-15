@@ -388,6 +388,9 @@ describe('BudgetEditDialog', () => {
     await type('budget-start', '2026-09-01')
     await type('budget-limit', '700')
     await press('Save')
+    // Food is in Household from its start, 1 Oct: earlier periods in its group are asked (call 51).
+    expect(headers()).toEqual(['Edit budget', "Change Food's group"])
+    await press('Apply')
     expect(h.store.versionsOf(h.ids.foodBudget)[0]!.from).toBe('2026-09-01')
     expect(foodLimits()).toEqual([['2026-09-01', 70000]])
     expect(w.emitted('saved')).toEqual([[h.ids.foodBudget]])
@@ -472,6 +475,90 @@ describe('BudgetEditDialog', () => {
       await press('Rewrite history')
       expect(personal()).toEqual([['2026-10-01', ['Work money', "Max's money"]]])
       expect(foodOctober()).toBe(0)
+    })
+
+    // Final review I1 (call 51): a start moved earlier counts the budget back, but its place in
+    // its group goes back only to the period that held its old start, unless asked.
+    describe('its start moved earlier later', () => {
+      /** Max's money, made today in Personal (keeps out every group below), then reopened with its start moved to `start`. */
+      async function moveMaxsStart(start: string, limit: string | null = null) {
+        await maxsMoney(null)
+        const [max] = madeHere()
+        await open(budgetOf(max!.id))
+        await press('More')
+        await type('budget-start', start)
+        if (limit !== null) await type('budget-limit', limit)
+        await press('Save')
+        return max!.id
+      }
+
+      it('asks about its group; from this period on leaves a closed period as it was', async () => {
+        const max = await moveMaxsStart('2026-10-01')
+        expect(headers()).toEqual(['Edit budget', "Change Max's money's group"])
+        expect(document.querySelector('#change-scope-from_next')).toBeNull()
+        expect(document.querySelector('#change-scope-this_only')).toBeNull()
+        expect(h.store.versionsOf(max)[0]!.from).toBe('2026-11-14') // nothing saved before the answer
+        await press('Apply')
+        expect(h.store.versionsOf(max)[0]!.from).toBe('2026-10-01')
+        expect(personal()).toEqual([
+          ['2026-10-01', ['Work money']],
+          ['2026-11-01', ['Work money', "Max's money"]],
+        ])
+        expect(foodOctober()).toBe(80)
+        expect(headers()).toEqual([])
+      })
+
+      it('all history after typing rewrite history keeps it out of the past too', async () => {
+        await moveMaxsStart('2026-10-01')
+        input('change-scope-all_history').click()
+        await settle()
+        await press('Apply')
+        await type('rewrite-history', 'rewrite history')
+        await press('Rewrite history')
+        expect(personal()).toEqual([['2026-10-01', ['Work money', "Max's money"]]])
+        expect(foodOctober()).toBe(0)
+      })
+
+      it('Cancel saves nothing and keeps the form', async () => {
+        const max = await moveMaxsStart('2026-10-01')
+        await press('Cancel')
+        expect(headers()).toEqual(['Edit budget'])
+        expect(h.store.versionsOf(max)[0]!.from).toBe('2026-11-14')
+        // The start put back and the limit changed: the settings' question, not the group's.
+        await type('budget-start', '2026-11-14')
+        await type('budget-limit', '150')
+        await press('Save')
+        expect(headers()).toEqual(['Edit budget', "Change Max's money's settings"])
+        expect(document.querySelector('#change-scope-this_only')).not.toBeNull()
+      })
+
+      it('within the period that held the old start: nothing asked', async () => {
+        const max = await moveMaxsStart('2026-11-01')
+        expect(headers()).toEqual([])
+        expect(h.store.versionsOf(max)[0]!.from).toBe('2026-11-01')
+        expect(personal()).toEqual([
+          ['2026-10-01', ['Work money']],
+          ['2026-11-01', ['Work money', "Max's money"]],
+        ])
+      })
+
+      it('with a settings change too: its group first, then the settings', async () => {
+        const max = await moveMaxsStart('2026-10-01', '150')
+        expect(headers()).toEqual(['Edit budget', "Change Max's money's group"])
+        await press('Apply')
+        expect(headers()).toEqual(['Edit budget', "Change Max's money's settings"])
+        // The settings' question starts from its own default again.
+        expect(input('change-scope-from_this').checked).toBe(true)
+        await press('Apply')
+        expect(headers()).toEqual([])
+        expect(
+          h.store.versionsOf(max).map((v) => [v.from, v.settings?.limit?.value ?? null]),
+        ).toEqual([
+          ['2026-10-01', 10000],
+          ['2026-11-01', 15000],
+        ])
+        expect(foodOctober()).toBe(80)
+      })
     })
 
     it('starting earlier: Cancel makes nothing and keeps the form', async () => {

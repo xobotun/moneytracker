@@ -322,7 +322,7 @@ describe('SQLite budget repositories: storage', () => {
     expect((await repos.budgets.listVersions()).map((v) => v.settings)).toEqual([S, S700])
   })
 
-  it('moving the start earlier keeps the first place', async () => {
+  it('moving the start earlier keeps the first place, back to the floor given (calls 36, 51)', async () => {
     const food = await repos.budgets.create({ name: 'Food', ...NAME }, '2026-11-14', S)
     const g = await repos.groups.create(LOOK)
     const inG = { groups: [group(g.id, 'shared', { kind: 'shared' }, [food.id])], ungrouped: [] }
@@ -332,12 +332,32 @@ describe('SQLite budget repositories: storage', () => {
       { from: '2026-11-14', set: { group_id: g.id, place: 0 } },
     ])
 
-    await repos.budgets.replaceVersions(food.id, [{ from: '2026-11-01', value: S }])
+    // The store passes the start of the period that held the old start as the floor.
+    await repos.budgets.replaceVersions(food.id, [{ from: '2026-11-01', value: S }], '2026-11-01')
     expect(await history('budgets', food.id)).toMatchObject([
       { from: '2026-11-01', set: { group_id: g.id, place: 0 } },
     ])
     expect((await repos.groups.listArrangements()).map((v) => [v.from, v.arrangement])).toEqual([
       ['2026-11-01', inG],
+    ])
+
+    // Further back, the place stops at the floor: not placed before it.
+    await repos.budgets.replaceVersions(food.id, [{ from: '2026-09-01', value: S }], '2026-11-01')
+    expect(await history('budgets', food.id)).toMatchObject([
+      { from: '2026-09-01', set: { group_id: null, place: null } },
+      { from: '2026-11-01', set: { group_id: g.id, place: 0 } },
+    ])
+  })
+
+  it('without a floor, a start moved earlier moves no place', async () => {
+    const food = await repos.budgets.create({ name: 'Food', ...NAME }, '2026-11-14', S)
+    const g = await repos.groups.create(LOOK)
+    const inG = { groups: [group(g.id, 'shared', { kind: 'shared' }, [food.id])], ungrouped: [] }
+    await repos.groups.replaceArrangements([order('2026-11-01', inG)])
+    await repos.budgets.replaceVersions(food.id, [{ from: '2026-11-01', value: S }])
+    expect(await history('budgets', food.id)).toMatchObject([
+      { from: '2026-11-01', set: { group_id: null, place: null } },
+      { from: '2026-11-14', set: { group_id: g.id, place: 0 } },
     ])
   })
 

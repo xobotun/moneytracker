@@ -1009,7 +1009,9 @@ describe('useBudgetsStore', () => {
 
     // Task 7 review, Important 1: stored, a budget's first place moves with its start (call 36),
     // so the store reads the page orders again too; a later rearrangement keeps that place.
-    it('a place on the old start moves with it, and the store holds the page orders stored', async () => {
+    // Moved before the period that held the old start, it goes there only when asked (all
+    // history, call 51; the default stops at that period: "a start moved earlier keeps…").
+    it('a place on the old start moves with it (all history), and the store holds the page orders stored', async () => {
       const personal = (
         await store.createGroup({ name: 'Personal', icon: primeIcon('user'), colour: '#8b5cf6' })
       ).id
@@ -1030,7 +1032,7 @@ describe('useBudgetsStore', () => {
         ['2026-11-14', [foodBudget, max]],
       ])
 
-      await store.setStart(max, '2026-10-01')
+      await store.setStart(max, '2026-10-01', 'all_history')
       const stored = await repos.groups.listArrangements()
       expect(orders(stored)).toEqual([['2026-10-01', [foodBudget, max]]])
       expect(orders(store.arrangements)).toEqual(orders(stored))
@@ -1041,6 +1043,89 @@ describe('useBudgetsStore', () => {
         ['2026-10-01', [foodBudget, max]],
         ['2026-12-01', [max, foodBudget]],
       ])
+    })
+  })
+
+  // Final review I1 (budgets design §2, anti-goal): a start moved earlier counts the budget's
+  // own money back, but its place in a group goes back only to the start of the period that
+  // held its old start; placing it there for the earlier periods too is asked ("all history").
+  describe("a start moved earlier keeps other budgets' closed periods (final review I1)", () => {
+    let top: ShortId
+    let groceries: ShortId
+    /** Food's October, a closed period (the date shown is in it). */
+    const october = () => store.view(foodBudget)!.shown!.spent.value
+    /** The page orders stored, as [from, [group, how many budgets in it]…]. */
+    async function storedOrders() {
+      return (await repos.groups.listArrangements()).map((v) => [
+        v.from,
+        v.arrangement.groups.map((g) => [g.group_id === top ? 'Top' : 'Below', g.budget_ids.length]),
+      ])
+    }
+
+    beforeEach(async () => {
+      await transactionsRepo.create(expense(EUR(10), food, '2026-10-10'))
+      const icon = primeIcon('home')
+      top = (await store.createGroup({ name: 'Top', icon, colour: '#000000' })).id
+      const below = (await store.createGroup({ name: 'Below', icon, colour: '#000000' })).id
+      await store.load()
+      // Food in Below for all its history; Top above it keeps out every group below.
+      await store.arrange(
+        () => ({
+          groups: [
+            group(top, 'shared', { kind: 'keep_out_all' }, []),
+            group(below, 'shared', { kind: 'shared' }, [foodBudget]),
+          ],
+          ungrouped: [],
+        }),
+        'all_history',
+        shownOf(foodBudget),
+      )
+      // A new budget today, put in Top as the budget form does: from the period holding today.
+      groceries = (await store.createBudget({ name: 'Groceries', ...NAME }, food700(), '2026-11-14'))
+        .id
+      await store.arrange(
+        (a) => ({
+          ...a,
+          groups: a.groups.map((g) => (g.group_id === top ? { ...g, budget_ids: [groceries] } : g)),
+        }),
+        'from_this',
+        store.namedPeriodAt(month, '2026-11-14')!,
+        month,
+      )
+      store.shownDate = '2026-10-15'
+      await nextTick()
+    })
+
+    it('from this period on (the default): placed only from the period that held its old start', async () => {
+      expect(october()).toBe(10)
+      await store.setStart(groceries, '2026-09-01')
+      await nextTick()
+      expect(october()).toBe(10)
+      expect(await storedOrders()).toEqual([
+        ['2026-10-01', [['Top', 0], ['Below', 1]]],
+        ['2026-11-01', [['Top', 1], ['Below', 1]]],
+      ])
+      expect((await versionsOf(groceries))[0]![0]).toBe('2026-09-01')
+      // The store holds the page orders as stored (read again after the move).
+      expect(store.arrangements.map((a) => a.from)).toEqual(['2026-10-01', '2026-11-01'])
+    })
+
+    it('all history (asked): placed from its new start, so it keeps the closed period out', async () => {
+      expect(october()).toBe(10)
+      await store.setStart(groceries, '2026-09-01', 'all_history')
+      await nextTick()
+      expect(october()).toBe(0)
+      // The groups were first arranged from 1 Oct, so September lists no group at all.
+      expect(await storedOrders()).toEqual([['2026-10-01', [['Top', 1], ['Below', 1]]]])
+    })
+
+    it('asks about the periods before the one that held the old start, for a budget in a group then', async () => {
+      expect(store.placeKeptOnStartMove(groceries, '2026-09-01')?.start).toBe('2026-11-01')
+      expect(store.placeKeptOnStartMove(groceries, '2026-11-01')).toBeNull()
+      expect(store.placeKeptOnStartMove(foodBudget, '2026-09-01')?.start).toBe('2026-10-01')
+      const loose = (await store.createBudget({ name: 'Loose', ...NAME }, food700(), '2026-11-14'))
+        .id
+      expect(store.placeKeptOnStartMove(loose, '2026-09-01')).toBeNull()
     })
   })
 

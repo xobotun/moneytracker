@@ -112,35 +112,46 @@ export function changedBudgetHistory(
 
 /**
  * The places to keep with new settings `versions`. When the first settings day
- * moves earlier (a start moved earlier), the first place moves with it: a
- * place folded into the first entry (a new budget placed from the period
- * holding today) holds from the start, as the first settings do (call 36).
+ * moves earlier (a start moved earlier) and a place starts on the old start (a
+ * place folded into the first entry: a new budget placed from the period
+ * holding today, call 45), that place moves back with it, but not before
+ * `placeFloor` (call 51): a group keeps out nothing for it in the periods
+ * before unasked. Without a floor no place moves.
  */
 function placesKept(
   stored: BudgetTimelines,
   versions: readonly FollowingVersion<BudgetSettings | null>[],
+  placeFloor: string | undefined,
 ): Anchored<Place>[] {
   const [first, ...rest] = stored.places
   const oldStart = stored.settings[0]?.from
-  if (first === undefined || oldStart === undefined || first.from !== oldStart) {
+  if (
+    placeFloor === undefined ||
+    first === undefined ||
+    oldStart === undefined ||
+    first.from !== oldStart
+  ) {
     return stored.places
   }
   const start = versions.reduce<string | null>(
     (min, v) => (min === null || v.from < min ? v.from : min),
     null,
   )
-  return start !== null && start < oldStart ? [{ ...first, from: start }, ...rest] : stored.places
+  if (start === null) return stored.places
+  const from = start > placeFloor ? start : placeFloor
+  return from < oldStart ? [{ ...first, from }, ...rest] : stored.places
 }
 
-/** The `history` text that makes `versions` the budget's settings, its places kept; null when unchanged. */
+/** The `history` text that makes `versions` the budget's settings, its places kept (`placesKept`); null when unchanged. */
 function settingsHistory(
   row: BudgetRow,
   versions: readonly FollowingVersion<BudgetSettings | null>[],
+  placeFloor?: string,
 ): string | null {
   const stored = budgetTimelines(row)
   return changedBudgetHistory(row, stored, {
     settings: [...versions],
-    places: placesKept(stored, versions),
+    places: placesKept(stored, versions, placeFloor),
   })
 }
 
@@ -153,10 +164,11 @@ export async function replaceBudgetVersionsIn(
   id: ShortId,
   versions: readonly FollowingVersion<BudgetSettings | null>[],
   stamp: string,
+  placeFloor?: string,
 ): Promise<boolean> {
   assertDistinctDays(versions)
   const row = await budgetRow(tx, id)
-  const history = settingsHistory(row, versions)
+  const history = settingsHistory(row, versions, placeFloor)
   if (history === null) return false
   await tx.run('UPDATE budgets SET history = ?, updated_at_utc = ? WHERE id = ?', [
     history,
@@ -298,7 +310,10 @@ export class SqliteBudgetsRepository implements BudgetsRepository {
   async replaceVersions(
     budgetId: ShortId,
     versions: readonly FollowingVersion<BudgetSettings | null>[],
+    placeFloor?: string,
   ): Promise<void> {
-    await this.db.transaction((tx) => replaceBudgetVersionsIn(tx, budgetId, versions, this.stamp()))
+    await this.db.transaction((tx) =>
+      replaceBudgetVersionsIn(tx, budgetId, versions, this.stamp(), placeFloor),
+    )
   }
 }

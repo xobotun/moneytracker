@@ -22,12 +22,15 @@ import { periodLabel } from './periodLabel'
  * ("Food's settings", "the page order", "Calendar month"). `notes` gives the
  * notes shown under the choices for the scope chosen ("A change on 1 Dec
  * still sets 900.00 €.", data design §2), each as its parts: an amount in
- * one shows through MoneyText, so Hide amounts hides it.
+ * one shows through MoneyText, so Hide amounts hides it. `scopes` limits the
+ * choices offered (all four by default): a budget's start moved earlier asks
+ * only "from this period on" or "all history" about its group.
  */
 const props = defineProps<{
   period: PeriodRange
   what: string
   notes?: (scope: ChangeScope) => NotePart[][]
+  scopes?: readonly ChangeScope[]
 }>()
 const visible = defineModel<boolean>('visible', { required: true })
 const emit = defineEmits<{ confirm: [scope: ChangeScope] }>()
@@ -57,29 +60,38 @@ const nextStart = computed(() => (props.period.end === null ? null : addDays(pro
  */
 const fromToday = computed(() => props.period.end === null && props.period.start < today.value)
 
-const choices = computed<{ value: ChangeScope; label: string; disabled: string | null }[]>(() => [
-  {
-    value: 'from_this',
-    label: fromToday.value
-      ? `From today on (from ${day(today.value)})`
-      : `From this period on (from ${day(props.period.start)})`,
-    disabled: null,
-  },
-  {
-    value: 'from_next',
-    label:
-      nextStart.value === null
-        ? 'From the next period on'
-        : `From the next period on (from ${day(nextStart.value)})`,
-    disabled: nextStart.value === null ? NO_NEXT : null,
-  },
-  {
-    value: 'this_only',
-    label: `This period only (${periodLabel(props.period, today.value)})`,
-    disabled: nextStart.value === null ? NO_NEXT : null,
-  },
-  { value: 'all_history', label: 'All history', disabled: null },
-])
+interface Choice {
+  value: ChangeScope
+  label: string
+  disabled: string | null
+}
+
+const choices = computed(() => {
+  const all: Choice[] = [
+    {
+      value: 'from_this',
+      label: fromToday.value
+        ? `From today on (from ${day(today.value)})`
+        : `From this period on (from ${day(props.period.start)})`,
+      disabled: null,
+    },
+    {
+      value: 'from_next',
+      label:
+        nextStart.value === null
+          ? 'From the next period on'
+          : `From the next period on (from ${day(nextStart.value)})`,
+      disabled: nextStart.value === null ? NO_NEXT : null,
+    },
+    {
+      value: 'this_only',
+      label: `This period only (${periodLabel(props.period, today.value)})`,
+      disabled: nextStart.value === null ? NO_NEXT : null,
+    },
+    { value: 'all_history', label: 'All history', disabled: null },
+  ]
+  return all.filter((c) => props.scopes?.includes(c.value) ?? true)
+})
 
 const shownNotes = computed(() => props.notes?.(scope.value) ?? [])
 

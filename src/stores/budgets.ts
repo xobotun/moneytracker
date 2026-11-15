@@ -945,13 +945,59 @@ export const useBudgetsStore = defineStore('budgets', () => {
   }
 
   /**
-   * Moves the budget's start earlier to `from` (§7, plan call 37): the
-   * periods before the old start get its first settings, and a place on the
-   * page held from the old start moves with it (step 2 call 36: the
-   * repository moves it, so the page orders are read again too); nothing
-   * else changes. A later start would delete history, so it is refused.
+   * The period the budget's place on its start stays from when the start
+   * moves earlier (step 2 plan call 51): the named period's own range
+   * holding its start (the period a new budget is placed from, call 36), or
+   * from its start when it has no named period then. Null for an unknown
+   * budget.
    */
-  async function setStart(id: ShortId, from: string): Promise<void> {
+  function startPlacePeriod(id: ShortId): PeriodRange | null {
+    const first = settingsInputs(id)[0]
+    if (first === undefined) return null
+    const periodId = first.value?.period_id ?? null
+    return (
+      (periodId === null ? null : namedPeriodAt(periodId, first.from)) ?? {
+        start: first.from,
+        end: null,
+        cut_short: false,
+        full_days: null,
+        estimated: false,
+      }
+    )
+  }
+
+  /**
+   * What the budget form asks before the budget's start moves earlier to
+   * `from` (call 51): the period its place stays from (`startPlacePeriod`),
+   * when that place is in a group and `from` is before that period. Placing
+   * it in its group for the periods before too could keep money out of other
+   * budgets' closed periods, so that is asked ("all history", as for a new
+   * budget, BudgetEditDialog's `saveNew`). Null when there is nothing to ask.
+   */
+  function placeKeptOnStartMove(id: ShortId, from: string): PeriodRange | null {
+    const start = settingsInputs(id)[0]?.from
+    const period = startPlacePeriod(id)
+    if (start === undefined || period === null || from >= period.start) return null
+    const order = versionAt(arrangementInputs(), start)?.value
+    const grouped = order?.groups.some((g) => g.budget_ids.includes(id)) ?? false
+    return grouped ? period : null
+  }
+
+  /**
+   * Moves the budget's start earlier to `from` (§7, plan call 37): the
+   * periods before the old start get its first settings, and nothing else
+   * changes. A place on the page held from the old start moves back with it,
+   * but only to the start of the period that held the old start (call 36,
+   * narrowed by call 51); with `scope` 'all_history' (asked: "rewrite
+   * history") it moves back to `from`, so its group keeps money out of the
+   * periods before too. The repository moves it, so the page orders are read
+   * again too. A later start would delete history, so it is refused.
+   */
+  async function setStart(
+    id: ShortId,
+    from: string,
+    scope: 'from_this' | 'all_history' = 'from_this',
+  ): Promise<void> {
     const versions = settingsInputs(id)
     const first = versions[0]
     if (first === undefined) throw new Error(`Budget ${id} not found.`)
@@ -961,10 +1007,11 @@ export const useBudgetsStore = defineStore('budgets', () => {
       )
     }
     if (from === first.from) return
+    const floor = scope === 'all_history' ? from : (startPlacePeriod(id)?.start ?? first.from)
     // A start date is the day itself (follows false); the later versions keep their markers.
     const moved = [{ from, value: first.value }, ...versions.slice(1)]
     await writeThrough(['budgetVersions', 'arrangements'], () =>
-      getBudgetRepositories().budgets.replaceVersions(id, moved),
+      getBudgetRepositories().budgets.replaceVersions(id, moved, floor),
     )
   }
 
@@ -1718,6 +1765,7 @@ export const useBudgetsStore = defineStore('budgets', () => {
     createBudget,
     updateBudget,
     setStart,
+    placeKeptOnStartMove,
     changeSettings,
     saveSettings,
     laterChanges,
