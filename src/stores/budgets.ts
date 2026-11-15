@@ -109,6 +109,8 @@ interface Lists {
   overrides: BudgetOverride[]
   moves: BudgetMove[]
   transactions: Transaction[]
+  /** Read with `transactions`: the counts check tells a deleted transaction from one not read yet. */
+  deletedTransactionIds: ReadonlySet<UUID>
   rates: RateHistory
 }
 type ListName = keyof Lists
@@ -124,8 +126,12 @@ const LIST_NAMES: readonly ListName[] = [
   'overrides',
   'moves',
   'transactions',
+  'deletedTransactionIds',
   'rates',
 ]
+
+/** The lists a transaction write changes, always read together. */
+const TRANSACTION_LISTS: readonly ListName[] = ['transactions', 'deletedTransactionIds']
 
 const READERS: { [K in ListName]: () => Promise<Lists[K]> } = {
   budgets: () => getBudgetRepositories().budgets.list(),
@@ -139,6 +145,7 @@ const READERS: { [K in ListName]: () => Promise<Lists[K]> } = {
   moves: () => getBudgetRepositories().moves.list(),
   // Every live transaction (plan call 26); narrowing waits for the three-years measurement.
   transactions: () => getTransactionsRepository().list(),
+  deletedTransactionIds: async () => new Set(await getTransactionsRepository().deletedIds()),
   rates: async () => RateHistory.fromApplied(await getAppliedRatesRepository().listAll()),
 }
 
@@ -153,29 +160,54 @@ const EMPTY_LISTS: Lists = {
   overrides: [],
   moves: [],
   transactions: [],
+  deletedTransactionIds: new Set(),
   rates: RateHistory.fromApplied([]),
 }
 
 const EMPTY_ARRANGEMENT: Arrangement = { groups: [], ungrouped: [] }
 
+/** A computation's counts, with the transactions it placed them from. */
+interface ComputedCounts {
+  counts: ReadonlyMap<UUID, BudgetCountValues>
+  live: readonly Transaction[] // as read
+  deleted: ReadonlySet<UUID> // read with them
+  read: number // the ticket of that read of the transactions
+}
+
 /**
- * The `budget_counts` rows to write: each id in `stored` or `computed` whose
- * computed values differ from the stored ones (a missing id: EMPTY_COUNTS on
- * either side), and each of `again` whatever the map says.
+ * The `budget_counts` rows a check writes, from `computed`, only for the
+ * transactions it read (live or deleted): a row is never written for one it
+ * has not read. `saved` maps each transaction a save stored its own row for
+ * (the counter) to the reads of the transactions started before it: such a
+ * row is left alone until the transactions are read after the save, then
+ * written whatever `stored` says (its save counted it by the tags known then,
+ * `stored` does not know it). Any other row read is written when its
+ * computed values differ from `stored` (a missing id: EMPTY_COUNTS on either
+ * side; a deleted transaction counts nowhere). `settled` lists the saves this
+ * check accounts for, to forget once the rows are written.
  */
 function countsToWrite(
   stored: ReadonlyMap<UUID, BudgetCountValues>,
-  computed: ReadonlyMap<UUID, BudgetCountValues>,
-  again: ReadonlySet<UUID>,
-): { id: UUID; values: BudgetCountValues }[] {
+  computed: ComputedCounts,
+  saved: ReadonlyMap<UUID, number>,
+): { rows: { id: UUID; values: BudgetCountValues }[]; settled: UUID[] } {
+  const live = new Set(computed.live.map((t) => t.id))
   const rows: { id: UUID; values: BudgetCountValues }[] = []
-  for (const id of new Set([...stored.keys(), ...computed.keys(), ...again])) {
-    const values = computed.get(id) ?? EMPTY_COUNTS
-    if (again.has(id) || !sameCounts(values, stored.get(id) ?? EMPTY_COUNTS)) {
+  const settled: UUID[] = []
+  for (const id of new Set([...stored.keys(), ...computed.counts.keys(), ...saved.keys()])) {
+    const since = saved.get(id)
+    if (since !== undefined) {
+      if (computed.read <= since) continue // read before the save
+      settled.push(id)
+    }
+    // Not read: a transaction saved after this read, or a save that never landed.
+    if (!live.has(id) && !computed.deleted.has(id)) continue
+    const values = computed.counts.get(id) ?? EMPTY_COUNTS
+    if (since !== undefined || !sameCounts(values, stored.get(id) ?? EMPTY_COUNTS)) {
       rows.push({ id, values })
     }
   }
-  return rows
+  return { rows, settled }
 }
 
 function reasonOf(e: unknown): string {
@@ -348,10 +380,13 @@ function withPeriodVersions(
  * places, though nothing in the app shows it. Once loaded, every transaction
  * write stores its own row in its database transaction (the counter set on
  * the transactions repository), and every computation whose counts changed
- * checks the rest in the background: the rows that differ from the stored
- * ones are written, so a change of a rule, the page order, an override or
- * the tags rewrites what it changes, and `load()` (after a sync, from
- * `loadIfAny`) rewrites what the merge left stale.
+ * checks the rest in the background: of the transactions it read (live or
+ * deleted), the rows that differ from the stored ones are written, so a
+ * change of a rule, the page order, an override or the tags rewrites what it
+ * changes, and `load()` (after a sync, from `loadIfAny`) rewrites what the
+ * merge left stale. A row a save stored is checked only once the
+ * transactions are read after that save (`countsToWrite`), and a row is
+ * never written for a transaction the store has not read.
  */
 export const useBudgetsStore = defineStore('budgets', () => {
   const loaded = ref(false)
@@ -367,6 +402,8 @@ export const useBudgetsStore = defineStore('budgets', () => {
   const lists = shallowRef<Lists>(EMPTY_LISTS)
   /** Per list, bumped by every read: an overtaken read drops its rows. */
   const runs = Object.fromEntries(LIST_NAMES.map((n) => [n, 0])) as Record<ListName, number>
+  /** Per list, the ticket (`runs`) of the read `lists` holds. */
+  const held = Object.fromEntries(LIST_NAMES.map((n) => [n, 0])) as Record<ListName, number>
 
   const tags = useTagsStore()
   const accounts = useAccountsStore()
@@ -378,16 +415,18 @@ export const useBudgetsStore = defineStore('budgets', () => {
   /** `budget_counts` as last read (`load`) or written (a check), by transaction id; no row: no entry. */
   let storedCounts: Map<UUID, BudgetCountValues> = new Map()
   /**
-   * The transactions whose row a transaction write stored since (the
-   * counter): it may differ from `storedCounts`, so the next check writes
-   * them again (a no-op where the row already holds the values). A write
-   * that made a tag counts by the tags as they were before it.
+   * The transactions whose save stored its own row (the counter), each with
+   * the reads of the transactions started before that save (`runs`): the
+   * row may differ from `storedCounts`, and a check leaves it alone until
+   * the transactions are read after the save (`countsToWrite`). A save that
+   * made a tag counts by the tags as they were before it, and the tags are
+   * read again before the transactions are.
    */
-  const rowsWrittenByTransactions = new Set<UUID>()
+  const savedCounts = new Map<UUID, number>()
   /** The computed counts the last check was asked for: a computation that kept them checks nothing. */
   let checkedCounts: ReadonlyMap<UUID, BudgetCountValues> | null = null
   /** The newest counts to check, not yet taken by the check running. */
-  let countsToCheck: ReadonlyMap<UUID, BudgetCountValues> | null = null
+  let countsToCheck: ComputedCounts | null = null
   /** The check running, if any. */
   let countsCheck: Promise<void> | null = null
 
@@ -407,6 +446,7 @@ export const useBudgetsStore = defineStore('budgets', () => {
     names.forEach((n, i) => {
       if (tickets[i] !== runs[n]) return
       next[n] = values[i]
+      held[n] = tickets[i]!
       fresh = true
     })
     if (fresh) lists.value = next as unknown as Lists
@@ -451,6 +491,7 @@ export const useBudgetsStore = defineStore('budgets', () => {
   }
 
   function recompute(): void {
+    const l = lists.value
     let computed: EngineResult
     try {
       computed = engine.compute(snapshotNow())
@@ -460,18 +501,25 @@ export const useBudgetsStore = defineStore('budgets', () => {
     }
     result.value = computed
     askForRates(computed.rates_needed)
-    if (computed.counts !== checkedCounts) checkCounts(computed.counts)
+    if (computed.counts !== checkedCounts) {
+      checkCounts({
+        counts: computed.counts,
+        live: l.transactions,
+        deleted: l.deletedTransactionIds,
+        read: held.transactions,
+      })
+    }
   }
 
   /**
-   * Writes the rows of `budget_counts` that differ from `counts` in the
-   * background, one check at a time: one asked meanwhile runs after it, with
-   * the newest counts. Never throws: a failed write is kept in `error`, and
-   * the next check tries it again.
+   * Writes the rows of `budget_counts` that `countsToWrite` gives for
+   * `computed` in the background, one check at a time: one asked meanwhile
+   * runs after it, with the newest counts. Never throws: a failed write is
+   * kept in `error`, and the next check tries it again.
    */
-  function checkCounts(counts: ReadonlyMap<UUID, BudgetCountValues>): void {
-    checkedCounts = counts
-    countsToCheck = counts
+  function checkCounts(computed: ComputedCounts): void {
+    checkedCounts = computed.counts
+    countsToCheck = computed
     countsCheck ??= runCountsChecks()
   }
 
@@ -490,16 +538,17 @@ export const useBudgetsStore = defineStore('budgets', () => {
     }
   }
 
-  async function writeCounts(counts: ReadonlyMap<UUID, BudgetCountValues>): Promise<void> {
-    const again = new Set(rowsWrittenByTransactions)
-    rowsWrittenByTransactions.clear()
+  async function writeCounts(computed: ComputedCounts): Promise<void> {
     try {
-      const rows = countsToWrite(storedCounts, counts, again)
-      if (rows.length === 0) return
-      await getBudgetRepositories().counts.write(rows)
-      for (const { id, values } of rows) storedCounts.set(id, values)
+      const { rows, settled } = countsToWrite(storedCounts, computed, savedCounts)
+      const since = settled.map((id) => [id, savedCounts.get(id)] as const)
+      if (rows.length > 0) {
+        await getBudgetRepositories().counts.write(rows)
+        for (const { id, values } of rows) storedCounts.set(id, values)
+      }
+      // A save of the same transaction made meanwhile stays for a later check.
+      for (const [id, ticket] of since) if (savedCounts.get(id) === ticket) savedCounts.delete(id)
     } catch (e) {
-      for (const id of again) rowsWrittenByTransactions.add(id)
       failedInBackground('Could not write which budgets counted the transactions', e)
     }
   }
@@ -561,6 +610,9 @@ export const useBudgetsStore = defineStore('budgets', () => {
    * Rejects, and says so in `error`, when a read fails.
    */
   async function load(): Promise<void> {
+    // A transaction saved while this load reads is not heard of (`revision`
+    // is ignored until loaded): read the transactions again after it.
+    const revision = transactionsStore.revision
     let stored: BudgetCounts[]
     try {
       ;[, , , stored] = await Promise.all([
@@ -578,13 +630,14 @@ export const useBudgetsStore = defineStore('budgets', () => {
     checkedCounts = null
     getTransactionsRepository().setBudgetCounter((t) => {
       const values = engine.countsFor(snapshotNow(), t)
-      rowsWrittenByTransactions.add(t.id)
+      savedCounts.set(t.id, runs.transactions)
       return values
     })
     error.value = null
     askedRates.clear()
     loaded.value = true
     recompute()
+    if (transactionsStore.revision !== revision) await readTransactionsAgain()
   }
 
   /**
@@ -597,14 +650,17 @@ export const useBudgetsStore = defineStore('budgets', () => {
     await load()
   }
 
+  /** After a transaction write: the transactions and the tags (a journey's dates, when not typed, come from its transactions). */
+  async function readTransactionsAgain(): Promise<void> {
+    await Promise.all([refresh(TRANSACTION_LISTS), tags.load()]).catch((e) =>
+      failedInBackground('Could not read the transactions again for the budgets', e),
+    )
+  }
+
   watch(
     () => transactionsStore.revision,
     () => {
-      if (!loaded.value) return
-      // The tags too: a journey's dates, when not typed, come from its transactions.
-      Promise.all([refresh(['transactions']), tags.load()]).catch((e) =>
-        failedInBackground('Could not read the transactions again for the budgets', e),
-      )
+      if (loaded.value) void readTransactionsAgain()
     },
   )
   watch(

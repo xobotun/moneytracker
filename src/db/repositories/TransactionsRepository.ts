@@ -515,6 +515,14 @@ export class TransactionsRepository {
       )
   }
 
+  /** The ids of every deleted transaction (the budgets store tells them from ones it has not read). */
+  async deletedIds(): Promise<UUID[]> {
+    const rows = await this.db.exec<{ id: string }>(
+      'SELECT id FROM transactions WHERE deleted_at_utc IS NOT NULL',
+    )
+    return rows.map((row) => uuidFromColumn(row.id))
+  }
+
   /** Every live transaction with a description of its own, for text search. */
   async descriptions(): Promise<{ id: UUID; description: string }[]> {
     const rows = await this.db.exec<{ id: string; description: string }>(
