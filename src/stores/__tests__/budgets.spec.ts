@@ -2680,6 +2680,41 @@ describe('useBudgetsStore', () => {
       expect(fresh.error).toBeNull()
     })
 
+    // Refined ruling: a caller after a write the load in flight may not have read (a tag merge,
+    // keep history, a sync merge, or its own) awaits it, then one more load, shared by all such.
+    it('a load after a write waits for the one in flight, then reads again, once for all who asked', async () => {
+      const { fresh } = await freshStore()
+      // The page's load has read the budgets and is still running.
+      let release!: () => void
+      const held = new Promise<void>((resolve) => (release = resolve))
+      const moves = repos.moves.list.bind(repos.moves)
+      vi.spyOn(repos.moves, 'list').mockImplementationOnce(async () => {
+        const rows = await moves()
+        await held
+        return rows
+      })
+      const page = fresh.load()
+      await vi.waitFor(() => expect(repos.moves.list).toHaveBeenCalled())
+      // Written behind the store after the page's reads.
+      await repos.budgets.create({ name: 'Eating out', ...NAME }, '2026-11-01', food700())
+      const reads = vi.spyOn(repos.budgets, 'list')
+      const after = [fresh.loadAfterWrite(), fresh.loadAfterWrite(), fresh.loadAfterWrite()]
+      release()
+      await page
+      expect(fresh.budgets.map((b) => b.name)).toEqual(['Food'])
+      await Promise.all(after)
+      expect(reads).toHaveBeenCalledTimes(1)
+      expect(fresh.budgets.map((b) => b.name).sort()).toEqual(['Eating out', 'Food'])
+    })
+
+    it('a load after a write reads nothing while the store has not read the budgets', async () => {
+      const { fresh } = await freshStore()
+      const reads = vi.spyOn(repos.budgets, 'list')
+      await fresh.loadAfterWrite()
+      expect(reads).not.toHaveBeenCalled()
+      expect(fresh.loaded).toBe(false)
+    })
+
     it('ensureLoaded joins a load in flight, reads nothing once loaded, and loads only when a budget exists', async () => {
       const { fresh, emptyLoaded } = await freshStore()
       const reads = vi.spyOn(repos.budgets, 'list')

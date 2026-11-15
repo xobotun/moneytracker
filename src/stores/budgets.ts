@@ -625,6 +625,8 @@ export const useBudgetsStore = defineStore('budgets', () => {
 
   /** The load running, if any: a load asked meanwhile joins it. */
   let loading: Promise<void> | null = null
+  /** The load that runs once `loading` is done, for every caller after a write meanwhile (`freshLoad`). */
+  let followUp: Promise<void> | null = null
 
   /**
    * Reads every list and the tags (a sync or a tag merge may have changed
@@ -637,10 +639,11 @@ export const useBudgetsStore = defineStore('budgets', () => {
    * Rejects, and says so in `error`, when a read fails.
    *
    * One load at a time (final review I2, step 2 plan call 52): a load asked
-   * while one runs joins it, and the store is marked loaded only once every
-   * list holds a read that no later one overtook (a write's re-read during
-   * the first load): such a list is read again first, so the pages never
-   * show a loaded store over lists still empty.
+   * while one runs joins it (a page entered), and the store is marked loaded
+   * only once every list holds a read that no later one overtook (a write's
+   * re-read during the first load): such a list is read again first, so the
+   * pages never show a loaded store over lists still empty. A caller after a
+   * write the load in flight may not have read uses `freshLoad`.
    */
   function load(): Promise<void> {
     loading ??= readAll().finally(() => {
@@ -683,24 +686,59 @@ export const useBudgetsStore = defineStore('budgets', () => {
   }
 
   /**
-   * `load()` when the store is loaded or any budget exists; else nothing (no
-   * budget counts anything). After a sync and after demo data, so the
-   * transactions' counts are kept while no Budgets page is open.
+   * A load that starts after this call, for a caller after a write the load
+   * in flight may not have read (a tag merge, keep history, a sync merge, or
+   * a write of its own; call 52): with one in flight it waits for it, then
+   * runs one more, which every such caller meanwhile shares.
+   */
+  function freshLoad(): Promise<void> {
+    if (loading === null) return load()
+    followUp ??= loading
+      .catch(() => undefined)
+      .then(() => {
+        followUp = null
+        return load()
+      })
+    return followUp
+  }
+
+  /**
+   * After a write the store does not hear of (a tag merge): `freshLoad` when
+   * the store has read the budgets or is reading them; else nothing, since
+   * its first load reads what was written.
+   */
+  function loadAfterWrite(): Promise<void> {
+    return loaded.value || loading !== null ? freshLoad() : Promise.resolve()
+  }
+
+  /**
+   * `freshLoad()` when the store is loaded or loading or any budget exists;
+   * else nothing (no budget counts anything). After a sync and after demo
+   * data, so the transactions' counts are kept while no Budgets page is open.
    */
   async function loadIfAny(): Promise<void> {
-    if (!loaded.value && (await getBudgetRepositories().budgets.list()).length === 0) return
-    await load()
+    if (
+      !loaded.value &&
+      loading === null &&
+      (await getBudgetRepositories().budgets.list()).length === 0
+    ) {
+      return
+    }
+    await freshLoad()
   }
 
   /**
    * The startup's load (`main.ts`, once the first page has shown its
    * content): nothing once loaded, the load in flight when there is one (a
-   * Budgets page opened on), else `loadIfAny`. From then on each transaction
-   * write stores which budgets counted it, though no Budgets page is open.
+   * Budgets page opened on), else `load()` when any budget exists. From then
+   * on each transaction write stores which budgets counted it, though no
+   * Budgets page is open.
    */
   async function ensureLoaded(): Promise<void> {
     if (loading !== null) return loading
-    if (!loaded.value) await loadIfAny()
+    if (loaded.value) return
+    if ((await getBudgetRepositories().budgets.list()).length === 0) return
+    await load()
   }
 
   /** After a transaction write: the transactions and the tags (a journey's dates, when not typed, come from its transactions). */
@@ -1718,7 +1756,8 @@ export const useBudgetsStore = defineStore('budgets', () => {
         (tx) => getBudgetRepositories().writeVersionsIn(tx, changes),
       )
     } finally {
-      await load().catch((e) => failedInBackground('Could not read the budgets again', e))
+      // Its own write: a load in flight may have read before it (call 52).
+      await freshLoad().catch((e) => failedInBackground('Could not read the budgets again', e))
     }
   }
 
@@ -1819,6 +1858,7 @@ export const useBudgetsStore = defineStore('budgets', () => {
     arrangement,
     load,
     loadIfAny,
+    loadAfterWrite,
     ensureLoaded,
     whenCountsWritten,
     view,
