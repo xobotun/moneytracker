@@ -438,19 +438,23 @@ export const useBudgetsStore = defineStore('budgets', () => {
    * changing a list in place: the engine is memoized on each input's
    * identity, so a list changed in place would give a stale result. The
    * lists not read keep their identity, so the engine's stages over them hit.
+   * Returns the lists whose read a later one overtook (their rows dropped).
    */
-  async function reread(names: readonly ListName[]): Promise<void> {
+  async function reread(names: readonly ListName[]): Promise<ListName[]> {
     const tickets = names.map((n) => ++runs[n])
     const values = await Promise.all(names.map((n) => READERS[n]()))
     const next: Record<ListName, unknown> = { ...lists.value }
-    let fresh = false
+    const overtaken: ListName[] = []
     names.forEach((n, i) => {
-      if (tickets[i] !== runs[n]) return
+      if (tickets[i] !== runs[n]) {
+        overtaken.push(n)
+        return
+      }
       next[n] = values[i]
       held[n] = tickets[i]!
-      fresh = true
     })
-    if (fresh) lists.value = next as unknown as Lists
+    if (overtaken.length < names.length) lists.value = next as unknown as Lists
+    return overtaken
   }
 
   /** Re-reads `names`, then recomputes (once loaded). */
@@ -600,6 +604,9 @@ export const useBudgetsStore = defineStore('budgets', () => {
     }
   }
 
+  /** The load running, if any: a load asked meanwhile joins it. */
+  let loading: Promise<void> | null = null
+
   /**
    * Reads every list and the tags (a sync or a tag merge may have changed
    * them: the rules, income categories and journey dates come from them),
@@ -609,20 +616,35 @@ export const useBudgetsStore = defineStore('budgets', () => {
    * read, are written. From then on each transaction write stores its own
    * counts (`setBudgetCounter`). Asks again for the rates still missing.
    * Rejects, and says so in `error`, when a read fails.
+   *
+   * One load at a time (final review I2, step 2 plan call 52): a load asked
+   * while one runs joins it, and the store is marked loaded only once every
+   * list holds a read that no later one overtook (a write's re-read during
+   * the first load): such a list is read again first, so the pages never
+   * show a loaded store over lists still empty.
    */
-  async function load(): Promise<void> {
+  function load(): Promise<void> {
+    loading ??= readAll().finally(() => {
+      loading = null
+    })
+    return loading
+  }
+
+  async function readAll(): Promise<void> {
     // A transaction saved while this load reads is not heard of (`revision`
     // is ignored until loaded): read the transactions again after it.
     const revision = transactionsStore.revision
     let stored: BudgetCounts[]
     try {
-      ;[, , , stored] = await Promise.all([
+      let overtaken: ListName[]
+      ;[, , overtaken, stored] = await Promise.all([
         tags.load(),
         accounts.loaded ? undefined : accounts.load(),
         reread(LIST_NAMES),
         // After the check in flight, whose writes the map would miss otherwise.
         whenCountsWritten().then(() => getBudgetRepositories().counts.list()),
       ])
+      while (overtaken.length > 0) overtaken = await reread(overtaken)
     } catch (e) {
       error.value = `Could not read the budgets (${reasonOf(e)}).`
       throw e
@@ -643,12 +665,23 @@ export const useBudgetsStore = defineStore('budgets', () => {
 
   /**
    * `load()` when the store is loaded or any budget exists; else nothing (no
-   * budget counts anything). At startup, after a sync and after demo data,
-   * so the transactions' counts are kept while no Budgets page is open.
+   * budget counts anything). After a sync and after demo data, so the
+   * transactions' counts are kept while no Budgets page is open.
    */
   async function loadIfAny(): Promise<void> {
     if (!loaded.value && (await getBudgetRepositories().budgets.list()).length === 0) return
     await load()
+  }
+
+  /**
+   * The startup's load (`main.ts`, once the first page has shown its
+   * content): nothing once loaded, the load in flight when there is one (a
+   * Budgets page opened on), else `loadIfAny`. From then on each transaction
+   * write stores which budgets counted it, though no Budgets page is open.
+   */
+  async function ensureLoaded(): Promise<void> {
+    if (loading !== null) return loading
+    if (!loaded.value) await loadIfAny()
   }
 
   /** After a transaction write: the transactions and the tags (a journey's dates, when not typed, come from its transactions). */
@@ -1752,6 +1785,7 @@ export const useBudgetsStore = defineStore('budgets', () => {
     arrangement,
     load,
     loadIfAny,
+    ensureLoaded,
     whenCountsWritten,
     view,
     preview,

@@ -1,0 +1,46 @@
+import { describe, expect, it } from 'vitest'
+import { afterFirstPage, holdStartupWork } from '../startupWork'
+
+const ready = { isReady: () => Promise.resolve() }
+
+/** Lets every queued task run. */
+async function drain() {
+  for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve, 0))
+}
+
+describe('afterFirstPage', () => {
+  it('starts once the router is ready when no page holds the work', async () => {
+    let started = false
+    let open!: () => void
+    const router = { isReady: () => new Promise<void>((resolve) => (open = resolve)) }
+    void afterFirstPage(router).then(() => (started = true))
+    await drain()
+    expect(started).toBe(false)
+    open()
+    await drain()
+    expect(started).toBe(true)
+  })
+
+  it('waits for every page holding the work, and a second release does nothing', async () => {
+    const releaseList = holdStartupWork()
+    const releaseOther = holdStartupWork()
+    let started = false
+    void afterFirstPage(ready).then(() => (started = true))
+    await drain()
+    releaseList()
+    releaseList()
+    await drain()
+    expect(started).toBe(false)
+    releaseOther()
+    await drain()
+    expect(started).toBe(true)
+  })
+
+  it('a hold let go before the router is ready holds nothing', async () => {
+    holdStartupWork()()
+    let started = false
+    void afterFirstPage(ready).then(() => (started = true))
+    await drain()
+    expect(started).toBe(true)
+  })
+})

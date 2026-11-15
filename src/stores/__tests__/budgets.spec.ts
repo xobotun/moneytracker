@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, onTestFinished, vi } from 'vitest'
-import { nextTick } from 'vue'
+import { nextTick, watch } from 'vue'
 import { setActivePinia, createPinia } from 'pinia'
 import type { Database } from '@/db/Database'
 import { newMigratedDb } from '@/sync/__tests__/helpers'
@@ -2445,6 +2445,118 @@ describe('useBudgetsStore', () => {
       await fresh.loadIfAny()
       expect(fresh.loaded).toBe(true)
       expect(fresh.budgets.map((b) => b.name)).toEqual(['Food'])
+    })
+  })
+
+  // Final review I2: the startup's load and a page's raced, and the one whose reads the other
+  // overtook still marked the store loaded over empty lists ("Add your first budget").
+  describe('one load at a time (final review I2)', () => {
+    /** The store as the app starts it, none of its lists read, and every moment it says it is loaded while it lists no budget. */
+    async function freshStore() {
+      await store.whenCountsWritten()
+      for (const s of [store, useTransactionsStore(), useAccountsStore(), useTagsStore()])
+        s.$dispose()
+      setActivePinia(createPinia())
+      transactionsRepo.setBudgetCounter(null)
+      const fresh = useBudgetsStore()
+      const emptyLoaded: number[] = []
+      watch(
+        () => fresh.loaded && fresh.budgets.length === 0,
+        (empty) => {
+          if (empty) emptyLoaded.push(fresh.budgets.length)
+        },
+        { flush: 'sync' },
+      )
+      return { fresh, emptyLoaded }
+    }
+    /** Lets the reads a load queued reach the database. */
+    async function soon() {
+      for (let i = 0; i < 5; i++) await Promise.resolve()
+    }
+
+    it('a load asked while one runs joins it, and the store is loaded only with what was read', async () => {
+      const { fresh, emptyLoaded } = await freshStore()
+      const reads = vi.spyOn(repos.budgets, 'list')
+      const startup = fresh.load()
+      await soon()
+      const page = fresh.load()
+      await startup
+      expect({ loaded: fresh.loaded, budgets: fresh.budgets.length }).toEqual({
+        loaded: true,
+        budgets: 1,
+      })
+      await page
+      expect({ loaded: fresh.loaded, budgets: fresh.budgets.length }).toEqual({
+        loaded: true,
+        budgets: 1,
+      })
+      expect(reads).toHaveBeenCalledTimes(1)
+      expect(emptyLoaded).toEqual([])
+    })
+
+    it('a list a write reads again during the first load is read again before the store is loaded', async () => {
+      const { fresh, emptyLoaded } = await freshStore()
+      // The load's last read waits for `loadGate`; the write's re-read of the budgets for `readGate`.
+      let openLoad!: () => void
+      const loadGate = new Promise<void>((resolve) => (openLoad = resolve))
+      let openRead!: () => void
+      const readGate = new Promise<void>((resolve) => (openRead = resolve))
+      const moves = repos.moves.list.bind(repos.moves)
+      vi.spyOn(repos.moves, 'list').mockImplementationOnce(async () => {
+        await loadGate
+        return moves()
+      })
+      const budgets = repos.budgets.list.bind(repos.budgets)
+      vi.spyOn(repos.budgets, 'list')
+        .mockImplementationOnce(budgets)
+        .mockImplementationOnce(async () => {
+          await readGate
+          return budgets()
+        })
+      const loading = fresh.load()
+      await soon()
+      const made = fresh.createBudget({ name: 'Eating out', ...NAME }, food700(), '2026-11-01')
+      await vi.waitFor(() => expect(repos.budgets.list).toHaveBeenCalledTimes(2))
+      openLoad() // the load's reads land; the write's re-read of the budgets has not
+      await loading
+      expect(emptyLoaded).toEqual([])
+      expect(fresh.budgets.map((b) => b.name)).toEqual(['Food', 'Eating out'])
+      openRead()
+      await made
+      expect(fresh.budgets.map((b) => b.name)).toEqual(['Food', 'Eating out'])
+    })
+
+    it('a load that failed can be asked again', async () => {
+      const { fresh } = await freshStore()
+      vi.spyOn(repos.budgets, 'list').mockRejectedValueOnce(new Error('disk gone'))
+      await expect(fresh.load()).rejects.toThrow('disk gone')
+      expect(fresh.loaded).toBe(false)
+      await fresh.load()
+      expect(fresh.loaded).toBe(true)
+      expect(fresh.error).toBeNull()
+    })
+
+    it('ensureLoaded joins a load in flight, reads nothing once loaded, and loads only when a budget exists', async () => {
+      const { fresh, emptyLoaded } = await freshStore()
+      const reads = vi.spyOn(repos.budgets, 'list')
+      const page = fresh.load()
+      await soon()
+      await fresh.ensureLoaded()
+      expect(fresh.loaded).toBe(true)
+      expect(reads).toHaveBeenCalledTimes(1)
+      await page
+      await fresh.ensureLoaded()
+      expect(reads).toHaveBeenCalledTimes(1)
+      expect(emptyLoaded).toEqual([])
+
+      // With no budget at all: only the check, as loadIfAny.
+      const { fresh: none } = await freshStore()
+      const empty = await newMigratedDb()
+      onTestFinished(() => empty.close())
+      setBudgetRepositories(createSqliteBudgetRepositories(empty, () => new Date()))
+      await none.ensureLoaded()
+      expect(none.loaded).toBe(false)
+      setBudgetRepositories(repos)
     })
   })
 })

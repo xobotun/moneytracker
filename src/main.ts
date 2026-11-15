@@ -16,6 +16,7 @@ import { useCurrencyFormatsStore } from './stores/currencyFormats'
 import { useRatesStore } from './stores/rates'
 import { themePresets } from './stores/layout-types'
 import { showStartupError } from './startupScreen'
+import { afterFirstPage } from './startupWork'
 
 async function bootstrap(): Promise<void> {
   await initDatabase()
@@ -61,10 +62,14 @@ async function bootstrap(): Promise<void> {
 
   // Read the budgets in the background when there are any, so each
   // transaction written from now on stores which budgets counted it
-  // (budget_counts), though no Budgets page is open. Imported here, after
-  // mount: the store and its engine stay out of the first bundle.
-  import('./stores/budgets')
-    .then(({ useBudgetsStore }) => useBudgetsStore().loadIfAny())
+  // (budget_counts), though no Budgets page is open. Only once the page the
+  // app opened on has shown its content (its reads go first on the database
+  // lock, final review I3), a Budgets page's own load joined rather than
+  // repeated; imported then: the store and its engine stay out of the first
+  // bundle.
+  afterFirstPage(router)
+    .then(() => import('./stores/budgets'))
+    .then(({ useBudgetsStore }) => useBudgetsStore().ensureLoaded())
     .catch((e) => console.warn('Could not load the budgets.', e))
 }
 

@@ -1,0 +1,40 @@
+import { nextTick } from 'vue'
+import type { Router } from 'vue-router'
+
+// Background work the app starts at startup (the budgets' first load, main.ts)
+// waits until the page it opened on has shown its content, so its reads queue
+// on the database lock behind the page's own (final review I3). A page that
+// reads much as it opens holds that work until its content is on screen
+// (`holdStartupWork`: the Transactions page, until its first rows); any other
+// page lets it start once mounted.
+
+const holds = new Set<symbol>()
+let waiting: (() => void)[] = []
+
+/**
+ * Holds the startup's background work until the returned function is called
+ * (calling it again does nothing). A page takes it as it is set up, and lets
+ * go once its content is on screen, or when it is unmounted first.
+ */
+export function holdStartupWork(): () => void {
+  const hold = Symbol('page')
+  holds.add(hold)
+  return () => {
+    if (!holds.delete(hold) || holds.size > 0) return
+    const ready = waiting
+    waiting = []
+    for (const resolve of ready) resolve()
+  }
+}
+
+/**
+ * Resolves once the page the app opened on has shown its content: after the
+ * router's first navigation and the page's mount, once no page holds the
+ * work, in a task of its own (after the page's render).
+ */
+export async function afterFirstPage(router: Pick<Router, 'isReady'>): Promise<void> {
+  await router.isReady()
+  await nextTick() // the page opened on is mounted: one that holds the work holds it now
+  if (holds.size > 0) await new Promise<void>((resolve) => waiting.push(resolve))
+  await new Promise((resolve) => setTimeout(resolve, 0))
+}
