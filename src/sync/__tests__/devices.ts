@@ -11,6 +11,8 @@ import { TransactionsRepository } from '../../db/repositories/TransactionsReposi
 import { AccountsRepository } from '../../db/repositories/AccountsRepository'
 import { AppliedRatesRepository } from '../../db/repositories/AppliedRatesRepository'
 import { ImagesRepository } from '../../db/repositories/ImagesRepository'
+import { createSqliteBudgetRepositories } from '../../db/repositories/budgets'
+import type { BudgetRepositories } from '../../budgets/repository'
 import { FakeGitHubRemote, FakeSyncBackend } from './fakes'
 import { newMigratedDb } from './helpers'
 
@@ -41,6 +43,8 @@ export interface Device {
   accounts: AccountsRepository
   rates: AppliedRatesRepository
   images: ImagesRepository
+  /** Stamped by the mocked clock, as the other repositories are. */
+  budgets: BudgetRepositories
   sync(): Promise<SyncOutcome>
 }
 
@@ -83,6 +87,7 @@ export async function openWorld(
       accounts: new AccountsRepository(db),
       rates: new AppliedRatesRepository(db),
       images: new ImagesRepository(db),
+      budgets: createSqliteBudgetRepositories(db),
       sync: () =>
         runSync(db, {
           backend,

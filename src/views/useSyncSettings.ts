@@ -41,9 +41,10 @@ export interface SyncSettingsDeps {
   /** Called after the provider config is saved. Production wires this to
    *  rebuild and re-register the backend from the new config. */
   onProviderConfigSaved?: (cfg: ProviderConfig) => void
-  /** Called after a sync that did not abort, e.g. to reload what the merge
-   *  changed. A failure is logged, not recorded as a sync error: the sync
-   *  itself succeeded. */
+  /** Called after a sync that did not abort, and after one that stopped
+   *  once its merge was in the database (the upload failed, or an upload by
+   *  a newer app came in between), e.g. to read again what the merge
+   *  changed. Its own failure is logged, not recorded as a sync error. */
   afterSync?: () => Promise<void>
 }
 
@@ -141,6 +142,16 @@ export function useSyncSettings(deps: SyncSettingsDeps): SyncSettings {
     if (!deps.db || !backend) return
     if (syncing.value) return
     syncing.value = true
+    // Set when a merge is in the database, cleared once afterSync has run.
+    let merged = false
+    const readAgain = async () => {
+      merged = false
+      try {
+        await deps.afterSync?.()
+      } catch (e) {
+        console.warn('Could not reload after the sync.', e)
+      }
+    }
     try {
       const outcome = await runSync(deps.db, {
         backend,
@@ -149,9 +160,12 @@ export function useSyncSettings(deps: SyncSettingsDeps): SyncSettings {
         migrate: (remote) => runMigrations(remote, ALL_MIGRATIONS),
         loadLastKnown: loadLastKnownRemoteState,
         saveLastKnown: saveLastKnownRemoteState,
+        onMerged: () => {
+          merged = true
+        },
       })
       if (outcome.decision === 'aborted-app-outdated') {
-        // runSync returns normally here, but nothing was merged or uploaded.
+        // runSync returns normally here, but nothing was uploaded.
         recordSyncError(
           'Sync stopped: the remote database was written by a newer version of the app. Update this app (reload the page) and sync again.',
         )
@@ -167,15 +181,14 @@ export function useSyncSettings(deps: SyncSettingsDeps): SyncSettings {
       }
       // Refresh displayed snapshots on success.
       lastKnownRemoteState.value = loadLastKnownRemoteState()
-      try {
-        await deps.afterSync?.()
-      } catch (e) {
-        console.warn('Could not reload after the sync.', e)
-      }
+      await readAgain()
       await recomputeLocalHash()
     } catch (e) {
       recordSyncError(e instanceof Error ? e.message : String(e))
     } finally {
+      // A sync that stopped after its merge (the upload failed, or an upload
+      // by a newer app came in between) has still changed the database.
+      if (merged) await readAgain()
       syncing.value = false
     }
   }

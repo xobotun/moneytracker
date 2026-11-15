@@ -63,10 +63,11 @@ const {
 // `getSyncBackend` is passed as a getter (not called) so the composable reads
 // the live registry each time: saving the provider config rebuilds the
 // backend, and "Sync now" / availability follow it without a reload.
-// After a sync, the currency formats are read again: the merge may have
-// changed them. So are the budgets, when there are any (the merge may have
-// brought the first ones): the merge may have brought transactions and rates,
-// and the budget counts it settled are checked against them.
+// After a sync, and after one whose upload failed once its merge was in the
+// database (`afterSync`), the currency formats are read again: the merge may
+// have changed them. So are the budgets, when there are any (the merge may
+// have brought the first ones): the merge may have brought transactions and
+// rates, and the budget counts it settled are checked against them.
 const currencyFormats = useCurrencyFormatsStore()
 const budgets = useBudgetsStore()
 const sync = useSyncSettings({
