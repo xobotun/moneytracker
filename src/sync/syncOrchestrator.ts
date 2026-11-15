@@ -71,7 +71,9 @@ export interface SyncDeps {
    * Called each time a merge has committed into the local database, before
    * its upload: from then on the local database holds what the merge
    * brought, though the upload may still fail (then `runSync` rejects) or
-   * lose the race (then it merges again).
+   * lose the race. Then the next attempt starts over from the remote, and
+   * need not end in a merge or an upload: it may stop for a remote written
+   * by a newer app, or reject (a failure, or too many attempts).
    */
   onMerged?: () => void
 }
