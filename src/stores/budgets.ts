@@ -1040,10 +1040,11 @@ export const useBudgetsStore = defineStore('budgets', () => {
    * back before the start of the budget's period holding today (its named
    * period's own range, by the settings in effect today, else its first; today
    * itself with no named period), the floor a new budget is placed from
-   * (step 1 P1), so no closed period of another budget changes unasked; and
-   * it never moves later, so a start in a period now closed keeps its place
-   * from that start (the period named is then the budget's own from its
-   * start). Null for an unknown budget.
+   * (step 1 P1); with budgets below whose periods are shorter, that floor can
+   * still reach into one of their closed periods unasked (left for Pavel's
+   * call, step 2 plan call 57); and it never moves later, so a start in a
+   * period now closed keeps its place from that start (the period named is
+   * then the budget's own from its start). Null for an unknown budget.
    */
   function startPlacePeriod(id: ShortId): PeriodRange | null {
     const versions = settingsInputs(id)
