@@ -94,15 +94,57 @@ export class SqliteBudgetCountsRepository implements BudgetCountsRepository {
     return rows.map(rowToCounts)
   }
 
+  /**
+   * The rows as `writeCountsIn` writes each, in one database transaction of
+   * two statements whatever their number: the ones that differ from the
+   * stored rows are found first (a read), and only when there are any are
+   * they upserted, the upsert itself again leaving equal rows alone. So a
+   * caller whose copy of the stored rows is stale writes nothing that is
+   * already right. The caller sizes the batches: the lock is held throughout
+   * (the store writes 500 rows at a time, final review I4). The text is
+   * compared as `countValuesToColumns` writes it, on every device.
+   */
   async write(rows: readonly { id: UUID; values: BudgetCountValues }[]): Promise<number> {
     if (rows.length === 0) return 0
     const now = instantToColumn(this.now())
+    const json = JSON.stringify(
+      rows.map(({ id, values }) => ({ id, ...countValuesToColumns(values) })),
+    )
     return this.db.transaction(async (tx) => {
-      let written = 0
-      for (const { id, values } of rows) {
-        if (await writeCountsIn(tx, id, values, now)) written++
-      }
-      return written
+      const [{ n }] = (await tx.exec<{ n: number }>(`SELECT count(*) AS n FROM (${CHANGED_ROWS})`, [
+        json,
+      ])) as [{ n: number }]
+      if (n === 0) return 0
+      const { changes } = await tx.run(
+        `INSERT INTO budget_counts (id, counted, not_counted, created_at_utc, updated_at_utc)
+         SELECT id, counted, not_counted, ?, ? FROM (${CHANGED_ROWS}) WHERE true
+         ON CONFLICT (id) DO UPDATE
+           SET counted = excluded.counted,
+               not_counted = excluded.not_counted,
+               updated_at_utc = excluded.updated_at_utc
+           WHERE counted IS NOT excluded.counted OR not_counted IS NOT excluded.not_counted`,
+        [now, now, json],
+      )
+      return changes
     })
   }
 }
+
+/**
+ * SQL: the rows of the JSON array bound to it (`{id, counted, not_counted}`,
+ * as the columns' text) that would change `budget_counts`: a missing row with
+ * values (a missing one with none stays missing), or a stored row whose
+ * values differ.
+ */
+const CHANGED_ROWS = `
+  SELECT json_extract(r.value, '$.id') AS id,
+         json_extract(r.value, '$.counted') AS counted,
+         json_extract(r.value, '$.not_counted') AS not_counted
+  FROM json_each(?) AS r
+  LEFT JOIN budget_counts AS c ON c.id = json_extract(r.value, '$.id')
+  WHERE CASE
+          WHEN c.id IS NULL THEN json_extract(r.value, '$.counted') <> '[]'
+                              OR json_extract(r.value, '$.not_counted') <> '[]'
+          ELSE c.counted IS NOT json_extract(r.value, '$.counted')
+            OR c.not_counted IS NOT json_extract(r.value, '$.not_counted')
+        END`

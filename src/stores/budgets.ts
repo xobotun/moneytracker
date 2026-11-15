@@ -97,6 +97,13 @@ import { useTransactionsStore } from './transactions'
 /** Closed periods listed per budget on the pages at first (design §10.2); "Show 12 more" raises it. */
 const HISTORY_LENGTH = 12
 
+/**
+ * The `budget_counts` rows a check writes in one database transaction (final
+ * review I4): the lock is held for one batch, so a save waits for at most
+ * that many rows (the whole write of 7,160 rows held it 187 ms on a desktop).
+ */
+const COUNTS_BATCH = 500
+
 /** The rows the engine computes from, as last read. */
 interface Lists {
   budgets: Budget[]
@@ -543,13 +550,21 @@ export const useBudgetsStore = defineStore('budgets', () => {
     }
   }
 
+  /**
+   * Writes a check's rows `COUNTS_BATCH` at a time, each batch its own
+   * database transaction, keeping the stored copy batch by batch: a later
+   * batch that fails keeps what the earlier ones wrote. A save landing
+   * between batches is put right by the next check (`savedCounts`); a stale
+   * stored copy only asks for rows the repository finds already right.
+   */
   async function writeCounts(computed: ComputedCounts): Promise<void> {
     try {
       const { rows, settled } = countsToWrite(storedCounts, computed, savedCounts)
       const since = settled.map((id) => [id, savedCounts.get(id)] as const)
-      if (rows.length > 0) {
-        await getBudgetRepositories().counts.write(rows)
-        for (const { id, values } of rows) storedCounts.set(id, values)
+      for (let at = 0; at < rows.length; at += COUNTS_BATCH) {
+        const batch = rows.slice(at, at + COUNTS_BATCH)
+        await getBudgetRepositories().counts.write(batch)
+        for (const { id, values } of batch) storedCounts.set(id, values)
       }
       // A save of the same transaction made meanwhile stays for a later check.
       for (const [id, ticket] of since) if (savedCounts.get(id) === ticket) savedCounts.delete(id)

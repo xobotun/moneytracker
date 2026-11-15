@@ -2427,6 +2427,68 @@ describe('useBudgetsStore', () => {
       expect(await countsOf(t.id)).toMatchObject({ counted: [foodBudget] })
     })
 
+    /** `count` more Food expenses like `t`, copied in one statement behind the store's back. */
+    async function copies(t: UUID, count: number) {
+      const columns = (await db.exec<{ name: string }>('PRAGMA table_info(transactions)'))
+        .map((c) => c.name)
+        .filter((c) => c !== 'id')
+        .join(', ')
+      await db.run(
+        `INSERT INTO transactions (id, ${columns})
+         SELECT printf('019a0000-0000-7000-8000-%012d', n.i), ${columns}
+         FROM transactions,
+              (WITH RECURSIVE k(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM k WHERE i < ?)
+               SELECT i FROM k) AS n
+         WHERE transactions.id = ?`,
+        [count, t],
+      )
+    }
+
+    // Final review I4: the full write held the database lock for every row at once (187 ms for
+    // 7,160 rows), so a save landing then waited that long.
+    it('the full counts write goes in chunks: a read waits for one chunk, not for all', async () => {
+      await store.whenCountsWritten()
+      transactionsRepo.setBudgetCounter(null)
+      const t = await transactionsRepo.create(expense(EUR(10), food, '2026-11-10'))
+      await copies(t.id, 1000)
+      const write = repos.counts.write.bind(repos.counts)
+      const between: number[] = []
+      const sizes: number[] = []
+      vi.spyOn(repos.counts, 'write').mockImplementation(async (rows) => {
+        sizes.push(rows.length)
+        const written = write(rows)
+        // Queued right behind this chunk: it runs before the next one is asked for.
+        if (sizes.length === 1) {
+          void db
+            .exec<{ n: number }>('SELECT count(*) AS n FROM budget_counts')
+            .then(([row]) => between.push(row!.n))
+        }
+        return written
+      })
+      await store.load()
+      await store.whenCountsWritten()
+      expect(sizes).toEqual([500, 500, 1])
+      expect(between).toEqual([500])
+      expect((await repos.counts.list()).length).toBe(1001)
+    })
+
+    it('a check whose stored copy is stale writes no row the database already holds', async () => {
+      await store.whenCountsWritten()
+      transactionsRepo.setBudgetCounter(null)
+      const t = await transactionsRepo.create(expense(EUR(10), food, '2026-11-10'))
+      // Another load's write landed after this store read the stored rows: the row is right,
+      // but the store's copy does not have it.
+      await repos.counts.write([{ id: t.id, values: { counted: [foodBudget], not_counted: [] } }])
+      const stamped = (await countsOf(t.id))!.updated_at_utc
+      vi.setSystemTime(new Date(2026, 10, 14, 13, 0, 0))
+      const write = vi.spyOn(repos.counts, 'write')
+      await useTransactionsStore().update(t.id, { description__user: 'lunch' }) // read again, recomputed
+      await vi.waitFor(() => expect(write).toHaveBeenCalled()) // the check asks to write it…
+      await store.whenCountsWritten()
+      await expect(write.mock.results[0]!.value).resolves.toBe(0) // …and nothing is written
+      expect((await countsOf(t.id))!.updated_at_utc).toEqual(stamped)
+    })
+
     it('loadIfAny reads nothing while there is no budget', async () => {
       await store.whenCountsWritten()
       for (const s of [store, useTransactionsStore(), useAccountsStore(), useTagsStore()])

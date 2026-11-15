@@ -164,7 +164,8 @@ export interface BudgetCountsRepository {
   list(): Promise<BudgetCounts[]>
   /**
    * Each row whose values differ from the stored ones (no row = empty), in one database
-   * transaction; returns how many it wrote. Never deletes a row.
+   * transaction; returns how many it wrote. Never deletes a row. The caller sizes the batch:
+   * the lock is held for all of it.
    */
   write(rows: readonly { id: UUID; values: BudgetCountValues }[]): Promise<number>
 }
