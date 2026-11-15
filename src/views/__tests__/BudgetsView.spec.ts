@@ -820,3 +820,28 @@ describe('BudgetsView', () => {
     })
   })
 })
+
+// Final review I2: opened on this page, the startup's load and the page's raced, and the page
+// showed "Add your first budget" for a moment although budgets exist.
+describe('BudgetsView opened at startup', () => {
+  beforeEach(async () => {
+    await teardownHarness(h)
+    h = await setupHarness({ loaded: false })
+  })
+
+  it('never shows the empty state while budgets exist, a load already running', async () => {
+    const seen = new Set<string>()
+    const observer = new MutationObserver(() => {
+      if (pageText().includes('Add your first budget')) seen.add('empty state')
+    })
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true })
+    onTestFinished(() => observer.disconnect())
+    const startup = h.store.load() // the startup's, reading when the page mounts
+    await h.mount(BudgetsView)
+    await startup
+    await settle()
+    expect([...seen]).toEqual([])
+    expect(rowNames()).toContain('Food')
+  })
+})
+

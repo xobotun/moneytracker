@@ -42,6 +42,23 @@ describe('ChangeScopeDialog', () => {
     expect(w.emitted('update:visible')).toEqual([[false]])
   })
 
+  it('offers only the scopes given', async () => {
+    const w = await h.mount(ChangeScopeDialog, {
+      props: {
+        visible: true,
+        period: NOVEMBER,
+        what: "Food's group",
+        scopes: ['from_this', 'all_history'],
+      },
+    })
+    expect(document.querySelector('#change-scope-from_next')).toBeNull()
+    expect(document.querySelector('#change-scope-this_only')).toBeNull()
+    expect(radio('from_this').checked).toBe(true)
+    button('Apply').click()
+    await settle()
+    expect(w.emitted('confirm')).toEqual([['from_this']])
+  })
+
   it('emits the scope picked', async () => {
     const w = await ask()
     radio('this_only').click()

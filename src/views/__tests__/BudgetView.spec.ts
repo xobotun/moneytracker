@@ -865,3 +865,33 @@ describe('BudgetView', () => {
     expect(h.store.shownDate).toBe('2026-11-14')
   })
 })
+
+// Final review I2: opened on a budget's page, the startup's load and the page's raced, and the
+// page said "This budget is not there." for a moment.
+describe('BudgetView opened at startup', () => {
+  beforeEach(async () => {
+    await teardownHarness(h)
+    h = await setupHarness({ loaded: false })
+  })
+
+  it('never says the budget is not there while it exists, a load already running', async () => {
+    const seen = new Set<string>()
+    const observer = new MutationObserver(() => {
+      if (pageText().includes('This budget is not there.')) seen.add('not there')
+    })
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true })
+    // Imported first: the route's lazy import then takes no time, as in an app already loaded.
+    await import('../BudgetView.vue')
+    const startup = h.store.load() // the startup's, reading when the page mounts
+    try {
+      await open(h.ids.foodBudget)
+      await startup
+      await settle()
+    } finally {
+      observer.disconnect()
+    }
+    expect([...seen]).toEqual([])
+    expect(document.querySelector('[data-budget-page]')).not.toBeNull()
+  })
+})
+

@@ -97,6 +97,13 @@ import { useTransactionsStore } from './transactions'
 /** Closed periods listed per budget on the pages at first (design §10.2); "Show 12 more" raises it. */
 const HISTORY_LENGTH = 12
 
+/**
+ * The `budget_counts` rows a check writes in one database transaction (final
+ * review I4): the lock is held for one batch, so a save waits for at most
+ * that many rows (the whole write of 7,160 rows held it 187 ms on a desktop).
+ */
+const COUNTS_BATCH = 500
+
 /** The rows the engine computes from, as last read. */
 interface Lists {
   budgets: Budget[]
@@ -109,7 +116,10 @@ interface Lists {
   overrides: BudgetOverride[]
   moves: BudgetMove[]
   transactions: Transaction[]
-  /** Read with `transactions`: the counts check tells a deleted transaction from one not read yet. */
+  /**
+   * Read with `transactions`: the counts check tells a deleted transaction from one not read
+   * yet. Only those with a `budget_counts` row (the only ones a check may write).
+   */
   deletedTransactionIds: ReadonlySet<UUID>
   rates: RateHistory
 }
@@ -146,7 +156,8 @@ const READERS: { [K in ListName]: () => Promise<Lists[K]> } = {
   // Every live transaction (plan call 26), which the three-years measurement
   // kept (TASKS.md "Performance follow-ups").
   transactions: () => getTransactionsRepository().list(),
-  deletedTransactionIds: async () => new Set(await getTransactionsRepository().deletedIds()),
+  deletedTransactionIds: async () =>
+    new Set(await getBudgetRepositories().counts.deletedTransactionIds()),
   rates: async () => RateHistory.fromApplied(await getAppliedRatesRepository().listAll()),
 }
 
@@ -438,19 +449,23 @@ export const useBudgetsStore = defineStore('budgets', () => {
    * changing a list in place: the engine is memoized on each input's
    * identity, so a list changed in place would give a stale result. The
    * lists not read keep their identity, so the engine's stages over them hit.
+   * Returns the lists whose read a later one overtook (their rows dropped).
    */
-  async function reread(names: readonly ListName[]): Promise<void> {
+  async function reread(names: readonly ListName[]): Promise<ListName[]> {
     const tickets = names.map((n) => ++runs[n])
     const values = await Promise.all(names.map((n) => READERS[n]()))
     const next: Record<ListName, unknown> = { ...lists.value }
-    let fresh = false
+    const overtaken: ListName[] = []
     names.forEach((n, i) => {
-      if (tickets[i] !== runs[n]) return
+      if (tickets[i] !== runs[n]) {
+        overtaken.push(n)
+        return
+      }
       next[n] = values[i]
       held[n] = tickets[i]!
-      fresh = true
     })
-    if (fresh) lists.value = next as unknown as Lists
+    if (overtaken.length < names.length) lists.value = next as unknown as Lists
+    return overtaken
   }
 
   /** Re-reads `names`, then recomputes (once loaded). */
@@ -539,13 +554,21 @@ export const useBudgetsStore = defineStore('budgets', () => {
     }
   }
 
+  /**
+   * Writes a check's rows `COUNTS_BATCH` at a time, each batch its own
+   * database transaction, keeping the stored copy batch by batch: a later
+   * batch that fails keeps what the earlier ones wrote. A save landing
+   * between batches is put right by the next check (`savedCounts`); a stale
+   * stored copy only asks for rows the repository finds already right.
+   */
   async function writeCounts(computed: ComputedCounts): Promise<void> {
     try {
       const { rows, settled } = countsToWrite(storedCounts, computed, savedCounts)
       const since = settled.map((id) => [id, savedCounts.get(id)] as const)
-      if (rows.length > 0) {
-        await getBudgetRepositories().counts.write(rows)
-        for (const { id, values } of rows) storedCounts.set(id, values)
+      for (let at = 0; at < rows.length; at += COUNTS_BATCH) {
+        const batch = rows.slice(at, at + COUNTS_BATCH)
+        await getBudgetRepositories().counts.write(batch)
+        for (const { id, values } of batch) storedCounts.set(id, values)
       }
       // A save of the same transaction made meanwhile stays for a later check.
       for (const [id, ticket] of since) if (savedCounts.get(id) === ticket) savedCounts.delete(id)
@@ -600,6 +623,11 @@ export const useBudgetsStore = defineStore('budgets', () => {
     }
   }
 
+  /** The load running, if any: a load asked meanwhile joins it. */
+  let loading: Promise<void> | null = null
+  /** The load that runs once `loading` is done, for every caller after a write meanwhile (`freshLoad`). */
+  let followUp: Promise<void> | null = null
+
   /**
    * Reads every list and the tags (a sync or a tag merge may have changed
    * them: the rules, income categories and journey dates come from them),
@@ -609,20 +637,36 @@ export const useBudgetsStore = defineStore('budgets', () => {
    * read, are written. From then on each transaction write stores its own
    * counts (`setBudgetCounter`). Asks again for the rates still missing.
    * Rejects, and says so in `error`, when a read fails.
+   *
+   * One load at a time (final review I2, step 2 plan call 52): a load asked
+   * while one runs joins it (a page entered), and the store is marked loaded
+   * only once every list holds a read that no later one overtook (a write's
+   * re-read during the first load): such a list is read again first, so the
+   * pages never show a loaded store over lists still empty. A caller after a
+   * write the load in flight may not have read uses `freshLoad`.
    */
-  async function load(): Promise<void> {
+  function load(): Promise<void> {
+    loading ??= readAll().finally(() => {
+      loading = null
+    })
+    return loading
+  }
+
+  async function readAll(): Promise<void> {
     // A transaction saved while this load reads is not heard of (`revision`
     // is ignored until loaded): read the transactions again after it.
     const revision = transactionsStore.revision
     let stored: BudgetCounts[]
     try {
-      ;[, , , stored] = await Promise.all([
+      let overtaken: ListName[]
+      ;[, , overtaken, stored] = await Promise.all([
         tags.load(),
         accounts.loaded ? undefined : accounts.load(),
         reread(LIST_NAMES),
         // After the check in flight, whose writes the map would miss otherwise.
         whenCountsWritten().then(() => getBudgetRepositories().counts.list()),
       ])
+      while (overtaken.length > 0) overtaken = await reread(overtaken)
     } catch (e) {
       error.value = `Could not read the budgets (${reasonOf(e)}).`
       throw e
@@ -642,12 +686,58 @@ export const useBudgetsStore = defineStore('budgets', () => {
   }
 
   /**
-   * `load()` when the store is loaded or any budget exists; else nothing (no
-   * budget counts anything). At startup, after a sync and after demo data,
-   * so the transactions' counts are kept while no Budgets page is open.
+   * A load that starts after this call, for a caller after a write the load
+   * in flight may not have read (a tag merge, keep history, a sync merge, or
+   * a write of its own; call 52): with one in flight it waits for it, then
+   * runs one more, which every such caller meanwhile shares.
+   */
+  function freshLoad(): Promise<void> {
+    if (loading === null) return load()
+    followUp ??= loading
+      .catch(() => undefined)
+      .then(() => {
+        followUp = null
+        return load()
+      })
+    return followUp
+  }
+
+  /**
+   * After a write the store does not hear of (a tag merge): `freshLoad` when
+   * the store has read the budgets or is reading them; else nothing, since
+   * its first load reads what was written.
+   */
+  function loadAfterWrite(): Promise<void> {
+    return loaded.value || loading !== null ? freshLoad() : Promise.resolve()
+  }
+
+  /**
+   * `freshLoad()` when the store is loaded or loading or any budget exists;
+   * else nothing (no budget counts anything). After a sync and after demo
+   * data, so the transactions' counts are kept while no Budgets page is open.
    */
   async function loadIfAny(): Promise<void> {
-    if (!loaded.value && (await getBudgetRepositories().budgets.list()).length === 0) return
+    if (
+      !loaded.value &&
+      loading === null &&
+      (await getBudgetRepositories().budgets.list()).length === 0
+    ) {
+      return
+    }
+    await freshLoad()
+  }
+
+  /**
+   * The startup's load (`main.ts`, once the first page has shown its
+   * content): nothing once loaded, the load in flight when there is one (a
+   * Budgets page opened on), else `load()` when any budget exists. From then
+   * on each transaction write stores which budgets counted it, though no
+   * Budgets page is open.
+   */
+  async function ensureLoaded(): Promise<void> {
+    if (loading !== null) return loading
+    if (loaded.value) return
+    if ((await getBudgetRepositories().budgets.list()).length === 0) return
     await load()
   }
 
@@ -858,7 +948,7 @@ export const useBudgetsStore = defineStore('budgets', () => {
   ): string | null {
     if (next === null || start === undefined || next > start) return null
     const d = (day: string) => formatShortDate(day, today.value)
-    return `The next period starts with the salary expected on ${d(next)}, before this budget's start on ${d(start)}. ${instead}`
+    return `The next period starts with the salary expected on ${d(next)}, on or before this budget's start on ${d(start)}. ${instead}`
   }
 
   /** The named period the budget counts on in `period` (its settings on its first day); on `s`. */
@@ -945,13 +1035,75 @@ export const useBudgetsStore = defineStore('budgets', () => {
   }
 
   /**
-   * Moves the budget's start earlier to `from` (§7, plan call 37): the
-   * periods before the old start get its first settings, and a place on the
-   * page held from the old start moves with it (step 2 call 36: the
-   * repository moves it, so the page orders are read again too); nothing
-   * else changes. A later start would delete history, so it is refused.
+   * The period the budget's place on its start stays from when the start
+   * moves earlier (step 2 plan call 51, as refined): the place never goes
+   * back before the start of the budget's period holding today (its named
+   * period's own range, by the settings in effect today, else its first; today
+   * itself with no named period), the floor a new budget is placed from
+   * (step 1 P1); with budgets below whose periods are shorter, that floor can
+   * still reach into one of their closed periods unasked (left for Pavel's
+   * call, step 2 plan call 57); and it never moves later, so a start in a
+   * period now closed keeps its place from that start (the period named is
+   * then the budget's own from its start). Null for an unknown budget.
    */
-  async function setStart(id: ShortId, from: string): Promise<void> {
+  function startPlacePeriod(id: ShortId): PeriodRange | null {
+    const versions = settingsInputs(id)
+    const first = versions[0]
+    if (first === undefined) return null
+    const day = today.value
+    const periodId = (lastSettingsAt(versions, day) ?? first.value)?.period_id ?? null
+    const floor = (periodId === null ? null : namedPeriodAt(periodId, day)) ?? {
+      start: day,
+      end: null,
+      cut_short: false,
+      full_days: null,
+      estimated: false,
+    }
+    if (floor.start <= first.from) return floor
+    return (
+      periodsOf(id, first.from, first.from)[0] ?? {
+        start: first.from,
+        end: null,
+        cut_short: false,
+        full_days: null,
+        estimated: false,
+      }
+    )
+  }
+
+  /**
+   * What the budget form asks before the budget's start moves earlier to
+   * `from` (call 51): the period its place stays from (`startPlacePeriod`),
+   * when that place is in a group and `from` is before that period's start.
+   * Placing it in its group for the days before too could keep money out of
+   * other budgets' closed periods, so that is asked ("all history", as for a
+   * new budget, BudgetEditDialog's `saveNew`). Null when there is nothing to ask.
+   */
+  function placeKeptOnStartMove(id: ShortId, from: string): PeriodRange | null {
+    const start = settingsInputs(id)[0]?.from
+    const period = startPlacePeriod(id)
+    if (start === undefined || period === null || from >= period.start) return null
+    const order = versionAt(arrangementInputs(), start)?.value
+    const grouped = order?.groups.some((g) => g.budget_ids.includes(id)) ?? false
+    return grouped ? period : null
+  }
+
+  /**
+   * Moves the budget's start earlier to `from` (§7, plan call 37): the
+   * periods before the old start get its first settings, and nothing else
+   * changes. A place on the page held from the old start moves back with it,
+   * but never before the start of the budget's period holding today, and not
+   * at all from a start in a period now closed (`startPlacePeriod`; call 36,
+   * narrowed by call 51); with `scope` 'all_history' (asked: "rewrite
+   * history") it moves back to `from`, so its group keeps money out of the
+   * days before too. The repository moves it, so the page orders are read
+   * again too. A later start would delete history, so it is refused.
+   */
+  async function setStart(
+    id: ShortId,
+    from: string,
+    scope: 'from_this' | 'all_history' = 'from_this',
+  ): Promise<void> {
     const versions = settingsInputs(id)
     const first = versions[0]
     if (first === undefined) throw new Error(`Budget ${id} not found.`)
@@ -961,10 +1113,11 @@ export const useBudgetsStore = defineStore('budgets', () => {
       )
     }
     if (from === first.from) return
+    const floor = scope === 'all_history' ? from : (startPlacePeriod(id)?.start ?? first.from)
     // A start date is the day itself (follows false); the later versions keep their markers.
     const moved = [{ from, value: first.value }, ...versions.slice(1)]
     await writeThrough(['budgetVersions', 'arrangements'], () =>
-      getBudgetRepositories().budgets.replaceVersions(id, moved),
+      getBudgetRepositories().budgets.replaceVersions(id, moved, floor),
     )
   }
 
@@ -1604,7 +1757,8 @@ export const useBudgetsStore = defineStore('budgets', () => {
         (tx) => getBudgetRepositories().writeVersionsIn(tx, changes),
       )
     } finally {
-      await load().catch((e) => failedInBackground('Could not read the budgets again', e))
+      // Its own write: a load in flight may have read before it (call 52).
+      await freshLoad().catch((e) => failedInBackground('Could not read the budgets again', e))
     }
   }
 
@@ -1705,6 +1859,8 @@ export const useBudgetsStore = defineStore('budgets', () => {
     arrangement,
     load,
     loadIfAny,
+    loadAfterWrite,
+    ensureLoaded,
     whenCountsWritten,
     view,
     preview,
@@ -1718,6 +1874,7 @@ export const useBudgetsStore = defineStore('budgets', () => {
     createBudget,
     updateBudget,
     setStart,
+    placeKeptOnStartMove,
     changeSettings,
     saveSettings,
     laterChanges,

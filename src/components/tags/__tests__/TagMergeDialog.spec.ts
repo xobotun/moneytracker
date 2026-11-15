@@ -425,6 +425,36 @@ describe('TagMergeDialog', () => {
       ])
     })
 
+    // Final review I2, refined: a load in flight read the rules before the merge rewrote them;
+    // the store must not settle on what that load read.
+    it('a merge while the budgets are being read: the store ends with the merged rule', async () => {
+      const lunch = await tagsRepo.create({ kind: 'category', name: 'Lunch' })
+      const lunchBudget = await budgetOn(lunch)
+      const budgets = useBudgetsStore()
+      await budgets.load()
+      // A page entered meanwhile: its load has read the rules and is still running.
+      let release!: () => void
+      const held = new Promise<void>((resolve) => (release = resolve))
+      const versions = repos.budgets.listVersions.bind(repos.budgets)
+      vi.spyOn(repos.budgets, 'listVersions').mockImplementationOnce(async () => {
+        const rows = await versions()
+        await held
+        return rows
+      })
+      const page = budgets.load()
+      await vi.waitFor(() => expect(repos.budgets.listVersions).toHaveBeenCalled())
+      const w = await open(lunch)
+      await choose('merge-target', 'Groceries')
+      button('Merge').click()
+      await settle()
+      release()
+      await page
+      await vi.waitFor(() => expect(w.emitted('merged')).toEqual([[]]))
+      expect(budgets.versionsOf(lunchBudget).map((v) => v.settings?.rule)).toEqual([
+        tagRule(groceries.id),
+      ])
+    })
+
     it('a merge that changes nothing merges at once', async () => {
       await budgetOn(groceries)
       const lunch = await tagsRepo.create({ kind: 'category', name: 'Lunch' })

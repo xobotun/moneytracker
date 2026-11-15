@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, onTestFinished, vi } from 'vitest'
-import { nextTick } from 'vue'
+import { nextTick, watch } from 'vue'
 import { setActivePinia, createPinia } from 'pinia'
 import type { Database } from '@/db/Database'
 import { newMigratedDb } from '@/sync/__tests__/helpers'
@@ -1009,7 +1009,9 @@ describe('useBudgetsStore', () => {
 
     // Task 7 review, Important 1: stored, a budget's first place moves with its start (call 36),
     // so the store reads the page orders again too; a later rearrangement keeps that place.
-    it('a place on the old start moves with it, and the store holds the page orders stored', async () => {
+    // Moved before the period that held the old start, it goes there only when asked (all
+    // history, call 51; the default stops at that period: "a start moved earlier keeps…").
+    it('a place on the old start moves with it (all history), and the store holds the page orders stored', async () => {
       const personal = (
         await store.createGroup({ name: 'Personal', icon: primeIcon('user'), colour: '#8b5cf6' })
       ).id
@@ -1030,7 +1032,7 @@ describe('useBudgetsStore', () => {
         ['2026-11-14', [foodBudget, max]],
       ])
 
-      await store.setStart(max, '2026-10-01')
+      await store.setStart(max, '2026-10-01', 'all_history')
       const stored = await repos.groups.listArrangements()
       expect(orders(stored)).toEqual([['2026-10-01', [foodBudget, max]]])
       expect(orders(store.arrangements)).toEqual(orders(stored))
@@ -1041,6 +1043,151 @@ describe('useBudgetsStore', () => {
         ['2026-10-01', [foodBudget, max]],
         ['2026-12-01', [max, foodBudget]],
       ])
+    })
+  })
+
+  // Final review I1 (budgets design §2, anti-goal): a start moved earlier counts the budget's
+  // own money back, but its place in a group goes back only to the start of the period that
+  // held its old start; placing it there for the earlier periods too is asked ("all history").
+  describe("a start moved earlier keeps other budgets' closed periods (final review I1)", () => {
+    let top: ShortId
+    let groceries: ShortId
+    /** Food's October, a closed period (the date shown is in it). */
+    const october = () => store.view(foodBudget)!.shown!.spent.value
+    /** The page orders stored, as [from, [group, how many budgets in it]…]. */
+    async function storedOrders() {
+      return (await repos.groups.listArrangements()).map((v) => [
+        v.from,
+        v.arrangement.groups.map((g) => [g.group_id === top ? 'Top' : 'Below', g.budget_ids.length]),
+      ])
+    }
+
+    beforeEach(async () => {
+      await transactionsRepo.create(expense(EUR(10), food, '2026-10-10'))
+      const icon = primeIcon('home')
+      top = (await store.createGroup({ name: 'Top', icon, colour: '#000000' })).id
+      const below = (await store.createGroup({ name: 'Below', icon, colour: '#000000' })).id
+      await store.load()
+      // Food in Below for all its history; Top above it keeps out every group below.
+      await store.arrange(
+        () => ({
+          groups: [
+            group(top, 'shared', { kind: 'keep_out_all' }, []),
+            group(below, 'shared', { kind: 'shared' }, [foodBudget]),
+          ],
+          ungrouped: [],
+        }),
+        'all_history',
+        shownOf(foodBudget),
+      )
+      // A new budget today, put in Top as the budget form does: from the period holding today.
+      groceries = (await store.createBudget({ name: 'Groceries', ...NAME }, food700(), '2026-11-14'))
+        .id
+      await store.arrange(
+        (a) => ({
+          ...a,
+          groups: a.groups.map((g) => (g.group_id === top ? { ...g, budget_ids: [groceries] } : g)),
+        }),
+        'from_this',
+        store.namedPeriodAt(month, '2026-11-14')!,
+        month,
+      )
+      store.shownDate = '2026-10-15'
+      await nextTick()
+    })
+
+    it('from this period on (the default): placed only from the period that held its old start', async () => {
+      expect(october()).toBe(10)
+      await store.setStart(groceries, '2026-09-01')
+      await nextTick()
+      expect(october()).toBe(10)
+      expect(await storedOrders()).toEqual([
+        ['2026-10-01', [['Top', 0], ['Below', 1]]],
+        ['2026-11-01', [['Top', 1], ['Below', 1]]],
+      ])
+      expect((await versionsOf(groceries))[0]![0]).toBe('2026-09-01')
+      // The store holds the page orders as stored (read again after the move).
+      expect(store.arrangements.map((a) => a.from)).toEqual(['2026-10-01', '2026-11-01'])
+    })
+
+    it('all history (asked): placed from its new start, so it keeps the closed period out', async () => {
+      expect(october()).toBe(10)
+      await store.setStart(groceries, '2026-09-01', 'all_history')
+      await nextTick()
+      expect(october()).toBe(0)
+      // The groups were first arranged from 1 Oct, so September lists no group at all.
+      expect(await storedOrders()).toEqual([['2026-10-01', [['Top', 1], ['Below', 1]]]])
+    })
+
+    it('asks about the periods before the one that held the old start, for a budget in a group then', async () => {
+      expect(store.placeKeptOnStartMove(groceries, '2026-09-01')?.start).toBe('2026-11-01')
+      expect(store.placeKeptOnStartMove(groceries, '2026-11-01')).toBeNull()
+      expect(store.placeKeptOnStartMove(foodBudget, '2026-09-01')?.start).toBe('2026-10-01')
+      const loose = (await store.createBudget({ name: 'Loose', ...NAME }, food700(), '2026-11-14'))
+        .id
+      expect(store.placeKeptOnStartMove(loose, '2026-09-01')).toBeNull()
+    })
+
+    // The coordinator's refined ruling: never back before the start of the period holding
+    // today, the floor a new budget gets (step 1 P1). A budget made in a period now closed keeps
+    // its place from its old start.
+    /** Food in Below from 1 Aug with 10 EUR on 10 Sep; Early made 14 Sep, put in Top as the form did then. */
+    async function madeInSeptember() {
+      await store.setStart(foodBudget, '2026-08-01')
+      await useTransactionsStore().create(expense(EUR(10), food, '2026-09-10'))
+      const below = store.groups.find((g) => g.name === 'Below')!.id
+      await store.arrange(
+        () => ({
+          groups: [
+            group(top, 'shared', { kind: 'keep_out_all' }, []),
+            group(below, 'shared', { kind: 'shared' }, [foodBudget]),
+          ],
+          ungrouped: [],
+        }),
+        'all_history',
+        shownOf(foodBudget),
+      )
+      const september = store.namedPeriodAt(month, '2026-09-14')!
+      const early = (await store.createBudget({ name: 'Early', ...NAME }, food700(), '2026-09-14'))
+        .id
+      await store.arrange(
+        (a) => ({
+          ...a,
+          groups: a.groups.map((g) => (g.group_id === top ? { ...g, budget_ids: [early] } : g)),
+        }),
+        'from_this',
+        september,
+        month,
+      )
+      store.shownDate = '2026-09-15'
+      await vi.waitFor(() => expect(store.transactions).toHaveLength(2))
+      await nextTick()
+      expect(store.arrangement.groups[0]!.budget_ids).toEqual([early]) // in Top in September
+      return early
+    }
+    const foodSeptember = () => store.view(foodBudget)!.shown!.spent.value
+
+    it('made in a period now closed: its place stays from its old start, nothing below loses money', async () => {
+      const early = await madeInSeptember()
+      expect(foodSeptember()).toBe(10)
+      // Its start moved to 5 Sep, today in November: asked about the days before 14 Sep; by
+      // default its place stays from 14 Sep, and nothing below changes.
+      expect(store.placeKeptOnStartMove(early, '2026-09-05')?.start).toBe('2026-09-14')
+      await store.setStart(early, '2026-09-05')
+      await nextTick()
+      expect(foodSeptember()).toBe(10)
+      expect((await versionsOf(early))[0]![0]).toBe('2026-09-05')
+      const inTop = (await repos.groups.listArrangements())
+        .filter((v) => v.arrangement.groups.some((g) => g.budget_ids.includes(early)))
+        .map((v) => v.from)
+      expect(inTop[0]).toBe('2026-09-14')
+    })
+
+    it('made in a period now closed: placed from its new start only when asked (all history)', async () => {
+      const early = await madeInSeptember()
+      await store.setStart(early, '2026-09-05', 'all_history')
+      await nextTick()
+      expect(foodSeptember()).toBe(0)
     })
   })
 
@@ -1565,7 +1712,7 @@ describe('useBudgetsStore', () => {
       const d = (day: string) => formatShortDate(day, '2026-11-26')
       const refusal = (instead: string) =>
         new Error(
-          `The next period starts with the salary expected on ${d('2026-11-25')}, before this budget's start on ${d('2026-11-26')}. ${instead}`,
+          `The next period starts with the salary expected on ${d('2026-11-25')}, on or before this budget's start on ${d('2026-11-26')}. ${instead}`,
         )
       await expect(
         store.changeSettings(late, limit800, 'from_next', shownOf(late)),
@@ -1578,6 +1725,24 @@ describe('useBudgetsStore', () => {
       )
       expect(await repos.budgets.listVersions()).toEqual(stored)
       expect((await repos.budgets.findById(late))!.archived_at_utc).toBeNull()
+    })
+
+    // Final review M2: made on the expected payday itself, the two days are the same.
+    it("the next period on a new budget's start day is refused as on or before it", async () => {
+      await dayIs('2026-11-25')
+      const onPayday = (
+        await store.createBudget(
+          { name: 'On payday', ...NAME },
+          food700({ period_id: paydayMonth }),
+          '2026-11-25',
+        )
+      ).id
+      const d = (day: string) => formatShortDate(day, '2026-11-25')
+      await expect(
+        store.changeSettings(onPayday, (s) => s, 'from_next', shownOf(onPayday)),
+      ).rejects.toThrow(
+        `The next period starts with the salary expected on ${d('2026-11-25')}, on or before this budget's start on ${d('2026-11-25')}. Save it from this period on instead.`,
+      )
     })
   })
 
@@ -2342,6 +2507,68 @@ describe('useBudgetsStore', () => {
       expect(await countsOf(t.id)).toMatchObject({ counted: [foodBudget] })
     })
 
+    /** `count` more Food expenses like `t`, copied in one statement behind the store's back. */
+    async function copies(t: UUID, count: number) {
+      const columns = (await db.exec<{ name: string }>('PRAGMA table_info(transactions)'))
+        .map((c) => c.name)
+        .filter((c) => c !== 'id')
+        .join(', ')
+      await db.run(
+        `INSERT INTO transactions (id, ${columns})
+         SELECT printf('019a0000-0000-7000-8000-%012d', n.i), ${columns}
+         FROM transactions,
+              (WITH RECURSIVE k(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM k WHERE i < ?)
+               SELECT i FROM k) AS n
+         WHERE transactions.id = ?`,
+        [count, t],
+      )
+    }
+
+    // Final review I4: the full write held the database lock for every row at once (187 ms for
+    // 7,160 rows), so a save landing then waited that long.
+    it('the full counts write goes in chunks: a read waits for one chunk, not for all', async () => {
+      await store.whenCountsWritten()
+      transactionsRepo.setBudgetCounter(null)
+      const t = await transactionsRepo.create(expense(EUR(10), food, '2026-11-10'))
+      await copies(t.id, 1000)
+      const write = repos.counts.write.bind(repos.counts)
+      const between: number[] = []
+      const sizes: number[] = []
+      vi.spyOn(repos.counts, 'write').mockImplementation(async (rows) => {
+        sizes.push(rows.length)
+        const written = write(rows)
+        // Queued right behind this chunk: it runs before the next one is asked for.
+        if (sizes.length === 1) {
+          void db
+            .exec<{ n: number }>('SELECT count(*) AS n FROM budget_counts')
+            .then(([row]) => between.push(row!.n))
+        }
+        return written
+      })
+      await store.load()
+      await store.whenCountsWritten()
+      expect(sizes).toEqual([500, 500, 1])
+      expect(between).toEqual([500])
+      expect((await repos.counts.list()).length).toBe(1001)
+    })
+
+    it('a check whose stored copy is stale writes no row the database already holds', async () => {
+      await store.whenCountsWritten()
+      transactionsRepo.setBudgetCounter(null)
+      const t = await transactionsRepo.create(expense(EUR(10), food, '2026-11-10'))
+      // Another load's write landed after this store read the stored rows: the row is right,
+      // but the store's copy does not have it.
+      await repos.counts.write([{ id: t.id, values: { counted: [foodBudget], not_counted: [] } }])
+      const stamped = (await countsOf(t.id))!.updated_at_utc
+      vi.setSystemTime(new Date(2026, 10, 14, 13, 0, 0))
+      const write = vi.spyOn(repos.counts, 'write')
+      await useTransactionsStore().update(t.id, { description__user: 'lunch' }) // read again, recomputed
+      await vi.waitFor(() => expect(write).toHaveBeenCalled()) // the check asks to write it…
+      await store.whenCountsWritten()
+      await expect(write.mock.results[0]!.value).resolves.toBe(0) // …and nothing is written
+      expect((await countsOf(t.id))!.updated_at_utc).toEqual(stamped)
+    })
+
     it('loadIfAny reads nothing while there is no budget', async () => {
       await store.whenCountsWritten()
       for (const s of [store, useTransactionsStore(), useAccountsStore(), useTagsStore()])
@@ -2360,6 +2587,155 @@ describe('useBudgetsStore', () => {
       await fresh.loadIfAny()
       expect(fresh.loaded).toBe(true)
       expect(fresh.budgets.map((b) => b.name)).toEqual(['Food'])
+    })
+  })
+
+  // Final review I2: the startup's load and a page's raced, and the one whose reads the other
+  // overtook still marked the store loaded over empty lists ("Add your first budget").
+  describe('one load at a time (final review I2)', () => {
+    /** The store as the app starts it, none of its lists read, and every moment it says it is loaded while it lists no budget. */
+    async function freshStore() {
+      await store.whenCountsWritten()
+      for (const s of [store, useTransactionsStore(), useAccountsStore(), useTagsStore()])
+        s.$dispose()
+      setActivePinia(createPinia())
+      transactionsRepo.setBudgetCounter(null)
+      const fresh = useBudgetsStore()
+      const emptyLoaded: number[] = []
+      watch(
+        () => fresh.loaded && fresh.budgets.length === 0,
+        (empty) => {
+          if (empty) emptyLoaded.push(fresh.budgets.length)
+        },
+        { flush: 'sync' },
+      )
+      return { fresh, emptyLoaded }
+    }
+    /** Lets the reads a load queued reach the database. */
+    async function soon() {
+      for (let i = 0; i < 5; i++) await Promise.resolve()
+    }
+
+    it('a load asked while one runs joins it, and the store is loaded only with what was read', async () => {
+      const { fresh, emptyLoaded } = await freshStore()
+      const reads = vi.spyOn(repos.budgets, 'list')
+      const startup = fresh.load()
+      await soon()
+      const page = fresh.load()
+      await startup
+      expect({ loaded: fresh.loaded, budgets: fresh.budgets.length }).toEqual({
+        loaded: true,
+        budgets: 1,
+      })
+      await page
+      expect({ loaded: fresh.loaded, budgets: fresh.budgets.length }).toEqual({
+        loaded: true,
+        budgets: 1,
+      })
+      expect(reads).toHaveBeenCalledTimes(1)
+      expect(emptyLoaded).toEqual([])
+    })
+
+    it('a list a write reads again during the first load is read again before the store is loaded', async () => {
+      const { fresh, emptyLoaded } = await freshStore()
+      // The load's last read waits for `loadGate`; the write's re-read of the budgets for `readGate`.
+      let openLoad!: () => void
+      const loadGate = new Promise<void>((resolve) => (openLoad = resolve))
+      let openRead!: () => void
+      const readGate = new Promise<void>((resolve) => (openRead = resolve))
+      const moves = repos.moves.list.bind(repos.moves)
+      vi.spyOn(repos.moves, 'list').mockImplementationOnce(async () => {
+        await loadGate
+        return moves()
+      })
+      const budgets = repos.budgets.list.bind(repos.budgets)
+      vi.spyOn(repos.budgets, 'list')
+        .mockImplementationOnce(budgets)
+        .mockImplementationOnce(async () => {
+          await readGate
+          return budgets()
+        })
+      const loading = fresh.load()
+      await soon()
+      const made = fresh.createBudget({ name: 'Eating out', ...NAME }, food700(), '2026-11-01')
+      await vi.waitFor(() => expect(repos.budgets.list).toHaveBeenCalledTimes(2))
+      openLoad() // the load's reads land; the write's re-read of the budgets has not
+      await loading
+      // Made at the same (fake) instant: listed by their random ids.
+      const names = () => fresh.budgets.map((b) => b.name).sort()
+      expect(emptyLoaded).toEqual([])
+      expect(names()).toEqual(['Eating out', 'Food'])
+      openRead()
+      await made
+      expect(names()).toEqual(['Eating out', 'Food'])
+    })
+
+    it('a load that failed can be asked again', async () => {
+      const { fresh } = await freshStore()
+      vi.spyOn(repos.budgets, 'list').mockRejectedValueOnce(new Error('disk gone'))
+      await expect(fresh.load()).rejects.toThrow('disk gone')
+      expect(fresh.loaded).toBe(false)
+      await fresh.load()
+      expect(fresh.loaded).toBe(true)
+      expect(fresh.error).toBeNull()
+    })
+
+    // Refined ruling: a caller after a write the load in flight may not have read (a tag merge,
+    // keep history, a sync merge, or its own) awaits it, then one more load, shared by all such.
+    it('a load after a write waits for the one in flight, then reads again, once for all who asked', async () => {
+      const { fresh } = await freshStore()
+      // The page's load has read the budgets and is still running.
+      let release!: () => void
+      const held = new Promise<void>((resolve) => (release = resolve))
+      const moves = repos.moves.list.bind(repos.moves)
+      vi.spyOn(repos.moves, 'list').mockImplementationOnce(async () => {
+        const rows = await moves()
+        await held
+        return rows
+      })
+      const page = fresh.load()
+      await vi.waitFor(() => expect(repos.moves.list).toHaveBeenCalled())
+      // Written behind the store after the page's reads.
+      await repos.budgets.create({ name: 'Eating out', ...NAME }, '2026-11-01', food700())
+      const reads = vi.spyOn(repos.budgets, 'list')
+      const after = [fresh.loadAfterWrite(), fresh.loadAfterWrite(), fresh.loadAfterWrite()]
+      release()
+      await page
+      expect(fresh.budgets.map((b) => b.name)).toEqual(['Food'])
+      await Promise.all(after)
+      expect(reads).toHaveBeenCalledTimes(1)
+      expect(fresh.budgets.map((b) => b.name).sort()).toEqual(['Eating out', 'Food'])
+    })
+
+    it('a load after a write reads nothing while the store has not read the budgets', async () => {
+      const { fresh } = await freshStore()
+      const reads = vi.spyOn(repos.budgets, 'list')
+      await fresh.loadAfterWrite()
+      expect(reads).not.toHaveBeenCalled()
+      expect(fresh.loaded).toBe(false)
+    })
+
+    it('ensureLoaded joins a load in flight, reads nothing once loaded, and loads only when a budget exists', async () => {
+      const { fresh, emptyLoaded } = await freshStore()
+      const reads = vi.spyOn(repos.budgets, 'list')
+      const page = fresh.load()
+      await soon()
+      await fresh.ensureLoaded()
+      expect(fresh.loaded).toBe(true)
+      expect(reads).toHaveBeenCalledTimes(1)
+      await page
+      await fresh.ensureLoaded()
+      expect(reads).toHaveBeenCalledTimes(1)
+      expect(emptyLoaded).toEqual([])
+
+      // With no budget at all: only the check, as loadIfAny.
+      const { fresh: none } = await freshStore()
+      const empty = await newMigratedDb()
+      onTestFinished(() => empty.close())
+      setBudgetRepositories(createSqliteBudgetRepositories(empty, () => new Date()))
+      await none.ensureLoaded()
+      expect(none.loaded).toBe(false)
+      setBudgetRepositories(repos)
     })
   })
 })

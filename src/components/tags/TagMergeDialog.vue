@@ -171,17 +171,17 @@ const asking = shallowRef<{
 } | null>(null)
 
 /**
- * The merge as asked. It rewrites the transactions, which the budgets store
- * hears of from no transaction write: it reads them again (when loaded).
+ * The merge as asked. It rewrites the transactions and the budgets' rules,
+ * which the budgets store hears of from no write of its own: it reads them
+ * again when it has read or is reading them, after any load in flight
+ * (`loadAfterWrite`, step 2 plan call 52).
  */
 async function mergeAsAsked(
   edit: Extract<TagEdit, { kind: 'merge' }>,
   resolved: Partial<TagDetailValues>,
 ) {
   await store.merge(edit.source_id, edit.target_id, resolved)
-  if (budgets.loaded) {
-    await budgets.load().catch((e) => console.warn('Could not read the budgets again.', e))
-  }
+  await budgets.loadAfterWrite().catch((e) => console.warn('Could not read the budgets again.', e))
 }
 
 async function showError(e: unknown) {

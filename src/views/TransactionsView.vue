@@ -61,6 +61,7 @@ import { useDialogOpeners } from './useDialogOpeners'
 import { usePinnedHeader } from './usePinnedHeader'
 import { anchorOffset, firstRowBelow, firstRowEndingBelow, restoreAnchor } from './scrollAnchor'
 import { useTransactionList, type TransactionListParams } from './useTransactionList'
+import { holdStartupWork } from '@/startupWork'
 
 // The Transactions list (docs/plans/2026-10-28-transactions-list-design.md):
 // read-only, newest first, opening at today; the days after it fold into the
@@ -350,6 +351,11 @@ async function repairUrl() {
   if (!written || retired) await writeFilter(next)
 }
 
+// The app's background work at startup (the budgets' first load) waits until the first rows are
+// on screen, so its reads queue behind the list's (final review I3, src/startupWork.ts).
+const releaseStartupWork = holdStartupWork()
+onBeforeUnmount(releaseStartupWork)
+
 onMounted(async () => {
   try {
     await Promise.all([
@@ -365,6 +371,7 @@ onMounted(async () => {
   ready.value = true
   await nextTick()
   openIfReady()
+  releaseStartupWork()
 })
 
 // --- Opening at today ---

@@ -160,7 +160,8 @@ export async function escapeInPopover(): Promise<void> {
 
 const wrappers: VueWrapper[] = []
 
-export async function setupHarness(): Promise<Harness> {
+/** `loaded: false` leaves the budgets store unread, as the app starts it. */
+export async function setupHarness({ loaded = true }: { loaded?: boolean } = {}): Promise<Harness> {
   // Only Date is faked: the async SQLite build and settle() need real timers.
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(HARNESS_NOW)
@@ -265,7 +266,7 @@ export async function setupHarness(): Promise<Harness> {
   }
 
   const store = useBudgetsStore()
-  await store.load()
+  if (loaded) await store.load()
 
   const ids: HarnessIds = {
     wallet,

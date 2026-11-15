@@ -39,6 +39,7 @@ import { button, pageText, stubBrowser, tick } from '@/components/tags/__tests__
 import { GRID_CLASS } from '@/components/transactions/columns'
 import { FUTURE_HEADER_BG } from '@/components/transactions/rowShared'
 import TransactionsView from '../TransactionsView.vue'
+import { afterFirstPage } from '@/startupWork'
 
 // Real stores and repositories over an in-memory database; only the
 // module-level repository registry is replaced.
@@ -241,6 +242,35 @@ describe('TransactionsView', () => {
     document.body.append(main)
     return main
   }
+
+  // Final review I3: the budgets' startup load read every transaction ahead of the list's first
+  // page. It now starts after the page the app opened on has shown its content.
+  it("holds the startup's background work until its first rows are on screen", async () => {
+    const eur = await account('Revolut EUR', 'EUR')
+    const food = await tag('Food')
+    await add(eur, 'EUR', today, 200, food, { description__user: 'today' })
+    // The first page's read waits until the test lets it go.
+    let open!: () => void
+    const gate = new Promise<void>((resolve) => (open = resolve))
+    const listPage = transactionsRepo.listPage.bind(transactionsRepo)
+    vi.spyOn(transactionsRepo, 'listPage').mockImplementation(async (...args) => {
+      await gate
+      return listPage(...args)
+    })
+    let shownWhenStarted: (string | undefined)[] | null = null
+    await router.push('/transactions')
+    await router.isReady()
+    wrapper = mount(TransactionsView, {
+      attachTo: document.body,
+      global: { plugins: [pinia, router, [PrimeVue, { theme: { preset: Aura } }]] },
+    })
+    void afterFirstPage(router).then(() => (shownWhenStarted = titles()))
+    await settle()
+    expect(shownWhenStarted).toBeNull()
+    open()
+    await settle()
+    expect(shownWhenStarted).toEqual(['today'])
+  })
 
   it("opens with today's day at the top and future days above", async () => {
     const eur = await account('Revolut EUR', 'EUR')

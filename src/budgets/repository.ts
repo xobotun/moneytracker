@@ -72,10 +72,15 @@ export interface BudgetsRepository {
   setHidden(id: ShortId, hidden: boolean): Promise<void>
   /** Every live version of every budget, by budget_id then `from`. */
   listVersions(): Promise<BudgetVersion[]>
-  /** Makes `versions` the budget's whole version list; `from` days must be distinct. */
+  /**
+   * Makes `versions` the budget's whole version list; `from` days must be distinct. When they
+   * move the start earlier, `placeFloor` is the earliest day the budget's place on its old start
+   * moves back to (a start moved earlier, call 51); without it no place moves.
+   */
   replaceVersions(
     budgetId: ShortId,
     versions: readonly FollowingVersion<BudgetSettings | null>[],
+    placeFloor?: string,
   ): Promise<void>
 }
 
@@ -158,8 +163,15 @@ export interface BudgetCountsRepository {
   /** Every row, by id. */
   list(): Promise<BudgetCounts[]>
   /**
+   * The ids of the rows whose transaction is deleted: what a counts check needs to tell a
+   * deleted transaction (its row emptied) from one not read yet. A deleted transaction with no
+   * row needs nothing (a missing row with empty values stays missing).
+   */
+  deletedTransactionIds(): Promise<UUID[]>
+  /**
    * Each row whose values differ from the stored ones (no row = empty), in one database
-   * transaction; returns how many it wrote. Never deletes a row.
+   * transaction; returns how many it wrote. Never deletes a row. The caller sizes the batch:
+   * the lock is held for all of it.
    */
   write(rows: readonly { id: UUID; values: BudgetCountValues }[]): Promise<number>
 }

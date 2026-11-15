@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
@@ -69,7 +69,8 @@ import {
  * only the settings changed (data design §2): a later change of the same
  * setting still wins from its day, and the pop-up names it. A new
  * budget goes into its group from the period holding today, and asks the
- * same when its start was set earlier (§5). A refusal
+ * same when its start was set earlier (§5); so does a start moved earlier
+ * than its place may follow unasked, for a budget in a group then (call 51). A refusal
  * shows in the footer and the form stays open with what was typed. An
  * archived budget keeps its settings: only its name, look and start change.
  */
@@ -111,6 +112,18 @@ const editingPeriod = ref<BudgetPeriod | null>(null)
 const archiveOpen = ref(false)
 const scopeOpen = ref(false)
 const scopePeriod = ref<PeriodRange | null>(null)
+/** The scope pop-up asks about the group of an existing budget whose start moves earlier (call 51). */
+const askingStart = ref(false)
+/** The answer to that question, for the start it was asked about; cleared on open. */
+let startAnswer: { start: string; scope: ChangeScope } | null = null
+/** What the start question offers. */
+const START_SCOPES: readonly ChangeScope[] = ['from_this', 'all_history']
+// Closed (an answer, Cancel or Escape): a later Save asks afresh.
+watch(scopeOpen, (open) => {
+  if (!open) askingStart.value = false
+})
+/** The budget the scope pop-up names: as saved, or a new one's as typed. */
+const scopeName = computed(() => current.value?.name ?? draft.value.name.trim())
 const stacked = computed(
   () =>
     iconDialogOpen.value ||
@@ -159,6 +172,8 @@ function reset() {
   startError.value = null
   created.value = null
   scopeOpen.value = false
+  askingStart.value = false
+  startAnswer = null
   archiveOpen.value = false
   startCalendarOpen.value = false
   const budget = current.value
@@ -484,13 +499,30 @@ async function makeAndPlace(d: BudgetDraft, scope: ChangeScope, from: PeriodRang
 
 /**
  * The start first (a later one is refused and nothing else is written), then
- * the name and look; a change kept per period asks its scope (onScope).
+ * the name and look; a change kept per period asks its scope (onScope). A
+ * start moved before the day its place stays from (the start of its period
+ * holding today, or its old start in a period now closed: the store's
+ * `placeKeptOnStartMove`), for a budget in a group then, first asks whether
+ * its group counts it in the days before too (call 51:
+ * from this period on by default; all history only after typing "rewrite
+ * history"), as a new budget's does, and nothing is saved until one is
+ * picked; then the save goes on, and may ask the settings' scope next.
  */
 async function saveExisting(budget: Budget) {
   const id = budget.id
   const d = plainDraft()
   const first = store.versionsOf(id)[0]?.from
-  if (first !== undefined && d.start !== first) await store.setStart(id, d.start)
+  if (first !== undefined && d.start !== first) {
+    const answer = startAnswer?.start === d.start ? startAnswer.scope : null
+    const kept = answer === null ? store.placeKeptOnStartMove(id, d.start) : null
+    if (kept !== null) {
+      scopePeriod.value = kept
+      askingStart.value = true
+      scopeOpen.value = true
+      return
+    }
+    await store.setStart(id, d.start, answer === 'all_history' ? 'all_history' : 'from_this')
+  }
   const look: Partial<BudgetCreateInput> = {}
   if (d.name.trim() !== budget.name) look.name = d.name.trim()
   if (d.colour !== budget.colour) look.colour = d.colour
@@ -511,6 +543,9 @@ async function saveExisting(budget: Budget) {
     store.view(id)?.shown?.period ??
     (start === undefined ? undefined : store.periodsOf(id, start, start)[0])
   if (period === undefined) throw new Error('The budget has no period to change from.')
+  // After the start's question: the pop-up opens again only once it has closed, so it starts
+  // from its own default.
+  await nextTick()
   scopePeriod.value = period
   scopeOpen.value = true
 }
@@ -530,11 +565,20 @@ function scopeNotes(scope: ChangeScope): NotePart[][] {
     .map((change) => laterChangeNote(change, store.today))
 }
 
-/** The settings and group as changed, from the periods `scope` names; a new budget, made and placed. */
+/**
+ * The settings and group as changed, from the periods `scope` names; a new budget, made and
+ * placed; or, answering the start's question, the save again with that answer.
+ */
 async function onScope(scope: ChangeScope) {
   const budget = current.value
   const period = scopePeriod.value
   if (period === null || saving.value) return
+  if (askingStart.value) {
+    askingStart.value = false
+    startAnswer = { start: draft.value.start, scope }
+    await save()
+    return
+  }
   if (budget === null) {
     saving.value = true
     error.value = null
@@ -1014,8 +1058,9 @@ async function onScope(scope: ChangeScope) {
       v-if="scopePeriod"
       v-model:visible="scopeOpen"
       :period="scopePeriod"
-      :what="current ? `${current.name}'s settings` : `${draft.name.trim()}'s group`"
-      :notes="current ? scopeNotes : undefined"
+      :what="current && !askingStart ? `${current.name}'s settings` : `${scopeName}'s group`"
+      :notes="current && !askingStart ? scopeNotes : undefined"
+      :scopes="askingStart ? START_SCOPES : undefined"
       @confirm="onScope"
     />
     <ArchiveChoiceDialog
