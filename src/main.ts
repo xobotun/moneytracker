@@ -58,6 +58,14 @@ async function bootstrap(): Promise<void> {
   useRatesStore()
     .refreshIfStale()
     .catch((e) => console.warn('Could not refresh the exchange rates.', e))
+
+  // Read the budgets in the background when there are any, so each
+  // transaction written from now on stores which budgets counted it
+  // (budget_counts), though no Budgets page is open. Imported here, after
+  // mount: the store and its engine stay out of the first bundle.
+  import('./stores/budgets')
+    .then(({ useBudgetsStore }) => useBudgetsStore().loadIfAny())
+    .catch((e) => console.warn('Could not load the budgets.', e))
 }
 
 bootstrap().catch((err) => {

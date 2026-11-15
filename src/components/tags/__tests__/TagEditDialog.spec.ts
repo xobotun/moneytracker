@@ -1104,8 +1104,10 @@ describe('TagEditDialog', () => {
     })
 
     afterEach(async () => {
-      for (const s of [useBudgetsStore(), useTransactionsStore(), useAccountsStore()]) s.$dispose()
+      const budgets = useBudgetsStore()
+      for (const s of [budgets, useTransactionsStore(), useAccountsStore()]) s.$dispose()
       await new Promise((resolve) => setTimeout(resolve, 10))
+      await budgets.whenCountsWritten()
       vi.useRealTimers()
     })
 

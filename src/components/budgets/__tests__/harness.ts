@@ -336,14 +336,16 @@ export async function teardownHarness(h: Harness | undefined): Promise<void> {
   }
   // Stop this test's stores: their date watchers would read through the next test's repositories.
   for (const s of [
-    useBudgetsStore(h.pinia),
+    h.store,
     useTransactionsStore(h.pinia),
     useAccountsStore(h.pinia),
     useTagsStore(h.pinia),
   ])
     s.$dispose()
-  // Let reads still running in the background finish before the database closes.
+  // Let reads still running in the background finish before the database
+  // closes, and the counts check they may have started.
   await new Promise((resolve) => setTimeout(resolve, 10))
+  await h.store.whenCountsWritten()
   vi.useRealTimers()
   vi.unstubAllGlobals()
   setBudgetRepositories(null)

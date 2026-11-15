@@ -1,6 +1,7 @@
 import { moneyToNumber } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
-import type { Account, Tag, Transaction } from '@/db/types'
+import { EMPTY_COUNTS } from '@/db/repositories/budgets/counts'
+import type { Account, BudgetCountValues, Tag, Transaction } from '@/db/types'
 import type { UUID } from '@/db/uuid'
 import { countingDate, countPart, type AmountContext } from '@/aggregation/amounts'
 import { makeRuleContext, ruleMatches, type RuleContext } from '@/aggregation/rule'
@@ -12,6 +13,7 @@ import { RateTable } from '@/money/rates'
 import { isIncomeCategory } from '@/tags/income'
 import { happenedOn } from '@/transactions/rowModel'
 import { budgetPeriodsBetween, budgetSpans, type BudgetSpan } from './budgetPeriods'
+import { countValuesOf } from './counts'
 import { groupsPolicy } from './groupsPolicy'
 import {
   daysBetween,
@@ -53,7 +55,9 @@ import { lastSettingsAt, latestSaved, latestSavedKeepingFollows, versionAt } fro
 // from its start up to the shown period's end; each split part checked once
 // against every budget's rule and placed by the counting policy (§5); the
 // placements summed per period (spent, booked for later, by the end); the
-// ledger (piles, carry-over, moves) over every budget's periods at once.
+// ledger (piles, carry-over, moves) over every budget's periods at once; and,
+// from the placements alone, what each transaction counted in (`counts`, the
+// rows of `budget_counts`, data design §5).
 // Nothing is stored and nothing is fetched: the rates a total lacks are
 // reported (`rates_needed`) for the caller to fetch outside any database
 // transaction, and the totals show a bound naming the currency meanwhile.
@@ -166,6 +170,13 @@ export interface EngineResult {
   dropped_moves: UUID[] // moves that could not land (plan call 20)
   missing_rates: string[] // currencies a move, a carry or a pile could not be converted from (the ledger's)
   arrangements: readonly VersionInput<Arrangement>[] // the page orders as they apply (`arrangementsOf`), by `from`
+  /**
+   * Per live transaction some budget placed, what it counted in (data design
+   * §5): `budget_counts` as it should be, where a transaction missing here
+   * counts nowhere. Its own stage over the placements, so it keeps its
+   * identity while only the date shown, rates or moves change.
+   */
+  counts: ReadonlyMap<UUID, BudgetCountValues>
 }
 
 export interface BudgetEngine {
@@ -188,6 +199,14 @@ export interface BudgetEngine {
     owner: ShortId | null,
     definition?: PeriodDefinition,
   ): number | null
+  /**
+   * What `t` alone counts in, placed as `compute` would place it, from the
+   * stages `compute` keeps (the snapshot need not hold `t`: the transaction
+   * write asks before the store reads it). EMPTY_COUNTS when no budget
+   * places it. Synchronous and reads nothing: it runs inside the database
+   * transaction that writes `t`.
+   */
+  countsFor(s: EngineSnapshot, t: Transaction): BudgetCountValues
 }
 
 // ---- Memoizing --------------------------------------------------------------
@@ -743,6 +762,28 @@ function placementsOf(
   return out
 }
 
+/** Per transaction some budget placed, its placements over all its parts, in part order (`countValuesOf`). */
+function countsOf(seeds: ReadonlyMap<ShortId, Seed[]>): Map<UUID, BudgetCountValues> {
+  // Every budget's seed of a part holds the same list of the part's placements.
+  const parts = new Map<UUID, Map<number, readonly Placement[]>>()
+  for (const list of seeds.values()) {
+    for (const { t, part, placements } of list) {
+      let byPart = parts.get(t.id)
+      if (byPart === undefined) {
+        byPart = new Map()
+        parts.set(t.id, byPart)
+      }
+      byPart.set(part, placements)
+    }
+  }
+  const out = new Map<UUID, BudgetCountValues>()
+  for (const [id, byPart] of parts) {
+    const inOrder = [...byPart].sort(([a], [b]) => a - b)
+    out.set(id, countValuesOf(inOrder.flatMap(([, placements]) => placements)))
+  }
+  return out
+}
+
 /** A listed amount with every budget's placement of its part. */
 interface Row {
   row: CountedRow
@@ -1158,6 +1199,7 @@ export function createBudgetEngine(): BudgetEngine {
       ),
   )
   const placements = memo(placementsOf)
+  const counts = memo(countsOf)
   const rows = memo(rowsOf)
   const totals = memo(totalsOf)
   const ledger = memo(ledgerOf)
@@ -1171,6 +1213,7 @@ export function createBudgetEngine(): BudgetEngine {
       needed: RateNeed[],
       stage: LedgerStage,
       orders: readonly VersionInput<Arrangement>[],
+      counted: ReadonlyMap<UUID, BudgetCountValues>,
     ): EngineResult => ({
       budgets: budgetViews,
       group_totals: groups,
@@ -1178,6 +1221,7 @@ export function createBudgetEngine(): BudgetEngine {
       dropped_moves: stage.ledger.dropped_moves,
       missing_rates: stage.ledger.missing_rates,
       arrangements: orders,
+      counts: counted,
     }),
   )
 
@@ -1238,6 +1282,7 @@ export function createBudgetEngine(): BudgetEngine {
         ratesNeeded(t, stage, s.rates, s.today),
         stage,
         orders,
+        counts(placed),
       )
     },
     preview(s, settings, range, owner) {
@@ -1260,6 +1305,21 @@ export function createBudgetEngine(): BudgetEngine {
         periods = contextsFor(inputs, null)(settings.period_id)
       }
       return suggestionCount(liveTransactions, index, ctx, s, settings, periods, owner)
+    },
+    countsFor(s, t) {
+      const { index, inputs, eff, ctx } = applied(s)
+      // `t` alone, through the placing `compute` does; the memoized stages
+      // are asked with the snapshot's own inputs, so what they keep stays.
+      const placed = placementsOf(
+        [t],
+        budgets(s.budgets),
+        eff,
+        ctx,
+        overrides(s.overrides),
+        arrangements(s.arrangements, inputs),
+        index,
+      )
+      return countsOf(placed).get(t.id) ?? EMPTY_COUNTS
     },
   }
 }
