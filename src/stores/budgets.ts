@@ -998,17 +998,31 @@ export const useBudgetsStore = defineStore('budgets', () => {
 
   /**
    * The period the budget's place on its start stays from when the start
-   * moves earlier (step 2 plan call 51): the named period's own range
-   * holding its start (the period a new budget is placed from, call 36), or
-   * from its start when it has no named period then. Null for an unknown
-   * budget.
+   * moves earlier (step 2 plan call 51, as refined): the place never goes
+   * back before the start of the budget's period holding today (its named
+   * period's own range, by the settings in effect today, else its first; today
+   * itself with no named period), the floor a new budget is placed from
+   * (step 1 P1), so no closed period of another budget changes unasked; and
+   * it never moves later, so a start in a period now closed keeps its place
+   * from that start (the period named is then the budget's own from its
+   * start). Null for an unknown budget.
    */
   function startPlacePeriod(id: ShortId): PeriodRange | null {
-    const first = settingsInputs(id)[0]
+    const versions = settingsInputs(id)
+    const first = versions[0]
     if (first === undefined) return null
-    const periodId = first.value?.period_id ?? null
+    const day = today.value
+    const periodId = (lastSettingsAt(versions, day) ?? first.value)?.period_id ?? null
+    const floor = (periodId === null ? null : namedPeriodAt(periodId, day)) ?? {
+      start: day,
+      end: null,
+      cut_short: false,
+      full_days: null,
+      estimated: false,
+    }
+    if (floor.start <= first.from) return floor
     return (
-      (periodId === null ? null : namedPeriodAt(periodId, first.from)) ?? {
+      periodsOf(id, first.from, first.from)[0] ?? {
         start: first.from,
         end: null,
         cut_short: false,
@@ -1021,10 +1035,10 @@ export const useBudgetsStore = defineStore('budgets', () => {
   /**
    * What the budget form asks before the budget's start moves earlier to
    * `from` (call 51): the period its place stays from (`startPlacePeriod`),
-   * when that place is in a group and `from` is before that period. Placing
-   * it in its group for the periods before too could keep money out of other
-   * budgets' closed periods, so that is asked ("all history", as for a new
-   * budget, BudgetEditDialog's `saveNew`). Null when there is nothing to ask.
+   * when that place is in a group and `from` is before that period's start.
+   * Placing it in its group for the days before too could keep money out of
+   * other budgets' closed periods, so that is asked ("all history", as for a
+   * new budget, BudgetEditDialog's `saveNew`). Null when there is nothing to ask.
    */
   function placeKeptOnStartMove(id: ShortId, from: string): PeriodRange | null {
     const start = settingsInputs(id)[0]?.from
@@ -1039,10 +1053,11 @@ export const useBudgetsStore = defineStore('budgets', () => {
    * Moves the budget's start earlier to `from` (§7, plan call 37): the
    * periods before the old start get its first settings, and nothing else
    * changes. A place on the page held from the old start moves back with it,
-   * but only to the start of the period that held the old start (call 36,
+   * but never before the start of the budget's period holding today, and not
+   * at all from a start in a period now closed (`startPlacePeriod`; call 36,
    * narrowed by call 51); with `scope` 'all_history' (asked: "rewrite
    * history") it moves back to `from`, so its group keeps money out of the
-   * periods before too. The repository moves it, so the page orders are read
+   * days before too. The repository moves it, so the page orders are read
    * again too. A later start would delete history, so it is refused.
    */
   async function setStart(

@@ -70,7 +70,7 @@ import {
  * setting still wins from its day, and the pop-up names it. A new
  * budget goes into its group from the period holding today, and asks the
  * same when its start was set earlier (§5); so does a start moved earlier
- * than the period that held it, for a budget in a group then (call 51). A refusal
+ * than its place may follow unasked, for a budget in a group then (call 51). A refusal
  * shows in the footer and the form stays open with what was typed. An
  * archived budget keeps its settings: only its name, look and start change.
  */
@@ -500,8 +500,10 @@ async function makeAndPlace(d: BudgetDraft, scope: ChangeScope, from: PeriodRang
 /**
  * The start first (a later one is refused and nothing else is written), then
  * the name and look; a change kept per period asks its scope (onScope). A
- * start moved before the period that held it, for a budget in a group then,
- * first asks whether its group counts it in the periods before too (call 51:
+ * start moved before the day its place stays from (the start of its period
+ * holding today, or its old start in a period now closed: the store's
+ * `placeKeptOnStartMove`), for a budget in a group then, first asks whether
+ * its group counts it in the days before too (call 51:
  * from this period on by default; all history only after typing "rewrite
  * history"), as a new budget's does, and nothing is saved until one is
  * picked; then the save goes on, and may ask the settings' scope next.

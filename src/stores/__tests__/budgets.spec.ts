@@ -1127,6 +1127,68 @@ describe('useBudgetsStore', () => {
         .id
       expect(store.placeKeptOnStartMove(loose, '2026-09-01')).toBeNull()
     })
+
+    // The coordinator's refined ruling: never back before the start of the period holding
+    // today, the floor a new budget gets (step 1 P1). A budget made in a period now closed keeps
+    // its place from its old start.
+    /** Food in Below from 1 Aug with 10 EUR on 10 Sep; Early made 14 Sep, put in Top as the form did then. */
+    async function madeInSeptember() {
+      await store.setStart(foodBudget, '2026-08-01')
+      await useTransactionsStore().create(expense(EUR(10), food, '2026-09-10'))
+      const below = store.groups.find((g) => g.name === 'Below')!.id
+      await store.arrange(
+        () => ({
+          groups: [
+            group(top, 'shared', { kind: 'keep_out_all' }, []),
+            group(below, 'shared', { kind: 'shared' }, [foodBudget]),
+          ],
+          ungrouped: [],
+        }),
+        'all_history',
+        shownOf(foodBudget),
+      )
+      const september = store.namedPeriodAt(month, '2026-09-14')!
+      const early = (await store.createBudget({ name: 'Early', ...NAME }, food700(), '2026-09-14'))
+        .id
+      await store.arrange(
+        (a) => ({
+          ...a,
+          groups: a.groups.map((g) => (g.group_id === top ? { ...g, budget_ids: [early] } : g)),
+        }),
+        'from_this',
+        september,
+        month,
+      )
+      store.shownDate = '2026-09-15'
+      await vi.waitFor(() => expect(store.transactions).toHaveLength(2))
+      await nextTick()
+      expect(store.arrangement.groups[0]!.budget_ids).toEqual([early]) // in Top in September
+      return early
+    }
+    const foodSeptember = () => store.view(foodBudget)!.shown!.spent.value
+
+    it('made in a period now closed: its place stays from its old start, nothing below loses money', async () => {
+      const early = await madeInSeptember()
+      expect(foodSeptember()).toBe(10)
+      // Its start moved to 5 Sep, today in November: asked about the days before 14 Sep; by
+      // default its place stays from 14 Sep, and nothing below changes.
+      expect(store.placeKeptOnStartMove(early, '2026-09-05')?.start).toBe('2026-09-14')
+      await store.setStart(early, '2026-09-05')
+      await nextTick()
+      expect(foodSeptember()).toBe(10)
+      expect((await versionsOf(early))[0]![0]).toBe('2026-09-05')
+      const inTop = (await repos.groups.listArrangements())
+        .filter((v) => v.arrangement.groups.some((g) => g.budget_ids.includes(early)))
+        .map((v) => v.from)
+      expect(inTop[0]).toBe('2026-09-14')
+    })
+
+    it('made in a period now closed: placed from its new start only when asked (all history)', async () => {
+      const early = await madeInSeptember()
+      await store.setStart(early, '2026-09-05', 'all_history')
+      await nextTick()
+      expect(foodSeptember()).toBe(0)
+    })
   })
 
   describe('what the pages read', () => {
