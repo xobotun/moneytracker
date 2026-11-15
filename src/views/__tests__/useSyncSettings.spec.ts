@@ -292,7 +292,82 @@ describe('useSyncSettings — sync outcome, live backend, shared guard', () => {
     await backend.close()
   })
 
-  it('runs afterSync after a successful sync only', async () => {
+  // Carry 4 of the budgets step 2: what the merge brought (transactions,
+  // budgets, settled budget_counts rows) is in the database, so the stores
+  // read it again, though the sync failed.
+  it('runs afterSync after a merge whose upload failed, and records the error', async () => {
+    const db = await migratedDb()
+    const backend = new FakeSyncBackend()
+    const remote = await migratedDb()
+    const at = '2026-05-21T00:00:00.000Z'
+    await seedTag(remote, { id: 'tag000000001', name: 'Home', created: at, updated: at })
+    await backend.setRemote(remote, {
+      device: 'other device',
+      uploadedAtUtc: at,
+      hash: await backend.hashDatabase(remote),
+      migrationVersion: await readSchemaVersion(remote),
+    })
+    backend.tryUpload = async () => {
+      throw new Error('offline')
+    }
+    const afterSync = vi.fn(async () => {})
+    const s = useSyncSettings({ db, backend, afterSync })
+
+    await s.syncNow()
+
+    expect(s.lastSyncError.value?.message).toBe('offline')
+    expect(await db.exec('SELECT id FROM tags')).toEqual([{ id: 'tag000000001' }])
+    expect(afterSync).toHaveBeenCalledTimes(1)
+    await db.close()
+    await backend.close()
+  })
+
+  it('runs afterSync after a merge whose upload lost to an upload by a newer app', async () => {
+    const db = await migratedDb()
+    const backend = new FakeSyncBackend()
+    const remote = await migratedDb()
+    const at = '2026-05-21T00:00:00.000Z'
+    await seedTag(remote, { id: 'tag000000001', name: 'Home', created: at, updated: at })
+    const version = await readSchemaVersion(remote)
+    await backend.setRemote(remote, {
+      device: 'other device',
+      uploadedAtUtc: at,
+      hash: await backend.hashDatabase(remote),
+      migrationVersion: version,
+    })
+    // While this device merges, a device running a newer app uploads.
+    backend.tryUpload = async () => {
+      await backend.setRemote(await migratedDb(), {
+        device: 'newer app',
+        uploadedAtUtc: '2026-05-21T01:00:00.000Z',
+        hash: 'sha256:newer',
+        migrationVersion: version + 1,
+      })
+      return false
+    }
+    const afterSync = vi.fn(async () => {})
+    const s = useSyncSettings({ db, backend, afterSync })
+
+    vi.useFakeTimers({ toFake: ['setTimeout'] }) // the backoff before the second attempt
+    try {
+      const syncing = s.syncNow()
+      await vi.waitFor(async () => {
+        await vi.runOnlyPendingTimersAsync()
+        expect(s.syncing.value).toBe(false)
+      })
+      await syncing
+    } finally {
+      vi.useRealTimers()
+    }
+
+    expect(s.lastSyncError.value?.message).toMatch(/newer version of the app/)
+    expect(await db.exec('SELECT id FROM tags')).toEqual([{ id: 'tag000000001' }])
+    expect(afterSync).toHaveBeenCalledTimes(1)
+    await db.close()
+    await backend.close()
+  })
+
+  it('runs afterSync after a successful sync, not after one that merged nothing', async () => {
     const db = await migratedDb()
     const backend = new FakeSyncBackend()
     const failingBackend: SyncBackend = {
@@ -306,9 +381,24 @@ describe('useSyncSettings — sync outcome, live backend, shared guard', () => {
     await useSyncSettings({ db, backend, afterSync }).syncNow()
     expect(afterSync).toHaveBeenCalledTimes(1)
 
+    // A successful merge: once.
+    const remote = await migratedDb()
+    const at = '2026-05-21T00:00:00.000Z'
+    await seedTag(remote, { id: 'tag000000001', name: 'Home', created: at, updated: at })
+    await backend.setRemote(remote, {
+      device: 'other device',
+      uploadedAtUtc: at,
+      hash: await backend.hashDatabase(remote),
+      migrationVersion: await readSchemaVersion(remote),
+    })
+    const merging = useSyncSettings({ db, backend, afterSync })
+    await merging.syncNow()
+    expect(merging.lastSyncOutcome.value?.decision).toBe('merge')
+    expect(afterSync).toHaveBeenCalledTimes(2)
+
     await useSyncSettings({ db, backend: newerSchemaBackend(), afterSync }).syncNow()
     await useSyncSettings({ db, backend: failingBackend, afterSync }).syncNow()
-    expect(afterSync).toHaveBeenCalledTimes(1)
+    expect(afterSync).toHaveBeenCalledTimes(2)
 
     // A failing afterSync is logged; the sync itself succeeded.
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
