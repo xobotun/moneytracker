@@ -2519,11 +2519,13 @@ describe('useBudgetsStore', () => {
       await vi.waitFor(() => expect(repos.budgets.list).toHaveBeenCalledTimes(2))
       openLoad() // the load's reads land; the write's re-read of the budgets has not
       await loading
+      // Made at the same (fake) instant: listed by their random ids.
+      const names = () => fresh.budgets.map((b) => b.name).sort()
       expect(emptyLoaded).toEqual([])
-      expect(fresh.budgets.map((b) => b.name)).toEqual(['Food', 'Eating out'])
+      expect(names()).toEqual(['Eating out', 'Food'])
       openRead()
       await made
-      expect(fresh.budgets.map((b) => b.name)).toEqual(['Food', 'Eating out'])
+      expect(names()).toEqual(['Eating out', 'Food'])
     })
 
     it('a load that failed can be asked again', async () => {
