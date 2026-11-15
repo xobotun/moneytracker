@@ -145,6 +145,19 @@ describe('addDemoBudgets', () => {
     expect(keptOut.length).toBeGreaterThan(0)
   })
 
+  it('starts monthsBack months back', async () => {
+    await addDemoTransactions(db, { now: new Date('2026-11-14T12:00:00Z') })
+    expect(
+      await addDemoBudgets(repos, await tags(), await accounts(), TODAY, { monthsBack: 36 }),
+    ).toBe(6)
+    const food = (await repos.budgets.list()).find((b) => b.name === 'Demo Food')!
+    const versions = (await repos.budgets.listVersions())
+      .filter((v) => v.budget_id === food.id)
+      .map((v) => v.from)
+      .sort()
+    expect(versions[0]).toBe('2023-11-01')
+  })
+
   it('needs the demo transactions first', async () => {
     await expect(addDemoBudgets(repos, await tags(), await accounts(), TODAY)).rejects.toThrow(
       'Add demo transactions first.',
