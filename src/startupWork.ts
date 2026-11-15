@@ -30,10 +30,12 @@ export function holdStartupWork(): () => void {
 /**
  * Resolves once the page the app opened on has shown its content: after the
  * router's first navigation and the page's mount, once no page holds the
- * work, in a task of its own (after the page's render).
+ * work, in a task of its own (after the page's render). A first navigation
+ * that failed (a page's code not fetched) shows nothing to wait for: the
+ * work starts all the same.
  */
 export async function afterFirstPage(router: Pick<Router, 'isReady'>): Promise<void> {
-  await router.isReady()
+  await router.isReady().catch(() => undefined)
   await nextTick() // the page opened on is mounted: one that holds the work holds it now
   if (holds.size > 0) await new Promise<void>((resolve) => waiting.push(resolve))
   await new Promise((resolve) => setTimeout(resolve, 0))

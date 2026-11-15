@@ -36,6 +36,14 @@ describe('afterFirstPage', () => {
     expect(started).toBe(true)
   })
 
+  it('starts even when the first navigation failed', async () => {
+    let started = false
+    const failed = { isReady: () => Promise.reject(new Error('Failed to fetch a page')) }
+    void afterFirstPage(failed).then(() => (started = true))
+    await drain()
+    expect(started).toBe(true)
+  })
+
   it('a hold let go before the router is ready holds nothing', async () => {
     holdStartupWork()()
     let started = false
