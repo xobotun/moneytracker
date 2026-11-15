@@ -910,7 +910,7 @@ export const useBudgetsStore = defineStore('budgets', () => {
   ): string | null {
     if (next === null || start === undefined || next > start) return null
     const d = (day: string) => formatShortDate(day, today.value)
-    return `The next period starts with the salary expected on ${d(next)}, before this budget's start on ${d(start)}. ${instead}`
+    return `The next period starts with the salary expected on ${d(next)}, on or before this budget's start on ${d(start)}. ${instead}`
   }
 
   /** The named period the budget counts on in `period` (its settings on its first day); on `s`. */

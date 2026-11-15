@@ -194,7 +194,7 @@ BudgetPeriodVersion.follows: boolean
    - `periods.ts` `placedVersions`: a definition version follows (`isExpectedStartIn`, `followedIn`) only when it is marked.
    - Settings changes inside a stretch keep landing by call 47. Every one comes from a period-relative choice.
 4. **Refusals.** When the next day a choice names is on or before the budget's first version's day, the store throws before any write (`d` = `formatShortDate(day, today)`):
-   - `from_next` and `this_only`: `The next period starts with the salary expected on ${d(next)}, before this budget's start on ${d(start)}. Save it from this period on instead.`
+   - `from_next` and `this_only`: `The next period starts with the salary expected on ${d(next)}, before this budget's start on ${d(start)}. Save it from this period on instead.` *(Final fix wave: "on or before", since the two days can be the same.)*
    - `stop_next`: the same, ending `Stop it today instead.`
 
 The setup is the reviewer's store probes (`/private/tmp/claude-501/-Users-pavel-maminov-work-playground-moneytracker/5de26a40-d652-4b95-b6dc-297789e37dc0/scratchpad/rereview-probes/rr_storeProbes.block.ts`):
@@ -214,7 +214,7 @@ The setup is the reviewer's store probes (`/private/tmp/claude-501/-Users-pavel-
     - "a stored marker survives a later edit": on 24 Nov while the salary is awaited, `stop_next` (stored on 25 Nov, `follows: true`); then a `from_this` change of the limit → the 25 Nov version still has `follows: true`.
     - "the next period before a new budget's start is refused in words" (Minor 3): today 26 Nov, the salary awaited, Late made on Payday from 26 Nov.
       - `changeSettings(late, …, 'from_next', shown)` rejects with `'The next period starts with the salary expected on 25 Nov, before this budget's start on 26 Nov. Save it from this period on instead.'`; `'this_only'` likewise.
-      - `archive(late, 'stop_next', shown)` rejects with `'The next period starts with the salary expected on 25 Nov, before this budget's start on 26 Nov. Stop it today instead.'`
+      - `archive(late, 'stop_next', shown)` rejects with `'The next period starts with the salary expected on 25 Nov, before this budget's start on 26 Nov. Stop it today instead.'` *(Final fix wave: both say "on or before" now.)*
       - Nothing is written.
 - [ ] **Step 2: Run the tests; they fail.** Command: `npx vitest run src/budgets/__tests__ src/stores/__tests__/budgets.spec.ts`
 - [ ] **Step 3: Implement.**
@@ -1012,7 +1012,7 @@ Each scenario runs for both backends, as `describe.each(['memory', 'github'] as 
 31. A budget version or a period definition follows its period's actual start only when it was saved from a choice that names a period's start: from this or the next period on, this period only, dropping this period, stopping at the next, or unarchiving from a period's start. "Stop today", "unarchive today", a start date, and the copy that keeps an old definition for earlier days all stay on their own day.
 32. That marker is stored in the history entry as `follows: true` and never passed on to later entries, and a changed marker alone counts as a change to the row.
 33. Settings changes within a stretch keep landing at their named period's nearest start (call 47), marked or not, because every one of them comes from a period-relative choice.
-34. On a budget created after an expected payday whose salary has not come yet, "from the next period", "this period only" and "stop at the next" are refused with a message that names both days and the choice to make instead.
+34. On a budget created on or after an expected payday whose salary has not come yet, "from the next period", "this period only" and "stop at the next" are refused with a message that names both days and the choice to make instead.
 35. A tag merge, and the sync repair after one, also moves a journey period to the journey it was merged into, as it moves the tags in rules: a merged journey has no dates of its own, so the period would otherwise end.
 36. Moving a budget's start earlier carries its first place on the page back with it, as it carries its first settings: a new budget placed from the start of the period holding today keeps that place when its start moves to that day. *(Narrowed by call 51: no further back than the start of the period that held the old start, unless asked.)*
 37. When two choices that each name a period's start save a version on the same day, the stored version keeps its marker; a literal choice (stop counting today, unarchive today, "from today on") always writes its day unmarked, whatever version it replaces there. *(ruled during the build)*

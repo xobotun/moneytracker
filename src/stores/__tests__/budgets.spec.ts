@@ -1650,7 +1650,7 @@ describe('useBudgetsStore', () => {
       const d = (day: string) => formatShortDate(day, '2026-11-26')
       const refusal = (instead: string) =>
         new Error(
-          `The next period starts with the salary expected on ${d('2026-11-25')}, before this budget's start on ${d('2026-11-26')}. ${instead}`,
+          `The next period starts with the salary expected on ${d('2026-11-25')}, on or before this budget's start on ${d('2026-11-26')}. ${instead}`,
         )
       await expect(
         store.changeSettings(late, limit800, 'from_next', shownOf(late)),
@@ -1663,6 +1663,24 @@ describe('useBudgetsStore', () => {
       )
       expect(await repos.budgets.listVersions()).toEqual(stored)
       expect((await repos.budgets.findById(late))!.archived_at_utc).toBeNull()
+    })
+
+    // Final review M2: made on the expected payday itself, the two days are the same.
+    it("the next period on a new budget's start day is refused as on or before it", async () => {
+      await dayIs('2026-11-25')
+      const onPayday = (
+        await store.createBudget(
+          { name: 'On payday', ...NAME },
+          food700({ period_id: paydayMonth }),
+          '2026-11-25',
+        )
+      ).id
+      const d = (day: string) => formatShortDate(day, '2026-11-25')
+      await expect(
+        store.changeSettings(onPayday, (s) => s, 'from_next', shownOf(onPayday)),
+      ).rejects.toThrow(
+        `The next period starts with the salary expected on ${d('2026-11-25')}, on or before this budget's start on ${d('2026-11-25')}. Save it from this period on instead.`,
+      )
     })
   })
 
