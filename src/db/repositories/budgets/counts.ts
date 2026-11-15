@@ -83,6 +83,19 @@ function rowToCounts(row: CountsRow): BudgetCounts {
   }
 }
 
+/**
+ * SQL: the ids of the rows whose transaction is deleted: every row's id (its
+ * primary key's index) except the live transactions' (a covering index of
+ * the live rows, migration 006). Transactions are only ever soft-deleted, so
+ * a row whose transaction is not live is one whose transaction is deleted.
+ * Neither read touches the transactions table (final review R4); an ORDER
+ * BY would make SQLite walk that table in id order, so the caller sorts.
+ */
+export const DELETED_WITH_COUNTS = `
+  SELECT id FROM budget_counts
+  EXCEPT
+  SELECT id FROM transactions WHERE deleted_at_utc IS NULL`
+
 export class SqliteBudgetCountsRepository implements BudgetCountsRepository {
   constructor(
     private db: Database,
@@ -92,6 +105,11 @@ export class SqliteBudgetCountsRepository implements BudgetCountsRepository {
   async list(): Promise<BudgetCounts[]> {
     const rows = await this.db.exec<CountsRow>('SELECT * FROM budget_counts ORDER BY id')
     return rows.map(rowToCounts)
+  }
+
+  async deletedTransactionIds(): Promise<UUID[]> {
+    const rows = await this.db.exec<{ id: string }>(DELETED_WITH_COUNTS)
+    return rows.map((row) => uuidFromColumn(row.id)).sort()
   }
 
   /**

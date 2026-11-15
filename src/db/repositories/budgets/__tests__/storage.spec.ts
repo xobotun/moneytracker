@@ -15,6 +15,7 @@ import {
   tagRule,
 } from '@/budgets/__tests__/fixtures'
 import { createSqliteBudgetRepositories } from '..'
+import { DELETED_WITH_COUNTS } from '../counts'
 
 // How the SQLite budget repositories lay the data out in the tables
 // (docs/plans/2026-11-14-budgets-data-design.md): cumulative histories in the
@@ -347,6 +348,34 @@ describe('SQLite budget repositories: storage', () => {
       { from: '2026-09-01', set: { group_id: null, place: null } },
       { from: '2026-11-01', set: { group_id: g.id, place: 0 } },
     ])
+  })
+
+  // Final review R4: the budgets store read every deleted transaction's id by scanning the
+  // transactions table on every load and save; a check needs only those with a counts row.
+  it('lists the counts rows of deleted transactions, without reading the transactions table', async () => {
+    const AT = '2026-11-01T00:00:00.000Z'
+    await seedAccount(db, { id: 'wallet000001', name: 'Wallet', created: AT, updated: AT })
+    const t = (n: number) => asUuid(`019a0000-0000-7000-8000-00000000000${n}`)
+    for (const n of [1, 2, 3]) {
+      await seedTransaction(db, { id: t(n), accountFrom: 'wallet000001', created: AT, updated: AT })
+    }
+    const food = await repos.budgets.create({ name: 'Food', ...NAME }, '2026-11-01', S)
+    const counted = { counted: [food.id], not_counted: [] }
+    await repos.counts.write([
+      { id: t(1), values: counted },
+      { id: t(2), values: counted },
+    ])
+    // t2 deleted with its row, t3 deleted with none, t1 live.
+    await db.run(
+      `UPDATE transactions SET deleted_at_utc = '2026-11-02T00:00:00.000Z' WHERE id IN (?, ?)`,
+      [t(2), t(3)],
+    )
+    expect(await repos.counts.deletedTransactionIds()).toEqual([t(2)])
+    const plan = await db.exec<{ detail: string }>(`EXPLAIN QUERY PLAN ${DELETED_WITH_COUNTS}`)
+    // Each side through a covering index: the counts' primary key, the live transactions' own.
+    expect(
+      plan.map((p) => p.detail).filter((d) => /SCAN transactions(?! USING COVERING)/.test(d)),
+    ).toEqual([])
   })
 
   it('without a floor, a start moved earlier moves no place', async () => {

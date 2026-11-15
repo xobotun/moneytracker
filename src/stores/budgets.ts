@@ -116,7 +116,10 @@ interface Lists {
   overrides: BudgetOverride[]
   moves: BudgetMove[]
   transactions: Transaction[]
-  /** Read with `transactions`: the counts check tells a deleted transaction from one not read yet. */
+  /**
+   * Read with `transactions`: the counts check tells a deleted transaction from one not read
+   * yet. Only those with a `budget_counts` row (the only ones a check may write).
+   */
   deletedTransactionIds: ReadonlySet<UUID>
   rates: RateHistory
 }
@@ -153,7 +156,8 @@ const READERS: { [K in ListName]: () => Promise<Lists[K]> } = {
   // Every live transaction (plan call 26), which the three-years measurement
   // kept (TASKS.md "Performance follow-ups").
   transactions: () => getTransactionsRepository().list(),
-  deletedTransactionIds: async () => new Set(await getTransactionsRepository().deletedIds()),
+  deletedTransactionIds: async () =>
+    new Set(await getBudgetRepositories().counts.deletedTransactionIds()),
   rates: async () => RateHistory.fromApplied(await getAppliedRatesRepository().listAll()),
 }
 

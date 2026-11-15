@@ -163,6 +163,12 @@ export interface BudgetCountsRepository {
   /** Every row, by id. */
   list(): Promise<BudgetCounts[]>
   /**
+   * The ids of the rows whose transaction is deleted: what a counts check needs to tell a
+   * deleted transaction (its row emptied) from one not read yet. A deleted transaction with no
+   * row needs nothing (a missing row with empty values stays missing).
+   */
+  deletedTransactionIds(): Promise<UUID[]>
+  /**
    * Each row whose values differ from the stored ones (no row = empty), in one database
    * transaction; returns how many it wrote. Never deletes a row. The caller sizes the batch:
    * the lock is held for all of it.
