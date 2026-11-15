@@ -45,16 +45,18 @@ function monthStart(today: string, back: number): string {
  * "Demo work money", "Demo income" and "Demo vacation fund", on the periods
  * "Calendar month", "Demo payday month" and the trip's journey period, in the
  * groups Personal, Household and Trips, with a move of 120 EUR from Outside
- * into the vacation fund. They start on the 1st of the month three months
- * before `today`'s, so the demo transactions' 90 days show as history.
- * Returns how many budgets it made: none when "Demo Food" is there already.
- * Throws when the demo transactions' tags are missing.
+ * into the vacation fund. They start on the 1st of the month `monthsBack`
+ * (3) months before `today`'s, so the demo transactions' 90 days show as
+ * history (36 for the three-years measurement, TASKS.md "Performance
+ * follow-ups"). Returns how many budgets it made: none when "Demo Food" is
+ * there already. Throws when the demo transactions' tags are missing.
  */
 export async function addDemoBudgets(
   repos: BudgetRepositories,
   tags: readonly Tag[],
   accounts: readonly Account[],
   today: string,
+  options: { monthsBack?: number } = {},
 ): Promise<number> {
   const tagId = (kind: TagKind, name: string) =>
     tags.find((t) => t.kind === kind && t.name === name && t.deleted_at_utc === null)?.id
@@ -75,7 +77,7 @@ export async function addDemoBudgets(
 
   if ((await repos.budgets.list()).some((b) => b.name === 'Demo Food')) return 0
 
-  const start = monthStart(today, 3)
+  const start = monthStart(today, options.monthsBack ?? 3)
   const known = await repos.periods.list()
   const ensurePeriod = async (name: string, definition: PeriodDefinition) =>
     known.find((p) => p.name === name && p.archived_at_utc === null)?.id ??

@@ -22,12 +22,13 @@ export interface DemoOptions {
   count?: number
   /** Seed of the pseudo-random generator, for stable runs (default 1). */
   seed?: number
-  /** The present moment; the rows span the 90 days before it (default: now). */
+  /** The present moment; the rows span the `days` days before it (default: now). */
   now?: Date
+  /** How many days before `now` the rows span (default 90). */
+  days?: number
 }
 
 const DAY_MS = 86_400_000
-const DEMO_DAYS = 90
 
 /** Fixed demo rates: units of the currency per 1 EUR. Not the real ones. */
 const RATE_PER_EUR: Record<string, number> = { EUR: 1, GEL: 2.9, KZT: 520 }
@@ -507,7 +508,7 @@ async function showcaseRows(db: Database, demo: Demo, now: number) {
 }
 
 /**
- * Adds `count` (300) demo transactions over the 90 days before `now`,
+ * Adds `count` (300) demo transactions over the `days` (90) days before `now`,
  * creating the "Demo …" accounts and tags first when they are missing.
  * From 60 rows on, the batch holds the showcase (`showcaseRows`) and the
  * neighbour-rule runs; the random mix fills the rest. Every row goes through
@@ -520,6 +521,7 @@ export async function addDemoTransactions(
 ): Promise<number> {
   const count = options.count ?? 300
   const now = (options.now ?? new Date()).getTime()
+  const days = options.days ?? 90
   const random = seeded(options.seed ?? 1)
   const int = (min: number, max: number) => min + Math.floor(random() * (max - min + 1))
   const pick = <T>(items: readonly T[]): T => items[Math.floor(random() * items.length)]!
@@ -542,13 +544,15 @@ export async function addDemoTransactions(
     showcase.length > 0 ? homeDay(now, TOKEN_ONLY_DAY) : null
   const onTokenDay = (t: number) => tokenDay !== null && t >= tokenDay[0] && t < tokenDay[1]
 
-  // The last two rows are not yet happened; the rest are spread over the 90 days.
+  // The last two rows are not yet happened; the rest are spread over the `days`
+  // days, the oldest on the first of them, so the rows span all of them.
   const past = Math.max(0, mainCount - 2)
   const times: number[] = Array.from({ length: past }, () => {
-    const t = now - random() * DEMO_DAYS * DAY_MS
+    const t = now - random() * days * DAY_MS
     return onTokenDay(t) ? t - DAY_MS : t
   })
   times.sort((a, b) => a - b)
+  if (past > 0) times[0] = now - days * DAY_MS
   for (let i = past; i < mainCount; i++)
     times.push(now + int(1, 5) * DAY_MS - random() * 6 * 3_600_000)
 

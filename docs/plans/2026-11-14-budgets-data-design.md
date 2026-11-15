@@ -75,6 +75,8 @@ Pavel: "please make another caching layer between the database layer and the res
 
 **Expanded tag sets for the whole app** (Pavel: "make tag sets expanding/caching also usable for the transaction filter and other parts of the application"). Today `subtreeIds` (`src/tags/tree.ts`) rebuilds the children map on every call. The expansion moves next to the tags: a cache of each tag's subtree, rebuilt when tags change, used by the budget layer, the Transactions filter and later reports *(my call: owned by the tags store)*.
 
+*Note, 15 Nov (step 2 as built):* the budgets store is this layer (step 2 plan call 2). It reads the three tables, the transactions, moves, overrides and stored counts at startup when any budget exists, and again on entering a budgets page, after a sync and after a tag merge. The subtree cache is `subtreesOf` (`src/tags/subtrees.ts`), which the tags store exposes (call 15).
+
 ## 5. `budget_counts`: what counted, and why
 
 Pavel: "I meant to track what transaction counted into which budget – and why. Since it'll be git-backed, we'll be able to understand 'why' based on the database state during that period of time. So, maybe 'transaction_id -> [budget_id, budget_id]'?"
@@ -83,7 +85,7 @@ Pavel: "I meant to track what transaction counted into which budget – and why.
 - `counted`: the budgets it counted in (JSON array of budget ids).
 - `not_counted`: the budgets whose rule matched but that did not count it, each with a short reason: left out, kept out by a group above, an earlier budget in a "once" group (JSON array of `{ budget_id, why }`) *(my call: Pavel said "what counted and what not"; it costs little)*.
 - **Never shown in the app.** It exists so that the GitHub repo holds, at every sync, which transaction counted where. Git history gives the "when"; the other tables at the same commit give the "why". The GitHub sync is the one that keeps this history; Supabase and S3 are backup options and keep only the latest state.
-- **Kept up to date:** written for a transaction in the same database transaction that writes it (as the balance cache is); rewritten for the affected dates when a budget's rule, flow, options or start, the arrangement, an override or the tag tree changes; checked after every sync merge. A limit or carry-over change counts nothing differently, so it rewrites no row. A transaction that leaves every budget keeps its row with empty lists, so nothing is ever deleted.
+- **Kept up to date:** written for a transaction in the same database transaction that writes it (as the balance cache is); rewritten for the affected dates when a budget's rule, flow, options or start, the arrangement, an override or the tag tree changes; checked after every sync merge. A limit or carry-over change counts nothing differently, so it rewrites no row. A transaction that leaves every budget keeps its row with empty lists, so nothing is ever deleted. *Note, 15 Nov (step 2 as built):* instead of working out the affected dates, every computation compares the engine's placements with the stored rows and writes only the rows that differ (step 2 plan call 17); a deleted transaction's row is emptied (call 19).
 - **Derived, like `applied_rates`:** every phone computes the same rows, so its timestamps are left out of the merge comparison and the database hash (`EQUALITY_IGNORED_COLUMNS`), and a difference in content is fixed by the next computation, not counted as a conflict.
 
 **The moves' change history** ("an internal audit log just in case") comes from the same place: the GitHub history of `budget_moves` shows every move as it was at each sync. No separate change-log table *(my call)*.
@@ -101,4 +103,8 @@ Conventions from CLAUDE.md: affinity types only, short ids for budgets, periods 
 
 Manual starts move from their own rows into JSON arrays on the period or budget row: two phones adding a start to the same period before syncing keep only one, accepted like any other row edit *(my call)*.
 
+*Note, 15 Nov (step 2 as built):* a budget's own `starts` hold `{period_id, date}`, not plain dates, since a budget's start names the period it starts; a period's `starts` are plain dates (step 2 plan call 9).
+
 **Sync and references** (budgets design §12 still applies): `SYNC_TABLES` lists periods and groups, then budgets, then moves, and overrides and counts after `transactions`; `SYNC_COLUMNS` and `syncColumns.spec.ts` cover all six. Tag ids inside every history entry's rule trees join `tagReferences.ts`, so a merge and `repairTags` rewrite them; account ids inside rules block an account's delete; budget ids appear only in budgets' own JSON, moves, overrides and counts, and budgets are never deleted.
+
+*Note, 15 Nov (step 2 as built):* `SYNC_TABLES` lists all six after `transactions`, moves too, since a spread's move refers to its transaction: periods and groups, then budgets, then moves, overrides and counts (step 2 plan call 10). An account named in `into_accounts` or a named period's salary rule blocks its delete too, as one named by a rule does, in any history entry of any budget, archived ones included (call 20).

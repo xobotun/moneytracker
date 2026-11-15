@@ -233,6 +233,19 @@ describe('addDemoTransactions', () => {
     expect(names.filter((n) => !n.startsWith('Demo '))).toEqual([])
   })
 
+  it('spans `days` days', async () => {
+    await addDemoTransactions(db, { count: 400, days: 1095, now: NOW })
+    const all = await rows()
+    const earliest = all.reduce((a, b) =>
+      Date.parse(b.transaction_at_local) < Date.parse(a.transaction_at_local) ? b : a,
+    )
+    // Its date where it happened, days before NOW's date at home (28 Oct 2026).
+    const daysBefore =
+      (Date.parse('2026-10-28') - Date.parse(earliest.transaction_at_local.slice(0, 10))) /
+      86_400_000
+    expect([1094, 1095]).toContain(daysBefore)
+  })
+
   it('is stable for a seed', async () => {
     await addDemoTransactions(db, { count: 20, seed: 5, now: NOW })
     const first = (await rows()).map((r) => r.transaction_at_local).sort()

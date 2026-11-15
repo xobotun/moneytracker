@@ -770,11 +770,11 @@ textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; 
         <p>Eating out's rule (Food › Restaurants) does not match Max's lunch, so the lunch's row does not list it. The sofa's spread lives in the moves table: two moves into November, 150 € from December and 150 € from January, each naming the sofa. The sofa's row in <code>budget_counts</code> does not change.</p>
         <h3>Also decided</h3>
         <ul>
-          <li><strong>No cache table.</strong> The totals of closed periods are not stored until a measurement asks for it; totals stay in memory (§13).</li>
+          <li><strong>No cache table.</strong> The totals of closed periods are not stored until a measurement asks for it; totals stay in memory (§13). The three-years measurement (15 Nov) did not ask for one on a desktop.</li>
           <li><strong>Migrations:</strong> <code>007</code> adds the income flag on categories and is built, on the <code>budgets</code> branch. <code>008</code> adds the six budget tables.</li>
-          <li><strong>Sync:</strong> <code>SYNC_TABLES</code> lists periods and groups, then budgets, then moves; overrides and counts come after <code>transactions</code>. <code>SYNC_COLUMNS</code> and <code>syncColumns.spec.ts</code> cover all six.</li>
-          <li><strong>Tags in rules:</strong> the tag ids inside every history entry's rule trees become a third kind of reference in <code>tagReferences.ts</code>, so a tag merge and <code>repairTags</code> rewrite them. A deleted tag in a rule keeps matching the transactions that carry it, struck through (§7).</li>
-          <li><strong>Accounts</strong> named by a live rule cannot be deleted <span class="call">my call</span>; archiving stays possible.</li>
+          <li><strong>Sync:</strong> <code>SYNC_TABLES</code> lists all six after <code>transactions</code>: periods and groups, then budgets, then moves, overrides and counts (a spread's move refers to its transaction; as built in step 2). <code>SYNC_COLUMNS</code> and <code>syncColumns.spec.ts</code> cover all six.</li>
+          <li><strong>Tags in rules:</strong> the tag ids inside every history entry's rule trees (and a payday month's salary rule, a journey period's journey) are a third kind of reference in <code>tagReferences.ts</code>, so a tag merge and <code>repairTags</code> rewrite them. A deleted tag in a rule keeps matching the transactions that carry it, struck through (§7).</li>
+          <li><strong>Accounts</strong> named by a budget's rule or the accounts its money goes into, or by a named period's salary rule, in any history entry and archived budgets included, cannot be deleted <span class="call">my call</span>; archiving stays possible.</li>
           <li><strong>Budgets</strong> are never deleted, so a rule, a move, an override or a count never points at a missing one.</li>
           <li><strong>Device-local:</strong> gauge looks and warning thresholds (later: notifications, the pinned strip, the transaction dialog's list). The fullness sort and the date shown on the Budgets page are not stored.</li>
         </ul>
@@ -791,7 +791,7 @@ textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; 
           <li><strong>One pass:</strong> every live budget is computed together for the date shown; one query reads the transactions needed, each part is checked once against every rule, then the counting policy assigns it.</li>
           <li><strong>In memory:</strong> the totals stay in memory until something changes (a transaction, a budget setting, a move, rates for a shown day, a sync). The budgets' settings come from the layer in memory described in §12, which keeps every budget's settings for every date ready.</li>
           <li><strong>No cache table in the database.</strong> An earlier draft kept closed periods' totals in a device-local table. It is gone: totals stay in memory, and such a table comes only if a measurement asks for one.</li>
-          <li>Tests check that the totals in memory always equal a fresh computation over random edits. Three years of demo data measure the Budgets page and a transaction save on a desktop, with an estimate for phones.</li>
+          <li>Tests check that the totals in memory always equal a fresh computation over random edits. Three years of demo data (15,000 transactions) measured the Budgets page and a transaction save on a desktop, 15 Nov: the app opened on the Budgets page shows its first bar in 0.8–0.9 s, and a save takes 41 ms with budgets against 22 ms without, so no cache table; a phone is estimated at three to five times that (TASKS "Performance follow-ups").</li>
         </ul>
       </div>
     </section>
@@ -836,7 +836,7 @@ textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; 
         <p><strong>Phase 1 is built in two steps</strong> (Pavel, 14 Nov).</p>
         <ul>
           <li><strong>Step 1, without tables</strong>, built on the <code>budgets</code> branch (14 Nov): the logic, the API and the pages, over repository interfaces with an implementation in memory. They are shaped like the app's other repositories and stores, so the SQLite implementation slots in later. This step adds no budget tables. Its one storage change is the income flag on categories (migration <code>007</code>), which is built.</li>
-          <li><strong>Step 2, the tables</strong>, from the data design (§12): migration <code>008</code> with the six tables, their sync, and <code>budget_counts</code>.</li>
+          <li><strong>Step 2, the tables</strong>, from the data design (§12), built on the same branch (14–15 Nov): migration <code>008</code> with the six tables, their sync, and <code>budget_counts</code>.</li>
         </ul>
         <p>To decide later: more rule terms (purchase currency, cash or not, amount range, note text) and a daily digest.</p>
       </div>
@@ -943,7 +943,7 @@ textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; 
               <span class="answer-status"><span class="answer-state" id="call-piles-moves-state" role="status" aria-live="polite">Loading…</span><button type="button" class="btn ghost small answer-retry" id="call-piles-moves-retry" hidden>Retry<span class="vh"> saving the comment on: Piles, carry-over and moves</span></button></span>
             </div>
           </li>
-          <li>A deleted tag in a rule keeps matching the transactions that carry it, shown struck through. An account named by a live rule cannot be deleted. Before a tag edit that would change budgets' past (a merge, a move under another parent, deleting a parent), the Tags page shows the differences and offers "rewrite history" (typed) or "keep history" (the old tag is archived with a note and a copy takes its place). A rename never asks. A merge that arrives by sync recomputes without asking.
+          <li>A deleted tag in a rule keeps matching the transactions that carry it, shown struck through. An account named by a live rule cannot be deleted (widened in step 2: by any budget's rule or the accounts its money goes into, or a named period's salary rule, archived budgets included). Before a tag edit that would change budgets' past (a merge, a move under another parent, deleting a parent), the Tags page shows the differences and offers "rewrite history" (typed) or "keep history" (the old tag is archived with a note and a copy takes its place). A rename never asks. A merge that arrives by sync recomputes without asking.
             <div class="answer compact" id="answer-call-deleted-tags" data-answer="call-deleted-tags">
               <div class="compact-row"><label for="call-deleted-tags-text">Comment<span class="vh"> on: Deleted tags, accounts and tag edits</span></label><textarea id="call-deleted-tags-text" rows="1" maxlength="20000"></textarea></div>
               <span class="answer-status"><span class="answer-state" id="call-deleted-tags-state" role="status" aria-live="polite">Loading…</span><button type="button" class="btn ghost small answer-retry" id="call-deleted-tags-retry" hidden>Retry<span class="vh"> saving the comment on: Deleted tags, accounts and tag edits</span></button></span>
