@@ -362,7 +362,10 @@ describe('BudgetView', () => {
 
   describe('an income budget talks about income', () => {
     /** A budget made from Food's settings, with the flow given; no transactions of its own. */
-    async function made(flow: 'income' | 'transfers_in') {
+    async function made(
+      flow: 'income' | 'transfers_in',
+      kind: 'at_least' | 'at_most' = 'at_least',
+    ) {
       const food = h.store.versionsOf(h.ids.foodBudget)[0]!.settings!
       h.tick()
       return h.store.createBudget(
@@ -370,7 +373,7 @@ describe('BudgetView', () => {
         {
           ...food,
           flow,
-          limit_kind: 'at_least',
+          limit_kind: kind,
           limit: EUR(1000),
           into_accounts: flow === 'transfers_in' ? [h.ids.wallet] : [],
         },
@@ -388,6 +391,13 @@ describe('BudgetView', () => {
       expect(squash(el('[aria-label="This period"] [data-verdict]'))).toContain('Still to reach')
       expect(el('[data-number="left-per-day"]')).toBeNull()
       expect(number('pace')).not.toBeNull()
+    })
+
+    it('keeps Target and no Left per day on an income budget set to at most', async () => {
+      const pay = await made('income', 'at_most')
+      await open(pay.id)
+      expect(text('[data-number="limit"]')).toContain('Target')
+      expect(el('[data-number="left-per-day"]')).toBeNull()
     })
 
     it('says Saved so far for transfers into accounts', async () => {

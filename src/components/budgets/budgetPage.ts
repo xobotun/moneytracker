@@ -339,6 +339,15 @@ export function numberLabels(settings: BudgetSettings | null, _closed: boolean):
     allotted: 'Allotted',
     soFar: income ? 'Received so far' : saving ? 'Saved so far' : 'Spent so far',
     later: income ? 'Expected later' : 'Booked for later',
-    limit: settings?.limit_kind === 'at_least' ? 'Target' : 'Limit',
+    limit: income || saving || settings?.limit_kind === 'at_least' ? 'Target' : 'Limit',
   }
+}
+
+/**
+ * Whether the page shows "Left per day": only spending that wants at most. Income
+ * and transfers into accounts (a target to reach, whatever the limit kind) and
+ * an at-least budget have no daily room to spend.
+ */
+export function showsLeftPerDay(settings: BudgetSettings): boolean {
+  return settings.flow === 'spending' && settings.limit_kind === 'at_most'
 }

@@ -22,6 +22,7 @@ import {
   numberLabels,
   periodLimit,
   settingsChanges,
+  showsLeftPerDay,
   whyOf,
   type MoveRow,
 } from '../budgetPage'
@@ -346,5 +347,25 @@ describe('numberLabels', () => {
       later: 'Booked for later',
       limit: 'Target',
     })
+  })
+})
+
+describe('numberLabels by flow whatever the limit kind', () => {
+  it('calls the limit of income and of transfers into accounts a Target even "at most"', () => {
+    expect(numberLabels(settings({ flow: 'income', limit_kind: 'at_most' }), false).limit).toBe(
+      'Target',
+    )
+    expect(
+      numberLabels(settings({ flow: 'transfers_in', limit_kind: 'at_most' }), false).limit,
+    ).toBe('Target')
+  })
+})
+
+describe('showsLeftPerDay', () => {
+  it('is for spending that wants at most, never for income, saving or an at-least budget', () => {
+    expect(showsLeftPerDay(settings({ flow: 'spending', limit_kind: 'at_most' }))).toBe(true)
+    expect(showsLeftPerDay(settings({ flow: 'spending', limit_kind: 'at_least' }))).toBe(false)
+    expect(showsLeftPerDay(settings({ flow: 'income', limit_kind: 'at_most' }))).toBe(false)
+    expect(showsLeftPerDay(settings({ flow: 'transfers_in', limit_kind: 'at_most' }))).toBe(false)
   })
 })

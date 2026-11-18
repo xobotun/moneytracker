@@ -25,6 +25,7 @@ import {
   movesIntoPeriod,
   movesOfPeriod,
   numberLabels,
+  showsLeftPerDay,
   openEndedProjection,
   periodLimit,
   settingsChanges,
@@ -751,11 +752,7 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
               </dd>
             </div>
             <div
-              v-if="
-                !envelope &&
-                shown.settings.limit_kind === 'at_most' &&
-                numbers.left_per_day !== null
-              "
+              v-if="!envelope && showsLeftPerDay(shown.settings) && numbers.left_per_day !== null"
               class="contents"
               data-number="left-per-day"
             >
