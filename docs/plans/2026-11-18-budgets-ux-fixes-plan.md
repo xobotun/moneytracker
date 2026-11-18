@@ -624,6 +624,7 @@ Findings: `new-period-runs-44-days` (E5 built the rule).
 
 Decisions:
 - A new choice "How long it runs", radios: "Until this period would have ended (<end>)" (`to_period_end`, preselected) and "One full period (until <end>)" (`one_period`); hidden for one-off periods.
+  *Note, 18 Nov (final review):* the dialog no longer has a one-off case, since a one-off period is not restarted (call 36's note).
 - Before Start, a line per piece from `previewStart`, `data-preview`: "<period label>: <limit>" ("Nov 1 – Nov 17: 141.67€", "Nov 18 – Nov 30: 108.33€"), a prorated limit faint with its source as title; it follows the date, the scope and the choice.
 - Refusals follow S1's pattern.
 
