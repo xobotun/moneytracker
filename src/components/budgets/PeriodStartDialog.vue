@@ -25,14 +25,16 @@ import { periodLabel } from './periodLabel'
  * only this budget, which then has its own start while the others keep the
  * period's rule. A day before the period holding today would re-cut periods
  * that have closed, so it asks for "rewrite history" typed first (final
- * review P2). Unless the period is a one-off, it also asks how long the new
- * period runs (to the end of the period it cuts, or one full period), and
- * before Start lists the periods and limits the choices make (the store's
- * `previewStart`, nothing computed here). A day no period of the budget
- * holds (a journey outside its dates) has nothing to start anew: the dialog
- * says so as soon as the day is chosen, and Start stays refused. `periodId`
- * is the period the budget is on today. The store's refusal shows here, and
- * the dialog stays open; `done` hands the start over for Undo.
+ * review P2). It also asks how long the new period runs (to the end of the
+ * period it cuts, or one full period), and before Start lists the periods
+ * and limits the choices make (the store's `previewStart`, nothing computed
+ * here). A day no period of the budget holds (a journey outside its dates)
+ * has nothing to start anew: the dialog says so as soon as the day is
+ * chosen, and Start stays refused. `periodId` is the period the budget is on
+ * today; a one-off period is never restarted (the budget's page does not
+ * offer this dialog there, and the store refuses it). The store's refusal
+ * shows here, and the dialog stays open; `done` hands the start over for
+ * Undo.
  */
 const props = defineProps<{ budget: Budget; periodId: ShortId }>()
 const visible = defineModel<boolean>('visible', { required: true })
@@ -105,8 +107,6 @@ const rewriting = computed(
     floor.value !== null &&
     start.value < floor.value,
 )
-/** Whether the named period is a date range or a journey on the start's day: it has no length to repeat. */
-const oneOff = computed(() => start.value !== null && store.isOneOff(props.periodId, start.value))
 /** The periods the start would make, for a choice of how long it runs. */
 const piecesFor = (choice: StartRuns) =>
   start.value === null || !/^\d{4}-\d{2}-\d{2}$/.test(start.value)
@@ -130,9 +130,7 @@ const onePeriodLabel = computed(() => {
   return `One full period${end === null ? '' : ` (until ${shortDay(end)})`}`
 })
 /** What Start would make, one line per period; nothing until the scope is chosen. */
-const preview = computed(() =>
-  scope.value === null ? [] : piecesFor(oneOff.value ? 'to_period_end' : runs.value),
-)
+const preview = computed(() => (scope.value === null ? [] : piecesFor(runs.value)))
 const label = (period: PeriodRange) => periodLabel(period, store.today)
 const proratedSource = (period: PeriodRange) =>
   period.end === null || period.full_days === null
@@ -161,7 +159,7 @@ async function confirm() {
       scope.value === 'all' ? null : props.budget.id,
       chosen,
       rewriting.value,
-      oneOff.value ? 'to_period_end' : runs.value,
+      runs.value,
     )
     emit('done', made)
     visible.value = false
@@ -250,7 +248,7 @@ async function confirm() {
           </div>
         </div>
       </fieldset>
-      <fieldset v-if="!oneOff" class="flex flex-col gap-3" data-runs>
+      <fieldset class="flex flex-col gap-3" data-runs>
         <legend class="mb-2 text-sm">How long it runs:</legend>
         <div class="flex items-center gap-2">
           <RadioButton

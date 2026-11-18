@@ -953,22 +953,30 @@ describe('useBudgetsStore', () => {
       expect(shownOf(foodBudget)).toMatchObject({ start: '2026-11-01', end: '2026-11-30' })
     })
 
-    it('refuses one full period on a one-off period', async () => {
+    // Final review (Logic, cross-area 1): a split one-off broke its page's one-period view.
+    it('refuses a start on a one-off period, whatever it runs, and writes nothing', async () => {
       const trip = (await tagsRepo.create({ kind: 'journey', name: 'Trip' })).id
       await detailsRepo.setJourney(trip, { start_date: '2026-11-01', end_date: '2026-11-30' })
       const tripPeriod = (
         await store.createPeriod('Trip', { kind: 'journey', journey_id: trip }, '2020-01-01')
       ).id
       await store.load()
+      const refusal = 'A one-off period has its own dates: change them in the period instead.'
       await expect(
         store.startPeriod(tripPeriod, null, '2026-11-14', false, 'one_period'),
-      ).rejects.toThrow('A one-off period has no length to repeat.')
+      ).rejects.toThrow(refusal)
+      await expect(store.startPeriod(tripPeriod, null, '2026-11-14')).rejects.toThrow(refusal)
+      // In a one-off that has closed: its reason, not "rewrite history".
+      const september = (
+        await store.createPeriod(
+          'September',
+          { kind: 'range', start: '2026-09-01', end: '2026-09-30' },
+          '2020-01-01',
+        )
+      ).id
+      await expect(store.startPeriod(september, null, '2026-09-20')).rejects.toThrow(refusal)
       expect(store.periodStarts).toEqual([])
-      // To the period's end, it splits the trip.
-      await store.startPeriod(tripPeriod, null, '2026-11-14')
-      expect(store.periodStarts.map((s) => [s.date, s.runs])).toEqual([
-        ['2026-11-14', 'to_period_end'],
-      ])
+      expect(await repos.periods.listStarts()).toEqual([])
     })
 
     // E5 review I1: a second action after one full period never swallows the change scheduled
@@ -1346,9 +1354,15 @@ describe('useBudgetsStore', () => {
       )
       expect(store.periodStarts).toEqual([])
       expect(await repos.periods.listStarts()).toEqual([])
-      // A day the journey holds is taken.
-      await store.startPeriod(journey, trip, '2026-12-05')
-      expect(store.periodStarts.map((s) => s.date)).toEqual(['2026-12-05'])
+      // A day the journey holds is refused too: a one-off period is not restarted.
+      await expect(store.startPeriod(journey, trip, '2026-12-05')).rejects.toThrow(
+        'A one-off period has its own dates: change them in the period instead.',
+      )
+      expect(store.periodStarts).toEqual([])
+      expect(await repos.periods.listStarts()).toEqual([])
+      // A day a recurring budget's period holds is taken.
+      await store.startPeriod(month, foodBudget, '2026-11-14')
+      expect(store.periodStarts.map((s) => s.date)).toEqual(['2026-11-14'])
     })
   })
 

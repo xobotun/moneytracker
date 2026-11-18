@@ -168,45 +168,33 @@ describe('PeriodStartDialog', () => {
       )
     })
 
-    it('says nothing about a length for a one-off period', async () => {
-      const range = (
-        await h.store.createPeriod(
-          'Trip',
-          { kind: 'range', start: '2026-11-01', end: '2026-11-30' },
-          '2026-10-01',
-        )
-      ).id
-      await h.mount(PeriodStartDialog, {
-        props: { visible: true, budget: food(), periodId: range },
-      })
-      expect(input('period-start-runs-one-period')).toBeNull()
-    })
-
-    // One copy of the rule: the store's `isOneOff` (the definitions as they apply). No state of
-    // the data was found where it and the raw period versions disagree, so the dialog is made to
-    // ask the store: its answer, not the versions' kind, decides.
-    it('shows the choice by what the store says about the start day', async () => {
-      const isOneOff = vi.spyOn(h.store, 'isOneOff').mockReturnValue(true)
-      await openWork()
-      await onDate('2026-11-18', 'one')
-      expect(isOneOff).toHaveBeenCalledWith(h.ids.month, '2026-11-18')
-      expect(input('period-start-runs-one-period')).toBeNull()
-      isOneOff.mockReturnValue(false)
-      await onDate('2026-11-19', 'one')
-      expect(input('period-start-runs-one-period')).not.toBeNull()
-    })
-
-    it('hides the choice for a journey period, as for a date range', async () => {
-      const trip = await h.store.createPeriod(
+    // Final review (Logic, cross-area 1): a one-off period has its own dates; the page offers no
+    // Start there, and the store refuses one that reaches it.
+    it("on a one-off period, Start shows the store's refusal and writes nothing", async () => {
+      h.tick()
+      const range = await h.store.createPeriod(
         'Trip',
-        { kind: 'journey', journey_id: h.ids.work },
+        { kind: 'range', start: '2026-11-01', end: '2026-11-30' },
         '2026-10-01',
       )
+      const food = h.store.versionsOf(h.ids.foodBudget)[0]!.settings!
+      h.tick()
+      const trip = await h.store.createBudget(
+        { name: 'Trip', colour: null, icon: null },
+        { ...food, period_id: range.id },
+        '2026-11-01',
+      )
       await h.mount(PeriodStartDialog, {
-        props: { visible: true, budget: food(), periodId: trip.id },
+        props: { visible: true, budget: trip, periodId: range.id },
       })
-      expect(h.store.isOneOff(trip.id, '2026-11-18')).toBe(true)
-      expect(input('period-start-runs-one-period')).toBeNull()
+      input('period-start-one').click()
+      await settle()
+      button('Start').click()
+      await settle()
+      expect(document.querySelector('[data-refusal]')?.textContent).toContain(
+        'A one-off period has its own dates: change them in the period instead.',
+      )
+      expect(starts()).toEqual([])
     })
 
     it('shows the store refusal beside the buttons', async () => {

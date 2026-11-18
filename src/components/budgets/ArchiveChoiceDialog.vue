@@ -5,7 +5,7 @@ import Dialog from 'primevue/dialog'
 import Message from 'primevue/message'
 import RadioButton from 'primevue/radiobutton'
 import type { Budget, PeriodRange } from '@/budgets/types'
-import type { ArchiveChoice, UnarchiveChoice } from '@/budgets/versions'
+import { stopTodayFrom, type ArchiveChoice, type UnarchiveChoice } from '@/budgets/versions'
 import { formatShortDate } from '@/format/date'
 import { addDays } from '@/money/dates'
 import { useBudgetsStore, type ArchiveUndo } from '@/stores/budgets'
@@ -67,7 +67,7 @@ const withoutPeriodLine = computed(() => {
   const first = store.versionsOf(props.budget.id)[0]?.from
   return withoutPeriod.value === null && first !== undefined
     ? `It starts on ${day(first)}: there is nothing to stop yet.`
-    : `It counts nothing from ${day(addDays(store.today, 1))} on; what it counted stays.`
+    : `It counts nothing from ${day(stopTodayFrom(store.today))} on; what it counted stays.`
 })
 
 interface Option {

@@ -120,8 +120,10 @@ import { latestSaved, latestSavedKeepingFollows } from './versions'
 //    one-off, a manual start inside the range splits it, whatever its
 //    `runs` (a one-off has no length to repeat): each piece is cut short
 //    with full_days = the whole range's length, except in a journey with no
-//    end yet (rule 5); one outside it is ignored. A manual start on a
-//    version's `from` changes nothing.
+//    end yet (rule 5); one outside it is ignored. The app makes no such
+//    start (the store refuses a start in a one-off, which has its own
+//    dates); one stored before that rule is read this way. A manual start
+//    on a version's `from` changes nothing.
 // 5. A range that is not cut short has full_days = its own length. An
 //    open-ended range cut at an edge is not cut short either, having no full
 //    length to prorate against: its full_days is its own length, or null

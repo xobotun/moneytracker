@@ -81,6 +81,7 @@ import {
   lastSettingsAt,
   laterFieldChanges,
   sameValue,
+  stopTodayFrom,
   unarchiveVersions,
   versionAt,
   type ArchiveChoice,
@@ -394,6 +395,14 @@ function withPeriodVersions(
   ]
 }
 
+/** A change of one setting that takes effect after a given day (`upcomingChanges`). */
+export interface UpcomingChange {
+  from: string // 'YYYY-MM-DD'
+  field: keyof BudgetSettings
+  value: BudgetSettings[keyof BudgetSettings]
+  was: BudgetSettings[keyof BudgetSettings]
+}
+
 /**
  * Budgets, worked out for one date: the write-through cache of the budget
  * data (design §13) and what the Budgets pages show.
@@ -427,14 +436,6 @@ function withPeriodVersions(
  * transactions are read after that save (`countsToWrite`), and a row is
  * never written for a transaction the store has not read.
  */
-/** A change of one setting that takes effect after a given day (`upcomingChanges`). */
-export interface UpcomingChange {
-  from: string // 'YYYY-MM-DD'
-  field: keyof BudgetSettings
-  value: BudgetSettings[keyof BudgetSettings]
-  was: BudgetSettings[keyof BudgetSettings]
-}
-
 export const useBudgetsStore = defineStore('budgets', () => {
   const loaded = ref(false)
   /** The last failure to read or work out the budgets; cleared by the next successful `load()`. */
@@ -1384,7 +1385,7 @@ export const useBudgetsStore = defineStore('budgets', () => {
         archiveVersions(versions, choice, periodStart, today.value, next),
         choice === 'drop_current' ? [periodStart] : choice === 'stop_next' ? [next] : [],
         versions,
-        choice === 'stop_today' ? [addDays(today.value, 1)] : [],
+        choice === 'stop_today' ? [stopTodayFrom(today.value)] : [],
       )
     } catch (e) {
       if (!(e instanceof RangeError)) throw e
@@ -1594,7 +1595,7 @@ export const useBudgetsStore = defineStore('budgets', () => {
 
   /**
    * Whether the named period's definition in effect on `day`, as it applies (`definitionsAsApplied`),
-   * is a date range or a journey: such a period has no length to repeat.
+   * is a date range or a journey: such a period has its own dates and is never restarted.
    */
   function isOneOff(periodId: ShortId, day: string): boolean {
     const definitions = definitionsAsApplied(snapshotNow(), periodId)
@@ -1608,8 +1609,11 @@ export const useBudgetsStore = defineStore('budgets', () => {
    * have ended or one full period (`runs`). A day no period holds (the named
    * period's own ranges, or the budget's own for one budget: a journey
    * outside its dates, a day before the budget's start) is refused: there is
-   * nothing to start anew. A day before `periodStartFloor` is refused unless
-   * `rewriteHistory` (the user typed "rewrite history").
+   * nothing to start anew. A one-off period on that day (a date range or a
+   * journey, `isOneOff`) is refused too: it has its own dates, changed in
+   * the period, and a start would split its one period (final review, 18
+   * Nov). A day before `periodStartFloor` is refused unless `rewriteHistory`
+   * (the user typed "rewrite history").
    * Returns the start, which `removeStart` takes back (Undo); a start on a
    * day that has one replaces its `runs`, so Undo then removes it.
    */
@@ -1633,8 +1637,10 @@ export const useBudgetsStore = defineStore('budgets', () => {
         new Error(`No period of ${of} holds ${formatShortDate(date, today.value)}.`),
       )
     }
-    if (runs === 'one_period' && isOneOff(periodId, date)) {
-      return Promise.reject(new Error('A one-off period has no length to repeat.'))
+    if (isOneOff(periodId, date)) {
+      return Promise.reject(
+        new Error('A one-off period has its own dates: change them in the period instead.'),
+      )
     }
     const floor = periodStartFloor(periodId, budgetId)
     if (date < floor && !rewriteHistory) {

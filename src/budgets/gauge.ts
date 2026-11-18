@@ -1,3 +1,4 @@
+import type { CountedFlow } from '@/aggregation/types'
 import { daysBetween } from './periods'
 import type { PeriodRange } from './types'
 
@@ -90,7 +91,7 @@ export function verdict(
 export type WordsReading = 'spend_cap' | 'spend_min' | 'target' | 'cap'
 
 export function wordsReading(s: {
-  flow: string
+  flow: CountedFlow
   limit_kind: 'at_most' | 'at_least'
 }): WordsReading {
   const receiving = s.flow === 'income' || s.flow === 'transfers_in'
