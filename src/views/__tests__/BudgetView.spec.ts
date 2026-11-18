@@ -233,14 +233,14 @@ describe('BudgetView', () => {
     button('Count a transaction in…').click()
     await settle()
     const candidates = () =>
-      [...document.querySelectorAll<HTMLElement>('[role=dialog] [data-candidate]')].map(
-        (li) => li.dataset.candidate,
+      [...document.querySelectorAll<HTMLElement>('[role=dialog] li[data-id]')].map(
+        (li) => li.dataset.id,
       )
     expect(candidates()).toEqual([paper.id])
     await type('count-in-search', 'nothing like it')
     expect(candidates()).toEqual([])
     await type('count-in-search', 'pap')
-    button('Count Paper, 7 Nov in Food').click()
+    button('Count Paper in Food').click()
     await settle()
     expect(document.querySelector('[role=dialog]')).toBeNull()
     expect(
@@ -264,8 +264,8 @@ describe('BudgetView', () => {
     await settle()
     // The salary, not the Food expenses: an income budget counts income in income categories.
     expect(
-      [...document.querySelectorAll<HTMLElement>('[role=dialog] [data-candidate]')].map(
-        (li) => li.dataset.candidate,
+      [...document.querySelectorAll<HTMLElement>('[role=dialog] li[data-id]')].map(
+        (li) => li.dataset.id,
       ),
     ).toEqual([salary.id])
     button('Close').click()
@@ -894,4 +894,3 @@ describe('BudgetView opened at startup', () => {
     expect(document.querySelector('[data-budget-page]')).not.toBeNull()
   })
 })
-
