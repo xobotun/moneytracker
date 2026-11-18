@@ -32,6 +32,7 @@ import type {
   BudgetSettings,
   PeriodDefinition,
   PeriodRange,
+  StartRuns,
 } from '@/budgets/types'
 import {
   budgetRule,
@@ -1176,6 +1177,90 @@ describe('useBudgetsStore', () => {
     })
   })
 
+  // E5 re-review 4: two full periods that end on the same day (from 29 and 30 Jan, both to 28 Feb,
+  // in a period on the 15th) both make 1 Mar a start. What was saved on the second for 1 Mar
+  // follows a third restart on 10 Feb, the first start after the restart whose stretch it closed.
+  describe('two full periods that end on the same day, then a third restart', () => {
+    let mid: ShortId
+    let midBudget: ShortId
+    beforeEach(async () => {
+      await dayIs('2027-01-30')
+      mid = (await store.createPeriod('The 15th', { ...CALENDAR_MONTH, day: 15 }, '2020-01-01')).id
+      const settings150 = food700({ period_id: mid, limit: EUR(150) })
+      midBudget = (await store.createBudget({ name: 'Mid', ...NAME }, settings150, '2026-10-01')).id
+      await store.startPeriod(mid, midBudget, '2027-01-29', false, 'one_period')
+      await store.startPeriod(mid, midBudget, '2027-01-30', false, 'one_period')
+    })
+    const second = () => store.periodsOf(midBudget, '2027-01-30', '2027-01-30')[0]!
+    /** Mid's periods from 29 Jan to 14 Apr, each with the limit of its first day. */
+    const periods = () =>
+      store
+        .periodsOf(midBudget, '2027-01-29', '2027-04-14')
+        .map((p) => [p.start, p.end, store.settingsAt(midBudget, p.start)?.limit])
+    /** The periods from the third restart on, by its choice, at `limit`. */
+    const fromThird = (runs: StartRuns, limit: MoneyAmount) =>
+      runs === 'one_period'
+        ? [
+            ['2027-02-10', '2027-03-09', limit],
+            ['2027-03-10', '2027-03-14', limit],
+            ['2027-03-15', '2027-04-14', limit],
+          ]
+        : [
+            ['2027-02-10', '2027-02-14', limit],
+            ['2027-02-15', '2027-03-14', limit],
+            ['2027-03-15', '2027-04-14', limit],
+          ]
+    const CHOICES: StartRuns[] = ['to_period_end', 'one_period']
+
+    it.each(CHOICES)(
+      '"this period only" on the second: the limit stays in its period (%s)',
+      async (runs) => {
+        await store.changeSettings(
+          midBudget,
+          (s) => ({ ...s, limit: EUR(300) }),
+          'this_only',
+          second(),
+        )
+        await store.startPeriod(mid, midBudget, '2027-02-10', false, runs)
+        expect(periods()).toEqual([
+          ['2027-01-29', '2027-01-29', EUR(150)],
+          ['2027-01-30', '2027-02-09', EUR(300)],
+          ...fromThird(runs, EUR(150)),
+        ])
+      },
+    )
+
+    it.each(CHOICES)(
+      '"from the next period" on the second: the change starts with the third (%s)',
+      async (runs) => {
+        await store.changeSettings(
+          midBudget,
+          (s) => ({ ...s, limit: EUR(400) }),
+          'from_next',
+          second(),
+        )
+        await store.startPeriod(mid, midBudget, '2027-02-10', false, runs)
+        expect(periods()).toEqual([
+          ['2027-01-29', '2027-01-29', EUR(150)],
+          ['2027-01-30', '2027-02-09', EUR(150)],
+          ...fromThird(runs, EUR(400)),
+        ])
+      },
+    )
+
+    it.each(CHOICES)(
+      '"stop at the next period" on the second: it stops at the third (%s)',
+      async (runs) => {
+        await store.archive(midBudget, 'stop_next', second())
+        await store.startPeriod(mid, midBudget, '2027-02-10', false, runs)
+        expect(periods()).toEqual([
+          ['2027-01-29', '2027-01-29', EUR(150)],
+          ['2027-01-30', '2027-02-09', EUR(150)],
+        ])
+      },
+    )
+  })
+
   describe('a start by hand never re-cuts closed periods unasked (final review P2)', () => {
     it('takes days from the start of the period holding today on', async () => {
       expect(store.periodStartFloor(month, null)).toBe('2026-11-01')
@@ -1706,6 +1791,40 @@ describe('useBudgetsStore', () => {
         start: '2026-10-23',
         end: '2026-11-26',
         cut_short: false,
+      })
+    })
+
+    // E5 re-review 4 (ruling): what follows a period's start, saved on a salary's own day, lands
+    // like a settings change once a full period swallows that day: on the first start after it.
+    describe('saved on a salary booked ahead, then one full period over it', () => {
+      beforeEach(async () => {
+        await paid('2026-11-27') // booked ahead: it has arrived, and the next period starts on it
+        expect(shownOf(paydayFood)).toMatchObject({ start: '2026-10-23', end: '2026-11-26' })
+      })
+      const periods = () =>
+        store
+          .periodsOf(paydayFood, '2026-10-23', '2027-01-24')
+          .map((p) => [p.start, p.end, store.settingsAt(paydayFood, p.start)?.limit])
+
+      it('"stop at the next period" counts the full period to its end', async () => {
+        await store.archive(paydayFood, 'stop_next', shownOf(paydayFood))
+        await store.startPeriod(paydayMonth, paydayFood, '2026-11-20', false, 'one_period')
+        expect(periods()).toEqual([
+          ['2026-10-23', '2026-11-19', EUR(700)],
+          ['2026-11-20', '2026-12-19', EUR(700)],
+        ])
+      })
+
+      it('"from the next period" applies from the period after the full one', async () => {
+        const limited = (s: BudgetSettings) => ({ ...s, limit: EUR(400) })
+        await store.changeSettings(paydayFood, limited, 'from_next', shownOf(paydayFood))
+        await store.startPeriod(paydayMonth, paydayFood, '2026-11-20', false, 'one_period')
+        expect(periods()).toEqual([
+          ['2026-10-23', '2026-11-19', EUR(700)],
+          ['2026-11-20', '2026-12-19', EUR(700)],
+          ['2026-12-20', '2026-12-24', EUR(400)],
+          ['2026-12-25', '2027-01-24', EUR(400)],
+        ])
       })
     })
 

@@ -518,6 +518,9 @@ describe('the nearest period start', () => {
     })
     expect(periodAt(paid, '2026-11-23')).toMatchObject({ start: '2026-11-10', end: '2026-12-09' })
     expect(nearestPeriodStart(paid, '2026-11-23')).toEqual({ day: '2026-12-10', estimated: false })
+    // E5 re-review 4 (ruling): an archive, a switch, a definition or a page order saved on it
+    // follows it there too.
+    expect(followedStart(paid, '2026-11-23')).toEqual({ day: '2026-12-10', estimated: false })
   })
 
   // E5 re-review N1: a change saved "from the next period" while the salary was awaited is
@@ -641,6 +644,32 @@ describe('the nearest period start', () => {
     expect(nearestPeriodStart(twoFull, '2026-12-18').day).toBe('2026-11-25')
     expect(nearestPeriodStart(twoFull, '2026-12-25').day).toBe('2026-12-03')
     expect(followedStart(twoFull, '2026-12-25')?.day).toBe('2026-12-03')
+  })
+
+  // E5 re-review 4: two full periods that end on the same day (from 29, 30 or 31 Jan, all to
+  // 28 Feb) both make 1 Mar a start; the restart that made it is the later one, whose stretch it
+  // closed, so a third restart on 10 Feb takes it, not the earlier full period's next start.
+  it('takes the later of two full periods that end on the same day as the one that made it', () => {
+    const fifteenth: PeriodDefinition = { ...CALENDAR_MONTH, day: 15 }
+    const pairs = [
+      ['2027-01-29', '2027-01-30'],
+      ['2027-01-29', '2027-01-31'],
+      ['2027-01-30', '2027-01-31'],
+    ]
+    for (const [first, second] of pairs) {
+      for (const runs of ['to_period_end', 'one_period'] as const) {
+        const c = ctx(fifteenth, {
+          starts: [
+            { budget_id: null, date: first!, runs: 'one_period' },
+            { budget_id: null, date: second!, runs: 'one_period' },
+            { budget_id: null, date: '2027-02-10', runs },
+          ],
+        })
+        const label = `${first} ${second} ${runs}`
+        expect(nearestPeriodStart(c, '2027-03-01').day, label).toBe('2027-02-10')
+        expect(followedStart(c, '2027-03-01')?.day, label).toBe('2027-02-10')
+      }
+    }
   })
 
   it('counts one full period that is the regular range itself as no restart', () => {
