@@ -148,7 +148,10 @@ const sourceOf = (i: number) =>
     ? `The rest of ${purchaseText.value}`
     : i === 0
       ? "This period's room, from the limit"
-      : 'The rest, spread evenly over the next periods'
+      : texts.value[i] !== offered.value[i]
+        ? // A share that was last, kept when a period was added after it.
+          `The rest of ${purchaseText.value}, kept when a period was added`
+        : 'The rest, spread evenly over the next periods'
 
 /** The last share, until typed over, is the purchase less the other shares (while they are all amounts). */
 function followOthers() {

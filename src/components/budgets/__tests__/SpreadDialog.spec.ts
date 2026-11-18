@@ -282,17 +282,36 @@ describe('SpreadDialog', () => {
 
   it('a derived last share is no change for the discard guard', async () => {
     const w = await sofaDialog()
-    button('Add a period').click()
-    await settle()
+    // Only the first share is typed: the derived last share moves with it.
     await type('spread-0', '100')
-    expect(input('spread-2').value).toBe('150.00')
-    button('Remove the last period').click()
+    expect(input('spread-2').value).toBe('250.00')
+    expect(input('spread-2').classList.contains(DERIVED_CLASS)).toBe(true)
+    // The first share goes back to the offer: nothing typed is left and the
+    // derived last share is back at the opened value, so Cancel just closes.
+    button('Reset share 1 to the offered value').click()
     await settle()
-    // The shares count is back to the opened one, the first is typed.
+    expect(input('spread-2').value).toBe('150.00')
     button('Cancel').click()
     await settle()
-    expect(pageText()).toContain('Discard your changes?')
-    expect(w.emitted('update:visible')).toBeUndefined()
+    expect(pageText()).not.toContain('Discard your changes?')
+    expect(w.emitted('update:visible')).toEqual([[false]])
+  })
+
+  it('a share that was last keeps its rest, and its title says so', async () => {
+    const t = await h.expense(54.69, category, '2026-11-10', { description__user: 'lamp' })
+    await h.mount(SpreadDialog, {
+      props: { visible: true, budgetId: furniture, row: rowOf(t.id) },
+    })
+    button('Add a period').click()
+    await settle()
+    await type('spread-0', '30')
+    expect(input('spread-1').value).toBe('24.69')
+    expect(input('spread-1').title).toBe('The rest of 54.69€')
+    button('Add a period').click()
+    await settle()
+    expect(input('spread-1').value).toBe('24.69')
+    expect(input('spread-1').classList.contains(DERIVED_CLASS)).toBe(true)
+    expect(input('spread-1').title).toBe('The rest of 54.69€, kept when a period was added')
   })
 
   it('the sum error waits until every share is typed', async () => {
