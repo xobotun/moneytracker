@@ -3,7 +3,7 @@ import type { VueWrapper } from '@vue/test-utils'
 import type { ShortId } from '@/db/shortId'
 import { ANY_TRANSACTION } from '@/aggregation/rule'
 import type { RuleNode } from '@/aggregation/types'
-import { button, input, pageText, settle, type } from '@/components/tags/__tests__/dom'
+import { button, pageText, settle, type } from '@/components/tags/__tests__/dom'
 import { useTagsStore } from '@/stores/tags'
 import RuleEditor from '../RuleEditor.vue'
 import { held } from './dbInitMock'
@@ -50,15 +50,70 @@ async function pickCondition(query: string, option: string, path = '') {
 }
 
 describe('RuleEditor', () => {
-  it('"not" reads as part of the rule only while its switch is on', async () => {
-    await edit(allOf(tagCondition(h.ids.food)))
-    const not = () => document.querySelector('[data-condition="0"] label')!
-    expect(not().textContent?.trim()).toBe('not')
-    expect(not().className).toContain('text-gray-500')
-    document.querySelector<HTMLInputElement>('[data-not="0"]')!.click()
+  it('a condition reads when, then not', async () => {
+    const w = await edit(allOf(tagCondition(h.ids.food)))
+    const word = () => document.querySelector('[data-not="0"]')!
+    expect(word().textContent?.trim()).toBe('when')
+    expect(word().getAttribute('role')).toBe('switch')
+    expect(word().getAttribute('aria-checked')).toBe('false')
+    expect(document.querySelector('[data-condition="0"] label')).toBeNull()
+    ;(word() as HTMLElement).click()
     await settle()
-    expect(not().className).not.toContain('text-gray-500')
-    expect(not().className).toContain('font-semibold')
+    expect(word().textContent?.trim()).toBe('not')
+    expect(word().getAttribute('aria-checked')).toBe('true')
+    expect(ruleOf(w)).toEqual(allOf(tagCondition(h.ids.food, true)))
+  })
+
+  it('a new block opens with Pick a condition…, empty until one is picked', async () => {
+    const w = await edit(allOf(tagCondition(h.ids.food)))
+    await press('data-add-block')
+    const placeholder = document.querySelector<HTMLButtonElement>('[data-empty-block="1"]')!
+    expect(placeholder.textContent?.trim()).toBe('Pick a condition…')
+    expect(ruleOf(w)).toEqual(
+      allOf(tagCondition(h.ids.food), { type: 'any', negated: false, children: [] }),
+    )
+    // The block's head reads "any of", then "not any of".
+    const head = document.querySelector<HTMLElement>('[data-not="1"]')!
+    expect(head.textContent?.trim()).toBe('any of')
+    head.click()
+    await settle()
+    expect(head.textContent?.trim()).toBe('not any of')
+    // The placeholder opens the picker on that block; the block then holds the condition.
+    placeholder.click()
+    await settle()
+    await type('condition-search', 'work')
+    button('Tag #work').click()
+    await settle()
+    expect(document.querySelector('[data-empty-block]')).toBeNull()
+    expect(ruleOf(w)).toEqual(
+      allOf(tagCondition(h.ids.food), {
+        type: 'any',
+        negated: true,
+        children: [tagCondition(h.ids.work)],
+      }),
+    )
+  })
+
+  it('names the empty block it refuses, the first one by the given id', async () => {
+    await h.mount(RuleEditor, {
+      props: {
+        modelValue: allOf(
+          tagCondition(h.ids.food),
+          { type: 'any', negated: false, children: [] },
+          { type: 'any', negated: false, children: [] },
+        ),
+        owner: null,
+        labelledby: 'rule-label',
+        refuseEmpty: true,
+        emptyId: 'first-empty',
+      },
+    })
+    expect(document.querySelectorAll('[data-empty-refusal]')).toHaveLength(2)
+    expect(document.querySelector('[data-empty-refusal]')?.textContent?.trim()).toBe(
+      'This block is empty: add a condition or remove it.',
+    )
+    expect(document.querySelector('[data-empty-block="1"]')!.id).toBe('first-empty')
+    expect(document.querySelector('[data-empty-block="2"]')!.id).not.toBe('first-empty')
   })
 
   it('picking a category replaces Any transaction', async () => {
@@ -98,7 +153,7 @@ describe('RuleEditor', () => {
     expect(ruleOf(w)).toEqual(
       allOf(tagCondition(h.ids.food), { type: 'any', negated: false, children: [] }),
     )
-    expect(pageText()).toContain('any of:')
+    expect(pageText()).toContain('any of')
     await pickCondition('work', 'Tag #work', '1')
     await pickCondition('Wal', 'Account Wallet', '1')
     const block = (negated: boolean): RuleNode => ({
@@ -116,14 +171,14 @@ describe('RuleEditor', () => {
         .style.getPropertyValue('--level'),
     ).toBe('0')
     // Its own "not".
-    input(document.querySelector('[data-not="1"]')!.id).click()
+    document.querySelector<HTMLElement>('[data-not="1"]')!.click()
     await settle()
     expect(ruleOf(w)).toEqual(allOf(tagCondition(h.ids.food), block(true)))
     expect(document.querySelector('[data-rule-summary]')?.textContent?.trim()).toBe(
       'Food, but not (#work or on Wallet)',
     )
     // A condition inside it has its own too.
-    input(document.querySelector('[data-not="1-0"]')!.id).click()
+    document.querySelector<HTMLElement>('[data-not="1-0"]')!.click()
     await settle()
     expect((ruleOf(w) as { children: RuleNode[] }).children[1]).toMatchObject({
       negated: true,

@@ -942,4 +942,31 @@ describe('BudgetEditDialog', () => {
       delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView
     }
   })
+
+  it('an empty block refuses Save next to the block', async () => {
+    await open(budgetOf(h.ids.foodBudget))
+    document.querySelector<HTMLButtonElement>('[data-add-block=""]')!.click()
+    await settle()
+    expect(document.querySelector('[data-empty-refusal]')).toBeNull()
+    await press('Save')
+    // Nothing was asked or written, and the block is marked where it stands.
+    expect(headers()).toEqual(['Edit budget'])
+    expect(document.querySelector('[data-empty-refusal]')?.textContent?.trim()).toBe(
+      'This block is empty: add a condition or remove it.',
+    )
+    expect(document.querySelector('[data-empty-block="1"]')!.className).toContain('ring-red-500')
+    expect(document.activeElement).toBe(document.querySelector('[data-empty-block="1"]'))
+    expect(document.querySelector('[data-refusal]')?.textContent?.trim()).toBe(
+      'This block is empty: add a condition or remove it.',
+    )
+    expect(foodLimits()).toEqual([['2026-10-01', 70000]])
+    // Picking a condition for it lifts the refusal.
+    document.querySelector<HTMLButtonElement>('[data-empty-block="1"]')!.click()
+    await settle()
+    await type('condition-search', 'work')
+    button('Tag #work').click()
+    await settle()
+    expect(document.querySelector('[data-refusal]')).toBeNull()
+    expect(document.querySelector('[data-empty-refusal]')).toBeNull()
+  })
 })

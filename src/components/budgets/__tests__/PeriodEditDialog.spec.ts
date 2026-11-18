@@ -99,6 +99,24 @@ describe('PeriodEditDialog', () => {
     expect(w.emitted('saved')).toBeUndefined()
   })
 
+  it("refuses an empty block in the salary rule next to the block, and focuses its row", async () => {
+    const w = await edit(null)
+    await type('period-name', 'Payday month')
+    await choose('period-start-on', 'The salary')
+    document.querySelector<HTMLButtonElement>('[data-add-block=""]')!.click()
+    await settle()
+    button('Save').click()
+    await settle()
+    expect(document.querySelector('[data-empty-refusal]')?.textContent?.trim()).toBe(
+      'This block is empty: add a condition or remove it.',
+    )
+    expect(document.querySelector('[data-refusal]')?.textContent?.trim()).toBe(
+      'This block is empty: add a condition or remove it.',
+    )
+    expect(document.activeElement).toBe(document.getElementById('period-salary-empty'))
+    expect(w.emitted('saved')).toBeUndefined()
+  })
+
   it('shows its field errors red in both themes', async () => {
     await edit(null)
     await choose('period-start-on', 'The salary')

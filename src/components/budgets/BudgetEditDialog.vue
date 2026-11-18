@@ -217,6 +217,7 @@ const shownErrors = computed<BudgetDraftErrors>(() => (submitted.value ? errors.
 const REFUSAL_ORDER = [
   ['name', 'budget-name'],
   ['into_accounts', 'budget-into-accounts'],
+  ['rule', 'budget-rule-empty'],
   ['limit', 'budget-limit'],
   ['currency', 'budget-currency'],
   ['carry_over', 'carry-same'],
@@ -744,6 +745,8 @@ async function onScope(scope: ChangeScope) {
               v-model:picking="picking"
               :owner="owner"
               labelledby="budget-rule-label"
+              :refuse-empty="shownErrors.rule !== undefined"
+              empty-id="budget-rule-empty"
             />
             <p
               v-if="preview"

@@ -7,6 +7,7 @@ import { ANY_TRANSACTION } from '@/aggregation/rule'
 import type { CountedFlow, CountingOptions, RuleNode } from '@/aggregation/types'
 import type { BudgetView } from '@/budgets/engine'
 import { periodAt } from '@/budgets/periods'
+import { EMPTY_BLOCK, emptyBlocks } from './ruleTree'
 import { lastSettingsAt, sameValue, type LaterChange } from '@/budgets/versions'
 import type {
   Arrangement,
@@ -179,6 +180,8 @@ export interface BudgetDraftErrors {
   into_accounts?: string
   currency?: string
   carry_over?: string
+  /** An empty block in the rule: the editor marks it where it stands. */
+  rule?: string
 }
 
 /** The limit typed, at the currency's decimals at least (700 → 700.00 EUR); null when it is no amount. */
@@ -236,8 +239,8 @@ function carryError(carry: CarryOver): string | null {
 /**
  * What stops the draft from saving: a name; a limit above 0, except for an
  * envelope; Into accounts for transfers in; a currency; a budget wherever
- * "another budget" is picked, a cap above 0 and an expiry of 1 period or
- * more (when a pile is kept).
+ * "another budget" is picked, a rule with no empty block (unless an envelope),
+ * a cap above 0 and an expiry of 1 period or more (when a pile is kept).
  */
 export function validateBudgetDraft(d: BudgetDraft): BudgetDraftErrors {
   const errors: BudgetDraftErrors = {}
@@ -249,6 +252,7 @@ export function validateBudgetDraft(d: BudgetDraft): BudgetDraftErrors {
   }
   const currency = currencyCodeError(d.currency)
   if (currency !== null) errors.currency = currency
+  if (d.flow !== 'nothing' && emptyBlocks(d.rule).length > 0) errors.rule = EMPTY_BLOCK
   const carry = carryError(d.carry_over)
   if (carry !== null) errors.carry_over = carry
   return errors

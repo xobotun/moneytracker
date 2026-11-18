@@ -199,6 +199,7 @@ const DEFINITION_FIELDS: [RegExp, string[]][] = [
   [/^Every/, ['period-every']],
   [/^The day/, ['period-day']],
   [/^Counted from: type a month/, ['period-anchor-month']],
+  [/^This block is empty/, ['period-salary-empty']],
   [/^Pick what the salary/, ['period-salary-rule']],
   [/^Days before/, ['period-days-before', 'period-days-after']],
   [/^Pick the day to count/, ['period-anchor']],
@@ -414,6 +415,8 @@ function setArchived(archived: boolean) {
               :owner="null"
               labelledby="period-salary-label"
               heading="The salary is the first transaction that matches"
+              :refuse-empty="bad('period-salary-empty')"
+              empty-id="period-salary-empty"
             />
           </div>
           <div class="grid grid-cols-2 gap-3">
