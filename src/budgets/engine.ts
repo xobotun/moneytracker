@@ -68,9 +68,10 @@ import { lastSettingsAt, latestSaved, latestSavedKeepingFollows, versionAt } fro
 // period nearest to its `from` day, the later one on a tie (plan call 47):
 // the period's own starts, salary arrivals and manual starts included, never
 // the budget's own start, archive, unarchive or switch days, and never a
-// manual start before a day that is a period start of its own (periods.ts
-// rule 4: the first start after it is taken then, so a restart never
-// swallows a change saved for the next period). A change saved for the
+// manual start before a day that is a period start of its own, a regular
+// or expected start or a salary's (periods.ts rule 4: the first start after
+// it is taken then, so a restart never swallows a change saved for the
+// next period). A change saved for the
 // next period at an estimated payday so follows the salary, early or late,
 // "this period only" restores the old settings at the right start, and
 // archiving or switching periods never moves a change onto a period that

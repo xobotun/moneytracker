@@ -1037,6 +1037,24 @@ describe('the budget engine', () => {
       ])
     })
 
+    // Coordinator's ruling, 18 Nov: a settings change on a day that is no start of its own goes
+    // by the nearest-start rule (call 47), restart or not.
+    it('a settings change dated inside the full period lands on the nearer start', () => {
+      const limitOn = (day: string, shownDate: string) => {
+        const budgetVersions = [
+          version('food', '2026-10-01', FOOD),
+          version('food', day, { ...FOOD, limit: EUR(400) }),
+        ]
+        const r = compute({ ...food(), budgetVersions, periodStarts: ONE_FULL, shownDate })
+        return shownOf(r, 'food').settings.limit
+      }
+      // 2 Dec: 14 days after the restart, 16 before 18 Dec.
+      expect(limitOn('2026-12-02', '2026-11-20')).toEqual(EUR(400))
+      // 10 Dec: 22 days after it, 8 before 18 Dec.
+      expect(limitOn('2026-12-10', '2026-11-20')).toEqual(EUR(700))
+      expect(limitOn('2026-12-10', '2026-12-20')).toEqual(EUR(400))
+    })
+
     // E5 review M2: the other followers of a period's start, under one full period.
     const WHOLE = [periodStart('month', null, '2026-11-18', 'one_period')]
 

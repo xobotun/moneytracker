@@ -512,10 +512,15 @@ describe('the nearest period start', () => {
     expect(followedStart(early, '2026-11-25')?.day).toBe('2026-12-10')
   })
 
-  it('takes the restart holding any other day, never a later start', () => {
+  // Coordinator's ruling, 18 Nov: only a day that is a start of its own is kept off a restart;
+  // any other day a restart holds goes by the nearest-start rule (call 47).
+  it('takes the nearest start for any other day a restart holds', () => {
     expect(nearestPeriodStart(restarted('to_period_end'), '2026-11-20').day).toBe('2026-11-18')
+    // Inside one full period from 18 Nov: 2 Dec is nearer the restart, 10 Dec the 18 Dec start.
     expect(nearestPeriodStart(restarted('one_period'), '2026-12-02').day).toBe('2026-11-18')
-    // A start the first restart made (18 Dec, after its full period) that a later restart covers.
+    expect(nearestPeriodStart(restarted('one_period'), '2026-12-10').day).toBe('2026-12-18')
+    // A start the first restart made (18 Dec, after its full period) that a later restart covers:
+    // 13 days after a restart on 5 Dec, but 15 after one on 3 Dec, and 14 before 1 Jan.
     const later = (day: string) =>
       ctx(CALENDAR_MONTH, {
         starts: [
@@ -524,7 +529,7 @@ describe('the nearest period start', () => {
         ],
       })
     expect(nearestPeriodStart(later('2026-12-05'), '2026-12-18').day).toBe('2026-12-05')
-    expect(nearestPeriodStart(later('2026-12-03'), '2026-12-18').day).toBe('2026-12-03')
+    expect(nearestPeriodStart(later('2026-12-03'), '2026-12-18').day).toBe('2027-01-01')
   })
 
   it('counts one full period that is the regular range itself as no restart', () => {
