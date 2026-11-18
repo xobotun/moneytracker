@@ -28,7 +28,7 @@
 - **Looking at a UI change** (every task that changes a page says "Look" in its last step): Vite cannot serve the wa-sqlite wasm through the symlink. In the track's worktree: `mv node_modules node_modules.link && npm ci`, run `npm run dev -- --port <free port> --strictPort`, look at phone (390 px) and PC (1440 px) width, then `rm -rf node_modules && mv node_modules.link node_modules`. Never run `npm ci` through the symlink. A look that could not run is reported "not run".
 - **Reports.** Each task reports the checks it ran and their results ("not run" when one could not run), any interface it changed, and the copy it chose where this plan left wording open.
 - **Commits** end with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
-- **Test fixtures.** Budget pages and dialogs: the harness in `src/components/budgets/__tests__/harness.ts` (today 14 Nov 2026, dates day first: "1 Nov", "20 Dec 2025"; a small household of budgets; `vi.mock('@/db/init', …dbInitMock)`). Logic: `src/budgets/__tests__/fixtures.ts` (`settings(over)`, `EUR(n)`, `tagRule`, `budgetRule`, `CALENDAR_MONTH`, `payday`, `group(...)`); `tag()` from `src/tags/__tests__/fixtures.ts`; `newMigratedDb()` from `src/sync/__tests__/helpers.ts`; the Transactions page: `src/components/transactions/__tests__/fixtures.ts`.
+- **Test fixtures.** Budget pages and dialogs: the harness in `src/components/budgets/__tests__/harness.ts` (today 14 Nov 2026, dates day first: "1 Nov", "20 Dec 2025"; three EUR budgets from 1 Oct, Food 700, Eating out 200 and Work money 150, in the groups Personal (once, keeps out of every group below) with Work money, and Household; `vi.mock('@/db/init', …dbInitMock)`). It has no income budget, envelope, trip, journey, transfers-into-accounts budget or #max tag: **wave-2 tests create such fixtures inline in the spec**, as `BudgetView.spec.ts:255-294` does. Only S edits `harness.ts` and `dbInitMock.ts` (wave 1); nothing edits them in wave 2, since fixtures added to the shared setup change other tracks' counts on merge. Logic: `src/budgets/__tests__/fixtures.ts` (`settings(over)`, `EUR(n)`, `tagRule`, `budgetRule`, `CALENDAR_MONTH`, `payday`, `group(...)`); `tag()` from `src/tags/__tests__/fixtures.ts`; `newMigratedDb()` from `src/sync/__tests__/helpers.ts`; the Transactions page: `src/components/transactions/__tests__/fixtures.ts`.
 
 ## Global Constraints
 
@@ -60,16 +60,16 @@ Only the owning track edits a file in its wave. A wave-1 track may edit a file a
 | Track | Wave | Owns |
 |---|---|---|
 | A | 1 | `src/components/transactions/TransactionRow.vue`, `TransactionRowCompact.vue`, `TransactionDay.vue`, `TransactionFilterBar.vue`, `rowShared.ts`, `columns.ts`, new `TransactionItem.vue`, `TransactionFilterPanel.vue`, `TransactionFilterChips.vue`, `src/transactions/filter.ts`, `src/views/TransactionsView.vue` and their tests |
-| S | 1 | new `src/components/refusedSave.ts`, `FormRefusal.vue`, `useDiscardGuard.ts`, `LookFields.vue`, `InfoHint.vue`; `FooterQuestion.vue` (moved to `src/components/`); `src/components/DateInput.vue`; `src/format/date.ts`; `src/stores/layout.ts`, `layout-types.ts`; `src/views/useSettingsOptions.ts`, `SettingsView.vue`; `TransactionDialog.vue` (S1, S2 only); and, for applying its pieces: `BudgetEditDialog.vue`, `PeriodEditDialog.vue`, `GroupEditDialog.vue`, `MoveDialog.vue`, `SpreadDialog.vue`, `BudgetsView.vue`, `BudgetRow.vue`, `TotalText.vue`, `AvailableText.vue` |
+| S | 1 | `src/components/budgets/__tests__/harness.ts`, `dbInitMock.ts` (S6 adds `ensure`, resolving 0, to `StubRateService`: `useDayRates.ts:69` calls it); new `src/components/refusedSave.ts`, `FormRefusal.vue`, `useDiscardGuard.ts`, `LookFields.vue`, `InfoHint.vue`; `FooterQuestion.vue` (moved to `src/components/`); `src/components/DateInput.vue`; `src/format/date.ts`; `src/stores/layout.ts`, `layout-types.ts`; `src/views/useSettingsOptions.ts`, `SettingsView.vue`; `TransactionDialog.vue` (S1, S2 only); and, for applying its pieces: `BudgetEditDialog.vue`, `PeriodEditDialog.vue`, `GroupEditDialog.vue`, `MoveDialog.vue`, `SpreadDialog.vue`, `BudgetsView.vue`, `BudgetRow.vue`, `TotalText.vue`, `AvailableText.vue` |
 | E | 1 | `src/budgets/*`, `src/stores/budgets.ts`, `src/db/repositories/budgets/*`, new `src/components/budgets/verdictText.ts`, `PeriodStartDialog.spec.ts` (only where rule 4 changes its expectations) |
 | B | 2 | `src/views/BudgetView.vue`, `CountedRowItem.vue`, `BudgetDial.vue`, `BudgetGauge.vue`, `BudgetBar.vue`, `gaugeModel.ts`, `budgetPage.ts`, `MoveRowItem.vue`, `PeriodStartDialog.vue` and their tests |
 | C | 2 | `BudgetEditDialog.vue`, `budgetForm.ts`, `RuleEditor.vue`, `ruleTree.ts`, `ruleText.ts`, `ConditionPicker.vue`, `PeriodEditDialog.vue`, `periodForm.ts`, `ChangeScopeDialog.vue`, `CarryOverFields.vue`, new `src/components/TwoStateToggle.vue` |
 | D | 2 | `src/views/BudgetsView.vue`, `budgetsPage.ts`, `BudgetRow.vue`, `GroupEditDialog.vue` |
 | M | 2 | `MoveDialog.vue`, `moveForm.ts`, `SpreadDialog.vue`, `spreadForm.ts`, `BudgetSelect.vue`, `CountInDialog.vue`; `src/stores/budgets.ts` (`purchaseName` only, M4) |
 | F | 2 | `TagEditDialog.vue`, `src/components/accounts/AccountEditDialog.vue`, `GroupingEditDialog.vue`, `TransactionDialog.vue` (wording), `TransactionDialog.spec.ts`, `TransactionsView.dialog.spec.ts` |
-| Z | 3 | `docs/plans/2026-11-10-budgets-design.md`, `2026-11-10-budgets-decisions.md`, `TASKS.md` |
+| Z | 3 | `docs/plans/2026-11-10-budgets-design.md` (its status line, line 3, is Z2's alone), `2026-11-10-budgets-decisions.md`, `TASKS.md` (the pointers to this plan and the task file) |
 
-File names without a folder are in `src/components/budgets/`. Wave-2 exceptions, each in the conflict appendix: M4 edits `purchaseName` in `src/stores/budgets.ts` after E5 is merged; rule-changing tasks edit their own section of the design doc and their own TASKS.md lines (ruling 4).
+File names without a folder are in `src/components/budgets/`. Wave-2 exceptions, each in the conflict appendix: M4 edits `purchaseName` in `src/stores/budgets.ts` after E5 is merged; rule-changing tasks edit their own section of the design doc and remove their own call from TASKS.md's budgets bullet (ruling 4), but never the design's status line or any other part of that bullet: Z2 owns them.
 
 ---
 
@@ -95,17 +95,18 @@ Read: `count-in-list-context`, `spread-name-differs`, `transaction-row-actions`,
     today: Readonly<Ref<string>>; now: Readonly<Ref<Date>>; deviceZone: string; tableFor: (day: string) => RateTable
   }
   ```
-- Produces `TransactionItem.vue`: renders `TransactionRow` or `TransactionRowCompact` by the device's row density (`layout.transactionRows`), passing everything through. Props: `transaction`, `today`, `now`, `deviceZone`, `tableFor` (required); `balance?` (null), `above?` (null), `continues?` (null), `order?: TransactionListOrder` (`'effective'`), `viewAccountId?` (null), `focus?` (null), `interactive?` (true), `buttonLabel?` (default `editLabel`), `actions?: readonly RowAction[]` (none). Slot `note`: one muted line under line 2. Emits `open: [id: UUID]`. Root carries `data-transaction-item`.
-- Both row components take the same new props. `interactive: false` draws no row Button and opens nothing (a dialog's header). With `actions`, from `md` up each action is a small `text` `secondary` Button with icon and label inside the row, on the row's line (a trailing `actions` track: new layouts in `columns.ts`, the only place that writes `grid-cols`); below `md` one Button `⋯` (`pi pi-ellipsis-v`, `aria-label` "Actions for <row title>") opens a PrimeVue popup `Menu` of the same actions.
+- Produces `TransactionItem.vue`: renders `TransactionRow` or `TransactionRowCompact` by `mode` (`mode?: 'full' | 'compact'`, defaulting to the device's row density, `layout.transactionRows`), passing everything through. Props: `mode?`, `transaction`, `today`, `now`, `deviceZone`, `tableFor` (required); `balance?` (null), `above?` (null), `continues?` (null), `order?: TransactionListOrder` (`'effective'`), `viewAccountId?` (null), `focus?` (null), `interactive?` (true), `buttonLabel?` (default `editLabel`), `actions?: readonly RowAction[]` (none). Slot `note`: one muted line under line 2. Emits `open: [id: UUID]`. Root carries `data-transaction-item`.
+- Both row components take the same new props. `interactive: false` draws no row Button and opens nothing (a dialog's header). With `actions`, from `md` up each action is a small `text` `secondary` Button with icon and label inside the row, on the row's line (a trailing `actions` track: new layouts in `columns.ts`, the only place that writes `grid-cols`); below `md` one Button `⋯` (`pi pi-ellipsis-h`, the app's only ellipsis, `aria-label` "Actions for <row title>") opens a PrimeVue popup `Menu` of the same actions.
 
 - [ ] **Step 1: Write the failing tests.**
   - TransactionItem.spec "draws the full row or the compact one by the device's row density": `layout.transactionRows = 'compact'` → a `TransactionRowCompact` is found; `'full'` → a `TransactionRow`.
   - "shows actions inside the row from md up and behind ⋯ on a phone": two actions; at PC width both Buttons render with their labels and `aria-label`s and clicking one runs it; with `useIsPhone` true only the `⋯` Button renders, and its menu lists both labels.
   - "a non-interactive row opens nothing": `interactive: false` → no `[data-row-button]`, a click emits no `open`.
   - "the note slot shows under line 2" and "buttonLabel names the row's Button".
+  - "an explicit mode wins over the device's density": `layout.transactionRows = 'full'` with `mode: 'compact'` → a `TransactionRowCompact`.
   - TransactionsView.spec "renders its rows through the shared row": every list row is a `TransactionItem` (`findAllComponents(TransactionItem).length` equals the rows shown).
 - [ ] **Step 2: Run them; they fail.** `npx vitest run src/components/transactions/__tests__/TransactionItem.spec.ts src/views/__tests__/TransactionsView.spec.ts`
-- [ ] **Step 3: Implement.** `TransactionDay` renders `TransactionItem` instead of choosing between the two rows itself.
+- [ ] **Step 3: Implement.** `TransactionDay` renders `TransactionItem` instead of choosing between the two rows itself, and passes its own `mode` prop (the day's header layout already follows it, `columnLayout(props.mode, …)`; `TransactionDay.spec.ts` mounts with `mode: 'compact'` and never sets the store).
 - [ ] **Step 4: Run the tests, then the Transactions page's whole suite** (`npx vitest run src/components/transactions src/views/__tests__/TransactionsView*.spec.ts`): all green, none edited except to add the new test.
 - [ ] **Step 5: Look** at the Transactions page, full and compact, phone and PC: unchanged.
 - [ ] **Step 6: Commit.** `feat(transactions): one transaction row for every list, with actions and a note`
@@ -135,7 +136,7 @@ Read: `count-in-list-context`; the consumer is M3.
   - TransactionsView.spec "renders the shared filter": the page has one `TransactionFilterPanel` and one `TransactionFilterChips`.
 - [ ] **Step 2: Run them; they fail.**
 - [ ] **Step 3: Implement.** `matchesListFilter` mirrors the repository's `tagMatchSql` per kind (a category part, the merchant, location or journey, or a plain tag).
-- [ ] **Step 4: Run the filter specs and the Transactions page's suite;** `TransactionFilterBar.spec.ts` stays green unedited.
+- [ ] **Step 4: Run the filter specs and the Transactions page's suite;** `TransactionFilterBar.spec.ts` stays green unedited. `matchesListFilter` repeats `tagMatchSql` in TypeScript on purpose (the in-memory list needs it); the parity test is the guard, so it must cover each tag kind and the search.
 - [ ] **Step 5: Look** at the Filter panel on both widths: unchanged.
 - [ ] **Step 6: Commit.** `feat(transactions): the filter panel and chips as shared components, and an in-memory matcher`
 
@@ -158,7 +159,7 @@ Findings: `errors-out-of-view-phone`.
 - Produces:
   ```ts
   // refusedSave.ts
-  /** Scrolls the element `inputId` into the middle of its scroller, focuses it and selects an input's text. */
+  /** Scrolls the element `inputId` into the middle of its scroller (`el.scrollIntoView?.({ block: 'center' })`: jsdom has no `scrollIntoView`, and `TransactionDialog.spec.ts` must stay unchanged), focuses it and selects an input's text. */
   export function revealRefusal(inputId: string): Promise<void>
   /** The first refused field in form order: `order` lists [error key, input id] as the form reads, top to bottom. */
   export function firstRefused<K extends string>(errors: Partial<Record<K, string>>, order: readonly (readonly [K, string])[]): { key: K; inputId: string; reason: string } | null
@@ -169,7 +170,7 @@ Findings: `errors-out-of-view-phone`.
 - Each budgets form, on a refused Save: `revealRefusal` on the first refused field; each refused field marked (PrimeVue `invalid` on inputs and `DateInput`, `aria-invalid="true"`, `INVALID_RING` around anything else); `FormRefusal` repeats the first reason. A whole-form refusal (the Spread's "The shares add up to…") focuses the last share. Errors keep showing next to their fields as today.
 
 - [ ] **Step 1: Write the failing tests.**
-  - refusedSave.spec: `revealRefusal('x')` calls `scrollIntoView({ block: 'center' })` and `focus()` on `#x` and selects an input's text (jsdom mocks); `firstRefused` returns the first key in `order` that has an error.
+  - refusedSave.spec: `revealRefusal('x')`, with `scrollIntoView` stubbed on the element, calls `scrollIntoView({ block: 'center' })` and `focus()` on `#x` and selects an input's text (jsdom mocks); `firstRefused` returns the first key in `order` that has an error.
   - BudgetEditDialog.spec "a refused Save shows the name: scrolled to, focused, marked, and said by the footer": a new budget with a condition and no name; click Add budget → `scrollIntoView` called on the name input, `document.activeElement` is it, it has `aria-invalid="true"`, and `[data-refusal]` reads "Give the budget a name.".
   - PeriodEditDialog.spec "a salary month with no salary rule shows the rule": Start on The salary, Save → the salary rule's box has `INVALID_RING`, focus is on its first control, `[data-refusal]` reads "Pick what the salary looks like: a category, a merchant or an account.".
   - One test each for GroupEditDialog (no name), MoveDialog (no amount) and SpreadDialog (shares not adding up): focus on the refused field, `[data-refusal]` holds the reason.
@@ -209,6 +210,7 @@ Findings: `escape-discards-edits`. The Undo after discarding is a later task (Z2
   - useDiscardGuard.spec: no changes → `requestClose` calls `close`; changes → `asking` true and `close` not called; `discard` closes; `keepEditing` clears `asking`.
   - BudgetEditDialog.spec "Escape on a changed form asks before discarding": Edit Food, limit 999, Escape → still open, "Discard your changes?" shown; Keep editing → limit still 999; Escape, Discard → closed and Food's limit unchanged in the store.
   - BudgetEditDialog.spec "an unchanged form, derived values included, closes on Escape without asking": New budget, Escape → closed at once.
+  - BudgetEditDialog.spec "Edit Food, then Escape, closes at once, with no question": open Food through `draftFromSettings`, change nothing, Escape → closed, no "Discard your changes?" (the derived-value watchers must not make the draft differ).
   - BudgetEditDialog.spec "Cancel asks too" and "a landed Save does not ask".
   - PeriodEditDialog, GroupEditDialog, MoveDialog, SpreadDialog: "Cancel on a changed form asks 'Discard your changes?'".
 - [ ] **Step 2: Run them; they fail.**
@@ -272,9 +274,9 @@ Every date the app shows without a year goes through `formatShortDate` or `forma
   ```ts
   export const SHORT_DATE_FORMATS = ['like-full', 'system', 'day-first', 'month-first'] as const
   export type ShortDateFormat = (typeof SHORT_DATE_FORMATS)[number]
-  export interface DateTimeDisplay { time: TimeFormat; date: DateFormat; short: ShortDateFormat }
+  export interface DateTimeDisplay { time: TimeFormat; date: DateFormat; short?: ShortDateFormat } // absent means 'like-full'; `short` is optional so every existing `setDateTimeDisplay({ time, date })` call (38 of them, in specs A, B and F own) type-checks unchanged
   ```
-  `formatShortDate` and `formatDayHeader` format a date of today's year by `short`: `'like-full'` exactly as today (an ISO setting keeps the full ISO date), `'system'` the locale's day and month, `'day-first'` "12 Nov", `'month-first'` "Nov 12". A date of another year keeps the full date setting.
+  `formatShortDate` and `formatDayHeader` format a date of today's year by `short` (absent = `'like-full'`): `'like-full'` exactly as today (an ISO setting keeps the full ISO date), `'system'` the locale's day and month, `'day-first'` "12 Nov", `'month-first'` "Nov 12". A date of another year keeps the full date setting.
 - Produces in the layout store: `shortDateFormat` (default `'like-full'`), `setShortDateFormat(value)` (optimistic, like `setDateFormat`), stored as `layout.shortDateFormat` in the device's `settings` table (`settingsKey`, `isShortDateFormat`, hydrated, mirrored into `date.ts`).
 - Settings page: a Select "Dates without a year" under "Date format", each option with today's date as its example.
 - Produces in `DateInput.vue`: `shortLabel?: boolean`. While set and the field is not focused, a committed day shows as `formatShortDate(day, today)`; focused, it shows the ISO text to type; typing and committing work as now.
@@ -297,7 +299,7 @@ Every date the app shows without a year goes through `formatShortDate` or `forma
 Findings: `rate-note-wraps`.
 
 **Files:**
-- Modify: `TotalText.vue`, `AvailableText.vue`, `BudgetRow.vue`
+- Modify: `TotalText.vue`, `AvailableText.vue`, `BudgetRow.vue`, `harness.ts` and `dbInitMock.ts` (in `src/components/budgets/__tests__/`: `StubRateService` gains `ensure`, resolving 0, beside `ensureMany`; the shared setup gains nothing else)
 - Test: `TotalText.spec.ts`, `src/views/__tests__/BudgetsView.spec.ts`
 
 **Interfaces:**
@@ -330,8 +332,8 @@ No finding of its own: B1, B3, B5 and M1 render it.
 - Produces in `gauge.ts`:
   ```ts
   export type PeriodVerdictKind = 'available' | 'overspent' | 'to_reach' | 'reached' | 'none'
-  /** From the ledger's `result` (never by_end against available): at most, available (result ≥ 0) or overspent; at least, to_reach (result < 0) or reached; none without a number. `amount` = |result|, null with none. */
-  export function periodVerdict(g: GaugeInput): { kind: PeriodVerdictKind; amount: number | null }
+  /** At most: from the ledger's `result` (never by_end against available), available (result ≥ 0) or overspent. At least: from what has been received so far (`spent`, the view's), against Allotted (`g.available`): to_reach with N = max(0, Allotted − spent), reached once spent ≥ Allotted; income expected later does not count. none without a number. `amount` = |result| or N, null with none. Why it is not `verdict()`: this gives the page an amount; `verdict()` gives the gauge a tone and a warning. */
+  export function periodVerdict(g: GaugeInput, spent: number): { kind: PeriodVerdictKind; amount: number | null }
   ```
 - Produces in `verdictText.ts`:
   ```ts
@@ -351,7 +353,7 @@ No finding of its own: B1, B3, B5 and M1 render it.
 
   An envelope (`flow` 'nothing') in `side` mode reads "holds N". `tone` is `gaugeModel(...).tone`; `toneClass` maps it to the gauge's text colours.
 
-- [ ] **Step 1: Write the failing tests.** gauge.spec: at most, available 700, result −241.96 → overspent 241.96; result 120 → available 120; at least, result −1200 → to_reach 1200; by_end null → none. verdictText.spec: a table over the three modes and five kinds asserting the text with amounts shown (`MoneyText` rendering aside, the parts) and that an overspent page verdict has the `over` tone.
+- [ ] **Step 1: Write the failing tests.** gauge.spec: at most, available 700, result −241.96 → overspent 241.96; result 120 → available 120; at least, Allotted 1500, spent 300 → to_reach 1200; spent 1500 → reached; spent 1600 → reached; by_end null → none. verdictText.spec: a table over the three modes and five kinds asserting the text with amounts shown (`MoneyText` rendering aside, the parts) and that an overspent page verdict has the `over` tone; a running at-least income period with income expected later that would reach the target by its end (spent 300 of 1500, 1500 booked for later) still reads "Still to reach 1,200.00€" (a closed period has nothing later, so both readings agree there). `verdictParts` passes `view.spent`.
 - [ ] **Step 2: Run them; they fail.**
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run them;** green.
@@ -421,8 +423,9 @@ Prerequisite of B6 (`scheduled-changes-invisible`) and C3 (its form note).
 Findings: `new-period-runs-44-days` (the logic; B11 builds the dialog). The task file's §6, design owner's call: by default the new period ends where the current one would have ended, both pieces prorated; a second choice runs one full period; then the period's own rule; a "this period only" limit keeps applying to its days.
 
 **Files:**
-- Modify: `src/budgets/types.ts` (`PeriodStart`), `src/budgets/periods.ts` (rule 4 and its comment), `src/budgets/engine.ts` where version landing reads period starts, `src/budgets/repository.ts`, `src/budgets/history.ts` (the starts' JSON), `src/db/repositories/budgets/*`, `src/stores/budgets.ts` (`startPeriod`, new `previewStart`)
-- Test: `src/budgets/__tests__/periods.spec.ts`, `engine.spec.ts`, `history.spec.ts`, `src/budgets/__tests__/repositoryContract.ts`, `src/stores/__tests__/budgets.spec.ts`; `PeriodStartDialog.spec.ts` only where its expected periods change
+- Modify: `src/budgets/types.ts` (`PeriodStart`), `src/budgets/periods.ts` (rule 4 and its comment, `nearestStartIn`, `Piece`), `src/budgets/engine.ts` where it reads period starts (version landing, the page order, `spanDayOf`), `src/budgets/repository.ts`, `src/db/repositories/budgets/periods.ts` (the starts' JSON: `periodDays`, `periodDaysToColumn`, `budgetStartsToColumn`, `addStart`; `history.ts` handles no manual starts), `src/stores/budgets.ts` (`startPeriod`, new `previewStart`)
+- Docs (ruling 4): `docs/plans/2026-11-14-budgets-data-design.md` lines 97-98 and 106 (the starts' format, which `runs` changes: edit in place); `docs/plans/2026-11-14-budgets-step1-plan.md` lines 102 and 862 (the old rule 4: a dated record, add a dated note under it, never rewrite it)
+- Test: `src/budgets/__tests__/periods.spec.ts` (rewrite `:243-267`, the skip and keep, and `:278-285`, the chain; keep `:269-276`, "changes nothing with a manual start on a regular start", passing under the new rule), `engine.spec.ts`, `src/budgets/__tests__/repositoryContract.ts`, `src/db/repositories/budgets/__tests__/storage.spec.ts` (`:123-149` pins today's two formats), `src/stores/__tests__/budgets.spec.ts`; `PeriodStartDialog.spec.ts` only where its expected periods change
 
 **Interfaces:**
 - Produces:
@@ -434,23 +437,26 @@ Findings: `new-period-runs-44-days` (the logic; B11 builds the dialog). The task
   /** The budget's periods around a start not yet made, as they would be: the piece the start cuts off, the new period, and the piece after it when `one_period` leaves one; each with its limit (prorated when cut short and the budget prorates). */
   function previewStart(budgetId: ShortId, periodId: ShortId, scope: 'all' | 'budget', date: string, runs: StartRuns): { period: PeriodRange; limit: MoneyAmount | null; prorated: boolean }[]
   ```
-  A stored start without `runs` reads as `'to_period_end'`; the JSON keeps a plain date (a whole period's start) and `{period_id, date}` (a budget's own) when `runs` is the default, and adds `runs` only for `'one_period'`.
+  A stored start without `runs` reads as `'to_period_end'`. Storage (`src/db/repositories/budgets/periods.ts`): a whole period's start is `"YYYY-MM-DD"` or `{"date": …, "runs": "one_period"}`; a budget's own is `{period_id, date}` with `runs` added only for `one_period`. Reading accepts either form; lists sort by date (not by the text of the array). `addStart` on a day that already has a start replaces its `runs` and keeps the id (it is name-based on the period, budget and day); so Undo after such a restart removes the start rather than restoring the previous choice, which is accepted.
 - Rule 4, new (periods.ts comment and code). For a manual start D in a recurring stretch, R is the regular range holding D (salary starts included; for chains, the current grid) and L its length:
   - `to_period_end`: the running range ends on D − 1; the new one runs from D to R's end. Both are cut short with `full_days` = L. A start on R's first day changes nothing. There is no longer any skip to the following range.
-  - `one_period`: the new range runs one full period from D: months and years kinds to the day before the same day `every` months or years later (clamped to the month's end); week kinds 7 × `every` days; chains re-anchor at D, as now. It is not cut short. The range before D is cut short with `full_days` = L. The day after the new range, unless it is a regular start, starts a range to the end of the regular range holding it, cut short with that range's length as `full_days`; then the regular rule.
+  - `one_period`: the new range runs one full period from D: months and years kinds to the day before the same day `every` months or years later (clamped to the month's end); week kinds 7 × `every` days; chains re-anchor at D for the new range. It is not cut short. The range before D is cut short with `full_days` = L. The day after the new range, unless it is a regular start, starts a range to the end of the regular range holding it, cut short with that range's length as `full_days`; then the regular rule. Chains, in both choices, return to their own anchor after the new range (`to_period_end` no longer re-anchors a chain at D at all).
   - One-offs: a start inside splits the range into two pieces, each cut short with `full_days` = the whole range's length; `one_period` is refused there ("A one-off period has no length to repeat.").
-  - A settings version never lands on a manual start before its own day: a version whose nearest period start (call 47) is a manual start earlier than the version's day lands on the first period start on or after its day instead. Each range still takes the settings in effect on its start.
-- Design §6.4 and the periods.ts rule-4 comment say this (ruling 4: grep "first regular start", "skipped", "not cut short" for the old words).
+  - An earlier manual start never wins the nearest-start lookup: in the one shared `nearestStartIn` (`Piece` gains a `manual` flag) a manual start before the day is passed over and the first start on or after the day is taken. Each range still takes the settings in effect on its start. This one place covers all four followers of a period start: a settings version (call 47), a period definition saved "from the next period" (`followedIn`), a page order, and archive, unarchive and period switches (`spanDayOf`); so under `one_period` a restart never swallows a scheduled change (Review Focus 1).
+  - Call 38a is decided (design owner, 18 Nov; Pavel can still veto): a restarted period takes the settings in effect on its first day for its whole length, so with `one_period` a "this period only" 250 governs 18 Nov – 17 Dec, a change scheduled for 1 Dec applies from the period after, and the dialog previews it before Start (B11).
+- Design §6.4 and the periods.ts rule-4 comment say this (ruling 4: grep "first regular start", "skipped", "not cut short" for the old words), and so do the data design and step-1 plan places listed under Files.
 
 - [ ] **Step 1: Write the failing tests.**
   - periods.spec "a manual start runs to the period's end, both pieces cut short": Calendar month, start 18 Nov → [1–17 Nov, cut short, full_days 30], [18–30 Nov, cut short, full_days 30], [1–31 Dec, whole].
   - periods.spec "one full period, then back to the rule": `one_period` on 18 Nov → [1–17 Nov cut short 30], [18 Nov – 17 Dec, whole], [18–31 Dec, cut short, full_days 31], [1–31 Jan]. A weekly period started on a Wednesday with `one_period` never yields a range longer than 7 days.
   - engine.spec "a manual start keeps a this-period-only limit on its days": Work money 250 for November only (150 from 1 Dec, saved as the next period's start), prorating on. `to_period_end` on 18 Nov, this budget only: limits 141.67 (1–17 Nov), 108.33 (18–30 Nov), 150 (Dec). `one_period`: 141.67, 250 (18 Nov – 17 Dec), 150 × 14/31 = 67.74 (18–31 Dec).
-  - history.spec and the repository contract: a start's `runs` survives writing and reading; a stored start without it reads `'to_period_end'`.
+  - repositoryContract.ts and storage.spec.ts: a start's `runs` survives writing and reading in both forms (a whole period's date or `{date, runs}`; a budget's `{period_id, date}` with `runs` only for `one_period`); a stored start without it reads `'to_period_end'`; a second `addStart` on the same day with the other `runs` replaces it and keeps the id.
+  - periods.spec, one `days`-chain test per choice: after the new range the chain is back on its own anchor.
+  - engine.spec, under `one_period`: a period-definition change saved "from the next period" and an archive "count this period and stop at the next" (Food archived with the stop on 1 Dec, then "Start a new period" on 18 Nov, only Food, One full period) both keep their 1 Dec day; the archive does not move to 18 Nov.
   - store spec: `previewStart` for both choices returns the pieces and limits above without writing anything; `startPeriod(…, 'one_period')` on a journey period is refused with "A one-off period has no length to repeat.".
 - [ ] **Step 2: Run them; they fail.**
 - [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run every budgets suite and `src/db/repositories/budgets`;** fix only expectations that pinned the old rule 4, and name each in the report.
+- [ ] **Step 4: Run every budgets suite and `src/db/repositories/budgets`;** fix only expectations that pinned the old rule 4, and name each in the report. The report also names what stored chain starts now do (call 40's note to Pavel).
 - [ ] **Step 5: Commit.** `feat(budgets): a restarted period runs to the period's end or one full period, prorated`
 
 ---
@@ -463,7 +469,7 @@ Starts once A, S and E are merged. B1–B3 share the numbers block, B5–B6 the 
 
 Findings: `available-reads-as-left`, `dial-without-number`.
 
-**Files:** Modify `src/views/BudgetView.vue`, `BudgetDial.vue`, `BudgetGauge.vue`, `gaugeModel.ts` (`gaugeLabel`), `budgetPage.ts`. Test: `src/views/__tests__/BudgetView.spec.ts`, `BudgetGauge.spec.ts`, `gaugeModel.spec.ts`.
+**Files:** Modify `src/views/BudgetView.vue`, `BudgetDial.vue`, `BudgetGauge.vue` (tick titles only), `gaugeModel.ts` (`gaugeLabel`), `budgetPage.ts`. Test: `src/views/__tests__/BudgetView.spec.ts`, `BudgetGauge.spec.ts`, `gaugeModel.spec.ts`. Fixtures inline (the harness's Food has spent 430, not 941.96); `harness.ts` is not edited.
 
 **Interfaces:**
 - Consumes: `verdictParts(view, today, thresholds, 'page')` (E1); `TotalText`/`AvailableText` `withNote` (S6); `InfoHint` (S4).
@@ -471,10 +477,10 @@ Findings: `available-reads-as-left`, `dial-without-number`.
 
 Decisions:
 - The row that holds limit + pile + moves reads **"Allotted"** (the breakdown under it as now). Design §11's row and `gaugeLabel`'s words ("… of 700.00€ allotted") change with it; identifiers stay.
-- The verdict, coloured with the gauge's tone: "Available 120.00€" / "Overspent 241.96€". With the dial look it sits in the dial's middle (an HTML overlay on the SVG, so `MoneyText` and Hide amounts work), with a second line "<by the end> of <allotted>" ("≈ 941.96€ of 700.00€", any missing-rate note under it as in S6). With the bar look it is the first line above the numbers. It shows once.
-- The ticks: each SVG tick gets a `<title>` ("Pace", "Limit") for hover; an `InfoHint` beside the dial, label "About the ticks", text "The thin mark is the pace: where an even pace puts you today. The thick mark is the limit." gives them on focus and tap.
+- The verdict, coloured with the gauge's tone: "Available 120.00€" / "Overspent 241.96€". With the dial look it sits in the dial's middle: an HTML overlay that **`BudgetView` renders** as a sibling placed over the gauge, never inside `BudgetGauge`/`BudgetDial` (those are also drawn by `BudgetRow` in the dial look, and `BudgetGauge` wraps its children in `role="img"`, which would hide the verdict from screen readers and give every dial row a second verdict; `MoneyText` and Hide amounts work in an overlay), with a second line "<by the end> of <allotted>" ("≈ 941.96€ of 700.00€", any missing-rate note under it as in S6). With the bar look it is the first line above the numbers. It shows once.
+- The ticks: each SVG tick gets a `<title>` ("Pace", "Limit") for hover; an `InfoHint`, also rendered by `BudgetView` beside the gauge and outside `role="img"`, label "About the ticks", text "The thin mark is the pace: where an even pace puts you today. The thick mark is the limit." gives them on focus and tap.
 
-- [ ] **Step 1: Write the failing tests.** BudgetView.spec "an overspent budget says so in the dial": Food over by 241.96 → `[data-number="allotted"] dt` reads "Allotted"; `[data-verdict]` reads "Overspent 241.96€" (harness format) with the `over` tone class, and the line under it reads "941.96€ of 700.00€" (harness amounts); with the bar look the verdict is above the numbers and nowhere else. BudgetGauge.spec: the label says "allotted", not "available"; the ticks have titles "Pace" and "Limit".
+- [ ] **Step 1: Write the failing tests.** BudgetView.spec "an overspent budget says so in the dial": Food over by 241.96 → `[data-number="allotted"] dt` reads "Allotted"; `[data-verdict]` reads "Overspent 241.96€" (harness format) with the `over` tone class, and the line under it reads "941.96€ of 700.00€" (inline fixture); the fixture also has a Food row dated after today (or a move into Food), so the test discriminates: the line is the by-the-end total against Allotted (limit, pile and moves), and the assertion would fail if it read spent so far against the limit; with the bar look the verdict is above the numbers and nowhere else. BudgetGauge.spec: the label says "allotted", not "available"; the ticks have titles "Pace" and "Limit"; a row-size dial (as `BudgetRow` draws it) has no `[data-verdict]` and no `[data-info-hint]`.
 - [ ] **Step 2: Run them; they fail.**
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run the budgets view and component specs;** green.
@@ -495,10 +501,10 @@ Decisions (`numberLabels`):
 | later | "Booked for later" | "Expected later" | "Booked for later" |
 | the limit (breakdown) | "Limit" ("Target" for at least) | "Target" | "Target" |
 
-- An "at least" budget shows no "Left per day"; its verdict is "Still to reach N" (N = Allotted − by the end, never below 0) or "Target reached" (E1's page words). Pace stays.
+- An "at least" budget shows no "Left per day"; its verdict is "Still to reach N" (N = max(0, Allotted − Received so far); income expected later does not count) or "Target reached" once received ≥ Allotted (E1's page words, computed from `view.spent`). Pace stays.
 - No new field: `settings.flow` and `settings.limit_kind` decide (task file §2).
 
-- [ ] **Step 1: Write the failing tests.** budgetPage.spec: `numberLabels` for each flow and limit kind (the table). BudgetView.spec "an income budget talks about income": the harness's income budget shows "Received so far", "Expected later", "Target", the verdict "Still to reach …", and no `[data-number="left-per-day"]`; a transfers-into-accounts budget shows "Saved so far".
+- [ ] **Step 1: Write the failing tests.** budgetPage.spec: `numberLabels` for each flow and limit kind (the table). BudgetView.spec "an income budget talks about income": an income budget made inline in the spec (the harness has none) shows "Received so far", "Expected later", "Target", the verdict "Still to reach …", and no `[data-number="left-per-day"]`; a transfers-into-accounts budget (inline) shows "Saved so far"; with income expected later that would reach the target by its end, the verdict still reads "Still to reach".
 - [ ] **Step 2–4:** run (fail), implement, run (green).
 - [ ] **Step 5: Look** at Demo income.
 - [ ] **Step 6: Commit.** `feat(budgets): income and savings budgets use their own words`
@@ -513,7 +519,7 @@ Decisions:
 - A period whose end is before today shows: "Spent" ("Received", "Saved"), the Allotted row with its breakdown (the limit in it), the verdict in `history` mode ("over by 991.39€", "within, 81.10€ left", "short by N", "reached"), Last period and Fullness. No "Booked for later", "By the end", "Pace" or "Left per day".
 - A visible line under the period label, `data-ended`: "This period ended on Sep 30". The "Showing …" banner with Back to today stays.
 
-- [ ] **Step 1: Write the failing tests.** "a closed period says it ended and drops the running numbers": show October → `[data-ended]` reads "This period ended on 31 Oct" (harness format); `[data-number="spent"] dt` reads "Spent"; no booked, by-end, pace or left-per-day rows; the verdict reads "over by …" or "within, … left". `numberLabels(s, true)` returns the closed set.
+- [ ] **Step 1: Write the failing tests** (fixtures inline: Food over by 991.39 in October is not in the harness). "a closed period says it ended and drops the running numbers": show October → `[data-ended]` reads "This period ended on 31 Oct" (harness format); `[data-number="spent"] dt` reads "Spent"; no booked, by-end, pace or left-per-day rows; the verdict reads "over by …" or "within, … left". `numberLabels(s, true)` returns the closed set.
 - [ ] **Step 2–4.**
 - [ ] **Step 5: Look** at a past period of Food and of the trip.
 - [ ] **Step 6: Commit.** `feat(budgets): a closed period shows its own labels and says it ended`
@@ -526,7 +532,7 @@ Findings: `rule-summary-unlabelled`.
 
 The line under the period reads "Counts: <summary>" ("Counts: Demo Food"); an envelope's reads "No transactions counted during this period".
 
-- [ ] **Steps:** test "the rule line says what it is" (Food: `[data-rule]` is "Counts: Food"; the harness envelope: "No transactions counted during this period"); run (fail); implement; run; commit `fix(budgets): label the rule line on a budget's page`.
+- [ ] **Steps:** test "the rule line says what it is" (Food: `[data-rule]` is "Counts: Food"; an envelope made inline: "No transactions counted during this period"); run (fail); implement; run; commit `fix(budgets): label the rule line on a budget's page`.
 
 ### Task B5: History as a compact table
 
@@ -535,6 +541,7 @@ Findings: `history-rows`.
 **Files:** `BudgetView.vue`. Test: `BudgetView.spec.ts`.
 
 Decisions:
+- `BudgetView.vue`'s own verdict-word map (lines 396-403) is deleted in favour of `verdictParts(…, 'history')` (E1); one place for the words.
 - From `md` up a four-column grid with one header row: "Period", "Limit" ("Target" for at least), "Spent" (B2's words, closed: "Spent"/"Received"/"Saved"), "Verdict". Each period's dates are a link-styled Button (`link`) that shows the period. The verdict, in `history` mode, coloured with its tone, sits in the fourth column next to the numbers, not pushed to the far right.
 - Below `md`: the header row is screen-reader only; each period reads on two lines, its link, then "limit · spent · verdict".
 - Envelope rows keep "Held N" and the breakdown; settings-change rows span the width.
@@ -560,7 +567,7 @@ Decisions:
 
 Findings: `transaction-row-actions` (with Pavel's question under it: a kept-out transaction can be counted in, design owner's call).
 
-**Files:** `CountedRowItem.vue`, `BudgetView.vue`. Test: `BudgetView.spec.ts`.
+**Files:** `CountedRowItem.vue`, `BudgetView.vue`, design §10.2 (the sentence on a row's "kept out by <group>" reason, which this task changes). Test: `BudgetView.spec.ts`; fixtures inline (the harness has no #max tag or transactions).
 
 **Interfaces:** Consumes `TransactionItem`, `RowAction`, `useRowSupport` (A1).
 
@@ -570,7 +577,7 @@ Decisions:
 - Actions (`RowAction`s): counted by the rule, "Leave out of this budget" and, when spreadable, "Spread over periods…"; left out, "Count it again"; forced in, "Back to the rule" (and Spread when spreadable). `aria-label`s name the transaction, as now.
 - Kept-out rows leave the main list: "Kept out by Personal: 82.51€" becomes a disclosure Button (`aria-expanded`) opening that group's kept-out rows, each with the action "Count in this budget" (`force(…, 'in')`; forcing wins over keep-outs, design §4.7). Rows counted once by another budget of the same group stay in the main list, as now.
 
-- [ ] **Step 1: Write the failing tests.** "the page's rows are the Transactions page's row" (each row is a `TransactionItem`, a split row's chip shows its part); "actions sit in the row on a PC and behind ⋯ on a phone"; "a kept-out transaction can be counted in from its group's line" (open "Kept out by Personal" → the #max row with "Count in this budget"; clicking it forces it in and Spent grows by its amount).
+- [ ] **Step 1: Write the failing tests.** "the page's rows are the Transactions page's row" (each row is a `TransactionItem`, a split row's chip shows its part); "actions sit in the row on a PC and behind ⋯ on a phone"; "a kept-out transaction can be counted in from its group's line" (open "Kept out by Personal" → the #max row with "Count in this budget"; clicking it forces it in and Spent grows by its amount); "a kept-out row is not in the main list" (before opening the line, the kept-out transaction is absent from the main list).
 - [ ] **Step 2–4.**
 - [ ] **Step 5: Look** at Food, phone and PC: a row is one or two lines.
 - [ ] **Step 6: Commit.** `feat(budgets): a budget's transactions in the shared row; kept-out ones can be counted in`
@@ -602,10 +609,10 @@ Findings: `journey-period-dead-end` (and the page side of `envelope-leftovers`, 
 **Files:** `BudgetView.vue`, `budgetPage.ts`. Test: `BudgetView.spec.ts`, `budgetPage.spec.ts`.
 
 Decisions:
-- One-off and no-period budgets (the settings name no period, or a named period whose definition then is a date range or a journey: read from `store.periods`/`store.periodVersions`) have **no Previous / Next arrows**. Opened on a date outside their one period, the page shows that period (the store's date shown clamped into it; the URL keeps the date asked for), with the closed labels (B3) or the running ones, and a line `data-only`: "Counts only Sep 14 – Sep 30" (`periodLabel`; "Counts only from Sep 14" for one with no end). No "Showing …" banner or Back to today then.
-- Recurring budgets on a date they do not count (before the start, archived): Previous shows the latest period before the date, Next the first one after, and each Button names its target ("‹ Sep 14 – Sep 30", "Oct 1 – Oct 31 ›"; on a phone the name is in the `aria-label`: "Previous period: Sep 14 – Sep 30"). The latest and first are found with `store.periodsOf` (`budgetPage.ts` helper `periodsAround(…)`, unit-tested).
+- One-off and no-period budgets (the settings name no period, or a named period whose definition then is a date range or a journey: read from `store.periods`/`store.periodVersions`) have **no Previous / Next arrows**. Opened on a date outside their one period, the page shows that period (the store's date shown clamped into it; the URL keeps the date asked for), with the closed labels (B3) when the period has ended and the running labels when it has not started yet (no third set: "Spent so far 0.00€" and "Booked for later" read correctly before a period starts), and a line `data-only`: "Counts only Sep 14 – Sep 30" (`periodLabel`; "Counts only from Sep 14" for one with no end). No "Showing …" banner or Back to today then.
+- Recurring budgets on a date they do not count (before the start, archived): Previous shows the latest period before the date, Next the first one after, and each Button names its target ("‹ Sep 14 – Sep 30", "Oct 1 – Oct 31 ›"; on a phone the name is in the `aria-label`: "Previous period: Sep 14 – Sep 30"). The latest and first are found with `store.periodsOf`: `BudgetView`'s existing `periodBefore`/`periodAfter` move into `budgetPage.ts` as `periodsBeside(…)` (not `periodsAround`: `moveForm.ts` already exports one with another meaning, and `moveForm.ts` is M's), unit-tested in `budgetPage.spec.ts`.
 
-- [ ] **Steps:** tests "a trip budget has no arrows and shows its one period from any date" (the harness trip on 14 Nov: no arrow Buttons, its September period with "Counts only …" and closed labels), "an envelope has no arrows", "a recurring budget before its start names the first period on Next"; run (fail); implement; run; look at the trip and the vacation fund; commit with design §10.2's arrows sentence: `fix(budgets): no period arrows on one-off budgets; named targets on dates a budget does not count`.
+- [ ] **Steps:** tests "a trip budget has no arrows and shows its one period from any date" (a trip budget made inline, with its September period, opened on 14 Nov: no arrow Buttons, its September period with "Counts only …" and closed labels), "an envelope has no arrows", "a recurring budget before its start names the first period on Next"; run (fail); implement; run; look at the trip and an envelope; commit with design §10.2's arrows sentence: `fix(budgets): no period arrows on one-off budgets; named targets on dates a budget does not count`.
 
 ### Task B11: Starting a new period shows what it does
 
@@ -649,15 +656,15 @@ Decisions:
 
 Findings: `first-period-prorated`, decided by Pavel. Manager's ruling 3 on the step-2 rules.
 
-**Files:** `budgetForm.ts` (`newBudgetDraft`, the start's derivation), `BudgetEditDialog.vue` (the start field, the live count's range). Test: `budgetForm.spec.ts`, `BudgetEditDialog.spec.ts`.
+**Files:** `budgetForm.ts` (`newBudgetDraft`, the start's derivation), `BudgetEditDialog.vue` (the start field, the live count's range); docs: design §7 and the line at design L443 (Pavel's 14 Nov answer "a new budget starts on the day it is created (§7)": add a dated note under it, never reword it). Test: `budgetForm.spec.ts`, `BudgetEditDialog.spec.ts`.
 
 Decisions:
-- A new budget's start is a derived value: the start of its period holding today (`placementPeriod`: the named period's own range, or Calendar month made on save); today for kinds with a start date of their own (every N days, a chain of 7-day weeks, a date range), for no period, and when the chosen period does not hold today (a journey not under way). It follows the period picked until typed over; faint, `DateInput`'s `source` "The start of the current period" or "Today: this kind of period starts on its own date"; a reset Button "Use the period's start".
+- A new budget's start is a derived value: the start of the picked period's range holding today, for every kind of period (`placementPeriod`: the named period's own range, or Calendar month made on save). It is today only with no period, when no range of the picked period holds today (a journey not under way), or when the period is made in the form (its anchor or range start defaults to today, which makes the budget's start today for exactly those). A budget that joins an existing period does not relaunch it (Pavel, 14 Nov); this is the design owner's reading of Pavel's "period variants that explicitly require a starting date should by default start today" (decided 18 Nov, still open to Pavel's veto): that sentence applies to the period's own start, not the budget's. It follows the period picked until typed over; faint, `DateInput`'s `source` "The start of the current period" or "Today: this period starts on its own date"; a reset Button "Use the period's start".
 - The chain this keeps (ruling 3): the default start equals the start of the period holding today, so `saveNew`'s `d.start < from.start` is false and no scope pop-up opens; the budget is placed in its group from that same start (step 2 call 45); its first period is that whole period, not cut short, so the gauge shows the limit typed. A start typed earlier still asks the pop-up (step-2 P1).
 - The live count covers the period holding today from the draft's start on (`previewRange` = [max(start, period start), period end]), the same start as the gauge.
-- Update every copy (ruling 4): design §7's "When a new budget starts" ("on the day it is created"), budget form comments, and TASKS.md's step-1 open call "a new budget's live count covering the whole period" (now answered).
+- Update every copy (ruling 4): design §7's "When a new budget starts" ("on the day it is created") and the dated note at design L443, budget form comments, and TASKS.md's step-1 open call "a new budget's live count covering the whole period" (now answered): remove that call from the TASKS.md bullet, touching nothing else in it (Z2 owns the rest and the design's status line).
 
-- [ ] **Steps:** tests: budgetForm.spec "a new budget's start follows its period" (Calendar month on 14 Nov → 1 Nov; every 10 days → 14 Nov; no period → 14 Nov); BudgetEditDialog "a new budget with the default start opens no scope pop-up, and its first period has the whole limit" (Food-like budget, 830, in Household: Add budget → no pop-up; the store's view shows 1–30 Nov, not cut short, limit 830); "a typed earlier start still asks"; "the live count starts where the gauge starts" (typed start 10 Nov → the preview's range starts 10 Nov); run (fail); implement; run; look; commit `feat(budgets): a new budget starts with its current period`.
+- [ ] **Steps:** tests: budgetForm.spec "a new budget's start follows its period" (Calendar month on 14 Nov → 1 Nov; an existing every-14-days period whose range holds today → that range's start, not today; a date-range period holding today → its start; a period made in the form with its anchor today → 14 Nov; no period → 14 Nov); BudgetEditDialog "a new budget with the default start opens no scope pop-up, and its first period has the whole limit" (Food-like budget, 830, in Household: Add budget → no pop-up; the store's view shows 1–30 Nov, not cut short, limit 830); "a typed earlier start still asks"; "the live count starts where the gauge starts" (typed start 10 Nov → the preview's range starts 10 Nov); run (fail); implement; run; look; commit `feat(budgets): a new budget starts with its current period`.
 
 ### Task C3: The suggestion says where it comes from; the limit shows a change still to come
 
@@ -679,10 +686,10 @@ Findings: `scope-popup-no-consequences`.
 
 **Files:** `ChangeScopeDialog.vue`, `BudgetEditDialog.vue`, `PeriodEditDialog.vue`. Test: `ChangeScopeDialog.spec.ts`, `BudgetEditDialog.spec.ts`.
 
-**Interfaces:** `ChangeScopeDialog` gains `changes?: (string | MoneyAmount)[][]` (the title: what changed, "Limit 150.00€ → 250.00€", several joined by "; ") and `subject?: string` (default "the old settings"). Without `changes` the title stays "Change <what>": the Budgets page's reorder (D) passes nothing new.
+**Interfaces:** `ChangeScopeDialog` gains `changes?: (string | MoneyAmount)[][]` (the title: what changed, "Limit 150.00€ → 250.00€", several joined by "; ") and `subject?: string` (default "the old settings"). Without `changes` the title stays "Change <what>". The Budgets page's reorder (`BudgetsView.vue`, D's file) passes `subject` "the old order" in D4; C keeps the default.
 
 Decisions:
-- The budget form passes the changed settings (`settingsChanges`-style lines from `budgetPage.ts`, read only) and `subject` "the old limit" when only the limit changed, else "the old settings"; the period dialog passes "the old definition"; the reorder keeps its default with `subject` "the old order" (C's change, D untouched).
+- The budget form passes the changed settings (`settingsChanges`-style lines from `budgetPage.ts`, read only) and `subject` "the old limit" when only the limit changed, else "the old settings"; the period dialog passes "the old definition". C does not edit `BudgetsView.vue`.
 - After the list of choices, before the buttons, one line `data-consequence` for the choice picked: from this period on "Past periods keep <subject>."; from the next period on "This period finishes under <subject>."; this period only "The next period goes back to <subject>."; all history "Every period, past ones included, takes the change."; from today on "Days before today keep <subject>.".
 
 - [ ] **Steps:** tests "the title names what changed" (Work money 150 → 250: the title reads "Limit 150.00€ → 250.00€"), "the line before the buttons explains the choice" (default "Past periods keep the old limit."; pick this period only → "The next period goes back to the old limit."); run (fail); implement; run; commit `feat(budgets): the scope pop-up names the change and what each choice does`.
@@ -723,7 +730,7 @@ Decisions:
 
 Findings: `live-count-vs-page`. Pavel's wording.
 
-**Files:** `BudgetEditDialog.vue`. Test: `BudgetEditDialog.spec.ts`.
+**Files:** `BudgetEditDialog.vue`. Test: `BudgetEditDialog.spec.ts` (the #max transaction and its Personal rule inline; the harness has no #max).
 
 **Interfaces:** Consumes `store.preview(settings, range, owner, groupId)` and `RulePreview.kept_out` (E2).
 
@@ -771,15 +778,15 @@ Findings: `reorder-primary`, `phone-header-labels`.
 
 **Files:** `BudgetsView.vue`. Test: `BudgetsView.spec.ts`.
 
-Decisions: in Reorder mode "Done" is the primary Button and "Add group" secondary (outlined). Sort by fullness and Reorder follow the same rule (label from `md` up, icon only below, `aria-label` always); the pressed Sort is filled (primary severity) with `pi pi-check` as its icon while pressed, `aria-pressed` as now.
+Decisions: the reorder mode's `ChangeScopeDialog` (`what="the page order"`) gets `subject="the old order"` (C4 added the prop; C keeps its default), so its pop-up reads "Past periods keep the old order.". In Reorder mode "Done" is the primary Button and "Add group" secondary (outlined). Sort by fullness and Reorder follow the same rule (label from `md` up, icon only below, `aria-label` always); the pressed Sort is filled (primary severity) with `pi pi-check` as its icon while pressed, `aria-pressed` as now.
 
-- [ ] **Steps:** tests "Done is primary in reorder mode", "Sort and Reorder hide their labels below md alike", "a pressed Sort shows a check"; run (fail); implement; run; look at 390 px; commit `fix(budgets): Done is primary; header buttons follow one label rule`.
+- [ ] **Steps:** tests "Done is primary in reorder mode", "Sort and Reorder hide their labels below md alike", "a pressed Sort shows a check", "the reorder's pop-up reads 'Past periods keep the old order.'"; run (fail); implement; run; look at 390 px; commit `fix(budgets): Done is primary; header buttons follow one label rule`.
 
 ### Task D5: Another date shows the page as it was, or will be
 
 Findings: `pre-start-layout-jumps` (decided by Pavel, 18 Nov; ruling 5).
 
-**Files:** `budgetsPage.ts` (`pageSections`), `BudgetsView.vue`. Test: `budgetsPage.spec.ts`, `BudgetsView.spec.ts`.
+**Files:** `budgetsPage.ts` (`pageSections`), `BudgetsView.vue`. Test: `budgetsPage.spec.ts`, `BudgetsView.spec.ts` (fixtures for archived budgets inline; `harness.ts` is not edited, so other tracks' counts hold).
 
 Decisions:
 - Only on a date other than today. Today's page stays as it is (the Archived section, "Starts …" rows).
@@ -789,7 +796,7 @@ Decisions:
 - `inPageOrder` (the pickers' order) keeps today's behaviour.
 - Update every copy: design §10.1 (Z2 folds the whole of task-file §8 there; this task writes its sentence).
 
-- [ ] **Steps:** tests: budgetsPage.spec "a date in the past shows the budgets running then in their groups and counts the rest" (a budget archived after the date in its group; one archived before → ended; one starting after → start after); BudgetsView.spec "15 Jul: the note and the two lines" (all six demo budgets start 1 Aug → only "6 budgets start after 15 Jul", no ended line) and "today keeps the Archived section"; run (fail); implement; run; look at July and December; commit `feat(budgets): a date view shows the page as on that date`.
+- [ ] **Steps:** tests: budgetsPage.spec "a date in the past shows the budgets running then in their groups and counts the rest" (a budget archived after the date in its group; one archived before → ended; one starting after → start after); BudgetsView.spec "15 Jul: the note and the two lines" (the harness's three budgets all start 1 Oct → only "3 budgets start after 15 Jul", no ended line) and "today keeps the Archived section"; run (fail); implement; run; look at July and December; commit `feat(budgets): a date view shows the page as on that date`.
 
 ---
 
@@ -801,11 +808,11 @@ M1–M3 run in any order; M4 runs last, after E5 is merged, since it edits `src/
 
 Findings: `move-from-overspent`, decided by Pavel.
 
-**Files:** `moveForm.ts`, `MoveDialog.vue`, `BudgetSelect.vue`. Test: `moveForm.spec.ts`, `MoveDialog.spec.ts`.
+**Files:** `moveForm.ts`, `MoveDialog.vue`, `BudgetSelect.vue`. Test: `moveForm.spec.ts`, `MoveDialog.spec.ts` (an overspent Food made inline; `harness.ts` is not edited). M does not edit the store or the engine.
 
 **Interfaces:** Consumes `verdictParts(view, today, thresholds, 'side')` (E1). `BudgetSelect` gains `describe?: (id: ShortId) => NotePart[] | null` (shown after each item's name); `CarryOverFields` keeps not passing it.
 
-Decisions: a new move opened from a budget whose shown period is over (verdict `overspent`) starts with that budget on the To side and From empty; Swap stays. Under each side, `data-side-state`: "Demo Food: over by 241.96€" (`side` words, the side's period on the move's date). The budget lists show each budget's state.
+Decisions: a new move opened from a budget whose shown period is over (verdict `overspent`) starts with that budget on the To side and From empty; Swap stays. Under each side, `data-side-state`: "Demo Food: over by 241.96€" (`side` words). A side's state shows only when its period is that budget's shown period or one of its history periods (`store.view(id)`: the period holding `shownDate` and up to 12 closed ones before it), and no state line shows otherwise (the period picker offers 12 periods after the current one too). The budget lists' `describe` uses `view(id).shown`.
 
 - [ ] **Steps:** tests "a move from an overspent budget's page goes into it" (Food over → To is Food, From empty), "each side says how its budget stands", "the list shows what each budget holds"; run (fail); implement; run; look; commit `feat(budgets): a move for an overspent budget goes into it, and each side shows its state`.
 
@@ -879,9 +886,9 @@ In a worktree of `budgets` with every track merged (`ux-z`), with a real install
 
 **Files:** `docs/plans/2026-11-10-budgets-design.md`, `docs/plans/2026-11-10-budgets-decisions.md`, `TASKS.md`.
 
-- The design: fold task-file §8 in, where earlier tasks have not already (C2 §7, E5 §6.4, D5 §10.1, B10 §10.2, B1–B3 §11): §7 the start default; §6.4 how a manual start runs; §10.1 the date view and its two lines; §10.2 no arrows for one-off and no-period budgets, named targets, closed-period labels and the "ended" line, kept-out transactions counted in; §11 "Allotted", the verdict in the dial, income and transfers-into-accounts words, closed-period labels. Add the status line's pointer to the task file and this plan. Check every §8 item is in, once.
+- The design: fold task-file §8 in, where earlier tasks have not already (C2 §7, E5 §6.4, D5 §10.1, B10 §10.2, B1–B3 §11): §7 the start default; §6.4 how a manual start runs; §10.1 the date view and its two lines; §10.2 no arrows for one-off and no-period budgets, named targets, closed-period labels and the "ended" line, kept-out transactions counted in; §11 "Allotted", the verdict in the dial, income and transfers-into-accounts words, closed-period labels. Add the status line's pointer (design L3, Z2's alone) to the task file and this plan. Check every §8 item is in, once.
 - The decisions record: a new section "8.11 UX review (18 Nov), Pavel's comments as written" before "Open questions": for each finding with a comment, its slug and the comment copied verbatim from `$FINDINGS/<slug>.md`, plus his answer on `pre-start-layout-jumps` as the task file quotes it. Never reword an existing quote.
-- TASKS.md, budgets section: the UX fixes done on `budgets`, with this plan's "Left for Pavel's call" items; the Undo after discarding (§1.6) as a later task; the browser pass's open findings as the manager directs.
+- TASKS.md, budgets section (Z2 owns the pointers and the long budgets bullet; wave-2 tasks only removed their own calls from it): the UX fixes done on `budgets`, with this plan's "Left for Pavel's call" items; the Undo after discarding (§1.6) as a later task; the browser pass's open findings as the manager directs.
 - Commit: `docs(budgets): fold the UX fixes into the design and decisions`.
 
 ---
@@ -920,7 +927,7 @@ In a worktree of `budgets` with every track merged (`ux-z`), with a real install
 25. On the budget's page the verdict shows once: inside the dial when the page's gauge is a dial, otherwise as the first line above the numbers.
 26. The line under the verdict sets what the period counts by its end against what it has allotted (limit, pile and moves), so the verdict's amount is their difference; with no pile and no moves that is the limit.
 27. The dial's ticks are named by a hover title on each tick and by an "(i)" hint beside the dial for keyboard and touch.
-28. An income budget's "Still to reach" counts income expected later in the period as received, the same way the verdict of a spending budget counts what is booked for later.
+28. An income budget's "Still to reach" is its Allotted minus what has been received so far, never below 0, and it reads "Target reached" once what has been received reaches Allotted, so income expected later in the period does not count, as the task file defines it (ruled at pre-flight).
 29. A transfers-into-accounts budget says "Saved so far" and keeps "Booked for later"; an income budget says "Received so far" and "Expected later".
 30. The verdict words for "at least" budgets, which the task file does not give, are "Still to reach N" and "Target reached" on the page, "short by N" and "reached" in History, "N to reach" and "reached" beside a move.
 31. A closed period keeps its Allotted row with the breakdown, Last period and Fullness, and drops Booked for later, By the end, Pace and Left per day.
@@ -931,10 +938,10 @@ In a worktree of `budgets` with every track merged (`ux-z`), with a real install
 36. Starting a new period offers "Until this period would have ended (<end>)" (preselected) and "One full period (until <end>)", and lists each resulting period with its limit before Start; a one-off period offers only the first.
 37. A manual start that runs one full period is followed by a short period up to the next regular start, prorated, rather than by a period long enough to reach the one after (which would bring back the 44-day period).
 38. A settings version never lands on a manual start before its own day, so a manual start cannot pull a limit change that was saved for the next period back onto the restarted period.
-38a. A restarted period takes the settings in effect on its first day for its whole length, so with "One full period" a "this period only" limit (November's 250.00€, restarted on 18 Nov) also governs the December days up to 17 Dec, which that choice never named; cutting the new period where the next version lands was not chosen, since it would bring back the short pieces the choice exists to avoid.
+38a. (Decided by the design owner on 18 Nov, still open to Pavel's veto.) A restarted period takes the settings in effect on its first day for its whole length, so with "One full period" a "this period only" limit (November's 250.00€, restarted on 18 Nov) also governs the December days up to 17 Dec, which that choice never named; cutting the new period where the next version lands was not chosen, since it would bring back the short pieces the choice exists to avoid.
 39. A manual start inside a date range or a journey splits it into two pieces, each prorated against the whole range.
 40. Manual starts saved before this change, which carry no "how long it runs", are read as running until the period would have ended.
-41. A new budget's start is a derived value that follows the period picked until typed over, with a reset; for kinds that need a start date of their own, for no period, and for a period that does not hold today, it is today.
+41. A new budget's start is a derived value that follows the period picked until typed over, with a reset: it is the start of the picked period's range holding today for every kind of period, and today only with no period, when no range holds today, or when the period is made in the form (ruled at pre-flight, confirmed by the design owner on 18 Nov).
 42. The live count's keep-outs include what a "once" group gives to an earlier budget, and leave forced transactions out, as the live count always has.
 43. The scope pop-up's consequence lines say "the old limit" when only the limit changed, "the old settings" for other budget changes, "the old definition" for a period and "the old order" for the page order.
 44. The condition picker writes every budget as "<name>'s rule" and gives a looping one's reason as "would count <name> itself".
@@ -950,6 +957,27 @@ In a worktree of `budgets` with every track merged (`ux-z`), with a real install
 54. The Count-in dialog's rows are the shared row, picked by a click on the row, under the same Filter panel and chips as the Transactions page over a filter state of its own.
 55. A spread's moves are noted with the row's title ("Spread: Demo Corner Cafe") instead of the description first, so the Moves section names the purchase as its row does.
 56. The tag, account and account-group dialogs and the transaction dialog get the discard question, the refusal pattern and the look picker in their own tasks (F1, F2), so Pavel can keep or drop them.
+57. `DateTimeDisplay.short` is optional, absent meaning "like dates with a year", so the 38 existing `setDateTimeDisplay({ time, date })` calls keep type-checking and S5 stays inside its own files (ruled at pre-flight).
+58. `TransactionItem` takes an optional `mode` (full or compact) that defaults to the device's row density, and `TransactionDay` passes its own `mode`, so a day's rows follow its header layout and its specs stay unedited (ruled at pre-flight).
+59. `revealRefusal` calls `scrollIntoView` only when the element has it, because jsdom has none, and its own spec stubs the method to assert the call (ruled at pre-flight).
+60. A whole period's manual start is stored as a plain day or as `{date, runs}`, a budget's as `{period_id, date}` with `runs` added only for "one full period", and a second start on the same day replaces the first one's `runs` and keeps its id, so Undo after such a restart removes the start instead of restoring the old choice (ruled at pre-flight).
+61. An earlier manual start never wins the shared nearest-start lookup, so under "One full period" a scheduled settings change, period-definition change, page order, archive or unarchive saved for the next period keeps its day instead of jumping back onto the restart (ruled at pre-flight).
+62. In both choices a chain period returns to its own anchor after the restarted range, and each choice has its own chain test, so stored chain starts stop re-anchoring the chain for good under the default (ruled at pre-flight).
+63. The Budgets page's reorder passes "the old order" to the scope pop-up in D4, since that dialog sits in D's file, and C4 keeps the default words (ruled at pre-flight).
+64. The Move dialog shows a side's state only when that side's period is its budget's shown period or one of its history periods, and shows no state line otherwise, so M needs no new store or engine accessor (ruled at pre-flight).
+65. The dial's verdict overlay and its tick hint are drawn by the budget's page outside the gauge component, so the gauge's image role does not hide them and the Budgets page's dial rows grow no second verdict (ruled at pre-flight).
+66. Wave-2 tests create their fixtures inline; only S edits the shared harness and database mock, in wave 1, adding the missing `ensure` to the rate stub; and the date view's test expects "3 budgets start after 15 Jul" from the harness's three budgets (ruled at pre-flight).
+67. The period arrows' nearest-period lookup moves from the budget's page into `budgetPage.ts` under the name `periodsBeside`, because the Move form already exports a different `periodsAround` (ruled at pre-flight).
+68. The Escape test for an unchanged Edit Food is part of S2, because an existing budget's derived-value watchers can write into its draft after it opens (ruled at pre-flight).
+69. Only the last wave's docs task edits the design's status line and the TASKS.md pointers; every other task removes only its own call from the TASKS.md budgets bullet (ruled at pre-flight).
+70. A new budget's start is the start of the picked period's range holding today for every kind, and "start today" applies to the period's own start only when the period is made in the form, which satisfies both Pavel's sentence and the task file's line (ruled at pre-flight).
+71. A one-off period that has not started shows the running labels, with no third set of labels, because "Spent so far 0.00€" and "Booked for later" read correctly before it starts (ruled at pre-flight).
+72. The row menu's icon is the horizontal ellipsis, the app's only one, matching the task file's "⋯" (ruled at pre-flight).
+73. The lists of copies to update include the data design's description of the starts' format, the step-1 plan's old rule 4 (a dated note, not a rewrite) and Pavel's 14 Nov answer about a new budget's start (a dated note, never reworded) (ruled at pre-flight).
+74. The budget page's own History verdict-word map is deleted in favour of the shared verdict words, and the period verdict's doc comment says why it differs from the gauge's `verdict()`, while the gauge's spoken label keeps its words (ruled at pre-flight).
+75. The dial test adds a later-dated row or a move into the budget and asserts the by-the-end-against-Allotted reading, so a test that passes under both readings no longer pins neither (ruled at pre-flight).
+76. The kept-out row's absence from the main list is asserted by B7's test, and B7 writes the design's sentence about a row's kept-out reason (ruled at pre-flight).
+77. The in-memory filter repeating the database's tag match is accepted, and the parity test against the database query, which must cover each tag kind and the search, is its guard (ruled at pre-flight).
 
 ## Left for Pavel's call
 
@@ -958,8 +986,10 @@ In a worktree of `budgets` with every track merged (`ux-z`), with a real install
 - A budget's page following the device's full or compact row density (call 11).
 - Kept-out transactions moving out of a budget's main list (call 15).
 - The default of the new date setting: "like dates with a year", so Pavel picks "12 Nov" himself (call 23); and the short label only on the Budgets page's date field (call 24).
-- Manual starts saved before this change read as running until the period would have ended (call 40): Pavel's own test database may show different periods afterwards.
-- With "One full period", a "this period only" limit governs the whole restarted period, December days included (call 38a): the one place E5 interprets the task file's "keeps applying to the days it covered" rather than executes it.
+- Manual starts saved before this change read as running until the period would have ended (call 40): Pavel's own test database may show different periods afterwards, and every stored manual start changes meaning: pieces next to it become cut short and prorated, which changes past verdicts, piles and carry-over; a start late in a period no longer swallows the next range; chain starts stop re-anchoring the chain for good (call 62).
+- With "One full period", a "this period only" limit governs the whole restarted period, December days included (call 38a): the one place E5 interprets the task file's "keeps applying to the days it covered" rather than executes it. The design owner decided it on 18 Nov (a restarted period takes the settings in effect on its first day; a change scheduled for 1 Dec applies from the period after; the dialog previews it before Start); Pavel can still veto it.
+- The reading of Pavel's "period variants that explicitly require a starting date should by default start today" (call 70): a new budget's start is the start of the picked period's range holding today, and only a period made new in the form (its own anchor or range start) starts today, so a budget joining an existing every-N-days period or a running trip does not relaunch it. Decided by the design owner on 18 Nov; Pavel can still veto it.
+- The line under the dial sets the by-the-end total against Allotted, not spent so far against the limit (call 26): it is the one reading in which that line agrees with the verdict once a pile or a move exists.
 - The date view only on dates other than today (call 50), and a budget archived later showing in its group on an earlier date (call 51).
 - The verdict words for "at least" budgets (call 30).
 - No app-wide task for the two-word toggle, since the survey found no other switch with two named states (call 18); Pavel may name one (the Transactions page's Full / Compact selector, say).
@@ -1002,13 +1032,17 @@ In a worktree of `budgets` with every track merged (`ux-z`), with a real install
 | S2 → C2, C6, M2, F1 | `useDiscardGuard`, `hasChanges` of each form, `FooterQuestion` moved | S2: "derived left derived is no change" | C2 (derived start), C6 (derived period) and M2 (derived last share) must keep their derived values out of `hasChanges`; F1 imports `FooterQuestion` from its new place. |
 | S3 → C (BudgetEditDialog), F2 | `LookFields` | Icon then Colour, sources and reset | C tasks edit the same dialog after S3; F2 applies it to three more dialogs. |
 | S4 → B1, C3 | `InfoHint` | `text`, `label` | none beyond the props |
-| S5 → every date shown | `DateTimeDisplay.short`, `DateInput.shortLabel` | default `'like-full'` keeps today's output | Specs that build a `DateTimeDisplay` literal must add `short` (type-check finds them); the harness's day-first output is unchanged. |
+| S5 → every date shown | `DateTimeDisplay.short` (optional), `DateInput.shortLabel` | absent or `'like-full'` keeps today's output | No spec adds `short`; `vue-tsc` stays green in the other tracks' files; the harness's day-first output is unchanged. |
 | S6 → B1, D | `TotalText`/`AvailableText` `withNote`; `BudgetRow` | S6 already fixed `BudgetRow` | D edits `BudgetRow` neighbours only; B1 uses `withNote: false` in the dial. |
 | S4, S5, S6 → D | `BudgetsView.vue`, `BudgetRow.vue` | edited in wave 1 before D starts | none (waves) |
 | S1, S2 → F1 | `TransactionDialog.vue` | S1 swaps the focus code for the helper, S2 moves the import; F1 changes the question's words | none (waves) |
 | E1 → B1, B2, B3, B5, M1 | `periodVerdict`, `verdictParts(view, today, thresholds, mode)` | the words table in E1 | B2's "Still to reach"/"Target reached" and B3/B5's history words come from E1; a task wanting other words changes E1's table, not its own copy. |
 | E2 → C8 | `store.preview(…, groupId)`, `RulePreview.kept_out` | optional `groupId` | `RulePreview` gains a field: any test building a `RulePreview` literal adds `kept_out`. |
 | E3 → C3 | `store.suggestion` | `suggest` kept as a wrapper | none: C3 only switches the form's call; the store is edited in wave 2 by M4 alone, after E5. |
+| S → B, C, D, M | `harness.ts`, `dbInitMock.ts` | S6 adds `ensure` (resolving 0) to `StubRateService` in wave 1 | nothing edits them in wave 2; wave-2 tests build their fixtures inline, and D5 expects the harness's 3 budgets. |
+| B10 ↔ M | `periodsAround` in `moveForm.ts` | B10 moves `periodBefore`/`periodAfter` into `budgetPage.ts` as `periodsBeside` | no second `periodsAround`. |
+| M1 ↔ E, B | `store.view(id)` | M1 reads the shown and history periods only | no store or engine change in M1. |
+| B1 ↔ D | `BudgetGauge`, `BudgetDial` | B1 draws the verdict and the tick hint in `BudgetView`, outside the gauge | the row-size dial `BudgetRow` draws has no verdict (B1's test). |
 | E4 → B6, C3 | `store.upcomingChanges(id, after)` | entries per field, effective versions | B6 passes the shown period's end; C3 the period on screen's end; both render with `laterChangeNote`. |
 | E5 → B11 | `startPeriod(…, runs)`, `previewStart(...)`, `PeriodStart.runs` | default `'to_period_end'` | E5 may edit `PeriodStartDialog.spec.ts` expectations; B11 edits the same spec only after E5 is merged into `ux-b`. Pavel's stored starts change meaning (call 40). |
 | E5 ↔ design doc, Z2 | design §6.4 | E5 writes §6.4 | Z2 checks it rather than writing it again. |
@@ -1020,14 +1054,14 @@ In a worktree of `budgets` with every track merged (`ux-z`), with a real install
 | B9 ↔ B10 | the date a budget's page shows | B10 clamps `store.shownDate` for one-off budgets; B9's link reads the URL's date | none, as long as B9 never reads `store.shownDate` (stated in B9). |
 | B10 ↔ C6 | `envelope-leftovers` | B10 removes an envelope's arrows; C6 makes the form pick No period | different files; both read "an envelope usually has no period" |
 | C2, C3, C8 | `BudgetEditDialog.vue` live count and limit | C2 changes the count's range, C8 its text | serial in C |
-| C4 ↔ D | `ChangeScopeDialog.vue` | optional `changes`, `subject` | the reorder (D's `BudgetsView`) keeps working with neither; C4 sets its `subject` default only. |
+| C4 → D4 | `ChangeScopeDialog.vue` | optional `changes`, `subject` | D4 passes `subject="the old order"` for the reorder in `BudgetsView.vue` (D's file); C4 keeps the default and does not edit that file. |
 | C4 → `budgetPage.ts` | `settingsChanges` (read only) | owned by B | C4 imports it; B6 may add functions to the file but must keep `settingsChanges`' signature. |
 | C3, B6 → `budgetForm.ts` | `laterChangeNote` (read only for B) | owned by C | B imports it; C must keep its signature. |
 | D3 ↔ C | `BudgetEditDialog`'s `saved` emit | unchanged by C | none |
 | D5 ↔ C5, M1 | `inPageOrder` (pickers' order) | D5 changes `pageSections` | `inPageOrder` keeps today's behaviour (stated in D5). |
 | M1 ↔ C | `BudgetSelect.vue` | optional `describe` | `CarryOverFields` (C) passes nothing. |
 | M4 ↔ E5 | `src/stores/budgets.ts` | M4 edits `purchaseName`, E5 `startPeriod` and `previewStart` | M4 starts only after E5 is merged and `budgets` is merged into `ux-m`. |
-| C2, B1–B3, B10, D5, E5, Z2 | design doc, TASKS.md | each writes its own section or line (ruling 4) | Parallel wave-2 tasks edit different sections of one file: the manager merges them one by one; Z2 then checks every task-file §8 item is in once. |
+| C2, B1–B3, B10, D5, E5, Z2 | design doc, TASKS.md | each writes its own section (ruling 4) and removes only its own call from TASKS.md's budgets bullet | Different sections merge cleanly; the design's status line (L3) and the rest of that bullet are Z2's alone, so no two edits touch one line. Z2 then checks every task-file §8 item is in once. |
 
 ### Each task against itself
 
@@ -1045,9 +1079,9 @@ In a worktree of `budgets` with every track merged (`ux-z`), with a real install
 | E2 | Yes. "Kept out" covers groups above and a "once" group, not forced rows. |
 | E3 | Yes. |
 | E4 | Yes. |
-| E5 | Yes, with one check for the reviewer: the engine test's 67.74 for 18–31 Dec assumes the stub takes the settings of its own start (150) and the budget prorates, and the 250 for 18 Nov – 17 Dec follows call 38a. |
+| E5 | Yes, with one check for the reviewer: the engine test's 67.74 for 18–31 Dec assumes the stub takes the settings of its own start (150) and the budget prorates, and the 250 for 18 Nov – 17 Dec follows call 38a (decided by the design owner). |
 | B1 | Yes. The verdict shows once (dial or bar). |
-| B2 | Yes. "Still to reach" uses by the end, as call 28 says, not "received so far" alone. |
+| B2 | Yes. "Still to reach" is Allotted minus received so far, as call 28 says. |
 | B3 | Yes. |
 | B4 | Yes. |
 | B5 | Yes. |
