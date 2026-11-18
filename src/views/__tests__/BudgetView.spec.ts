@@ -241,10 +241,11 @@ describe('BudgetView', () => {
 
     await open(h.ids.eatingOut)
     const why = (t: Transaction) => rowOf(t)?.querySelector('[data-why]')?.textContent?.trim()
-    expect(why(lunch)).toBe('kept out by Personal')
+    // Kept out: off the main list until its group's line is opened.
+    expect(rowOf(lunch)).toBeNull()
     expect(why(paper)).toBe('forced in')
     expect(why(rewe)).toBe('refund')
-    expect(rowOf(rewe)?.querySelector('[data-amount]')?.textContent).toContain('−12.00')
+    expect(rowOf(rewe)?.querySelector('[data-counts]')?.textContent).toContain('−12.00')
     expect(text('[data-kept-out]')).toContain('Kept out by Personal: 25.00')
     // Household shares: the dinner (40) and the refund (−12) count in Food too.
     expect(text('[data-also-counted]')).toBe('Also counted in: Food 28.00€')
@@ -259,6 +260,90 @@ describe('BudgetView', () => {
     expect(rowOf(lunch)?.querySelector('[data-why]')).toBeNull()
   })
 
+  it("the page's rows are the Transactions page's row, under day headers", async () => {
+    const office = await category('Office')
+    const t = await split('2026-11-09', [
+      [h.ids.food, 60],
+      [office, 80],
+    ])
+    await open(h.ids.foodBudget)
+    expect(rowOf(t)?.hasAttribute('data-transaction-item')).toBe(true)
+    // The chip of the part that counts leads with its amount.
+    expect(rowOf(t)?.querySelector('[data-part]')?.textContent).toContain('60.00')
+    const headers = [...document.querySelectorAll('[data-counted-rows] [data-day-header]')].map(
+      (e) => e.textContent?.trim(),
+    )
+    expect(headers).toContain('Mon, 9 Nov')
+    expect(
+      rowOf(t)?.closest('section')?.querySelector('[data-day-header]')?.textContent?.trim(),
+    ).toBe('Mon, 9 Nov')
+    // What the budget counts is the note's: the part, not the whole.
+    expect(rowOf(t)?.querySelector('[data-note] [data-counts]')?.textContent?.trim()).toBe(
+      'counts 60.00€',
+    )
+  })
+
+  it('actions sit in the row on a PC and behind ⋯ on a phone', async () => {
+    await open(h.ids.foodBudget)
+    const t = seeded(100)
+    const pc = [...rowOf(t)!.querySelectorAll('[data-row-actions] [data-action]')]
+    expect(pc.map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Leave Food out of this budget',
+      'Spread Food over periods…',
+    ])
+    expect(rowOf(t)?.querySelector('[data-row-actions-menu]')).toBeNull()
+    // Using one does not also open the transaction.
+    rowButton(t, 'Leave Food out of this budget').click()
+    await settle()
+    expect(query().edit).toBeUndefined()
+
+    vi.stubGlobal('matchMedia', (q: string) => ({
+      matches: true,
+      media: q,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }))
+    try {
+      await h.router!.push(`/budgets/${h.ids.workMoney}`)
+      await vi.waitFor(() => expect(text('h1')).toBe('Work money'))
+      await open(h.ids.foodBudget)
+      const phone = rowOf(seeded(100))!
+      expect(phone.querySelector('[data-row-actions] [data-action]')).toBeNull()
+      expect(phone.querySelector('[data-row-actions-menu]')?.getAttribute('aria-label')).toBe(
+        'Actions for Food',
+      )
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('a kept-out row is not in the main list', async () => {
+    const lunch = await h.expense(25, h.ids.restaurants, '2026-11-06', { tags: [h.ids.work] })
+    await open(h.ids.eatingOut)
+    expect(text('[data-kept-out]')).toContain('Kept out by Personal: 25.00')
+    expect(rowOf(lunch)).toBeNull()
+  })
+
+  it('a kept-out transaction can be counted in from its group line', async () => {
+    const lunch = await h.expense(25, h.ids.restaurants, '2026-11-06', {
+      tags: [h.ids.work],
+      description__user: 'Max lunch',
+    })
+    await open(h.ids.eatingOut)
+    const spent = number('spent')
+    const line = button('Kept out by Personal: 25.00€')
+    expect(line.getAttribute('aria-expanded')).toBe('false')
+    line.click()
+    await settle()
+    expect(line.getAttribute('aria-expanded')).toBe('true')
+    expect(rowOf(lunch)?.dataset.reason).toBe('kept_out')
+    rowButton(lunch, 'Count Max lunch in this budget').click()
+    await settle()
+    expect(rowOf(lunch)?.dataset.reason).toBe('forced_in')
+    expect(number('spent')).not.toBe(spent)
+    expect(number('spent')).toContain('25.00')
+  })
+
   it('a split shows the part that counts', async () => {
     const office = await category('Office')
     const t = await split('2026-11-09', [
@@ -266,9 +351,9 @@ describe('BudgetView', () => {
       [office, 80],
     ])
     await open(h.ids.foodBudget)
-    const amount = rowOf(t)?.querySelector('[data-amount]')?.textContent ?? ''
-    expect(amount).toContain('60.00')
-    expect(amount).not.toContain('140.00')
+    const part = rowOf(t)?.querySelector('[data-part]')?.textContent ?? ''
+    expect(part).toContain('60.00')
+    expect(rowOf(t)?.querySelector('[data-counts]')?.textContent).toContain('60.00')
     expect(rowOf(t)?.textContent).toContain('Food')
     expect(number('spent')).toContain('490.00')
   })
@@ -281,15 +366,10 @@ describe('BudgetView', () => {
     await settle()
     expect(rowOf(t)?.dataset.reason).toBe('forced_out')
     expect(rowOf(t)?.querySelector('[data-why]')?.textContent?.trim()).toBe('left out')
-    // An amount that does not count is not set like the ones that do.
-    const amountFaint = () =>
-      rowOf(t)?.querySelector('[data-amount]')?.classList.contains('text-gray-500')
-    expect(amountFaint()).toBe(true)
     expect(number('spent')).toContain('330.00')
     rowButton(t, 'Count Food again').click()
     await settle()
     expect(rowOf(t)?.dataset.reason).toBe('rule')
-    expect(amountFaint()).toBe(false)
     expect(number('spent')).toContain('430.00')
   })
 
@@ -732,7 +812,7 @@ describe('BudgetView', () => {
     expect(number('spent')).toContain('≥')
     expect(number('spent')).toContain('430.00')
     expect(number('spent')).toContain('no KZT → EUR rate')
-    expect(rowOf(t)?.querySelector('[data-converted]')?.textContent).toContain('no KZT → EUR rate')
+    expect(rowOf(t)?.querySelector('[data-counts]')?.textContent).toContain('no KZT → EUR rate')
   })
 
   describe('an amount lacking a rate shows ≈ and the currency, and only then (final review P3)', () => {

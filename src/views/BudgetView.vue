@@ -14,7 +14,7 @@ import BudgetEditDialog from '@/components/budgets/BudgetEditDialog.vue'
 import BudgetGauge from '@/components/budgets/BudgetGauge.vue'
 import BudgetVerdict from '@/components/budgets/BudgetVerdict.vue'
 import CountInDialog from '@/components/budgets/CountInDialog.vue'
-import CountedRowItem from '@/components/budgets/CountedRowItem.vue'
+import CountedRowList from '@/components/budgets/CountedRowList.vue'
 import MoveDialog from '@/components/budgets/MoveDialog.vue'
 import MoveRowItem from '@/components/budgets/MoveRowItem.vue'
 import PeriodStartDialog from '@/components/budgets/PeriodStartDialog.vue'
@@ -44,7 +44,7 @@ import { verdictParts } from '@/components/budgets/verdictText'
 import { ruleSummary, useRuleNames } from '@/components/budgets/ruleText'
 import TransactionDialog from '@/components/transactions/dialog/TransactionDialog.vue'
 import UndoToast from '@/components/transactions/UndoToast.vue'
-import { MUTED } from '@/components/transactions/rowShared'
+import { MUTED, useRowSupport } from '@/components/transactions/rowShared'
 import type { ShortId } from '@/db/shortId'
 import type { UUID } from '@/db/uuid'
 import type { BudgetPeriodView, CountedRow } from '@/budgets/engine'
@@ -277,13 +277,32 @@ const groupName = (gid: ShortId) => store.groups.find((g) => g.id === gid)?.name
 
 const byId = computed(() => new Map(store.transactions.map((t) => [t.id as string, t])))
 /** The period's rows, newest first, each with its transaction and why it counts as it does. */
-const rows = computed(() =>
+const listed = computed(() =>
   [...(view.value?.rows ?? [])].reverse().flatMap((row) => {
     const t = byId.value.get(row.transaction_id)
     return t === undefined
       ? []
       : [{ row, t, why: whyOf(row, t, { group: groupName, budget: budgetName }) }]
   }),
+)
+const isKeptOut = (r: CountedRow) => r.placement.reason.kind === 'kept_out'
+/** What a group above keeps out of the budget stays off the main list: its line opens it. */
+const rows = computed(() => listed.value.filter((r) => !isKeptOut(r.row)))
+const keptOutRows = (groupId: ShortId) =>
+  listed.value.filter(
+    ({ row }) =>
+      row.placement.reason.kind === 'kept_out' && row.placement.reason.group_id === groupId,
+  )
+const keptOutOpen = ref<ReadonlySet<ShortId>>(new Set())
+function toggleKeptOut(groupId: ShortId) {
+  const next = new Set(keptOutOpen.value)
+  if (!next.delete(groupId)) next.add(groupId)
+  keptOutOpen.value = next
+}
+const { now, deviceZone, tableFor } = useRowSupport(() => listed.value.map((r) => r.t))
+/** The day a row sits under: the accounted day when the budget counts by it. */
+const rowOrder = computed(() =>
+  shown.value?.settings.options.date === 'accounted' ? 'effective' : 'transaction_at',
 )
 
 async function force(row: CountedRow, forced: 'in' | 'out' | null) {
@@ -865,10 +884,36 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
               <TotalText :total="a.total" :currency="currency"
             /></template>
           </p>
-          <p v-for="k in view.kept_out_by" :key="k.group_id" data-kept-out>
-            Kept out by {{ groupName(k.group_id) }}:
-            <TotalText :total="k.total" :currency="currency" />
-          </p>
+          <div v-for="k in view.kept_out_by" :key="k.group_id" data-kept-out>
+            <Button
+              type="button"
+              severity="secondary"
+              text
+              size="small"
+              :icon="keptOutOpen.has(k.group_id) ? 'pi pi-chevron-down' : 'pi pi-chevron-right'"
+              :aria-expanded="keptOutOpen.has(k.group_id)"
+              :aria-controls="`kept-out-${k.group_id}`"
+              @click="toggleKeptOut(k.group_id)"
+            >
+              Kept out by {{ groupName(k.group_id) }}{{ ': '
+              }}<TotalText :total="k.total" :currency="currency" />
+            </Button>
+            <div v-if="keptOutOpen.has(k.group_id)" :id="`kept-out-${k.group_id}`" class="mt-1">
+              <CountedRowList
+                :rows="keptOutRows(k.group_id)"
+                :currency="currency"
+                :today="today"
+                :now="now"
+                :device-zone="deviceZone"
+                :table-for="tableFor"
+                :order="rowOrder"
+                :id-prefix="`kept-${k.group_id}`"
+                @open="openRow"
+                @force="force"
+                @spread="openSpread"
+              />
+            </div>
+          </div>
         </div>
 
         <section
@@ -890,25 +935,21 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
               @click="countInVisible = true"
             />
           </div>
-          <ul
-            v-if="rows.length > 0"
-            ref="rowsList"
-            class="flex flex-col divide-y divide-gray-100 dark:divide-gray-800"
-            aria-label="Transactions of this period"
-          >
-            <CountedRowItem
-              v-for="r in rows"
-              :key="`${r.row.transaction_id}:${r.row.part}`"
-              :row="r.row"
-              :transaction="r.t"
+          <div v-if="rows.length > 0" ref="rowsList">
+            <CountedRowList
+              :rows="rows"
               :currency="currency"
-              :why="r.why"
               :today="today"
+              :now="now"
+              :device-zone="deviceZone"
+              :table-for="tableFor"
+              :order="rowOrder"
+              id-prefix="counted"
               @open="openRow"
-              @force="force(r.row, $event)"
-              @spread="openSpread(r.row)"
+              @force="force"
+              @spread="openSpread"
             />
-          </ul>
+          </div>
           <p v-else class="text-sm" :class="MUTED">Nothing counts in this period yet.</p>
         </section>
 
