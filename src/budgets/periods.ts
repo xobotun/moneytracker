@@ -80,12 +80,14 @@ import { latestSaved, latestSavedKeepingFollows } from './versions'
 //    engine, a budget's settings change, page order, archive, unarchive or
 //    switch) is never pulled back onto a restart: under 'one_period', what
 //    was saved for a regular start inside the full period applies from the
-//    start after it. Chains re-anchor at D. In a one-off, a manual start
-//    inside the range splits it, whatever its `runs` (a one-off has no
-//    length to repeat): each piece is cut short with full_days = the whole
-//    range's length, except in a journey with no end yet (rule 5); one
-//    outside it is ignored. A manual start on a version's `from` changes
-//    nothing.
+//    start after it. A chain's R is a range of its own grid (from its
+//    anchor, or from its version's `from`, rule 3): 'one_period' counts its
+//    one range from D, and after it the chain is back on its own grid, in
+//    both choices. In a one-off, a manual start inside the range splits it,
+//    whatever its `runs` (a one-off has no length to repeat): each piece is
+//    cut short with full_days = the whole range's length, except in a
+//    journey with no end yet (rule 5); one outside it is ignored. A manual
+//    start on a version's `from` changes nothing.
 // 5. A range that is not cut short has full_days = its own length. An
 //    open-ended range cut at an edge is not cut short either, having no full
 //    length to prorate against: its full_days is its own length, or null
@@ -401,19 +403,12 @@ function recurringAt(
   definition: Recurring,
   stretch: Stretch,
 ): (day: string) => Piece {
-  const chain = definition.kind === 'days' || definition.kind === 'week_chain'
   const regular = gridOf(ctx, definition, stretch.first)
   return (day) => {
     const above = firstAbove(stretch.starts, day)
     const manual = stretch.starts[above - 1] ?? null
     const next = stretch.starts[above]?.date ?? null
-    let piece: Piece
-    if (manual === null) {
-      piece = regular(day)
-    } else {
-      const grid = chain ? gridOf(ctx, definition, manual.date) : regular
-      piece = startedAt(definition, grid, manual, day)
-    }
+    let piece = manual === null ? regular(day) : startedAt(definition, regular, manual, day)
     // The next manual start ends the piece on the day before, cut short (its full length kept).
     if (next !== null && piece.end !== null && piece.end >= next) {
       piece = { ...piece, end: addDays(next, -1), cut_short: true, endEstimated: false }

@@ -377,14 +377,32 @@ describe('manual starts', () => {
       ),
     ).toEqual([r('2026-10-25', '2026-11-24'), r('2026-11-25', '2026-12-24')]))
 
-  it('re-anchors a chain at a manual start', () => {
-    const c = ctx(
-      { kind: 'days', every: 10, anchor: '2026-11-01' },
-      { starts: [{ budget_id: null, date: '2026-11-14' }] },
+  // Plan call 62: a chain's own anchor stays; a manual start no longer moves it for good.
+  const tenDays = (runs: StartRuns) =>
+    periodsBetween(
+      ctx(
+        { kind: 'days', every: 10, anchor: '2026-11-01' },
+        { starts: [start('2026-11-14', runs)] },
+      ),
+      '2026-11-11',
+      '2026-12-10',
     )
-    expect(periodAt(c, '2026-11-13')).toEqual(cut('2026-11-11', '2026-11-13', 10))
-    expect(periodAt(c, '2026-11-14')).toEqual(r('2026-11-14', '2026-11-23'))
-  })
+
+  it("runs a chain's restarted range to the end of its own range, then back on its anchor", () =>
+    expect(tenDays('to_period_end')).toEqual([
+      cut('2026-11-11', '2026-11-13', 10),
+      cut('2026-11-14', '2026-11-20', 10),
+      r('2026-11-21', '2026-11-30'),
+      r('2026-12-01', '2026-12-10'),
+    ]))
+
+  it('runs a chain one full period from the restart, then back on its anchor', () =>
+    expect(tenDays('one_period')).toEqual([
+      cut('2026-11-11', '2026-11-13', 10),
+      r('2026-11-14', '2026-11-23'),
+      cut('2026-11-24', '2026-11-30', 10),
+      r('2026-12-01', '2026-12-10'),
+    ]))
 
   it("ignores another budget's manual start", () =>
     expect(
