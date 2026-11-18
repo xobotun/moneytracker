@@ -675,10 +675,7 @@ describe('useBudgetsStore', () => {
     await vi.waitFor(() => expect(store.view(sofaBudget)?.shown?.spent.value).toBe(500))
 
     const moves = await store.spread(sofaBudget, sofa, [200, 150, 150])
-    expect(moves.map((m) => m.note)).toEqual([
-      'Spread: Demo Corner Cafe',
-      'Spread: Demo Corner Cafe',
-    ])
+    expect(moves.map((m) => m.note)).toEqual(['Spread: Demo Corner Cafe', 'Spread: Demo Corner Cafe'])
   })
 
   it('spreads a purchase over a later stretch with no period by the day the spread is made', async () => {

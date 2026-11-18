@@ -32,7 +32,6 @@ import {
   periodLimit,
   periodsBeside,
   settingsChanges,
-  upcomingSettingsChanges,
   whyOf,
   type PeriodLimit,
   type SettingsChange,
@@ -538,9 +537,14 @@ async function undo() {
 
 // --- History ------------------------------------------------------------------------------------
 
+/**
+ * The budget's settings changes, archives and unarchives included, oldest first, each once, on
+ * the day it applies: where the engine and `upcomingChanges` place it (a change a restart moved
+ * shows where it lands), never a second reckoning of the day.
+ */
 const changes = computed(() =>
   settingsChanges(
-    store.versionsOf(id.value),
+    store.versionsAsListed(id.value).map((v) => ({ from: v.from, settings: v.value })),
     names,
     (pid) => store.periods.find((p) => p.id === pid)?.name ?? 'a deleted period',
   ),
@@ -561,7 +565,14 @@ type HistoryItem =
       /** An envelope's period (it counts nothing): how money came and went, as its page lists it; null otherwise. */
       held: HeldFlow[] | null
     }
-  | { kind: 'change'; change: SettingsChange; scheduled: boolean }
+  | {
+      kind: 'change'
+      change: SettingsChange
+      /** Listed at the top, as still to come after the period shown. */
+      upcoming: boolean
+      /** Its day is after today: "(scheduled)". */
+      scheduled: boolean
+    }
 
 /** How money came into and left an envelope's period: the parts that are not 0, in the page's order. */
 function heldFlows(p: BudgetPeriodView): HeldFlow[] {
@@ -586,28 +597,21 @@ const upcomingAfter = computed(() => {
   const end = shown.value?.period.end ?? store.shownDate
   return end > today.value ? end : today.value
 })
-/** Every settings change still to come after the period shown, for the page's notes and the top of History. */
-const upcomingRaw = computed(() => store.upcomingChanges(id.value, upcomingAfter.value))
 /** The later limit changes, for the notes under the limit. */
 const laterLimitNotes = computed(() =>
-  upcomingRaw.value.filter((c) => c.field === 'limit').map((c) => laterChangeNote(c, today.value)),
-)
-const upcoming = computed(() =>
-  shown.value === null
-    ? []
-    : upcomingSettingsChanges(
-        upcomingRaw.value,
-        shown.value.settings,
-        names,
-        (pid) => store.periods.find((p) => p.id === pid)?.name ?? 'a deleted period',
-      ),
+  store
+    .upcomingChanges(id.value, upcomingAfter.value)
+    .filter((c) => c.field === 'limit')
+    .map((c) => laterChangeNote(c, today.value)),
 )
 
 /**
- * The closed periods and the settings changes, newest first: each change right after the period
- * that holds its day, so next to the period it started; one in no period listed (the one shown,
- * or one between it and the closed ones) in its place by date. Changes after the period shown,
- * and before the oldest period listed while there are more to show, are left out.
+ * The closed periods and the settings changes, newest first: at the top, every change still to
+ * come after the period shown (an archive and an unarchive too); then each change right after
+ * the period that holds its day, so next to the period it started; one in no period listed (the
+ * one shown, or one between it and the closed ones) in its place by date. Changes after the
+ * period shown that already happened, and before the oldest period listed while there are more
+ * to show, are left out. A change on a day after today is "(scheduled)" wherever it is listed.
  */
 const history = computed<HistoryItem[]>(() => {
   const v = view.value
@@ -616,6 +620,12 @@ const history = computed<HistoryItem[]>(() => {
   const upTo = shown.value?.period.end ?? store.shownDate
   const more = closed.length === store.historyLength
   const oldest = closed[closed.length - 1]?.period.start ?? null
+  const item = (change: SettingsChange, upcoming: boolean): HistoryItem => ({
+    kind: 'change',
+    change,
+    upcoming,
+    scheduled: change.from > today.value,
+  })
   const pending = changes.value
     .filter((c) => c.from <= upTo && !(more && oldest !== null && c.from < oldest))
     .reverse()
@@ -623,7 +633,7 @@ const history = computed<HistoryItem[]>(() => {
   for (const p of closed) {
     // What changed after this period ended: its own changes and newer ones come above it.
     while (pending.length > 0 && pending[0]!.from > (p.period.end ?? p.period.start)) {
-      items.push({ kind: 'change', change: pending.shift()!, scheduled: false })
+      items.push(item(pending.shift()!, false))
     }
     items.push({
       kind: 'period',
@@ -633,14 +643,9 @@ const history = computed<HistoryItem[]>(() => {
       held: p.settings.flow === 'nothing' ? heldFlows(p) : null,
     })
   }
-  for (const change of pending) items.push({ kind: 'change', change, scheduled: false })
-  return [
-    ...upcoming.value
-      .slice()
-      .reverse()
-      .map((change) => ({ kind: 'change' as const, change, scheduled: true })),
-    ...items,
-  ]
+  for (const change of pending) items.push(item(change, false))
+  const upcoming = changes.value.filter((c) => c.from > upcomingAfter.value).reverse()
+  return [...upcoming.map((change) => item(change, true)), ...items]
 })
 const historyCount = computed(() => view.value?.history.length ?? 0)
 const hasMoreHistory = computed(() => historyCount.value === store.historyLength)
@@ -1167,7 +1172,7 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
               :key="
                 item.kind === 'period'
                   ? `period:${item.view.period.start}`
-                  : `${item.scheduled ? 'upcoming' : 'change'}:${item.change.from}`
+                  : `${item.upcoming ? 'upcoming' : 'change'}:${item.change.from}`
               "
             >
               <li
@@ -1257,8 +1262,8 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
                 v-else
                 class="border-b border-gray-100 py-2 text-sm md:col-span-full dark:border-gray-800"
                 :class="MUTED"
-                :data-change="item.scheduled ? undefined : item.change.from"
-                :data-upcoming="item.scheduled ? item.change.from : undefined"
+                :data-change="item.upcoming ? undefined : item.change.from"
+                :data-upcoming="item.upcoming ? item.change.from : undefined"
               >
                 From {{ day(item.change.from) }}:
                 <template v-for="(line, i) in item.change.lines" :key="i"

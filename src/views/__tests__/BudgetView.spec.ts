@@ -1625,6 +1625,77 @@ describe('BudgetView', () => {
     expect(el('[data-upcoming]')).toBeNull()
   })
 
+  // Z1 fix, item 3: History listed a change at its saved day while the engine applied it on another.
+  describe('History lists each change once, on the day it applies', () => {
+    /** Every History line naming a change, as it reads. */
+    const changeRows = () =>
+      [...document.querySelectorAll<HTMLElement>('[data-change], [data-upcoming]')].map(
+        (li) => li.textContent?.replace(/\s+/g, ' ').trim() ?? '',
+      )
+
+    it('a change a restart moved shows once, where it lands, scheduled', async () => {
+      const november = h.store.periodsOf(h.ids.workMoney, '2026-11-14', '2026-11-14')[0]!
+      // This period only: 150 again from 1 Dec; then one full period from today, 14 Nov – 13 Dec.
+      await h.store.changeSettings(
+        h.ids.workMoney,
+        (s) => ({ ...s, limit: EUR(250) }),
+        'this_only',
+        november,
+      )
+      h.tick()
+      await h.store.startPeriod(h.ids.month, h.ids.workMoney, '2026-11-14', false, 'one_period')
+      await open(h.ids.workMoney)
+      expect(text('[data-period-label]')).toBe('14 Nov – 13 Dec')
+      expect(changeRows().filter((r) => r.includes('250.00€ → 150.00€'))).toEqual([
+        'From 14 Dec: Limit 250.00€ → 150.00€ (scheduled)',
+      ])
+    })
+
+    it('a change dated after today reads (scheduled) wherever History lists it', async () => {
+      h.tick()
+      const chain = await h.store.createPeriod(
+        'Chain',
+        { kind: 'days', every: 14, anchor: '2026-11-02' },
+        '2020-01-01',
+      )
+      const food = h.store.versionsOf(h.ids.foodBudget)[0]!.settings!
+      h.tick()
+      const made = await h.store.createBudget(
+        { name: 'Chain', colour: null, icon: null },
+        { ...food, period_id: chain.id, limit: EUR(100) },
+        '2026-11-02',
+      )
+      // 2–15 Nov holds today; the change counts from the period 30 Nov – 13 Dec.
+      const later = h.store.periodsOf(made.id, '2026-11-30', '2026-11-30')[0]!
+      expect(later).toMatchObject({ start: '2026-11-30', end: '2026-12-13' })
+      h.tick()
+      await h.store.changeSettings(made.id, (s) => ({ ...s, limit: EUR(140) }), 'from_this', later)
+      await open(made.id, '?date=2026-12-05')
+      expect(text('[data-change="2026-11-30"]')).toBe(
+        'From 30 Nov: Limit 100.00€ → 140.00€ (scheduled)',
+      )
+    })
+
+    // Z1 fix, item 4a: an archive's stop showed and the restart of "From the next period" did not.
+    it("an archive's stop and an unarchive's restart show the same way", async () => {
+      const today = h.store.periodsOf(h.ids.foodBudget, '2026-11-14', '2026-11-14')[0]!
+      await h.store.archive(h.ids.foodBudget, 'stop_today', today)
+      h.tick()
+      await h.store.unarchive(
+        h.ids.foodBudget,
+        'next_start',
+        h.store.periodIfUnarchived(h.ids.foodBudget)!,
+      )
+      const expected = ['From 1 Dec: Unarchived (scheduled)', 'From 15 Nov: Archived (scheduled)']
+      // On the gap between them, and on today's period.
+      await open(h.ids.foodBudget, '?date=2026-11-20')
+      expect(text('[data-no-period]')).toBe('Not counting on 20 Nov')
+      expect(changeRows().slice(0, 2)).toEqual(expected)
+      await open(h.ids.foodBudget)
+      expect(changeRows().slice(0, 2)).toEqual(expected)
+    })
+  })
+
   it('a change that already happened shows no note and no scheduled row on an earlier period', async () => {
     const november = h.store.periodsOf(h.ids.foodBudget, '2026-11-14', '2026-11-14')[0]!
     // From 1 Nov: before today (14 Nov), after the October period shown below.

@@ -22,6 +22,7 @@ import {
   createBudgetEngine,
   definitionsAsApplied,
   effectiveVersions,
+  versionsAsListed as engineVersionsAsListed,
   versionsInEffect,
   namedPeriodAt as engineNamedPeriodAt,
   nextPeriodDayOf,
@@ -925,6 +926,15 @@ export const useBudgetsStore = defineStore('budgets', () => {
    */
   function settingsInEffect(id: ShortId): VersionInput<BudgetSettings | null>[] {
     return versionsInEffect(snapshotNow(), id)
+  }
+
+  /**
+   * The budget's versions on the days they apply, as the engine and
+   * `upcomingChanges` place them, each with its own settings (the engine's
+   * `versionsAsListed`): what its page lists as its changes.
+   */
+  function versionsAsListed(id: ShortId): VersionInput<BudgetSettings | null>[] {
+    return engineVersionsAsListed(snapshotNow(), id)
   }
 
   /**
@@ -2027,6 +2037,7 @@ export const useBudgetsStore = defineStore('budgets', () => {
     periodsOf,
     namedPeriodAt,
     periodIfUnarchived,
+    versionsAsListed,
     budgetsUsing,
     createBudget,
     updateBudget,
