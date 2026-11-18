@@ -428,6 +428,25 @@ describe('BudgetView', () => {
     expect(number('spent')).toContain('490.00')
   })
 
+  it('Back to the rule offers Undo, and Undo forces the row in again', async () => {
+    const office = await category('Office')
+    const paper = await h.expense(15, office, '2026-11-07')
+    await h.store.force(h.ids.eatingOut, paper.id, 'in')
+    await open(h.ids.eatingOut)
+    expect(rowOf(paper)?.dataset.reason).toBe('forced_in')
+
+    rowButton(paper, `Back to the rule for ${paper.description__user ?? 'Office'}`).click()
+    await settle()
+    expect(rowOf(paper)).toBeNull()
+    // The toast, not the row's own button of the same name.
+    const toast = () => el('[data-undo-corner]')?.textContent ?? ''
+    expect(toast()).toContain('Back to the rule')
+    button('Undo').click()
+    await settle()
+    expect(rowOf(paper)?.dataset.reason).toBe('forced_in')
+    expect(toast()).not.toContain('Back to the rule')
+  })
+
   it('Leave out moves a row to left out, and Count it again restores it', async () => {
     await open(h.ids.foodBudget)
     const t = seeded(100)

@@ -311,8 +311,13 @@ const rowOrder = computed(() =>
 async function force(row: CountedRow, forced: 'in' | 'out' | null) {
   actionError.value = null
   const pressedInRow = document.activeElement?.closest('li[data-id]') != null
+  // Only "Back to the rule" (a forced-in row set free) offers Undo: the other actions leave the row on screen.
+  const wasForcedIn = forced === null && row.placement.reason.kind === 'forced_in'
   try {
     await store.force(id.value, row.transaction_id, forced)
+    if (wasForcedIn) {
+      offerUndo({ kind: 'force', transactionId: row.transaction_id, budgetId: id.value, was: 'in' })
+    }
   } catch (e) {
     actionError.value = `Could not change how the transaction counts. ${messageOf(e)}`
   }
@@ -389,6 +394,7 @@ type Undoable =
   | { kind: 'moves'; ids: UUID[] }
   | { kind: 'transaction'; id: UUID }
   | { kind: 'start'; id: UUID }
+  | { kind: 'force'; transactionId: UUID; budgetId: ShortId; was: 'in' }
 const UNDO_SECONDS = 10
 const undoable = ref<Undoable | null>(null)
 const undoError = ref<string | null>(null)
@@ -396,12 +402,19 @@ const undoAttempts = ref(0)
 let undoing = false
 const undoKey = computed(() => {
   const u = undoable.value
-  return u === null ? '' : u.kind === 'moves' ? u.ids.join() : u.id
+  return u === null
+    ? ''
+    : u.kind === 'moves'
+      ? u.ids.join()
+      : u.kind === 'force'
+        ? `force:${u.transactionId}`
+        : u.id
 })
 const UNDO_TEXT: Record<Undoable['kind'], string> = {
   moves: 'Move removed',
   transaction: 'Transaction deleted',
   start: 'New period started',
+  force: 'Back to the rule',
 }
 const undoText = computed(() => (undoable.value === null ? '' : UNDO_TEXT[undoable.value.kind]))
 
@@ -420,6 +433,7 @@ async function undo() {
   try {
     if (u.kind === 'moves') await store.restoreMoves(u.ids)
     else if (u.kind === 'start') await store.removeStart(u.id)
+    else if (u.kind === 'force') await store.force(u.budgetId, u.transactionId, u.was)
     else await transactionsStore.restore(u.id)
   } catch (e) {
     if (undoable.value === u) {
