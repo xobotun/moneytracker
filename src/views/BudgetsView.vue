@@ -664,7 +664,7 @@ async function arrange(scope: ChangeScope) {
             v-if="!reordering"
             label="Sort by fullness"
             :icon="sortByFullness ? 'pi pi-check' : 'pi pi-sort-amount-down'"
-            severity="secondary"
+            :severity="sortByFullness ? undefined : 'secondary'"
             :outlined="!sortByFullness"
             size="small"
             aria-label="Sort budgets by fullness"

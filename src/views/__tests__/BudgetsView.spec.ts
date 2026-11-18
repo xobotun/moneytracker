@@ -1029,7 +1029,7 @@ describe('BudgetsView', () => {
       }
     })
 
-    it('a pressed Sort shows a check and is not the primary fill', async () => {
+    it('a pressed Sort is the filled primary Button with a check', async () => {
       await h.mount(BudgetsView)
       const sort = () => button('Sort budgets by fullness')
       expect(sort().getAttribute('aria-pressed')).toBe('false')
@@ -1038,10 +1038,8 @@ describe('BudgetsView', () => {
       await click(sort())
       expect(sort().getAttribute('aria-pressed')).toBe('true')
       expect(sort().querySelector('.pi-check')).not.toBeNull()
-      // Not the primary fill of Add budget beside it: a filled secondary button.
-      expect(isPrimary(sort())).toBe(false)
-      expect(classes(sort())).toContain('p-button-secondary')
-      expect(classes(sort())).not.toContain('p-button-outlined')
+      // Task D4: filled, primary severity, while pressed.
+      expect(isPrimary(sort())).toBe(true)
     })
 
     it('the reorder pop-up says that past periods keep the old order', async () => {
