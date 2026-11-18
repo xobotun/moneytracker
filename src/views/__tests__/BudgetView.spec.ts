@@ -238,9 +238,119 @@ describe('BudgetView', () => {
     expect(text('[data-no-period]')).toBe('Starts 1 Oct')
     expect(el('[role=img]')).toBeNull()
     expect(text('[data-banner]')).toContain('Back to today')
-    button('Next period').click()
+    // Next names the first period that counts; Previous has nothing before the start.
+    expect(button('Next period: 1 Oct – 31 Oct').textContent).toContain('1 Oct – 31 Oct')
+    expect(el('button[aria-label^="Previous period"]')?.hasAttribute('disabled')).toBe(true)
+    button('Next period: 1 Oct – 31 Oct').click()
     await settle()
     expect(text('[data-period-label]')).toBe('1 Oct – 31 Oct')
+  })
+
+  it('a recurring budget archived since names the last period before the date on Previous', async () => {
+    const today = h.store.periodsOf(h.ids.foodBudget, '2026-11-14', '2026-11-14')[0]!
+    h.tick()
+    await h.store.archive(h.ids.foodBudget, 'drop_current', today)
+    await open(h.ids.foodBudget, '?date=2026-12-10')
+    expect(text('[data-no-period]')).toBe('Not counting on 10 Dec')
+    expect(button('Previous period: 1 Oct – 31 Oct').getAttribute('aria-label')).toContain('Oct')
+    expect(el('button[aria-label^="Next period"]')?.hasAttribute('disabled')).toBe(true)
+  })
+
+  describe('a budget with only one period', () => {
+    const arrows = () =>
+      document.querySelectorAll(
+        'button[aria-label^="Previous period"], button[aria-label^="Next period"]',
+      )
+
+    /** A trip budget on a September range: ended before today (14 Nov). */
+    async function trip() {
+      h.tick()
+      const period = await h.store.createPeriod(
+        'Trip',
+        { kind: 'range', start: '2026-09-14', end: '2026-09-30' },
+        '2026-09-14',
+      )
+      const food = h.store.versionsOf(h.ids.foodBudget)[0]!.settings!
+      h.tick()
+      return h.store.createBudget(
+        { name: 'Trip', colour: null, icon: null },
+        { ...food, period_id: period.id },
+        '2026-09-14',
+      )
+    }
+
+    it('a trip budget has no arrows and shows its one period from any date', async () => {
+      const made = await trip()
+      await open(made.id, '?date=2026-11-20')
+      expect(arrows()).toHaveLength(0)
+      expect(text('[data-period-label]')).toBe('14 Sep – 30 Sep')
+      expect(text('[data-only]')).toBe('Counts only 14 Sep – 30 Sep')
+      expect(text('[data-ended]')).toContain('This period ended on')
+      expect(el('[data-number="spent"] dt')?.textContent?.trim()).toBe('Spent')
+      expect(el('[data-banner]')).toBeNull()
+      // The URL keeps the date asked for; the store shows the nearest day of the period.
+      expect(query().date).toBe('2026-11-20')
+      expect(h.store.shownDate).toBe('2026-09-30')
+    })
+
+    it('a trip budget has no arrows on a day inside its period either', async () => {
+      const made = await trip()
+      await open(made.id, '?date=2026-09-20')
+      expect(arrows()).toHaveLength(0)
+      expect(el('[data-only]')).toBeNull()
+      expect(el('[data-banner]')).toBeNull()
+    })
+
+    it('shows a trip that has not started with the running labels', async () => {
+      h.tick()
+      const period = await h.store.createPeriod(
+        'Winter trip',
+        { kind: 'range', start: '2026-12-20', end: '2026-12-31' },
+        '2026-12-20',
+      )
+      const food = h.store.versionsOf(h.ids.foodBudget)[0]!.settings!
+      h.tick()
+      const made = await h.store.createBudget(
+        { name: 'Winter', colour: null, icon: null },
+        { ...food, period_id: period.id },
+        '2026-12-20',
+      )
+      await open(made.id)
+      expect(arrows()).toHaveLength(0)
+      expect(h.store.shownDate).toBe('2026-12-20')
+      expect(text('[data-only]')).toBe('Counts only 20 Dec – 31 Dec')
+      expect(el('[data-ended]')).toBeNull()
+      expect(el('[data-number="spent"] dt')?.textContent?.trim()).toBe('Spent so far')
+    })
+
+    it('an envelope has no arrows', async () => {
+      const food = h.store.versionsOf(h.ids.foodBudget)[0]!.settings!
+      h.tick()
+      const fund = await h.store.createBudget(
+        { name: 'Holiday fund', colour: null, icon: null },
+        { ...food, flow: 'nothing', limit: null, period_id: null, pace: 'off' },
+        '2026-10-01',
+      )
+      await open(fund.id, '?date=2026-09-15')
+      expect(arrows()).toHaveLength(0)
+      expect(h.store.shownDate).toBe('2026-10-01')
+      expect(text('[data-only]')).toBe('Counts only from 1 Oct')
+      expect(el('[data-banner]')).toBeNull()
+      expect(query().date).toBe('2026-09-15')
+    })
+
+    it('an envelope shown on a later date keeps its note and arrows away', async () => {
+      const food = h.store.versionsOf(h.ids.foodBudget)[0]!.settings!
+      h.tick()
+      const fund = await h.store.createBudget(
+        { name: 'Holiday fund', colour: null, icon: null },
+        { ...food, flow: 'nothing', limit: null, period_id: null, pace: 'off' },
+        '2026-10-01',
+      )
+      await open(fund.id)
+      expect(arrows()).toHaveLength(0)
+      expect(el('[data-only]')).toBeNull()
+    })
   })
 
   it('lists counted rows with why', async () => {

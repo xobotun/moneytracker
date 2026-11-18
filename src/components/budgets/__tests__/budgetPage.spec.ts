@@ -23,6 +23,7 @@ import {
   movesOfPeriod,
   numberLabels,
   periodLimit,
+  periodsBeside,
   settingsChanges,
   showsLeftPerDay,
   whyOf,
@@ -417,5 +418,45 @@ describe('a closed period', () => {
     expect(endedText(p('2026-09-30'), '2026-11-18')).toBe('This period ended on Sep 30')
     expect(endedText(p('2026-11-30'), '2026-11-18')).toBeNull()
     expect(endedText(p(null), '2026-11-18')).toBeNull()
+  })
+})
+
+describe('periodsBeside', () => {
+  const range = (start: string, end: string | null): PeriodRange => ({ start, end }) as PeriodRange
+  /** Versions from the given days; `null` settings stand for archived. */
+  const versionsFrom = (...days: [string, boolean][]) =>
+    days.map(([from, counts]) => ({ from, settings: counts ? {} : null })) as never
+  /** One period a month, as the store's `periodsOf` answers for a single day. */
+  const monthOf = (from: string, to: string) => {
+    expect(from).toBe(to)
+    return [range(`${from.slice(0, 7)}-01`, `${from.slice(0, 7)}-28`)]
+  }
+
+  it('names the first period after a date before the budget starts, and none before', () => {
+    const beside = periodsBeside(versionsFrom(['2026-10-01', true]), '2026-09-15', monthOf)
+    expect(beside).toEqual({ before: null, after: range('2026-10-01', '2026-10-28') })
+  })
+
+  it('names the period before a date after the budget was archived, and none after', () => {
+    const beside = periodsBeside(
+      versionsFrom(['2026-01-01', true], ['2026-10-15', false]),
+      '2026-11-14',
+      monthOf,
+    )
+    expect(beside).toEqual({ before: range('2026-10-01', '2026-10-28'), after: null })
+  })
+
+  it('skips an archived version for the period after, finding the next one that counts', () => {
+    const beside = periodsBeside(
+      versionsFrom(['2026-01-01', true], ['2026-02-10', false], ['2026-04-01', true]),
+      '2026-03-05',
+      monthOf,
+    )
+    expect(beside.before).toEqual(range('2026-02-01', '2026-02-28'))
+    expect(beside.after).toEqual(range('2026-04-01', '2026-04-28'))
+  })
+
+  it('has none for a budget with no versions', () => {
+    expect(periodsBeside([], '2026-11-14', monthOf)).toEqual({ before: null, after: null })
   })
 })

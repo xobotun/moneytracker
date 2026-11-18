@@ -8,6 +8,7 @@ import { countsAnyPart } from '@/budgets/countable'
 import type { BudgetPeriodView, BudgetView, CountedRow } from '@/budgets/engine'
 import { LIMIT_WORD, wordsReading } from '@/budgets/gauge'
 import { daysBetween } from '@/budgets/periods'
+import { addDays } from '@/money/dates'
 import type { BudgetMove, BudgetSettings, BudgetVersion, PeriodRange } from '@/budgets/types'
 import { sameValue } from '@/budgets/versions'
 import type { UpcomingChange } from '@/stores/budgets'
@@ -404,4 +405,24 @@ export function endedText(period: PeriodRange, today: string): string | null {
   return isClosed(period, today)
     ? `This period ended on ${formatShortDate(period.end, today)}`
     : null
+}
+
+/**
+ * For a date the budget has no period on (before its start, or archived): the
+ * latest period before it and the first one after it, each null when there is
+ * none. `versions` are the budget's, oldest first; `periodsOf` gives the periods
+ * overlapping a stretch of days (the store's, cut at the budget's own edges).
+ */
+export function periodsBeside(
+  versions: readonly Pick<BudgetVersion, 'from' | 'settings'>[],
+  day: string,
+  periodsOf: (from: string, to: string) => PeriodRange[],
+): { before: PeriodRange | null; after: PeriodRange | null } {
+  const at = [...versions].reverse().find((v) => v.from <= day)
+  const last = at === undefined ? null : addDays(at.from, -1)
+  const next = versions.find((v) => v.from > day && v.settings !== null)
+  return {
+    before: last === null ? null : (periodsOf(last, last)[0] ?? null),
+    after: next === undefined ? null : (periodsOf(next.from, next.from)[0] ?? null),
+  }
 }

@@ -30,6 +30,7 @@ import {
   showsLeftPerDay,
   openEndedProjection,
   periodLimit,
+  periodsBeside,
   settingsChanges,
   upcomingSettingsChanges,
   whyOf,
@@ -181,18 +182,60 @@ const label = (p: PeriodRange) => periodLabel(p, today.value)
 const day = (d: string) => formatShortDate(d, today.value)
 
 /** With no period at the date shown: the period before it and the one after, if any. */
-const periodBefore = computed<PeriodRange | null>(() => {
-  if (shown.value !== null) return null
-  const at = [...versions.value].reverse().find((v) => v.from <= store.shownDate)
-  if (at === undefined) return null
-  const last = addDays(at.from, -1)
-  return store.periodsOf(id.value, last, last)[0] ?? null
+const beside = computed(() =>
+  shown.value !== null
+    ? { before: null, after: null }
+    : periodsBeside(versions.value, store.shownDate, (from, to) =>
+        store.periodsOf(id.value, from, to),
+      ),
+)
+const periodBefore = computed(() => beside.value.before)
+const periodAfter = computed(() => beside.value.after)
+
+/** The date the URL asks for, which the page may show clamped into a one-off's period. */
+const askedDate = computed(() => dayFromQuery() ?? today.value)
+/**
+ * Whether the budget has only one period: no named period, or one defined as a date range or
+ * a journey (as of the budget's last settings). It has no Previous / Next (§10.2).
+ */
+const oneOff = computed(() => {
+  const periodId = [...versions.value].reverse().find((v) => v.settings !== null)
+    ?.settings?.period_id
+  if (periodId === undefined) return false
+  if (periodId === null) return true
+  const definition = [...store.periodVersions]
+    .filter((v) => v.period_id === periodId)
+    .sort((a, b) => (a.from < b.from ? 1 : a.from > b.from ? -1 : 0))[0]?.definition
+  return definition?.kind === 'range' || definition?.kind === 'journey'
 })
-const periodAfter = computed<PeriodRange | null>(() => {
-  if (shown.value !== null) return null
-  const next = versions.value.find((v) => v.from > store.shownDate && v.settings !== null)
-  return next === undefined ? null : (store.periodsOf(id.value, next.from, next.from)[0] ?? null)
+/** A one-off budget's one period (open-ended with no period); null for the others, or while it has none. */
+const onlyPeriod = computed<PeriodRange | null>(() => {
+  if (!oneOff.value || start.value === null) return null
+  return store.periodsOf(id.value, start.value, addDays(start.value, 3660))[0] ?? null
 })
+/** "Counts only 14 Sep – 30 Sep" when the date asked for lies outside a one-off's one period. */
+const countsOnlyText = computed(() =>
+  onlyPeriod.value === null || holdsDay(onlyPeriod.value, askedDate.value)
+    ? null
+    : `Counts only ${label(onlyPeriod.value)}`,
+)
+// The store shows the day nearest the date asked for (the URL keeps that date); an archived
+// budget counts nowhere, so it has nothing to clamp to.
+watch(
+  [onlyPeriod, () => store.shownDate, archived],
+  () => {
+    const p = onlyPeriod.value
+    if (p === null || archived.value) return
+    const d = store.shownDate
+    const clamped = d < p.start ? p.start : p.end !== null && d > p.end ? p.end : d
+    if (clamped !== d) store.shownDate = clamped
+  },
+  { immediate: true },
+)
+/** A Previous / Next button's name: its target's period when the date shown has none. */
+const targetName = (p: PeriodRange | null, word: string) => (p === null ? word : label(p))
+const targetAria = (p: PeriodRange | null, word: string) =>
+  p === null ? word : `${word}: ${label(p)}`
 
 function previousPeriod() {
   const s = shown.value
@@ -227,7 +270,14 @@ const noPeriodText = computed(() =>
 const onAnotherDay = computed(
   () => shown.value?.period.end === null && store.shownDate !== today.value,
 )
-const bannerShown = computed(() => !onTodaysPeriod.value || onAnotherDay.value)
+// A one-off with an end has only one period: nothing to go back from. Without one, the
+// note about the date asked for says it.
+const bannerShown = computed(
+  () =>
+    (!onTodaysPeriod.value || onAnotherDay.value) &&
+    countsOnlyText.value === null &&
+    !(oneOff.value && onlyPeriod.value?.end != null),
+)
 const bannerText = computed(() =>
   shown.value !== null && !onAnotherDay.value
     ? `Showing ${label(shown.value.period)}`
@@ -695,12 +745,13 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
         <div class="flex flex-col gap-1">
           <div class="flex items-center gap-2">
             <Button
+              v-if="!oneOff"
               icon="pi pi-chevron-left"
-              label="Previous period"
+              :label="targetName(periodBefore, 'Previous period')"
               severity="secondary"
               text
               size="small"
-              aria-label="Previous period"
+              :aria-label="targetAria(periodBefore, 'Previous period')"
               :disabled="!hasPrevious"
               :pt="ICON_ONLY_ON_PHONE"
               @click="previousPeriod"
@@ -716,14 +767,14 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
               <span v-else data-no-period>{{ noPeriodText }}</span>
             </span>
             <Button
-              v-if="hasNext || !shown"
+              v-if="!oneOff && (hasNext || !shown)"
               icon="pi pi-chevron-right"
               icon-pos="right"
-              label="Next period"
+              :label="targetName(periodAfter, 'Next period')"
               severity="secondary"
               text
               size="small"
-              aria-label="Next period"
+              :aria-label="targetAria(periodAfter, 'Next period')"
               :disabled="!hasNext"
               :pt="ICON_ONLY_ON_PHONE"
               @click="nextPeriod"
@@ -731,6 +782,9 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
           </div>
           <p v-if="endedLine" class="text-center text-sm" :class="MUTED" data-ended>
             {{ endedLine }}
+          </p>
+          <p v-if="countsOnlyText" class="text-center text-sm" :class="MUTED" data-only>
+            {{ countsOnlyText }}
           </p>
           <p v-if="ruleText" class="text-center text-sm" :class="MUTED" data-rule>
             {{ ruleText }}
