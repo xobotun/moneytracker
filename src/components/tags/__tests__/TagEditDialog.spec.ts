@@ -25,6 +25,10 @@ import { useLayoutStore } from '@/stores/layout'
 import type { Tag, TagKind } from '@/db/types'
 import type { ShortId } from '@/db/shortId'
 import { DERIVED_CLASS } from '@/components/derived'
+import LookFields from '@/components/LookFields.vue'
+import { COLOUR_PRESETS, COLOUR_PRESET_NAMES } from '@/format/colours'
+import { QUICK_ICONS, iconLabel } from '@/icons/sets'
+import { sameIcon } from '@/icons/types'
 import { STICKY_FOOTER } from '@/components/refusedSave'
 import { formatDay } from '@/format/date'
 import { todayLocal } from '@/money/dates'
@@ -261,7 +265,7 @@ describe('TagEditDialog', () => {
       icon: primeIcon('tag'),
     })
     await open('category', null, food.id)
-    expect(text()).toContain('Inherited: from Food')
+    expect(document.querySelectorAll('[data-look][title="Inherited: from Food"]')).toHaveLength(2)
     await type('tag-name', 'Groceries')
     await save('Add category')
     expect(await tagsRepo.findByName('category', 'Groceries', food.id)).toMatchObject({
@@ -366,6 +370,49 @@ describe('TagEditDialog', () => {
     expect(options).toEqual(['None (top level)', 'Fun'])
   })
 
+  it('renders its look through the shared LookFields, and a picked icon and colour reach it', async () => {
+    const w = await open('category', null)
+    expect(w.findAllComponents(LookFields)).toHaveLength(1)
+    const look = () => w.getComponent(LookFields)
+    const colour = COLOUR_PRESETS.find((c) => c !== look().props('colour'))!
+    button(COLOUR_PRESET_NAMES[colour]!).click()
+    await settle()
+    expect(look().props('colour')).toBe(colour)
+    const quick = primeIcon(QUICK_ICONS.find((n) => !sameIcon(primeIcon(n), look().props('icon')!))!)
+    button(iconLabel(quick)).click()
+    await settle()
+    expect(sameIcon(look().props('icon')!, quick)).toBe(true)
+    await type('tag-name', 'Food')
+    await save('Add category')
+    const food = await tagsRepo.findByName('category', 'Food', null)
+    expect(food!.colour).toBe(colour)
+    expect(sameIcon(food!.icon!, quick)).toBe(true)
+  })
+
+  it('an inherited look the app filled in is not a change; a picked one is', async () => {
+    const food = await tagsRepo.create({
+      kind: 'category',
+      name: 'Food',
+      colour: '#ef4444',
+      icon: primeIcon('tag'),
+    })
+    const w = await open('category', null, food.id)
+    button('Cancel').click()
+    await settle()
+    expect(text()).not.toContain('Discard your changes?')
+    expect(w.emitted('update:visible')).toEqual([[false]])
+    await w.setProps({ visible: false })
+    await w.setProps({ visible: true })
+    await settle()
+    const colour = COLOUR_PRESETS.find((c) => c !== w.getComponent(LookFields).props('colour'))!
+    button(COLOUR_PRESET_NAMES[colour]!).click()
+    await settle()
+    button('Cancel').click()
+    await settle()
+    expect(text()).toContain('Discard your changes?')
+    expect(w.emitted('update:visible')).toHaveLength(1)
+  })
+
   it('shows the inherited colour as derived and resets an own one', async () => {
     const food = await tagsRepo.create({
       kind: 'category',
@@ -382,11 +429,11 @@ describe('TagEditDialog', () => {
     await open('category', snacks)
     const inherited = () => [...document.querySelectorAll('[title="Inherited: from Food"]')]
     expect(inherited()).toHaveLength(1) // only the icon so far
-    button('Use the colour from Food').click()
+    button('Use the inherited look').click()
     await settle()
-    // Now the colour too, before the icon in the dialog.
+    // Now the colour too, after the icon in the dialog.
     expect(inherited()).toHaveLength(2)
-    expect(inherited()[0]!.querySelector('[aria-label="Custom colour"]')).not.toBeNull()
+    expect(inherited()[1]!.querySelector('[aria-label="Custom colour"]')).not.toBeNull()
     for (const picker of inherited()) expect(picker.className).toContain(DERIVED_CLASS)
     await save()
     expect(await tagsRepo.findById(snacks.id)).toMatchObject({ colour: null })
@@ -739,7 +786,7 @@ describe('TagEditDialog', () => {
       })
       const w = await open('journey', null, caucasus.id, georgia)
       expect(input('tag-start-date').value).toBe(todayLocal())
-      expect(text()).toContain('Inherited: from Caucasus')
+      expect(document.querySelectorAll('[data-look="colour"][title="Inherited: from Caucasus"]')).toHaveLength(1)
       await type('tag-name', 'Armenia')
       await save('Add journey')
       expect(w.emitted('update:visible')).toEqual([[false]])

@@ -9,8 +9,7 @@ import FormRefusal from '@/components/FormRefusal.vue'
 import IconBadge from '@/components/icons/IconBadge.vue'
 import { useDiscardGuard } from '@/components/useDiscardGuard'
 import { STICKY_FOOTER, firstRefused, revealRefusal } from '@/components/refusedSave'
-import ColourPicker from './ColourPicker.vue'
-import IconPicker from './IconPicker.vue'
+import LookFields from '@/components/LookFields.vue'
 import { useAccountsStore } from '@/stores/accounts'
 import type { AccountGrouping } from '@/db/types'
 import {
@@ -151,21 +150,13 @@ async function remove() {
         </div>
       </div>
 
-      <fieldset class="flex flex-col gap-2">
-        <legend class="mb-2 text-sm font-medium">Icon</legend>
-        <IconPicker
-          v-model="draft.icon"
-          v-model:open="iconDialogOpen"
-          :colour="draft.colour"
-          owner-noun="group"
-          :fallback="GROUPING_ICON"
-        />
-      </fieldset>
-
-      <fieldset class="flex flex-col gap-2">
-        <legend class="mb-2 text-sm font-medium">Colour</legend>
-        <ColourPicker v-model="draft.colour" />
-      </fieldset>
+      <LookFields
+        v-model:icon="draft.icon"
+        v-model:colour="draft.colour"
+        v-model:open="iconDialogOpen"
+        owner-noun="group"
+        :fallback="GROUPING_ICON"
+      />
 
       <Message v-if="error" severity="error" :closable="false">{{ error }}</Message>
 

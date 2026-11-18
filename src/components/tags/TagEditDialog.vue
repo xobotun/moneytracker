@@ -15,8 +15,7 @@ import FormRefusal from '@/components/FormRefusal.vue'
 import IconBadge from '@/components/icons/IconBadge.vue'
 import { useDiscardGuard } from '@/components/useDiscardGuard'
 import { STICKY_FOOTER, firstRefused, revealRefusal } from '@/components/refusedSave'
-import ColourPicker from '@/components/accounts/ColourPicker.vue'
-import IconPicker from '@/components/accounts/IconPicker.vue'
+import LookFields from '@/components/LookFields.vue'
 import CurrencyInput from '@/components/CurrencyInput.vue'
 import ChipsInput from '@/components/ChipsInput.vue'
 import { DERIVED_CLASS } from '@/components/derived'
@@ -341,6 +340,11 @@ const shownIcon = computed({
   get: () => draft.value.icon ?? inherited.value.icon,
   set: (icon: Icon) => (draft.value.icon = icon),
 })
+/** Back to inheriting both the colour and the icon. */
+const resetLook = () => {
+  draft.value.colour = null
+  draft.value.icon = null
+}
 const lookSource = (from: Tag | null) => (from ? `from ${from.name}` : 'the default')
 const colourSource = computed(() => lookSource(inherited.value.colourFrom))
 const iconSource = computed(() => lookSource(inherited.value.iconFrom))
@@ -730,61 +734,17 @@ async function setArchived(archived: boolean) {
         <Textarea id="tag-description" v-model="draft.description" rows="2" auto-resize fluid />
       </div>
 
-      <div class="flex flex-col gap-2">
-        <span class="text-sm font-medium">Colour</span>
-        <div
-          :class="draft.colour === null ? DERIVED_CLASS : undefined"
-          :title="draft.colour === null ? `Inherited: ${colourSource}` : undefined"
-        >
-          <ColourPicker v-model="shownColour" />
-        </div>
-        <div class="flex min-h-8 items-center gap-2 text-sm">
-          <span v-if="draft.colour === null" :class="DERIVED_CLASS">
-            Inherited: {{ colourSource }}
-          </span>
-          <Button
-            v-else
-            type="button"
-            label="Reset"
-            icon="pi pi-undo"
-            severity="secondary"
-            text
-            size="small"
-            :aria-label="`Use the colour ${colourSource}`"
-            @click="draft.colour = null"
-          />
-        </div>
-      </div>
-
-      <div class="flex flex-col gap-2">
-        <span class="text-sm font-medium">Icon</span>
-        <div
-          :class="draft.icon === null ? DERIVED_CLASS : undefined"
-          :title="draft.icon === null ? `Inherited: ${iconSource}` : undefined"
-        >
-          <IconPicker
-            v-model="shownIcon"
-            v-model:open="iconDialogOpen"
-            :colour="shownColour"
-            :owner-noun="noun"
-            :fallback="KIND_ICONS[kind]"
-          />
-        </div>
-        <div class="flex min-h-8 items-center gap-2 text-sm">
-          <span v-if="draft.icon === null" :class="DERIVED_CLASS">Inherited: {{ iconSource }}</span>
-          <Button
-            v-else
-            type="button"
-            label="Reset"
-            icon="pi pi-undo"
-            severity="secondary"
-            text
-            size="small"
-            :aria-label="`Use the icon ${iconSource}`"
-            @click="draft.icon = null"
-          />
-        </div>
-      </div>
+      <LookFields
+        v-model:icon="shownIcon"
+        v-model:colour="shownColour"
+        v-model:open="iconDialogOpen"
+        :owner-noun="noun"
+        :fallback="KIND_ICONS[kind]"
+        :icon-source="draft.icon === null ? `Inherited: ${iconSource}` : null"
+        :colour-source="draft.colour === null ? `Inherited: ${colourSource}` : null"
+        :reset-label="draft.icon !== null || draft.colour !== null ? 'Use the inherited look' : null"
+        @reset="resetLook"
+      />
 
       <div v-if="kind === 'category'" class="flex flex-col gap-1">
         <div class="flex items-center gap-2">

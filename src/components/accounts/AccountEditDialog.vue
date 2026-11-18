@@ -10,8 +10,7 @@ import FormRefusal from '@/components/FormRefusal.vue'
 import IconBadge from '@/components/icons/IconBadge.vue'
 import { useDiscardGuard } from '@/components/useDiscardGuard'
 import { STICKY_FOOTER, firstRefused, revealRefusal } from '@/components/refusedSave'
-import ColourPicker from './ColourPicker.vue'
-import IconPicker from './IconPicker.vue'
+import LookFields from '@/components/LookFields.vue'
 import { YELLOW_BUTTON } from './yellowButton'
 import { useAccountsStore } from '@/stores/accounts'
 import { useTagsStore } from '@/stores/tags'
@@ -375,21 +374,13 @@ async function setArchived(archived: boolean) {
         </small>
       </div>
 
-      <fieldset class="flex flex-col gap-2">
-        <legend class="mb-2 text-sm font-medium">Icon</legend>
-        <IconPicker
-          v-model="draft.icon"
-          v-model:open="iconDialogOpen"
-          :colour="draft.colour"
-          owner-noun="account"
-          :fallback="ACCOUNT_ICON"
-        />
-      </fieldset>
-
-      <fieldset class="flex flex-col gap-2">
-        <legend class="mb-2 text-sm font-medium">Colour</legend>
-        <ColourPicker v-model="draft.colour" />
-      </fieldset>
+      <LookFields
+        v-model:icon="draft.icon"
+        v-model:colour="draft.colour"
+        v-model:open="iconDialogOpen"
+        owner-noun="account"
+        :fallback="ACCOUNT_ICON"
+      />
 
       <div class="flex flex-col gap-1">
         <label for="account-tags" class="text-sm font-medium">Tags</label>
