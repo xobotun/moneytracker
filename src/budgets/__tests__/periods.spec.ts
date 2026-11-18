@@ -336,6 +336,23 @@ describe('manual starts', () => {
     expect(one({ ...CALENDAR_WEEK, every: 2 }, '2026-11-18')).toEqual(r('2026-11-18', '2026-12-01'))
   })
 
+  // E5 re-review, minor: a period on the 31st starts on 30 Nov, its clamped day. One full
+  // period from there is that regular range, with no one-day period after it.
+  it('one full period from a clamped regular start runs to the next regular start', () => {
+    const on31st: MonthsDefinition = { ...month25('none'), day: 31 }
+    const fromNov30 = ctx(on31st, { starts: [start('2026-11-30', 'one_period')] })
+    expect(periodsBetween(fromNov30, '2026-11-30', '2027-01-30')).toEqual([
+      r('2026-11-30', '2026-12-30'),
+      r('2026-12-31', '2027-01-30'),
+    ])
+    const leapDay = { kind: 'years', every: 1, month: 2, day: 29, anchor: 2020 } as const
+    const fromFeb28 = ctx(leapDay, { starts: [start('2027-02-28', 'one_period')] })
+    expect(periodsBetween(fromFeb28, '2027-02-28', '2028-02-29')).toEqual([
+      r('2027-02-28', '2028-02-28'),
+      r('2028-02-29', '2029-02-27'),
+    ])
+  })
+
   // 25 Oct 2026 is a Sunday, so these use weekend_shift 'none'.
   it('no longer skips the regular start after a late manual start: both pieces cut short', () =>
     expect(

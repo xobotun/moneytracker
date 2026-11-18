@@ -71,7 +71,9 @@ import { latestSaved, latestSavedKeepingFollows } from './versions'
 //    - 'one_period': one full period, not cut short: months and years kinds
 //      to the day before the same day `every` months or years later, or to
 //      the last day of that month when it has no such day (from 31 Oct to
-//      30 Nov), week kinds 7 × `every` days, `days` `every` days. The day after it, unless it is a
+//      30 Nov; a start on a month's last day that the definition's day
+//      passes counts from that day: 30 Nov for the 31st runs to 30 Dec),
+//      week kinds 7 × `every` days, `days` `every` days. The day after it, unless it is a
 //      regular start, starts a range to the end of the regular range holding
 //      it, cut short with that range's full_days; then the regular rule.
 //    The start nearest to a day a manual start's range holds, past that
@@ -491,7 +493,10 @@ function startedAt(definition: Recurring, grid: Grid, manual: ManualStart, day: 
  * The last day of one full period from `day`: the day before the same day
  * `every` months or years later, or the last day of that month when it has
  * no such day (from 31 Oct, 30 Nov; never a one-day period after it); the
- * day before `every` steps of days or weeks later.
+ * day before `every` steps of days or weeks later. A start on a month's last
+ * day that the definition's own day passes (30 Nov for the 31st, 28 Feb for
+ * 29 Feb) counts from the definition's day, so one full period from such a
+ * clamped regular start is that regular range.
  */
 function onePeriodEnd(definition: Recurring, day: string): string {
   switch (definition.kind) {
@@ -503,9 +508,11 @@ function onePeriodEnd(definition: Recurring, day: string): string {
     case 'month_weeks':
       return addDays(day, 6)
     case 'months':
-      return monthsEnd(day, steps(definition.every))
-    case 'years':
-      return monthsEnd(day, 12 * steps(definition.every))
+      return monthsEnd(day, steps(definition.every), definition.day)
+    case 'years': {
+      const ownMonth = partsOf(day).m === definition.month
+      return monthsEnd(day, 12 * steps(definition.every), ownMonth ? definition.day : 0)
+    }
   }
 }
 
@@ -807,13 +814,15 @@ function firstWithin(sorted: readonly string[], from: string, to: string): strin
 
 /**
  * The day before the same day `months` months later, or the last day of
- * that month when it has no such day.
+ * that month when it has no such day. On its month's last day, `day` counts
+ * as `ruleDay` when that is later (a month day past the end, rule 1).
  */
-function monthsEnd(day: string, months: number): string {
+function monthsEnd(day: string, months: number, ruleDay: number): string {
   const { y, m, d } = partsOf(day)
+  const same = d === daysInMonth(y, m) && ruleDay > d ? ruleDay : d
   const index = y * 12 + (m - 1) + months
   const year = Math.floor(index / 12)
   const month = index - 12 * year + 1
   const last = daysInMonth(year, month)
-  return d > last ? dayOf(year, month, last) : addDays(dayOf(year, month, d), -1)
+  return same > last ? dayOf(year, month, last) : addDays(dayOf(year, month, same), -1)
 }
