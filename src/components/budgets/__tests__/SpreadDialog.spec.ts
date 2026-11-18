@@ -119,6 +119,10 @@ describe('SpreadDialog', () => {
     const label = button('Reset share 3 to the offered value').querySelector('.p-button-label')
     expect(label?.textContent).toBe('Reset')
     expect(label?.className).toContain('hidden md:inline')
+    // Hidden until hover only from md up: a touch screen has no hover.
+    const classes = button('Reset share 3 to the offered value').className.split(/\s+/)
+    expect(classes).toContain('md:opacity-0')
+    expect(classes).not.toContain('opacity-0')
     button('Reset share 3 to the offered value').click()
     await settle()
     expect(input('spread-2').value).toBe('150.00')

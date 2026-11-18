@@ -321,7 +321,7 @@ async function save() {
             :pt="{ label: { class: 'hidden md:inline' } }"
             :aria-label="`Reset share ${i + 1} to the offered value`"
             :title="`Back to the offered value: ${offered[i] ?? shareText(0)}`"
-            class="opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus:opacity-100"
+            class="md:opacity-0 md:transition-opacity md:group-hover:opacity-100 md:group-focus-within:opacity-100 md:focus:opacity-100"
             @click="reset(i)"
           />
         </span>
