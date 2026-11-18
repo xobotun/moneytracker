@@ -27,7 +27,14 @@ const ACTION_PT = { label: { 'data-action-label': '' } }
 
 const phone = useIsPhone()
 const menu = ref<InstanceType<typeof Menu> | null>(null)
-/** Whether the menu is open (PrimeVue's own flag), for the `⋯` Button's `aria-expanded`. */
+/**
+ * Whether the menu is open, for the `⋯` Button's `aria-expanded`: PrimeVue's own flag, which
+ * `toggle`, Escape, an item and an outside click all set. It is the Menu's reactive data, read
+ * through its component proxy, so this computed follows it (`RowActions.spec` opens and closes
+ * the real Menu each way). Not the Menu's `show` / `hide` events: they come from its
+ * transition's enter and leave hooks, which never run under the test-utils transition stub the
+ * other specs mount with, and `show` fires only once the menu has entered.
+ */
 const open = computed(
   () => (menu.value as { overlayVisible?: boolean } | null)?.overlayVisible === true,
 )
