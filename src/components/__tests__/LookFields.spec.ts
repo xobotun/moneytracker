@@ -55,6 +55,36 @@ describe('LookFields', () => {
     expect(w.emitted('reset')).toHaveLength(1)
   })
 
+  it('per-part resets and visible sources: a source line while derived, a Reset while typed', async () => {
+    const w = mountLook({
+      showSources: true,
+      iconSource: 'Inherited: from Food',
+      iconReset: null,
+      colourSource: null,
+      colourReset: 'Use the colour from Food',
+    })
+    expect(w.text()).toContain('Inherited: from Food')
+    expect(w.findAll('button').some((b) => b.attributes('aria-label') === 'Use the icon from Food')).toBe(false)
+    await w.get('button[aria-label="Use the colour from Food"]').trigger('click')
+    expect(w.emitted('reset-colour')).toHaveLength(1)
+    expect(w.emitted('reset-icon')).toBeUndefined()
+  })
+
+  it('a per-part Reset button has its aria-label as a hover title', () => {
+    const w = mountLook({ iconReset: 'Use the default icon' })
+    expect(w.get('button[aria-label="Use the default icon"]').attributes('title')).toBe('Use the default icon')
+  })
+
+  it('a per-part reset row keeps its height while it holds nothing', () => {
+    const w = mountLook({ iconReset: null })
+    expect(w.find('[class*="min-h-[2.125rem]"]').exists()).toBe(true)
+  })
+
+  it('a null resetLabel reserves no height', () => {
+    const w = mountLook({ resetLabel: null })
+    expect(w.find('[class*="min-h-[2.125rem]"]').exists()).toBe(false)
+  })
+
   it('the icon tiles and colour swatches show the pointer, like buttons', () => {
     const w = mountLook()
     const tiles = [...w.element.querySelectorAll('[data-look] button')]

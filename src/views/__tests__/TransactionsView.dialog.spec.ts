@@ -261,7 +261,7 @@ describe('TransactionsView: the dialog in the URL', () => {
     await openDialog({ mode: 'new', kind: 'expense' })
     await typeInto('transaction-amount', '12,50')
     await back()
-    expect(pageText()).toContain('Discard changes?')
+    expect(pageText()).toContain('Discard your changes?')
     expect(query().new).toBe('expense')
     expect(dialogEl()).not.toBeNull()
     // Keep editing keeps the dialog and what was typed.
@@ -281,7 +281,7 @@ describe('TransactionsView: the dialog in the URL', () => {
     await settle()
     expect(query().new).toBeUndefined()
     expect(dialogEl()).toBeNull()
-    expect(pageText()).not.toContain('Discard changes?')
+    expect(pageText()).not.toContain('Discard your changes?')
     expect(router.currentRoute.value.path).toBe('/transactions')
   })
 
@@ -292,7 +292,7 @@ describe('TransactionsView: the dialog in the URL', () => {
     button('Save').click()
     await vi.waitFor(() => expect(query().new).toBeUndefined())
     await settle()
-    expect(pageText()).not.toContain('Discard changes?')
+    expect(pageText()).not.toContain('Discard your changes?')
     expect(dialogEl()).toBeNull()
     expect(await transactionsRepo.list()).toHaveLength(1)
   })
@@ -984,7 +984,7 @@ describe('TransactionsView: the dialog in the URL', () => {
     await vi.waitFor(() => expect(query().edit).toBeUndefined())
     await settle()
 
-    expect(pageText()).not.toContain('Discard changes?')
+    expect(pageText()).not.toContain('Discard your changes?')
     expect(dialogEl()).toBeNull()
     expect(router.currentRoute.value.path).toBe('/transactions')
     expect(await transactionsRepo.findById(id)).toBeNull()
