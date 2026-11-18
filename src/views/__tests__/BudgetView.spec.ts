@@ -513,7 +513,12 @@ describe('BudgetView', () => {
       'Leave out Food from this budget',
       'Spread Food over periods…',
     ])
-    expect(rowOf(t)?.querySelector('[data-row-actions-menu]')).toBeNull()
+    // The ⋯ menu is in the row too, shown by the list only where it is narrow (see the track test).
+    expect(
+      rowOf(t)?.querySelector(
+        '[data-row-actions-collapsed][class~="hidden"] [data-row-actions-menu]',
+      ),
+    ).not.toBeNull()
     // A short label fits the actions track beside the other; the target is in the name.
     expect(pc.map((b) => b.textContent?.trim())).toEqual(['Leave out', 'Spread'])
     // The visible label is in the accessible name, word for word (label in name).
@@ -539,9 +544,11 @@ describe('BudgetView', () => {
       await open(h.ids.foodBudget)
       const phone = rowOf(seeded(100))!
       expect(phone.querySelector('[data-row-actions] [data-action]')).toBeNull()
-      expect(phone.querySelector('[data-row-actions-menu]')?.getAttribute('aria-label')).toBe(
-        'Actions for Food',
-      )
+      const menuButton = phone.querySelector('[data-row-actions-menu]')!
+      expect(menuButton.getAttribute('aria-label')).toBe('Actions for Food')
+      // A menu button says what it opens and whether it is open.
+      expect(menuButton.getAttribute('aria-haspopup')).toBe('true')
+      expect(menuButton.getAttribute('aria-expanded')).toBe('false')
     } finally {
       vi.unstubAllGlobals()
     }
@@ -633,7 +640,7 @@ describe('BudgetView', () => {
     expect(continued).toHaveLength(1)
   })
 
-  it("a row's actions sit on its line, labelled where the list has room", async () => {
+  it("a row's actions sit on its line, labelled where the list has room, behind ⋯ where it is narrow", async () => {
     await open(h.ids.foodBudget)
     for (const density of ['full', 'compact'] as const) {
       useLayoutStore().transactionRows = density
@@ -641,7 +648,7 @@ describe('BudgetView', () => {
       const actions = rowOf(seeded(100))!.querySelector('[data-row-actions]')!
       // Side by side, never stacked, and no taller than a line of text: the row keeps its height.
       expect(actions.className, density).not.toContain('flex-wrap')
-      const buttons = [...actions.querySelectorAll('button')]
+      const buttons = [...actions.querySelectorAll('[data-row-actions-inline] button')]
       expect(buttons, density).toHaveLength(2)
       for (const b of buttons) expect(b.className, density).toContain('py-0!')
       expect(buttons.map((b) => b.querySelector('[data-action-label]')?.textContent)).toEqual([
@@ -649,15 +656,17 @@ describe('BudgetView', () => {
         'Spread',
       ])
       // The list is a size container: one under 48 rem wide (any PC width, the sidebar open or
-      // not) shows the icons in a narrow track, so the title keeps its room; a wide one the labels, in a wide track.
+      // not) puts the actions behind one ⋯ in a narrow track, so the title keeps its room; a wide one shows the labels, in a wide track.
       const list = el('[data-counted-rows]')!
       expect(list.classList.contains('@container'), density).toBe(true)
       const track = list.querySelector('ul')!.classList
       for (const c of [
-        '[--txn-actions:4rem]',
+        '[--txn-actions:2.5rem]',
         '@3xl:[--txn-actions:15rem]',
-        '[&_[data-action-label]]:hidden',
-        '@3xl:[&_[data-action-label]]:inline',
+        '[&_[data-row-actions-inline]]:hidden',
+        '[&_[data-row-actions-collapsed]]:block',
+        '@3xl:[&_[data-row-actions-inline]]:flex',
+        '@3xl:[&_[data-row-actions-collapsed]]:hidden',
       ]) {
         expect(track.contains(c), `${density} ${c}`).toBe(true)
       }

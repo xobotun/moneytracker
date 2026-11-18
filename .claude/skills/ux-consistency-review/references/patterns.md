@@ -93,7 +93,7 @@ Check: probe `faintValues.withTitle` / `withoutTitle` (faint without a source is
 
 ## 10. Phone, themes, privacy, keyboard
 
-- One phone width: below `md` (768 px); no `sm:` / `lg:` / `xl:` layout differences (CLAUDE.md). A container variant (`@container`, `@3xl:`) may size a part by its own width within the PC layout, as a budget's row actions do. Check 1440 and 390; nothing scrolls sideways at 390 (probe `layout`).
+- One phone width: below `md` (768 px); no `sm:` / `lg:` / `xl:` layout differences (CLAUDE.md). A container variant (`@container`, `@3xl:`) may size a part by its own width within the PC layout, as a budget's row actions do (labelled from 48 rem of list width, behind the ⋯ menu below). Check 1440 and 390; nothing scrolls sideways at 390 (probe `layout`).
 - Dark mode: every page and dialog, tints and gauges included.
 - Hide amounts (Settings): every amount shows "•••", and none leaks through a `title` or `aria-label` (check with an evaluate over `[title], [aria-label]` for digits with decimals).
 - Keyboard: Tab reaches every action; Escape closes; focus returns.

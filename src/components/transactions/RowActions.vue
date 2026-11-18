@@ -9,10 +9,12 @@ import type { RowAction } from './rowShared'
  * The actions of a transaction row beside opening it: from `md` up each is a small text Button
  * with its icon and label (the action's `short` label when it has one, its full label then the
  * Button's `title`), side by side in the row's trailing `actions` track and no taller than a line
- * of text, so they add nothing to the row's height. The label carries `data-action-label`: a list
- * too narrow for the labels hides them (`CountedRowList`). On a phone one `⋯` Button opens a popup
- * Menu of the same actions (the app's only ellipsis). With none, an empty cell keeps the track's
- * width (a row that reserves it).
+ * of text, so they add nothing to the row's height. On a phone one `⋯` Button opens a popup
+ * Menu of the same actions (the app's only ellipsis). A PC row also carries that `⋯` (in
+ * `data-row-actions-collapsed`, hidden unless a list shows it) beside the Buttons (in
+ * `data-row-actions-inline`): a list too narrow for the labels swaps one for the other by its
+ * own width (`CountedRowList`). With none, an empty cell keeps the track's width (a row that
+ * reserves it).
  */
 const props = defineProps<{
   actions: readonly RowAction[]
@@ -20,11 +22,15 @@ const props = defineProps<{
   title: string
 }>()
 
-/** The label's hook, for a list that hides the labels where it is narrow. */
+/** The label's hook, for tests and lists that style it. */
 const ACTION_PT = { label: { 'data-action-label': '' } }
 
 const phone = useIsPhone()
 const menu = ref<InstanceType<typeof Menu> | null>(null)
+/** Whether the menu is open (PrimeVue's own flag), for the `⋯` Button's `aria-expanded`. */
+const open = computed(
+  () => (menu.value as { overlayVisible?: boolean } | null)?.overlayVisible === true,
+)
 const items = computed(() =>
   props.actions.map((a) => ({
     key: a.key,
@@ -44,7 +50,8 @@ const items = computed(() =>
     data-row-actions-placeholder
   />
   <div v-else class="flex shrink-0 items-center gap-1 md:justify-end" data-row-actions>
-    <template v-if="phone">
+    <!-- The ⋯ menu: the phone's whole row of actions; on a PC hidden until a narrow list shows it. -->
+    <span :class="phone ? undefined : 'hidden'" data-row-actions-collapsed>
       <Button
         text
         severity="secondary"
@@ -52,12 +59,13 @@ const items = computed(() =>
         icon="pi pi-ellipsis-h"
         :aria-label="`Actions for ${title}`"
         aria-haspopup="true"
+        :aria-expanded="open"
         data-row-actions-menu
         @click="menu?.toggle($event)"
       />
       <Menu ref="menu" :model="items" popup />
-    </template>
-    <template v-else>
+    </span>
+    <span v-if="!phone" class="flex items-center gap-1" data-row-actions-inline>
       <Button
         v-for="action in actions"
         :key="action.key"
@@ -73,6 +81,6 @@ const items = computed(() =>
         :data-action="action.key"
         @click="action.run()"
       />
-    </template>
+    </span>
   </div>
 </template>
