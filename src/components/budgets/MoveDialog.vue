@@ -5,7 +5,9 @@ import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
 import Message from 'primevue/message'
 import Select from 'primevue/select'
+import FooterQuestion from '@/components/FooterQuestion.vue'
 import FormRefusal from '@/components/FormRefusal.vue'
+import { useDiscardGuard } from '@/components/useDiscardGuard'
 import { firstRefused, revealRefusal } from '@/components/refusedSave'
 import type { ShortId } from '@/db/shortId'
 import type { UUID } from '@/db/uuid'
@@ -45,6 +47,14 @@ const draft = ref<MoveDraft>(newMoveDraft(null, props.day))
 const attempted = ref(false)
 const failure = ref('')
 const busy = ref(false)
+/** The draft the form opened with (JSON): the form has changes when it differs. */
+let opened = ''
+
+const discardGuard = useDiscardGuard({
+  hasChanges: () => JSON.stringify(draft.value) !== opened,
+  close: () => (visible.value = false),
+})
+const { asking: askingDiscard } = discardGuard
 
 watch(
   visible,
@@ -54,6 +64,8 @@ watch(
       props.move === null ? newMoveDraft(props.budgetId, props.day) : draftFromMove(props.move)
     attempted.value = false
     failure.value = ''
+    opened = JSON.stringify(draft.value)
+    discardGuard.keepEditing()
   },
   { immediate: true },
 )
@@ -229,11 +241,12 @@ const sides = [
 
 <template>
   <Dialog
-    v-model:visible="visible"
+    :visible="visible"
     modal
     :header="move ? 'Edit move' : 'Move money'"
     :draggable="false"
     class="w-[32rem] max-w-[calc(100vw-2rem)]"
+    @update:visible="(open: boolean) => (open ? (visible = true) : discardGuard.requestClose())"
   >
     <form class="flex flex-col gap-4" novalidate @submit.prevent="save">
       <div class="flex flex-col gap-1">
@@ -313,7 +326,15 @@ const sides = [
 
       <Message v-if="failure" severity="error" :closable="false">{{ failure }}</Message>
 
-      <div class="flex flex-wrap items-center justify-between gap-2">
+      <FooterQuestion
+        v-if="askingDiscard"
+        question="Discard your changes?"
+        keep-label="Keep editing"
+        confirm-label="Discard"
+        @keep="discardGuard.keepEditing"
+        @confirm="discardGuard.discard"
+      />
+      <div v-else class="flex flex-wrap items-center justify-between gap-2">
         <FormRefusal :text="refusal?.reason ?? null" />
         <Button
           v-if="move"
@@ -327,7 +348,13 @@ const sides = [
         />
         <span v-else-if="!refusal" />
         <div class="ml-auto flex gap-2">
-          <Button type="button" label="Cancel" severity="secondary" text @click="visible = false" />
+          <Button
+            type="button"
+            label="Cancel"
+            severity="secondary"
+            text
+            @click="discardGuard.requestClose"
+          />
           <Button type="submit" label="Save" :disabled="busy" />
         </div>
       </div>

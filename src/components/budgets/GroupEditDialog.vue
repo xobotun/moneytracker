@@ -5,7 +5,9 @@ import Checkbox from 'primevue/checkbox'
 import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
 import RadioButton from 'primevue/radiobutton'
+import FooterQuestion from '@/components/FooterQuestion.vue'
 import FormRefusal from '@/components/FormRefusal.vue'
+import { useDiscardGuard } from '@/components/useDiscardGuard'
 import { INVALID_RING, firstRefused, revealRefusal } from '@/components/refusedSave'
 import IconBadge from '@/components/icons/IconBadge.vue'
 import ColourPicker from '@/components/accounts/ColourPicker.vue'
@@ -49,6 +51,23 @@ const keptOut = ref<ShortId[]>([])
 const submitted = ref(false)
 // While the icon dialog is open on top, Escape closes only it.
 const iconDialogOpen = ref(false)
+/** What the form opened with (JSON): the form has changes when what it would save differs. */
+let opened = ''
+const snapshot = () =>
+  JSON.stringify([
+    name.value,
+    icon.value,
+    colour.value,
+    insideKind.value,
+    belowKind.value,
+    keptOut.value,
+  ])
+
+const discardGuard = useDiscardGuard({
+  hasChanges: () => snapshot() !== opened,
+  close: () => (visible.value = false),
+})
+const { asking: askingDiscard } = discardGuard
 
 watch(
   visible,
@@ -65,6 +84,8 @@ watch(
     keptOut.value =
       props.below.kind === 'keep_out' ? props.below.group_ids.filter((id) => offered.has(id)) : []
     submitted.value = false
+    opened = snapshot()
+    discardGuard.keepEditing()
   },
   { immediate: true },
 )
@@ -125,12 +146,13 @@ function end() {
 
 <template>
   <Dialog
-    v-model:visible="visible"
+    :visible="visible"
     modal
     :header="group ? 'Edit group' : 'New group'"
     :close-on-escape="!iconDialogOpen"
     :draggable="false"
     class="w-[34rem] max-w-[calc(100vw-2rem)]"
+    @update:visible="(open: boolean) => (open ? (visible = true) : discardGuard.requestClose())"
   >
     <form class="flex flex-col gap-5" novalidate @submit.prevent="save">
       <div class="flex items-start gap-3">
@@ -239,7 +261,15 @@ function end() {
         Ending the group takes it off the page; its budgets move below the groups.
       </p>
 
-      <div class="flex flex-wrap items-center gap-2">
+      <FooterQuestion
+        v-if="askingDiscard"
+        question="Discard your changes?"
+        keep-label="Keep editing"
+        confirm-label="Discard"
+        @keep="discardGuard.keepEditing"
+        @confirm="discardGuard.discard"
+      />
+      <div v-else class="flex flex-wrap items-center gap-2">
         <FormRefusal :text="refusal?.reason ?? null" />
         <Button
           v-if="group"
@@ -251,7 +281,13 @@ function end() {
           @click="end"
         />
         <span v-if="!refusal" class="flex-1" />
-        <Button type="button" label="Cancel" severity="secondary" text @click="visible = false" />
+        <Button
+          type="button"
+          label="Cancel"
+          severity="secondary"
+          text
+          @click="discardGuard.requestClose"
+        />
         <Button type="submit" :label="group ? 'Save' : 'Add group'" />
       </div>
     </form>

@@ -36,7 +36,9 @@ import ArchiveChoiceDialog from './ArchiveChoiceDialog.vue'
 import CarryOverFields from './CarryOverFields.vue'
 import ChangeScopeDialog from './ChangeScopeDialog.vue'
 import PeriodEditDialog from './PeriodEditDialog.vue'
+import FooterQuestion from '@/components/FooterQuestion.vue'
 import FormRefusal from '@/components/FormRefusal.vue'
+import { useDiscardGuard } from '@/components/useDiscardGuard'
 import { INVALID_RING, firstRefused, revealRefusal } from '@/components/refusedSave'
 import RuleEditor from './RuleEditor.vue'
 import { useCloseOnEscape } from './closeOnEscape'
@@ -95,6 +97,8 @@ const draft = ref<BudgetDraft>(newBudgetDraft(money.baseCurrency, null, store.to
 /** What an existing budget's form opened with: a save changes what differs from it. */
 let openedSettings: BudgetSettings | null = null
 let openedGroup: ShortId | null = null
+/** The draft as the form opened with it (plain JSON): the form has changes when it differs. */
+let openedDraft = ''
 const submitted = ref(false)
 const saving = ref(false)
 const error = ref<string | null>(null)
@@ -137,6 +141,12 @@ const stacked = computed(
     scopeOpen.value,
 )
 const closeOnEscape = useCloseOnEscape(() => stacked.value)
+
+const discardGuard = useDiscardGuard({
+  hasChanges: () => JSON.stringify(plainDraft()) !== openedDraft,
+  close: () => (visible.value = false),
+})
+const { asking: askingDiscard } = discardGuard
 
 /** The budget as the store holds it now (a save in this form may have renamed it). */
 const current = computed(() =>
@@ -197,6 +207,8 @@ function reset() {
       : null
   openedGroup = d.group_id
   draft.value = d
+  openedDraft = JSON.stringify(d)
+  discardGuard.keepEditing()
 }
 
 const errors = computed(() => validateBudgetDraft(draft.value))
@@ -213,10 +225,7 @@ const REFUSAL_ORDER = [
 ] as const
 const refusal = computed(() =>
   submitted.value
-    ? firstRefused(
-        { ...errors.value, start: startError.value ?? undefined },
-        REFUSAL_ORDER,
-      )
+    ? firstRefused({ ...errors.value, start: startError.value ?? undefined }, REFUSAL_ORDER)
     : null,
 )
 
@@ -636,12 +645,13 @@ async function onScope(scope: ChangeScope) {
 
 <template>
   <Dialog
-    v-model:visible="visible"
+    :visible="visible"
     modal
     :header="budget ? 'Edit budget' : 'New budget'"
     :draggable="false"
     :close-on-escape="closeOnEscape"
     class="w-[36rem] max-w-[calc(100vw-2rem)]"
+    @update:visible="(open: boolean) => (open ? (visible = true) : discardGuard.requestClose())"
   >
     <form class="flex flex-col gap-5" novalidate @submit.prevent="save">
       <div class="flex items-start gap-3">
@@ -1061,7 +1071,15 @@ async function onScope(scope: ChangeScope) {
       </div>
 
       <Message v-if="error" severity="error" :closable="false">{{ error }}</Message>
-      <div class="flex flex-wrap items-center gap-2">
+      <FooterQuestion
+        v-if="askingDiscard"
+        question="Discard your changes?"
+        keep-label="Keep editing"
+        confirm-label="Discard"
+        @keep="discardGuard.keepEditing"
+        @confirm="discardGuard.discard"
+      />
+      <div v-else class="flex flex-wrap items-center gap-2">
         <FormRefusal :text="refusal?.reason ?? null" />
         <Button
           v-if="current && !archived"
@@ -1077,7 +1095,13 @@ async function onScope(scope: ChangeScope) {
         />
         <!-- Kept together on the right, on a line of their own on a narrow screen. -->
         <div class="ml-auto flex gap-2">
-          <Button type="button" label="Cancel" severity="secondary" text @click="visible = false" />
+          <Button
+            type="button"
+            label="Cancel"
+            severity="secondary"
+            text
+            @click="discardGuard.requestClose"
+          />
           <Button type="submit" :label="budget ? 'Save' : 'Add budget'" :loading="saving" />
         </div>
       </div>

@@ -42,6 +42,14 @@ async function typeNumber(id: string, value: string): Promise<void> {
 /** The open dialogs' headers. */
 const headers = () =>
   [...document.querySelectorAll('[role=dialog] .p-dialog-title')].map((e) => e.textContent?.trim())
+/** Discard, by search of the whole page: a calendar's leaving popover can still be the topmost dialog. */
+async function pressDiscard() {
+  const found = [...document.querySelectorAll('button')].find(
+    (b) => b.textContent?.trim() === 'Discard',
+  )
+  found!.click()
+  await settle()
+}
 const shiftShown = () => input('period-shift').closest('.p-select')?.textContent?.trim()
 
 describe('PeriodEditDialog', () => {
@@ -233,6 +241,9 @@ describe('PeriodEditDialog', () => {
       expect(w.emitted('update:visible')).toBeUndefined()
       expect(input('period-name').value).toBe('Payday month')
       await escape()
+      // A changed form asks before it closes.
+      expect(pageText()).toContain('Discard your changes?')
+      await pressDiscard()
       expect(w.emitted('update:visible')).toEqual([[false]])
     })
 
@@ -247,6 +258,9 @@ describe('PeriodEditDialog', () => {
       expect(pick.getAttribute('aria-expanded')).toBe('false')
       expect(w.emitted('update:visible')).toBeUndefined()
       await escape()
+      // A changed form asks before it closes.
+      expect(pageText()).toContain('Discard your changes?')
+      await pressDiscard()
       expect(w.emitted('update:visible')).toEqual([[false]])
     })
 
@@ -262,6 +276,9 @@ describe('PeriodEditDialog', () => {
       await settle()
       expect(document.getElementById('period-range-end')).toBeNull()
       await escape()
+      // A changed form asks before it closes.
+      expect(pageText()).toContain('Discard your changes?')
+      await pressDiscard()
       expect(w.emitted('update:visible')).toEqual([[false]])
     })
 
@@ -276,6 +293,9 @@ describe('PeriodEditDialog', () => {
       expect(w.emitted('update:visible')).toBeUndefined()
       expect(pick.getAttribute('aria-expanded')).toBe('false')
       await escape()
+      // A changed form asks before it closes.
+      expect(pageText()).toContain('Discard your changes?')
+      await pressDiscard()
       expect(w.emitted('update:visible')).toEqual([[false]])
     })
   })
@@ -307,4 +327,29 @@ describe('PeriodEditDialog', () => {
     expect(button('Save').parentElement!.className).toContain('flex-wrap')
   })
 
+  it("Cancel on a changed form asks 'Discard your changes?'", async () => {
+    const w = await edit(null)
+    expect(pageText()).not.toContain('Discard your changes?')
+    await type('period-name', 'Payday month')
+    button('Cancel').click()
+    await settle()
+    expect(pageText()).toContain('Discard your changes?')
+    expect(w.emitted('update:visible')).toBeUndefined()
+    button('Keep editing').click()
+    await settle()
+    expect(pageText()).not.toContain('Discard your changes?')
+    button('Cancel').click()
+    await settle()
+    button('Discard').click()
+    await settle()
+    expect(w.emitted('update:visible')).toEqual([[false]])
+  })
+
+  it('Cancel on an unchanged form closes at once', async () => {
+    const w = await edit(null)
+    button('Cancel').click()
+    await settle()
+    expect(pageText()).not.toContain('Discard your changes?')
+    expect(w.emitted('update:visible')).toEqual([[false]])
+  })
 })

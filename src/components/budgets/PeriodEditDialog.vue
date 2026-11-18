@@ -12,7 +12,9 @@ import { sameValue } from '@/budgets/versions'
 import type { BudgetPeriod, PeriodDefinition, PeriodRange, Weekday } from '@/budgets/types'
 import DateInput from '@/components/DateInput.vue'
 import { DERIVED_CLASS } from '@/components/derived'
+import FooterQuestion from '@/components/FooterQuestion.vue'
 import FormRefusal from '@/components/FormRefusal.vue'
+import { useDiscardGuard } from '@/components/useDiscardGuard'
 import { INVALID_RING, firstRefused, revealRefusal } from '@/components/refusedSave'
 import { useToday } from '@/composables/useToday'
 import { useBudgetsStore } from '@/stores/budgets'
@@ -87,6 +89,15 @@ const stacked = computed(
 )
 const closeOnEscape = useCloseOnEscape(() => stacked.value)
 let before: PeriodDefinition = d.value
+/** The name and definition as saved, when the form opened (JSON): it has changes when they differ. */
+let opened = ''
+const snapshot = () => JSON.stringify([name.value.trim(), finalDefinition()])
+
+const discardGuard = useDiscardGuard({
+  hasChanges: () => snapshot() !== opened,
+  close: () => (visible.value = false),
+})
+const { asking: askingDiscard } = discardGuard
 
 /** The definition in effect on the day shown (the first one before any version starts). */
 function definitionShown(id: BudgetPeriod['id']): PeriodDefinition | null {
@@ -116,6 +127,8 @@ function reset() {
       current.kind === 'months' && current.weekend_shift !== weekendShiftFor(current.day)
   }
   before = cloneJson(d.value)
+  opened = snapshot()
+  discardGuard.keepEditing()
 }
 watch(
   visible,
@@ -309,12 +322,13 @@ function setArchived(archived: boolean) {
 
 <template>
   <Dialog
-    v-model:visible="visible"
+    :visible="visible"
     modal
     :header="period ? 'Edit period' : 'New period'"
     :draggable="false"
     :close-on-escape="closeOnEscape"
     class="w-[32rem] max-w-[calc(100vw-2rem)]"
+    @update:visible="(open: boolean) => (open ? (visible = true) : discardGuard.requestClose())"
   >
     <form class="flex flex-col gap-4" novalidate @submit.prevent="save">
       <div class="flex flex-col gap-1">
@@ -658,7 +672,15 @@ function setArchived(archived: boolean) {
     </form>
 
     <template #footer>
-      <div class="flex w-full flex-wrap items-center gap-2">
+      <FooterQuestion
+        v-if="askingDiscard"
+        question="Discard your changes?"
+        keep-label="Keep editing"
+        confirm-label="Discard"
+        @keep="discardGuard.keepEditing"
+        @confirm="discardGuard.discard"
+      />
+      <div v-else class="flex w-full flex-wrap items-center gap-2">
         <FormRefusal :text="refusal?.reason ?? null" />
         <Button
           v-if="period && period.archived_at_utc === null"
@@ -677,7 +699,13 @@ function setArchived(archived: boolean) {
           @click="setArchived(false)"
         />
         <span v-if="!refusal" class="grow" />
-        <Button label="Cancel" text severity="secondary" :disabled="saving" @click="close" />
+        <Button
+          label="Cancel"
+          text
+          severity="secondary"
+          :disabled="saving"
+          @click="discardGuard.requestClose"
+        />
         <Button label="Save" :loading="saving" @click="save" />
       </div>
     </template>

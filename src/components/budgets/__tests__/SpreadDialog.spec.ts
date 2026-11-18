@@ -45,6 +45,11 @@ async function sofa() {
   return { t, row: rowOf(t.id) }
 }
 
+async function sofaDialog() {
+  const { row } = await sofa()
+  return h.mount(SpreadDialog, { props: { visible: true, budgetId: furniture, row } })
+}
+
 describe('SpreadDialog', () => {
   it("prefills 200, 150, 150 with the periods' labels", async () => {
     const { row } = await sofa()
@@ -202,5 +207,31 @@ describe('SpreadDialog', () => {
     expect(document.querySelector('[data-refusal]')?.textContent?.trim()).toBe(
       'The shares add up to 480.00€, not 500.00€.',
     )
+  })
+
+  it("Cancel on a changed form asks 'Discard your changes?'", async () => {
+    const w = await sofaDialog()
+    expect(pageText()).not.toContain('Discard your changes?')
+    await type('spread-0', '100')
+    button('Cancel').click()
+    await settle()
+    expect(pageText()).toContain('Discard your changes?')
+    expect(w.emitted('update:visible')).toBeUndefined()
+    button('Keep editing').click()
+    await settle()
+    expect(pageText()).not.toContain('Discard your changes?')
+    button('Cancel').click()
+    await settle()
+    button('Discard').click()
+    await settle()
+    expect(w.emitted('update:visible')).toEqual([[false]])
+  })
+
+  it('Cancel on an unchanged form closes at once', async () => {
+    const w = await sofaDialog()
+    button('Cancel').click()
+    await settle()
+    expect(pageText()).not.toContain('Discard your changes?')
+    expect(w.emitted('update:visible')).toEqual([[false]])
   })
 })

@@ -45,6 +45,15 @@ async function pickCondition(query: string, option: string) {
   await settle()
 }
 
+/** Discard, by search of the whole page: a calendar's leaving popover can still be the topmost dialog. */
+async function pressDiscard() {
+  const found = [...document.querySelectorAll('button')].find(
+    (b) => b.textContent?.trim() === 'Discard',
+  )
+  found!.click()
+  await settle()
+}
+
 async function press(label: string) {
   button(label).click()
   await settle()
@@ -673,9 +682,11 @@ describe('BudgetEditDialog', () => {
       expect(headers()).toEqual(['Edit budget'])
       expect(w.emitted('update:visible')).toBeUndefined()
       expect(input('budget-name').value).toBe('Groceries')
-      // The calendar closed; the next Escape is the form's.
+      // The calendar closed; the next Escape is the form's, and a changed form asks first.
       expect(pick.getAttribute('aria-expanded')).toBe('false')
       await escape()
+      expect(pageText()).toContain('Discard your changes?')
+      await pressDiscard()
       expect(w.emitted('update:visible')).toEqual([[false]])
     })
 
@@ -692,6 +703,8 @@ describe('BudgetEditDialog', () => {
       expect(w.emitted('update:visible')).toBeUndefined()
       expect(input('budget-name').value).toBe('Groceries')
       await escape()
+      expect(pageText()).toContain('Discard your changes?')
+      await pressDiscard()
       expect(w.emitted('update:visible')).toEqual([[false]])
     })
 
@@ -703,6 +716,79 @@ describe('BudgetEditDialog', () => {
       await escape()
       expect(w.emitted('update:visible')).toBeUndefined()
       await escape()
+      expect(w.emitted('update:visible')).toEqual([[false]])
+    })
+  })
+
+  describe('unsaved changes are not lost on close (real transitions: Escape needs them)', () => {
+    const stubs = config.global.stubs
+    beforeEach(() => {
+      config.global.stubs = { ...stubs, transition: false }
+    })
+    afterEach(() => {
+      config.global.stubs = stubs
+    })
+    const escape = async () => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape' }))
+      await settle()
+    }
+    const QUESTION = 'Discard your changes?'
+
+    it('Escape on a changed form asks before discarding', async () => {
+      const before = foodLimits()
+      const w = await open(budgetOf(h.ids.foodBudget))
+      await type('budget-limit', '999')
+      await escape()
+      expect(headers()).toEqual(['Edit budget'])
+      expect(pageText()).toContain(QUESTION)
+      expect(w.emitted('update:visible')).toBeUndefined()
+      await press('Keep editing')
+      expect(pageText()).not.toContain(QUESTION)
+      expect(input('budget-limit').value).toBe('999')
+      await escape()
+      expect(pageText()).toContain(QUESTION)
+      await press('Discard')
+      expect(w.emitted('update:visible')).toEqual([[false]])
+      expect(foodLimits()).toEqual(before)
+    })
+
+    it('Escape while asking keeps editing', async () => {
+      const w = await open(budgetOf(h.ids.foodBudget))
+      await type('budget-limit', '999')
+      await escape()
+      await escape()
+      expect(pageText()).not.toContain(QUESTION)
+      expect(w.emitted('update:visible')).toBeUndefined()
+      expect(input('budget-limit').value).toBe('999')
+    })
+
+    it('an unchanged form, derived values included, closes on Escape without asking', async () => {
+      const w = await open()
+      await escape()
+      expect(pageText()).not.toContain(QUESTION)
+      expect(w.emitted('update:visible')).toEqual([[false]])
+    })
+
+    it('Edit Food, then Escape, closes at once, with no question', async () => {
+      const w = await open(budgetOf(h.ids.foodBudget))
+      await escape()
+      expect(pageText()).not.toContain(QUESTION)
+      expect(w.emitted('update:visible')).toEqual([[false]])
+    })
+
+    it('Cancel asks too', async () => {
+      const w = await open(budgetOf(h.ids.foodBudget))
+      await type('budget-name', 'Groceries')
+      await press('Cancel')
+      expect(pageText()).toContain(QUESTION)
+      expect(w.emitted('update:visible')).toBeUndefined()
+    })
+
+    it('a landed Save does not ask', async () => {
+      const w = await open(budgetOf(h.ids.foodBudget))
+      await type('budget-name', 'Groceries')
+      await press('Save')
+      expect(pageText()).not.toContain(QUESTION)
       expect(w.emitted('update:visible')).toEqual([[false]])
     })
   })
@@ -775,7 +861,9 @@ describe('BudgetEditDialog', () => {
       await type('budget-limit', '700')
       await press('Add budget')
       expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center' })
-      expect(scrollIntoView.mock.contexts[scrollIntoView.mock.contexts.length - 1]).toBe(input('budget-name'))
+      expect(scrollIntoView.mock.contexts[scrollIntoView.mock.contexts.length - 1]).toBe(
+        input('budget-name'),
+      )
       expect(document.activeElement).toBe(input('budget-name'))
       expect(input('budget-name').getAttribute('aria-invalid')).toBe('true')
       expect(document.querySelector('[data-refusal]')?.textContent?.trim()).toBe(
@@ -808,5 +896,4 @@ describe('BudgetEditDialog', () => {
       delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView
     }
   })
-
 })

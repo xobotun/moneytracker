@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { button, input, settle } from '@/components/tags/__tests__/dom'
+import { button, input, pageText, settle, type } from '@/components/tags/__tests__/dom'
 import GroupEditDialog from '../GroupEditDialog.vue'
 import { setupHarness, teardownHarness, type Harness } from './harness'
 
@@ -36,5 +36,47 @@ describe('GroupEditDialog', () => {
       'Give the group a name.',
     )
     expect(w.emitted('save')).toBeUndefined()
+  })
+
+  it("Cancel on a changed form asks 'Discard your changes?'", async () => {
+    const w = await h.mount(GroupEditDialog, {
+      props: {
+        visible: true,
+        group: null,
+        inside: 'shared',
+        below: { kind: 'shared' },
+        groupsBelow: [],
+      },
+    })
+    expect(pageText()).not.toContain('Discard your changes?')
+    await type('budget-group-name', 'Fun')
+    button('Cancel').click()
+    await settle()
+    expect(pageText()).toContain('Discard your changes?')
+    expect(w.emitted('update:visible')).toBeUndefined()
+    button('Keep editing').click()
+    await settle()
+    expect(pageText()).not.toContain('Discard your changes?')
+    button('Cancel').click()
+    await settle()
+    button('Discard').click()
+    await settle()
+    expect(w.emitted('update:visible')).toEqual([[false]])
+  })
+
+  it('Cancel on an unchanged form closes at once', async () => {
+    const w = await h.mount(GroupEditDialog, {
+      props: {
+        visible: true,
+        group: null,
+        inside: 'shared',
+        below: { kind: 'shared' },
+        groupsBelow: [],
+      },
+    })
+    button('Cancel').click()
+    await settle()
+    expect(pageText()).not.toContain('Discard your changes?')
+    expect(w.emitted('update:visible')).toEqual([[false]])
   })
 })
