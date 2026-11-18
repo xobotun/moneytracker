@@ -97,7 +97,12 @@ function passThrough(pt: unknown): AutoCompleteProps['pt'] {
 const optionText = (option: string | TagSuggestion) =>
   typeof option === 'string' ? option : option.label
 
-defineExpose({ commit })
+/** The text typed and not yet made a chip (empty when none). */
+function pendingText(): string {
+  return textInput()?.value.trim() ?? ''
+}
+
+defineExpose({ commit, pendingText })
 </script>
 
 <template>

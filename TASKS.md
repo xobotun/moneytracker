@@ -481,7 +481,7 @@ Per [docs/plans/2026-10-25-exchange-rates-decisions.md](docs/plans/2026-10-25-ex
     - new tags typed by name.
 - **Layouts**: full screen on the phone (2a: Save full width at the bottom, a row of chips for When, Place, Journey, Tags, Note and Accounted for…); every field open on the PC (2d), hung from a fixed top
 - **Opening it**: the app opens on Transactions (`/` leads there; Home left the navigation). Ways in: the phone's floating button, the PC's Add (key N), a tap or click on a row, and the URL (`?new=expense|income|transfer`, `?edit=<id>`)
-    - Back closes the dialog, asking "Discard changes?" first when anything was typed; a reload reopens it
+    - Back closes the dialog, asking "Discard your changes?" first when anything was typed; a reload reopens it
     - The manifest has an Android shortcut, "New expense"
 - **Typed and derived values** (new transactions only; the draft model in `src/transactions/draft.ts`, `draftSplit.ts`): the account (the statement's, else the last one used on this device), "now", the place, merchant and category from the position, the second amount from the day's applied rate, and the journey and its currency while On a journey is on
     - They look faint, name their source and follow it until typed; a reset brings one back
@@ -595,7 +595,7 @@ Items called out in [REQUIREMENTS.md](REQUIREMENTS.md) but not yet in the schema
             - a row whose account side is in another currency than its account opens with that amount hidden and refuses Save (only a sync race writes such a row).
         - Place and journey:
             - a fresh income's "+ Place" lists places before the nearby chips arrive;
-            - a journey under way while "Discard changes?" shows can be marked offered unseen;
+            - a journey under way while "Discard your changes?" shows can be marked offered unseen;
             - the On a journey switch is unreachable on an empty Journeys tab;
             - Continue journey waits for the settings write before closing;
             - `useGeolocation`'s `request()` after `dispose` still asks the browser.

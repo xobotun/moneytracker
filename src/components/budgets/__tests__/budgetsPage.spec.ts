@@ -17,12 +17,14 @@ import {
   byFullness,
   inPageOrder,
   lookRule,
+  outsideOnDate,
   pageSections,
   scopePeriod,
   scopeReference,
   stepDate,
   stepEdit,
   withUnlisted,
+  type DateState,
   type PageRow,
 } from '../budgetsPage'
 
@@ -108,6 +110,18 @@ describe('pageSections', () => {
     const budgets = [budget('w'), archived('f'), budget('e'), archived('x'), archived('y')]
     const sections = pageSections(arrangement, budgets, groups, () => undefined, new Map())
     expect(names(sections)).toEqual(['personal: w', 'household: e', '-: '])
+  })
+
+  it('a date in the past shows the budgets running then in their groups and counts the rest', () => {
+    // On the date: w runs; f was archived after it (still running then); e ended before it; x starts after it.
+    const state: Record<string, DateState> = { w: 'running', f: 'running', e: 'ended', x: 'upcoming', y: 'running' }
+    const onDate = (b: Budget) => state[b.id]!
+    const budgets = [budget('w'), archived('f'), archived('e'), budget('x'), budget('y')]
+    const sections = pageSections(arrangement, budgets, groups, () => undefined, new Map(), onDate)
+    expect(names(sections)).toEqual(['personal: w', 'household: f', '-: y'])
+    const outside = outsideOnDate(budgets, onDate)
+    expect(outside.ended.map((b) => b.name)).toEqual(['e'])
+    expect(outside.upcoming.map((b) => b.name)).toEqual(['x'])
   })
 
   it('shows the budgets of a group it has no row for last in the ungrouped ones', () => {

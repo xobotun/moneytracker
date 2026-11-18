@@ -25,6 +25,11 @@ import { useLayoutStore } from '@/stores/layout'
 import type { Tag, TagKind } from '@/db/types'
 import type { ShortId } from '@/db/shortId'
 import { DERIVED_CLASS } from '@/components/derived'
+import LookFields from '@/components/LookFields.vue'
+import { COLOUR_PRESETS, COLOUR_PRESET_NAMES } from '@/format/colours'
+import { QUICK_ICONS, iconLabel } from '@/icons/sets'
+import { sameIcon } from '@/icons/types'
+import { STICKY_FOOTER } from '@/components/refusedSave'
 import { formatDay } from '@/format/date'
 import { todayLocal } from '@/money/dates'
 import { useTagsStore } from '@/stores/tags'
@@ -152,6 +157,106 @@ describe('TagEditDialog', () => {
     expect(await tagsRepo.list()).toEqual([])
   })
 
+  it('a refused Save focuses and marks the field, and the footer says why', async () => {
+    const scrollIntoView = vi.fn()
+    HTMLElement.prototype.scrollIntoView = scrollIntoView
+    try {
+      const w = await open('category', null)
+      await save('Add category')
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center' })
+      expect(document.activeElement).toBe(input('tag-name'))
+      expect(input('tag-name').getAttribute('aria-invalid')).toBe('true')
+      const refusal = document.querySelector('[data-refusal]')
+      expect(refusal?.textContent?.trim()).toBe('Give the tag a name.')
+      expect(refusal!.closest('[data-form-footer]')?.className).toContain(STICKY_FOOTER)
+      expect(w.emitted('update:visible')).toBeUndefined()
+    } finally {
+      delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView
+    }
+  })
+
+  it.each([
+    [
+      'radius',
+      'location',
+      'tag-radius',
+      '0',
+      'The radius is a whole number of metres, at least 1.',
+    ],
+    ['currency', 'journey', 'tag-currency', 'a b', 'A currency code has no spaces.'],
+  ] as const)(
+    'a refused Save focuses and marks the %s field',
+    async (_what, kind, id, typed, reason) => {
+      HTMLElement.prototype.scrollIntoView = vi.fn()
+      try {
+        await open(kind, null)
+        await type('tag-name', 'Place')
+        input(id).value = typed
+        input(id).dispatchEvent(new Event('input'))
+        input(id).dispatchEvent(new Event('blur'))
+        await settle()
+        await save(kind === 'journey' ? 'Add journey' : 'Add location')
+        expect(document.activeElement).toBe(input(id))
+        const shown = document.querySelector('[data-refusal]')?.textContent?.trim()
+        expect(shown).toBe(reason)
+      } finally {
+        delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView
+      }
+    },
+  )
+
+  it('text typed while the details are still being read counts as a change', async () => {
+    const shop = await tagsRepo.create({ kind: 'location', name: 'Shop' })
+    const store = useTagsStore()
+    let release!: () => void
+    const gate = new Promise<void>((r) => (release = r))
+    const real = store.details.bind(store)
+    vi.spyOn(store, 'details').mockImplementation(async (t) => {
+      await gate
+      return real(t)
+    })
+    const w = await open('location', shop)
+    await type('tag-name', 'Shop 2')
+    release()
+    await settle()
+    button('Cancel').click()
+    await settle()
+    expect(text()).toContain('Discard your changes?')
+    expect(w.emitted('update:visible')).toBeUndefined()
+  })
+
+  it("Cancel on a changed form asks 'Discard your changes?'", async () => {
+    const w = await open('category', null)
+    button('Cancel').click()
+    await settle()
+    expect(w.emitted('update:visible')).toEqual([[false]]) // unchanged: closes at once
+    await w.setProps({ visible: false })
+    await w.setProps({ visible: true })
+    await settle()
+    await type('tag-name', 'Food')
+    button('Cancel').click()
+    await settle()
+    expect(text()).toContain('Discard your changes?')
+    expect(w.emitted('update:visible')).toHaveLength(1)
+    button('Keep editing').click()
+    await settle()
+    expect(text()).not.toContain('Discard your changes?')
+    button('Cancel').click()
+    await settle()
+    button('Discard').click()
+    await settle()
+    expect(w.emitted('update:visible')).toEqual([[false], [false]])
+  })
+
+  it('an edit of a stored tag, untouched, closes without asking once its details are read', async () => {
+    const place = await tagsRepo.create({ kind: 'location', name: 'Home' })
+    const w = await open('location', place)
+    button('Cancel').click()
+    await settle()
+    expect(text()).not.toContain('Discard your changes?')
+    expect(w.emitted('update:visible')).toEqual([[false]])
+  })
+
   it('creates a child that inherits its look', async () => {
     const food = await tagsRepo.create({
       kind: 'category',
@@ -265,6 +370,49 @@ describe('TagEditDialog', () => {
     expect(options).toEqual(['None (top level)', 'Fun'])
   })
 
+  it('renders its look through the shared LookFields, and a picked icon and colour reach it', async () => {
+    const w = await open('category', null)
+    expect(w.findAllComponents(LookFields)).toHaveLength(1)
+    const look = () => w.getComponent(LookFields)
+    const colour = COLOUR_PRESETS.find((c) => c !== look().props('colour'))!
+    button(COLOUR_PRESET_NAMES[colour]!).click()
+    await settle()
+    expect(look().props('colour')).toBe(colour)
+    const quick = primeIcon(QUICK_ICONS.find((n) => !sameIcon(primeIcon(n), look().props('icon')!))!)
+    button(iconLabel(quick)).click()
+    await settle()
+    expect(sameIcon(look().props('icon')!, quick)).toBe(true)
+    await type('tag-name', 'Food')
+    await save('Add category')
+    const food = await tagsRepo.findByName('category', 'Food', null)
+    expect(food!.colour).toBe(colour)
+    expect(sameIcon(food!.icon!, quick)).toBe(true)
+  })
+
+  it('an inherited look the app filled in is not a change; a picked one is', async () => {
+    const food = await tagsRepo.create({
+      kind: 'category',
+      name: 'Food',
+      colour: '#ef4444',
+      icon: primeIcon('tag'),
+    })
+    const w = await open('category', null, food.id)
+    button('Cancel').click()
+    await settle()
+    expect(text()).not.toContain('Discard your changes?')
+    expect(w.emitted('update:visible')).toEqual([[false]])
+    await w.setProps({ visible: false })
+    await w.setProps({ visible: true })
+    await settle()
+    const colour = COLOUR_PRESETS.find((c) => c !== w.getComponent(LookFields).props('colour'))!
+    button(COLOUR_PRESET_NAMES[colour]!).click()
+    await settle()
+    button('Cancel').click()
+    await settle()
+    expect(text()).toContain('Discard your changes?')
+    expect(w.emitted('update:visible')).toHaveLength(1)
+  })
+
   it('shows the inherited colour as derived and resets an own one', async () => {
     const food = await tagsRepo.create({
       kind: 'category',
@@ -283,12 +431,72 @@ describe('TagEditDialog', () => {
     expect(inherited()).toHaveLength(1) // only the icon so far
     button('Use the colour from Food').click()
     await settle()
-    // Now the colour too, before the icon in the dialog.
+    // Now the colour too (the icon comes first in the dialog).
     expect(inherited()).toHaveLength(2)
-    expect(inherited()[0]!.querySelector('[aria-label="Custom colour"]')).not.toBeNull()
+    expect(inherited()[1]!.querySelector('[aria-label="Custom colour"]')).not.toBeNull()
     for (const picker of inherited()) expect(picker.className).toContain(DERIVED_CLASS)
     await save()
     expect(await tagsRepo.findById(snacks.id)).toMatchObject({ colour: null })
+  })
+
+  it('resets the colour and the icon one at a time, each line naming its source', async () => {
+    const food = await tagsRepo.create({
+      kind: 'category',
+      name: 'Food',
+      colour: '#ef4444',
+      icon: primeIcon('tag'),
+    })
+    const snacks = await tagsRepo.create({
+      kind: 'category',
+      name: 'Snacks',
+      parent_id: food.id,
+      colour: '#3b82f6',
+      icon: primeIcon('gift'),
+    })
+    await open('category', snacks)
+    expect(text()).not.toContain('Inherited: from Food')
+    button('Use the colour from Food').click()
+    await settle()
+    expect(text()).toContain('Inherited: from Food') // the colour line; the icon still has its Reset
+    expect(() => button('Use the icon from Food')).not.toThrow()
+    button('Use the icon from Food').click()
+    await settle()
+    expect(() => button('Use the icon from Food')).toThrow()
+    await save()
+    expect(await tagsRepo.findById(snacks.id)).toMatchObject({ colour: null, icon: null })
+  })
+
+  it('a per-part reset reads grammatically and carries its text as a hover title', async () => {
+    const lone = await tagsRepo.create({
+      kind: 'category',
+      name: 'Lone',
+      colour: '#3b82f6',
+      icon: primeIcon('gift'),
+    })
+    await open('category', lone)
+    expect(button('Use the default colour').title).toBe('Use the default colour')
+    expect(button('Use the default icon').title).toBe('Use the default icon')
+  })
+
+  it('resetting only the icon keeps an own colour', async () => {
+    const food = await tagsRepo.create({
+      kind: 'category',
+      name: 'Food',
+      colour: '#ef4444',
+      icon: primeIcon('tag'),
+    })
+    const snacks = await tagsRepo.create({
+      kind: 'category',
+      name: 'Snacks',
+      parent_id: food.id,
+      colour: '#3b82f6',
+      icon: primeIcon('gift'),
+    })
+    await open('category', snacks)
+    button('Use the icon from Food').click()
+    await settle()
+    await save()
+    expect(await tagsRepo.findById(snacks.id)).toMatchObject({ colour: '#3b82f6', icon: null })
   })
 
   describe('income flag', () => {

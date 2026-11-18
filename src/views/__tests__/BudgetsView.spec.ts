@@ -7,6 +7,8 @@ import { setBudgetRepositories } from '@/budgets/init'
 import { createSqliteBudgetRepositories } from '@/db/repositories/budgets'
 import { newMigratedDb } from '@/sync/__tests__/helpers'
 import type { Arrangement } from '@/budgets/types'
+import Dialog from 'primevue/dialog'
+import ChangeScopeDialog from '@/components/budgets/ChangeScopeDialog.vue'
 import BudgetEditDialog from '@/components/budgets/BudgetEditDialog.vue'
 import { button, input, pageText, settle, type } from '@/components/tags/__tests__/dom'
 import {
@@ -322,6 +324,70 @@ describe('BudgetsView', () => {
     expect(section('Household').querySelector('[data-group-total]')).toBeNull()
   })
 
+  it("a group's rules show on its header as chips, each explained by an info hint", async () => {
+    await h.mount(BudgetsView)
+    const rules = (label: string) => section(label).querySelector<HTMLElement>('[data-group-rules]')
+    const chipTexts = (label: string) =>
+      [...rules(label)!.querySelectorAll('[data-group-rule]')].map((c) => text(c))
+    expect(chipTexts('Personal')).toEqual(['Once', 'keeps out below'])
+    expect(chipTexts('Household')).toEqual(['Shared', 'shared below'])
+    // Pills, not plain text; the explanation is an InfoHint (reaches touch and keyboard), not a title.
+    const chips = [...rules('Personal')!.querySelectorAll<HTMLElement>('[data-group-rule]')]
+    for (const chip of chips) {
+      expect(chip.classList.contains('rounded-full')).toBe(true)
+      expect(chip.hasAttribute('title')).toBe(false)
+    }
+    const explained = chips.map((c) => {
+      const hint = c.querySelector('[data-info-hint]')
+      return document.getElementById(hint!.getAttribute('aria-describedby')!)?.textContent?.trim()
+    })
+    expect(explained).toEqual([
+      'Once: it counts only in the first of them, in page order',
+      'Keep it out of every group below',
+    ])
+    expect(
+      chips.map((c) => c.querySelector('[data-info-hint]')!.getAttribute('aria-label')),
+    ).toEqual(['About Once', 'About keeps out below'])
+
+    h.tick()
+    await h.store.arrange(
+      (a) => ({
+        groups: a.groups.map((g) =>
+          g.group_id === h.ids.personal
+            ? { ...g, below: { kind: 'keep_out' as const, group_ids: [h.ids.household] } }
+            : g,
+        ),
+        ungrouped: a.ungrouped,
+      }),
+      'all_history',
+      h.store.view(h.ids.foodBudget)!.shown!.period,
+    )
+    await settle()
+    expect(chipTexts('Personal')).toEqual(['Once', 'keeps out of Household'])
+  })
+
+  it('the header wraps the chips onto their own line below md, in reorder mode too', async () => {
+    await h.mount(BudgetsView)
+    const check = () => {
+      const rules = section('Personal').querySelector<HTMLElement>('[data-group-rules]')!
+      const header = rules.parentElement!
+      expect(header.classList.contains('flex-wrap')).toBe(true)
+      // Full width and last below md, so never beside (or under) the Edit and arrow buttons.
+      expect(rules.classList.contains('basis-full')).toBe(true)
+      expect(rules.classList.contains('order-last')).toBe(true)
+      expect(rules.classList.contains('md:order-none')).toBe(true)
+      // Wide chips wrap inside the box instead of overflowing it.
+      expect(rules.classList.contains('min-w-0')).toBe(true)
+      expect(rules.classList.contains('flex-wrap')).toBe(true)
+      expect(
+        section('Personal').querySelector('h2')!.classList.contains('flex-1'),
+      ).toBe(true)
+    }
+    check()
+    await enterReorder()
+    check()
+  })
+
   it('Together explains itself', async () => {
     await h.mount(BudgetsView)
     const hint = section('Household').querySelector('[data-group-total] [data-info-hint]')
@@ -432,6 +498,71 @@ describe('BudgetsView', () => {
     expect(h.router!.currentRoute.value.query).toEqual({})
     expect(pageText()).not.toContain('Showing')
     expect(rowOf('Food').closest('a')!.getAttribute('href')).toBe(`/budgets/${h.ids.foodBudget}`)
+  })
+
+  describe('another date shows the page as it was, or will be', () => {
+    /** A budget in no group that counted from 1 Sep and was archived (stopped) on `until`. */
+    async function endedBudget(name: string, until: string) {
+      const s = settings({ rule: allOf(tagCondition(h.ids.food)), limit: moneyAmount(100, 0, 'EUR') })
+      const created = await h.repos.budgets.create({ name, colour: null, icon: null }, '2026-09-01', s)
+      await h.repos.budgets.setArchived(created.id, true, [
+        { from: '2026-09-01', value: s, follows: false },
+        { from: until, value: null, follows: false },
+      ])
+      await h.store.load()
+      return created.id
+    }
+
+    it('15 Jul: the note and the two lines', async () => {
+      await h.mount(BudgetsView, { path: '/budgets?date=2026-07-15' })
+      const shown = formatShortDate('2026-07-15', h.store.today)
+      expect(shown).toBe('15 Jul')
+      expect(text(document.querySelector('[data-date-banner]'))).toContain(
+        `Order, groups and amounts as on ${shown}.`,
+      )
+      // The harness's three budgets all start on 1 Oct: none is running, so none is in a group.
+      expect(rowNames()).toEqual([])
+      expect(button('3 budgets start after 15 Jul').getAttribute('aria-expanded')).toBe('false')
+      expect(pageText()).not.toContain('ended before')
+      expect(pageText()).not.toContain('Archived budgets')
+      expect(rowOf('Food')).toBeUndefined()
+      await click(button('3 budgets start after 15 Jul'))
+      expect(rowOf('Food').className).toContain('opacity')
+      expect(rowOf('Eating out')).toBeDefined()
+      expect(rowOf('Work money')).toBeDefined()
+    })
+
+    it('a budget archived after the date still shows in its group, one archived before it is counted as ended', async () => {
+      await h.store.archive(
+        h.ids.workMoney,
+        'stop_today',
+        h.store.periodsOf(h.ids.workMoney, h.store.today, h.store.today)[0]!,
+      )
+      await endedBudget('Old', '2026-10-01')
+      await h.mount(BudgetsView, { path: '/budgets?date=2026-10-20' })
+      expect(sections()).toEqual([
+        'Personal: Work money',
+        'Household: Food, Eating out',
+      ])
+      expect(rowNames()).not.toContain('Old')
+      expect(pageText()).not.toContain('Archived budgets')
+      expect(pageText()).not.toContain('start after')
+      await click(button('1 budget ended before 20 Oct'))
+      expect(rowOf('Old').className).toContain('opacity')
+    })
+
+    it('today keeps the Archived section', async () => {
+      await h.store.archive(
+        h.ids.workMoney,
+        'stop_today',
+        h.store.periodsOf(h.ids.workMoney, h.store.today, h.store.today)[0]!,
+      )
+      await h.mount(BudgetsView)
+      expect(button('Archived budgets (1)')).toBeDefined()
+      expect(pageText()).not.toContain('ended before')
+      expect(pageText()).not.toContain('start after')
+      expect(pageText()).not.toContain('Order, groups and amounts as on')
+    })
   })
 
   it('starts on the date in the address, and on today without a valid one', async () => {
@@ -806,6 +937,124 @@ describe('BudgetsView', () => {
     })
   })
 
+  it('after Add budget the new row is scrolled to and highlighted', async () => {
+    const scrolled: { row: Element; options: unknown }[] = []
+    Element.prototype.scrollIntoView = function (this: Element, options?: unknown) {
+      scrolled.push({ row: this, options })
+    }
+    onTestFinished(() => {
+      delete (Element.prototype as Partial<Element>).scrollIntoView
+    })
+    const w = await h.mount(BudgetsView)
+    const made = await h.store.createBudget(
+      { name: 'Snacks', colour: null, icon: null },
+      settings({ rule: allOf(tagCondition(h.ids.food)), period_id: h.ids.month }),
+      '2026-11-01',
+    )
+    w.findComponent(BudgetEditDialog).vm.$emit('saved', made.id)
+    w.findComponent(BudgetEditDialog).findComponent(Dialog).vm.$emit('after-hide')
+    await vi.waitFor(() => expect(scrolled).toHaveLength(1))
+    const row = rowOf('Snacks')
+    expect(scrolled).toEqual([
+      { row, options: expect.objectContaining({ behavior: 'instant', block: 'center' }) },
+    ])
+    expect(row.hasAttribute('data-just-added')).toBe(true)
+    expect(rowOf('Food').hasAttribute('data-just-added')).toBe(false)
+  })
+
+  it('the new row is scrolled to also while a date other than today is shown', async () => {
+    const scrolled: Element[] = []
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this)
+    }
+    onTestFinished(() => {
+      delete (Element.prototype as Partial<Element>).scrollIntoView
+    })
+    const w = await h.mount(BudgetsView)
+    await click(button('One month later'))
+    const made = await h.store.createBudget(
+      { name: 'Snacks', colour: null, icon: null },
+      settings({ rule: allOf(tagCondition(h.ids.food)), period_id: h.ids.month }),
+      '2026-11-01',
+    )
+    w.findComponent(BudgetEditDialog).vm.$emit('saved', made.id)
+    w.findComponent(BudgetEditDialog).findComponent(Dialog).vm.$emit('after-hide')
+    await vi.waitFor(() => expect(scrolled).toEqual([rowOf('Snacks')]))
+  })
+
+  it('scrolls only once the dialog is gone, so its focus restore cannot undo the scroll', async () => {
+    const scrolled: Element[] = []
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this)
+    }
+    onTestFinished(() => {
+      delete (Element.prototype as Partial<Element>).scrollIntoView
+    })
+    const w = await h.mount(BudgetsView)
+    const made = await h.store.createBudget(
+      { name: 'Snacks', colour: null, icon: null },
+      settings({ rule: allOf(tagCondition(h.ids.food)), period_id: h.ids.month }),
+      '2026-11-01',
+    )
+    w.findComponent(BudgetEditDialog).vm.$emit('saved', made.id)
+    await settle()
+    expect(scrolled).toEqual([])
+    w.findComponent(BudgetEditDialog).findComponent(Dialog).vm.$emit('after-hide')
+    await vi.waitFor(() => expect(scrolled).toHaveLength(1))
+    // A later hide (Cancel) has nothing pending.
+    w.findComponent(BudgetEditDialog).findComponent(Dialog).vm.$emit('after-hide')
+    await settle()
+    expect(scrolled).toHaveLength(1)
+  })
+
+  describe('the header buttons', () => {
+    const classes = (el: HTMLElement) => [...el.classList]
+    const isPrimary = (el: HTMLElement) =>
+      !classes(el).includes('p-button-secondary') && !classes(el).includes('p-button-outlined')
+
+    it('Done is primary in reorder mode, Add group secondary and outlined', async () => {
+      await h.mount(BudgetsView)
+      await enterReorder()
+      expect(isPrimary(button('Done'))).toBe(true)
+      expect(classes(button('Add group'))).toEqual(
+        expect.arrayContaining(['p-button-secondary', 'p-button-outlined']),
+      )
+    })
+
+    it('Sort and Reorder hide their labels below md alike, and keep an aria-label', async () => {
+      await h.mount(BudgetsView)
+      for (const name of ['Sort budgets by fullness', 'Reorder budgets']) {
+        const label = button(name).querySelector('.p-button-label')
+        expect(label?.classList.contains('hidden'), name).toBe(true)
+        expect(label?.classList.contains('md:inline'), name).toBe(true)
+      }
+    })
+
+    it('a pressed Sort shows a check and is not the primary fill', async () => {
+      await h.mount(BudgetsView)
+      const sort = () => button('Sort budgets by fullness')
+      expect(sort().getAttribute('aria-pressed')).toBe('false')
+      expect(sort().querySelector('.pi-check')).toBeNull()
+      expect(sort().classList.contains('p-button-outlined')).toBe(true)
+      await click(sort())
+      expect(sort().getAttribute('aria-pressed')).toBe('true')
+      expect(sort().querySelector('.pi-check')).not.toBeNull()
+      // Not the primary fill of Add budget beside it: a filled secondary button.
+      expect(isPrimary(sort())).toBe(false)
+      expect(classes(sort())).toContain('p-button-secondary')
+      expect(classes(sort())).not.toContain('p-button-outlined')
+    })
+
+    it('the reorder pop-up is given the subject "the old order"', async () => {
+      const w = await h.mount(BudgetsView)
+      await enterReorder()
+      await click(document.querySelector(`[data-move="${h.ids.workMoney}:down"]`))
+      await click(button('Done'))
+      // The vnode's props, so it reads the same before and after C4 declares `subject`.
+      expect(w.findComponent(ChangeScopeDialog).vm.$.vnode.props?.subject).toBe('the old order')
+    })
+  })
+
   it('shows the empty state and offers the first budget', async () => {
     const empty = await newMigratedDb()
     onTestFinished(() => empty.close())
@@ -835,7 +1084,7 @@ describe('BudgetsView', () => {
     it('lists archived budgets collapsed with their count, and hidden ones behind Show hidden (N)', async () => {
       await h.mount(BudgetsView)
       expect(rowNames()).toEqual(['Food'])
-      const toggle = button('Archived budgets (1)')
+      const toggle = button('Archived budgets (1 · 1 hidden)')
       expect(toggle.getAttribute('aria-expanded')).toBe('false')
       expect(rowOf('Work money')).toBeUndefined()
       await click(toggle)
@@ -850,7 +1099,7 @@ describe('BudgetsView', () => {
 
     it('Unhide brings a hidden budget back to the archived list', async () => {
       await h.mount(BudgetsView)
-      await click(button('Archived budgets (1)'))
+      await click(button('Archived budgets (1 · 1 hidden)'))
       await click(button('Show hidden (1)'))
       await click(button('Unhide Eating out'))
       expect(h.store.budgets.find((b) => b.id === h.ids.eatingOut)!.hidden_at_utc).toBeNull()
@@ -859,10 +1108,23 @@ describe('BudgetsView', () => {
       expect(pageText()).not.toContain('Show hidden')
     })
 
+    it('with only hidden budgets left, Show hidden (N) shows without opening the section', async () => {
+      await h.store.hide(h.ids.workMoney)
+      await h.mount(BudgetsView)
+      // Nothing to open: the label is plain text, not a button that does nothing.
+      expect(() => button('Archived budgets (0 · 2 hidden)')).toThrow()
+      expect(pageText()).toContain('Archived budgets (0 · 2 hidden)')
+      expect(document.querySelector('#archived-budgets > ul')).toBeNull()
+      await click(button('Show hidden (2)'))
+      expect(rowOf('Work money').className).toContain('opacity')
+      expect(rowOf('Eating out').className).toContain('opacity')
+    })
+
     it('an archived budget says it is not counting on a date after it stopped', async () => {
       await h.mount(BudgetsView)
       await click(button('One month later'))
-      await click(button('Archived budgets (1)'))
+      // Another date has no Archived section: both are in the ended line (hidden ones too).
+      await click(button('2 budgets ended before 14 Dec'))
       expect(text(rowOf('Work money'))).toContain('Not counting on 14 Dec')
       expect(rowOf('Work money').querySelector('[role=img]')).toBeNull()
     })

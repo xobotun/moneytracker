@@ -104,6 +104,7 @@ const to = computed(() => ({
   <RouterLink
     :to="to"
     data-budget-row
+    :data-budget-id="budget.id"
     class="flex items-center gap-3 rounded-lg border p-3 transition-colors focus-visible:outline-2 focus-visible:outline-(--p-primary-color)"
     :class="[surface, faint ? 'opacity-60' : undefined]"
   >

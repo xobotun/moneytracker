@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Button from 'primevue/button'
 import Card from 'primevue/card'
@@ -19,12 +19,15 @@ import TotalText from '@/components/budgets/TotalText.vue'
 import { budgetLook } from '@/components/budgets/budgetLook'
 import {
   byFullness,
+  groupRuleChips,
   lookRule,
+  outsideOnDate,
   pageSections,
   scopeReference,
   stepDate,
   stepEdit,
   withUnlisted,
+  type DateState,
   type PageRow,
   type PageSection,
 } from '@/components/budgets/budgetsPage'
@@ -123,6 +126,21 @@ const offering = computed(() => store.loaded && !readFailed.value && !isEmpty.va
 const gaugeLook = computed(() => layout.budgetListGauge)
 const totals = computed(() => store.result?.group_totals ?? new Map<ShortId, null>())
 
+/**
+ * Where each budget stands on a date other than today (§10.1): counting then
+ * (its settings in effect), not started yet (its first version is later), else
+ * ended. Undefined while today shows: the page is then as it always was.
+ */
+const onDate = computed<((b: Budget) => DateState) | undefined>(() => {
+  if (showingToday.value) return undefined
+  const date = store.shownDate
+  return (b) => {
+    if (store.settingsAt(b.id, date) !== null) return 'running'
+    const start = store.versionsOf(b.id)[0]?.from
+    return start !== undefined && start > date ? 'upcoming' : 'ended'
+  }
+})
+
 /** The page's sections: from the reorder draft while reordering. */
 const sections = computed<PageSection[]>(() =>
   pageSections(
@@ -131,6 +149,7 @@ const sections = computed<PageSection[]>(() =>
     reordering.value ? [...store.groups, ...pendingGroups.value] : store.groups,
     store.view,
     totals.value,
+    onDate.value,
   ),
 )
 const rows = computed(() => sections.value.flatMap((s) => s.rows))
@@ -188,8 +207,53 @@ const archived = computed(() =>
 const hidden = computed(() =>
   store.budgets.filter((b) => b.archived_at_utc !== null && b.hidden_at_utc !== null),
 )
+// Hidden budgets are counted too, so the label never reads 0 while one waits behind
+// "Show hidden".
+const archivedLabel = computed(() =>
+  hidden.value.length > 0
+    ? `Archived budgets (${archived.value.length} · ${hidden.value.length} hidden)`
+    : `Archived budgets (${archived.value.length})`,
+)
 const showArchived = ref(false)
+/** Open on request, or forced open while no archived budget is in view (only hidden ones wait below). */
+const archivedOpen = computed(() => showArchived.value || archived.value.length === 0)
 const showHidden = ref(false)
+
+// On another date the budgets not counting then are listed apart, in two collapsed lines.
+const outside = computed(() =>
+  onDate.value === undefined
+    ? { ended: [], upcoming: [] }
+    : outsideOnDate(store.budgets, onDate.value),
+)
+const endedLabel = computed(() => {
+  const n = outside.value.ended.length
+  return `${n} ${n === 1 ? 'budget' : 'budgets'} ended before ${day(store.shownDate)}`
+})
+const upcomingLabel = computed(() => {
+  const n = outside.value.upcoming.length
+  return `${n} ${n === 1 ? 'budget starts' : 'budgets start'} after ${day(store.shownDate)}`
+})
+const showEnded = ref(false)
+const showUpcoming = ref(false)
+/** The lines drawn, only those with a budget in them. */
+const outsideLines = computed(() =>
+  [
+    {
+      id: 'ended-budgets',
+      label: endedLabel.value,
+      budgets: outside.value.ended,
+      open: showEnded.value,
+      toggle: () => (showEnded.value = !showEnded.value),
+    },
+    {
+      id: 'upcoming-budgets',
+      label: upcomingLabel.value,
+      budgets: outside.value.upcoming,
+      open: showUpcoming.value,
+      toggle: () => (showUpcoming.value = !showUpcoming.value),
+    },
+  ].filter((line) => line.budgets.length > 0),
+)
 const archivedError = ref<string | null>(null)
 const rowOf = (budget: Budget): PageRow => ({ budget, view: store.view(budget.id) })
 
@@ -205,6 +269,45 @@ async function unhide(budget: Budget) {
 // --- Adding a budget ---
 
 const budgetDialogVisible = ref(false)
+
+/** The budget just added: its row has a ring for a moment (`data-just-added`). */
+const justAdded = ref<ShortId | null>(null)
+let justAddedTimer: ReturnType<typeof setTimeout> | undefined
+const JUST_ADDED_MS = 2000
+onBeforeUnmount(() => clearTimeout(justAddedTimer))
+
+/** What a row of `id` gets while it is the one just added. */
+const addedMark = (id: ShortId) =>
+  id === justAdded.value
+    ? { 'data-just-added': '', class: 'ring-2 ring-(--p-primary-color)' }
+    : undefined
+
+/** The budget just added, whose row is scrolled to once the dialog is gone (`onDialogHidden`). */
+let pendingScrollId: ShortId | null = null
+
+/**
+ * The new row is ringed at once; it comes into view (instantly, not smoothly)
+ * once the dialog is gone, from `onDialogHidden`. Not before: PrimeVue's Dialog
+ * focuses the button that opened it as it leaves, and focusing scrolls that
+ * button into view, which would undo this scroll. Focus stays put.
+ */
+function onBudgetAdded(id: ShortId) {
+  justAdded.value = id
+  clearTimeout(justAddedTimer)
+  justAddedTimer = setTimeout(() => (justAdded.value = null), JUST_ADDED_MS)
+  pendingScrollId = id
+}
+
+/** The dialog's leave transition and focus restore are over (it also fires on Cancel: nothing pending then). */
+async function onDialogHidden() {
+  const id = pendingScrollId
+  if (id === null) return
+  pendingScrollId = null
+  await nextTick()
+  document
+    .querySelector(`[data-budget-list] [data-budget-id="${id}"]`)
+    ?.scrollIntoView({ behavior: 'instant', block: 'center' })
+}
 
 // --- Reorder mode: a draft of the page order and the groups' switches, kept
 // as edits on the arrangement shown, and saved on Done from the period the
@@ -560,7 +663,7 @@ async function arrange(scope: ChangeScope) {
           <Button
             v-if="!reordering"
             label="Sort by fullness"
-            icon="pi pi-sort-amount-down"
+            :icon="sortByFullness ? 'pi pi-check' : 'pi pi-sort-amount-down'"
             severity="secondary"
             :outlined="!sortByFullness"
             size="small"
@@ -576,6 +679,8 @@ async function arrange(scope: ChangeScope) {
             severity="secondary"
             outlined
             size="small"
+            aria-label="Reorder budgets"
+            :pt="{ label: { class: 'hidden md:inline' } }"
             @click="startReordering"
           />
           <template v-if="reordering">
@@ -590,8 +695,6 @@ async function arrange(scope: ChangeScope) {
             <Button
               label="Done"
               icon="pi pi-check"
-              severity="secondary"
-              outlined
               size="small"
               :loading="saving"
               @click="done"
@@ -599,6 +702,8 @@ async function arrange(scope: ChangeScope) {
             <Button
               label="Add group"
               icon="pi pi-folder-plus"
+              severity="secondary"
+              outlined
               size="small"
               @click="openGroup(null)"
             />
@@ -704,6 +809,7 @@ async function arrange(scope: ChangeScope) {
         >
           <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
             <span>Showing {{ day(store.shownDate) }}</span>
+            <span>Order, groups and amounts as on {{ day(store.shownDate) }}.</span>
             <!-- The reorder draft is the order on this date: it stays while reordering. -->
             <Button
               v-if="!reordering"
@@ -732,7 +838,13 @@ async function arrange(scope: ChangeScope) {
           aria-label="Budgets, fullest first"
         >
           <li v-for="row in sorted" :key="row.budget.id">
-            <BudgetRow :row="row" :look="gaugeLook" :today="store.today" :date-query="dateQuery" />
+            <BudgetRow
+              :row="row"
+              :look="gaugeLook"
+              :today="store.today"
+              :date-query="dateQuery"
+              v-bind="addedMark(row.budget.id)"
+            />
           </li>
         </ul>
 
@@ -763,7 +875,7 @@ async function arrange(scope: ChangeScope) {
           >
             <div v-if="section.group" class="flex flex-col gap-1">
               <div
-                class="flex items-center gap-2 rounded-lg border-2 px-1"
+                class="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border-2 px-1"
                 :class="[
                   reordering
                     ? ['border-dashed', dropHighlight(`header:${section.group.id}`)]
@@ -795,7 +907,30 @@ async function arrange(scope: ChangeScope) {
                   :fallback="GROUPING_ICON"
                   small
                 />
-                <h2 class="min-w-0 flex-1 truncate font-semibold">{{ section.group.name }}</h2>
+                <!-- Below md the name takes the row with the buttons and the chips wrap onto
+                     their own line under it (never beside or under the buttons); from md the
+                     chips sit after the name. -->
+                <h2
+                  class="min-w-0 flex-1 truncate font-semibold"
+                  :class="{ 'md:flex-initial': section.arranged }"
+                >
+                  {{ section.group.name }}
+                </h2>
+                <span
+                  v-if="section.arranged"
+                  data-group-rules
+                  class="order-last flex min-w-0 basis-full flex-wrap gap-1 md:order-none md:basis-auto md:flex-1"
+                >
+                  <span
+                    v-for="chip in groupRuleChips(section.arranged, groupName)"
+                    :key="chip.text"
+                    data-group-rule
+                    class="inline-flex max-w-full min-w-0 items-center gap-0.5 rounded-full border border-gray-300 bg-white/60 py-0.5 pr-1 pl-2 text-xs text-gray-600 dark:border-gray-600 dark:bg-black/20 dark:text-gray-300"
+                  >
+                    <span class="min-w-0 break-words">{{ chip.text }}</span>
+                    <InfoHint :text="chip.title" :label="`About ${chip.text}`" />
+                  </span>
+                </span>
                 <template v-if="reordering">
                   <Button
                     label="Edit"
@@ -918,6 +1053,7 @@ async function arrange(scope: ChangeScope) {
                   :look="gaugeLook"
                   :today="store.today"
                   :date-query="dateQuery"
+                  v-bind="addedMark(row.budget.id)"
                 />
               </li>
             </TransitionGroup>
@@ -945,23 +1081,33 @@ async function arrange(scope: ChangeScope) {
              ones only behind "Show hidden". Reorder mode leaves them out (they
              keep their group and place). -->
         <section
-          v-if="!reordering && (archived.length > 0 || hidden.length > 0)"
+          v-if="!reordering && showingToday && (archived.length > 0 || hidden.length > 0)"
           class="mt-3 flex flex-col gap-2"
           aria-label="Archived budgets"
         >
           <div>
+            <!-- With no archived budget in view there is nothing to open: plain text, and
+                 "Show hidden" below does the work. -->
             <Button
-              :label="`Archived budgets (${archived.length})`"
-              :icon="showArchived ? 'pi pi-chevron-down' : 'pi pi-chevron-right'"
+              v-if="archived.length > 0"
+              :label="archivedLabel"
+              :icon="archivedOpen ? 'pi pi-chevron-down' : 'pi pi-chevron-right'"
               severity="secondary"
               text
-              :aria-expanded="showArchived"
+              :aria-expanded="archivedOpen"
               aria-controls="archived-budgets"
               @click="showArchived = !showArchived"
             />
+            <p v-else class="px-3 py-2 text-sm font-medium text-gray-600 dark:text-gray-300">
+              {{ archivedLabel }}
+            </p>
           </div>
-          <div v-if="showArchived" id="archived-budgets" class="flex flex-col gap-2">
-            <ul class="flex flex-col gap-2">
+          <div
+            v-if="archivedOpen"
+            id="archived-budgets"
+            class="flex flex-col gap-2"
+          >
+            <ul v-if="archived.length > 0" class="flex flex-col gap-2">
               <li v-for="budget in archived" :key="budget.id">
                 <BudgetRow
                   :row="rowOf(budget)"
@@ -1014,9 +1160,46 @@ async function arrange(scope: ChangeScope) {
             </ul>
           </div>
         </section>
+
+        <!-- Another date: the budgets not counting then, in two collapsed lines, faint. -->
+        <section
+          v-if="!reordering && (outside.ended.length > 0 || outside.upcoming.length > 0)"
+          class="mt-3 flex flex-col gap-2"
+          aria-label="Budgets not counting on this date"
+        >
+          <div v-for="line in outsideLines" :key="line.id" class="flex flex-col gap-2">
+            <div>
+              <Button
+                :label="line.label"
+                :icon="line.open ? 'pi pi-chevron-down' : 'pi pi-chevron-right'"
+                severity="secondary"
+                text
+                :aria-expanded="line.open"
+                :aria-controls="line.id"
+                @click="line.toggle()"
+              />
+            </div>
+            <ul v-if="line.open" :id="line.id" class="flex flex-col gap-2">
+              <li v-for="budget in line.budgets" :key="budget.id">
+                <BudgetRow
+                  :row="rowOf(budget)"
+                  :look="gaugeLook"
+                  :today="store.today"
+                  :date-query="dateQuery"
+                  faint
+                />
+              </li>
+            </ul>
+          </div>
+        </section>
       </div>
 
-      <BudgetEditDialog v-model:visible="budgetDialogVisible" :budget="null" />
+      <BudgetEditDialog
+        v-model:visible="budgetDialogVisible"
+        :budget="null"
+        @saved="onBudgetAdded"
+        @after-hide="onDialogHidden"
+      />
       <GroupEditDialog
         v-model:visible="groupDialogVisible"
         :group="editingGroup"
@@ -1031,6 +1214,7 @@ async function arrange(scope: ChangeScope) {
         v-model:visible="scopeVisible"
         :period="scopeRange"
         what="the page order"
+        subject="the old order"
         @confirm="arrange"
       />
     </template>
