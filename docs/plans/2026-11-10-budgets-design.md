@@ -334,6 +334,8 @@ Pavel, review 2026-11-10: "Let's not delete budgets, only archive them. And hide
 | Last period | Its allotted amount and what it counted. |
 | Fullness | By the end / allotted; sorts the page and (phase 2) the dialog's list. |
 
+Income budgets word the same numbers as "Received so far" and "Expected later", transfers into accounts as "Saved so far" (and "Booked for later"); a limit that wants at least that much is a "Target". A budget that wants at least shows no "Left per day"; its verdict is "Still to reach N" (N = allotted − received so far; income expected later does not count) or "Target reached". The flow and the limit kind decide; nothing is stored.
+
 An amount names a missing rate ("no KZT → EUR rate", beside "≈" or a bound) exactly when it lacks one itself, on both pages and in group totals (final review, 14 Nov). What is available lacks one only through what earlier periods fed it (its pile, carry-over sent to it, and their conversions), never through this period's own spending, which spent so far and by the end name.
 
 ## 12. Data

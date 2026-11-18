@@ -360,6 +360,66 @@ describe('BudgetView', () => {
     expect(() => button('Count a transaction in…')).toThrow()
   })
 
+  describe('an income budget talks about income', () => {
+    /** A budget made from Food's settings, with the flow given; no transactions of its own. */
+    async function made(flow: 'income' | 'transfers_in') {
+      const food = h.store.versionsOf(h.ids.foodBudget)[0]!.settings!
+      h.tick()
+      return h.store.createBudget(
+        { name: 'Pay', colour: null, icon: null },
+        {
+          ...food,
+          flow,
+          limit_kind: 'at_least',
+          limit: EUR(1000),
+          into_accounts: flow === 'transfers_in' ? [h.ids.wallet] : [],
+        },
+        '2026-10-01',
+      )
+    }
+    const squash = (e: Element | null | undefined) => e?.textContent?.replace(/\s+/g, ' ').trim()
+
+    it('shows Received so far, Expected later, Target and Still to reach, and no Left per day', async () => {
+      const pay = await made('income')
+      await open(pay.id)
+      expect(text('[data-number="spent"] dt')).toBe('Received so far')
+      expect(text('[data-number="booked"] dt')).toBe('Expected later')
+      expect(text('[data-number="limit"]')).toContain('Target')
+      expect(squash(el('[aria-label="This period"] [data-verdict]'))).toContain('Still to reach')
+      expect(el('[data-number="left-per-day"]')).toBeNull()
+      expect(number('pace')).not.toBeNull()
+    })
+
+    it('says Saved so far for transfers into accounts', async () => {
+      const pay = await made('transfers_in')
+      await open(pay.id)
+      expect(text('[data-number="spent"] dt')).toBe('Saved so far')
+      expect(text('[data-number="booked"] dt')).toBe('Booked for later')
+    })
+
+    it('still reads Still to reach when income expected later would reach the target', async () => {
+      const salary = await category('Wages', true)
+      const food = h.store.versionsOf(h.ids.foodBudget)[0]!.settings!
+      h.tick()
+      const pay = await h.store.createBudget(
+        { name: 'Wages', colour: null, icon: null },
+        {
+          ...food,
+          flow: 'income',
+          rule: allOf(tagCondition(salary)),
+          limit_kind: 'at_least',
+          limit: EUR(1000),
+          into_accounts: [],
+        },
+        '2026-10-01',
+      )
+      await income(1200, salary, '2026-11-20')
+      await open(pay.id)
+      expect(squash(el('[aria-label="This period"] [data-verdict]'))).toContain('Still to reach')
+      expect(number('booked')).toContain('1,200.00')
+    })
+  })
+
   describe('an envelope', () => {
     /** A Holiday fund with no period that Food sends its leftover to, 120 € moved in on 3 Nov. */
     async function holidayFund() {

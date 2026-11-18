@@ -237,12 +237,10 @@ const projectedTo = computed(() =>
     ? null
     : openEndedProjection(shown.value.period, store.shownDate, today.value),
 )
-/** The limit its verdict goes by, prorated when the period is cut short. */
 const TICKS_HINT =
   'The thin mark is the pace: where an even pace puts you today. The thick mark is the limit.'
-const labels = computed(() =>
-  settings.value === null ? { allotted: 'Allotted' } : numberLabels(settings.value, archived.value),
-)
+const labels = computed(() => numberLabels(settings.value, archived.value))
+/** The limit its verdict goes by, prorated when the period is cut short. */
 const shownLimit = computed(() => (shown.value === null ? null : periodLimit(shown.value)))
 
 const money = (value: number) => ({ value, currency: currency.value })
@@ -659,11 +657,11 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
           <dl class="grid w-full grid-cols-[auto_1fr] gap-x-4 gap-y-1 md:w-auto">
             <template v-if="!envelope">
               <div class="contents" data-number="spent">
-                <dt :class="MUTED">Spent so far</dt>
+                <dt :class="MUTED">{{ labels.soFar }}</dt>
                 <dd><TotalText :total="shown.spent" :currency="currency" /></dd>
               </div>
               <div class="contents" data-number="booked">
-                <dt :class="MUTED">Booked for later</dt>
+                <dt :class="MUTED">{{ labels.later }}</dt>
                 <dd><TotalText :total="shown.booked" :currency="currency" /></dd>
               </div>
               <div class="contents" data-number="by-end">
@@ -685,7 +683,7 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
               <dd class="col-start-2 text-sm" :class="MUTED">
                 <ul class="flex flex-col">
                   <li v-if="!envelope" data-number="limit">
-                    {{ shown.settings.limit_kind === 'at_least' ? 'Target' : 'Limit' }}
+                    {{ labels.limit }}
                     <span
                       v-if="shownLimit"
                       class="tabular-nums"
@@ -753,7 +751,11 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
               </dd>
             </div>
             <div
-              v-if="!envelope && numbers.left_per_day !== null"
+              v-if="
+                !envelope &&
+                shown.settings.limit_kind === 'at_most' &&
+                numbers.left_per_day !== null
+              "
               class="contents"
               data-number="left-per-day"
             >

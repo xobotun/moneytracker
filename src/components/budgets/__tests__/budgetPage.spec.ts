@@ -19,6 +19,7 @@ import type { BudgetMove, PeriodRange, PlacementReason } from '@/budgets/types'
 import {
   countInCandidates,
   movesOfPeriod,
+  numberLabels,
   periodLimit,
   settingsChanges,
   whyOf,
@@ -314,5 +315,36 @@ describe('settingsChanges', () => {
       { from: '2026-11-01', lines: ['Archived'] },
       { from: '2026-12-01', lines: ['Unarchived'] },
     ])
+  })
+})
+
+describe('numberLabels', () => {
+  const of = (flow: 'spending' | 'income' | 'transfers_in', kind: 'at_most' | 'at_least') =>
+    numberLabels(settings({ flow, limit_kind: kind }), false)
+
+  it('words spending by what was spent, with a limit (a target for at least)', () => {
+    expect(of('spending', 'at_most')).toMatchObject({
+      allotted: 'Allotted',
+      soFar: 'Spent so far',
+      later: 'Booked for later',
+      limit: 'Limit',
+    })
+    expect(of('spending', 'at_least').limit).toBe('Target')
+  })
+
+  it('words income by what was received, expected later, against a target', () => {
+    expect(of('income', 'at_least')).toMatchObject({
+      soFar: 'Received so far',
+      later: 'Expected later',
+      limit: 'Target',
+    })
+  })
+
+  it('words transfers into accounts by what was saved', () => {
+    expect(of('transfers_in', 'at_least')).toMatchObject({
+      soFar: 'Saved so far',
+      later: 'Booked for later',
+      limit: 'Target',
+    })
   })
 })

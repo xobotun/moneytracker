@@ -312,16 +312,33 @@ export function settingsChanges(
   return out
 }
 
-/** The page's label for each number of the shown period's ledger (B2 and B3 add the others). */
+/** The page's label for each number of the shown period's ledger (B3 adds the others). */
 export interface NumberLabels {
   allotted: string
+  /** What counted so far is called: spent, received or saved. */
+  soFar: string
+  /** What is booked after today. */
+  later: string
+  /** The limit in the breakdown under Allotted. */
+  limit: string
 }
 
 /**
  * The words the budget page uses for its numbers. The row that holds the limit,
  * the pile and the moves reads "Allotted" (design §11); the ledger field
  * `available` and the `AvailableText` component keep their names in code.
+ * Income and transfers into accounts speak of receiving and saving; the limit
+ * is a "Target" when the budget wants at least that much. `settings.flow` and
+ * `settings.limit_kind` decide; nothing is stored for the words. Without
+ * settings (a budget with no version yet) the spending words stand.
  */
-export function numberLabels(_settings: BudgetSettings, _closed: boolean): NumberLabels {
-  return { allotted: 'Allotted' }
+export function numberLabels(settings: BudgetSettings | null, _closed: boolean): NumberLabels {
+  const income = settings?.flow === 'income'
+  const saving = settings?.flow === 'transfers_in'
+  return {
+    allotted: 'Allotted',
+    soFar: income ? 'Received so far' : saving ? 'Saved so far' : 'Spent so far',
+    later: income ? 'Expected later' : 'Booked for later',
+    limit: settings?.limit_kind === 'at_least' ? 'Target' : 'Limit',
+  }
 }
