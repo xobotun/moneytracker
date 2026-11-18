@@ -20,6 +20,7 @@ import {
   UNCHOSEN_BUDGET,
   calendarMonthAt,
   defaultLimitKind,
+  defaultPeriod,
   draftFromBudget,
   laterChangeNote,
   newBudgetDraft,
@@ -44,6 +45,14 @@ function simpleFood() {
 }
 
 describe('budgetForm', () => {
+  describe("a new budget's default period (UX fixes C6)", () => {
+    it('an envelope has none; every other flow has Calendar month', () => {
+      expect(defaultPeriod('nothing', month)).toEqual({ kind: 'none' })
+      expect(defaultPeriod('spending', month)).toEqual({ kind: 'named', id: month })
+      expect(defaultPeriod('income', null)).toEqual({ kind: 'new_calendar_month' })
+    })
+  })
+
   describe("a new budget's start follows its period", () => {
     const range = (start: string, end: string | null) => ({
       start,

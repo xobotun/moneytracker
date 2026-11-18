@@ -1078,6 +1078,56 @@ describe('BudgetEditDialog', () => {
     ])
   })
 
+  describe("an envelope's period (UX fixes C6)", () => {
+    const shownPeriod = () =>
+      input('budget-period').closest('.p-select')?.querySelector('.p-select-label')?.textContent?.trim()
+    const periodBox = () => input('budget-period').closest('.p-select') as HTMLElement
+    const SOURCE = 'An envelope usually has no period'
+    const pickEnvelope = async () => {
+      input('budget-flow-nothing').click()
+      await settle()
+    }
+
+    it("an envelope's period becomes No period, derived", async () => {
+      await open()
+      await press('More')
+      expect(shownPeriod()).toBe('Calendar month')
+      expect(periodBox().className).not.toContain(DERIVED_CLASS)
+      await pickEnvelope()
+      expect(shownPeriod()).toBe('No period')
+      expect(periodBox().className).toContain(DERIVED_CLASS)
+      expect(periodBox().closest('[title]')?.getAttribute('title')).toBe(SOURCE)
+      // The start follows the period (C2).
+      expect(input('budget-start').value).toBe('2026-11-14')
+      // Another flow brings the default back, and the discard guard sees no change.
+      input('budget-flow-spending').click()
+      await settle()
+      expect(shownPeriod()).toBe('Calendar month')
+      expect(periodBox().className).not.toContain(DERIVED_CLASS)
+      expect(input('budget-start').value).toBe('2026-11-01')
+      document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape' }))
+      await settle()
+      expect(pageText()).not.toContain('Discard your changes?')
+    })
+
+    it('a period picked for an envelope stays', async () => {
+      await open()
+      await press('More')
+      await pickEnvelope()
+      await choose('budget-period', 'Calendar month')
+      expect(shownPeriod()).toBe('Calendar month')
+      expect(periodBox().className).not.toContain(DERIVED_CLASS)
+      input('budget-flow-spending').click()
+      await settle()
+      await pickEnvelope()
+      expect(shownPeriod()).toBe('Calendar month')
+      // The reset brings the derived period back.
+      await press('Use no period')
+      expect(shownPeriod()).toBe('No period')
+      expect(periodBox().className).toContain(DERIVED_CLASS)
+    })
+  })
+
   it('an at least budget says doing better and falling short', async () => {
     await open()
     input('budget-flow-income').click()

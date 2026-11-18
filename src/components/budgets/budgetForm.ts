@@ -95,6 +95,14 @@ export function limitKindOf(d: Pick<BudgetDraft, 'flow' | 'limit_kind'>): 'at_mo
   return d.limit_kind ?? defaultLimitKind(d.flow)
 }
 
+/** A new budget's period by what it counts: none for an envelope (§4.2), else Calendar month. */
+export function defaultPeriod(flow: CountedFlow, calendarMonthId: ShortId | null): PeriodChoice {
+  if (flow === 'nothing') return { kind: 'none' }
+  return calendarMonthId === null
+    ? { kind: 'new_calendar_month' }
+    : { kind: 'named', id: calendarMonthId }
+}
+
 /**
  * A new budget's draft: spending, Any transaction, in `baseCurrency`, on
  * Calendar month (`calendarMonthId`, or made on save when there is none),
@@ -116,10 +124,7 @@ export function newBudgetDraft(
     limit_kind: null,
     limit: '',
     currency: baseCurrency,
-    period:
-      calendarMonthId === null
-        ? { kind: 'new_calendar_month' }
-        : { kind: 'named', id: calendarMonthId },
+    period: defaultPeriod('spending', calendarMonthId),
     group_id: null,
     start: today,
     options: { ...DEFAULT_OPTIONS },

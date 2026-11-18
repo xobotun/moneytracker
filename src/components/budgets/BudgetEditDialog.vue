@@ -56,6 +56,7 @@ import {
   limitKindOf,
   newBudgetDraft,
   newBudgetStart,
+  defaultPeriod,
   placeInGroup,
   settingsFromDraft,
   settingsPatch,
@@ -110,6 +111,8 @@ const startError = ref<string | null>(null)
 const startField = ref<InstanceType<typeof DateInput> | null>(null)
 /** A new budget's start typed over its default: until then it follows the period picked. */
 const startTyped = ref(false)
+/** A new budget's period picked by the user: until then it follows what the budget counts (an envelope has none). */
+const periodTyped = ref(false)
 /** A new budget an earlier Save made before placing it failed: Save only places it again. */
 const created = ref<ShortId | null>(null)
 
@@ -188,6 +191,7 @@ function reset() {
   moreOpen.value = false
   startError.value = null
   startTyped.value = false
+  periodTyped.value = false
   created.value = null
   scopeOpen.value = false
   askingStart.value = false
@@ -429,12 +433,32 @@ const preferredCurrencies = computed(() => currenciesByUse(accounts.accounts))
 
 // --- Period and group ---
 
+/** What a new budget's period defaults to: none for an envelope, else Calendar month. */
+const derivedPeriod = computed(() => defaultPeriod(draft.value.flow, calendarMonthId()))
+// Only a new budget's period derives; an existing budget's is its own.
+watch(derivedPeriod, (choice) => {
+  if (!current.value && !periodTyped.value) draft.value.period = choice
+})
+/** Faint and named while an envelope's period is the derived "No period". */
+const periodDerived = computed(
+  () => !current.value && !periodTyped.value && draft.value.flow === 'nothing',
+)
+/** A period picked over an envelope's derived one: the reset brings "No period" back. */
+const periodResettable = computed(
+  () => !current.value && periodTyped.value && draft.value.flow === 'nothing',
+)
+function useDerivedPeriod() {
+  periodTyped.value = false
+  draft.value.period = derivedPeriod.value
+}
+
 const periodKey = computed({
   get: () => {
     const choice = draft.value.period
     return choice.kind === 'named' ? `named:${choice.id}` : choice.kind
   },
   set: (key: string) => {
+    periodTyped.value = true
     draft.value.period =
       key === 'none'
         ? { kind: 'none' }
@@ -470,6 +494,7 @@ function openPeriod(period: BudgetPeriod | null) {
 }
 
 function onPeriodSaved(period: BudgetPeriod) {
+  periodTyped.value = true
   draft.value.period = { kind: 'named', id: period.id }
 }
 
@@ -979,14 +1004,29 @@ async function onScope(scope: ChangeScope) {
 
         <div class="flex flex-col gap-1">
           <label for="budget-period" class="text-sm font-medium">Period</label>
-          <Select
-            v-model="periodKey"
-            input-id="budget-period"
-            :options="periodOptions"
-            option-label="label"
-            option-value="value"
-            :disabled="archived"
-            fluid
+          <div :title="periodDerived ? 'An envelope usually has no period' : undefined">
+            <Select
+              v-model="periodKey"
+              input-id="budget-period"
+              :class="periodDerived && DERIVED_CLASS"
+              :options="periodOptions"
+              option-label="label"
+              option-value="value"
+              :disabled="archived"
+              fluid
+            />
+          </div>
+          <Button
+            v-if="periodResettable"
+            type="button"
+            label="Reset"
+            icon="pi pi-undo"
+            severity="secondary"
+            text
+            size="small"
+            class="self-start"
+            aria-label="Use no period"
+            @click="useDerivedPeriod"
           />
           <div class="flex flex-wrap gap-2">
             <Button
