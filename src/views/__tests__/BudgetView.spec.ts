@@ -1915,7 +1915,7 @@ describe('BudgetView', () => {
     }
 
     /** Undo, then the page is as it was. */
-    async function undoTo(before: ReturnType<typeof pageNow>, toast: string) {
+    async function expectUndoneTo(before: ReturnType<typeof pageNow>, toast: string) {
       expect(pageNow()).not.toEqual(before)
       expect(text('[data-undo-corner]')).toContain(toast)
       button('Undo').click()
@@ -1930,7 +1930,7 @@ describe('BudgetView', () => {
       button('Archive Food').click()
       await settle()
       await confirm('Archive', choice)
-      await undoTo(before, 'Budget archived')
+      await expectUndoneTo(before, 'Budget archived')
     })
 
     it.each(['current_start', 'today', 'next_start'])('after Unarchive, %s', async (choice) => {
@@ -1944,7 +1944,7 @@ describe('BudgetView', () => {
       button('Unarchive Food').click()
       await settle()
       await confirm('Unarchive', choice)
-      await undoTo(before, 'Budget unarchived')
+      await expectUndoneTo(before, 'Budget unarchived')
     })
 
     it('after Archive and Unarchive of a budget that does not count today', async () => {
@@ -1966,7 +1966,7 @@ describe('BudgetView', () => {
       button('Archive Trip').click()
       await settle()
       await confirm('Archive', null)
-      await undoTo(active, 'Budget archived')
+      await expectUndoneTo(active, 'Budget archived')
 
       await h.store.archive(trip.id, 'stop_today', null)
       await open(trip.id)
@@ -1974,7 +1974,7 @@ describe('BudgetView', () => {
       button('Unarchive Trip').click()
       await settle()
       await confirm('Unarchive', null)
-      await undoTo(archived, 'Budget unarchived')
+      await expectUndoneTo(archived, 'Budget unarchived')
     })
 
     it("after the budget form's Archive", async () => {
@@ -1986,7 +1986,7 @@ describe('BudgetView', () => {
       await settle()
       await confirm('Archive', 'stop_today')
       expect(document.querySelector('[role=dialog]')).toBeNull()
-      await undoTo(before, 'Budget archived')
+      await expectUndoneTo(before, 'Budget archived')
     })
   })
 
