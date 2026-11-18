@@ -786,5 +786,27 @@ describe('BudgetEditDialog', () => {
       delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView
     }
   })
+  it('a refusal inside More opens it, then scrolls to and focuses the field', async () => {
+    const scrollIntoView = vi.fn()
+    HTMLElement.prototype.scrollIntoView = scrollIntoView
+    try {
+      await open(budgetOf(h.ids.foodBudget))
+      await press('More')
+      await choose('carry-both-to', 'Send it to another budget')
+      await press('Less')
+      expect(input('carry-same')).toBeNull()
+      await press('Save')
+      expect(input('carry-same')).not.toBeNull()
+      expect(scrollIntoView.mock.contexts[scrollIntoView.mock.contexts.length - 1]).toBe(
+        input('carry-same'),
+      )
+      expect(document.activeElement).toBe(input('carry-same'))
+      expect(document.querySelector('[data-refusal]')?.textContent?.trim()).toBe(
+        'Choose the budget the money goes to.',
+      )
+    } finally {
+      delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView
+    }
+  })
 
 })

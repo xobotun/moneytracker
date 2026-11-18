@@ -27,8 +27,9 @@ const props = withDefaults(
     exclude?: ShortId[]
     outside?: boolean
     placeholder?: string
+    invalid?: boolean
   }>(),
-  { exclude: () => [], outside: false, placeholder: 'Choose a budget' },
+  { exclude: () => [], outside: false, placeholder: 'Choose a budget', invalid: false },
 )
 
 const store = useBudgetsStore()
@@ -90,6 +91,7 @@ const picked = computed<string | null>({
     option-label="label"
     option-value="value"
     :placeholder="placeholder"
+    :invalid="invalid"
     fluid
   >
     <template #value="{ value, placeholder: shownPlaceholder }">

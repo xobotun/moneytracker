@@ -658,7 +658,7 @@ function setArchived(archived: boolean) {
     </form>
 
     <template #footer>
-      <div class="flex w-full items-center gap-2">
+      <div class="flex w-full flex-wrap items-center gap-2">
         <FormRefusal :text="refusal?.reason ?? null" />
         <Button
           v-if="period && period.archived_at_utc === null"

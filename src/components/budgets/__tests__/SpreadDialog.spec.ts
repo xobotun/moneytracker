@@ -203,5 +203,4 @@ describe('SpreadDialog', () => {
       'The shares add up to 480.00€, not 500.00€.',
     )
   })
-
 })

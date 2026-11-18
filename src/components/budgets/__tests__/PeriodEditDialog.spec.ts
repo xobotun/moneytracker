@@ -302,5 +302,9 @@ describe('PeriodEditDialog', () => {
       delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView
     }
   })
+  it('its footer wraps, so the refusal is not squeezed beside the buttons on a phone', async () => {
+    await edit(periodOf(h.ids.month))
+    expect(button('Save').parentElement!.className).toContain('flex-wrap')
+  })
 
 })

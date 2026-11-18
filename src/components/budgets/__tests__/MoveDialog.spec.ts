@@ -307,5 +307,4 @@ describe('MoveDialog', () => {
     expect(await moves()).toEqual([])
     expect(w.emitted('saved')).toBeUndefined()
   })
-
 })
