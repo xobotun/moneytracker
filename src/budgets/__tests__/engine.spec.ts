@@ -1035,6 +1035,49 @@ describe('the budget engine', () => {
         range('2027-01-15', '2027-02-14', false, 31),
       ])
     })
+
+    // E5 review M2: the other followers of a period's start, under one full period.
+    const WHOLE = [periodStart('month', null, '2026-11-18', 'one_period')]
+
+    it('an unarchive saved "from the next period" starts after the restart', () => {
+      // Archived since 1 Oct, back "from the next period" as saved on 14 Nov: 1 Dec.
+      const unarchived = [
+        version('food', '2026-09-01', FOOD),
+        version('food', '2026-10-01', null),
+        version('food', '2026-12-01', FOOD, true),
+      ]
+      expect(periods({ budgetVersions: unarchived, periodStarts: WHOLE })).toEqual([
+        range('2026-12-18', '2026-12-31', true, 31),
+        range('2027-01-01', '2027-01-31', false, 31),
+      ])
+    })
+
+    it('a switch saved "from the next period" switches after the restart', () => {
+      const switched = [
+        version('food', '2026-10-01', FOOD),
+        version('food', '2026-12-01', { ...FOOD, period_id: id('week') }, true),
+      ]
+      expect(periods({ budgetVersions: switched, periodStarts: WHOLE }).slice(0, 4)).toEqual([
+        range('2026-11-01', '2026-11-17', true, 30),
+        range('2026-11-18', '2026-12-17', false, 30),
+        // Friday 18 Dec, in the calendar week 14–20 Dec: cut short.
+        range('2026-12-18', '2026-12-20', true, 7),
+        range('2026-12-21', '2026-12-27', false, 7),
+      ])
+    })
+
+    it('a page order saved "from the next period" follows a restart of the whole period only', () => {
+      const order = (ids: string[]): Arrangement => ({ groups: [], ungrouped: ids.map(id) })
+      const arrangements = [
+        arrangementVersion('2026-01-01', order(['food'])),
+        arrangementVersion('2026-12-01', order(['food', 'eating_out']), 'month'),
+      ]
+      const from = (periodStarts: EngineSnapshot['periodStarts']) =>
+        compute({ ...food(), arrangements, periodStarts }).arrangements.map((a) => a.from)
+      expect(from(WHOLE)).toEqual(['2026-01-01', '2026-12-18'])
+      // Page orders go by the named period's own starts: one budget's restart moves none.
+      expect(from(ONE_FULL)).toEqual(['2026-01-01', '2026-12-01'])
+    })
   })
 
   // Design §2 and §10.5: archiving or switching periods never changes a period
