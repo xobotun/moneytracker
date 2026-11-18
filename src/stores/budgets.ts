@@ -401,6 +401,14 @@ function withPeriodVersions(
  * transactions are read after that save (`countsToWrite`), and a row is
  * never written for a transaction the store has not read.
  */
+/** A change of one setting that takes effect after a given day (`upcomingChanges`). */
+export interface UpcomingChange {
+  from: string // 'YYYY-MM-DD'
+  field: keyof BudgetSettings
+  value: BudgetSettings[keyof BudgetSettings]
+  was: BudgetSettings[keyof BudgetSettings]
+}
+
 export const useBudgetsStore = defineStore('budgets', () => {
   const loaded = ref(false)
   /** The last failure to read or work out the budgets; cleared by the next successful `load()`. */
@@ -1281,6 +1289,28 @@ export const useBudgetsStore = defineStore('budgets', () => {
   }
 
   /**
+   * Every change of a setting that takes effect after `after`, as the engine
+   * applies the versions (`settingsInEffect`): one entry per field changed,
+   * by date, each against the version before it (an archived stretch is
+   * skipped). Needs no patch, unlike `laterChanges`.
+   */
+  function upcomingChanges(id: ShortId, after: string): UpcomingChange[] {
+    const out: UpcomingChange[] = []
+    let before: BudgetSettings | null = null
+    for (const v of [...settingsInEffect(id)].sort((a, b) => (a.from < b.from ? -1 : 1))) {
+      if (v.value === null) continue // archiving is not a settings change; the stretch is skipped
+      if (before !== null && v.from > after) {
+        for (const field of Object.keys(v.value) as (keyof BudgetSettings)[]) {
+          if (sameValue(v.value[field], before[field])) continue
+          out.push({ from: v.from, field, value: v.value[field], was: before[field] })
+        }
+      }
+      before = v.value
+    }
+    return out
+  }
+
+  /**
    * Archives the budget (§10.5): drop the period `shown` (it stops at its
    * start; refused in the budget's first period), stop today, or stop when
    * the next period starts. `shown` must hold today (§7: never for the past;
@@ -1891,6 +1921,7 @@ export const useBudgetsStore = defineStore('budgets', () => {
     changeSettings,
     saveSettings,
     laterChanges,
+    upcomingChanges,
     archive,
     unarchive,
     hide,

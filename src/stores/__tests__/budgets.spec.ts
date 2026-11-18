@@ -316,6 +316,22 @@ describe('useBudgetsStore', () => {
     ])
   })
 
+  it('upcomingChanges lists a limit change saved from the next period', async () => {
+    const work = (
+      await store.createBudget(
+        { name: 'Work money', ...NAME },
+        food700({ limit: EUR(150) }),
+        '2026-10-01',
+      )
+    ).id
+    const nov = store.periodsOf(work, '2026-11-14', '2026-11-14')[0]!
+    await store.changeSettings(work, (s) => ({ ...s, limit: EUR(250) }), 'this_only', nov)
+    expect(store.upcomingChanges(work, '2026-11-14')).toEqual([
+      { from: '2026-12-01', field: 'limit', value: EUR(150), was: EUR(250) },
+    ])
+    expect(store.upcomingChanges(work, '2026-12-01')).toEqual([])
+  })
+
   // Task 0b's rule for literal days: "from today on" names today, never a period's start.
   it('a page order saved from today on names no period, whatever today had', async () => {
     const trip = (await tagsRepo.create({ kind: 'journey', name: 'Trip' })).id
