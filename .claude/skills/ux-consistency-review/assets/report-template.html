@@ -1,0 +1,520 @@
+<title>Budgets UX Review</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@500;600&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap">
+<style>
+/* Layout: one reading column of finding cards under a sticky filter bar; triage controls sit at each card's foot.
+   Only the JSON block #review-data changes per review (and the <title> above). */
+:root {
+  --bg: #f4f6f9;
+  --surface: #ffffff;
+  --sunk: #eef1f5;
+  --ink: #1b2230;
+  --muted: #5a6477;
+  --faint: #8590a3;
+  --line: #dce1e9;
+  --accent: #2c5a88;
+  --accent-ink: #ffffff;
+  --blocker: #7a0f0a; --blocker-bg: #f9dcd9;
+  --major: #b42318;   --major-bg: #fdecea;
+  --moderate: #a15c07; --moderate-bg: #fdf3e2;
+  --minor: #0f6b63;   --minor-bg: #e3f4f1;
+  --polish: #5b6472;  --polish-bg: #eceff3;
+  --fix: #1f7a3d; --wont: #7a3d1f; --discuss: #3d4fa8;
+  --font-display: "IBM Plex Sans Condensed", "Arial Narrow", system-ui, sans-serif;
+  --font-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #10141b; --surface: #171d26; --sunk: #1d242f; --ink: #e5e9f0; --muted: #a2acbd; --faint: #7a8597; --line: #2a3341;
+    --accent: #84b3e3; --accent-ink: #0d1520;
+    --blocker: #ffb4ab; --blocker-bg: #4a1410;
+    --major: #ff8a80; --major-bg: #3a1c1a; --moderate: #f5c06a; --moderate-bg: #352a14;
+    --minor: #5fd3c4; --minor-bg: #12302c; --polish: #aab3c0; --polish-bg: #252c37;
+    --fix: #6fd28f; --wont: #e3a27e; --discuss: #9fb0ff;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #10141b; --surface: #171d26; --sunk: #1d242f; --ink: #e5e9f0; --muted: #a2acbd; --faint: #7a8597; --line: #2a3341;
+  --accent: #84b3e3; --accent-ink: #0d1520;
+  --blocker: #ffb4ab; --blocker-bg: #4a1410;
+  --major: #ff8a80; --major-bg: #3a1c1a; --moderate: #f5c06a; --moderate-bg: #352a14;
+  --minor: #5fd3c4; --minor-bg: #12302c; --polish: #aab3c0; --polish-bg: #252c37;
+  --fix: #6fd28f; --wont: #e3a27e; --discuss: #9fb0ff;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  background: var(--bg); color: var(--ink);
+  font-family: var(--font-body); font-size: 15px; line-height: 1.55;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 28px 64px;
+}
+.wrap { max-width: 920px; margin: 0 auto; display: grid; gap: 22px; }
+h1, h2, h3 { font-family: var(--font-display); text-wrap: balance; margin: 0; }
+h1 { font-size: 34px; font-weight: 600; letter-spacing: -0.01em; }
+h2 { font-size: 21px; font-weight: 600; }
+h3 { font-size: 18px; font-weight: 600; line-height: 1.3; }
+p { margin: 0; }
+code, .mono { font-family: var(--font-mono); font-size: 0.86em; }
+a { color: var(--accent); }
+
+header.top { display: grid; gap: 10px; }
+.eyebrow { font-family: var(--font-mono); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.lede { color: var(--muted); max-width: 68ch; }
+.meta { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--muted); }
+.meta b { color: var(--ink); font-weight: 500; }
+
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; display: grid; gap: 12px; min-width: 0; }
+.scale { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; }
+.scale button {
+  text-align: left; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink);
+  padding: 10px 12px; cursor: pointer; display: grid; gap: 2px; font: inherit; align-content: start; justify-items: start;
+}
+.scale button:hover { background: var(--sunk); }
+.scale button:disabled { cursor: default; }
+.scale button:disabled:hover { background: var(--surface); }
+.scale button[aria-pressed="true"] { outline: 2px solid var(--accent); outline-offset: -1px; }
+.scale .n { font-family: var(--font-display); font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.scale .n.zero { color: var(--faint); }
+.scale .d { font-size: 12.5px; color: var(--muted); }
+
+.sev { display: inline-flex; align-items: center; gap: 6px; font-family: var(--font-mono); font-size: 11.5px; letter-spacing: 0.06em; text-transform: uppercase; padding: 2px 8px; border-radius: 999px; font-weight: 500; white-space: nowrap; }
+.sev::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.sev.blocker { color: var(--blocker); background: var(--blocker-bg); }
+.sev.major { color: var(--major); background: var(--major-bg); }
+.sev.moderate { color: var(--moderate); background: var(--moderate-bg); }
+.sev.minor { color: var(--minor); background: var(--minor-bg); }
+.sev.polish { color: var(--polish); background: var(--polish-bg); }
+.chip { display: inline-flex; align-items: center; font-size: 12px; padding: 2px 8px; border-radius: 6px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+.chip.contradicts { border-color: var(--major); color: var(--major); }
+.chip.known-call { border-color: var(--discuss); color: var(--discuss); }
+.chip.override { border-style: dashed; color: var(--ink); }
+
+.filters {
+  position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5;
+  background: var(--bg); padding-block: 10px; border-bottom: 1px solid var(--line);
+  display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center;
+}
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg); }
+.fgroup { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.fgroup > span { font-size: 12px; color: var(--muted); margin-right: 2px; }
+.fbtn, select.fsel {
+  font: inherit; font-size: 13px; border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+  border-radius: 999px; padding: 4px 11px; cursor: pointer;
+}
+select.fsel { border-radius: 8px; padding: 4px 8px; }
+.fbtn:hover { background: var(--sunk); }
+.fbtn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.count { margin-left: auto; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+.list { display: grid; gap: 14px; }
+.sevhead { display: flex; align-items: baseline; gap: 10px; margin-top: 10px; flex-wrap: wrap; }
+.sevhead p { font-size: 13px; color: var(--muted); }
+article.f { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; display: grid; gap: 12px; min-width: 0; scroll-margin-top: 150px; }
+article.f.triaged { border-color: color-mix(in srgb, var(--line) 50%, var(--accent)); }
+.fhead { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }
+.fid { font-family: var(--font-mono); font-size: 12px; color: var(--faint); }
+.rows { display: grid; gap: 8px; margin: 0; }
+.row { display: grid; grid-template-columns: 112px 1fr; gap: 12px; min-width: 0; }
+.row dt { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); padding-top: 3px; font-family: var(--font-mono); }
+.row dd { margin: 0; min-width: 0; max-width: 72ch; }
+.ref { font-size: 13px; color: var(--muted); border-left: 2px solid var(--line); padding-left: 10px; }
+.shots { display: flex; flex-wrap: wrap; gap: 10px; }
+.shot { margin: 0; display: grid; gap: 4px; width: 260px; max-width: 100%; }
+.shot button { padding: 0; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: var(--sunk); cursor: zoom-in; display: block; }
+.shot button:hover { border-color: var(--accent); }
+.shot img { display: block; width: 100%; height: 150px; object-fit: cover; object-position: top left; }
+.shot figcaption { font-size: 12px; color: var(--muted); line-height: 1.4; }
+
+.triage { border-top: 1px dashed var(--line); padding-top: 12px; display: grid; gap: 8px; }
+.verdicts { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.verdicts > span { font-size: 12px; color: var(--muted); margin-right: 4px; }
+.vbtn { font: inherit; font-size: 13px; padding: 5px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; }
+.vbtn:hover { background: var(--sunk); }
+.vbtn[aria-pressed="true"][data-v="fix"] { background: var(--fix); border-color: var(--fix); color: var(--surface); }
+.vbtn[aria-pressed="true"][data-v="wont"] { background: var(--wont); border-color: var(--wont); color: var(--surface); }
+.vbtn[aria-pressed="true"][data-v="discuss"] { background: var(--discuss); border-color: var(--discuss); color: var(--surface); }
+.vbtn:disabled, select.sevsel:disabled { opacity: 0.5; cursor: not-allowed; }
+select.sevsel { font: inherit; font-size: 13px; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); margin-left: auto; }
+textarea.cmt {
+  font: inherit; font-size: 14px; width: 100%; min-height: 56px; resize: vertical; padding: 8px 10px;
+  border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink);
+}
+.status { font-size: 12px; color: var(--faint); min-height: 1em; }
+
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
+ul.plain { margin: 0; padding-left: 18px; display: grid; gap: 5px; }
+ul.plain li { max-width: 70ch; }
+.note { font-size: 13px; color: var(--muted); }
+.dbnote { font-size: 13px; padding: 8px 12px; border-radius: 8px; background: var(--sunk); color: var(--muted); }
+
+button:focus-visible, select:focus-visible, textarea:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.lightbox { position: fixed; inset: 0; z-index: 20; background: color-mix(in srgb, #000 78%, transparent); display: grid; place-items: center; padding: max(16px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) max(16px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); cursor: zoom-out; }
+.lightbox figure { margin: 0; display: grid; gap: 8px; max-width: min(1400px, 100%); max-height: 100%; }
+.lightbox img { max-width: 100%; max-height: calc(100vh - 90px); object-fit: contain; border-radius: 6px; background: #fff; }
+.lightbox figcaption { color: #e8ecf2; font-size: 13px; text-align: center; }
+
+@media (max-width: 600px) {
+  h1 { font-size: 28px; }
+  .row { grid-template-columns: 1fr; gap: 2px; }
+  .shot { width: 100%; }
+  .count { margin-left: 0; width: 100%; }
+  .filters { position: static; }
+  article.f { scroll-margin-top: 16px; }
+  select.sevsel { margin-left: 0; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<!-- The only part that changes per review. Example content below: replace it all. Schema: references/report.md. -->
+<script type="application/json" id="review-data">
+{
+  "eyebrow": "Moneytracker · <area> · UX consistency review · <date>",
+  "title": "<Area> UX Review",
+  "lede": "Example lede: what was clicked through, against which yardstick, and that each finding has a verdict box saved with the page.",
+  "meta": [
+    { "label": "Build", "value": "<branch> @ <sha>", "mono": true },
+    { "label": "Browser", "value": "headless Edge, in-memory profile, :5180" },
+    { "label": "Data", "value": "demo transactions + demo budgets" },
+    { "label": "Widths", "value": "1440 px and 390 px, light and dark" }
+  ],
+  "scaleNote": "No blocker was found: every flow tried could be finished, and nothing lost data that Undo or a second edit could not bring back.",
+  "findings": [
+    {
+      "id": "example-errors-out-of-view",
+      "sev": "major",
+      "area": "Budget form",
+      "design": "unspecified",
+      "title": "Example: on a phone, a refused Save shows its error out of view",
+      "did": "At 390 px I opened New budget and tapped Add budget without a name.",
+      "saw": "The error appeared above the Name field at the top while the dialog stayed scrolled to the bottom, and focus stayed on the button.",
+      "why": "A user who sees no reaction taps again and gives up.",
+      "fix": "Scroll the first invalid field into view, focus and highlight it, and repeat the message next to the footer.",
+      "seen": "Seen at 390 px. Not checked on desktop.",
+      "ref": "The docs leave validation wording to the builder (pages P4).",
+      "shots": [["26-phone-after-add", "Phone, New budget after tapping Add budget: no error visible."]]
+    },
+    {
+      "id": "example-history-dates-look-like-text",
+      "sev": "minor",
+      "area": "Budget page",
+      "design": "contradicts",
+      "title": "Example: History dates open a period but look like plain text",
+      "did": "I read the History on Demo Food.",
+      "saw": "Each row's date is a button with no fill, border, icon or underline.",
+      "why": "Clickable things must look clickable (CLAUDE.md UI rules).",
+      "fix": "Give the dates link styling.",
+      "seen": "Seen at 1440 px and 390 px.",
+      "ref": "CLAUDE.md, UI rules: \"Clickable things look clickable.\"",
+      "shots": []
+    }
+  ],
+  "matched": ["Example: the empty state shows its one-sentence explanation and its first action."],
+  "notCovered": ["Example: Unarchive was never clicked."],
+  "leftover": {
+    "note": "All of it lived in the headless browser's in-memory profile and is gone with it; Pavel's own Edge was not touched.",
+    "items": ["Example: a test budget \"Fun test\" is archived and hidden."]
+  }
+}
+</script>
+
+<div class="wrap">
+  <header class="top">
+    <div class="eyebrow" id="eyebrow"></div>
+    <h1 id="title"></h1>
+    <p class="lede" id="lede"></p>
+    <div class="meta" id="meta"></div>
+  </header>
+
+  <section class="panel" aria-labelledby="scale-h">
+    <h2 id="scale-h">Severity scale</h2>
+    <div class="scale" id="scale"></div>
+    <p class="note"><span id="scale-note"></span> The design status chip on each finding says whether the docs specify the behaviour: <span class="chip contradicts">Contradicts the design</span>, <span class="chip">Per design, UX suggestion</span>, <span class="chip">Not in the docs</span>, <span class="chip">Differs from another page</span> or <span class="chip known-call">Known call for Pavel</span>.</p>
+  </section>
+
+  <div class="filters" role="toolbar" aria-label="Filters">
+    <div class="fgroup" id="f-sev"><span>Severity</span></div>
+    <div class="fgroup" id="f-design"><span>Design</span></div>
+    <div class="fgroup"><span>Area</span><select class="fsel" id="f-area" aria-label="Area"></select></div>
+    <div class="fgroup"><button class="fbtn" id="f-open" aria-pressed="false" type="button">Untriaged only</button></div>
+    <div class="count" id="count"></div>
+  </div>
+
+  <div class="dbnote" id="dbnote" hidden></div>
+
+  <main class="list" id="list"></main>
+
+  <div class="two">
+    <section class="panel" aria-labelledby="ok-h">
+      <h2 id="ok-h">Matched the design</h2>
+      <ul class="plain" id="ok"></ul>
+    </section>
+    <section class="panel" aria-labelledby="nc-h">
+      <h2 id="nc-h">Not covered</h2>
+      <ul class="plain" id="nc"></ul>
+    </section>
+  </div>
+
+  <section class="panel" aria-labelledby="data-h">
+    <h2 id="data-h">Test data left behind</h2>
+    <p class="note" id="leftover-note"></p>
+    <ul class="plain" id="leftover"></ul>
+  </section>
+</div>
+
+<script>
+const DATA = JSON.parse(document.getElementById("review-data").textContent);
+const F = DATA.findings || [];
+const SEV = {
+  blocker:  { label: "Blocker",  desc: "Stops the user from finishing a task, or loses data for good." },
+  major:    { label: "Major",    desc: "Leads to wrong totals, a dead end or a silent failure in a normal flow." },
+  moderate: { label: "Moderate", desc: "Misleads or slows the user often; the user can still recover alone." },
+  minor:    { label: "Minor",    desc: "Friction or inconsistency that a regular user learns around." },
+  polish:   { label: "Polish",   desc: "Visual or wording detail." }
+};
+const DESIGN = {
+  "contradicts":  "Contradicts the design",
+  "per-design":   "Per design, UX suggestion",
+  "unspecified":  "Not in the docs",
+  "inconsistent": "Differs from another page",
+  "known-call":   "Known call for Pavel"
+};
+
+/* ---------- helpers ---------- */
+const $ = (s, r = document) => r.querySelector(s);
+const el = (tag, attrs = {}, ...kids) => {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") n.className = v;
+    else if (k === "text") n.textContent = v;
+    else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
+    else if (v !== false && v != null) n.setAttribute(k, v === true ? "" : v);
+  }
+  for (const k of kids.flat()) if (k != null) n.append(k.nodeType ? k : document.createTextNode(k));
+  return n;
+};
+
+const state = { sev: new Set(), design: new Set(), area: "", openOnly: false };
+const answers = {};       // id -> {verdict, severity, comment}
+let db = null;
+const writeChain = {};    // id -> promise, one write at a time per doc
+
+/* ---------- static parts ---------- */
+function renderHeader() {
+  $("#eyebrow").textContent = DATA.eyebrow || "";
+  $("#title").textContent = DATA.title || document.title;
+  $("#lede").textContent = DATA.lede || "";
+  (DATA.meta || []).forEach(m => $("#meta").append(el("span", {}, (m.label || "") + " ", el("b", { class: m.mono ? "mono" : "", text: m.value || "" }))));
+  $("#scale-note").textContent = DATA.scaleNote || "";
+  (DATA.matched || []).forEach(t => $("#ok").append(el("li", { text: t })));
+  (DATA.notCovered || []).forEach(t => $("#nc").append(el("li", { text: t })));
+  const lo = DATA.leftover || {};
+  $("#leftover-note").textContent = lo.note || "";
+  (lo.items || []).forEach(t => $("#leftover").append(el("li", { text: t })));
+}
+
+function renderScale() {
+  const box = $("#scale");
+  for (const [k, v] of Object.entries(SEV)) {
+    const n = F.filter(f => f.sev === k).length;
+    box.append(el("button", { type: "button", "data-sev": k, "aria-pressed": "false", disabled: n === 0, onclick: () => toggle("sev", k) },
+      el("span", { class: "sev " + k, text: v.label }), el("span", { class: "n" + (n ? "" : " zero"), text: String(n) }),
+      el("span", { class: "d", text: v.desc })));
+  }
+}
+
+function renderFilters() {
+  const s = $("#f-sev");
+  for (const [k, v] of Object.entries(SEV)) if (F.some(f => f.sev === k)) s.append(el("button", { type: "button", class: "fbtn", "data-sev": k, "aria-pressed": "false", onclick: () => toggle("sev", k) }, v.label));
+  const d = $("#f-design");
+  for (const [k, v] of Object.entries(DESIGN)) {
+    const n = F.filter(f => f.design === k).length;
+    if (n) d.append(el("button", { type: "button", class: "fbtn", "data-design": k, "aria-pressed": "false", onclick: () => toggle("design", k) }, `${v} (${n})`));
+  }
+  const a = $("#f-area");
+  a.append(el("option", { value: "" }, "All areas"));
+  [...new Set(F.map(f => f.area))].sort().forEach(x => a.append(el("option", { value: x }, `${x} (${F.filter(f => f.area === x).length})`)));
+  a.addEventListener("change", () => { state.area = a.value; apply(); });
+  $("#f-open").addEventListener("click", e => { state.openOnly = !state.openOnly; e.currentTarget.setAttribute("aria-pressed", String(state.openOnly)); apply(); });
+}
+
+function toggle(kind, k) {
+  const set = state[kind];
+  set.has(k) ? set.delete(k) : set.add(k);
+  document.querySelectorAll(`[data-${kind}="${k}"]`).forEach(b => b.setAttribute("aria-pressed", String(set.has(k))));
+  apply();
+}
+
+function shotFig([file, cap]) {
+  const src = /\.[a-z]{3,4}$/i.test(file) ? `shots/${file}` : `shots/${file}.webp`;
+  return el("figure", { class: "shot" },
+    el("button", { type: "button", "aria-label": "Enlarge: " + cap, onclick: () => openBox(src, cap) },
+      el("img", { src, alt: cap, loading: "lazy" })),
+    el("figcaption", { text: cap }));
+}
+
+function verdictControls(f) {
+  const status = el("div", { class: "status", "data-status": f.id });
+  const btns = [["fix", "Fix"], ["wont", "Won't fix"], ["discuss", "Discuss"]].map(([v, label]) =>
+    el("button", { type: "button", class: "vbtn", "data-v": v, "data-for": f.id, "aria-pressed": "false", disabled: true,
+      onclick: () => setField(f.id, "verdict", (answers[f.id] || {}).verdict === v ? null : v) }, label));
+  const sel = el("select", { class: "sevsel", id: "sev-" + f.id, "data-for": f.id, "aria-label": "Severity for: " + f.title, disabled: true,
+    onchange: e => setField(f.id, "severity", e.target.value || null) },
+    el("option", { value: "" }, `Severity: ${SEV[f.sev].label} (as rated)`),
+    Object.entries(SEV).filter(([k]) => k !== f.sev).map(([k, v]) => el("option", { value: k }, `Severity: ${v.label}`)));
+  const ta = el("textarea", { class: "cmt", id: "cmt-" + f.id, "data-for": f.id, placeholder: "Comment (saved with the page)", "aria-label": "Comment on: " + f.title, disabled: true });
+  let timer = null;
+  ta.addEventListener("input", () => { clearTimeout(timer); status.textContent = "Typing…"; timer = setTimeout(() => setField(f.id, "comment", ta.value), 900); });
+  ta.addEventListener("blur", () => { clearTimeout(timer); setField(f.id, "comment", ta.value); });
+  return el("div", { class: "triage" },
+    el("div", { class: "verdicts" }, el("span", { text: "Your call" }), btns, sel), ta, status);
+}
+
+function card(f) {
+  const row = (label, value) => value ? el("div", { class: "row" }, el("dt", { text: label }), el("dd", { text: value })) : null;
+  return el("article", { class: "f", id: f.id, "data-id": f.id },
+    el("div", { class: "fhead" },
+      el("span", { class: "sev " + f.sev, text: SEV[f.sev].label }),
+      el("span", { class: "chip " + f.design, text: DESIGN[f.design] || f.design }),
+      el("span", { class: "chip", text: f.area }),
+      el("span", { class: "chip override", "data-override": f.id, hidden: true }),
+      el("span", { class: "fid", text: "#" + f.id })),
+    el("h3", { text: f.title }),
+    el("dl", { class: "rows" },
+      row("What I did", f.did), row("What I saw", f.saw), row("Why it matters", f.why),
+      row("Suggestion", f.fix), row("Seen at", f.seen)),
+    f.ref ? el("p", { class: "ref", text: f.ref }) : null,
+    (f.shots || []).length ? el("div", { class: "shots" }, f.shots.map(shotFig)) : null,
+    verdictControls(f));
+}
+
+function renderList() {
+  const list = $("#list");
+  list.replaceChildren();
+  for (const k of Object.keys(SEV)) {
+    const items = F.filter(f => f.sev === k);
+    if (!items.length) continue;
+    list.append(el("div", { class: "sevhead", "data-head": k },
+      el("h2", { text: `${SEV[k].label} · ${items.length}` }), el("p", { text: SEV[k].desc })));
+    items.forEach(f => list.append(card(f)));
+  }
+}
+
+function apply() {
+  let shown = 0;
+  const visibleBySev = {};
+  F.forEach(f => {
+    const ok = (!state.sev.size || state.sev.has(f.sev)) &&
+      (!state.design.size || state.design.has(f.design)) &&
+      (!state.area || state.area === f.area) &&
+      (!state.openOnly || !(answers[f.id] && answers[f.id].verdict));
+    const node = document.getElementById(f.id);
+    if (node) node.hidden = !ok;
+    if (ok) { shown++; visibleBySev[f.sev] = (visibleBySev[f.sev] || 0) + 1; }
+  });
+  document.querySelectorAll("[data-head]").forEach(h => { h.hidden = !visibleBySev[h.dataset.head]; });
+  const triaged = F.filter(f => answers[f.id] && answers[f.id].verdict).length;
+  $("#count").textContent = `Showing ${shown} of ${F.length} · ${triaged} with a verdict`;
+}
+
+/* ---------- answers (db) ---------- */
+function paintAnswer(id) {
+  const a = answers[id] || {};
+  document.querySelectorAll(`.vbtn[data-for="${id}"]`).forEach(b => b.setAttribute("aria-pressed", String(a.verdict === b.dataset.v)));
+  const sel = document.getElementById("sev-" + id);
+  if (sel && document.activeElement !== sel) sel.value = a.severity || "";
+  const ta = document.getElementById("cmt-" + id);
+  if (ta && document.activeElement !== ta) ta.value = a.comment || "";
+  const ov = document.querySelector(`[data-override="${id}"]`);
+  if (ov) { ov.hidden = !a.severity; ov.textContent = a.severity ? "Pavel: " + SEV[a.severity].label : ""; }
+  const art = document.getElementById(id);
+  if (art) art.classList.toggle("triaged", !!a.verdict);
+}
+
+function queueWrite(id) {
+  const a = answers[id] || {};
+  const body = { finding: id, verdict: a.verdict || null, severity: a.severity || null, comment: a.comment || "", updatedAt: new Date().toISOString() };
+  const status = document.querySelector(`[data-status="${id}"]`);
+  const prev = writeChain[id] || Promise.resolve();
+  writeChain[id] = prev.then(async () => {
+    if (status) status.textContent = "Saving…";
+    try {
+      await db.doc("answers/finding-" + id).set(body);
+      if (status) status.textContent = "Saved";
+    } catch (e) {
+      if (status) status.textContent = e && e.code === "invalid_argument"
+        ? "You can read this page but not save answers on it."
+        : "Not saved: " + (e && e.message ? e.message : "the store did not answer") + ". Try again.";
+    }
+  });
+  return writeChain[id];
+}
+
+function setField(id, field, value) {
+  if (!db) return;
+  const cur = answers[id] || {};
+  if (field === "comment" && (cur.comment || "") === value) {
+    const s = document.querySelector(`[data-status="${id}"]`);
+    if (s && s.textContent === "Typing…") s.textContent = "";
+    return;
+  }
+  answers[id] = { ...cur, [field]: value };
+  paintAnswer(id); apply();
+  queueWrite(id);
+}
+
+function openBox(src, cap) {
+  const box = el("div", { class: "lightbox", role: "dialog", "aria-modal": "true", "aria-label": cap, tabindex: "-1" },
+    el("figure", {}, el("img", { src, alt: cap }), el("figcaption", { text: cap + " · click or press Escape to close" })));
+  const prevFocus = document.activeElement;
+  const close = () => { box.remove(); document.removeEventListener("keydown", onKey); if (prevFocus) prevFocus.focus(); };
+  const onKey = e => { if (e.key === "Escape") close(); };
+  box.addEventListener("click", close);
+  document.addEventListener("keydown", onKey);
+  document.body.append(box);
+  box.focus();
+}
+
+function setDbNote(text) { const n = $("#dbnote"); n.textContent = text; n.hidden = !text; }
+
+async function connect() {
+  setDbNote("Connecting the answer boxes…");
+  let gotData = false;
+  const timer = setTimeout(() => { if (!gotData) setDbNote("Saved answers can't be reached yet. The buttons will light up once they load."); }, 10000);
+  try {
+    db = window.claude && window.claude.use ? await window.claude.use("db") : null;
+  } catch (e) { db = null; }
+  if (!db) {
+    clearTimeout(timer);
+    setDbNote("Answers can't be saved in this view (signed out or not opened on claude.ai). The findings are all here to read.");
+    return;
+  }
+  document.querySelectorAll(".vbtn, select.sevsel, textarea.cmt").forEach(n => { n.disabled = false; });
+  db.collection("answers").onSnapshot(snap => {
+    snap.docs.forEach(d => {
+      const v = d.data() || {};
+      const id = (d.id || "").replace(/^finding-/, "");
+      answers[id] = { verdict: v.verdict || null, severity: SEV[v.severity] ? v.severity : null, comment: typeof v.comment === "string" ? v.comment : "" };
+      paintAnswer(id);
+    });
+    apply();
+    if (!snap.metadata.fromCache) { gotData = true; clearTimeout(timer); setDbNote(""); }
+  }, err => {
+    clearTimeout(timer);
+    setDbNote("Saved answers could not be loaded (" + (err && err.code ? err.code : "error") + "). Reload the page to try again.");
+  });
+}
+
+renderHeader();
+renderScale();
+renderFilters();
+renderList();
+apply();
+connect();
+</script>
