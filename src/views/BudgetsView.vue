@@ -228,20 +228,28 @@ const addedMark = (id: ShortId) =>
     ? { 'data-just-added': '', class: 'ring-2 ring-(--p-primary-color)' }
     : undefined
 
+/** The budget just added, whose row is scrolled to once the dialog is gone (`onDialogHidden`). */
+let pendingScrollId: ShortId | null = null
+
 /**
- * The new row, once drawn and the dialog gone, comes into view at once (not
- * smoothly) and is ringed; focus stays put. Not before the dialog is gone:
- * PrimeVue's Dialog focuses the button that opened it as it leaves, and
- * focusing scrolls that button into view, which would undo this scroll.
+ * The new row is ringed at once; it comes into view (instantly, not smoothly)
+ * once the dialog is gone, from `onDialogHidden`. Not before: PrimeVue's Dialog
+ * focuses the button that opened it as it leaves, and focusing scrolls that
+ * button into view, which would undo this scroll. Focus stays put.
  */
-async function onBudgetAdded(id: ShortId) {
+function onBudgetAdded(id: ShortId) {
   justAdded.value = id
   clearTimeout(justAddedTimer)
   justAddedTimer = setTimeout(() => (justAdded.value = null), JUST_ADDED_MS)
+  pendingScrollId = id
+}
+
+/** The dialog's leave transition and focus restore are over (it also fires on Cancel: nothing pending then). */
+async function onDialogHidden() {
+  const id = pendingScrollId
+  if (id === null) return
+  pendingScrollId = null
   await nextTick()
-  for (let i = 0; i < 40 && document.querySelector('[role=dialog][aria-modal=true]'); i++) {
-    await new Promise((resolve) => setTimeout(resolve, 25))
-  }
   document
     .querySelector(`[data-budget-list] [data-budget-id="${id}"]`)
     ?.scrollIntoView({ behavior: 'instant', block: 'center' })
@@ -1087,6 +1095,7 @@ async function arrange(scope: ChangeScope) {
         v-model:visible="budgetDialogVisible"
         :budget="null"
         @saved="onBudgetAdded"
+        @after-hide="onDialogHidden"
       />
       <GroupEditDialog
         v-model:visible="groupDialogVisible"

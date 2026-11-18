@@ -7,6 +7,7 @@ import { setBudgetRepositories } from '@/budgets/init'
 import { createSqliteBudgetRepositories } from '@/db/repositories/budgets'
 import { newMigratedDb } from '@/sync/__tests__/helpers'
 import type { Arrangement } from '@/budgets/types'
+import Dialog from 'primevue/dialog'
 import BudgetEditDialog from '@/components/budgets/BudgetEditDialog.vue'
 import { button, input, pageText, settle, type } from '@/components/tags/__tests__/dom'
 import {
@@ -849,6 +850,7 @@ describe('BudgetsView', () => {
       '2026-11-01',
     )
     w.findComponent(BudgetEditDialog).vm.$emit('saved', made.id)
+    w.findComponent(BudgetEditDialog).findComponent(Dialog).vm.$emit('after-hide')
     await vi.waitFor(() => expect(scrolled).toHaveLength(1))
     const row = rowOf('Snacks')
     expect(scrolled).toEqual([
@@ -874,6 +876,7 @@ describe('BudgetsView', () => {
       '2026-11-01',
     )
     w.findComponent(BudgetEditDialog).vm.$emit('saved', made.id)
+    w.findComponent(BudgetEditDialog).findComponent(Dialog).vm.$emit('after-hide')
     await vi.waitFor(() => expect(scrolled).toEqual([rowOf('Snacks')]))
   })
 
@@ -891,15 +894,15 @@ describe('BudgetsView', () => {
       settings({ rule: allOf(tagCondition(h.ids.food)), period_id: h.ids.month }),
       '2026-11-01',
     )
-    const dialog = document.createElement('div')
-    dialog.setAttribute('role', 'dialog')
-    dialog.setAttribute('aria-modal', 'true')
-    document.body.append(dialog)
     w.findComponent(BudgetEditDialog).vm.$emit('saved', made.id)
     await settle()
     expect(scrolled).toEqual([])
-    dialog.remove()
+    w.findComponent(BudgetEditDialog).findComponent(Dialog).vm.$emit('after-hide')
     await vi.waitFor(() => expect(scrolled).toHaveLength(1))
+    // A later hide (Cancel) has nothing pending.
+    w.findComponent(BudgetEditDialog).findComponent(Dialog).vm.$emit('after-hide')
+    await settle()
+    expect(scrolled).toHaveLength(1)
   })
 
   it('shows the empty state and offers the first budget', async () => {
