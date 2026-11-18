@@ -314,6 +314,28 @@ describe('the budget engine', () => {
     expect(view(r, 'max').also_counted_in).toEqual([])
   })
 
+  it('names in "also counted in" only the budgets that count an amount of the row', () => {
+    // Ungrouped, every budget whose rule matches places the row: a spending budget over everything,
+    // an income budget over salaries and one over everything.
+    const r = compute({
+      budgets: ['spending', 'pay', 'all_income'].map((b) => budget(b)),
+      budgetVersions: [
+        version('spending', '2026-10-01', settings()),
+        version('pay', '2026-10-01', settings({ flow: 'income', rule: tagRule('Salary') })),
+        version('all_income', '2026-10-01', settings({ flow: 'income' })),
+      ],
+      transactions: [earn('2026-11-03', 2000, 'Salary'), spend('2026-11-04', 30, 'Food')],
+    })
+    // The salary counts nothing in a spending budget, and the lunch nothing in an income one.
+    expect(view(r, 'spending').also_counted_in).toEqual([])
+    expect(view(r, 'pay').also_counted_in.map((a) => [a.budget_id, a.total.value])).toEqual([
+      ['all_income', 2000],
+    ])
+    expect(view(r, 'all_income').also_counted_in.map((a) => [a.budget_id, a.total.value])).toEqual([
+      ['pay', 2000],
+    ])
+  })
+
   it('lets a forced-out row reach the next group', () => {
     const lunch = spend('2026-11-04', 12, 'Food', { tags: [id('max')] })
     const r = compute({
@@ -1634,7 +1656,10 @@ describe('the budget engine', () => {
       const s = snapshot({ tags: TAGS, transactions: [...spending, ...NOVEMBER.slice(1)] })
       expect(suggestionOf(s, FOOD, null)).toEqual({ value: 630, periods: 6 })
       // The rule as drafted: nothing is spent in Groceries.
-      expect(suggestionOf(s, settings({ rule: tagRule('Groceries') }), null)).toEqual({ value: 0, periods: 6 })
+      expect(suggestionOf(s, settings({ rule: tagRule('Groceries') }), null)).toEqual({
+        value: 0,
+        periods: 6,
+      })
       // No named period, no periods to take a median of.
       expect(suggestionOf(s, settings({ rule: tagRule('Food'), period_id: null }), null)).toBeNull()
     })

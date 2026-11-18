@@ -1071,6 +1071,7 @@ function viewsOf(
   historyLength: number,
 ): Map<ShortId, BudgetView> {
   const missing = missingRatesOf(totals, rates, shownDate)
+  const countsNothing = rowsCountingNothing(totals)
   const out = new Map<ShortId, BudgetView>()
   for (const budget of budgets) {
     const list = totals.get(budget.id) ?? []
@@ -1103,7 +1104,7 @@ function viewsOf(
       shown: periods[at] ?? null,
       previous: before[before.length - 1] ?? null,
       rows: rows.map((r) => r.row),
-      also_counted_in: alsoCountedIn(budget.id, rows, currency),
+      also_counted_in: alsoCountedIn(budget.id, rows, currency, countsNothing),
       kept_out_by: keptOutBy(rows, currency),
       history: closed.slice(Math.max(0, closed.length - historyLength)).reverse(),
     })
@@ -1111,13 +1112,37 @@ function viewsOf(
   return out
 }
 
-/** The budget's counted amounts that other budgets counted too, per budget in policy order. */
-function alsoCountedIn(self: ShortId, rows: readonly Row[], currency: string) {
+/** A budget's row of one part of a transaction. */
+const partKey = (budgetId: ShortId, row: CountedAmount) =>
+  `${budgetId} ${row.transaction_id} ${row.part}`
+
+/** Every listed row its budget counts nothing of (sign 0: an income in a spending budget), by `partKey`. */
+function rowsCountingNothing(totals: ReadonlyMap<ShortId, PeriodTotals[]>): Set<string> {
+  const out = new Set<string>()
+  for (const [budgetId, list] of totals) {
+    for (const pt of list)
+      for (const { row } of pt.rows) if (row.sign === 0) out.add(partKey(budgetId, row))
+  }
+  return out
+}
+
+/**
+ * The budget's counted amounts that other budgets counted too, per budget in policy order. A
+ * row either budget counts nothing of (`countsNothing`) is no amount they share.
+ */
+function alsoCountedIn(
+  self: ShortId,
+  rows: readonly Row[],
+  currency: string,
+  countsNothing: ReadonlySet<string>,
+) {
   const by = new Map<ShortId, CountedAmount[]>()
   for (const { row, placements } of rows) {
-    if (!row.placement.counted) continue
+    if (!row.placement.counted || row.sign === 0) continue
     for (const p of placements) {
-      if (p.budget_id === self || !p.counted) continue
+      if (p.budget_id === self || !p.counted || countsNothing.has(partKey(p.budget_id, row))) {
+        continue
+      }
       by.set(p.budget_id, [...(by.get(p.budget_id) ?? []), row])
     }
   }
