@@ -61,6 +61,9 @@ export interface PageSection {
   total: Total | null // the group's total (§5) when its budgets are like with like (`group_totals`)
 }
 
+/** Where a budget stands on a date other than today (§10.1): counting then, ended before it, or not yet started. */
+export type DateState = 'running' | 'ended' | 'upcoming'
+
 /**
  * The page's sections: each group of `a` in order with its active budgets in
  * order, then the budgets in no group, with every active budget `a` lists
@@ -68,6 +71,10 @@ export interface PageSection {
  * are left out (they have their own section); an id naming no budget is
  * skipped. A group with no row in `groups` is skipped too, and its budgets
  * show with those in no group, so none goes missing.
+ *
+ * With `onDate` (a date other than today shown), the budgets counting on that
+ * date are the ones listed, archived since or not, and the others are left
+ * out (`outsideOnDate` counts them).
  */
 export function pageSections(
   a: Arrangement,
@@ -75,8 +82,10 @@ export function pageSections(
   groups: readonly BudgetGroup[],
   view: (id: ShortId) => BudgetView | undefined,
   totals: ReadonlyMap<ShortId, Total | null>,
+  onDate?: (b: Budget) => DateState,
 ): PageSection[] {
-  const active = new Map(budgets.filter((b) => b.archived_at_utc === null).map((b) => [b.id, b]))
+  const listed = (b: Budget) => (onDate ? onDate(b) === 'running' : b.archived_at_utc === null)
+  const active = new Map(budgets.filter(listed).map((b) => [b.id, b]))
   const groupById = new Map(groups.map((g) => [g.id, g]))
   const placed = new Set<ShortId>()
   const rowsOf = (ids: readonly ShortId[]): PageRow[] =>
@@ -97,6 +106,22 @@ export function pageSections(
   const unlisted = rowsOf(budgets.map((b) => b.id).filter((id) => !placed.has(id)))
   sections.push({ group: null, arranged: null, rows: [...ungrouped, ...unlisted], total: null })
   return sections
+}
+
+/**
+ * The budgets `pageSections` leaves out on a date other than today: those
+ * that had ended before it, and those that start after it, each in the order
+ * given.
+ */
+export function outsideOnDate(
+  budgets: readonly Budget[],
+  onDate: (b: Budget) => DateState,
+): { ended: Budget[]; upcoming: Budget[] } {
+  const state = new Map(budgets.map((b) => [b.id, onDate(b)]))
+  return {
+    ended: budgets.filter((b) => state.get(b.id) === 'ended'),
+    upcoming: budgets.filter((b) => state.get(b.id) === 'upcoming'),
+  }
 }
 
 /**

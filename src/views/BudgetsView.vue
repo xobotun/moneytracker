@@ -21,11 +21,13 @@ import {
   byFullness,
   groupRuleChips,
   lookRule,
+  outsideOnDate,
   pageSections,
   scopeReference,
   stepDate,
   stepEdit,
   withUnlisted,
+  type DateState,
   type PageRow,
   type PageSection,
 } from '@/components/budgets/budgetsPage'
@@ -124,6 +126,21 @@ const offering = computed(() => store.loaded && !readFailed.value && !isEmpty.va
 const gaugeLook = computed(() => layout.budgetListGauge)
 const totals = computed(() => store.result?.group_totals ?? new Map<ShortId, null>())
 
+/**
+ * Where each budget stands on a date other than today (§10.1): counting then
+ * (its settings in effect), not started yet (its first version is later), else
+ * ended. Undefined while today shows: the page is then as it always was.
+ */
+const onDate = computed<((b: Budget) => DateState) | undefined>(() => {
+  if (showingToday.value) return undefined
+  const date = store.shownDate
+  return (b) => {
+    if (store.settingsAt(b.id, date) !== null) return 'running'
+    const start = store.versionsOf(b.id)[0]?.from
+    return start !== undefined && start > date ? 'upcoming' : 'ended'
+  }
+})
+
 /** The page's sections: from the reorder draft while reordering. */
 const sections = computed<PageSection[]>(() =>
   pageSections(
@@ -132,6 +149,7 @@ const sections = computed<PageSection[]>(() =>
     reordering.value ? [...store.groups, ...pendingGroups.value] : store.groups,
     store.view,
     totals.value,
+    onDate.value,
   ),
 )
 const rows = computed(() => sections.value.flatMap((s) => s.rows))
@@ -200,6 +218,42 @@ const showArchived = ref(false)
 /** Open on request, or forced open while no archived budget is in view (only hidden ones wait below). */
 const archivedOpen = computed(() => showArchived.value || archived.value.length === 0)
 const showHidden = ref(false)
+
+// On another date the budgets not counting then are listed apart, in two collapsed lines.
+const outside = computed(() =>
+  onDate.value === undefined
+    ? { ended: [], upcoming: [] }
+    : outsideOnDate(store.budgets, onDate.value),
+)
+const endedLabel = computed(() => {
+  const n = outside.value.ended.length
+  return `${n} ${n === 1 ? 'budget' : 'budgets'} ended before ${day(store.shownDate)}`
+})
+const upcomingLabel = computed(() => {
+  const n = outside.value.upcoming.length
+  return `${n} ${n === 1 ? 'budget starts' : 'budgets start'} after ${day(store.shownDate)}`
+})
+const showEnded = ref(false)
+const showUpcoming = ref(false)
+/** The lines drawn, only those with a budget in them. */
+const outsideLines = computed(() =>
+  [
+    {
+      id: 'ended-budgets',
+      label: endedLabel.value,
+      budgets: outside.value.ended,
+      open: showEnded.value,
+      toggle: () => (showEnded.value = !showEnded.value),
+    },
+    {
+      id: 'upcoming-budgets',
+      label: upcomingLabel.value,
+      budgets: outside.value.upcoming,
+      open: showUpcoming.value,
+      toggle: () => (showUpcoming.value = !showUpcoming.value),
+    },
+  ].filter((line) => line.budgets.length > 0),
+)
 const archivedError = ref<string | null>(null)
 const rowOf = (budget: Budget): PageRow => ({ budget, view: store.view(budget.id) })
 
@@ -755,6 +809,7 @@ async function arrange(scope: ChangeScope) {
         >
           <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
             <span>Showing {{ day(store.shownDate) }}</span>
+            <span>Order, groups and amounts as on {{ day(store.shownDate) }}.</span>
             <!-- The reorder draft is the order on this date: it stays while reordering. -->
             <Button
               v-if="!reordering"
@@ -1018,7 +1073,7 @@ async function arrange(scope: ChangeScope) {
              ones only behind "Show hidden". Reorder mode leaves them out (they
              keep their group and place). -->
         <section
-          v-if="!reordering && (archived.length > 0 || hidden.length > 0)"
+          v-if="!reordering && showingToday && (archived.length > 0 || hidden.length > 0)"
           class="mt-3 flex flex-col gap-2"
           aria-label="Archived budgets"
         >
@@ -1086,6 +1141,38 @@ async function arrange(scope: ChangeScope) {
                   :aria-label="`Unhide ${budget.name}`"
                   :pt="{ label: { class: 'hidden md:inline' } }"
                   @click="unhide(budget)"
+                />
+              </li>
+            </ul>
+          </div>
+        </section>
+
+        <!-- Another date: the budgets not counting then, in two collapsed lines, faint. -->
+        <section
+          v-if="!reordering && (outside.ended.length > 0 || outside.upcoming.length > 0)"
+          class="mt-3 flex flex-col gap-2"
+          aria-label="Budgets not counting on this date"
+        >
+          <div v-for="line in outsideLines" :key="line.id" class="flex flex-col gap-2">
+            <div>
+              <Button
+                :label="line.label"
+                :icon="line.open ? 'pi pi-chevron-down' : 'pi pi-chevron-right'"
+                severity="secondary"
+                text
+                :aria-expanded="line.open"
+                :aria-controls="line.id"
+                @click="line.toggle()"
+              />
+            </div>
+            <ul v-if="line.open" :id="line.id" class="flex flex-col gap-2">
+              <li v-for="budget in line.budgets" :key="budget.id">
+                <BudgetRow
+                  :row="rowOf(budget)"
+                  :look="gaugeLook"
+                  :today="store.today"
+                  :date-query="dateQuery"
+                  faint
                 />
               </li>
             </ul>

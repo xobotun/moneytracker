@@ -464,6 +464,71 @@ describe('BudgetsView', () => {
     expect(rowOf('Food').closest('a')!.getAttribute('href')).toBe(`/budgets/${h.ids.foodBudget}`)
   })
 
+  describe('another date shows the page as it was, or will be', () => {
+    /** A budget in no group that counted from 1 Sep and was archived (stopped) on `until`. */
+    async function endedBudget(name: string, until: string) {
+      const s = settings({ rule: allOf(tagCondition(h.ids.food)), limit: moneyAmount(100, 0, 'EUR') })
+      const created = await h.repos.budgets.create({ name, colour: null, icon: null }, '2026-09-01', s)
+      await h.repos.budgets.setArchived(created.id, true, [
+        { from: '2026-09-01', value: s, follows: false },
+        { from: until, value: null, follows: false },
+      ])
+      await h.store.load()
+      return created.id
+    }
+
+    it('15 Jul: the note and the two lines', async () => {
+      await h.mount(BudgetsView, { path: '/budgets?date=2026-07-15' })
+      const shown = formatShortDate('2026-07-15', h.store.today)
+      expect(shown).toBe('15 Jul')
+      expect(text(document.querySelector('[data-date-banner]'))).toContain(
+        `Order, groups and amounts as on ${shown}.`,
+      )
+      // The harness's three budgets all start on 1 Oct: none is running, so none is in a group.
+      expect(rowNames()).toEqual([])
+      expect(button('3 budgets start after 15 Jul').getAttribute('aria-expanded')).toBe('false')
+      expect(pageText()).not.toContain('ended before')
+      expect(pageText()).not.toContain('Archived budgets')
+      expect(rowOf('Food')).toBeUndefined()
+      await click(button('3 budgets start after 15 Jul'))
+      expect(rowOf('Food').className).toContain('opacity')
+      expect(rowOf('Eating out')).toBeDefined()
+      expect(rowOf('Work money')).toBeDefined()
+    })
+
+    it('a budget archived after the date still shows in its group, one archived before it is counted as ended', async () => {
+      await h.store.archive(
+        h.ids.workMoney,
+        'stop_today',
+        h.store.periodsOf(h.ids.workMoney, h.store.today, h.store.today)[0]!,
+      )
+      await endedBudget('Old', '2026-10-01')
+      await h.mount(BudgetsView, { path: '/budgets?date=2026-10-20' })
+      expect(sections()).toEqual([
+        'Personal: Work money',
+        'Household: Food, Eating out',
+      ])
+      expect(rowNames()).not.toContain('Old')
+      expect(pageText()).not.toContain('Archived budgets')
+      expect(pageText()).not.toContain('start after')
+      await click(button('1 budget ended before 20 Oct'))
+      expect(rowOf('Old').className).toContain('opacity')
+    })
+
+    it('today keeps the Archived section', async () => {
+      await h.store.archive(
+        h.ids.workMoney,
+        'stop_today',
+        h.store.periodsOf(h.ids.workMoney, h.store.today, h.store.today)[0]!,
+      )
+      await h.mount(BudgetsView)
+      expect(button('Archived budgets (1)')).toBeDefined()
+      expect(pageText()).not.toContain('ended before')
+      expect(pageText()).not.toContain('start after')
+      expect(pageText()).not.toContain('Order, groups and amounts as on')
+    })
+  })
+
   it('starts on the date in the address, and on today without a valid one', async () => {
     await h.mount(BudgetsView, { path: '/budgets?date=2026-10-05' })
     expect(h.store.shownDate).toBe('2026-10-05')
@@ -1020,7 +1085,8 @@ describe('BudgetsView', () => {
     it('an archived budget says it is not counting on a date after it stopped', async () => {
       await h.mount(BudgetsView)
       await click(button('One month later'))
-      await click(button('Archived budgets (1 · 1 hidden)'))
+      // Another date has no Archived section: both are in the ended line (hidden ones too).
+      await click(button('2 budgets ended before 14 Dec'))
       expect(text(rowOf('Work money'))).toContain('Not counting on 14 Dec')
       expect(rowOf('Work money').querySelector('[role=img]')).toBeNull()
     })
