@@ -536,17 +536,29 @@ describe('the nearest period start', () => {
     // Inside one full period from 18 Nov: 2 Dec is nearer the restart, 10 Dec the 18 Dec start.
     expect(nearestPeriodStart(restarted('one_period'), '2026-12-02').day).toBe('2026-11-18')
     expect(nearestPeriodStart(restarted('one_period'), '2026-12-10').day).toBe('2026-12-18')
-    // A start the first restart made (18 Dec, after its full period) that a later restart covers:
-    // 13 days after a restart on 5 Dec, but 15 after one on 3 Dec, and 14 before 1 Jan.
-    const later = (day: string) =>
+  })
+
+  // E5 re-review 2, N2 (the ruling amended): a day only an earlier restart made a start (18 Dec,
+  // after a full period from 18 Nov) goes to the start of the range a later restart covers it
+  // with, however near the next regular start is, and so does what follows a period's start.
+  it('takes the later restart covering a start only an earlier restart made', () => {
+    const later = (day: string, runs: StartRuns = 'to_period_end') =>
       ctx(CALENDAR_MONTH, {
         starts: [
           { budget_id: null, date: '2026-11-18', runs: 'one_period' },
-          { budget_id: null, date: day },
+          { budget_id: null, date: day, runs },
         ],
       })
     expect(nearestPeriodStart(later('2026-12-05'), '2026-12-18').day).toBe('2026-12-05')
-    expect(nearestPeriodStart(later('2026-12-03'), '2026-12-18').day).toBe('2027-01-01')
+    expect(nearestPeriodStart(later('2026-12-03'), '2026-12-18').day).toBe('2026-12-03')
+    expect(nearestPeriodStart(later('2026-12-02', 'one_period'), '2026-12-18').day).toBe(
+      '2026-12-02',
+    )
+    // On 1 Dec the later restart is a regular start: its range, all of December, is no manual one.
+    expect(nearestPeriodStart(later('2026-12-01'), '2026-12-18').day).toBe('2026-12-01')
+    // An archive, a switch, a definition or a page order saved for 18 Dec follows the same way.
+    expect(followedStart(later('2026-12-03'), '2026-12-18')?.day).toBe('2026-12-03')
+    expect(followedStart(later('2026-12-01'), '2026-12-18')?.day).toBe('2026-12-01')
   })
 
   it('counts one full period that is the regular range itself as no restart', () => {

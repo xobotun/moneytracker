@@ -992,6 +992,71 @@ describe('useBudgetsStore', () => {
         ])
       })
 
+      // E5 re-review 2, N2: what was saved for the day after the full period (18 Dec, the start
+      // of the period after it) goes to the start of the period a later restart now runs there,
+      // whichever day that restart falls on and however long it runs.
+      const thisOnly300 = async () => {
+        await oneFullPeriod()
+        const limited = (s: BudgetSettings) => ({ ...s, limit: EUR(300) })
+        await store.changeSettings(work, limited, 'this_only', restarted())
+      }
+
+      it('"this period only" on it, then a restart on 3 Dec: the limit stays in its period', async () => {
+        await thisOnly300()
+        await store.startPeriod(month, work, '2026-12-03')
+        expect(periods()).toEqual([
+          ['2026-11-01', '2026-11-17', EUR(250)],
+          ['2026-11-18', '2026-12-02', EUR(300)],
+          ['2026-12-03', '2026-12-31', EUR(150)],
+          ['2027-01-01', '2027-01-31', EUR(150)],
+        ])
+      })
+
+      it.each(['2026-12-02', '2026-12-03'])(
+        '"this period only" on it, then one full period from %s: the limit stays in its period',
+        async (day) => {
+          await thisOnly300()
+          await store.startPeriod(month, work, day, false, 'one_period')
+          expect(store.periodsOf(work, day, day)[0]?.start).toBe(day)
+          expect(store.settingsAt(work, day)?.limit).toEqual(EUR(150))
+        },
+      )
+
+      it('"this period only" on it, then a restart on 1 Dec: the limit stays in its period', async () => {
+        await thisOnly300()
+        await store.startPeriod(month, work, '2026-12-01')
+        expect(periods()).toEqual([
+          ['2026-11-01', '2026-11-17', EUR(250)],
+          ['2026-11-18', '2026-11-30', EUR(300)],
+          ['2026-12-01', '2026-12-31', EUR(150)],
+          ['2027-01-01', '2027-01-31', EUR(150)],
+        ])
+      })
+
+      it('"from the next period" on it, then a restart on 3 Dec: the change starts with it', async () => {
+        await oneFullPeriod()
+        const limited = (s: BudgetSettings) => ({ ...s, limit: EUR(400) })
+        await store.changeSettings(work, limited, 'from_next', restarted())
+        await store.startPeriod(month, work, '2026-12-03')
+        expect(periods()).toEqual([
+          ['2026-11-01', '2026-11-17', EUR(250)],
+          ['2026-11-18', '2026-12-02', EUR(250)],
+          ['2026-12-03', '2026-12-31', EUR(400)],
+          ['2027-01-01', '2027-01-31', EUR(400)],
+        ])
+      })
+
+      it('"stop at the next period" saved on it, then a restart on 3 Dec: it stops on 3 Dec', async () => {
+        await oneFullPeriod()
+        await dayIs('2026-11-20')
+        await store.archive(work, 'stop_next', restarted())
+        await store.startPeriod(month, work, '2026-12-03')
+        expect(periods()).toEqual([
+          ['2026-11-01', '2026-11-17', EUR(250)],
+          ['2026-11-18', '2026-12-02', EUR(250)],
+        ])
+      })
+
       it('"stop at the next period" saved before it, an edit, then a restart on 5 Dec: it stops on 5 Dec', async () => {
         const november = store.periodsOf(work, '2026-11-14', '2026-11-14')[0]!
         await store.archive(work, 'stop_next', november)
