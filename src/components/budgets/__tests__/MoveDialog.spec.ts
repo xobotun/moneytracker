@@ -3,7 +3,7 @@ import { config } from '@vue/test-utils'
 import { moneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
 import { settings } from '@/budgets/__tests__/fixtures'
-import { button, choose, input, pageText, settle, type } from '@/components/tags/__tests__/dom'
+import { button, input, optionsOf, pageText, settle, type } from '@/components/tags/__tests__/dom'
 import MoveDialog from '../MoveDialog.vue'
 import { STICKY_FOOTER } from '@/components/refusedSave'
 import { held } from './dbInitMock'
@@ -12,6 +12,14 @@ import { allOf, setupHarness, tagCondition, teardownHarness, type Harness } from
 vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/dbInitMock')).dbInit)
 
 let h: Harness
+
+/** Picks the option whose label is `label`; a budget's option goes on with how it stands, so it only has to start so. */
+async function choose(id: string, label: string): Promise<void> {
+  const option = (await optionsOf(id)).find((o) => o.textContent?.trim().startsWith(label))
+  if (!option) throw new Error(`no option "${label}"`)
+  option.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+  await settle()
+}
 let travel: ShortId
 let trip: ShortId
 beforeEach(async () => {
@@ -175,6 +183,57 @@ describe('MoveDialog', () => {
     })
     expect(move!.amount).toEqual({ value: 7000, scale: 2, currency: 'EUR' })
     expect(w.emitted('saved')).toEqual([[]])
+  })
+
+  describe('an overspent budget', () => {
+    /** Food is 700 for November and the harness has 430 spent on it: 511.96 more leaves it over by 241.96. */
+    const overspendFood = () => h.expense(511.96, h.ids.food, '2026-11-10')
+    const sideState = (which: 'from' | 'to') =>
+      document.querySelector(`[data-side="${which}"] [data-side-state]`)?.textContent?.trim()
+    const selectShows = (id: string) =>
+      input(id).closest('.p-select')?.querySelector('.p-select-label')?.textContent?.trim()
+
+    it("a move from an overspent budget's page goes into it", async () => {
+      await overspendFood()
+      await open()
+      expect(selectShows('move-to')).toBe('Food')
+      expect(selectShows('move-from')).toBe('Choose a budget')
+      // Swap stays: the money can still be taken out of it.
+      button('Swap').click()
+      await settle()
+      expect(selectShows('move-from')).toBe('Food')
+      expect(selectShows('move-to')).toBe('Choose a budget')
+    })
+
+    it('a budget that is not overspent still gives, and To starts empty', async () => {
+      await open()
+      expect(selectShows('move-from')).toBe('Food')
+      expect(selectShows('move-to')).toBe('Choose a budget')
+    })
+
+    it('each side says how its budget stands', async () => {
+      await overspendFood()
+      await open()
+      await choose('move-from', 'Travel')
+      expect(sideState('to')).toMatch(/^Food: over by 241[.,]96/)
+      expect(sideState('from')).toMatch(/^Travel: 300[.,]00.* left$/)
+      // A period neither shown nor in the history: no state line.
+      await choose('move-to-period', '1 Dec – 31 Dec')
+      expect(sideState('to')).toBeUndefined()
+      // An earlier, closed one is in the history.
+      await choose('move-to-period', '1 Oct – 31 Oct')
+      expect(sideState('to')).toMatch(/^Food: /)
+    })
+
+    it('the list shows what each budget holds', async () => {
+      await overspendFood()
+      await open()
+      const options = await optionsOf('move-from')
+      const food = options.find((o) => o.textContent?.includes('Food'))
+      const travelOption = options.find((o) => o.textContent?.includes('Travel'))
+      expect(food?.textContent).toMatch(/over by 241[.,]96/)
+      expect(travelOption?.textContent).toMatch(/300[.,]00.* left/)
+    })
   })
 
   describe('an envelope with no period', () => {

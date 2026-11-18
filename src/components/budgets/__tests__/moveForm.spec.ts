@@ -37,6 +37,15 @@ describe('moveForm', () => {
     expect(newMoveDraft(null, '2026-11-14').from).toEqual({ budget_id: null, day: null })
   })
 
+  it('starts into an overspent budget, From not chosen', () => {
+    expect(newMoveDraft(food, '2026-11-14', true)).toEqual({
+      amount: '',
+      from: { budget_id: undefined, day: null },
+      to: { budget_id: food, day: '2026-11-14' },
+      note: '',
+    })
+  })
+
   it('refuses Outside on both sides, the same period, an amount of 0, a side not chosen', () => {
     expect(validateMove(draft(), currencyOf)).toEqual({})
     const outside = { budget_id: null, day: null }

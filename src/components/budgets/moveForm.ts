@@ -28,8 +28,20 @@ export interface MoveDraft {
 
 export type CurrencyOf = (id: ShortId) => string | null
 
-/** A new move out of `budgetId`'s period holding `day` (out of Outside when null); where it goes is not chosen. */
-export function newMoveDraft(budgetId: ShortId | null, day: string): MoveDraft {
+/**
+ * A new move out of `budgetId`'s period holding `day` (out of Outside when null); where it goes
+ * is not chosen. With `overspent` (that period is over its limit) the move goes into the budget
+ * instead, and where it comes from is not chosen.
+ */
+export function newMoveDraft(budgetId: ShortId | null, day: string, overspent = false): MoveDraft {
+  if (overspent && budgetId !== null) {
+    return {
+      amount: '',
+      from: { budget_id: undefined, day: null },
+      to: { budget_id: budgetId, day },
+      note: '',
+    }
+  }
   return {
     amount: '',
     from: { budget_id: budgetId, day: budgetId === null ? null : day },
