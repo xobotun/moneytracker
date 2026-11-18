@@ -206,6 +206,17 @@ const message = computed(() => {
   return spreadError(amounts, purchase.value, decimals.value, currency.value)
 })
 
+/**
+ * What shows beside the shares: a message about the sum (the shares add up wrongly, or the other
+ * shares already exceed the purchase) at once, since it only exists when no share is mistyped; a
+ * mistyped share's message only after a Save was refused.
+ */
+const shownMessage = computed(() =>
+  message.value !== null && (attempted.value || parsed.value.every((p) => 'amount' in p))
+    ? message.value
+    : null,
+)
+
 /** The share a refusal is about: the first that is no amount, else (shares that do not add up) the last. */
 const refusedShare = computed(() => {
   if (message.value === null) return null
@@ -253,7 +264,7 @@ async function save() {
     modal
     header="Spread over periods"
     :draggable="false"
-    class="w-[32rem] max-w-[calc(100vw-2rem)]"
+    class="w-[46rem] max-w-[calc(100vw-2rem)]"
     @update:visible="(open: boolean) => (open ? (visible = true) : discardGuard.requestClose())"
   >
     <Message v-if="blocked" severity="warn" :closable="false">{{ blocked }}</Message>
@@ -294,8 +305,8 @@ async function save() {
           :title="typed[i] ? undefined : sourceOf(i)"
           @input="typed[i] = true"
           @change="committed(i)"
-          :invalid="attempted && message !== null"
-          :aria-invalid="attempted && message !== null ? 'true' : undefined"
+          :invalid="shownMessage !== null"
+          :aria-invalid="shownMessage !== null ? 'true' : undefined"
         />
         <span class="w-10 text-gray-500 dark:text-gray-400">{{ currency }}</span>
         <span class="w-8 shrink-0 md:w-20">
@@ -315,6 +326,9 @@ async function save() {
           />
         </span>
       </div>
+      <Message v-if="shownMessage" severity="error" :closable="false" data-sum-message>{{
+        shownMessage
+      }}</Message>
       <div class="flex flex-wrap gap-2">
         <Button
           type="button"
@@ -337,9 +351,6 @@ async function save() {
           @click="removeLast"
         />
       </div>
-      <Message v-if="attempted && message" severity="error" :closable="false">{{
-        message
-      }}</Message>
       <Message v-if="failure" severity="error" :closable="false">{{ failure }}</Message>
       <div data-form-footer :class="STICKY_FOOTER">
         <FooterQuestion

@@ -369,6 +369,35 @@ describe('SpreadDialog', () => {
     expect((await h.repos.moves.list()).length).toBe(2)
   })
 
+  it('the sum message shows once every share is typed, before Save', async () => {
+    const { row } = await sofa()
+    await h.mount(SpreadDialog, { props: { visible: true, budgetId: furniture, row } })
+    await type('spread-0', '100')
+    await type('spread-1', '100')
+    // The last share still follows the others: the sum cannot be off.
+    expect(pageText()).not.toContain('The shares add up to')
+    await type('spread-2', '100')
+    expect(document.querySelector('[data-sum-message]')?.textContent).toContain(
+      'The shares add up to 300.00€, not 500.00€.',
+    )
+    // Beside the shares, not in the footer: nothing was refused yet.
+    expect(document.querySelector('[data-refusal]')).toBeNull()
+    expect(input('spread-2').getAttribute('aria-invalid')).toBe('true')
+  })
+
+  it('a refused Save says the sum twice: with the shares and in the footer line', async () => {
+    const { row } = await sofa()
+    await h.mount(SpreadDialog, { props: { visible: true, budgetId: furniture, row } })
+    await typeAll(['100', '100', '100'])
+    button('Save').click()
+    await settle()
+    const text = 'The shares add up to 300.00€, not 500.00€.'
+    expect(document.querySelectorAll('.p-message-error')).toHaveLength(1)
+    expect(document.querySelector('.p-message-error')!.closest('[data-form-footer]')).toBeNull()
+    expect(document.querySelector('[data-refusal]')!.closest('[data-form-footer]')).not.toBeNull()
+    expect(document.body.textContent!.split(text)).toHaveLength(3)
+  })
+
   it('every share typed and not adding up is refused', async () => {
     const { row } = await sofa()
     await h.mount(SpreadDialog, { props: { visible: true, budgetId: furniture, row } })
