@@ -384,7 +384,10 @@ describe('BudgetEditDialog', () => {
     // The name and look are not kept per period: saved before the scope is asked.
     await press('Save')
     expect(budgetOf(h.ids.foodBudget).colour).toBe(hex)
-    expect(headers()).toEqual(['Edit budget', 'Rule: Food, but not #work'])
+    expect(headers()).toEqual([
+      'Edit budget',
+      'Rule: Food, but not #work; Group: Household → Personal',
+    ])
     await press('Apply')
     const rules = h.store.versionsOf(h.ids.foodBudget).map((v) => [v.from, v.settings?.rule])
     expect(rules).toEqual([
