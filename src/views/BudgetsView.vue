@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Button from 'primevue/button'
 import Card from 'primevue/card'
@@ -215,6 +215,29 @@ async function unhide(budget: Budget) {
 // --- Adding a budget ---
 
 const budgetDialogVisible = ref(false)
+
+/** The budget just added: its row has a ring for a moment (`data-just-added`). */
+const justAdded = ref<ShortId | null>(null)
+let justAddedTimer: ReturnType<typeof setTimeout> | undefined
+const JUST_ADDED_MS = 2000
+onBeforeUnmount(() => clearTimeout(justAddedTimer))
+
+/** What a row of `id` gets while it is the one just added. */
+const addedMark = (id: ShortId) =>
+  id === justAdded.value
+    ? { 'data-just-added': '', class: 'ring-2 ring-(--p-primary-color)' }
+    : undefined
+
+/** The new row, once drawn, comes into view at once (not smoothly) and is ringed; focus stays put. */
+async function onBudgetAdded(id: ShortId) {
+  justAdded.value = id
+  clearTimeout(justAddedTimer)
+  justAddedTimer = setTimeout(() => (justAdded.value = null), JUST_ADDED_MS)
+  await nextTick()
+  document
+    .querySelector(`[data-budget-list] a[data-budget-row][href$="/budgets/${id}"]`)
+    ?.scrollIntoView({ behavior: 'instant', block: 'center' })
+}
 
 // --- Reorder mode: a draft of the page order and the groups' switches, kept
 // as edits on the arrangement shown, and saved on Done from the period the
@@ -742,7 +765,13 @@ async function arrange(scope: ChangeScope) {
           aria-label="Budgets, fullest first"
         >
           <li v-for="row in sorted" :key="row.budget.id">
-            <BudgetRow :row="row" :look="gaugeLook" :today="store.today" :date-query="dateQuery" />
+            <BudgetRow
+              :row="row"
+              :look="gaugeLook"
+              :today="store.today"
+              :date-query="dateQuery"
+              v-bind="addedMark(row.budget.id)"
+            />
           </li>
         </ul>
 
@@ -943,6 +972,7 @@ async function arrange(scope: ChangeScope) {
                   :look="gaugeLook"
                   :today="store.today"
                   :date-query="dateQuery"
+                  v-bind="addedMark(row.budget.id)"
                 />
               </li>
             </TransitionGroup>
@@ -1045,7 +1075,11 @@ async function arrange(scope: ChangeScope) {
         </section>
       </div>
 
-      <BudgetEditDialog v-model:visible="budgetDialogVisible" :budget="null" />
+      <BudgetEditDialog
+        v-model:visible="budgetDialogVisible"
+        :budget="null"
+        @saved="onBudgetAdded"
+      />
       <GroupEditDialog
         v-model:visible="groupDialogVisible"
         :group="editingGroup"

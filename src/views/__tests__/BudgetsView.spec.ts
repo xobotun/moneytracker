@@ -834,6 +834,28 @@ describe('BudgetsView', () => {
     })
   })
 
+  it('after Add budget the new row is scrolled to and highlighted', async () => {
+    const scrolled: { row: Element; options: unknown }[] = []
+    Element.prototype.scrollIntoView = function (this: Element, options?: unknown) {
+      scrolled.push({ row: this, options })
+    }
+    onTestFinished(() => {
+      delete (Element.prototype as Partial<Element>).scrollIntoView
+    })
+    const w = await h.mount(BudgetsView)
+    const made = await h.store.createBudget(
+      { name: 'Snacks', colour: null, icon: null },
+      settings({ rule: allOf(tagCondition(h.ids.food)), period_id: h.ids.month }),
+      '2026-11-01',
+    )
+    w.findComponent(BudgetEditDialog).vm.$emit('saved', made.id)
+    await settle()
+    const row = rowOf('Snacks')
+    expect(scrolled).toEqual([{ row, options: expect.objectContaining({ behavior: 'instant' }) }])
+    expect(row.hasAttribute('data-just-added')).toBe(true)
+    expect(rowOf('Food').hasAttribute('data-just-added')).toBe(false)
+  })
+
   it('shows the empty state and offers the first budget', async () => {
     const empty = await newMigratedDb()
     onTestFinished(() => empty.close())
