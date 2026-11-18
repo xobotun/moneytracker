@@ -284,7 +284,19 @@ describe('BudgetEditDialog', () => {
       })
       // Any edit makes the preview compute again.
       await type('budget-limit', '301')
-      expect(count()).toMatch(/; no number no DEMO → EUR rate of it kept out by other rules$/)
+      expect(count()).not.toContain('no number')
+      expect(count()).toMatch(/; some of it kept out by other rules \(no DEMO → EUR rate\)$/)
+    })
+
+    it('a kept-out total with a bound reads ≥ before it and the rate note after', async () => {
+      await open(budgetOf(h.ids.foodBudget))
+      const real = h.store.preview.bind(h.store)
+      vi.spyOn(h.store, 'preview').mockImplementation((...args) => ({
+        ...real(...args),
+        kept_out: { value: 82.5, exact: null, relation: '≥', missing_rates: ['DEMO'] },
+      }))
+      await type('budget-limit', '301')
+      expect(count()).toMatch(/; ≥ 82.*€ of it kept out by other rules \(no DEMO → EUR rate\)$/)
     })
 
     it('says nothing of keep-outs while none is', async () => {

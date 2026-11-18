@@ -45,6 +45,7 @@ import { differences, type ChangeLine } from './budgetPage'
 import { useRuleNames } from './ruleText'
 import { useCloseOnEscape } from './closeOnEscape'
 import TotalText from './TotalText.vue'
+import { missingRateNote } from './gaugeModel'
 import { budgetLook } from './budgetLook'
 import {
   CALENDAR_MONTH,
@@ -396,6 +397,13 @@ const keptOut = computed(() => {
   const nothing = out.exact ? out.exact.value === 0 : out.value === null || out.value === 0
   return nothing ? null : out
 })
+
+/** The rates the kept-out part lacks, said after it: "no DEMO → EUR rate". */
+const keptOutNote = computed(() =>
+  keptOut.value
+    ? missingRateNote(keptOut.value.missing_rates, normaliseCurrencyCode(draft.value.currency))
+    : null,
+)
 
 const countWords = computed(() => {
   const n = preview.value?.transactions ?? 0
@@ -945,8 +953,18 @@ async function onScope(scope: ChangeScope) {
                 :currency="normaliseCurrencyCode(draft.currency)"
               /><template v-if="keptOut"
                 >;
-                <TotalText :total="keptOut" :currency="normaliseCurrencyCode(draft.currency)" />
-                of it kept out by other rules</template
+                <template v-if="keptOut.exact || keptOut.value !== null"
+                  ><TotalText
+                    :total="keptOut"
+                    :currency="normaliseCurrencyCode(draft.currency)"
+                    :with-note="false"
+                  />
+                  of it</template
+                ><template v-else>some of it</template> kept out by other rules<template
+                  v-if="keptOutNote"
+                >
+                  ({{ keptOutNote }})</template
+                ></template
               >
             </p>
           </template>
@@ -1210,7 +1228,7 @@ async function onScope(scope: ChangeScope) {
               <Button
                 v-if="draft.limit_kind !== null"
                 type="button"
-                label="Reset"
+                label="Use what it counts"
                 icon="pi pi-undo"
                 severity="secondary"
                 text
