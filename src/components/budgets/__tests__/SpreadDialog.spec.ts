@@ -51,6 +51,10 @@ async function sofaDialog() {
   return h.mount(SpreadDialog, { props: { visible: true, budgetId: furniture, row } })
 }
 
+async function typeAll(values: string[]) {
+  for (const [i, v] of values.entries()) await type(`spread-${i}`, v)
+}
+
 describe('SpreadDialog', () => {
   it("prefills 200, 150, 150 with the periods' labels", async () => {
     const { row } = await sofa()
@@ -138,7 +142,7 @@ describe('SpreadDialog', () => {
   it('refuses shares that do not add up', async () => {
     const { row } = await sofa()
     const w = await h.mount(SpreadDialog, { props: { visible: true, budgetId: furniture, row } })
-    await type('spread-2', '130')
+    await typeAll(['200', '150', '130'])
     button('Save').click()
     await settle()
     expect(pageText()).toContain('The shares add up to 480.00€, not 500.00€.')
@@ -200,7 +204,7 @@ describe('SpreadDialog', () => {
   it('shares that do not add up focus the last share, and the footer says why', async () => {
     const { row } = await sofa()
     await h.mount(SpreadDialog, { props: { visible: true, budgetId: furniture, row } })
-    await type('spread-2', '130')
+    await typeAll(['200', '150', '130'])
     button('Save').click()
     await settle()
     expect(document.activeElement).toBe(input('spread-2'))
@@ -245,5 +249,83 @@ describe('SpreadDialog', () => {
     await settle()
     expect(pageText()).toContain('Discard your changes?')
     expect(w.emitted('update:visible')).toBeUndefined()
+  })
+
+  it('the last share follows the others', async () => {
+    const t = await h.expense(54.69, category, '2026-11-10', { description__user: 'lamp' })
+    await h.mount(SpreadDialog, {
+      props: { visible: true, budgetId: furniture, row: rowOf(t.id) },
+    })
+    button('Add a period').click()
+    await settle()
+    const last = () => input('spread-1')
+    expect(last().value).toBe('0.00')
+    await type('spread-0', '30')
+    expect(last().value).toBe('24.69')
+    expect(last().classList.contains(DERIVED_CLASS)).toBe(true)
+    expect(last().title).toBe('The rest of 54.69€')
+    // Typed over: it stays, with a reset that brings the rest back.
+    await type('spread-1', '10')
+    expect(last().classList.contains(DERIVED_CLASS)).toBe(false)
+    await type('spread-0', '31')
+    expect(last().value).toBe('10')
+    button('Reset share 2 to the offered value').click()
+    await settle()
+    expect(last().value).toBe('23.69')
+    expect(last().classList.contains(DERIVED_CLASS)).toBe(true)
+    // Erased: back to the rest too.
+    await type('spread-1', '')
+    last().dispatchEvent(new Event('change'))
+    await settle()
+    expect(last().value).toBe('23.69')
+  })
+
+  it('a derived last share is no change for the discard guard', async () => {
+    const w = await sofaDialog()
+    button('Add a period').click()
+    await settle()
+    await type('spread-0', '100')
+    expect(input('spread-2').value).toBe('150.00')
+    button('Remove the last period').click()
+    await settle()
+    // The shares count is back to the opened one, the first is typed.
+    button('Cancel').click()
+    await settle()
+    expect(pageText()).toContain('Discard your changes?')
+    expect(w.emitted('update:visible')).toBeUndefined()
+  })
+
+  it('the sum error waits until every share is typed', async () => {
+    const { row } = await sofa()
+    await h.mount(SpreadDialog, { props: { visible: true, budgetId: furniture, row } })
+    await type('spread-0', '100')
+    // The last share took the rest, so the sum holds.
+    expect(input('spread-2').value).toBe('250.00')
+    button('Save').click()
+    await settle()
+    expect(pageText()).not.toContain('The shares add up to')
+    expect((await h.repos.moves.list()).length).toBe(2)
+  })
+
+  it('every share typed and not adding up is refused', async () => {
+    const { row } = await sofa()
+    await h.mount(SpreadDialog, { props: { visible: true, budgetId: furniture, row } })
+    await typeAll(['100', '100', '100'])
+    button('Save').click()
+    await settle()
+    expect(pageText()).toContain('The shares add up to 300.00€, not 500.00€.')
+    expect(await h.repos.moves.list()).toEqual([])
+  })
+
+  it('refuses other shares that already exceed the purchase', async () => {
+    const { row } = await sofa()
+    await h.mount(SpreadDialog, { props: { visible: true, budgetId: furniture, row } })
+    await type('spread-0', '400')
+    await type('spread-1', '400')
+    expect(input('spread-2').value).toBe('-300.00')
+    button('Save').click()
+    await settle()
+    expect(pageText()).toContain('The other shares add up to more than 500.00€.')
+    expect(await h.repos.moves.list()).toEqual([])
   })
 })

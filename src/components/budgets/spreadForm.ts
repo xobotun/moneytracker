@@ -45,3 +45,14 @@ export function spreadError(
   const text = (minor: number) => formatMoney(moneyAmount(minor, decimals, currency))
   return `The shares add up to ${text(sum)}, not ${text(wanted)}.`
 }
+
+/** What the last share is while it follows the others: the purchase less them, exact in minor units. */
+export function spreadRemainder(
+  others: readonly number[],
+  purchase: number,
+  decimals: number,
+): number {
+  const unit = 10 ** decimals
+  const used = others.reduce((total, a) => total + Math.round(a * unit), 0)
+  return (Math.round(purchase * unit) - used) / unit
+}

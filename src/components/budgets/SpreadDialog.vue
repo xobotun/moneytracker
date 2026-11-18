@@ -13,7 +13,7 @@ import type { ShortId } from '@/db/shortId'
 import type { CountedRow } from '@/budgets/engine'
 import type { PeriodRange } from '@/budgets/types'
 import { useToday } from '@/composables/useToday'
-import { usualDecimals } from '@/format/currency'
+import { formatMoney, usualDecimals } from '@/format/currency'
 import { addDays } from '@/money/dates'
 import { useBudgetsStore } from '@/stores/budgets'
 import { useTagsStore } from '@/stores/tags'
@@ -21,7 +21,7 @@ import { parseAmountInput } from '@/transactions/entryInput'
 import { DERIVED_CLASS } from '@/components/derived'
 import MoneyText from '@/components/MoneyText.vue'
 import { periodLabel } from './periodLabel'
-import { spreadError, spreadPrefill, spreadPurchase } from './spreadForm'
+import { spreadError, spreadPrefill, spreadPurchase, spreadRemainder } from './spreadForm'
 
 /**
  * "Spread over periods…" (design §9): spreads the purchase `row` counts in
@@ -134,12 +134,41 @@ function removeLast() {
   }
 }
 
+const isLast = (i: number) => i === texts.value.length - 1
+const purchaseText = computed(() =>
+  purchase.value === null
+    ? ''
+    : formatMoney(
+        moneyAmount(Math.round(purchase.value * 10 ** decimals.value), decimals.value, currency.value),
+      ),
+)
+
 const sourceOf = (i: number) =>
-  i === 0 ? "This period's room, from the limit" : 'The rest, spread evenly over the next periods'
+  isLast(i)
+    ? `The rest of ${purchaseText.value}`
+    : i === 0
+      ? "This period's room, from the limit"
+      : 'The rest, spread evenly over the next periods'
+
+/** The last share, until typed over, is the purchase less the other shares (while they are all amounts). */
+function followOthers() {
+  const last = texts.value.length - 1
+  if (last < 0 || typed.value[last] || purchase.value === null) return
+  const others: number[] = []
+  for (const t of texts.value.slice(0, last)) {
+    const p = parseAmountInput(t, currency.value)
+    if (!('amount' in p)) return
+    others.push(p.amount.value / 10 ** p.amount.scale)
+  }
+  const rest = shareText(spreadRemainder(others, purchase.value, decimals.value))
+  if (texts.value[last] !== rest) texts.value[last] = rest
+}
+watch([texts, typed], followOthers, { deep: true })
 
 function reset(i: number) {
   texts.value[i] = offered.value[i] ?? shareText(0)
   typed.value[i] = false
+  followOthers()
 }
 
 /** An erased share goes back to the offered value too. */
@@ -156,14 +185,19 @@ const parsed = computed(() =>
 )
 
 const message = computed(() => {
+  const last = texts.value.length - 1
+  // A last share that follows the others always makes the sum; it can only go below 0.
+  if (!typed.value[last] && texts.value[last]?.trim().startsWith('-')) {
+    return `The other shares add up to more than ${purchaseText.value}.`
+  }
   const amounts: number[] = []
   for (const p of parsed.value) {
     if ('error' in p) return p.error
     amounts.push(p.amount)
   }
-  return purchase.value === null
-    ? null
-    : spreadError(amounts, purchase.value, decimals.value, currency.value)
+  if (purchase.value === null || !typed.value[last]) return null
+  // Only a typed last share can break the sum.
+  return spreadError(amounts, purchase.value, decimals.value, currency.value)
 })
 
 /** The share a refusal is about: the first that is no amount, else (shares that do not add up) the last. */

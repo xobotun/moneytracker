@@ -3,7 +3,7 @@ import { moneyAmount } from '@/db/MoneyAmount'
 import { asUuid } from '@/db/uuid'
 import type { BudgetView, CountedRow } from '@/budgets/engine'
 import { EUR, periodView } from '@/budgets/__tests__/fixtures'
-import { spreadError, spreadPrefill, spreadPurchase } from '../spreadForm'
+import { spreadError, spreadRemainder, spreadPrefill, spreadPurchase } from '../spreadForm'
 
 const row = (converted: number | null): CountedRow =>
   ({
@@ -47,6 +47,12 @@ describe('spreadForm', () => {
     expect(spreadError([200, 150, 150], 500, 2, 'EUR')).toBeNull()
     // 0.1 + 0.2 style float drift is no difference in minor units.
     expect(spreadError([0.1, 0.2], 0.3, 2, 'EUR')).toBeNull()
+  })
+
+  it('spreadRemainder is the purchase less the others, in minor units', () => {
+    expect(spreadRemainder([30], 54.69, 2)).toBe(24.69)
+    expect(spreadRemainder([0.1, 0.2], 0.3, 2)).toBe(0)
+    expect(spreadRemainder([], 500, 2)).toBe(500)
   })
 
   it('no rate → null purchase', () => {
