@@ -67,12 +67,13 @@ import { lastSettingsAt, latestSaved, latestSavedKeepingFollows, versionAt } fro
 // period nearest to its `from` day, the later one on a tie (plan call 47):
 // the period's own starts, salary arrivals and manual starts included, never
 // the budget's own start, archive, unarchive or switch days, and never a
-// manual start before the day (periods.ts rule 4: the first start on or
-// after the day is taken then, so a restart never swallows a change saved
-// for the next period). A change saved for the next period at an estimated
-// payday so follows the salary, early or late, "this period only" restores
-// the old settings at the right start, and archiving or switching periods
-// never moves a change onto a period that ran.
+// manual start before a day that is a period start of its own (periods.ts
+// rule 4: the first start after it is taken then, so a restart never
+// swallows a change saved for the next period). A change saved for the
+// next period at an estimated payday so follows the salary, early or late,
+// "this period only" restores the old settings at the right start, and
+// archiving or switching periods never moves a change onto a period that
+// ran.
 // Only a budget's start, archive, unarchive or a switch to another named
 // period cut a period short (`budgetSpans`), at their own days, except that
 // one saved as the start of a period (`follows`: a period-relative choice,
@@ -483,12 +484,13 @@ function periodListsOf(
 /**
  * Where a settings change made from `day`, inside the budget's stretch
  * `span`, applies (plan call 47): from its named period's start nearest to
- * `day` (`nearestPeriodStart`, never a manual start before it), or from the
- * stretch's first day when that start comes before it. A start at or past
- * the stretch's end leaves it nowhere (null): past an archive nothing
- * counts, and wherever it would land later (in a later stretch, or at the
- * next stretch's first day after an archive), that stretch begins with a
- * version saved for a later day, which wins (`latestSaved`). A budget with
+ * `day` (`nearestPeriodStart`; periods.ts rule 4 for a day a restart
+ * holds), or from the stretch's first day when that start comes before it.
+ * A start at or past the stretch's end leaves it nowhere (null): past an
+ * archive nothing counts, and wherever it would land later (in a later
+ * stretch, or at the next stretch's first day after an archive), that
+ * stretch begins with a version saved for a later day, which wins
+ * (`latestSaved`). A budget with
  * no period applies it from its own day, never before the stretch's start.
  * `keepWhileEstimated` (writing a marked version back): while that start
  * hangs on a salary not arrived yet, the change stays on `day`, the
