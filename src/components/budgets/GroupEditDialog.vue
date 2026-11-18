@@ -17,6 +17,7 @@ import { COLOUR_PRESETS } from '@/format/colours'
 import type { Icon } from '@/icons/types'
 import type { BudgetGroupInput } from '@/budgets/repository'
 import type { BudgetGroup, GroupBelow, GroupInside } from '@/budgets/types'
+import { BELOW_SENTENCE, INSIDE_SENTENCE } from './budgetsPage'
 import { useBudgetsStore } from '@/stores/budgets'
 
 /**
@@ -105,17 +106,17 @@ const refusal = computed(() =>
 )
 
 const insideChoices: { value: GroupInside; label: string }[] = [
-  { value: 'shared', label: 'Shared: it counts in every budget here whose rule it matches' },
-  { value: 'once', label: 'Once: it counts only in the first of them, in page order' },
+  { value: 'shared', label: INSIDE_SENTENCE.shared },
+  { value: 'once', label: INSIDE_SENTENCE.once },
 ]
 const belowChoices = computed<
   { value: GroupBelow['kind']; label: string; disabled: string | null }[]
 >(() => [
-  { value: 'shared', label: 'Shared: the groups below count it too', disabled: null },
-  { value: 'keep_out_all', label: 'Keep it out of every group below', disabled: null },
+  { value: 'shared', label: BELOW_SENTENCE.shared, disabled: null },
+  { value: 'keep_out_all', label: BELOW_SENTENCE.keep_out_all, disabled: null },
   {
     value: 'keep_out',
-    label: 'Keep it out of the chosen groups below',
+    label: BELOW_SENTENCE.keep_out,
     disabled: props.groupsBelow.length === 0 ? 'No group is below this one.' : null,
   },
 ])
