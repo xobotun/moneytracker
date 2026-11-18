@@ -8,6 +8,7 @@ import {
   getTransactionsRepository,
 } from '@/db/init'
 import { mergeChainEnd } from '@/db/mergeChain'
+import { moneyAmount, moneyToNumber, type MoneyAmount } from '@/db/MoneyAmount'
 import { EMPTY_COUNTS, sameCounts } from '@/db/repositories/budgets/counts'
 import type { KeepHistoryInput } from '@/db/repositories/TagsRepository'
 import { newShortId, type ShortId } from '@/db/shortId'
@@ -33,6 +34,7 @@ import {
   type RulePreview,
 } from '@/budgets/engine'
 import { countsAnyPart, UNCOUNTABLE } from '@/budgets/countable'
+import { daysBetween } from '@/budgets/periods'
 import { getBudgetRepositories } from '@/budgets/init'
 import type {
   BudgetCreateInput,
@@ -95,6 +97,13 @@ import { happenedOn } from '@/transactions/rowModel'
 import { useAccountsStore } from './accounts'
 import { useTagsStore } from './tags'
 import { useTransactionsStore } from './transactions'
+
+/** One of the periods a start not yet made would give a budget, with its limit (`previewStart`). */
+export interface StartPreview {
+  period: PeriodRange
+  limit: MoneyAmount | null
+  prorated: boolean
+}
 
 /** Closed periods listed per budget on the pages at first (design §10.2); "Show 12 more" raises it. */
 const HISTORY_LENGTH = 12
@@ -1506,6 +1515,13 @@ export const useBudgetsStore = defineStore('budgets', () => {
     return holding?.start ?? day
   }
 
+  /** Whether the named period's definition in effect on `day` is a date range or a journey. */
+  function isOneOff(periodId: ShortId, day: string): boolean {
+    const definitions = definitionsAsApplied(snapshotNow(), periodId)
+    const kind = (versionAt(definitions, day) ?? definitions[0])?.value.kind
+    return kind === 'range' || kind === 'journey'
+  }
+
   /**
    * "Start a new period on a date" (§6.4): for the whole named period
    * (budgetId null) or one budget, running until the period it cuts would
@@ -1521,6 +1537,9 @@ export const useBudgetsStore = defineStore('budgets', () => {
     rewriteHistory = false,
     runs: StartRuns = 'to_period_end',
   ): Promise<PeriodStart> {
+    if (runs === 'one_period' && isOneOff(periodId, date)) {
+      return Promise.reject(new Error('A one-off period has no length to repeat.'))
+    }
     const floor = periodStartFloor(periodId, budgetId)
     if (date < floor && !rewriteHistory) {
       return Promise.reject(
@@ -1532,6 +1551,74 @@ export const useBudgetsStore = defineStore('budgets', () => {
     return writeThrough(['periodStarts'], () =>
       getBudgetRepositories().periods.addStart(periodId, budgetId, date, runs),
     )
+  }
+
+  /**
+   * The budget's periods around a start not yet made (§6.4), as they would
+   * be: the piece the start cuts off, the new period, and the piece after it
+   * when `one_period` leaves one; a period next to the new one is listed
+   * only when the start changes it. Each has the limit of the settings in
+   * effect on its first day, prorated when it is cut short and the budget
+   * prorates (the engine's `limitOf`), rounded to the limit's decimals or
+   * the currency's usual ones. Nothing is written.
+   */
+  function previewStart(
+    budgetId: ShortId,
+    periodId: ShortId,
+    scope: 'all' | 'budget',
+    date: string,
+    runs: StartRuns,
+  ): StartPreview[] {
+    const now = snapshotNow()
+    const owner = scope === 'all' ? null : budgetId
+    const id = nameBasedId('budget_period_starts', periodId, owner ?? 'all', date)
+    const start: PeriodStart = {
+      id,
+      period_id: periodId,
+      budget_id: owner,
+      date,
+      runs,
+      created_at_utc: new Date(0),
+      updated_at_utc: new Date(0),
+      deleted_at_utc: null,
+    }
+    // As `addStart` would leave them: a start already on the day replaced.
+    const s: EngineSnapshot = {
+      ...now,
+      periodStarts: [...now.periodStarts.filter((p) => p.id !== id), start],
+    }
+    const at = (snapshot: EngineSnapshot, day: string) =>
+      enginePeriodsOf(snapshot, budgetId, day, day)[0] ?? null
+    const changed = (day: string) => {
+      const will = at(s, day)
+      const was = at(now, day)
+      return will !== null && (was === null || !sameValue(will, was)) ? will : null
+    }
+    const started = at(s, date)
+    if (started === null) return []
+    const pieces = [changed(addDays(date, -1)), started]
+    if (runs === 'one_period' && started.end !== null) pieces.push(changed(addDays(started.end, 1)))
+    const versions = versionsInEffect(s, budgetId)
+    return pieces.flatMap((period) => {
+      const settings = period === null ? null : (versionAt(versions, period.start)?.value ?? null)
+      return period === null || settings === null ? [] : [startPreview(period, settings)]
+    })
+  }
+
+  /** A period's limit as the engine counts it: prorated by days when cut short and the budget prorates. */
+  function startPreview(period: PeriodRange, settings: BudgetSettings): StartPreview {
+    const { limit } = settings
+    const { start, end, cut_short, full_days } = period
+    if (limit === null || !cut_short || !settings.prorate_cut_short || end === null || !full_days) {
+      return { period, limit, prorated: false }
+    }
+    const scale = Math.max(limit.scale, usualDecimals(limit.currency))
+    const share = (moneyToNumber(limit) * daysBetween(start, end)) / full_days
+    return {
+      period,
+      limit: moneyAmount(Math.round(share * 10 ** scale), scale, limit.currency),
+      prorated: true,
+    }
   }
 
   function removeStart(id: UUID): Promise<void> {
@@ -1936,6 +2023,7 @@ export const useBudgetsStore = defineStore('budgets', () => {
     changePeriod,
     periodStartFloor,
     startPeriod,
+    previewStart,
     removeStart,
     createGroup,
     updateGroup,

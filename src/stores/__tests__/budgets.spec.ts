@@ -882,6 +882,74 @@ describe('useBudgetsStore', () => {
     expect(store.view(foodBudget)?.shown?.period.start).toBe('2026-11-01')
   })
 
+  // UX fixes task file §6: the new period runs to the period's end or one full period, and the
+  // dialog shows the periods and limits before Start.
+  describe('how long a period started by hand runs', () => {
+    let work: ShortId
+    beforeEach(async () => {
+      // Work money: 250 for November only, 150 again from 1 Dec (saved as the next period's start).
+      work = (
+        await store.createBudget(
+          { name: 'Work money', ...NAME },
+          food700({ limit: EUR(150) }),
+          '2026-10-01',
+        )
+      ).id
+      const nov = store.periodsOf(work, '2026-11-14', '2026-11-14')[0]!
+      await store.changeSettings(work, (s) => ({ ...s, limit: EUR(250) }), 'this_only', nov)
+    })
+    const brief = (pieces: ReturnType<typeof store.previewStart>) =>
+      pieces.map((p) => [p.period.start, p.period.end, p.limit, p.prorated])
+
+    it('previews the periods a start would make and their limits, writing nothing', async () => {
+      expect(
+        brief(store.previewStart(work, month, 'budget', '2026-11-18', 'to_period_end')),
+      ).toEqual([
+        ['2026-11-01', '2026-11-17', EUR(141.67), true],
+        ['2026-11-18', '2026-11-30', EUR(108.33), true],
+      ])
+      expect(brief(store.previewStart(work, month, 'budget', '2026-11-18', 'one_period'))).toEqual([
+        ['2026-11-01', '2026-11-17', EUR(141.67), true],
+        ['2026-11-18', '2026-12-17', EUR(250), false],
+        ['2026-12-18', '2026-12-31', EUR(67.74), true],
+      ])
+      // For the whole period, the same for this budget; Food's own limit for Food.
+      expect(brief(store.previewStart(work, month, 'all', '2026-11-18', 'one_period'))).toEqual(
+        brief(store.previewStart(work, month, 'budget', '2026-11-18', 'one_period')),
+      )
+      expect(store.periodStarts).toEqual([])
+      expect(await repos.periods.listStarts()).toEqual([])
+      expect(shownOf(work)).toMatchObject({ start: '2026-11-01', end: '2026-11-30' })
+    })
+
+    it('starts one full period, which the budget then shows', async () => {
+      const made = await store.startPeriod(month, work, '2026-11-14', false, 'one_period')
+      expect(made).toMatchObject({ date: '2026-11-14', runs: 'one_period' })
+      expect(shownOf(work)).toMatchObject({ start: '2026-11-14', end: '2026-12-13' })
+      expect(store.view(work)!.shown!.settings.limit).toEqual(EUR(250))
+      // Food, on the same period, keeps its calendar month.
+      expect(shownOf(foodBudget)).toMatchObject({ start: '2026-11-01', end: '2026-11-30' })
+    })
+
+    it('refuses one full period on a one-off period', async () => {
+      const trip = (await tagsRepo.create({ kind: 'journey', name: 'Trip' })).id
+      await detailsRepo.setJourney(trip, { start_date: '2026-11-01', end_date: '2026-11-30' })
+      const tripPeriod = (
+        await store.createPeriod('Trip', { kind: 'journey', journey_id: trip }, '2020-01-01')
+      ).id
+      await store.load()
+      await expect(
+        store.startPeriod(tripPeriod, null, '2026-11-14', false, 'one_period'),
+      ).rejects.toThrow('A one-off period has no length to repeat.')
+      expect(store.periodStarts).toEqual([])
+      // To the period's end, it splits the trip.
+      await store.startPeriod(tripPeriod, null, '2026-11-14')
+      expect(store.periodStarts.map((s) => [s.date, s.runs])).toEqual([
+        ['2026-11-14', 'to_period_end'],
+      ])
+    })
+  })
+
   describe('a start by hand never re-cuts closed periods unasked (final review P2)', () => {
     it('takes days from the start of the period holding today on', async () => {
       expect(store.periodStartFloor(month, null)).toBe('2026-11-01')
