@@ -116,7 +116,7 @@ const options = computed<Option[]>(() => {
     {
       value: 'today',
       label: 'From today',
-      hint: null,
+      hint: 'It counts again from today; the days it was archived stay uncounted.',
       disabled: null,
     },
     {

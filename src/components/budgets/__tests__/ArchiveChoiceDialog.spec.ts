@@ -178,6 +178,20 @@ describe('ArchiveChoiceDialog', () => {
     expect(w.emitted('done')).toEqual([[]])
   })
 
+  // Z1 fix, item 5: "From today" was the one choice with no hint.
+  it('says what each unarchive choice does, From today too', async () => {
+    const today = h.store.periodsOf(h.ids.foodBudget, '2026-11-14', '2026-11-14')[0]!
+    await h.store.archive(h.ids.foodBudget, 'drop_current', today)
+    await open(h.ids.foodBudget, 'unarchive')
+    const hint = (value: string) =>
+      document.getElementById(`archive-choice-${value}-note`)?.textContent?.trim()
+    expect(hint('current_start')).toBe('It counts from 1 Nov.')
+    expect(hint('today')).toBe(
+      'It counts again from today; the days it was archived stay uncounted.',
+    )
+    expect(hint('next_start')).toBe('It counts from 1 Dec.')
+  })
+
   it('unarchives a budget with no period only from today', async () => {
     const endless = await another('2026-10-01', { period_id: null })
     await h.store.archive(
