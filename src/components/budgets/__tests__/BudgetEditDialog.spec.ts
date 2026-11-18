@@ -530,7 +530,8 @@ describe('BudgetEditDialog', () => {
     it('with no period the start says it is today, not that a period starts', async () => {
       await open()
       await press('More')
-      const source = () => startField().closest('[title]')?.getAttribute('title')
+      const source = () =>
+        document.querySelector('[data-start-source]')?.textContent?.trim() ?? null
       expect(source()).toBe('The start of the current period')
       await choose('budget-period', 'No period')
       expect(startField().value).toBe('2026-11-14')
@@ -1083,6 +1084,9 @@ describe('BudgetEditDialog', () => {
       input('budget-period').closest('.p-select')?.querySelector('.p-select-label')?.textContent?.trim()
     const periodBox = () => input('budget-period').closest('.p-select') as HTMLElement
     const SOURCE = 'An envelope usually has no period'
+    // A visible line, so focus and a phone see it too (a title shows on a mouse hover only).
+    const sourceLine = () =>
+      document.querySelector('[data-period-source]')?.textContent?.trim() ?? null
     const pickEnvelope = async () => {
       input('budget-flow-nothing').click()
       await settle()
@@ -1096,7 +1100,7 @@ describe('BudgetEditDialog', () => {
       await pickEnvelope()
       expect(shownPeriod()).toBe('No period')
       expect(periodBox().className).toContain(DERIVED_CLASS)
-      expect(periodBox().closest('[title]')?.getAttribute('title')).toBe(SOURCE)
+      expect(sourceLine()).toBe(SOURCE)
       // The start follows the period (C2).
       expect(input('budget-start').value).toBe('2026-11-14')
       // Another flow brings the default back, and the discard guard sees no change.
@@ -1104,6 +1108,7 @@ describe('BudgetEditDialog', () => {
       await settle()
       expect(shownPeriod()).toBe('Calendar month')
       expect(periodBox().className).not.toContain(DERIVED_CLASS)
+      expect(sourceLine()).toBeNull()
       expect(input('budget-start').value).toBe('2026-11-01')
       document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape' }))
       await settle()
@@ -1126,6 +1131,17 @@ describe('BudgetEditDialog', () => {
       expect(shownPeriod()).toBe('No period')
       expect(periodBox().className).toContain(DERIVED_CLASS)
     })
+
+    it('no reset is offered while the period already reads No period', async () => {
+      await open()
+      await press('More')
+      await pickEnvelope()
+      await choose('budget-period', 'No period')
+      expect(shownPeriod()).toBe('No period')
+      expect(document.querySelector('[aria-label="Use no period"]')).toBeNull()
+      await choose('budget-period', 'Calendar month')
+      expect(document.querySelector('[aria-label="Use no period"]')).not.toBeNull()
+    })
   })
 
   it('an at least budget says doing better and falling short', async () => {
@@ -1134,13 +1150,14 @@ describe('BudgetEditDialog', () => {
     await settle()
     await press('More')
     expect(pageText()).toContain('Doing better and falling short')
-    const kind = document.querySelector<HTMLElement>('[data-limit-kind]')!
     expect(input('budget-limit-kind-at_least').checked).toBe(true)
-    expect(kind.title).toBe('From what it counts')
+    const kindSource = () =>
+      document.querySelector('[data-limit-kind-source]')?.textContent?.trim() ?? null
+    expect(kindSource()).toBe('From what it counts')
     // Set by hand, it stays when what it counts changes; the reset brings the derived one back.
     input('budget-limit-kind-at_most').click()
     await settle()
-    expect(kind.title).toBe('')
+    expect(kindSource()).toBeNull()
     input('budget-flow-transfers_in').click()
     await settle()
     expect(input('budget-limit-kind-at_most').checked).toBe(true)

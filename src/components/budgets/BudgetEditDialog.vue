@@ -445,7 +445,11 @@ const periodDerived = computed(
 )
 /** A period picked over an envelope's derived one: the reset brings "No period" back. */
 const periodResettable = computed(
-  () => !current.value && periodTyped.value && draft.value.flow === 'nothing',
+  () =>
+    !current.value &&
+    periodTyped.value &&
+    draft.value.flow === 'nothing' &&
+    draft.value.period.kind !== 'none',
 )
 function useDerivedPeriod() {
   periodTyped.value = false
@@ -1004,7 +1008,7 @@ async function onScope(scope: ChangeScope) {
 
         <div class="flex flex-col gap-1">
           <label for="budget-period" class="text-sm font-medium">Period</label>
-          <div :title="periodDerived ? 'An envelope usually has no period' : undefined">
+          <div>
             <Select
               v-model="periodKey"
               input-id="budget-period"
@@ -1016,6 +1020,9 @@ async function onScope(scope: ChangeScope) {
               fluid
             />
           </div>
+          <small v-if="periodDerived" data-period-source :class="DERIVED_CLASS">
+            An envelope usually has no period
+          </small>
           <Button
             v-if="periodResettable"
             type="button"
@@ -1127,6 +1134,9 @@ async function onScope(scope: ChangeScope) {
             aria-label="Use the period's start"
             @click="useDerivedStart"
           />
+          <small v-if="startSource" data-start-source :class="DERIVED_CLASS">
+            {{ startSource }}
+          </small>
           <small v-if="startError" id="budget-start-error" class="text-red-600 dark:text-red-400">
             {{ startError }}
           </small>
@@ -1144,7 +1154,6 @@ async function onScope(scope: ChangeScope) {
               data-limit-kind
               class="flex flex-wrap items-center gap-x-4 gap-y-2"
               :class="draft.limit_kind === null ? DERIVED_CLASS : undefined"
-              :title="draft.limit_kind === null ? 'From what it counts' : undefined"
             >
               <div v-for="kind in LIMIT_KINDS" :key="kind.value" class="flex items-center gap-2">
                 <RadioButton
@@ -1170,6 +1179,9 @@ async function onScope(scope: ChangeScope) {
                 @click="draft.limit_kind = null"
               />
             </div>
+            <small v-if="draft.limit_kind === null" data-limit-kind-source :class="DERIVED_CLASS">
+              From what it counts
+            </small>
           </div>
 
           <fieldset class="flex min-w-0 flex-col gap-3">
