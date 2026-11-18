@@ -249,6 +249,59 @@ describe('BudgetEditDialog', () => {
     expect(count.textContent?.replace(/\s+/g, ' ')).toMatch(/^4 transactions in this period, 450/)
   })
 
+  describe('the live count says what other rules keep out (UX fixes C8)', () => {
+    const count = () =>
+      document.querySelector<HTMLElement>('[data-live-count]')!.textContent?.replace(/\s+/g, ' ')
+    /** 80 on Food and #work: Work money (Personal, counts once, keeps out Household) takes it. */
+    const spendOnWork = () => h.expense(80, h.ids.food, '2026-11-10', { tags: [h.ids.work] })
+
+    it('an existing budget behind a group that keeps money out: the count minus the kept-out is the page Spent', async () => {
+      await spendOnWork()
+      await open(budgetOf(h.ids.foodBudget))
+      // Food's own 3 transactions (430) and the one Work money took (80).
+      expect(count()).toMatch(/^4 transactions in this period, 510.*; 80.* of it kept out by other rules$/)
+      expect(h.store.view(h.ids.foodBudget)!.shown!.spent.exact).toEqual(EUR(430)) // 510 - 80
+    })
+
+    it('says nothing of keep-outs while none is', async () => {
+      await open(budgetOf(h.ids.foodBudget))
+      expect(count()).not.toContain('kept out')
+    })
+
+    it("follows the draft's group: Personal keeps out Household only, so a new Food budget is kept out in Household and not ungrouped", async () => {
+      const { personal, household, workMoney, foodBudget, eatingOut } = h.ids
+      await h.store.arrange(
+        () => ({
+          groups: [
+            {
+              group_id: personal,
+              inside: 'once',
+              below: { kind: 'keep_out', group_ids: [household] },
+              budget_ids: [workMoney],
+            },
+            {
+              group_id: household,
+              inside: 'shared',
+              below: { kind: 'shared' },
+              budget_ids: [foodBudget, eatingOut],
+            },
+          ],
+          ungrouped: [],
+        }),
+        'all_history',
+        h.store.view(foodBudget)!.shown!.period,
+      )
+      await spendOnWork()
+      await open()
+      await pickCondition('Food', 'Category Food')
+      expect(count()).not.toContain('kept out')
+      await choose('budget-group', 'Household')
+      expect(count()).toMatch(/of it kept out by other rules$/)
+      await choose('budget-group', 'No group')
+      expect(count()).not.toContain('kept out')
+    })
+  })
+
   // Final re-review, New Breakage 1: its one period starts on 1 Oct, and the rule changed today.
   it('the form of a budget with no period opens on the rule changed from today', async () => {
     h.tick()

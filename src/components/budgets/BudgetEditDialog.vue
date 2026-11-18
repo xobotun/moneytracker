@@ -375,11 +375,24 @@ const preview = computed<RulePreview | null>(() => {
   if (draft.value.flow === 'nothing' || range === null) return null
   if (currencyCodeError(draft.value.currency) !== null) return null
   try {
-    return store.preview(settingsFromDraft(draft.value, null), range, owner.value)
+    return store.preview(
+      settingsFromDraft(draft.value, null),
+      range,
+      owner.value,
+      draft.value.group_id,
+    )
   } catch (e) {
     console.warn('Could not count what the rule matches.', e)
     return null
   }
+})
+
+/** What the groups keep out of the count, null when nothing (several budgets may keep one out). */
+const keptOut = computed(() => {
+  const out = preview.value?.kept_out
+  if (!out) return null
+  const nothing = out.exact ? out.exact.value === 0 : out.value === null || out.value === 0
+  return nothing ? null : out
 })
 
 const countWords = computed(() => {
@@ -928,7 +941,11 @@ async function onScope(scope: ChangeScope) {
               }}<TotalText
                 :total="preview.total"
                 :currency="normaliseCurrencyCode(draft.currency)"
-              />
+              /><template v-if="keptOut"
+                >;
+                <TotalText :total="keptOut" :currency="normaliseCurrencyCode(draft.currency)" />
+                of it kept out by other rules</template
+              >
             </p>
           </template>
         </div>
