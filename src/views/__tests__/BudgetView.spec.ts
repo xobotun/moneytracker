@@ -849,6 +849,44 @@ describe('BudgetView', () => {
     expect(() => button('Show 12 more')).toThrow()
   })
 
+  describe('history as a compact table', () => {
+    it('is a table with one header', async () => {
+      await open(h.ids.foodBudget)
+      const headers = document.querySelectorAll('[data-history-header]')
+      expect(headers).toHaveLength(1)
+      const cells = [...headers[0]!.children].map((c) => c.textContent?.trim())
+      expect(cells).toEqual(['Period', 'Limit', 'Spent', 'Verdict'])
+    })
+
+    it('says Target and Received in the header of an income budget', async () => {
+      const food = h.store.versionsOf(h.ids.foodBudget)[0]!.settings!
+      h.tick()
+      const pay = await h.store.createBudget(
+        { name: 'Pay', colour: null, icon: null },
+        { ...food, flow: 'income', limit_kind: 'at_least' },
+        '2026-10-01',
+      )
+      await open(pay.id)
+      const cells = [...el('[data-history-header]')!.children].map((c) => c.textContent?.trim())
+      expect(cells).toEqual(['Period', 'Target', 'Received', 'Verdict'])
+    })
+
+    it('the verdict carries its amount and colour', async () => {
+      await h.expense(1839.71, h.ids.food, '2026-10-10')
+      await open(h.ids.foodBudget)
+      const verdict = el('li[data-history="2026-10-01"] [data-verdict]')!
+      expect(verdict.textContent?.replace(/\s+/g, ' ').trim()).toBe('over by 1,139.71€')
+      expect(verdict.className).toContain(GAUGE_COLOURS.spent.over)
+    })
+
+    it("the period's dates look like a link", async () => {
+      await open(h.ids.foodBudget)
+      const link = el('li[data-history="2026-10-01"] button')!
+      expect(link.className).toContain('p-button-link')
+      expect(link.getAttribute('aria-label')).toBe('Show 1 Oct – 31 Oct')
+    })
+  })
+
   it("a cut-short period's history row shows the prorated limit its verdict goes by", async () => {
     h.tick()
     const snacks = await h.store.createBudget(
@@ -864,7 +902,7 @@ describe('BudgetView', () => {
     expect(limit.textContent?.trim()).toBe('406.45€')
     expect(limit.classList.contains(DERIVED_CLASS)).toBe(true)
     expect(limit.title).toBe('Prorated: 18 of 31 days')
-    expect(october.querySelector('[data-verdict]')?.textContent).toBe('over')
+    expect(october.querySelector('[data-verdict]')?.textContent?.trim()).toBe('over by 43.55€')
     // Shown, the period's numbers name the same limit.
     button('Show 14 Oct – 31 Oct').click()
     await settle()
@@ -880,7 +918,9 @@ describe('BudgetView', () => {
     expect(whole.textContent?.trim()).toBe('700.00€')
     expect(whole.classList.contains(DERIVED_CLASS)).toBe(false)
     expect(whole.title).toBe('')
-    expect(el('li[data-history="2026-10-01"] [data-verdict]')?.textContent).toBe('within')
+    expect(el('li[data-history="2026-10-01"] [data-verdict]')?.textContent?.trim()).toBe(
+      'within, 250.00€ left',
+    )
   })
 
   it('shows each settings change next to the period it started', async () => {

@@ -38,6 +38,7 @@ import {
 import { budgetLook } from '@/components/budgets/budgetLook'
 import { gaugeInputOf } from '@/components/budgets/gaugeModel'
 import { periodLabel } from '@/components/budgets/periodLabel'
+import { verdictParts } from '@/components/budgets/verdictText'
 import { ruleSummary, useRuleNames } from '@/components/budgets/ruleText'
 import TransactionDialog from '@/components/transactions/dialog/TransactionDialog.vue'
 import UndoToast from '@/components/transactions/UndoToast.vue'
@@ -45,7 +46,7 @@ import { MUTED } from '@/components/transactions/rowShared'
 import type { ShortId } from '@/db/shortId'
 import type { UUID } from '@/db/uuid'
 import type { BudgetPeriodView, CountedRow } from '@/budgets/engine'
-import { gaugeNumbers, verdict, type Verdict } from '@/budgets/gauge'
+import { gaugeNumbers } from '@/budgets/gauge'
 import type { BudgetMove, BudgetSettings, PeriodRange } from '@/budgets/types'
 import { formatShortDate } from '@/format/date'
 import { addDays, isCalendarDate, todayLocal } from '@/money/dates'
@@ -412,15 +413,6 @@ const changes = computed(() =>
   ),
 )
 
-const VERDICT_WORDS: Record<Verdict, string> = {
-  within: 'within',
-  warning: 'within',
-  over: 'over',
-  reached: 'reached',
-  short: 'short',
-  none: 'no number',
-}
-
 /** A part of how money came into or left an envelope's period, signed, in its currency. */
 interface HeldFlow {
   label: string
@@ -432,7 +424,7 @@ type HistoryItem =
       kind: 'period'
       view: BudgetPeriodView
       limit: PeriodLimit | null
-      verdict: string
+      verdict: ReturnType<typeof verdictParts>
       /** An envelope's period (it counts nothing): how money came and went, as its page lists it; null otherwise. */
       held: HeldFlow[] | null
     }
@@ -475,12 +467,11 @@ const history = computed<HistoryItem[]>(() => {
     while (pending.length > 0 && pending[0]!.from > (p.period.end ?? p.period.start)) {
       items.push({ kind: 'change', change: pending.shift()! })
     }
-    const found = verdict(gaugeInputOf(p), today.value, layout.budgetThresholds)
     items.push({
       kind: 'period',
       view: p,
       limit: periodLimit(p),
-      verdict: VERDICT_WORDS[found],
+      verdict: verdictParts(p, today.value, layout.budgetThresholds, 'history'),
       held: p.settings.flow === 'nothing' ? heldFlows(p) : null,
     })
   }
@@ -489,6 +480,12 @@ const history = computed<HistoryItem[]>(() => {
 })
 const historyCount = computed(() => view.value?.history.length ?? 0)
 const hasMoreHistory = computed(() => historyCount.value === store.historyLength)
+
+/** The History table's column heads: the words follow the budget as it is now. */
+const historyHeads = computed(() => {
+  const l = numberLabels(settings.value, true)
+  return { limit: l.limit, spent: l.soFar }
+})
 
 // --- Actions ----------------------------------------------------------------------------------
 
@@ -895,8 +892,18 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
           <h2 id="budget-history-heading" class="text-lg font-semibold">History</h2>
           <ol
             v-if="history.length > 0"
-            class="flex flex-col divide-y divide-gray-100 dark:divide-gray-800"
+            class="grid grid-cols-1 md:grid-cols-[minmax(12rem,auto)_auto_auto_auto] md:justify-start md:gap-x-6"
           >
+            <li
+              class="sr-only md:not-sr-only md:col-span-full md:grid md:grid-cols-subgrid md:border-b md:border-gray-200 md:pb-1 md:dark:border-gray-700"
+              :class="MUTED"
+              data-history-header
+            >
+              <span class="text-xs font-medium uppercase">Period</span>
+              <span class="text-xs font-medium uppercase">{{ historyHeads.limit }}</span>
+              <span class="text-xs font-medium uppercase">{{ historyHeads.spent }}</span>
+              <span class="text-xs font-medium uppercase">Verdict</span>
+            </li>
             <template
               v-for="item in history"
               :key="
@@ -907,40 +914,46 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
             >
               <li
                 v-if="item.kind === 'period'"
-                class="flex flex-wrap items-center gap-x-4 gap-y-1 py-2"
+                class="flex flex-wrap items-center gap-x-2 gap-y-0 border-b border-gray-100 py-2 md:col-span-full md:grid md:grid-cols-subgrid md:gap-x-6 dark:border-gray-800"
                 :data-history="item.view.period.start"
               >
                 <Button
                   :label="label(item.view.period)"
-                  severity="secondary"
-                  text
+                  link
                   size="small"
-                  class="md:min-w-48 md:justify-start!"
+                  class="basis-full justify-start! p-0! md:basis-auto"
                   :aria-label="`Show ${label(item.view.period)}`"
                   @click="showDay(item.view.period.start)"
                 />
                 <!-- An envelope counts nothing: what it held at the end, and how money came and went. -->
                 <template v-if="item.held">
-                  <span class="text-sm md:min-w-36" data-held>
-                    Held
-                    <AvailableText
-                      :value="item.view.ledger.available"
-                      :currency="item.view.settings.currency"
-                      :missing="item.view.available_missing_rates"
-                    />
-                  </span>
-                  <span v-if="item.held.length > 0" class="text-sm" :class="MUTED" data-held-flows>
-                    <template v-for="(f, i) in item.held" :key="f.label"
-                      >{{ i > 0 ? ' · ' : '' }}{{ f.label }}
-                      <MoneyText
-                        :amount="{ value: f.value, currency: item.view.settings.currency }"
-                        class="tabular-nums"
-                    /></template>
+                  <span class="text-sm md:col-span-3 md:flex md:gap-x-6">
+                    <span data-held>
+                      Held
+                      <AvailableText
+                        :value="item.view.ledger.available"
+                        :currency="item.view.settings.currency"
+                        :missing="item.view.available_missing_rates"
+                      />
+                    </span>
+                    <span
+                      v-if="item.held.length > 0"
+                      class="text-sm"
+                      :class="MUTED"
+                      data-held-flows
+                    >
+                      <template v-for="(f, i) in item.held" :key="f.label"
+                        >{{ i > 0 ? ' · ' : '' }}{{ f.label }}
+                        <MoneyText
+                          :amount="{ value: f.value, currency: item.view.settings.currency }"
+                          class="tabular-nums"
+                      /></template>
+                    </span>
                   </span>
                 </template>
                 <template v-else>
-                  <span class="text-sm md:min-w-36" :class="MUTED">
-                    {{ item.view.settings.limit_kind === 'at_least' ? 'Target' : 'Limit' }}
+                  <span class="text-sm" :class="MUTED">
+                    <span class="md:hidden">{{ historyHeads.limit }} </span>
                     <span
                       v-if="item.limit"
                       :class="item.limit.prorated ? DERIVED_CLASS : undefined"
@@ -954,14 +967,30 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
                     /></span>
                     <template v-else>none</template>
                   </span>
+                  <span class="text-sm md:hidden" :class="MUTED" aria-hidden="true">·</span>
                   <span class="text-sm">
-                    By the end
+                    <span class="md:hidden">{{ historyHeads.spent }} </span>
                     <TotalText :total="item.view.by_end" :currency="item.view.settings.currency" />
                   </span>
-                  <span class="ml-auto text-sm font-medium" data-verdict>{{ item.verdict }}</span>
+                  <span class="text-sm md:hidden" :class="MUTED" aria-hidden="true">·</span>
+                  <span
+                    class="text-sm font-medium tabular-nums"
+                    :class="item.verdict.toneClass"
+                    data-verdict
+                  >
+                    <template v-for="(part, i) in item.verdict.parts" :key="i">
+                      <template v-if="typeof part === 'string'">{{ part }}</template>
+                      <MoneyText v-else :amount="part" />
+                    </template>
+                  </span>
                 </template>
               </li>
-              <li v-else class="py-2 text-sm" :class="MUTED" :data-change="item.change.from">
+              <li
+                v-else
+                class="border-b border-gray-100 py-2 text-sm md:col-span-full dark:border-gray-800"
+                :class="MUTED"
+                :data-change="item.change.from"
+              >
                 From {{ day(item.change.from) }}:
                 <template v-for="(line, i) in item.change.lines" :key="i"
                   >{{ i > 0 ? '; ' : ''
