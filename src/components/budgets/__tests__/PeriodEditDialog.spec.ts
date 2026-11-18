@@ -100,7 +100,7 @@ describe('PeriodEditDialog', () => {
     expect(w.emitted('saved')).toBeUndefined()
   })
 
-  it("refuses an empty block in the salary rule next to the block, and focuses its row", async () => {
+  it('refuses an empty block in the salary rule next to the block, and focuses its row', async () => {
     const w = await edit(null)
     await type('period-name', 'Payday month')
     await choose('period-start-on', 'The salary')
@@ -157,7 +157,9 @@ describe('PeriodEditDialog', () => {
     await choose('period-shift', 'Move to the next working day')
     expect(document.querySelector('[data-shift-source]')).toBeNull()
     // Hidden until hover or focus only from the md breakpoint up: a touch screen has no hover.
-    const reset = document.querySelector<HTMLElement>('[aria-label="Use the derived weekend shift"]')!
+    const reset = document.querySelector<HTMLElement>(
+      '[aria-label="Use the derived weekend shift"]',
+    )!
     expect(reset.className).toContain('md:opacity-0')
     expect(reset.className).not.toMatch(/(^|\s)opacity-0/)
     expect(reset.textContent).toContain('Use the derived shift')
@@ -490,6 +492,11 @@ describe('PeriodEditDialog', () => {
 
     it('Keep editing after Cancel returns the focus to the first field', async () => {
       await edit(null)
+      // The dialog moves the focus into itself once its enter transition ends, a frame or two after
+      // mounting (later under load); wait for that, or it lands after the restore under test.
+      await vi.waitFor(() =>
+        expect(document.activeElement?.closest('[role=dialog]')).not.toBeNull(),
+      )
       await type('period-name', 'Payday month')
       // A real click focuses the button it presses.
       button('Cancel').focus()
