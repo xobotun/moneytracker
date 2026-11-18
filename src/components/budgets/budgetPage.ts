@@ -6,6 +6,7 @@ import { countingDate } from '@/aggregation/amounts'
 import type { CountedFlow, CountingOptions } from '@/aggregation/types'
 import { countsAnyPart } from '@/budgets/countable'
 import type { BudgetPeriodView, BudgetView, CountedRow } from '@/budgets/engine'
+import { isTarget } from '@/budgets/gauge'
 import { daysBetween } from '@/budgets/periods'
 import type { BudgetMove, BudgetSettings, BudgetVersion, PeriodRange } from '@/budgets/types'
 import { sameValue } from '@/budgets/versions'
@@ -339,7 +340,7 @@ export function numberLabels(settings: BudgetSettings | null, _closed: boolean):
     allotted: 'Allotted',
     soFar: income ? 'Received so far' : saving ? 'Saved so far' : 'Spent so far',
     later: income ? 'Expected later' : 'Booked for later',
-    limit: income || saving || settings?.limit_kind === 'at_least' ? 'Target' : 'Limit',
+    limit: settings !== null && isTarget(settings) ? 'Target' : 'Limit',
   }
 }
 

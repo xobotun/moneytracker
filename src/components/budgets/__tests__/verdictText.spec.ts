@@ -29,6 +29,35 @@ const view = {
   }),
 }
 
+describe('verdictParts for income and savings set to at most', () => {
+  const settings = (flow: 'income' | 'transfers_in') => ({
+    flow,
+    limit_kind: 'at_most' as const,
+    limit: { value: 150000, scale: 2, currency: 'EUR' },
+  })
+
+  for (const flow of ['income', 'transfers_in'] as const) {
+    it(`words ${flow} as a target to reach, not a limit not to pass`, () => {
+      const short = verdictParts(
+        periodView({ available: 1500, spent: 300, settings: settings(flow) }),
+        TODAY,
+        THRESHOLDS,
+        'page',
+      )
+      expect(text(short.parts)).toBe(`Still to reach ${eur(1200)}`)
+      expect(short.tone).toBe('neutral')
+      const done = verdictParts(
+        periodView({ available: 1500, spent: 1600, settings: settings(flow) }),
+        TODAY,
+        THRESHOLDS,
+        'page',
+      )
+      expect(text(done.parts)).toBe('Target reached')
+      expect(done.tone).toBe('reached')
+    })
+  }
+})
+
 describe('verdictParts', () => {
   const expected: Record<keyof typeof view, [string, string, string]> = {
     available: [`Available ${eur(300)}`, `within, ${eur(300)} left`, `${eur(300)} left`],

@@ -78,6 +78,15 @@ export function verdict(
   return fullness !== null && warning !== undefined && fullness >= warning ? 'warning' : 'within'
 }
 
+/**
+ * Whether the period reads as a target to reach: an "at least" budget, and
+ * income or transfers into accounts whatever their limit kind. (The ledger's
+ * `result` still follows `limit_kind`, so only the words and the tone use this.)
+ */
+export function isTarget(s: { flow: string; limit_kind: 'at_most' | 'at_least' }): boolean {
+  return s.limit_kind === 'at_least' || s.flow === 'income' || s.flow === 'transfers_in'
+}
+
 export type PeriodVerdictKind = 'available' | 'overspent' | 'to_reach' | 'reached' | 'none'
 
 /**
@@ -86,16 +95,18 @@ export type PeriodVerdictKind = 'available' | 'overspent' | 'to_reach' | 'reache
  * overspent. At least: from what has been received so far (`spent`, the
  * view's) against Allotted (`g.available`): to_reach with N = max(0, Allotted
  * − spent), reached once spent ≥ Allotted; income expected later does not
- * count. none without a number (spent null counts as none for "at least").
+ * count. `target` (default: the limit kind is at least) lets income and saving
+ * budgets read this way too. none without a number (spent null counts as none for "at least").
  * `amount` = |result| or N, null with none. Why it is not `verdict()`: this
  * gives the page an amount; `verdict()` gives the gauge a tone and a warning.
  */
 export function periodVerdict(
   g: GaugeInput,
   spent: number | null,
+  target: boolean = g.limit_kind === 'at_least',
 ): { kind: PeriodVerdictKind; amount: number | null } {
   if (g.by_end === null) return { kind: 'none', amount: null }
-  if (g.limit_kind === 'at_most') {
+  if (!target) {
     return g.result < 0
       ? { kind: 'overspent', amount: -g.result }
       : { kind: 'available', amount: g.result }

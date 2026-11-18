@@ -1,5 +1,5 @@
 import type { BudgetPeriodView } from '@/budgets/engine'
-import { periodVerdict, type PeriodVerdictKind } from '@/budgets/gauge'
+import { isTarget, periodVerdict, type PeriodVerdictKind } from '@/budgets/gauge'
 import { moneyAmount, type MoneyAmount } from '@/db/MoneyAmount'
 import { usualDecimals } from '@/format/currency'
 import { gaugeInputOf, gaugeModel, GAUGE_COLOURS, type GaugeTone } from './gaugeModel'
@@ -41,9 +41,9 @@ export function verdictParts(
   mode: VerdictMode,
 ): { parts: NotePart[]; tone: GaugeTone; toneClass: string } {
   const { tone } = gaugeModel(view, today, thresholds)
-  const toneClass = GAUGE_COLOURS.spent[tone]
   const currency = view.settings.currency
   if (view.settings.flow === 'nothing' && mode === 'side') {
+    const toneClass = GAUGE_COLOURS.spent[tone]
     // What it holds is the ledger's available: approximate when a rate was missing there.
     const held = view.available_missing_rates.length > 0 ? '≈ ' : ''
     return {
@@ -52,14 +52,23 @@ export function verdictParts(
       toneClass,
     }
   }
-  const { kind, amount } = periodVerdict(gaugeInputOf(view), view.spent.value)
+  const target = isTarget(view.settings)
+  const { kind, amount } = periodVerdict(gaugeInputOf(view), view.spent.value, target)
+  // An income or saving budget set to at most reads as a target, but the gauge's tone follows the limit kind: its words decide.
+  const shownTone: GaugeTone =
+    target && view.settings.limit_kind === 'at_most'
+      ? kind === 'reached'
+        ? 'reached'
+        : 'neutral'
+      : tone
+  const toneClass = GAUGE_COLOURS.spent[shownTone]
   // The relation comes from the total the amount is computed from: Received so far
   // for "still to reach", else the by-the-end total the ledger's result follows.
   const source = kind === 'to_reach' ? view.spent : view.by_end
   const relation = source.exact === null ? `${source.relation} ` : ''
   const [before, after] = WORDS[kind][mode]
-  if (amount === null) return { parts: [before], tone, toneClass }
+  if (amount === null) return { parts: [before], tone: shownTone, toneClass }
   const parts: NotePart[] = [`${before}${relation}`, amountOf(amount, currency)]
   if (after !== '') parts.push(after)
-  return { parts, tone, toneClass }
+  return { parts, tone: shownTone, toneClass }
 }

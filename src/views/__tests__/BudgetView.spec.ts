@@ -398,6 +398,7 @@ describe('BudgetView', () => {
       await open(pay.id)
       expect(text('[data-number="limit"]')).toContain('Target')
       expect(el('[data-number="left-per-day"]')).toBeNull()
+      expect(squash(el('[aria-label="This period"] [data-verdict]'))).toContain('Still to reach')
     })
 
     it('says Saved so far for transfers into accounts', async () => {
