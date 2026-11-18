@@ -316,6 +316,22 @@ describe('useBudgetsStore', () => {
     ])
   })
 
+  it('upcomingChanges lists a limit change saved from the next period', async () => {
+    const work = (
+      await store.createBudget(
+        { name: 'Work money', ...NAME },
+        food700({ limit: EUR(150) }),
+        '2026-10-01',
+      )
+    ).id
+    const nov = store.periodsOf(work, '2026-11-14', '2026-11-14')[0]!
+    await store.changeSettings(work, (s) => ({ ...s, limit: EUR(250) }), 'this_only', nov)
+    expect(store.upcomingChanges(work, '2026-11-14')).toEqual([
+      { from: '2026-12-01', field: 'limit', value: EUR(150), was: EUR(250) },
+    ])
+    expect(store.upcomingChanges(work, '2026-12-01')).toEqual([])
+  })
+
   // Task 0b's rule for literal days: "from today on" names today, never a period's start.
   it('a page order saved from today on names no period, whatever today had', async () => {
     const trip = (await tagsRepo.create({ kind: 'journey', name: 'Trip' })).id
@@ -1217,6 +1233,15 @@ describe('useBudgetsStore', () => {
       expect(store.view(foodBudget)?.history[13]?.period.start).toBe('2025-09-01')
     })
 
+    it('suggests a limit and says how many periods it comes from', async () => {
+      for (const day of ['2026-08-10', '2026-09-10', '2026-10-10']) {
+        await transactionsRepo.create(expense(EUR(200), food, day))
+      }
+      await store.load()
+      expect(store.suggestion(food700(), foodBudget)).toEqual({ value: 200, periods: 3 })
+      expect(store.suggest(food700(), foodBudget)).toBe(200)
+    })
+
     it('previews a draft rule over a period', async () => {
       const salary = (await tagsRepo.create({ kind: 'category', name: 'Salary', is_income: true }))
         .id
@@ -1241,6 +1266,54 @@ describe('useBudgetsStore', () => {
       const any = store.preview(food700({ rule: ANY_TRANSACTION }), november, null)
       expect(any.transactions).toBe(3)
       expect(any.total.value).toBe(430)
+    })
+
+    it('previews what other rules keep out, in the group asked for', async () => {
+      const maxTag = (await tagsRepo.create({ kind: 'tag', name: 'max' })).id
+      const max = (
+        await store.createBudget(
+          { name: "Max's money", ...NAME },
+          food700({ rule: tagRule(maxTag), limit: EUR(100) }),
+          '2026-10-01',
+        )
+      ).id
+      const personal = await store.createGroup({
+        name: 'Personal',
+        icon: primeIcon('user'),
+        colour: '#8b5cf6',
+      })
+      const household = await store.createGroup({
+        name: 'Household',
+        icon: primeIcon('home'),
+        colour: '#10b981',
+      })
+      await store.arrange(
+        () => ({
+          groups: [
+            {
+              group_id: personal.id,
+              inside: 'once',
+              below: { kind: 'keep_out', group_ids: [household.id] },
+              budget_ids: [max],
+            },
+            { group_id: household.id, inside: 'shared', below: { kind: 'shared' }, budget_ids: [] },
+          ],
+          ungrouped: [foodBudget],
+        }),
+        'all_history',
+        shownOf(foodBudget),
+      )
+      await transactionsRepo.create(expense(EUR(70), food, '2026-11-02'))
+      await transactionsRepo.create({ ...expense(EUR(30), food, '2026-11-12'), tags: [maxTag] })
+      await store.load()
+      const november = shownOf(foodBudget)
+      // Personal keeps out Household only: Food, ungrouped, is not kept out...
+      expect(store.preview(food700(), november, foodBudget).kept_out.value).toBe(0)
+      expect(store.preview(food700(), november, foodBudget, null).kept_out.value).toBe(0)
+      // ...unless the form puts it in Household, or in Personal after Max (which counts once).
+      expect(store.preview(food700(), november, foodBudget, household.id).kept_out.value).toBe(30)
+      expect(store.preview(food700(), november, null, household.id).kept_out.value).toBe(30)
+      expect(store.preview(food700(), november, null, personal.id).kept_out.value).toBe(30)
     })
   })
 

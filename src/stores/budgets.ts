@@ -28,6 +28,7 @@ import {
   type BudgetView,
   type EngineResult,
   type EngineSnapshot,
+  type LimitSuggestion,
   type RateNeed,
   type RulePreview,
 } from '@/budgets/engine'
@@ -400,6 +401,14 @@ function withPeriodVersions(
  * transactions are read after that save (`countsToWrite`), and a row is
  * never written for a transaction the store has not read.
  */
+/** A change of one setting that takes effect after a given day (`upcomingChanges`). */
+export interface UpcomingChange {
+  from: string // 'YYYY-MM-DD'
+  field: keyof BudgetSettings
+  value: BudgetSettings[keyof BudgetSettings]
+  was: BudgetSettings[keyof BudgetSettings]
+}
+
 export const useBudgetsStore = defineStore('budgets', () => {
   const loaded = ref(false)
   /** The last failure to read or work out the budgets; cleared by the next successful `load()`. */
@@ -805,15 +814,17 @@ export const useBudgetsStore = defineStore('budgets', () => {
   /**
    * What `settings` would count over `range`, before groups and overrides:
    * the budget form's live count (§10.4). `owner` is the budget being edited
-   * (null for a new one). Through this store's engine, which keeps what it
-   * worked out: a call per keystroke reads no list again.
+   * (null for a new one). `groupId` is the group the form puts it in (see
+   * `previewOf`: left out, the owner's group). Through this store's engine,
+   * which keeps what it worked out: a call per keystroke reads no list again.
    */
   function preview(
     settings: BudgetSettings,
     range: PeriodRange,
     owner: ShortId | null,
+    groupId?: ShortId | null,
   ): RulePreview {
-    return engine.preview(snapshotNow(), settings, range, owner)
+    return engine.preview(snapshotNow(), settings, range, owner, groupId)
   }
 
   /**
@@ -823,12 +834,21 @@ export const useBudgetsStore = defineStore('budgets', () => {
    * keystroke reads no list again. `owner` is the budget being edited (null
    * for a new one); `definition` stands for a named period the save makes.
    */
+  function suggestion(
+    settings: BudgetSettings,
+    owner: ShortId | null,
+    definition?: PeriodDefinition,
+  ): LimitSuggestion | null {
+    return engine.suggest(snapshotNow(), settings, owner, definition)
+  }
+
+  /** Just the value of `suggestion`. */
   function suggest(
     settings: BudgetSettings,
     owner: ShortId | null,
     definition?: PeriodDefinition,
   ): number | null {
-    return engine.suggest(snapshotNow(), settings, owner, definition)
+    return suggestion(settings, owner, definition)?.value ?? null
   }
 
   /** The budget's settings in effect on `day` (today by default), as the engine applies them; null when it does not count then. */
@@ -1266,6 +1286,28 @@ export const useBudgetsStore = defineStore('budgets', () => {
     const edit = settingsEdit(id, scope, period)
     if ('refused' in edit) return []
     return laterFieldChanges(edit.versions, patch, scope, edit.shown.start, edit.nextStart)
+  }
+
+  /**
+   * Every change of a setting that takes effect after `after`, as the engine
+   * applies the versions (`settingsInEffect`): one entry per field changed,
+   * by date, each against the version before it (an archived stretch is
+   * skipped). Needs no patch, unlike `laterChanges`.
+   */
+  function upcomingChanges(id: ShortId, after: string): UpcomingChange[] {
+    const out: UpcomingChange[] = []
+    let before: BudgetSettings | null = null
+    for (const v of [...settingsInEffect(id)].sort((a, b) => (a.from < b.from ? -1 : 1))) {
+      if (v.value === null) continue // archiving is not a settings change; the stretch is skipped
+      if (before !== null && v.from > after) {
+        for (const field of Object.keys(v.value) as (keyof BudgetSettings)[]) {
+          if (sameValue(v.value[field], before[field])) continue
+          out.push({ from: v.from, field, value: v.value[field], was: before[field] })
+        }
+      }
+      before = v.value
+    }
+    return out
   }
 
   /**
@@ -1864,6 +1906,7 @@ export const useBudgetsStore = defineStore('budgets', () => {
     whenCountsWritten,
     view,
     preview,
+    suggestion,
     suggest,
     settingsAt,
     versionsOf,
@@ -1878,6 +1921,7 @@ export const useBudgetsStore = defineStore('budgets', () => {
     changeSettings,
     saveSettings,
     laterChanges,
+    upcomingChanges,
     archive,
     unarchive,
     hide,

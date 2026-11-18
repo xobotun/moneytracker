@@ -95,3 +95,25 @@ export function groupsPolicy(arrangements: readonly VersionInput<Arrangement>[])
     },
   }
 }
+
+/**
+ * The arrangement with the budget in group `groupId` (null: below the
+ * groups), out of every other list: appended to that group's budgets, or
+ * kept in its place when it is there already. A group the arrangement does
+ * not have puts it below the groups.
+ */
+export function placeInGroup(
+  a: Arrangement,
+  budgetId: ShortId,
+  groupId: ShortId | null,
+): Arrangement {
+  const target = a.groups.some((g) => g.group_id === groupId) ? groupId : null
+  const into = (ids: readonly ShortId[], here: boolean): ShortId[] => {
+    if (!here) return ids.filter((id) => id !== budgetId)
+    return ids.includes(budgetId) ? [...ids] : [...ids, budgetId]
+  }
+  return {
+    groups: a.groups.map((g) => ({ ...g, budget_ids: into(g.budget_ids, g.group_id === target) })),
+    ungrouped: into(a.ungrouped, target === null),
+  }
+}

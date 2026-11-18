@@ -1363,11 +1363,26 @@ describe('the budget engine', () => {
     it('suggests for a new budget from the spending before it exists', () => {
       // November, the period holding today, is not complete: its spending is left out.
       const s = snapshot({ tags: TAGS, transactions: [...spending, ...NOVEMBER.slice(1)] })
-      expect(suggestionOf(s, FOOD, null)).toBe(630)
+      expect(suggestionOf(s, FOOD, null)).toEqual({ value: 630, periods: 6 })
       // The rule as drafted: nothing is spent in Groceries.
-      expect(suggestionOf(s, settings({ rule: tagRule('Groceries') }), null)).toBe(0)
+      expect(suggestionOf(s, settings({ rule: tagRule('Groceries') }), null)).toEqual({ value: 0, periods: 6 })
       // No named period, no periods to take a median of.
       expect(suggestionOf(s, settings({ rule: tagRule('Food'), period_id: null }), null)).toBeNull()
+    })
+
+    it('says how many periods it used: all there are up to six', () => {
+      const months = (from: number, to: number) =>
+        Array.from({ length: to - from + 1 }, (_, i) => {
+          const m = from + i
+          return spend(`2026-${String(m).padStart(2, '0')}-10`, 100 + m, 'Food')
+        })
+      const four = snapshot({ tags: TAGS, transactions: [...months(7, 10), ...NOVEMBER.slice(1)] })
+      expect(suggestionOf(four, FOOD, null)?.periods).toBe(4)
+      const ten = snapshot({
+        tags: TAGS,
+        transactions: [...months(1, 10), ...NOVEMBER.slice(1)],
+      })
+      expect(suggestionOf(ten, FOOD, null)?.periods).toBe(6)
     })
 
     it("counts whole periods of the named period, not a budget's first one cut short", () => {
@@ -1377,7 +1392,7 @@ describe('the budget engine', () => {
         ...food(FOOD, '2026-10-14'),
         transactions: [spend('2026-10-03', 300, 'Food'), spend('2026-10-20', 100, 'Food')],
       })
-      expect(suggestionOf(s, FOOD, id('food'))).toBe(400)
+      expect(suggestionOf(s, FOOD, id('food'))?.value).toBe(400)
     })
 
     it('leaves out the periods the calendar cuts short', () => {
@@ -1397,14 +1412,14 @@ describe('the budget engine', () => {
         ].map(([d, u]) => spend(d as string, u as number, 'Food')),
       })
       const weekly = settings({ rule: tagRule('Food'), period_id: id('mw') })
-      expect(suggestionOf(weeks, weekly, null)).toBe(90) // median of 70, 80, 90, 100: 85 → 90
+      expect(suggestionOf(weeks, weekly, null)).toEqual({ value: 90, periods: 4 }) // median of 70, 80, 90, 100: 85 → 90
     })
 
     it('takes a definition for a period the save makes', () => {
       const s = snapshot({ tags: TAGS, periods: [], periodVersions: [], transactions: spending })
       const made = settings({ rule: tagRule('Food'), period_id: id('made-on-save') })
       expect(suggestionOf(s, made, null)).toBeNull()
-      expect(suggestionOf(s, made, null, CALENDAR_MONTH)).toBe(630)
+      expect(suggestionOf(s, made, null, CALENDAR_MONTH)?.value).toBe(630)
     })
   })
 
@@ -1497,6 +1512,113 @@ describe('the budget engine', () => {
       expect(preview.total.value).toBe(30)
       // The standalone function counts the same, on an engine of its own.
       expect(previewOf(s, viaEating, shownOf(r, 'food').period, id('food')).total.value).toBe(30)
+    })
+
+    describe('what other rules keep out', () => {
+      // Food over November: 50 + 20 + a 30 EUR lunch tagged #max, which Max (Personal, keeps out
+      // every group below) counts first.
+      const lunch = spend('2026-11-12', 30, 'Food', { tags: [id('max')] })
+      const rows = [spend('2026-11-02', 50, 'Food'), spend('2026-11-05', 20, 'Food'), lunch]
+
+      it('names what groups above keep out, and the rest is what the page counts', () => {
+        const s = snapshot({ tags: TAGS, ...grouped(), transactions: rows })
+        const preview = previewOf(s, FOOD, NOV, id('food'))
+        expect(preview.transactions).toBe(3)
+        expect(preview.total.value).toBe(100)
+        expect(preview.kept_out.value).toBe(30)
+        expect(preview.kept_out.exact).toEqual(EUR(30))
+        const shown = shownOf(createBudgetEngine().compute(s), 'food')
+        expect(preview.total.value! - preview.kept_out.value!).toBe(
+          shown.spent.value! + shown.booked.value!,
+        )
+        // The store's engine asks the same through the arrangement in effect (no group given).
+        expect(createBudgetEngine().preview(s, FOOD, NOV, id('food')).kept_out.value).toBe(30)
+      })
+
+      it('gives a new budget in Household the same keep-out', () => {
+        const s = snapshot({ tags: TAGS, ...grouped(), transactions: rows })
+        const preview = previewOf(s, FOOD, NOV, null, id('household'))
+        expect(preview.total.value).toBe(100)
+        expect(preview.kept_out.value).toBe(30)
+      })
+
+      it('has a new budget in Personal after Max lose Max parts to once', () => {
+        const s = snapshot({ tags: TAGS, ...grouped(), transactions: rows })
+        const preview = previewOf(s, FOOD, NOV, null, id('personal'))
+        expect(preview.kept_out.value).toBe(30)
+        // With no group given a new budget sits below the groups, which Personal keeps out.
+        expect(previewOf(s, FOOD, NOV, null).kept_out.value).toBe(30)
+      })
+
+      it('places a part on its accounted date, as the page does, whatever the draft dates by', () => {
+        // Happened 30 Oct, accounted 2 Nov; Personal is above Household from 1 Nov only.
+        const late = spend('2026-10-30', 12, 'Food', {
+          tags: [id('max')],
+          date_override: noon('2026-11-02'),
+        })
+        const byHappened = settings({
+          rule: tagRule('Food'),
+          options: { ...OPTIONS, date: 'happened' },
+        })
+        const s = snapshot({
+          tags: TAGS,
+          ...grouped(),
+          budgetVersions: [
+            version('max', '2026-10-01', settings({ rule: tagRule('max') })),
+            version('food', '2026-10-01', byHappened),
+          ],
+          arrangements: [
+            arrangementVersion('2026-01-01', {
+              groups: [HOUSEHOLD, TRIPS],
+              ungrouped: [id('max')],
+            }),
+            arrangementVersion('2026-11-01', {
+              groups: [PERSONAL, HOUSEHOLD, TRIPS],
+              ungrouped: [],
+            }),
+          ],
+          transactions: [late],
+          shownDate: '2026-10-31',
+        })
+        const october: PeriodRange = { ...NOV, start: '2026-10-01', end: '2026-10-31' }
+        // The page keeps it out of Food (placed on the accounted day)...
+        expect(
+          placementOf(view(createBudgetEngine().compute(s), 'food'), late)?.reason,
+        ).toMatchObject({ kind: 'kept_out' })
+        // ...so the form says the same.
+        expect(previewOf(s, byHappened, october, id('food')).kept_out.value).toBe(12)
+      })
+
+      it('tells a draft moved out of its group (null) from the group as saved (left out)', () => {
+        const s = snapshot({ tags: TAGS, ...grouped(), transactions: rows })
+        // Food is saved in Household, below Personal: its lunch is kept out.
+        expect(previewOf(s, FOOD, NOV, id('food')).kept_out.value).toBe(30)
+        expect(previewOf(s, FOOD, NOV, id('food'), undefined).kept_out.value).toBe(30)
+        // Moved below the groups, it is kept out too (Personal keeps out every group)...
+        expect(previewOf(s, FOOD, NOV, id('food'), null).kept_out.value).toBe(30)
+        // ...so use a Personal that keeps out Household alone: only the saved group is kept out.
+        const narrow = group(
+          'personal',
+          'once',
+          { kind: 'keep_out', group_ids: [id('household')] },
+          ['max'],
+        )
+        const t = snapshot({
+          tags: TAGS,
+          ...grouped(),
+          arrangements: [
+            arrangementVersion('2026-01-01', { groups: [narrow, HOUSEHOLD, TRIPS], ungrouped: [] }),
+          ],
+          transactions: rows,
+        })
+        expect(previewOf(t, FOOD, NOV, id('food')).kept_out.value).toBe(30)
+        expect(previewOf(t, FOOD, NOV, id('food'), null).kept_out.value).toBe(0)
+      })
+
+      it('keeps out nothing where no other rule counts a part', () => {
+        const alone = snapshot({ tags: TAGS, ...food(), transactions: rows })
+        expect(previewOf(alone, FOOD, NOV, id('food')).kept_out.value).toBe(0)
+      })
     })
 
     it('reuses what compute worked out: a preview reads no list again', () => {
