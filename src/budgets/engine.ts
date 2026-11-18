@@ -905,14 +905,30 @@ function totalsOf(
 
 // ---- The ledger and the rates it needs ----------------------------------------
 
-/** The prorated limit (§6.5): limit × days / full days when cut short and prorated. */
-function limitOf(s: BudgetSettings, period: PeriodRange): number | null {
+/**
+ * A period's limit (§6.5) and whether it is prorated: limit × days / full
+ * days when the period is cut short and the budget prorates, else the limit.
+ * Null without a limit (an envelope). The ledger counts with it, and the
+ * store's preview of a start shows it (`previewStart`).
+ */
+export function periodLimitOf(
+  s: BudgetSettings,
+  period: PeriodRange,
+): { value: number; prorated: boolean } | null {
   if (s.limit === null) return null
   const limit = moneyToNumber(s.limit)
   if (!period.cut_short || !s.prorate_cut_short || period.end === null || !period.full_days) {
-    return limit
+    return { value: limit, prorated: false }
   }
-  return (limit * daysBetween(period.start, period.end)) / period.full_days
+  return {
+    value: (limit * daysBetween(period.start, period.end)) / period.full_days,
+    prorated: true,
+  }
+}
+
+/** The prorated limit (`periodLimitOf`), as the ledger takes it. */
+function limitOf(s: BudgetSettings, period: PeriodRange): number | null {
+  return periodLimitOf(s, period)?.value ?? null
 }
 
 /** The first day nothing more lands in the budget: an archive with nothing after it. */

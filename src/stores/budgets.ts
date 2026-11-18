@@ -8,7 +8,7 @@ import {
   getTransactionsRepository,
 } from '@/db/init'
 import { mergeChainEnd } from '@/db/mergeChain'
-import { moneyAmount, moneyToNumber, type MoneyAmount } from '@/db/MoneyAmount'
+import { moneyAmount, type MoneyAmount } from '@/db/MoneyAmount'
 import { EMPTY_COUNTS, sameCounts } from '@/db/repositories/budgets/counts'
 import type { KeepHistoryInput } from '@/db/repositories/TagsRepository'
 import { newShortId, type ShortId } from '@/db/shortId'
@@ -25,6 +25,7 @@ import {
   versionsInEffect,
   namedPeriodAt as engineNamedPeriodAt,
   nextPeriodDayOf,
+  periodLimitOf,
   periodsOf as enginePeriodsOf,
   type BudgetView,
   type EngineResult,
@@ -34,7 +35,6 @@ import {
   type RulePreview,
 } from '@/budgets/engine'
 import { countsAnyPart, UNCOUNTABLE } from '@/budgets/countable'
-import { daysBetween } from '@/budgets/periods'
 import { getBudgetRepositories } from '@/budgets/init'
 import type {
   BudgetCreateInput,
@@ -1559,8 +1559,8 @@ export const useBudgetsStore = defineStore('budgets', () => {
    * when `one_period` leaves one; a period next to the new one is listed
    * only when the start changes it. Each has the limit of the settings in
    * effect on its first day, prorated when it is cut short and the budget
-   * prorates (the engine's `limitOf`), rounded to the limit's decimals or
-   * the currency's usual ones. Nothing is written.
+   * prorates (the engine's `periodLimitOf`), rounded to the limit's decimals
+   * or the currency's usual ones. Nothing is written.
    */
   function previewStart(
     budgetId: ShortId,
@@ -1605,20 +1605,16 @@ export const useBudgetsStore = defineStore('budgets', () => {
     })
   }
 
-  /** A period's limit as the engine counts it: prorated by days when cut short and the budget prorates. */
+  /** A period's limit as the engine counts it (`periodLimitOf`), rounded when prorated. */
   function startPreview(period: PeriodRange, settings: BudgetSettings): StartPreview {
     const { limit } = settings
-    const { start, end, cut_short, full_days } = period
-    if (limit === null || !cut_short || !settings.prorate_cut_short || end === null || !full_days) {
+    const counted = periodLimitOf(settings, period)
+    if (limit === null || counted === null || !counted.prorated) {
       return { period, limit, prorated: false }
     }
     const scale = Math.max(limit.scale, usualDecimals(limit.currency))
-    const share = (moneyToNumber(limit) * daysBetween(start, end)) / full_days
-    return {
-      period,
-      limit: moneyAmount(Math.round(share * 10 ** scale), scale, limit.currency),
-      prorated: true,
-    }
+    const value = Math.round(counted.value * 10 ** scale)
+    return { period, limit: moneyAmount(value, scale, limit.currency), prorated: true }
   }
 
   function removeStart(id: UUID): Promise<void> {
