@@ -79,22 +79,27 @@ import { latestSaved, latestSavedKeepingFollows } from './versions'
 //      a regular start, starts a range to the end of the regular range
 //      holding it, cut short with that range's full_days; then the regular
 //      rule.
-//    The start nearest to a day that a range started later holds, past that
-//    range's first day (`nearestPeriodStart`; a range that is a regular
-//    range changed nothing and counts as no manual one):
-//    - a period start of its own, with or without restarts (a start with
-//      no manual starts: a regular start, a salary's, a version's; or a
-//      regular expected start, the payday "the next period" is saved as
-//      while the salary is awaited, however the salary then comes), held
-//      by a manual start's range: the first start after it, never the
-//      manual start before it;
-//    - a start only an earlier restart made (counting only the manual
-//      starts before the range now holding it; the day after a full
-//      period), which a later restart covers: the start of the range now
-//      holding it, the one that follows the range it closed, however near
-//      the next regular start is; `followedIn` follows it too;
-//    - any other day: the nearest start, as without restarts (ruling of
-//      18 Nov).
+//    Where a day lands once manual starts exist (`nearestPeriodStart`, and
+//    `followedIn` for the same days; a range that is a regular range
+//    changed nothing and counts as no manual one), one rule (rulings of
+//    18 Nov):
+//    - a period start of its own (a start with no manual starts: a regular
+//      start, a salary's, a version's; or a regular expected start, the
+//      payday "the next period" is saved as while the salary is awaited,
+//      however the salary then comes): held by a manual start's range, the
+//      first start after it, never the manual start before it; else as
+//      without restarts (on it, or on the salary's day, rule 3);
+//    - a day that only an earlier restart made a start (the day after a
+//      full period), and that is no longer a start: the first start after
+//      the restart that made it, the start that follows the stretch it
+//      closed, whatever regular start lies between (after one full period
+//      from 18 Nov, 18 Dec goes to a second restart on 3 Dec or on 25 Nov,
+//      whichever choice it makes). The restart that made it is the manual
+//      start whose adding, counting the manual starts by date, first makes
+//      the day a start, so any number of restarts follow the same rule;
+//    - any other day: the nearest start, as without restarts (call 47:
+//      inside a full period from 18 Nov, 2 Dec goes to 18 Nov, 10 Dec to
+//      18 Dec).
 //    So what was saved for a period's start (a definition, rule 3; through
 //    the engine, a budget's settings change, page order, archive, unarchive
 //    or switch) is never pulled back onto a restart, and never pushed past
@@ -177,13 +182,13 @@ export interface PeriodStartDay {
 /**
  * The period start nearest to `day`, the later one on a tie: its starts as
  * `periodsBetween` gives them (regular starts, salary arrivals, manual
- * starts for the whole period or the context's budget), but on a day a
- * range started later holds, past its first day (rule 4): a period start of
- * its own (one with no manual starts, or a regular expected start) held by
- * a manual start's range never takes that manual start, but the first start
- * after it, however far (`day` itself when none follows); a start only an
- * earlier restart made, which a later restart covers, takes the start of
- * the range now holding it.
+ * starts for the whole period or the context's budget), except on a day
+ * that is no start and that a range started later holds (rule 4): a period
+ * start of its own (one with no manual starts, or a regular expected start)
+ * held by a manual start's range never takes that manual start, but the
+ * first start after it, however far (`day` itself when none follows); a day
+ * that only an earlier restart made a start takes the first start after the
+ * restart that made it.
  */
 export function nearestPeriodStart(ctx: PeriodContext, day: string): PeriodStartDay {
   return nearestStartIn(ctx, stretchesOf(ctx), day)
@@ -209,10 +214,11 @@ function nearestStartIn(
         )
         return startOf(next) ?? { day, estimated: false }
       }
-    } else if (startedByEarlierRestart(ctx, stretches, day, holding.start)) {
-      // A start only an earlier restart made, which a later one covers: the start of the range
-      // now holding it, the one that follows the range it closed.
-      return { day: holding.start, estimated: holding.startEstimated }
+    } else {
+      // A start only an earlier restart made, and no start any more: the first start after the
+      // restart that made it, the start that follows the stretch it closed.
+      const landing = afterRestartThatMade(ctx, stretches, day)
+      if (landing !== null) return landing
     }
   }
   // Any other day goes by the nearest start.
@@ -271,27 +277,34 @@ function ownStart(ctx: PeriodContext, stretches: readonly Stretch[], day: string
 }
 
 /**
- * Whether `day`, no start of its own, starts a range when only the manual
- * starts before `holdingStart` (the start of the range now holding it) are
- * counted: a start an earlier restart made (the day after a full period),
- * which a later restart now covers.
+ * For `day`, no start of its own and no start now: when an earlier restart
+ * made it a start (the day after a full period), the first start after that
+ * restart, the start that follows the stretch it closed; else null. The
+ * restart that made it is the manual start whose adding, counting the
+ * manual starts by date, first makes `day` start a range.
  */
-function startedByEarlierRestart(
+function afterRestartThatMade(
   ctx: PeriodContext,
   stretches: readonly Stretch[],
   day: string,
-  holdingStart: string,
-): boolean {
-  let dropped = false
-  const earlier = stretches.map((s) => {
-    const kept = s.starts.filter((m) => m.date < holdingStart)
-    if (kept.length === s.starts.length) return s
-    dropped = true
-    return { ...s, starts: kept }
-  })
-  // Nothing dropped is the layout as it is; nothing kept, the one with no restarts: neither starts the day.
-  if (!dropped || !restarted(earlier)) return false
-  return piecesBetween(ctx, earlier, day, day)[0]?.start === day
+): PeriodStartDay | null {
+  const before = stretches
+    .flatMap((s) => s.starts.map((m) => m.date))
+    .filter((date) => date < day)
+    .sort(compare)
+  // With none of them the day is no start (no start of its own), and with all of them neither
+  // (no start now, and those after it change nothing on it): only the ones in between can.
+  for (const made of before.slice(0, -1)) {
+    const upTo = stretches.map((s) =>
+      s.starts.some((m) => m.date > made)
+        ? { ...s, starts: s.starts.filter((m) => m.date <= made) }
+        : s,
+    )
+    if (piecesBetween(ctx, upTo, day, day)[0]?.start !== day) continue
+    const next = piecesBetween(ctx, stretches, addDays(made, 1), day).find((p) => p.start > made)
+    return next === undefined ? null : { day: next.start, estimated: next.startEstimated }
+  }
+  return null
 }
 
 /** Whether `day` starts a range with no manual starts: a regular start, a salary's, a version's. */
@@ -351,23 +364,20 @@ export function followedStart(ctx: PeriodContext, day: string): PeriodStartDay |
 }
 
 /**
- * Whether `day` is a start only an earlier restart made, which a later
- * restart now covers (rule 4): what was saved for it follows the period
- * start that took its place, as what was saved for an expected start does.
+ * Where `day` goes when it is a start only an earlier restart made, and no
+ * start now (rule 4): what was saved for it follows the period start that
+ * took its place, as what was saved for an expected start does. Null for
+ * any other day.
  */
 function earlierRestartsStart(
   ctx: PeriodContext,
   stretches: readonly Stretch[],
   day: string,
-): boolean {
-  if (!restarted(stretches)) return false
+): PeriodStartDay | null {
+  if (!restarted(stretches)) return null
   const holding = piecesBetween(ctx, stretches, day, day)[0]
-  return (
-    holding !== undefined &&
-    holding.start < day &&
-    !ownStart(ctx, stretches, day) &&
-    startedByEarlierRestart(ctx, stretches, day, holding.start)
-  )
+  if (holding === undefined || holding.start >= day || ownStart(ctx, stretches, day)) return null
+  return afterRestartThatMade(ctx, stretches, day)
 }
 
 function followedIn(
@@ -375,11 +385,10 @@ function followedIn(
   stretches: readonly Stretch[],
   day: string,
 ): PeriodStartDay | null {
-  if (!isExpectedStartIn(ctx, stretches, day) && !earlierRestartsStart(ctx, stretches, day)) {
-    return null
-  }
-  const near = nearestStartIn(ctx, stretches, day)
-  return near.day === day ? null : near
+  const near = isExpectedStartIn(ctx, stretches, day)
+    ? nearestStartIn(ctx, stretches, day)
+    : earlierRestartsStart(ctx, stretches, day)
+  return near === null || near.day === day ? null : near
 }
 
 /** The number of days from `from` to `to`, both included: ('2026-11-01', '2026-11-30') → 30. */

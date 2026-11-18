@@ -44,6 +44,7 @@ import {
   tagRule,
 } from '@/budgets/__tests__/fixtures'
 import { formatShortDate } from '@/format/date'
+import { addDays } from '@/money/dates'
 import { useAccountsStore } from '../accounts'
 import { useBudgetsStore } from '../budgets'
 import { useTagsStore } from '../tags'
@@ -993,8 +994,8 @@ describe('useBudgetsStore', () => {
       })
 
       // E5 re-review 2, N2: what was saved for the day after the full period (18 Dec, the start
-      // of the period after it) goes to the start of the period a later restart now runs there,
-      // whichever day that restart falls on and however long it runs.
+      // of the period after it) goes to the first start after the restart that made it, a later
+      // restart here, whichever day that restart falls on and however long it runs.
       const thisOnly300 = async () => {
         await oneFullPeriod()
         const limited = (s: BudgetSettings) => ({ ...s, limit: EUR(300) })
@@ -1054,6 +1055,99 @@ describe('useBudgetsStore', () => {
         expect(periods()).toEqual([
           ['2026-11-01', '2026-11-17', EUR(250)],
           ['2026-11-18', '2026-12-02', EUR(250)],
+        ])
+      })
+
+      // E5 re-review 3, N2b (the manager's final ruling): a second restart inside the full period,
+      // to the period's end, ends on 30 Nov, so 18 Dec sits inside the regular December. What was
+      // saved for 18 Dec still lands on the first start after the restart that made it, the second
+      // restart, as it does under one full period.
+      const SECOND_DAYS = ['2026-11-19', '2026-11-25', '2026-11-30']
+
+      it.each(SECOND_DAYS)(
+        '"this period only" on it, then a restart on %s: the limit stays in its period',
+        async (day) => {
+          await thisOnly300()
+          await store.startPeriod(month, work, day)
+          expect(periods()).toEqual([
+            ['2026-11-01', '2026-11-17', EUR(250)],
+            ['2026-11-18', addDays(day, -1), EUR(300)],
+            [day, '2026-11-30', EUR(150)],
+            ['2026-12-01', '2026-12-31', EUR(150)],
+            ['2027-01-01', '2027-01-31', EUR(150)],
+          ])
+        },
+      )
+
+      it.each(SECOND_DAYS)(
+        '"from the next period" on it, then a restart on %s: the change starts with it',
+        async (day) => {
+          await oneFullPeriod()
+          const limited = (s: BudgetSettings) => ({ ...s, limit: EUR(400) })
+          await store.changeSettings(work, limited, 'from_next', restarted())
+          await store.startPeriod(month, work, day)
+          expect(periods()).toEqual([
+            ['2026-11-01', '2026-11-17', EUR(250)],
+            ['2026-11-18', addDays(day, -1), EUR(250)],
+            [day, '2026-11-30', EUR(400)],
+            ['2026-12-01', '2026-12-31', EUR(400)],
+            ['2027-01-01', '2027-01-31', EUR(400)],
+          ])
+        },
+      )
+
+      it.each(SECOND_DAYS)(
+        '"stop at the next period" saved on it, then a restart on %s: it stops there',
+        async (day) => {
+          await oneFullPeriod()
+          await dayIs('2026-11-20')
+          await store.archive(work, 'stop_next', restarted())
+          await store.startPeriod(month, work, day)
+          expect(periods()).toEqual([
+            ['2026-11-01', '2026-11-17', EUR(250)],
+            ['2026-11-18', addDays(day, -1), EUR(250)],
+          ])
+        },
+      )
+
+      it('"this period only" on it, then restarts on 25 Nov and 3 Dec: the limit stays in its period', async () => {
+        await thisOnly300()
+        await store.startPeriod(month, work, '2026-11-25')
+        await store.startPeriod(month, work, '2026-12-03')
+        expect(periods()).toEqual([
+          ['2026-11-01', '2026-11-17', EUR(250)],
+          ['2026-11-18', '2026-11-24', EUR(300)],
+          ['2026-11-25', '2026-11-30', EUR(150)],
+          ['2026-12-01', '2026-12-02', EUR(150)],
+          ['2026-12-03', '2026-12-31', EUR(150)],
+          ['2027-01-01', '2027-01-31', EUR(150)],
+        ])
+      })
+
+      it('"this period only" on it, a restart on 25 Nov, an edit, then that restart removed: the full period is back', async () => {
+        await thisOnly300()
+        const second = await store.startPeriod(month, work, '2026-11-25')
+        const other = (await tagsRepo.create({ kind: 'category', name: 'Other' })).id
+        const counting = (s: BudgetSettings) => ({ ...s, rule: tagRule(other) })
+        const latest = store.periodsOf(work, '2026-11-26', '2026-11-26')[0]!
+        await store.changeSettings(work, counting, 'from_this', latest)
+        expect(periods()).toEqual([
+          ['2026-11-01', '2026-11-17', EUR(250)],
+          ['2026-11-18', '2026-11-24', EUR(300)],
+          ['2026-11-25', '2026-11-30', EUR(150)],
+          ['2026-12-01', '2026-12-31', EUR(150)],
+          ['2027-01-01', '2027-01-31', EUR(150)],
+        ])
+        // The edit wrote the restore back on 18 Dec, the day it was saved for, not on 1 Jan.
+        const froms = store.budgetVersions.filter((v) => v.budget_id === work).map((v) => v.from)
+        expect(froms).toContain('2026-12-18')
+        expect(froms).not.toContain('2027-01-01')
+        await store.removeStart(second.id)
+        expect(periods()).toEqual([
+          ['2026-11-01', '2026-11-17', EUR(250)],
+          ['2026-11-18', '2026-12-17', EUR(300)],
+          ['2026-12-18', '2026-12-31', EUR(150)],
+          ['2027-01-01', '2027-01-31', EUR(150)],
         ])
       })
 
@@ -1274,7 +1368,10 @@ describe('useBudgetsStore', () => {
     async function storedOrders() {
       return (await repos.groups.listArrangements()).map((v) => [
         v.from,
-        v.arrangement.groups.map((g) => [g.group_id === top ? 'Top' : 'Below', g.budget_ids.length]),
+        v.arrangement.groups.map((g) => [
+          g.group_id === top ? 'Top' : 'Below',
+          g.budget_ids.length,
+        ]),
       ])
     }
 
@@ -1297,8 +1394,9 @@ describe('useBudgetsStore', () => {
         shownOf(foodBudget),
       )
       // A new budget today, put in Top as the budget form does: from the period holding today.
-      groceries = (await store.createBudget({ name: 'Groceries', ...NAME }, food700(), '2026-11-14'))
-        .id
+      groceries = (
+        await store.createBudget({ name: 'Groceries', ...NAME }, food700(), '2026-11-14')
+      ).id
       await store.arrange(
         (a) => ({
           ...a,
@@ -1318,8 +1416,20 @@ describe('useBudgetsStore', () => {
       await nextTick()
       expect(october()).toBe(10)
       expect(await storedOrders()).toEqual([
-        ['2026-10-01', [['Top', 0], ['Below', 1]]],
-        ['2026-11-01', [['Top', 1], ['Below', 1]]],
+        [
+          '2026-10-01',
+          [
+            ['Top', 0],
+            ['Below', 1],
+          ],
+        ],
+        [
+          '2026-11-01',
+          [
+            ['Top', 1],
+            ['Below', 1],
+          ],
+        ],
       ])
       expect((await versionsOf(groceries))[0]![0]).toBe('2026-09-01')
       // The store holds the page orders as stored (read again after the move).
@@ -1332,7 +1442,15 @@ describe('useBudgetsStore', () => {
       await nextTick()
       expect(october()).toBe(0)
       // The groups were first arranged from 1 Oct, so September lists no group at all.
-      expect(await storedOrders()).toEqual([['2026-10-01', [['Top', 1], ['Below', 1]]]])
+      expect(await storedOrders()).toEqual([
+        [
+          '2026-10-01',
+          [
+            ['Top', 1],
+            ['Below', 1],
+          ],
+        ],
+      ])
     })
 
     it('asks about the periods before the one that held the old start, for a budget in a group then', async () => {

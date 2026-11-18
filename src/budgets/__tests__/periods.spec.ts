@@ -568,8 +568,9 @@ describe('the nearest period start', () => {
   })
 
   // E5 re-review 2, N2 (the ruling amended): a day only an earlier restart made a start (18 Dec,
-  // after a full period from 18 Nov) goes to the start of the range a later restart covers it
-  // with, however near the next regular start is, and so does what follows a period's start.
+  // after a full period from 18 Nov) goes to the first start after the restart that made it, a
+  // later restart here, however near the next regular start is, and so does what follows a
+  // period's start.
   it('takes the later restart covering a start only an earlier restart made', () => {
     const later = (day: string, runs: StartRuns = 'to_period_end') =>
       ctx(CALENDAR_MONTH, {
@@ -588,6 +589,58 @@ describe('the nearest period start', () => {
     // An archive, a switch, a definition or a page order saved for 18 Dec follows the same way.
     expect(followedStart(later('2026-12-03'), '2026-12-18')?.day).toBe('2026-12-03')
     expect(followedStart(later('2026-12-01'), '2026-12-18')?.day).toBe('2026-12-01')
+  })
+
+  // E5 re-review 3, N2b (the manager's final ruling): a day only an earlier restart made a start,
+  // and no start any more, lands on the first start after the restart that made it, the start
+  // that follows the stretch it closed, even when a regular start sits between that start and
+  // the day: a second restart on 25 Nov, to the period's end, leaves 18 Dec in all of December.
+  it('takes the first start after the restart that made it, inside the full period too', () => {
+    const second = (day: string, runs: StartRuns) =>
+      ctx(CALENDAR_MONTH, {
+        starts: [
+          { budget_id: null, date: '2026-11-18', runs: 'one_period' },
+          { budget_id: null, date: day, runs },
+        ],
+      })
+    for (const day of ['2026-11-19', '2026-11-25', '2026-11-30']) {
+      for (const runs of ['to_period_end', 'one_period'] as const) {
+        expect(nearestPeriodStart(second(day, runs), '2026-12-18').day, `${day} ${runs}`).toBe(day)
+        expect(followedStart(second(day, runs), '2026-12-18')?.day, `${day} ${runs}`).toBe(day)
+      }
+    }
+    // Weeks: a full week from Wednesday 18 Nov makes Wednesday 25 Nov a start; a restart on
+    // Friday 20 Nov ends at Sunday 22 Nov, and 25 Nov, in the regular week from 23 Nov, goes to it.
+    const weeks = ctx(CALENDAR_WEEK, {
+      starts: [
+        { budget_id: null, date: '2026-11-18', runs: 'one_period' },
+        { budget_id: null, date: '2026-11-20' },
+      ],
+    })
+    expect(periodAt(weeks, '2026-11-25')).toEqual(r('2026-11-23', '2026-11-29'))
+    expect(nearestPeriodStart(weeks, '2026-11-25').day).toBe('2026-11-20')
+    expect(followedStart(weeks, '2026-11-25')?.day).toBe('2026-11-20')
+  })
+
+  it('takes the first start after the restart that made it, for three restarts in a row', () => {
+    const three = (second: StartRuns, third: string) =>
+      ctx(CALENDAR_MONTH, {
+        starts: [
+          { budget_id: null, date: '2026-11-18', runs: 'one_period' },
+          { budget_id: null, date: '2026-11-25', runs: second },
+          { budget_id: null, date: third },
+        ],
+      })
+    for (const third of ['2026-12-03', '2026-12-10']) {
+      expect(nearestPeriodStart(three('to_period_end', third), '2026-12-18').day).toBe('2026-11-25')
+      expect(followedStart(three('to_period_end', third), '2026-12-18')?.day).toBe('2026-11-25')
+    }
+    // Two full periods, then a restart on 3 Dec: 18 Dec, made by the first, goes to 25 Nov; 25 Dec,
+    // made by the second, goes to 3 Dec.
+    const twoFull = three('one_period', '2026-12-03')
+    expect(nearestPeriodStart(twoFull, '2026-12-18').day).toBe('2026-11-25')
+    expect(nearestPeriodStart(twoFull, '2026-12-25').day).toBe('2026-12-03')
+    expect(followedStart(twoFull, '2026-12-25')?.day).toBe('2026-12-03')
   })
 
   it('counts one full period that is the regular range itself as no restart', () => {
