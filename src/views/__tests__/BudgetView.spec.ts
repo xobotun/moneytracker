@@ -1193,6 +1193,8 @@ describe('BudgetView', () => {
         expect(october, gone).not.toContain(gone)
       }
       expect(el('[data-history="2026-10-01"] [data-verdict]')).toBeNull()
+      // Its rows name what they hold: no Limit / Spent / Verdict columns over them.
+      expect(el('[data-history-header]')).toBeNull()
     })
   })
 
@@ -1377,6 +1379,28 @@ describe('BudgetView', () => {
       const verdict = el('li[data-history="2026-10-01"] [data-verdict]')!
       expect(verdict.textContent?.replace(/\s+/g, ' ').trim()).toBe('over by 1,139.71€')
       expect(verdict.className).toContain(GAUGE_COLOURS.spent.over)
+    })
+
+    it('a phone row spaces its labels, and a separator wraps with the item it leads', async () => {
+      await h.expense(1839.71, h.ids.food, '2026-10-10')
+      await open(h.ids.foodBudget)
+      const row = el('li[data-history="2026-10-01"]')!
+      const squashed = row.textContent!.replace(/\s+/g, ' ')
+      expect(squashed).toContain('Limit 700.00€')
+      expect(squashed).toContain('Spent 1,839.71€')
+      // Each "·" is the first thing in the item after it: a verdict that wraps takes its "·" along,
+      // and the line's clip hides a "·" that starts a line, so none dangles at a line's end.
+      const separators = [...row.querySelectorAll('[aria-hidden="true"]')].filter(
+        (e) => e.textContent?.trim() === '·',
+      )
+      expect(separators.length).toBeGreaterThanOrEqual(2)
+      for (const sep of separators) {
+        const item = sep.parentElement!
+        expect(item.firstElementChild).toBe(sep)
+        expect(item.textContent!.replace('·', '').trim()).not.toBe('')
+        expect(item.closest('.overflow-x-clip')).not.toBeNull()
+      }
+      expect(separators.at(-1)!.parentElement!.querySelector('[data-verdict]')).not.toBeNull()
     })
 
     it("the period's dates look like a link", async () => {

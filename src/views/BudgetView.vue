@@ -648,6 +648,12 @@ const historyHeads = computed(() => {
 })
 /** A row's own words (its phone prefixes): its period's settings, which may differ from today's. */
 const rowLabels = (view: BudgetPeriodView) => numberLabels(view.settings, true)
+/** The column heads name a counting period's cells: an envelope's rows name what they hold themselves. */
+const historyHasColumns = computed(() =>
+  history.value.some((item) => item.kind === 'period' && item.held === null),
+)
+/** A phone row's "·" before each of its items (`md:hidden`); the row's clip hides a line's first. */
+const SEPARATOR = 'inline-block w-5 text-center md:hidden'
 
 // --- Actions ----------------------------------------------------------------------------------
 
@@ -1128,6 +1134,7 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
             class="grid grid-cols-1 md:grid-cols-[minmax(12rem,auto)_auto_auto_auto] md:justify-start md:gap-x-6"
           >
             <li
+              v-if="historyHasColumns"
               class="sr-only md:not-sr-only md:col-span-full md:grid md:grid-cols-subgrid md:border-b md:border-gray-200 md:pb-1 md:dark:border-gray-700"
               :class="MUTED"
               data-history-header
@@ -1184,39 +1191,49 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
                     </span>
                   </span>
                 </template>
-                <template v-else>
-                  <span class="text-sm" :class="MUTED">
-                    <span class="md:hidden">{{ rowLabels(item.view).limit }} </span>
-                    <span
-                      v-if="item.limit"
-                      :class="item.limit.prorated ? DERIVED_CLASS : undefined"
-                      :title="item.limit.prorated ?? undefined"
-                      data-limit
-                      ><MoneyText
-                        :amount="{
-                          value: item.limit.value,
-                          currency: item.view.settings.currency,
-                        }"
-                    /></span>
-                    <template v-else>none</template>
+                <!-- Below md one line that wraps: each item leads with its "·", and the line starts a
+                     separator's width left of its clip, so a line's first "·" never shows. -->
+                <span v-else class="basis-full overflow-x-clip md:contents">
+                  <span class="-ml-5 flex flex-wrap items-baseline md:contents">
+                    <span class="text-sm" :class="MUTED">
+                      <span :class="SEPARATOR" aria-hidden="true">·</span>
+                      <span class="md:hidden">{{ `${rowLabels(item.view).limit} ` }}</span>
+                      <span
+                        v-if="item.limit"
+                        :class="item.limit.prorated ? DERIVED_CLASS : undefined"
+                        :title="item.limit.prorated ?? undefined"
+                        data-limit
+                        ><MoneyText
+                          :amount="{
+                            value: item.limit.value,
+                            currency: item.view.settings.currency,
+                          }"
+                      /></span>
+                      <template v-else>none</template>
+                    </span>
+                    <span class="text-sm">
+                      <span :class="[SEPARATOR, MUTED]" aria-hidden="true">·</span>
+                      <span class="md:hidden">{{ `${rowLabels(item.view).soFar} ` }}</span>
+                      <TotalText
+                        :total="item.view.by_end"
+                        :currency="item.view.settings.currency"
+                      />
+                    </span>
+                    <span class="text-sm">
+                      <span :class="[SEPARATOR, MUTED]" aria-hidden="true">·</span>
+                      <span
+                        class="font-medium tabular-nums"
+                        :class="item.verdict.toneClass"
+                        data-verdict
+                      >
+                        <template v-for="(part, i) in item.verdict.parts" :key="i">
+                          <template v-if="typeof part === 'string'">{{ part }}</template>
+                          <MoneyText v-else :amount="part" />
+                        </template>
+                      </span>
+                    </span>
                   </span>
-                  <span class="text-sm md:hidden" :class="MUTED" aria-hidden="true">·</span>
-                  <span class="text-sm">
-                    <span class="md:hidden">{{ rowLabels(item.view).soFar }} </span>
-                    <TotalText :total="item.view.by_end" :currency="item.view.settings.currency" />
-                  </span>
-                  <span class="text-sm md:hidden" :class="MUTED" aria-hidden="true">·</span>
-                  <span
-                    class="text-sm font-medium tabular-nums"
-                    :class="item.verdict.toneClass"
-                    data-verdict
-                  >
-                    <template v-for="(part, i) in item.verdict.parts" :key="i">
-                      <template v-if="typeof part === 'string'">{{ part }}</template>
-                      <MoneyText v-else :amount="part" />
-                    </template>
-                  </span>
-                </template>
+                </span>
               </li>
               <li
                 v-else
