@@ -46,9 +46,12 @@ const emit = defineEmits<{
   spread: []
 }>()
 
-/** A row that does not count sets its title and amounts faint, as the Transactions page's future rows do their text. */
+/**
+ * A row that does not count is faint all over but for its actions (the way back) and the time: each
+ * part the full or compact row draws, once (none inside another), never a `md:contents` box.
+ */
 const FAINT =
-  '[&_[data-title]]:opacity-60 [&_[data-text]]:opacity-60 [&_[data-wide-text]]:opacity-60 [&_[data-cell]]:opacity-60 [&_[data-approx]]:opacity-60 [&_[data-base]]:opacity-60'
+  '[&_[data-icon]]:opacity-60 [&_[data-title]]:opacity-60 [&_[data-line2]]:opacity-60 [&_[data-note]]:opacity-60 [&_[data-chips]]:opacity-60 [&_[data-text]]:opacity-60 [&_[data-wide-text]]:opacity-60 [&_[data-tags]]:opacity-60 [&_[data-account]]:opacity-60 [&_[data-cell]]:opacity-60 [&_[data-approx]]:opacity-60 [&_[data-base]]:opacity-60'
 const ctx = useRowContext(() => null)
 const title = computed(() => rowTitle(props.transaction, ctx.value))
 

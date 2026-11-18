@@ -750,6 +750,38 @@ describe('BudgetView', () => {
     expect(number('spent')).toContain('430.00')
   })
 
+  it('a left-out row is faint all over, its actions aside, in both densities', async () => {
+    await open(h.ids.foodBudget)
+    const t = seeded(100)
+    rowButton(t, 'Leave out Food from this budget').click()
+    await settle()
+    const targets = () =>
+      (rowOf(t)?.className.match(/\[&_(\[data-[a-z0-9-]+\])\]:opacity-60/g) ?? []).map((c) =>
+        c.slice(3, c.indexOf(']]') + 1),
+      )
+    // Whatever of the transaction the row draws, title to amounts, account, chips and note.
+    const drawn: Record<'full' | 'compact', string[]> = {
+      full: ['[data-icon]', '[data-title]', '[data-line2]', '[data-note]', '[data-chips]'],
+      compact: ['[data-wide-text]', '[data-tags]', '[data-account]', '[data-note]'],
+    }
+    for (const density of ['full', 'compact'] as const) {
+      useLayoutStore().transactionRows = density
+      await settle()
+      for (const target of [...drawn[density], '[data-cell]']) {
+        expect(rowOf(t)!.querySelector(target), `${density} draws ${target}`).not.toBeNull()
+        expect(targets(), `${density} ${target}`).toContain(target)
+      }
+      // Nothing is faded twice (a target inside another), and the way back stays at full strength.
+      for (const target of targets()) {
+        for (const e of rowOf(t)!.querySelectorAll(target)) {
+          const outer = targets().filter((o) => o !== target && e.parentElement?.closest(o))
+          expect(outer, `${density} ${target} inside`).toEqual([])
+          expect(e.querySelector('[data-row-actions]'), `${density} ${target}`).toBeNull()
+        }
+      }
+    }
+  })
+
   it('Count a transaction in… lists what this budget does not count and forces the picked one in', async () => {
     const office = await category('Office')
     const paper = await h.expense(15, office, '2026-11-07', { description__user: 'Paper' })
