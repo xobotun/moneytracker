@@ -40,7 +40,7 @@ function amountOf(value: number, currency: string): MoneyAmount {
 
 /**
  * The verdict as words and an amount (NotePart, so Hide amounts holds), with
- * the gauge's tone and its text class. The amount carries the relation (≈ or
+ * the gauge's tone and its text class (red over a cap). The amount carries the relation (≈ or
  * a bound) of the total it is computed from when that total is not exact:
  * Received so far for "still to reach" (spent so far for "still to spend"), else by the end. An envelope (flow
  * 'nothing') in `side` mode reads "holds N", ≈ when a rate is missing.
@@ -68,9 +68,10 @@ export function verdictParts(
     view.spent.value,
     wordsReading(view.settings),
   )
-  // The tone follows the limit kind (the engine's), the words follow the flow too.
+  // The tone follows the limit kind (the engine's), the words follow the flow too. Over a cap
+  // the words are red (design §11), where "Overspent" keeps the over tone's amber.
   const shownTone: GaugeTone = tone
-  const toneClass = GAUGE_COLOURS.spent[shownTone]
+  const toneClass = kind === 'over_cap' ? GAUGE_COLOURS.overSpent : GAUGE_COLOURS.spent[shownTone]
   // The relation comes from the total the amount is computed from: what is spent or
   // received so far for "still to reach / spend", else the by-the-end total the ledger's result follows.
   const source = kind === 'to_reach' || kind === 'to_spend' ? view.spent : view.by_end

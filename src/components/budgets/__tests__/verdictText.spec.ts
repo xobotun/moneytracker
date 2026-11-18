@@ -51,9 +51,13 @@ describe('verdictParts by flow and limit kind', () => {
       const over = parts(v(1600), 'page')
       expect(text(over.parts)).toBe(`Over the cap by ${eur(100)}`)
       expect(over.tone).toBe('over')
-      expect(over.toneClass).toBe(GAUGE_COLOURS.spent.over)
+      // Red words, as the design says; the dial keeps its over tone, and "Overspent" stays amber.
+      expect(over.toneClass).toBe(GAUGE_COLOURS.overSpent)
       expect(text(parts(v(300), 'history').parts)).toBe(`within, ${eur(1200)} left`)
       expect(text(parts(v(1600), 'history').parts)).toBe(`over the cap by ${eur(100)}`)
+      for (const mode of ['history', 'side'] as const) {
+        expect(parts(v(1600), mode).toneClass, mode).toBe(GAUGE_COLOURS.overSpent)
+      }
     })
 
     it(`words ${flow} at least as a target to reach`, () => {

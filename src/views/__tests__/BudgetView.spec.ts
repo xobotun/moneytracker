@@ -919,7 +919,8 @@ describe('BudgetView', () => {
       await open(pay.id)
       const verdictEl = el('[aria-label="This period"] [data-verdict]')
       expect(squash(verdictEl)).toContain('Over the cap by')
-      expect(verdictEl?.outerHTML).toContain(GAUGE_COLOURS.spent.over)
+      expect(verdictEl?.className).toContain(GAUGE_COLOURS.overSpent)
+      expect(verdictEl?.className).not.toContain(GAUGE_COLOURS.spent.over)
     })
 
     it('words a spending budget set to at least: Target, Still to spend, no Left per day', async () => {
