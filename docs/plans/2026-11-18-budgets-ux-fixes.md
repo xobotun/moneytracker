@@ -56,7 +56,7 @@ Pavel asked for one widget per job across the app (memory "same-widgets-across-a
 - **The date field** (`date-field-iso`): the label shows the date in the user's format ("12 Nov", through §1.7); the picker keeps ISO while typing.
 - **Reorder mode** (`reorder-primary`): "Done" is the primary button, "Add group" secondary.
 - **Phone header** (`phone-header-labels`): Sort and Reorder follow the same label rule, and the pressed Sort has a clear pressed state.
-- **A date in the past or future shows the page as it was, or will be, on that date** (`pre-start-layout-jumps`, Pavel: to discuss): the groups, the order and the amounts in effect on that date, with a visible note: "Order, groups and amounts as on Jul 15." Budgets that had not started yet, or were archived, on that date: Pavel asked "Don't show?". Proposal, to build unless he vetoes: leave them out of the groups and list them in one collapsed line at the bottom, "2 budgets not running on Jul 15", so nothing disappears silently *(my call; asked in §9)*.
+- **A date in the past or future shows the page as it was, or will be, on that date** (`pre-start-layout-jumps`, Pavel: to discuss): the groups, the order and the amounts in effect on that date, with a visible note: "Order, groups and amounts as on Jul 15." Budgets that had not started yet, or were archived, on that date: Pavel asked "Don't show?". Decided (Pavel, 18 Nov: "looks good. Maybe even separate that 6 are further in the past, and 2 are from the future"): leave them out of the groups, and list them at the bottom in two collapsed lines, so nothing disappears silently: "6 budgets ended before Jul 15" (archived by then) and "2 budgets start after Jul 15" (not started yet). A line with nothing in it is not shown.
 
 ## 5. Moves and spreads
 
@@ -82,10 +82,10 @@ Pavel did not cover these in the review: Unarchive, Add group and End group, "ke
 
 - §7: a new budget's start defaults to the start of the current period; only kinds with a start date of their own default to today (replaces "starts on the day it is created").
 - §6.4: what a manual start does to the current period's length and limits (§6 above).
-- §10.1: a date view shows the arrangement and amounts as on that date, with a note, and the not-running budgets in one collapsed line.
+- §10.1: a date view shows the arrangement and amounts as on that date, with a note, and the budgets not running then in two collapsed lines (ended before the date, starting after it).
 - §10.2: no period arrows for one-off and no-period budgets; recurring budgets on a date they don't count step to their nearest periods; closed-period labels and the "ended" note; transactions kept out by another group can be counted in.
 - §11: "Allotted" for limit + pile + moves; the verdict "Available N" / "Overspent N" in the dial; income and transfers-into-accounts wording; the closed-period label set.
 
 ## 9. Open for Pavel
 
-1. **Budgets not running on a past or future date** (`pre-start-layout-jumps`): the proposal is one collapsed line at the bottom ("2 budgets not running on Jul 15") instead of hiding them. Built that way unless he says otherwise.
+Nothing left. The question on budgets not running on a past or future date (`pre-start-layout-jumps`) was answered on 18 Nov: two collapsed lines at the bottom, ended before the date and starting after it (§4).
