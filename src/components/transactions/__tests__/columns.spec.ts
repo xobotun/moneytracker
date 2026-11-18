@@ -15,7 +15,16 @@ import {
 
 afterEach(() => setDateTimeDisplay({ time: 'system', date: 'system' }))
 
-const LAYOUTS: ColumnLayout[] = ['full', 'full-balance', 'compact', 'compact-balance']
+const LAYOUTS: ColumnLayout[] = [
+  'full',
+  'full-balance',
+  'compact',
+  'compact-balance',
+  'full-actions',
+  'full-balance-actions',
+  'compact-actions',
+  'compact-balance-actions',
+]
 
 function tracksOf(layout: ColumnLayout): string[] {
   const match = /md:grid-cols-\[(.*)\]/.exec(GRID_CLASS[layout])
@@ -28,6 +37,8 @@ describe('transaction list columns', () => {
     expect(columnLayout('full', true)).toBe('full-balance')
     expect(columnLayout('compact', false)).toBe('compact')
     expect(columnLayout('compact', true)).toBe('compact-balance')
+    expect(columnLayout('full', false, true)).toBe('full-actions')
+    expect(columnLayout('compact', true, true)).toBe('compact-balance-actions')
   })
 
   it('has one track per column in every layout', () => {
@@ -63,6 +74,22 @@ describe('transaction list columns', () => {
     expect(headerPlacement('full')).toEqual({ name: '1 / 4', totals: '4 / 6', end: null })
     expect(headerPlacement('full-balance')).toEqual({ name: '1 / 4', totals: '4 / 6', end: '6' })
     expect(headerPlacement('compact')).toEqual({ name: '1 / 5', totals: '5 / 7', end: null })
+    expect(headerPlacement('full-actions')).toEqual({ name: '1 / 4', totals: '4 / 6', end: null })
+    expect(headerPlacement('full-balance-actions')).toEqual({
+      name: '1 / 4',
+      totals: '4 / 6',
+      end: '6',
+    })
+    expect(headerPlacement('compact-actions')).toEqual({
+      name: '1 / 5',
+      totals: '5 / 7',
+      end: null,
+    })
+    expect(headerPlacement('compact-balance-actions')).toEqual({
+      name: '1 / 4',
+      totals: '4 / 6',
+      end: '6',
+    })
     expect(headerPlacement('compact-balance')).toEqual({
       name: '1 / 4',
       totals: '4 / 6',
