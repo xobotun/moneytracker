@@ -69,9 +69,9 @@ import { latestSaved, latestSavedKeepingFollows } from './versions'
 //      short with full_days L, so the running range, R's first piece, is cut
 //      short with L as well. A start on R's first day changes nothing.
 //    - 'one_period': one full period, not cut short: months and years kinds
-//      to the day before the same day `every` months or years later (a
-//      shorter month's last day when it has no such day), week kinds 7 ×
-//      `every` days, `days` `every` days. The day after it, unless it is a
+//      to the day before the same day `every` months or years later, or to
+//      the last day of that month when it has no such day (from 31 Oct to
+//      30 Nov), week kinds 7 × `every` days, `days` `every` days. The day after it, unless it is a
 //      regular start, starts a range to the end of the regular range holding
 //      it, cut short with that range's full_days; then the regular rule.
 //    The start nearest to a day a manual start's range holds, past that
@@ -467,7 +467,7 @@ function startedAt(definition: Recurring, grid: Grid, manual: ManualStart, day: 
   const start = manual.date
   const holding = grid(start)
   if (manual.runs === 'one_period') {
-    const end = addDays(onePeriodAfter(definition, start), -1)
+    const end = onePeriodEnd(definition, start)
     // Manual unless it is the regular range itself: one started on a regular start can outlast it.
     const regular = holding.start === start && holding.end === end
     if (day <= end) return { ...whole(start, end, false, false), manual: !regular }
@@ -483,23 +483,24 @@ function startedAt(definition: Recurring, grid: Grid, manual: ManualStart, day: 
 }
 
 /**
- * The day one full period after `day` starts: the same day `every` months or
- * years later (a month's last day when that month is shorter), or `every`
- * steps of days or weeks later.
+ * The last day of one full period from `day`: the day before the same day
+ * `every` months or years later, or the last day of that month when it has
+ * no such day (from 31 Oct, 30 Nov; never a one-day period after it); the
+ * day before `every` steps of days or weeks later.
  */
-function onePeriodAfter(definition: Recurring, day: string): string {
+function onePeriodEnd(definition: Recurring, day: string): string {
   switch (definition.kind) {
     case 'days':
-      return addDays(day, steps(definition.every))
+      return addDays(day, steps(definition.every) - 1)
     case 'week_chain':
     case 'calendar_weeks':
-      return addDays(day, 7 * steps(definition.every))
+      return addDays(day, 7 * steps(definition.every) - 1)
     case 'month_weeks':
-      return addDays(day, 7)
+      return addDays(day, 6)
     case 'months':
-      return monthsAfter(day, steps(definition.every))
+      return monthsEnd(day, steps(definition.every))
     case 'years':
-      return monthsAfter(day, 12 * steps(definition.every))
+      return monthsEnd(day, 12 * steps(definition.every))
   }
 }
 
@@ -799,11 +800,15 @@ function firstWithin(sorted: readonly string[], from: string, to: string): strin
   return found !== undefined && found <= to ? found : null
 }
 
-/** The same day `months` months later, or that month's last day when it is shorter. */
-function monthsAfter(day: string, months: number): string {
+/**
+ * The day before the same day `months` months later, or the last day of
+ * that month when it has no such day.
+ */
+function monthsEnd(day: string, months: number): string {
   const { y, m, d } = partsOf(day)
   const index = y * 12 + (m - 1) + months
   const year = Math.floor(index / 12)
   const month = index - 12 * year + 1
-  return dayOf(year, month, Math.min(d, daysInMonth(year, month)))
+  const last = daysInMonth(year, month)
+  return d > last ? dayOf(year, month, last) : addDays(dayOf(year, month, d), -1)
 }

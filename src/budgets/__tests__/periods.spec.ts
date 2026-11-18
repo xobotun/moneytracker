@@ -310,15 +310,26 @@ describe('manual starts', () => {
     expect(Math.max(...weekly.map((x) => daysBetween(x.start, x.end!)))).toBe(7)
   })
 
-  it('one full period ends the day before the same day a period later, at most a month end', () => {
+  it('one full period ends the day before the same day a period later, or on the last day of a month without it', () => {
     const one = (def: PeriodDefinition, day: string) =>
       periodAt(ctx(def, { starts: [start(day, 'one_period')] }), day)
-    expect(one(CALENDAR_MONTH, '2027-01-31')).toEqual(r('2027-01-31', '2027-02-27'))
+    // E5 review M1: from the 29th to the 31st, a month without that day ends the period, so
+    // no one-day period is left at its end.
+    expect(one(CALENDAR_MONTH, '2027-01-31')).toEqual(r('2027-01-31', '2027-02-28'))
+    expect(one(CALENDAR_MONTH, '2027-01-29')).toEqual(r('2027-01-29', '2027-02-28'))
+    expect(one(CALENDAR_MONTH, '2027-01-28')).toEqual(r('2027-01-28', '2027-02-27'))
+    expect(
+      periodsBetween(
+        ctx(CALENDAR_MONTH, { starts: [start('2026-10-31', 'one_period')] }),
+        '2026-10-31',
+        '2026-12-31',
+      ),
+    ).toEqual([r('2026-10-31', '2026-11-30'), r('2026-12-01', '2026-12-31')])
     expect(one({ ...month25('none'), day: 1, every: 3 }, '2026-11-18')).toEqual(
       r('2026-11-18', '2027-02-17'),
     )
     expect(one({ kind: 'years', every: 1, month: 1, day: 1, anchor: 2020 }, '2028-02-29')).toEqual(
-      r('2028-02-29', '2029-02-27'),
+      r('2028-02-29', '2029-02-28'),
     )
     expect(one({ kind: 'month_weeks' }, '2026-11-03')).toEqual(r('2026-11-03', '2026-11-09'))
     expect(one({ ...CALENDAR_WEEK, every: 2 }, '2026-11-18')).toEqual(r('2026-11-18', '2026-12-01'))
