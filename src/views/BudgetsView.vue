@@ -228,14 +228,22 @@ const addedMark = (id: ShortId) =>
     ? { 'data-just-added': '', class: 'ring-2 ring-(--p-primary-color)' }
     : undefined
 
-/** The new row, once drawn, comes into view at once (not smoothly) and is ringed; focus stays put. */
+/**
+ * The new row, once drawn and the dialog gone, comes into view at once (not
+ * smoothly) and is ringed; focus stays put. Not before the dialog is gone:
+ * PrimeVue's Dialog focuses the button that opened it as it leaves, and
+ * focusing scrolls that button into view, which would undo this scroll.
+ */
 async function onBudgetAdded(id: ShortId) {
   justAdded.value = id
   clearTimeout(justAddedTimer)
   justAddedTimer = setTimeout(() => (justAdded.value = null), JUST_ADDED_MS)
   await nextTick()
+  for (let i = 0; i < 40 && document.querySelector('[role=dialog][aria-modal=true]'); i++) {
+    await new Promise((resolve) => setTimeout(resolve, 25))
+  }
   document
-    .querySelector(`[data-budget-list] a[data-budget-row][href$="/budgets/${id}"]`)
+    .querySelector(`[data-budget-list] [data-budget-id="${id}"]`)
     ?.scrollIntoView({ behavior: 'instant', block: 'center' })
 }
 

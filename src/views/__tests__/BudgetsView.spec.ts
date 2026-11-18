@@ -849,11 +849,57 @@ describe('BudgetsView', () => {
       '2026-11-01',
     )
     w.findComponent(BudgetEditDialog).vm.$emit('saved', made.id)
-    await settle()
+    await vi.waitFor(() => expect(scrolled).toHaveLength(1))
     const row = rowOf('Snacks')
-    expect(scrolled).toEqual([{ row, options: expect.objectContaining({ behavior: 'instant' }) }])
+    expect(scrolled).toEqual([
+      { row, options: expect.objectContaining({ behavior: 'instant', block: 'center' }) },
+    ])
     expect(row.hasAttribute('data-just-added')).toBe(true)
     expect(rowOf('Food').hasAttribute('data-just-added')).toBe(false)
+  })
+
+  it('the new row is scrolled to also while a date other than today is shown', async () => {
+    const scrolled: Element[] = []
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this)
+    }
+    onTestFinished(() => {
+      delete (Element.prototype as Partial<Element>).scrollIntoView
+    })
+    const w = await h.mount(BudgetsView)
+    await click(button('One month later'))
+    const made = await h.store.createBudget(
+      { name: 'Snacks', colour: null, icon: null },
+      settings({ rule: allOf(tagCondition(h.ids.food)), period_id: h.ids.month }),
+      '2026-11-01',
+    )
+    w.findComponent(BudgetEditDialog).vm.$emit('saved', made.id)
+    await vi.waitFor(() => expect(scrolled).toEqual([rowOf('Snacks')]))
+  })
+
+  it('scrolls only once the dialog is gone, so its focus restore cannot undo the scroll', async () => {
+    const scrolled: Element[] = []
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this)
+    }
+    onTestFinished(() => {
+      delete (Element.prototype as Partial<Element>).scrollIntoView
+    })
+    const w = await h.mount(BudgetsView)
+    const made = await h.store.createBudget(
+      { name: 'Snacks', colour: null, icon: null },
+      settings({ rule: allOf(tagCondition(h.ids.food)), period_id: h.ids.month }),
+      '2026-11-01',
+    )
+    const dialog = document.createElement('div')
+    dialog.setAttribute('role', 'dialog')
+    dialog.setAttribute('aria-modal', 'true')
+    document.body.append(dialog)
+    w.findComponent(BudgetEditDialog).vm.$emit('saved', made.id)
+    await settle()
+    expect(scrolled).toEqual([])
+    dialog.remove()
+    await vi.waitFor(() => expect(scrolled).toHaveLength(1))
   })
 
   it('shows the empty state and offers the first budget', async () => {
