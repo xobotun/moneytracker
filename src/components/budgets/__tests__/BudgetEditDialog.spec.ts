@@ -718,11 +718,17 @@ describe('BudgetEditDialog', () => {
       it('with a settings change too: its group first, then the settings', async () => {
         const max = await moveMaxsStart('2026-10-01', '150')
         expect(headers()).toEqual(['Edit budget', "Change Max's money's group"])
+        expect(document.querySelector('[data-consequence]')?.textContent).toBe(
+          'Past periods keep the old group.',
+        )
         await press('Apply')
         expect(headers()).toEqual([
           'Edit budget',
           `Limit ${formatMoney(EUR(100))} → ${formatMoney(EUR(150))}`,
         ])
+        expect(document.querySelector('[data-consequence]')?.textContent).toBe(
+          'Past periods keep the old limit.',
+        )
         // The settings' question starts from its own default again.
         expect(input('change-scope-from_this').checked).toBe(true)
         await press('Apply')

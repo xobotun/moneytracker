@@ -187,6 +187,15 @@ describe('ChangeScopeDialog', () => {
       )
     })
 
+    it('the dialog is named by the header that holds the title', async () => {
+      await h.mount(ChangeScopeDialog, {
+        props: { visible: true, period: NOVEMBER, what: 'x', changes: [['Limit ', EUR(250)]] },
+      })
+      const dialog = document.querySelector('[role=dialog]')!
+      const named = document.getElementById(dialog.getAttribute('aria-labelledby') ?? '')
+      expect(named?.textContent).toContain('Limit')
+    })
+
     it('the title keeps "Change <what>" without changes', async () => {
       await ask()
       expect(title()).toBe("Change Food's settings")

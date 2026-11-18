@@ -24,7 +24,6 @@ import { isCalendarDate } from '@/money/dates'
 import type { CountedFlow } from '@/aggregation/types'
 import type { LimitSuggestion, RulePreview } from '@/budgets/engine'
 import type { BudgetCreateInput } from '@/budgets/repository'
-import type { UUID } from '@/db/uuid'
 import type { Budget, BudgetPeriod, BudgetSettings, PeriodRange } from '@/budgets/types'
 import { sameValue, type ChangeScope } from '@/budgets/versions'
 import { useAccountsStore } from '@/stores/accounts'
@@ -42,7 +41,7 @@ import FormRefusal from '@/components/FormRefusal.vue'
 import { useDiscardGuard } from '@/components/useDiscardGuard'
 import { STICKY_FOOTER, INVALID_RING, firstRefused, revealRefusal } from '@/components/refusedSave'
 import RuleEditor from './RuleEditor.vue'
-import { settingsChanges, type ChangeLine } from './budgetPage'
+import { differences, type ChangeLine } from './budgetPage'
 import { useRuleNames } from './ruleText'
 import { useCloseOnEscape } from './closeOnEscape'
 import TotalText from './TotalText.vue'
@@ -669,26 +668,15 @@ const ruleNames = useRuleNames()
  * the group changed, or for a new budget.
  */
 const scopeChangeLines = computed<ChangeLine[]>(() => {
-  const budget = current.value
-  if (!scopeOpen.value || askingStart.value || budget === null || openedSettings === null) return []
-  const after = settingsFromDraft(draft.value, periodIdFor(draft.value.period))
-  const version = (from: string, settings: BudgetSettings) => ({
-    id: budget.id as unknown as UUID,
-    budget_id: budget.id,
-    from,
-    settings,
-    follows: false,
-    created_at_utc: new Date(0),
-    updated_at_utc: new Date(0),
-    deleted_at_utc: null,
-  })
-  const changes = settingsChanges(
-    [version('2000-01-01', openedSettings), version('2000-01-02', after)],
+  if (!scopeOpen.value || askingStart.value || current.value === null || openedSettings === null) {
+    return []
+  }
+  return differences(
+    openedSettings,
+    settingsFromDraft(draft.value, periodIdFor(draft.value.period)),
     ruleNames,
     (id) => store.periods.find((p) => p.id === id)?.name ?? 'a deleted period',
   )
-  // The first entry is the start ("Started"); the second is this save.
-  return changes.find((c) => c.from === '2000-01-02')?.lines ?? []
 })
 const scopeChanges = computed<NotePart[][] | undefined>(() => {
   const lines = scopeChangeLines.value
@@ -699,12 +687,16 @@ const scopeChanges = computed<NotePart[][] | undefined>(() => {
       : ['Limit ', line.from ?? 'no limit', ' → ', line.to ?? 'no limit'],
   )
 })
-/** What the periods the change leaves out keep: only the limit changed, or the settings. */
-const scopeSubject = computed(() =>
-  scopeChangeLines.value.length > 0 && scopeChangeLines.value.every((l) => typeof l !== 'string')
-    ? 'the old limit'
-    : 'the old settings',
-)
+/**
+ * What the periods the change leaves out keep: the old limit when only the limit changed, the
+ * old group when the pop-up asks about the group (a start moved earlier, a new budget, a save
+ * that changed nothing else), else the old settings.
+ */
+const scopeSubject = computed(() => {
+  const lines = scopeChangeLines.value
+  if (lines.length === 0) return 'the old group'
+  return lines.every((l) => typeof l !== 'string') ? 'the old limit' : 'the old settings'
+})
 
 /**
  * The scope pop-up's notes for `scope` (data design §2): the later changes that still set a
