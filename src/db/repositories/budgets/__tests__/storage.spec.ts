@@ -131,6 +131,50 @@ describe('SQLite budget repositories: storage', () => {
     expect((await row('budget_periods', p.id)).starts).toBe('["2026-11-20"]')
   })
 
+  it('starts: one that runs one full period carries runs, the others are stored as before', async () => {
+    const p = await repos.periods.create('Month', '2026-11-14', CALENDAR_MONTH)
+    const food = await repos.budgets.create({ name: 'Food', ...NAME }, '2026-11-14', S)
+    await repos.periods.addStart(p.id, food.id, '2026-11-25', 'to_period_end')
+    await repos.periods.addStart(p.id, food.id, '2026-11-18', 'one_period')
+    await repos.periods.addStart(p.id, null, '2026-11-20', 'one_period')
+    await repos.periods.addStart(p.id, null, '2026-11-10')
+    expect((await row('budgets', food.id)).starts).toBe(
+      `[{"period_id":"${p.id}","date":"2026-11-18","runs":"one_period"},` +
+        `{"period_id":"${p.id}","date":"2026-11-25"}]`,
+    )
+    expect((await row('budget_periods', p.id)).starts).toBe(
+      '["2026-11-10",{"date":"2026-11-20","runs":"one_period"}]',
+    )
+    // Back to the period's end: the plain form again.
+    await repos.periods.addStart(p.id, null, '2026-11-20', 'to_period_end')
+    expect((await row('budget_periods', p.id)).starts).toBe('["2026-11-10","2026-11-20"]')
+  })
+
+  it('reads starts in either form, a start without runs running to the period end, by date', async () => {
+    const p = await repos.periods.create('Month', '2026-11-14', CALENDAR_MONTH)
+    const food = await repos.budgets.create({ name: 'Food', ...NAME }, '2026-11-14', S)
+    // As another device may have written them: unsorted, the forms mixed.
+    await db.run('UPDATE budget_periods SET starts = ? WHERE id = ?', [
+      '[{"date":"2026-11-20","runs":"one_period"},"2026-11-05",{"date":"2026-11-12"}]',
+      p.id,
+    ])
+    await db.run('UPDATE budgets SET starts = ? WHERE id = ?', [
+      `[{"period_id":"${p.id}","date":"2026-11-18"}]`,
+      food.id,
+    ])
+    expect((await repos.periods.listStarts()).map((s) => [s.date, s.budget_id, s.runs])).toEqual([
+      ['2026-11-05', null, 'to_period_end'],
+      ['2026-11-12', null, 'to_period_end'],
+      ['2026-11-18', food.id, 'to_period_end'],
+      ['2026-11-20', null, 'one_period'],
+    ])
+    // A write sorts them by date, not by the text of the array.
+    await repos.periods.addStart(p.id, null, '2026-11-15')
+    expect((await row('budget_periods', p.id)).starts).toBe(
+      '["2026-11-05","2026-11-12","2026-11-15",{"date":"2026-11-20","runs":"one_period"}]',
+    )
+  })
+
   it("keeps starts sorted: a budget's by date then period, a period's by day", async () => {
     const month = await repos.periods.create('Month', '2026-11-14', CALENDAR_MONTH)
     const week = await repos.periods.create('Week', '2026-11-14', CALENDAR_WEEK)

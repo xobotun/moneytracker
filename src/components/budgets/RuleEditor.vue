@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, useId, watch } from 'vue'
 import Button from 'primevue/button'
-import ToggleSwitch from 'primevue/toggleswitch'
 import TagChip from '@/components/tags/TagChip.vue'
+import TwoStateToggle from '@/components/TwoStateToggle.vue'
+import { INVALID_RING } from '@/components/refusedSave'
 import { DERIVED_CLASS } from '@/components/derived'
 import { ACCOUNT_ICON } from '@/components/accounts/accountForm'
 import { KIND_NOUNS } from '@/components/tags/tagForm'
@@ -21,6 +22,8 @@ import {
   addBlock,
   addCondition,
   canNest,
+  EMPTY_BLOCK,
+  emptyBlocks,
   isBlock,
   removeAt,
   rootBlock,
@@ -34,9 +37,12 @@ import {
  * (`owner` null), as a tree of conditions; labelled by the element whose id
  * is `labelledby`. "Count transactions that match all of:" over the root's
  * conditions (`heading` words its start: the salary search's reads "The
- * salary is the first transaction that matches all of:"), each with a "not"
- * and Remove; a block reads "any of:" or "all
- * of:" over its own, one step in, and blocks nest down to MAX_DEPTH. A rule
+ * salary is the first transaction that matches all of:"), each with a
+ * "when" / "not" switch and Remove; a block reads "any of" or "not any of" (its own
+ * switch) over its own, one step in, and blocks nest down to MAX_DEPTH. A new block
+ * holds a "Pick a condition…" row until one is picked; with `refuseEmpty` (a Save was
+ * refused) each empty block is marked and says so, and the first one's row takes the
+ * id `emptyId`, where the focus goes. A rule
  * starting as Any transaction: the first condition picked replaces it.
  * Under it, the rule in plain words, as a derived value. `picking` is true
  * while the condition picker is open, so a dialog holding the editor leaves
@@ -45,7 +51,13 @@ import {
 const rule = defineModel<RuleNode>({ required: true })
 const picking = defineModel<boolean>('picking', { default: false })
 const props = withDefaults(
-  defineProps<{ owner: ShortId | null; labelledby: string; heading?: string }>(),
+  defineProps<{
+    owner: ShortId | null
+    labelledby: string
+    heading?: string
+    refuseEmpty?: boolean
+    emptyId?: string
+  }>(),
   { heading: 'Count transactions that match' },
 )
 
@@ -60,11 +72,12 @@ type Leaf = Exclude<RuleNode, RuleBlock>
 type Row =
   | { kind: 'condition'; path: RulePath; level: number; node: Leaf }
   | { kind: 'block'; path: RulePath; level: number; node: RuleBlock }
+  | { kind: 'empty'; path: RulePath; level: number; node: RuleBlock }
   | { kind: 'actions'; path: RulePath; level: number; node: RuleBlock }
 
 const root = computed(() => rootBlock(rule.value))
 
-/** The tree as rows, top to bottom: a block's head, its conditions one level in, then its actions. */
+/** The tree as rows, top to bottom: a block's head, its conditions one level in (or the row that picks the first), then its actions. */
 const rows = computed<Row[]>(() => {
   const out: Row[] = []
   const walk = (block: RuleBlock, path: RulePath, level: number) => {
@@ -73,6 +86,9 @@ const rows = computed<Row[]>(() => {
       if (isBlock(child)) {
         out.push({ kind: 'block', path: at, level, node: child })
         walk(child, at, level + 1)
+        if (child.children.length === 0) {
+          out.push({ kind: 'empty', path: at, level: level + 1, node: child })
+        }
         out.push({ kind: 'actions', path: at, level: level + 1, node: child })
       } else {
         out.push({ kind: 'condition', path: at, level, node: child })
@@ -157,7 +173,11 @@ function ruleShown(id: ShortId): RuleNode | null {
 const blockName = (block: RuleBlock) =>
   `the block “${ruleSummary({ ...block, negated: false }, names)}”`
 
-const notId = (path: RulePath) => `${uid}-not-${keyOf(path)}`
+/** The id of an empty block's row: the first one takes `emptyId`, so a refused Save can focus it. */
+const emptyRowId = (path: RulePath) =>
+  props.emptyId !== undefined && keyOf(path) === keyOf(emptyBlocks(rule.value)[0] ?? [])
+    ? props.emptyId
+    : `${uid}-empty-${keyOf(path)}`
 
 /** A lone Any transaction at the top has nothing to remove: it is what an empty rule is. */
 function removable(path: RulePath, node: RuleNode): boolean {
@@ -202,10 +222,6 @@ function flip(path: RulePath) {
 
 /** One step in per level: pl-3 on a phone, pl-6 from md up. */
 const INDENT = 'pl-[calc(var(--level)*0.75rem)] md:pl-[calc(var(--level)*1.5rem)]'
-
-/** "not" reads as part of the rule only while its switch is on; off, it is the switch's faint name. */
-const notLook = (negated: boolean) =>
-  negated ? 'font-semibold' : 'text-gray-500 dark:text-gray-400'
 </script>
 
 <template>
@@ -230,16 +246,14 @@ const notLook = (negated: boolean) =>
       >
         <template v-if="row.kind === 'condition'">
           <template v-if="row.node.type !== 'everything'">
-            <ToggleSwitch
+            <TwoStateToggle
               :model-value="row.node.negated"
-              :input-id="notId(row.path)"
-              :aria-label="`Not ${shown(row.node).name}`"
-              :pt="{ input: { 'data-not': keyOf(row.path) } }"
+              off-label="when"
+              on-label="not"
+              :ariaLabel="`${shown(row.node).name}: when or not`"
+              :data-not="keyOf(row.path)"
               @update:model-value="flip(row.path)"
             />
-            <label :for="notId(row.path)" class="text-sm" :class="notLook(row.node.negated)"
-              >not</label
-            >
           </template>
           <TagChip
             v-if="shown(row.node).look"
@@ -268,19 +282,14 @@ const notLook = (negated: boolean) =>
           />
         </template>
         <template v-else-if="row.kind === 'block'">
-          <ToggleSwitch
+          <TwoStateToggle
             :model-value="row.node.negated"
-            :input-id="notId(row.path)"
-            :aria-label="`Not ${blockName(row.node)}`"
-            :pt="{ input: { 'data-not': keyOf(row.path) } }"
+            :off-label="`${row.node.type} of`"
+            :on-label="`not ${row.node.type} of`"
+            :ariaLabel="`${blockName(row.node)}: ${row.node.type} of or not ${row.node.type} of`"
+            :data-not="keyOf(row.path)"
             @update:model-value="flip(row.path)"
           />
-          <label :for="notId(row.path)" class="text-sm" :class="notLook(row.node.negated)"
-            >not</label
-          >
-          <span class="text-sm"
-            ><strong>{{ row.node.type }}</strong> of:</span
-          >
           <Button
             type="button"
             label="Remove"
@@ -293,6 +302,25 @@ const notLook = (negated: boolean) =>
             :pt="{ label: { class: 'hidden md:inline' } }"
             @click="remove(row.path)"
           />
+        </template>
+        <template v-else-if="row.kind === 'empty'">
+          <Button
+            :id="emptyRowId(row.path)"
+            type="button"
+            label="Pick a condition…"
+            icon="pi pi-plus"
+            severity="secondary"
+            text
+            size="small"
+            :class="refuseEmpty ? INVALID_RING : undefined"
+            :data-empty-block="keyOf(row.path)"
+            :aria-invalid="refuseEmpty ? 'true' : undefined"
+            aria-label="Pick a condition for this block"
+            @click="openPicker(row.path, $event)"
+          />
+          <small v-if="refuseEmpty" data-empty-refusal class="text-red-600 dark:text-red-400">
+            {{ EMPTY_BLOCK }}
+          </small>
         </template>
         <template v-else>
           <Button

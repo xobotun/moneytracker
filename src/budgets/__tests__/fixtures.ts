@@ -23,6 +23,7 @@ import type {
   PeriodDefinition,
   PeriodRange,
   PeriodStart,
+  StartRuns,
 } from '../types'
 
 // Builders for budget tests over plain arrays (the engine's snapshot). Ids are
@@ -120,12 +121,18 @@ export function periodVersion(
 }
 
 /** A manual start of the named period on `date`, for one budget or (null) all of them. */
-export function periodStart(periodId: string, budgetId: string | null, date: string): PeriodStart {
+export function periodStart(
+  periodId: string,
+  budgetId: string | null,
+  date: string,
+  runs: StartRuns = 'to_period_end',
+): PeriodStart {
   return {
     id: asUuid(`ps-${periodId}-${budgetId ?? 'all'}-${date}`),
     period_id: asShortId(periodId),
     budget_id: budgetId === null ? null : asShortId(budgetId),
     date,
+    runs,
     ...SYNC,
   }
 }

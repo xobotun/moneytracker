@@ -250,7 +250,7 @@ const KIND_WORDS: Record<BudgetSettings['limit_kind'], string> = {
 }
 
 /** What changed from `a` to `b`, one line per change. */
-function differences(
+export function differences(
   a: BudgetSettings,
   b: BudgetSettings,
   names: RuleNames,

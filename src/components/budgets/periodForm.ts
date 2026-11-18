@@ -4,6 +4,7 @@ import { sameValue } from '@/budgets/versions'
 import type { PeriodDefinition, SalarySearch, Weekday } from '@/budgets/types'
 import { asShortId } from '@/db/shortId'
 import { addDays, isCalendarDate } from '@/money/dates'
+import { EMPTY_BLOCK, emptyBlocks } from './ruleTree'
 
 // What the period dialog (design §6, §10.3) needs apart from the screen: the
 // kinds and their starting values, the derived weekend shift, the checks that
@@ -105,6 +106,7 @@ export function validatePeriod(
         (/^\d{4}-(0[1-9]|1[0-2])$/.test(d.anchor)
           ? undefined
           : 'Counted from: type a month as 2026-11.') ??
+        (d.salary !== null && emptyBlocks(d.salary.rule).length > 0 ? EMPTY_BLOCK : undefined) ??
         (d.salary !== null &&
         (!hasCondition(d.salary.rule) ||
           !wholeNumber(d.salary.days_before, 0) ||

@@ -25,12 +25,20 @@ import { periodLabel } from './periodLabel'
  * one shows through MoneyText, so Hide amounts hides it. `scopes` limits the
  * choices offered (all four by default): a budget's start moved earlier asks
  * only "from this period on" or "all history" about its group.
+ *
+ * `changes` names what changed, each change as its parts (an amount shows
+ * through MoneyText): they make the title, joined by "; " ("Limit 150.00 € →
+ * 250.00 €"); without them the title is "Change `what`". One line after the
+ * choices says what the one picked does, naming `subject`, what the periods
+ * left out keep ("the old limit", "the old order"; "the old settings" by default).
  */
 const props = defineProps<{
   period: PeriodRange
   what: string
   notes?: (scope: ChangeScope) => NotePart[][]
   scopes?: readonly ChangeScope[]
+  changes?: NotePart[][]
+  subject?: string
 }>()
 const visible = defineModel<boolean>('visible', { required: true })
 const emit = defineEmits<{ confirm: [scope: ChangeScope] }>()
@@ -93,6 +101,19 @@ const choices = computed(() => {
   return all.filter((c) => props.scopes?.includes(c.value) ?? true)
 })
 
+const consequence = computed(() => {
+  const subject = props.subject ?? 'the old settings'
+  const said: Record<ChangeScope, string> = {
+    from_this: fromToday.value
+      ? `Days before today keep ${subject}.`
+      : `Past periods keep ${subject}.`,
+    from_next: `This period finishes under ${subject}.`,
+    this_only: `The next period goes back to ${subject}.`,
+    all_history: 'Every period, past ones included, takes the change.',
+  }
+  return said[scope.value]
+})
+
 const shownNotes = computed(() => props.notes?.(scope.value) ?? [])
 
 function finish(chosen: ChangeScope) {
@@ -137,8 +158,20 @@ const asking = computed({
     modal
     :header="`Change ${what}`"
     :draggable="false"
+    :pt="changes?.length ? { root: { 'aria-labelledby': 'change-scope-title' } } : undefined"
     class="w-[30rem] max-w-[calc(100vw-2rem)]"
   >
+    <template v-if="changes?.length" #header>
+      <span id="change-scope-title" class="p-dialog-title">
+        <template v-for="(change, c) in changes" :key="c">
+          <template v-if="c > 0">; </template>
+          <template v-for="(part, p) in change" :key="p">
+            <template v-if="typeof part === 'string'">{{ part }}</template>
+            <MoneyText v-else :amount="part" />
+          </template>
+        </template>
+      </span>
+    </template>
     <form class="flex flex-col gap-4" novalidate @submit.prevent="apply">
       <fieldset class="flex flex-col gap-3">
         <legend class="mb-2 text-sm">Apply the change to:</legend>
@@ -168,6 +201,7 @@ const asking = computed({
           </div>
         </div>
       </fieldset>
+      <p class="text-sm text-gray-500 dark:text-gray-400" data-consequence>{{ consequence }}</p>
       <Message v-if="shownNotes.length > 0" severity="info" :closable="false" data-scope-notes>
         <p v-for="(note, n) in shownNotes" :key="n">
           <template v-for="(part, p) in note" :key="p">

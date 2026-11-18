@@ -199,6 +199,7 @@ const DEFINITION_FIELDS: [RegExp, string[]][] = [
   [/^Every/, ['period-every']],
   [/^The day/, ['period-day']],
   [/^Counted from: type a month/, ['period-anchor-month']],
+  [/^This block is empty/, ['period-salary-empty']],
   [/^Pick what the salary/, ['period-salary-rule']],
   [/^Days before/, ['period-days-before', 'period-days-after']],
   [/^Pick the day to count/, ['period-anchor']],
@@ -414,6 +415,8 @@ function setArchived(archived: boolean) {
               :owner="null"
               labelledby="period-salary-label"
               heading="The salary is the first transaction that matches"
+              :refuse-empty="bad('period-salary-empty')"
+              empty-id="period-salary-empty"
             />
           </div>
           <div class="grid grid-cols-2 gap-3">
@@ -451,26 +454,26 @@ function setArchived(archived: boolean) {
               option-label="label"
               option-value="value"
               :class="[!shiftPicked && DERIVED_CLASS, 'grow']"
-              :title="
-                shiftPicked
-                  ? undefined
-                  : 'Follows the day: none on the 1st, else the previous working day'
-              "
+              :pt="!shiftPicked ? { label: { 'aria-describedby': 'period-shift-source' } } : undefined"
             />
             <Button
               v-if="shiftPicked"
-              label="Reset"
+              label="Use the derived shift"
               icon="pi pi-undo"
               text
               size="small"
               severity="secondary"
               aria-label="Use the derived weekend shift"
-              class="opacity-0 transition-opacity focus:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100"
+              class="md:opacity-0 md:transition-opacity md:focus:opacity-100 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
               @click="shiftPicked = false"
             />
           </div>
+          <small v-if="!shiftPicked" id="period-shift-source" data-shift-source :class="DERIVED_CLASS">
+            Follows the day: none on the 1st, else the previous working day
+          </small>
         </div>
-        <fieldset class="flex flex-col gap-1">
+        <!-- The weekend days only matter when the start moves off one (offWeekend in periods.ts). -->
+        <fieldset v-if="shownShift !== 'none'" class="flex flex-col gap-1">
           <legend class="mb-1 text-sm font-medium">Weekend days</legend>
           <div class="flex flex-wrap gap-3">
             <div v-for="w in WEEKDAYS" :key="w" class="flex items-center gap-1">
@@ -685,6 +688,7 @@ function setArchived(archived: boolean) {
         <Button
           v-if="period && period.archived_at_utc === null"
           label="Archive"
+          icon="pi pi-inbox"
           text
           severity="secondary"
           :disabled="saving"
@@ -716,6 +720,7 @@ function setArchived(archived: boolean) {
     v-model:visible="scopeOpen"
     :period="scopeRange"
     :what="period.name"
+    subject="the old definition"
     @confirm="applyScope"
   />
 </template>

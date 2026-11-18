@@ -10,6 +10,8 @@ import { tag } from '@/tags/__tests__/fixtures'
 import { ANY_TRANSACTION } from '@/aggregation/rule'
 import {
   createBudgetEngine,
+  definitionsAsApplied,
+  effectiveVersions,
   periodsOf,
   previewOf,
   suggestionOf,
@@ -27,7 +29,16 @@ import {
 } from '../versions'
 import { moveDayIn } from '../piles'
 import { spreadMoves } from '../spread'
-import type { Arrangement, BudgetMove, BudgetSettings, BudgetVersion, PeriodRange } from '../types'
+import type {
+  Arrangement,
+  BudgetMove,
+  BudgetSettings,
+  BudgetVersion,
+  PeriodDefinition,
+  PeriodRange,
+  PeriodStart,
+  StartRuns,
+} from '../types'
 import {
   arrangementVersion,
   budget,
@@ -892,6 +903,264 @@ describe('the budget engine', () => {
       shownDate: '2026-11-01',
     })
     expect(shownOf(trip, 'lisbon').settings.limit).toEqual(EUR(900))
+  })
+
+  // UX fixes task file §6 and plan Review Focus 1: a restarted period never swallows a
+  // scheduled change, and a "this period only" limit keeps applying to the days it covered.
+  describe('a manual start keeps a this-period-only limit on its days', () => {
+    /** Work money: 250 for November only, 150 again from 1 Dec, saved as the next period's start. */
+    const WORK = settings({ rule: tagRule('Food'), limit: EUR(150) })
+    const NOVEMBER_ONLY = [
+      version('work', '2026-10-01', WORK),
+      version('work', '2026-11-01', { ...WORK, limit: EUR(250) }, true),
+      version('work', '2026-12-01', WORK, true),
+    ]
+    /** Started on 18 Nov for Work money only: each shown day's period and its limit. */
+    const restarted = (runs: StartRuns, days: string[]) =>
+      days.map((day) => {
+        const shown = shownOf(
+          compute({
+            budgets: [budget('work')],
+            budgetVersions: NOVEMBER_ONLY,
+            periodStarts: [periodStart('month', 'work', '2026-11-18', runs)],
+            shownDate: day,
+          }),
+          'work',
+        )
+        const limit = Math.round(shown.ledger.available * 100) / 100
+        return [shown.period.start, shown.period.end, shown.period.cut_short, limit]
+      })
+
+    it("to the period's end: both pieces of November prorated, then December's own", () =>
+      expect(restarted('to_period_end', ['2026-11-10', '2026-11-20', '2026-12-10'])).toEqual([
+        ['2026-11-01', '2026-11-17', true, 141.67],
+        ['2026-11-18', '2026-11-30', true, 108.33],
+        ['2026-12-01', '2026-12-31', false, 150],
+      ]))
+
+    // Plan call 38a: the restarted period takes the settings in effect on its first day for its
+    // whole length; the change saved for 1 Dec applies from the period after it.
+    it('one full period: 250 for all of it, then 150 from the period after, prorated', () =>
+      expect(
+        restarted('one_period', ['2026-11-10', '2026-12-10', '2026-12-20', '2027-01-10']),
+      ).toEqual([
+        ['2026-11-01', '2026-11-17', true, 141.67],
+        ['2026-11-18', '2026-12-17', false, 250],
+        ['2026-12-18', '2026-12-31', true, 67.74],
+        ['2027-01-01', '2027-01-31', false, 150],
+      ]))
+  })
+
+  // Pre-flight 1.5, plan call 61: what is saved for "the next period" follows the start of the
+  // period it names, never a manual start before it. Under "one full period" the next period
+  // after the restart starts on 18 Dec: 1 Dec is no period's start any more.
+  describe('one full period never pulls a change saved for the next period onto the restart', () => {
+    const ONE_FULL = [periodStart('month', 'food', '2026-11-18', 'one_period')]
+    /** A calendar month from the 15th: the definition saved "from the next period". */
+    const FIFTEENTH: PeriodDefinition = {
+      kind: 'months',
+      every: 1,
+      day: 15,
+      anchor: '2020-01',
+      weekend_shift: 'none',
+      weekend: [6, 7],
+      salary: null,
+    }
+    const periods = (over: Partial<EngineSnapshot>) => {
+      const s = snapshot({ tags: TAGS, ...food(), ...over })
+      return periodsOf(s, id('food'), '2026-11-01', '2027-01-31')
+    }
+    const range = (start: string, end: string, cut_short: boolean, full_days: number) => ({
+      start,
+      end,
+      cut_short,
+      full_days,
+      estimated: false,
+    })
+
+    it('"count this period and stop at the next" keeps to the period after the restart', () => {
+      const stopNext = [
+        version('food', '2026-10-01', FOOD),
+        version('food', '2026-12-01', null, true),
+      ]
+      expect(periods({ budgetVersions: stopNext, periodStarts: ONE_FULL })).toEqual([
+        range('2026-11-01', '2026-11-17', true, 30),
+        range('2026-11-18', '2026-12-17', false, 30),
+      ])
+      // Running to the period's end, 1 Dec stays a period start, and the stop with it.
+      const toEnd = [periodStart('month', 'food', '2026-11-18')]
+      const ends = periods({ budgetVersions: stopNext, periodStarts: toEnd }).map((p) => p.end)
+      expect(ends).toEqual(['2026-11-17', '2026-11-30'])
+    })
+
+    // E5 review I1: what an edit writes back keeps the day saved, so it lands anew when the
+    // starts change (a second restart, an Undo) instead of staying on the 18th.
+    it('written back, each keeps its 1 Dec day', () => {
+      const written = (budgetVersions: BudgetVersion[]) => {
+        const s = snapshot({ tags: TAGS, ...food(), budgetVersions, periodStarts: ONE_FULL })
+        return effectiveVersions(s, id('food')).map((v) => [v.from, v.follows])
+      }
+      const was = version('food', '2026-10-01', FOOD)
+      expect(written([was, version('food', '2026-12-01', null, true)])).toEqual([
+        ['2026-10-01', false],
+        ['2026-12-01', true],
+      ])
+      const limited = { ...FOOD, limit: EUR(150) }
+      expect(written([was, version('food', '2026-12-01', limited, true)])).toEqual([
+        ['2026-10-01', false],
+        ['2026-12-01', true],
+      ])
+      const redefined = snapshot({
+        periodVersions: [
+          periodVersion('month', '2020-01-01', CALENDAR_MONTH),
+          periodVersion('month', '2026-12-01', FIFTEENTH, true),
+        ],
+        periodStarts: [periodStart('month', null, '2026-11-18', 'one_period')],
+      })
+      expect(definitionsAsApplied(redefined, id('month')).map((v) => [v.from, v.follows])).toEqual([
+        ['2020-01-01', false],
+        ['2026-12-01', true],
+      ])
+    })
+
+    it('a definition saved "from the next period" starts after the restart', () => {
+      const periodVersions = [
+        periodVersion('month', '2020-01-01', CALENDAR_MONTH),
+        periodVersion('month', '2026-12-01', FIFTEENTH, true),
+      ]
+      expect(periods({ periodVersions, periodStarts: ONE_FULL })).toEqual([
+        range('2026-11-01', '2026-11-17', true, 30),
+        range('2026-11-18', '2026-12-17', false, 30),
+        // From the 18th to the new definition's next start, cut short against 15 Dec – 14 Jan.
+        range('2026-12-18', '2027-01-14', true, 31),
+        range('2027-01-15', '2027-02-14', false, 31),
+      ])
+    })
+
+    // Coordinator's ruling, 18 Nov: a settings change on a day that is no start of its own goes
+    // by the nearest-start rule (call 47), restart or not.
+    it('a settings change dated inside the full period lands on the nearer start', () => {
+      const limitOn = (day: string, shownDate: string) => {
+        const budgetVersions = [
+          version('food', '2026-10-01', FOOD),
+          version('food', day, { ...FOOD, limit: EUR(400) }),
+        ]
+        const r = compute({ ...food(), budgetVersions, periodStarts: ONE_FULL, shownDate })
+        return shownOf(r, 'food').settings.limit
+      }
+      // 2 Dec: 14 days after the restart, 16 before 18 Dec.
+      expect(limitOn('2026-12-02', '2026-11-20')).toEqual(EUR(400))
+      // 10 Dec: 22 days after it, 8 before 18 Dec.
+      expect(limitOn('2026-12-10', '2026-11-20')).toEqual(EUR(700))
+      expect(limitOn('2026-12-10', '2026-12-20')).toEqual(EUR(400))
+    })
+
+    // E5 review M2: the other followers of a period's start, under one full period.
+    const WHOLE = [periodStart('month', null, '2026-11-18', 'one_period')]
+
+    it('an unarchive saved "from the next period" starts after the restart', () => {
+      // Archived since 1 Oct, back "from the next period" as saved on 14 Nov: 1 Dec.
+      const unarchived = [
+        version('food', '2026-09-01', FOOD),
+        version('food', '2026-10-01', null),
+        version('food', '2026-12-01', FOOD, true),
+      ]
+      expect(periods({ budgetVersions: unarchived, periodStarts: WHOLE })).toEqual([
+        range('2026-12-18', '2026-12-31', true, 31),
+        range('2027-01-01', '2027-01-31', false, 31),
+      ])
+    })
+
+    it('a switch saved "from the next period" switches after the restart', () => {
+      const switched = [
+        version('food', '2026-10-01', FOOD),
+        version('food', '2026-12-01', { ...FOOD, period_id: id('week') }, true),
+      ]
+      expect(periods({ budgetVersions: switched, periodStarts: WHOLE }).slice(0, 4)).toEqual([
+        range('2026-11-01', '2026-11-17', true, 30),
+        range('2026-11-18', '2026-12-17', false, 30),
+        // Friday 18 Dec, in the calendar week 14–20 Dec: cut short.
+        range('2026-12-18', '2026-12-20', true, 7),
+        range('2026-12-21', '2026-12-27', false, 7),
+      ])
+    })
+
+    it('a page order saved "from the next period" follows a restart of the whole period only', () => {
+      const order = (ids: string[]): Arrangement => ({ groups: [], ungrouped: ids.map(id) })
+      const arrangements = [
+        arrangementVersion('2026-01-01', order(['food'])),
+        arrangementVersion('2026-12-01', order(['food', 'eating_out']), 'month'),
+      ]
+      const from = (periodStarts: EngineSnapshot['periodStarts']) =>
+        compute({ ...food(), arrangements, periodStarts }).arrangements.map((a) => a.from)
+      expect(from(WHOLE)).toEqual(['2026-01-01', '2026-12-18'])
+      // Page orders go by the named period's own starts: one budget's restart moves none.
+      expect(from(ONE_FULL)).toEqual(['2026-01-01', '2026-12-01'])
+    })
+  })
+
+  // E5 re-review N1: on a payday month, a change or a stop saved "from the next period" while
+  // the salary was awaited sits on the expected payday, 25 Nov. A restart before it never takes
+  // it, whether the salary comes late or early.
+  describe('a restart on a payday month keeps what was saved for the expected payday', () => {
+    const PAYDAY_FOOD = settings({ rule: tagRule('Food'), period_id: id('payday') })
+    const was = version('food', '2026-10-01', PAYDAY_FOOD)
+    const limited = { ...PAYDAY_FOOD, limit: EUR(800) }
+    const nextChange = [was, version('food', '2026-11-25', limited, true)]
+    const stopNext = [was, version('food', '2026-11-25', null, true)]
+    const RESTART_18 = periodStart('payday', null, '2026-11-18')
+    const FULL_10 = periodStart('payday', null, '2026-11-10', 'one_period')
+    /** Food's view on `today`, with the salary of November on `salary` (null: not yet). */
+    const at = (vs: BudgetVersion[], start: PeriodStart, salary: string | null, today: string) => {
+      const paid = salary === null ? [] : [earn(salary, 3000, 'Salary')]
+      return view(
+        compute({
+          ...PAYDAY,
+          budgets: [budget('food')],
+          budgetVersions: vs,
+          periodStarts: [start],
+          transactions: [earn('2026-10-23', 3000, 'Salary'), ...paid],
+          today,
+          shownDate: today,
+        }),
+        'food',
+      )
+    }
+    const brief = (p: BudgetPeriodView | null) =>
+      p === null ? null : [p.period.start, p.period.end, p.settings.limit]
+
+    it('a change for the next period waits for a late salary after a restart', () => {
+      const arrived = at(nextChange, RESTART_18, '2026-11-27', '2026-11-28')
+      expect(brief(arrived.previous)).toEqual(['2026-11-18', '2026-11-26', EUR(700)])
+      expect(brief(arrived.shown)).toEqual(['2026-11-27', '2026-12-24', EUR(800)])
+    })
+
+    it('a change for the next period stays off the restart while a late salary is awaited', () =>
+      expect(brief(at(nextChange, RESTART_18, null, '2026-11-26').shown)).toEqual([
+        '2026-11-18',
+        '2026-11-26',
+        EUR(700),
+      ]))
+
+    it('"stop at the next period" counts the restarted period to a late salary', () => {
+      const arrived = at(stopNext, RESTART_18, '2026-11-27', '2026-11-28')
+      expect(arrived.shown).toBeNull()
+      expect(arrived.previous?.period).toMatchObject({ start: '2026-11-18', end: '2026-11-26' })
+      const awaited = at(stopNext, RESTART_18, null, '2026-11-26')
+      expect(awaited.shown?.period).toMatchObject({ start: '2026-11-18', end: '2026-11-26' })
+    })
+
+    it('one full period over an early salary keeps a change and a stop for after it', () => {
+      expect(brief(at(nextChange, FULL_10, '2026-11-23', '2026-11-24').shown)).toEqual([
+        '2026-11-10',
+        '2026-12-09',
+        EUR(700),
+      ])
+      expect(at(stopNext, FULL_10, '2026-11-23', '2026-11-24').shown?.period).toMatchObject({
+        start: '2026-11-10',
+        end: '2026-12-09',
+      })
+    })
   })
 
   // Design §2 and §10.5: archiving or switching periods never changes a period
