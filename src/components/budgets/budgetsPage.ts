@@ -9,6 +9,8 @@ import type {
   Budget,
   BudgetGroup,
   BudgetVersion,
+  GroupBelow,
+  GroupInside,
   PeriodRange,
 } from '@/budgets/types'
 import { addDays } from '@/money/dates'
@@ -17,6 +19,35 @@ import { gaugeModel } from './gaugeModel'
 // What the Budgets page lists (design §10.1), worked out from the store's
 // lists: the sections in priority order, the fullness sort, the date steps,
 // the period a reorder counts from, and the reorder mode's arrow moves.
+
+/** The group dialog's sentence for each switch: its choice labels, and a rule chip's title on the page. */
+export const INSIDE_SENTENCE: Record<GroupInside, string> = {
+  shared: 'Shared: it counts in every budget here whose rule it matches',
+  once: 'Once: it counts only in the first of them, in page order',
+}
+export const BELOW_SENTENCE: Record<GroupBelow['kind'], string> = {
+  shared: 'Shared: the groups below count it too',
+  keep_out_all: 'Keep it out of every group below',
+  keep_out: 'Keep it out of the chosen groups below',
+}
+
+/** A group's two switches as short chips for its header (`name` resolves a kept-out group's id). */
+export function groupRuleChips(
+  arranged: ArrangedGroup,
+  name: (id: ShortId) => string,
+): { text: string; title: string }[] {
+  const below = arranged.below
+  const belowText =
+    below.kind === 'shared'
+      ? 'shared below'
+      : below.kind === 'keep_out_all'
+        ? 'keeps out below'
+        : `keeps out of ${below.group_ids.map(name).join(', ')}`
+  return [
+    { text: arranged.inside === 'once' ? 'Once' : 'Shared', title: INSIDE_SENTENCE[arranged.inside] },
+    { text: belowText, title: BELOW_SENTENCE[below.kind] },
+  ]
+}
 
 export interface PageRow {
   budget: Budget

@@ -322,6 +322,34 @@ describe('BudgetsView', () => {
     expect(section('Household').querySelector('[data-group-total]')).toBeNull()
   })
 
+  it("a group's rules show on its header", async () => {
+    await h.mount(BudgetsView)
+    const rules = (label: string) => section(label).querySelector<HTMLElement>('[data-group-rules]')
+    expect(text(rules('Personal'))).toBe('Once · keeps out below')
+    expect(text(rules('Household'))).toBe('Shared · shared below')
+    const chips = [...rules('Personal')!.querySelectorAll('[data-group-rule]')]
+    expect(chips.map((c) => c.getAttribute('title'))).toEqual([
+      'Once: it counts only in the first of them, in page order',
+      'Keep it out of every group below',
+    ])
+
+    h.tick()
+    await h.store.arrange(
+      (a) => ({
+        groups: a.groups.map((g) =>
+          g.group_id === h.ids.personal
+            ? { ...g, below: { kind: 'keep_out' as const, group_ids: [h.ids.household] } }
+            : g,
+        ),
+        ungrouped: a.ungrouped,
+      }),
+      'all_history',
+      h.store.view(h.ids.foodBudget)!.shown!.period,
+    )
+    await settle()
+    expect(text(rules('Personal'))).toBe('Once · keeps out of Household')
+  })
+
   it('Together explains itself', async () => {
     await h.mount(BudgetsView)
     const hint = section('Household').querySelector('[data-group-total] [data-info-hint]')

@@ -19,6 +19,7 @@ import TotalText from '@/components/budgets/TotalText.vue'
 import { budgetLook } from '@/components/budgets/budgetLook'
 import {
   byFullness,
+  groupRuleChips,
   lookRule,
   pageSections,
   scopeReference,
@@ -795,7 +796,22 @@ async function arrange(scope: ChangeScope) {
                   :fallback="GROUPING_ICON"
                   small
                 />
-                <h2 class="min-w-0 flex-1 truncate font-semibold">{{ section.group.name }}</h2>
+                <h2 class="min-w-0 truncate font-semibold" :class="{ 'flex-1': !section.arranged }">
+                  {{ section.group.name }}
+                </h2>
+                <span
+                  v-if="section.arranged"
+                  data-group-rules
+                  class="min-w-0 flex-1 text-xs text-gray-500 dark:text-gray-400"
+                >
+                  <template
+                    v-for="(chip, i) in groupRuleChips(section.arranged, groupName)"
+                    :key="i"
+                  >
+                    <span v-if="i > 0" aria-hidden="true">&nbsp;·&nbsp;</span>
+                    <span data-group-rule :title="chip.title">{{ chip.text }}</span>
+                  </template>
+                </span>
                 <template v-if="reordering">
                   <Button
                     label="Edit"
