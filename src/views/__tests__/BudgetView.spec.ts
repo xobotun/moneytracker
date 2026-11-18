@@ -648,14 +648,14 @@ describe('BudgetView', () => {
         'Leave out',
         'Spread',
       ])
-      // The list is a size container: a narrow one (768 px with the sidebar open) shows the icons
-      // in a narrow track, so the title keeps its room; a wide one the labels, in a wide track.
+      // The list is a size container: one under 48 rem wide (any PC width, the sidebar open or
+      // not) shows the icons in a narrow track, so the title keeps its room; a wide one the labels, in a wide track.
       const list = el('[data-counted-rows]')!
       expect(list.classList.contains('@container'), density).toBe(true)
       const track = list.querySelector('ul')!.classList
       for (const c of [
         '[--txn-actions:4rem]',
-        '@3xl:[--txn-actions:14rem]',
+        '@3xl:[--txn-actions:15rem]',
         '[&_[data-action-label]]:hidden',
         '@3xl:[&_[data-action-label]]:inline',
       ]) {

@@ -47,8 +47,9 @@ const emit = defineEmits<{
 }>()
 
 /**
- * A row that does not count is faint all over but for its actions (the way back) and the time: each
- * part the full or compact row draws, once (none inside another), never a `md:contents` box.
+ * A row that does not count is faint all over but for its actions (the way back); the time fades
+ * with the rest (on a phone it sits in line 2). Each part the full or compact row draws fades
+ * once (none inside another), never a `md:contents` box.
  */
 const FAINT =
   '[&_[data-icon]]:opacity-60 [&_[data-title]]:opacity-60 [&_[data-line2]]:opacity-60 [&_[data-note]]:opacity-60 [&_[data-chips]]:opacity-60 [&_[data-text]]:opacity-60 [&_[data-wide-text]]:opacity-60 [&_[data-tags]]:opacity-60 [&_[data-account]]:opacity-60 [&_[data-cell]]:opacity-60 [&_[data-approx]]:opacity-60 [&_[data-base]]:opacity-60'

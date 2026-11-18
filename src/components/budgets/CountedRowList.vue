@@ -18,9 +18,10 @@ import CountedRowItem from './CountedRowItem.vue'
  * A budget's rows under plain day headers, by counting date, newest first as given (no day
  * totals). Each day is a `<ul>` of `CountedRowItem`s: the shared row is an `<li>`. Every row
  * reserves the actions track, so the amounts line up. The list is a size container: from 48 rem
- * wide its actions show their short labels side by side in a 14 rem track; a narrower list (768 px
- * with the sidebar open) shows only their icons (each Button keeps its name and title) in a 4 rem
- * track, so the title keeps the room it has on the Transactions page. A container query, not
+ * wide its actions show their short labels side by side in a 15 rem track (a rem of slack over the
+ * widest pair, "Back to the rule" + "Spread", for a wider system font); a narrower list (any PC
+ * width where the list is under 48 rem, the sidebar open or not) shows only their icons (each
+ * Button keeps its name and title) in a 4 rem track, so the title keeps the room it has on the Transactions page. A container query, not
  * `md:`, because it tells a narrow list from a wide one on a PC, not a phone from a PC.
  */
 const props = defineProps<{
@@ -43,7 +44,7 @@ const emit = defineEmits<{
 const layout = useLayoutStore()
 /** The actions track and the labels, by the list's width (literal classes: Tailwind reads them here). */
 const ACTIONS_TRACK =
-  '[--txn-actions:4rem] [&_[data-action-label]]:hidden @3xl:[--txn-actions:14rem] @3xl:[&_[data-action-label]]:inline'
+  '[--txn-actions:4rem] [&_[data-action-label]]:hidden @3xl:[--txn-actions:15rem] @3xl:[&_[data-action-label]]:inline'
 const ctx = useRowContext(() => null)
 /** Each day's rows with the neighbour rule's look for the full row (a compact row reads its own), as TransactionDay. */
 const days = computed(() =>
