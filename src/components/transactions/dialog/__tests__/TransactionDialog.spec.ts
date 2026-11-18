@@ -649,17 +649,17 @@ describe('TransactionDialog on the PC', () => {
     await press('Escape')
 
     expect(events.close).toBe(0)
-    expect(pageText()).toContain('Discard changes?')
+    expect(pageText()).toContain('Discard your changes?')
     expect(document.activeElement?.textContent?.trim()).toBe('Keep editing')
     // The question stands in for the footer.
     expect(() => button('Save')).toThrow()
 
     // Escape again keeps editing; a third asks again.
     await press('Escape')
-    expect(pageText()).not.toContain('Discard changes?')
+    expect(pageText()).not.toContain('Discard your changes?')
     expect(events.close).toBe(0)
     await press('Escape')
-    expect(pageText()).toContain('Discard changes?')
+    expect(pageText()).toContain('Discard your changes?')
 
     button('Discard').click()
     await settle()
@@ -676,7 +676,7 @@ describe('TransactionDialog on the PC', () => {
     mask.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
     mask.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
     await settle()
-    expect(pageText()).toContain('Discard changes?')
+    expect(pageText()).toContain('Discard your changes?')
 
     button('Keep editing').click()
     await settle()
@@ -770,7 +770,7 @@ describe('TransactionDialog on the PC', () => {
     // The first Escape is the field's: the derived amount is back, and nothing asks.
     await press('Escape')
     expect(input('transaction-second-amount').value).toBe('')
-    expect(pageText()).not.toContain('Discard changes?')
+    expect(pageText()).not.toContain('Discard your changes?')
     expect(events.close).toBe(0)
 
     // Committed on leaving, it is typed: 3600.0 ₸, so its rate shows with "Use the rate".
@@ -869,7 +869,7 @@ describe('TransactionDialog on the PC', () => {
     await settle()
 
     expect(events.close).toBe(0)
-    expect(pageText()).not.toContain('Discard changes?')
+    expect(pageText()).not.toContain('Discard your changes?')
     expect(input('transaction-amount').value).toBe('12,50')
     expect(activeId()).toBe('transaction-amount')
     expect(button('Save')).toBeTruthy()
@@ -883,7 +883,7 @@ describe('TransactionDialog on the PC', () => {
     await press('Escape')
 
     expect(events.close).toBe(1)
-    expect(pageText()).not.toContain('Discard changes?')
+    expect(pageText()).not.toContain('Discard your changes?')
   })
 
   it('Escape in an open picker closes the picker only', async () => {
@@ -895,7 +895,7 @@ describe('TransactionDialog on the PC', () => {
 
     expect(input('transaction-category').getAttribute('aria-expanded')).toBe('false')
     expect(events.close).toBe(0)
-    expect(pageText()).not.toContain('Discard changes?')
+    expect(pageText()).not.toContain('Discard your changes?')
     // With the list shut, Escape is the dialog's again.
     await press('Escape')
     expect(events.close).toBe(1)
@@ -909,13 +909,13 @@ describe('TransactionDialog on the PC', () => {
     // ✕ reads "Close" and names what it closes.
     button('Close the dialog').click()
     await settle()
-    expect(pageText()).toContain('Discard changes?')
+    expect(pageText()).toContain('Discard your changes?')
     button('Keep editing').click()
     await settle()
 
     button('Cancel').click()
     await settle()
-    expect(pageText()).toContain('Discard changes?')
+    expect(pageText()).toContain('Discard your changes?')
     expect(events.close).toBe(0)
   })
 
@@ -1207,7 +1207,7 @@ describe('TransactionDialog on the PC', () => {
 
     expect(document.querySelector('.p-popover')).toBeNull()
     expect(events.close).toBe(0)
-    expect(pageText()).not.toContain('Discard changes?')
+    expect(pageText()).not.toContain('Discard your changes?')
   })
 
   /** A EUR expense saved at `at`, accounted for on `override`. */
@@ -1540,7 +1540,7 @@ describe('TransactionDialog on the PC', () => {
 
     expect(events.deleted).toEqual([saved.id])
     expect(events.close).toBe(1)
-    expect(pageText()).not.toContain('Discard changes?')
+    expect(pageText()).not.toContain('Discard your changes?')
     expect(dialog.value!.hasChanges).toBe(false)
     // Deleted as it was saved: the amount typed was not written.
     expect(await transactionsRepo.findById(saved.id)).toBeNull()

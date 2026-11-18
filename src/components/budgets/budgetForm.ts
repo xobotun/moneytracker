@@ -7,6 +7,7 @@ import { ANY_TRANSACTION } from '@/aggregation/rule'
 import type { CountedFlow, CountingOptions, RuleNode } from '@/aggregation/types'
 import type { BudgetView } from '@/budgets/engine'
 import { periodAt } from '@/budgets/periods'
+import { EMPTY_BLOCK, emptyBlocks } from './ruleTree'
 import { lastSettingsAt, sameValue, type LaterChange } from '@/budgets/versions'
 import type {
   Arrangement,
@@ -94,10 +95,19 @@ export function limitKindOf(d: Pick<BudgetDraft, 'flow' | 'limit_kind'>): 'at_mo
   return d.limit_kind ?? defaultLimitKind(d.flow)
 }
 
+/** A new budget's period by what it counts: none for an envelope (§4.2), else Calendar month. */
+export function defaultPeriod(flow: CountedFlow, calendarMonthId: ShortId | null): PeriodChoice {
+  if (flow === 'nothing') return { kind: 'none' }
+  return calendarMonthId === null
+    ? { kind: 'new_calendar_month' }
+    : { kind: 'named', id: calendarMonthId }
+}
+
 /**
  * A new budget's draft: spending, Any transaction, in `baseCurrency`, on
  * Calendar month (`calendarMonthId`, or made on save when there is none),
- * starting `today` (§7), in no group, nothing carried.
+ * starting `today` (the dialog replaces that with `newBudgetStart`, §7), in no
+ * group, nothing carried.
  */
 export function newBudgetDraft(
   baseCurrency: string,
@@ -114,10 +124,7 @@ export function newBudgetDraft(
     limit_kind: null,
     limit: '',
     currency: baseCurrency,
-    period:
-      calendarMonthId === null
-        ? { kind: 'new_calendar_month' }
-        : { kind: 'named', id: calendarMonthId },
+    period: defaultPeriod('spending', calendarMonthId),
     group_id: null,
     start: today,
     options: { ...DEFAULT_OPTIONS },
@@ -125,6 +132,23 @@ export function newBudgetDraft(
     pace: 'straight',
     carry_over: NO_CARRY,
   }
+}
+
+/**
+ * Where a new budget starts by default (§7; decided 18 Nov): the start of the picked period's
+ * range holding `today`, for every kind of period (`namedRange`: the named period's own range;
+ * Calendar month made on save is the calendar month), so a budget that joins a period does not
+ * relaunch it. Today with no period, or when no range holds today (a journey not under way); a
+ * period made in the form has its own start default to today, which gives today here.
+ */
+export function newBudgetStart(
+  period: PeriodChoice,
+  today: string,
+  namedRange: (id: ShortId) => PeriodRange | null,
+): string {
+  if (period.kind === 'new_calendar_month') return calendarMonthAt(today).start
+  if (period.kind === 'named') return namedRange(period.id)?.start ?? today
+  return today
 }
 
 /**
@@ -179,6 +203,8 @@ export interface BudgetDraftErrors {
   into_accounts?: string
   currency?: string
   carry_over?: string
+  /** An empty block in the rule: the editor marks it where it stands. */
+  rule?: string
 }
 
 /** The limit typed, at the currency's decimals at least (700 → 700.00 EUR); null when it is no amount. */
@@ -236,8 +262,8 @@ function carryError(carry: CarryOver): string | null {
 /**
  * What stops the draft from saving: a name; a limit above 0, except for an
  * envelope; Into accounts for transfers in; a currency; a budget wherever
- * "another budget" is picked, a cap above 0 and an expiry of 1 period or
- * more (when a pile is kept).
+ * "another budget" is picked, a rule with no empty block (unless an envelope),
+ * a cap above 0 and an expiry of 1 period or more (when a pile is kept).
  */
 export function validateBudgetDraft(d: BudgetDraft): BudgetDraftErrors {
   const errors: BudgetDraftErrors = {}
@@ -249,6 +275,7 @@ export function validateBudgetDraft(d: BudgetDraft): BudgetDraftErrors {
   }
   const currency = currencyCodeError(d.currency)
   if (currency !== null) errors.currency = currency
+  if (d.flow !== 'nothing' && emptyBlocks(d.rule).length > 0) errors.rule = EMPTY_BLOCK
   const carry = carryError(d.carry_over)
   if (carry !== null) errors.carry_over = carry
   return errors

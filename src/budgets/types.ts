@@ -135,12 +135,21 @@ export interface BudgetPeriodVersion {
   deleted_at_utc: Date | null
 }
 
+/**
+ * How long a period started by hand runs (§6.4): until the period it cuts
+ * would have ended, or one full period from its start; then the period's own
+ * rule again. A start stored without it (made before the choice existed)
+ * runs to the period's end.
+ */
+export type StartRuns = 'to_period_end' | 'one_period'
+
 /** "Start a new period now / on a date" (§6.4): for the whole named period, or for one budget only. */
 export interface PeriodStart {
   id: UUID // nameBasedId('budget_period_starts', period_id, budget_id ?? 'all', date): one start per period, budget (or all) and day
   period_id: ShortId
   budget_id: ShortId | null // null = every budget on the period
   date: string // 'YYYY-MM-DD': the new period's first day
+  runs: StartRuns
   created_at_utc: Date
   updated_at_utc: Date
   deleted_at_utc: Date | null

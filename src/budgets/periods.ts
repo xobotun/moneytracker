@@ -1,7 +1,7 @@
 import type { ShortId } from '@/db/shortId'
 import { addDays } from '@/money/dates'
 import type { FollowingVersion } from './repository'
-import type { PeriodDefinition, PeriodRange, PeriodStart, Weekday } from './types'
+import type { PeriodDefinition, PeriodRange, PeriodStart, StartRuns, Weekday } from './types'
 import { latestSaved, latestSavedKeepingFollows } from './versions'
 
 // How a named period cuts time into ranges (design §6, §7.1). Days are
@@ -46,8 +46,9 @@ import { latestSaved, latestSavedKeepingFollows } from './versions'
 //    not the day (final review L2): it applies from the actual start
 //    nearest to D (`nearestPeriodStart` over the versions before it: the
 //    salary's day, early or late, or tomorrow while a late one is awaited),
-//    never before the first version. Any other D stays where it is, and so
-//    does an unmarked version's, whatever its day (L3's copy). Where two
+//    never before the first version. A D that manual starts decide lands
+//    by rule 4. Any other D stays where it is, and so does an unmarked
+//    version's, whatever its day (L3's copy). Where two
 //    versions then start on one day, the one saved for the later `from`
 //    wins (as budgets' settings changes do).
 //    `days` and
@@ -57,16 +58,68 @@ import { latestSaved, latestSavedKeepingFollows } from './versions'
 //    holding D; the range D cuts off at its end is cut short with its own
 //    full_days. One-offs are clipped to their version's stretch the same way.
 //    A boundary a version sets is never estimated.
-// 4. Manual starts (those for the whole period, plus this budget's own): a
-//    start D ends the running range on D − 1 and starts one on D. The first
-//    regular start S after D is skipped when daysBetween(D, S) − 1 <
-//    floor(L / 2), L = the length of the regular range holding D; a month-end
-//    cut of calendar weeks and the 1st of month weeks are regular starts like
-//    any other, so a manual start on a regular start changes nothing. Chains
-//    re-anchor at D. Ranges next to a manual start are not cut short
-//    (full_days = their own length). In a one-off, a manual start inside the
-//    range splits it; one outside it is ignored: there is no length to give
-//    the new period. A manual start on a version's `from` changes nothing.
+// 4. Manual starts (those for the whole period, plus this budget's own; on a
+//    day with both, the budget's own says how long it runs). A start D in a
+//    recurring stretch ends the range running on D − 1 there, cut short and
+//    keeping its full_days; R is the regular range holding D (salary starts
+//    included; a month-end cut of calendar weeks and the 1st of month weeks
+//    are regular starts like any other) and L its full_days, its length
+//    unless the calendar cuts it. How long the range from D runs is the
+//    start's `runs`:
+//    - 'to_period_end' (a start stored without `runs` too): to R's end, cut
+//      short with full_days L, so the running range, R's first piece, is cut
+//      short with L as well. A start on R's first day changes nothing.
+//    - 'one_period': one full period, not cut short. On R's first day, when
+//      the calendar leaves R whole, that is R itself and changes nothing (a
+//      payday the weekend moved, the 31st's clamped day). From any other
+//      day: months and years kinds to the day before the same day `every`
+//      months or years later, or to the last day of that month when it has
+//      no such day (from 31 Oct to 30 Nov; a start on a month's last day
+//      that the definition's day passes counts from that day), week kinds
+//      7 × `every` days, `days` `every` days. The day after it, unless it is
+//      a regular start, starts a range to the end of the regular range
+//      holding it, cut short with that range's full_days; then the regular
+//      rule.
+//    Where a day lands once manual starts exist (`nearestPeriodStart`; a
+//    range that is a regular range changed nothing and counts as no manual
+//    one), one rule (rulings of 18 Nov). What was saved as a period's start
+//    (`followedIn`) lands the same way in the first two cases, a salary's
+//    own day included, and keeps any other day (rule 3):
+//    - a period start of its own (a start with no manual starts: a regular
+//      start, a salary's, a version's; or a regular expected start, the
+//      payday "the next period" is saved as while the salary is awaited,
+//      however the salary then comes): held by a manual start's range, the
+//      first start after it, never the manual start before it; else as
+//      without restarts (on it, or on the salary's day, rule 3);
+//    - a day that only an earlier restart made a start (the day after a
+//      full period), and that is no longer a start: the first start after
+//      the restart that made it, the start that follows the stretch it
+//      closed, whatever regular start lies between (after one full period
+//      from 18 Nov, 18 Dec goes to a second restart on 3 Dec or on 25 Nov,
+//      whichever choice it makes). The restart that made it is the latest
+//      manual start, by date, after which the day still starts a range when
+//      only the manual starts up to it count: the one whose stretch it
+//      closed (full periods from 29 and 30 Jan both end on 28 Feb; 1 Mar
+//      closes the one from 30 Jan). Any number of restarts follow this rule;
+//    - any other day: the nearest start, as without restarts (call 47:
+//      inside a full period from 18 Nov, 2 Dec goes to 18 Nov, 10 Dec to
+//      18 Dec).
+//    So what was saved for a period's start (a definition, rule 3; through
+//    the engine, a budget's settings change, page order, archive, unarchive
+//    or switch) is never pulled back onto a restart, and never pushed past
+//    a later one: under 'one_period', what was saved for a regular start
+//    inside the full period applies from the start after it. Written back
+//    (`effectiveDefinitions`, and the engine's versions for writing), a day
+//    whose landing a manual start decides stays as saved, as one whose
+//    start is an estimate does, so it lands anew when the starts change.
+//    A chain's R is a range of its own grid (from its anchor, or from its
+//    version's `from`, rule 3): 'one_period' counts its one range from D,
+//    and after it the chain is back on its own grid, in both choices. In a
+//    one-off, a manual start inside the range splits it, whatever its
+//    `runs` (a one-off has no length to repeat): each piece is cut short
+//    with full_days = the whole range's length, except in a journey with no
+//    end yet (rule 5); one outside it is ignored. A manual start on a
+//    version's `from` changes nothing.
 // 5. A range that is not cut short has full_days = its own length. An
 //    open-ended range cut at an edge is not cut short either, having no full
 //    length to prorate against: its full_days is its own length, or null
@@ -75,8 +128,11 @@ import { latestSaved, latestSavedKeepingFollows } from './versions'
 export interface PeriodContext {
   /** One named period's definitions, by `from`; the first also governs every day before its `from`. */
   versions: readonly FollowingVersion<PeriodDefinition>[]
-  /** Manual starts; those whose budget_id is neither null nor `budgetId` are ignored. */
-  starts: readonly Pick<PeriodStart, 'budget_id' | 'date'>[]
+  /**
+   * Manual starts; those whose budget_id is neither null nor `budgetId` are
+   * ignored. Left out, `runs` is 'to_period_end'.
+   */
+  starts: readonly (Pick<PeriodStart, 'budget_id' | 'date'> & Partial<Pick<PeriodStart, 'runs'>>)[]
   /** null = the named period itself. */
   budgetId: ShortId | null
   /** Sorted days of transactions matching the salary rule (the engine supplies them). */
@@ -130,8 +186,13 @@ export interface PeriodStartDay {
 /**
  * The period start nearest to `day`, the later one on a tie: its starts as
  * `periodsBetween` gives them (regular starts, salary arrivals, manual
- * starts for the whole period or the context's budget). `day` itself when
- * the period has no start at all.
+ * starts for the whole period or the context's budget), except on a day
+ * that is no start and that a range started later holds (rule 4): a period
+ * start of its own (one with no manual starts, or a regular expected start)
+ * held by a manual start's range never takes that manual start, but the
+ * first start after it, however far (`day` itself when none follows); a day
+ * that only an earlier restart made a start takes the first start after the
+ * restart that made it.
  */
 export function nearestPeriodStart(ctx: PeriodContext, day: string): PeriodStartDay {
   return nearestStartIn(ctx, stretchesOf(ctx), day)
@@ -142,11 +203,13 @@ function nearestStartIn(
   stretches: readonly Stretch[],
   day: string,
 ): PeriodStartDay {
-  const startOf = (p: Piece | undefined): PeriodStartDay | null =>
-    p === undefined ? null : { day: p.start, estimated: p.startEstimated }
+  const holding = piecesBetween(ctx, stretches, day, day)[0]
+  const decided = restartsLanding(ctx, stretches, day, holding)
+  if (decided !== null) return decided
+  // Any other day goes by the nearest start.
   // The start on or before the day: of the range holding it, or of the last
   // one before it (a one-off's gap; ten years back at most).
-  let before = startOf(piecesBetween(ctx, stretches, day, day)[0])
+  let before = startOf(holding)
   if (before === null) {
     const earlier = piecesBetween(ctx, stretches, addDays(day, -3660), day)
     before = startOf(earlier[earlier.length - 1])
@@ -163,6 +226,110 @@ function nearestStartIn(
       : null
   if (before === null || after === null) return before ?? after ?? { day, estimated: false }
   return daysBetween(day, after.day) <= daysBetween(before.day, day) ? after : before
+}
+
+const startOf = (p: Piece | undefined): PeriodStartDay | null =>
+  p === undefined ? null : { day: p.start, estimated: p.startEstimated }
+
+/**
+ * Where `day`, held past the first day of `holding`, lands because of the
+ * manual starts (rule 4), or null where the nearest-start rule decides: a
+ * period start of its own (a start with no manual starts, or an expected
+ * start: what "the next period" is saved as while a salary is awaited) that
+ * a manual start's range holds goes to the first start after it, the period
+ * after the restart; a start only an earlier restart made, and no start any
+ * more, to the first start after the restart that made it.
+ */
+function restartsLanding(
+  ctx: PeriodContext,
+  stretches: readonly Stretch[],
+  day: string,
+  holding: Piece | undefined,
+): PeriodStartDay | null {
+  if (holding === undefined || holding.start >= day || !restarted(stretches)) return null
+  if (!ownStart(ctx, stretches, day)) return afterRestartThatMade(ctx, stretches, day)
+  if (!holding.manual) return null
+  const last = holding.end ?? addDays(day, 3659)
+  const next = piecesBetween(ctx, stretches, addDays(day, 1), addDays(last, 1)).find(
+    (p) => p.start > day,
+  )
+  return startOf(next) ?? { day, estimated: false }
+}
+
+/** The context with no manual starts: where things land had nothing been started by hand. */
+export function withoutManualStarts(ctx: PeriodContext): PeriodContext {
+  if (ctx.starts.length === 0) return ctx
+  let bare = bareContexts.get(ctx)
+  if (bare === undefined) bareContexts.set(ctx, (bare = { ...ctx, starts: [] }))
+  return bare
+}
+
+/** Each context's `withoutManualStarts`, made once: a context is never changed. */
+const bareContexts = new WeakMap<PeriodContext, PeriodContext>()
+
+/** The stretches with no manual starts: the ranges as they would be had nothing been started by hand. */
+function withoutRestarts(stretches: readonly Stretch[]): readonly Stretch[] {
+  return stretches.every((s) => s.starts.length === 0)
+    ? stretches
+    : stretches.map((s) => ({ ...s, starts: [] }))
+}
+
+/** Whether any stretch has a manual start. */
+function restarted(stretches: readonly Stretch[]): boolean {
+  return stretches.some((s) => s.starts.length > 0)
+}
+
+/**
+ * Whether `day` is a period start of its own, whatever is started by hand: a
+ * start with no manual starts (a regular start, a salary's, a version's) or
+ * a regular expected start (the payday "the next period" is saved as while
+ * the salary is awaited).
+ */
+function ownStart(ctx: PeriodContext, stretches: readonly Stretch[], day: string): boolean {
+  return startsWithoutRestarts(ctx, stretches, day) || isExpectedStartIn(ctx, stretches, day)
+}
+
+/**
+ * For `day`, no start of its own and no start now: when an earlier restart
+ * made it a start (the day after a full period), the first start after that
+ * restart, the start that follows the stretch it closed; else null. The
+ * restart that made it is the latest manual start, by date, that `day`
+ * still starts a range after when only the manual starts up to it count:
+ * the one whose stretch it closed (two full periods from 29 and 30 Jan both
+ * end on 28 Feb; 1 Mar closes the one from 30 Jan).
+ */
+function afterRestartThatMade(
+  ctx: PeriodContext,
+  stretches: readonly Stretch[],
+  day: string,
+): PeriodStartDay | null {
+  const before = stretches
+    .flatMap((s) => s.starts.map((m) => m.date))
+    .filter((date) => date < day)
+    .sort(compare)
+  // With none of them the day is no start (no start of its own), and with all of them neither
+  // (no start now, and those after it change nothing on it): only the ones in between can,
+  // tried from the latest.
+  for (const made of before.slice(0, -1).reverse()) {
+    const upTo = stretches.map((s) =>
+      s.starts.some((m) => m.date > made)
+        ? { ...s, starts: s.starts.filter((m) => m.date <= made) }
+        : s,
+    )
+    if (piecesBetween(ctx, upTo, day, day)[0]?.start !== day) continue
+    const next = piecesBetween(ctx, stretches, addDays(made, 1), day).find((p) => p.start > made)
+    return next === undefined ? null : { day: next.start, estimated: next.startEstimated }
+  }
+  return null
+}
+
+/** Whether `day` starts a range with no manual starts: a regular start, a salary's, a version's. */
+function startsWithoutRestarts(
+  ctx: PeriodContext,
+  stretches: readonly Stretch[],
+  day: string,
+): boolean {
+  return piecesBetween(ctx, withoutRestarts(stretches), day, day)[0]?.start === day
 }
 
 /**
@@ -205,8 +372,11 @@ export function nextPeriodDay(ctx: PeriodContext, end: string): string {
  * Where something saved as the start of a period of this named period, and
  * dated `day`, applies from (final review L2): a regular expected start
  * follows the period it names to its actual start (`nearestPeriodStart`);
- * any other day stays. Null when it stays. The caller asks only for what
- * was saved as a period's start (`follows`, a page order's `period_id`).
+ * a day the manual starts decide (rule 4: a start of its own, such as a
+ * salary's day, that a restart holds, or a start only an earlier restart
+ * made) goes where a settings change dated on it goes; any other day stays.
+ * Null when it stays. The caller asks only for what was saved as a
+ * period's start (`follows`, a page order's `period_id`).
  */
 export function followedStart(ctx: PeriodContext, day: string): PeriodStartDay | null {
   return followedIn(ctx, stretchesOf(ctx), day)
@@ -217,9 +387,12 @@ function followedIn(
   stretches: readonly Stretch[],
   day: string,
 ): PeriodStartDay | null {
-  if (!isExpectedStartIn(ctx, stretches, day)) return null
-  const near = nearestStartIn(ctx, stretches, day)
-  return near.day === day ? null : near
+  // An expected start follows the period it names (rule 3); a day the manual starts decide
+  // (rule 4) follows as a settings change dated on it does; any other day stays.
+  const near = isExpectedStartIn(ctx, stretches, day)
+    ? nearestStartIn(ctx, stretches, day)
+    : restartsLanding(ctx, stretches, day, piecesBetween(ctx, stretches, day, day)[0])
+  return near === null || near.day === day ? null : near
 }
 
 /** The number of days from `from` to `to`, both included: ('2026-11-01', '2026-11-30') → 30. */
@@ -233,7 +406,13 @@ interface Stretch {
   definition: PeriodDefinition
   first: string | null // the version's `from`; null for the first version, which also governs every earlier day
   last: string | null // the day before the next version's `from`; null for the last version
-  starts: string[] // the manual starts after `first`, up to `last`, sorted
+  starts: ManualStart[] // the manual starts after `first`, up to `last`, by day
+}
+
+/** A manual start as the stretches read it: one per day (rule 4). */
+interface ManualStart {
+  date: string
+  runs: StartRuns
 }
 
 /** Each context's stretches, worked out once: a context is never changed. */
@@ -252,8 +431,8 @@ function stretchesOf(ctx: PeriodContext): Stretch[] {
  * The definitions as they apply, oldest first (rule 3): each placed on the
  * day it applies from, those overridden left out, each keeping its
  * `follows`. `forWriting` keeps a version on its own day while the start it
- * follows is still an estimate, so a list written back keeps following the
- * salary.
+ * follows is still an estimate, or a manual start decides it (rule 4), so a
+ * list written back keeps following the salary and the starts.
  */
 export function effectiveDefinitions(ctx: PeriodContext): FollowingVersion<PeriodDefinition>[] {
   return placedVersions(ctx, true)
@@ -273,9 +452,14 @@ function placedVersions(
     if (i > 0 && version.follows === true) {
       const before = stretchesFrom(ctx, latestSaved(placed))
       const followed = followedIn(ctx, before, version.from)
-      if (followed !== null && followed.day > first.from && !(forWriting && followed.estimated)) {
-        from = followed.day
-      }
+      // Written back, a day stays as saved while its start is an estimate or a manual start
+      // decides it (rule 4), so it lands anew when the salary comes or the starts change.
+      const kept =
+        forWriting &&
+        followed !== null &&
+        (followed.estimated ||
+          followedIn(ctx, withoutRestarts(before), version.from)?.day !== followed.day)
+      if (followed !== null && followed.day > first.from && !kept) from = followed.day
     }
     placed.push({ from, version })
   })
@@ -286,13 +470,14 @@ function stretchesFrom(
   ctx: PeriodContext,
   versions: readonly FollowingVersion<PeriodDefinition>[],
 ): Stretch[] {
-  const starts = [
-    ...new Set(
-      ctx.starts
-        .filter((s) => s.budget_id === null || s.budget_id === ctx.budgetId)
-        .map((s) => s.date),
-    ),
-  ].sort(compare)
+  // One start per day: on a day with both, the budget's own, made for it, says how long it runs.
+  const byDay = new Map<string, ManualStart>()
+  const own = (s: PeriodContext['starts'][number]) => (s.budget_id === null ? 0 : 1)
+  ;[...ctx.starts]
+    .filter((s) => s.budget_id === null || s.budget_id === ctx.budgetId)
+    .sort((a, b) => own(a) - own(b))
+    .forEach((s) => byDay.set(s.date, { date: s.date, runs: s.runs ?? 'to_period_end' }))
+  const starts = [...byDay.values()].sort((a, b) => compare(a.date, b.date))
   return versions.map((version, i) => {
     const first = i === 0 ? null : version.from
     const next = versions[i + 1]
@@ -301,14 +486,21 @@ function stretchesFrom(
       definition: version.value,
       first,
       last,
-      starts: starts.filter((d) => (first === null || d > first) && (last === null || d <= last)),
+      starts: starts.filter(
+        (s) => (first === null || s.date > first) && (last === null || s.date <= last),
+      ),
     }
   })
 }
 
 // ---- Pieces: ranges while they are cut ---------------------------------------
 
-/** A range being cut, with which of its boundaries hangs on a salary not arrived yet. */
+/**
+ * A range being cut, with which of its boundaries hangs on a salary not
+ * arrived yet, and whether it exists only because of a manual start: it
+ * starts on one and is no regular range (rule 4; never the piece after a
+ * full period, which ends where a regular range does).
+ */
 interface Piece {
   start: string
   end: string | null
@@ -316,6 +508,7 @@ interface Piece {
   full_days: number | null
   startEstimated: boolean
   endEstimated: boolean
+  manual: boolean
 }
 
 /** A regular range of a recurring definition: always closed. */
@@ -352,29 +545,69 @@ function recurringAt(
   definition: Recurring,
   stretch: Stretch,
 ): (day: string) => Piece {
-  const chain = definition.kind === 'days' || definition.kind === 'week_chain'
   const regular = gridOf(ctx, definition, stretch.first)
   return (day) => {
     const above = firstAbove(stretch.starts, day)
     const manual = stretch.starts[above - 1] ?? null
-    const next = stretch.starts[above] ?? null
-    let piece: Piece
-    if (manual === null) {
-      piece = regular(day)
-    } else {
-      const grid = chain ? gridOf(ctx, definition, manual) : regular
-      const holding = grid(manual)
-      const following = grid(addDays(holding.end, 1))
-      const skip =
-        daysBetween(manual, following.start) - 1 <
-        Math.floor(daysBetween(holding.start, holding.end) / 2)
-      const reach = skip ? following : holding
-      piece = day <= reach.end ? whole(manual, reach.end, false, reach.endEstimated) : grid(day)
-    }
+    const next = stretch.starts[above]?.date ?? null
+    let piece = manual === null ? regular(day) : startedAt(definition, regular, manual, day)
+    // The next manual start ends the piece on the day before, cut short (its full length kept).
     if (next !== null && piece.end !== null && piece.end >= next) {
-      piece = whole(piece.start, addDays(next, -1), piece.startEstimated, false)
+      piece = { ...piece, end: addDays(next, -1), cut_short: true, endEstimated: false }
     }
     return cutTo(piece, stretch.first, stretch.last)
+  }
+}
+
+/** The piece holding `day`, on or after the manual start `manual` (rule 4). */
+function startedAt(definition: Recurring, grid: Grid, manual: ManualStart, day: string): Piece {
+  const start = manual.date
+  const holding = grid(start)
+  if (manual.runs === 'one_period') {
+    // From a regular start whose range the calendar leaves whole (a weekend-moved payday, the
+    // 31st on 31 Oct), one full period is that range: it changes nothing. From any other day,
+    // one full length, manual even on a regular start that it outlasts (a cut week's).
+    const own = holding.start === start && !holding.cut_short
+    const end = own ? holding.end : onePeriodEnd(definition, start)
+    if (day <= end) {
+      if (holding.start === start && holding.end === end) return holding
+      return { ...whole(start, end, false, false), manual: true }
+    }
+    // Up to the end of the regular range holding the day after, cut short, unless that day starts one.
+    const after = addDays(end, 1)
+    const following = grid(after)
+    if (following.start === after || day > following.end) return grid(day)
+    return { ...following, start: after, cut_short: true, startEstimated: false }
+  }
+  if (day > holding.end) return grid(day)
+  if (holding.start === start) return holding
+  return { ...holding, start, cut_short: true, startEstimated: false, manual: true }
+}
+
+/**
+ * The last day of one full period from `day`: the day before the same day
+ * `every` months or years later, or the last day of that month when it has
+ * no such day (from 31 Oct, 30 Nov; never a one-day period after it); the
+ * day before `every` steps of days or weeks later. A start on a month's last
+ * day that the definition's own day passes (30 Nov for the 31st, 28 Feb for
+ * 29 Feb) counts from the definition's day, so one full period from such a
+ * clamped regular start is that regular range.
+ */
+function onePeriodEnd(definition: Recurring, day: string): string {
+  switch (definition.kind) {
+    case 'days':
+      return addDays(day, steps(definition.every) - 1)
+    case 'week_chain':
+    case 'calendar_weeks':
+      return addDays(day, 7 * steps(definition.every) - 1)
+    case 'month_weeks':
+      return addDays(day, 6)
+    case 'months':
+      return monthsEnd(day, steps(definition.every), definition.day)
+    case 'years': {
+      const ownMonth = partsOf(day).m === definition.month
+      return monthsEnd(day, 12 * steps(definition.every), ownMonth ? definition.day : 0)
+    }
   }
 }
 
@@ -383,17 +616,24 @@ function oneOffPieces(ctx: PeriodContext, definition: OneOff, stretch: Stretch):
   const dates = definition.kind === 'range' ? definition : ctx.journeyDates(definition.journey_id)
   if (dates === null || (dates.end !== null && dates.end < dates.start)) return []
   const { start, end } = dates
-  const starts = [start, ...stretch.starts.filter((d) => d > start && (end === null || d <= end))]
+  // One full period splits it like any start: a one-off has no length to repeat.
+  const starts = [
+    start,
+    ...stretch.starts.map((s) => s.date).filter((d) => d > start && (end === null || d <= end)),
+  ]
+  // Split, each piece is cut short against the whole range; an open one has no length to cut.
+  const wholeDays = starts.length > 1 && end !== null ? daysBetween(start, end) : null
   return starts.flatMap((first, i) => {
     const following = starts[i + 1]
     const last = following === undefined ? end : addDays(following, -1)
     const piece: Piece = {
       start: first,
       end: last,
-      cut_short: false,
-      full_days: last === null ? null : daysBetween(first, last),
+      cut_short: wholeDays !== null,
+      full_days: wholeDays ?? (last === null ? null : daysBetween(first, last)),
       startEstimated: false,
       endEstimated: false,
+      manual: i > 0,
     }
     if (stretch.first !== null && last !== null && last < stretch.first) return []
     if (stretch.last !== null && first > stretch.last) return []
@@ -415,6 +655,7 @@ function whole(
     full_days: daysBetween(start, end),
     startEstimated,
     endEstimated,
+    manual: false,
   }
 }
 
@@ -429,6 +670,7 @@ function cutTo(piece: Piece, first: string | null, last: string | null): Piece {
     end,
     startEstimated: start === piece.start && piece.startEstimated,
     endEstimated: end === piece.end && piece.endEstimated,
+    manual: start === piece.start && piece.manual,
   }
   return piece.full_days === null
     ? { ...cut, cut_short: false, full_days: end === null ? null : daysBetween(start, end) }
@@ -493,6 +735,7 @@ function monthWeeksGrid(day: string): RegularPiece {
     full_days: 7,
     startEstimated: false,
     endEstimated: false,
+    manual: false,
   }
 }
 
@@ -645,13 +888,14 @@ function offWeekend(day: string, shift: Months['weekend_shift'], weekend: readon
   return weekend.includes(weekdayOf(moved)) ? day : moved
 }
 
-/** The index of the first sorted day after `day`. */
-function firstAbove(sorted: readonly string[], day: string): number {
+/** The index of the first sorted day (or dated item) after `day`. */
+function firstAbove(sorted: readonly (string | { date: string })[], day: string): number {
   let low = 0
   let high = sorted.length
   while (low < high) {
     const mid = (low + high) >> 1
-    if (sorted[mid]! <= day) low = mid + 1
+    const item = sorted[mid]!
+    if ((typeof item === 'string' ? item : item.date) <= day) low = mid + 1
     else high = mid
   }
   return low
@@ -661,4 +905,19 @@ function firstAbove(sorted: readonly string[], day: string): number {
 function firstWithin(sorted: readonly string[], from: string, to: string): string | null {
   const found = sorted[firstAbove(sorted, addDays(from, -1))]
   return found !== undefined && found <= to ? found : null
+}
+
+/**
+ * The day before the same day `months` months later, or the last day of
+ * that month when it has no such day. On its month's last day, `day` counts
+ * as `ruleDay` when that is later (a month day past the end, rule 1).
+ */
+function monthsEnd(day: string, months: number, ruleDay: number): string {
+  const { y, m, d } = partsOf(day)
+  const same = d === daysInMonth(y, m) && ruleDay > d ? ruleDay : d
+  const index = y * 12 + (m - 1) + months
+  const year = Math.floor(index / 12)
+  const month = index - 12 * year + 1
+  const last = daysInMonth(year, month)
+  return same > last ? dayOf(year, month, last) : addDays(dayOf(year, month, same), -1)
 }

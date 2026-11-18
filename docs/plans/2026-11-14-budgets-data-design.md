@@ -94,8 +94,8 @@ Pavel: "I meant to track what transaction counted into which budget – and why.
 
 Conventions from CLAUDE.md: affinity types only, short ids for budgets, periods and groups (referenced often from JSON), UUIDv7 for moves, name-based ids where two phones create the same thing, money as value/scale/currency, JSON columns `CHECK (json_valid(…))`, the three sync columns on every table, `__from` / `__to` for parallel columns. Names are proposals for the builder.
 
-- `budgets`: `id` (short id), `name`, `colour` (NULL = derived from the rule's first tag), `icon` (JSON, NULL = derived), `history` (JSON array, §2), `starts` (JSON array of this budget's own manual starts, 'YYYY-MM-DD'), `archived_at_utc`, `hidden_at_utc`.
-- `budget_periods`: `id` (short id), `name`, `history` (JSON array of definition entries), `starts` (JSON array of the whole period's manual starts), `archived_at_utc`.
+- `budgets`: `id` (short id), `name`, `colour` (NULL = derived from the rule's first tag), `icon` (JSON, NULL = derived), `history` (JSON array, §2), `starts` (JSON array of this budget's own manual starts, `{period_id, date}`, with `runs: "one_period"` added for a start that runs one full period), `archived_at_utc`, `hidden_at_utc`.
+- `budget_periods`: `id` (short id), `name`, `history` (JSON array of definition entries), `starts` (JSON array of the whole period's manual starts: each a day, 'YYYY-MM-DD', or `{date, runs: "one_period"}` for a start that runs one full period), `archived_at_utc`.
 - `budget_groups`: `id` (short id), `name`, `icon` (JSON), `colour`, `history` (JSON array: place, inside, below, ended).
 - `budget_moves`: `id` (UUIDv7), `made_on`, `budget_id__from` / `budget_id__to` (FK to `budgets`, NULL = Outside), `period_date__from` / `period_date__to` (a day inside the period, NULL with Outside), `amount_value` / `amount_scale` / `amount_currency`, `note`, `spread_of` (FK to `transactions`, NULL = made by hand).
 - `budget_overrides`: `id` (`nameBasedId(budget, transaction)`), `budget_id` (FK), `transaction_id` (FK), `force` (`CHECK (force IN ('in', 'out'))`).
@@ -103,7 +103,7 @@ Conventions from CLAUDE.md: affinity types only, short ids for budgets, periods 
 
 Manual starts move from their own rows into JSON arrays on the period or budget row: two phones adding a start to the same period before syncing keep only one, accepted like any other row edit *(my call)*.
 
-*Note, 15 Nov (step 2 as built):* a budget's own `starts` hold `{period_id, date}`, not plain dates, since a budget's start names the period it starts; a period's `starts` are plain dates (step 2 plan call 9).
+*Note, 15 Nov (step 2 as built):* a budget's own `starts` hold `{period_id, date}`, not plain dates, since a budget's start names the period it starts; a period's `starts` are plain dates (step 2 plan call 9). *18 Nov (UX fixes, E5):* a start that runs one full period instead of until the period would have ended carries `runs`: a period's item is then `{date, runs}` instead of its day, a budget's `{period_id, date, runs}`. Reading takes either form, and a start without `runs` (every start made before 18 Nov) runs until the period would have ended; each array is sorted by date (UX fixes plan calls 40, 60).
 
 **Sync and references** (budgets design §12 still applies): `SYNC_TABLES` lists periods and groups, then budgets, then moves, and overrides and counts after `transactions`; `SYNC_COLUMNS` and `syncColumns.spec.ts` cover all six. Tag ids inside every history entry's rule trees join `tagReferences.ts`, so a merge and `repairTags` rewrite them; account ids inside rules block an account's delete; budget ids appear only in budgets' own JSON, moves, overrides and counts, and budgets are never deleted.
 

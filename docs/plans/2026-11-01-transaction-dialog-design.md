@@ -57,7 +57,7 @@ The app can show transactions but not record them; the only rows so far are demo
 - **Edit:** a tap or click on a row (rows become Buttons in the list's sense: hover, focus, Enter; CLAUDE.md UI rules).
 - **Phone:** full screen. **PC:** a centred dialog, the list dimmed behind (Pavel), like the account and tag dialogs.
 - **Title:** "New expense" / "New income" / "New transfer"; "Expense" etc. when editing *(my call)*.
-- **Closing with changes** (✕, Escape, the phone's Back, a click outside on the PC) asks "Discard changes?" first. In a new transaction, only what the user typed counts as a change; pre-filled values do not *(my call)*.
+- **Closing with changes** (✕, Escape, the phone's Back, a click outside on the PC) asks "Discard your changes?" first. In a new transaction, only what the user typed counts as a change; pre-filled values do not *(my call)*.
 - **After Save** the dialog closes and the list shows the row without moving the reader's place (the list's "keep the day on screen" rule). The account's balance cache is rebuilt in the same database write, as `TransactionsRepository` already does.
 
 ## 5. New and edit mode
@@ -261,7 +261,7 @@ Grouped by topic. Each was decided by the build's controller or a rulings agent 
 - Text that does not parse ("12a", "1,234.50", a bad date or time) refuses Save like a missing value. Its reason ("Not a time: type it as 14:32") shows under the field as soon as the text is committed, before any press of Save. Only the reasons for missing fields wait for the first press.
 - Such text outlives its field (final review). The dialog keeps it by input id (`unparsedTexts.ts`), so when a field goes and comes back, it shows the text and its reason again, and Save still refuses it. Two things remount a field: the phone turning across `md` (the layouts swap; the phone opens the chip whose field holds the text, and the account amount comes back as its field, not the dashed Button), and a kind switch that moves the account amount to another account's row. Both commit typed text first. A field gone for good takes its text along: a transfer's currency, a removed split part, Remove on the day it is accounted for.
 - Enter in an open picker with nothing highlighted shuts the list and saves nothing; the next Enter saves (Pavel, 2026-11-02, replacing "closes the list and saves"). Save still checks what is missing.
-- A browser navigation to another page while something is typed asks "Discard changes?" first. Discard closes the dialog and stays on Transactions; it does not go on to the refused page. The dialog is modal, so only browser navigation reaches that guard.
+- A browser navigation to another page while something is typed asks "Discard your changes?" first. Discard closes the dialog and stays on Transactions; it does not go on to the refused page. The dialog is modal, so only browser navigation reaches that guard.
 
 **Amounts and currencies**
 - Typing the price pins its currency (Pavel, 2026-11-02, replacing pre-flight F3, where the digits moved with a derived currency): the currency it shows becomes typed in the same edit, so another account or Join leaves "123 EUR" as typed and makes the transaction two-currency, the account amount from the rate. A price still empty follows the account or the journey; clearing the price keeps the currency; picking the currency it would follow (first in the list) follows it again.
@@ -350,7 +350,7 @@ Not checked, because they need a real phone (Playwright drives desktop Chrome):
   - the dialog following the visual viewport as the keyboard opens and the page scrolls;
   - whether focusing the account amount on the next tick, after a tap on the dashed Button, raises the keyboard;
   - the selection callout when a refused Save selects a field's text;
-  - a tap on the dimmed strip while the keyboard animates (it should ask "Discard changes?").
+  - a tap on the dimmed strip while the keyboard animates (it should ask "Discard your changes?").
 - Typing into a split part just as it re-derives. Playwright's `fill()` raced it once ("80.0078").
 - Keyboard use in Safari and Firefox.
 

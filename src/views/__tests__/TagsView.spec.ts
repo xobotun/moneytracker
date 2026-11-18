@@ -868,6 +868,9 @@ describe('TagsView', () => {
       await type('tag-name', 'Armenia')
       button('Cancel').click()
       await settle()
+      // A name was typed: Cancel asks first.
+      button('Discard').click()
+      await settle()
       expect(treeRows()).toEqual(['Georgia'])
       expect((await tagsRepo.findById(georgia.id))!.parent_id).toBeNull()
       expect((await detailsRepo.getJourney(georgia.id))!.end_date).toBeNull()

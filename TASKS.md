@@ -481,7 +481,7 @@ Per [docs/plans/2026-10-25-exchange-rates-decisions.md](docs/plans/2026-10-25-ex
     - new tags typed by name.
 - **Layouts**: full screen on the phone (2a: Save full width at the bottom, a row of chips for When, Place, Journey, Tags, Note and Accounted for…); every field open on the PC (2d), hung from a fixed top
 - **Opening it**: the app opens on Transactions (`/` leads there; Home left the navigation). Ways in: the phone's floating button, the PC's Add (key N), a tap or click on a row, and the URL (`?new=expense|income|transfer`, `?edit=<id>`)
-    - Back closes the dialog, asking "Discard changes?" first when anything was typed; a reload reopens it
+    - Back closes the dialog, asking "Discard your changes?" first when anything was typed; a reload reopens it
     - The manifest has an Android shortcut, "New expense"
 - **Typed and derived values** (new transactions only; the draft model in `src/transactions/draft.ts`, `draftSplit.ts`): the account (the statement's, else the last one used on this device), "now", the place, merchant and category from the position, the second amount from the day's applied rate, and the journey and its currency while On a journey is on
     - They look faint, name their source and follow it until typed; a reset brings one back
@@ -595,7 +595,7 @@ Items called out in [REQUIREMENTS.md](REQUIREMENTS.md) but not yet in the schema
             - a row whose account side is in another currency than its account opens with that amount hidden and refuses Save (only a sync race writes such a row).
         - Place and journey:
             - a fresh income's "+ Place" lists places before the nearby chips arrive;
-            - a journey under way while "Discard changes?" shows can be marked offered unseen;
+            - a journey under way while "Discard your changes?" shows can be marked offered unseen;
             - the On a journey switch is unreachable on an empty Journeys tab;
             - Continue journey waits for the settings write before closing;
             - `useGeolocation`'s `request()` after `dispose` still asks the browser.
@@ -678,7 +678,7 @@ Agreed with Pavel 2026-11-10, before reports (his wife's priority): [Q&A record]
     - The in-memory layer between the database and the app, and a cache of tag subtrees in the tags store (data design §4)
     - A three-years measurement of the Budgets page and a transaction save; a device-local cache table of closed periods only if it asks for one (design §13). Measured 15 Nov: on a desktop it does not ask for one; the numbers are under "Performance follow-ups"
 - **Phase 1, open calls from building step 2** (step 2 plan calls 55–56, "Left for Pavel's call"): a reorder as an edit of every budget it moves; "keep history" half-applied across devices
-- **Phase 1, open calls from building step 1** (each in its plan's "Calls made", marked "Left for Pavel's call"): a budget with no period changing from the day of a change; an archived tag's main name beating an active tag's synonym; an overspend kept in a pile expiring like a leftover; a refund into a savings budget's account counting nothing; a merge keeping the target's income flag; children inheriting the income flag from their new parent after a delete; a new budget's live count covering the whole period; "Start a new period" not offered on an archived budget; an open-ended spending budget at a past date
+- **Phase 1, open calls from building step 1** (each in its plan's "Calls made", marked "Left for Pavel's call"): a budget with no period changing from the day of a change; an archived tag's main name beating an active tag's synonym; an overspend kept in a pile expiring like a leftover; a refund into a savings budget's account counting nothing; a merge keeping the target's income flag; children inheriting the income flag from their new parent after a delete; "Start a new period" not offered on an archived budget; an open-ended spending budget at a past date
 - **UX review fixes (18 Nov), next on the `budgets` branch:** Pavel triaged the black-box UX review of the branch (37 findings: 35 to fix, one won't fix, one to discuss, since decided); [the task file](docs/plans/2026-11-18-budgets-ux-fixes.md) and [its plan](docs/plans/2026-11-18-budgets-ux-fixes-plan.md) (shared pieces first: one transaction row and filter, refused saves, the discard question, one look picker, an info hint, a setting for dates without a year; then a budget's page, the form, the Budgets page, moves and spreads; the plan's "Left for Pavel's call" lists the app-wide parts)
 - **Phase 2, around the app:**
     - A refund switch on income transactions, with the transactions view's editing (design §4.2)
