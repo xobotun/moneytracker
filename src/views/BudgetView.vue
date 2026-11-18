@@ -290,11 +290,19 @@ const noPeriodText = computed(() =>
 const onAnotherDay = computed(
   () => shown.value?.period.end === null && store.shownDate !== today.value,
 )
+/**
+ * A recurring budget on another date it does not count (the gap between an archive and an
+ * unarchive from the next period): the day may lie in today's period had it never been
+ * archived, yet the page is not today's.
+ */
+const offTodayUncounted = computed(
+  () => !oneOff.value && shown.value === null && store.shownDate !== today.value,
+)
 // A one-off with an end has only one period: nothing to go back from. Without one, the
 // note about the date asked for says it.
 const bannerShown = computed(
   () =>
-    (!onTodaysPeriod.value || onAnotherDay.value) &&
+    (!onTodaysPeriod.value || onAnotherDay.value || offTodayUncounted.value) &&
     countsOnlyText.value === null &&
     !(oneOff.value && onlyPeriod.value?.end != null),
 )

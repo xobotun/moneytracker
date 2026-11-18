@@ -1872,6 +1872,26 @@ describe('BudgetView', () => {
     expect(button('Archive')).toBeTruthy()
   })
 
+  // Z1 fix, item 4b: the gap between an archive and "From the next period" had no way back.
+  it('a recurring budget on a date it does not count offers Back to today', async () => {
+    const today = h.store.periodsOf(h.ids.foodBudget, '2026-11-14', '2026-11-14')[0]!
+    await h.store.archive(h.ids.foodBudget, 'stop_today', today)
+    h.tick()
+    await h.store.unarchive(
+      h.ids.foodBudget,
+      'next_start',
+      h.store.periodIfUnarchived(h.ids.foodBudget)!,
+    )
+    await open(h.ids.foodBudget, '?date=2026-11-20')
+    expect(text('[data-no-period]')).toBe('Not counting on 20 Nov')
+    expect(text('[data-banner]')).toContain('Showing 20 Nov')
+    button('Back to today').click()
+    await settle()
+    expect(query().date).toBeUndefined()
+    expect(text('[data-period-label]')).toBe('1 Nov – 14 Nov')
+    expect(el('[data-banner]')).toBeNull()
+  })
+
   it('reads the store again on every entry', async () => {
     await open(h.ids.foodBudget)
     // Written behind the store's back, as a sync would.
