@@ -309,8 +309,10 @@ const startSource = computed(() => {
   const choice = draft.value.period
   const holdsToday =
     choice.kind === 'new_calendar_month' || (choice.kind === 'named' && rangeToday(choice.id))
-  return holdsToday
-    ? 'The start of the current period'
+  if (holdsToday) return 'The start of the current period'
+  // No period at all, or a named one not under way (a journey): the start is today.
+  return choice.kind === 'none'
+    ? 'Today: a budget with no period starts today'
     : 'Today: this period starts on its own date'
 })
 

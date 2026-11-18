@@ -461,6 +461,16 @@ describe('BudgetEditDialog', () => {
       expect(h.store.versionsOf(made!.id)[0]!.from).toBe('2026-11-01')
     })
 
+    it('with no period the start says it is today, not that a period starts', async () => {
+      await open()
+      await press('More')
+      const source = () => startField().closest('[title]')?.getAttribute('title')
+      expect(source()).toBe('The start of the current period')
+      await choose('budget-period', 'No period')
+      expect(startField().value).toBe('2026-11-14')
+      expect(source()).toBe('Today: a budget with no period starts today')
+    })
+
     it('a typed earlier start still asks', async () => {
       await foodLike(async () => {
         await press('More')
