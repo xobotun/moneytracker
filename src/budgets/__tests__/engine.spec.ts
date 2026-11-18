@@ -1499,6 +1499,48 @@ describe('the budget engine', () => {
       expect(previewOf(s, viaEating, shownOf(r, 'food').period, id('food')).total.value).toBe(30)
     })
 
+    describe('what other rules keep out', () => {
+      // Food over November: 50 + 20 + a 30 EUR lunch tagged #max, which Max (Personal, keeps out
+      // every group below) counts first.
+      const lunch = spend('2026-11-12', 30, 'Food', { tags: [id('max')] })
+      const rows = [spend('2026-11-02', 50, 'Food'), spend('2026-11-05', 20, 'Food'), lunch]
+
+      it('names what groups above keep out, and the rest is what the page counts', () => {
+        const s = snapshot({ tags: TAGS, ...grouped(), transactions: rows })
+        const preview = previewOf(s, FOOD, NOV, id('food'))
+        expect(preview.transactions).toBe(3)
+        expect(preview.total.value).toBe(100)
+        expect(preview.kept_out.value).toBe(30)
+        expect(preview.kept_out.exact).toEqual(EUR(30))
+        const shown = shownOf(createBudgetEngine().compute(s), 'food')
+        expect(preview.total.value! - preview.kept_out.value!).toBe(
+          shown.spent.value! + shown.booked.value!,
+        )
+        // The store's engine asks the same through the arrangement in effect (no group given).
+        expect(createBudgetEngine().preview(s, FOOD, NOV, id('food')).kept_out.value).toBe(30)
+      })
+
+      it('gives a new budget in Household the same keep-out', () => {
+        const s = snapshot({ tags: TAGS, ...grouped(), transactions: rows })
+        const preview = previewOf(s, FOOD, NOV, null, id('household'))
+        expect(preview.total.value).toBe(100)
+        expect(preview.kept_out.value).toBe(30)
+      })
+
+      it('has a new budget in Personal after Max lose Max parts to once', () => {
+        const s = snapshot({ tags: TAGS, ...grouped(), transactions: rows })
+        const preview = previewOf(s, FOOD, NOV, null, id('personal'))
+        expect(preview.kept_out.value).toBe(30)
+        // With no group given a new budget sits below the groups, which Personal keeps out.
+        expect(previewOf(s, FOOD, NOV, null).kept_out.value).toBe(30)
+      })
+
+      it('keeps out nothing where no other rule counts a part', () => {
+        const alone = snapshot({ tags: TAGS, ...food(), transactions: rows })
+        expect(previewOf(alone, FOOD, NOV, id('food')).kept_out.value).toBe(0)
+      })
+    })
+
     it('reuses what compute worked out: a preview reads no list again', () => {
       // Counts how often the transactions are filtered to the live ones: once per new list.
       let filtered = 0

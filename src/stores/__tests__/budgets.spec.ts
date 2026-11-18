@@ -1242,6 +1242,54 @@ describe('useBudgetsStore', () => {
       expect(any.transactions).toBe(3)
       expect(any.total.value).toBe(430)
     })
+
+    it('previews what other rules keep out, in the group asked for', async () => {
+      const maxTag = (await tagsRepo.create({ kind: 'tag', name: 'max' })).id
+      const max = (
+        await store.createBudget(
+          { name: "Max's money", ...NAME },
+          food700({ rule: tagRule(maxTag), limit: EUR(100) }),
+          '2026-10-01',
+        )
+      ).id
+      const personal = await store.createGroup({
+        name: 'Personal',
+        icon: primeIcon('user'),
+        colour: '#8b5cf6',
+      })
+      const household = await store.createGroup({
+        name: 'Household',
+        icon: primeIcon('home'),
+        colour: '#10b981',
+      })
+      await store.arrange(
+        () => ({
+          groups: [
+            {
+              group_id: personal.id,
+              inside: 'once',
+              below: { kind: 'keep_out', group_ids: [household.id] },
+              budget_ids: [max],
+            },
+            { group_id: household.id, inside: 'shared', below: { kind: 'shared' }, budget_ids: [] },
+          ],
+          ungrouped: [foodBudget],
+        }),
+        'all_history',
+        shownOf(foodBudget),
+      )
+      await transactionsRepo.create(expense(EUR(70), food, '2026-11-02'))
+      await transactionsRepo.create({ ...expense(EUR(30), food, '2026-11-12'), tags: [maxTag] })
+      await store.load()
+      const november = shownOf(foodBudget)
+      // Personal keeps out Household only: Food, ungrouped, is not kept out...
+      expect(store.preview(food700(), november, foodBudget).kept_out.value).toBe(0)
+      expect(store.preview(food700(), november, foodBudget, null).kept_out.value).toBe(0)
+      // ...unless the form puts it in Household, or in Personal after Max (which counts once).
+      expect(store.preview(food700(), november, foodBudget, household.id).kept_out.value).toBe(30)
+      expect(store.preview(food700(), november, null, household.id).kept_out.value).toBe(30)
+      expect(store.preview(food700(), november, null, personal.id).kept_out.value).toBe(30)
+    })
   })
 
   it("gives a named period's own range, not a budget's cut one", async () => {

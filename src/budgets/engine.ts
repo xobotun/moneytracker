@@ -14,7 +14,7 @@ import { isIncomeCategory } from '@/tags/income'
 import { happenedOn } from '@/transactions/rowModel'
 import { budgetPeriodsBetween, budgetSpans, type BudgetSpan } from './budgetPeriods'
 import { countValuesOf } from './counts'
-import { groupsPolicy } from './groupsPolicy'
+import { groupsPolicy, placeInGroup } from './groupsPolicy'
 import {
   daysBetween,
   effectiveDefinitions,
@@ -191,6 +191,7 @@ export interface BudgetEngine {
     settings: BudgetSettings,
     range: PeriodRange,
     owner: ShortId | null,
+    groupId?: ShortId | null,
   ): RulePreview
   /** The limit `settings` would be suggested (`suggestionOf`), from the stages `compute` keeps. */
   suggest(
@@ -1285,9 +1286,15 @@ export function createBudgetEngine(): BudgetEngine {
         counts(placed),
       )
     },
-    preview(s, settings, range, owner) {
-      const { liveTransactions, index, ctx } = applied(s)
-      return previewCount(liveTransactions, index, ctx, s, settings, range, owner)
+    preview(s, settings, range, owner, groupId) {
+      const { liveTransactions, index, ctx, inputs, eff } = applied(s)
+      const others: OtherBudgets = {
+        budgets: budgets(s.budgets),
+        effective: eff,
+        overrides: overrides(s.overrides),
+        arrangements: arrangements(s.arrangements, inputs),
+      }
+      return previewCount(liveTransactions, index, ctx, s, settings, range, owner, groupId, others)
     },
     suggest(s, settings, owner, definition) {
       const { liveTransactions, index, ctx, inputs } = applied(s)
@@ -1396,6 +1403,13 @@ export function versionsInEffect(
 export interface RulePreview {
   transactions: number // distinct transactions with a part counted
   total: Total // in the settings' currency
+  /**
+   * The part of `total` the counting policy would not count in this budget:
+   * what a group above keeps out of its group, and what an earlier budget of
+   * a group that counts once took, by the arrangement in effect on each
+   * part's counting date. Forced rows are not counted either way.
+   */
+  kept_out: Total
 }
 
 /**
@@ -1404,7 +1418,11 @@ export interface RulePreview {
  * counting date (by `settings.options.date`) lies in `range`, only up to
  * today with later_dated off, that the rule matches and the flow counts
  * (sign ≠ 0). `owner` is the budget the rule is for (null for a new one), so
- * a rule reaching it again matches nothing there, as in the engine. Another
+ * a rule reaching it again matches nothing there, as in the engine.
+ * `kept_out` is what of that the groups would not count in the budget: it sits
+ * at its own place when `groupId` is its group on the day, otherwise last in
+ * `groupId` (below the groups for null); `groupId` left out means the owner's
+ * group on each day (a new budget: below the groups). Another
  * budget's rule is the one the engine applies on the day (its versions moved
  * to the period starts they apply from), so the count agrees with the gauges;
  * amounts convert at the rate of the day they happened.
@@ -1417,9 +1435,20 @@ export function previewOf(
   settings: BudgetSettings,
   range: PeriodRange,
   owner: ShortId | null,
+  groupId?: ShortId | null,
 ): RulePreview {
-  return createBudgetEngine().preview(s, settings, range, owner)
+  return createBudgetEngine().preview(s, settings, range, owner, groupId)
 }
+
+/** What the counting policy needs of the other budgets to place a draft's parts. */
+interface OtherBudgets {
+  budgets: readonly Budget[]
+  effective: ReadonlyMap<ShortId, Versions>
+  overrides: ReadonlyMap<string, 'in' | 'out'>
+  arrangements: readonly VersionInput<Arrangement>[]
+}
+
+const DRAFT_ID = 'draft' as ShortId
 
 function previewCount(
   transactions: readonly Transaction[], // live ones
@@ -1429,6 +1458,8 @@ function previewCount(
   settings: BudgetSettings,
   range: PeriodRange,
   owner: ShortId | null,
+  groupId: ShortId | null | undefined,
+  others: OtherBudgets,
 ): RulePreview {
   const amount: AmountContext = {
     currency: settings.currency,
@@ -1436,20 +1467,57 @@ function previewCount(
     rateFor: (day) => s.rates.tableFor(day),
   }
   const into = intoOf(settings)
+  // The draft stands where the form puts it; the rest of the policy is the engine's own.
+  const draftId = owner ?? DRAFT_ID
+  const policy = groupsPolicy(
+    groupId === undefined
+      ? others.arrangements
+      : others.arrangements.map((a) => ({ ...a, value: placeInGroup(a.value, draftId, groupId) })),
+  )
+  const otherAmounts = amountContexts(tags, () => RateTable.empty)
   const counted: CountedAmount[] = []
+  const keptOut: CountedAmount[] = []
   const ids = new Set<UUID>()
   for (const t of transactions) {
     const day = countingDate(t, settings.options.date)
     if (!holds(range, day) || (!settings.options.later_dated && day > s.today)) continue
+    let counting: { id: ShortId; settings: BudgetSettings; day: string }[] | null = null
     t.categories.forEach((_, part) => {
       if (!ruleMatches(settings.rule, t, part, day, ctx, owner)) return
       const found = countPart(t, part, settings.flow, into, settings.options, amount)
       if (found === null || found.sign === 0) return
       counted.push(found)
       ids.add(t.id)
+      // The other budgets that list the part, as `placementsOf` finds them (forced rows included).
+      counting ??= others.budgets.flatMap((b) => {
+        if (b.id === owner) return []
+        const at = countingSettings(
+          others.effective.get(b.id) ?? [],
+          countingDate(t, 'accounted'),
+          happenedOn(t),
+        )
+        return at === null ? [] : [{ id: b.id, settings: at.settings, day: at.day }]
+      })
+      const candidates: PolicyCandidate[] = [{ budget_id: draftId, matches: true, forced: null }]
+      for (const other of counting) {
+        const forced = others.overrides.get(pairKey(other.id, t.id)) ?? null
+        const matches = ruleMatches(other.settings.rule, t, part, other.day, ctx, other.id)
+        if (!matches && forced === null) continue
+        const s = other.settings
+        if (countPart(t, part, s.flow, intoOf(s), s.options, otherAmounts(s.currency)) === null) {
+          continue
+        }
+        candidates.push({ budget_id: other.id, matches, forced })
+      }
+      const mine = policy.place(day, candidates).find((p) => p.budget_id === draftId)
+      if (mine !== undefined && !mine.counted) keptOut.push(found)
     })
   }
-  return { transactions: ids.size, total: totalOf(counted, settings.currency) }
+  return {
+    transactions: ids.size,
+    total: totalOf(counted, settings.currency),
+    kept_out: totalOf(keptOut, settings.currency),
+  }
 }
 
 /**

@@ -805,15 +805,17 @@ export const useBudgetsStore = defineStore('budgets', () => {
   /**
    * What `settings` would count over `range`, before groups and overrides:
    * the budget form's live count (§10.4). `owner` is the budget being edited
-   * (null for a new one). Through this store's engine, which keeps what it
-   * worked out: a call per keystroke reads no list again.
+   * (null for a new one). `groupId` is the group the form puts it in (see
+   * `previewOf`: left out, the owner's group). Through this store's engine,
+   * which keeps what it worked out: a call per keystroke reads no list again.
    */
   function preview(
     settings: BudgetSettings,
     range: PeriodRange,
     owner: ShortId | null,
+    groupId?: ShortId | null,
   ): RulePreview {
-    return engine.preview(snapshotNow(), settings, range, owner)
+    return engine.preview(snapshotNow(), settings, range, owner, groupId)
   }
 
   /**
