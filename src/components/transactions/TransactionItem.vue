@@ -43,6 +43,11 @@ const props = withDefaults(
     /** The row Button's name; "Edit Rewe, 14:30" when left out. */
     buttonLabel?: string
     actions?: readonly RowAction[]
+    /**
+     * Gives the row the actions track whether or not it has actions itself: a list where only some
+     * rows have one passes it on every row, so all share one column template and line up.
+     */
+    reserveActions?: boolean
   }>(),
   {
     mode: undefined,
@@ -55,6 +60,7 @@ const props = withDefaults(
     interactive: true,
     buttonLabel: undefined,
     actions: () => [],
+    reserveActions: false,
   },
 )
 const emit = defineEmits<{ open: [id: UUID] }>()
@@ -62,7 +68,11 @@ const emit = defineEmits<{ open: [id: UUID] }>()
 const layout = useLayoutStore()
 const compact = computed(() => (props.mode ?? layout.transactionRows) === 'compact')
 /** What the row takes: all the props but `mode`. */
-const rowProps = computed(() => ({ ...props, mode: undefined }))
+const rowProps = computed(() => {
+  const rest: { -readonly [K in keyof typeof props]?: (typeof props)[K] } = { ...props }
+  delete rest.mode
+  return rest as Omit<typeof props, 'mode'>
+})
 </script>
 
 <template>

@@ -73,8 +73,19 @@ const props = withDefaults(
     buttonLabel?: string
     /** Actions beside opening the row: inside it from `md` up, behind a ⋯ menu on a phone (`RowActions`). */
     actions?: readonly RowAction[]
+    /**
+     * Gives the row the actions track whether or not it has actions itself: a list where only some
+     * rows have one passes it on every row, so all share one column template and line up.
+     */
+    reserveActions?: boolean
   }>(),
-  { continues: null, interactive: true, buttonLabel: undefined, actions: () => [] },
+  {
+    continues: null,
+    interactive: true,
+    buttonLabel: undefined,
+    actions: () => [],
+    reserveActions: false,
+  },
 )
 const emit = defineEmits<{ open: [id: UUID] }>()
 
@@ -103,8 +114,9 @@ const colour = computed(() => KIND_COLOUR[transactionKind(props.transaction)])
 const faded = computed(() => notYetHappened(props.transaction, props.now))
 
 const hasActions = computed(() => props.actions.length > 0)
+const actionsTrack = computed(() => hasActions.value || props.reserveActions)
 const columns = computed(() =>
-  columnLayout('compact', props.viewAccountId !== null, hasActions.value),
+  columnLayout('compact', props.viewAccountId !== null, actionsTrack.value),
 )
 const gridClass = computed(() => GRID_CLASS[columns.value])
 const column = (key: Parameters<typeof gridColumn>[1]) => gridColumn(columns.value, key)

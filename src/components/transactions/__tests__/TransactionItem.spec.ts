@@ -99,7 +99,7 @@ describe('TransactionItem', () => {
       expect(w.find('[data-row-actions-menu]').exists()).toBe(false)
       await leave.trigger('click')
       expect(ran).toEqual(['leave'])
-      expect(w.emitted('open')).toBeUndefined()
+      expect(w.findComponent(TransactionItem).emitted('open')).toBeUndefined()
       w.unmount()
 
       phone.value = true
@@ -141,6 +141,7 @@ describe('TransactionItem', () => {
   it.each(['full', 'compact'] as const)('the note slot shows under the %s row', (mode) => {
     const w = item({ mode }, { note: () => 'Kept out by Household' })
     expect(w.find('[data-note]').text()).toBe('Kept out by Household')
+    w.unmount()
     const none = item({ mode })
     expect(none.find('[data-note]').exists()).toBe(false)
   })
@@ -150,6 +151,25 @@ describe('TransactionItem', () => {
     const line2 = w.find('[data-line2]').element
     expect(line2.nextElementSibling?.hasAttribute('data-note')).toBe(true)
   })
+
+  it.each(['full', 'compact'] as const)(
+    'two %s rows of one list, one with an action and one without, share one column template',
+    (mode) => {
+      const withAction = item({ mode, reserveActions: true, actions: actions(() => {}) })
+      const without = item({ mode, reserveActions: true })
+      const template = (w: VueWrapper) =>
+        w
+          .find('[data-row-content]')
+          .classes()
+          .filter((c) => c.startsWith('md:grid-cols-'))
+      expect(template(withAction)).toHaveLength(1)
+      expect(template(without)).toEqual(template(withAction))
+      without.unmount()
+      // Without the reserved track a row with no action has the plain template.
+      const plain = item({ mode })
+      expect(template(plain)).not.toEqual(template(withAction))
+    },
+  )
 
   it("buttonLabel names the row's Button", () => {
     for (const mode of ['full', 'compact'] as const) {

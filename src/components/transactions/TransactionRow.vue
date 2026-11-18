@@ -73,8 +73,13 @@ const props = withDefaults(
     buttonLabel?: string
     /** Actions beside opening the row: inside it from `md` up, behind a ⋯ menu on a phone (`RowActions`). */
     actions?: readonly RowAction[]
+    /**
+     * Gives the row the actions track whether or not it has actions itself: a list where only some
+     * rows have one passes it on every row, so all share one column template and line up.
+     */
+    reserveActions?: boolean
   }>(),
-  { interactive: true, buttonLabel: undefined, actions: () => [] },
+  { interactive: true, buttonLabel: undefined, actions: () => [], reserveActions: false },
 )
 const emit = defineEmits<{ open: [id: UUID] }>()
 
@@ -117,7 +122,10 @@ const marker = computed(() =>
   overrideMarker(props.transaction, props.order, (day) => formatShortDate(day, props.today)),
 )
 const hasActions = computed(() => props.actions.length > 0)
-const columns = computed(() => columnLayout('full', props.viewAccountId !== null, hasActions.value))
+const actionsTrack = computed(() => hasActions.value || props.reserveActions)
+const columns = computed(() =>
+  columnLayout('full', props.viewAccountId !== null, actionsTrack.value),
+)
 const gridClass = computed(() => GRID_CLASS[columns.value])
 const balanceColumn = computed(() =>
   COLUMNS[columns.value].includes('balance') ? gridColumn(columns.value, 'balance') : undefined,

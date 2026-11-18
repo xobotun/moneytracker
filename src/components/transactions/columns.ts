@@ -108,8 +108,9 @@ export function headerPlacement(layout: ColumnLayout): {
   totals: string
   end: string | null
 } {
-  const [first, last]: [ColumnKey, ColumnKey] =
-    layout === 'full' || layout === 'full-balance' ? ['from', 'paid'] : ['amount', 'base']
+  const [first, last]: [ColumnKey, ColumnKey] = layout.startsWith('full')
+    ? ['from', 'paid']
+    : ['amount', 'base']
   return {
     name: `1 / ${lineOf(layout, first)}`,
     totals: gridColumn(layout, first, last),
