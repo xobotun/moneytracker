@@ -11,11 +11,17 @@ import { useDiscardGuard } from '@/components/useDiscardGuard'
 import { STICKY_FOOTER, firstRefused, revealRefusal } from '@/components/refusedSave'
 import type { ShortId } from '@/db/shortId'
 import type { UUID } from '@/db/uuid'
+import { periodVerdict } from '@/budgets/gauge'
 import { moveDayIn } from '@/budgets/piles'
 import type { BudgetMove } from '@/budgets/types'
 import { useBudgetsStore } from '@/stores/budgets'
+import { useLayoutStore } from '@/stores/layout'
 import { useToday } from '@/composables/useToday'
 import BudgetSelect from './BudgetSelect.vue'
+import type { NotePart } from './budgetForm'
+import { gaugeInputOf } from './gaugeModel'
+import NoteParts from './NoteParts.vue'
+import { verdictParts } from './verdictText'
 import {
   draftFromMove,
   moveCurrency,
@@ -41,6 +47,7 @@ const visible = defineModel<boolean>('visible', { required: true })
 const emit = defineEmits<{ saved: []; removed: [id: UUID] }>()
 
 const store = useBudgetsStore()
+const layout = useLayoutStore()
 const { today } = useToday()
 
 const draft = ref<MoveDraft>(newMoveDraft(null, props.day))
@@ -61,7 +68,9 @@ watch(
   (open) => {
     if (!open) return
     draft.value =
-      props.move === null ? newMoveDraft(props.budgetId, props.day) : draftFromMove(props.move)
+      props.move === null
+        ? newMoveDraft(props.budgetId, props.day, isOverspent(props.budgetId))
+        : draftFromMove(props.move)
     attempted.value = false
     failure.value = ''
     opened = JSON.stringify(draft.value)
@@ -78,6 +87,36 @@ function currencyOf(id: ShortId): string | null {
     if (settings !== null) return settings.currency
   }
   return null
+}
+
+/** Whether the budget's shown period is over its limit (the verdict "overspent"). */
+function isOverspent(id: ShortId | null): boolean {
+  const shown = id === null ? null : (store.view(id)?.shown ?? null)
+  return shown !== null && periodVerdict(gaugeInputOf(shown), shown.spent.value).kind === 'overspent'
+}
+
+/** How a budget stands in its shown period, in the lists' words; null when it does not count then. */
+function describe(id: ShortId): NotePart[] | null {
+  const shown = store.view(id)?.shown
+  return shown ? verdictParts(shown, today.value, layout.budgetThresholds, 'side').parts : null
+}
+
+/**
+ * How a side's budget stands in its period, when that period is the budget's shown one or one
+ * of its history (the periods the store worked out); null for any other, and for Outside.
+ */
+function stateOf(side: MoveSide): { name: string; parts: NotePart[]; toneClass: string } | null {
+  const id = side.budget_id
+  const day = side.day
+  if (typeof id !== 'string' || day === null) return null
+  const view = store.view(id)
+  if (view === undefined) return null
+  const period = [view.shown, ...view.history].find(
+    (p) => p !== null && p.period.start <= day && (p.period.end === null || day <= p.period.end),
+  )
+  if (period === null || period === undefined) return null
+  const { parts, toneClass } = verdictParts(period, today.value, layout.budgetThresholds, 'side')
+  return { name: view.budget.name, parts, toneClass }
 }
 
 const currency = computed(() => moveCurrency(draft.value, currencyOf))
@@ -275,7 +314,7 @@ const sides = [
       </div>
 
       <template v-for="(s, i) in sides" :key="s.which">
-        <div class="flex flex-col gap-1">
+        <div class="flex flex-col gap-1" :data-side="s.which">
           <label :for="`move-${s.which}`">{{ s.title }}</label>
           <div class="flex flex-col gap-2 md:flex-row">
             <div class="min-w-0 md:flex-3">
@@ -284,6 +323,7 @@ const sides = [
                 :input-id="`move-${s.which}`"
                 :invalid="attempted && errors[s.which] !== undefined"
                 outside
+                :describe="describe"
                 @update:model-value="pick(s.which, $event)"
               />
             </div>
@@ -301,6 +341,14 @@ const sides = [
               />
             </div>
           </div>
+          <small
+            v-if="stateOf(draft[s.which])"
+            data-side-state
+            :class="stateOf(draft[s.which])!.toneClass"
+          >
+            {{ stateOf(draft[s.which])!.name }}:
+            <NoteParts :parts="stateOf(draft[s.which])!.parts" />
+          </small>
           <small v-if="attempted && errors[s.which]" class="text-red-600 dark:text-red-400">
             {{ errors[s.which] }}
           </small>

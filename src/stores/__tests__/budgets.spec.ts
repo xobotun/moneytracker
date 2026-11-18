@@ -658,6 +658,26 @@ describe('useBudgetsStore', () => {
     expect(store.moves).toHaveLength(2)
   })
 
+  it("a spread's moves are noted with the row's title", async () => {
+    const sofaBudget = (
+      await store.createBudget(
+        { name: 'Furniture', ...NAME },
+        food700({ rule: tagRule(furniture), limit: EUR(200) }),
+        '2026-10-01',
+      )
+    ).id
+    const cafe = (await tagsRepo.create({ kind: 'merchant', name: 'Demo Corner Cafe' })).id
+    const sofa = await useTransactionsStore().create({
+      ...expense(EUR(500), furniture, '2026-11-10'),
+      merchant_id: cafe,
+      description__user: 'sofa',
+    })
+    await vi.waitFor(() => expect(store.view(sofaBudget)?.shown?.spent.value).toBe(500))
+
+    const moves = await store.spread(sofaBudget, sofa, [200, 150, 150])
+    expect(moves.map((m) => m.note)).toEqual(['Spread: Demo Corner Cafe', 'Spread: Demo Corner Cafe'])
+  })
+
   it('spreads a purchase over a later stretch with no period by the day the spread is made', async () => {
     // Furniture counts by calendar month in October, then with no period from 1 Nov.
     const sofaBudget = (
