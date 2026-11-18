@@ -74,8 +74,9 @@ const props = withDefaults(
     /** Actions beside opening the row: inside it from `md` up, behind a ⋯ menu on a phone (`RowActions`). */
     actions?: readonly RowAction[]
     /**
-     * Gives the row the actions track whether or not it has actions itself: a list where only some
-     * rows have one passes it on every row, so all share one column template and line up.
+     * Gives the row the actions track (a fixed width, `--txn-actions`, 12 rem unless the list sets
+     * it) even with no action of its own, drawing an empty cell of that width there; a list where
+     * only some rows have an action passes it on every row, so the amount columns line up.
      */
     reserveActions?: boolean
   }>(),
@@ -258,7 +259,7 @@ const faded = computed(() => notYetHappened(props.transaction, props.now))
         </span>
       </div>
       <RowActions
-        v-if="hasActions"
+        v-if="actionsTrack"
         :actions="actions"
         :title="title"
         :style="{ gridColumn: gridColumn(columns, 'actions') }"

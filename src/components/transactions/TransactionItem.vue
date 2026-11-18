@@ -44,8 +44,9 @@ const props = withDefaults(
     buttonLabel?: string
     actions?: readonly RowAction[]
     /**
-     * Gives the row the actions track whether or not it has actions itself: a list where only some
-     * rows have one passes it on every row, so all share one column template and line up.
+     * Gives the row the actions track (a fixed width, `--txn-actions`, 12 rem unless the list sets
+     * it) even with no action of its own, drawing an empty cell of that width there; a list where
+     * only some rows have an action passes it on every row, so the amount columns line up.
      */
     reserveActions?: boolean
   }>(),
@@ -69,9 +70,9 @@ const layout = useLayoutStore()
 const compact = computed(() => (props.mode ?? layout.transactionRows) === 'compact')
 /** What the row takes: all the props but `mode`. */
 const rowProps = computed(() => {
-  const rest: { -readonly [K in keyof typeof props]?: (typeof props)[K] } = { ...props }
-  delete rest.mode
-  return rest as Omit<typeof props, 'mode'>
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- `mode` is the Item's own; the rows take no `mode`
+  const { mode, ...rest } = props
+  return rest
 })
 </script>
 

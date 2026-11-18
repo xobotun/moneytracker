@@ -73,13 +73,13 @@ export const GRID_CLASS: Record<ColumnLayout, string> = {
   'compact-balance':
     'md:grid md:grid-cols-[var(--txn-time,4.5rem)_minmax(0,1.2fr)_minmax(0,1fr)_minmax(7.5rem,max-content)_minmax(5.5rem,max-content)_minmax(7rem,max-content)] md:gap-x-3',
   'full-actions':
-    'md:grid md:grid-cols-[var(--txn-time,4.5rem)_2rem_minmax(0,1fr)_minmax(8.5rem,max-content)_minmax(8.5rem,max-content)_max-content] md:gap-x-3',
+    'md:grid md:grid-cols-[var(--txn-time,4.5rem)_2rem_minmax(0,1fr)_minmax(8.5rem,max-content)_minmax(8.5rem,max-content)_var(--txn-actions,12rem)] md:gap-x-3',
   'full-balance-actions':
-    'md:grid md:grid-cols-[var(--txn-time,4.5rem)_2rem_minmax(0,1fr)_minmax(8.5rem,max-content)_minmax(8.5rem,max-content)_minmax(7rem,max-content)_max-content] md:gap-x-3',
+    'md:grid md:grid-cols-[var(--txn-time,4.5rem)_2rem_minmax(0,1fr)_minmax(8.5rem,max-content)_minmax(8.5rem,max-content)_minmax(7rem,max-content)_var(--txn-actions,12rem)] md:gap-x-3',
   'compact-actions':
-    'md:grid md:grid-cols-[var(--txn-time,4.5rem)_minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,9rem)_minmax(7.5rem,max-content)_minmax(5.5rem,max-content)_max-content] md:gap-x-3',
+    'md:grid md:grid-cols-[var(--txn-time,4.5rem)_minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,9rem)_minmax(7.5rem,max-content)_minmax(5.5rem,max-content)_var(--txn-actions,12rem)] md:gap-x-3',
   'compact-balance-actions':
-    'md:grid md:grid-cols-[var(--txn-time,4.5rem)_minmax(0,1.2fr)_minmax(0,1fr)_minmax(7.5rem,max-content)_minmax(5.5rem,max-content)_minmax(7rem,max-content)_max-content] md:gap-x-3',
+    'md:grid md:grid-cols-[var(--txn-time,4.5rem)_minmax(0,1.2fr)_minmax(0,1fr)_minmax(7.5rem,max-content)_minmax(5.5rem,max-content)_minmax(7rem,max-content)_var(--txn-actions,12rem)] md:gap-x-3',
 }
 
 function lineOf(layout: ColumnLayout, key: ColumnKey): number {

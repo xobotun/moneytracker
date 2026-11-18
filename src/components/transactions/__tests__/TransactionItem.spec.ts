@@ -164,6 +164,11 @@ describe('TransactionItem', () => {
           .filter((c) => c.startsWith('md:grid-cols-'))
       expect(template(withAction)).toHaveLength(1)
       expect(template(without)).toEqual(template(withAction))
+      // The actions track is a width the list sets, not the row's own content: no max-content / auto.
+      const tracks = /md:grid-cols-\[(.*)\]/.exec(template(withAction)[0]!)![1]!.split('_')
+      expect(tracks[tracks.length - 1]).toMatch(/^var\(--txn-actions,[\d.]+rem\)$/)
+      expect(tracks.join(' ')).not.toMatch(/auto/)
+      expect(tracks.slice(-1).join()).not.toContain('max-content')
       without.unmount()
       // Without the reserved track a row with no action has the plain template.
       const plain = item({ mode })
@@ -171,6 +176,21 @@ describe('TransactionItem', () => {
     },
   )
 
+  it.each(['full', 'compact'] as const)(
+    'a reserving %s row without actions draws an empty cell in the actions track',
+    (mode) => {
+      const without = item({ mode, reserveActions: true })
+      const placeholder = without.find('[data-row-actions-placeholder]')
+      expect(placeholder.exists()).toBe(true)
+      expect(placeholder.element.textContent).toBe('')
+      expect(placeholder.attributes('style')).toMatch(/grid-column: \d+/)
+      expect(without.find('[data-row-actions]').exists()).toBe(false)
+      without.unmount()
+      // A row that does not reserve draws nothing there.
+      const plain = item({ mode })
+      expect(plain.find('[data-row-actions-placeholder]').exists()).toBe(false)
+    },
+  )
   it("buttonLabel names the row's Button", () => {
     for (const mode of ['full', 'compact'] as const) {
       const w = item({ mode, buttonLabel: 'Open Rewe in Food' })

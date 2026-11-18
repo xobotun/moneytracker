@@ -8,7 +8,8 @@ import type { RowAction } from './rowShared'
 /**
  * The actions of a transaction row beside opening it: from `md` up each is a small text Button
  * with its icon and label, in the row's trailing `actions` track; on a phone one `⋯` Button
- * opens a popup Menu of the same actions (the app's only ellipsis).
+ * opens a popup Menu of the same actions (the app's only ellipsis). With none, an empty cell
+ * keeps the track's width (a row that reserves it).
  */
 const props = defineProps<{
   actions: readonly RowAction[]
@@ -29,7 +30,14 @@ const items = computed(() =>
 </script>
 
 <template>
-  <div class="flex shrink-0 items-center gap-1" data-row-actions>
+  <!-- No action, but the row reserves the track: an empty cell as wide as it (the ⋯ Button's width on a phone). -->
+  <div
+    v-if="actions.length === 0"
+    class="w-8 shrink-0 md:w-auto"
+    aria-hidden="true"
+    data-row-actions-placeholder
+  />
+  <div v-else class="flex shrink-0 items-center gap-1 md:justify-end" data-row-actions>
     <template v-if="phone">
       <Button
         text
