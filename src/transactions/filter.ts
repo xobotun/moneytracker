@@ -1,7 +1,7 @@
 import type { LocationQuery } from 'vue-router'
-import type { TransactionListFilter } from '@/db/repositories/TransactionsRepository'
+import type { TagMatch, TransactionListFilter } from '@/db/repositories/TransactionsRepository'
 import { asShortId, type ShortId } from '@/db/shortId'
-import type { Tag, TagKind } from '@/db/types'
+import type { Account, Tag, TagKind, Transaction } from '@/db/types'
 import type { UUID } from '@/db/uuid'
 import { isCalendarDate } from '@/money/dates'
 import { foldCase, mergedNamesByTag } from '@/tags/otherNames'
@@ -17,6 +17,20 @@ export const FILTER_KINDS: readonly TagKind[] = [
   'journey',
   'tag',
 ]
+
+/** The singular name of a kind: its picker's label and the start of its chips ("Category: Food"). */
+export const KIND_TITLES: Readonly<Record<TagKind, string>> = {
+  category: 'Category',
+  merchant: 'Merchant',
+  location: 'Location',
+  journey: 'Journey',
+  tag: 'Tag',
+}
+
+/** An account as the filter's picker and chips name it: archived ones marked (their history still matters). */
+export function filterAccountLabel(a: Account): string {
+  return a.archived_at_utc === null ? a.name : `${a.name} (archived)`
+}
 
 /**
  * What the list's filter bar holds; it lives in the URL (`FILTER_PARAMS`).
@@ -196,4 +210,46 @@ export function focusCategories(
 ): ReadonlySet<ShortId> | null {
   const ids = withSubtrees(state.tagIds.category, tags)
   return ids.length > 0 ? new Set(ids) : null
+}
+
+/**
+ * Whether `t` carries one of `match.ids` as a tag of its kind: a category
+ * part, the merchant, location or journey, or a plain tag. The repository's
+ * `tagMatchSql`, for a row held in memory.
+ */
+function carriesTag(t: Transaction, match: TagMatch): boolean {
+  const ids = match.ids
+  switch (match.kind) {
+    case 'category':
+      return t.categories.some((part) => ids.includes(part.category_id))
+    case 'merchant':
+      return t.merchant_id !== null && ids.includes(t.merchant_id)
+    case 'location':
+      return t.location_id !== null && ids.includes(t.location_id)
+    case 'journey':
+      return t.journey_id !== null && ids.includes(t.journey_id)
+    case 'tag':
+      return t.tags.some((id) => ids.includes(id))
+  }
+}
+
+/** The same rows `TransactionsRepository.listPage` selects for `filter` (accounts, tags per kind with AND across kinds, search), for a list held in memory. Day bounds are ignored. */
+export function matchesListFilter(t: Transaction, filter: TransactionListFilter): boolean {
+  // listPage's WHERE, part by part (the parity test in filter.spec.ts holds them together).
+  if (t.deleted_at_utc !== null) return false
+  const accounts = filter.accountIds
+  if (
+    accounts !== undefined &&
+    !accounts.some((id) => id === t.account_id__from || id === t.account_id__to)
+  ) {
+    return false
+  }
+  for (const [kind, ids] of Object.entries(filter.tags ?? {}) as [TagKind, ShortId[]][]) {
+    if (!carriesTag(t, { kind, ids })) return false
+  }
+  const search = filter.search
+  if (search && !search.ids.includes(t.id) && !search.tags.some((match) => carriesTag(t, match))) {
+    return false
+  }
+  return true
 }
