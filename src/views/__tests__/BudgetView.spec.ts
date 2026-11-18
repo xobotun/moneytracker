@@ -366,6 +366,56 @@ describe('BudgetView', () => {
       expect(el('[data-only]')).toBeNull()
     })
 
+    it('a period redefined from monthly to a range has arrows before the change day and none from it', async () => {
+      const periodId = h.store.versionsOf(h.ids.foodBudget)[0]!.settings!.period_id!
+      h.tick()
+      await h.store.changePeriod(
+        periodId,
+        () => ({ kind: 'range', start: '2026-12-01', end: '2026-12-31' }),
+        'from_next',
+        h.store.namedPeriodAt(periodId, '2026-11-14')!,
+      )
+      await open(h.ids.foodBudget, '?date=2026-11-10')
+      expect(arrows().length).toBeGreaterThan(0)
+      expect(el('[data-only]')).toBeNull()
+      for (const day of ['2026-12-01', '2026-12-15']) {
+        await h.router!.push(`/budgets/${h.ids.foodBudget}?date=${day}`)
+        await settle()
+        expect(arrows()).toHaveLength(0)
+        expect(text('[data-period-label]')).toBe('1 Dec – 31 Dec')
+        expect(h.store.shownDate).toBe(day)
+        expect(el('[data-only]')).toBeNull()
+      }
+      await h.router!.push(`/budgets/${h.ids.foodBudget}?date=2027-03-05`)
+      await settle()
+      expect(arrows()).toHaveLength(0)
+      expect(text('[data-only]')).toBe('Counts only 1 Dec – 31 Dec')
+    })
+
+    it('a period redefined from a range to monthly has no arrows on the range and arrows from the change day', async () => {
+      const made = await trip()
+      const monthly = h.store.periodVersions.find(
+        (v) => v.period_id === h.store.versionsOf(h.ids.foodBudget)[0]!.settings!.period_id,
+      )!.definition
+      const periodId = h.store.versionsOf(made.id)[0]!.settings!.period_id!
+      h.tick()
+      await h.store.changePeriod(
+        periodId,
+        () => monthly,
+        'from_next',
+        h.store.namedPeriodAt(periodId, '2026-09-20')!,
+      )
+      await open(made.id, '?date=2026-09-20')
+      expect(arrows()).toHaveLength(0)
+      for (const day of ['2026-10-01', '2026-11-10']) {
+        await h.router!.push(`/budgets/${made.id}?date=${day}`)
+        await settle()
+        expect(arrows().length).toBeGreaterThan(0)
+        expect(h.store.shownDate).toBe(day)
+        expect(el('[data-only]')).toBeNull()
+      }
+    })
+
     it('an envelope has no arrows', async () => {
       const food = h.store.versionsOf(h.ids.foodBudget)[0]!.settings!
       h.tick()
