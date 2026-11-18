@@ -16,7 +16,7 @@ import type { Icon, SetIcon } from '@/icons/types'
  * naming the source) that emits `reset-icon` / `reset-colour`. With
  * `showSources` the part's source also shows as a line under it, in the place
  * of its reset while derived, so focus and phones can read it (a title cannot
- * be reached there). A reset row has a fixed height, so nothing jumps when a
+ * be reached there). A per-part row has a fixed height, so nothing jumps when a
  * reset or a source line appears. `open` tells the dialog underneath that the
  * icon dialog is open (see IconPicker).
  */
@@ -95,9 +95,8 @@ const colourRow = () => props.colourReset !== undefined || (props.showSources &&
       />
     </div>
   </fieldset>
-  <div v-if="resetLabel !== undefined" class="min-h-8">
+  <div v-if="resetLabel">
     <Button
-      v-if="resetLabel"
       type="button"
       :label="resetLabel"
       icon="pi pi-undo"

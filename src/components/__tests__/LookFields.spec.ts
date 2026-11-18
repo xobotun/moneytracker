@@ -70,9 +70,14 @@ describe('LookFields', () => {
     expect(w.emitted('reset-icon')).toBeUndefined()
   })
 
-  it('a reset row keeps its height while it holds nothing', () => {
-    const w = mountLook({ resetLabel: null })
+  it('a per-part reset row keeps its height while it holds nothing', () => {
+    const w = mountLook({ iconReset: null })
     expect(w.find('.min-h-8').exists()).toBe(true)
+  })
+
+  it('a null resetLabel reserves no height', () => {
+    const w = mountLook({ resetLabel: null })
+    expect(w.find('.min-h-8').exists()).toBe(false)
   })
 
   it('the icon tiles and colour swatches show the pointer, like buttons', () => {
