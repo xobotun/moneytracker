@@ -1,6 +1,18 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { routes } from '../index'
+
+// The routes load their views lazily, and a navigation resolves the view, so each push would transform
+// and evaluate the real page and its whole component tree (about 5 s for Transactions on a busy machine,
+// right at the test timeout). These tests are about the route table, not the pages: stub every view.
+vi.mock('../../views/TransactionsView.vue', () => ({ default: {} }))
+vi.mock('../../views/BudgetsView.vue', () => ({ default: {} }))
+vi.mock('../../views/BudgetView.vue', () => ({ default: {} }))
+vi.mock('../../views/AccountsView.vue', () => ({ default: {} }))
+vi.mock('../../views/TagsView.vue', () => ({ default: {} }))
+vi.mock('../../views/PageTwo.vue', () => ({ default: {} }))
+vi.mock('../../views/AboutView.vue', () => ({ default: {} }))
+vi.mock('../../views/SettingsView.vue', () => ({ default: {} }))
 
 describe('router', () => {
   it('leads / to /transactions, keeping the query (the manifest shortcut)', async () => {
