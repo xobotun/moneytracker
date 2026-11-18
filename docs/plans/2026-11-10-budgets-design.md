@@ -275,7 +275,7 @@ A new page "Budgets" in the navigation, after Transactions *(my call)*.
 ### 10.2 A budget's page
 
 Opened from its row (`/budgets/:id`).
-- A dial: the share spent, booked for later, the pace tick; next to it the numbers of §11.
+- A dial: the share spent, booked for later, the pace tick; the verdict in its middle ("Available 120 €" / "Overspent 241.96 €", with "<by the end> of <allotted>" under it; above the numbers with the bar look); next to it the numbers of §11. The ticks have hover titles and an "About the ticks" hint.
 - Previous / next period, to look at any past or future period the same way (§7.1).
 - History: a list of past periods, each with its dates, limit, what it counted, and within or over (the last 12, and a "Show 12 more" button). A chart of it comes with analytics (Pavel, 11 Nov: graphs wait for analytics).
 - **An envelope's page** (it counts nothing) shows what it holds, "Holds 120 €", with how money came and went: the pile at the start, moves in and out, carried in, and where its own carry-over went ("Carried out to Food"). It has no gauge, no spending numbers and no transactions; its Moves section shows even when empty ("No moves yet."). Its history rows read "Held 50 €" with the same breakdown (rulings while building step 1, 14 Nov).
@@ -328,11 +328,11 @@ Pavel, review 2026-11-10: "Let's not delete budgets, only archive them. And hide
 | Spent so far | What counts in the period, dated up to today. |
 | Booked for later | What counts in the period, dated after today. |
 | By the end | Spent so far + booked for later. |
-| Available | The limit (prorated if cut short) + the pile at the start + moves in − moves out. |
-| Pace | Straight: available × days gone / days in the period, or off; per budget. Later, with analytics: the median or average curve of the last 1–12 periods, optionally without periods that had a journey. |
-| Left per day | (Available − by the end) / days left, today included, never below 0 (past what is available nothing is left; the gauge shows how far over); for periods longer than a day. |
-| Last period | Its available amount and what it counted. |
-| Fullness | By the end / available; sorts the page and (phase 2) the dialog's list. |
+| Allotted | The limit (prorated if cut short) + the pile at the start + moves in − moves out. The page's word for it is "Allotted"; "Available" is the verdict's, what is left of it ("Available 120 €", "Overspent 241.96 €"). In code the ledger field stays `available`. |
+| Pace | Straight: allotted × days gone / days in the period, or off; per budget. Later, with analytics: the median or average curve of the last 1–12 periods, optionally without periods that had a journey. |
+| Left per day | (Allotted − by the end) / days left, today included, never below 0 (past what is allotted nothing is left; the gauge shows how far over); for periods longer than a day. |
+| Last period | Its allotted amount and what it counted. |
+| Fullness | By the end / allotted; sorts the page and (phase 2) the dialog's list. |
 
 An amount names a missing rate ("no KZT → EUR rate", beside "≈" or a bound) exactly when it lacks one itself, on both pages and in group totals (final review, 14 Nov). What is available lacks one only through what earlier periods fed it (its pile, carry-over sent to it, and their conversions), never through this period's own spending, which spent so far and by the end name.
 

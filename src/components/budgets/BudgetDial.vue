@@ -78,7 +78,9 @@ const segments = computed(() => {
       stroke="currentColor"
       stroke-width="2.5"
       :class="GAUGE_COLOURS.limit"
-    />
+    >
+      <title>Limit</title>
+    </line>
     <line
       v-if="model.paceAt !== null"
       data-part="pace"
@@ -86,6 +88,8 @@ const segments = computed(() => {
       stroke="currentColor"
       stroke-width="2"
       :class="GAUGE_COLOURS.pace"
-    />
+    >
+      <title>Pace</title>
+    </line>
   </svg>
 </template>

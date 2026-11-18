@@ -135,7 +135,7 @@ describe('gaugeLabel', () => {
     const m = gaugeModel(v, TODAY, THRESHOLDS)
     expect(gaugeLabel(v, m, false)).toBe('69 % of the limit, within')
     expect(gaugeLabel(v, m, true)).toBe(
-      `69 % of the limit, within: ${formatMoney(EUR(480))} of ${eur(700)}`,
+      `69 % of the limit, within: ${formatMoney(EUR(480))} of ${eur(700)} allotted`,
     )
   })
 
@@ -145,7 +145,7 @@ describe('gaugeLabel', () => {
     const m = gaugeModel(v, TODAY, THRESHOLDS)
     expect(gaugeLabel(v, m, false)).toBe('at least 61 % of the limit, within; no KZT → EUR rate')
     expect(gaugeLabel(v, m, true)).toBe(
-      `at least 61 % of the limit, within: ≥ ${eur(430)} of ${eur(700)}; no KZT → EUR rate`,
+      `at least 61 % of the limit, within: ≥ ${eur(430)} of ${eur(700)} allotted; no KZT → EUR rate`,
     )
   })
 

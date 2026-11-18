@@ -5,7 +5,7 @@ import { DERIVED_CLASS } from '@/components/derived'
 import { missingRateNote } from './gaugeModel'
 
 /**
- * An amount available (design §11), what an envelope holds, or several
+ * An amount allotted (design §11; the name says "available", the ledger's word), what an envelope holds, or several
  * added together: exact in full, or ≈ with the currencies it lacks a rate
  * for ("no KZT → EUR rate") when a pile, a carry or a move feeding it could
  * not be converted (`missing`: a view's `available_missing_rates`), never a

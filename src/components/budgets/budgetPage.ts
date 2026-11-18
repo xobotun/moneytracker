@@ -311,3 +311,17 @@ export function settingsChanges(
   }
   return out
 }
+
+/** The page's label for each number of the shown period's ledger (B2 and B3 add the others). */
+export interface NumberLabels {
+  allotted: string
+}
+
+/**
+ * The words the budget page uses for its numbers. The row that holds the limit,
+ * the pile and the moves reads "Allotted" (design §11); the ledger field
+ * `available` and the `AvailableText` component keep their names in code.
+ */
+export function numberLabels(_settings: BudgetSettings, _closed: boolean): NumberLabels {
+  return { allotted: 'Allotted' }
+}

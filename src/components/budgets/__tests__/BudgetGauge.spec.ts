@@ -63,7 +63,7 @@ describe('BudgetGauge', () => {
     const gauge = await draw(view)
     expect(gauge.attributes('data-tone')).toBe('neutral')
     expect(gauge.attributes('aria-label')).toBe(
-      `95 % of the target, still running: ${formatMoney(EUR(665))} of ${formatApprox({ value: 700, currency: 'EUR' })}`,
+      `95 % of the target, still running: ${formatMoney(EUR(665))} of ${formatApprox({ value: 700, currency: 'EUR' })} allotted`,
     )
   })
 
@@ -91,6 +91,27 @@ describe('BudgetGauge', () => {
     expect(label).toContain('no KZT → EUR rate')
   })
 
+  it('words the amount as allotted, never as available', async () => {
+    const label = (await draw(food())).attributes('aria-label')!
+    expect(label).toMatch(/of .+ allotted$/)
+    expect(label).not.toContain('available')
+  })
+
+  it("titles the dial's pace and limit ticks for hover", async () => {
+    const gauge = await draw(food(), 'dial')
+    const title = (part: string) => gauge.get(`[data-part=${part}] title`).text()
+    expect(title('pace')).toBe('Pace')
+    expect(title('limit')).toBe('Limit')
+  })
+
+  it('a row-size dial carries no verdict and no hint: the page adds those beside it', async () => {
+    const wrapper = await h.mount(BudgetGauge, {
+      props: { view: food(), look: 'dial', today: h.store.today, size: 'row' },
+    })
+    expect(wrapper.find('[data-verdict]').exists()).toBe(false)
+    expect(wrapper.find('[data-info-hint]').exists()).toBe(false)
+  })
+
   it('the dial draws the same parts', async () => {
     for (const view of [
       periodView({ spent: 430, booked: 50 }),
@@ -114,7 +135,7 @@ describe('BudgetGauge', () => {
     )
     expect(parts(unknown)).toEqual([])
     expect(unknown.attributes('aria-label')).toMatch(
-      /^No number by the end, .+ available; no KZT → EUR rate$/,
+      /^No number by the end, .+ allotted; no KZT → EUR rate$/,
     )
   })
 })

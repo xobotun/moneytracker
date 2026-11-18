@@ -6,6 +6,7 @@ import type { ShortId } from '@/db/shortId'
 import type { Transaction } from '@/db/types'
 import { CALENDAR_WEEK, EUR } from '@/budgets/__tests__/fixtures'
 import { DERIVED_CLASS } from '@/components/derived'
+import { GAUGE_COLOURS } from '@/components/budgets/gaugeModel'
 import { PAGE_BAR } from '@/components/pageBar'
 import MoveDialog from '@/components/budgets/MoveDialog.vue'
 import { button, input, pageText, settle, type } from '@/components/tags/__tests__/dom'
@@ -16,6 +17,7 @@ import {
   teardownHarness,
   type Harness,
 } from '@/components/budgets/__tests__/harness'
+import { useLayoutStore } from '@/stores/layout'
 import { useTagsStore } from '@/stores/tags'
 
 vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/dbInitMock')).dbInit)
@@ -111,12 +113,86 @@ describe('BudgetView', () => {
     expect(text('h1')).toBe('Food')
     expect(text('[data-period-label]')).toBe('1 Nov – 30 Nov')
     expect(number('spent')).toContain('430.00')
-    expect(number('available')).toContain('700.00')
+    expect(number('allotted')).toContain('700.00')
     expect(number('left-per-day')).toContain('15.88')
     expect(number('pace')).toContain('326.67')
     expect(number('fullness')).toContain('61 %')
     expect(el('[role=img]')?.getAttribute('aria-label')).toContain('of the limit')
     expect(el('[data-banner]')).toBeNull()
+  })
+
+  describe('the verdict', () => {
+    /** Food (430 spent in the harness) goes to 941.96 by the end against 700: 730 spent so far, 211.96 booked for later. */
+    async function overspentFood() {
+      await h.expense(300, h.ids.food, '2026-11-12')
+      await h.expense(211.96, h.ids.food, '2026-11-20')
+    }
+    // The history rows below also carry data-verdict: count the ones in this period's section.
+    const verdicts = () => [
+      ...document.querySelectorAll('[aria-label="This period"] [data-verdict]'),
+    ]
+    const squash = (e: Element | null | undefined) => e?.textContent?.replace(/\s+/g, ' ').trim()
+
+    it('an overspent budget says so in the dial', async () => {
+      useLayoutStore().budgetPageGauge = 'dial'
+      await overspentFood()
+      await open(h.ids.foodBudget)
+      expect(text('[data-number="allotted"] dt')).toBe('Allotted')
+      expect(verdicts()).toHaveLength(1)
+      const verdict = verdicts()[0]!
+      expect(squash(verdict)).toBe('Overspent 241.96€')
+      expect(verdict.className).toContain(GAUGE_COLOURS.spent.over)
+      expect(squash(el('[data-verdict-of]'))).toBe('941.96€ of 700.00€')
+      // Over the gauge, but not inside it: its role=img would hide the verdict from a reader.
+      expect(el('[role=img]')!.contains(verdict)).toBe(false)
+      expect(el('[role=img]')!.contains(el('[data-info-hint]'))).toBe(false)
+    })
+
+    it('counts the allotted amount as limit, pile and moves, not the limit alone', async () => {
+      useLayoutStore().budgetPageGauge = 'dial'
+      await overspentFood()
+      h.tick()
+      await h.store.createMoves([
+        {
+          made_on: '2026-11-05',
+          from_budget_id: null,
+          from_date: null,
+          to_budget_id: h.ids.foodBudget,
+          to_date: '2026-11-05',
+          amount: EUR(100),
+          note: null,
+          spread_of: null,
+        },
+      ])
+      await open(h.ids.foodBudget)
+      expect(squash(el('[data-verdict-of]'))).toBe('941.96€ of 800.00€')
+      expect(squash(verdicts()[0])).toBe('Overspent 141.96€')
+    })
+
+    it('puts the verdict above the numbers with the bar look, once', async () => {
+      useLayoutStore().budgetPageGauge = 'bar'
+      await overspentFood()
+      await open(h.ids.foodBudget)
+      expect(verdicts()).toHaveLength(1)
+      const verdict = verdicts()[0]!
+      expect(squash(verdict)).toBe('Overspent 241.96€')
+      const numbers = el('[data-number="spent"]')!
+      expect(
+        verdict.compareDocumentPosition(numbers) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy()
+    })
+
+    it('words an available budget by what is left, in the neutral tone', async () => {
+      await open(h.ids.foodBudget)
+      expect(squash(verdicts()[0])).toBe('Available 270.00€')
+      expect(verdicts()[0]!.className).toContain(GAUGE_COLOURS.spent.neutral)
+    })
+
+    it('explains the ticks beside the gauge', async () => {
+      await open(h.ids.foodBudget)
+      const hint = el('[data-info-hint]')!
+      expect(hint.getAttribute('aria-label')).toBe('About the ticks')
+    })
   })
 
   it('leaves nothing per day on an overspent period, never a negative amount', async () => {
@@ -527,7 +603,7 @@ describe('BudgetView', () => {
       await h.expense(moneyAmount(500000, 2, 'KZT'), h.ids.food, '2026-11-11')
       await open(h.ids.foodBudget)
       expect(number('by-end')).toContain('no KZT → EUR rate')
-      const available = text('[data-number="available"] dd')!
+      const available = text('[data-number="allotted"] dd')!
       expect(available).toContain('700.00€')
       expect(available).not.toContain('≈')
       expect(available).not.toContain('no KZT')
@@ -548,7 +624,7 @@ describe('BudgetView', () => {
       )
       await h.expense(moneyAmount(500000, 2, 'KZT'), h.ids.food, '2026-10-11')
       await open(h.ids.foodBudget)
-      const available = text('[data-number="available"] dd')!
+      const available = text('[data-number="allotted"] dd')!
       expect(available).toContain('≈')
       expect(available).toContain('no KZT → EUR rate')
       // October itself: its pile had nothing fed in, so its available is exact.
@@ -578,7 +654,7 @@ describe('BudgetView', () => {
     const moveRow = () => el(`li[data-move="${made!.id}"]`)
     expect(moveRow()?.textContent?.replace(/\s+/g, ' ')).toContain('50.00€ from Outside')
     expect(moveRow()?.textContent).toContain('Birthday money')
-    expect(number('available')).toContain('750.00')
+    expect(number('allotted')).toContain('750.00')
 
     button('Remove the move from Outside').click()
     await settle()
@@ -894,4 +970,3 @@ describe('BudgetView opened at startup', () => {
     expect(document.querySelector('[data-budget-page]')).not.toBeNull()
   })
 })
-

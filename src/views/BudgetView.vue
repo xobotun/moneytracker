@@ -5,12 +5,14 @@ import Button from 'primevue/button'
 import Card from 'primevue/card'
 import Message from 'primevue/message'
 import IconBadge from '@/components/icons/IconBadge.vue'
+import InfoHint from '@/components/InfoHint.vue'
 import MoneyText from '@/components/MoneyText.vue'
 import { DERIVED_CLASS } from '@/components/derived'
 import ArchiveChoiceDialog from '@/components/budgets/ArchiveChoiceDialog.vue'
 import AvailableText from '@/components/budgets/AvailableText.vue'
 import BudgetEditDialog from '@/components/budgets/BudgetEditDialog.vue'
 import BudgetGauge from '@/components/budgets/BudgetGauge.vue'
+import BudgetVerdict from '@/components/budgets/BudgetVerdict.vue'
 import CountInDialog from '@/components/budgets/CountInDialog.vue'
 import CountedRowItem from '@/components/budgets/CountedRowItem.vue'
 import MoveDialog from '@/components/budgets/MoveDialog.vue'
@@ -22,6 +24,7 @@ import {
   holdsDay,
   movesIntoPeriod,
   movesOfPeriod,
+  numberLabels,
   openEndedProjection,
   periodLimit,
   settingsChanges,
@@ -235,6 +238,11 @@ const projectedTo = computed(() =>
     : openEndedProjection(shown.value.period, store.shownDate, today.value),
 )
 /** The limit its verdict goes by, prorated when the period is cut short. */
+const TICKS_HINT =
+  'The thin mark is the pace: where an even pace puts you today. The thick mark is the limit.'
+const labels = computed(() =>
+  settings.value === null ? { allotted: 'Allotted' } : numberLabels(settings.value, archived.value),
+)
 const shownLimit = computed(() => (shown.value === null ? null : periodLimit(shown.value)))
 
 const money = (value: number) => ({ value, currency: currency.value })
@@ -626,14 +634,28 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
           class="flex flex-col items-center gap-6 md:flex-row md:items-start"
           aria-label="This period"
         >
-          <BudgetGauge
-            v-if="!envelope"
-            :view="shown"
-            :look="layout.budgetPageGauge"
-            :today="today"
-            size="page"
-            :class="layout.budgetPageGauge === 'bar' ? 'w-full md:w-80' : undefined"
-          />
+          <!-- The verdict and the ticks' hint sit beside the gauge, never in it: its role=img would hide them. -->
+          <div
+            v-if="!envelope && layout.budgetPageGauge === 'dial'"
+            class="relative shrink-0"
+            data-dial
+          >
+            <BudgetGauge :view="shown" look="dial" :today="today" size="page" />
+            <div class="pointer-events-none absolute inset-0 flex items-center justify-center px-9">
+              <BudgetVerdict :view="shown" :today="today" compact />
+            </div>
+            <InfoHint label="About the ticks" :text="TICKS_HINT" class="absolute top-0 right-0" />
+          </div>
+          <div
+            v-if="!envelope && layout.budgetPageGauge === 'bar'"
+            class="flex w-full flex-col gap-2 md:w-80"
+          >
+            <div class="flex items-start justify-between gap-2">
+              <BudgetVerdict :view="shown" :today="today" />
+              <InfoHint label="About the ticks" :text="TICKS_HINT" />
+            </div>
+            <BudgetGauge :view="shown" look="bar" :today="today" size="page" class="w-full" />
+          </div>
           <dl class="grid w-full grid-cols-[auto_1fr] gap-x-4 gap-y-1 md:w-auto">
             <template v-if="!envelope">
               <div class="contents" data-number="spent">
@@ -649,8 +671,8 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
                 <dd><TotalText :total="shown.by_end" :currency="currency" /></dd>
               </div>
             </template>
-            <div class="contents" :data-number="envelope ? 'holds' : 'available'">
-              <dt :class="MUTED">{{ envelope ? 'Holds' : 'Available' }}</dt>
+            <div class="contents" :data-number="envelope ? 'holds' : 'allotted'">
+              <dt :class="MUTED">{{ envelope ? 'Holds' : labels.allotted }}</dt>
               <dd>
                 <AvailableText
                   :value="shown.ledger.available"
