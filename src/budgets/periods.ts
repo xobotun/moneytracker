@@ -75,12 +75,13 @@ import { latestSaved, latestSavedKeepingFollows } from './versions'
 //      regular start, starts a range to the end of the regular range holding
 //      it, cut short with that range's full_days; then the regular rule.
 //    A manual start before a day is never the start nearest to it
-//    (`nearestPeriodStart`): the first start on or after the day is. So what
-//    was saved for a period's start (a definition, rule 3; through the
-//    engine, a budget's settings change, page order, archive, unarchive or
-//    switch) is never pulled back onto a restart: under 'one_period', what
-//    was saved for a regular start inside the full period applies from the
-//    start after it. A chain's R is a range of its own grid (from its
+//    (`nearestPeriodStart`), unless its range is a regular range (it changed
+//    nothing): the first start on or after the day is. So what was saved
+//    for a period's start (a definition, rule 3; through the engine, a
+//    budget's settings change, page order, archive, unarchive or switch) is
+//    never pulled back onto a restart: under 'one_period', what was saved
+//    for a regular start inside the full period applies from the start
+//    after it. A chain's R is a range of its own grid (from its
 //    anchor, or from its version's `from`, rule 3): 'one_period' counts its
 //    one range from D, and after it the chain is back on its own grid, in
 //    both choices. In a one-off, a manual start inside the range splits it,
@@ -356,7 +357,7 @@ function stretchesFrom(
 /**
  * A range being cut, with which of its boundaries hangs on a salary not
  * arrived yet, and whether it exists only because of a manual start: it
- * starts on one that is no regular start (rule 4; never the piece after a
+ * starts on one and is no regular range (rule 4; never the piece after a
  * full period, which ends where a regular range does).
  */
 interface Piece {
@@ -423,7 +424,9 @@ function startedAt(definition: Recurring, grid: Grid, manual: ManualStart, day: 
   const holding = grid(start)
   if (manual.runs === 'one_period') {
     const end = addDays(onePeriodAfter(definition, start), -1)
-    if (day <= end) return { ...whole(start, end, false, false), manual: holding.start !== start }
+    // Manual unless it is the regular range itself: one started on a regular start can outlast it.
+    const regular = holding.start === start && holding.end === end
+    if (day <= end) return { ...whole(start, end, false, false), manual: !regular }
     // Up to the end of the regular range holding the day after, cut short, unless that day starts one.
     const after = addDays(end, 1)
     const following = grid(after)

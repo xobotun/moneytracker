@@ -429,6 +429,24 @@ describe('the nearest period start', () => {
     expect(nearestPeriodStart(restarted('to_period_end'), '2026-12-01').day).toBe('2026-12-01')
   })
 
+  it('passes over one full period started on a regular start that it outlasts', () => {
+    // Weeks cut at the month's end: Monday 30 Nov is a one-day piece; the full week runs to 6 Dec
+    // over the 1 Dec start.
+    const cutWeeks = { ...CALENDAR_WEEK, cut_at_month_end: true }
+    const c = ctx(cutWeeks, {
+      starts: [{ budget_id: null, date: '2026-11-30', runs: 'one_period' }],
+    })
+    expect(periodAt(c, '2026-12-01')).toEqual(r('2026-11-30', '2026-12-06'))
+    expect(nearestPeriodStart(c, '2026-12-01').day).toBe('2026-12-07')
+    // One full period that is the regular range itself changes nothing, and is no manual start.
+    expect(nearestPeriodStart(restarted('one_period'), '2026-12-02').day).toBe('2026-12-18')
+    const december = ctx(CALENDAR_MONTH, {
+      starts: [{ budget_id: null, date: '2026-12-01', runs: 'one_period' }],
+    })
+    expect(periodAt(december, '2026-12-10')).toEqual(r('2026-12-01', '2026-12-31'))
+    expect(nearestPeriodStart(december, '2026-12-10').day).toBe('2026-12-01')
+  })
+
   it('takes a manual start on the day itself, or after it', () => {
     expect(nearestPeriodStart(restarted('one_period'), '2026-11-18').day).toBe('2026-11-18')
     expect(nearestPeriodStart(restarted('to_period_end'), '2026-11-16').day).toBe('2026-11-18')
