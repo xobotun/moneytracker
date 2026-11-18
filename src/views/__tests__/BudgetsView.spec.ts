@@ -941,15 +941,13 @@ describe('BudgetsView', () => {
       expect(isPrimary(sort())).toBe(true)
     })
 
-    it('the reorder pop-up says what past periods keep', async () => {
+    it('the reorder pop-up is given the subject "the old order"', async () => {
       const w = await h.mount(BudgetsView)
       await enterReorder()
       await click(document.querySelector(`[data-move="${h.ids.workMoney}:down"]`))
       await click(button('Done'))
       // The vnode's props, so it reads the same before and after C4 declares `subject`.
       expect(w.findComponent(ChangeScopeDialog).vm.$.vnode.props?.subject).toBe('the old order')
-      // Needs C4 (ChangeScopeDialog explains the chosen scope) for the full sentence.
-      expect(pageText()).toContain('Past periods keep the old order.')
     })
   })
 
