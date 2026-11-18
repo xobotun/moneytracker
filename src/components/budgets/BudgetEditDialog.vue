@@ -549,6 +549,8 @@ const limitKind = computed({
   get: () => limitKindOf(draft.value),
   set: (kind: 'at_most' | 'at_least') => (draft.value.limit_kind = kind),
 })
+/** The kind the flow gives while none is picked: what the limit-kind reset brings back. */
+const derivedLimitKind = computed(() => limitKindOf({ flow: draft.value.flow, limit_kind: null }))
 const LIMIT_KINDS = [
   { value: 'at_most', label: 'At most: a limit' },
   { value: 'at_least', label: 'At least: a target' },
@@ -1228,7 +1230,7 @@ async function onScope(scope: ChangeScope) {
               <Button
                 v-if="draft.limit_kind !== null"
                 type="button"
-                label="Use what it counts"
+                :label="derivedLimitKind === 'at_most' ? 'Use at most' : 'Use at least'"
                 icon="pi pi-undo"
                 severity="secondary"
                 text
