@@ -24,13 +24,31 @@ export type ColumnKey =
   | 'amount'
   | 'base'
   | 'balance'
+  | 'actions'
 
-export type ColumnLayout = 'full' | 'full-balance' | 'compact' | 'compact-balance'
+export type ColumnLayout =
+  | 'full'
+  | 'full-balance'
+  | 'compact'
+  | 'compact-balance'
+  | 'full-actions'
+  | 'full-balance-actions'
+  | 'compact-actions'
+  | 'compact-balance-actions'
 
-/** Full rows or compact ones, with or without the running balance of a single account. */
-export function columnLayout(mode: TransactionRowStyle, oneAccount: boolean): ColumnLayout {
-  if (mode === 'full') return oneAccount ? 'full-balance' : 'full'
-  return oneAccount ? 'compact-balance' : 'compact'
+/**
+ * Full rows or compact ones, with or without the running balance of a single account, and with
+ * or without a trailing track for the row's action buttons (a row outside the list; the list's
+ * day headers never ask for it).
+ */
+export function columnLayout(
+  mode: TransactionRowStyle,
+  oneAccount: boolean,
+  actions = false,
+): ColumnLayout {
+  const base = mode === 'full' ? 'full' : 'compact'
+  const layout = oneAccount ? `${base}-balance` : base
+  return (actions ? `${layout}-actions` : layout) as ColumnLayout
 }
 
 /** The columns of each layout, left to right. */
@@ -39,6 +57,10 @@ export const COLUMNS: Record<ColumnLayout, readonly ColumnKey[]> = {
   'full-balance': ['time', 'icon', 'main', 'from', 'paid', 'balance'],
   compact: ['time', 'main', 'tags', 'account', 'amount', 'base'],
   'compact-balance': ['time', 'main', 'tags', 'amount', 'base', 'balance'],
+  'full-actions': ['time', 'icon', 'main', 'from', 'paid', 'actions'],
+  'full-balance-actions': ['time', 'icon', 'main', 'from', 'paid', 'balance', 'actions'],
+  'compact-actions': ['time', 'main', 'tags', 'account', 'amount', 'base', 'actions'],
+  'compact-balance-actions': ['time', 'main', 'tags', 'amount', 'base', 'balance', 'actions'],
 }
 
 /** One track per column of the layout, in the same order as `COLUMNS`. */
@@ -50,6 +72,14 @@ export const GRID_CLASS: Record<ColumnLayout, string> = {
     'md:grid md:grid-cols-[var(--txn-time,4.5rem)_minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,9rem)_minmax(7.5rem,max-content)_minmax(5.5rem,max-content)] md:gap-x-3',
   'compact-balance':
     'md:grid md:grid-cols-[var(--txn-time,4.5rem)_minmax(0,1.2fr)_minmax(0,1fr)_minmax(7.5rem,max-content)_minmax(5.5rem,max-content)_minmax(7rem,max-content)] md:gap-x-3',
+  'full-actions':
+    'md:grid md:grid-cols-[var(--txn-time,4.5rem)_2rem_minmax(0,1fr)_minmax(8.5rem,max-content)_minmax(8.5rem,max-content)_max-content] md:gap-x-3',
+  'full-balance-actions':
+    'md:grid md:grid-cols-[var(--txn-time,4.5rem)_2rem_minmax(0,1fr)_minmax(8.5rem,max-content)_minmax(8.5rem,max-content)_minmax(7rem,max-content)_max-content] md:gap-x-3',
+  'compact-actions':
+    'md:grid md:grid-cols-[var(--txn-time,4.5rem)_minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,9rem)_minmax(7.5rem,max-content)_minmax(5.5rem,max-content)_max-content] md:gap-x-3',
+  'compact-balance-actions':
+    'md:grid md:grid-cols-[var(--txn-time,4.5rem)_minmax(0,1.2fr)_minmax(0,1fr)_minmax(7.5rem,max-content)_minmax(5.5rem,max-content)_minmax(7rem,max-content)_max-content] md:gap-x-3',
 }
 
 function lineOf(layout: ColumnLayout, key: ColumnKey): number {
@@ -99,6 +129,7 @@ export const COLUMN_ALIGN: Record<ColumnKey, 'left' | 'right'> = {
   amount: 'right',
   base: 'right',
   balance: 'right',
+  actions: 'right',
 }
 
 /** The labelled columns of a layout, in order; `base` is the currency amounts are shown in. */

@@ -37,6 +37,7 @@ import { LayoutKeys } from '@/stores/layout-types'
 import { useLayoutStore } from '@/stores/layout'
 import { button, pageText, stubBrowser, tick } from '@/components/tags/__tests__/dom'
 import { GRID_CLASS } from '@/components/transactions/columns'
+import TransactionItem from '@/components/transactions/TransactionItem.vue'
 import { FUTURE_HEADER_BG } from '@/components/transactions/rowShared'
 import TransactionsView from '../TransactionsView.vue'
 import { afterFirstPage } from '@/startupWork'
@@ -304,6 +305,20 @@ describe('TransactionsView', () => {
     expect(todaySection!.style.scrollMarginTop).toBe('101px')
     // Marked for main.css: what Tab reaches below it scrolls clear of it (usePinnedHeader).
     expect(toolbar.hasAttribute('data-pinned')).toBe(true)
+  })
+
+  it('renders its rows through the shared row', async () => {
+    const eur = await account('Revolut EUR', 'EUR')
+    const food = await tag('Food')
+    await add(eur, 'EUR', addDays(today, -1), 300, food)
+    await add(eur, 'EUR', today, 200, food)
+    await add(eur, 'EUR', today, 100, food)
+
+    const page = await mountView()
+
+    const rows = document.querySelectorAll('li[data-id]')
+    expect(rows).toHaveLength(3)
+    expect(page.findAllComponents(TransactionItem)).toHaveLength(rows.length)
   })
 
   it('pins the page title with the toolbar', async () => {

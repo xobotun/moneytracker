@@ -23,8 +23,9 @@ import {
   rowText,
   type ContinuationLook,
 } from '@/transactions/rowModel'
+import RowActions from './RowActions.vue'
 import TransactionAmounts from './TransactionAmounts.vue'
-import { GRID_CLASS, columnLayout, gridColumn } from './columns'
+import { COLUMNS, GRID_CLASS, columnLayout, gridColumn } from './columns'
 import {
   MUTED,
   ROW_BUTTON_CLASS,
@@ -32,8 +33,10 @@ import {
   editLabel,
   opensRow,
   rowChips,
+  rowTitle,
   ruleAbove,
   useRowContext,
+  type RowAction,
 } from './rowShared'
 
 /**
@@ -46,31 +49,41 @@ import {
  * Button under the content (`ROW_BUTTON_CLASS`), and a click anywhere on it but
  * on an amount Hide amounts covers.
  */
-const props = defineProps<{
-  transaction: Transaction
-  /** The account's balance after it, when the list shows one account. */
-  balance: MoneyAmount | null
-  /** The row directly above in the same day, null at the day's first row (no rule above it). */
-  above: Transaction | null
-  /** How it shows when it continues the row above (the neighbour rule, `continuationLooks`); none otherwise. */
-  continues?: ContinuationLook | null
-  today: string
-  order: TransactionListOrder
-  viewAccountId: ShortId | null
-  /** The categories filtered on: their part leads the category chip, with its amount. */
-  focus: ReadonlySet<ShortId> | null
-  tableFor: (day: string) => RateTable
-  now: Date
-  /** The device's time zone, read once for the whole list. */
-  deviceZone: string
-}>()
+const props = withDefaults(
+  defineProps<{
+    transaction: Transaction
+    /** The account's balance after it, when the list shows one account. */
+    balance: MoneyAmount | null
+    /** The row directly above in the same day, null at the day's first row (no rule above it). */
+    above: Transaction | null
+    /** How it shows when it continues the row above (the neighbour rule, `continuationLooks`); none otherwise. */
+    continues?: ContinuationLook | null
+    today: string
+    order: TransactionListOrder
+    viewAccountId: ShortId | null
+    /** The categories filtered on: their part leads the category chip, with its amount. */
+    focus: ReadonlySet<ShortId> | null
+    tableFor: (day: string) => RateTable
+    now: Date
+    /** The device's time zone, read once for the whole list. */
+    deviceZone: string
+    /** False in a dialog's header: no Button, nothing opens. */
+    interactive?: boolean
+    /** The row Button's name; "Edit Rewe, 14:30" when left out. */
+    buttonLabel?: string
+    /** Actions beside opening the row: inside it from `md` up, behind a ⋯ menu on a phone (`RowActions`). */
+    actions?: readonly RowAction[]
+  }>(),
+  { interactive: true, buttonLabel: undefined, actions: () => [] },
+)
 const emit = defineEmits<{ open: [id: UUID] }>()
 
 const ctx = useRowContext(() => props.viewAccountId)
 const layout = useLayoutStore()
-const label = computed(() => editLabel(props.transaction, ctx.value))
+const label = computed(() => props.buttonLabel ?? editLabel(props.transaction, ctx.value))
+const title = computed(() => rowTitle(props.transaction, ctx.value))
 function onClick(event: MouseEvent) {
-  if (opensRow(event)) emit('open', props.transaction.id)
+  if (props.interactive && opensRow(event)) emit('open', props.transaction.id)
 }
 
 /**
@@ -103,10 +116,11 @@ const text = computed(() => rowText(props.transaction, ctx.value, look.value))
 const marker = computed(() =>
   overrideMarker(props.transaction, props.order, (day) => formatShortDate(day, props.today)),
 )
-const columns = computed(() => columnLayout('full', props.viewAccountId !== null))
+const hasActions = computed(() => props.actions.length > 0)
+const columns = computed(() => columnLayout('full', props.viewAccountId !== null, hasActions.value))
 const gridClass = computed(() => GRID_CLASS[columns.value])
 const balanceColumn = computed(() =>
-  columns.value === 'full-balance' ? gridColumn(columns.value, 'balance') : undefined,
+  COLUMNS[columns.value].includes('balance') ? gridColumn(columns.value, 'balance') : undefined,
 )
 const line2 = computed(() =>
   [text.value.description, text.value.account].filter((x): x is string => x !== null),
@@ -122,8 +136,9 @@ const faded = computed(() => notYetHappened(props.transaction, props.now))
        that would look doubled: 75 % of it, 12 px (pt-1), and the rail reaches over exactly
        its padding (-mt-1 -mb-2) to meet the next. -->
   <li
-    class="group relative cursor-pointer"
+    class="group relative"
     :class="[
+      interactive ? 'cursor-pointer' : undefined,
       continuation ? 'pt-1 pb-2' : 'py-2',
       faded ? 'opacity-85' : undefined,
       ruleAbove(above, continuation),
@@ -133,6 +148,7 @@ const faded = computed(() => notYetHappened(props.transaction, props.now))
     @click="onClick"
   >
     <Button
+      v-if="interactive"
       text
       severity="secondary"
       :class="ROW_BUTTON_CLASS"
@@ -174,6 +190,7 @@ const faded = computed(() => notYetHappened(props.transaction, props.now))
             >{{ part }}</template
           >
         </p>
+        <p v-if="$slots.note" class="text-sm" :class="MUTED" data-note><slot name="note" /></p>
         <div
           v-if="chips.length > 0"
           :class="continuation ? 'sr-only' : 'mt-1 flex flex-wrap items-center gap-1'"
@@ -232,6 +249,12 @@ const faded = computed(() => notYetHappened(props.transaction, props.now))
           /></span>
         </span>
       </div>
+      <RowActions
+        v-if="hasActions"
+        :actions="actions"
+        :title="title"
+        :style="{ gridColumn: gridColumn(columns, 'actions') }"
+      />
     </div>
   </li>
 </template>
