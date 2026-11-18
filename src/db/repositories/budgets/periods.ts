@@ -14,17 +14,19 @@ import {
 } from '../../columnMappers'
 import { decodePeriodHistory, encodePeriodHistory } from '@/budgets/history'
 import type { BudgetPeriodsRepository, FollowingVersion } from '@/budgets/repository'
-import type { BudgetPeriodVersion, PeriodDefinition, PeriodStart } from '@/budgets/types'
+import type { BudgetPeriodVersion, PeriodDefinition, PeriodStart, StartRuns } from '@/budgets/types'
 import { sameValue } from '@/budgets/versions'
 import { assertDistinctDays, budgetRow, type Clock } from './budgets'
 
 // The `budget_periods` table (migration 008): a named period's definitions as
 // one cumulative `history` (data design §2), and its manual starts. A start
-// for the whole period is a day in the period's `starts` (sorted, distinct); a
+// for the whole period is an item of the period's `starts` (sorted by day,
+// distinct): its day, or {date, runs} for one that runs one full period. A
 // start for one budget is a {period_id, date} in the budget's `starts`
-// (sorted by date, then period). A start's id is name-based on the period, the
-// budget (or 'all') and the day, so there is one per day, and its timestamps
-// are those of the row holding it.
+// (sorted by date, then period), with `runs` added only for one full period.
+// Reading takes either form; a start without `runs` runs to the period's end.
+// A start's id is name-based on the period, the budget (or 'all') and the day,
+// so there is one per day, and its timestamps are those of the row holding it.
 
 type PeriodRow = {
   id: string
@@ -46,8 +48,15 @@ type StartsRow = {
   updated_at_utc: string
 }
 
-/** One of a budget's own starts as stored, keys in this order. */
-type BudgetStartJson = { period_id: string; date: string }
+/** One of a whole period's starts as stored: its day, or {date, runs} for one full period. */
+type PeriodStartJson = string | { date: string; runs?: string }
+
+/** One of a budget's own starts as stored, keys in this order; `runs` only for one full period. */
+type BudgetStartJson = { period_id: string; date: string; runs?: string }
+
+/** A start as read from a row. */
+type StoredStart = { date: string; runs: StartRuns }
+type StoredBudgetStart = StoredStart & { period_id: string }
 
 function rowToPeriod(row: PeriodRow): BudgetPeriod {
   return {
@@ -71,37 +80,58 @@ function startId(periodId: string, budgetId: string | null, date: string): UUID 
 function startOf(
   periodId: string,
   budgetId: string | null,
-  date: string,
+  start: StoredStart,
   row: { created_at_utc: string; updated_at_utc: string },
 ): PeriodStart {
   return {
-    id: startId(periodId, budgetId, date),
+    id: startId(periodId, budgetId, start.date),
     period_id: asShortId(periodId),
     budget_id: budgetId === null ? null : asShortId(budgetId),
-    date,
+    date: start.date,
+    runs: start.runs,
     created_at_utc: instantFromColumn(row.created_at_utc),
     updated_at_utc: instantFromColumn(row.updated_at_utc),
     deleted_at_utc: null,
   }
 }
 
-function periodDays(text: string): string[] {
-  return jsonArrayFromColumn<string>(text)
+/** Anything but one full period runs to the period's end, a start stored without `runs` too. */
+function runsOf(value: unknown): StartRuns {
+  return value === 'one_period' ? 'one_period' : 'to_period_end'
 }
 
-function budgetStarts(text: string): BudgetStartJson[] {
-  return jsonArrayFromColumn<BudgetStartJson>(text)
+function periodStarts(text: string): StoredStart[] {
+  return jsonArrayFromColumn<PeriodStartJson>(text).map((s) =>
+    typeof s === 'string'
+      ? { date: s, runs: 'to_period_end' }
+      : { date: s.date, runs: runsOf(s.runs) },
+  )
 }
 
-function periodDaysToColumn(days: readonly string[]): string {
-  return jsonArrayToColumn([...days].sort(compareText))
+function budgetStarts(text: string): StoredBudgetStart[] {
+  return jsonArrayFromColumn<BudgetStartJson>(text).map(({ period_id, date, runs }) => ({
+    period_id,
+    date,
+    runs: runsOf(runs),
+  }))
 }
 
-function budgetStartsToColumn(starts: readonly BudgetStartJson[]): string {
+function periodStartsToColumn(starts: readonly StoredStart[]): string {
+  return jsonArrayToColumn(
+    [...starts]
+      .sort((a, b) => compareText(a.date, b.date))
+      .map(({ date, runs }): PeriodStartJson => (runs === 'one_period' ? { date, runs } : date)),
+  )
+}
+
+function budgetStartsToColumn(starts: readonly StoredBudgetStart[]): string {
   return jsonArrayToColumn(
     [...starts]
       .sort((a, b) => compareText(a.date, b.date) || compareText(a.period_id, b.period_id))
-      .map(({ period_id, date }) => ({ period_id, date })),
+      .map(
+        ({ period_id, date, runs }): BudgetStartJson =>
+          runs === 'one_period' ? { period_id, date, runs } : { period_id, date },
+      ),
   )
 }
 
@@ -251,40 +281,51 @@ export class SqliteBudgetPeriodsRepository implements BudgetPeriodsRepository {
     return rows
       .flatMap((row) =>
         row.owner === 'period'
-          ? periodDays(row.starts).map((date) => startOf(row.id, null, date, row))
-          : budgetStarts(row.starts).map((s) => startOf(s.period_id, row.id, s.date, row)),
+          ? periodStarts(row.starts).map((s) => startOf(row.id, null, s, row))
+          : budgetStarts(row.starts).map((s) => startOf(s.period_id, row.id, s, row)),
       )
       .sort((a, b) => compareText(a.date, b.date) || compareText(a.id, b.id))
   }
 
-  async addStart(periodId: ShortId, budgetId: ShortId | null, date: string): Promise<PeriodStart> {
+  async addStart(
+    periodId: ShortId,
+    budgetId: ShortId | null,
+    date: string,
+    runs: StartRuns = 'to_period_end',
+  ): Promise<PeriodStart> {
+    const start: StoredStart = { date, runs }
     return this.db.transaction(async (tx) => {
       const period = await periodRow(tx, periodId)
       if (budgetId === null) {
-        const days = periodDays(period.starts)
-        if (!days.includes(date)) {
+        const starts = periodStarts(period.starts)
+        // A start already on the day takes the new `runs`; the same one again writes nothing.
+        if (starts.find((s) => s.date === date)?.runs !== runs) {
           const stamp = this.stamp()
           await tx.run('UPDATE budget_periods SET starts = ?, updated_at_utc = ? WHERE id = ?', [
-            periodDaysToColumn([...days, date]),
+            periodStartsToColumn([...starts.filter((s) => s.date !== date), start]),
             stamp,
             periodId,
           ])
           period.updated_at_utc = stamp
         }
-        return startOf(periodId, null, date, period)
+        return startOf(periodId, null, start, period)
       }
       const budget = await budgetRow(tx, budgetId)
       const starts = budgetStarts(budget.starts)
-      if (!starts.some((s) => s.period_id === periodId && s.date === date)) {
+      const same = (s: StoredBudgetStart) => s.period_id === periodId && s.date === date
+      if (starts.find(same)?.runs !== runs) {
         const stamp = this.stamp()
         await tx.run('UPDATE budgets SET starts = ?, updated_at_utc = ? WHERE id = ?', [
-          budgetStartsToColumn([...starts, { period_id: periodId, date }]),
+          budgetStartsToColumn([
+            ...starts.filter((s) => !same(s)),
+            { period_id: periodId, ...start },
+          ]),
           stamp,
           budgetId,
         ])
         budget.updated_at_utc = stamp
       }
-      return startOf(periodId, budgetId, date, budget)
+      return startOf(periodId, budgetId, start, budget)
     })
   }
 
@@ -294,11 +335,11 @@ export class SqliteBudgetPeriodsRepository implements BudgetPeriodsRepository {
         'SELECT id, starts FROM budget_periods WHERE deleted_at_utc IS NULL',
       )
       for (const row of periods) {
-        const days = periodDays(row.starts)
-        const kept = days.filter((date) => startId(row.id, null, date) !== id)
-        if (kept.length === days.length) continue
+        const starts = periodStarts(row.starts)
+        const kept = starts.filter((s) => startId(row.id, null, s.date) !== id)
+        if (kept.length === starts.length) continue
         await tx.run('UPDATE budget_periods SET starts = ?, updated_at_utc = ? WHERE id = ?', [
-          periodDaysToColumn(kept),
+          periodStartsToColumn(kept),
           this.stamp(),
           row.id,
         ])

@@ -26,7 +26,7 @@ export const migration: Migration = {
       id              TEXT PRIMARY KEY,                                  -- short id
       name            TEXT NOT NULL,
       history         TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(history)), -- JSON array of cumulative definition entries {from, set}
-      starts          TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(starts)), -- JSON array of the whole period's manual starts, 'YYYY-MM-DD'
+      starts          TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(starts)), -- JSON array of the whole period's manual starts: 'YYYY-MM-DD', or {date, runs} for one full period
       archived_at_utc TEXT,                                              -- ISO 8601 UTC instant; NULL = active
       created_at_utc  TEXT NOT NULL,                                     -- ISO 8601 UTC instant
       updated_at_utc  TEXT NOT NULL,                                     -- ISO 8601 UTC instant
@@ -50,7 +50,7 @@ export const migration: Migration = {
       colour          TEXT,                                              -- NULL = derived from the rule's first tag
       icon            TEXT CHECK (icon IS NULL OR json_valid(icon)),     -- JSON object: the icon (src/icons/types.ts); NULL = derived from the rule's first tag
       history         TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(history)), -- JSON array of cumulative settings entries {from, set}
-      starts          TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(starts)), -- JSON array of this budget's own manual starts, {period_id, date}
+      starts          TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(starts)), -- JSON array of this budget's own manual starts, {period_id, date}, runs added for one full period
       archived_at_utc TEXT,                                              -- ISO 8601 UTC instant; NULL = active
       hidden_at_utc   TEXT,                                              -- ISO 8601 UTC instant: an archived budget hidden from "Archived budgets"; NULL = shown
       created_at_utc  TEXT NOT NULL,                                     -- ISO 8601 UTC instant
