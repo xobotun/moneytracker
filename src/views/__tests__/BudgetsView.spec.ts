@@ -891,7 +891,10 @@ describe('BudgetsView', () => {
       await h.store.hide(h.ids.workMoney)
       await h.mount(BudgetsView)
       const toggle = button('Archived budgets (0 · 2 hidden)')
-      expect(toggle.getAttribute('aria-expanded')).toBe('false')
+      // Forced open, so the toggle says so, and no empty list is drawn.
+      expect(toggle.getAttribute('aria-expanded')).toBe('true')
+      expect(document.querySelector('#archived-budgets > ul')).toBeNull()
+      expect(toggle.querySelector('.pi-chevron-down')).not.toBeNull()
       await click(button('Show hidden (2)'))
       expect(rowOf('Work money').className).toContain('opacity')
       expect(rowOf('Eating out').className).toContain('opacity')

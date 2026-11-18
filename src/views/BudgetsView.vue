@@ -197,6 +197,8 @@ const archivedLabel = computed(() =>
     : `Archived budgets (${archived.value.length})`,
 )
 const showArchived = ref(false)
+/** Open on request, or forced open while no archived budget is in view (only hidden ones wait below). */
+const archivedOpen = computed(() => showArchived.value || archived.value.length === 0)
 const showHidden = ref(false)
 const archivedError = ref<string | null>(null)
 const rowOf = (budget: Budget): PageRow => ({ budget, view: store.view(budget.id) })
@@ -975,20 +977,20 @@ async function arrange(scope: ChangeScope) {
           <div>
             <Button
               :label="archivedLabel"
-              :icon="showArchived ? 'pi pi-chevron-down' : 'pi pi-chevron-right'"
+              :icon="archivedOpen ? 'pi pi-chevron-down' : 'pi pi-chevron-right'"
               severity="secondary"
               text
-              :aria-expanded="showArchived"
+              :aria-expanded="archivedOpen"
               aria-controls="archived-budgets"
               @click="showArchived = !showArchived"
             />
           </div>
           <div
-            v-if="showArchived || archived.length === 0"
+            v-if="archivedOpen"
             id="archived-budgets"
             class="flex flex-col gap-2"
           >
-            <ul class="flex flex-col gap-2">
+            <ul v-if="archived.length > 0" class="flex flex-col gap-2">
               <li v-for="budget in archived" :key="budget.id">
                 <BudgetRow
                   :row="rowOf(budget)"
