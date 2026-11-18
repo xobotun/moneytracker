@@ -10,6 +10,8 @@ import { tag } from '@/tags/__tests__/fixtures'
 import { ANY_TRANSACTION } from '@/aggregation/rule'
 import {
   createBudgetEngine,
+  definitionsAsApplied,
+  effectiveVersions,
   periodsOf,
   previewOf,
   suggestionOf,
@@ -953,6 +955,16 @@ describe('the budget engine', () => {
   // after the restart starts on 18 Dec: 1 Dec is no period's start any more.
   describe('one full period never pulls a change saved for the next period onto the restart', () => {
     const ONE_FULL = [periodStart('month', 'food', '2026-11-18', 'one_period')]
+    /** A calendar month from the 15th: the definition saved "from the next period". */
+    const FIFTEENTH: PeriodDefinition = {
+      kind: 'months',
+      every: 1,
+      day: 15,
+      anchor: '2020-01',
+      weekend_shift: 'none',
+      weekend: [6, 7],
+      salary: null,
+    }
     const periods = (over: Partial<EngineSnapshot>) => {
       const s = snapshot({ tags: TAGS, ...food(), ...over })
       return periodsOf(s, id('food'), '2026-11-01', '2027-01-31')
@@ -980,19 +992,40 @@ describe('the budget engine', () => {
       expect(ends).toEqual(['2026-11-17', '2026-11-30'])
     })
 
-    it('a definition saved "from the next period" starts after the restart', () => {
-      const fifteenth: PeriodDefinition = {
-        kind: 'months',
-        every: 1,
-        day: 15,
-        anchor: '2020-01',
-        weekend_shift: 'none',
-        weekend: [6, 7],
-        salary: null,
+    // E5 review I1: what an edit writes back keeps the day saved, so it lands anew when the
+    // starts change (a second restart, an Undo) instead of staying on the 18th.
+    it('written back, each keeps its 1 Dec day', () => {
+      const written = (budgetVersions: BudgetVersion[]) => {
+        const s = snapshot({ tags: TAGS, ...food(), budgetVersions, periodStarts: ONE_FULL })
+        return effectiveVersions(s, id('food')).map((v) => [v.from, v.follows])
       }
+      const was = version('food', '2026-10-01', FOOD)
+      expect(written([was, version('food', '2026-12-01', null, true)])).toEqual([
+        ['2026-10-01', false],
+        ['2026-12-01', true],
+      ])
+      const limited = { ...FOOD, limit: EUR(150) }
+      expect(written([was, version('food', '2026-12-01', limited, true)])).toEqual([
+        ['2026-10-01', false],
+        ['2026-12-01', true],
+      ])
+      const redefined = snapshot({
+        periodVersions: [
+          periodVersion('month', '2020-01-01', CALENDAR_MONTH),
+          periodVersion('month', '2026-12-01', FIFTEENTH, true),
+        ],
+        periodStarts: [periodStart('month', null, '2026-11-18', 'one_period')],
+      })
+      expect(definitionsAsApplied(redefined, id('month')).map((v) => [v.from, v.follows])).toEqual([
+        ['2020-01-01', false],
+        ['2026-12-01', true],
+      ])
+    })
+
+    it('a definition saved "from the next period" starts after the restart', () => {
       const periodVersions = [
         periodVersion('month', '2020-01-01', CALENDAR_MONTH),
-        periodVersion('month', '2026-12-01', fifteenth, true),
+        periodVersion('month', '2026-12-01', FIFTEENTH, true),
       ]
       expect(periods({ periodVersions, periodStarts: ONE_FULL })).toEqual([
         range('2026-11-01', '2026-11-17', true, 30),

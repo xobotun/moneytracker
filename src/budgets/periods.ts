@@ -85,14 +85,18 @@ import { latestSaved, latestSavedKeepingFollows } from './versions'
 //    engine, a budget's settings change, page order, archive, unarchive or
 //    switch) is never pulled back onto a restart, and never pushed past a
 //    later one: under 'one_period', what was saved for a regular start
-//    inside the full period applies from the start after it. A chain's R is a range of its own grid (from its
-//    anchor, or from its version's `from`, rule 3): 'one_period' counts its
-//    one range from D, and after it the chain is back on its own grid, in
-//    both choices. In a one-off, a manual start inside the range splits it,
-//    whatever its `runs` (a one-off has no length to repeat): each piece is
-//    cut short with full_days = the whole range's length, except in a
-//    journey with no end yet (rule 5); one outside it is ignored. A manual
-//    start on a version's `from` changes nothing.
+//    inside the full period applies from the start after it. Written back
+//    (`effectiveDefinitions`, and the engine's versions for writing), a day
+//    whose landing a manual start decides stays as saved, as one whose
+//    start is an estimate does, so it lands anew when the starts change.
+//    A chain's R is a range of its own grid (from its anchor, or from its
+//    version's `from`, rule 3): 'one_period' counts its one range from D,
+//    and after it the chain is back on its own grid, in both choices. In a
+//    one-off, a manual start inside the range splits it, whatever its
+//    `runs` (a one-off has no length to repeat): each piece is cut short
+//    with full_days = the whole range's length, except in a journey with no
+//    end yet (rule 5); one outside it is ignored. A manual start on a
+//    version's `from` changes nothing.
 // 5. A range that is not cut short has full_days = its own length. An
 //    open-ended range cut at an edge is not cut short either, having no full
 //    length to prorate against: its full_days is its own length, or null
@@ -210,6 +214,17 @@ function nearestStartIn(
   return daysBetween(day, after.day) <= daysBetween(before.day, day) ? after : before
 }
 
+/** The context with no manual starts: where things land had nothing been started by hand. */
+export function withoutManualStarts(ctx: PeriodContext): PeriodContext {
+  if (ctx.starts.length === 0) return ctx
+  let bare = bareContexts.get(ctx)
+  if (bare === undefined) bareContexts.set(ctx, (bare = { ...ctx, starts: [] }))
+  return bare
+}
+
+/** Each context's `withoutManualStarts`, made once: a context is never changed. */
+const bareContexts = new WeakMap<PeriodContext, PeriodContext>()
+
 /** The stretches with no manual starts: the ranges as they would be had nothing been started by hand. */
 function withoutRestarts(stretches: readonly Stretch[]): readonly Stretch[] {
   return stretches.every((s) => s.starts.length === 0)
@@ -319,8 +334,8 @@ function stretchesOf(ctx: PeriodContext): Stretch[] {
  * The definitions as they apply, oldest first (rule 3): each placed on the
  * day it applies from, those overridden left out, each keeping its
  * `follows`. `forWriting` keeps a version on its own day while the start it
- * follows is still an estimate, so a list written back keeps following the
- * salary.
+ * follows is still an estimate, or a manual start decides it (rule 4), so a
+ * list written back keeps following the salary and the starts.
  */
 export function effectiveDefinitions(ctx: PeriodContext): FollowingVersion<PeriodDefinition>[] {
   return placedVersions(ctx, true)
@@ -340,9 +355,14 @@ function placedVersions(
     if (i > 0 && version.follows === true) {
       const before = stretchesFrom(ctx, latestSaved(placed))
       const followed = followedIn(ctx, before, version.from)
-      if (followed !== null && followed.day > first.from && !(forWriting && followed.estimated)) {
-        from = followed.day
-      }
+      // Written back, a day stays as saved while its start is an estimate or a manual start
+      // decides it (rule 4), so it lands anew when the salary comes or the starts change.
+      const kept =
+        forWriting &&
+        followed !== null &&
+        (followed.estimated ||
+          followedIn(ctx, withoutRestarts(before), version.from)?.day !== followed.day)
+      if (followed !== null && followed.day > first.from && !kept) from = followed.day
     }
     placed.push({ from, version })
   })

@@ -992,6 +992,28 @@ describe('useBudgetsStore', () => {
         ])
       })
 
+      it('"stop at the next period" saved before it, an edit, then a restart on 5 Dec: it stops on 5 Dec', async () => {
+        const november = store.periodsOf(work, '2026-11-14', '2026-11-14')[0]!
+        await store.archive(work, 'stop_next', november)
+        await oneFullPeriod()
+        await editRule()
+        await store.startPeriod(month, work, '2026-12-05')
+        expect(periods()).toEqual([
+          ['2026-11-01', '2026-11-17', EUR(250)],
+          ['2026-11-18', '2026-12-04', EUR(250)],
+        ])
+      })
+
+      it('an edit, then Undo of the restart: December goes by the change scheduled for it', async () => {
+        const start = await oneFullPeriod()
+        await editRule()
+        await store.removeStart(start.id)
+        expect(periods()).toEqual([
+          ['2026-11-01', '2026-11-30', EUR(250)],
+          ['2026-12-01', '2026-12-31', EUR(150)],
+          ['2027-01-01', '2027-01-31', EUR(150)],
+        ])
+      })
     })
   })
 

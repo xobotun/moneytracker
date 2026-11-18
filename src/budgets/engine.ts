@@ -22,6 +22,7 @@ import {
   nearestPeriodStart,
   nextPeriodDay,
   periodsBetween,
+  withoutManualStarts,
   type PeriodContext,
 } from './periods'
 import {
@@ -496,18 +497,24 @@ function periodListsOf(
  * hangs on a salary not arrived yet, the change stays on `day`, the
  * expected payday it was saved for, so an edit while the salary is late
  * does not move it onto tomorrow (coordinator ruling on Task 0b).
+ * `forWriting`: where a manual start decides the landing (it differs with
+ * none), the change stays on `day` too, so it lands anew when the starts
+ * change: a second restart or an Undo (periods.ts rule 4).
  */
 function landingOf(
   day: string,
   span: BudgetSpan,
   ctxFor: (periodId: ShortId) => PeriodContext,
   keepWhileEstimated: boolean,
+  forWriting: boolean,
 ): string | null {
   // No period: one period for the whole stretch, so a change of what it counts applies from its
   // own day (final review L4); its limit and the like are the latest's (`oneLimitWithoutPeriod`).
   if (span.period_id === null) return day < span.from ? span.from : day
-  const start = nearestPeriodStart(ctxFor(span.period_id), day)
+  const ctx = ctxFor(span.period_id)
+  const start = nearestPeriodStart(ctx, day)
   if (keepWhileEstimated && start.estimated) return day
+  if (forWriting && start.day !== nearestPeriodStart(withoutManualStarts(ctx), day).day) return day
   if (start.day < span.from) return span.from
   return span.to === null || start.day < span.to ? start.day : null
 }
@@ -523,7 +530,8 @@ function landingOf(
  * day stays, and so does an unmarked version's whatever its day (stop
  * today, unarchive today); a start never moves before the budget's own.
  * `forWriting` keeps the day while the start it follows is an estimate, so a
- * list written back keeps following the salary.
+ * list written back keeps following the salary, and where a manual start
+ * decides the start it follows, so it follows the starts as they change.
  */
 function spanDayOf(
   day: string,
@@ -536,9 +544,13 @@ function spanDayOf(
   if (!follows) return day
   for (const periodId of periods) {
     if (periodId === null || periodId === undefined) continue
-    const followed = followedStart(ctxFor(periodId), day)
+    const ctx = ctxFor(periodId)
+    const followed = followedStart(ctx, day)
     if (followed === null) continue
-    return followed.day > budgetStart && !(forWriting && followed.estimated) ? followed.day : day
+    const kept =
+      forWriting &&
+      (followed.estimated || followedStart(withoutManualStarts(ctx), day)?.day !== followed.day)
+    return followed.day > budgetStart && !kept ? followed.day : day
   }
   return day
 }
@@ -551,8 +563,9 @@ function spanDayOf(
  * `latestSaved`, each version keeping its `follows`, and, for computing, a
  * stretch with no period gets one limit (`oneLimitWithoutPeriod`).
  * `forWriting`: a marked version stays on its saved day while the start it
- * follows is an estimate (`spanDayOf`, `landingOf`); it also leaves each
- * version's own settings, as stored.
+ * follows is an estimate, and any version where a manual start decides
+ * where it lands (`spanDayOf`, `landingOf`); it also leaves each version's
+ * own settings, as stored.
  */
 function effectiveVersionsOf(
   versions: ReadonlyMap<ShortId, Versions>,
@@ -591,7 +604,7 @@ function effectiveVersionsOf(
       const from =
         span === undefined
           ? v.from
-          : landingOf(v.from, span, ctxFor, forWriting && v.follows === true)
+          : landingOf(v.from, span, ctxFor, forWriting && v.follows === true, forWriting)
       return from === null ? [] : [{ from, version: v }]
     })
     // One limit per stretch with no period is for computing only: a list written back keeps
@@ -1375,7 +1388,8 @@ export function periodsOf(
  * each change on the day it applies from (plan call 47), and any version
  * saved as a period's start on the period start it follows once that start
  * is known (final review L2: while it is an estimate, on its own day, so it
- * keeps following), the versions that apply nowhere left out, each keeping
+ * keeps following; on its own day too where a manual start decides it,
+ * periods.ts rule 4), the versions that apply nowhere left out, each keeping
  * its `follows`. The store edits these, not the saved days, so
  * an edit works on the periods the user sees, and writes the markers back.
  * What is in effect on a day is `versionsInEffect`'s.
@@ -1618,7 +1632,8 @@ export function nextPeriodDayOf(
  * The named period's definitions as they apply, oldest first, for the store
  * to edit (`effectiveDefinitions`): a version saved as a period's start and
  * dated on an expected payday is on the salary's day once it came, on its
- * own day while it is awaited; each keeps its `follows`.
+ * own day while it is awaited or while a manual start decides where it
+ * lands; each keeps its `follows`.
  */
 export function definitionsAsApplied(
   s: EngineSnapshot,
