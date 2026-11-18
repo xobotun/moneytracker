@@ -21,7 +21,9 @@ import PeriodStartDialog from '@/components/budgets/PeriodStartDialog.vue'
 import SpreadDialog from '@/components/budgets/SpreadDialog.vue'
 import TotalText from '@/components/budgets/TotalText.vue'
 import {
+  endedText,
   holdsDay,
+  isClosed,
   movesIntoPeriod,
   movesOfPeriod,
   numberLabels,
@@ -240,7 +242,12 @@ const projectedTo = computed(() =>
 )
 const TICKS_HINT =
   'The thin mark is the pace: where an even pace puts you today. The thick mark is the limit.'
-const labels = computed(() => numberLabels(settings.value, archived.value))
+/** The shown period ended before today: its numbers are results, not a run in progress. */
+const closed = computed(() => shown.value !== null && isClosed(shown.value.period, today.value))
+const endedLine = computed(() =>
+  shown.value === null ? null : endedText(shown.value.period, today.value),
+)
+const labels = computed(() => numberLabels(settings.value, closed.value))
 /** The limit its verdict goes by, prorated when the period is cut short. */
 const shownLimit = computed(() => (shown.value === null ? null : periodLimit(shown.value)))
 
@@ -623,6 +630,9 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
               @click="nextPeriod"
             />
           </div>
+          <p v-if="endedLine" class="text-center text-sm" :class="MUTED" data-ended>
+            {{ endedLine }}
+          </p>
           <p v-if="ruleText" class="text-center text-sm" :class="MUTED" data-rule>
             {{ ruleText }}
           </p>
@@ -641,7 +651,12 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
           >
             <BudgetGauge :view="shown" look="dial" :today="today" size="page" />
             <div class="pointer-events-none absolute inset-0 flex items-center justify-center px-9">
-              <BudgetVerdict :view="shown" :today="today" compact />
+              <BudgetVerdict
+                :view="shown"
+                :today="today"
+                :mode="closed ? 'history' : 'page'"
+                compact
+              />
             </div>
             <InfoHint label="About the ticks" :text="TICKS_HINT" class="absolute top-0 right-0" />
           </div>
@@ -650,7 +665,7 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
             class="flex w-full flex-col gap-2 md:w-80"
           >
             <div class="flex items-start justify-between gap-2">
-              <BudgetVerdict :view="shown" :today="today" />
+              <BudgetVerdict :view="shown" :today="today" :mode="closed ? 'history' : 'page'" />
               <InfoHint label="About the ticks" :text="TICKS_HINT" />
             </div>
             <BudgetGauge :view="shown" look="bar" :today="today" size="page" class="w-full" />
@@ -661,11 +676,11 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
                 <dt :class="MUTED">{{ labels.soFar }}</dt>
                 <dd><TotalText :total="shown.spent" :currency="currency" /></dd>
               </div>
-              <div class="contents" data-number="booked">
+              <div v-if="!closed" class="contents" data-number="booked">
                 <dt :class="MUTED">{{ labels.later }}</dt>
                 <dd><TotalText :total="shown.booked" :currency="currency" /></dd>
               </div>
-              <div class="contents" data-number="by-end">
+              <div v-if="!closed" class="contents" data-number="by-end">
                 <dt :class="MUTED">By the end</dt>
                 <dd><TotalText :total="shown.by_end" :currency="currency" /></dd>
               </div>
@@ -741,7 +756,9 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
               </dd>
             </div>
             <div
-              v-if="!envelope && (numbers.pace !== null || shown.settings.pace === 'off')"
+              v-if="
+                !envelope && !closed && (numbers.pace !== null || shown.settings.pace === 'off')
+              "
               class="contents"
               data-number="pace"
             >
@@ -752,7 +769,12 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
               </dd>
             </div>
             <div
-              v-if="!envelope && showsLeftPerDay(shown.settings) && numbers.left_per_day !== null"
+              v-if="
+                !envelope &&
+                !closed &&
+                showsLeftPerDay(shown.settings) &&
+                numbers.left_per_day !== null
+              "
               class="contents"
               data-number="left-per-day"
             >

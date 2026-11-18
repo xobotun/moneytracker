@@ -6,7 +6,7 @@ import { useLayoutStore } from '@/stores/layout'
 import AvailableText from './AvailableText.vue'
 import { missingRateNote } from './gaugeModel'
 import TotalText from './TotalText.vue'
-import { verdictParts } from './verdictText'
+import { verdictParts, type VerdictMode } from './verdictText'
 
 /**
  * A budget period's verdict on its page (design §11), "Available 120.00€" /
@@ -17,11 +17,17 @@ import { verdictParts } from './verdictText'
  * Budgets page row draws as well; the amounts go through MoneyText, so Hide
  * amounts holds. A missing-rate note shows once, under both amounts.
  */
-const props = defineProps<{ view: BudgetPeriodView; today: string; compact?: boolean }>()
+const props = defineProps<{
+  view: BudgetPeriodView
+  today: string
+  compact?: boolean
+  /** `history` words a closed period's result ("over by …"); default `page`. */
+  mode?: VerdictMode
+}>()
 
 const layout = useLayoutStore()
 const verdict = computed(() =>
-  verdictParts(props.view, props.today, layout.budgetThresholds, 'page'),
+  verdictParts(props.view, props.today, layout.budgetThresholds, props.mode ?? 'page'),
 )
 const note = computed(() =>
   missingRateNote(

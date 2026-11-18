@@ -313,10 +313,10 @@ export function settingsChanges(
   return out
 }
 
-/** The page's label for each number of the shown period's ledger (B3 adds the others). */
+/** The page's label for each number of the shown period's ledger. */
 export interface NumberLabels {
   allotted: string
-  /** What counted so far is called: spent, received or saved. */
+  /** What counted is called: spent, received or saved ("so far" while the period runs). */
   soFar: string
   /** What is booked after today. */
   later: string
@@ -331,14 +331,16 @@ export interface NumberLabels {
  * Income and transfers into accounts speak of receiving and saving; the limit
  * is a "Target" when the budget wants at least that much. `settings.flow` and
  * `settings.limit_kind` decide; nothing is stored for the words. Without
- * settings (a budget with no version yet) the spending words stand.
+ * settings (a budget with no version yet) the spending words stand. A closed
+ * period (`isClosed`) has nothing left "so far": Spent, Received, Saved.
  */
-export function numberLabels(settings: BudgetSettings | null, _closed: boolean): NumberLabels {
+export function numberLabels(settings: BudgetSettings | null, closed: boolean): NumberLabels {
   const income = settings?.flow === 'income'
   const saving = settings?.flow === 'transfers_in'
+  const so = closed ? '' : ' so far'
   return {
     allotted: 'Allotted',
-    soFar: income ? 'Received so far' : saving ? 'Saved so far' : 'Spent so far',
+    soFar: (income ? 'Received' : saving ? 'Saved' : 'Spent') + so,
     later: income ? 'Expected later' : 'Booked for later',
     limit: settings !== null && isTarget(settings) ? 'Target' : 'Limit',
   }
@@ -351,4 +353,20 @@ export function numberLabels(settings: BudgetSettings | null, _closed: boolean):
  */
 export function showsLeftPerDay(settings: BudgetSettings): boolean {
   return settings.flow === 'spending' && settings.limit_kind === 'at_most'
+}
+
+/** Whether `period` ended before `today` (an open-ended one never does). */
+export function isClosed(period: PeriodRange, today: string): boolean {
+  return period.end !== null && period.end < today
+}
+
+/**
+ * The line under a closed period's label, "This period ended on 30 Sep"; null
+ * while the period runs. A closed period drops what is still to come (booked
+ * for later, by the end, pace, left per day) and words its verdict as a result.
+ */
+export function endedText(period: PeriodRange, today: string): string | null {
+  return period.end !== null && isClosed(period, today)
+    ? `This period ended on ${formatShortDate(period.end, today)}`
+    : null
 }

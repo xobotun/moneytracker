@@ -18,6 +18,8 @@ import {
 import type { BudgetMove, PeriodRange, PlacementReason } from '@/budgets/types'
 import {
   countInCandidates,
+  endedText,
+  isClosed,
   movesOfPeriod,
   numberLabels,
   periodLimit,
@@ -367,5 +369,37 @@ describe('showsLeftPerDay', () => {
     expect(showsLeftPerDay(settings({ flow: 'spending', limit_kind: 'at_least' }))).toBe(false)
     expect(showsLeftPerDay(settings({ flow: 'income', limit_kind: 'at_most' }))).toBe(false)
     expect(showsLeftPerDay(settings({ flow: 'transfers_in', limit_kind: 'at_most' }))).toBe(false)
+  })
+})
+
+describe('a closed period', () => {
+  const closedOf = (flow: 'spending' | 'income' | 'transfers_in', kind: 'at_most' | 'at_least') =>
+    numberLabels(settings({ flow, limit_kind: kind }), true)
+
+  it('words what counted as spent, received or saved, not "so far"', () => {
+    expect(closedOf('spending', 'at_most').soFar).toBe('Spent')
+    expect(closedOf('income', 'at_least').soFar).toBe('Received')
+    expect(closedOf('income', 'at_most').soFar).toBe('Received')
+    expect(closedOf('transfers_in', 'at_least').soFar).toBe('Saved')
+  })
+
+  it('keeps Allotted and the limit words of its flow', () => {
+    expect(closedOf('spending', 'at_most')).toMatchObject({ allotted: 'Allotted', limit: 'Limit' })
+    expect(closedOf('income', 'at_most')).toMatchObject({ allotted: 'Allotted', limit: 'Target' })
+  })
+
+  it('is one whose end is before today; an open-ended or running one is not', () => {
+    const p = (start: string, end: string | null) => ({ start, end }) as never
+    expect(isClosed(p('2026-10-01', '2026-10-31'), '2026-11-18')).toBe(true)
+    expect(isClosed(p('2026-11-01', '2026-11-18'), '2026-11-18')).toBe(false)
+    expect(isClosed(p('2026-11-01', '2026-11-30'), '2026-11-18')).toBe(false)
+    expect(isClosed(p('2026-10-01', null), '2026-11-18')).toBe(false)
+  })
+
+  it('says when it ended, nothing for a period still running', () => {
+    const p = (end: string | null) => ({ start: '2026-09-01', end }) as never
+    expect(endedText(p('2026-09-30'), '2026-11-18')).toBe('This period ended on Sep 30')
+    expect(endedText(p('2026-11-30'), '2026-11-18')).toBeNull()
+    expect(endedText(p(null), '2026-11-18')).toBeNull()
   })
 })

@@ -360,6 +360,53 @@ describe('BudgetView', () => {
     expect(() => button('Count a transaction in…')).toThrow()
   })
 
+  describe('a closed period looks closed', () => {
+    const squash = (e: Element | null | undefined) => e?.textContent?.replace(/\s+/g, ' ').trim()
+    const RUNNING = ['booked', 'by-end', 'pace', 'left-per-day']
+
+    it('says it ended and drops the running numbers', async () => {
+      await h.expense(1691.39, h.ids.food, '2026-10-10')
+      await open(h.ids.foodBudget, '?date=2026-10-15')
+      expect(text('[data-ended]')).toBe('This period ended on 31 Oct')
+      expect(text('[data-number="spent"] dt')).toBe('Spent')
+      expect(text('[data-number="allotted"] dt')).toBe('Allotted')
+      expect(text('[data-number="limit"]')).toContain('Limit')
+      for (const name of RUNNING) expect(el(`[data-number="${name}"]`), name).toBeNull()
+      expect(number('fullness')).not.toBeNull()
+      expect(squash(el('[aria-label="This period"] [data-verdict]'))).toBe('over by 991.39€')
+      // The banner stays: a way back to today.
+      expect(text('[data-banner]')).toContain('Back to today')
+    })
+
+    it('reads "within, N left" when the period kept to its limit', async () => {
+      await h.expense(100, h.ids.food, '2026-10-10')
+      await open(h.ids.foodBudget, '?date=2026-10-15')
+      expect(squash(el('[aria-label="This period"] [data-verdict]'))).toBe('within, 600.00€ left')
+    })
+
+    it('says nothing of the kind about a running period', async () => {
+      await open(h.ids.foodBudget)
+      expect(el('[data-ended]')).toBeNull()
+      expect(text('[data-number="spent"] dt')).toBe('Spent so far')
+      for (const name of RUNNING) expect(el(`[data-number="${name}"]`), name).not.toBeNull()
+    })
+
+    it('keeps the words of an income budget: Received, a Target, "reached" or "short by"', async () => {
+      const food = h.store.versionsOf(h.ids.foodBudget)[0]!.settings!
+      h.tick()
+      const pay = await h.store.createBudget(
+        { name: 'Pay', colour: null, icon: null },
+        { ...food, flow: 'income', limit_kind: 'at_least', limit: EUR(1000) },
+        '2026-10-01',
+      )
+      await open(pay.id, '?date=2026-10-15')
+      expect(text('[data-number="spent"] dt')).toBe('Received')
+      expect(text('[data-number="limit"]')).toContain('Target')
+      expect(squash(el('[aria-label="This period"] [data-verdict]'))).toBe('short by 1,000.00€')
+      expect(el('[data-number="left-per-day"]')).toBeNull()
+    })
+  })
+
   describe('an income budget talks about income', () => {
     /** A budget made from Food's settings, with the flow given; no transactions of its own. */
     async function made(
