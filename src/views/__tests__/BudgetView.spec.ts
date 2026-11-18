@@ -1463,7 +1463,9 @@ describe('BudgetView', () => {
         expect(item.textContent!.replace('·', '').trim()).not.toBe('')
         expect(item.closest('.overflow-x-clip')).not.toBeNull()
       }
-      expect(separators.at(-1)!.parentElement!.querySelector('[data-verdict]')).not.toBeNull()
+      expect(
+        separators[separators.length - 1]!.parentElement!.querySelector('[data-verdict]'),
+      ).not.toBeNull()
     })
 
     it("the period's dates look like a link", async () => {
