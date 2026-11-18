@@ -237,6 +237,7 @@ const LIST_MOMENT: Record<TransactionListOrder, string> = {
 }
 
 /** SQL for "the row carries one of the ids (one JSON parameter, pushed to `params`) as a tag of this kind". */
+// `matchesListFilter` (src/transactions/filter.ts) mirrors this in memory: a change here changes it too (and its parity test).
 function tagMatchSql(match: TagMatch, params: unknown[]): string {
   params.push(JSON.stringify(match.ids))
   const inIds = 'IN (SELECT value FROM json_each(?))'
@@ -420,6 +421,7 @@ export class TransactionsRepository {
   }): Promise<TransactionListRow[]> {
     const day = LIST_DAY[q.order]
     const moment = LIST_MOMENT[q.order]
+    // `matchesListFilter` (src/transactions/filter.ts) mirrors this filter in memory: a change here changes it too (and its parity test).
     const where = ['deleted_at_utc IS NULL']
     const params: unknown[] = []
     const { filter, before, after } = q

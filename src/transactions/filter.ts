@@ -236,18 +236,19 @@ function carriesTag(t: Transaction, match: TagMatch): boolean {
 /** The same rows `TransactionsRepository.listPage` selects for `filter` (accounts, tags per kind with AND across kinds, search), for a list held in memory. Day bounds are ignored. */
 export function matchesListFilter(t: Transaction, filter: TransactionListFilter): boolean {
   // listPage's WHERE, part by part (the parity test in filter.spec.ts holds them together).
+  // Every filter key is taken apart here: a key added to TransactionListFilter and not handled below fails type-check.
+  const { accountIds: accounts, tags, search, fromDay: _fromDay, afterDay: _afterDay, ...unhandled } = filter
+  unhandled satisfies Record<string, never>
   if (t.deleted_at_utc !== null) return false
-  const accounts = filter.accountIds
   if (
     accounts !== undefined &&
     !accounts.some((id) => id === t.account_id__from || id === t.account_id__to)
   ) {
     return false
   }
-  for (const [kind, ids] of Object.entries(filter.tags ?? {}) as [TagKind, ShortId[]][]) {
+  for (const [kind, ids] of Object.entries(tags ?? {}) as [TagKind, ShortId[]][]) {
     if (!carriesTag(t, { kind, ids })) return false
   }
-  const search = filter.search
   if (search && !search.ids.includes(t.id) && !search.tags.some((match) => carriesTag(t, match))) {
     return false
   }
