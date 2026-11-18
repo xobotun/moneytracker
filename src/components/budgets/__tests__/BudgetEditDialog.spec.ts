@@ -431,7 +431,7 @@ describe('BudgetEditDialog', () => {
   it('refuses a rule that reaches itself and keeps the form', async () => {
     const w = await open(budgetOf(h.ids.foodBudget))
     // Allowed while Eating out's rule does not name Food.
-    await pickCondition('Eat', 'Budget Eating out')
+    await pickCondition('Eat', "Budget Eating out's rule")
     const eatingOut = h.store.view(h.ids.eatingOut)!.shown!.period
     await h.store.changeSettings(
       h.ids.eatingOut,

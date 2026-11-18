@@ -194,7 +194,11 @@ describe('RuleEditor', () => {
     expect(document.querySelector('[data-add-condition="1-2-0"]')).not.toBeNull()
   })
 
-  it('refuses a budget whose rule names this one', async () => {
+  /** The picker's option of a budget, by its name ("Budget Food's rule"); null when not listed. */
+  const budgetOption = (name: string) =>
+    document.querySelector<HTMLButtonElement>(`[aria-label="Budget ${name}'s rule"]`)
+
+  it('a budget that would loop is listed, disabled, with why', async () => {
     // Eating out's rule names Food's: Food's rule may not name Eating out's.
     const eatingOut = h.store.view(h.ids.eatingOut)!.shown!.period
     await h.store.changeSettings(
@@ -204,17 +208,24 @@ describe('RuleEditor', () => {
       eatingOut,
     )
     const w = await edit(allOf(tagCondition(h.ids.food)), h.ids.foodBudget)
-    await pickCondition('Eat', 'Budget Eating out')
-    expect(pageText()).toContain(
-      "A budget's rule cannot count the budget itself: Food → Eating out → Food.",
-    )
+    await press('data-add-condition')
+    await type('condition-search', 'Eat')
+    const looping = budgetOption('Eating out')
+    expect(looping).not.toBeNull()
+    expect(looping!.disabled).toBe(true)
+    const why = document.getElementById(looping!.getAttribute('aria-describedby') ?? '')
+    expect(why?.textContent?.trim()).toBe('would count Food itself')
+    looping!.click()
+    await settle()
     expect(w.emitted('update:modelValue')).toBeUndefined()
     expect(ruleOf(w)).toEqual(allOf(tagCondition(h.ids.food)))
-    // The picker stays open for another pick; Work money's rule is fine.
+    // The picker stays open for another pick; Work money's rule is fine and not disabled.
     await type('condition-search', 'Work')
     // A budget wears its rule's first tag's look: #work's icon.
-    expect(button('Budget Work money').querySelector('.pi-hashtag')).not.toBeNull()
-    button('Budget Work money').click()
+    expect(budgetOption('Work money')!.querySelector('.pi-hashtag')).not.toBeNull()
+    expect(budgetOption('Work money')!.disabled).toBe(false)
+    expect(budgetOption('Work money')!.getAttribute('aria-describedby')).toBeNull()
+    budgetOption('Work money')!.click()
     await settle()
     expect(ruleOf(w)).toEqual(
       allOf(tagCondition(h.ids.food), { type: 'budget', id: h.ids.workMoney, negated: false }),
@@ -226,8 +237,19 @@ describe('RuleEditor', () => {
     // The budget's own rule is not offered.
     await press('data-add-condition')
     await type('condition-search', 'Food')
-    expect(() => button('Budget Food')).toThrow()
+    expect(budgetOption('Food')).toBeNull()
     expect(button('Category Food')).toBeTruthy()
+  })
+
+  it("budget items read Food's rule, never the category's name", async () => {
+    await edit(allOf(tagCondition(h.ids.work)))
+    await press('data-add-condition')
+    await type('condition-search', 'Food')
+    const item = budgetOption('Food')
+    expect(item).not.toBeNull()
+    expect(item!.textContent?.trim()).toBe("Food's rule")
+    expect(item!.disabled).toBe(false)
+    expect(button('Category Food').textContent?.trim()).toBe('Food')
   })
 
   it('a deleted tag shows struck through', async () => {

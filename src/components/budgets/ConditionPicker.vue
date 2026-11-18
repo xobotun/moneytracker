@@ -3,7 +3,6 @@ import { computed, ref, watch } from 'vue'
 import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
-import Message from 'primevue/message'
 import IconBadge from '@/components/icons/IconBadge.vue'
 import { ACCOUNT_ICON } from '@/components/accounts/accountForm'
 import type { ShortId } from '@/db/shortId'
@@ -23,9 +22,11 @@ import { settingsShown } from './budgetForm'
  * Picks a rule's condition (design §10.4): one search over tags of every
  * kind (live ones; an archived one when its name is typed, as the tag
  * pickers offer it), accounts and other budgets' rules, archived ones
- * marked "(archived)". `owner` is the budget whose rule this is (null: a new
- * budget, or a rule of no budget): it is not offered, and a budget whose
- * rule reaches it is refused with the way it does, the picker staying open.
+ * marked "(archived)". A budget reads "<name>'s rule", as its chip does after
+ * picking, so it never shares a label with a category of that name. `owner` is
+ * the budget whose rule this is (null: a new budget, or a rule of no budget):
+ * it is not offered, and a budget whose rule reaches it stays in the list,
+ * disabled, with the reason beside it.
  */
 const props = defineProps<{ owner: ShortId | null }>()
 const visible = defineModel<boolean>('visible', { required: true })
@@ -36,14 +37,10 @@ const accounts = useAccountsStore()
 const budgets = useBudgetsStore()
 
 const query = ref('')
-const error = ref<string | null>(null)
 
 watch(visible, (open) => {
-  if (!open) return
-  query.value = ''
-  error.value = null
+  if (open) query.value = ''
 })
-watch(query, () => (error.value = null))
 
 interface Choice {
   key: string
@@ -56,6 +53,8 @@ interface Choice {
   fallback: SetIcon
   /** How far a tag sits in its tree, while browsing. */
   depth: number
+  /** Why it cannot be picked; null when it can. */
+  disabled: string | null
 }
 
 interface Section {
@@ -89,6 +88,17 @@ const marked = (name: string, archived: Date | null) =>
 const ruleShown = (id: ShortId): RuleNode | null =>
   settingsShown(budgets.view(id), budgets.versionsOf(id))?.rule ?? null
 
+const budgetName = (id: ShortId) => budgets.budgets.find((b) => b.id === id)?.name ?? id
+
+/** Why the budget's rule cannot be counted by the owner's (§4.1: it reaches the owner); else null. */
+function loopReason(id: ShortId): string | null {
+  if (props.owner === null) return null
+  const node: RuleNode = { type: 'budget', id, negated: false }
+  return ruleCycle(props.owner, node, rulesOf) === null
+    ? null
+    : `would count ${budgetName(props.owner)} itself`
+}
+
 const sections = computed<Section[]>(() => {
   const out: Section[] = []
   for (const { kind, title, noun } of TAG_SECTIONS) {
@@ -106,6 +116,7 @@ const sections = computed<Section[]>(() => {
             colour: o.option.colour,
             fallback: o.option.fallback,
             depth: o.depth ?? 0,
+            disabled: null,
           },
         ]
       },
@@ -125,13 +136,14 @@ const sections = computed<Section[]>(() => {
         colour: a.colour,
         fallback: ACCOUNT_ICON,
         depth: 0,
+        disabled: null,
       }
     })
   if (accountChoices.length > 0) out.push({ title: 'Accounts', choices: accountChoices })
   const budgetChoices = activeFirst(budgets.budgets)
     .filter((b) => b.id !== props.owner && matches(b.name))
     .map((b): Choice => {
-      const label = marked(b.name, b.archived_at_utc)
+      const label = marked(`${b.name}'s rule`, b.archived_at_utc)
       const look = budgetLook(b, ruleShown(b.id), tags.byId)
       return {
         key: `budget:${b.id}`,
@@ -142,6 +154,7 @@ const sections = computed<Section[]>(() => {
         colour: look.colour,
         fallback: look.fallback,
         depth: 0,
+        disabled: loopReason(b.id),
       }
     })
   if (budgetChoices.length > 0) out.push({ title: "Budgets' rules", choices: budgetChoices })
@@ -153,17 +166,7 @@ function rulesOf(id: ShortId): RuleNode[] {
   return budgets.versionsOf(id).flatMap((v) => (v.settings === null ? [] : [v.settings.rule]))
 }
 
-const budgetName = (id: ShortId) => budgets.budgets.find((b) => b.id === id)?.name ?? id
-
 function pick(choice: Choice) {
-  error.value = null
-  if (choice.node.type === 'budget' && props.owner !== null) {
-    const cycle = ruleCycle(props.owner, choice.node, rulesOf)
-    if (cycle !== null) {
-      error.value = `A budget's rule cannot count the budget itself: ${cycle.map(budgetName).join(' → ')}.`
-      return
-    }
-  }
   emit('pick', choice.node)
   visible.value = false
 }
@@ -182,7 +185,6 @@ function pick(choice: Choice) {
         Find a tag, an account or a budget
       </label>
       <InputText id="condition-search" v-model="query" autofocus autocomplete="off" fluid />
-      <Message v-if="error" severity="error" :closable="false">{{ error }}</Message>
       <div class="flex max-h-[50vh] flex-col gap-3 overflow-y-auto">
         <section v-for="section in sections" :key="section.title" :aria-label="section.title">
           <h3 class="mb-1 text-xs font-medium text-gray-500 dark:text-gray-400">
@@ -196,6 +198,8 @@ function pick(choice: Choice) {
                 severity="secondary"
                 class="w-full justify-start!"
                 :aria-label="choice.name"
+                :disabled="choice.disabled !== null"
+                :aria-describedby="choice.disabled ? `${choice.key}-why` : undefined"
                 @click="pick(choice)"
               >
                 <span
@@ -212,6 +216,13 @@ function pick(choice: Choice) {
                   <span class="truncate">{{ choice.label }}</span>
                 </span>
               </Button>
+              <small
+                v-if="choice.disabled"
+                :id="`${choice.key}-why`"
+                class="block pl-3 text-gray-500 dark:text-gray-400"
+              >
+                {{ choice.disabled }}
+              </small>
             </li>
           </ul>
         </section>
