@@ -48,7 +48,7 @@ describe('ArchiveChoiceDialog', () => {
       { from: '2026-12-01', settings: null },
     ])
     expect(h.store.budgets.find((b) => b.id === h.ids.foodBudget)?.archived_at_utc).not.toBeNull()
-    expect(w.emitted('done')).toEqual([[]])
+    expect(w.emitted('done')).toEqual([[expect.objectContaining({ budgetId: h.ids.foodBudget })]])
     expect(w.emitted('update:visible')).toEqual([[false]])
   })
 
@@ -99,14 +99,67 @@ describe('ArchiveChoiceDialog', () => {
     expect(pageText()).toContain('This period has no end, so there is no next period to stop at.')
   })
 
-  it('disables every choice for a budget that does not count today', async () => {
-    const later = await another('2026-12-01')
-    await open(later, 'archive')
-    for (const value of ['drop_current', 'stop_today', 'stop_next']) {
-      expect(choice(value).disabled, value).toBe(true)
+  // Z1 fix, item 1: a budget that does not count today offers no period to end; Archive stops it
+  // from today on.
+  describe('a budget that does not count today', () => {
+    const choices = () => document.querySelectorAll('input[name="archive-choice"]')
+
+    /** A budget on a one-off period, `range`, from `from`. */
+    async function oneOff(range: { start: string; end: string }, from: string) {
+      h.tick()
+      const period = await h.store.createPeriod('Trip', { kind: 'range', ...range }, '2020-01-01')
+      return another(from, { period_id: period.id })
     }
-    expect(pageText()).toContain('The budget does not count today.')
-    expect(button('Archive').disabled).toBe(true)
+
+    it('archives a finished date range from today on, and its past stays', async () => {
+      const finished = await oneOff({ start: '2026-09-14', end: '2026-09-30' }, '2026-09-14')
+      const past = h.store.periodsOf(finished, '2026-01-01', '2026-12-31')
+      const w = await open(finished, 'archive')
+      expect(choices()).toHaveLength(0)
+      expect(pageText()).toContain('It counts nothing from 15 Nov on; what it counted stays.')
+      expect(button('Archive').disabled).toBe(false)
+      button('Archive').click()
+      await settle()
+      expect(versions(finished)).toEqual([
+        { from: '2026-09-14', settings: 'set' },
+        { from: '2026-11-15', settings: null },
+      ])
+      expect(h.store.budgets.find((b) => b.id === finished)?.archived_at_utc).not.toBeNull()
+      expect(h.store.periodsOf(finished, '2026-01-01', '2026-12-31')).toEqual(past)
+      expect(w.emitted('done')).toEqual([[expect.objectContaining({ budgetId: finished })]])
+    })
+
+    it('archives one whose trip has not started, which then never counts', async () => {
+      const upcoming = await oneOff({ start: '2026-12-01', end: '2026-12-10' }, '2026-10-01')
+      expect(h.store.periodsOf(upcoming, '2026-12-05', '2026-12-05')).toHaveLength(1)
+      await open(upcoming, 'archive')
+      expect(choices()).toHaveLength(0)
+      button('Archive').click()
+      await settle()
+      expect(h.store.periodsOf(upcoming, '2026-11-14', '2027-12-31')).toEqual([])
+    })
+
+    it('unarchives it from today, the way it was archived', async () => {
+      const finished = await oneOff({ start: '2026-09-14', end: '2026-09-30' }, '2026-09-14')
+      await h.store.archive(finished, 'stop_today', null)
+      await open(finished, 'unarchive')
+      expect(choices()).toHaveLength(0)
+      expect(pageText()).toContain(
+        'It counts again from 14 Nov; the days it was archived stay uncounted.',
+      )
+      button('Unarchive').click()
+      await settle()
+      expect(versions(finished)).toEqual([{ from: '2026-09-14', settings: 'set' }])
+      expect(h.store.budgets.find((b) => b.id === finished)?.archived_at_utc).toBeNull()
+    })
+
+    it('has nothing to stop before its start, and says so', async () => {
+      const later = await another('2026-12-01')
+      await open(later, 'archive')
+      expect(choices()).toHaveLength(0)
+      expect(pageText()).toContain('It starts on 1 Dec: there is nothing to stop yet.')
+      expect(button('Archive').disabled).toBe(true)
+    })
   })
 
   it('unarchives from the start of the current period', async () => {
@@ -122,7 +175,21 @@ describe('ArchiveChoiceDialog', () => {
     await settle()
     expect(h.store.view(h.ids.foodBudget)?.shown?.period.start).toBe('2026-11-01')
     expect(h.store.budgets.find((b) => b.id === h.ids.foodBudget)?.archived_at_utc).toBeNull()
-    expect(w.emitted('done')).toEqual([[]])
+    expect(w.emitted('done')).toEqual([[expect.objectContaining({ budgetId: h.ids.foodBudget })]])
+  })
+
+  // Z1 fix, item 5: "From today" was the one choice with no hint.
+  it('says what each unarchive choice does, From today too', async () => {
+    const today = h.store.periodsOf(h.ids.foodBudget, '2026-11-14', '2026-11-14')[0]!
+    await h.store.archive(h.ids.foodBudget, 'drop_current', today)
+    await open(h.ids.foodBudget, 'unarchive')
+    const hint = (value: string) =>
+      document.getElementById(`archive-choice-${value}-note`)?.textContent?.trim()
+    expect(hint('current_start')).toBe('It counts from 1 Nov.')
+    expect(hint('today')).toBe(
+      'It counts again from today; the days it was archived stay uncounted.',
+    )
+    expect(hint('next_start')).toBe('It counts from 1 Dec.')
   })
 
   it('unarchives a budget with no period only from today', async () => {

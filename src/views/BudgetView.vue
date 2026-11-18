@@ -32,7 +32,6 @@ import {
   periodLimit,
   periodsBeside,
   settingsChanges,
-  upcomingSettingsChanges,
   whyOf,
   type PeriodLimit,
   type SettingsChange,
@@ -54,7 +53,7 @@ import type { BudgetMove, BudgetSettings, PeriodRange } from '@/budgets/types'
 import { formatShortDate } from '@/format/date'
 import { compareInListOrder } from '@/transactions/listOrder'
 import { addDays, isCalendarDate, todayLocal } from '@/money/dates'
-import { useBudgetsStore } from '@/stores/budgets'
+import { useBudgetsStore, type ArchiveUndo } from '@/stores/budgets'
 import { useLayoutStore } from '@/stores/layout'
 import { useTagsStore } from '@/stores/tags'
 import { useTransactionsStore } from '@/stores/transactions'
@@ -181,9 +180,13 @@ function countsText(s: BudgetSettings): string {
  * (`periodIfUnarchived`); archiving and unarchiving count from it, never from another.
  */
 const todaysPeriod = computed(() => store.periodIfUnarchived(id.value))
+/**
+ * Whether the page is on today's period; with none (a finished date range, a journey outside its
+ * dates), whether it was asked for today, whatever day a one-off's page shows in its period.
+ */
 const onTodaysPeriod = computed(() => {
   const p = todaysPeriod.value
-  return p === null ? store.shownDate === today.value : holdsDay(p, store.shownDate)
+  return p === null ? askedDate.value === today.value : holdsDay(p, store.shownDate)
 })
 
 const label = (p: PeriodRange) => periodLabel(p, today.value)
@@ -244,12 +247,17 @@ const countsOnlyText = computed(() =>
     : `Counts only ${label(onlyPeriod.value)}`,
 )
 // The store shows the day nearest the date asked for (the URL keeps that date); an archived
-// budget counts nowhere, so it has nothing to clamp to.
+// budget counts nowhere, so it has nothing to clamp to: it shows the date asked for, also when
+// it is archived (or an unarchive undone) while its page shows its period.
 watch(
   [onlyPeriod, () => store.shownDate, archived],
   () => {
     const p = onlyPeriod.value
-    if (p === null || archived.value) return
+    if (p === null) return
+    if (archived.value) {
+      if (store.shownDate !== askedDate.value) store.shownDate = askedDate.value
+      return
+    }
     const d = store.shownDate
     const clamped = d < p.start ? p.start : p.end !== null && d > p.end ? p.end : d
     if (clamped !== d) store.shownDate = clamped
@@ -294,11 +302,19 @@ const noPeriodText = computed(() =>
 const onAnotherDay = computed(
   () => shown.value?.period.end === null && store.shownDate !== today.value,
 )
+/**
+ * A recurring budget on another date it does not count (the gap between an archive and an
+ * unarchive from the next period): the day may lie in today's period had it never been
+ * archived, yet the page is not today's.
+ */
+const offTodayUncounted = computed(
+  () => !oneOff.value && shown.value === null && store.shownDate !== today.value,
+)
 // A one-off with an end has only one period: nothing to go back from. Without one, the
 // note about the date asked for says it.
 const bannerShown = computed(
   () =>
-    (!onTodaysPeriod.value || onAnotherDay.value) &&
+    (!onTodaysPeriod.value || onAnotherDay.value || offTodayUncounted.value) &&
     countsOnlyText.value === null &&
     !(oneOff.value && onlyPeriod.value?.end != null),
 )
@@ -477,13 +493,15 @@ async function removeMove(move: BudgetMove) {
   offerUndo({ kind: 'moves', ids: [move.id] })
 }
 
-// --- Undo (design §9): a removed move, a deleted transaction --------------------------------
+// --- Undo (design §9): a removed move, a deleted transaction, an archive… -------------------
 
 type Undoable =
   | { kind: 'moves'; ids: UUID[] }
   | { kind: 'transaction'; id: UUID }
   | { kind: 'start'; id: UUID }
   | { kind: 'force'; transactionId: UUID; budgetId: ShortId; was: 'in' }
+  | { kind: 'archive'; undo: ArchiveUndo }
+  | { kind: 'unarchive'; undo: ArchiveUndo }
 const UNDO_SECONDS = 10
 const undoable = ref<Undoable | null>(null)
 const undoError = ref<string | null>(null)
@@ -497,13 +515,17 @@ const undoKey = computed(() => {
       ? u.ids.join()
       : u.kind === 'force'
         ? `force:${u.transactionId}`
-        : u.id
+        : u.kind === 'archive' || u.kind === 'unarchive'
+          ? `${u.kind}:${u.undo.budgetId}`
+          : u.id
 })
 const UNDO_TEXT: Record<Undoable['kind'], string> = {
   moves: 'Move removed',
   transaction: 'Transaction deleted',
   start: 'New period started',
   force: 'Back to the rule',
+  archive: 'Budget archived',
+  unarchive: 'Budget unarchived',
 }
 const undoText = computed(() => (undoable.value === null ? '' : UNDO_TEXT[undoable.value.kind]))
 
@@ -523,6 +545,7 @@ async function undo() {
     if (u.kind === 'moves') await store.restoreMoves(u.ids)
     else if (u.kind === 'start') await store.removeStart(u.id)
     else if (u.kind === 'force') await store.force(u.budgetId, u.transactionId, u.was)
+    else if (u.kind === 'archive' || u.kind === 'unarchive') await store.undoArchive(u.undo)
     else await transactionsStore.restore(u.id)
   } catch (e) {
     if (undoable.value === u) {
@@ -541,9 +564,14 @@ async function undo() {
 
 // --- History ------------------------------------------------------------------------------------
 
+/**
+ * The budget's settings changes, archives and unarchives included, oldest first, each once, on
+ * the day it applies: where the engine and `upcomingChanges` place it (a change a restart moved
+ * shows where it lands), never a second reckoning of the day.
+ */
 const changes = computed(() =>
   settingsChanges(
-    store.versionsOf(id.value),
+    store.versionsAsListed(id.value).map((v) => ({ from: v.from, settings: v.value })),
     names,
     (pid) => store.periods.find((p) => p.id === pid)?.name ?? 'a deleted period',
   ),
@@ -564,7 +592,14 @@ type HistoryItem =
       /** An envelope's period (it counts nothing): how money came and went, as its page lists it; null otherwise. */
       held: HeldFlow[] | null
     }
-  | { kind: 'change'; change: SettingsChange; scheduled: boolean }
+  | {
+      kind: 'change'
+      change: SettingsChange
+      /** Listed at the top, as still to come after the period shown. */
+      upcoming: boolean
+      /** Its day is after today: "(scheduled)". */
+      scheduled: boolean
+    }
 
 /** How money came into and left an envelope's period: the parts that are not 0, in the page's order. */
 function heldFlows(p: BudgetPeriodView): HeldFlow[] {
@@ -589,28 +624,21 @@ const upcomingAfter = computed(() => {
   const end = shown.value?.period.end ?? store.shownDate
   return end > today.value ? end : today.value
 })
-/** Every settings change still to come after the period shown, for the page's notes and the top of History. */
-const upcomingRaw = computed(() => store.upcomingChanges(id.value, upcomingAfter.value))
 /** The later limit changes, for the notes under the limit. */
 const laterLimitNotes = computed(() =>
-  upcomingRaw.value.filter((c) => c.field === 'limit').map((c) => laterChangeNote(c, today.value)),
-)
-const upcoming = computed(() =>
-  shown.value === null
-    ? []
-    : upcomingSettingsChanges(
-        upcomingRaw.value,
-        shown.value.settings,
-        names,
-        (pid) => store.periods.find((p) => p.id === pid)?.name ?? 'a deleted period',
-      ),
+  store
+    .upcomingChanges(id.value, upcomingAfter.value)
+    .filter((c) => c.field === 'limit')
+    .map((c) => laterChangeNote(c, today.value)),
 )
 
 /**
- * The closed periods and the settings changes, newest first: each change right after the period
- * that holds its day, so next to the period it started; one in no period listed (the one shown,
- * or one between it and the closed ones) in its place by date. Changes after the period shown,
- * and before the oldest period listed while there are more to show, are left out.
+ * The closed periods and the settings changes, newest first: at the top, every change still to
+ * come after the period shown (an archive and an unarchive too); then each change right after
+ * the period that holds its day, so next to the period it started; one in no period listed (the
+ * one shown, or one between it and the closed ones) in its place by date. Changes after the
+ * period shown that already happened, and before the oldest period listed while there are more
+ * to show, are left out. A change on a day after today is "(scheduled)" wherever it is listed.
  */
 const history = computed<HistoryItem[]>(() => {
   const v = view.value
@@ -619,6 +647,12 @@ const history = computed<HistoryItem[]>(() => {
   const upTo = shown.value?.period.end ?? store.shownDate
   const more = closed.length === store.historyLength
   const oldest = closed[closed.length - 1]?.period.start ?? null
+  const item = (change: SettingsChange, upcoming: boolean): HistoryItem => ({
+    kind: 'change',
+    change,
+    upcoming,
+    scheduled: change.from > today.value,
+  })
   const pending = changes.value
     .filter((c) => c.from <= upTo && !(more && oldest !== null && c.from < oldest))
     .reverse()
@@ -626,7 +660,7 @@ const history = computed<HistoryItem[]>(() => {
   for (const p of closed) {
     // What changed after this period ended: its own changes and newer ones come above it.
     while (pending.length > 0 && pending[0]!.from > (p.period.end ?? p.period.start)) {
-      items.push({ kind: 'change', change: pending.shift()!, scheduled: false })
+      items.push(item(pending.shift()!, false))
     }
     items.push({
       kind: 'period',
@@ -636,17 +670,26 @@ const history = computed<HistoryItem[]>(() => {
       held: p.settings.flow === 'nothing' ? heldFlows(p) : null,
     })
   }
-  for (const change of pending) items.push({ kind: 'change', change, scheduled: false })
-  return [
-    ...upcoming.value
-      .slice()
-      .reverse()
-      .map((change) => ({ kind: 'change' as const, change, scheduled: true })),
-    ...items,
-  ]
+  for (const change of pending) items.push(item(change, false))
+  const upcoming = changes.value.filter((c) => c.from > upcomingAfter.value).reverse()
+  return [...upcoming.map((change) => item(change, true)), ...items]
 })
 const historyCount = computed(() => view.value?.history.length ?? 0)
 const hasMoreHistory = computed(() => historyCount.value === store.historyLength)
+
+/**
+ * Shows 12 more closed periods. The last time it takes its own button away, so the focus goes to
+ * the first period it showed (its dates' link), or to the heading when it showed none.
+ */
+async function showMoreHistory() {
+  const before = historyCount.value
+  store.historyLength += HISTORY_STEP
+  await nextTick()
+  if (hasMoreHistory.value) return
+  const rows = page.value?.querySelectorAll<HTMLElement>('li[data-history]')
+  const first = rows?.[before]?.querySelector<HTMLElement>('button')
+  ;(first ?? document.getElementById('budget-history-heading'))?.focus()
+}
 
 /** The History table's column heads: the words follow the budget as it is now. */
 const historyHeads = computed(() => {
@@ -669,6 +712,17 @@ const startVisible = ref(false)
 const archiveVisible = ref(false)
 /** The named period the budget is on today: what "Start a new period" restarts, whatever period is shown. */
 const periodToday = computed(() => store.settingsAt(id.value)?.period_id ?? null)
+/**
+ * "Start a new period" is offered only on a date one of the budget's periods holds: a one-off
+ * opened outside its one period (shown clamped into it) or a date it does not count has none.
+ */
+const startOffered = computed(
+  () =>
+    periodToday.value !== null &&
+    !archived.value &&
+    shown.value !== null &&
+    countsOnlyText.value === null,
+)
 
 async function setHidden(hidden: boolean) {
   actionError.value = null
@@ -728,7 +782,7 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
             @click="openMove(null)"
           />
           <Button
-            v-if="periodToday !== null && !archived"
+            v-if="startOffered"
             label="Start a new period"
             icon="pi pi-step-forward"
             severity="secondary"
@@ -1138,7 +1192,7 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
         </section>
 
         <section class="flex flex-col gap-2" aria-labelledby="budget-history-heading">
-          <h2 id="budget-history-heading" class="text-lg font-semibold">History</h2>
+          <h2 id="budget-history-heading" tabindex="-1" class="text-lg font-semibold">History</h2>
           <ol
             v-if="history.length > 0"
             class="grid grid-cols-1 md:grid-cols-[minmax(12rem,auto)_auto_auto_auto] md:justify-start md:gap-x-6"
@@ -1159,7 +1213,7 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
               :key="
                 item.kind === 'period'
                   ? `period:${item.view.period.start}`
-                  : `${item.scheduled ? 'upcoming' : 'change'}:${item.change.from}`
+                  : `${item.upcoming ? 'upcoming' : 'change'}:${item.change.from}`
               "
             >
               <li
@@ -1249,8 +1303,8 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
                 v-else
                 class="border-b border-gray-100 py-2 text-sm md:col-span-full dark:border-gray-800"
                 :class="MUTED"
-                :data-change="item.scheduled ? undefined : item.change.from"
-                :data-upcoming="item.scheduled ? item.change.from : undefined"
+                :data-change="item.upcoming ? undefined : item.change.from"
+                :data-upcoming="item.upcoming ? item.change.from : undefined"
               >
                 From {{ day(item.change.from) }}:
                 <template v-for="(line, i) in item.change.lines" :key="i"
@@ -1278,7 +1332,7 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
             severity="secondary"
             text
             size="small"
-            @click="store.historyLength += HISTORY_STEP"
+            @click="showMoreHistory"
           />
         </section>
       </div>
@@ -1296,7 +1350,11 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
       </div>
 
       <template v-if="budget">
-        <BudgetEditDialog v-model:visible="editVisible" :budget="budget" />
+        <BudgetEditDialog
+          v-model:visible="editVisible"
+          :budget="budget"
+          @archived="offerUndo({ kind: 'archive', undo: $event })"
+        />
         <MoveDialog
           v-model:visible="moveVisible"
           :move="editingMove"
@@ -1322,6 +1380,7 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
           v-model:visible="archiveVisible"
           :budget="budget"
           :mode="archived ? 'unarchive' : 'archive'"
+          @done="offerUndo({ kind: archived ? 'archive' : 'unarchive', undo: $event })"
         />
       </template>
       <TransactionDialog

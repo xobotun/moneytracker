@@ -22,6 +22,7 @@ import {
   createBudgetEngine,
   definitionsAsApplied,
   effectiveVersions,
+  versionsAsListed as engineVersionsAsListed,
   versionsInEffect,
   namedPeriodAt as engineNamedPeriodAt,
   nextPeriodDayOf,
@@ -103,6 +104,21 @@ export interface StartPreview {
   period: PeriodRange
   limit: MoneyAmount | null
   prorated: boolean
+}
+
+/** A budget as an archive or an unarchive writes it: its versions as stored, with their markers, and its stamps. */
+export interface ArchiveState {
+  versions: FollowingVersion<BudgetSettings | null>[]
+  archived_at_utc: Date | null
+  hidden_at_utc: Date | null
+}
+
+/** What an archive or an unarchive changed, for its Undo (`undoArchive`). */
+export interface ArchiveUndo {
+  budgetId: ShortId
+  before: ArchiveState
+  /** As the action left it: Undo refuses once the budget has changed since. */
+  after: ArchiveState
 }
 
 /** Closed periods listed per budget on the pages at first (design §10.2); "Show 12 more" raises it. */
@@ -928,6 +944,15 @@ export const useBudgetsStore = defineStore('budgets', () => {
   }
 
   /**
+   * The budget's versions on the days they apply, as the engine and
+   * `upcomingChanges` place them, each with its own settings (the engine's
+   * `versionsAsListed`): what its page lists as its changes.
+   */
+  function versionsAsListed(id: ShortId): VersionInput<BudgetSettings | null>[] {
+    return engineVersionsAsListed(snapshotNow(), id)
+  }
+
+  /**
    * Where a change counts from in `shown`: its start, but in a period with no
    * end that holds today, today (final review L4). Such a period is a budget
    * with no period: all it has is that one period, so "from this period on"
@@ -1324,18 +1349,25 @@ export const useBudgetsStore = defineStore('budgets', () => {
    * Archives the budget (§10.5): drop the period `shown` (it stops at its
    * start; refused in the budget's first period), stop today, or stop when
    * the next period starts. `shown` must hold today (§7: never for the past;
-   * `stop_today` ignores it). Its history stays. Dropping the period and
-   * stopping at the next follow their periods' starts; stopping today stays
-   * on tomorrow (`marked`).
+   * `stop_today` ignores it). A budget no period of which holds today (a
+   * finished date range, a journey outside its dates) has no `shown` (null):
+   * it is stopped today, stored on tomorrow, so it counts nothing from
+   * tomorrow on and what it counted stays. Its history stays. Dropping the
+   * period and stopping at the next follow their periods' starts; stopping today stays on tomorrow
+   * (`marked`).
    */
-  async function archive(id: ShortId, choice: ArchiveChoice, shown: PeriodRange): Promise<void> {
-    if (choice !== 'stop_today' && !holdsToday(shown)) {
+  async function archive(
+    id: ShortId,
+    choice: ArchiveChoice,
+    shown: PeriodRange | null,
+  ): Promise<ArchiveUndo> {
+    if (choice !== 'stop_today' && (shown === null || !holdsToday(shown))) {
       throw new Error(
         'Archiving never changes the past: only the period that holds today can be dropped or counted to its end.',
       )
     }
     const versions = settingsInputs(id)
-    const next = nextDay(shown, periodIdIn(id, shown), id)
+    const next = shown === null ? null : nextDay(shown, periodIdIn(id, shown), id)
     if (choice === 'stop_next' && next === null) {
       throw new Error('This period has no end, so there is no next period to stop at.')
     }
@@ -1344,11 +1376,13 @@ export const useBudgetsStore = defineStore('budgets', () => {
         ? nextBeforeStart(next, versions[0]?.from, 'Stop it today instead.')
         : null
     if (nextTooEarly !== null) throw new Error(nextTooEarly)
+    // Only stopping today, which reads no period, comes without one.
+    const periodStart = shown?.start ?? today.value
     let archived: FollowingVersion<BudgetSettings | null>[]
     try {
       archived = marked(
-        archiveVersions(versions, choice, shown.start, today.value, next),
-        choice === 'drop_current' ? [shown.start] : choice === 'stop_next' ? [next] : [],
+        archiveVersions(versions, choice, periodStart, today.value, next),
+        choice === 'drop_current' ? [periodStart] : choice === 'stop_next' ? [next] : [],
         versions,
         choice === 'stop_today' ? [addDays(today.value, 1)] : [],
       )
@@ -1361,37 +1395,42 @@ export const useBudgetsStore = defineStore('budgets', () => {
       )
     }
     // The versions and the mark in one write: a failure leaves both as they were.
+    const before = archiveStateOf(id)
     await writeThrough(['budgets', 'budgetVersions'], () =>
       getBudgetRepositories().budgets.setArchived(id, true, archived),
     )
+    return { budgetId: id, before, after: archiveStateOf(id) }
   }
 
   /**
    * Puts the budget back (§10.5) with its last settings: from the start of
    * the period `shown` (`periodIfUnarchived(id)`, which must hold today), from
-   * today, or from the next period. A period's start follows it; today stays
-   * (`marked`).
+   * today, or from the next period. A budget that would have no period
+   * holding today has no `shown` (null) and comes back from today, as it was
+   * archived (`archive`). A period's start follows it; today stays (`marked`).
    */
   async function unarchive(
     id: ShortId,
     choice: UnarchiveChoice,
-    shown: PeriodRange,
-  ): Promise<void> {
-    if (choice !== 'today' && !holdsToday(shown)) {
+    shown: PeriodRange | null,
+  ): Promise<ArchiveUndo> {
+    if (choice !== 'today' && (shown === null || !holdsToday(shown))) {
       throw new Error(
         'Unarchiving never changes the past: it counts from the period that holds today.',
       )
     }
-    const next = nextDay(shown, periodIdIn(id, shown), id)
+    const next = shown === null ? null : nextDay(shown, periodIdIn(id, shown), id)
     if (choice === 'next_start' && next === null) {
       throw new Error('This period has no end, so there is no next period to start at.')
     }
     const versions = settingsInputs(id)
+    // Only unarchiving from today, which reads no period, comes without one.
+    const periodStart = shown?.start ?? today.value
     let restored: FollowingVersion<BudgetSettings | null>[]
     try {
       restored = marked(
-        unarchiveVersions(versions, choice, shown.start, today.value, next, sameValue),
-        choice === 'current_start' ? [shown.start] : choice === 'next_start' ? [next] : [],
+        unarchiveVersions(versions, choice, periodStart, today.value, next, sameValue),
+        choice === 'current_start' ? [periodStart] : choice === 'next_start' ? [next] : [],
         versions,
         choice === 'today' ? [today.value] : [],
       )
@@ -1399,8 +1438,46 @@ export const useBudgetsStore = defineStore('budgets', () => {
       if (!(e instanceof RangeError)) throw e
       throw new Error('The budget never had settings to bring back.')
     }
+    const before = archiveStateOf(id)
     await writeThrough(['budgets', 'budgetVersions'], () =>
       getBudgetRepositories().budgets.setArchived(id, false, restored),
+    )
+    return { budgetId: id, before, after: archiveStateOf(id) }
+  }
+
+  /** The budget as an archive or an unarchive writes it, as the store holds it now. */
+  function archiveStateOf(id: ShortId): ArchiveState {
+    const budget = lists.value.budgets.find((b) => b.id === id)
+    return {
+      versions: versionsOf(id).map((v) => ({
+        from: v.from,
+        value: v.settings,
+        follows: v.follows,
+      })),
+      archived_at_utc: budget?.archived_at_utc ?? null,
+      hidden_at_utc: budget?.hidden_at_utc ?? null,
+    }
+  }
+
+  /**
+   * Undo of an archive or an unarchive (§9): puts back exactly what it changed, the versions,
+   * the archive day and whether the budget was hidden. Refused once the budget has changed
+   * since, which Undo would lose.
+   */
+  async function undoArchive(undo: ArchiveUndo): Promise<void> {
+    // A page keeps it in its state: the write clones the versions, and a reactive proxy cannot be.
+    const { budgetId, before, after } = toRaw(undo)
+    if (!sameValue(archiveStateOf(budgetId), after)) {
+      throw new Error('The budget has changed since: Undo would lose that change.')
+    }
+    const { versions, archived_at_utc, hidden_at_utc } = before
+    await writeThrough(['budgets', 'budgetVersions'], () =>
+      getBudgetRepositories().budgets.restoreArchived(
+        budgetId,
+        archived_at_utc,
+        hidden_at_utc,
+        versions,
+      ),
     )
   }
 
@@ -1528,8 +1605,11 @@ export const useBudgetsStore = defineStore('budgets', () => {
   /**
    * "Start a new period on a date" (§6.4): for the whole named period
    * (budgetId null) or one budget, running until the period it cuts would
-   * have ended or one full period (`runs`). A day before `periodStartFloor`
-   * is refused unless `rewriteHistory` (the user typed "rewrite history").
+   * have ended or one full period (`runs`). A day no period holds (the named
+   * period's own ranges, or the budget's own for one budget: a journey
+   * outside its dates, a day before the budget's start) is refused: there is
+   * nothing to start anew. A day before `periodStartFloor` is refused unless
+   * `rewriteHistory` (the user typed "rewrite history").
    * Returns the start, which `removeStart` takes back (Undo); a start on a
    * day that has one replaces its `runs`, so Undo then removes it.
    */
@@ -1540,6 +1620,19 @@ export const useBudgetsStore = defineStore('budgets', () => {
     rewriteHistory = false,
     runs: StartRuns = 'to_period_end',
   ): Promise<PeriodStart> {
+    const holding =
+      budgetId === null
+        ? namedPeriodAt(periodId, date)
+        : (periodsOf(budgetId, date, date)[0] ?? null)
+    if (holding === null) {
+      const of =
+        budgetId === null
+          ? (lists.value.periods.find((p) => p.id === periodId)?.name ?? 'the period')
+          : 'this budget'
+      return Promise.reject(
+        new Error(`No period of ${of} holds ${formatShortDate(date, today.value)}.`),
+      )
+    }
     if (runs === 'one_period' && isOneOff(periodId, date)) {
       return Promise.reject(new Error('A one-off period has no length to repeat.'))
     }
@@ -1999,6 +2092,8 @@ export const useBudgetsStore = defineStore('budgets', () => {
     periodsOf,
     namedPeriodAt,
     periodIfUnarchived,
+    versionsAsListed,
+    undoArchive,
     budgetsUsing,
     createBudget,
     updateBudget,

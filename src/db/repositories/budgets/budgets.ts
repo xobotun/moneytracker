@@ -272,6 +272,29 @@ export class SqliteBudgetsRepository implements BudgetsRepository {
     })
   }
 
+  async restoreArchived(
+    id: ShortId,
+    archivedAt: Date | null,
+    hiddenAt: Date | null,
+    versions: readonly FollowingVersion<BudgetSettings | null>[],
+  ): Promise<void> {
+    assertDistinctDays(versions)
+    await this.db.transaction(async (tx) => {
+      const row = await budgetRow(tx, id)
+      const history = settingsHistory(row, versions)
+      const archived = archivedAt === null ? null : instantToColumn(archivedAt)
+      const hidden = archived === null || hiddenAt === null ? null : instantToColumn(hiddenAt)
+      if (history === null && archived === row.archived_at_utc && hidden === row.hidden_at_utc) {
+        return
+      }
+      await tx.run(
+        `UPDATE budgets SET history = ?, archived_at_utc = ?, hidden_at_utc = ?, updated_at_utc = ?
+         WHERE id = ?`,
+        [history ?? row.history, archived, hidden, this.stamp(), id],
+      )
+    })
+  }
+
   async setHidden(id: ShortId, hidden: boolean): Promise<void> {
     await this.db.transaction(async (tx) => {
       const row = await budgetRow(tx, id)

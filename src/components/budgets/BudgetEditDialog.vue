@@ -27,7 +27,7 @@ import type { BudgetCreateInput } from '@/budgets/repository'
 import type { Budget, BudgetPeriod, BudgetSettings, PeriodRange } from '@/budgets/types'
 import { sameValue, type ChangeScope } from '@/budgets/versions'
 import { useAccountsStore } from '@/stores/accounts'
-import { useBudgetsStore } from '@/stores/budgets'
+import { useBudgetsStore, type ArchiveUndo } from '@/stores/budgets'
 import { useLayoutStore } from '@/stores/layout'
 import { useMoneySettingsStore } from '@/stores/moneySettings'
 import { useTagsStore } from '@/stores/tags'
@@ -85,7 +85,7 @@ import {
  */
 const props = defineProps<{ budget: Budget | null }>()
 const visible = defineModel<boolean>('visible', { required: true })
-const emit = defineEmits<{ saved: [id: ShortId] }>()
+const emit = defineEmits<{ saved: [id: ShortId]; archived: [undo: ArchiveUndo] }>()
 
 const store = useBudgetsStore()
 const tags = useTagsStore()
@@ -583,6 +583,12 @@ const plainDraft = (): BudgetDraft => JSON.parse(JSON.stringify(draft.value)) as
 
 function finish(id: ShortId) {
   emit('saved', id)
+  visible.value = false
+}
+
+/** Archived from the footer: the form closes, and its page offers Undo. */
+function onArchived(undo: ArchiveUndo) {
+  emit('archived', undo)
   visible.value = false
 }
 
@@ -1386,7 +1392,7 @@ async function onScope(scope: ChangeScope) {
       v-model:visible="archiveOpen"
       :budget="current"
       mode="archive"
-      @done="visible = false"
+      @done="onArchived"
     />
     <PeriodEditDialog
       v-model:visible="periodDialogOpen"

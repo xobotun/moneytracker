@@ -9,7 +9,7 @@ import DateInput from '@/components/DateInput.vue'
 import { DERIVED_CLASS } from '@/components/derived'
 import FormRefusal from '@/components/FormRefusal.vue'
 import MoneyText from '@/components/MoneyText.vue'
-import { STICKY_FOOTER, revealRefusal } from '@/components/refusedSave'
+import { INVALID_RING, STICKY_FOOTER, revealRefusal } from '@/components/refusedSave'
 import { daysBetween } from '@/budgets/periods'
 import type { ShortId } from '@/db/shortId'
 import type { Budget, PeriodRange, PeriodStart, StartRuns } from '@/budgets/types'
@@ -28,9 +28,11 @@ import { periodLabel } from './periodLabel'
  * review P2). Unless the period is a one-off, it also asks how long the new
  * period runs (to the end of the period it cuts, or one full period), and
  * before Start lists the periods and limits the choices make (the store's
- * `previewStart`, nothing computed here). `periodId` is the period the budget is on today. The store's
- * refusal shows here, and the dialog stays open; `done` hands the start over
- * for Undo.
+ * `previewStart`, nothing computed here). A day no period of the budget
+ * holds (a journey outside its dates) has nothing to start anew: the dialog
+ * says so as soon as the day is chosen, and Start stays refused. `periodId`
+ * is the period the budget is on today. The store's refusal shows here, and
+ * the dialog stays open; `done` hands the start over for Undo.
  */
 const props = defineProps<{ budget: Budget; periodId: ShortId }>()
 const visible = defineModel<boolean>('visible', { required: true })
@@ -81,6 +83,14 @@ watch(
 
 /** The day the new period starts, as chosen so far. */
 const start = computed(() => (when.value === 'now' ? store.today : day.value))
+/** Why no start can be made on the day chosen: no period of the budget holds it. */
+const noPeriod = computed(() => {
+  const d = start.value
+  if (d === null || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return null
+  return store.periodsOf(props.budget.id, d, d).length > 0
+    ? null
+    : `No period of this budget holds ${shortDay(d)}.`
+})
 /** The first day that changes no closed period: the start of the period holding today. */
 const floor = computed(() =>
   scope.value === null
@@ -89,7 +99,11 @@ const floor = computed(() =>
 )
 /** A start before the period holding today: it asks for "rewrite history" first. */
 const rewriting = computed(
-  () => start.value !== null && floor.value !== null && start.value < floor.value,
+  () =>
+    noPeriod.value === null &&
+    start.value !== null &&
+    floor.value !== null &&
+    start.value < floor.value,
 )
 /** Whether the named period is a date range or a journey on the start's day: it has no length to repeat. */
 const oneOff = computed(() => start.value !== null && store.isOneOff(props.periodId, start.value))
@@ -138,7 +152,7 @@ async function confirm() {
     await revealRefusal('period-start-date')
     return
   }
-  if (rewriting.value && typed.value !== CONFIRM_TEXT) return
+  if (noPeriod.value !== null || (rewriting.value && typed.value !== CONFIRM_TEXT)) return
   saving.value = true
   refusal.value = null
   try {
@@ -169,7 +183,11 @@ async function confirm() {
     class="w-[30rem] max-w-[calc(100vw-2rem)]"
   >
     <form class="flex flex-col gap-4" novalidate @submit.prevent="confirm">
-      <fieldset class="flex flex-col gap-3">
+      <fieldset
+        class="flex flex-col gap-3"
+        :class="noPeriod !== null && when === 'now' ? INVALID_RING : undefined"
+        :aria-invalid="noPeriod !== null && when === 'now' ? 'true' : undefined"
+      >
         <legend class="mb-2 text-sm">It starts:</legend>
         <div class="flex items-center gap-2">
           <RadioButton
@@ -196,6 +214,7 @@ async function confirm() {
             input-id="period-start-date"
             aria-label="The day the new period starts"
             required
+            :invalid="noPeriod !== null"
             @error="dayError = $event"
           />
         </div>
@@ -283,13 +302,13 @@ async function confirm() {
       </div>
       <div data-form-footer :class="STICKY_FOOTER">
         <div class="flex flex-wrap items-center justify-end gap-2">
-          <FormRefusal :text="refusal?.reason ?? null" />
+          <FormRefusal :text="noPeriod ?? refusal?.reason ?? null" />
           <Button type="button" label="Cancel" severity="secondary" text @click="visible = false" />
           <Button
             type="submit"
             label="Start"
             :loading="saving"
-            :disabled="scope === null || (rewriting && typed !== CONFIRM_TEXT)"
+            :disabled="scope === null || noPeriod !== null || (rewriting && typed !== CONFIRM_TEXT)"
           />
         </div>
       </div>

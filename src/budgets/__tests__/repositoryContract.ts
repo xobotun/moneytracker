@@ -337,6 +337,40 @@ export function describeBudgetRepositories(
         })
         expect((await repos.budgets.listVersions()).map((v) => v.settings)).toEqual([S, null, S])
       })
+
+      it('restoreArchived puts the stamps and the versions back as given', async () => {
+        const b = await repos.budgets.create(
+          { name: 'Food', colour: null, icon: null },
+          '2026-11-14',
+          S,
+        )
+        const archivedAt = new Date('2026-11-20T10:00:00.000Z')
+        const hiddenAt = new Date('2026-11-21T10:00:00.000Z')
+        await repos.budgets.restoreArchived(b.id, archivedAt, hiddenAt, [
+          { from: '2026-11-14', value: S },
+          { from: '2026-12-01', value: null, follows: true },
+        ])
+        expect(await repos.budgets.findById(b.id)).toMatchObject({
+          archived_at_utc: archivedAt,
+          hidden_at_utc: hiddenAt,
+        })
+        expect(
+          (await repos.budgets.listVersions()).map((v) => [v.from, v.settings, v.follows]),
+        ).toEqual([
+          ['2026-11-14', S, false],
+          ['2026-12-01', null, true],
+        ])
+
+        // Not archived, it is not hidden either.
+        await repos.budgets.restoreArchived(b.id, null, hiddenAt, [
+          { from: '2026-11-14', value: S },
+        ])
+        expect(await repos.budgets.findById(b.id)).toMatchObject({
+          archived_at_utc: null,
+          hidden_at_utc: null,
+        })
+        expect((await repos.budgets.listVersions()).map((v) => v.from)).toEqual(['2026-11-14'])
+      })
     })
 
     describe('periods', () => {

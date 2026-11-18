@@ -18,6 +18,7 @@ import {
   teardownHarness,
   type Harness,
 } from '@/components/budgets/__tests__/harness'
+import { held } from '@/components/budgets/__tests__/dbInitMock'
 import { useLayoutStore } from '@/stores/layout'
 import { useTagsStore } from '@/stores/tags'
 
@@ -292,6 +293,58 @@ describe('BudgetView', () => {
       // The URL keeps the date asked for; the store shows the nearest day of the period.
       expect(query().date).toBe('2026-11-20')
       expect(h.store.shownDate).toBe('2026-09-30')
+    })
+
+    // Z1 fix, item 1: shown clamped into its period, today's page is still today's.
+    it("a finished trip's page offers Archive today, which stops it from today on", async () => {
+      const made = await trip()
+      await open(made.id)
+      expect(h.store.shownDate).toBe('2026-09-30')
+      button('Archive Trip').click()
+      await settle()
+      expect(pageText()).toContain('It counts nothing from 15 Nov on; what it counted stays.')
+      button('Archive').click()
+      await settle()
+      expect(text('[data-archived]')).toBe('Archived on 14 Nov')
+      // Archived, it counts nowhere: the page shows today, as when opened archived.
+      expect(text('[data-no-period]')).toBe('Not counting on 14 Nov')
+      expect(text('[data-only]')).toBe('Counts only 14 Sep – 30 Sep')
+      // It comes back from today the same way.
+      expect(button('Unarchive Trip')).toBeTruthy()
+    })
+
+    // Z1 fix, item 2: Start on a day no period of the budget holds did nothing.
+    it('offers Start a new period only on a date inside its one period', async () => {
+      const lisbon = await useTagsStore().create({ kind: 'journey', name: 'Lisbon' })
+      await held.tagDetails!.setJourney(lisbon.id, {
+        start_date: '2026-09-14',
+        end_date: '2026-09-30',
+      })
+      await useTagsStore().load()
+      h.tick()
+      const journey = await h.store.createPeriod(
+        'Lisbon',
+        { kind: 'journey', journey_id: lisbon.id },
+        '2020-01-01',
+      )
+      const food = h.store.versionsOf(h.ids.foodBudget)[0]!.settings!
+      h.tick()
+      // Made after its journey: it never counts.
+      const late = await h.store.createBudget(
+        { name: 'Lisbon', colour: null, icon: null },
+        { ...food, period_id: journey.id },
+        '2026-10-01',
+      )
+      await open(late.id)
+      expect(text('[data-no-period]')).toBe('Not counting on 14 Nov')
+      expect(el('button[aria-label="Start a new period for Lisbon"]')).toBeNull()
+
+      const made = await trip()
+      await open(made.id)
+      expect(text('[data-only]')).toBe('Counts only 14 Sep – 30 Sep')
+      expect(el('button[aria-label="Start a new period for Trip"]')).toBeNull()
+      await open(made.id, '?date=2026-09-20')
+      expect(el('button[aria-label="Start a new period for Trip"]')).not.toBeNull()
     })
 
     it('a trip budget has no arrows on a day inside its period either', async () => {
@@ -1424,6 +1477,26 @@ describe('BudgetView', () => {
     expect(() => button('Show 12 more')).toThrow()
   })
 
+  // Z1 fix, item 6: the last "Show 12 more" took its button away, and the focus with it.
+  it('the last Show 12 more hands the focus to the first row it showed', async () => {
+    await h.store.setStart(h.ids.foodBudget, '2024-07-01')
+    await open(h.ids.foodBudget)
+    const more = () => button('Show 12 more')
+    more().focus()
+    more().click()
+    await settle()
+    // More to come: the button stays, and keeps the focus.
+    expect(document.querySelectorAll('li[data-history]')).toHaveLength(24)
+    expect(document.activeElement).toBe(more())
+    more().click()
+    await settle()
+    expect(() => more()).toThrow()
+    expect(document.querySelectorAll('li[data-history]')).toHaveLength(28)
+    const first = el('li[data-history="2024-10-01"] button')
+    expect(first).not.toBeNull()
+    expect(document.activeElement).toBe(first)
+  })
+
   describe('history as a compact table', () => {
     it('is a table with one header', async () => {
       await open(h.ids.foodBudget)
@@ -1608,6 +1681,77 @@ describe('BudgetView', () => {
     expect(el('[data-upcoming]')).toBeNull()
   })
 
+  // Z1 fix, item 3: History listed a change at its saved day while the engine applied it on another.
+  describe('History lists each change once, on the day it applies', () => {
+    /** Every History line naming a change, as it reads. */
+    const changeRows = () =>
+      [...document.querySelectorAll<HTMLElement>('[data-change], [data-upcoming]')].map(
+        (li) => li.textContent?.replace(/\s+/g, ' ').trim() ?? '',
+      )
+
+    it('a change a restart moved shows once, where it lands, scheduled', async () => {
+      const november = h.store.periodsOf(h.ids.workMoney, '2026-11-14', '2026-11-14')[0]!
+      // This period only: 150 again from 1 Dec; then one full period from today, 14 Nov – 13 Dec.
+      await h.store.changeSettings(
+        h.ids.workMoney,
+        (s) => ({ ...s, limit: EUR(250) }),
+        'this_only',
+        november,
+      )
+      h.tick()
+      await h.store.startPeriod(h.ids.month, h.ids.workMoney, '2026-11-14', false, 'one_period')
+      await open(h.ids.workMoney)
+      expect(text('[data-period-label]')).toBe('14 Nov – 13 Dec')
+      expect(changeRows().filter((r) => r.includes('250.00€ → 150.00€'))).toEqual([
+        'From 14 Dec: Limit 250.00€ → 150.00€ (scheduled)',
+      ])
+    })
+
+    it('a change dated after today reads (scheduled) wherever History lists it', async () => {
+      h.tick()
+      const chain = await h.store.createPeriod(
+        'Chain',
+        { kind: 'days', every: 14, anchor: '2026-11-02' },
+        '2020-01-01',
+      )
+      const food = h.store.versionsOf(h.ids.foodBudget)[0]!.settings!
+      h.tick()
+      const made = await h.store.createBudget(
+        { name: 'Chain', colour: null, icon: null },
+        { ...food, period_id: chain.id, limit: EUR(100) },
+        '2026-11-02',
+      )
+      // 2–15 Nov holds today; the change counts from the period 30 Nov – 13 Dec.
+      const later = h.store.periodsOf(made.id, '2026-11-30', '2026-11-30')[0]!
+      expect(later).toMatchObject({ start: '2026-11-30', end: '2026-12-13' })
+      h.tick()
+      await h.store.changeSettings(made.id, (s) => ({ ...s, limit: EUR(140) }), 'from_this', later)
+      await open(made.id, '?date=2026-12-05')
+      expect(text('[data-change="2026-11-30"]')).toBe(
+        'From 30 Nov: Limit 100.00€ → 140.00€ (scheduled)',
+      )
+    })
+
+    // Z1 fix, item 4a: an archive's stop showed and the restart of "From the next period" did not.
+    it("an archive's stop and an unarchive's restart show the same way", async () => {
+      const today = h.store.periodsOf(h.ids.foodBudget, '2026-11-14', '2026-11-14')[0]!
+      await h.store.archive(h.ids.foodBudget, 'stop_today', today)
+      h.tick()
+      await h.store.unarchive(
+        h.ids.foodBudget,
+        'next_start',
+        h.store.periodIfUnarchived(h.ids.foodBudget)!,
+      )
+      const expected = ['From 1 Dec: Unarchived (scheduled)', 'From 15 Nov: Archived (scheduled)']
+      // On the gap between them, and on today's period.
+      await open(h.ids.foodBudget, '?date=2026-11-20')
+      expect(text('[data-no-period]')).toBe('Not counting on 20 Nov')
+      expect(changeRows().slice(0, 2)).toEqual(expected)
+      await open(h.ids.foodBudget)
+      expect(changeRows().slice(0, 2)).toEqual(expected)
+    })
+  })
+
   it('a change that already happened shows no note and no scheduled row on an earlier period', async () => {
     const november = h.store.periodsOf(h.ids.foodBudget, '2026-11-14', '2026-11-14')[0]!
     // From 1 Nov: before today (14 Nov), after the October period shown below.
@@ -1782,6 +1926,122 @@ describe('BudgetView', () => {
     expect(h.store.shownDate).toBe('2026-11-14')
     expect(el('[data-banner]')).toBeNull()
     expect(button('Archive')).toBeTruthy()
+  })
+
+  // Z1 fix, item 7: Archive and Unarchive had no Undo.
+  describe('Archive and Unarchive offer Undo, which puts the page back exactly', () => {
+    /** The page as it reads: its actions, and all under its title (numbers, rows, History). */
+    const pageNow = () => ({
+      actions: [...document.querySelectorAll('h1 + div button')].map((b) =>
+        b.getAttribute('aria-label'),
+      ),
+      page: text('[data-budget-page]'),
+    })
+
+    /** Picks `choice` in the open archive dialog, if it offers any, and confirms with `verb`. */
+    async function confirm(verb: 'Archive' | 'Unarchive', choice: string | null) {
+      if (choice !== null) {
+        input(`archive-choice-${choice}`).click()
+        await settle()
+      }
+      button(verb).click()
+      await settle()
+    }
+
+    /** Undo, then the page is as it was. */
+    async function expectUndoneTo(before: ReturnType<typeof pageNow>, toast: string) {
+      expect(pageNow()).not.toEqual(before)
+      expect(text('[data-undo-corner]')).toContain(toast)
+      button('Undo').click()
+      await settle()
+      expect(pageNow()).toEqual(before)
+      expect(text('[data-undo-corner]')).toBe('')
+    }
+
+    it.each(['drop_current', 'stop_today', 'stop_next'])('after Archive, %s', async (choice) => {
+      await open(h.ids.foodBudget)
+      const before = pageNow()
+      button('Archive Food').click()
+      await settle()
+      await confirm('Archive', choice)
+      await expectUndoneTo(before, 'Budget archived')
+    })
+
+    it.each(['current_start', 'today', 'next_start'])('after Unarchive, %s', async (choice) => {
+      const today = h.store.periodsOf(h.ids.foodBudget, '2026-11-14', '2026-11-14')[0]!
+      await h.store.archive(h.ids.foodBudget, 'drop_current', today)
+      h.tick()
+      await h.store.hide(h.ids.foodBudget)
+      await open(h.ids.foodBudget)
+      const before = pageNow()
+      expect(before.actions).toContain('Unhide Food')
+      button('Unarchive Food').click()
+      await settle()
+      await confirm('Unarchive', choice)
+      await expectUndoneTo(before, 'Budget unarchived')
+    })
+
+    it('after Archive and Unarchive of a budget that does not count today', async () => {
+      h.tick()
+      const period = await h.store.createPeriod(
+        'Trip',
+        { kind: 'range', start: '2026-09-14', end: '2026-09-30' },
+        '2020-01-01',
+      )
+      const food = h.store.versionsOf(h.ids.foodBudget)[0]!.settings!
+      h.tick()
+      const trip = await h.store.createBudget(
+        { name: 'Trip', colour: null, icon: null },
+        { ...food, period_id: period.id },
+        '2026-09-14',
+      )
+      await open(trip.id)
+      const active = pageNow()
+      button('Archive Trip').click()
+      await settle()
+      await confirm('Archive', null)
+      await expectUndoneTo(active, 'Budget archived')
+
+      await h.store.archive(trip.id, 'stop_today', null)
+      await open(trip.id)
+      const archived = pageNow()
+      button('Unarchive Trip').click()
+      await settle()
+      await confirm('Unarchive', null)
+      await expectUndoneTo(archived, 'Budget unarchived')
+    })
+
+    it("after the budget form's Archive", async () => {
+      await open(h.ids.foodBudget)
+      const before = pageNow()
+      button('Edit Food').click()
+      await settle()
+      button('Archive Food').click()
+      await settle()
+      await confirm('Archive', 'stop_today')
+      expect(document.querySelector('[role=dialog]')).toBeNull()
+      await expectUndoneTo(before, 'Budget archived')
+    })
+  })
+
+  // Z1 fix, item 4b: the gap between an archive and "From the next period" had no way back.
+  it('a recurring budget on a date it does not count offers Back to today', async () => {
+    const today = h.store.periodsOf(h.ids.foodBudget, '2026-11-14', '2026-11-14')[0]!
+    await h.store.archive(h.ids.foodBudget, 'stop_today', today)
+    h.tick()
+    await h.store.unarchive(
+      h.ids.foodBudget,
+      'next_start',
+      h.store.periodIfUnarchived(h.ids.foodBudget)!,
+    )
+    await open(h.ids.foodBudget, '?date=2026-11-20')
+    expect(text('[data-no-period]')).toBe('Not counting on 20 Nov')
+    expect(text('[data-banner]')).toContain('Showing 20 Nov')
+    button('Back to today').click()
+    await settle()
+    expect(query().date).toBeUndefined()
+    expect(text('[data-period-label]')).toBe('1 Nov – 14 Nov')
+    expect(el('[data-banner]')).toBeNull()
   })
 
   it('reads the store again on every entry', async () => {

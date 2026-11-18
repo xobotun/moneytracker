@@ -1317,6 +1317,39 @@ describe('useBudgetsStore', () => {
         'rewrite history',
       )
     })
+
+    // Z1 fix, item 2: a start on a journey outside its dates reported success and did nothing.
+    it('refuses a day no period holds, and writes nothing', async () => {
+      const lisbon = (await tagsRepo.create({ kind: 'journey', name: 'Lisbon' })).id
+      await detailsRepo.setJourney(lisbon, { start_date: '2026-12-01', end_date: '2026-12-10' })
+      const journey = (
+        await store.createPeriod('Lisbon', { kind: 'journey', journey_id: lisbon }, '2020-01-01')
+      ).id
+      const trip = (
+        await store.createBudget(
+          { name: 'Lisbon', ...NAME },
+          food700({ period_id: journey }),
+          '2026-10-01',
+        )
+      ).id
+      await store.load()
+      const d = (day: string) => formatShortDate(day, '2026-11-14')
+      await expect(store.startPeriod(journey, trip, '2026-11-14')).rejects.toThrow(
+        `No period of this budget holds ${d('2026-11-14')}.`,
+      )
+      await expect(store.startPeriod(journey, null, '2026-11-14', true)).rejects.toThrow(
+        `No period of Lisbon holds ${d('2026-11-14')}.`,
+      )
+      // Before its start, a budget has no period either.
+      await expect(store.startPeriod(month, foodBudget, '2026-09-10', true)).rejects.toThrow(
+        `No period of this budget holds ${d('2026-09-10')}.`,
+      )
+      expect(store.periodStarts).toEqual([])
+      expect(await repos.periods.listStarts()).toEqual([])
+      // A day the journey holds is taken.
+      await store.startPeriod(journey, trip, '2026-12-05')
+      expect(store.periodStarts.map((s) => s.date)).toEqual(['2026-12-05'])
+    })
   })
 
   it('archives a named period only once no budget uses it', async () => {
@@ -1373,6 +1406,143 @@ describe('useBudgetsStore', () => {
         start: '2026-11-01',
         end: '2026-11-30',
       })
+    })
+
+    // Z1 fix, item 1: a budget no period of which holds today could not be archived at all.
+    it('archives a budget that counts nothing today from today on, and unarchives it from today', async () => {
+      const range = (
+        await store.createPeriod(
+          'September trip',
+          { kind: 'range', start: '2026-09-14', end: '2026-09-30' },
+          '2020-01-01',
+        )
+      ).id
+      const finished = (
+        await store.createBudget(
+          { name: 'September trip', ...NAME },
+          food700({ period_id: range }),
+          '2026-09-14',
+        )
+      ).id
+      const lisbon = (await tagsRepo.create({ kind: 'journey', name: 'Lisbon' })).id
+      await detailsRepo.setJourney(lisbon, { start_date: '2026-12-01', end_date: '2026-12-10' })
+      const journey = (
+        await store.createPeriod('Lisbon', { kind: 'journey', journey_id: lisbon }, '2020-01-01')
+      ).id
+      const upcoming = (
+        await store.createBudget(
+          { name: 'Lisbon', ...NAME },
+          food700({ period_id: journey }),
+          '2026-10-01',
+        )
+      ).id
+      await store.load()
+      const past = store.periodsOf(finished, '2026-01-01', '2026-12-31')
+      expect(past).toMatchObject([{ start: '2026-09-14', end: '2026-09-30' }])
+      expect(store.periodsOf(upcoming, '2026-12-05', '2026-12-05')).toHaveLength(1)
+
+      for (const id of [finished, upcoming]) {
+        expect(store.periodsOf(id, '2026-11-14', '2026-11-14')).toEqual([])
+        await expect(store.archive(id, 'stop_today', null)).resolves.toMatchObject({ budgetId: id })
+        expect(store.view(id)?.budget.archived_at_utc).not.toBeNull()
+        // It counts nothing from today on: the journey not started yet never counts.
+        expect(store.periodsOf(id, '2026-11-14', '2027-12-31')).toEqual([])
+      }
+      // What the finished one counted stays.
+      expect(store.periodsOf(finished, '2026-01-01', '2026-12-31')).toEqual(past)
+      expect(await versionsOf(finished)).toEqual([
+        ['2026-09-14', EUR(700)],
+        ['2026-11-15', null],
+      ])
+
+      // Unarchive, from today, brings back what was there.
+      await store.unarchive(finished, 'today', null)
+      expect(await versionsOf(finished)).toEqual([['2026-09-14', EUR(700)]])
+      expect(store.view(finished)?.budget.archived_at_utc).toBeNull()
+      await store.unarchive(upcoming, 'today', null)
+      expect(store.periodsOf(upcoming, '2026-12-05', '2026-12-05')).toHaveLength(1)
+    })
+  })
+
+  // Z1 fix, item 7: Archive and Unarchive had no Undo.
+  describe('an archive or an unarchive can be undone exactly', () => {
+    /** The budget as stored: its archive and hide stamps, and its versions with their markers. */
+    async function stored(id: ShortId) {
+      const b = (await repos.budgets.findById(id))!
+      return {
+        archived: b.archived_at_utc?.getTime() ?? null,
+        hidden: b.hidden_at_utc?.getTime() ?? null,
+        versions: (await repos.budgets.listVersions())
+          .filter((v) => v.budget_id === id)
+          .map((v) => [v.from, v.settings, v.follows]),
+      }
+    }
+    /** A minute on: a stamp written again would differ from the one put back. */
+    const later = () => vi.setSystemTime(Date.now() + 60_000)
+
+    it.each(['drop_current', 'stop_today', 'stop_next'] as const)(
+      'undoes archiving with %s',
+      async (choice) => {
+        const before = await stored(foodBudget)
+        const undo = await store.archive(foodBudget, choice, shownOf(foodBudget))
+        expect(await stored(foodBudget)).not.toEqual(before)
+        later()
+        await store.undoArchive(undo)
+        expect(await stored(foodBudget)).toEqual(before)
+        expect(shownOf(foodBudget)).toMatchObject({ start: '2026-11-01', end: '2026-11-30' })
+      },
+    )
+
+    it.each(['current_start', 'today', 'next_start'] as const)(
+      'undoes unarchiving with %s: archived on its day and hidden again',
+      async (choice) => {
+        await store.archive(foodBudget, 'drop_current', shownOf(foodBudget))
+        later()
+        await store.hide(foodBudget)
+        const before = await stored(foodBudget)
+        later()
+        const undo = await store.unarchive(foodBudget, choice, store.periodIfUnarchived(foodBudget))
+        expect(store.view(foodBudget)?.budget.archived_at_utc).toBeNull()
+        later()
+        await store.undoArchive(undo)
+        expect(await stored(foodBudget)).toEqual(before)
+        expect(store.view(foodBudget)?.shown).toBeNull()
+      },
+    )
+
+    it('undoes archiving a budget that does not count today', async () => {
+      const range = (
+        await store.createPeriod(
+          'September trip',
+          { kind: 'range', start: '2026-09-14', end: '2026-09-30' },
+          '2020-01-01',
+        )
+      ).id
+      const trip = (
+        await store.createBudget(
+          { name: 'September trip', ...NAME },
+          food700({ period_id: range }),
+          '2026-09-14',
+        )
+      ).id
+      const before = await stored(trip)
+      const undo = await store.archive(trip, 'stop_today', null)
+      later()
+      await store.undoArchive(undo)
+      expect(await stored(trip)).toEqual(before)
+    })
+
+    it('refuses once the budget changed since, and changes nothing', async () => {
+      const undo = await store.archive(foodBudget, 'stop_next', shownOf(foodBudget))
+      await store.changeSettings(
+        foodBudget,
+        (s) => ({ ...s, limit: EUR(800) }),
+        'from_this',
+        shownOf(foodBudget),
+      )
+      const edited = await stored(foodBudget)
+      await expect(store.undoArchive(undo)).rejects.toThrow('changed since')
+      expect(await stored(foodBudget)).toEqual(edited)
     })
   })
 

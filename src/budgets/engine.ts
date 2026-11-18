@@ -566,12 +566,14 @@ function spanDayOf(
  * `forWriting`: a marked version stays on its saved day while the start it
  * follows is an estimate, and any version where a manual start decides
  * where it lands (`spanDayOf`, `landingOf`); it also leaves each version's
- * own settings, as stored.
+ * own settings, as stored. `ownSettings` leaves them without moving any day
+ * (what a page lists, `versionsAsListed`).
  */
 function effectiveVersionsOf(
   versions: ReadonlyMap<ShortId, Versions>,
   inputs: PeriodInputs,
   forWriting = false,
+  ownSettings = forWriting,
 ): Map<ShortId, Versions> {
   const out = new Map<ShortId, Versions>()
   for (const [id, list] of versions) {
@@ -608,10 +610,11 @@ function effectiveVersionsOf(
           : landingOf(v.from, span, ctxFor, forWriting && v.follows === true, forWriting)
       return from === null ? [] : [{ from, version: v }]
     })
-    // One limit per stretch with no period is for computing only: a list written back keeps
-    // each version's own settings, so the budget's page still lists its changes (§7).
+    // One limit per stretch with no period is for computing only: a list written back, and
+    // the one a page lists, keep each version's own settings, so the budget's page still lists
+    // its changes (§7).
     const applied = latestSavedKeepingFollows(landed)
-    out.set(id, forWriting ? applied : oneLimitWithoutPeriod(applied, own))
+    out.set(id, ownSettings ? applied : oneLimitWithoutPeriod(applied, own))
   }
   return out
 }
@@ -1454,6 +1457,26 @@ export function versionsInEffect(
   if (own === undefined) return []
   const one = new Map([[budgetId, own]])
   return [...(effectiveVersionsOf(one, snapshotInputs(s, versions)).get(budgetId) ?? [])]
+}
+
+/**
+ * The budget's settings versions on the days the engine applies them, oldest
+ * first, as `versionsInEffect` places them (a change a restart moved is on
+ * the day it lands), each with its own settings: a stretch with no period
+ * keeps each version's limit, which only the computing merges. What a
+ * budget's page lists as its changes (History).
+ */
+export function versionsAsListed(
+  s: EngineSnapshot,
+  budgetId: ShortId,
+): VersionInput<BudgetSettings | null>[] {
+  const versions = budgetVersionsOf(s.budgetVersions)
+  const own = versions.get(budgetId)
+  if (own === undefined) return []
+  const one = new Map([[budgetId, own]])
+  return [
+    ...(effectiveVersionsOf(one, snapshotInputs(s, versions), false, true).get(budgetId) ?? []),
+  ]
 }
 
 /** What a draft rule would count over a range (the budget form's live count, §10.4). */
