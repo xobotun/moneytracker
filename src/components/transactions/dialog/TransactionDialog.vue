@@ -4,6 +4,7 @@ import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
 import Message from 'primevue/message'
 import SelectButton from 'primevue/selectbutton'
+import { revealRefusal } from '@/components/refusedSave'
 import { provideUnparsedTexts } from '@/components/unparsedTexts'
 import { useIsPhone } from '@/composables/useIsPhone'
 import { useToday } from '@/composables/useToday'
@@ -329,10 +330,8 @@ async function submit(): Promise<void> {
     saveError.value = null
     if (refusal.inputId !== null) {
       await fields.value?.reveal?.(refusal.inputId)
-      const field = document.getElementById(refusal.inputId)
-      field?.focus()
-      // Its text selected, so what is typed next replaces it (a part's "78" → "80", not "7880").
-      if (field instanceof HTMLInputElement) field.select()
+      // Focused with its text selected, so what is typed next replaces it (a part's "78" → "80", not "7880").
+      await revealRefusal(refusal.inputId)
     }
     return
   }

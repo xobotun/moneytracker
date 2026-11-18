@@ -5,6 +5,8 @@ import Checkbox from 'primevue/checkbox'
 import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
 import RadioButton from 'primevue/radiobutton'
+import FormRefusal from '@/components/FormRefusal.vue'
+import { INVALID_RING, firstRefused, revealRefusal } from '@/components/refusedSave'
 import IconBadge from '@/components/icons/IconBadge.vue'
 import ColourPicker from '@/components/accounts/ColourPicker.vue'
 import IconPicker from '@/components/accounts/IconPicker.vue'
@@ -75,6 +77,12 @@ const errors = computed(() => ({
       : null,
 }))
 const shownErrors = computed(() => (submitted.value ? errors.value : { name: null, below: null }))
+const refusal = computed(() =>
+  firstRefused(shownErrors.value, [
+    ['name', 'budget-group-name'],
+    ['below', 'group-below-keep_out'],
+  ]),
+)
 
 const insideChoices: { value: GroupInside; label: string }[] = [
   { value: 'shared', label: 'Shared: it counts in every budget here whose rule it matches' },
@@ -97,9 +105,12 @@ function belowValue(): GroupBelow {
   return { kind: belowKind.value }
 }
 
-function save() {
+async function save() {
   submitted.value = true
-  if (errors.value.name !== null || errors.value.below !== null) return
+  if (errors.value.name !== null || errors.value.below !== null) {
+    if (refusal.value) await revealRefusal(refusal.value.inputId)
+    return
+  }
   // The icon as a plain object: the repositories copy what they store.
   const look = { name: name.value.trim(), icon: toRaw(icon.value), colour: colour.value }
   emit('save', look, insideKind.value, belowValue())
@@ -133,6 +144,7 @@ function end() {
             maxlength="60"
             autocomplete="off"
             :invalid="!!shownErrors.name"
+            :aria-invalid="shownErrors.name ? 'true' : undefined"
             :aria-describedby="shownErrors.name ? 'budget-group-name-error' : undefined"
           />
           <small
@@ -176,6 +188,8 @@ function end() {
 
       <fieldset
         class="flex flex-col gap-2"
+        :class="shownErrors.below ? INVALID_RING : undefined"
+        :aria-invalid="shownErrors.below ? 'true' : undefined"
         :aria-describedby="shownErrors.below ? 'group-below-error' : undefined"
       >
         <legend class="mb-2 text-sm font-medium">
@@ -225,7 +239,8 @@ function end() {
         Ending the group takes it off the page; its budgets move below the groups.
       </p>
 
-      <div class="flex items-center gap-2">
+      <div class="flex flex-wrap items-center gap-2">
+        <FormRefusal :text="refusal?.reason ?? null" />
         <Button
           v-if="group"
           type="button"
@@ -235,7 +250,7 @@ function end() {
           text
           @click="end"
         />
-        <span class="flex-1" />
+        <span v-if="!refusal" class="flex-1" />
         <Button type="button" label="Cancel" severity="secondary" text @click="visible = false" />
         <Button type="submit" :label="group ? 'Save' : 'Add group'" />
       </div>

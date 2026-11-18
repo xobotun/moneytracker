@@ -190,4 +190,18 @@ describe('SpreadDialog', () => {
     })
     expect(pageText()).toContain('Spread needs a limit to fill the periods.')
   })
+
+  it('shares that do not add up focus the last share, and the footer says why', async () => {
+    const { row } = await sofa()
+    await h.mount(SpreadDialog, { props: { visible: true, budgetId: furniture, row } })
+    await type('spread-2', '130')
+    button('Save').click()
+    await settle()
+    expect(document.activeElement).toBe(input('spread-2'))
+    expect(input('spread-2').getAttribute('aria-invalid')).toBe('true')
+    expect(document.querySelector('[data-refusal]')?.textContent?.trim()).toBe(
+      'The shares add up to 480.00€, not 500.00€.',
+    )
+  })
+
 })

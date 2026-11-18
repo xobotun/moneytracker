@@ -36,6 +36,8 @@ import ArchiveChoiceDialog from './ArchiveChoiceDialog.vue'
 import CarryOverFields from './CarryOverFields.vue'
 import ChangeScopeDialog from './ChangeScopeDialog.vue'
 import PeriodEditDialog from './PeriodEditDialog.vue'
+import FormRefusal from '@/components/FormRefusal.vue'
+import { INVALID_RING, firstRefused, revealRefusal } from '@/components/refusedSave'
 import RuleEditor from './RuleEditor.vue'
 import { useCloseOnEscape } from './closeOnEscape'
 import TotalText from './TotalText.vue'
@@ -200,6 +202,23 @@ function reset() {
 const errors = computed(() => validateBudgetDraft(draft.value))
 // Errors appear only after the first save attempt, not while typing.
 const shownErrors = computed<BudgetDraftErrors>(() => (submitted.value ? errors.value : {}))
+/** The refused fields as the form reads, top to bottom (the start sits under "More"). */
+const REFUSAL_ORDER = [
+  ['name', 'budget-name'],
+  ['into_accounts', 'budget-into-accounts'],
+  ['limit', 'budget-limit'],
+  ['currency', 'budget-currency'],
+  ['carry_over', 'carry-same'],
+  ['start', 'budget-start'],
+] as const
+const refusal = computed(() =>
+  submitted.value
+    ? firstRefused(
+        { ...errors.value, start: startError.value ?? undefined },
+        REFUSAL_ORDER,
+      )
+    : null,
+)
 
 // --- Colour and icon: the rule's first tag's until picked ---
 
@@ -432,7 +451,10 @@ async function save() {
   startField.value?.commit()
   submitted.value = true
   if (errors.value.carry_over || startError.value) moreOpen.value = true
-  if (Object.keys(errors.value).length > 0 || startError.value !== null) return
+  if (Object.keys(errors.value).length > 0 || startError.value !== null) {
+    if (refusal.value) await revealRefusal(refusal.value.inputId)
+    return
+  }
   saving.value = true
   error.value = null
   try {
@@ -639,6 +661,7 @@ async function onScope(scope: ChangeScope) {
             maxlength="60"
             autocomplete="off"
             :invalid="!!shownErrors.name"
+            :aria-invalid="shownErrors.name ? 'true' : undefined"
             :aria-describedby="shownErrors.name ? 'budget-name-error' : undefined"
           />
           <small
@@ -765,6 +788,7 @@ async function onScope(scope: ChangeScope) {
               autocomplete="off"
               class="w-40"
               :invalid="!!shownErrors.limit"
+              :aria-invalid="shownErrors.limit ? 'true' : undefined"
               :aria-describedby="shownErrors.limit ? 'budget-limit-error' : undefined"
               :disabled="archived"
             />
@@ -877,7 +901,12 @@ async function onScope(scope: ChangeScope) {
       </div>
 
       <div v-if="moreOpen" id="budget-more" class="flex flex-col gap-5">
-        <fieldset :disabled="archived" class="flex min-w-0 flex-col gap-2">
+        <fieldset
+          :disabled="archived"
+          class="flex min-w-0 flex-col gap-2"
+          :class="shownErrors.carry_over ? INVALID_RING : undefined"
+          :aria-invalid="shownErrors.carry_over ? 'true' : undefined"
+        >
           <legend class="mb-2 text-sm font-medium">Carry-over</legend>
           <CarryOverFields
             v-model="draft.carry_over"
@@ -1033,6 +1062,7 @@ async function onScope(scope: ChangeScope) {
 
       <Message v-if="error" severity="error" :closable="false">{{ error }}</Message>
       <div class="flex flex-wrap items-center gap-2">
+        <FormRefusal :text="refusal?.reason ?? null" />
         <Button
           v-if="current && !archived"
           type="button"

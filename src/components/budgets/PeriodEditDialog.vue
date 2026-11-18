@@ -12,6 +12,8 @@ import { sameValue } from '@/budgets/versions'
 import type { BudgetPeriod, PeriodDefinition, PeriodRange, Weekday } from '@/budgets/types'
 import DateInput from '@/components/DateInput.vue'
 import { DERIVED_CLASS } from '@/components/derived'
+import FormRefusal from '@/components/FormRefusal.vue'
+import { INVALID_RING, firstRefused, revealRefusal } from '@/components/refusedSave'
 import { useToday } from '@/composables/useToday'
 import { useBudgetsStore } from '@/stores/budgets'
 import { useTagsStore } from '@/stores/tags'
@@ -179,6 +181,35 @@ function finalDefinition(): PeriodDefinition {
 const errors = computed(() => validatePeriod(name.value, finalDefinition()))
 const shown = computed(() => (attempted.value ? errors.value : {}))
 
+/** The controls a definition refusal is about, by what its text starts with: the first takes the focus. */
+const DEFINITION_FIELDS: [RegExp, string[]][] = [
+  [/^Every/, ['period-every']],
+  [/^The day/, ['period-day']],
+  [/^Counted from: type a month/, ['period-anchor-month']],
+  [/^Pick what the salary/, ['period-salary-rule']],
+  [/^Days before/, ['period-days-before', 'period-days-after']],
+  [/^Pick the day to count/, ['period-anchor']],
+  [/^The month/, ['period-month']],
+  [/^Counted from: type a year/, ['period-anchor-year']],
+  [/^Pick both|^The range/, ['period-range-start', 'period-range-end']],
+  [/^Pick a journey/, ['period-journey']],
+]
+const definitionFields = computed(
+  () => DEFINITION_FIELDS.find(([re]) => re.test(errors.value.definition ?? ''))?.[1] ?? [],
+)
+/** Whether the control `id` is what the shown definition refusal is about. */
+function bad(id: string): boolean {
+  return attempted.value && definitionFields.value.includes(id)
+}
+const refusal = computed(() =>
+  attempted.value
+    ? firstRefused(errors.value, [
+        ['name', 'period-name'],
+        ['definition', definitionFields.value[0] ?? 'period-kind'],
+      ])
+    : null,
+)
+
 const users = computed(() => {
   if (props.period === null) return []
   const ids = new Set(store.budgetsUsing(props.period.id))
@@ -230,7 +261,10 @@ async function renameIfNeeded(period: BudgetPeriod) {
 
 async function save() {
   attempted.value = true
-  if (errors.value.name || errors.value.definition) return
+  if (refusal.value) {
+    await revealRefusal(refusal.value.inputId)
+    return
+  }
   const existing = props.period
   await run(async () => {
     if (existing === null) {
@@ -289,6 +323,7 @@ function setArchived(archived: boolean) {
           id="period-name"
           v-model="name"
           :invalid="!!shown.name"
+          :aria-invalid="shown.name ? 'true' : undefined"
           autocomplete="off"
           fluid
         />
@@ -315,6 +350,7 @@ function setArchived(archived: boolean) {
             <InputNumber
               v-model="d.every"
               input-id="period-every"
+              :invalid="bad('period-every')"
               :min="1"
               :use-grouping="false"
               fluid
@@ -339,6 +375,7 @@ function setArchived(archived: boolean) {
           <InputNumber
             v-model="d.day"
             input-id="period-day"
+            :invalid="bad('period-day')"
             :min="1"
             :max="31"
             :use-grouping="false"
@@ -350,7 +387,12 @@ function setArchived(archived: boolean) {
           </small>
         </div>
         <template v-if="d.salary">
-          <div class="flex flex-col gap-1">
+          <div
+            id="period-salary-rule"
+            class="flex flex-col gap-1"
+            :class="bad('period-salary-rule') ? INVALID_RING : undefined"
+            :aria-invalid="bad('period-salary-rule') ? 'true' : undefined"
+          >
             <span id="period-salary-label" class="text-sm font-medium">The salary looks like</span>
             <RuleEditor
               v-model="d.salary.rule"
@@ -366,6 +408,7 @@ function setArchived(archived: boolean) {
               <InputNumber
                 v-model="d.salary.days_before"
                 input-id="period-days-before"
+                :invalid="bad('period-days-before')"
                 :min="0"
                 :use-grouping="false"
                 fluid
@@ -376,6 +419,7 @@ function setArchived(archived: boolean) {
               <InputNumber
                 v-model="d.salary.days_after"
                 input-id="period-days-after"
+                :invalid="bad('period-days-after')"
                 :min="0"
                 :use-grouping="false"
                 fluid
@@ -430,7 +474,13 @@ function setArchived(archived: boolean) {
           <label for="period-anchor-month" class="text-sm font-medium"
             >Counted from the month</label
           >
-          <InputText id="period-anchor-month" v-model="d.anchor" placeholder="2026-11" fluid />
+          <InputText
+            id="period-anchor-month"
+            v-model="d.anchor"
+            placeholder="2026-11"
+            :invalid="bad('period-anchor-month')"
+            fluid
+          />
         </div>
       </template>
 
@@ -441,6 +491,7 @@ function setArchived(archived: boolean) {
             <InputNumber
               v-model="d.every"
               input-id="period-every"
+              :invalid="bad('period-every')"
               :min="1"
               :use-grouping="false"
               fluid
@@ -468,6 +519,7 @@ function setArchived(archived: boolean) {
             v-model:open="calendarOpen.anchor"
             :model-value="d.anchor"
             input-id="period-anchor"
+            :invalid="bad('period-anchor')"
             pick-label="Pick a day of the week it is counted from"
             @update:model-value="d.anchor = $event ?? ''"
           />
@@ -486,6 +538,7 @@ function setArchived(archived: boolean) {
           <InputNumber
             v-model="d.every"
             input-id="period-every"
+            :invalid="bad('period-every')"
             :min="1"
             :use-grouping="false"
             fluid
@@ -497,6 +550,7 @@ function setArchived(archived: boolean) {
             v-model:open="calendarOpen.anchor"
             :model-value="d.anchor"
             input-id="period-anchor"
+            :invalid="bad('period-anchor')"
             pick-label="Pick the day it is counted from"
             @update:model-value="d.anchor = $event ?? ''"
           />
@@ -509,6 +563,7 @@ function setArchived(archived: boolean) {
           <InputNumber
             v-model="d.every"
             input-id="period-every"
+            :invalid="bad('period-every')"
             :min="1"
             :use-grouping="false"
             fluid
@@ -520,6 +575,7 @@ function setArchived(archived: boolean) {
             <InputNumber
               v-model="d.month"
               input-id="period-month"
+              :invalid="bad('period-month')"
               :min="1"
               :max="12"
               :use-grouping="false"
@@ -531,6 +587,7 @@ function setArchived(archived: boolean) {
             <InputNumber
               v-model="d.day"
               input-id="period-day"
+              :invalid="bad('period-day')"
               :min="1"
               :max="31"
               :use-grouping="false"
@@ -543,6 +600,7 @@ function setArchived(archived: boolean) {
           <InputNumber
             v-model="d.anchor"
             input-id="period-anchor-year"
+            :invalid="bad('period-anchor-year')"
             :use-grouping="false"
             fluid
           />
@@ -557,6 +615,7 @@ function setArchived(archived: boolean) {
             v-model:open="calendarOpen.start"
             :model-value="d.start"
             input-id="period-range-start"
+            :invalid="bad('period-range-start')"
             required
             pick-label="Pick the first day"
             @update:model-value="d.start = $event ?? ''"
@@ -568,6 +627,7 @@ function setArchived(archived: boolean) {
             v-model:open="calendarOpen.end"
             :model-value="d.end"
             input-id="period-range-end"
+            :invalid="bad('period-range-end')"
             required
             pick-label="Pick the last day"
             @update:model-value="d.end = $event ?? ''"
@@ -580,6 +640,7 @@ function setArchived(archived: boolean) {
         <Select
           v-model="d.journey_id"
           input-id="period-journey"
+          :invalid="bad('period-journey')"
           :options="journeys"
           option-label="label"
           option-value="value"
@@ -598,6 +659,7 @@ function setArchived(archived: boolean) {
 
     <template #footer>
       <div class="flex w-full items-center gap-2">
+        <FormRefusal :text="refusal?.reason ?? null" />
         <Button
           v-if="period && period.archived_at_utc === null"
           label="Archive"
@@ -614,7 +676,7 @@ function setArchived(archived: boolean) {
           :disabled="saving"
           @click="setArchived(false)"
         />
-        <span class="grow" />
+        <span v-if="!refusal" class="grow" />
         <Button label="Cancel" text severity="secondary" :disabled="saving" @click="close" />
         <Button label="Save" :loading="saving" @click="save" />
       </div>

@@ -5,6 +5,8 @@ import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
 import Message from 'primevue/message'
 import Select from 'primevue/select'
+import FormRefusal from '@/components/FormRefusal.vue'
+import { firstRefused, revealRefusal } from '@/components/refusedSave'
 import type { ShortId } from '@/db/shortId'
 import type { UUID } from '@/db/uuid'
 import { moveDayIn } from '@/budgets/piles'
@@ -150,6 +152,17 @@ const errors = computed(() => {
   return found
 })
 
+/** The refused fields as the form reads, top to bottom. */
+const refusal = computed(() =>
+  attempted.value
+    ? firstRefused(errors.value, [
+        ['amount', 'move-amount'],
+        ['from', 'move-from'],
+        ['to', 'move-to'],
+      ])
+    : null,
+)
+
 function pick(which: 'from' | 'to', id: ShortId | null | undefined) {
   const side = draft.value[which]
   side.budget_id = id
@@ -171,7 +184,10 @@ async function save() {
   attempted.value = true
   failure.value = ''
   const cur = currency.value
-  if (Object.keys(errors.value).length > 0 || cur === null) return
+  if (Object.keys(errors.value).length > 0 || cur === null) {
+    if (refusal.value) await revealRefusal(refusal.value.inputId)
+    return
+  }
   busy.value = true
   try {
     const m = props.move
@@ -231,6 +247,7 @@ const sides = [
             autofocus
             class="w-40"
             :invalid="attempted && errors.amount !== undefined"
+            :aria-invalid="attempted && errors.amount !== undefined ? 'true' : undefined"
             :aria-describedby="attempted && errors.amount ? 'move-amount-error' : undefined"
           />
           <span class="text-gray-500 dark:text-gray-400">{{ currency ?? '' }}</span>
@@ -252,6 +269,7 @@ const sides = [
               <BudgetSelect
                 :model-value="draft[s.which].budget_id"
                 :input-id="`move-${s.which}`"
+                :invalid="attempted && errors[s.which] !== undefined"
                 outside
                 @update:model-value="pick(s.which, $event)"
               />
@@ -295,7 +313,8 @@ const sides = [
 
       <Message v-if="failure" severity="error" :closable="false">{{ failure }}</Message>
 
-      <div class="flex items-center justify-between gap-2">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <FormRefusal :text="refusal?.reason ?? null" />
         <Button
           v-if="move"
           type="button"
@@ -306,8 +325,8 @@ const sides = [
           :disabled="busy"
           @click="remove"
         />
-        <span v-else />
-        <div class="flex gap-2">
+        <span v-else-if="!refusal" />
+        <div class="ml-auto flex gap-2">
           <Button type="button" label="Cancel" severity="secondary" text @click="visible = false" />
           <Button type="submit" label="Save" :disabled="busy" />
         </div>

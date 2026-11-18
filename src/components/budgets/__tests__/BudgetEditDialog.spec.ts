@@ -765,4 +765,26 @@ describe('BudgetEditDialog', () => {
     await press("Use the limit's meaning from what it counts")
     expect(input('budget-limit-kind-at_least').checked).toBe(true)
   })
+
+  it('a refused Save shows the name: scrolled to, focused, marked, and said by the footer', async () => {
+    const scrollIntoView = vi.fn()
+    HTMLElement.prototype.scrollIntoView = scrollIntoView
+    try {
+      await open()
+      await pickCondition('Food', 'Category Food')
+      await type('budget-limit', '700')
+      await press('Add budget')
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center' })
+      expect(scrollIntoView.mock.contexts[scrollIntoView.mock.contexts.length - 1]).toBe(input('budget-name'))
+      expect(document.activeElement).toBe(input('budget-name'))
+      expect(input('budget-name').getAttribute('aria-invalid')).toBe('true')
+      expect(document.querySelector('[data-refusal]')?.textContent?.trim()).toBe(
+        'Give the budget a name.',
+      )
+      expect(madeHere()).toEqual([])
+    } finally {
+      delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView
+    }
+  })
+
 })

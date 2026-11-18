@@ -4,6 +4,7 @@ import Select from 'primevue/select'
 import { CALENDAR_MONTH, EUR, settings } from '@/budgets/__tests__/fixtures'
 import type { BudgetPeriod } from '@/budgets/types'
 import { button, choose, input, pageText, settle, type } from '@/components/tags/__tests__/dom'
+import { INVALID_RING } from '@/components/refusedSave'
 import PeriodEditDialog from '../PeriodEditDialog.vue'
 import RuleEditor from '../RuleEditor.vue'
 import {
@@ -278,4 +279,28 @@ describe('PeriodEditDialog', () => {
       expect(w.emitted('update:visible')).toEqual([[false]])
     })
   })
+
+  it('a salary month with no salary rule shows the rule', async () => {
+    const scrollIntoView = vi.fn()
+    HTMLElement.prototype.scrollIntoView = scrollIntoView
+    try {
+      await edit(null)
+      await type('period-name', 'Payday month')
+      await choose('period-start-on', 'The salary')
+      button('Save').click()
+      await settle()
+      const box = document.getElementById('period-salary-rule')!
+      expect(box.className).toContain(INVALID_RING)
+      expect(scrollIntoView.mock.contexts[scrollIntoView.mock.contexts.length - 1]).toBe(box)
+      expect(box.contains(document.activeElement)).toBe(true)
+      expect(document.activeElement).not.toBe(box)
+      expect(document.querySelector('[data-refusal]')?.textContent?.trim()).toBe(
+        'Pick what the salary looks like: a category, a merchant or an account.',
+      )
+      expect(h.store.periods.find((p) => p.name === 'Payday month')).toBeUndefined()
+    } finally {
+      delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView
+    }
+  })
+
 })

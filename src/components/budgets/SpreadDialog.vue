@@ -5,6 +5,8 @@ import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
 import Message from 'primevue/message'
 import { moneyAmount } from '@/db/MoneyAmount'
+import FormRefusal from '@/components/FormRefusal.vue'
+import { revealRefusal } from '@/components/refusedSave'
 import type { ShortId } from '@/db/shortId'
 import type { CountedRow } from '@/budgets/engine'
 import type { PeriodRange } from '@/budgets/types'
@@ -152,6 +154,18 @@ const message = computed(() => {
     : spreadError(amounts, purchase.value, decimals.value, currency.value)
 })
 
+/** The share a refusal is about: the first that is no amount, else (shares that do not add up) the last. */
+const refusedShare = computed(() => {
+  if (message.value === null) return null
+  const bad = parsed.value.findIndex((p) => 'error' in p)
+  return bad >= 0 ? bad : texts.value.length - 1
+})
+const refusal = computed(() =>
+  attempted.value && message.value !== null && refusedShare.value !== null
+    ? { reason: message.value, inputId: `spread-${refusedShare.value}` }
+    : null,
+)
+
 /** The purchase in the budget's currency: exact when it is the purchase's own, else converted. */
 const purchaseShown = computed(() => {
   if (purchase.value === null) return null
@@ -170,7 +184,10 @@ async function save() {
   attempted.value = true
   failure.value = ''
   const t = transaction.value
-  if (message.value !== null) return
+  if (refusal.value) {
+    await revealRefusal(refusal.value.inputId)
+    return
+  }
   if (t === null) {
     failure.value = 'This purchase is no longer there.'
     return
@@ -239,6 +256,7 @@ async function save() {
           @input="typed[i] = true"
           @change="committed(i)"
           :invalid="attempted && message !== null"
+          :aria-invalid="attempted && message !== null ? 'true' : undefined"
         />
         <span class="w-10 text-gray-500 dark:text-gray-400">{{ currency }}</span>
         <span class="w-8 shrink-0 md:w-20">
@@ -284,7 +302,8 @@ async function save() {
         message
       }}</Message>
       <Message v-if="failure" severity="error" :closable="false">{{ failure }}</Message>
-      <div class="flex justify-end gap-2">
+      <div class="flex flex-wrap items-center justify-end gap-2">
+        <FormRefusal :text="refusal?.reason ?? null" />
         <Button type="button" label="Cancel" severity="secondary" text @click="visible = false" />
         <Button type="submit" label="Save" :disabled="busy" />
       </div>

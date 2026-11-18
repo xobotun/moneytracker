@@ -295,4 +295,17 @@ describe('MoveDialog', () => {
     expect(w.emitted('removed')).toEqual([[made!.id]])
     expect(await moves()).toEqual([])
   })
+
+  it('a refused Save shows the amount: focused, marked, and said by the footer', async () => {
+    const w = await open()
+    input('move-note').focus()
+    button('Save').click()
+    await settle()
+    expect(document.activeElement).toBe(input('move-amount'))
+    expect(input('move-amount').getAttribute('aria-invalid')).toBe('true')
+    expect(document.querySelector('[data-refusal]')?.textContent?.trim()).toBe('Type an amount.')
+    expect(await moves()).toEqual([])
+    expect(w.emitted('saved')).toBeUndefined()
+  })
+
 })
