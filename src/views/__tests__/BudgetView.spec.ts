@@ -313,8 +313,9 @@ describe('BudgetView', () => {
       expect(button('Unarchive Trip')).toBeTruthy()
     })
 
-    // Z1 fix, item 2: Start on a day no period of the budget holds did nothing.
-    it('offers Start a new period only on a date inside its one period', async () => {
+    // Z1 fix, item 2: Start on a day no period of the budget holds did nothing. Final review
+    // (Logic, cross-area 1): a one-off period has its own dates, so it is never restarted.
+    it('never offers Start a new period on a one-off budget', async () => {
       const lisbon = await useTagsStore().create({ kind: 'journey', name: 'Lisbon' })
       await held.tagDetails!.setJourney(lisbon.id, {
         start_date: '2026-09-14',
@@ -343,8 +344,10 @@ describe('BudgetView', () => {
       await open(made.id)
       expect(text('[data-only]')).toBe('Counts only 14 Sep – 30 Sep')
       expect(el('button[aria-label="Start a new period for Trip"]')).toBeNull()
+      // Inside its one period too.
       await open(made.id, '?date=2026-09-20')
-      expect(el('button[aria-label="Start a new period for Trip"]')).not.toBeNull()
+      expect(text('[data-period-label]')).toBe('14 Sep – 30 Sep')
+      expect(el('button[aria-label="Start a new period for Trip"]')).toBeNull()
     })
 
     it('a trip budget has no arrows on a day inside its period either', async () => {

@@ -715,13 +715,16 @@ const periodToday = computed(() => store.settingsAt(id.value)?.period_id ?? null
 /**
  * "Start a new period" is offered only on a date one of the budget's periods holds: a one-off
  * opened outside its one period (shown clamped into it) or a date it does not count has none.
+ * Never for a one-off period on the date shown (the store's `isOneOff`): a date range or a
+ * journey has its own dates, changed in the period, and the store refuses a start in it.
  */
 const startOffered = computed(
   () =>
     periodToday.value !== null &&
     !archived.value &&
     shown.value !== null &&
-    countsOnlyText.value === null,
+    countsOnlyText.value === null &&
+    !store.isOneOff(periodToday.value, store.shownDate),
 )
 
 async function setHidden(hidden: boolean) {
