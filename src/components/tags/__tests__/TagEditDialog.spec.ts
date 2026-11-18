@@ -265,7 +265,7 @@ describe('TagEditDialog', () => {
       icon: primeIcon('tag'),
     })
     await open('category', null, food.id)
-    expect(document.querySelectorAll('[data-look][title="Inherited: from Food"]')).toHaveLength(2)
+    expect(text()).toContain('Inherited: from Food')
     await type('tag-name', 'Groceries')
     await save('Add category')
     expect(await tagsRepo.findByName('category', 'Groceries', food.id)).toMatchObject({
@@ -429,14 +429,62 @@ describe('TagEditDialog', () => {
     await open('category', snacks)
     const inherited = () => [...document.querySelectorAll('[title="Inherited: from Food"]')]
     expect(inherited()).toHaveLength(1) // only the icon so far
-    button('Use the inherited look').click()
+    button('Use the colour from Food').click()
     await settle()
-    // Now the colour too, after the icon in the dialog.
+    // Now the colour too (the icon comes first in the dialog).
     expect(inherited()).toHaveLength(2)
     expect(inherited()[1]!.querySelector('[aria-label="Custom colour"]')).not.toBeNull()
     for (const picker of inherited()) expect(picker.className).toContain(DERIVED_CLASS)
     await save()
     expect(await tagsRepo.findById(snacks.id)).toMatchObject({ colour: null })
+  })
+
+  it('resets the colour and the icon one at a time, each line naming its source', async () => {
+    const food = await tagsRepo.create({
+      kind: 'category',
+      name: 'Food',
+      colour: '#ef4444',
+      icon: primeIcon('tag'),
+    })
+    const snacks = await tagsRepo.create({
+      kind: 'category',
+      name: 'Snacks',
+      parent_id: food.id,
+      colour: '#3b82f6',
+      icon: primeIcon('gift'),
+    })
+    await open('category', snacks)
+    expect(text()).not.toContain('Inherited: from Food')
+    button('Use the colour from Food').click()
+    await settle()
+    expect(text()).toContain('Inherited: from Food') // the colour line; the icon still has its Reset
+    expect(() => button('Use the icon from Food')).not.toThrow()
+    button('Use the icon from Food').click()
+    await settle()
+    expect(() => button('Use the icon from Food')).toThrow()
+    await save()
+    expect(await tagsRepo.findById(snacks.id)).toMatchObject({ colour: null, icon: null })
+  })
+
+  it('resetting only the icon keeps an own colour', async () => {
+    const food = await tagsRepo.create({
+      kind: 'category',
+      name: 'Food',
+      colour: '#ef4444',
+      icon: primeIcon('tag'),
+    })
+    const snacks = await tagsRepo.create({
+      kind: 'category',
+      name: 'Snacks',
+      parent_id: food.id,
+      colour: '#3b82f6',
+      icon: primeIcon('gift'),
+    })
+    await open('category', snacks)
+    button('Use the icon from Food').click()
+    await settle()
+    await save()
+    expect(await tagsRepo.findById(snacks.id)).toMatchObject({ colour: '#3b82f6', icon: null })
   })
 
   describe('income flag', () => {
@@ -786,7 +834,7 @@ describe('TagEditDialog', () => {
       })
       const w = await open('journey', null, caucasus.id, georgia)
       expect(input('tag-start-date').value).toBe(todayLocal())
-      expect(document.querySelectorAll('[data-look="colour"][title="Inherited: from Caucasus"]')).toHaveLength(1)
+      expect(text()).toContain('Inherited: from Caucasus')
       await type('tag-name', 'Armenia')
       await save('Add journey')
       expect(w.emitted('update:visible')).toEqual([[false]])

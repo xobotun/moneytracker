@@ -340,11 +340,6 @@ const shownIcon = computed({
   get: () => draft.value.icon ?? inherited.value.icon,
   set: (icon: Icon) => (draft.value.icon = icon),
 })
-/** Back to inheriting both the colour and the icon. */
-const resetLook = () => {
-  draft.value.colour = null
-  draft.value.icon = null
-}
 const lookSource = (from: Tag | null) => (from ? `from ${from.name}` : 'the default')
 const colourSource = computed(() => lookSource(inherited.value.colourFrom))
 const iconSource = computed(() => lookSource(inherited.value.iconFrom))
@@ -740,10 +735,13 @@ async function setArchived(archived: boolean) {
         v-model:open="iconDialogOpen"
         :owner-noun="noun"
         :fallback="KIND_ICONS[kind]"
+        show-sources
         :icon-source="draft.icon === null ? `Inherited: ${iconSource}` : null"
         :colour-source="draft.colour === null ? `Inherited: ${colourSource}` : null"
-        :reset-label="draft.icon !== null || draft.colour !== null ? 'Use the inherited look' : null"
-        @reset="resetLook"
+        :icon-reset="draft.icon !== null ? `Use the icon ${iconSource}` : null"
+        :colour-reset="draft.colour !== null ? `Use the colour ${colourSource}` : null"
+        @reset-icon="draft.icon = null"
+        @reset-colour="draft.colour = null"
       />
 
       <div v-if="kind === 'category'" class="flex flex-col gap-1">
