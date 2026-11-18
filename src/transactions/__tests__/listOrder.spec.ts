@@ -52,13 +52,16 @@ describe('compareInListOrder', () => {
       // Two at one instant: the id breaks the tie.
       await add(at('2026-11-12T15:00:00.000+01:00'))
       await add(at('2026-11-12T15:00:00.000+01:00'))
+      // Tbilisi's 01:00 on the 12th is 21:00Z on the 11th: the wall day is later, the instant earlier
+      // than the Berlin 23:30 of the 11th below. Only the day key puts it on top.
+      await add(at('2026-11-12T01:00:00.000+04:00', 'Asia/Tbilisi'))
       // Another day, and rows a date override moves to another day or time.
       await add(at('2026-11-11T23:30:00.000+01:00'))
       await add(at('2026-11-10T09:00:00.000+01:00'), at('2026-11-12T13:00:00.000+01:00'))
       await add(at('2026-11-12T09:00:00.000+01:00'), at('2026-11-11T09:00:00.000+01:00'))
 
       const all = await repo.list()
-      expect(all).toHaveLength(9)
+      expect(all).toHaveLength(10)
       for (const order of ['transaction_at', 'effective'] as const) {
         const page = await repo.listPage({ filter: {}, order, limit: 100 })
         const listed = page.map((row) => row.transaction.id)

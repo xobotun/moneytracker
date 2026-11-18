@@ -336,6 +336,21 @@ describe('the budget engine', () => {
     ])
   })
 
+  it('does not name a budget that places a part but lists none of it (later rows off, after today)', () => {
+    // The salary is dated after today (14 Nov). The spending budget over everything counts nothing of
+    // an income and, with later rows off, does not list it either: the income budget names nobody.
+    const r = compute({
+      budgets: ['spending', 'pay'].map((b) => budget(b)),
+      budgetVersions: [
+        version('spending', '2026-10-01', settings({ options: { ...OPTIONS, later_dated: false } })),
+        version('pay', '2026-10-01', settings({ flow: 'income', rule: tagRule('Salary') })),
+      ],
+      transactions: [earn('2026-11-20', 2000, 'Salary')],
+    })
+    expect(view(r, 'pay').rows).toHaveLength(1)
+    expect(view(r, 'pay').also_counted_in).toEqual([])
+  })
+
   it('lets a forced-out row reach the next group', () => {
     const lunch = spend('2026-11-04', 12, 'Food', { tags: [id('max')] })
     const r = compute({

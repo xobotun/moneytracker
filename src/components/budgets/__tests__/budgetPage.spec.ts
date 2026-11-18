@@ -199,6 +199,21 @@ describe('countInCandidates', () => {
     expect(countInCandidates([older], { ...view, shown: null }, 'accounted', CTX)).toEqual([])
   })
 
+  it('lists a date-overridden row by its override, as the Transactions page does', () => {
+    // Paid 10 Nov 09:00, accounted 12 Nov 13:00; another paid 12 Nov 12:00. The override row is newer.
+    const overridden = spend('2026-11-10', 20, 'office', {
+      transaction_at: { local: '2026-11-10T09:00:00.000+01:00', zone: 'Europe/Berlin' },
+      date_override: { local: '2026-11-12T13:00:00.000+01:00', zone: 'Europe/Berlin' },
+    } as Partial<Transaction>)
+    const paid = spend('2026-11-12', 30, 'office', {
+      transaction_at: { local: '2026-11-12T12:00:00.000+01:00', zone: 'Europe/Berlin' },
+    } as Partial<Transaction>)
+    expect(ids(countInCandidates([paid, overridden], viewOf(), 'accounted', CTX))).toEqual([
+      overridden.id,
+      paid.id,
+    ])
+  })
+
   it('goes by the counting date the budget uses', () => {
     const overridden = spend('2026-10-30', 20, 'office', {
       date_override: { local: '2026-11-02T00:00:00.000+01:00', zone: 'Europe/Berlin' },

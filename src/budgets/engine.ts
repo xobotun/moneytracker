@@ -681,6 +681,7 @@ interface Seed {
   day: string // its counting date for this budget (`countingSettings`)
   placement: Placement
   placements: readonly Placement[] // every budget's placement of the part
+  signs: ReadonlyMap<ShortId, number> // the sign each of those budgets counts the part with (0: none of it)
 }
 
 const intoAccounts = new WeakMap<BudgetSettings, ReadonlySet<ShortId>>()
@@ -762,20 +763,23 @@ function placementsOf(
     t.categories.forEach((_, part) => {
       const candidates: PolicyCandidate[] = []
       const settingsOf = new Map<ShortId, { settings: BudgetSettings; day: string }>()
+      const signs = new Map<ShortId, number>()
       for (const { id, settings: s, day } of counting) {
         const forced = overrides.get(pairKey(id, t.id)) ?? null
         const matches = ruleMatches(s.rule, t, part, day, ctx, id)
         if (!matches && forced === null) continue
         // A forced-in transaction counts each part its flow can count (plan call 12).
-        if (countPart(t, part, s.flow, intoOf(s), s.options, amounts(s.currency)) === null) continue
+        const counted = countPart(t, part, s.flow, intoOf(s), s.options, amounts(s.currency))
+        if (counted === null) continue
         candidates.push({ budget_id: id, matches, forced })
         settingsOf.set(id, { settings: s, day })
+        signs.set(id, counted.sign)
       }
       if (candidates.length === 0) return
       const placements = policy.place(accounted, candidates)
       for (const placement of placements) {
         const list = out.get(placement.budget_id) ?? []
-        list.push({ t, part, ...settingsOf.get(placement.budget_id)!, placement, placements })
+        list.push({ t, part, ...settingsOf.get(placement.budget_id)!, placement, placements, signs })
         out.set(placement.budget_id, list)
       }
     })
@@ -809,6 +813,7 @@ function countsOf(seeds: ReadonlyMap<ShortId, Seed[]>): Map<UUID, BudgetCountVal
 interface Row {
   row: CountedRow
   placements: readonly Placement[]
+  signs: ReadonlyMap<ShortId, number>
 }
 
 /** The seeds converted at the rate of the day each happened, by counting date. */
@@ -821,11 +826,11 @@ function rowsOf(
   const out = new Map<ShortId, Row[]>()
   for (const [id, list] of seeds) {
     const rows: Row[] = []
-    for (const { t, part, settings: s, day, placement, placements } of list) {
+    for (const { t, part, settings: s, day, placement, placements, signs } of list) {
       const amount = countPart(t, part, s.flow, intoOf(s), s.options, amounts(s.currency))
       // The counting date `countingSettings` chose: its own option's, unless the two days disagree.
       if (amount !== null) {
-        rows.push({ row: { ...amount, counting_date: day, placement }, placements })
+        rows.push({ row: { ...amount, counting_date: day, placement }, placements, signs })
       }
     }
     rows.sort((a, b) => compareDays(a.row.counting_date, b.row.counting_date))
@@ -1071,7 +1076,6 @@ function viewsOf(
   historyLength: number,
 ): Map<ShortId, BudgetView> {
   const missing = missingRatesOf(totals, rates, shownDate)
-  const countsNothing = rowsCountingNothing(totals)
   const out = new Map<ShortId, BudgetView>()
   for (const budget of budgets) {
     const list = totals.get(budget.id) ?? []
@@ -1104,7 +1108,7 @@ function viewsOf(
       shown: periods[at] ?? null,
       previous: before[before.length - 1] ?? null,
       rows: rows.map((r) => r.row),
-      also_counted_in: alsoCountedIn(budget.id, rows, currency, countsNothing),
+      also_counted_in: alsoCountedIn(budget.id, rows, currency),
       kept_out_by: keptOutBy(rows, currency),
       history: closed.slice(Math.max(0, closed.length - historyLength)).reverse(),
     })
@@ -1112,35 +1116,20 @@ function viewsOf(
   return out
 }
 
-/** A budget's row of one part of a transaction. */
-const partKey = (budgetId: ShortId, row: CountedAmount) =>
-  `${budgetId} ${row.transaction_id} ${row.part}`
-
-/** Every listed row its budget counts nothing of (sign 0: an income in a spending budget), by `partKey`. */
-function rowsCountingNothing(totals: ReadonlyMap<ShortId, PeriodTotals[]>): Set<string> {
-  const out = new Set<string>()
-  for (const [budgetId, list] of totals) {
-    for (const pt of list)
-      for (const { row } of pt.rows) if (row.sign === 0) out.add(partKey(budgetId, row))
-  }
-  return out
-}
-
 /**
  * The budget's counted amounts that other budgets counted too, per budget in policy order. A
- * row either budget counts nothing of (`countsNothing`) is no amount they share.
+ * part either budget counts nothing of (sign 0, from `placementsOf`) is no amount they share.
  */
 function alsoCountedIn(
   self: ShortId,
   rows: readonly Row[],
   currency: string,
-  countsNothing: ReadonlySet<string>,
 ) {
   const by = new Map<ShortId, CountedAmount[]>()
-  for (const { row, placements } of rows) {
+  for (const { row, placements, signs } of rows) {
     if (!row.placement.counted || row.sign === 0) continue
     for (const p of placements) {
-      if (p.budget_id === self || !p.counted || countsNothing.has(partKey(p.budget_id, row))) {
+      if (p.budget_id === self || !p.counted || signs.get(p.budget_id) === 0) {
         continue
       }
       by.set(p.budget_id, [...(by.get(p.budget_id) ?? []), row])

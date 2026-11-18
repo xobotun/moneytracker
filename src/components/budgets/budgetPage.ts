@@ -9,6 +9,7 @@ import type { BudgetPeriodView, BudgetView, CountedRow } from '@/budgets/engine'
 import { LIMIT_WORD, wordsReading } from '@/budgets/gauge'
 import { daysBetween } from '@/budgets/periods'
 import { addDays } from '@/money/dates'
+import { compareInListOrder } from '@/transactions/listOrder'
 import type { BudgetMove, BudgetSettings, BudgetVersion, PeriodRange } from '@/budgets/types'
 import { sameValue } from '@/budgets/versions'
 import type { UpcomingChange } from '@/stores/budgets'
@@ -170,11 +171,6 @@ export function movesOfPeriod(
   return out
 }
 
-/** A transaction's moment as an instant, for ordering (its local text carries the offset). */
-function instantOf(t: Transaction): number {
-  return Date.parse(t.transaction_at.local)
-}
-
 /**
  * What "Count a transaction in…" offers (§10.2, §4.7): the transactions whose
  * counting date (by `date`) lies in the shown period and that the budget does
@@ -183,7 +179,8 @@ function instantOf(t: Transaction): number {
  * these. Left out too is what forcing in could not count: a transaction its
  * kind of counting lists no part of (a transfer in a spending budget,
  * anything in an envelope, `countsAnyPart`), and one dated after today while
- * the budget counts only up to today. Newest first. None without a shown
+ * the budget counts only up to today. Newest first, in the Transactions
+ * page's order within a day (`compareInListOrder`). None without a shown
  * period.
  */
 export function countInCandidates(
@@ -199,7 +196,7 @@ export function countInCandidates(
     view.rows.filter((r) => r.placement.counted).map((r) => r.transaction_id as string),
   )
   return transactions
-    .map((t) => ({ t, day: countingDate(t, date), at: instantOf(t) }))
+    .map((t) => ({ t, day: countingDate(t, date) }))
     .filter(
       ({ t, day }) =>
         !counted.has(t.id) &&
@@ -212,11 +209,7 @@ export function countInCandidates(
         ? a.day < b.day
           ? 1
           : -1
-        : a.at !== b.at
-          ? b.at - a.at
-          : a.t.id < b.t.id
-            ? 1
-            : -1,
+        : compareInListOrder(a.t, b.t, date === 'accounted' ? 'effective' : 'transaction_at'),
     )
     .map(({ t }) => t)
 }
