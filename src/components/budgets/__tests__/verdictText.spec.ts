@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { eurTotal, periodView } from '@/budgets/__tests__/fixtures'
 import { formatMoney } from '@/format/currency'
+import { GAUGE_COLOURS } from '../gaugeModel'
 import type { VerdictMode } from '../verdictText'
 import { verdictParts } from '../verdictText'
 import type { NotePart } from '../budgetForm'
@@ -48,7 +49,7 @@ describe('verdictParts', () => {
   it('gives an overspent page verdict the over tone and its text class', () => {
     const v = verdictParts(view.overspent, TODAY, THRESHOLDS, 'page')
     expect(v.tone).toBe('over')
-    expect(v.toneClass).toContain('amber')
+    expect(v.toneClass).toBe(GAUGE_COLOURS.spent.over)
   })
 
   it('keeps the amount a separate part, so Hide amounts can hide it', () => {
@@ -77,5 +78,47 @@ describe('verdictParts', () => {
     expect(text(verdictParts(running, TODAY, THRESHOLDS, 'page').parts)).toBe(
       `Still to reach ${eur(1200)}`,
     )
+  })
+
+  const inexact = (value: number, relation: '≈' | '≥' | '≤') => ({
+    value,
+    exact: null,
+    relation,
+    missing_rates: ['KZT'],
+  })
+
+  it('prefixes an overspent amount with the by-the-end relation', () => {
+    const v = periodView({ totals: { by_end: inexact(941.96, '≥') } })
+    expect(text(verdictParts(v, TODAY, THRESHOLDS, 'page').parts)).toBe(
+      `Overspent ≥ ${eur(241.96)}`,
+    )
+  })
+
+  it('takes the relation of "still to reach" from what is received, not by the end', () => {
+    const laterUnrated = periodView({
+      available: 1500,
+      spent: 300,
+      settings: atLeast,
+      totals: { by_end: inexact(300, '≥') },
+    })
+    expect(text(verdictParts(laterUnrated, TODAY, THRESHOLDS, 'page').parts)).toBe(
+      `Still to reach ${eur(1200)}`,
+    )
+    const spentUnrated = periodView({
+      available: 1500,
+      settings: atLeast,
+      totals: { spent: inexact(300, '≤'), by_end: inexact(300, '≤') },
+    })
+    expect(text(verdictParts(spentUnrated, TODAY, THRESHOLDS, 'page').parts)).toBe(
+      `Still to reach ≤ ${eur(1200)}`,
+    )
+  })
+
+  it('marks what an envelope holds approximate only when a rate is missing', () => {
+    const settings = { flow: 'nothing' as const, limit: null }
+    const exact = periodView({ settings, available: 250 })
+    expect(text(verdictParts(exact, TODAY, THRESHOLDS, 'side').parts)).toBe(`holds ${eur(250)}`)
+    const unrated = periodView({ settings, available: 250, available_missing_rates: ['KZT'] })
+    expect(text(verdictParts(unrated, TODAY, THRESHOLDS, 'side').parts)).toBe(`holds ≈ ${eur(250)}`)
   })
 })

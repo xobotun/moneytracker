@@ -29,9 +29,10 @@ function amountOf(value: number, currency: string): MoneyAmount {
 
 /**
  * The verdict as words and an amount (NotePart, so Hide amounts holds), with
- * the gauge's tone and its text class. The amount carries the by-the-end
- * total's relation (≈ or a bound) when that total is not exact. An envelope
- * (flow 'nothing') in `side` mode reads "holds N".
+ * the gauge's tone and its text class. The amount carries the relation (≈ or
+ * a bound) of the total it is computed from when that total is not exact:
+ * Received so far for "still to reach", else by the end. An envelope (flow
+ * 'nothing') in `side` mode reads "holds N", ≈ when a rate is missing.
  */
 export function verdictParts(
   view: BudgetPeriodView,
@@ -42,12 +43,20 @@ export function verdictParts(
   const { tone } = gaugeModel(view, today, thresholds)
   const toneClass = GAUGE_COLOURS.spent[tone]
   const currency = view.settings.currency
-  const relation = view.by_end.exact === null ? `${view.by_end.relation} ` : ''
   if (view.settings.flow === 'nothing' && mode === 'side') {
-    const value = view.ledger.available
-    return { parts: [`holds ${relation}`, amountOf(value, currency)], tone, toneClass }
+    // What it holds is the ledger's available: approximate when a rate was missing there.
+    const held = view.available_missing_rates.length > 0 ? '≈ ' : ''
+    return {
+      parts: [`holds ${held}`, amountOf(view.ledger.available, currency)],
+      tone,
+      toneClass,
+    }
   }
   const { kind, amount } = periodVerdict(gaugeInputOf(view), view.spent.value)
+  // The relation comes from the total the amount is computed from: Received so far
+  // for "still to reach", else the by-the-end total the ledger's result follows.
+  const source = kind === 'to_reach' ? view.spent : view.by_end
+  const relation = source.exact === null ? `${source.relation} ` : ''
   const [before, after] = WORDS[kind][mode]
   if (amount === null) return { parts: [before], tone, toneClass }
   const parts: NotePart[] = [`${before}${relation}`, amountOf(amount, currency)]
