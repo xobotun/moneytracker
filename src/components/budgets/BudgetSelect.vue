@@ -7,6 +7,8 @@ import type { RuleNode } from '@/aggregation/types'
 import { versionAt } from '@/budgets/versions'
 import { useBudgetsStore } from '@/stores/budgets'
 import { useTagsStore } from '@/stores/tags'
+import NoteParts from './NoteParts.vue'
+import type { NotePart } from './budgetForm'
 import { budgetLook, type BudgetLook } from './budgetLook'
 import { inPageOrder } from './budgetsPage'
 
@@ -18,7 +20,8 @@ import { inPageOrder } from './budgetsPage'
  * ("Choose a budget"), never Outside. Archived budgets (hidden ones too) are
  * offered only while one is the picked value, labelled "(archived)", so a
  * move or a carry toward one never shows a blank side (design §10.5);
- * `exclude` leaves budgets out, unless one is the picked value.
+ * `exclude` leaves budgets out, unless one is the picked value. `describe`
+ * says in a few words how a budget stands, shown after its name in the list.
  */
 const model = defineModel<ShortId | null | undefined>()
 const props = withDefaults(
@@ -28,6 +31,7 @@ const props = withDefaults(
     outside?: boolean
     placeholder?: string
     invalid?: boolean
+    describe?: (id: ShortId) => NotePart[] | null
   }>(),
   { exclude: () => [], outside: false, placeholder: 'Choose a budget', invalid: false },
 )
@@ -101,7 +105,16 @@ const picked = computed<string | null>({
       />
     </template>
     <template #option="{ option }">
-      <TagOptionLabel :option="option" />
+      <span class="flex min-w-0 items-center justify-between gap-3">
+        <TagOptionLabel :option="option" />
+        <span
+          v-if="option.value !== OUTSIDE && describe?.(option.value as ShortId)"
+          class="shrink-0 text-sm text-gray-500 dark:text-gray-400"
+          data-option-state
+        >
+          <NoteParts :parts="describe(option.value as ShortId)!" />
+        </span>
+      </span>
     </template>
   </Select>
 </template>

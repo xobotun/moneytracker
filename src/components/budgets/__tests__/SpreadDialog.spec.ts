@@ -51,6 +51,10 @@ async function sofaDialog() {
   return h.mount(SpreadDialog, { props: { visible: true, budgetId: furniture, row } })
 }
 
+async function typeAll(values: string[]) {
+  for (const [i, v] of values.entries()) await type(`spread-${i}`, v)
+}
+
 describe('SpreadDialog', () => {
   it("prefills 200, 150, 150 with the periods' labels", async () => {
     const { row } = await sofa()
@@ -89,6 +93,23 @@ describe('SpreadDialog', () => {
     expect(w.emitted('saved')).toEqual([[]])
   })
 
+  it("the Spread header is the transaction's row", async () => {
+    const cafe = (await held.tags!.create({ kind: 'merchant', name: 'Demo Corner Cafe' })).id
+    const t = await h.expense(500, category, '2026-11-10', {
+      merchant_id: cafe,
+      description__user: 'sofa',
+    })
+    await h.mount(SpreadDialog, {
+      props: { visible: true, budgetId: furniture, row: rowOf(t.id) },
+    })
+    const item = document.querySelector(`.p-dialog form li[data-id="${t.id}"]`)
+    expect(item).not.toBeNull()
+    // The row's title is the merchant, as on the Transactions page; its Button is off.
+    expect(item!.textContent).toContain('Demo Corner Cafe')
+    expect(item!.querySelector('[data-row-button]')).toBeNull()
+    expect(item!.parentElement!.tagName).toBe('UL')
+  })
+
   it('offered shares look derived until typed over, and come back when erased', async () => {
     const { row } = await sofa()
     await h.mount(SpreadDialog, { props: { visible: true, budgetId: furniture, row } })
@@ -115,6 +136,10 @@ describe('SpreadDialog', () => {
     const label = button('Reset share 3 to the offered value').querySelector('.p-button-label')
     expect(label?.textContent).toBe('Reset')
     expect(label?.className).toContain('hidden md:inline')
+    // Hidden until hover only from md up: a touch screen has no hover.
+    const classes = button('Reset share 3 to the offered value').className.split(/\s+/)
+    expect(classes).toContain('md:opacity-0')
+    expect(classes).not.toContain('opacity-0')
     button('Reset share 3 to the offered value').click()
     await settle()
     expect(input('spread-2').value).toBe('150.00')
@@ -138,7 +163,7 @@ describe('SpreadDialog', () => {
   it('refuses shares that do not add up', async () => {
     const { row } = await sofa()
     const w = await h.mount(SpreadDialog, { props: { visible: true, budgetId: furniture, row } })
-    await type('spread-2', '130')
+    await typeAll(['200', '150', '130'])
     button('Save').click()
     await settle()
     expect(pageText()).toContain('The shares add up to 480.00€, not 500.00€.')
@@ -160,6 +185,28 @@ describe('SpreadDialog', () => {
     const purchase = document.querySelector('[data-purchase]')!.textContent!.replace(/\s+/g, ' ')
     expect(purchase).toContain(formatMoney(moneyAmount(25000000, 2, 'KZT')))
     expect(purchase).toContain(`≈ ${formatApprox({ value: 500, currency: 'EUR' })}`)
+  })
+
+  it("names the total to spread in the budget's currency when the purchase is in another", async () => {
+    await held.appliedRates!.setManual('2026-11-10', 'EUR', 'KZT', 500)
+    const t = await h.expense(moneyAmount(25000000, 2, 'KZT'), category, '2026-11-10', {
+      description__user: 'sofa',
+    })
+    await h.store.load()
+    await h.mount(SpreadDialog, {
+      props: { visible: true, budgetId: furniture, row: rowOf(t.id) },
+    })
+    const line = document.querySelector('[data-to-spread]')
+    expect(line).not.toBeNull()
+    expect(line!.textContent!.replace(/\s+/g, ' ')).toContain(
+      `To spread: ≈ ${formatApprox({ value: 500, currency: 'EUR' })}`,
+    )
+  })
+
+  it('shows no to-spread line for a purchase in the budget currency', async () => {
+    const { row } = await sofa()
+    await h.mount(SpreadDialog, { props: { visible: true, budgetId: furniture, row } })
+    expect(document.querySelector('[data-to-spread]')).toBeNull()
   })
 
   it('hides the purchase under Hide amounts', async () => {
@@ -200,7 +247,7 @@ describe('SpreadDialog', () => {
   it('shares that do not add up focus the last share, and the footer says why', async () => {
     const { row } = await sofa()
     await h.mount(SpreadDialog, { props: { visible: true, budgetId: furniture, row } })
-    await type('spread-2', '130')
+    await typeAll(['200', '150', '130'])
     button('Save').click()
     await settle()
     expect(document.activeElement).toBe(input('spread-2'))
@@ -245,5 +292,131 @@ describe('SpreadDialog', () => {
     await settle()
     expect(pageText()).toContain('Discard your changes?')
     expect(w.emitted('update:visible')).toBeUndefined()
+  })
+
+  it('the last share follows the others', async () => {
+    const t = await h.expense(54.69, category, '2026-11-10', { description__user: 'lamp' })
+    await h.mount(SpreadDialog, {
+      props: { visible: true, budgetId: furniture, row: rowOf(t.id) },
+    })
+    button('Add a period').click()
+    await settle()
+    const last = () => input('spread-1')
+    expect(last().value).toBe('0.00')
+    await type('spread-0', '30')
+    expect(last().value).toBe('24.69')
+    expect(last().classList.contains(DERIVED_CLASS)).toBe(true)
+    expect(last().title).toBe('The rest of 54.69€')
+    // Typed over: it stays, with a reset that brings the rest back.
+    await type('spread-1', '10')
+    expect(last().classList.contains(DERIVED_CLASS)).toBe(false)
+    await type('spread-0', '31')
+    expect(last().value).toBe('10')
+    button('Reset share 2 to the offered value').click()
+    await settle()
+    expect(last().value).toBe('23.69')
+    expect(last().classList.contains(DERIVED_CLASS)).toBe(true)
+    // Erased: back to the rest too.
+    await type('spread-1', '')
+    last().dispatchEvent(new Event('change'))
+    await settle()
+    expect(last().value).toBe('23.69')
+  })
+
+  it('a derived last share is no change for the discard guard', async () => {
+    const w = await sofaDialog()
+    // Only the first share is typed: the derived last share moves with it.
+    await type('spread-0', '100')
+    expect(input('spread-2').value).toBe('250.00')
+    expect(input('spread-2').classList.contains(DERIVED_CLASS)).toBe(true)
+    // The first share goes back to the offer: nothing typed is left and the
+    // derived last share is back at the opened value, so Cancel just closes.
+    button('Reset share 1 to the offered value').click()
+    await settle()
+    expect(input('spread-2').value).toBe('150.00')
+    button('Cancel').click()
+    await settle()
+    expect(pageText()).not.toContain('Discard your changes?')
+    expect(w.emitted('update:visible')).toEqual([[false]])
+  })
+
+  it('a share that was last keeps its rest, and its title says so', async () => {
+    const t = await h.expense(54.69, category, '2026-11-10', { description__user: 'lamp' })
+    await h.mount(SpreadDialog, {
+      props: { visible: true, budgetId: furniture, row: rowOf(t.id) },
+    })
+    button('Add a period').click()
+    await settle()
+    await type('spread-0', '30')
+    expect(input('spread-1').value).toBe('24.69')
+    expect(input('spread-1').title).toBe('The rest of 54.69€')
+    button('Add a period').click()
+    await settle()
+    expect(input('spread-1').value).toBe('24.69')
+    expect(input('spread-1').classList.contains(DERIVED_CLASS)).toBe(true)
+    expect(input('spread-1').title).toBe('The rest of 54.69€, kept when a period was added')
+  })
+
+  it('the sum error waits until every share is typed', async () => {
+    const { row } = await sofa()
+    await h.mount(SpreadDialog, { props: { visible: true, budgetId: furniture, row } })
+    await type('spread-0', '100')
+    // The last share took the rest, so the sum holds.
+    expect(input('spread-2').value).toBe('250.00')
+    button('Save').click()
+    await settle()
+    expect(pageText()).not.toContain('The shares add up to')
+    expect((await h.repos.moves.list()).length).toBe(2)
+  })
+
+  it('the sum message shows once every share is typed, before Save', async () => {
+    const { row } = await sofa()
+    await h.mount(SpreadDialog, { props: { visible: true, budgetId: furniture, row } })
+    await type('spread-0', '100')
+    await type('spread-1', '100')
+    // The last share still follows the others: the sum cannot be off.
+    expect(pageText()).not.toContain('The shares add up to')
+    await type('spread-2', '100')
+    expect(document.querySelector('[data-sum-message]')?.textContent).toContain(
+      'The shares add up to 300.00€, not 500.00€.',
+    )
+    // Beside the shares, not in the footer: nothing was refused yet.
+    expect(document.querySelector('[data-refusal]')).toBeNull()
+    expect(input('spread-2').getAttribute('aria-invalid')).toBe('true')
+  })
+
+  it('a refused Save says the sum twice: with the shares and in the footer line', async () => {
+    const { row } = await sofa()
+    await h.mount(SpreadDialog, { props: { visible: true, budgetId: furniture, row } })
+    await typeAll(['100', '100', '100'])
+    button('Save').click()
+    await settle()
+    const text = 'The shares add up to 300.00€, not 500.00€.'
+    expect(document.querySelectorAll('.p-message-error')).toHaveLength(1)
+    expect(document.querySelector('.p-message-error')!.closest('[data-form-footer]')).toBeNull()
+    expect(document.querySelector('[data-refusal]')!.closest('[data-form-footer]')).not.toBeNull()
+    expect(document.body.textContent!.split(text)).toHaveLength(3)
+  })
+
+  it('every share typed and not adding up is refused', async () => {
+    const { row } = await sofa()
+    await h.mount(SpreadDialog, { props: { visible: true, budgetId: furniture, row } })
+    await typeAll(['100', '100', '100'])
+    button('Save').click()
+    await settle()
+    expect(pageText()).toContain('The shares add up to 300.00€, not 500.00€.')
+    expect(await h.repos.moves.list()).toEqual([])
+  })
+
+  it('refuses other shares that already exceed the purchase', async () => {
+    const { row } = await sofa()
+    await h.mount(SpreadDialog, { props: { visible: true, budgetId: furniture, row } })
+    await type('spread-0', '400')
+    await type('spread-1', '400')
+    expect(input('spread-2').value).toBe('-300.00')
+    button('Save').click()
+    await settle()
+    expect(pageText()).toContain('The other shares add up to more than 500.00€.')
+    expect(await h.repos.moves.list()).toEqual([])
   })
 })

@@ -12,16 +12,16 @@ import { STICKY_FOOTER, revealRefusal } from '@/components/refusedSave'
 import type { ShortId } from '@/db/shortId'
 import type { CountedRow } from '@/budgets/engine'
 import type { PeriodRange } from '@/budgets/types'
-import { useToday } from '@/composables/useToday'
-import { usualDecimals } from '@/format/currency'
+import { formatMoney, usualDecimals } from '@/format/currency'
 import { addDays } from '@/money/dates'
 import { useBudgetsStore } from '@/stores/budgets'
-import { useTagsStore } from '@/stores/tags'
 import { parseAmountInput } from '@/transactions/entryInput'
 import { DERIVED_CLASS } from '@/components/derived'
 import MoneyText from '@/components/MoneyText.vue'
+import TransactionItem from '@/components/transactions/TransactionItem.vue'
+import { useRowSupport } from '@/components/transactions/rowShared'
 import { periodLabel } from './periodLabel'
-import { spreadError, spreadPrefill, spreadPurchase } from './spreadForm'
+import { spreadError, spreadPrefill, spreadPurchase, spreadRemainder } from './spreadForm'
 
 /**
  * "Spread over periods…" (design §9): spreads the purchase `row` counts in
@@ -34,8 +34,6 @@ const visible = defineModel<boolean>('visible', { required: true })
 const emit = defineEmits<{ saved: [] }>()
 
 const store = useBudgetsStore()
-const tags = useTagsStore()
-const { today } = useToday()
 
 const view = computed(() => store.view(props.budgetId))
 const settings = computed(() => view.value?.shown?.settings ?? null)
@@ -46,16 +44,9 @@ const transaction = computed(
   () => store.transactions.find((t) => t.id === props.row.transaction_id) ?? null,
 )
 
-const description = computed(() => {
-  const t = transaction.value
-  if (t === null) return ''
-  const typed = t.description__user?.trim()
-  if (typed) return typed
-  const named = [t.merchant_id, t.categories[0]?.category_id ?? null]
-    .map((id) => (id === null ? '' : tags.nameOf(id)))
-    .find((name) => name !== '')
-  return named ?? props.row.happened_on
-})
+const { today, now, deviceZone, tableFor } = useRowSupport(() =>
+  transaction.value ? [transaction.value] : [],
+)
 
 /** What blocks spreading, as the only thing the dialog then shows. */
 const blocked = computed(() => {
@@ -134,12 +125,56 @@ function removeLast() {
   }
 }
 
+/** The purchase in the budget's currency, to spread over the shares: converted when it is in another. */
+const purchaseShown = computed(() =>
+  purchase.value === null
+    ? null
+    : moneyAmount(
+        Math.round(purchase.value * 10 ** decimals.value),
+        decimals.value,
+        currency.value,
+      ),
+)
+const otherCurrency = computed(() => props.row.amount.currency !== currency.value)
+
+const isLast = (i: number) => i === texts.value.length - 1
+const purchaseText = computed(() =>
+  purchase.value === null
+    ? ''
+    : formatMoney(
+        moneyAmount(Math.round(purchase.value * 10 ** decimals.value), decimals.value, currency.value),
+      ),
+)
+
 const sourceOf = (i: number) =>
-  i === 0 ? "This period's room, from the limit" : 'The rest, spread evenly over the next periods'
+  isLast(i)
+    ? `The rest of ${purchaseText.value}`
+    : i === 0
+      ? "This period's room, from the limit"
+      : texts.value[i] !== offered.value[i]
+        ? // A share that was last, kept when a period was added after it.
+          `The rest of ${purchaseText.value}, kept when a period was added`
+        : 'The rest, spread evenly over the next periods'
+
+/** The last share, until typed over, is the purchase less the other shares (while they are all amounts). */
+function followOthers() {
+  const last = texts.value.length - 1
+  if (last < 0 || typed.value[last] || purchase.value === null) return
+  const others: number[] = []
+  for (const t of texts.value.slice(0, last)) {
+    const p = parseAmountInput(t, currency.value)
+    if (!('amount' in p)) return
+    others.push(p.amount.value / 10 ** p.amount.scale)
+  }
+  const rest = shareText(spreadRemainder(others, purchase.value, decimals.value))
+  if (texts.value[last] !== rest) texts.value[last] = rest
+}
+watch([texts, typed], followOthers, { deep: true })
 
 function reset(i: number) {
   texts.value[i] = offered.value[i] ?? shareText(0)
   typed.value[i] = false
+  followOthers()
 }
 
 /** An erased share goes back to the offered value too. */
@@ -156,15 +191,31 @@ const parsed = computed(() =>
 )
 
 const message = computed(() => {
+  const last = texts.value.length - 1
+  // A last share that follows the others always makes the sum; it can only go below 0.
+  if (!typed.value[last] && texts.value[last]?.trim().startsWith('-')) {
+    return `The other shares add up to more than ${purchaseText.value}.`
+  }
   const amounts: number[] = []
   for (const p of parsed.value) {
     if ('error' in p) return p.error
     amounts.push(p.amount)
   }
-  return purchase.value === null
-    ? null
-    : spreadError(amounts, purchase.value, decimals.value, currency.value)
+  if (purchase.value === null || !typed.value[last]) return null
+  // Only a typed last share can break the sum.
+  return spreadError(amounts, purchase.value, decimals.value, currency.value)
 })
+
+/**
+ * What shows beside the shares: a message about the sum (the shares add up wrongly, or the other
+ * shares already exceed the purchase) at once, since it only exists when no share is mistyped; a
+ * mistyped share's message only after a Save was refused.
+ */
+const shownMessage = computed(() =>
+  message.value !== null && (attempted.value || parsed.value.every((p) => 'amount' in p))
+    ? message.value
+    : null,
+)
 
 /** The share a refusal is about: the first that is no amount, else (shares that do not add up) the last. */
 const refusedShare = computed(() => {
@@ -177,20 +228,6 @@ const refusal = computed(() =>
     ? { reason: message.value, inputId: `spread-${refusedShare.value}` }
     : null,
 )
-
-/** The purchase in the budget's currency: exact when it is the purchase's own, else converted. */
-const purchaseShown = computed(() => {
-  if (purchase.value === null) return null
-  if (props.row.amount.currency !== currency.value) {
-    return { value: purchase.value, currency: currency.value }
-  }
-  return moneyAmount(
-    Math.round(purchase.value * 10 ** decimals.value),
-    decimals.value,
-    currency.value,
-  )
-})
-const otherCurrency = computed(() => props.row.amount.currency !== currency.value)
 
 async function save() {
   attempted.value = true
@@ -227,24 +264,24 @@ async function save() {
     modal
     header="Spread over periods"
     :draggable="false"
-    class="w-[32rem] max-w-[calc(100vw-2rem)]"
+    class="w-[46rem] max-w-[calc(100vw-2rem)]"
     @update:visible="(open: boolean) => (open ? (visible = true) : discardGuard.requestClose())"
   >
     <Message v-if="blocked" severity="warn" :closable="false">{{ blocked }}</Message>
     <form v-else class="flex flex-col gap-4" novalidate @submit.prevent="save">
-      <p>
-        <span class="font-medium">{{ description }}</span>
-        <span v-if="purchaseShown" class="ml-2 tabular-nums" data-purchase>
-          <template v-if="otherCurrency">
-            <MoneyText :amount="row.amount" />{{ ' ' }}
-            <MoneyText
-              :amount="purchaseShown"
-              prefix="≈"
-              class="text-gray-500 dark:text-gray-400"
-            />
-          </template>
-          <MoneyText v-else :amount="purchaseShown" />
-        </span>
+      <ul v-if="transaction" data-purchase>
+        <TransactionItem
+          :transaction="transaction"
+          :interactive="false"
+          :today="today"
+          :now="now"
+          :device-zone="deviceZone"
+          :table-for="tableFor"
+        />
+      </ul>
+      <p v-if="purchaseShown && otherCurrency" class="text-sm tabular-nums" data-to-spread>
+        To spread:
+        <MoneyText :amount="purchaseShown" prefix="≈" />
       </p>
       <!-- A phone puts the period above its field; from md up, beside it. -->
       <div
@@ -268,8 +305,8 @@ async function save() {
           :title="typed[i] ? undefined : sourceOf(i)"
           @input="typed[i] = true"
           @change="committed(i)"
-          :invalid="attempted && message !== null"
-          :aria-invalid="attempted && message !== null ? 'true' : undefined"
+          :invalid="shownMessage !== null"
+          :aria-invalid="shownMessage !== null ? 'true' : undefined"
         />
         <span class="w-10 text-gray-500 dark:text-gray-400">{{ currency }}</span>
         <span class="w-8 shrink-0 md:w-20">
@@ -284,11 +321,14 @@ async function save() {
             :pt="{ label: { class: 'hidden md:inline' } }"
             :aria-label="`Reset share ${i + 1} to the offered value`"
             :title="`Back to the offered value: ${offered[i] ?? shareText(0)}`"
-            class="opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus:opacity-100"
+            class="md:opacity-0 md:transition-opacity md:group-hover:opacity-100 md:group-focus-within:opacity-100 md:focus:opacity-100"
             @click="reset(i)"
           />
         </span>
       </div>
+      <Message v-if="shownMessage" severity="error" :closable="false" data-sum-message>{{
+        shownMessage
+      }}</Message>
       <div class="flex flex-wrap gap-2">
         <Button
           type="button"
@@ -311,9 +351,6 @@ async function save() {
           @click="removeLast"
         />
       </div>
-      <Message v-if="attempted && message" severity="error" :closable="false">{{
-        message
-      }}</Message>
       <Message v-if="failure" severity="error" :closable="false">{{ failure }}</Message>
       <div data-form-footer :class="STICKY_FOOTER">
         <FooterQuestion

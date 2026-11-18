@@ -10,7 +10,7 @@ import type { ChangeScope } from '@/budgets/versions'
 import { useToday } from '@/composables/useToday'
 import { formatShortDate } from '@/format/date'
 import { addDays } from '@/money/dates'
-import MoneyText from '@/components/MoneyText.vue'
+import NoteParts from './NoteParts.vue'
 import type { NotePart } from './budgetForm'
 import { periodLabel } from './periodLabel'
 
@@ -165,10 +165,7 @@ const asking = computed({
       <span id="change-scope-title" class="p-dialog-title">
         <template v-for="(change, c) in changes" :key="c">
           <template v-if="c > 0">; </template>
-          <template v-for="(part, p) in change" :key="p">
-            <template v-if="typeof part === 'string'">{{ part }}</template>
-            <MoneyText v-else :amount="part" />
-          </template>
+          <NoteParts :parts="change" />
         </template>
       </span>
     </template>
@@ -204,10 +201,7 @@ const asking = computed({
       <p class="text-sm text-gray-500 dark:text-gray-400" data-consequence>{{ consequence }}</p>
       <Message v-if="shownNotes.length > 0" severity="info" :closable="false" data-scope-notes>
         <p v-for="(note, n) in shownNotes" :key="n">
-          <template v-for="(part, p) in note" :key="p">
-            <template v-if="typeof part === 'string'">{{ part }}</template>
-            <MoneyText v-else :amount="part" />
-          </template>
+          <NoteParts :parts="note" />
         </p>
       </Message>
       <div class="flex justify-end gap-2">
