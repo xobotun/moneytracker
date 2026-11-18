@@ -1144,6 +1144,46 @@ describe('BudgetEditDialog', () => {
     })
   })
 
+  describe('the visible source lines describe their fields (C7 review)', () => {
+    /** The text of what the element's aria-describedby names. */
+    const describedBy = (el: Element) =>
+      (el.getAttribute('aria-describedby') ?? '')
+        .split(' ')
+        .map((id) => document.getElementById(id)?.textContent?.trim())
+
+    it("an envelope's Period names its source line", async () => {
+      await open()
+      await press('More')
+      expect(input('budget-period').getAttribute('aria-describedby')).toBeNull()
+      input('budget-flow-nothing').click()
+      await settle()
+      expect(describedBy(input('budget-period'))).toEqual(['An envelope usually has no period'])
+    })
+
+    it("a new budget's Start names its source line, which the field's title no longer repeats", async () => {
+      await open()
+      await press('More')
+      const line = document.querySelector('[data-start-source]')!
+      expect(line.textContent?.trim()).toBe('The start of the current period')
+      expect(describedBy(input('budget-start'))).toContain('The start of the current period')
+      // The hint stays described too.
+      expect(describedBy(input('budget-start')).join(' ')).toContain('The first day it counts')
+      expect(input('budget-start').closest('[title]')).toBeNull()
+    })
+
+    it('a limit meaning from what it counts names its source line', async () => {
+      await open()
+      input('budget-flow-income').click()
+      await settle()
+      await press('More')
+      const group = document.querySelector('[data-limit-kind]')!
+      expect(describedBy(group)).toEqual(['From what it counts'])
+      input('budget-limit-kind-at_most').click()
+      await settle()
+      expect(group.getAttribute('aria-describedby')).toBeNull()
+    })
+  })
+
   it('an at least budget says doing better and falling short', async () => {
     await open()
     input('budget-flow-income').click()

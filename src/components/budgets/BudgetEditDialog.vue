@@ -323,6 +323,16 @@ const startSource = computed(() => {
     : 'Today: this period starts on its own date'
 })
 
+/** What describes the start input: its source line while derived, then its reason or hint. */
+const startDescribedBy = computed(() =>
+  [
+    startSource.value ? 'budget-start-source' : null,
+    startError.value ? 'budget-start-error' : 'budget-start-hint',
+  ]
+    .filter(Boolean)
+    .join(' '),
+)
+
 function onStartInput(day: string | null) {
   draft.value.start = day ?? ''
   if (!current.value && day !== derivedStart.value) startTyped.value = true
@@ -1017,10 +1027,16 @@ async function onScope(scope: ChangeScope) {
               option-label="label"
               option-value="value"
               :disabled="archived"
+              :pt="periodDerived ? { label: { 'aria-describedby': 'budget-period-source' } } : undefined"
               fluid
             />
           </div>
-          <small v-if="periodDerived" data-period-source :class="DERIVED_CLASS">
+          <small
+            v-if="periodDerived"
+            id="budget-period-source"
+            data-period-source
+            :class="DERIVED_CLASS"
+          >
             An envelope usually has no period
           </small>
           <Button
@@ -1116,8 +1132,9 @@ async function onScope(scope: ChangeScope) {
             input-id="budget-start"
             required
             :invalid="startError !== null"
-            :describedby="startError ? 'budget-start-error' : 'budget-start-hint'"
+            :describedby="startDescribedBy"
             :source="startSource"
+            source-shown
             pick-label="Pick the start"
             @update:model-value="onStartInput"
             @error="startError = $event"
@@ -1134,7 +1151,7 @@ async function onScope(scope: ChangeScope) {
             aria-label="Use the period's start"
             @click="useDerivedStart"
           />
-          <small v-if="startSource" data-start-source :class="DERIVED_CLASS">
+          <small v-if="startSource" id="budget-start-source" data-start-source :class="DERIVED_CLASS">
             {{ startSource }}
           </small>
           <small v-if="startError" id="budget-start-error" class="text-red-600 dark:text-red-400">
@@ -1152,6 +1169,7 @@ async function onScope(scope: ChangeScope) {
               role="radiogroup"
               aria-labelledby="budget-limit-kind-label"
               data-limit-kind
+              :aria-describedby="draft.limit_kind === null ? 'budget-limit-kind-source' : undefined"
               class="flex flex-wrap items-center gap-x-4 gap-y-2"
               :class="draft.limit_kind === null ? DERIVED_CLASS : undefined"
             >
@@ -1179,7 +1197,12 @@ async function onScope(scope: ChangeScope) {
                 @click="draft.limit_kind = null"
               />
             </div>
-            <small v-if="draft.limit_kind === null" data-limit-kind-source :class="DERIVED_CLASS">
+            <small
+              v-if="draft.limit_kind === null"
+              id="budget-limit-kind-source"
+              data-limit-kind-source
+              :class="DERIVED_CLASS"
+            >
               From what it counts
             </small>
           </div>

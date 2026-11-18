@@ -37,6 +37,8 @@ const props = defineProps<{
   invalid?: boolean
   /** What the day is derived from; set while it is derived. */
   source?: string | null
+  /** The caller shows the source as a line of its own: no hover title repeating it. */
+  sourceShown?: boolean
   /** Names the input when no label points at it. */
   ariaLabel?: string
   /** The ids of what describes the input (its reason, its source). */
@@ -133,7 +135,7 @@ defineExpose({ commit: () => commit() })
 </script>
 
 <template>
-  <div class="flex min-w-0 items-center gap-1" :title="source ?? undefined">
+  <div class="flex min-w-0 items-center gap-1" :title="sourceShown ? undefined : (source ?? undefined)">
     <InputText
       :id="inputId"
       :model-value="shown"
