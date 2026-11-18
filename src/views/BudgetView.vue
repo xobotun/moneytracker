@@ -493,7 +493,8 @@ type Undoable =
   | { kind: 'transaction'; id: UUID }
   | { kind: 'start'; id: UUID }
   | { kind: 'force'; transactionId: UUID; budgetId: ShortId; was: 'in' }
-  | { kind: 'archive' | 'unarchive'; undo: ArchiveUndo }
+  | { kind: 'archive'; undo: ArchiveUndo }
+  | { kind: 'unarchive'; undo: ArchiveUndo }
 const UNDO_SECONDS = 10
 const undoable = ref<Undoable | null>(null)
 const undoError = ref<string | null>(null)
