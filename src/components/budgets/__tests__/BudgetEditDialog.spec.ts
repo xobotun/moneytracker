@@ -621,6 +621,40 @@ describe('BudgetEditDialog', () => {
       expect(w.emitted('saved')).toHaveLength(1)
     })
 
+    // C4 review: the title named only settings changes, so a group move read "Change X's settings".
+    describe('an existing budget changing group, its start unmoved', () => {
+      async function reopenMax() {
+        await maxsMoney(null)
+        const [max] = madeHere()
+        await open(budgetOf(max!.id))
+        return max!.id
+      }
+
+      it('names the group change in the title', async () => {
+        await reopenMax()
+        await choose('budget-group', 'Household')
+        await press('Save')
+        expect(headers()).toEqual(['Edit budget', 'Group: Personal → Household'])
+        expect(document.querySelector('[data-consequence]')?.textContent).toBe(
+          'Past periods keep the old group.',
+        )
+      })
+
+      it('with a settings change too, names both', async () => {
+        await reopenMax()
+        await choose('budget-group', 'Household')
+        await type('budget-limit', '150')
+        await press('Save')
+        expect(headers()).toEqual([
+          'Edit budget',
+          `Limit ${formatMoney(EUR(100))} → ${formatMoney(EUR(150))}; Group: Personal → Household`,
+        ])
+        expect(document.querySelector('[data-consequence]')?.textContent).toBe(
+          'Past periods keep the old settings and group.',
+        )
+      })
+    })
+
     it('starting earlier: asks, and from this period on leaves a closed period as it was', async () => {
       // Probe C of the pages review: all history used to be written without a word.
       const w = await maxsMoney('2026-10-01')

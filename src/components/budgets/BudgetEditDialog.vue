@@ -662,12 +662,8 @@ async function saveExisting(budget: Budget) {
 
 const ruleNames = useRuleNames()
 
-/**
- * What this save changes in the settings, as the scope pop-up's title words it: the history's
- * lines for the change from the settings as opened to the settings as drafted. Empty when only
- * the group changed, or for a new budget.
- */
-const scopeChangeLines = computed<ChangeLine[]>(() => {
+/** The settings' changes as opened to as drafted (the history's lines); empty for a new budget. */
+const scopeSettingsLines = computed<ChangeLine[]>(() => {
   if (!scopeOpen.value || askingStart.value || current.value === null || openedSettings === null) {
     return []
   }
@@ -677,6 +673,22 @@ const scopeChangeLines = computed<ChangeLine[]>(() => {
     ruleNames,
     (id) => store.periods.find((p) => p.id === id)?.name ?? 'a deleted period',
   )
+})
+/** The group's change of an existing budget, worded like the period's ("Group: Personal → Household"). */
+const scopeGroupLine = computed<string | null>(() => {
+  if (!scopeOpen.value || askingStart.value || current.value === null) return null
+  if (draft.value.group_id === openedGroup) return null
+  const name = (id: ShortId | null) =>
+    id === null ? 'No group' : (store.groups.find((g) => g.id === id)?.name ?? 'a deleted group')
+  return `Group: ${name(openedGroup)} → ${name(draft.value.group_id)}`
+})
+/**
+ * What this save changes, as the scope pop-up's title words it: the settings' lines, then the
+ * group's. Empty for a new budget, or when the pop-up asks about the group of a start moved earlier.
+ */
+const scopeChangeLines = computed<ChangeLine[]>(() => {
+  const group = scopeGroupLine.value
+  return group === null ? scopeSettingsLines.value : [...scopeSettingsLines.value, group]
 })
 const scopeChanges = computed<NotePart[][] | undefined>(() => {
   const lines = scopeChangeLines.value
@@ -689,12 +701,13 @@ const scopeChanges = computed<NotePart[][] | undefined>(() => {
 })
 /**
  * What the periods the change leaves out keep: the old limit when only the limit changed, the
- * old group when the pop-up asks about the group (a start moved earlier, a new budget, a save
- * that changed nothing else), else the old settings.
+ * old group when only the group changed (or the pop-up asks about the group: a start moved
+ * earlier, a new budget), the old settings and group when both did, else the old settings.
  */
 const scopeSubject = computed(() => {
-  const lines = scopeChangeLines.value
+  const lines = scopeSettingsLines.value
   if (lines.length === 0) return 'the old group'
+  if (scopeGroupLine.value !== null) return 'the old settings and group'
   return lines.every((l) => typeof l !== 'string') ? 'the old limit' : 'the old settings'
 })
 
