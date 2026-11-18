@@ -108,6 +108,19 @@ describe('BudgetView', () => {
     expect(heading.className).not.toContain('sr-only')
   })
 
+  it("a budget's page links back to Budgets with its date", async () => {
+    await open(h.ids.foodBudget, '?date=2026-10-15')
+    const back = el('a[aria-label="Back to Budgets"]')
+    expect(back).not.toBeNull()
+    expect(back!.textContent).toContain('Budgets')
+    expect(back!.getAttribute('href')).toBe('/budgets?date=2026-10-15')
+  })
+
+  it('the back link carries no date when the URL has none', async () => {
+    await open(h.ids.foodBudget)
+    expect(el('a[aria-label="Back to Budgets"]')!.getAttribute('href')).toBe('/budgets')
+  })
+
   it("shows the shown period's numbers", async () => {
     await open(h.ids.foodBudget)
     expect(text('h1')).toBe('Food')

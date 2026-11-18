@@ -584,12 +584,29 @@ async function setHidden(hidden: boolean) {
   }
 }
 
+/** The Budgets page keeps the date this page was asked for. */
+const backQuery = computed(() => {
+  const day = dayFromQuery()
+  return day === null ? {} : { date: day }
+})
+
 const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
 </script>
 
 <template>
   <Card>
     <template #title>
+      <!-- The date asked for in this page's URL, not the shown one (which a one-off budget clamps). -->
+      <Button
+        as="router-link"
+        :to="{ path: '/budgets', query: backQuery }"
+        label="Budgets"
+        icon="pi pi-chevron-left"
+        link
+        size="small"
+        aria-label="Back to Budgets"
+        class="mb-1 !px-0"
+      />
       <div class="flex flex-wrap items-center gap-2">
         <IconBadge v-if="look" :icon="look.icon" :colour="look.colour" :fallback="look.fallback" />
         <!-- Always shown: on a phone the top bar names only the route ("Budget"), not which one. -->
