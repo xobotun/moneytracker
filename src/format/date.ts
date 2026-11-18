@@ -2,11 +2,16 @@ import { shallowRef } from 'vue'
 
 export const TIME_FORMATS = ['system', '24h', '12h'] as const
 export const DATE_FORMATS = ['system', 'iso', 'day-first', 'month-first'] as const
+/** How a date of this year is shown without its year; 'like-full' follows the full date format. */
+export const SHORT_DATE_FORMATS = ['like-full', 'system', 'day-first', 'month-first'] as const
 export type TimeFormat = (typeof TIME_FORMATS)[number]
 export type DateFormat = (typeof DATE_FORMATS)[number]
+export type ShortDateFormat = (typeof SHORT_DATE_FORMATS)[number]
 export interface DateTimeDisplay {
   time: TimeFormat
   date: DateFormat
+  /** Absent means 'like-full'. */
+  short?: ShortDateFormat
 }
 
 /**
@@ -68,6 +73,11 @@ function utcDate(day: string): Date {
   return new Date(`${day}T00:00:00Z`)
 }
 
+/** The date format a date shown without its year follows: its own setting, or the full one for 'like-full' (or none). */
+function shortFormat(display: DateTimeDisplay): DateFormat {
+  return display.short === undefined || display.short === 'like-full' ? display.date : display.short
+}
+
 function sameYear(day: string, today: string): boolean {
   return day.slice(0, 4) === today.slice(0, 4)
 }
@@ -123,12 +133,13 @@ export function formatDayHeader(
   locale?: string,
   display = current.value,
 ): string {
-  if (display.date !== 'system') {
+  const date = sameYear(day, today) ? shortFormat(display) : display.date
+  if (date !== 'system') {
     const weekday = dateTimeFormat(locale, { weekday: 'short', timeZone: 'UTC' }).format(
       utcDate(day),
     )
-    if (display.date === 'iso') return `${weekday} ${day}`
-    return `${weekday}, ${orderedDate(day, locale, !sameYear(day, today), display.date)}`
+    if (date === 'iso') return `${weekday} ${day}`
+    return `${weekday}, ${orderedDate(day, locale, !sameYear(day, today), date)}`
   }
   const parts = dateTimeFormat(locale, {
     weekday: 'short',
@@ -146,17 +157,20 @@ export function formatDayHeader(
     .join('')
 }
 
-/** A day such as "1 Nov", with the year ("1 Nov 2025") when it is not the year of `today`; ISO 8601 always the full date. */
+/**
+ * A day such as "1 Nov", with the year ("1 Nov 2025") when it is not the year of `today`; ISO 8601
+ * always the full date. A day of today's year follows the setting for dates without a year, one of
+ * another year the full date setting.
+ */
 export function formatShortDate(
   day: string,
   today: string,
   locale?: string,
   display = current.value,
 ): string {
-  if (display.date === 'iso') return day
-  if (display.date !== 'system') {
-    return orderedDate(day, locale, !sameYear(day, today), display.date)
-  }
+  const date = sameYear(day, today) ? shortFormat(display) : display.date
+  if (date === 'iso') return day
+  if (date !== 'system') return orderedDate(day, locale, !sameYear(day, today), date)
   return dateTimeFormat(locale, {
     day: 'numeric',
     month: 'short',

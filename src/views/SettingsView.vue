@@ -58,6 +58,8 @@ const {
   selectedTimeFormat,
   dateFormatOptions,
   selectedDateFormat,
+  shortDateFormatOptions,
+  selectedShortDateFormat,
 } = useSettingsOptions()
 
 // `getSyncBackend` is passed as a getter (not called) so the composable reads
@@ -255,6 +257,15 @@ async function onValidateS3(): Promise<void> {
             id="date-format"
             v-model="selectedDateFormat"
             :options="dateFormatOptions"
+            optionLabel="name"
+          />
+        </div>
+        <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-1">
+          <label for="short-date-format">Dates without a year</label>
+          <Select
+            id="short-date-format"
+            v-model="selectedShortDateFormat"
+            :options="shortDateFormatOptions"
             optionLabel="name"
           />
         </div>

@@ -16,6 +16,7 @@ import {
   teardownHarness,
   type Harness,
 } from '@/components/budgets/__tests__/harness'
+import { formatShortDate } from '@/format/date'
 import { useLayoutStore } from '@/stores/layout'
 import BudgetsView from '../BudgetsView.vue'
 
@@ -419,6 +420,19 @@ describe('BudgetsView', () => {
     await h.router!.push('/budgets?date=2026-02-30')
     await settle()
     expect(h.store.shownDate).toBe('2026-11-14')
+  })
+
+  it("the date field reads like the page's other dates", async () => {
+    await h.mount(BudgetsView)
+    await click(button('One month later'))
+    const shown = formatShortDate('2026-12-14', h.store.today)
+    expect(shown).not.toBe('2026-12-14')
+    expect(input('budgets-date').value).toBe(shown)
+    expect(pageText()).toContain(`Showing ${shown}`)
+    input('budgets-date').focus()
+    input('budgets-date').dispatchEvent(new Event('focus'))
+    await settle()
+    expect(input('budgets-date').value).toBe('2026-12-14')
   })
 
   it('takes a date typed in the date field', async () => {

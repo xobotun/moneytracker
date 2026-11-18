@@ -4,7 +4,14 @@ import { useLayoutStore } from '@/stores/layout'
 import { useMoneySettingsStore } from '@/stores/moneySettings'
 import { BOUND_STYLES, boundLead, boundedParts, type BoundStyle } from '@/format/bound'
 import { formatApprox } from '@/format/currency'
-import { formatDay, formatTimeOfDay, type DateFormat, type TimeFormat } from '@/format/date'
+import {
+  formatDay,
+  formatShortDate,
+  formatTimeOfDay,
+  type DateFormat,
+  type ShortDateFormat,
+  type TimeFormat,
+} from '@/format/date'
 import { todayLocal } from '@/money/dates'
 import {
   themePresets,
@@ -199,8 +206,23 @@ export function useSettingsOptions() {
       { name: `Month first \u2014 ${example('month-first')}`, value: 'month-first' },
     ]
   })
+  const shortDateFormatOptions = computed<SelectOption<ShortDateFormat>[]>(() => {
+    const today = todayLocal()
+    const example = (short: ShortDateFormat) =>
+      formatShortDate(today, today, undefined, { ...display(), short })
+    return [
+      { name: `Like the date format \u2014 ${example('like-full')}`, value: 'like-full' },
+      { name: `System \u2014 ${example('system')}`, value: 'system' },
+      { name: `Day first \u2014 ${example('day-first')}`, value: 'day-first' },
+      { name: `Month first \u2014 ${example('month-first')}`, value: 'month-first' },
+    ]
+  })
   function display() {
-    return { time: layoutStore.timeFormat, date: layoutStore.dateFormat }
+    return {
+      time: layoutStore.timeFormat,
+      date: layoutStore.dateFormat,
+      short: layoutStore.shortDateFormat,
+    }
   }
   const selectedTimeFormat = computed<SelectOption<TimeFormat>>({
     get: () => findOrFirst(timeFormatOptions.value, (o) => o.value === layoutStore.timeFormat),
@@ -209,6 +231,11 @@ export function useSettingsOptions() {
   const selectedDateFormat = computed<SelectOption<DateFormat>>({
     get: () => findOrFirst(dateFormatOptions.value, (o) => o.value === layoutStore.dateFormat),
     set: (option) => void save(() => layoutStore.setDateFormat(option.value)),
+  })
+  const selectedShortDateFormat = computed<SelectOption<ShortDateFormat>>({
+    get: () =>
+      findOrFirst(shortDateFormatOptions.value, (o) => o.value === layoutStore.shortDateFormat),
+    set: (option) => void save(() => layoutStore.setShortDateFormat(option.value)),
   })
 
   const showCollapseMode = computed(() => {
@@ -247,5 +274,7 @@ export function useSettingsOptions() {
     selectedTimeFormat,
     dateFormatOptions,
     selectedDateFormat,
+    shortDateFormatOptions,
+    selectedShortDateFormat,
   }
 }

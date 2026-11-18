@@ -70,6 +70,33 @@ describe('useLayoutStore', () => {
     expect(other.timeFormat).toBe('12h')
   })
 
+  it('keeps the format of dates without a year on this device and applies it', async () => {
+    const store = useLayoutStore()
+    expect(store.shortDateFormat).toBe('like-full')
+    await store.setDateFormat('iso')
+
+    await store.setShortDateFormat('day-first')
+    expect(mockStore.get('layout.shortDateFormat')).toBe('day-first')
+    expect(formatShortDate('2026-11-12', '2026-11-18', 'en-GB')).toBe('12 Nov')
+
+    setActivePinia(createPinia())
+    const other = useLayoutStore()
+    mockStore.set('layout.shortDateFormat', 'weird')
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    await other.hydrate()
+    vi.restoreAllMocks()
+    expect(other.shortDateFormat).toBe('like-full')
+
+    mockStore.set('layout.shortDateFormat', 'month-first')
+    await other.hydrate()
+    expect(other.shortDateFormat).toBe('month-first')
+    expect(formatShortDate('2026-11-12', '2026-11-18', 'en-GB')).toBe('Nov 12')
+
+    writeMode.value = 'fail'
+    await expect(other.setShortDateFormat('day-first')).rejects.toThrow('disk full')
+    expect(other.shortDateFormat).toBe('month-first')
+  })
+
   it('keeps the bound style on this device', async () => {
     const store = useLayoutStore()
     expect(store.boundStyle).toBe('at-least')

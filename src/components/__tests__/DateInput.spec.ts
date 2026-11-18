@@ -5,6 +5,7 @@ import PrimeVue from 'primevue/config'
 import Aura from '@primevue/themes/aura'
 import { button, input, settle, stubBrowser } from '@/components/tags/__tests__/dom'
 import { todayLocal } from '@/money/dates'
+import { formatShortDate } from '@/format/date'
 import DateInput from '../DateInput.vue'
 
 // A date typed as ISO 8601 (§6.6; TASKS "Known defects": PrimeVue's DatePicker rewrote its own
@@ -30,13 +31,14 @@ describe('DateInput', () => {
   })
 
   /** Mounts the input over `start`, its model kept by the host (v-model). */
-  async function mountInput(start: string | null, props: { required?: boolean } = {}) {
+  async function mountInput(start: string | null, props: { required?: boolean; shortLabel?: boolean } = {}) {
     model.value = start
     const Host = defineComponent({
       setup: () => () =>
         h(DateInput, {
           inputId: 'day',
           required: props.required ?? true,
+          shortLabel: props.shortLabel,
           modelValue: model.value,
           'onUpdate:modelValue': (day: string | null) => {
             model.value = day
@@ -66,6 +68,26 @@ describe('DateInput', () => {
     )
     await settle()
   }
+
+  it('a short label until focused', async () => {
+    const today = todayLocal()
+    await mountInput(today, { shortLabel: true })
+    const short = formatShortDate(today, today)
+    expect(short).not.toBe(today)
+    expect(input('day').value).toBe(short)
+    input('day').focus()
+    input('day').dispatchEvent(new Event('focus'))
+    await settle()
+    expect(input('day').value).toBe(today)
+    await typeInto('2026-10-15')
+    expect(input('day').value).toBe('2026-10-15')
+    await press('Enter')
+    expect(model.value).toBe('2026-10-15')
+    input('day').blur()
+    input('day').dispatchEvent(new Event('blur'))
+    await settle()
+    expect(input('day').value).toBe(formatShortDate('2026-10-15', today))
+  })
 
   it('typing 2026-10-15 keeps it', async () => {
     await mountInput('2026-10-24')

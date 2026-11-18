@@ -641,6 +641,7 @@ async function arrange(scope: ChangeScope) {
         <DateInput
           input-id="budgets-date"
           required
+          short-label
           aria-label="Date shown"
           pick-label="Pick the date to show"
           :model-value="store.shownDate"
