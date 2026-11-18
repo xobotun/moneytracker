@@ -1,7 +1,7 @@
 import type { ShortId } from '@/db/shortId'
 import { addDays } from '@/money/dates'
 import type { FollowingVersion } from './repository'
-import type { PeriodDefinition, PeriodRange, PeriodStart, Weekday } from './types'
+import type { PeriodDefinition, PeriodRange, PeriodStart, StartRuns, Weekday } from './types'
 import { latestSaved, latestSavedKeepingFollows } from './versions'
 
 // How a named period cuts time into ranges (design §6, §7.1). Days are
@@ -57,16 +57,28 @@ import { latestSaved, latestSavedKeepingFollows } from './versions'
 //    holding D; the range D cuts off at its end is cut short with its own
 //    full_days. One-offs are clipped to their version's stretch the same way.
 //    A boundary a version sets is never estimated.
-// 4. Manual starts (those for the whole period, plus this budget's own): a
-//    start D ends the running range on D − 1 and starts one on D. The first
-//    regular start S after D is skipped when daysBetween(D, S) − 1 <
-//    floor(L / 2), L = the length of the regular range holding D; a month-end
-//    cut of calendar weeks and the 1st of month weeks are regular starts like
-//    any other, so a manual start on a regular start changes nothing. Chains
-//    re-anchor at D. Ranges next to a manual start are not cut short
-//    (full_days = their own length). In a one-off, a manual start inside the
-//    range splits it; one outside it is ignored: there is no length to give
-//    the new period. A manual start on a version's `from` changes nothing.
+// 4. Manual starts (those for the whole period, plus this budget's own; on a
+//    day with both, the budget's own says how long it runs). A start D in a
+//    recurring stretch ends the range running on D − 1 there, cut short and
+//    keeping its full_days; R is the regular range holding D (salary starts
+//    included; a month-end cut of calendar weeks and the 1st of month weeks
+//    are regular starts like any other) and L its full_days, its length
+//    unless the calendar cuts it. How long the range from D runs is the
+//    start's `runs`:
+//    - 'to_period_end' (a start stored without `runs` too): to R's end, cut
+//      short with full_days L, so the running range, R's first piece, is cut
+//      short with L as well. A start on R's first day changes nothing.
+//    - 'one_period': one full period, not cut short: months and years kinds
+//      to the day before the same day `every` months or years later (a
+//      shorter month's last day when it has no such day), week kinds 7 ×
+//      `every` days, `days` `every` days. The day after it, unless it is a
+//      regular start, starts a range to the end of the regular range holding
+//      it, cut short with that range's full_days; then the regular rule.
+//    Chains re-anchor at D. In a one-off, a manual start inside the range
+//    splits it, whatever its `runs` (a one-off has no length to repeat): each
+//    piece is cut short with full_days = the whole range's length, except in
+//    a journey with no end yet (rule 5); one outside it is ignored. A manual
+//    start on a version's `from` changes nothing.
 // 5. A range that is not cut short has full_days = its own length. An
 //    open-ended range cut at an edge is not cut short either, having no full
 //    length to prorate against: its full_days is its own length, or null
@@ -75,8 +87,11 @@ import { latestSaved, latestSavedKeepingFollows } from './versions'
 export interface PeriodContext {
   /** One named period's definitions, by `from`; the first also governs every day before its `from`. */
   versions: readonly FollowingVersion<PeriodDefinition>[]
-  /** Manual starts; those whose budget_id is neither null nor `budgetId` are ignored. */
-  starts: readonly Pick<PeriodStart, 'budget_id' | 'date'>[]
+  /**
+   * Manual starts; those whose budget_id is neither null nor `budgetId` are
+   * ignored. Left out, `runs` is 'to_period_end'.
+   */
+  starts: readonly (Pick<PeriodStart, 'budget_id' | 'date'> & Partial<Pick<PeriodStart, 'runs'>>)[]
   /** null = the named period itself. */
   budgetId: ShortId | null
   /** Sorted days of transactions matching the salary rule (the engine supplies them). */
@@ -233,7 +248,13 @@ interface Stretch {
   definition: PeriodDefinition
   first: string | null // the version's `from`; null for the first version, which also governs every earlier day
   last: string | null // the day before the next version's `from`; null for the last version
-  starts: string[] // the manual starts after `first`, up to `last`, sorted
+  starts: ManualStart[] // the manual starts after `first`, up to `last`, by day
+}
+
+/** A manual start as the stretches read it: one per day (rule 4). */
+interface ManualStart {
+  date: string
+  runs: StartRuns
 }
 
 /** Each context's stretches, worked out once: a context is never changed. */
@@ -286,13 +307,14 @@ function stretchesFrom(
   ctx: PeriodContext,
   versions: readonly FollowingVersion<PeriodDefinition>[],
 ): Stretch[] {
-  const starts = [
-    ...new Set(
-      ctx.starts
-        .filter((s) => s.budget_id === null || s.budget_id === ctx.budgetId)
-        .map((s) => s.date),
-    ),
-  ].sort(compare)
+  // One start per day: on a day with both, the budget's own, made for it, says how long it runs.
+  const byDay = new Map<string, ManualStart>()
+  const own = (s: PeriodContext['starts'][number]) => (s.budget_id === null ? 0 : 1)
+  ;[...ctx.starts]
+    .filter((s) => s.budget_id === null || s.budget_id === ctx.budgetId)
+    .sort((a, b) => own(a) - own(b))
+    .forEach((s) => byDay.set(s.date, { date: s.date, runs: s.runs ?? 'to_period_end' }))
+  const starts = [...byDay.values()].sort((a, b) => compare(a.date, b.date))
   return versions.map((version, i) => {
     const first = i === 0 ? null : version.from
     const next = versions[i + 1]
@@ -301,7 +323,9 @@ function stretchesFrom(
       definition: version.value,
       first,
       last,
-      starts: starts.filter((d) => (first === null || d > first) && (last === null || d <= last)),
+      starts: starts.filter(
+        (s) => (first === null || s.date > first) && (last === null || s.date <= last),
+      ),
     }
   })
 }
@@ -357,24 +381,58 @@ function recurringAt(
   return (day) => {
     const above = firstAbove(stretch.starts, day)
     const manual = stretch.starts[above - 1] ?? null
-    const next = stretch.starts[above] ?? null
+    const next = stretch.starts[above]?.date ?? null
     let piece: Piece
     if (manual === null) {
       piece = regular(day)
     } else {
-      const grid = chain ? gridOf(ctx, definition, manual) : regular
-      const holding = grid(manual)
-      const following = grid(addDays(holding.end, 1))
-      const skip =
-        daysBetween(manual, following.start) - 1 <
-        Math.floor(daysBetween(holding.start, holding.end) / 2)
-      const reach = skip ? following : holding
-      piece = day <= reach.end ? whole(manual, reach.end, false, reach.endEstimated) : grid(day)
+      const grid = chain ? gridOf(ctx, definition, manual.date) : regular
+      piece = startedAt(definition, grid, manual, day)
     }
+    // The next manual start ends the piece on the day before, cut short (its full length kept).
     if (next !== null && piece.end !== null && piece.end >= next) {
-      piece = whole(piece.start, addDays(next, -1), piece.startEstimated, false)
+      piece = { ...piece, end: addDays(next, -1), cut_short: true, endEstimated: false }
     }
     return cutTo(piece, stretch.first, stretch.last)
+  }
+}
+
+/** The piece holding `day`, on or after the manual start `manual` (rule 4). */
+function startedAt(definition: Recurring, grid: Grid, manual: ManualStart, day: string): Piece {
+  const start = manual.date
+  const holding = grid(start)
+  if (manual.runs === 'one_period') {
+    const end = addDays(onePeriodAfter(definition, start), -1)
+    if (day <= end) return whole(start, end, false, false)
+    // Up to the end of the regular range holding the day after, cut short, unless that day starts one.
+    const after = addDays(end, 1)
+    const following = grid(after)
+    if (following.start === after || day > following.end) return grid(day)
+    return { ...following, start: after, cut_short: true, startEstimated: false }
+  }
+  if (day > holding.end) return grid(day)
+  if (holding.start === start) return holding
+  return { ...holding, start, cut_short: true, startEstimated: false }
+}
+
+/**
+ * The day one full period after `day` starts: the same day `every` months or
+ * years later (a month's last day when that month is shorter), or `every`
+ * steps of days or weeks later.
+ */
+function onePeriodAfter(definition: Recurring, day: string): string {
+  switch (definition.kind) {
+    case 'days':
+      return addDays(day, steps(definition.every))
+    case 'week_chain':
+    case 'calendar_weeks':
+      return addDays(day, 7 * steps(definition.every))
+    case 'month_weeks':
+      return addDays(day, 7)
+    case 'months':
+      return monthsAfter(day, steps(definition.every))
+    case 'years':
+      return monthsAfter(day, 12 * steps(definition.every))
   }
 }
 
@@ -383,15 +441,21 @@ function oneOffPieces(ctx: PeriodContext, definition: OneOff, stretch: Stretch):
   const dates = definition.kind === 'range' ? definition : ctx.journeyDates(definition.journey_id)
   if (dates === null || (dates.end !== null && dates.end < dates.start)) return []
   const { start, end } = dates
-  const starts = [start, ...stretch.starts.filter((d) => d > start && (end === null || d <= end))]
+  // One full period splits it like any start: a one-off has no length to repeat.
+  const starts = [
+    start,
+    ...stretch.starts.map((s) => s.date).filter((d) => d > start && (end === null || d <= end)),
+  ]
+  // Split, each piece is cut short against the whole range; an open one has no length to cut.
+  const wholeDays = starts.length > 1 && end !== null ? daysBetween(start, end) : null
   return starts.flatMap((first, i) => {
     const following = starts[i + 1]
     const last = following === undefined ? end : addDays(following, -1)
     const piece: Piece = {
       start: first,
       end: last,
-      cut_short: false,
-      full_days: last === null ? null : daysBetween(first, last),
+      cut_short: wholeDays !== null,
+      full_days: wholeDays ?? (last === null ? null : daysBetween(first, last)),
       startEstimated: false,
       endEstimated: false,
     }
@@ -645,13 +709,14 @@ function offWeekend(day: string, shift: Months['weekend_shift'], weekend: readon
   return weekend.includes(weekdayOf(moved)) ? day : moved
 }
 
-/** The index of the first sorted day after `day`. */
-function firstAbove(sorted: readonly string[], day: string): number {
+/** The index of the first sorted day (or dated item) after `day`. */
+function firstAbove(sorted: readonly (string | { date: string })[], day: string): number {
   let low = 0
   let high = sorted.length
   while (low < high) {
     const mid = (low + high) >> 1
-    if (sorted[mid]! <= day) low = mid + 1
+    const item = sorted[mid]!
+    if ((typeof item === 'string' ? item : item.date) <= day) low = mid + 1
     else high = mid
   }
   return low
@@ -661,4 +726,13 @@ function firstAbove(sorted: readonly string[], day: string): number {
 function firstWithin(sorted: readonly string[], from: string, to: string): string | null {
   const found = sorted[firstAbove(sorted, addDays(from, -1))]
   return found !== undefined && found <= to ? found : null
+}
+
+/** The same day `months` months later, or that month's last day when it is shorter. */
+function monthsAfter(day: string, months: number): string {
+  const { y, m, d } = partsOf(day)
+  const index = y * 12 + (m - 1) + months
+  const year = Math.floor(index / 12)
+  const month = index - 12 * year + 1
+  return dayOf(year, month, Math.min(d, daysInMonth(year, month)))
 }

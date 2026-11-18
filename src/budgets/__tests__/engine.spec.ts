@@ -27,7 +27,14 @@ import {
 } from '../versions'
 import { moveDayIn } from '../piles'
 import { spreadMoves } from '../spread'
-import type { Arrangement, BudgetMove, BudgetSettings, BudgetVersion, PeriodRange } from '../types'
+import type {
+  Arrangement,
+  BudgetMove,
+  BudgetSettings,
+  BudgetVersion,
+  PeriodRange,
+  StartRuns,
+} from '../types'
 import {
   arrangementVersion,
   budget,
@@ -892,6 +899,40 @@ describe('the budget engine', () => {
       shownDate: '2026-11-01',
     })
     expect(shownOf(trip, 'lisbon').settings.limit).toEqual(EUR(900))
+  })
+
+  // UX fixes task file §6 and plan Review Focus 1: a restarted period never swallows a
+  // scheduled change, and a "this period only" limit keeps applying to the days it covered.
+  describe('a manual start keeps a this-period-only limit on its days', () => {
+    /** Work money: 250 for November only, 150 again from 1 Dec, saved as the next period's start. */
+    const WORK = settings({ rule: tagRule('Food'), limit: EUR(150) })
+    const NOVEMBER_ONLY = [
+      version('work', '2026-10-01', WORK),
+      version('work', '2026-11-01', { ...WORK, limit: EUR(250) }, true),
+      version('work', '2026-12-01', WORK, true),
+    ]
+    /** Started on 18 Nov for Work money only: each shown day's period and its limit. */
+    const restarted = (runs: StartRuns, days: string[]) =>
+      days.map((day) => {
+        const shown = shownOf(
+          compute({
+            budgets: [budget('work')],
+            budgetVersions: NOVEMBER_ONLY,
+            periodStarts: [periodStart('month', 'work', '2026-11-18', runs)],
+            shownDate: day,
+          }),
+          'work',
+        )
+        const limit = Math.round(shown.ledger.available * 100) / 100
+        return [shown.period.start, shown.period.end, shown.period.cut_short, limit]
+      })
+
+    it("to the period's end: both pieces of November prorated, then December's own", () =>
+      expect(restarted('to_period_end', ['2026-11-10', '2026-11-20', '2026-12-10'])).toEqual([
+        ['2026-11-01', '2026-11-17', true, 141.67],
+        ['2026-11-18', '2026-11-30', true, 108.33],
+        ['2026-12-01', '2026-12-31', false, 150],
+      ]))
   })
 
   // Design §2 and §10.5: archiving or switching periods never changes a period

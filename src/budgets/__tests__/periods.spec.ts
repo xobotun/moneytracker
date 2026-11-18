@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { asShortId } from '@/db/shortId'
 import { addDays } from '@/money/dates'
 import { daysBetween, periodAt, periodsBetween, type PeriodContext } from '../periods'
-import type { PeriodDefinition, PeriodRange, SalarySearch } from '../types'
+import type { PeriodDefinition, PeriodRange, SalarySearch, StartRuns } from '../types'
+import { CALENDAR_MONTH, CALENDAR_WEEK } from './fixtures'
 
 type MonthsDefinition = Extract<PeriodDefinition, { kind: 'months' }>
 type JourneyDates = ReturnType<PeriodContext['journeyDates']>
@@ -155,22 +156,41 @@ describe('one-off periods', () => {
     expect(periodAt(j(null), '2026-06-05')).toBeNull()
   })
 
-  it('splits a one-off at a manual start inside it and ignores one outside it', () =>
-    expect(
+  it('splits a one-off at a manual start inside it, both pieces cut short, and ignores one outside it', () => {
+    const split = (runs: StartRuns) =>
       periodsBetween(
         ctx(
           { kind: 'range', start: '2026-12-20', end: '2027-01-05' },
           {
             starts: [
-              { budget_id: null, date: '2026-12-28' },
-              { budget_id: null, date: '2027-02-01' },
+              { budget_id: null, date: '2026-12-28', runs },
+              { budget_id: null, date: '2027-02-01', runs },
             ],
           },
         ),
         '2026-12-01',
         '2027-02-28',
-      ),
-    ).toEqual([r('2026-12-20', '2026-12-27'), r('2026-12-28', '2027-01-05')]))
+      )
+    const pieces = [
+      r('2026-12-20', '2026-12-27', { cut_short: true, full_days: 17 }),
+      r('2026-12-28', '2027-01-05', { cut_short: true, full_days: 17 }),
+    ]
+    expect(split('to_period_end')).toEqual(pieces)
+    // A one-off has no length to repeat: one full period (made on another device) splits it the same.
+    expect(split('one_period')).toEqual(pieces)
+    // A journey with no end yet has no length to prorate against.
+    const open = ctx(
+      { kind: 'journey', journey_id: asShortId('lisbon') },
+      {
+        journeyDates: () => ({ start: '2026-06-01', end: null }),
+        starts: [{ budget_id: null, date: '2026-06-10' }],
+      },
+    )
+    expect(periodsBetween(open, '2026-06-01', '2026-07-01')).toEqual([
+      r('2026-06-01', '2026-06-09'),
+      { start: '2026-06-10', end: null, cut_short: false, full_days: null, estimated: false },
+    ])
+  })
 })
 
 describe('salary months', () => {
@@ -239,31 +259,107 @@ describe('salary months', () => {
 })
 
 describe('manual starts', () => {
-  // 25 Oct 2026 is a Sunday, so these use weekend_shift 'none'.
-  it('skips a regular start less than half a period after a manual start', () =>
+  const start = (date: string, runs?: StartRuns) => ({ budget_id: null, date, runs })
+  const cut = (startDay: string, end: string, full_days: number) =>
+    r(startDay, end, { cut_short: true, full_days })
+
+  it("a manual start runs to the period's end, both pieces cut short", () =>
     expect(
       periodsBetween(
-        ctx(month25('none'), { starts: [{ budget_id: null, date: '2026-11-20' }] }),
+        ctx(CALENDAR_MONTH, { starts: [start('2026-11-18')] }),
+        '2026-11-01',
+        '2026-12-31',
+      ),
+    ).toEqual([
+      cut('2026-11-01', '2026-11-17', 30),
+      cut('2026-11-18', '2026-11-30', 30),
+      r('2026-12-01', '2026-12-31'),
+    ]))
+
+  it('one full period, then back to the rule', () => {
+    expect(
+      periodsBetween(
+        ctx(CALENDAR_MONTH, { starts: [start('2026-11-18', 'one_period')] }),
+        '2026-11-01',
+        '2027-01-31',
+      ),
+    ).toEqual([
+      cut('2026-11-01', '2026-11-17', 30),
+      r('2026-11-18', '2026-12-17'),
+      cut('2026-12-18', '2026-12-31', 31),
+      r('2027-01-01', '2027-01-31'),
+    ])
+    // A weekly period started on a Wednesday never makes a fortnight.
+    const weekly = periodsBetween(
+      ctx(CALENDAR_WEEK, { starts: [start('2026-11-18', 'one_period')] }),
+      '2026-11-16',
+      '2026-12-06',
+    )
+    expect(weekly).toEqual([
+      cut('2026-11-16', '2026-11-17', 7),
+      r('2026-11-18', '2026-11-24'),
+      cut('2026-11-25', '2026-11-29', 7),
+      r('2026-11-30', '2026-12-06'),
+    ])
+    expect(Math.max(...weekly.map((x) => daysBetween(x.start, x.end!)))).toBe(7)
+  })
+
+  it('one full period ends the day before the same day a period later, at most a month end', () => {
+    const one = (def: PeriodDefinition, day: string) =>
+      periodAt(ctx(def, { starts: [start(day, 'one_period')] }), day)
+    expect(one(CALENDAR_MONTH, '2027-01-31')).toEqual(r('2027-01-31', '2027-02-27'))
+    expect(one({ ...month25('none'), day: 1, every: 3 }, '2026-11-18')).toEqual(
+      r('2026-11-18', '2027-02-17'),
+    )
+    expect(one({ kind: 'years', every: 1, month: 1, day: 1, anchor: 2020 }, '2028-02-29')).toEqual(
+      r('2028-02-29', '2029-02-27'),
+    )
+    expect(one({ kind: 'month_weeks' }, '2026-11-03')).toEqual(r('2026-11-03', '2026-11-09'))
+    expect(one({ ...CALENDAR_WEEK, every: 2 }, '2026-11-18')).toEqual(r('2026-11-18', '2026-12-01'))
+  })
+
+  // 25 Oct 2026 is a Sunday, so these use weekend_shift 'none'.
+  it('no longer skips the regular start after a late manual start: both pieces cut short', () =>
+    expect(
+      periodsBetween(
+        ctx(month25('none'), { starts: [start('2026-11-20')] }),
         '2026-10-25',
         '2026-12-31',
       ),
     ).toEqual([
-      r('2026-10-25', '2026-11-19'),
-      r('2026-11-20', '2026-12-24'),
+      cut('2026-10-25', '2026-11-19', 31),
+      cut('2026-11-20', '2026-11-24', 31),
+      r('2026-11-25', '2026-12-24'),
       r('2026-12-25', '2027-01-24'),
     ]))
 
-  it('keeps a regular start more than half a period after a manual start', () =>
+  it('an early manual start keeps the next regular start, both pieces cut short', () =>
     expect(
       periodsBetween(
-        ctx(month25('none'), { starts: [{ budget_id: null, date: '2026-11-02' }] }),
+        ctx(month25('none'), { starts: [start('2026-11-02')] }),
         '2026-10-25',
         '2026-12-24',
       ),
     ).toEqual([
-      r('2026-10-25', '2026-11-01'),
-      r('2026-11-02', '2026-11-24'),
+      cut('2026-10-25', '2026-11-01', 31),
+      cut('2026-11-02', '2026-11-24', 31),
       r('2026-11-25', '2026-12-24'),
+    ]))
+
+  it('a later manual start cuts a full period short, which keeps its own length', () =>
+    expect(
+      periodsBetween(
+        ctx(CALENDAR_MONTH, {
+          starts: [start('2026-11-18', 'one_period'), start('2026-12-05')],
+        }),
+        '2026-11-01',
+        '2027-01-31',
+      ),
+    ).toEqual([
+      cut('2026-11-01', '2026-11-17', 30),
+      cut('2026-11-18', '2026-12-04', 30),
+      cut('2026-12-05', '2026-12-31', 31),
+      r('2027-01-01', '2027-01-31'),
     ]))
 
   it('changes nothing with a manual start on a regular start', () =>
@@ -280,7 +376,7 @@ describe('manual starts', () => {
       { kind: 'days', every: 10, anchor: '2026-11-01' },
       { starts: [{ budget_id: null, date: '2026-11-14' }] },
     )
-    expect(periodAt(c, '2026-11-13')).toEqual(r('2026-11-11', '2026-11-13'))
+    expect(periodAt(c, '2026-11-13')).toEqual(cut('2026-11-11', '2026-11-13', 10))
     expect(periodAt(c, '2026-11-14')).toEqual(r('2026-11-14', '2026-11-23'))
   })
 
@@ -453,8 +549,10 @@ describe('every recurring kind', () => {
           ],
           starts: [
             { budget_id: null, date: '2025-03-10' },
+            { budget_id: null, date: '2025-05-20', runs: 'one_period' },
             { budget_id: null, date: '2025-09-02' },
             { budget_id: null, date: '2025-09-04' },
+            { budget_id: null, date: '2025-11-15', runs: 'one_period' },
           ],
           salaryDays: ['2025-01-24', '2025-03-27', '2025-06-25', '2025-10-30'],
           today: '2025-10-20',
