@@ -12,8 +12,7 @@ import CurrencyInput from '@/components/CurrencyInput.vue'
 import DateInput from '@/components/DateInput.vue'
 import MoneyText from '@/components/MoneyText.vue'
 import IconBadge from '@/components/icons/IconBadge.vue'
-import ColourPicker from '@/components/accounts/ColourPicker.vue'
-import IconPicker from '@/components/accounts/IconPicker.vue'
+import LookFields from '@/components/LookFields.vue'
 import { currenciesByUse } from '@/components/accounts/accountForm'
 import { DERIVED_CLASS } from '@/components/derived'
 import { moneyAmount, type MoneyAmount } from '@/db/MoneyAmount'
@@ -684,43 +683,17 @@ async function onScope(scope: ChangeScope) {
         </div>
       </div>
 
-      <fieldset class="flex min-w-0 flex-col gap-2">
-        <legend class="mb-2 text-sm font-medium">Colour</legend>
-        <div
-          data-look="colour"
-          :class="draft.colour === null ? DERIVED_CLASS : undefined"
-          :title="draft.colour === null ? lookSource : undefined"
-        >
-          <ColourPicker v-model="shownColour" />
-        </div>
-      </fieldset>
-      <fieldset class="flex min-w-0 flex-col gap-2">
-        <legend class="mb-2 text-sm font-medium">Icon</legend>
-        <div
-          data-look="icon"
-          :class="draft.icon === null ? DERIVED_CLASS : undefined"
-          :title="draft.icon === null ? lookSource : undefined"
-        >
-          <IconPicker
-            v-model="shownIcon"
-            v-model:open="iconDialogOpen"
-            :colour="shownColour"
-            owner-noun="budget"
-            :fallback="look.fallback"
-          />
-        </div>
-        <div v-if="draft.colour !== null || draft.icon !== null">
-          <Button
-            type="button"
-            :label="resetLookLabel"
-            icon="pi pi-undo"
-            severity="secondary"
-            text
-            size="small"
-            @click="resetLook"
-          />
-        </div>
-      </fieldset>
+      <LookFields
+        v-model:icon="shownIcon"
+        v-model:colour="shownColour"
+        v-model:open="iconDialogOpen"
+        owner-noun="budget"
+        :fallback="look.fallback"
+        :icon-source="draft.icon === null ? lookSource : null"
+        :colour-source="draft.colour === null ? lookSource : null"
+        :reset-label="draft.colour !== null || draft.icon !== null ? resetLookLabel : null"
+        @reset="resetLook"
+      />
 
       <Message v-if="archived" severity="secondary" :closable="false">
         Unarchive the budget to change its settings.

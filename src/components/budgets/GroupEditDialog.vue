@@ -10,8 +10,7 @@ import FormRefusal from '@/components/FormRefusal.vue'
 import { useDiscardGuard } from '@/components/useDiscardGuard'
 import { INVALID_RING, firstRefused, revealRefusal } from '@/components/refusedSave'
 import IconBadge from '@/components/icons/IconBadge.vue'
-import ColourPicker from '@/components/accounts/ColourPicker.vue'
-import IconPicker from '@/components/accounts/IconPicker.vue'
+import LookFields from '@/components/LookFields.vue'
 import { GROUPING_ICON } from '@/components/accounts/groupingForm'
 import type { ShortId } from '@/db/shortId'
 import { COLOUR_PRESETS } from '@/format/colours'
@@ -179,21 +178,13 @@ function end() {
         </div>
       </div>
 
-      <fieldset class="flex flex-col gap-2">
-        <legend class="mb-2 text-sm font-medium">Icon</legend>
-        <IconPicker
-          v-model="icon"
-          v-model:open="iconDialogOpen"
-          :colour="colour"
-          owner-noun="group"
-          :fallback="GROUPING_ICON"
-        />
-      </fieldset>
-
-      <fieldset class="flex flex-col gap-2">
-        <legend class="mb-2 text-sm font-medium">Colour</legend>
-        <ColourPicker v-model="colour" />
-      </fieldset>
+      <LookFields
+        v-model:icon="icon"
+        v-model:colour="colour"
+        v-model:open="iconDialogOpen"
+        owner-noun="group"
+        :fallback="GROUPING_ICON"
+      />
 
       <fieldset class="flex flex-col gap-2">
         <legend class="mb-2 text-sm font-medium">A transaction inside the group</legend>

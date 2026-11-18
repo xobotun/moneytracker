@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { button, input, pageText, settle, type } from '@/components/tags/__tests__/dom'
+import LookFields from '@/components/LookFields.vue'
 import GroupEditDialog from '../GroupEditDialog.vue'
 import { setupHarness, teardownHarness, type Harness } from './harness'
 
@@ -15,6 +16,19 @@ afterEach(() => {
 })
 
 describe('GroupEditDialog', () => {
+  it('renders its look through the shared LookFields', async () => {
+    const w = await h.mount(GroupEditDialog, {
+      props: {
+        visible: true,
+        group: null,
+        inside: 'shared',
+        below: { kind: 'shared' },
+        groupsBelow: [],
+      },
+    })
+    expect(w.findAllComponents(LookFields)).toHaveLength(1)
+  })
+
   it('a refused Save shows the name: scrolled to, focused, marked, and said by the footer', async () => {
     const scrollIntoView = vi.fn()
     HTMLElement.prototype.scrollIntoView = scrollIntoView

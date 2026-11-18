@@ -7,6 +7,7 @@ import { formatShortDate } from '@/format/date'
 import { CALENDAR_MONTH, EUR, settings } from '@/budgets/__tests__/fixtures'
 import type { Budget } from '@/budgets/types'
 import { DERIVED_CLASS } from '@/components/derived'
+import LookFields from '@/components/LookFields.vue'
 import { button, choose, input, pageText, settle, type } from '@/components/tags/__tests__/dom'
 import { useLayoutStore } from '@/stores/layout'
 import { useTagsStore } from '@/stores/tags'
@@ -129,6 +130,11 @@ describe('BudgetEditDialog', () => {
       { from: '2026-11-14', definition: CALENDAR_MONTH },
     ])
     expect(h.store.versionsOf(madeHere()[0]!.id)[0]!.settings!.period_id).toBe(made.id)
+  })
+
+  it('renders its look through the shared LookFields', async () => {
+    const w = await open()
+    expect(w.findAllComponents(LookFields)).toHaveLength(1)
   })
 
   it("colour and icon come from the rule's first tag until picked, and the reset brings them back", async () => {
