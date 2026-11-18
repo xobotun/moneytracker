@@ -194,24 +194,34 @@ const periodAfter = computed(() => beside.value.after)
 
 /** The date the URL asks for, which the page may show clamped into a one-off's period. */
 const askedDate = computed(() => dayFromQuery() ?? today.value)
+/** The settings version the date asked for falls under: the latest counting one up to it, else the first. */
+const era = computed(() => {
+  const counting = versions.value.filter((v) => v.settings !== null)
+  return [...counting].reverse().find((v) => v.from <= askedDate.value) ?? counting[0] ?? null
+})
 /**
- * Whether the budget has only one period: no named period, or one defined as a date range or
- * a journey (as of the budget's last settings). It has no Previous / Next (§10.2).
+ * Whether the budget has only one period at the date asked for: no named period, or one
+ * defined as a date range or a journey (by the settings and period version then in effect).
+ * It has no Previous / Next (§10.2); a budget that changed kind has them in its recurring era.
  */
 const oneOff = computed(() => {
-  const periodId = [...versions.value].reverse().find((v) => v.settings !== null)
-    ?.settings?.period_id
+  const periodId = era.value?.settings?.period_id
   if (periodId === undefined) return false
   if (periodId === null) return true
-  const definition = [...store.periodVersions]
-    .filter((v) => v.period_id === periodId)
-    .sort((a, b) => (a.from < b.from ? 1 : a.from > b.from ? -1 : 0))[0]?.definition
+  const own = store.periodVersions.filter((v) => v.period_id === periodId)
+  const at = own.filter((v) => v.from <= askedDate.value)
+  const definition = (at.length > 0 ? at : own).reduce<(typeof own)[number] | null>(
+    (best, v) =>
+      best === null || (at.length > 0 ? v.from > best.from : v.from < best.from) ? v : best,
+    null,
+  )?.definition
   return definition?.kind === 'range' || definition?.kind === 'journey'
 })
-/** A one-off budget's one period (open-ended with no period); null for the others, or while it has none. */
+/** The one period of the one-off era (open-ended with no period); null for a recurring era, or while it has none. */
 const onlyPeriod = computed<PeriodRange | null>(() => {
-  if (!oneOff.value || start.value === null) return null
-  return store.periodsOf(id.value, start.value, addDays(start.value, 3660))[0] ?? null
+  const from = era.value?.from
+  if (!oneOff.value || from === undefined) return null
+  return store.periodsOf(id.value, from, addDays(from, 3660))[0] ?? null
 })
 /** "Counts only 14 Sep – 30 Sep" when the date asked for lies outside a one-off's one period. */
 const countsOnlyText = computed(() =>

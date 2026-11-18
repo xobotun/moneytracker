@@ -323,6 +323,49 @@ describe('BudgetView', () => {
       expect(el('[data-number="spent"] dt')?.textContent?.trim()).toBe('Spent so far')
     })
 
+    it('a budget that went from monthly to a trip has arrows before and none after the change', async () => {
+      h.tick()
+      const period = await h.store.createPeriod(
+        'Winter trip',
+        { kind: 'range', start: '2026-12-01', end: '2026-12-31' },
+        '2026-12-01',
+      )
+      h.tick()
+      await h.store.changeSettings(
+        h.ids.foodBudget,
+        (s) => ({ ...s, period_id: period.id }),
+        'from_next',
+        h.store.view(h.ids.foodBudget)!.shown!.period,
+      )
+      await open(h.ids.foodBudget, '?date=2026-11-10')
+      expect(arrows().length).toBeGreaterThan(0)
+      expect(text('[data-period-label]')).toBe('1 Nov – 30 Nov')
+      expect(el('[data-only]')).toBeNull()
+      await h.router!.push(`/budgets/${h.ids.foodBudget}?date=2027-03-05`)
+      await settle()
+      expect(arrows()).toHaveLength(0)
+      expect(h.store.shownDate).toBe('2026-12-31')
+      expect(text('[data-only]')).toBe('Counts only 1 Dec – 31 Dec')
+    })
+
+    it('a budget that went from a trip to monthly has no arrows on the trip and arrows after it', async () => {
+      const made = await trip()
+      h.tick()
+      await h.store.changeSettings(
+        made.id,
+        (s) => ({ ...s, period_id: h.store.versionsOf(h.ids.foodBudget)[0]!.settings!.period_id }),
+        'from_next',
+        h.store.periodsOf(made.id, '2026-09-20', '2026-09-20')[0]!,
+      )
+      await open(made.id, '?date=2026-09-20')
+      expect(arrows()).toHaveLength(0)
+      await h.router!.push(`/budgets/${made.id}?date=2026-11-10`)
+      await settle()
+      expect(arrows().length).toBeGreaterThan(0)
+      expect(h.store.shownDate).toBe('2026-11-10')
+      expect(el('[data-only]')).toBeNull()
+    })
+
     it('an envelope has no arrows', async () => {
       const food = h.store.versionsOf(h.ids.foodBudget)[0]!.settings!
       h.tick()
