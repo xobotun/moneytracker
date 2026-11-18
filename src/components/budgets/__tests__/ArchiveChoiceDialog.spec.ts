@@ -116,7 +116,7 @@ describe('ArchiveChoiceDialog', () => {
       const past = h.store.periodsOf(finished, '2026-01-01', '2026-12-31')
       const w = await open(finished, 'archive')
       expect(choices()).toHaveLength(0)
-      expect(pageText()).toContain('It counts nothing from 14 Nov on; what it counted stays.')
+      expect(pageText()).toContain('It counts nothing from 15 Nov on; what it counted stays.')
       expect(button('Archive').disabled).toBe(false)
       button('Archive').click()
       await settle()

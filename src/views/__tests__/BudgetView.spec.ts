@@ -302,7 +302,7 @@ describe('BudgetView', () => {
       expect(h.store.shownDate).toBe('2026-09-30')
       button('Archive Trip').click()
       await settle()
-      expect(pageText()).toContain('It counts nothing from 14 Nov on; what it counted stays.')
+      expect(pageText()).toContain('It counts nothing from 15 Nov on; what it counted stays.')
       button('Archive').click()
       await settle()
       expect(text('[data-archived]')).toBe('Archived on 14 Nov')

@@ -16,8 +16,9 @@ import { useBudgetsStore, type ArchiveUndo } from '@/stores/budgets'
  * archiving and unarchiving never change the past (the store refuses any
  * other period). A budget with no period holding today (a finished date
  * range, a journey outside its dates) has no period to end: no choices, one
- * line instead; archiving stops it from today on (what it counted stays),
- * unarchiving brings it back from today. One that has not started has
+ * line instead; archiving stops it from tomorrow on (what it counted
+ * stays; the stop is stored on tomorrow, as History says it), unarchiving
+ * brings it back from today. One that has not started has
  * nothing to stop yet. The store's refusal shows here, and the dialog stays
  * open; `done` hands over what it changed, for Undo.
  */
@@ -66,7 +67,7 @@ const withoutPeriodLine = computed(() => {
   const first = store.versionsOf(props.budget.id)[0]?.from
   return withoutPeriod.value === null && first !== undefined
     ? `It starts on ${day(first)}: there is nothing to stop yet.`
-    : `It counts nothing from ${today} on; what it counted stays.`
+    : `It counts nothing from ${day(addDays(store.today, 1))} on; what it counted stays.`
 })
 
 interface Option {

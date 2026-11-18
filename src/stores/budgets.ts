@@ -1351,9 +1351,9 @@ export const useBudgetsStore = defineStore('budgets', () => {
    * the next period starts. `shown` must hold today (§7: never for the past;
    * `stop_today` ignores it). A budget no period of which holds today (a
    * finished date range, a journey outside its dates) has no `shown` (null):
-   * it is stopped today, so it counts nothing from today on and what it
-   * counted stays. Its history stays. Dropping the period and stopping at
-   * the next follow their periods' starts; stopping today stays on tomorrow
+   * it is stopped today, stored on tomorrow, so it counts nothing from
+   * tomorrow on and what it counted stays. Its history stays. Dropping the
+   * period and stopping at the next follow their periods' starts; stopping today stays on tomorrow
    * (`marked`).
    */
   async function archive(
