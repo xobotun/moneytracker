@@ -77,3 +77,31 @@ export function verdict(
   const warning = thresholds[0]
   return fullness !== null && warning !== undefined && fullness >= warning ? 'warning' : 'within'
 }
+
+export type PeriodVerdictKind = 'available' | 'overspent' | 'to_reach' | 'reached' | 'none'
+
+/**
+ * What a period says in words, with its amount. At most: from the ledger's
+ * `result` (never by_end against available): available (result ≥ 0) or
+ * overspent. At least: from what has been received so far (`spent`, the
+ * view's) against Allotted (`g.available`): to_reach with N = max(0, Allotted
+ * − spent), reached once spent ≥ Allotted; income expected later does not
+ * count. none without a number (spent null counts as none for "at least").
+ * `amount` = |result| or N, null with none. Why it is not `verdict()`: this
+ * gives the page an amount; `verdict()` gives the gauge a tone and a warning.
+ */
+export function periodVerdict(
+  g: GaugeInput,
+  spent: number | null,
+): { kind: PeriodVerdictKind; amount: number | null } {
+  if (g.by_end === null) return { kind: 'none', amount: null }
+  if (g.limit_kind === 'at_most') {
+    return g.result < 0
+      ? { kind: 'overspent', amount: -g.result }
+      : { kind: 'available', amount: g.result }
+  }
+  if (spent === null) return { kind: 'none', amount: null }
+  return spent >= g.available
+    ? { kind: 'reached', amount: null }
+    : { kind: 'to_reach', amount: g.available - spent }
+}

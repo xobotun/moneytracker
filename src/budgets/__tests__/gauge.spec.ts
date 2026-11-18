@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { gaugeNumbers, verdict, type GaugeInput } from '../gauge'
+import { gaugeNumbers, periodVerdict, verdict, type GaugeInput } from '../gauge'
 import type { PeriodRange } from '../types'
 
 const NOVEMBER: PeriodRange = {
@@ -115,5 +115,31 @@ describe('verdict', () => {
 
   it('gives no verdict without a number by the end', () => {
     expect(verdict(g(null, { result: 100 }), TODAY)).toBe('none')
+  })
+})
+
+describe('periodVerdict', () => {
+  it('at most: overspent or available from the ledger result', () => {
+    expect(periodVerdict(g(941.96, { result: -241.96 }), 0)).toEqual({
+      kind: 'overspent',
+      amount: 241.96,
+    })
+    expect(periodVerdict(g(580, { result: 120 }), 0)).toEqual({ kind: 'available', amount: 120 })
+  })
+
+  it('at least: still to reach against Allotted by what is received so far, then reached', () => {
+    const target = (byEnd: number) =>
+      g(byEnd, { limit_kind: 'at_least', available: 1500, result: byEnd - 1500 })
+    expect(periodVerdict(target(1500), 300)).toEqual({ kind: 'to_reach', amount: 1200 })
+    expect(periodVerdict(target(1500), 1500)).toEqual({ kind: 'reached', amount: null })
+    expect(periodVerdict(target(1600), 1600)).toEqual({ kind: 'reached', amount: null })
+  })
+
+  it('says none without a number by the end', () => {
+    expect(periodVerdict(g(null), 0)).toEqual({ kind: 'none', amount: null })
+    expect(periodVerdict(g(null, { limit_kind: 'at_least' }), 300)).toEqual({
+      kind: 'none',
+      amount: null,
+    })
   })
 })
