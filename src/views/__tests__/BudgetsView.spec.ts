@@ -352,8 +352,18 @@ describe('BudgetsView', () => {
       await h.mount(BudgetsView)
       const available = text(rowOf('Food').querySelector('[data-available]'))
       expect(available).toContain('≈')
-      expect(available).toContain('no KZT → EUR rate')
+      expect(text(rowOf('Food').querySelector('[data-rate-note]'))).toBe('no KZT → EUR rate')
       expect(text(rowOf('Eating out').querySelector('[data-available]'))).not.toContain('≈')
+    })
+
+    it('a missing rate goes under the amounts, not between them', async () => {
+      await h.expense(moneyAmount(500000, 2, 'KZT'), h.ids.food, '2026-11-11')
+      await h.mount(BudgetsView)
+      const row = rowOf('Food')
+      const amounts = text(row.querySelector('[data-amounts]'))
+      expect(amounts).toContain('≥')
+      expect(amounts).not.toContain('rate')
+      expect(text(row.querySelector('[data-rate-note]'))).toBe('no KZT → EUR rate')
     })
 
     it("a row's own spending without a rate leaves its available exact", async () => {

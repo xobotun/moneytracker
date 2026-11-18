@@ -13,16 +13,25 @@ import { missingRateNote } from './gaugeModel'
  * rate do not make it approximate: they show their own ≈ (TotalText).
  * `derived` names the source of a value worked out rather than counted (a
  * prorated limit, a projection): it then looks derived, the source on hover.
+ * `withNote` false leaves the note out, while the ≈ stays, for a caller that
+ * writes it once under several amounts (the Budgets page row).
  * Through MoneyText, so Hide amounts holds.
  */
-const props = defineProps<{
-  value: number
-  currency: string
-  missing: readonly string[]
-  derived?: string | null
-}>()
+const props = withDefaults(
+  defineProps<{
+    value: number
+    currency: string
+    missing: readonly string[]
+    derived?: string | null
+    withNote?: boolean
+  }>(),
+  { withNote: true },
+)
 
-const note = computed(() => missingRateNote(props.missing, props.currency))
+const approx = computed(() => props.missing.length > 0)
+const note = computed(() =>
+  props.withNote ? missingRateNote(props.missing, props.currency) : null,
+)
 </script>
 
 <template>
@@ -31,7 +40,7 @@ const note = computed(() => missingRateNote(props.missing, props.currency))
     :class="derived ? DERIVED_CLASS : undefined"
     :title="derived ?? undefined"
   >
-    <MoneyText :amount="{ value, currency }" :prefix="note ? '≈' : undefined" />
+    <MoneyText :amount="{ value, currency }" :prefix="approx ? '≈' : undefined" />
     <template v-if="note">
       {{ ' ' }}<span class="text-xs text-gray-500 dark:text-gray-400">{{ note }}</span>
     </template>
