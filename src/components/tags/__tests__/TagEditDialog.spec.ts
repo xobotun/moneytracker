@@ -466,6 +466,18 @@ describe('TagEditDialog', () => {
     expect(await tagsRepo.findById(snacks.id)).toMatchObject({ colour: null, icon: null })
   })
 
+  it('a per-part reset reads grammatically and carries its text as a hover title', async () => {
+    const lone = await tagsRepo.create({
+      kind: 'category',
+      name: 'Lone',
+      colour: '#3b82f6',
+      icon: primeIcon('gift'),
+    })
+    await open('category', lone)
+    expect(button('Use the default colour').title).toBe('Use the default colour')
+    expect(button('Use the default icon').title).toBe('Use the default icon')
+  })
+
   it('resetting only the icon keeps an own colour', async () => {
     const food = await tagsRepo.create({
       kind: 'category',

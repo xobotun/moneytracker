@@ -12,8 +12,8 @@ import type { Icon, SetIcon } from '@/icons/types'
  * fainter, with the source as its title. Two forms of reset, for what the owner
  * needs: `resetLabel`, while set, adds one button that emits `reset` (both
  * parts back); `iconReset` / `colourReset`, while set (the part is typed),
- * give that part its own "Reset" button under it (the text is its aria-label,
- * naming the source) that emits `reset-icon` / `reset-colour`. With
+ * give that part its own "Reset" button under it (the text is its aria-label and
+ * hover title, naming the source) that emits `reset-icon` / `reset-colour`. With
  * `showSources` the part's source also shows as a line under it, in the place
  * of its reset while derived, so focus and phones can read it (a title cannot
  * be reached there). A per-part row has a fixed height, so nothing jumps when a
@@ -56,7 +56,7 @@ const colourRow = () => props.colourReset !== undefined || (props.showSources &&
         @update:model-value="(picked: Icon) => (icon = picked)"
       />
     </div>
-    <div v-if="iconRow()" class="flex min-h-8 items-center gap-2 text-sm">
+    <div v-if="iconRow()" class="flex min-h-[34px] items-center gap-2 text-sm">
       <span v-if="showSources && iconSource" :class="DERIVED_CLASS">{{ iconSource }}</span>
       <Button
         v-else-if="iconReset"
@@ -67,6 +67,7 @@ const colourRow = () => props.colourReset !== undefined || (props.showSources &&
         text
         size="small"
         :aria-label="iconReset"
+        :title="iconReset"
         @click="emit('reset-icon')"
       />
     </div>
@@ -80,7 +81,7 @@ const colourRow = () => props.colourReset !== undefined || (props.showSources &&
     >
       <ColourPicker v-model="colour" />
     </div>
-    <div v-if="colourRow()" class="flex min-h-8 items-center gap-2 text-sm">
+    <div v-if="colourRow()" class="flex min-h-[34px] items-center gap-2 text-sm">
       <span v-if="showSources && colourSource" :class="DERIVED_CLASS">{{ colourSource }}</span>
       <Button
         v-else-if="colourReset"
@@ -91,6 +92,7 @@ const colourRow = () => props.colourReset !== undefined || (props.showSources &&
         text
         size="small"
         :aria-label="colourReset"
+        :title="colourReset"
         @click="emit('reset-colour')"
       />
     </div>

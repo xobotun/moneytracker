@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { firstRefused, revealRefusal } from '../refusedSave'
+import { STICKY_FOOTER, firstRefused, revealRefusal } from '../refusedSave'
 
 afterEach(() => {
   document.body.innerHTML = ''
@@ -51,5 +51,15 @@ describe('firstRefused', () => {
   it('is null when nothing is refused', () => {
     expect(firstRefused({}, order)).toBeNull()
     expect(firstRefused({ name: null, limit: undefined }, order)).toBeNull()
+  })
+})
+
+describe('STICKY_FOOTER', () => {
+  it('is opaque and sticks at the padding edge of the Dialog content, so nothing shows below it', () => {
+    const classes = STICKY_FOOTER.split(' ')
+    expect(classes).toContain('bg-(--p-dialog-background)')
+    // The scroller's own padding (p-5) holds a sticky box back by its width: -bottom-5 cancels it.
+    expect(classes).toContain('-bottom-5')
+    expect(classes).not.toContain('bottom-0')
   })
 })

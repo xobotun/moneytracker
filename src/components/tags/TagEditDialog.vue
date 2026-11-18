@@ -341,6 +341,9 @@ const shownIcon = computed({
   set: (icon: Icon) => (draft.value.icon = icon),
 })
 const lookSource = (from: Tag | null) => (from ? `from ${from.name}` : 'the default')
+// The Reset buttons' texts: "Use the colour from Food" / "Use the default colour".
+const lookReset = (part: string, from: Tag | null) =>
+  from ? `Use the ${part} from ${from.name}` : `Use the default ${part}`
 const colourSource = computed(() => lookSource(inherited.value.colourFrom))
 const iconSource = computed(() => lookSource(inherited.value.iconFrom))
 
@@ -738,8 +741,8 @@ async function setArchived(archived: boolean) {
         show-sources
         :icon-source="draft.icon === null ? `Inherited: ${iconSource}` : null"
         :colour-source="draft.colour === null ? `Inherited: ${colourSource}` : null"
-        :icon-reset="draft.icon !== null ? `Use the icon ${iconSource}` : null"
-        :colour-reset="draft.colour !== null ? `Use the colour ${colourSource}` : null"
+        :icon-reset="draft.icon !== null ? lookReset('icon', inherited.iconFrom) : null"
+        :colour-reset="draft.colour !== null ? lookReset('colour', inherited.colourFrom) : null"
         @reset-icon="draft.icon = null"
         @reset-colour="draft.colour = null"
       />

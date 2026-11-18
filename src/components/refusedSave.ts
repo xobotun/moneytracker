@@ -14,11 +14,11 @@ export const INVALID_RING = 'rounded-md ring-2 ring-red-500 ring-offset-2 dark:r
  * The footer row of a form that scrolls inside its Dialog (the four budgets forms whose footer is
  * part of the form): it stays at the bottom of the visible part while the body scrolls, so the
  * refusal beside its buttons is seen at once. The negative margins and padding take it over the
- * Dialog content's own padding, so it covers what scrolls under it edge to edge. A Dialog with a
+ * Dialog content's own padding, so it covers what scrolls under it edge to edge; `-bottom-5` because a sticky box stops at the scroller's padding edge, 20px above the bottom, and would leave a strip of scrolling content below it. A Dialog with a
  * `#footer` slot needs none of this. Mark the element with `data-form-footer`.
  */
 export const STICKY_FOOTER =
-  'sticky bottom-0 z-10 -mx-5 -mb-5 bg-(--p-dialog-background) px-5 pt-3 pb-5'
+  'sticky -bottom-5 z-10 -mx-5 -mb-5 bg-(--p-dialog-background) px-5 pt-3 pb-5'
 
 const FOCUSABLE =
   'input:not(:disabled), select, textarea, button:not(:disabled), [tabindex]:not([tabindex="-1"])'

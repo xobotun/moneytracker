@@ -475,7 +475,8 @@ async function setArchived(archived: boolean) {
           </div>
         </div>
         <div v-else class="flex flex-wrap items-center gap-2">
-          <FormRefusal :text="refusal?.reason ?? null" />
+          <!-- Its own line: with three labelled buttons beside it the row wrapped unevenly. -->
+          <FormRefusal :text="refusal?.reason ?? null" class="basis-full" />
           <Button
             v-if="account"
             type="button"

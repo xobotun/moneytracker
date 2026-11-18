@@ -70,14 +70,19 @@ describe('LookFields', () => {
     expect(w.emitted('reset-icon')).toBeUndefined()
   })
 
+  it('a per-part Reset button has its aria-label as a hover title', () => {
+    const w = mountLook({ iconReset: 'Use the default icon' })
+    expect(w.get('button[aria-label="Use the default icon"]').attributes('title')).toBe('Use the default icon')
+  })
+
   it('a per-part reset row keeps its height while it holds nothing', () => {
     const w = mountLook({ iconReset: null })
-    expect(w.find('.min-h-8').exists()).toBe(true)
+    expect(w.find('.min-h-\\[34px\\]').exists()).toBe(true)
   })
 
   it('a null resetLabel reserves no height', () => {
     const w = mountLook({ resetLabel: null })
-    expect(w.find('.min-h-8').exists()).toBe(false)
+    expect(w.find('.min-h-\\[34px\\]').exists()).toBe(false)
   })
 
   it('the icon tiles and colour swatches show the pointer, like buttons', () => {
