@@ -69,6 +69,7 @@ import type {
   PeriodDefinition,
   PeriodRange,
   PeriodStart,
+  StartRuns,
 } from '@/budgets/types'
 import {
   applyChange,
@@ -1507,15 +1508,18 @@ export const useBudgetsStore = defineStore('budgets', () => {
 
   /**
    * "Start a new period on a date" (§6.4): for the whole named period
-   * (budgetId null) or one budget. A day before `periodStartFloor` is refused
-   * unless `rewriteHistory` (the user typed "rewrite history"). Returns the
-   * start, which `removeStart` takes back (Undo).
+   * (budgetId null) or one budget, running until the period it cuts would
+   * have ended or one full period (`runs`). A day before `periodStartFloor`
+   * is refused unless `rewriteHistory` (the user typed "rewrite history").
+   * Returns the start, which `removeStart` takes back (Undo); a start on a
+   * day that has one replaces its `runs`, so Undo then removes it.
    */
   function startPeriod(
     periodId: ShortId,
     budgetId: ShortId | null,
     date: string,
     rewriteHistory = false,
+    runs: StartRuns = 'to_period_end',
   ): Promise<PeriodStart> {
     const floor = periodStartFloor(periodId, budgetId)
     if (date < floor && !rewriteHistory) {
@@ -1526,7 +1530,7 @@ export const useBudgetsStore = defineStore('budgets', () => {
       )
     }
     return writeThrough(['periodStarts'], () =>
-      getBudgetRepositories().periods.addStart(periodId, budgetId, date),
+      getBudgetRepositories().periods.addStart(periodId, budgetId, date, runs),
     )
   }
 

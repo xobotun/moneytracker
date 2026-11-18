@@ -15,6 +15,7 @@ import type {
   BudgetVersion,
   PeriodDefinition,
   PeriodStart,
+  StartRuns,
 } from './types'
 
 // The budget data's API: interfaces shaped like the app's repositories
@@ -102,9 +103,15 @@ export interface BudgetPeriodsRepository {
   listStarts(): Promise<PeriodStart[]>
   /**
    * One start per period, budget (null: the whole period) and day: adding it again gives the one
-   * there. Throws for an unknown period or budget.
+   * there, with `runs` (left out: 'to_period_end') replacing the one it had; the id stays. Throws
+   * for an unknown period or budget.
    */
-  addStart(periodId: ShortId, budgetId: ShortId | null, date: string): Promise<PeriodStart>
+  addStart(
+    periodId: ShortId,
+    budgetId: ShortId | null,
+    date: string,
+    runs?: StartRuns,
+  ): Promise<PeriodStart>
   /** Takes the start out; an unknown id does nothing. */
   removeStart(id: UUID): Promise<void>
 }

@@ -3,7 +3,7 @@ import { asShortId, type ShortId } from '@/db/shortId'
 import { asUuid, nameBasedId, type UUID } from '@/db/uuid'
 import { EMPTY_COUNTS } from '@/db/repositories/budgets/counts'
 import type { BudgetMoveInput, BudgetRepositories } from '../repository'
-import type { Arrangement, BudgetSettings, PeriodDefinition } from '../types'
+import type { Arrangement, BudgetSettings, PeriodDefinition, PeriodStart } from '../types'
 
 // The contract the budget repositories keep. Step 1 ran it against the
 // in-memory ones; step 2 runs it against the SQLite ones
@@ -447,6 +447,50 @@ export function describeBudgetRepositories(
         expect((await repos.periods.listStarts()).map((s) => s.id)).toEqual([early.id])
         await repos.periods.removeStart(early.id)
         expect(await repos.periods.listStarts()).toEqual([])
+      })
+
+      it('keeps how long a start runs; a second start on its day replaces it, keeping the id', async () => {
+        const p = await repos.periods.create('Month', '2026-11-14', MONTHLY)
+        const food = await repos.budgets.create(
+          { name: 'Food', colour: null, icon: null },
+          '2026-11-14',
+          S,
+        )
+        // Left out, a start runs until the period would have ended.
+        const plain = await repos.periods.addStart(p.id, null, '2026-11-20')
+        const full = await repos.periods.addStart(p.id, null, '2026-11-25', 'one_period')
+        const own = await repos.periods.addStart(p.id, food.id, '2026-11-18', 'one_period')
+        const ownPlain = await repos.periods.addStart(p.id, food.id, '2026-11-22', 'to_period_end')
+        expect([plain, full, own, ownPlain].map((s) => s.runs)).toEqual([
+          'to_period_end',
+          'one_period',
+          'one_period',
+          'to_period_end',
+        ])
+        // A start takes its row's stamps, which a later start on that row moves on.
+        const brief = (list: readonly PeriodStart[]) =>
+          list.map((s) => [s.id, s.budget_id, s.date, s.runs])
+        const listed = await repos.periods.listStarts()
+        expect(brief(listed)).toEqual(brief([own, plain, ownPlain, full]))
+        expect(await (await reopen()).periods.listStarts()).toEqual(listed)
+
+        // The other choice on the same day replaces the first one's, under the same id.
+        const stamped = await periodStamp(p.id)
+        const again = await repos.periods.addStart(p.id, null, '2026-11-20', 'one_period')
+        expect(again).toMatchObject({ id: plain.id, date: '2026-11-20', runs: 'one_period' })
+        expect(await periodStamp(p.id)).toBeGreaterThan(stamped)
+        const ownAgain = await repos.periods.addStart(p.id, food.id, '2026-11-18')
+        expect(ownAgain).toMatchObject({ id: own.id, runs: 'to_period_end' })
+        expect((await repos.periods.listStarts()).map((s) => [s.id, s.runs])).toEqual([
+          [own.id, 'to_period_end'],
+          [plain.id, 'one_period'],
+          [ownPlain.id, 'to_period_end'],
+          [full.id, 'one_period'],
+        ])
+        // The same choice again writes nothing.
+        const unchanged = await periodStamp(p.id)
+        expect(await repos.periods.addStart(p.id, null, '2026-11-20', 'one_period')).toEqual(again)
+        expect(await periodStamp(p.id)).toBe(unchanged)
       })
 
       it('addStart throws for an unknown period or budget', async () => {

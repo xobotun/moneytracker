@@ -266,6 +266,8 @@ The setup is the reviewer's store probes (`/private/tmp/claude-501/-Users-pavel-
 | `budget_overrides` | `id`, `budget_id TEXT NOT NULL REFERENCES budgets(id)`, `transaction_id TEXT NOT NULL REFERENCES transactions(id)`, `force TEXT NOT NULL CHECK (force IN ('in', 'out'))` |
 | `budget_counts` | `id TEXT PRIMARY KEY REFERENCES transactions(id)`, `counted` (JSON), `not_counted` (JSON) |
 
+*Note, 18 Nov (UX fixes, E5):* the `starts` items above gained an optional `runs`: a whole period's start is a day or `{date, runs: "one_period"}`, a budget's `{period_id, date}` with `runs` added only for one full period; a start without it runs until the period would have ended (data design §6, UX fixes plan call 60).
+
 `SYNC_TABLES` gains, after `transactions` and in this order: `budget_periods`, `budget_groups`, `budgets`, `budget_moves`, `budget_overrides`, `budget_counts`. Moves come after transactions because `spread_of` refers to one. Every pk is `id`. `EQUALITY_IGNORED_COLUMNS.budget_counts = ['created_at_utc', 'updated_at_utc']`.
 
 - [ ] **Step 1: Write the failing tests.**
@@ -988,6 +990,7 @@ Each scenario runs for both backends, as `describe.each(['memory', 'github'] as 
 7. The named period that a page-order change was counted from (the `period_id` that step 1's final fixes added to page orders) is stored on the history entries of the budgets and groups that change on that day, and later entries do not inherit it.
 8. When the page order is read back, a leading empty order and any order equal to the one before it are dropped, so a page-order version that changes nothing on its day is not kept, and neither is its named period.
 9. A budget's own manual starts are stored together with the named period they start (`{period_id, date}`), and a whole period's starts as plain dates; a start's id is name-based on the period, the budget (or "all") and the day, so adding the same start twice keeps one.
+   *Note, 18 Nov (UX fixes, E5):* a start that runs one full period carries `runs` (`{date, runs}` for a whole period's, `{period_id, date, runs}` for a budget's), and adding a start on a day that has one replaces its `runs`, keeping its id (UX fixes plan call 60).
 10. Moves come after transactions in the sync order, not before as the data design lists them, because a spread's move refers to its transaction.
 11. A sync conflict on a `budget_counts` row is settled by the newer row and is not reported as a conflict, since the next computation rewrites the row anyway.
 12. A sync download of a remote written by an app that predates migration 008 skips the budget tables it does not have instead of failing.
