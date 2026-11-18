@@ -8,7 +8,6 @@ import { createSqliteBudgetRepositories } from '@/db/repositories/budgets'
 import { newMigratedDb } from '@/sync/__tests__/helpers'
 import type { Arrangement } from '@/budgets/types'
 import Dialog from 'primevue/dialog'
-import ChangeScopeDialog from '@/components/budgets/ChangeScopeDialog.vue'
 import BudgetEditDialog from '@/components/budgets/BudgetEditDialog.vue'
 import { button, input, pageText, settle, type } from '@/components/tags/__tests__/dom'
 import {
@@ -982,7 +981,7 @@ describe('BudgetsView', () => {
     await vi.waitFor(() => expect(scrolled).toEqual([rowOf('Snacks')]))
   })
 
-  it('scrolls only once the dialog is gone, so its focus restore cannot undo the scroll', async () => {
+  it('does not scroll to the saved budget until the edit dialog has hidden, then scrolls once', async () => {
     const scrolled: Element[] = []
     Element.prototype.scrollIntoView = function (this: Element) {
       scrolled.push(this)
@@ -1045,13 +1044,12 @@ describe('BudgetsView', () => {
       expect(classes(sort())).not.toContain('p-button-outlined')
     })
 
-    it('the reorder pop-up is given the subject "the old order"', async () => {
-      const w = await h.mount(BudgetsView)
+    it('the reorder pop-up says that past periods keep the old order', async () => {
+      await h.mount(BudgetsView)
       await enterReorder()
       await click(document.querySelector(`[data-move="${h.ids.workMoney}:down"]`))
       await click(button('Done'))
-      // The vnode's props, so it reads the same before and after C4 declares `subject`.
-      expect(w.findComponent(ChangeScopeDialog).vm.$.vnode.props?.subject).toBe('the old order')
+      expect(document.body.textContent).toContain('Past periods keep the old order.')
     })
   })
 
