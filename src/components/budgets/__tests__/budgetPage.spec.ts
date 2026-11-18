@@ -352,15 +352,31 @@ describe('numberLabels', () => {
   })
 })
 
-describe('numberLabels by flow whatever the limit kind', () => {
-  it('calls the limit of income and of transfers into accounts a Target even "at most"', () => {
-    expect(numberLabels(settings({ flow: 'income', limit_kind: 'at_most' }), false).limit).toBe(
-      'Target',
-    )
-    expect(
-      numberLabels(settings({ flow: 'transfers_in', limit_kind: 'at_most' }), false).limit,
-    ).toBe('Target')
-  })
+describe('numberLabels by flow and limit kind', () => {
+  const rows: [
+    'spending' | 'income' | 'transfers_in',
+    'at_most' | 'at_least',
+    { soFar: string; later: string; limit: string },
+  ][] = [
+    ['spending', 'at_most', { soFar: 'Spent so far', later: 'Booked for later', limit: 'Limit' }],
+    ['spending', 'at_least', { soFar: 'Spent so far', later: 'Booked for later', limit: 'Target' }],
+    ['income', 'at_least', { soFar: 'Received so far', later: 'Expected later', limit: 'Target' }],
+    ['income', 'at_most', { soFar: 'Received so far', later: 'Expected later', limit: 'Cap' }],
+    [
+      'transfers_in',
+      'at_least',
+      { soFar: 'Saved so far', later: 'Booked for later', limit: 'Target' },
+    ],
+    ['transfers_in', 'at_most', { soFar: 'Saved so far', later: 'Booked for later', limit: 'Cap' }],
+  ]
+  for (const [flow, kind, words] of rows) {
+    it(`words ${flow} ${kind}`, () => {
+      expect(numberLabels(settings({ flow, limit_kind: kind }), false)).toMatchObject({
+        allotted: 'Allotted',
+        ...words,
+      })
+    })
+  }
 })
 
 describe('showsLeftPerDay', () => {
@@ -385,7 +401,7 @@ describe('a closed period', () => {
 
   it('keeps Allotted and the limit words of its flow', () => {
     expect(closedOf('spending', 'at_most')).toMatchObject({ allotted: 'Allotted', limit: 'Limit' })
-    expect(closedOf('income', 'at_most')).toMatchObject({ allotted: 'Allotted', limit: 'Target' })
+    expect(closedOf('income', 'at_most')).toMatchObject({ allotted: 'Allotted', limit: 'Cap' })
   })
 
   it('is one whose end is before today; an open-ended or running one is not', () => {

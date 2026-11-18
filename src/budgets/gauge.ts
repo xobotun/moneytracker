@@ -79,40 +79,61 @@ export function verdict(
 }
 
 /**
- * Whether the period reads as a target to reach: an "at least" budget, and
- * income or transfers into accounts whatever their limit kind. (The ledger's
- * `result` still follows `limit_kind`, so only the words and the tone use this.)
+ * How a budget's numbers are worded, from its flow and its limit kind (nothing
+ * is stored): `spend_cap` (spending at most: Allotted, Available / Overspent),
+ * `spend_min` (spending at least: a Target, Still to spend), `target` (income or
+ * transfers into accounts at least: Still to reach) and `cap` (income or
+ * transfers into accounts at most: Room left / Over the cap). An envelope
+ * (flow nothing) reads like spending. Only the words follow this; the engine's
+ * `result` and the dial's colours follow the limit kind alone.
  */
-export function isTarget(s: { flow: string; limit_kind: 'at_most' | 'at_least' }): boolean {
-  return s.limit_kind === 'at_least' || s.flow === 'income' || s.flow === 'transfers_in'
+export type WordsReading = 'spend_cap' | 'spend_min' | 'target' | 'cap'
+
+export function wordsReading(s: {
+  flow: string
+  limit_kind: 'at_most' | 'at_least'
+}): WordsReading {
+  const receiving = s.flow === 'income' || s.flow === 'transfers_in'
+  if (s.limit_kind === 'at_least') return receiving ? 'target' : 'spend_min'
+  return receiving ? 'cap' : 'spend_cap'
 }
 
-export type PeriodVerdictKind = 'available' | 'overspent' | 'to_reach' | 'reached' | 'none'
+export type PeriodVerdictKind =
+  | 'available'
+  | 'overspent'
+  | 'room_left'
+  | 'over_cap'
+  | 'to_reach'
+  | 'to_spend'
+  | 'reached'
+  | 'none'
 
 /**
- * What a period says in words, with its amount. At most: from the ledger's
- * `result` (never by_end against available): available (result ≥ 0) or
- * overspent. At least: from what has been received so far (`spent`, the
- * view's) against Allotted (`g.available`): to_reach with N = max(0, Allotted
- * − spent), reached once spent ≥ Allotted; income expected later does not
- * count. `target` (default: the limit kind is at least) lets income and saving
- * budgets read this way too. none without a number (spent null counts as none for "at least").
- * `amount` = |result| or N, null with none. Why it is not `verdict()`: this
- * gives the page an amount; `verdict()` gives the gauge a tone and a warning.
+ * What a period says in words, with its amount. The spending cap and the income
+ * cap read the ledger's `result` (never by_end against available): available /
+ * overspent, room_left / over_cap. The target and the spending minimum read what
+ * has been received or spent so far (`spent`, the view's) against Allotted
+ * (`g.available`): to_reach / to_spend with N = max(0, Allotted − spent),
+ * reached once spent ≥ Allotted; income expected later does not count. `reading`
+ * defaults from the limit kind alone. none without a number (spent null counts
+ * as none for a target or minimum). `amount` = |result| or N, null with none.
+ * Why it is not `verdict()`: this gives the page an amount; `verdict()` gives
+ * the gauge a tone and a warning.
  */
 export function periodVerdict(
   g: GaugeInput,
   spent: number | null,
-  target: boolean = g.limit_kind === 'at_least',
+  reading: WordsReading = g.limit_kind === 'at_least' ? 'spend_min' : 'spend_cap',
 ): { kind: PeriodVerdictKind; amount: number | null } {
   if (g.by_end === null) return { kind: 'none', amount: null }
-  if (!target) {
-    return g.result < 0
-      ? { kind: 'overspent', amount: -g.result }
-      : { kind: 'available', amount: g.result }
+  if (reading === 'spend_cap' || reading === 'cap') {
+    const over = g.result < 0
+    const kind =
+      reading === 'cap' ? (over ? 'over_cap' : 'room_left') : over ? 'overspent' : 'available'
+    return { kind, amount: Math.abs(g.result) }
   }
   if (spent === null) return { kind: 'none', amount: null }
   return spent >= g.available
     ? { kind: 'reached', amount: null }
-    : { kind: 'to_reach', amount: g.available - spent }
+    : { kind: reading === 'target' ? 'to_reach' : 'to_spend', amount: g.available - spent }
 }

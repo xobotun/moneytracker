@@ -16,6 +16,7 @@ const text = (parts: NotePart[]) =>
 const eur = (n: number) => formatMoney({ value: Math.round(n * 100), scale: 2, currency: 'EUR' })
 
 const atLeast = {
+  flow: 'income' as const, // a target to reach; a spending minimum reads "to spend" (below)
   limit_kind: 'at_least' as const,
   limit: { value: 150000, scale: 2, currency: 'EUR' },
 }
@@ -29,33 +30,55 @@ const view = {
   }),
 }
 
-describe('verdictParts for income and savings set to at most', () => {
-  const settings = (flow: 'income' | 'transfers_in') => ({
-    flow,
-    limit_kind: 'at_most' as const,
-    limit: { value: 150000, scale: 2, currency: 'EUR' },
-  })
+describe('verdictParts by flow and limit kind', () => {
+  const limit = { value: 150000, scale: 2, currency: 'EUR' }
+  const income = (kind: 'at_most' | 'at_least', spent: number) =>
+    periodView({
+      available: 1500,
+      spent,
+      settings: { flow: 'income', limit_kind: kind, limit },
+    })
+  const parts = (v: ReturnType<typeof periodView>, mode: VerdictMode) =>
+    verdictParts(v, TODAY, THRESHOLDS, mode)
 
   for (const flow of ['income', 'transfers_in'] as const) {
-    it(`words ${flow} as a target to reach, not a limit not to pass`, () => {
-      const short = verdictParts(
-        periodView({ available: 1500, spent: 300, settings: settings(flow) }),
-        TODAY,
-        THRESHOLDS,
-        'page',
-      )
-      expect(text(short.parts)).toBe(`Still to reach ${eur(1200)}`)
-      expect(short.tone).toBe('neutral')
-      const done = verdictParts(
-        periodView({ available: 1500, spent: 1600, settings: settings(flow) }),
-        TODAY,
-        THRESHOLDS,
-        'page',
-      )
-      expect(text(done.parts)).toBe('Target reached')
-      expect(done.tone).toBe('reached')
+    it(`words ${flow} at most as a cap: room left, over the cap by (red)`, () => {
+      const v = (spent: number) =>
+        periodView({ available: 1500, spent, settings: { flow, limit_kind: 'at_most', limit } })
+      const room = parts(v(300), 'page')
+      expect(text(room.parts)).toBe(`Room left ${eur(1200)}`)
+      expect(room.tone).toBe('neutral')
+      const over = parts(v(1600), 'page')
+      expect(text(over.parts)).toBe(`Over the cap by ${eur(100)}`)
+      expect(over.tone).toBe('over')
+      expect(over.toneClass).toBe(GAUGE_COLOURS.spent.over)
+      expect(text(parts(v(300), 'history').parts)).toBe(`within, ${eur(1200)} left`)
+      expect(text(parts(v(1600), 'history').parts)).toBe(`over the cap by ${eur(100)}`)
+    })
+
+    it(`words ${flow} at least as a target to reach`, () => {
+      const v = (spent: number) =>
+        periodView({ available: 1500, spent, settings: { flow, limit_kind: 'at_least', limit } })
+      expect(text(parts(v(300), 'page').parts)).toBe(`Still to reach ${eur(1200)}`)
+      expect(text(parts(v(1600), 'page').parts)).toBe('Target reached')
+      expect(text(parts(v(300), 'history').parts)).toBe(`short by ${eur(1200)}`)
+      expect(text(parts(v(1600), 'history').parts)).toBe('reached')
     })
   }
+
+  it('words a spending minimum as still to spend, then target reached', () => {
+    const v = (spent: number) =>
+      periodView({ available: 1500, spent, settings: { ...atLeast, flow: 'spending' } })
+    expect(text(parts(v(300), 'page').parts)).toBe(`Still to spend ${eur(1200)}`)
+    expect(text(parts(v(1500), 'page').parts)).toBe('Target reached')
+    expect(text(parts(v(300), 'history').parts)).toBe(`short by ${eur(1200)}`)
+    expect(text(parts(v(1500), 'history').parts)).toBe('reached')
+    expect(text(parts(v(300), 'side').parts)).toBe(`${eur(1200)} to spend`)
+  })
+
+  it('keeps income at least on the target words with income booked for later out of it', () => {
+    expect(text(parts(income('at_least', 300), 'page').parts)).toBe(`Still to reach ${eur(1200)}`)
+  })
 })
 
 describe('verdictParts', () => {

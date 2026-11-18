@@ -1,5 +1,5 @@
 import type { BudgetPeriodView } from '@/budgets/engine'
-import { isTarget, periodVerdict, type PeriodVerdictKind } from '@/budgets/gauge'
+import { periodVerdict, wordsReading, type PeriodVerdictKind } from '@/budgets/gauge'
 import { moneyAmount, type MoneyAmount } from '@/db/MoneyAmount'
 import { usualDecimals } from '@/format/currency'
 import { gaugeInputOf, gaugeModel, GAUGE_COLOURS, type GaugeTone } from './gaugeModel'
@@ -12,6 +12,17 @@ export type VerdictMode = 'page' | 'history' | 'side'
 const WORDS: Record<PeriodVerdictKind, Record<VerdictMode, [string, string]>> = {
   available: { page: ['Available ', ''], history: ['within, ', ' left'], side: ['', ' left'] },
   overspent: { page: ['Overspent ', ''], history: ['over by ', ''], side: ['over by ', ''] },
+  room_left: { page: ['Room left ', ''], history: ['within, ', ' left'], side: ['', ' left'] },
+  over_cap: {
+    page: ['Over the cap by ', ''],
+    history: ['over the cap by ', ''],
+    side: ['over the cap by ', ''],
+  },
+  to_spend: {
+    page: ['Still to spend ', ''],
+    history: ['short by ', ''],
+    side: ['', ' to spend'],
+  },
   to_reach: {
     page: ['Still to reach ', ''],
     history: ['short by ', ''],
@@ -31,7 +42,7 @@ function amountOf(value: number, currency: string): MoneyAmount {
  * The verdict as words and an amount (NotePart, so Hide amounts holds), with
  * the gauge's tone and its text class. The amount carries the relation (≈ or
  * a bound) of the total it is computed from when that total is not exact:
- * Received so far for "still to reach", else by the end. An envelope (flow
+ * Received so far for "still to reach" (spent so far for "still to spend"), else by the end. An envelope (flow
  * 'nothing') in `side` mode reads "holds N", ≈ when a rate is missing.
  */
 export function verdictParts(
@@ -52,19 +63,17 @@ export function verdictParts(
       toneClass,
     }
   }
-  const target = isTarget(view.settings)
-  const { kind, amount } = periodVerdict(gaugeInputOf(view), view.spent.value, target)
-  // An income or saving budget set to at most reads as a target, but the gauge's tone follows the limit kind: its words decide.
-  const shownTone: GaugeTone =
-    target && view.settings.limit_kind === 'at_most'
-      ? kind === 'reached'
-        ? 'reached'
-        : 'neutral'
-      : tone
+  const { kind, amount } = periodVerdict(
+    gaugeInputOf(view),
+    view.spent.value,
+    wordsReading(view.settings),
+  )
+  // The tone follows the limit kind (the engine's), the words follow the flow too.
+  const shownTone: GaugeTone = tone
   const toneClass = GAUGE_COLOURS.spent[shownTone]
-  // The relation comes from the total the amount is computed from: Received so far
-  // for "still to reach", else the by-the-end total the ledger's result follows.
-  const source = kind === 'to_reach' ? view.spent : view.by_end
+  // The relation comes from the total the amount is computed from: what is spent or
+  // received so far for "still to reach / spend", else the by-the-end total the ledger's result follows.
+  const source = kind === 'to_reach' || kind === 'to_spend' ? view.spent : view.by_end
   const relation = source.exact === null ? `${source.relation} ` : ''
   const [before, after] = WORDS[kind][mode]
   if (amount === null) return { parts: [before], tone: shownTone, toneClass }

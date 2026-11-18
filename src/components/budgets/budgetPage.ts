@@ -6,7 +6,7 @@ import { countingDate } from '@/aggregation/amounts'
 import type { CountedFlow, CountingOptions } from '@/aggregation/types'
 import { countsAnyPart } from '@/budgets/countable'
 import type { BudgetPeriodView, BudgetView, CountedRow } from '@/budgets/engine'
-import { isTarget } from '@/budgets/gauge'
+import { wordsReading } from '@/budgets/gauge'
 import { daysBetween } from '@/budgets/periods'
 import type { BudgetMove, BudgetSettings, BudgetVersion, PeriodRange } from '@/budgets/types'
 import { sameValue } from '@/budgets/versions'
@@ -345,6 +345,14 @@ export function upcomingSettingsChanges(
   })
 }
 
+/** The limit's name in the breakdown under Allotted, by how the budget is worded. */
+const LIMIT_WORD = {
+  spend_cap: 'Limit',
+  spend_min: 'Target',
+  target: 'Target',
+  cap: 'Cap',
+} as const
+
 /** The page's label for each number of the shown period's ledger. */
 export interface NumberLabels {
   allotted: string
@@ -361,7 +369,8 @@ export interface NumberLabels {
  * the pile and the moves reads "Allotted" (design §11); the ledger field
  * `available` and the `AvailableText` component keep their names in code.
  * Income and transfers into accounts speak of receiving and saving; the limit
- * is a "Target" when the budget wants at least that much. `settings.flow` and
+ * is a "Target" when the budget wants at least that much and a "Cap" for income
+ * or saving at most (`wordsReading`). `settings.flow` and
  * `settings.limit_kind` decide; nothing is stored for the words. Without
  * settings (a budget with no version yet) the spending words stand. A closed
  * period (`isClosed`) has nothing left "so far": Spent, Received, Saved.
@@ -374,14 +383,13 @@ export function numberLabels(settings: BudgetSettings | null, closed: boolean): 
     allotted: 'Allotted',
     soFar: (income ? 'Received' : saving ? 'Saved' : 'Spent') + so,
     later: income ? 'Expected later' : 'Booked for later',
-    limit: settings !== null && isTarget(settings) ? 'Target' : 'Limit',
+    limit: settings === null ? 'Limit' : LIMIT_WORD[wordsReading(settings)],
   }
 }
 
 /**
- * Whether the page shows "Left per day": only spending that wants at most. Income
- * and transfers into accounts (a target to reach, whatever the limit kind) and
- * an at-least budget have no daily room to spend.
+ * Whether the page shows "Left per day": only spending that wants at most. Income,
+ * transfers into accounts and a spending minimum have no daily room to spend.
  */
 export function showsLeftPerDay(settings: BudgetSettings): boolean {
   return settings.flow === 'spending' && settings.limit_kind === 'at_most'

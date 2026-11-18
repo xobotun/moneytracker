@@ -626,12 +626,51 @@ describe('BudgetView', () => {
       expect(number('pace')).not.toBeNull()
     })
 
-    it('keeps Target and no Left per day on an income budget set to at most', async () => {
+    it('words an income budget set to at most as a cap: Cap, Room left, no Left per day', async () => {
       const pay = await made('income', 'at_most')
       await open(pay.id)
-      expect(text('[data-number="limit"]')).toContain('Target')
+      expect(text('[data-number="spent"] dt')).toBe('Received so far')
+      expect(text('[data-number="limit"]')).toContain('Cap')
       expect(el('[data-number="left-per-day"]')).toBeNull()
-      expect(squash(el('[aria-label="This period"] [data-verdict]'))).toContain('Still to reach')
+      expect(squash(el('[aria-label="This period"] [data-verdict]'))).toContain('Room left')
+    })
+
+    it('reads Over the cap by, in red, when an income cap is passed', async () => {
+      const salary = await category('Wages', true)
+      const food = h.store.versionsOf(h.ids.foodBudget)[0]!.settings!
+      h.tick()
+      const pay = await h.store.createBudget(
+        { name: 'Wages', colour: null, icon: null },
+        {
+          ...food,
+          flow: 'income',
+          rule: allOf(tagCondition(salary)),
+          limit_kind: 'at_most',
+          limit: EUR(1000),
+          into_accounts: [],
+        },
+        '2026-10-01',
+      )
+      await income(1200, salary, '2026-11-10')
+      await open(pay.id)
+      const verdictEl = el('[aria-label="This period"] [data-verdict]')
+      expect(squash(verdictEl)).toContain('Over the cap by')
+      expect(verdictEl?.outerHTML).toContain(GAUGE_COLOURS.spent.over)
+    })
+
+    it('words a spending budget set to at least: Target, Still to spend, no Left per day', async () => {
+      const food = h.store.versionsOf(h.ids.foodBudget)[0]!.settings!
+      h.tick()
+      const books = await h.store.createBudget(
+        { name: 'Books', colour: null, icon: null },
+        { ...food, flow: 'spending', limit_kind: 'at_least', limit: EUR(1000) },
+        '2026-10-01',
+      )
+      await open(books.id)
+      expect(text('[data-number="spent"] dt')).toBe('Spent so far')
+      expect(text('[data-number="limit"]')).toContain('Target')
+      expect(squash(el('[aria-label="This period"] [data-verdict]'))).toContain('Still to spend')
+      expect(el('[data-number="left-per-day"]')).toBeNull()
     })
 
     it('says Saved so far for transfers into accounts', async () => {
