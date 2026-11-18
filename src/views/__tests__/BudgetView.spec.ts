@@ -1009,6 +1009,20 @@ describe('BudgetView', () => {
     expect(el('[data-upcoming]')).toBeNull()
   })
 
+  it('a change that already happened is history, not a note or a scheduled row', async () => {
+    const november = h.store.periodsOf(h.ids.foodBudget, '2026-11-14', '2026-11-14')[0]!
+    // From 1 Nov: before today (14 Nov), after the October period shown below.
+    await h.store.changeSettings(
+      h.ids.foodBudget,
+      (s) => ({ ...s, limit: EUR(900) }),
+      'from_this',
+      november,
+    )
+    await open(h.ids.foodBudget, '?date=2026-10-14')
+    expect(el('[data-later-change]')).toBeNull()
+    expect(el('[data-upcoming]')).toBeNull()
+  })
+
   // Final re-review, New Breakage 1: its one period starts on 1 Oct, and the rule changed today.
   it('a budget with no period shows its rule as changed from today', async () => {
     h.tick()

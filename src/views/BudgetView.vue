@@ -448,14 +448,14 @@ function heldFlows(p: BudgetPeriodView): HeldFlow[] {
 }
 
 /**
- * The closed periods and the settings changes, newest first: each change right after the period
- * that holds its day, so next to the period it started; one in no period listed (the one shown,
- * or one between it and the closed ones) in its place by date. Changes after the period shown,
- * and before the oldest period listed while there are more to show, are left out.
+ * The day after which a settings change is still to come: the later of today and the shown period's
+ * end (the date shown, if it has none). A change that already happened is history, not a plan.
  */
-/** The day after which a settings change is still to come: the shown period's end (the date shown, if it has none). */
-const upcomingAfter = computed(() => shown.value?.period.end ?? store.shownDate)
-/** Every settings change after the period shown, for the page's notes and the top of History. */
+const upcomingAfter = computed(() => {
+  const end = shown.value?.period.end ?? store.shownDate
+  return end > today.value ? end : today.value
+})
+/** Every settings change still to come after the period shown, for the page's notes and the top of History. */
 const upcomingRaw = computed(() => store.upcomingChanges(id.value, upcomingAfter.value))
 /** The later limit changes, for the notes under the limit. */
 const laterLimitNotes = computed(() =>
@@ -472,6 +472,12 @@ const upcoming = computed(() =>
       ),
 )
 
+/**
+ * The closed periods and the settings changes, newest first: each change right after the period
+ * that holds its day, so next to the period it started; one in no period listed (the one shown,
+ * or one between it and the closed ones) in its place by date. Changes after the period shown,
+ * and before the oldest period listed while there are more to show, are left out.
+ */
 const history = computed<HistoryItem[]>(() => {
   const v = view.value
   if (v === undefined) return []
