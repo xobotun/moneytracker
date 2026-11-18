@@ -155,8 +155,13 @@ const archivedText = computed(() => {
 const look = computed(() =>
   budget.value === null ? null : budgetLook(budget.value, settings.value?.rule ?? null, tags.byId),
 )
+/** The line under the period: what the budget counts; an envelope counts nothing. */
 const ruleText = computed(() =>
-  settings.value === null ? null : ruleSummary(settings.value.rule, names),
+  settings.value === null
+    ? null
+    : settings.value.flow === 'nothing'
+      ? 'No transactions counted during this period'
+      : `Counts: ${ruleSummary(settings.value.rule, names)}`,
 )
 
 /**

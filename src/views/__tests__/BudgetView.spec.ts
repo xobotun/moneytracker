@@ -942,7 +942,23 @@ describe('BudgetView', () => {
       '2026-11-14',
     ])
     await open(h.ids.workMoney)
-    expect(text('[data-rule]')).toBe('Restaurants')
+    expect(text('[data-rule]')).toBe('Counts: Restaurants')
+  })
+
+  it('the rule line says what it is', async () => {
+    await open(h.ids.foodBudget)
+    expect(text('[data-rule]')).toBe('Counts: Food')
+    const food = h.store.versionsOf(h.ids.foodBudget)[0]!.settings!
+    h.tick()
+    const envelope = await h.store.createBudget(
+      { name: 'Holiday fund', colour: null, icon: null },
+      { ...food, flow: 'nothing', limit: null },
+      '2026-10-01',
+    )
+    await h.router!.push(`/budgets/${envelope.id}`)
+    await vi.waitFor(() => expect(text('h1')).toBe('Holiday fund'))
+    await settle()
+    expect(text('[data-rule]')).toBe('No transactions counted during this period')
   })
 
   it('names the budget in its actions', async () => {
