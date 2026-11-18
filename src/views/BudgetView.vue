@@ -486,6 +486,8 @@ const historyHeads = computed(() => {
   const l = numberLabels(settings.value, true)
   return { limit: l.limit, spent: l.soFar }
 })
+/** A row's own words (its phone prefixes): its period's settings, which may differ from today's. */
+const rowLabels = (view: BudgetPeriodView) => numberLabels(view.settings, true)
 
 // --- Actions ----------------------------------------------------------------------------------
 
@@ -953,7 +955,7 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
                 </template>
                 <template v-else>
                   <span class="text-sm" :class="MUTED">
-                    <span class="md:hidden">{{ historyHeads.limit }} </span>
+                    <span class="md:hidden">{{ rowLabels(item.view).limit }} </span>
                     <span
                       v-if="item.limit"
                       :class="item.limit.prorated ? DERIVED_CLASS : undefined"
@@ -969,7 +971,7 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
                   </span>
                   <span class="text-sm md:hidden" :class="MUTED" aria-hidden="true">·</span>
                   <span class="text-sm">
-                    <span class="md:hidden">{{ historyHeads.spent }} </span>
+                    <span class="md:hidden">{{ rowLabels(item.view).soFar }} </span>
                     <TotalText :total="item.view.by_end" :currency="item.view.settings.currency" />
                   </span>
                   <span class="text-sm md:hidden" :class="MUTED" aria-hidden="true">·</span>

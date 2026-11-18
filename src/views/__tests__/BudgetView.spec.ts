@@ -871,6 +871,30 @@ describe('BudgetView', () => {
       expect(cells).toEqual(['Period', 'Target', 'Received', 'Verdict'])
     })
 
+    it("a row's phone labels follow the settings of its own period, not the budget's now", async () => {
+      const food = h.store.versionsOf(h.ids.foodBudget)[0]!.settings!
+      h.tick()
+      const pay = await h.store.createBudget(
+        { name: 'Pay', colour: null, icon: null },
+        { ...food, limit: EUR(1000) },
+        '2026-09-01',
+      )
+      const october = h.store.periodsOf(pay.id, '2026-10-01', '2026-10-01')[0]!
+      await h.store.changeSettings(
+        pay.id,
+        (s) => ({ ...s, flow: 'income', limit_kind: 'at_least' }),
+        'from_this',
+        october,
+      )
+      await open(pay.id)
+      const row = (start: string) => text(`li[data-history="${start}"]`)!
+      expect(row('2026-09-01')).toContain('Limit')
+      expect(row('2026-09-01')).toContain('Spent')
+      expect(row('2026-09-01')).not.toContain('Target')
+      expect(row('2026-10-01')).toContain('Target')
+      expect(row('2026-10-01')).toContain('Received')
+    })
+
     it('the verdict carries its amount and colour', async () => {
       await h.expense(1839.71, h.ids.food, '2026-10-10')
       await open(h.ids.foodBudget)
