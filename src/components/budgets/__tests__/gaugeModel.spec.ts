@@ -165,4 +165,15 @@ describe('gaugeLabel', () => {
       '50 % of the target, still running',
     )
   })
+
+  it('names the limit as the page does, for all four readings', () => {
+    const words = (flow: 'spending' | 'income', limit_kind: 'at_most' | 'at_least') => {
+      const v = periodView({ settings: { flow, limit_kind, limit: EUR(700) }, spent: 350 })
+      return gaugeLabel(v, gaugeModel(v, TODAY, THRESHOLDS), false)
+    }
+    expect(words('spending', 'at_most')).toMatch(/ of the limit,/)
+    expect(words('spending', 'at_least')).toMatch(/ of the target,/)
+    expect(words('income', 'at_least')).toMatch(/ of the target,/)
+    expect(words('income', 'at_most')).toMatch(/ of the cap,/)
+  })
 })

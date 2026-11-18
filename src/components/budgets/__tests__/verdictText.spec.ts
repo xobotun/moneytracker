@@ -76,7 +76,7 @@ describe('verdictParts by flow and limit kind', () => {
     expect(text(parts(v(300), 'side').parts)).toBe(`${eur(1200)} to spend`)
   })
 
-  it('keeps income at least on the target words with income booked for later out of it', () => {
+  it('keeps income at least on the target words', () => {
     expect(text(parts(income('at_least', 300), 'page').parts)).toBe(`Still to reach ${eur(1200)}`)
   })
 })

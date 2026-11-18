@@ -120,11 +120,11 @@ describe('verdict', () => {
 
 describe('periodVerdict', () => {
   it('at most: overspent or available from the ledger result', () => {
-    expect(periodVerdict(g(941.96, { result: -241.96 }), 0)).toEqual({
+    expect(periodVerdict(g(941.96, { result: -241.96 }), 0, 'spend_cap')).toEqual({
       kind: 'overspent',
       amount: 241.96,
     })
-    expect(periodVerdict(g(580, { result: 120 }), 0)).toEqual({ kind: 'available', amount: 120 })
+    expect(periodVerdict(g(580, { result: 120 }), 0, 'spend_cap')).toEqual({ kind: 'available', amount: 120 })
   })
 
   it('at least: still to reach against Allotted by what is received so far, then reached', () => {
@@ -136,8 +136,8 @@ describe('periodVerdict', () => {
   })
 
   it('says none without a number by the end', () => {
-    expect(periodVerdict(g(null), 0)).toEqual({ kind: 'none', amount: null })
-    expect(periodVerdict(g(null, { limit_kind: 'at_least' }), 300)).toEqual({
+    expect(periodVerdict(g(null), 0, 'spend_cap')).toEqual({ kind: 'none', amount: null })
+    expect(periodVerdict(g(null, { limit_kind: 'at_least' }), 300, 'target')).toEqual({
       kind: 'none',
       amount: null,
     })

@@ -98,6 +98,14 @@ export function wordsReading(s: {
   return receiving ? 'cap' : 'spend_cap'
 }
 
+/** The limit's name per reading (the page's breakdown under Allotted, the dial's spoken text lower-cased). */
+export const LIMIT_WORD: Record<WordsReading, string> = {
+  spend_cap: 'Limit',
+  spend_min: 'Target',
+  target: 'Target',
+  cap: 'Cap',
+}
+
 export type PeriodVerdictKind =
   | 'available'
   | 'overspent'
@@ -114,8 +122,7 @@ export type PeriodVerdictKind =
  * overspent, room_left / over_cap. The target and the spending minimum read what
  * has been received or spent so far (`spent`, the view's) against Allotted
  * (`g.available`): to_reach / to_spend with N = max(0, Allotted − spent),
- * reached once spent ≥ Allotted; income expected later does not count. `reading`
- * defaults from the limit kind alone. none without a number (spent null counts
+ * reached once spent ≥ Allotted; income expected later does not count. none without a number (spent null counts
  * as none for a target or minimum). `amount` = |result| or N, null with none.
  * Why it is not `verdict()`: this gives the page an amount; `verdict()` gives
  * the gauge a tone and a warning.
@@ -123,7 +130,7 @@ export type PeriodVerdictKind =
 export function periodVerdict(
   g: GaugeInput,
   spent: number | null,
-  reading: WordsReading = g.limit_kind === 'at_least' ? 'spend_min' : 'spend_cap',
+  reading: WordsReading,
 ): { kind: PeriodVerdictKind; amount: number | null } {
   if (g.by_end === null) return { kind: 'none', amount: null }
   if (reading === 'spend_cap' || reading === 'cap') {

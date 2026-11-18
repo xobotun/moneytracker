@@ -6,7 +6,7 @@ import { countingDate } from '@/aggregation/amounts'
 import type { CountedFlow, CountingOptions } from '@/aggregation/types'
 import { countsAnyPart } from '@/budgets/countable'
 import type { BudgetPeriodView, BudgetView, CountedRow } from '@/budgets/engine'
-import { wordsReading } from '@/budgets/gauge'
+import { LIMIT_WORD, wordsReading } from '@/budgets/gauge'
 import { daysBetween } from '@/budgets/periods'
 import type { BudgetMove, BudgetSettings, BudgetVersion, PeriodRange } from '@/budgets/types'
 import { sameValue } from '@/budgets/versions'
@@ -344,14 +344,6 @@ export function upcomingSettingsChanges(
     }
   })
 }
-
-/** The limit's name in the breakdown under Allotted, by how the budget is worded. */
-const LIMIT_WORD = {
-  spend_cap: 'Limit',
-  spend_min: 'Target',
-  target: 'Target',
-  cap: 'Cap',
-} as const
 
 /** The page's label for each number of the shown period's ledger. */
 export interface NumberLabels {

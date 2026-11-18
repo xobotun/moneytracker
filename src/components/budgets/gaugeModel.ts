@@ -2,7 +2,9 @@ import type { Total } from '@/aggregation/types'
 import type { BudgetPeriodView } from '@/budgets/engine'
 import {
   gaugeNumbers,
+  LIMIT_WORD,
   verdict,
+  wordsReading,
   type GaugeInput,
   type GaugeNumbers,
   type Verdict,
@@ -157,7 +159,7 @@ export function gaugeLabel(v: BudgetPeriodView, m: GaugeModel, amountsShown: boo
   if (m.kind === 'unknown') {
     return `No number by the end${amountsShown ? `, ${available} allotted` : ''}${tail}`
   }
-  const target = v.settings.limit_kind === 'at_least' ? 'the target' : 'the limit'
+  const target = `the ${LIMIT_WORD[wordsReading(v.settings)].toLowerCase()}`
   const relation = v.by_end.relation
   const bound =
     relation === '≥' ? 'at least ' : relation === '≤' ? 'at most ' : note === null ? '' : 'about '
