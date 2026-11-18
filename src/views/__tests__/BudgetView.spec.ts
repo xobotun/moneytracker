@@ -294,6 +294,22 @@ describe('BudgetView', () => {
       expect(h.store.shownDate).toBe('2026-09-30')
     })
 
+    // Z1 fix, item 1: shown clamped into its period, today's page is still today's.
+    it("a finished trip's page offers Archive today, which stops it from today on", async () => {
+      const made = await trip()
+      await open(made.id)
+      expect(h.store.shownDate).toBe('2026-09-30')
+      button('Archive Trip').click()
+      await settle()
+      expect(pageText()).toContain('It counts nothing from 14 Nov on; what it counted stays.')
+      button('Archive').click()
+      await settle()
+      expect(text('[data-archived]')).toBe('Archived on 14 Nov')
+      expect(text('[data-period-label]')).toBe('14 Sep – 30 Sep')
+      // Archived, it comes back from today the same way.
+      expect(button('Unarchive Trip')).toBeTruthy()
+    })
+
     it('a trip budget has no arrows on a day inside its period either', async () => {
       const made = await trip()
       await open(made.id, '?date=2026-09-20')

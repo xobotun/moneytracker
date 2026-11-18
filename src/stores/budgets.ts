@@ -1324,18 +1324,25 @@ export const useBudgetsStore = defineStore('budgets', () => {
    * Archives the budget (§10.5): drop the period `shown` (it stops at its
    * start; refused in the budget's first period), stop today, or stop when
    * the next period starts. `shown` must hold today (§7: never for the past;
-   * `stop_today` ignores it). Its history stays. Dropping the period and
-   * stopping at the next follow their periods' starts; stopping today stays
-   * on tomorrow (`marked`).
+   * `stop_today` ignores it). A budget no period of which holds today (a
+   * finished date range, a journey outside its dates) has no `shown` (null):
+   * it is stopped today, so it counts nothing from today on and what it
+   * counted stays. Its history stays. Dropping the period and stopping at
+   * the next follow their periods' starts; stopping today stays on tomorrow
+   * (`marked`).
    */
-  async function archive(id: ShortId, choice: ArchiveChoice, shown: PeriodRange): Promise<void> {
-    if (choice !== 'stop_today' && !holdsToday(shown)) {
+  async function archive(
+    id: ShortId,
+    choice: ArchiveChoice,
+    shown: PeriodRange | null,
+  ): Promise<void> {
+    if (choice !== 'stop_today' && (shown === null || !holdsToday(shown))) {
       throw new Error(
         'Archiving never changes the past: only the period that holds today can be dropped or counted to its end.',
       )
     }
     const versions = settingsInputs(id)
-    const next = nextDay(shown, periodIdIn(id, shown), id)
+    const next = shown === null ? null : nextDay(shown, periodIdIn(id, shown), id)
     if (choice === 'stop_next' && next === null) {
       throw new Error('This period has no end, so there is no next period to stop at.')
     }
@@ -1344,11 +1351,13 @@ export const useBudgetsStore = defineStore('budgets', () => {
         ? nextBeforeStart(next, versions[0]?.from, 'Stop it today instead.')
         : null
     if (nextTooEarly !== null) throw new Error(nextTooEarly)
+    // Only stopping today, which reads no period, comes without one.
+    const periodStart = shown?.start ?? today.value
     let archived: FollowingVersion<BudgetSettings | null>[]
     try {
       archived = marked(
-        archiveVersions(versions, choice, shown.start, today.value, next),
-        choice === 'drop_current' ? [shown.start] : choice === 'stop_next' ? [next] : [],
+        archiveVersions(versions, choice, periodStart, today.value, next),
+        choice === 'drop_current' ? [periodStart] : choice === 'stop_next' ? [next] : [],
         versions,
         choice === 'stop_today' ? [addDays(today.value, 1)] : [],
       )
@@ -1369,29 +1378,32 @@ export const useBudgetsStore = defineStore('budgets', () => {
   /**
    * Puts the budget back (§10.5) with its last settings: from the start of
    * the period `shown` (`periodIfUnarchived(id)`, which must hold today), from
-   * today, or from the next period. A period's start follows it; today stays
-   * (`marked`).
+   * today, or from the next period. A budget that would have no period
+   * holding today has no `shown` (null) and comes back from today, as it was
+   * archived (`archive`). A period's start follows it; today stays (`marked`).
    */
   async function unarchive(
     id: ShortId,
     choice: UnarchiveChoice,
-    shown: PeriodRange,
+    shown: PeriodRange | null,
   ): Promise<void> {
-    if (choice !== 'today' && !holdsToday(shown)) {
+    if (choice !== 'today' && (shown === null || !holdsToday(shown))) {
       throw new Error(
         'Unarchiving never changes the past: it counts from the period that holds today.',
       )
     }
-    const next = nextDay(shown, periodIdIn(id, shown), id)
+    const next = shown === null ? null : nextDay(shown, periodIdIn(id, shown), id)
     if (choice === 'next_start' && next === null) {
       throw new Error('This period has no end, so there is no next period to start at.')
     }
     const versions = settingsInputs(id)
+    // Only unarchiving from today, which reads no period, comes without one.
+    const periodStart = shown?.start ?? today.value
     let restored: FollowingVersion<BudgetSettings | null>[]
     try {
       restored = marked(
-        unarchiveVersions(versions, choice, shown.start, today.value, next, sameValue),
-        choice === 'current_start' ? [shown.start] : choice === 'next_start' ? [next] : [],
+        unarchiveVersions(versions, choice, periodStart, today.value, next, sameValue),
+        choice === 'current_start' ? [periodStart] : choice === 'next_start' ? [next] : [],
         versions,
         choice === 'today' ? [today.value] : [],
       )

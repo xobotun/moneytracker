@@ -174,9 +174,13 @@ const ruleText = computed(() =>
  * (`periodIfUnarchived`); archiving and unarchiving count from it, never from another.
  */
 const todaysPeriod = computed(() => store.periodIfUnarchived(id.value))
+/**
+ * Whether the page is on today's period; with none (a finished date range, a journey outside its
+ * dates), whether it was asked for today, whatever day a one-off's page shows in its period.
+ */
 const onTodaysPeriod = computed(() => {
   const p = todaysPeriod.value
-  return p === null ? store.shownDate === today.value : holdsDay(p, store.shownDate)
+  return p === null ? askedDate.value === today.value : holdsDay(p, store.shownDate)
 })
 
 const label = (p: PeriodRange) => periodLabel(p, today.value)
