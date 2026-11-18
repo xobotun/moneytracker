@@ -25,6 +25,7 @@ import { useLayoutStore } from '@/stores/layout'
 import type { Tag, TagKind } from '@/db/types'
 import type { ShortId } from '@/db/shortId'
 import { DERIVED_CLASS } from '@/components/derived'
+import { STICKY_FOOTER } from '@/components/refusedSave'
 import { formatDay } from '@/format/date'
 import { todayLocal } from '@/money/dates'
 import { useTagsStore } from '@/stores/tags'
@@ -150,6 +151,56 @@ describe('TagEditDialog', () => {
     await save('Add category')
     expect(text()).toContain('Give the tag a name.')
     expect(await tagsRepo.list()).toEqual([])
+  })
+
+  it('a refused Save focuses and marks the field, and the footer says why', async () => {
+    const scrollIntoView = vi.fn()
+    HTMLElement.prototype.scrollIntoView = scrollIntoView
+    try {
+      const w = await open('category', null)
+      await save('Add category')
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center' })
+      expect(document.activeElement).toBe(input('tag-name'))
+      expect(input('tag-name').getAttribute('aria-invalid')).toBe('true')
+      const refusal = document.querySelector('[data-refusal]')
+      expect(refusal?.textContent?.trim()).toBe('Give the tag a name.')
+      expect(refusal!.closest('[data-form-footer]')?.className).toContain(STICKY_FOOTER)
+      expect(w.emitted('update:visible')).toBeUndefined()
+    } finally {
+      delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView
+    }
+  })
+
+  it("Cancel on a changed form asks 'Discard your changes?'", async () => {
+    const w = await open('category', null)
+    button('Cancel').click()
+    await settle()
+    expect(w.emitted('update:visible')).toEqual([[false]]) // unchanged: closes at once
+    await w.setProps({ visible: false })
+    await w.setProps({ visible: true })
+    await settle()
+    await type('tag-name', 'Food')
+    button('Cancel').click()
+    await settle()
+    expect(text()).toContain('Discard your changes?')
+    expect(w.emitted('update:visible')).toHaveLength(1)
+    button('Keep editing').click()
+    await settle()
+    expect(text()).not.toContain('Discard your changes?')
+    button('Cancel').click()
+    await settle()
+    button('Discard').click()
+    await settle()
+    expect(w.emitted('update:visible')).toEqual([[false], [false]])
+  })
+
+  it('an edit of a stored tag, untouched, closes without asking once its details are read', async () => {
+    const place = await tagsRepo.create({ kind: 'location', name: 'Home' })
+    const w = await open('location', place)
+    button('Cancel').click()
+    await settle()
+    expect(text()).not.toContain('Discard your changes?')
+    expect(w.emitted('update:visible')).toEqual([[false]])
   })
 
   it('creates a child that inherits its look', async () => {

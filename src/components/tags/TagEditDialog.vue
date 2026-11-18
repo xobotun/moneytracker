@@ -10,7 +10,11 @@ import Checkbox from 'primevue/checkbox'
 import ToggleSwitch from 'primevue/toggleswitch'
 import Button from 'primevue/button'
 import Message from 'primevue/message'
+import FooterQuestion from '@/components/FooterQuestion.vue'
+import FormRefusal from '@/components/FormRefusal.vue'
 import IconBadge from '@/components/icons/IconBadge.vue'
+import { useDiscardGuard } from '@/components/useDiscardGuard'
+import { STICKY_FOOTER, firstRefused, revealRefusal } from '@/components/refusedSave'
 import ColourPicker from '@/components/accounts/ColourPicker.vue'
 import IconPicker from '@/components/accounts/IconPicker.vue'
 import CurrencyInput from '@/components/CurrencyInput.vue'
@@ -116,6 +120,18 @@ const mapReady = ref(false)
 // Counts openings, so details read for an earlier one are dropped.
 let opening = 0
 
+/**
+ * What the form opened with (JSON): it has changes when the draft or the keep-the-old-name choice
+ * now differs. A stored tag's is taken once its details are in the draft.
+ */
+let opened = ''
+const snapshot = () => JSON.stringify([draft.value, keepChoice.value])
+const discardGuard = useDiscardGuard({
+  hasChanges: () => snapshot() !== opened,
+  close: () => (visible.value = false),
+})
+const { asking: askingDiscard } = discardGuard
+
 // Start from a fresh draft each time the dialog opens.
 watch(
   visible,
@@ -137,6 +153,7 @@ async function reset() {
   derivedDates.value = { start: null, end: null }
   mapReady.value = false
   mapFallback.value = null
+  discardGuard.keepEditing()
   const tag = props.tag
   if (!tag) {
     draft.value = props.continues
@@ -147,6 +164,7 @@ async function reset() {
       : newTagDraft(props.kind, props.parentId)
     carried.value = []
     shownNames.value = []
+    opened = snapshot()
     void prepareMap(current, props.parentId)
     return
   }
@@ -155,11 +173,13 @@ async function reset() {
   // may type meanwhile, so they fill only the detail fields).
   draft.value = draftFromTag(tag, noDetails(), mergedNames(tag, store.tags))
   shownNames.value = [...draft.value.otherNames]
+  opened = snapshot()
   loading.value = true
   try {
     const details = await store.details(tag)
     if (current !== opening) return
     Object.assign(draft.value, detailDraft(details))
+    opened = snapshot()
     void prepareMap(current, tag.parent_id)
     if (tag.kind === 'journey') {
       const dates = await store.journeyDates(tag.id)
@@ -209,6 +229,15 @@ function pickOnMap(latitude: number, longitude: number) {
 const errors = computed(() => validateDraft(draft.value))
 // Errors appear only after the first save attempt, not while typing.
 const shownErrors = computed<TagDraftErrors>(() => (submitted.value ? errors.value : {}))
+const refusal = computed(() =>
+  firstRefused(shownErrors.value, [
+    ['name', 'tag-name'],
+    ['position', 'tag-latitude'],
+    ['radius', 'tag-radius'],
+    ['dates', 'tag-start-date'],
+    ['currency', 'tag-currency'],
+  ]),
+)
 
 // --- Parent and links: live tags by path ---
 
@@ -482,7 +511,10 @@ async function save() {
   // A name typed without Enter (Save blurs the field, which keeps it too).
   otherNamesField.value?.commit()
   submitted.value = true
-  if (Object.keys(errors.value).length > 0) return
+  if (Object.keys(errors.value).length > 0) {
+    if (refusal.value) await revealRefusal(refusal.value.inputId)
+    return
+  }
   saving.value = true
   error.value = null
   try {
@@ -593,12 +625,13 @@ async function setArchived(archived: boolean) {
 
 <template>
   <Dialog
-    v-model:visible="visible"
+    :visible="visible"
     modal
     :header="`${tag ? 'Edit' : 'New'} ${noun}`"
     :draggable="false"
     :close-on-escape="closeOnEscape && !iconDialogOpen && !historyVisible"
     class="w-[34rem] max-w-[calc(100vw-2rem)]"
+    @update:visible="(open: boolean) => (open ? (visible = true) : discardGuard.requestClose())"
   >
     <form class="flex flex-col gap-5" novalidate @submit.prevent="save">
       <Message v-if="continueNote" severity="info" :closable="false" data-continue-note>
@@ -624,6 +657,7 @@ async function setArchived(archived: boolean) {
             maxlength="60"
             autocomplete="off"
             :invalid="!!shownErrors.name"
+            :aria-invalid="shownErrors.name ? 'true' : undefined"
             :aria-describedby="shownErrors.name ? 'tag-name-error' : undefined"
           />
           <small v-if="shownErrors.name" id="tag-name-error" class="text-red-600">
@@ -1029,113 +1063,130 @@ async function setArchived(archived: boolean) {
 
       <Message v-if="error" severity="error" :closable="false">{{ error }}</Message>
 
-      <div
-        v-if="confirmingDelete && tag"
-        class="flex flex-col gap-3 rounded-md border border-red-300 p-3 dark:border-red-800"
-        role="alert"
-      >
-        <template v-if="mustMerge">
-          <p>
-            Every transaction needs a category, so a category in use can only be merged into another
-            one. “{{ tag.name }}” is used {{ uses }} time{{ uses === 1 ? '' : 's' }}.
-          </p>
-          <div class="flex justify-end gap-2">
-            <Button
-              type="button"
-              label="Keep it"
-              severity="secondary"
-              text
-              @click="confirmingDelete = false"
-            />
-            <Button type="button" label="Merge into…" @click="merge" />
-          </div>
-        </template>
-        <template v-else>
-          <p>
-            Delete “{{ tag.name }}”?
-            <template v-if="uses > 0">
-              Used by {{ uses }} transaction{{ uses === 1 ? '' : 's' }} or account{{
-                uses === 1 ? '' : 's'
-              }}: they keep it, hidden, and get it back if you restore it.
-            </template>
-            <template v-if="childCount > 0">Its sub-{{ nouns }} move up one level.</template>
-          </p>
-          <div class="flex justify-end gap-2">
-            <Button
-              type="button"
-              label="Keep it"
-              severity="secondary"
-              text
-              @click="confirmingDelete = false"
-            />
-            <Button
-              type="button"
-              :label="`Delete ${noun}`"
-              severity="danger"
-              :loading="saving"
-              @click="remove"
-            />
-          </div>
-        </template>
-      </div>
-      <div v-else class="flex flex-wrap items-center gap-2">
-        <Button
-          v-if="tag"
-          type="button"
-          label="Delete"
-          icon="pi pi-trash"
-          severity="danger"
-          text
-          :aria-label="`Delete ${tag.name}`"
-          :pt="{ label: { class: 'hidden md:inline' } }"
-          :disabled="saving || loading"
-          @click="askDelete"
+      <div data-form-footer :class="STICKY_FOOTER">
+        <FooterQuestion
+          v-if="askingDiscard"
+          question="Discard your changes?"
+          keep-label="Keep editing"
+          confirm-label="Discard"
+          @keep="discardGuard.keepEditing"
+          @confirm="discardGuard.discard"
         />
-        <Button
-          v-if="tag"
-          type="button"
-          label="Merge into…"
-          icon="pi pi-arrow-right-arrow-left"
-          severity="secondary"
-          text
-          :aria-label="`Merge ${tag.name} into another ${noun}`"
-          :pt="{ label: { class: 'hidden md:inline' } }"
-          :disabled="saving || loading"
-          @click="merge"
-        />
-        <Button
-          v-if="tag && archivedOn"
-          type="button"
-          label="Unarchive"
-          icon="pi pi-replay"
-          severity="secondary"
-          text
-          :aria-label="`Unarchive ${tag.name}`"
-          :pt="{ label: { class: 'hidden md:inline' } }"
-          :disabled="saving || loading"
-          @click="setArchived(false)"
-        />
-        <Button
-          v-else-if="tag"
-          type="button"
-          label="Archive"
-          icon="pi pi-inbox"
-          severity="secondary"
-          text
-          :aria-label="`Archive ${tag.name}`"
-          :pt="{ label: { class: 'hidden md:inline' } }"
-          :disabled="saving || loading"
-          @click="setArchived(true)"
-        />
-        <!-- Kept together on the right, on a line of their own on a narrow screen. -->
-        <div class="ml-auto flex gap-2">
-          <Button type="button" label="Cancel" severity="secondary" text @click="visible = false" />
+        <div
+          v-else-if="confirmingDelete && tag"
+          class="flex flex-col gap-3 rounded-md border border-red-300 p-3 dark:border-red-800"
+          role="alert"
+        >
+          <template v-if="mustMerge">
+            <p>
+              Every transaction needs a category, so a category in use can only be merged into
+              another one. “{{ tag.name }}” is used {{ uses }} time{{ uses === 1 ? '' : 's' }}.
+            </p>
+            <div class="flex justify-end gap-2">
+              <Button
+                type="button"
+                label="Keep it"
+                severity="secondary"
+                text
+                @click="confirmingDelete = false"
+              />
+              <Button type="button" label="Merge into…" @click="merge" />
+            </div>
+          </template>
+          <template v-else>
+            <p>
+              Delete “{{ tag.name }}”?
+              <template v-if="uses > 0">
+                Used by {{ uses }} transaction{{ uses === 1 ? '' : 's' }} or account{{
+                  uses === 1 ? '' : 's'
+                }}: they keep it, hidden, and get it back if you restore it.
+              </template>
+              <template v-if="childCount > 0">Its sub-{{ nouns }} move up one level.</template>
+            </p>
+            <div class="flex justify-end gap-2">
+              <Button
+                type="button"
+                label="Keep it"
+                severity="secondary"
+                text
+                @click="confirmingDelete = false"
+              />
+              <Button
+                type="button"
+                :label="`Delete ${noun}`"
+                severity="danger"
+                :loading="saving"
+                @click="remove"
+              />
+            </div>
+          </template>
+        </div>
+        <div v-else class="flex flex-wrap items-center gap-2">
+          <FormRefusal :text="refusal?.reason ?? null" />
           <Button
-            type="submit"
-            :label="tag ? 'Save' : `Add ${noun}`"
-            :loading="saving"
-            :disabled="loading || loadFailed"
+            v-if="tag"
+            type="button"
+            label="Delete"
+            icon="pi pi-trash"
+            severity="danger"
+            text
+            :aria-label="`Delete ${tag.name}`"
+            :pt="{ label: { class: 'hidden md:inline' } }"
+            :disabled="saving || loading"
+            @click="askDelete"
           />
+          <Button
+            v-if="tag"
+            type="button"
+            label="Merge into…"
+            icon="pi pi-arrow-right-arrow-left"
+            severity="secondary"
+            text
+            :aria-label="`Merge ${tag.name} into another ${noun}`"
+            :pt="{ label: { class: 'hidden md:inline' } }"
+            :disabled="saving || loading"
+            @click="merge"
+          />
+          <Button
+            v-if="tag && archivedOn"
+            type="button"
+            label="Unarchive"
+            icon="pi pi-replay"
+            severity="secondary"
+            text
+            :aria-label="`Unarchive ${tag.name}`"
+            :pt="{ label: { class: 'hidden md:inline' } }"
+            :disabled="saving || loading"
+            @click="setArchived(false)"
+          />
+          <Button
+            v-else-if="tag"
+            type="button"
+            label="Archive"
+            icon="pi pi-inbox"
+            severity="secondary"
+            text
+            :aria-label="`Archive ${tag.name}`"
+            :pt="{ label: { class: 'hidden md:inline' } }"
+            :disabled="saving || loading"
+            @click="setArchived(true)"
+          />
+          <!-- Kept together on the right, on a line of their own on a narrow screen. -->
+          <div class="ml-auto flex gap-2">
+            <Button
+              type="button"
+              label="Cancel"
+              severity="secondary"
+              text
+              @click="discardGuard.requestClose"
+            />
+            <Button
+              type="submit"
+              :label="tag ? 'Save' : `Add ${noun}`"
+              :loading="saving"
+              :disabled="loading || loadFailed"
+            />
+          </div>
         </div>
       </div>
     </form>
