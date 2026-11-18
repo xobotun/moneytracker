@@ -114,6 +114,7 @@ describe('PeriodStartDialog', () => {
     const refusal = () => document.querySelector('[data-refusal]')?.textContent?.trim() ?? null
     // Now: today, 14 Nov, before the trip.
     expect(refusal()).toBe('No period of this budget holds 14 Nov.')
+    expect(document.querySelector('fieldset[aria-invalid="true"] #period-start-now')).not.toBeNull()
     input('period-start-one').click()
     await settle()
     expect(button('Start').disabled).toBe(true)

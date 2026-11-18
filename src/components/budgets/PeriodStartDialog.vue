@@ -186,6 +186,7 @@ async function confirm() {
       <fieldset
         class="flex flex-col gap-3"
         :class="noPeriod !== null && when === 'now' ? INVALID_RING : undefined"
+        :aria-invalid="noPeriod !== null && when === 'now' ? 'true' : undefined"
       >
         <legend class="mb-2 text-sm">It starts:</legend>
         <div class="flex items-center gap-2">
