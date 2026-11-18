@@ -293,10 +293,17 @@ describe('BudgetView', () => {
       'Spread Food over periods…',
     ])
     expect(rowOf(t)?.querySelector('[data-row-actions-menu]')).toBeNull()
+    // A short label fits the actions track at the low end of the PC widths; the target is in the name.
+    expect(pc.map((b) => b.textContent?.trim())).toEqual(['Leave out', 'Spread…'])
+    expect(pc.map((b) => b.getAttribute('title'))).toEqual([
+      'Leave out of this budget',
+      'Spread over periods…',
+    ])
     // Using one does not also open the transaction.
     rowButton(t, 'Leave Food out of this budget').click()
     await settle()
     expect(query().edit).toBeUndefined()
+    expect(el('[data-counted-rows] ul')?.className).toContain('[--txn-actions:8rem]')
 
     vi.stubGlobal('matchMedia', (q: string) => ({
       matches: true,

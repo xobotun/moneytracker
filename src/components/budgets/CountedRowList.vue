@@ -16,7 +16,7 @@ import CountedRowItem from './CountedRowItem.vue'
 /**
  * A budget's rows under plain day headers, by counting date, newest first as given (no day
  * totals). Each day is a `<ul>` of `CountedRowItem`s: the shared row is an `<li>`. Every row
- * reserves the actions track, which is wide here: the actions are long.
+ * reserves the actions track, narrow (8 rem): the short labels stack in it, which leaves the title room at the low end of the PC widths.
  */
 const props = defineProps<{
   rows: readonly { row: CountedRow; t: Transaction; why: Why }[]
@@ -73,7 +73,7 @@ const days = computed(() =>
         >{{ d.name ? ' ' : ''
         }}<span :class="d.name ? ['font-normal', MUTED] : undefined">{{ d.date }}</span>
       </h3>
-      <ul class="[--txn-actions:22rem]">
+      <ul class="[--txn-actions:8rem]">
         <CountedRowItem
           v-for="r in d.rows"
           :key="`${r.row.transaction_id}:${r.row.part}`"

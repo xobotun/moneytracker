@@ -92,6 +92,7 @@ const actions = computed<RowAction[]>(() => {
     out.push({
       key: 'count-again',
       label: 'Count it again',
+      short: 'Count again',
       icon: 'pi pi-replay',
       ariaLabel: `Count ${name} again`,
       run: () => emit('force', null),
@@ -100,6 +101,7 @@ const actions = computed<RowAction[]>(() => {
     out.push({
       key: 'count-in',
       label: 'Count in this budget',
+      short: 'Count in',
       icon: 'pi pi-plus-circle',
       ariaLabel: `Count ${name} in this budget`,
       run: () => emit('force', 'in'),
@@ -108,6 +110,7 @@ const actions = computed<RowAction[]>(() => {
     out.push({
       key: 'back-to-rule',
       label: 'Back to the rule',
+      short: 'Back to rule',
       icon: 'pi pi-undo',
       ariaLabel: `Back to the rule for ${name}`,
       run: () => emit('force', null),
@@ -116,6 +119,7 @@ const actions = computed<RowAction[]>(() => {
     out.push({
       key: 'leave-out',
       label: 'Leave out of this budget',
+      short: 'Leave out',
       icon: 'pi pi-minus-circle',
       ariaLabel: `Leave ${name} out of this budget`,
       run: () => emit('force', 'out'),
@@ -125,6 +129,7 @@ const actions = computed<RowAction[]>(() => {
     out.push({
       key: 'spread',
       label: 'Spread over periods…',
+      short: 'Spread…',
       icon: 'pi pi-calendar',
       ariaLabel: `Spread ${name} over periods…`,
       run: () => emit('spread'),

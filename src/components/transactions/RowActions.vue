@@ -37,7 +37,7 @@ const items = computed(() =>
     aria-hidden="true"
     data-row-actions-placeholder
   />
-  <div v-else class="flex shrink-0 items-center gap-1 md:justify-end" data-row-actions>
+  <div v-else class="flex shrink-0 items-center gap-1 md:flex-wrap md:justify-end" data-row-actions>
     <template v-if="phone">
       <Button
         text
@@ -59,8 +59,10 @@ const items = computed(() =>
         severity="secondary"
         size="small"
         :icon="action.icon"
-        :label="action.label"
+        :label="action.short ?? action.label"
+        :title="action.short ? action.label : undefined"
         :aria-label="action.ariaLabel"
+        class="whitespace-nowrap"
         :data-action="action.key"
         @click="action.run()"
       />
