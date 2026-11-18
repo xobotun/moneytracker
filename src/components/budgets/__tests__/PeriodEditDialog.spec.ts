@@ -317,6 +317,7 @@ describe('PeriodEditDialog', () => {
       expect(document.querySelector('[data-refusal]')?.textContent?.trim()).toBe(
         'Pick what the salary looks like: a category, a merchant or an account.',
       )
+      expect(document.querySelector('[data-refusal]')!.closest('.p-dialog-footer')).not.toBeNull()
       expect(h.store.periods.find((p) => p.name === 'Payday month')).toBeUndefined()
     } finally {
       delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView

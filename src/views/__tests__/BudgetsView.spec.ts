@@ -364,6 +364,11 @@ describe('BudgetsView', () => {
       expect(amounts).toContain('≥')
       expect(amounts).not.toContain('rate')
       expect(text(row.querySelector('[data-rate-note]'))).toBe('no KZT → EUR rate')
+      // On a phone the amounts start at the left, so the note under them does too; a PC right-aligns both.
+      const column = row.querySelector('[data-rate-note]')!.parentElement!
+      expect(column.className).toContain('items-start')
+      expect(column.className).toContain('md:items-end')
+      expect(column.className).not.toMatch(/(^| )items-end/)
     })
 
     it('a booked amount without a rate keeps the amounts line short and joins the note', async () => {

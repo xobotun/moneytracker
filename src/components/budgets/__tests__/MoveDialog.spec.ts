@@ -5,6 +5,7 @@ import type { ShortId } from '@/db/shortId'
 import { settings } from '@/budgets/__tests__/fixtures'
 import { button, choose, input, pageText, settle, type } from '@/components/tags/__tests__/dom'
 import MoveDialog from '../MoveDialog.vue'
+import { STICKY_FOOTER } from '@/components/refusedSave'
 import { held } from './dbInitMock'
 import { allOf, setupHarness, tagCondition, teardownHarness, type Harness } from './harness'
 
@@ -304,6 +305,7 @@ describe('MoveDialog', () => {
     expect(document.activeElement).toBe(input('move-amount'))
     expect(input('move-amount').getAttribute('aria-invalid')).toBe('true')
     expect(document.querySelector('[data-refusal]')?.textContent?.trim()).toBe('Type an amount.')
+    expect(document.querySelector('[data-refusal]')!.closest('[data-form-footer]')?.className).toContain(STICKY_FOOTER)
     expect(await moves()).toEqual([])
     expect(w.emitted('saved')).toBeUndefined()
   })

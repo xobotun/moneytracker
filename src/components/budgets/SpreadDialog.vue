@@ -8,7 +8,7 @@ import { moneyAmount } from '@/db/MoneyAmount'
 import FooterQuestion from '@/components/FooterQuestion.vue'
 import FormRefusal from '@/components/FormRefusal.vue'
 import { useDiscardGuard } from '@/components/useDiscardGuard'
-import { revealRefusal } from '@/components/refusedSave'
+import { STICKY_FOOTER, revealRefusal } from '@/components/refusedSave'
 import type { ShortId } from '@/db/shortId'
 import type { CountedRow } from '@/budgets/engine'
 import type { PeriodRange } from '@/budgets/types'
@@ -315,24 +315,26 @@ async function save() {
         message
       }}</Message>
       <Message v-if="failure" severity="error" :closable="false">{{ failure }}</Message>
-      <FooterQuestion
-        v-if="askingDiscard"
-        question="Discard your changes?"
-        keep-label="Keep editing"
-        confirm-label="Discard"
-        @keep="discardGuard.keepEditing"
-        @confirm="discardGuard.discard"
-      />
-      <div v-else class="flex flex-wrap items-center justify-end gap-2">
-        <FormRefusal :text="refusal?.reason ?? null" />
-        <Button
-          type="button"
-          label="Cancel"
-          severity="secondary"
-          text
-          @click="discardGuard.requestClose"
+      <div data-form-footer :class="STICKY_FOOTER">
+        <FooterQuestion
+          v-if="askingDiscard"
+          question="Discard your changes?"
+          keep-label="Keep editing"
+          confirm-label="Discard"
+          @keep="discardGuard.keepEditing"
+          @confirm="discardGuard.discard"
         />
-        <Button type="submit" label="Save" :disabled="busy" />
+        <div v-else class="flex flex-wrap items-center justify-end gap-2">
+          <FormRefusal :text="refusal?.reason ?? null" />
+          <Button
+            type="button"
+            label="Cancel"
+            severity="secondary"
+            text
+            @click="discardGuard.requestClose"
+          />
+          <Button type="submit" label="Save" :disabled="busy" />
+        </div>
       </div>
     </form>
   </Dialog>

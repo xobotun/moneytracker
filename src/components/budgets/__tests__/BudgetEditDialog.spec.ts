@@ -13,6 +13,7 @@ import { useLayoutStore } from '@/stores/layout'
 import { useTagsStore } from '@/stores/tags'
 import { effectiveLook } from '@/tags/look'
 import BudgetEditDialog from '../BudgetEditDialog.vue'
+import { STICKY_FOOTER } from '@/components/refusedSave'
 import {
   allOf,
   escapeInPopover,
@@ -913,6 +914,7 @@ describe('BudgetEditDialog', () => {
       expect(document.querySelector('[data-refusal]')?.textContent?.trim()).toBe(
         'Give the budget a name.',
       )
+      expect(document.querySelector('[data-refusal]')!.closest('[data-form-footer]')?.className).toContain(STICKY_FOOTER)
       expect(madeHere()).toEqual([])
     } finally {
       delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView

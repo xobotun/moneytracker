@@ -66,11 +66,7 @@ const rateNote = computed(() => {
   const s = shown.value
   if (s === null) return null
   const lacking = [
-    ...new Set([
-      ...s.spent.missing_rates,
-      ...s.available_missing_rates,
-      ...s.booked.missing_rates,
-    ]),
+    ...new Set([...s.spent.missing_rates, ...s.available_missing_rates, ...s.booked.missing_rates]),
   ]
   return missingRateNote(lacking, s.settings.currency)
 })
@@ -139,7 +135,7 @@ const to = computed(() => ({
             data-available
           />
         </span>
-        <span v-else class="flex flex-col items-end text-sm tabular-nums">
+        <span v-else class="flex flex-col items-start text-sm tabular-nums md:items-end">
           <span data-amounts class="whitespace-nowrap">
             <TotalText
               :total="shown.spent"

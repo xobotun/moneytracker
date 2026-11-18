@@ -8,7 +8,7 @@ import RadioButton from 'primevue/radiobutton'
 import FooterQuestion from '@/components/FooterQuestion.vue'
 import FormRefusal from '@/components/FormRefusal.vue'
 import { useDiscardGuard } from '@/components/useDiscardGuard'
-import { INVALID_RING, firstRefused, revealRefusal } from '@/components/refusedSave'
+import { STICKY_FOOTER, INVALID_RING, firstRefused, revealRefusal } from '@/components/refusedSave'
 import IconBadge from '@/components/icons/IconBadge.vue'
 import LookFields from '@/components/LookFields.vue'
 import { GROUPING_ICON } from '@/components/accounts/groupingForm'
@@ -252,34 +252,36 @@ function end() {
         Ending the group takes it off the page; its budgets move below the groups.
       </p>
 
-      <FooterQuestion
-        v-if="askingDiscard"
-        question="Discard your changes?"
-        keep-label="Keep editing"
-        confirm-label="Discard"
-        @keep="discardGuard.keepEditing"
-        @confirm="discardGuard.discard"
-      />
-      <div v-else class="flex flex-wrap items-center gap-2">
-        <FormRefusal :text="refusal?.reason ?? null" />
-        <Button
-          v-if="group"
-          type="button"
-          label="End group"
-          icon="pi pi-times-circle"
-          severity="danger"
-          text
-          @click="end"
+      <div data-form-footer :class="STICKY_FOOTER">
+        <FooterQuestion
+          v-if="askingDiscard"
+          question="Discard your changes?"
+          keep-label="Keep editing"
+          confirm-label="Discard"
+          @keep="discardGuard.keepEditing"
+          @confirm="discardGuard.discard"
         />
-        <span v-if="!refusal" class="flex-1" />
-        <Button
-          type="button"
-          label="Cancel"
-          severity="secondary"
-          text
-          @click="discardGuard.requestClose"
-        />
-        <Button type="submit" :label="group ? 'Save' : 'Add group'" />
+        <div v-else class="flex flex-wrap items-center gap-2">
+          <FormRefusal :text="refusal?.reason ?? null" />
+          <Button
+            v-if="group"
+            type="button"
+            label="End group"
+            icon="pi pi-times-circle"
+            severity="danger"
+            text
+            @click="end"
+          />
+          <span v-if="!refusal" class="flex-1" />
+          <Button
+            type="button"
+            label="Cancel"
+            severity="secondary"
+            text
+            @click="discardGuard.requestClose"
+          />
+          <Button type="submit" :label="group ? 'Save' : 'Add group'" />
+        </div>
       </div>
     </form>
   </Dialog>

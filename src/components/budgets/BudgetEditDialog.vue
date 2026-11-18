@@ -38,7 +38,7 @@ import PeriodEditDialog from './PeriodEditDialog.vue'
 import FooterQuestion from '@/components/FooterQuestion.vue'
 import FormRefusal from '@/components/FormRefusal.vue'
 import { useDiscardGuard } from '@/components/useDiscardGuard'
-import { INVALID_RING, firstRefused, revealRefusal } from '@/components/refusedSave'
+import { STICKY_FOOTER, INVALID_RING, firstRefused, revealRefusal } from '@/components/refusedSave'
 import RuleEditor from './RuleEditor.vue'
 import { useCloseOnEscape } from './closeOnEscape'
 import TotalText from './TotalText.vue'
@@ -1044,38 +1044,40 @@ async function onScope(scope: ChangeScope) {
       </div>
 
       <Message v-if="error" severity="error" :closable="false">{{ error }}</Message>
-      <FooterQuestion
-        v-if="askingDiscard"
-        question="Discard your changes?"
-        keep-label="Keep editing"
-        confirm-label="Discard"
-        @keep="discardGuard.keepEditing"
-        @confirm="discardGuard.discard"
-      />
-      <div v-else class="flex flex-wrap items-center gap-2">
-        <FormRefusal :text="refusal?.reason ?? null" />
-        <Button
-          v-if="current && !archived"
-          type="button"
-          label="Archive"
-          icon="pi pi-inbox"
-          severity="secondary"
-          text
-          :aria-label="`Archive ${current.name}`"
-          :pt="{ label: { class: 'hidden md:inline' } }"
-          :disabled="saving"
-          @click="archiveOpen = true"
+      <div data-form-footer :class="STICKY_FOOTER">
+        <FooterQuestion
+          v-if="askingDiscard"
+          question="Discard your changes?"
+          keep-label="Keep editing"
+          confirm-label="Discard"
+          @keep="discardGuard.keepEditing"
+          @confirm="discardGuard.discard"
         />
-        <!-- Kept together on the right, on a line of their own on a narrow screen. -->
-        <div class="ml-auto flex gap-2">
+        <div v-else class="flex flex-wrap items-center gap-2">
+          <FormRefusal :text="refusal?.reason ?? null" />
           <Button
+            v-if="current && !archived"
             type="button"
-            label="Cancel"
+            label="Archive"
+            icon="pi pi-inbox"
             severity="secondary"
             text
-            @click="discardGuard.requestClose"
+            :aria-label="`Archive ${current.name}`"
+            :pt="{ label: { class: 'hidden md:inline' } }"
+            :disabled="saving"
+            @click="archiveOpen = true"
           />
-          <Button type="submit" :label="budget ? 'Save' : 'Add budget'" :loading="saving" />
+          <!-- Kept together on the right, on a line of their own on a narrow screen. -->
+          <div class="ml-auto flex gap-2">
+            <Button
+              type="button"
+              label="Cancel"
+              severity="secondary"
+              text
+              @click="discardGuard.requestClose"
+            />
+            <Button type="submit" :label="budget ? 'Save' : 'Add budget'" :loading="saving" />
+          </div>
         </div>
       </div>
     </form>

@@ -54,4 +54,11 @@ describe('LookFields', () => {
     await reset.trigger('click')
     expect(w.emitted('reset')).toHaveLength(1)
   })
+
+  it('the icon tiles and colour swatches show the pointer, like buttons', () => {
+    const w = mountLook()
+    const tiles = [...w.element.querySelectorAll('[data-look] button')]
+    expect(tiles.length).toBeGreaterThan(10)
+    for (const tile of tiles) expect(tile.className).toContain('cursor-pointer')
+  })
 })

@@ -5,6 +5,7 @@ import type { CountedRow } from '@/budgets/engine'
 import { settings } from '@/budgets/__tests__/fixtures'
 import { button, input, pageText, settle, type } from '@/components/tags/__tests__/dom'
 import { DERIVED_CLASS } from '@/components/derived'
+import { STICKY_FOOTER } from '@/components/refusedSave'
 import { formatApprox, formatMoney } from '@/format/currency'
 import { useLayoutStore } from '@/stores/layout'
 import SpreadDialog from '../SpreadDialog.vue'
@@ -207,6 +208,7 @@ describe('SpreadDialog', () => {
     expect(document.querySelector('[data-refusal]')?.textContent?.trim()).toBe(
       'The shares add up to 480.00€, not 500.00€.',
     )
+    expect(document.querySelector('[data-refusal]')!.closest('[data-form-footer]')?.className).toContain(STICKY_FOOTER)
   })
 
   it("Cancel on a changed form asks 'Discard your changes?'", async () => {

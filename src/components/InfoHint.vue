@@ -54,7 +54,7 @@ function onClick(event: Event): void {
 </script>
 
 <template>
-  <span class="inline-flex">
+  <span class="inline-flex align-top">
     <Button
       type="button"
       icon="pi pi-info-circle"
@@ -62,6 +62,8 @@ function onClick(event: Event): void {
       rounded
       severity="secondary"
       size="small"
+      class="h-5! w-5! p-0!"
+      :pt="{ icon: { class: 'text-sm' } }"
       data-info-hint
       :aria-label="label"
       :aria-describedby="textId"

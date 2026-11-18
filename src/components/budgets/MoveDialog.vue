@@ -8,7 +8,7 @@ import Select from 'primevue/select'
 import FooterQuestion from '@/components/FooterQuestion.vue'
 import FormRefusal from '@/components/FormRefusal.vue'
 import { useDiscardGuard } from '@/components/useDiscardGuard'
-import { firstRefused, revealRefusal } from '@/components/refusedSave'
+import { STICKY_FOOTER, firstRefused, revealRefusal } from '@/components/refusedSave'
 import type { ShortId } from '@/db/shortId'
 import type { UUID } from '@/db/uuid'
 import { moveDayIn } from '@/budgets/piles'
@@ -326,36 +326,38 @@ const sides = [
 
       <Message v-if="failure" severity="error" :closable="false">{{ failure }}</Message>
 
-      <FooterQuestion
-        v-if="askingDiscard"
-        question="Discard your changes?"
-        keep-label="Keep editing"
-        confirm-label="Discard"
-        @keep="discardGuard.keepEditing"
-        @confirm="discardGuard.discard"
-      />
-      <div v-else class="flex flex-wrap items-center justify-between gap-2">
-        <FormRefusal :text="refusal?.reason ?? null" />
-        <Button
-          v-if="move"
-          type="button"
-          label="Remove"
-          icon="pi pi-trash"
-          severity="danger"
-          text
-          :disabled="busy"
-          @click="remove"
+      <div data-form-footer :class="STICKY_FOOTER">
+        <FooterQuestion
+          v-if="askingDiscard"
+          question="Discard your changes?"
+          keep-label="Keep editing"
+          confirm-label="Discard"
+          @keep="discardGuard.keepEditing"
+          @confirm="discardGuard.discard"
         />
-        <span v-else-if="!refusal" />
-        <div class="ml-auto flex gap-2">
+        <div v-else class="flex flex-wrap items-center justify-between gap-2">
+          <FormRefusal :text="refusal?.reason ?? null" />
           <Button
+            v-if="move"
             type="button"
-            label="Cancel"
-            severity="secondary"
+            label="Remove"
+            icon="pi pi-trash"
+            severity="danger"
             text
-            @click="discardGuard.requestClose"
+            :disabled="busy"
+            @click="remove"
           />
-          <Button type="submit" label="Save" :disabled="busy" />
+          <span v-else-if="!refusal" />
+          <div class="ml-auto flex gap-2">
+            <Button
+              type="button"
+              label="Cancel"
+              severity="secondary"
+              text
+              @click="discardGuard.requestClose"
+            />
+            <Button type="submit" label="Save" :disabled="busy" />
+          </div>
         </div>
       </div>
     </form>

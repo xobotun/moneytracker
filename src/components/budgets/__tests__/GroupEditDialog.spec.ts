@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { button, input, pageText, settle, type } from '@/components/tags/__tests__/dom'
 import LookFields from '@/components/LookFields.vue'
+import { STICKY_FOOTER } from '@/components/refusedSave'
 import GroupEditDialog from '../GroupEditDialog.vue'
 import { setupHarness, teardownHarness, type Harness } from './harness'
 
@@ -49,6 +50,7 @@ describe('GroupEditDialog', () => {
     expect(document.querySelector('[data-refusal]')?.textContent?.trim()).toBe(
       'Give the group a name.',
     )
+    expect(document.querySelector('[data-refusal]')!.closest('[data-form-footer]')?.className).toContain(STICKY_FOOTER)
     expect(w.emitted('save')).toBeUndefined()
   })
 

@@ -40,6 +40,13 @@ describe('InfoHint', () => {
     expect(shown()).toBeNull()
   })
 
+  it('is no taller than a line of text, and still a PrimeVue Button with hover and focus states', () => {
+    expect(hint().className).toContain('p-button')
+    expect(hint().className).toContain('p-button-text')
+    expect(hint().className).toContain('h-5!')
+    expect(hint().className).toContain('w-5!')
+  })
+
   it('a click shows the text and a second click hides it', async () => {
     hint().click()
     await settle()
