@@ -366,6 +366,16 @@ describe('BudgetsView', () => {
       expect(text(row.querySelector('[data-rate-note]'))).toBe('no KZT → EUR rate')
     })
 
+    it('a booked amount without a rate keeps the amounts line short and joins the note', async () => {
+      await h.expense(50, h.ids.food, '2026-11-20')
+      await h.expense(moneyAmount(500000, 2, 'KZT'), h.ids.food, '2026-11-25')
+      await h.mount(BudgetsView)
+      const row = rowOf('Food')
+      expect(text(row.querySelector('[data-amounts]'))).not.toContain('rate')
+      expect(text(row.querySelector('[data-amounts]'))).toContain('later')
+      expect(text(row.querySelector('[data-rate-note]'))).toBe('no KZT → EUR rate')
+    })
+
     it("a row's own spending without a rate leaves its available exact", async () => {
       await h.expense(moneyAmount(500000, 2, 'KZT'), h.ids.food, '2026-11-11')
       await h.mount(BudgetsView)

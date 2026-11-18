@@ -61,11 +61,17 @@ const availableSource = computed(() => {
     openEndedProjection(s.period, props.dateQuery ?? props.today, props.today)
   )
 })
-/** The currencies either amount lacks a rate for, once each, in the order met. */
+/** The currencies any of the amounts lacks a rate for, once each, in the order met. */
 const rateNote = computed(() => {
   const s = shown.value
   if (s === null) return null
-  const lacking = [...new Set([...s.spent.missing_rates, ...s.available_missing_rates])]
+  const lacking = [
+    ...new Set([
+      ...s.spent.missing_rates,
+      ...s.available_missing_rates,
+      ...s.booked.missing_rates,
+    ]),
+  ]
   return missingRateNote(lacking, s.settings.currency)
 })
 const bookedLater = computed(() => (shown.value?.booked.value ?? 0) > 0)
@@ -150,7 +156,12 @@ const to = computed(() => ({
               data-available
             />
             <span v-if="bookedLater" class="text-gray-500 dark:text-gray-400">
-              +<TotalText :total="shown.booked" :currency="shown.settings.currency" /> later
+              +<TotalText
+                :total="shown.booked"
+                :currency="shown.settings.currency"
+                :with-note="false"
+              />
+              later
             </span>
           </span>
           <span v-if="rateNote" data-rate-note class="text-xs text-gray-500 dark:text-gray-400">
