@@ -10,7 +10,8 @@ import { nextTick } from 'vue'
 /** The mark for a refused field that is not a PrimeVue input (a block of conditions, a group of radios). */
 export const INVALID_RING = 'rounded-md ring-2 ring-red-500 ring-offset-2 dark:ring-red-400'
 
-const FOCUSABLE = 'input:not(:disabled), select, textarea, button:not(:disabled), [tabindex]:not([tabindex="-1"])'
+const FOCUSABLE =
+  'input:not(:disabled), select, textarea, button:not(:disabled), [tabindex]:not([tabindex="-1"])'
 
 /**
  * Scrolls the element `inputId` into the middle of its scroller (`scrollIntoView?.`: jsdom has

@@ -776,6 +776,44 @@ describe('BudgetEditDialog', () => {
       expect(w.emitted('update:visible')).toEqual([[false]])
     })
 
+    it('a new budget, whose start, period, look and limit kind are filled in, closes on Escape at once', async () => {
+      const w = await open()
+      await settle()
+      await escape()
+      expect(pageText()).not.toContain(QUESTION)
+      expect(w.emitted('update:visible')).toEqual([[false]])
+    })
+
+    it.each([
+      ['one with no period', { period_id: null }],
+      ['an at-least one', { limit_kind: 'at_least' as const }],
+      ['one counting income', { flow: 'income' as const }],
+    ])('an existing budget (%s) with derived values closes on Escape at once', async (_, over) => {
+      h.tick()
+      const id = (
+        await h.store.createBudget(
+          { name: 'Derived', colour: null, icon: null },
+          settings({ rule: allOf(tagCondition(h.ids.food)), ...over }),
+          '2026-10-01',
+        )
+      ).id
+      const w = await open(budgetOf(id))
+      await settle()
+      await escape()
+      expect(pageText()).not.toContain(QUESTION)
+      expect(w.emitted('update:visible')).toEqual([[false]])
+    })
+
+    it('Keep editing after Cancel returns the focus to the first field', async () => {
+      await open(budgetOf(h.ids.foodBudget))
+      await type('budget-name', 'Groceries')
+      // A real click focuses the button it presses.
+      button('Cancel').focus()
+      await press('Cancel')
+      await press('Keep editing')
+      expect(document.activeElement).toBe(input('budget-name'))
+    })
+
     it('Cancel asks too', async () => {
       const w = await open(budgetOf(h.ids.foodBudget))
       await type('budget-name', 'Groceries')

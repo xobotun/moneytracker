@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { nextTick } from 'vue'
 import { useDiscardGuard } from '../useDiscardGuard'
 
 afterEach(() => {
@@ -43,7 +42,7 @@ describe('useDiscardGuard', () => {
     requestClose()
     document.getElementById('b')!.focus()
     keepEditing()
-    await nextTick()
+    await new Promise((r) => setTimeout(r, 5))
     expect(asking.value).toBe(false)
     expect(close).not.toHaveBeenCalled()
     expect(document.activeElement).toBe(field)
@@ -55,5 +54,16 @@ describe('useDiscardGuard', () => {
     requestClose()
     expect(asking.value).toBe(false)
     expect(close).not.toHaveBeenCalled()
+  })
+
+  it('keepEditing focuses the first field of the dialog when the control that held the focus is gone', async () => {
+    document.body.innerHTML = '<div role="dialog"><input id="a"><button id="b"></button></div>'
+    document.getElementById('b')!.focus()
+    const { requestClose, keepEditing } = guard(true)
+    requestClose()
+    document.getElementById('b')!.remove()
+    keepEditing()
+    await new Promise((r) => setTimeout(r, 5))
+    expect(document.activeElement).toBe(document.getElementById('a'))
   })
 })

@@ -234,4 +234,14 @@ describe('SpreadDialog', () => {
     expect(pageText()).not.toContain('Discard your changes?')
     expect(w.emitted('update:visible')).toEqual([[false]])
   })
+
+  it('an added period asks before Cancel closes', async () => {
+    const w = await sofaDialog()
+    button('Add a period').click()
+    await settle()
+    button('Cancel').click()
+    await settle()
+    expect(pageText()).toContain('Discard your changes?')
+    expect(w.emitted('update:visible')).toBeUndefined()
+  })
 })

@@ -15,28 +15,42 @@ export function useDiscardGuard(o: { hasChanges: () => boolean; close: () => voi
 } {
   const asking = ref(false)
   let returnTo: HTMLElement | null = null
+  let scope: Element | null = null
 
   function requestClose() {
     if (asking.value) return keepEditing()
     if (!o.hasChanges()) return o.close()
     returnTo = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    scope = returnTo?.closest('[role=dialog]') ?? null
     asking.value = true
   }
 
-  /** Back to where the focus was (a field a stale dialog left behind is no longer in the page). */
+  /**
+   * Back to where the focus was. A control the question's footer replaced (Cancel) is gone: the
+   * dialog's first field takes the focus then. One a closed dialog left behind is no longer in
+   * the page, and takes nothing.
+   */
   function keepEditing() {
     asking.value = false
     const back = returnTo
+    const inside = scope
     returnTo = null
-    // After the question's footer has gone: its keep Button held the focus.
-    void nextTick(() => {
-      if (back?.isConnected) back.focus()
-    })
+    scope = null
+    // After the question's footer has gone, and after the dialog's focus trap has moved the focus
+    // the removed keep Button held: a task later.
+    void nextTick(() =>
+      setTimeout(() => {
+        if (back?.isConnected) back.focus()
+        else if (inside?.isConnected)
+          inside.querySelector<HTMLElement>('input:not(:disabled)')?.focus()
+      }),
+    )
   }
 
   function discard() {
     asking.value = false
     returnTo = null
+    scope = null
     o.close()
   }
 

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { config } from '@vue/test-utils'
 import Select from 'primevue/select'
 import { CALENDAR_MONTH, EUR, settings } from '@/budgets/__tests__/fixtures'
-import type { BudgetPeriod } from '@/budgets/types'
+import type { BudgetPeriod, PeriodDefinition } from '@/budgets/types'
 import { button, choose, input, pageText, settle, type } from '@/components/tags/__tests__/dom'
 import { INVALID_RING } from '@/components/refusedSave'
 import PeriodEditDialog from '../PeriodEditDialog.vue'
@@ -351,5 +351,91 @@ describe('PeriodEditDialog', () => {
     await settle()
     expect(pageText()).not.toContain('Discard your changes?')
     expect(w.emitted('update:visible')).toEqual([[false]])
+  })
+
+  it.each([
+    ['the 1st, no shift', 1],
+    ['the 25th, shifted to the previous working day', 25],
+  ])(
+    'an existing period (%s) with a derived weekend shift closes on Escape at once',
+    async (_, day) => {
+      h.tick()
+      const p = await h.repos.periods.create('Derived', '2020-01-01', {
+        ...(CALENDAR_MONTH as Extract<PeriodDefinition, { kind: 'months' }>),
+        day,
+        weekend_shift: day === 1 ? 'none' : 'previous',
+      })
+      await h.store.load()
+      const stubs = config.global.stubs
+      config.global.stubs = { ...stubs, transition: false }
+      try {
+        const w = await edit(periodOf(p.id))
+        await settle()
+        document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape' }))
+        await settle()
+        expect(pageText()).not.toContain('Discard your changes?')
+        expect(w.emitted('update:visible')).toEqual([[false]])
+      } finally {
+        config.global.stubs = stubs
+      }
+    },
+  )
+
+  describe('Escape and the close button on a form with changes (real transitions)', () => {
+    const stubs = config.global.stubs
+    beforeEach(() => {
+      config.global.stubs = { ...stubs, transition: false }
+    })
+    afterEach(() => {
+      config.global.stubs = stubs
+    })
+    const escape = async () => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape' }))
+      await settle()
+    }
+    const asked = () => pageText().includes('Discard your changes?')
+
+    it('Escape on a changed form asks, and Keep editing leaves what was typed', async () => {
+      const w = await edit(null)
+      await type('period-name', 'Payday month')
+      await escape()
+      expect(asked()).toBe(true)
+      expect(w.emitted('update:visible')).toBeUndefined()
+      button('Keep editing').click()
+      await settle()
+      expect(asked()).toBe(false)
+      expect(input('period-name').value).toBe('Payday month')
+    })
+
+    it('the close button on a changed form asks too', async () => {
+      const w = await edit(null)
+      await type('period-name', 'Payday month')
+      button('Close').click()
+      await settle()
+      expect(asked()).toBe(true)
+      expect(w.emitted('update:visible')).toBeUndefined()
+      button('Discard').click()
+      await settle()
+      expect(w.emitted('update:visible')).toEqual([[false]])
+    })
+
+    it('the close button and Escape on an unchanged form close at once', async () => {
+      const w = await edit(null)
+      await escape()
+      expect(asked()).toBe(false)
+      expect(w.emitted('update:visible')).toEqual([[false]])
+    })
+
+    it('Keep editing after Cancel returns the focus to the first field', async () => {
+      await edit(null)
+      await type('period-name', 'Payday month')
+      // A real click focuses the button it presses.
+      button('Cancel').focus()
+      button('Cancel').click()
+      await settle()
+      button('Keep editing').click()
+      await settle()
+      expect(document.activeElement).toBe(input('period-name'))
+    })
   })
 })

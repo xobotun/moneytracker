@@ -416,9 +416,7 @@ describe('TagMergeDialog', () => {
 
       const shown = budgets.view(lunchBudget)!.shown!.period
       await budgets.saveSettings(lunchBudget, { limit: EUR(900) }, 'from_this', shown)
-      const stored = (await repos.budgets.listVersions()).filter(
-        (v) => v.budget_id === lunchBudget,
-      )
+      const stored = (await repos.budgets.listVersions()).filter((v) => v.budget_id === lunchBudget)
       expect(stored.map((v) => [v.from, v.settings?.rule])).toEqual([
         ['2026-01-01', tagRule(groceries.id)],
         ['2026-11-01', tagRule(groceries.id)],

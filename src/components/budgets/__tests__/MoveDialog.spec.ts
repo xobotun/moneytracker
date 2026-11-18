@@ -333,4 +333,62 @@ describe('MoveDialog', () => {
     expect(pageText()).not.toContain('Discard your changes?')
     expect(w.emitted('update:visible')).toEqual([[false]])
   })
+
+  describe('Escape and the close button on a form with changes (real transitions)', () => {
+    const stubs = config.global.stubs
+    beforeEach(() => {
+      config.global.stubs = { ...stubs, transition: false }
+    })
+    afterEach(() => {
+      config.global.stubs = stubs
+    })
+    const escape = async () => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape' }))
+      await settle()
+    }
+    const asked = () => pageText().includes('Discard your changes?')
+
+    it('Escape on a changed form asks, and Keep editing leaves what was typed', async () => {
+      const w = await open()
+      await type('move-amount', '50')
+      await escape()
+      expect(asked()).toBe(true)
+      expect(w.emitted('update:visible')).toBeUndefined()
+      button('Keep editing').click()
+      await settle()
+      expect(asked()).toBe(false)
+      expect(input('move-amount').value).toBe('50')
+    })
+
+    it('the close button on a changed form asks too', async () => {
+      const w = await open()
+      await type('move-amount', '50')
+      button('Close').click()
+      await settle()
+      expect(asked()).toBe(true)
+      expect(w.emitted('update:visible')).toBeUndefined()
+      button('Discard').click()
+      await settle()
+      expect(w.emitted('update:visible')).toEqual([[false]])
+    })
+
+    it('the close button and Escape on an unchanged form close at once', async () => {
+      const w = await open()
+      await escape()
+      expect(asked()).toBe(false)
+      expect(w.emitted('update:visible')).toEqual([[false]])
+    })
+
+    it('Keep editing after Cancel returns the focus to the first field', async () => {
+      await open()
+      await type('move-amount', '50')
+      // A real click focuses the button it presses.
+      button('Cancel').focus()
+      button('Cancel').click()
+      await settle()
+      button('Keep editing').click()
+      await settle()
+      expect(document.activeElement).toBe(input('move-amount'))
+    })
+  })
 })
