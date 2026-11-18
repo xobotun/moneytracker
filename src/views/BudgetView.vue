@@ -658,6 +658,20 @@ const history = computed<HistoryItem[]>(() => {
 const historyCount = computed(() => view.value?.history.length ?? 0)
 const hasMoreHistory = computed(() => historyCount.value === store.historyLength)
 
+/**
+ * Shows 12 more closed periods. The last time it takes its own button away, so the focus goes to
+ * the first period it showed (its dates' link), or to the heading when it showed none.
+ */
+async function showMoreHistory() {
+  const before = historyCount.value
+  store.historyLength += HISTORY_STEP
+  await nextTick()
+  if (hasMoreHistory.value) return
+  const rows = page.value?.querySelectorAll<HTMLElement>('li[data-history]')
+  const first = rows?.[before]?.querySelector<HTMLElement>('button')
+  ;(first ?? document.getElementById('budget-history-heading'))?.focus()
+}
+
 /** The History table's column heads: the words follow the budget as it is now. */
 const historyHeads = computed(() => {
   const l = numberLabels(settings.value, true)
@@ -1159,7 +1173,7 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
         </section>
 
         <section class="flex flex-col gap-2" aria-labelledby="budget-history-heading">
-          <h2 id="budget-history-heading" class="text-lg font-semibold">History</h2>
+          <h2 id="budget-history-heading" tabindex="-1" class="text-lg font-semibold">History</h2>
           <ol
             v-if="history.length > 0"
             class="grid grid-cols-1 md:grid-cols-[minmax(12rem,auto)_auto_auto_auto] md:justify-start md:gap-x-6"
@@ -1299,7 +1313,7 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
             severity="secondary"
             text
             size="small"
-            @click="store.historyLength += HISTORY_STEP"
+            @click="showMoreHistory"
           />
         </section>
       </div>

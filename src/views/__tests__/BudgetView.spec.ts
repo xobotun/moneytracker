@@ -1441,6 +1441,26 @@ describe('BudgetView', () => {
     expect(() => button('Show 12 more')).toThrow()
   })
 
+  // Z1 fix, item 6: the last "Show 12 more" took its button away, and the focus with it.
+  it('the last Show 12 more hands the focus to the first row it showed', async () => {
+    await h.store.setStart(h.ids.foodBudget, '2024-07-01')
+    await open(h.ids.foodBudget)
+    const more = () => button('Show 12 more')
+    more().focus()
+    more().click()
+    await settle()
+    // More to come: the button stays, and keeps the focus.
+    expect(document.querySelectorAll('li[data-history]')).toHaveLength(24)
+    expect(document.activeElement).toBe(more())
+    more().click()
+    await settle()
+    expect(() => more()).toThrow()
+    expect(document.querySelectorAll('li[data-history]')).toHaveLength(28)
+    const first = el('li[data-history="2024-10-01"] button')
+    expect(first).not.toBeNull()
+    expect(document.activeElement).toBe(first)
+  })
+
   describe('history as a compact table', () => {
     it('is a table with one header', async () => {
       await open(h.ids.foodBudget)
