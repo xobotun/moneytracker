@@ -96,7 +96,10 @@ describe('TransactionItem', () => {
       const leave = w.find('button[aria-label="Leave Rewe out"]')
       expect(leave.text()).toContain('Leave out')
       expect(w.find('button[aria-label="Move Rewe"]').text()).toContain('Move')
-      expect(w.find('[data-row-actions-menu]').exists()).toBe(false)
+      // The ⋯ is in a PC row too, hidden unless a narrow list shows it.
+      expect(w.find('[data-row-actions-collapsed].hidden [data-row-actions-menu]').exists()).toBe(
+        true,
+      )
       await leave.trigger('click')
       expect(ran).toEqual(['leave'])
       expect(w.findComponent(TransactionItem).emitted('open')).toBeUndefined()
@@ -108,8 +111,12 @@ describe('TransactionItem', () => {
       const more = onPhone.find('button[aria-label="Actions for Rewe"]')
       expect(more.exists()).toBe(true)
       expect(more.find('.pi-ellipsis-h').exists()).toBe(true)
+      // A menu button says what it opens and whether it is open.
+      expect(more.attributes('aria-haspopup')).toBe('true')
+      expect(more.attributes('aria-expanded')).toBe('false')
       await more.trigger('click')
       await flushPromises()
+      expect(more.attributes('aria-expanded')).toBe('true')
       const menu = document.body.textContent ?? ''
       expect(menu).toContain('Leave out')
       expect(menu).toContain('Move')

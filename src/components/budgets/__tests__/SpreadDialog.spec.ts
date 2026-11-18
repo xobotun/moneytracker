@@ -67,7 +67,7 @@ describe('SpreadDialog', () => {
       document.querySelector(`label[for=spread-${i}]`)!.textContent!.trim()
     expect(label(0)).toBe('1 Nov – 30 Nov (this period)')
     expect(label(1)).toBe('1 Dec – 31 Dec')
-    expect(label(2)).toBe('1 Jan 2027 – 31 Jan 2027')
+    expect(label(2)).toBe('1 Jan – 31 Jan 2027')
   })
 
   it('writes moves noted Spread: sofa', async () => {
