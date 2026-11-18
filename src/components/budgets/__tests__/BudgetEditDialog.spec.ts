@@ -184,6 +184,44 @@ describe('BudgetEditDialog', () => {
     expect(input('budget-limit').className).not.toContain(DERIVED_CLASS)
   })
 
+  it('the suggestion names its periods', async () => {
+    for (const month of ['05', '06', '07', '08', '09', '10'])
+      await h.expense(100, h.ids.food, `2026-${month}-15`)
+    await open()
+    const source = () =>
+      document.querySelector<HTMLElement>('[data-suggestion-source]')?.textContent?.trim()
+    expect(source()).toBe('median of the last 6 periods')
+  })
+
+  it('the suggestion names a single period in the singular', async () => {
+    await h.expense(630, h.ids.food, '2026-10-15')
+    await open(budgetOf(h.ids.foodBudget))
+    expect(document.querySelector('[data-suggestion-source]')?.textContent?.trim()).toBe(
+      'median of the last period',
+    )
+  })
+
+  it('a scheduled limit change shows under the field', async () => {
+    h.tick()
+    await h.store.changeSettings(
+      h.ids.workMoney,
+      (s) => ({ ...s, limit: EUR(200) }),
+      'from_next',
+      h.store.view(h.ids.workMoney)!.shown!.period,
+    )
+    const day = h.store.upcomingChanges(h.ids.workMoney, h.store.today)[0]!.from
+    await open(budgetOf(h.ids.workMoney))
+    const note = document.querySelector<HTMLElement>('[data-upcoming-changes]')!
+    expect(note.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+      `A change on ${formatShortDate(day, h.store.today)} still sets ${formatMoney(EUR(200))}.`,
+    )
+  })
+
+  it('a new budget shows no change still to come', async () => {
+    await open()
+    expect(document.querySelector('[data-upcoming-changes]')).toBeNull()
+  })
+
   it('suggests a limit for a new budget from the spending before it, as its rule is drafted', async () => {
     await h.expense(630, h.ids.food, '2026-10-15')
     await h.expense(50, h.ids.restaurants, '2026-09-15')

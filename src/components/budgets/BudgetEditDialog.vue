@@ -10,6 +10,7 @@ import Select from 'primevue/select'
 import ToggleSwitch from 'primevue/toggleswitch'
 import CurrencyInput from '@/components/CurrencyInput.vue'
 import DateInput from '@/components/DateInput.vue'
+import InfoHint from '@/components/InfoHint.vue'
 import MoneyText from '@/components/MoneyText.vue'
 import IconBadge from '@/components/icons/IconBadge.vue'
 import LookFields from '@/components/LookFields.vue'
@@ -21,7 +22,7 @@ import type { Icon } from '@/icons/types'
 import { currencyCodeError, normaliseCurrencyCode } from '@/format/currency'
 import { isCalendarDate } from '@/money/dates'
 import type { CountedFlow } from '@/aggregation/types'
-import type { RulePreview } from '@/budgets/engine'
+import type { LimitSuggestion, RulePreview } from '@/budgets/engine'
 import type { BudgetCreateInput } from '@/budgets/repository'
 import type { Budget, BudgetPeriod, BudgetSettings, PeriodRange } from '@/budgets/types'
 import { sameValue, type ChangeScope } from '@/budgets/versions'
@@ -376,15 +377,16 @@ const countWords = computed(() => {
 /**
  * The suggested limit (§7): the middle of what the rule as drafted counted in the last six
  * complete, full-length periods of the period picked, before the budget's start too, so a new
- * budget has one; in the drafted currency. Null when there is none.
+ * budget has one; in the drafted currency, with how many periods it came from. Null when there
+ * is none.
  */
-const suggestion = computed<MoneyAmount | null>(() => {
+const suggestion = computed<{ amount: MoneyAmount; periods: number } | null>(() => {
   if (draft.value.flow === 'nothing' || currencyCodeError(draft.value.currency) !== null)
     return null
   const choice = draft.value.period
-  let value: number | null
+  let found: LimitSuggestion | null
   try {
-    value = store.suggest(
+    found = store.suggestion(
       settingsFromDraft(draft.value, periodIdFor(choice)),
       owner.value,
       choice.kind === 'new_calendar_month' ? CALENDAR_MONTH : undefined,
@@ -393,12 +395,32 @@ const suggestion = computed<MoneyAmount | null>(() => {
     console.warn('Could not work out a limit to suggest.', e)
     return null
   }
-  if (value === null || value <= 0) return null
-  return moneyAmount(value, 0, normaliseCurrencyCode(draft.value.currency))
+  if (found === null || found.value <= 0) return null
+  return {
+    amount: moneyAmount(found.value, 0, normaliseCurrencyCode(draft.value.currency)),
+    periods: found.periods,
+  }
+})
+/** Where the suggestion comes from, said under its button. */
+const suggestionSource = computed(() =>
+  suggestion.value === null
+    ? ''
+    : `median of the last ${suggestion.value.periods === 1 ? 'period' : `${suggestion.value.periods} periods`}`,
+)
+
+/** The limit changes still to come after the period on screen, as notes under the Limit field. */
+const upcomingLimitNotes = computed<NotePart[][]>(() => {
+  const budget = current.value
+  if (budget === null) return []
+  const after = store.view(budget.id)?.shown?.period.end ?? store.today
+  return store
+    .upcomingChanges(budget.id, after)
+    .filter((change) => change.field === 'limit')
+    .map((change) => laterChangeNote(change, store.today))
 })
 
 function useSuggestion() {
-  if (suggestion.value) draft.value.limit = amountInputText(suggestion.value)
+  if (suggestion.value) draft.value.limit = amountInputText(suggestion.value.amount)
 }
 
 const preferredCurrencies = computed(() => currenciesByUse(accounts.accounts))
@@ -844,9 +866,33 @@ async function onScope(scope: ChangeScope) {
               @click="useSuggestion"
             >
               <template v-if="layout.hideAmounts">Use the suggested limit</template>
-              <template v-else>Use <MoneyText :amount="suggestion" /></template>
+              <template v-else>Use <MoneyText :amount="suggestion.amount" /></template>
             </Button>
+            <InfoHint
+              v-if="suggestion"
+              class="md:hidden"
+              :text="suggestionSource"
+              label="About the suggested limit"
+            />
           </div>
+          <small
+            v-if="suggestion"
+            class="hidden text-gray-500 dark:text-gray-400 md:block"
+            data-suggestion-source
+          >
+            {{ suggestionSource }}
+          </small>
+          <small
+            v-for="(note, n) in upcomingLimitNotes"
+            :key="n"
+            class="text-gray-500 dark:text-gray-400"
+            data-upcoming-changes
+          >
+            <template v-for="(part, p) in note" :key="p">
+              <template v-if="typeof part === 'string'">{{ part }}</template>
+              <MoneyText v-else :amount="part" />
+            </template>
+          </small>
           <small
             v-if="shownErrors.limit"
             id="budget-limit-error"
