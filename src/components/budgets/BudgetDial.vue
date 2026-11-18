@@ -51,7 +51,7 @@ const segments = computed(() => {
   <svg
     viewBox="0 0 100 100"
     class="shrink-0"
-    :class="size === 'page' ? 'size-40' : 'size-12'"
+    :class="size === 'page' ? 'size-48' : 'size-12'"
     aria-hidden="true"
   >
     <path

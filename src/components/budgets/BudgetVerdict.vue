@@ -29,6 +29,8 @@ const layout = useLayoutStore()
 const verdict = computed(() =>
   verdictParts(props.view, props.today, layout.budgetThresholds, props.mode ?? 'page'),
 )
+/** A relation keeps to its amount: "≈ 195.20€" never breaks after the "≈". */
+const glued = (words: string) => words.replace(/([≈≥≤]) $/, '$1\u00a0')
 const note = computed(() =>
   missingRateNote(
     [
@@ -43,15 +45,15 @@ const note = computed(() =>
   <div
     data-verdict-block
     class="flex flex-col"
-    :class="compact ? 'items-center text-center' : undefined"
+    :class="compact ? 'items-center text-center text-balance' : undefined"
   >
     <span
       data-verdict
       class="font-medium tabular-nums"
-      :class="[verdict.toneClass, compact ? 'text-xs leading-tight' : 'text-lg']"
+      :class="[verdict.toneClass, compact ? 'text-sm leading-tight' : 'text-lg']"
     >
       <template v-for="(part, i) in verdict.parts" :key="i">
-        <template v-if="typeof part === 'string'">{{ part }}</template>
+        <template v-if="typeof part === 'string'">{{ glued(part) }}</template>
         <MoneyText v-else :amount="part" />
       </template>
     </span>
@@ -59,7 +61,7 @@ const note = computed(() =>
       v-if="view.by_end.value !== null"
       data-verdict-of
       class="text-gray-500 dark:text-gray-400"
-      :class="compact ? 'text-[0.65rem] leading-tight' : 'text-sm'"
+      :class="compact ? 'mt-0.5 text-xs leading-tight' : 'text-sm'"
     >
       <TotalText :total="view.by_end" :currency="view.settings.currency" :with-note="false" />
       of
@@ -70,7 +72,12 @@ const note = computed(() =>
         :with-note="false"
       />
     </span>
-    <span v-if="note" data-verdict-note class="text-xs text-gray-500 dark:text-gray-400">
+    <span
+      v-if="note"
+      data-verdict-note
+      class="text-xs text-gray-500 dark:text-gray-400"
+      :class="compact ? 'leading-tight' : undefined"
+    >
       {{ note }}
     </span>
   </div>

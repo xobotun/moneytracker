@@ -1263,6 +1263,11 @@ describe('BudgetView', () => {
     expect(number('spent')).toContain('≥')
     expect(number('spent')).toContain('430.00')
     expect(number('spent')).toContain('no KZT → EUR rate')
+    // In the dial, larger than before and the relation kept to its amount: no line ends in "≥".
+    const verdict = el('[data-dial] [data-verdict]')!
+    expect(verdict.textContent).toMatch(/[≈≥≤]\u00a0/)
+    expect(verdict.className).toContain('text-sm')
+    expect(el('[data-dial] [data-verdict-of]')?.className).toContain('text-xs')
     expect(rowOf(t)?.querySelector('[data-no-rate]')?.textContent).toContain('no KZT → EUR rate')
     // The rate note is not what it counts, and a row that does not count has none.
     expect(rowOf(t)?.querySelector('[data-counts]')).toBeNull()

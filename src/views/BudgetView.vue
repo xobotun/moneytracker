@@ -841,7 +841,10 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
             data-dial
           >
             <BudgetGauge :view="shown" look="dial" :today="today" size="page" />
-            <div class="pointer-events-none absolute inset-0 flex items-center justify-center px-9">
+            <!-- px-12: the text keeps to the square inside the ring, off its stroke. -->
+            <div
+              class="pointer-events-none absolute inset-0 flex items-center justify-center px-12"
+            >
               <BudgetVerdict
                 :view="shown"
                 :today="today"
