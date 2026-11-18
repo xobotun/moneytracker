@@ -655,18 +655,18 @@ describe('BudgetView', () => {
         'Leave out',
         'Spread',
       ])
-      // The list is a size container: one under 48 rem wide (any PC width, the sidebar open or
+      // The list is a size container: one under 64 rem wide (any PC width, the sidebar open or
       // not) puts the actions behind one ⋯ in a narrow track, so the title keeps its room; a wide one shows the labels, in a wide track.
       const list = el('[data-counted-rows]')!
       expect(list.classList.contains('@container'), density).toBe(true)
       const track = list.querySelector('ul')!.classList
       for (const c of [
         '[--txn-actions:2.5rem]',
-        '@3xl:[--txn-actions:15rem]',
+        '@5xl:[--txn-actions:15rem]',
         '[&_[data-row-actions-inline]]:hidden',
         '[&_[data-row-actions-collapsed]]:block',
-        '@3xl:[&_[data-row-actions-inline]]:flex',
-        '@3xl:[&_[data-row-actions-collapsed]]:hidden',
+        '@5xl:[&_[data-row-actions-inline]]:flex',
+        '@5xl:[&_[data-row-actions-collapsed]]:hidden',
       ]) {
         expect(track.contains(c), `${density} ${c}`).toBe(true)
       }

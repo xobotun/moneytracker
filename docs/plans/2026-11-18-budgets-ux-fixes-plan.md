@@ -992,7 +992,7 @@ In a worktree of `budgets` with every track merged (`ux-z`), with a real install
 87. The Count-in dialog's day headers carry no day totals, since it is a picker whose days mix rows that other rules count (ruled during the build).
 88. The Spread dialog's Reset of a share shows only its icon on a phone, which CLAUDE.md's rule for icon buttons allows where there is no room for the label (ruled during the build).
 89. A budget with no period, shown on another date than today, keeps the "Showing <date>" banner, since what an envelope holds changes with the date, while a one-off period with an end never shows it (ruled during the build).
-90. A budget's row actions show their labels by the width of the list, not of the window: from 48 rem of list width a 15 rem track holds their short labels, and a narrower list puts them behind the same ⋯ menu the phone uses, in a 2.5 rem track (each Button keeps its name and title in the menu); it is the codebase's first container query (`@container`, `@3xl:` in `CountedRowList.vue`), and a phone shows the ⋯ menu as always (ruled during the build; listed for Pavel below).
+90. A budget's row actions show their labels by the width of the list, not of the window: from 64 rem of list width a 15 rem track holds their short labels, and a narrower list puts them behind the same ⋯ menu the phone uses, in a 2.5 rem track (each Button keeps its name and title in the menu); it is the codebase's first container query (`@container`, `@5xl:` in `CountedRowList.vue`), and a phone shows the ⋯ menu as always (ruled during the build; listed for Pavel below).
 
 ## Left for Pavel's call
 
