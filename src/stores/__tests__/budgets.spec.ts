@@ -1320,6 +1320,39 @@ describe('useBudgetsStore', () => {
         'rewrite history',
       )
     })
+
+    // Z1 fix, item 2: a start on a journey outside its dates reported success and did nothing.
+    it('refuses a day no period holds, and writes nothing', async () => {
+      const lisbon = (await tagsRepo.create({ kind: 'journey', name: 'Lisbon' })).id
+      await detailsRepo.setJourney(lisbon, { start_date: '2026-12-01', end_date: '2026-12-10' })
+      const journey = (
+        await store.createPeriod('Lisbon', { kind: 'journey', journey_id: lisbon }, '2020-01-01')
+      ).id
+      const trip = (
+        await store.createBudget(
+          { name: 'Lisbon', ...NAME },
+          food700({ period_id: journey }),
+          '2026-10-01',
+        )
+      ).id
+      await store.load()
+      const d = (day: string) => formatShortDate(day, '2026-11-14')
+      await expect(store.startPeriod(journey, trip, '2026-11-14')).rejects.toThrow(
+        `No period of this budget holds ${d('2026-11-14')}.`,
+      )
+      await expect(store.startPeriod(journey, null, '2026-11-14', true)).rejects.toThrow(
+        `No period of Lisbon holds ${d('2026-11-14')}.`,
+      )
+      // Before its start, a budget has no period either.
+      await expect(store.startPeriod(month, foodBudget, '2026-09-10', true)).rejects.toThrow(
+        `No period of this budget holds ${d('2026-09-10')}.`,
+      )
+      expect(store.periodStarts).toEqual([])
+      expect(await repos.periods.listStarts()).toEqual([])
+      // A day the journey holds is taken.
+      await store.startPeriod(journey, trip, '2026-12-05')
+      expect(store.periodStarts.map((s) => s.date)).toEqual(['2026-12-05'])
+    })
   })
 
   it('archives a named period only once no budget uses it', async () => {

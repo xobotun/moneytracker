@@ -93,6 +93,42 @@ describe('PeriodStartDialog', () => {
     expect(input('period-start-rewrite')).not.toBeNull()
   })
 
+  // Z1 fix, item 2: on a day no period of the budget holds, Start reported success and did nothing.
+  it('refuses at once a day no period of the budget holds, and Start stays refused', async () => {
+    h.tick()
+    const range = await h.store.createPeriod(
+      'Trip',
+      { kind: 'range', start: '2026-12-01', end: '2026-12-10' },
+      '2020-01-01',
+    )
+    const settings = h.store.versionsOf(h.ids.foodBudget)[0]!.settings!
+    h.tick()
+    const trip = await h.store.createBudget(
+      { name: 'Trip', colour: null, icon: null },
+      { ...settings, period_id: range.id },
+      '2026-10-01',
+    )
+    await h.mount(PeriodStartDialog, {
+      props: { visible: true, budget: trip, periodId: range.id },
+    })
+    const refusal = () => document.querySelector('[data-refusal]')?.textContent?.trim() ?? null
+    // Now: today, 14 Nov, before the trip.
+    expect(refusal()).toBe('No period of this budget holds 14 Nov.')
+    input('period-start-one').click()
+    await settle()
+    expect(button('Start').disabled).toBe(true)
+    await onDate('2026-12-20', 'one')
+    expect(refusal()).toBe('No period of this budget holds 20 Dec.')
+    expect(input('period-start-date').getAttribute('aria-invalid')).toBe('true')
+    expect(button('Start').disabled).toBe(true)
+    // A day of the trip is taken.
+    await onDate('2026-12-05', 'one')
+    expect(refusal()).toBeNull()
+    expect(input('period-start-date').getAttribute('aria-invalid')).toBeNull()
+    expect(button('Start').disabled).toBe(false)
+    expect(starts()).toEqual([])
+  })
+
   describe('what it will do, before Start', () => {
     it('shows the resulting periods and limits before it starts', async () => {
       await workMoney()

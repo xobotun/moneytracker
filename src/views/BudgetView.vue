@@ -666,6 +666,17 @@ const startVisible = ref(false)
 const archiveVisible = ref(false)
 /** The named period the budget is on today: what "Start a new period" restarts, whatever period is shown. */
 const periodToday = computed(() => store.settingsAt(id.value)?.period_id ?? null)
+/**
+ * "Start a new period" is offered only on a date one of the budget's periods holds: a one-off
+ * opened outside its one period (shown clamped into it) or a date it does not count has none.
+ */
+const startOffered = computed(
+  () =>
+    periodToday.value !== null &&
+    !archived.value &&
+    shown.value !== null &&
+    countsOnlyText.value === null,
+)
 
 async function setHidden(hidden: boolean) {
   actionError.value = null
@@ -725,7 +736,7 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
             @click="openMove(null)"
           />
           <Button
-            v-if="periodToday !== null && !archived"
+            v-if="startOffered"
             label="Start a new period"
             icon="pi pi-step-forward"
             severity="secondary"

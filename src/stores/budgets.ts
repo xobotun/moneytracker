@@ -1540,8 +1540,11 @@ export const useBudgetsStore = defineStore('budgets', () => {
   /**
    * "Start a new period on a date" (§6.4): for the whole named period
    * (budgetId null) or one budget, running until the period it cuts would
-   * have ended or one full period (`runs`). A day before `periodStartFloor`
-   * is refused unless `rewriteHistory` (the user typed "rewrite history").
+   * have ended or one full period (`runs`). A day no period holds (the named
+   * period's own ranges, or the budget's own for one budget: a journey
+   * outside its dates, a day before the budget's start) is refused: there is
+   * nothing to start anew. A day before `periodStartFloor` is refused unless
+   * `rewriteHistory` (the user typed "rewrite history").
    * Returns the start, which `removeStart` takes back (Undo); a start on a
    * day that has one replaces its `runs`, so Undo then removes it.
    */
@@ -1552,6 +1555,19 @@ export const useBudgetsStore = defineStore('budgets', () => {
     rewriteHistory = false,
     runs: StartRuns = 'to_period_end',
   ): Promise<PeriodStart> {
+    const holding =
+      budgetId === null
+        ? namedPeriodAt(periodId, date)
+        : (periodsOf(budgetId, date, date)[0] ?? null)
+    if (holding === null) {
+      const of =
+        budgetId === null
+          ? (lists.value.periods.find((p) => p.id === periodId)?.name ?? 'the period')
+          : 'this budget'
+      return Promise.reject(
+        new Error(`No period of ${of} holds ${formatShortDate(date, today.value)}.`),
+      )
+    }
     if (runs === 'one_period' && isOneOff(periodId, date)) {
       return Promise.reject(new Error('A one-off period has no length to repeat.'))
     }

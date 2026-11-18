@@ -18,6 +18,7 @@ import {
   teardownHarness,
   type Harness,
 } from '@/components/budgets/__tests__/harness'
+import { held } from '@/components/budgets/__tests__/dbInitMock'
 import { useLayoutStore } from '@/stores/layout'
 import { useTagsStore } from '@/stores/tags'
 
@@ -308,6 +309,40 @@ describe('BudgetView', () => {
       expect(text('[data-period-label]')).toBe('14 Sep – 30 Sep')
       // Archived, it comes back from today the same way.
       expect(button('Unarchive Trip')).toBeTruthy()
+    })
+
+    // Z1 fix, item 2: Start on a day no period of the budget holds did nothing.
+    it('offers Start a new period only on a date inside its one period', async () => {
+      const lisbon = await useTagsStore().create({ kind: 'journey', name: 'Lisbon' })
+      await held.tagDetails!.setJourney(lisbon.id, {
+        start_date: '2026-09-14',
+        end_date: '2026-09-30',
+      })
+      await useTagsStore().load()
+      h.tick()
+      const journey = await h.store.createPeriod(
+        'Lisbon',
+        { kind: 'journey', journey_id: lisbon.id },
+        '2020-01-01',
+      )
+      const food = h.store.versionsOf(h.ids.foodBudget)[0]!.settings!
+      h.tick()
+      // Made after its journey: it never counts.
+      const late = await h.store.createBudget(
+        { name: 'Lisbon', colour: null, icon: null },
+        { ...food, period_id: journey.id },
+        '2026-10-01',
+      )
+      await open(late.id)
+      expect(text('[data-no-period]')).toBe('Not counting on 14 Nov')
+      expect(el('button[aria-label="Start a new period for Lisbon"]')).toBeNull()
+
+      const made = await trip()
+      await open(made.id)
+      expect(text('[data-only]')).toBe('Counts only 14 Sep – 30 Sep')
+      expect(el('button[aria-label="Start a new period for Trip"]')).toBeNull()
+      await open(made.id, '?date=2026-09-20')
+      expect(el('button[aria-label="Start a new period for Trip"]')).not.toBeNull()
     })
 
     it('a trip budget has no arrows on a day inside its period either', async () => {
