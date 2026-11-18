@@ -78,7 +78,9 @@ import { latestSaved, latestSavedKeepingFollows } from './versions'
 //    range's first day (`nearestPeriodStart`; a range that is a regular
 //    range changed nothing and counts as none): for a day that starts a
 //    range when nothing is started by hand (a regular start, a salary's, a
-//    version's), the first start after it, never the manual start before
+//    version's) or is a regular expected start (the payday "the next
+//    period" is saved as while the salary is awaited, however the salary
+//    then comes), the first start after it, never the manual start before
 //    it; for any other day (a start an earlier restart made, which a later
 //    one covers), the manual start holding it, never a later start. So
 //    what was saved for a period's start (a definition, rule 3; through the
@@ -165,9 +167,9 @@ export interface PeriodStartDay {
  * `periodsBetween` gives them (regular starts, salary arrivals, manual
  * starts for the whole period or the context's budget). On a day a range
  * started by hand holds, past its first day (rule 4): a day that starts a
- * range when nothing is started by hand takes the first start after it,
- * however far (`day` itself when none follows); any other day takes the
- * manual start holding it.
+ * range when nothing is started by hand, or is a regular expected start,
+ * takes the first start after it, however far (`day` itself when none
+ * follows); any other day takes the manual start holding it.
  */
 export function nearestPeriodStart(ctx: PeriodContext, day: string): PeriodStartDay {
   return nearestStartIn(ctx, stretchesOf(ctx), day)
@@ -181,10 +183,11 @@ function nearestStartIn(
   const startOf = (p: Piece | undefined): PeriodStartDay | null =>
     p === undefined ? null : { day: p.start, estimated: p.startEstimated }
   const holding = piecesBetween(ctx, stretches, day, day)[0]
-  // A day a restart holds (rule 4): a start of its own before any restart goes to the first
+  // A day a restart holds (rule 4): a start of its own before any restart, or an expected
+  // start (what "the next period" is saved as while a salary is awaited), goes to the first
   // start after it, the period after the restart; any other day to the restart holding it.
   if (holding !== undefined && holding.manual && holding.start < day) {
-    if (!startsWithoutRestarts(ctx, stretches, day)) {
+    if (!startsWithoutRestarts(ctx, stretches, day) && !isExpectedStartIn(ctx, stretches, day)) {
       return { day: holding.start, estimated: holding.startEstimated }
     }
     const last = holding.end ?? addDays(day, 3659)

@@ -36,6 +36,7 @@ import type {
   BudgetVersion,
   PeriodDefinition,
   PeriodRange,
+  PeriodStart,
   StartRuns,
 } from '../types'
 import {
@@ -1077,6 +1078,70 @@ describe('the budget engine', () => {
       expect(from(WHOLE)).toEqual(['2026-01-01', '2026-12-18'])
       // Page orders go by the named period's own starts: one budget's restart moves none.
       expect(from(ONE_FULL)).toEqual(['2026-01-01', '2026-12-01'])
+    })
+  })
+
+  // E5 re-review N1: on a payday month, a change or a stop saved "from the next period" while
+  // the salary was awaited sits on the expected payday, 25 Nov. A restart before it never takes
+  // it, whether the salary comes late or early.
+  describe('a restart on a payday month keeps what was saved for the expected payday', () => {
+    const PAYDAY_FOOD = settings({ rule: tagRule('Food'), period_id: id('payday') })
+    const was = version('food', '2026-10-01', PAYDAY_FOOD)
+    const limited = { ...PAYDAY_FOOD, limit: EUR(800) }
+    const nextChange = [was, version('food', '2026-11-25', limited, true)]
+    const stopNext = [was, version('food', '2026-11-25', null, true)]
+    const RESTART_18 = periodStart('payday', null, '2026-11-18')
+    const FULL_10 = periodStart('payday', null, '2026-11-10', 'one_period')
+    /** Food's view on `today`, with the salary of November on `salary` (null: not yet). */
+    const at = (vs: BudgetVersion[], start: PeriodStart, salary: string | null, today: string) => {
+      const paid = salary === null ? [] : [earn(salary, 3000, 'Salary')]
+      return view(
+        compute({
+          ...PAYDAY,
+          budgets: [budget('food')],
+          budgetVersions: vs,
+          periodStarts: [start],
+          transactions: [earn('2026-10-23', 3000, 'Salary'), ...paid],
+          today,
+          shownDate: today,
+        }),
+        'food',
+      )
+    }
+    const brief = (p: BudgetPeriodView | null) =>
+      p === null ? null : [p.period.start, p.period.end, p.settings.limit]
+
+    it('a change for the next period waits for a late salary after a restart', () => {
+      const arrived = at(nextChange, RESTART_18, '2026-11-27', '2026-11-28')
+      expect(brief(arrived.previous)).toEqual(['2026-11-18', '2026-11-26', EUR(700)])
+      expect(brief(arrived.shown)).toEqual(['2026-11-27', '2026-12-24', EUR(800)])
+    })
+
+    it('a change for the next period stays off the restart while a late salary is awaited', () =>
+      expect(brief(at(nextChange, RESTART_18, null, '2026-11-26').shown)).toEqual([
+        '2026-11-18',
+        '2026-11-26',
+        EUR(700),
+      ]))
+
+    it('"stop at the next period" counts the restarted period to a late salary', () => {
+      const arrived = at(stopNext, RESTART_18, '2026-11-27', '2026-11-28')
+      expect(arrived.shown).toBeNull()
+      expect(arrived.previous?.period).toMatchObject({ start: '2026-11-18', end: '2026-11-26' })
+      const awaited = at(stopNext, RESTART_18, null, '2026-11-26')
+      expect(awaited.shown?.period).toMatchObject({ start: '2026-11-18', end: '2026-11-26' })
+    })
+
+    it('one full period over an early salary keeps a change and a stop for after it', () => {
+      expect(brief(at(nextChange, FULL_10, '2026-11-23', '2026-11-24').shown)).toEqual([
+        '2026-11-10',
+        '2026-12-09',
+        EUR(700),
+      ])
+      expect(at(stopNext, FULL_10, '2026-11-23', '2026-11-24').shown?.period).toMatchObject({
+        start: '2026-11-10',
+        end: '2026-12-09',
+      })
     })
   })
 

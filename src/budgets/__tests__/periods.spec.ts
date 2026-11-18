@@ -3,6 +3,7 @@ import { asShortId } from '@/db/shortId'
 import { addDays } from '@/money/dates'
 import {
   daysBetween,
+  followedStart,
   nearestPeriodStart,
   periodAt,
   periodsBetween,
@@ -471,6 +472,44 @@ describe('the nearest period start', () => {
     })
     expect(periodAt(paid, '2026-11-23')).toMatchObject({ start: '2026-11-10', end: '2026-12-09' })
     expect(nearestPeriodStart(paid, '2026-11-23')).toEqual({ day: '2026-12-10', estimated: false })
+  })
+
+  // E5 re-review N1: a change saved "from the next period" while the salary was awaited is
+  // on the expected payday (rule 3). A restart before it never takes it, however the salary comes.
+  const restartedOn18 = (salaryDays: string[], today: string) =>
+    ctx(month25('none', SALARY), {
+      starts: [{ budget_id: null, date: '2026-11-18' }],
+      salaryDays,
+      today,
+    })
+
+  it('takes the late salary after a restart for the expected payday', () => {
+    const arrived = restartedOn18(['2026-10-25', '2026-11-27'], '2026-11-28')
+    expect(nearestPeriodStart(arrived, '2026-11-25')).toEqual({
+      day: '2026-11-27',
+      estimated: false,
+    })
+    expect(followedStart(arrived, '2026-11-25')).toEqual({ day: '2026-11-27', estimated: false })
+  })
+
+  it('takes tomorrow after a restart for the expected payday while the salary is awaited', () => {
+    const awaited = restartedOn18(['2026-10-25'], '2026-11-26')
+    expect(nearestPeriodStart(awaited, '2026-11-25')).toEqual({
+      day: '2026-11-27',
+      estimated: true,
+    })
+    expect(followedStart(awaited, '2026-11-25')).toEqual({ day: '2026-11-27', estimated: true })
+  })
+
+  it('takes the period after one full period over an early salary for the expected payday', () => {
+    const early = ctx(month25('none', SALARY), {
+      starts: [{ budget_id: null, date: '2026-11-10', runs: 'one_period' }],
+      salaryDays: ['2026-10-25', '2026-11-23'],
+      today: '2026-11-24',
+    })
+    expect(periodAt(early, '2026-11-25')).toMatchObject({ start: '2026-11-10', end: '2026-12-09' })
+    expect(nearestPeriodStart(early, '2026-11-25').day).toBe('2026-12-10')
+    expect(followedStart(early, '2026-11-25')?.day).toBe('2026-12-10')
   })
 
   it('takes the restart holding any other day, never a later start', () => {
