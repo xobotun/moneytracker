@@ -1363,11 +1363,26 @@ describe('the budget engine', () => {
     it('suggests for a new budget from the spending before it exists', () => {
       // November, the period holding today, is not complete: its spending is left out.
       const s = snapshot({ tags: TAGS, transactions: [...spending, ...NOVEMBER.slice(1)] })
-      expect(suggestionOf(s, FOOD, null)).toBe(630)
+      expect(suggestionOf(s, FOOD, null)).toEqual({ value: 630, periods: 6 })
       // The rule as drafted: nothing is spent in Groceries.
-      expect(suggestionOf(s, settings({ rule: tagRule('Groceries') }), null)).toBe(0)
+      expect(suggestionOf(s, settings({ rule: tagRule('Groceries') }), null)).toEqual({ value: 0, periods: 6 })
       // No named period, no periods to take a median of.
       expect(suggestionOf(s, settings({ rule: tagRule('Food'), period_id: null }), null)).toBeNull()
+    })
+
+    it('says how many periods it used: all there are up to six', () => {
+      const months = (from: number, to: number) =>
+        Array.from({ length: to - from + 1 }, (_, i) => {
+          const m = from + i
+          return spend(`2026-${String(m).padStart(2, '0')}-10`, 100 + m, 'Food')
+        })
+      const four = snapshot({ tags: TAGS, transactions: [...months(7, 10), ...NOVEMBER.slice(1)] })
+      expect(suggestionOf(four, FOOD, null)?.periods).toBe(4)
+      const ten = snapshot({
+        tags: TAGS,
+        transactions: [...months(1, 10), ...NOVEMBER.slice(1)],
+      })
+      expect(suggestionOf(ten, FOOD, null)?.periods).toBe(6)
     })
 
     it("counts whole periods of the named period, not a budget's first one cut short", () => {
@@ -1377,7 +1392,7 @@ describe('the budget engine', () => {
         ...food(FOOD, '2026-10-14'),
         transactions: [spend('2026-10-03', 300, 'Food'), spend('2026-10-20', 100, 'Food')],
       })
-      expect(suggestionOf(s, FOOD, id('food'))).toBe(400)
+      expect(suggestionOf(s, FOOD, id('food'))?.value).toBe(400)
     })
 
     it('leaves out the periods the calendar cuts short', () => {
@@ -1397,14 +1412,14 @@ describe('the budget engine', () => {
         ].map(([d, u]) => spend(d as string, u as number, 'Food')),
       })
       const weekly = settings({ rule: tagRule('Food'), period_id: id('mw') })
-      expect(suggestionOf(weeks, weekly, null)).toBe(90) // median of 70, 80, 90, 100: 85 → 90
+      expect(suggestionOf(weeks, weekly, null)).toEqual({ value: 90, periods: 4 }) // median of 70, 80, 90, 100: 85 → 90
     })
 
     it('takes a definition for a period the save makes', () => {
       const s = snapshot({ tags: TAGS, periods: [], periodVersions: [], transactions: spending })
       const made = settings({ rule: tagRule('Food'), period_id: id('made-on-save') })
       expect(suggestionOf(s, made, null)).toBeNull()
-      expect(suggestionOf(s, made, null, CALENDAR_MONTH)).toBe(630)
+      expect(suggestionOf(s, made, null, CALENDAR_MONTH)?.value).toBe(630)
     })
   })
 

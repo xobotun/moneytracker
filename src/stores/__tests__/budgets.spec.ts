@@ -1217,6 +1217,15 @@ describe('useBudgetsStore', () => {
       expect(store.view(foodBudget)?.history[13]?.period.start).toBe('2025-09-01')
     })
 
+    it('suggests a limit and says how many periods it comes from', async () => {
+      for (const day of ['2026-08-10', '2026-09-10', '2026-10-10']) {
+        await transactionsRepo.create(expense(EUR(200), food, day))
+      }
+      await store.load()
+      expect(store.suggestion(food700(), foodBudget)).toEqual({ value: 200, periods: 3 })
+      expect(store.suggest(food700(), foodBudget)).toBe(200)
+    })
+
     it('previews a draft rule over a period', async () => {
       const salary = (await tagsRepo.create({ kind: 'category', name: 'Salary', is_income: true }))
         .id

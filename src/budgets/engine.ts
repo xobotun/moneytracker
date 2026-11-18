@@ -199,7 +199,7 @@ export interface BudgetEngine {
     settings: BudgetSettings,
     owner: ShortId | null,
     definition?: PeriodDefinition,
-  ): number | null
+  ): LimitSuggestion | null
   /**
    * What `t` alone counts in, placed as `compute` would place it, from the
    * stages `compute` keeps (the snapshot need not hold `t`: the transaction
@@ -1171,6 +1171,12 @@ function compareEnds(a: string | null, b: string | null): number {
 
 // ---- The engine ---------------------------------------------------------------
 
+/** A suggested limit and how many complete periods its median came from (at most six). */
+export interface LimitSuggestion {
+  value: number
+  periods: number
+}
+
 /** How many complete periods a limit suggestion looks back over (design §7). */
 const SUGGESTION_PERIODS = 6
 
@@ -1533,7 +1539,7 @@ export function suggestionOf(
   settings: BudgetSettings,
   owner: ShortId | null,
   definition?: PeriodDefinition,
-): number | null {
+): LimitSuggestion | null {
   return createBudgetEngine().suggest(s, settings, owner, definition)
 }
 
@@ -1545,7 +1551,7 @@ function suggestionCount(
   settings: BudgetSettings,
   periods: PeriodContext | null,
   owner: ShortId | null,
-): number | null {
+): LimitSuggestion | null {
   if (periods === null) return null
   let earliest: string | null = null
   for (const t of transactions) {
@@ -1577,12 +1583,12 @@ function suggestionCount(
       if (found !== null && found.sign !== 0) counted[k]!.push(found)
     })
   }
-  return suggestLimit(
-    counted.flatMap((amounts) => {
-      const total = totalOf(amounts, settings.currency)
-      return total.value === null || total.missing_rates.length > 0 ? [] : [total.value]
-    }),
-  )
+  const spending = counted.flatMap((amounts) => {
+    const total = totalOf(amounts, settings.currency)
+    return total.value === null || total.missing_rates.length > 0 ? [] : [total.value]
+  })
+  const value = suggestLimit(spending)
+  return value === null ? null : { value, periods: spending.length }
 }
 
 /**

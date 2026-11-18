@@ -28,6 +28,7 @@ import {
   type BudgetView,
   type EngineResult,
   type EngineSnapshot,
+  type LimitSuggestion,
   type RateNeed,
   type RulePreview,
 } from '@/budgets/engine'
@@ -825,12 +826,21 @@ export const useBudgetsStore = defineStore('budgets', () => {
    * keystroke reads no list again. `owner` is the budget being edited (null
    * for a new one); `definition` stands for a named period the save makes.
    */
+  function suggestion(
+    settings: BudgetSettings,
+    owner: ShortId | null,
+    definition?: PeriodDefinition,
+  ): LimitSuggestion | null {
+    return engine.suggest(snapshotNow(), settings, owner, definition)
+  }
+
+  /** Just the value of `suggestion`. */
   function suggest(
     settings: BudgetSettings,
     owner: ShortId | null,
     definition?: PeriodDefinition,
   ): number | null {
-    return engine.suggest(snapshotNow(), settings, owner, definition)
+    return suggestion(settings, owner, definition)?.value ?? null
   }
 
   /** The budget's settings in effect on `day` (today by default), as the engine applies them; null when it does not count then. */
@@ -1866,6 +1876,7 @@ export const useBudgetsStore = defineStore('budgets', () => {
     whenCountsWritten,
     view,
     preview,
+    suggestion,
     suggest,
     settingsAt,
     versionsOf,
