@@ -15,6 +15,7 @@ import type { PeriodRange } from '@/budgets/types'
 import { formatMoney, usualDecimals } from '@/format/currency'
 import { addDays } from '@/money/dates'
 import { useBudgetsStore } from '@/stores/budgets'
+import { useLayoutStore } from '@/stores/layout'
 import { parseAmountInput } from '@/transactions/entryInput'
 import { DERIVED_CLASS } from '@/components/derived'
 import MoneyText from '@/components/MoneyText.vue'
@@ -34,6 +35,7 @@ const visible = defineModel<boolean>('visible', { required: true })
 const emit = defineEmits<{ saved: [] }>()
 
 const store = useBudgetsStore()
+const layout = useLayoutStore()
 
 const view = computed(() => store.view(props.budgetId))
 const settings = computed(() => view.value?.shown?.settings ?? null)
@@ -146,14 +148,17 @@ const purchaseText = computed(() =>
       ),
 )
 
+/** The purchase in a hint: its amount, or its name while amounts are hidden (a `title` is no place for a hidden amount). */
+const purchaseHint = computed(() => (layout.hideAmounts ? 'the purchase' : purchaseText.value))
+
 const sourceOf = (i: number) =>
   isLast(i)
-    ? `The rest of ${purchaseText.value}`
+    ? `The rest of ${purchaseHint.value}`
     : i === 0
       ? "This period's room, from the limit"
       : texts.value[i] !== offered.value[i]
         ? // A share that was last, kept when a period was added after it.
-          `The rest of ${purchaseText.value}, kept when a period was added`
+          `The rest of ${purchaseHint.value}, kept when a period was added`
         : 'The rest, spread evenly over the next periods'
 
 /** The last share, until typed over, is the purchase less the other shares (while they are all amounts). */
@@ -194,7 +199,7 @@ const message = computed(() => {
   const last = texts.value.length - 1
   // A last share that follows the others always makes the sum; it can only go below 0.
   if (!typed.value[last] && texts.value[last]?.trim().startsWith('-')) {
-    return `The other shares add up to more than ${purchaseText.value}.`
+    return `The other shares add up to more than ${layout.hideAmounts ? '•••' : purchaseText.value}.`
   }
   const amounts: number[] = []
   for (const p of parsed.value) {
@@ -203,7 +208,7 @@ const message = computed(() => {
   }
   if (purchase.value === null || !typed.value[last]) return null
   // Only a typed last share can break the sum.
-  return spreadError(amounts, purchase.value, decimals.value, currency.value)
+  return spreadError(amounts, purchase.value, decimals.value, currency.value, layout.hideAmounts)
 })
 
 /**
@@ -320,7 +325,11 @@ async function save() {
             size="small"
             :pt="{ label: { class: 'hidden md:inline' } }"
             :aria-label="`Reset share ${i + 1} to the offered value`"
-            :title="`Back to the offered value: ${offered[i] ?? shareText(0)}`"
+            :title="
+              layout.hideAmounts
+                ? 'Back to the offered value'
+                : `Back to the offered value: ${offered[i] ?? shareText(0)}`
+            "
             class="md:opacity-0 md:transition-opacity md:group-hover:opacity-100 md:group-focus-within:opacity-100 md:focus:opacity-100"
             @click="reset(i)"
           />
