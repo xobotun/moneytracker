@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { asShortId } from '@/db/shortId'
 import { addDays } from '@/money/dates'
-import { daysBetween, periodAt, periodsBetween, type PeriodContext } from '../periods'
+import {
+  daysBetween,
+  nearestPeriodStart,
+  periodAt,
+  periodsBetween,
+  type PeriodContext,
+} from '../periods'
 import type { PeriodDefinition, PeriodRange, SalarySearch, StartRuns } from '../types'
 import { CALENDAR_MONTH, CALENDAR_WEEK } from './fixtures'
 
@@ -390,6 +396,25 @@ describe('manual starts', () => {
         '2026-11-21',
       ),
     ).toEqual(r('2026-10-25', '2026-11-24')))
+})
+
+// Rule 4 and plan call 61: an earlier manual start never wins the nearest-start lookup that
+// settings changes, period definitions, page orders, archives and switches saved for a period's
+// start follow, so none of them is pulled back onto a restart.
+describe('the nearest period start', () => {
+  const restarted = (runs: StartRuns) =>
+    ctx(CALENDAR_MONTH, { starts: [{ budget_id: null, date: '2026-11-18', runs }] })
+
+  it('passes over a manual start before the day for the first start after it', () => {
+    expect(nearestPeriodStart(restarted('one_period'), '2026-12-01').day).toBe('2026-12-18')
+    expect(nearestPeriodStart(restarted('to_period_end'), '2026-11-20').day).toBe('2026-12-01')
+    expect(nearestPeriodStart(restarted('to_period_end'), '2026-12-01').day).toBe('2026-12-01')
+  })
+
+  it('takes a manual start on the day itself, or after it', () => {
+    expect(nearestPeriodStart(restarted('one_period'), '2026-11-18').day).toBe('2026-11-18')
+    expect(nearestPeriodStart(restarted('to_period_end'), '2026-11-16').day).toBe('2026-11-18')
+  })
 })
 
 describe('definition changes', () => {

@@ -32,6 +32,7 @@ import type {
   BudgetMove,
   BudgetSettings,
   BudgetVersion,
+  PeriodDefinition,
   PeriodRange,
   StartRuns,
 } from '../types'
@@ -933,6 +934,74 @@ describe('the budget engine', () => {
         ['2026-11-18', '2026-11-30', true, 108.33],
         ['2026-12-01', '2026-12-31', false, 150],
       ]))
+
+    // Plan call 38a: the restarted period takes the settings in effect on its first day for its
+    // whole length; the change saved for 1 Dec applies from the period after it.
+    it('one full period: 250 for all of it, then 150 from the period after, prorated', () =>
+      expect(
+        restarted('one_period', ['2026-11-10', '2026-12-10', '2026-12-20', '2027-01-10']),
+      ).toEqual([
+        ['2026-11-01', '2026-11-17', true, 141.67],
+        ['2026-11-18', '2026-12-17', false, 250],
+        ['2026-12-18', '2026-12-31', true, 67.74],
+        ['2027-01-01', '2027-01-31', false, 150],
+      ]))
+  })
+
+  // Pre-flight 1.5, plan call 61: what is saved for "the next period" follows the start of the
+  // period it names, never a manual start before it. Under "one full period" the next period
+  // after the restart starts on 18 Dec: 1 Dec is no period's start any more.
+  describe('one full period never pulls a change saved for the next period onto the restart', () => {
+    const ONE_FULL = [periodStart('month', 'food', '2026-11-18', 'one_period')]
+    const periods = (over: Partial<EngineSnapshot>) => {
+      const s = snapshot({ tags: TAGS, ...food(), ...over })
+      return periodsOf(s, id('food'), '2026-11-01', '2027-01-31')
+    }
+    const range = (start: string, end: string, cut_short: boolean, full_days: number) => ({
+      start,
+      end,
+      cut_short,
+      full_days,
+      estimated: false,
+    })
+
+    it('"count this period and stop at the next" keeps to the period after the restart', () => {
+      const stopNext = [
+        version('food', '2026-10-01', FOOD),
+        version('food', '2026-12-01', null, true),
+      ]
+      expect(periods({ budgetVersions: stopNext, periodStarts: ONE_FULL })).toEqual([
+        range('2026-11-01', '2026-11-17', true, 30),
+        range('2026-11-18', '2026-12-17', false, 30),
+      ])
+      // Running to the period's end, 1 Dec stays a period start, and the stop with it.
+      const toEnd = [periodStart('month', 'food', '2026-11-18')]
+      const ends = periods({ budgetVersions: stopNext, periodStarts: toEnd }).map((p) => p.end)
+      expect(ends).toEqual(['2026-11-17', '2026-11-30'])
+    })
+
+    it('a definition saved "from the next period" starts after the restart', () => {
+      const fifteenth: PeriodDefinition = {
+        kind: 'months',
+        every: 1,
+        day: 15,
+        anchor: '2020-01',
+        weekend_shift: 'none',
+        weekend: [6, 7],
+        salary: null,
+      }
+      const periodVersions = [
+        periodVersion('month', '2020-01-01', CALENDAR_MONTH),
+        periodVersion('month', '2026-12-01', fifteenth, true),
+      ]
+      expect(periods({ periodVersions, periodStarts: ONE_FULL })).toEqual([
+        range('2026-11-01', '2026-11-17', true, 30),
+        range('2026-11-18', '2026-12-17', false, 30),
+        // From the 18th to the new definition's next start, cut short against 15 Dec – 14 Jan.
+        range('2026-12-18', '2027-01-14', true, 31),
+        range('2027-01-15', '2027-02-14', false, 31),
+      ])
+    })
   })
 
   // Design §2 and §10.5: archiving or switching periods never changes a period

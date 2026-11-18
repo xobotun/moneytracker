@@ -74,11 +74,18 @@ import { latestSaved, latestSavedKeepingFollows } from './versions'
 //      `every` days, `days` `every` days. The day after it, unless it is a
 //      regular start, starts a range to the end of the regular range holding
 //      it, cut short with that range's full_days; then the regular rule.
-//    Chains re-anchor at D. In a one-off, a manual start inside the range
-//    splits it, whatever its `runs` (a one-off has no length to repeat): each
-//    piece is cut short with full_days = the whole range's length, except in
-//    a journey with no end yet (rule 5); one outside it is ignored. A manual
-//    start on a version's `from` changes nothing.
+//    A manual start before a day is never the start nearest to it
+//    (`nearestPeriodStart`): the first start on or after the day is. So what
+//    was saved for a period's start (a definition, rule 3; through the
+//    engine, a budget's settings change, page order, archive, unarchive or
+//    switch) is never pulled back onto a restart: under 'one_period', what
+//    was saved for a regular start inside the full period applies from the
+//    start after it. Chains re-anchor at D. In a one-off, a manual start
+//    inside the range splits it, whatever its `runs` (a one-off has no
+//    length to repeat): each piece is cut short with full_days = the whole
+//    range's length, except in a journey with no end yet (rule 5); one
+//    outside it is ignored. A manual start on a version's `from` changes
+//    nothing.
 // 5. A range that is not cut short has full_days = its own length. An
 //    open-ended range cut at an edge is not cut short either, having no full
 //    length to prorate against: its full_days is its own length, or null
@@ -145,8 +152,9 @@ export interface PeriodStartDay {
 /**
  * The period start nearest to `day`, the later one on a tie: its starts as
  * `periodsBetween` gives them (regular starts, salary arrivals, manual
- * starts for the whole period or the context's budget). `day` itself when
- * the period has no start at all.
+ * starts for the whole period or the context's budget), except that a
+ * manual start before `day` never wins: the first start after `day` does,
+ * however far (rule 4). `day` itself when no start is left to take.
  */
 export function nearestPeriodStart(ctx: PeriodContext, day: string): PeriodStartDay {
   return nearestStartIn(ctx, stretchesOf(ctx), day)
@@ -161,11 +169,22 @@ function nearestStartIn(
     p === undefined ? null : { day: p.start, estimated: p.startEstimated }
   // The start on or before the day: of the range holding it, or of the last
   // one before it (a one-off's gap; ten years back at most).
-  let before = startOf(piecesBetween(ctx, stretches, day, day)[0])
-  if (before === null) {
-    const earlier = piecesBetween(ctx, stretches, addDays(day, -3660), day)
-    before = startOf(earlier[earlier.length - 1])
+  const holding = piecesBetween(ctx, stretches, day, day)[0]
+  let earlier = holding
+  if (earlier === undefined) {
+    const ranges = piecesBetween(ctx, stretches, addDays(day, -3660), day)
+    earlier = ranges[ranges.length - 1]
   }
+  // A manual start before the day never wins (rule 4): the first start after the day does, the
+  // next range's right after the one holding it, or the day itself when none follows.
+  if (earlier !== undefined && earlier.manual && earlier.start < day) {
+    const last = holding?.end ?? addDays(day, 3659)
+    const next = piecesBetween(ctx, stretches, addDays(day, 1), addDays(last, 1)).find(
+      (p) => p.start > day,
+    )
+    return startOf(next) ?? { day, estimated: false }
+  }
+  const before = startOf(earlier)
   // The first start after it; only one as near as `before` can win.
   const reach = before === null ? 3660 : daysBetween(before.day, day) - 1
   const after =
@@ -332,7 +351,12 @@ function stretchesFrom(
 
 // ---- Pieces: ranges while they are cut ---------------------------------------
 
-/** A range being cut, with which of its boundaries hangs on a salary not arrived yet. */
+/**
+ * A range being cut, with which of its boundaries hangs on a salary not
+ * arrived yet, and whether it exists only because of a manual start: it
+ * starts on one that is no regular start (rule 4; never the piece after a
+ * full period, which ends where a regular range does).
+ */
 interface Piece {
   start: string
   end: string | null
@@ -340,6 +364,7 @@ interface Piece {
   full_days: number | null
   startEstimated: boolean
   endEstimated: boolean
+  manual: boolean
 }
 
 /** A regular range of a recurring definition: always closed. */
@@ -403,7 +428,7 @@ function startedAt(definition: Recurring, grid: Grid, manual: ManualStart, day: 
   const holding = grid(start)
   if (manual.runs === 'one_period') {
     const end = addDays(onePeriodAfter(definition, start), -1)
-    if (day <= end) return whole(start, end, false, false)
+    if (day <= end) return { ...whole(start, end, false, false), manual: holding.start !== start }
     // Up to the end of the regular range holding the day after, cut short, unless that day starts one.
     const after = addDays(end, 1)
     const following = grid(after)
@@ -412,7 +437,7 @@ function startedAt(definition: Recurring, grid: Grid, manual: ManualStart, day: 
   }
   if (day > holding.end) return grid(day)
   if (holding.start === start) return holding
-  return { ...holding, start, cut_short: true, startEstimated: false }
+  return { ...holding, start, cut_short: true, startEstimated: false, manual: true }
 }
 
 /**
@@ -458,6 +483,7 @@ function oneOffPieces(ctx: PeriodContext, definition: OneOff, stretch: Stretch):
       full_days: wholeDays ?? (last === null ? null : daysBetween(first, last)),
       startEstimated: false,
       endEstimated: false,
+      manual: i > 0,
     }
     if (stretch.first !== null && last !== null && last < stretch.first) return []
     if (stretch.last !== null && first > stretch.last) return []
@@ -479,6 +505,7 @@ function whole(
     full_days: daysBetween(start, end),
     startEstimated,
     endEstimated,
+    manual: false,
   }
 }
 
@@ -493,6 +520,7 @@ function cutTo(piece: Piece, first: string | null, last: string | null): Piece {
     end,
     startEstimated: start === piece.start && piece.startEstimated,
     endEstimated: end === piece.end && piece.endEstimated,
+    manual: start === piece.start && piece.manual,
   }
   return piece.full_days === null
     ? { ...cut, cut_short: false, full_days: end === null ? null : daysBetween(start, end) }
@@ -557,6 +585,7 @@ function monthWeeksGrid(day: string): RegularPiece {
     full_days: 7,
     startEstimated: false,
     endEstimated: false,
+    manual: false,
   }
 }
 
