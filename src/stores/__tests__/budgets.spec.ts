@@ -1185,7 +1185,16 @@ describe('useBudgetsStore', () => {
     let midBudget: ShortId
     beforeEach(async () => {
       await dayIs('2027-01-30')
-      mid = (await store.createPeriod('The 15th', { ...CALENDAR_MONTH, day: 15 }, '2020-01-01')).id
+      const fifteenth: PeriodDefinition = {
+        kind: 'months',
+        every: 1,
+        day: 15,
+        anchor: '2020-01',
+        weekend_shift: 'none',
+        weekend: [6, 7],
+        salary: null,
+      }
+      mid = (await store.createPeriod('The 15th', fifteenth, '2020-01-01')).id
       const settings150 = food700({ period_id: mid, limit: EUR(150) })
       midBudget = (await store.createBudget({ name: 'Mid', ...NAME }, settings150, '2026-10-01')).id
       await store.startPeriod(mid, midBudget, '2027-01-29', false, 'one_period')
@@ -1799,15 +1808,20 @@ describe('useBudgetsStore', () => {
     describe('saved on a salary booked ahead, then one full period over it', () => {
       beforeEach(async () => {
         await paid('2026-11-27') // booked ahead: it has arrived, and the next period starts on it
-        expect(shownOf(paydayFood)).toMatchObject({ start: '2026-10-23', end: '2026-11-26' })
       })
+      /** The period holding today, 20 Nov: the next one starts on the salary booked ahead. */
+      const running = () => {
+        const shown = shownOf(paydayFood)
+        expect(shown).toMatchObject({ start: '2026-10-23', end: '2026-11-26' })
+        return shown
+      }
       const periods = () =>
         store
           .periodsOf(paydayFood, '2026-10-23', '2027-01-24')
           .map((p) => [p.start, p.end, store.settingsAt(paydayFood, p.start)?.limit])
 
       it('"stop at the next period" counts the full period to its end', async () => {
-        await store.archive(paydayFood, 'stop_next', shownOf(paydayFood))
+        await store.archive(paydayFood, 'stop_next', running())
         await store.startPeriod(paydayMonth, paydayFood, '2026-11-20', false, 'one_period')
         expect(periods()).toEqual([
           ['2026-10-23', '2026-11-19', EUR(700)],
@@ -1817,7 +1831,7 @@ describe('useBudgetsStore', () => {
 
       it('"from the next period" applies from the period after the full one', async () => {
         const limited = (s: BudgetSettings) => ({ ...s, limit: EUR(400) })
-        await store.changeSettings(paydayFood, limited, 'from_next', shownOf(paydayFood))
+        await store.changeSettings(paydayFood, limited, 'from_next', running())
         await store.startPeriod(paydayMonth, paydayFood, '2026-11-20', false, 'one_period')
         expect(periods()).toEqual([
           ['2026-10-23', '2026-11-19', EUR(700)],

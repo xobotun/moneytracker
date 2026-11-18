@@ -650,7 +650,7 @@ describe('the nearest period start', () => {
   // 28 Feb) both make 1 Mar a start; the restart that made it is the later one, whose stretch it
   // closed, so a third restart on 10 Feb takes it, not the earlier full period's next start.
   it('takes the later of two full periods that end on the same day as the one that made it', () => {
-    const fifteenth: PeriodDefinition = { ...CALENDAR_MONTH, day: 15 }
+    const fifteenth: MonthsDefinition = { ...month25('none'), day: 15 }
     const pairs = [
       ['2027-01-29', '2027-01-30'],
       ['2027-01-29', '2027-01-31'],
