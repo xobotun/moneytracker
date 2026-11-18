@@ -98,7 +98,7 @@ describe('BudgetEditDialog', () => {
     expect(made).toMatchObject({ name: 'Food', colour: null, icon: null })
     expect(h.store.versionsOf(made!.id)).toMatchObject([
       {
-        from: '2026-11-14',
+        from: '2026-11-01',
         settings: settings({
           rule: allOf(tagCondition(h.ids.food)),
           limit: EUR(700),
@@ -131,6 +131,7 @@ describe('BudgetEditDialog', () => {
       { from: '2026-11-14', definition: CALENDAR_MONTH },
     ])
     expect(h.store.versionsOf(madeHere()[0]!.id)[0]!.settings!.period_id).toBe(made.id)
+    expect(h.store.versionsOf(madeHere()[0]!.id)[0]!.from).toBe('2026-11-01')
   })
 
   it('renders its look through the shared LookFields', async () => {
@@ -424,6 +425,86 @@ describe('BudgetEditDialog', () => {
     expect(household.budget_ids).toEqual([h.ids.foodBudget, h.ids.eatingOut, made!.id])
   })
 
+  describe('a new budget starts at the start of its period holding today (UX fixes C2)', () => {
+    const startField = () => input('budget-start')
+    /** Types a start and commits it, as leaving the field does. */
+    async function typeStart(day: string) {
+      await type('budget-start', day)
+      startField().dispatchEvent(new Event('blur'))
+      await settle()
+    }
+    const count = () =>
+      document.querySelector<HTMLElement>('[data-live-count]')!.textContent?.replace(/\s+/g, ' ')
+
+    async function foodLike(extra?: () => Promise<void>) {
+      const w = await open()
+      await type('budget-name', 'Groceries')
+      await pickCondition('Food', 'Category Food')
+      await type('budget-limit', '830')
+      await choose('budget-group', 'Household')
+      await extra?.()
+      await press('Add budget')
+      return w
+    }
+
+    it('with the default start asks no scope, and its first period has the whole limit', async () => {
+      await foodLike()
+      expect(headers()).toEqual([])
+      const [made] = madeHere()
+      const view = h.store.view(made!.id)!.shown!
+      expect(view.period).toMatchObject({
+        start: '2026-11-01',
+        end: '2026-11-30',
+        cut_short: false,
+      })
+      expect(view.settings.limit).toEqual(EUR(830))
+      expect(h.store.versionsOf(made!.id)[0]!.from).toBe('2026-11-01')
+    })
+
+    it('a typed earlier start still asks', async () => {
+      await foodLike(async () => {
+        await press('More')
+        await typeStart('2026-10-01')
+      })
+      expect(headers()).toEqual(['New budget', "Change Groceries's group"])
+      expect(madeHere()).toEqual([])
+    })
+
+    it("the start is derived: faint, typed over it turns plain, and Use the period's start brings it back", async () => {
+      await open()
+      await press('More')
+      expect(startField().value).toBe('2026-11-01')
+      expect(startField().className).toContain(DERIVED_CLASS)
+      expect(document.querySelector('[aria-label="Use the period\'s start"]')).toBeNull()
+      await typeStart('2026-11-05')
+      expect(startField().className).not.toContain(DERIVED_CLASS)
+      await press("Use the period's start")
+      expect(startField().value).toBe('2026-11-01')
+      expect(startField().className).toContain(DERIVED_CLASS)
+    })
+
+    it('follows the period picked until typed over', async () => {
+      await open()
+      await press('More')
+      await choose('budget-period', 'No period')
+      expect(startField().value).toBe('2026-11-14')
+      await choose('budget-period', 'Calendar month')
+      expect(startField().value).toBe('2026-11-01')
+      await typeStart('2026-11-05')
+      await choose('budget-period', 'No period')
+      expect(startField().value).toBe('2026-11-05')
+    })
+
+    it('the live count starts where the gauge starts', async () => {
+      await open()
+      await pickCondition('Food', 'Category Food')
+      expect(count()).toMatch(/^3 transactions in this period/)
+      await press('More')
+      await typeStart('2026-11-10')
+      expect(count()).toMatch(/^1 transaction in this period/)
+    })
+  })
+
   describe('a new budget is placed in its group from the period holding today (final review P1)', () => {
     /** Arrangement versions as [from, Personal's budget names]. */
     const personal = () =>
@@ -459,11 +540,10 @@ describe('BudgetEditDialog', () => {
     it('starting today: placed from this period, nothing asked', async () => {
       const w = await maxsMoney(null)
       expect(headers()).toEqual([])
-      // Placed from 1 Nov; stored, a place from before the budget's start folds into its first
-      // entry, so it reads back from its start, today (step 2 plan, call 36).
+      // Placed from 1 Nov, the budget's own start (the start of its period holding today).
       expect(personal()).toEqual([
         ['2026-10-01', ['Work money']],
-        ['2026-11-14', ['Work money', "Max's money"]],
+        ['2026-11-01', ['Work money', "Max's money"]],
       ])
       expect(w.emitted('saved')).toHaveLength(1)
     })
@@ -497,9 +577,9 @@ describe('BudgetEditDialog', () => {
     // Final review I1 (call 51): a start moved earlier counts the budget back, but its place in
     // its group goes back only to the period that held its old start, unless asked.
     describe('its start moved earlier later', () => {
-      /** Max's money, made today in Personal (keeps out every group below), then reopened with its start moved to `start`. */
+      /** Max's money, starting today in Personal (keeps out every group below), then reopened with its start moved to `start`. */
       async function moveMaxsStart(start: string, limit: string | null = null) {
-        await maxsMoney(null)
+        await maxsMoney('2026-11-14') // typed: the default start is 1 Nov
         const [max] = madeHere()
         await open(budgetOf(max!.id))
         await press('More')
@@ -914,7 +994,9 @@ describe('BudgetEditDialog', () => {
       expect(document.querySelector('[data-refusal]')?.textContent?.trim()).toBe(
         'Give the budget a name.',
       )
-      expect(document.querySelector('[data-refusal]')!.closest('[data-form-footer]')?.className).toContain(STICKY_FOOTER)
+      expect(
+        document.querySelector('[data-refusal]')!.closest('[data-form-footer]')?.className,
+      ).toContain(STICKY_FOOTER)
       expect(madeHere()).toEqual([])
     } finally {
       delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView

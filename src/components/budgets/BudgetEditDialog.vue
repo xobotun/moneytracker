@@ -52,6 +52,7 @@ import {
   laterChangeNote,
   limitKindOf,
   newBudgetDraft,
+  newBudgetStart,
   placeInGroup,
   settingsFromDraft,
   settingsPatch,
@@ -104,6 +105,8 @@ const error = ref<string | null>(null)
 const moreOpen = ref(false)
 const startError = ref<string | null>(null)
 const startField = ref<InstanceType<typeof DateInput> | null>(null)
+/** A new budget's start typed over its default: until then it follows the period picked. */
+const startTyped = ref(false)
 /** A new budget an earlier Save made before placing it failed: Save only places it again. */
 const created = ref<ShortId | null>(null)
 
@@ -181,6 +184,7 @@ function reset() {
   error.value = null
   moreOpen.value = false
   startError.value = null
+  startTyped.value = false
   created.value = null
   scopeOpen.value = false
   askingStart.value = false
@@ -199,6 +203,7 @@ function reset() {
           store.versionsOf(budget.id)[0]?.from ?? store.today,
         )
       : newBudgetDraft(money.baseCurrency, calendarMonthId(), store.today)
+  if (!budget) d.start = newBudgetStart(d.period, store.today, rangeToday)
   // A copy: the draft's nested values are edited in place (the counting options).
   openedSettings =
     budget && settings
@@ -285,14 +290,62 @@ const intoOptions = computed(() =>
     })),
 )
 
+// --- The start of a new budget: the start of its period holding today until typed over ---
+
+/** The named period's own range holding today (null: none does, as a journey not under way). */
+function rangeToday(id: ShortId): PeriodRange | null {
+  return store.namedPeriodAt(id, store.today)
+}
+
+/** What a new budget's start defaults to (design §7), following the period picked. */
+const derivedStart = computed(() => newBudgetStart(draft.value.period, store.today, rangeToday))
+// Only a new budget's start derives; an existing budget's is its own.
+watch(derivedStart, (day) => {
+  if (!current.value && !startTyped.value) draft.value.start = day
+})
+/** The start field's source while it is derived, else null (typed, or an existing budget's). */
+const startSource = computed(() => {
+  if (current.value || startTyped.value) return null
+  const choice = draft.value.period
+  const holdsToday =
+    choice.kind === 'new_calendar_month' || (choice.kind === 'named' && rangeToday(choice.id))
+  return holdsToday
+    ? 'The start of the current period'
+    : 'Today: this period starts on its own date'
+})
+
+function onStartInput(day: string | null) {
+  draft.value.start = day ?? ''
+  if (!current.value && day !== derivedStart.value) startTyped.value = true
+}
+
+function useDerivedStart() {
+  startTyped.value = false
+  draft.value.start = derivedStart.value
+}
+
 // --- The live count: what the rule counts in the period holding today ---
 
-/** Where the live count counts: the named period at today, this calendar month, or from the start. */
+/**
+ * Where the live count counts: the named period at today, or this calendar month, from the
+ * draft's start on when that is inside it (the gauge starts there too); with no period, from
+ * the start.
+ */
 const previewRange = computed<PeriodRange | null>(() => {
   const choice = draft.value.period
-  if (choice.kind === 'named') return store.namedPeriodAt(choice.id, store.today)
-  if (choice.kind === 'new_calendar_month') return calendarMonthAt(store.today)
   const start = draft.value.start
+  const range =
+    choice.kind === 'named'
+      ? store.namedPeriodAt(choice.id, store.today)
+      : choice.kind === 'new_calendar_month'
+        ? calendarMonthAt(store.today)
+        : null
+  if (range !== null) {
+    const inside =
+      isCalendarDate(start) && start > range.start && (range.end === null || start <= range.end)
+    return inside ? { ...range, start } : range
+  }
+  if (choice.kind !== 'none') return null
   return isCalendarDate(start)
     ? { start, end: null, cut_short: false, full_days: null, estimated: false }
     : null
@@ -916,9 +969,22 @@ async function onScope(scope: ChangeScope) {
             required
             :invalid="startError !== null"
             :describedby="startError ? 'budget-start-error' : 'budget-start-hint'"
+            :source="startSource"
             pick-label="Pick the start"
-            @update:model-value="draft.start = $event ?? ''"
+            @update:model-value="onStartInput"
             @error="startError = $event"
+          />
+          <Button
+            v-if="!current && startTyped"
+            type="button"
+            label="Reset"
+            icon="pi pi-undo"
+            severity="secondary"
+            text
+            size="small"
+            class="self-start"
+            aria-label="Use the period's start"
+            @click="useDerivedStart"
           />
           <small v-if="startError" id="budget-start-error" class="text-red-600 dark:text-red-400">
             {{ startError }}

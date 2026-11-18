@@ -98,7 +98,8 @@ export function limitKindOf(d: Pick<BudgetDraft, 'flow' | 'limit_kind'>): 'at_mo
 /**
  * A new budget's draft: spending, Any transaction, in `baseCurrency`, on
  * Calendar month (`calendarMonthId`, or made on save when there is none),
- * starting `today` (§7), in no group, nothing carried.
+ * starting `today` (the dialog replaces that with `newBudgetStart`, §7), in no
+ * group, nothing carried.
  */
 export function newBudgetDraft(
   baseCurrency: string,
@@ -126,6 +127,23 @@ export function newBudgetDraft(
     pace: 'straight',
     carry_over: NO_CARRY,
   }
+}
+
+/**
+ * Where a new budget starts by default (§7; decided 18 Nov): the start of the picked period's
+ * range holding `today`, for every kind of period (`namedRange`: the named period's own range;
+ * Calendar month made on save is the calendar month), so a budget that joins a period does not
+ * relaunch it. Today with no period, or when no range holds today (a journey not under way); a
+ * period made in the form has its own start default to today, which gives today here.
+ */
+export function newBudgetStart(
+  period: PeriodChoice,
+  today: string,
+  namedRange: (id: ShortId) => PeriodRange | null,
+): string {
+  if (period.kind === 'new_calendar_month') return calendarMonthAt(today).start
+  if (period.kind === 'named') return namedRange(period.id)?.start ?? today
+  return today
 }
 
 /**

@@ -23,6 +23,7 @@ import {
   draftFromBudget,
   laterChangeNote,
   newBudgetDraft,
+  newBudgetStart,
   placeInGroup,
   settingsFromDraft,
   settingsPatch,
@@ -43,6 +44,44 @@ function simpleFood() {
 }
 
 describe('budgetForm', () => {
+  describe("a new budget's start follows its period", () => {
+    const range = (start: string, end: string | null) => ({
+      start,
+      end,
+      cut_short: false,
+      full_days: null,
+      estimated: false,
+    })
+    const none = () => null
+
+    it('Calendar month, made on save, starts on the 1st of the month holding today', () => {
+      expect(newBudgetStart({ kind: 'new_calendar_month' }, '2026-11-14', none)).toBe('2026-11-01')
+    })
+
+    it('an existing period joined is not restarted: its range holding today gives the start', () => {
+      // Every 14 days from 3 Nov: the range holding 14 Nov starts on 3 Nov, not today.
+      const every14 = () => range('2026-11-03', '2026-11-16')
+      expect(newBudgetStart({ kind: 'named', id: id('p') }, '2026-11-14', every14)).toBe(
+        '2026-11-03',
+      )
+    })
+
+    it('a date-range period holding today gives its start', () => {
+      const trip = () => range('2026-11-10', '2026-11-20')
+      expect(newBudgetStart({ kind: 'named', id: id('p') }, '2026-11-14', trip)).toBe('2026-11-10')
+    })
+
+    it('a period made in the form with its anchor today gives today', () => {
+      const fresh = () => range('2026-11-14', '2026-11-27')
+      expect(newBudgetStart({ kind: 'named', id: id('p') }, '2026-11-14', fresh)).toBe('2026-11-14')
+    })
+
+    it('no period, or no range holding today, gives today', () => {
+      expect(newBudgetStart({ kind: 'none' }, '2026-11-14', none)).toBe('2026-11-14')
+      expect(newBudgetStart({ kind: 'named', id: id('p') }, '2026-11-14', none)).toBe('2026-11-14')
+    })
+  })
+
   it('a simple budget needs only a name, a category and an amount', () => {
     const fresh = newBudgetDraft('EUR', month, '2026-11-14')
     expect(fresh).toMatchObject({
