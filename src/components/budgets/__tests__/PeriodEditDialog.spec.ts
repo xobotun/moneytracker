@@ -5,6 +5,7 @@ import { CALENDAR_MONTH, EUR, settings } from '@/budgets/__tests__/fixtures'
 import type { BudgetPeriod, PeriodDefinition } from '@/budgets/types'
 import { button, choose, input, pageText, settle, type } from '@/components/tags/__tests__/dom'
 import { INVALID_RING } from '@/components/refusedSave'
+import { DERIVED_CLASS } from '@/components/derived'
 import PeriodEditDialog from '../PeriodEditDialog.vue'
 import RuleEditor from '../RuleEditor.vue'
 import {
@@ -99,6 +100,24 @@ describe('PeriodEditDialog', () => {
     expect(w.emitted('saved')).toBeUndefined()
   })
 
+  it("refuses an empty block in the salary rule next to the block, and focuses its row", async () => {
+    const w = await edit(null)
+    await type('period-name', 'Payday month')
+    await choose('period-start-on', 'The salary')
+    document.querySelector<HTMLButtonElement>('[data-add-block=""]')!.click()
+    await settle()
+    button('Save').click()
+    await settle()
+    expect(document.querySelector('[data-empty-refusal]')?.textContent?.trim()).toBe(
+      'This block is empty: add a condition or remove it.',
+    )
+    expect(document.querySelector('[data-refusal]')?.textContent?.trim()).toBe(
+      'This block is empty: add a condition or remove it.',
+    )
+    expect(document.activeElement).toBe(document.getElementById('period-salary-empty'))
+    expect(w.emitted('saved')).toBeUndefined()
+  })
+
   it('shows its field errors red in both themes', async () => {
     await edit(null)
     await choose('period-start-on', 'The salary')
@@ -125,6 +144,48 @@ describe('PeriodEditDialog', () => {
     await settle()
     expect(shiftShown()).toBe('Move to the previous working day')
     expect(document.querySelector('[aria-label="Use the derived weekend shift"]')).toBeNull()
+  })
+
+  it('the derived weekend shift names its source in a faint line, and its Reset shows on a phone', async () => {
+    await edit(null)
+    await typeNumber('period-day', '25')
+    const source = document.querySelector<HTMLElement>('[data-shift-source]')
+    expect(source?.textContent?.trim()).toBe(
+      'Follows the day: none on the 1st, else the previous working day',
+    )
+    expect(source?.className).toContain(DERIVED_CLASS)
+    await choose('period-shift', 'Move to the next working day')
+    expect(document.querySelector('[data-shift-source]')).toBeNull()
+    // Hidden until hover or focus only from the md breakpoint up: a touch screen has no hover.
+    const reset = document.querySelector<HTMLElement>('[aria-label="Use the derived weekend shift"]')!
+    expect(reset.className).toContain('md:opacity-0')
+    expect(reset.className).not.toMatch(/(^|\s)opacity-0/)
+    expect(reset.textContent).toContain('Use the derived shift')
+  })
+
+  it('weekend days hide while the start stays on its day', async () => {
+    const weekendBoxes = () => document.querySelector('#period-weekend-6')
+    await edit(null)
+    await typeNumber('period-day', '25')
+    expect(shiftShown()).toBe('Move to the previous working day')
+    expect(weekendBoxes()).not.toBeNull()
+    await choose('period-shift', 'Stay on that day')
+    expect(weekendBoxes()).toBeNull()
+    expect(pageText()).not.toContain('Weekend days')
+    await choose('period-shift', 'Move to the next working day')
+    expect(weekendBoxes()).not.toBeNull()
+    // Derived "none" (the 1st) hides them too.
+    button('Use the derived weekend shift').click()
+    await settle()
+    await typeNumber('period-day', '1')
+    expect(shiftShown()).toBe('Stay on that day')
+    expect(weekendBoxes()).toBeNull()
+  })
+
+  it("the period's Archive button has the inbox icon", async () => {
+    await edit(periodOf(h.ids.month))
+    const archive = button('Archive')
+    expect(archive.querySelector('.pi-inbox')).not.toBeNull()
   })
 
   it('says how many budgets use the period', async () => {

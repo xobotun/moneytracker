@@ -111,3 +111,22 @@ export function toggleNot(root: RuleNode, path: RulePath): RuleNode {
     children: b.children.map((c, i) => (i === index ? { ...node, negated: !node.negated } : c)),
   }))
 }
+
+/** The refusal of a rule with an empty block (the budget form's and the salary rule's). */
+export const EMPTY_BLOCK = 'This block is empty: add a condition or remove it.'
+
+/**
+ * The paths of the blocks that hold no condition (a block just added, or emptied by Remove), in
+ * tree order. An empty block counts nothing, so a save is refused until it has one or is removed.
+ * The root is no such block: a root with nothing in it is Any transaction.
+ */
+export function emptyBlocks(rule: RuleNode): RulePath[] {
+  const found: RulePath[] = []
+  const walk = (node: RuleNode, path: RulePath) => {
+    if (!isBlock(node)) return
+    if (node.children.length === 0 && path.length > 0) found.push(path)
+    node.children.forEach((child, i) => walk(child, [...path, i]))
+  }
+  walk(rule, [])
+  return found
+}

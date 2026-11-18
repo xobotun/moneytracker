@@ -10,6 +10,7 @@ import Select from 'primevue/select'
 import ToggleSwitch from 'primevue/toggleswitch'
 import CurrencyInput from '@/components/CurrencyInput.vue'
 import DateInput from '@/components/DateInput.vue'
+import InfoHint from '@/components/InfoHint.vue'
 import MoneyText from '@/components/MoneyText.vue'
 import IconBadge from '@/components/icons/IconBadge.vue'
 import LookFields from '@/components/LookFields.vue'
@@ -21,7 +22,7 @@ import type { Icon } from '@/icons/types'
 import { currencyCodeError, normaliseCurrencyCode } from '@/format/currency'
 import { isCalendarDate } from '@/money/dates'
 import type { CountedFlow } from '@/aggregation/types'
-import type { RulePreview } from '@/budgets/engine'
+import type { LimitSuggestion, RulePreview } from '@/budgets/engine'
 import type { BudgetCreateInput } from '@/budgets/repository'
 import type { Budget, BudgetPeriod, BudgetSettings, PeriodRange } from '@/budgets/types'
 import { sameValue, type ChangeScope } from '@/budgets/versions'
@@ -40,8 +41,11 @@ import FormRefusal from '@/components/FormRefusal.vue'
 import { useDiscardGuard } from '@/components/useDiscardGuard'
 import { STICKY_FOOTER, INVALID_RING, firstRefused, revealRefusal } from '@/components/refusedSave'
 import RuleEditor from './RuleEditor.vue'
+import { differences, type ChangeLine } from './budgetPage'
+import { useRuleNames } from './ruleText'
 import { useCloseOnEscape } from './closeOnEscape'
 import TotalText from './TotalText.vue'
+import { missingRateNote } from './gaugeModel'
 import { budgetLook } from './budgetLook'
 import {
   CALENDAR_MONTH,
@@ -52,6 +56,8 @@ import {
   laterChangeNote,
   limitKindOf,
   newBudgetDraft,
+  newBudgetStart,
+  defaultPeriod,
   placeInGroup,
   settingsFromDraft,
   settingsPatch,
@@ -104,6 +110,10 @@ const error = ref<string | null>(null)
 const moreOpen = ref(false)
 const startError = ref<string | null>(null)
 const startField = ref<InstanceType<typeof DateInput> | null>(null)
+/** A new budget's start typed over its default: until then it follows the period picked. */
+const startTyped = ref(false)
+/** A new budget's period picked by the user: until then it follows what the budget counts (an envelope has none). */
+const periodTyped = ref(false)
 /** A new budget an earlier Save made before placing it failed: Save only places it again. */
 const created = ref<ShortId | null>(null)
 
@@ -181,6 +191,8 @@ function reset() {
   error.value = null
   moreOpen.value = false
   startError.value = null
+  startTyped.value = false
+  periodTyped.value = false
   created.value = null
   scopeOpen.value = false
   askingStart.value = false
@@ -199,6 +211,7 @@ function reset() {
           store.versionsOf(budget.id)[0]?.from ?? store.today,
         )
       : newBudgetDraft(money.baseCurrency, calendarMonthId(), store.today)
+  if (!budget) d.start = newBudgetStart(d.period, store.today, rangeToday)
   // A copy: the draft's nested values are edited in place (the counting options).
   openedSettings =
     budget && settings
@@ -217,6 +230,7 @@ const shownErrors = computed<BudgetDraftErrors>(() => (submitted.value ? errors.
 const REFUSAL_ORDER = [
   ['name', 'budget-name'],
   ['into_accounts', 'budget-into-accounts'],
+  ['rule', 'budget-rule-empty'],
   ['limit', 'budget-limit'],
   ['currency', 'budget-currency'],
   ['carry_over', 'carry-same'],
@@ -284,14 +298,74 @@ const intoOptions = computed(() =>
     })),
 )
 
+// --- The start of a new budget: the start of its period holding today until typed over ---
+
+/** The named period's own range holding today (null: none does, as a journey not under way). */
+function rangeToday(id: ShortId): PeriodRange | null {
+  return store.namedPeriodAt(id, store.today)
+}
+
+/** What a new budget's start defaults to (design §7), following the period picked. */
+const derivedStart = computed(() => newBudgetStart(draft.value.period, store.today, rangeToday))
+// Only a new budget's start derives; an existing budget's is its own.
+watch(derivedStart, (day) => {
+  if (!current.value && !startTyped.value) draft.value.start = day
+})
+/** The start field's source while it is derived, else null (typed, or an existing budget's). */
+const startSource = computed(() => {
+  if (current.value || startTyped.value) return null
+  const choice = draft.value.period
+  const holdsToday =
+    choice.kind === 'new_calendar_month' || (choice.kind === 'named' && rangeToday(choice.id))
+  if (holdsToday) return 'The start of the current period'
+  // No period at all, or a named one not under way (a journey): the start is today.
+  return choice.kind === 'none'
+    ? 'Today: a budget with no period starts today'
+    : 'Today: this period starts on its own date'
+})
+
+/** What describes the start input: its source line while derived, then its reason or hint. */
+const startDescribedBy = computed(() =>
+  [
+    startSource.value ? 'budget-start-source' : null,
+    startError.value ? 'budget-start-error' : 'budget-start-hint',
+  ]
+    .filter(Boolean)
+    .join(' '),
+)
+
+function onStartInput(day: string | null) {
+  draft.value.start = day ?? ''
+  if (!current.value && day !== derivedStart.value) startTyped.value = true
+}
+
+function useDerivedStart() {
+  startTyped.value = false
+  draft.value.start = derivedStart.value
+}
+
 // --- The live count: what the rule counts in the period holding today ---
 
-/** Where the live count counts: the named period at today, this calendar month, or from the start. */
+/**
+ * Where the live count counts: the named period at today, or this calendar month, from the
+ * draft's start on when that is inside it (the gauge starts there too); with no period, from
+ * the start.
+ */
 const previewRange = computed<PeriodRange | null>(() => {
   const choice = draft.value.period
-  if (choice.kind === 'named') return store.namedPeriodAt(choice.id, store.today)
-  if (choice.kind === 'new_calendar_month') return calendarMonthAt(store.today)
   const start = draft.value.start
+  const range =
+    choice.kind === 'named'
+      ? store.namedPeriodAt(choice.id, store.today)
+      : choice.kind === 'new_calendar_month'
+        ? calendarMonthAt(store.today)
+        : null
+  if (range !== null) {
+    const inside =
+      isCalendarDate(start) && start > range.start && (range.end === null || start <= range.end)
+    return inside ? { ...range, start } : range
+  }
+  if (choice.kind !== 'none') return null
   return isCalendarDate(start)
     ? { start, end: null, cut_short: false, full_days: null, estimated: false }
     : null
@@ -302,12 +376,34 @@ const preview = computed<RulePreview | null>(() => {
   if (draft.value.flow === 'nothing' || range === null) return null
   if (currencyCodeError(draft.value.currency) !== null) return null
   try {
-    return store.preview(settingsFromDraft(draft.value, null), range, owner.value)
+    return store.preview(
+      settingsFromDraft(draft.value, null),
+      range,
+      owner.value,
+      draft.value.group_id,
+    )
   } catch (e) {
     console.warn('Could not count what the rule matches.', e)
     return null
   }
 })
+
+/** What the groups keep out of the count, null when nothing (several budgets may keep one out). */
+const keptOut = computed(() => {
+  const out = preview.value?.kept_out
+  if (!out) return null
+  // A total with no number still counts when a rate is missing: the count must say so.
+  if (out.missing_rates.length > 0) return out
+  const nothing = out.exact ? out.exact.value === 0 : out.value === null || out.value === 0
+  return nothing ? null : out
+})
+
+/** The rates the kept-out part lacks, said after it: "no DEMO → EUR rate". */
+const keptOutNote = computed(() =>
+  keptOut.value
+    ? missingRateNote(keptOut.value.missing_rates, normaliseCurrencyCode(draft.value.currency))
+    : null,
+)
 
 const countWords = computed(() => {
   const n = preview.value?.transactions ?? 0
@@ -320,15 +416,16 @@ const countWords = computed(() => {
 /**
  * The suggested limit (§7): the middle of what the rule as drafted counted in the last six
  * complete, full-length periods of the period picked, before the budget's start too, so a new
- * budget has one; in the drafted currency. Null when there is none.
+ * budget has one; in the drafted currency, with how many periods it came from. Null when there
+ * is none.
  */
-const suggestion = computed<MoneyAmount | null>(() => {
+const suggestion = computed<{ amount: MoneyAmount; periods: number } | null>(() => {
   if (draft.value.flow === 'nothing' || currencyCodeError(draft.value.currency) !== null)
     return null
   const choice = draft.value.period
-  let value: number | null
+  let found: LimitSuggestion | null
   try {
-    value = store.suggest(
+    found = store.suggestion(
       settingsFromDraft(draft.value, periodIdFor(choice)),
       owner.value,
       choice.kind === 'new_calendar_month' ? CALENDAR_MONTH : undefined,
@@ -337,17 +434,60 @@ const suggestion = computed<MoneyAmount | null>(() => {
     console.warn('Could not work out a limit to suggest.', e)
     return null
   }
-  if (value === null || value <= 0) return null
-  return moneyAmount(value, 0, normaliseCurrencyCode(draft.value.currency))
+  if (found === null || found.value <= 0) return null
+  return {
+    amount: moneyAmount(found.value, 0, normaliseCurrencyCode(draft.value.currency)),
+    periods: found.periods,
+  }
+})
+/** Where the suggestion comes from, said under its button. */
+const suggestionSource = computed(() =>
+  suggestion.value === null
+    ? ''
+    : `median of the last ${suggestion.value.periods === 1 ? 'period' : `${suggestion.value.periods} periods`}`,
+)
+
+/** The limit changes still to come after the period on screen, as notes under the Limit field. */
+const upcomingLimitNotes = computed<NotePart[][]>(() => {
+  const budget = current.value
+  if (budget === null) return []
+  const after = store.view(budget.id)?.shown?.period.end ?? store.today
+  return store
+    .upcomingChanges(budget.id, after)
+    .filter((change) => change.field === 'limit')
+    .map((change) => laterChangeNote(change, store.today))
 })
 
 function useSuggestion() {
-  if (suggestion.value) draft.value.limit = amountInputText(suggestion.value)
+  if (suggestion.value) draft.value.limit = amountInputText(suggestion.value.amount)
 }
 
 const preferredCurrencies = computed(() => currenciesByUse(accounts.accounts))
 
 // --- Period and group ---
+
+/** What a new budget's period defaults to: none for an envelope, else Calendar month. */
+const derivedPeriod = computed(() => defaultPeriod(draft.value.flow, calendarMonthId()))
+// Only a new budget's period derives; an existing budget's is its own.
+watch(derivedPeriod, (choice) => {
+  if (!current.value && !periodTyped.value) draft.value.period = choice
+})
+/** Faint and named while an envelope's period is the derived "No period". */
+const periodDerived = computed(
+  () => !current.value && !periodTyped.value && draft.value.flow === 'nothing',
+)
+/** A period picked over an envelope's derived one: the reset brings "No period" back. */
+const periodResettable = computed(
+  () =>
+    !current.value &&
+    periodTyped.value &&
+    draft.value.flow === 'nothing' &&
+    draft.value.period.kind !== 'none',
+)
+function useDerivedPeriod() {
+  periodTyped.value = false
+  draft.value.period = derivedPeriod.value
+}
 
 const periodKey = computed({
   get: () => {
@@ -355,6 +495,7 @@ const periodKey = computed({
     return choice.kind === 'named' ? `named:${choice.id}` : choice.kind
   },
   set: (key: string) => {
+    periodTyped.value = true
     draft.value.period =
       key === 'none'
         ? { kind: 'none' }
@@ -390,6 +531,7 @@ function openPeriod(period: BudgetPeriod | null) {
 }
 
 function onPeriodSaved(period: BudgetPeriod) {
+  periodTyped.value = true
   draft.value.period = { kind: 'named', id: period.id }
 }
 
@@ -407,6 +549,8 @@ const limitKind = computed({
   get: () => limitKindOf(draft.value),
   set: (kind: 'at_most' | 'at_least') => (draft.value.limit_kind = kind),
 })
+/** The kind the flow gives while none is picked: what the limit-kind reset brings back. */
+const derivedLimitKind = computed(() => limitKindOf({ flow: draft.value.flow, limit_kind: null }))
 const LIMIT_KINDS = [
   { value: 'at_most', label: 'At most: a limit' },
   { value: 'at_least', label: 'At least: a target' },
@@ -580,6 +724,57 @@ async function saveExisting(budget: Budget) {
   scopeOpen.value = true
 }
 
+const ruleNames = useRuleNames()
+
+/** The settings' changes as opened to as drafted (the history's lines); empty for a new budget. */
+const scopeSettingsLines = computed<ChangeLine[]>(() => {
+  if (!scopeOpen.value || askingStart.value || current.value === null || openedSettings === null) {
+    return []
+  }
+  return differences(
+    openedSettings,
+    settingsFromDraft(draft.value, periodIdFor(draft.value.period)),
+    ruleNames,
+    (id) => store.periods.find((p) => p.id === id)?.name ?? 'a deleted period',
+  )
+})
+/** The group's change of an existing budget, worded like the period's ("Group: Personal → Household"). */
+const scopeGroupLine = computed<string | null>(() => {
+  if (!scopeOpen.value || askingStart.value || current.value === null) return null
+  if (draft.value.group_id === openedGroup) return null
+  const name = (id: ShortId | null) =>
+    id === null ? 'No group' : (store.groups.find((g) => g.id === id)?.name ?? 'a deleted group')
+  return `Group: ${name(openedGroup)} → ${name(draft.value.group_id)}`
+})
+/**
+ * What this save changes, as the scope pop-up's title words it: the settings' lines, then the
+ * group's. Empty for a new budget, or when the pop-up asks about the group of a start moved earlier.
+ */
+const scopeChangeLines = computed<ChangeLine[]>(() => {
+  const group = scopeGroupLine.value
+  return group === null ? scopeSettingsLines.value : [...scopeSettingsLines.value, group]
+})
+const scopeChanges = computed<NotePart[][] | undefined>(() => {
+  const lines = scopeChangeLines.value
+  if (lines.length === 0) return undefined
+  return lines.map((line) =>
+    typeof line === 'string'
+      ? [line]
+      : ['Limit ', line.from ?? 'no limit', ' → ', line.to ?? 'no limit'],
+  )
+})
+/**
+ * What the periods the change leaves out keep: the old limit when only the limit changed, the
+ * old group when only the group changed (or the pop-up asks about the group: a start moved
+ * earlier, a new budget), the old settings and group when both did, else the old settings.
+ */
+const scopeSubject = computed(() => {
+  const lines = scopeSettingsLines.value
+  if (lines.length === 0) return 'the old group'
+  if (scopeGroupLine.value !== null) return 'the old settings and group'
+  return lines.every((l) => typeof l !== 'string') ? 'the old limit' : 'the old settings'
+})
+
 /**
  * The scope pop-up's notes for `scope` (data design §2): the later changes that still set a
  * setting this save changes. None for a new budget, whose pop-up asks only for its group.
@@ -744,6 +939,8 @@ async function onScope(scope: ChangeScope) {
               v-model:picking="picking"
               :owner="owner"
               labelledby="budget-rule-label"
+              :refuse-empty="shownErrors.rule !== undefined"
+              empty-id="budget-rule-empty"
             />
             <p
               v-if="preview"
@@ -756,7 +953,21 @@ async function onScope(scope: ChangeScope) {
               }}<TotalText
                 :total="preview.total"
                 :currency="normaliseCurrencyCode(draft.currency)"
-              />
+              /><template v-if="keptOut"
+                >;
+                <template v-if="keptOut.exact || keptOut.value !== null"
+                  ><TotalText
+                    :total="keptOut"
+                    :currency="normaliseCurrencyCode(draft.currency)"
+                    :with-note="false"
+                  />
+                  of it</template
+                ><template v-else>some of it</template> kept out by other rules<template
+                  v-if="keptOutNote"
+                >
+                  ({{ keptOutNote }})</template
+                ></template
+              >
             </p>
           </template>
         </div>
@@ -775,20 +986,47 @@ async function onScope(scope: ChangeScope) {
               :aria-describedby="shownErrors.limit ? 'budget-limit-error' : undefined"
               :disabled="archived"
             />
-            <Button
-              v-if="suggestion"
-              type="button"
-              severity="secondary"
-              text
-              size="small"
-              data-suggestion
-              title="The middle of what the last periods counted, rounded"
-              @click="useSuggestion"
-            >
-              <template v-if="layout.hideAmounts">Use the suggested limit</template>
-              <template v-else>Use <MoneyText :amount="suggestion" /></template>
-            </Button>
+            <!-- Together in one nowrap box: on a phone the (i) never drops to a line of its own. -->
+            <span class="inline-flex flex-nowrap items-center gap-1">
+              <Button
+                v-if="suggestion"
+                type="button"
+                severity="secondary"
+                text
+                size="small"
+                data-suggestion
+                title="The middle of what the last periods counted, rounded"
+                @click="useSuggestion"
+              >
+                <template v-if="layout.hideAmounts">Use the suggested limit</template>
+                <template v-else>Use <MoneyText :amount="suggestion.amount" /></template>
+              </Button>
+              <InfoHint
+                v-if="suggestion"
+                class="md:hidden"
+                :text="suggestionSource"
+                label="About the suggested limit"
+              />
+            </span>
           </div>
+          <small
+            v-if="suggestion"
+            class="hidden text-gray-500 dark:text-gray-400 md:block"
+            data-suggestion-source
+          >
+            {{ suggestionSource }}
+          </small>
+          <small
+            v-for="(note, n) in upcomingLimitNotes"
+            :key="n"
+            class="text-gray-500 dark:text-gray-400"
+            data-upcoming-changes
+          >
+            <template v-for="(part, p) in note" :key="p">
+              <template v-if="typeof part === 'string'">{{ part }}</template>
+              <MoneyText v-else :amount="part" />
+            </template>
+          </small>
           <small
             v-if="shownErrors.limit"
             id="budget-limit-error"
@@ -822,14 +1060,38 @@ async function onScope(scope: ChangeScope) {
 
         <div class="flex flex-col gap-1">
           <label for="budget-period" class="text-sm font-medium">Period</label>
-          <Select
-            v-model="periodKey"
-            input-id="budget-period"
-            :options="periodOptions"
-            option-label="label"
-            option-value="value"
-            :disabled="archived"
-            fluid
+          <div>
+            <Select
+              v-model="periodKey"
+              input-id="budget-period"
+              :class="periodDerived && DERIVED_CLASS"
+              :options="periodOptions"
+              option-label="label"
+              option-value="value"
+              :disabled="archived"
+              :pt="periodDerived ? { label: { 'aria-describedby': 'budget-period-source' } } : undefined"
+              fluid
+            />
+          </div>
+          <small
+            v-if="periodDerived"
+            id="budget-period-source"
+            data-period-source
+            :class="DERIVED_CLASS"
+          >
+            An envelope usually has no period
+          </small>
+          <Button
+            v-if="periodResettable"
+            type="button"
+            label="Use no period"
+            icon="pi pi-undo"
+            severity="secondary"
+            text
+            size="small"
+            class="self-start"
+            aria-label="Use no period"
+            @click="useDerivedPeriod"
           />
           <div class="flex flex-wrap gap-2">
             <Button
@@ -912,11 +1174,28 @@ async function onScope(scope: ChangeScope) {
             input-id="budget-start"
             required
             :invalid="startError !== null"
-            :describedby="startError ? 'budget-start-error' : 'budget-start-hint'"
+            :describedby="startDescribedBy"
+            :source="startSource"
+            source-shown
             pick-label="Pick the start"
-            @update:model-value="draft.start = $event ?? ''"
+            @update:model-value="onStartInput"
             @error="startError = $event"
           />
+          <Button
+            v-if="!current && startTyped"
+            type="button"
+            label="Use the period's start"
+            icon="pi pi-undo"
+            severity="secondary"
+            text
+            size="small"
+            class="self-start"
+            aria-label="Use the period's start"
+            @click="useDerivedStart"
+          />
+          <small v-if="startSource" id="budget-start-source" data-start-source :class="DERIVED_CLASS">
+            {{ startSource }}
+          </small>
           <small v-if="startError" id="budget-start-error" class="text-red-600 dark:text-red-400">
             {{ startError }}
           </small>
@@ -932,9 +1211,9 @@ async function onScope(scope: ChangeScope) {
               role="radiogroup"
               aria-labelledby="budget-limit-kind-label"
               data-limit-kind
+              :aria-describedby="draft.limit_kind === null ? 'budget-limit-kind-source' : undefined"
               class="flex flex-wrap items-center gap-x-4 gap-y-2"
               :class="draft.limit_kind === null ? DERIVED_CLASS : undefined"
-              :title="draft.limit_kind === null ? 'From what it counts' : undefined"
             >
               <div v-for="kind in LIMIT_KINDS" :key="kind.value" class="flex items-center gap-2">
                 <RadioButton
@@ -951,7 +1230,7 @@ async function onScope(scope: ChangeScope) {
               <Button
                 v-if="draft.limit_kind !== null"
                 type="button"
-                label="Reset"
+                :label="derivedLimitKind === 'at_most' ? 'Use at most' : 'Use at least'"
                 icon="pi pi-undo"
                 severity="secondary"
                 text
@@ -960,6 +1239,14 @@ async function onScope(scope: ChangeScope) {
                 @click="draft.limit_kind = null"
               />
             </div>
+            <small
+              v-if="draft.limit_kind === null"
+              id="budget-limit-kind-source"
+              data-limit-kind-source
+              :class="DERIVED_CLASS"
+            >
+              From what it counts
+            </small>
           </div>
 
           <fieldset class="flex min-w-0 flex-col gap-3">
@@ -1089,6 +1376,8 @@ async function onScope(scope: ChangeScope) {
       :period="scopePeriod"
       :what="current && !askingStart ? `${current.name}'s settings` : `${scopeName}'s group`"
       :notes="current && !askingStart ? scopeNotes : undefined"
+      :changes="scopeChanges"
+      :subject="scopeSubject"
       :scopes="askingStart ? START_SCOPES : undefined"
       @confirm="onScope"
     />

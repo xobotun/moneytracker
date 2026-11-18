@@ -95,6 +95,11 @@ describe('periodForm', () => {
       children: [{ type: 'tag', id: asShortId('salary'), negated: false }],
     }
     expect(validatePeriod('x', months({ salary: { ...DEFAULT_SALARY, rule } }))).toEqual({})
+    // An empty block is refused, before the missing condition is.
+    const withEmpty: RuleNode = { ...rule, children: [...rule.children, { ...rule, children: [] }] }
+    expect(validatePeriod('x', months({ salary: { ...DEFAULT_SALARY, rule: withEmpty } }))).toEqual({
+      definition: 'This block is empty: add a condition or remove it.',
+    })
   })
 
   it("definitionChange keeps a later version's other fields", () => {

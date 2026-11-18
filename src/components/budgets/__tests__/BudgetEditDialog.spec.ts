@@ -98,7 +98,7 @@ describe('BudgetEditDialog', () => {
     expect(made).toMatchObject({ name: 'Food', colour: null, icon: null })
     expect(h.store.versionsOf(made!.id)).toMatchObject([
       {
-        from: '2026-11-14',
+        from: '2026-11-01',
         settings: settings({
           rule: allOf(tagCondition(h.ids.food)),
           limit: EUR(700),
@@ -131,6 +131,7 @@ describe('BudgetEditDialog', () => {
       { from: '2026-11-14', definition: CALENDAR_MONTH },
     ])
     expect(h.store.versionsOf(madeHere()[0]!.id)[0]!.settings!.period_id).toBe(made.id)
+    expect(h.store.versionsOf(madeHere()[0]!.id)[0]!.from).toBe('2026-11-01')
   })
 
   it('renders its look through the shared LookFields', async () => {
@@ -183,6 +184,53 @@ describe('BudgetEditDialog', () => {
     expect(input('budget-limit').className).not.toContain(DERIVED_CLASS)
   })
 
+  it('the (i) hint stays on the suggestion button\'s line: they wrap together', async () => {
+    await h.expense(630, h.ids.food, '2026-10-15')
+    await open(budgetOf(h.ids.foodBudget))
+    const hint = document.querySelector<HTMLElement>('[data-info-hint]')!
+    const suggestion = document.querySelector<HTMLElement>('[data-suggestion]')!
+    expect(hint.parentElement!.parentElement).toBe(suggestion.parentElement)
+    expect(suggestion.parentElement!.className).toContain('flex-nowrap')
+  })
+
+  it('the suggestion names its periods', async () => {
+    for (const month of ['05', '06', '07', '08', '09', '10'])
+      await h.expense(100, h.ids.food, `2026-${month}-15`)
+    await open()
+    const source = () =>
+      document.querySelector<HTMLElement>('[data-suggestion-source]')?.textContent?.trim()
+    expect(source()).toBe('median of the last 6 periods')
+  })
+
+  it('the suggestion names a single period in the singular', async () => {
+    await h.expense(630, h.ids.food, '2026-10-15')
+    await open(budgetOf(h.ids.foodBudget))
+    expect(document.querySelector('[data-suggestion-source]')?.textContent?.trim()).toBe(
+      'median of the last period',
+    )
+  })
+
+  it('a scheduled limit change shows under the field', async () => {
+    h.tick()
+    await h.store.changeSettings(
+      h.ids.workMoney,
+      (s) => ({ ...s, limit: EUR(200) }),
+      'from_next',
+      h.store.view(h.ids.workMoney)!.shown!.period,
+    )
+    const day = h.store.upcomingChanges(h.ids.workMoney, h.store.today)[0]!.from
+    await open(budgetOf(h.ids.workMoney))
+    const note = document.querySelector<HTMLElement>('[data-upcoming-changes]')!
+    expect(note.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+      `A change on ${formatShortDate(day, h.store.today)} still sets ${formatMoney(EUR(200))}.`,
+    )
+  })
+
+  it('a new budget shows no change still to come', async () => {
+    await open()
+    expect(document.querySelector('[data-upcoming-changes]')).toBeNull()
+  })
+
   it('suggests a limit for a new budget from the spending before it, as its rule is drafted', async () => {
     await h.expense(630, h.ids.food, '2026-10-15')
     await h.expense(50, h.ids.restaurants, '2026-09-15')
@@ -208,6 +256,86 @@ describe('BudgetEditDialog', () => {
     // It follows the rule as edited.
     await h.expense(20, h.ids.restaurants, '2026-11-12')
     expect(count.textContent?.replace(/\s+/g, ' ')).toMatch(/^4 transactions in this period, 450/)
+  })
+
+  describe('the live count says what other rules keep out (UX fixes C8)', () => {
+    const count = () =>
+      document.querySelector<HTMLElement>('[data-live-count]')!.textContent?.replace(/\s+/g, ' ')
+    /** 80 on Food and #work: Work money (Personal, counts once, keeps out Household) takes it. */
+    const spendOnWork = () => h.expense(80, h.ids.food, '2026-11-10', { tags: [h.ids.work] })
+
+    it('an existing budget behind a group that keeps money out: the count minus the kept-out is the page Spent', async () => {
+      await spendOnWork()
+      await open(budgetOf(h.ids.foodBudget))
+      // Food's own 3 transactions (430) and the one Work money took (80).
+      expect(count()).toMatch(/^4 transactions in this period, 510.*; 80.* of it kept out by other rules$/)
+      expect(h.store.view(h.ids.foodBudget)!.shown!.spent.exact).toEqual(EUR(430)) // 510 - 80
+    })
+
+    it('a kept-out total with no number still says so, with the currencies it lacks a rate for', async () => {
+      await open(budgetOf(h.ids.foodBudget))
+      const real = h.store.preview.bind(h.store)
+      vi.spyOn(h.store, 'preview').mockImplementation((...args) => {
+        const p = real(...args)
+        return {
+          ...p,
+          kept_out: { value: null, exact: null, relation: '≥', missing_rates: ['DEMO'] },
+        }
+      })
+      // Any edit makes the preview compute again.
+      await type('budget-limit', '301')
+      expect(count()).not.toContain('no number')
+      expect(count()).toMatch(/; some of it kept out by other rules \(no DEMO → EUR rate\)$/)
+    })
+
+    it('a kept-out total with a bound reads ≥ before it and the rate note after', async () => {
+      await open(budgetOf(h.ids.foodBudget))
+      const real = h.store.preview.bind(h.store)
+      vi.spyOn(h.store, 'preview').mockImplementation((...args) => ({
+        ...real(...args),
+        kept_out: { value: 82.5, exact: null, relation: '≥', missing_rates: ['DEMO'] },
+      }))
+      await type('budget-limit', '301')
+      expect(count()).toMatch(/; ≥ 82.*€ of it kept out by other rules \(no DEMO → EUR rate\)$/)
+    })
+
+    it('says nothing of keep-outs while none is', async () => {
+      await open(budgetOf(h.ids.foodBudget))
+      expect(count()).not.toContain('kept out')
+    })
+
+    it("follows the draft's group: Personal keeps out Household only, so a new Food budget is kept out in Household and not ungrouped", async () => {
+      const { personal, household, workMoney, foodBudget, eatingOut } = h.ids
+      await h.store.arrange(
+        () => ({
+          groups: [
+            {
+              group_id: personal,
+              inside: 'once',
+              below: { kind: 'keep_out', group_ids: [household] },
+              budget_ids: [workMoney],
+            },
+            {
+              group_id: household,
+              inside: 'shared',
+              below: { kind: 'shared' },
+              budget_ids: [foodBudget, eatingOut],
+            },
+          ],
+          ungrouped: [],
+        }),
+        'all_history',
+        h.store.view(foodBudget)!.shown!.period,
+      )
+      await spendOnWork()
+      await open()
+      await pickCondition('Food', 'Category Food')
+      expect(count()).not.toContain('kept out')
+      await choose('budget-group', 'Household')
+      expect(count()).toMatch(/of it kept out by other rules$/)
+      await choose('budget-group', 'No group')
+      expect(count()).not.toContain('kept out')
+    })
   })
 
   // Final re-review, New Breakage 1: its one period starts on 1 Oct, and the rule changed today.
@@ -253,7 +381,10 @@ describe('BudgetEditDialog', () => {
     const w = await open(budgetOf(h.ids.foodBudget))
     await type('budget-limit', '800')
     await press('Save')
-    expect(headers()).toEqual(['Edit budget', "Change Food's settings"])
+    expect(headers()).toEqual([
+      'Edit budget',
+      `Limit ${formatMoney(EUR(700))} → ${formatMoney(EUR(800))}`,
+    ])
     input('change-scope-this_only').click()
     await settle()
     await press('Apply')
@@ -264,6 +395,19 @@ describe('BudgetEditDialog', () => {
     ])
     expect(w.emitted('saved')).toEqual([[h.ids.foodBudget]])
     expect(headers()).toEqual([])
+  })
+
+  it('the scope pop-up title names the change and its line says what each choice does', async () => {
+    await open(budgetOf(h.ids.workMoney))
+    await type('budget-limit', '250')
+    await press('Save')
+    const title = () => document.querySelectorAll('.p-dialog-title')[1]?.textContent?.trim()
+    const line = () => document.querySelector('[data-consequence]')?.textContent?.trim()
+    expect(title()).toBe(`Limit ${formatMoney(EUR(150))} → ${formatMoney(EUR(250))}`)
+    expect(line()).toBe('Past periods keep the old limit.')
+    input('change-scope-this_only').click()
+    await settle()
+    expect(line()).toBe('The next period goes back to the old limit.')
   })
 
   // Data design §2: a save writes only the fields it changes, so a later change of the same
@@ -279,7 +423,10 @@ describe('BudgetEditDialog', () => {
     await open(budgetOf(h.ids.foodBudget))
     await type('budget-limit', '800')
     await press('Save')
-    expect(headers()).toEqual(['Edit budget', "Change Food's settings"])
+    expect(headers()).toEqual([
+      'Edit budget',
+      `Limit ${formatMoney(EUR(700))} → ${formatMoney(EUR(800))}`,
+    ])
     expect(pageText()).toContain(`A change on 1 Dec still sets ${formatMoney(EUR(900))}.`)
     await press('Apply')
     expect(foodLimits()).toEqual([
@@ -305,7 +452,13 @@ describe('BudgetEditDialog', () => {
     const note = () => document.querySelector<HTMLElement>('[data-scope-notes]')?.textContent ?? ''
     expect(note()).toContain('A change on 1 Dec still sets')
     expect(note()).not.toContain(formatMoney(EUR(900)))
-    await press('Amount hidden, show it')
+    // The title's amounts hide too; reveal the note's own.
+    document
+      .querySelector<HTMLButtonElement>(
+        '[data-scope-notes] button[aria-label="Amount hidden, show it"]',
+      )!
+      .click()
+    await settle()
     expect(note()).toContain(`A change on 1 Dec still sets ${formatMoney(EUR(900))}.`)
   })
 
@@ -320,7 +473,10 @@ describe('BudgetEditDialog', () => {
     // The name and look are not kept per period: saved before the scope is asked.
     await press('Save')
     expect(budgetOf(h.ids.foodBudget).colour).toBe(hex)
-    expect(headers()).toEqual(['Edit budget', "Change Food's settings"])
+    expect(headers()).toEqual([
+      'Edit budget',
+      'Rule: Food, but not #work; Group: Household → Personal',
+    ])
     await press('Apply')
     const rules = h.store.versionsOf(h.ids.foodBudget).map((v) => [v.from, v.settings?.rule])
     expect(rules).toEqual([
@@ -364,7 +520,7 @@ describe('BudgetEditDialog', () => {
   it('refuses a rule that reaches itself and keeps the form', async () => {
     const w = await open(budgetOf(h.ids.foodBudget))
     // Allowed while Eating out's rule does not name Food.
-    await pickCondition('Eat', 'Budget Eating out')
+    await pickCondition('Eat', "Budget Eating out's rule")
     const eatingOut = h.store.view(h.ids.eatingOut)!.shown!.period
     await h.store.changeSettings(
       h.ids.eatingOut,
@@ -424,6 +580,100 @@ describe('BudgetEditDialog', () => {
     expect(household.budget_ids).toEqual([h.ids.foodBudget, h.ids.eatingOut, made!.id])
   })
 
+  describe('a new budget starts at the start of its period holding today (UX fixes C2)', () => {
+    const startField = () => input('budget-start')
+    /** Types a start and commits it, as leaving the field does. */
+    async function typeStart(day: string) {
+      await type('budget-start', day)
+      startField().dispatchEvent(new Event('blur'))
+      await settle()
+    }
+    const count = () =>
+      document.querySelector<HTMLElement>('[data-live-count]')!.textContent?.replace(/\s+/g, ' ')
+
+    async function foodLike(extra?: () => Promise<void>) {
+      const w = await open()
+      await type('budget-name', 'Groceries')
+      await pickCondition('Food', 'Category Food')
+      await type('budget-limit', '830')
+      await choose('budget-group', 'Household')
+      await extra?.()
+      await press('Add budget')
+      return w
+    }
+
+    it('with the default start asks no scope, and its first period has the whole limit', async () => {
+      await foodLike()
+      expect(headers()).toEqual([])
+      const [made] = madeHere()
+      const view = h.store.view(made!.id)!.shown!
+      expect(view.period).toMatchObject({
+        start: '2026-11-01',
+        end: '2026-11-30',
+        cut_short: false,
+      })
+      expect(view.settings.limit).toEqual(EUR(830))
+      expect(h.store.versionsOf(made!.id)[0]!.from).toBe('2026-11-01')
+    })
+
+    it('with no period the start says it is today, not that a period starts', async () => {
+      await open()
+      await press('More')
+      const source = () =>
+        document.querySelector('[data-start-source]')?.textContent?.trim() ?? null
+      expect(source()).toBe('The start of the current period')
+      await choose('budget-period', 'No period')
+      expect(startField().value).toBe('2026-11-14')
+      expect(source()).toBe('Today: a budget with no period starts today')
+    })
+
+    it('a typed earlier start still asks', async () => {
+      await foodLike(async () => {
+        await press('More')
+        await typeStart('2026-10-01')
+      })
+      expect(headers()).toEqual(['New budget', "Change Groceries's group"])
+      expect(madeHere()).toEqual([])
+    })
+
+    it("the start is derived: faint, typed over it turns plain, and Use the period's start brings it back", async () => {
+      await open()
+      await press('More')
+      expect(startField().value).toBe('2026-11-01')
+      expect(startField().className).toContain(DERIVED_CLASS)
+      expect(document.querySelector('[aria-label="Use the period\'s start"]')).toBeNull()
+      await typeStart('2026-11-05')
+      expect(startField().className).not.toContain(DERIVED_CLASS)
+      expect(
+        document.querySelector('[aria-label="Use the period\'s start"]')?.textContent?.trim(),
+      ).toBe("Use the period's start")
+      await press("Use the period's start")
+      expect(startField().value).toBe('2026-11-01')
+      expect(startField().className).toContain(DERIVED_CLASS)
+    })
+
+    it('follows the period picked until typed over', async () => {
+      await open()
+      await press('More')
+      await choose('budget-period', 'No period')
+      expect(startField().value).toBe('2026-11-14')
+      await choose('budget-period', 'Calendar month')
+      expect(startField().value).toBe('2026-11-01')
+      await typeStart('2026-11-05')
+      await choose('budget-period', 'No period')
+      expect(startField().value).toBe('2026-11-05')
+    })
+
+    it('the live count starts where the gauge starts', async () => {
+      await open()
+      await pickCondition('Food', 'Category Food')
+      expect(count()).toMatch(/^3 transactions in this period/)
+      await press('More')
+      await typeStart('2026-11-10')
+      expect(count()).toMatch(/^1 transaction in this period/)
+    })
+  })
+
   describe('a new budget is placed in its group from the period holding today (final review P1)', () => {
     /** Arrangement versions as [from, Personal's budget names]. */
     const personal = () =>
@@ -459,13 +709,46 @@ describe('BudgetEditDialog', () => {
     it('starting today: placed from this period, nothing asked', async () => {
       const w = await maxsMoney(null)
       expect(headers()).toEqual([])
-      // Placed from 1 Nov; stored, a place from before the budget's start folds into its first
-      // entry, so it reads back from its start, today (step 2 plan, call 36).
+      // Placed from 1 Nov, the budget's own start (the start of its period holding today).
       expect(personal()).toEqual([
         ['2026-10-01', ['Work money']],
-        ['2026-11-14', ['Work money', "Max's money"]],
+        ['2026-11-01', ['Work money', "Max's money"]],
       ])
       expect(w.emitted('saved')).toHaveLength(1)
+    })
+
+    // C4 review: the title named only settings changes, so a group move read "Change X's settings".
+    describe('an existing budget changing group, its start unmoved', () => {
+      async function reopenMax() {
+        await maxsMoney(null)
+        const [max] = madeHere()
+        await open(budgetOf(max!.id))
+        return max!.id
+      }
+
+      it('names the group change in the title', async () => {
+        await reopenMax()
+        await choose('budget-group', 'Household')
+        await press('Save')
+        expect(headers()).toEqual(['Edit budget', 'Group: Personal → Household'])
+        expect(document.querySelector('[data-consequence]')?.textContent).toBe(
+          'Past periods keep the old group.',
+        )
+      })
+
+      it('with a settings change too, names both', async () => {
+        await reopenMax()
+        await choose('budget-group', 'Household')
+        await type('budget-limit', '150')
+        await press('Save')
+        expect(headers()).toEqual([
+          'Edit budget',
+          `Limit ${formatMoney(EUR(100))} → ${formatMoney(EUR(150))}; Group: Personal → Household`,
+        ])
+        expect(document.querySelector('[data-consequence]')?.textContent).toBe(
+          'Past periods keep the old settings and group.',
+        )
+      })
     })
 
     it('starting earlier: asks, and from this period on leaves a closed period as it was', async () => {
@@ -497,9 +780,9 @@ describe('BudgetEditDialog', () => {
     // Final review I1 (call 51): a start moved earlier counts the budget back, but its place in
     // its group goes back only to the period that held its old start, unless asked.
     describe('its start moved earlier later', () => {
-      /** Max's money, made today in Personal (keeps out every group below), then reopened with its start moved to `start`. */
+      /** Max's money, starting today in Personal (keeps out every group below), then reopened with its start moved to `start`. */
       async function moveMaxsStart(start: string, limit: string | null = null) {
-        await maxsMoney(null)
+        await maxsMoney('2026-11-14') // typed: the default start is 1 Nov
         const [max] = madeHere()
         await open(budgetOf(max!.id))
         await press('More')
@@ -545,7 +828,10 @@ describe('BudgetEditDialog', () => {
         await type('budget-start', '2026-11-14')
         await type('budget-limit', '150')
         await press('Save')
-        expect(headers()).toEqual(['Edit budget', "Change Max's money's settings"])
+        expect(headers()).toEqual([
+          'Edit budget',
+          `Limit ${formatMoney(EUR(100))} → ${formatMoney(EUR(150))}`,
+        ])
         expect(document.querySelector('#change-scope-this_only')).not.toBeNull()
       })
 
@@ -562,8 +848,17 @@ describe('BudgetEditDialog', () => {
       it('with a settings change too: its group first, then the settings', async () => {
         const max = await moveMaxsStart('2026-10-01', '150')
         expect(headers()).toEqual(['Edit budget', "Change Max's money's group"])
+        expect(document.querySelector('[data-consequence]')?.textContent).toBe(
+          'Past periods keep the old group.',
+        )
         await press('Apply')
-        expect(headers()).toEqual(['Edit budget', "Change Max's money's settings"])
+        expect(headers()).toEqual([
+          'Edit budget',
+          `Limit ${formatMoney(EUR(100))} → ${formatMoney(EUR(150))}`,
+        ])
+        expect(document.querySelector('[data-consequence]')?.textContent).toBe(
+          'Past periods keep the old limit.',
+        )
         // The settings' question starts from its own default again.
         expect(input('change-scope-from_this').checked).toBe(true)
         await press('Apply')
@@ -876,19 +1171,128 @@ describe('BudgetEditDialog', () => {
     ])
   })
 
+  describe("an envelope's period (UX fixes C6)", () => {
+    const shownPeriod = () =>
+      input('budget-period').closest('.p-select')?.querySelector('.p-select-label')?.textContent?.trim()
+    const periodBox = () => input('budget-period').closest('.p-select') as HTMLElement
+    const SOURCE = 'An envelope usually has no period'
+    // A visible line, so focus and a phone see it too (a title shows on a mouse hover only).
+    const sourceLine = () =>
+      document.querySelector('[data-period-source]')?.textContent?.trim() ?? null
+    const pickEnvelope = async () => {
+      input('budget-flow-nothing').click()
+      await settle()
+    }
+
+    it("an envelope's period becomes No period, derived", async () => {
+      await open()
+      await press('More')
+      expect(shownPeriod()).toBe('Calendar month')
+      expect(periodBox().className).not.toContain(DERIVED_CLASS)
+      await pickEnvelope()
+      expect(shownPeriod()).toBe('No period')
+      expect(periodBox().className).toContain(DERIVED_CLASS)
+      expect(sourceLine()).toBe(SOURCE)
+      // The start follows the period (C2).
+      expect(input('budget-start').value).toBe('2026-11-14')
+      // Another flow brings the default back, and the discard guard sees no change.
+      input('budget-flow-spending').click()
+      await settle()
+      expect(shownPeriod()).toBe('Calendar month')
+      expect(periodBox().className).not.toContain(DERIVED_CLASS)
+      expect(sourceLine()).toBeNull()
+      expect(input('budget-start').value).toBe('2026-11-01')
+      document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape' }))
+      await settle()
+      expect(pageText()).not.toContain('Discard your changes?')
+    })
+
+    it('a period picked for an envelope stays', async () => {
+      await open()
+      await press('More')
+      await pickEnvelope()
+      await choose('budget-period', 'Calendar month')
+      expect(shownPeriod()).toBe('Calendar month')
+      expect(periodBox().className).not.toContain(DERIVED_CLASS)
+      input('budget-flow-spending').click()
+      await settle()
+      await pickEnvelope()
+      expect(shownPeriod()).toBe('Calendar month')
+      // The reset brings the derived period back.
+      await press('Use no period')
+      expect(shownPeriod()).toBe('No period')
+      expect(periodBox().className).toContain(DERIVED_CLASS)
+    })
+
+    it('no reset is offered while the period already reads No period', async () => {
+      await open()
+      await press('More')
+      await pickEnvelope()
+      await choose('budget-period', 'No period')
+      expect(shownPeriod()).toBe('No period')
+      expect(document.querySelector('[aria-label="Use no period"]')).toBeNull()
+      await choose('budget-period', 'Calendar month')
+      const reset = document.querySelector('[aria-label="Use no period"]')
+      expect(reset).not.toBeNull()
+      // Visible text says what comes back, not just "Reset".
+      expect(reset!.textContent?.trim()).toBe('Use no period')
+    })
+  })
+
+  describe('the visible source lines describe their fields (C7 review)', () => {
+    /** The text of what the element's aria-describedby names. */
+    const describedBy = (el: Element) =>
+      (el.getAttribute('aria-describedby') ?? '')
+        .split(' ')
+        .map((id) => document.getElementById(id)?.textContent?.trim())
+
+    it("an envelope's Period names its source line", async () => {
+      await open()
+      await press('More')
+      expect(input('budget-period').getAttribute('aria-describedby')).toBeNull()
+      input('budget-flow-nothing').click()
+      await settle()
+      expect(describedBy(input('budget-period'))).toEqual(['An envelope usually has no period'])
+    })
+
+    it("a new budget's Start names its source line, which the field's title no longer repeats", async () => {
+      await open()
+      await press('More')
+      const line = document.querySelector('[data-start-source]')!
+      expect(line.textContent?.trim()).toBe('The start of the current period')
+      expect(describedBy(input('budget-start'))).toContain('The start of the current period')
+      // The hint stays described too.
+      expect(describedBy(input('budget-start')).join(' ')).toContain('The first day it counts')
+      expect(input('budget-start').closest('[title]')).toBeNull()
+    })
+
+    it('a limit meaning from what it counts names its source line', async () => {
+      await open()
+      input('budget-flow-income').click()
+      await settle()
+      await press('More')
+      const group = document.querySelector('[data-limit-kind]')!
+      expect(describedBy(group)).toEqual(['From what it counts'])
+      input('budget-limit-kind-at_most').click()
+      await settle()
+      expect(group.getAttribute('aria-describedby')).toBeNull()
+    })
+  })
+
   it('an at least budget says doing better and falling short', async () => {
     await open()
     input('budget-flow-income').click()
     await settle()
     await press('More')
     expect(pageText()).toContain('Doing better and falling short')
-    const kind = document.querySelector<HTMLElement>('[data-limit-kind]')!
     expect(input('budget-limit-kind-at_least').checked).toBe(true)
-    expect(kind.title).toBe('From what it counts')
+    const kindSource = () =>
+      document.querySelector('[data-limit-kind-source]')?.textContent?.trim() ?? null
+    expect(kindSource()).toBe('From what it counts')
     // Set by hand, it stays when what it counts changes; the reset brings the derived one back.
     input('budget-limit-kind-at_most').click()
     await settle()
-    expect(kind.title).toBe('')
+    expect(kindSource()).toBeNull()
     input('budget-flow-transfers_in').click()
     await settle()
     expect(input('budget-limit-kind-at_most').checked).toBe(true)
@@ -914,7 +1318,9 @@ describe('BudgetEditDialog', () => {
       expect(document.querySelector('[data-refusal]')?.textContent?.trim()).toBe(
         'Give the budget a name.',
       )
-      expect(document.querySelector('[data-refusal]')!.closest('[data-form-footer]')?.className).toContain(STICKY_FOOTER)
+      expect(
+        document.querySelector('[data-refusal]')!.closest('[data-form-footer]')?.className,
+      ).toContain(STICKY_FOOTER)
       expect(madeHere()).toEqual([])
     } finally {
       delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView
@@ -941,5 +1347,32 @@ describe('BudgetEditDialog', () => {
     } finally {
       delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView
     }
+  })
+
+  it('an empty block refuses Save next to the block', async () => {
+    await open(budgetOf(h.ids.foodBudget))
+    document.querySelector<HTMLButtonElement>('[data-add-block=""]')!.click()
+    await settle()
+    expect(document.querySelector('[data-empty-refusal]')).toBeNull()
+    await press('Save')
+    // Nothing was asked or written, and the block is marked where it stands.
+    expect(headers()).toEqual(['Edit budget'])
+    expect(document.querySelector('[data-empty-refusal]')?.textContent?.trim()).toBe(
+      'This block is empty: add a condition or remove it.',
+    )
+    expect(document.querySelector('[data-empty-block="1"]')!.className).toContain('ring-red-500')
+    expect(document.activeElement).toBe(document.querySelector('[data-empty-block="1"]'))
+    expect(document.querySelector('[data-refusal]')?.textContent?.trim()).toBe(
+      'This block is empty: add a condition or remove it.',
+    )
+    expect(foodLimits()).toEqual([['2026-10-01', 70000]])
+    // Picking a condition for it lifts the refusal.
+    document.querySelector<HTMLButtonElement>('[data-empty-block="1"]')!.click()
+    await settle()
+    await type('condition-search', 'work')
+    button('Tag #work').click()
+    await settle()
+    expect(document.querySelector('[data-refusal]')).toBeNull()
+    expect(document.querySelector('[data-empty-refusal]')).toBeNull()
   })
 })

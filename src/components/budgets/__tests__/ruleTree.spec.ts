@@ -7,6 +7,7 @@ import {
   addBlock,
   addCondition,
   canNest,
+  emptyBlocks,
   nodeAt,
   removeAt,
   rootBlock,
@@ -84,5 +85,22 @@ describe('ruleTree', () => {
     expect(rootBlock(negated)).toEqual(all(negated))
     expect(rootBlock(any(food))).toEqual(any(food))
     expect(nodeAt(food, [0])).toEqual(food)
+  })
+})
+
+describe('emptyBlocks', () => {
+  it('finds the paths of blocks with no condition, nested ones too', () => {
+    const empty = any()
+    expect(emptyBlocks(all(food, empty))).toEqual([[1]])
+    expect(emptyBlocks(all(food, any(work, all()), all(), any(all(any()))))).toEqual([
+      [1, 1],
+      [2],
+      [3, 0, 0],
+    ])
+    expect(emptyBlocks(all(food, any(work)))).toEqual([])
+    // Any transaction, a lone tag and a root with nothing in it have no empty block to name.
+    expect(emptyBlocks(ANY_TRANSACTION)).toEqual([])
+    expect(emptyBlocks(food)).toEqual([])
+    expect(emptyBlocks(all())).toEqual([])
   })
 })
