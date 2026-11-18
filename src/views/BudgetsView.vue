@@ -609,8 +609,8 @@ async function arrange(scope: ChangeScope) {
           <Button
             v-if="!reordering"
             label="Sort by fullness"
-            icon="pi pi-sort-amount-down"
-            severity="secondary"
+            :icon="sortByFullness ? 'pi pi-check' : 'pi pi-sort-amount-down'"
+            :severity="sortByFullness ? undefined : 'secondary'"
             :outlined="!sortByFullness"
             size="small"
             aria-label="Sort budgets by fullness"
@@ -625,6 +625,8 @@ async function arrange(scope: ChangeScope) {
             severity="secondary"
             outlined
             size="small"
+            aria-label="Reorder budgets"
+            :pt="{ label: { class: 'hidden md:inline' } }"
             @click="startReordering"
           />
           <template v-if="reordering">
@@ -639,8 +641,6 @@ async function arrange(scope: ChangeScope) {
             <Button
               label="Done"
               icon="pi pi-check"
-              severity="secondary"
-              outlined
               size="small"
               :loading="saving"
               @click="done"
@@ -648,6 +648,8 @@ async function arrange(scope: ChangeScope) {
             <Button
               label="Add group"
               icon="pi pi-folder-plus"
+              severity="secondary"
+              outlined
               size="small"
               @click="openGroup(null)"
             />
@@ -1111,6 +1113,7 @@ async function arrange(scope: ChangeScope) {
         v-model:visible="scopeVisible"
         :period="scopeRange"
         what="the page order"
+        subject="the old order"
         @confirm="arrange"
       />
     </template>

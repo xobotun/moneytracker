@@ -8,6 +8,7 @@ import { createSqliteBudgetRepositories } from '@/db/repositories/budgets'
 import { newMigratedDb } from '@/sync/__tests__/helpers'
 import type { Arrangement } from '@/budgets/types'
 import Dialog from 'primevue/dialog'
+import ChangeScopeDialog from '@/components/budgets/ChangeScopeDialog.vue'
 import BudgetEditDialog from '@/components/budgets/BudgetEditDialog.vue'
 import { button, input, pageText, settle, type } from '@/components/tags/__tests__/dom'
 import {
@@ -903,6 +904,53 @@ describe('BudgetsView', () => {
     w.findComponent(BudgetEditDialog).findComponent(Dialog).vm.$emit('after-hide')
     await settle()
     expect(scrolled).toHaveLength(1)
+  })
+
+  describe('the header buttons', () => {
+    const classes = (el: HTMLElement) => [...el.classList]
+    const isPrimary = (el: HTMLElement) =>
+      !classes(el).includes('p-button-secondary') && !classes(el).includes('p-button-outlined')
+
+    it('Done is primary in reorder mode, Add group secondary and outlined', async () => {
+      await h.mount(BudgetsView)
+      await enterReorder()
+      expect(isPrimary(button('Done'))).toBe(true)
+      expect(classes(button('Add group'))).toEqual(
+        expect.arrayContaining(['p-button-secondary', 'p-button-outlined']),
+      )
+    })
+
+    it('Sort and Reorder hide their labels below md alike, and keep an aria-label', async () => {
+      await h.mount(BudgetsView)
+      for (const name of ['Sort budgets by fullness', 'Reorder budgets']) {
+        const label = button(name).querySelector('.p-button-label')
+        expect(label?.classList.contains('hidden'), name).toBe(true)
+        expect(label?.classList.contains('md:inline'), name).toBe(true)
+      }
+    })
+
+    it('a pressed Sort is filled and shows a check', async () => {
+      await h.mount(BudgetsView)
+      const sort = () => button('Sort budgets by fullness')
+      expect(sort().getAttribute('aria-pressed')).toBe('false')
+      expect(sort().querySelector('.pi-check')).toBeNull()
+      expect(sort().classList.contains('p-button-outlined')).toBe(true)
+      await click(sort())
+      expect(sort().getAttribute('aria-pressed')).toBe('true')
+      expect(sort().querySelector('.pi-check')).not.toBeNull()
+      expect(isPrimary(sort())).toBe(true)
+    })
+
+    it('the reorder pop-up says what past periods keep', async () => {
+      const w = await h.mount(BudgetsView)
+      await enterReorder()
+      await click(document.querySelector(`[data-move="${h.ids.workMoney}:down"]`))
+      await click(button('Done'))
+      // The vnode's props, so it reads the same before and after C4 declares `subject`.
+      expect(w.findComponent(ChangeScopeDialog).vm.$.vnode.props?.subject).toBe('the old order')
+      // Needs C4 (ChangeScopeDialog explains the chosen scope) for the full sentence.
+      expect(pageText()).toContain('Past periods keep the old order.')
+    })
   })
 
   it('shows the empty state and offers the first budget', async () => {
