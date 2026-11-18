@@ -1535,6 +1535,71 @@ describe('the budget engine', () => {
         expect(previewOf(s, FOOD, NOV, null).kept_out.value).toBe(30)
       })
 
+      it('places a part on its accounted date, as the page does, whatever the draft dates by', () => {
+        // Happened 30 Oct, accounted 2 Nov; Personal is above Household from 1 Nov only.
+        const late = spend('2026-10-30', 12, 'Food', {
+          tags: [id('max')],
+          date_override: noon('2026-11-02'),
+        })
+        const byHappened = settings({
+          rule: tagRule('Food'),
+          options: { ...OPTIONS, date: 'happened' },
+        })
+        const s = snapshot({
+          tags: TAGS,
+          ...grouped(),
+          budgetVersions: [
+            version('max', '2026-10-01', settings({ rule: tagRule('max') })),
+            version('food', '2026-10-01', byHappened),
+          ],
+          arrangements: [
+            arrangementVersion('2026-01-01', {
+              groups: [HOUSEHOLD, TRIPS],
+              ungrouped: [id('max')],
+            }),
+            arrangementVersion('2026-11-01', {
+              groups: [PERSONAL, HOUSEHOLD, TRIPS],
+              ungrouped: [],
+            }),
+          ],
+          transactions: [late],
+          shownDate: '2026-10-31',
+        })
+        const october: PeriodRange = { ...NOV, start: '2026-10-01', end: '2026-10-31' }
+        // The page keeps it out of Food (placed on the accounted day)...
+        expect(
+          placementOf(view(createBudgetEngine().compute(s), 'food'), late)?.reason,
+        ).toMatchObject({ kind: 'kept_out' })
+        // ...so the form says the same.
+        expect(previewOf(s, byHappened, october, id('food')).kept_out.value).toBe(12)
+      })
+
+      it('tells a draft moved out of its group (null) from the group as saved (left out)', () => {
+        const s = snapshot({ tags: TAGS, ...grouped(), transactions: rows })
+        // Food is saved in Household, below Personal: its lunch is kept out.
+        expect(previewOf(s, FOOD, NOV, id('food')).kept_out.value).toBe(30)
+        expect(previewOf(s, FOOD, NOV, id('food'), undefined).kept_out.value).toBe(30)
+        // Moved below the groups, it is kept out too (Personal keeps out every group)...
+        expect(previewOf(s, FOOD, NOV, id('food'), null).kept_out.value).toBe(30)
+        // ...so use a Personal that keeps out Household alone: only the saved group is kept out.
+        const narrow = group(
+          'personal',
+          'once',
+          { kind: 'keep_out', group_ids: [id('household')] },
+          ['max'],
+        )
+        const t = snapshot({
+          tags: TAGS,
+          ...grouped(),
+          arrangements: [
+            arrangementVersion('2026-01-01', { groups: [narrow, HOUSEHOLD, TRIPS], ungrouped: [] }),
+          ],
+          transactions: rows,
+        })
+        expect(previewOf(t, FOOD, NOV, id('food')).kept_out.value).toBe(30)
+        expect(previewOf(t, FOOD, NOV, id('food'), null).kept_out.value).toBe(0)
+      })
+
       it('keeps out nothing where no other rule counts a part', () => {
         const alone = snapshot({ tags: TAGS, ...food(), transactions: rows })
         expect(previewOf(alone, FOOD, NOV, id('food')).kept_out.value).toBe(0)

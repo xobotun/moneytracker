@@ -1407,7 +1407,7 @@ export interface RulePreview {
    * The part of `total` the counting policy would not count in this budget:
    * what a group above keeps out of its group, and what an earlier budget of
    * a group that counts once took, by the arrangement in effect on each
-   * part's counting date. Forced rows are not counted either way.
+   * part's accounted date (where the page places it). Forced rows are not counted either way.
    */
   kept_out: Total
 }
@@ -1481,6 +1481,7 @@ function previewCount(
   for (const t of transactions) {
     const day = countingDate(t, settings.options.date)
     if (!holds(range, day) || (!settings.options.later_dated && day > s.today)) continue
+    const accounted = countingDate(t, 'accounted')
     let counting: { id: ShortId; settings: BudgetSettings; day: string }[] | null = null
     t.categories.forEach((_, part) => {
       if (!ruleMatches(settings.rule, t, part, day, ctx, owner)) return
@@ -1491,11 +1492,7 @@ function previewCount(
       // The other budgets that list the part, as `placementsOf` finds them (forced rows included).
       counting ??= others.budgets.flatMap((b) => {
         if (b.id === owner) return []
-        const at = countingSettings(
-          others.effective.get(b.id) ?? [],
-          countingDate(t, 'accounted'),
-          happenedOn(t),
-        )
+        const at = countingSettings(others.effective.get(b.id) ?? [], accounted, happenedOn(t))
         return at === null ? [] : [{ id: b.id, settings: at.settings, day: at.day }]
       })
       const candidates: PolicyCandidate[] = [{ budget_id: draftId, matches: true, forced: null }]
@@ -1503,13 +1500,13 @@ function previewCount(
         const forced = others.overrides.get(pairKey(other.id, t.id)) ?? null
         const matches = ruleMatches(other.settings.rule, t, part, other.day, ctx, other.id)
         if (!matches && forced === null) continue
-        const s = other.settings
-        if (countPart(t, part, s.flow, intoOf(s), s.options, otherAmounts(s.currency)) === null) {
+        const o = other.settings
+        if (countPart(t, part, o.flow, intoOf(o), o.options, otherAmounts(o.currency)) === null) {
           continue
         }
         candidates.push({ budget_id: other.id, matches, forced })
       }
-      const mine = policy.place(day, candidates).find((p) => p.budget_id === draftId)
+      const mine = policy.place(accounted, candidates).find((p) => p.budget_id === draftId)
       if (mine !== undefined && !mine.counted) keptOut.push(found)
     })
   }
