@@ -268,6 +268,7 @@ describe('BudgetView', () => {
     ])
     await open(h.ids.foodBudget)
     expect(rowOf(t)?.hasAttribute('data-transaction-item')).toBe(true)
+    expect(rowOf(t)?.dataset.partIndex).toBe('0')
     // The chip of the part that counts leads with its amount.
     expect(rowOf(t)?.querySelector('[data-part]')?.textContent).toContain('60.00')
     const headers = [...document.querySelectorAll('[data-counted-rows] [data-day-header]')].map(
@@ -331,17 +332,58 @@ describe('BudgetView', () => {
     })
     await open(h.ids.eatingOut)
     const spent = number('spent')
-    const line = button('Kept out by Personal: 25.00€')
+    const line = button('Kept out by Personal:')
     expect(line.getAttribute('aria-expanded')).toBe('false')
+    // A text Button with its chevron, not PrimeVue's icon-only box; the total stands beside it.
+    expect(line.classList.contains('p-button-icon-only')).toBe(false)
+    expect(line.querySelector('.pi-chevron-right')).not.toBeNull()
+    expect(text('[data-kept-out]')).toContain('Kept out by Personal: 25.00')
     line.click()
     await settle()
     expect(line.getAttribute('aria-expanded')).toBe('true')
+    expect(line.querySelector('.pi-chevron-down')).not.toBeNull()
     expect(rowOf(lunch)?.dataset.reason).toBe('kept_out')
-    rowButton(lunch, 'Count Max lunch in this budget').click()
+    // The same size as in the main list, not the line's small text; no repeat of the group's name.
+    expect(rowOf(lunch)?.closest('.text-base, .text-sm')?.classList.contains('text-base')).toBe(
+      true,
+    )
+    expect(rowOf(lunch)?.querySelector('[data-why]')).toBeNull()
+    const press = rowButton(lunch, 'Count Max lunch in this budget')
+    press.focus()
+    press.click()
     await settle()
     expect(rowOf(lunch)?.dataset.reason).toBe('forced_in')
+    // The row moved to the main list: the focus follows it, not the page.
+    expect(document.activeElement).toBe(rowOf(lunch)?.querySelector('[data-row-button]'))
     expect(number('spent')).not.toBe(spent)
     expect(number('spent')).toContain('25.00')
+  })
+
+  it("the day headers are the Transactions page's: Today is named", async () => {
+    await h.expense(9, h.ids.food, '2026-11-14', { description__user: 'Bread' })
+    await open(h.ids.foodBudget)
+    const first = el('[data-counted-rows] [data-day-header]')!
+    expect(first.textContent?.replace(/\s+/g, ' ').trim()).toMatch(/^Today /)
+    expect(first.querySelector('span.font-normal')).not.toBeNull()
+  })
+
+  it('compact rows follow the neighbour rule as on the Transactions page', async () => {
+    useLayoutStore().transactionRows = 'compact'
+    const a = await h.expense(8, h.ids.food, '2026-11-12', { description__user: 'Bakery' })
+    const b = await h.expense(9, h.ids.food, '2026-11-12', { description__user: 'Bakery' })
+    await open(h.ids.foodBudget)
+    const continued = [a, b].filter((t) => rowOf(t)?.hasAttribute('data-continuation'))
+    expect(continued).toHaveLength(1)
+  })
+
+  it("Hide amounts: the reveal Button is not inside the group line's Button", async () => {
+    await h.expense(25, h.ids.restaurants, '2026-11-06', { tags: [h.ids.work] })
+    useLayoutStore().hideAmounts = true
+    await open(h.ids.eatingOut)
+    const line = button('Kept out by Personal:')
+    expect(line.querySelector('button')).toBeNull()
+    button('Amount hidden, show it')
+    expect(line.getAttribute('aria-expanded')).toBe('false')
   })
 
   it('a split shows the part that counts', async () => {
@@ -366,10 +408,14 @@ describe('BudgetView', () => {
     await settle()
     expect(rowOf(t)?.dataset.reason).toBe('forced_out')
     expect(rowOf(t)?.querySelector('[data-why]')?.textContent?.trim()).toBe('left out')
+    // A row that does not count is set faint (title and amounts), as before.
+    const faint = () => rowOf(t)?.className.includes('[&_[data-amounts]]:opacity-60')
+    expect(faint()).toBe(true)
     expect(number('spent')).toContain('330.00')
     rowButton(t, 'Count Food again').click()
     await settle()
     expect(rowOf(t)?.dataset.reason).toBe('rule')
+    expect(faint()).toBe(false)
     expect(number('spent')).toContain('430.00')
   })
 
@@ -812,7 +858,12 @@ describe('BudgetView', () => {
     expect(number('spent')).toContain('≥')
     expect(number('spent')).toContain('430.00')
     expect(number('spent')).toContain('no KZT → EUR rate')
-    expect(rowOf(t)?.querySelector('[data-counts]')?.textContent).toContain('no KZT → EUR rate')
+    expect(rowOf(t)?.querySelector('[data-no-rate]')?.textContent).toContain('no KZT → EUR rate')
+    // The rate note is not what it counts, and a row that does not count has none.
+    expect(rowOf(t)?.querySelector('[data-counts]')).toBeNull()
+    rowButton(t, 'Leave Food out of this budget').click()
+    await settle()
+    expect(rowOf(t)?.querySelector('[data-no-rate]')).toBeNull()
   })
 
   describe('an amount lacking a rate shows ≈ and the currency, and only then (final review P3)', () => {
@@ -1089,7 +1140,7 @@ describe('BudgetView', () => {
     expect(el('[data-upcoming]')).toBeNull()
   })
 
-  it('a change that already happened is history, not a note or a scheduled row', async () => {
+  it('a change that already happened shows no note and no scheduled row on an earlier period', async () => {
     const november = h.store.periodsOf(h.ids.foodBudget, '2026-11-14', '2026-11-14')[0]!
     // From 1 Nov: before today (14 Nov), after the October period shown below.
     await h.store.changeSettings(

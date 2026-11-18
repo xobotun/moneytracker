@@ -10,6 +10,7 @@ import type { Transaction } from '@/db/types'
 import type { UUID } from '@/db/uuid'
 import type { CountedRow } from '@/budgets/engine'
 import type { RateTable } from '@/money/rates'
+import type { ContinuationLook } from '@/transactions/rowModel'
 import type { Why } from './budgetPage'
 import { missingRateNote } from './gaugeModel'
 
@@ -35,6 +36,9 @@ const props = defineProps<{
   tableFor: (day: string) => RateTable
   /** The day a row sits under: the accounted day when the budget counts by it. */
   order: TransactionListOrder
+  /** The row above in the same day, and how this one continues it (the neighbour rule). */
+  above?: Transaction | null
+  continues?: ContinuationLook | null
 }>()
 const emit = defineEmits<{
   open: [id: UUID]
@@ -42,6 +46,9 @@ const emit = defineEmits<{
   spread: []
 }>()
 
+/** A row that does not count sets its title and amounts faint, as the Transactions page's future rows do their text. */
+const FAINT =
+  '[&_[data-title]]:opacity-60 [&_[data-text]]:opacity-60 [&_[data-wide-text]]:opacity-60 [&_[data-amounts]]:opacity-60'
 const ctx = useRowContext(() => null)
 const title = computed(() => rowTitle(props.transaction, ctx.value))
 
@@ -69,7 +76,10 @@ const counts = computed(() => {
   return { amount: { value: r.converted, currency: props.currency }, approx: true }
 })
 const noRate = computed(() =>
-  props.row.converted === null && props.row.amount.currency !== props.currency
+  counted.value &&
+  props.row.sign !== 0 &&
+  props.row.converted === null &&
+  props.row.amount.currency !== props.currency
     ? missingRateNote([props.row.amount.currency], props.currency)
     : null,
 )
@@ -135,7 +145,10 @@ const actions = computed<RowAction[]>(() => {
     :focus="focus"
     :actions="actions"
     reserve-actions
-    :data-part="row.part"
+    :above="above"
+    :continues="continues"
+    :class="counted && row.sign !== 0 ? undefined : FAINT"
+    :data-part-index="row.part"
     :data-reason="reason"
     @open="emit('open', $event)"
   >
@@ -154,17 +167,16 @@ const actions = computed<RowAction[]>(() => {
         />
         <span v-else data-why>{{ why.text }}</span>
       </template>
-      <template v-if="counts || noRate">
+      <template v-if="counts">
         <template v-if="why">{{ ' · ' }}</template>
         <span data-counts>
           counts
-          <MoneyText
-            v-if="counts"
-            :amount="counts.amount"
-            :prefix="counts.approx ? '≈' : undefined"
-          />
-          <template v-else>{{ noRate }}</template>
+          <MoneyText :amount="counts.amount" :prefix="counts.approx ? '≈' : undefined" />
         </span>
+      </template>
+      <template v-if="noRate">
+        <template v-if="why">{{ ' · ' }}</template>
+        <span data-no-rate>{{ noRate }}</span>
       </template>
     </template>
   </TransactionItem>

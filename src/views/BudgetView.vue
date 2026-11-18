@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Button from 'primevue/button'
 import Card from 'primevue/card'
@@ -288,11 +288,14 @@ const listed = computed(() =>
 const isKeptOut = (r: CountedRow) => r.placement.reason.kind === 'kept_out'
 /** What a group above keeps out of the budget stays off the main list: its line opens it. */
 const rows = computed(() => listed.value.filter((r) => !isKeptOut(r.row)))
+/** A group's kept-out rows, without the why: the line above them says it. */
 const keptOutRows = (groupId: ShortId) =>
-  listed.value.filter(
-    ({ row }) =>
-      row.placement.reason.kind === 'kept_out' && row.placement.reason.group_id === groupId,
-  )
+  listed.value
+    .filter(
+      ({ row }) =>
+        row.placement.reason.kind === 'kept_out' && row.placement.reason.group_id === groupId,
+    )
+    .map((r) => ({ ...r, why: null }))
 const keptOutOpen = ref<ReadonlySet<ShortId>>(new Set())
 function toggleKeptOut(groupId: ShortId) {
   const next = new Set(keptOutOpen.value)
@@ -307,11 +310,21 @@ const rowOrder = computed(() =>
 
 async function force(row: CountedRow, forced: 'in' | 'out' | null) {
   actionError.value = null
+  const pressedInRow = document.activeElement?.closest('li[data-id]') != null
   try {
     await store.force(id.value, row.transaction_id, forced)
   } catch (e) {
     actionError.value = `Could not change how the transaction counts. ${messageOf(e)}`
   }
+  if (!pressedInRow) return
+  await nextTick()
+  // A row that moved (counted in from the kept-out list) took the focus with it: it goes to the
+  // row where it landed, or else the list's heading, never the page.
+  if (document.activeElement !== null && document.activeElement !== document.body) return
+  const landed = page.value?.querySelector<HTMLElement>(
+    `li[data-id="${row.transaction_id}"][data-part-index="${row.part}"] [data-row-button]`,
+  )
+  ;(landed ?? document.getElementById('budget-rows-heading'))?.focus()
 }
 
 const countInVisible = ref(false)
@@ -323,12 +336,11 @@ function openSpread(row: CountedRow) {
 }
 
 // The transaction dialog, kept in the URL as on the Transactions page (`?edit=<id>`).
-const rowsList = useTemplateRef<HTMLElement>('rowsList')
 const page = useTemplateRef<HTMLElement>('page')
 const dialog = useTemplateRef<InstanceType<typeof TransactionDialog>>('dialog')
 const { dialogTarget, openRow, closeDialog, onDialogKind } = useDialogOpeners({
   dialog: () => dialog.value,
-  list: () => rowsList.value,
+  list: () => page.value,
   scroller: () => page.value?.closest('main') ?? null,
   panelOpen: () => false,
   rewritten: () => Promise.resolve(),
@@ -885,20 +897,33 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
             /></template>
           </p>
           <div v-for="k in view.kept_out_by" :key="k.group_id" data-kept-out>
-            <Button
-              type="button"
-              severity="secondary"
-              text
-              size="small"
-              :icon="keptOutOpen.has(k.group_id) ? 'pi pi-chevron-down' : 'pi pi-chevron-right'"
-              :aria-expanded="keptOutOpen.has(k.group_id)"
-              :aria-controls="`kept-out-${k.group_id}`"
-              @click="toggleKeptOut(k.group_id)"
+            <div class="flex flex-wrap items-center gap-x-1">
+              <!-- The total stands outside the Button: Hide amounts' reveal is a Button too. -->
+              <Button
+                type="button"
+                severity="secondary"
+                text
+                size="small"
+                :aria-expanded="keptOutOpen.has(k.group_id)"
+                :aria-controls="`kept-out-${k.group_id}`"
+                @click="toggleKeptOut(k.group_id)"
+              >
+                <span
+                  :class="
+                    keptOutOpen.has(k.group_id) ? 'pi pi-chevron-down' : 'pi pi-chevron-right'
+                  "
+                  aria-hidden="true"
+                />
+                <span>Kept out by {{ groupName(k.group_id) }}:</span>
+              </Button>
+              {{ ' ' }}
+              <TotalText :total="k.total" :currency="currency" />
+            </div>
+            <div
+              v-if="keptOutOpen.has(k.group_id)"
+              :id="`kept-out-${k.group_id}`"
+              class="mt-1 text-base"
             >
-              Kept out by {{ groupName(k.group_id) }}{{ ': '
-              }}<TotalText :total="k.total" :currency="currency" />
-            </Button>
-            <div v-if="keptOutOpen.has(k.group_id)" :id="`kept-out-${k.group_id}`" class="mt-1">
               <CountedRowList
                 :rows="keptOutRows(k.group_id)"
                 :currency="currency"
@@ -922,7 +947,9 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
           aria-labelledby="budget-rows-heading"
         >
           <div class="flex flex-wrap items-center gap-2">
-            <h2 id="budget-rows-heading" class="text-lg font-semibold">Transactions</h2>
+            <h2 id="budget-rows-heading" class="text-lg font-semibold" tabindex="-1">
+              Transactions
+            </h2>
             <Button
               class="ml-auto"
               label="Count a transaction in…"
@@ -935,7 +962,7 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
               @click="countInVisible = true"
             />
           </div>
-          <div v-if="rows.length > 0" ref="rowsList">
+          <div v-if="rows.length > 0">
             <CountedRowList
               :rows="rows"
               :currency="currency"

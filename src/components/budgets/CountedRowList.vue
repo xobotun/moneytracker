@@ -4,9 +4,12 @@ import type { Transaction } from '@/db/types'
 import type { TransactionListOrder } from '@/db/repositories/TransactionsRepository'
 import type { UUID } from '@/db/uuid'
 import type { CountedRow } from '@/budgets/engine'
-import { formatDayHeader } from '@/format/date'
+import { dayName, formatDayHeader } from '@/format/date'
+import { groupByDay } from '@/transactions/groupByDay'
+import { continuationLooks } from '@/transactions/rowModel'
+import { useLayoutStore } from '@/stores/layout'
 import type { RateTable } from '@/money/rates'
-import { MUTED } from '@/components/transactions/rowShared'
+import { MUTED, useRowContext } from '@/components/transactions/rowShared'
 import type { Why } from './budgetPage'
 import CountedRowItem from './CountedRowItem.vue'
 
@@ -32,15 +35,30 @@ const emit = defineEmits<{
   spread: [row: CountedRow]
 }>()
 
-const days = computed(() => {
-  const out: { day: string; rows: (typeof props.rows)[number][] }[] = []
-  for (const r of props.rows) {
-    const last = out[out.length - 1]
-    if (last !== undefined && last.day === r.row.counting_date) last.rows.push(r)
-    else out.push({ day: r.row.counting_date, rows: [r] })
-  }
-  return out
-})
+const layout = useLayoutStore()
+const ctx = useRowContext(() => null)
+/** Each day's rows with the neighbour rule's look for the full row (a compact row reads its own), as TransactionDay. */
+const days = computed(() =>
+  groupByDay(props.rows, (r) => r.row.counting_date).map(({ day, rows }) => {
+    const looks =
+      layout.transactionRows === 'full'
+        ? continuationLooks(
+            rows.map((r) => r.t),
+            ctx.value,
+          )
+        : []
+    return {
+      day,
+      name: dayName(day, props.today),
+      date: formatDayHeader(day, props.today),
+      rows: rows.map((r, i) => ({
+        ...r,
+        above: rows[i - 1]?.t ?? null,
+        continues: looks[i] ?? null,
+      })),
+    }
+  }),
+)
 </script>
 
 <template>
@@ -48,13 +66,14 @@ const days = computed(() => {
     <section v-for="d in days" :key="d.day" :aria-labelledby="`${idPrefix}-${d.day}`" data-day>
       <h3
         :id="`${idPrefix}-${d.day}`"
-        class="py-1 text-sm font-semibold"
-        :class="MUTED"
+        class="border-b border-gray-200 py-1.5 text-sm font-semibold dark:border-gray-700"
         data-day-header
       >
-        {{ formatDayHeader(d.day, today) }}
+        <span v-if="d.name">{{ d.name }}</span
+        >{{ d.name ? ' ' : ''
+        }}<span :class="d.name ? ['font-normal', MUTED] : undefined">{{ d.date }}</span>
       </h3>
-      <ul class="flex flex-col divide-y divide-gray-100 [--txn-actions:22rem] dark:divide-gray-800">
+      <ul class="[--txn-actions:22rem]">
         <CountedRowItem
           v-for="r in d.rows"
           :key="`${r.row.transaction_id}:${r.row.part}`"
@@ -67,6 +86,8 @@ const days = computed(() => {
           :device-zone="deviceZone"
           :table-for="tableFor"
           :order="order"
+          :above="r.above"
+          :continues="r.continues"
           @open="emit('open', $event)"
           @force="emit('force', r.row, $event)"
           @spread="emit('spread', r.row)"
