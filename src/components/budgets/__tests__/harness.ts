@@ -187,7 +187,7 @@ export async function setupHarness({ loaded = true }: { loaded?: boolean } = {})
   held.exchangeRates = new ExchangeRatesRepository(db)
   held.currencyFormats = new CurrencyFormatsRepository(db)
   held.images = new ImagesRepository(db)
-  held.rateService = { ensureMany }
+  held.rateService = { ensure: async () => 0, ensureMany }
   const repos = createSqliteBudgetRepositories(db, () => new Date())
   setBudgetRepositories(repos)
 

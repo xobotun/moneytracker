@@ -181,3 +181,36 @@ describe('date and time preferences', () => {
     expect(pickerDateFormat()).toBe('M dd, yy')
   })
 })
+
+describe('dates without a year', () => {
+  const GB = 'en-GB'
+  const show = (short: 'like-full' | 'system' | 'day-first' | 'month-first', date = 'iso' as const) =>
+    setDateTimeDisplay({ time: 'system', date, short })
+
+  it('follows its own setting for a date of this year', () => {
+    show('day-first')
+    expect(formatShortDate('2026-11-12', '2026-11-18', GB)).toBe('12 Nov')
+    expect(formatShortDate('2025-11-12', '2026-11-18', GB)).toBe('2025-11-12')
+    expect(formatDayHeader('2026-11-12', '2026-11-18', GB)).toBe('Thu, 12 Nov')
+    expect(formatDayHeader('2025-11-12', '2026-11-18', GB)).toBe('Wed 2025-11-12')
+    show('month-first')
+    expect(formatShortDate('2026-11-12', '2026-11-18', GB)).toBe('Nov 12')
+    expect(formatDayHeader('2026-11-12', '2026-11-18', GB)).toBe('Thu, Nov 12')
+    show('system')
+    expect(formatShortDate('2026-11-12', '2026-11-18', GB)).toBe('12 Nov')
+    expect(formatShortDate('2026-11-12', '2026-11-18', 'en-US')).toBe('Nov 12')
+  })
+
+  it("'like-full' and an absent value keep what the full date setting gives", () => {
+    show('like-full')
+    expect(formatShortDate('2026-11-12', '2026-11-18', GB)).toBe('2026-11-12')
+    setDateTimeDisplay({ time: 'system', date: 'iso' })
+    expect(formatShortDate('2026-11-12', '2026-11-18', GB)).toBe('2026-11-12')
+    expect(formatDayHeader('2026-11-12', '2026-11-18', GB)).toBe('Thu 2026-11-12')
+  })
+
+  it('keeps the full date setting for another year', () => {
+    setDateTimeDisplay({ time: 'system', date: 'month-first', short: 'day-first' })
+    expect(formatShortDate('2025-11-12', '2026-11-18', GB)).toBe('Nov 12, 2025')
+  })
+})

@@ -11,11 +11,18 @@ import { missingRateNote } from './gaugeModel'
  * rate", as on the Accounts page), never a smaller plain number (design §2).
  * No number at all says so. Through MoneyText, so Hide amounts holds.
  * `derived` names the source of a value worked out rather than counted (a
- * projected pile): it then looks derived, the source on hover.
+ * projected pile): it then looks derived, the source on hover. `withNote` false
+ * leaves the missing-rate note out, for a caller that writes it once under
+ * several amounts (the Budgets page row).
  */
-const props = defineProps<{ total: Total; currency: string; derived?: string | null }>()
+const props = withDefaults(
+  defineProps<{ total: Total; currency: string; derived?: string | null; withNote?: boolean }>(),
+  { withNote: true },
+)
 
-const note = computed(() => missingRateNote(props.total.missing_rates, props.currency))
+const note = computed(() =>
+  props.withNote ? missingRateNote(props.total.missing_rates, props.currency) : null,
+)
 </script>
 
 <template>

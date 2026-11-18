@@ -5,6 +5,7 @@ import type { CountedRow } from '@/budgets/engine'
 import { settings } from '@/budgets/__tests__/fixtures'
 import { button, input, pageText, settle, type } from '@/components/tags/__tests__/dom'
 import { DERIVED_CLASS } from '@/components/derived'
+import { STICKY_FOOTER } from '@/components/refusedSave'
 import { formatApprox, formatMoney } from '@/format/currency'
 import { useLayoutStore } from '@/stores/layout'
 import SpreadDialog from '../SpreadDialog.vue'
@@ -43,6 +44,11 @@ function rowOf(id: string, budget = furniture): CountedRow {
 async function sofa() {
   const t = await h.expense(500, category, '2026-11-10', { description__user: 'sofa' })
   return { t, row: rowOf(t.id) }
+}
+
+async function sofaDialog() {
+  const { row } = await sofa()
+  return h.mount(SpreadDialog, { props: { visible: true, budgetId: furniture, row } })
 }
 
 describe('SpreadDialog', () => {
@@ -189,5 +195,55 @@ describe('SpreadDialog', () => {
       props: { visible: true, budgetId: open, row: rowOf(t.id, open) },
     })
     expect(pageText()).toContain('Spread needs a limit to fill the periods.')
+  })
+
+  it('shares that do not add up focus the last share, and the footer says why', async () => {
+    const { row } = await sofa()
+    await h.mount(SpreadDialog, { props: { visible: true, budgetId: furniture, row } })
+    await type('spread-2', '130')
+    button('Save').click()
+    await settle()
+    expect(document.activeElement).toBe(input('spread-2'))
+    expect(input('spread-2').getAttribute('aria-invalid')).toBe('true')
+    expect(document.querySelector('[data-refusal]')?.textContent?.trim()).toBe(
+      'The shares add up to 480.00€, not 500.00€.',
+    )
+    expect(document.querySelector('[data-refusal]')!.closest('[data-form-footer]')?.className).toContain(STICKY_FOOTER)
+  })
+
+  it("Cancel on a changed form asks 'Discard your changes?'", async () => {
+    const w = await sofaDialog()
+    expect(pageText()).not.toContain('Discard your changes?')
+    await type('spread-0', '100')
+    button('Cancel').click()
+    await settle()
+    expect(pageText()).toContain('Discard your changes?')
+    expect(w.emitted('update:visible')).toBeUndefined()
+    button('Keep editing').click()
+    await settle()
+    expect(pageText()).not.toContain('Discard your changes?')
+    button('Cancel').click()
+    await settle()
+    button('Discard').click()
+    await settle()
+    expect(w.emitted('update:visible')).toEqual([[false]])
+  })
+
+  it('Cancel on an unchanged form closes at once', async () => {
+    const w = await sofaDialog()
+    button('Cancel').click()
+    await settle()
+    expect(pageText()).not.toContain('Discard your changes?')
+    expect(w.emitted('update:visible')).toEqual([[false]])
+  })
+
+  it('an added period asks before Cancel closes', async () => {
+    const w = await sofaDialog()
+    button('Add a period').click()
+    await settle()
+    button('Cancel').click()
+    await settle()
+    expect(pageText()).toContain('Discard your changes?')
+    expect(w.emitted('update:visible')).toBeUndefined()
   })
 })

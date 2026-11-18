@@ -5,6 +5,7 @@ import Button from 'primevue/button'
 import Card from 'primevue/card'
 import Message from 'primevue/message'
 import DateInput from '@/components/DateInput.vue'
+import InfoHint from '@/components/InfoHint.vue'
 import PageTitle from '@/components/PageTitle.vue'
 import IconBadge from '@/components/icons/IconBadge.vue'
 import { GROUPING_ICON } from '@/components/accounts/groupingForm'
@@ -640,6 +641,7 @@ async function arrange(scope: ChangeScope) {
         <DateInput
           input-id="budgets-date"
           required
+          short-label
           aria-label="Date shown"
           pick-label="Pick the date to show"
           :model-value="store.shownDate"
@@ -832,6 +834,7 @@ async function arrange(scope: ChangeScope) {
                 class="px-2 text-sm text-gray-600 dark:text-gray-300"
               >
                 Together
+                <InfoHint text="Each transaction counted once." label="About Together" />
                 <TotalText :total="section.total" :currency="totalCurrency(section)" />
                 <template v-if="availableTogether(section)">
                   of

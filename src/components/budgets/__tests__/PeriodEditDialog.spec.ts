@@ -2,8 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { config } from '@vue/test-utils'
 import Select from 'primevue/select'
 import { CALENDAR_MONTH, EUR, settings } from '@/budgets/__tests__/fixtures'
-import type { BudgetPeriod } from '@/budgets/types'
+import type { BudgetPeriod, PeriodDefinition } from '@/budgets/types'
 import { button, choose, input, pageText, settle, type } from '@/components/tags/__tests__/dom'
+import { INVALID_RING } from '@/components/refusedSave'
 import PeriodEditDialog from '../PeriodEditDialog.vue'
 import RuleEditor from '../RuleEditor.vue'
 import {
@@ -41,6 +42,14 @@ async function typeNumber(id: string, value: string): Promise<void> {
 /** The open dialogs' headers. */
 const headers = () =>
   [...document.querySelectorAll('[role=dialog] .p-dialog-title')].map((e) => e.textContent?.trim())
+/** Discard, by search of the whole page: a calendar's leaving popover can still be the topmost dialog. */
+async function pressDiscard() {
+  const found = [...document.querySelectorAll('button')].find(
+    (b) => b.textContent?.trim() === 'Discard',
+  )
+  found!.click()
+  await settle()
+}
 const shiftShown = () => input('period-shift').closest('.p-select')?.textContent?.trim()
 
 describe('PeriodEditDialog', () => {
@@ -232,6 +241,9 @@ describe('PeriodEditDialog', () => {
       expect(w.emitted('update:visible')).toBeUndefined()
       expect(input('period-name').value).toBe('Payday month')
       await escape()
+      // A changed form asks before it closes.
+      expect(pageText()).toContain('Discard your changes?')
+      await pressDiscard()
       expect(w.emitted('update:visible')).toEqual([[false]])
     })
 
@@ -246,6 +258,9 @@ describe('PeriodEditDialog', () => {
       expect(pick.getAttribute('aria-expanded')).toBe('false')
       expect(w.emitted('update:visible')).toBeUndefined()
       await escape()
+      // A changed form asks before it closes.
+      expect(pageText()).toContain('Discard your changes?')
+      await pressDiscard()
       expect(w.emitted('update:visible')).toEqual([[false]])
     })
 
@@ -261,6 +276,9 @@ describe('PeriodEditDialog', () => {
       await settle()
       expect(document.getElementById('period-range-end')).toBeNull()
       await escape()
+      // A changed form asks before it closes.
+      expect(pageText()).toContain('Discard your changes?')
+      await pressDiscard()
       expect(w.emitted('update:visible')).toEqual([[false]])
     })
 
@@ -275,7 +293,150 @@ describe('PeriodEditDialog', () => {
       expect(w.emitted('update:visible')).toBeUndefined()
       expect(pick.getAttribute('aria-expanded')).toBe('false')
       await escape()
+      // A changed form asks before it closes.
+      expect(pageText()).toContain('Discard your changes?')
+      await pressDiscard()
       expect(w.emitted('update:visible')).toEqual([[false]])
+    })
+  })
+
+  it('a salary month with no salary rule shows the rule', async () => {
+    const scrollIntoView = vi.fn()
+    HTMLElement.prototype.scrollIntoView = scrollIntoView
+    try {
+      await edit(null)
+      await type('period-name', 'Payday month')
+      await choose('period-start-on', 'The salary')
+      button('Save').click()
+      await settle()
+      const box = document.getElementById('period-salary-rule')!
+      expect(box.className).toContain(INVALID_RING)
+      expect(scrollIntoView.mock.contexts[scrollIntoView.mock.contexts.length - 1]).toBe(box)
+      expect(box.contains(document.activeElement)).toBe(true)
+      expect(document.activeElement).not.toBe(box)
+      expect(document.querySelector('[data-refusal]')?.textContent?.trim()).toBe(
+        'Pick what the salary looks like: a category, a merchant or an account.',
+      )
+      expect(document.querySelector('[data-refusal]')!.closest('.p-dialog-footer')).not.toBeNull()
+      expect(h.store.periods.find((p) => p.name === 'Payday month')).toBeUndefined()
+    } finally {
+      delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView
+    }
+  })
+  it('its footer wraps, so the refusal is not squeezed beside the buttons on a phone', async () => {
+    await edit(periodOf(h.ids.month))
+    expect(button('Save').parentElement!.className).toContain('flex-wrap')
+  })
+
+  it("Cancel on a changed form asks 'Discard your changes?'", async () => {
+    const w = await edit(null)
+    expect(pageText()).not.toContain('Discard your changes?')
+    await type('period-name', 'Payday month')
+    button('Cancel').click()
+    await settle()
+    expect(pageText()).toContain('Discard your changes?')
+    expect(w.emitted('update:visible')).toBeUndefined()
+    button('Keep editing').click()
+    await settle()
+    expect(pageText()).not.toContain('Discard your changes?')
+    button('Cancel').click()
+    await settle()
+    button('Discard').click()
+    await settle()
+    expect(w.emitted('update:visible')).toEqual([[false]])
+  })
+
+  it('Cancel on an unchanged form closes at once', async () => {
+    const w = await edit(null)
+    button('Cancel').click()
+    await settle()
+    expect(pageText()).not.toContain('Discard your changes?')
+    expect(w.emitted('update:visible')).toEqual([[false]])
+  })
+
+  it.each([
+    ['the 1st, no shift', 1],
+    ['the 25th, shifted to the previous working day', 25],
+  ])(
+    'an existing period (%s) with a derived weekend shift closes on Escape at once',
+    async (_, day) => {
+      h.tick()
+      const p = await h.repos.periods.create('Derived', '2020-01-01', {
+        ...(CALENDAR_MONTH as Extract<PeriodDefinition, { kind: 'months' }>),
+        day,
+        weekend_shift: day === 1 ? 'none' : 'previous',
+      })
+      await h.store.load()
+      const stubs = config.global.stubs
+      config.global.stubs = { ...stubs, transition: false }
+      try {
+        const w = await edit(periodOf(p.id))
+        await settle()
+        document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape' }))
+        await settle()
+        expect(pageText()).not.toContain('Discard your changes?')
+        expect(w.emitted('update:visible')).toEqual([[false]])
+      } finally {
+        config.global.stubs = stubs
+      }
+    },
+  )
+
+  describe('Escape and the close button on a form with changes (real transitions)', () => {
+    const stubs = config.global.stubs
+    beforeEach(() => {
+      config.global.stubs = { ...stubs, transition: false }
+    })
+    afterEach(() => {
+      config.global.stubs = stubs
+    })
+    const escape = async () => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape' }))
+      await settle()
+    }
+    const asked = () => pageText().includes('Discard your changes?')
+
+    it('Escape on a changed form asks, and Keep editing leaves what was typed', async () => {
+      const w = await edit(null)
+      await type('period-name', 'Payday month')
+      await escape()
+      expect(asked()).toBe(true)
+      expect(w.emitted('update:visible')).toBeUndefined()
+      button('Keep editing').click()
+      await settle()
+      expect(asked()).toBe(false)
+      expect(input('period-name').value).toBe('Payday month')
+    })
+
+    it('the close button on a changed form asks too', async () => {
+      const w = await edit(null)
+      await type('period-name', 'Payday month')
+      button('Close').click()
+      await settle()
+      expect(asked()).toBe(true)
+      expect(w.emitted('update:visible')).toBeUndefined()
+      button('Discard').click()
+      await settle()
+      expect(w.emitted('update:visible')).toEqual([[false]])
+    })
+
+    it('the close button and Escape on an unchanged form close at once', async () => {
+      const w = await edit(null)
+      await escape()
+      expect(asked()).toBe(false)
+      expect(w.emitted('update:visible')).toEqual([[false]])
+    })
+
+    it('Keep editing after Cancel returns the focus to the first field', async () => {
+      await edit(null)
+      await type('period-name', 'Payday month')
+      // A real click focuses the button it presses.
+      button('Cancel').focus()
+      button('Cancel').click()
+      await settle()
+      button('Keep editing').click()
+      await settle()
+      expect(document.activeElement).toBe(input('period-name'))
     })
   })
 })

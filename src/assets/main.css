@@ -26,3 +26,12 @@
     scroll-margin-top: 0;
   }
 }
+
+/* A refused field (PrimeVue's `invalid`) keeps its red border while it has the focus: the form
+   focuses the first refused field, and PrimeVue's focus border (specificity 0,3,0) would paint it
+   green exactly then. One place for every form (src/components/refusedSave.ts). */
+.p-inputtext.p-invalid:enabled:focus,
+.p-select.p-invalid.p-focus,
+.p-select.p-invalid:not(.p-disabled).p-focus {
+  border-color: var(--p-form-field-invalid-border-color);
+}

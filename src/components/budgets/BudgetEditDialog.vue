@@ -12,8 +12,7 @@ import CurrencyInput from '@/components/CurrencyInput.vue'
 import DateInput from '@/components/DateInput.vue'
 import MoneyText from '@/components/MoneyText.vue'
 import IconBadge from '@/components/icons/IconBadge.vue'
-import ColourPicker from '@/components/accounts/ColourPicker.vue'
-import IconPicker from '@/components/accounts/IconPicker.vue'
+import LookFields from '@/components/LookFields.vue'
 import { currenciesByUse } from '@/components/accounts/accountForm'
 import { DERIVED_CLASS } from '@/components/derived'
 import { moneyAmount, type MoneyAmount } from '@/db/MoneyAmount'
@@ -36,6 +35,10 @@ import ArchiveChoiceDialog from './ArchiveChoiceDialog.vue'
 import CarryOverFields from './CarryOverFields.vue'
 import ChangeScopeDialog from './ChangeScopeDialog.vue'
 import PeriodEditDialog from './PeriodEditDialog.vue'
+import FooterQuestion from '@/components/FooterQuestion.vue'
+import FormRefusal from '@/components/FormRefusal.vue'
+import { useDiscardGuard } from '@/components/useDiscardGuard'
+import { STICKY_FOOTER, INVALID_RING, firstRefused, revealRefusal } from '@/components/refusedSave'
 import RuleEditor from './RuleEditor.vue'
 import { useCloseOnEscape } from './closeOnEscape'
 import TotalText from './TotalText.vue'
@@ -93,6 +96,8 @@ const draft = ref<BudgetDraft>(newBudgetDraft(money.baseCurrency, null, store.to
 /** What an existing budget's form opened with: a save changes what differs from it. */
 let openedSettings: BudgetSettings | null = null
 let openedGroup: ShortId | null = null
+/** The draft as the form opened with it (plain JSON): the form has changes when it differs. */
+let openedDraft = ''
 const submitted = ref(false)
 const saving = ref(false)
 const error = ref<string | null>(null)
@@ -135,6 +140,12 @@ const stacked = computed(
     scopeOpen.value,
 )
 const closeOnEscape = useCloseOnEscape(() => stacked.value)
+
+const discardGuard = useDiscardGuard({
+  hasChanges: () => JSON.stringify(plainDraft()) !== openedDraft,
+  close: () => (visible.value = false),
+})
+const { asking: askingDiscard } = discardGuard
 
 /** The budget as the store holds it now (a save in this form may have renamed it). */
 const current = computed(() =>
@@ -195,11 +206,27 @@ function reset() {
       : null
   openedGroup = d.group_id
   draft.value = d
+  openedDraft = JSON.stringify(d)
+  discardGuard.keepEditing()
 }
 
 const errors = computed(() => validateBudgetDraft(draft.value))
 // Errors appear only after the first save attempt, not while typing.
 const shownErrors = computed<BudgetDraftErrors>(() => (submitted.value ? errors.value : {}))
+/** The refused fields as the form reads, top to bottom (the start sits under "More"). */
+const REFUSAL_ORDER = [
+  ['name', 'budget-name'],
+  ['into_accounts', 'budget-into-accounts'],
+  ['limit', 'budget-limit'],
+  ['currency', 'budget-currency'],
+  ['carry_over', 'carry-same'],
+  ['start', 'budget-start'],
+] as const
+const refusal = computed(() =>
+  submitted.value
+    ? firstRefused({ ...errors.value, start: startError.value ?? undefined }, REFUSAL_ORDER)
+    : null,
+)
 
 // --- Colour and icon: the rule's first tag's until picked ---
 
@@ -432,7 +459,10 @@ async function save() {
   startField.value?.commit()
   submitted.value = true
   if (errors.value.carry_over || startError.value) moreOpen.value = true
-  if (Object.keys(errors.value).length > 0 || startError.value !== null) return
+  if (Object.keys(errors.value).length > 0 || startError.value !== null) {
+    if (refusal.value) await revealRefusal(refusal.value.inputId)
+    return
+  }
   saving.value = true
   error.value = null
   try {
@@ -614,12 +644,13 @@ async function onScope(scope: ChangeScope) {
 
 <template>
   <Dialog
-    v-model:visible="visible"
+    :visible="visible"
     modal
     :header="budget ? 'Edit budget' : 'New budget'"
     :draggable="false"
     :close-on-escape="closeOnEscape"
     class="w-[36rem] max-w-[calc(100vw-2rem)]"
+    @update:visible="(open: boolean) => (open ? (visible = true) : discardGuard.requestClose())"
   >
     <form class="flex flex-col gap-5" novalidate @submit.prevent="save">
       <div class="flex items-start gap-3">
@@ -639,6 +670,7 @@ async function onScope(scope: ChangeScope) {
             maxlength="60"
             autocomplete="off"
             :invalid="!!shownErrors.name"
+            :aria-invalid="shownErrors.name ? 'true' : undefined"
             :aria-describedby="shownErrors.name ? 'budget-name-error' : undefined"
           />
           <small
@@ -651,43 +683,17 @@ async function onScope(scope: ChangeScope) {
         </div>
       </div>
 
-      <fieldset class="flex min-w-0 flex-col gap-2">
-        <legend class="mb-2 text-sm font-medium">Colour</legend>
-        <div
-          data-look="colour"
-          :class="draft.colour === null ? DERIVED_CLASS : undefined"
-          :title="draft.colour === null ? lookSource : undefined"
-        >
-          <ColourPicker v-model="shownColour" />
-        </div>
-      </fieldset>
-      <fieldset class="flex min-w-0 flex-col gap-2">
-        <legend class="mb-2 text-sm font-medium">Icon</legend>
-        <div
-          data-look="icon"
-          :class="draft.icon === null ? DERIVED_CLASS : undefined"
-          :title="draft.icon === null ? lookSource : undefined"
-        >
-          <IconPicker
-            v-model="shownIcon"
-            v-model:open="iconDialogOpen"
-            :colour="shownColour"
-            owner-noun="budget"
-            :fallback="look.fallback"
-          />
-        </div>
-        <div v-if="draft.colour !== null || draft.icon !== null">
-          <Button
-            type="button"
-            :label="resetLookLabel"
-            icon="pi pi-undo"
-            severity="secondary"
-            text
-            size="small"
-            @click="resetLook"
-          />
-        </div>
-      </fieldset>
+      <LookFields
+        v-model:icon="shownIcon"
+        v-model:colour="shownColour"
+        v-model:open="iconDialogOpen"
+        owner-noun="budget"
+        :fallback="look.fallback"
+        :icon-source="draft.icon === null ? lookSource : null"
+        :colour-source="draft.colour === null ? lookSource : null"
+        :reset-label="draft.colour !== null || draft.icon !== null ? resetLookLabel : null"
+        @reset="resetLook"
+      />
 
       <Message v-if="archived" severity="secondary" :closable="false">
         Unarchive the budget to change its settings.
@@ -765,6 +771,7 @@ async function onScope(scope: ChangeScope) {
               autocomplete="off"
               class="w-40"
               :invalid="!!shownErrors.limit"
+              :aria-invalid="shownErrors.limit ? 'true' : undefined"
               :aria-describedby="shownErrors.limit ? 'budget-limit-error' : undefined"
               :disabled="archived"
             />
@@ -877,7 +884,12 @@ async function onScope(scope: ChangeScope) {
       </div>
 
       <div v-if="moreOpen" id="budget-more" class="flex flex-col gap-5">
-        <fieldset :disabled="archived" class="flex min-w-0 flex-col gap-2">
+        <fieldset
+          :disabled="archived"
+          class="flex min-w-0 flex-col gap-2"
+          :class="shownErrors.carry_over ? INVALID_RING : undefined"
+          :aria-invalid="shownErrors.carry_over ? 'true' : undefined"
+        >
           <legend class="mb-2 text-sm font-medium">Carry-over</legend>
           <CarryOverFields
             v-model="draft.carry_over"
@@ -1032,23 +1044,40 @@ async function onScope(scope: ChangeScope) {
       </div>
 
       <Message v-if="error" severity="error" :closable="false">{{ error }}</Message>
-      <div class="flex flex-wrap items-center gap-2">
-        <Button
-          v-if="current && !archived"
-          type="button"
-          label="Archive"
-          icon="pi pi-inbox"
-          severity="secondary"
-          text
-          :aria-label="`Archive ${current.name}`"
-          :pt="{ label: { class: 'hidden md:inline' } }"
-          :disabled="saving"
-          @click="archiveOpen = true"
+      <div data-form-footer :class="STICKY_FOOTER">
+        <FooterQuestion
+          v-if="askingDiscard"
+          question="Discard your changes?"
+          keep-label="Keep editing"
+          confirm-label="Discard"
+          @keep="discardGuard.keepEditing"
+          @confirm="discardGuard.discard"
         />
-        <!-- Kept together on the right, on a line of their own on a narrow screen. -->
-        <div class="ml-auto flex gap-2">
-          <Button type="button" label="Cancel" severity="secondary" text @click="visible = false" />
-          <Button type="submit" :label="budget ? 'Save' : 'Add budget'" :loading="saving" />
+        <div v-else class="flex flex-wrap items-center gap-2">
+          <FormRefusal :text="refusal?.reason ?? null" />
+          <Button
+            v-if="current && !archived"
+            type="button"
+            label="Archive"
+            icon="pi pi-inbox"
+            severity="secondary"
+            text
+            :aria-label="`Archive ${current.name}`"
+            :pt="{ label: { class: 'hidden md:inline' } }"
+            :disabled="saving"
+            @click="archiveOpen = true"
+          />
+          <!-- Kept together on the right, on a line of their own on a narrow screen. -->
+          <div class="ml-auto flex gap-2">
+            <Button
+              type="button"
+              label="Cancel"
+              severity="secondary"
+              text
+              @click="discardGuard.requestClose"
+            />
+            <Button type="submit" :label="budget ? 'Save' : 'Add budget'" :loading="saving" />
+          </div>
         </div>
       </div>
     </form>

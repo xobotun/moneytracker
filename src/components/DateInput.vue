@@ -6,6 +6,7 @@ import InputText from 'primevue/inputtext'
 import Popover from 'primevue/popover'
 import { DERIVED_CLASS } from '@/components/derived'
 import { useIsPhone } from '@/composables/useIsPhone'
+import { formatShortDate } from '@/format/date'
 import { todayLocal } from '@/money/dates'
 import { parseDateInput } from '@/transactions/entryInput'
 import { useCommittedText } from './useCommittedText'
@@ -24,7 +25,9 @@ import { useCommittedText } from './useCommittedText'
  * a phone it goes back on the Button, as a field focused there raises the keyboard. A `source`
  * marks the day as derived: faint, with the source as its title. `open` (`v-model:open`) is true
  * while the calendar is open, so a dialog holding the field leaves Escape to the calendar: every
- * open dialog hears it.
+ * open dialog hears it. With `shortLabel`, a committed day reads as the app writes a date without
+ * its year ("12 Nov", by the Settings choice) until the field is focused, then as the ISO text to
+ * type; text typed and not committed, or no date, always shows as typed.
  */
 const props = defineProps<{
   modelValue: string | null
@@ -40,6 +43,8 @@ const props = defineProps<{
   describedby?: string
   /** The calendar Button's name, naming what it picks ("Pick a date" and more). */
   pickLabel?: string
+  /** Shows a committed day as `formatShortDate` while the field is not focused. */
+  shortLabel?: boolean
 }>()
 const emit = defineEmits<{
   'update:modelValue': [day: string | null]
@@ -62,6 +67,14 @@ const { text, error, commit, onEnter } = useCommittedText<string>({
   onError: (reason) => emit('error', reason),
   onPending: (now) => emit('pending', now),
 })
+
+const focused = ref(false)
+/** What the field shows: the short date of a committed day while not focused (`shortLabel`), else the text. */
+const shown = computed(() =>
+  props.shortLabel && !focused.value && props.modelValue !== null && text.value === props.modelValue
+    ? formatShortDate(props.modelValue, todayLocal())
+    : text.value,
+)
 
 // --- the calendar ----------------------------------------------------------------------------
 
@@ -123,14 +136,16 @@ defineExpose({ commit: () => commit() })
   <div class="flex min-w-0 items-center gap-1" :title="source ?? undefined">
     <InputText
       :id="inputId"
-      v-model="text"
+      :model-value="shown"
       autocomplete="off"
       placeholder="YYYY-MM-DD"
       :aria-label="ariaLabel"
       :aria-describedby="describedby"
       :invalid="invalid || error !== null"
       :class="['w-32 tabular-nums', source && DERIVED_CLASS]"
-      @blur="commit()"
+      @update:model-value="text = String($event ?? '')"
+      @focus="focused = true"
+      @blur="((focused = false), commit())"
       @keydown.enter="onEnter"
     />
     <Button

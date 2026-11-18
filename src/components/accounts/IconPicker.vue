@@ -33,7 +33,7 @@ const tileClass = (selected: boolean) =>
       v-for="name in QUICK_ICONS"
       :key="name"
       type="button"
-      class="flex size-10 items-center justify-center rounded-md border-2 transition-colors"
+      class="flex size-10 cursor-pointer items-center justify-center rounded-md border-2 transition-colors"
       :class="tileClass(isPrimeIcon(icon, name))"
       :aria-label="iconLabel(primeIcon(name))"
       :aria-pressed="isPrimeIcon(icon, name)"
@@ -47,7 +47,7 @@ const tileClass = (selected: boolean) =>
     <button
       ref="moreButton"
       type="button"
-      class="flex size-10 items-center justify-center rounded-md border-2 transition-colors"
+      class="flex size-10 cursor-pointer items-center justify-center rounded-md border-2 transition-colors"
       :class="
         isQuick
           ? 'border-dashed border-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800'

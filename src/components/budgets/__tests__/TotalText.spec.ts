@@ -15,7 +15,7 @@ beforeEach(() => {
   setActivePinia(pinia)
 })
 
-function show(props: { total: Total; currency: string; derived?: string | null }) {
+function show(props: { total: Total; currency: string; derived?: string | null; withNote?: boolean }) {
   return mount(TotalText, { props, global: { plugins: [pinia, PrimeVue] } })
 }
 
@@ -42,6 +42,15 @@ describe('TotalText', () => {
     })
     expect(text(w)).toContain(`≥ ${formatApprox({ value: 430, currency: 'EUR' })}`)
     expect(text(w)).toContain('no KZT → EUR rate')
+  })
+
+  it('leaves the missing-rate note out when told', () => {
+    const w = show({
+      total: { value: 430, exact: null, relation: '≥', missing_rates: ['KZT'] },
+      currency: 'EUR',
+      withNote: false,
+    })
+    expect(text(w)).toBe(`≥ ${formatApprox({ value: 430, currency: 'EUR' })}`)
   })
 
   it('shows no number but the currencies when nothing can be said', () => {

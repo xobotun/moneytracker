@@ -5,9 +5,12 @@ import Checkbox from 'primevue/checkbox'
 import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
 import RadioButton from 'primevue/radiobutton'
+import FooterQuestion from '@/components/FooterQuestion.vue'
+import FormRefusal from '@/components/FormRefusal.vue'
+import { useDiscardGuard } from '@/components/useDiscardGuard'
+import { STICKY_FOOTER, INVALID_RING, firstRefused, revealRefusal } from '@/components/refusedSave'
 import IconBadge from '@/components/icons/IconBadge.vue'
-import ColourPicker from '@/components/accounts/ColourPicker.vue'
-import IconPicker from '@/components/accounts/IconPicker.vue'
+import LookFields from '@/components/LookFields.vue'
 import { GROUPING_ICON } from '@/components/accounts/groupingForm'
 import type { ShortId } from '@/db/shortId'
 import { COLOUR_PRESETS } from '@/format/colours'
@@ -47,6 +50,23 @@ const keptOut = ref<ShortId[]>([])
 const submitted = ref(false)
 // While the icon dialog is open on top, Escape closes only it.
 const iconDialogOpen = ref(false)
+/** What the form opened with (JSON): the form has changes when what it would save differs. */
+let opened = ''
+const snapshot = () =>
+  JSON.stringify([
+    name.value,
+    icon.value,
+    colour.value,
+    insideKind.value,
+    belowKind.value,
+    keptOut.value,
+  ])
+
+const discardGuard = useDiscardGuard({
+  hasChanges: () => snapshot() !== opened,
+  close: () => (visible.value = false),
+})
+const { asking: askingDiscard } = discardGuard
 
 watch(
   visible,
@@ -63,6 +83,8 @@ watch(
     keptOut.value =
       props.below.kind === 'keep_out' ? props.below.group_ids.filter((id) => offered.has(id)) : []
     submitted.value = false
+    opened = snapshot()
+    discardGuard.keepEditing()
   },
   { immediate: true },
 )
@@ -75,6 +97,12 @@ const errors = computed(() => ({
       : null,
 }))
 const shownErrors = computed(() => (submitted.value ? errors.value : { name: null, below: null }))
+const refusal = computed(() =>
+  firstRefused(shownErrors.value, [
+    ['name', 'budget-group-name'],
+    ['below', 'group-below-keep_out'],
+  ]),
+)
 
 const insideChoices: { value: GroupInside; label: string }[] = [
   { value: 'shared', label: 'Shared: it counts in every budget here whose rule it matches' },
@@ -97,9 +125,12 @@ function belowValue(): GroupBelow {
   return { kind: belowKind.value }
 }
 
-function save() {
+async function save() {
   submitted.value = true
-  if (errors.value.name !== null || errors.value.below !== null) return
+  if (errors.value.name !== null || errors.value.below !== null) {
+    if (refusal.value) await revealRefusal(refusal.value.inputId)
+    return
+  }
   // The icon as a plain object: the repositories copy what they store.
   const look = { name: name.value.trim(), icon: toRaw(icon.value), colour: colour.value }
   emit('save', look, insideKind.value, belowValue())
@@ -114,12 +145,13 @@ function end() {
 
 <template>
   <Dialog
-    v-model:visible="visible"
+    :visible="visible"
     modal
     :header="group ? 'Edit group' : 'New group'"
     :close-on-escape="!iconDialogOpen"
     :draggable="false"
     class="w-[34rem] max-w-[calc(100vw-2rem)]"
+    @update:visible="(open: boolean) => (open ? (visible = true) : discardGuard.requestClose())"
   >
     <form class="flex flex-col gap-5" novalidate @submit.prevent="save">
       <div class="flex items-start gap-3">
@@ -133,6 +165,7 @@ function end() {
             maxlength="60"
             autocomplete="off"
             :invalid="!!shownErrors.name"
+            :aria-invalid="shownErrors.name ? 'true' : undefined"
             :aria-describedby="shownErrors.name ? 'budget-group-name-error' : undefined"
           />
           <small
@@ -145,21 +178,13 @@ function end() {
         </div>
       </div>
 
-      <fieldset class="flex flex-col gap-2">
-        <legend class="mb-2 text-sm font-medium">Icon</legend>
-        <IconPicker
-          v-model="icon"
-          v-model:open="iconDialogOpen"
-          :colour="colour"
-          owner-noun="group"
-          :fallback="GROUPING_ICON"
-        />
-      </fieldset>
-
-      <fieldset class="flex flex-col gap-2">
-        <legend class="mb-2 text-sm font-medium">Colour</legend>
-        <ColourPicker v-model="colour" />
-      </fieldset>
+      <LookFields
+        v-model:icon="icon"
+        v-model:colour="colour"
+        v-model:open="iconDialogOpen"
+        owner-noun="group"
+        :fallback="GROUPING_ICON"
+      />
 
       <fieldset class="flex flex-col gap-2">
         <legend class="mb-2 text-sm font-medium">A transaction inside the group</legend>
@@ -176,6 +201,8 @@ function end() {
 
       <fieldset
         class="flex flex-col gap-2"
+        :class="shownErrors.below ? INVALID_RING : undefined"
+        :aria-invalid="shownErrors.below ? 'true' : undefined"
         :aria-describedby="shownErrors.below ? 'group-below-error' : undefined"
       >
         <legend class="mb-2 text-sm font-medium">
@@ -225,19 +252,36 @@ function end() {
         Ending the group takes it off the page; its budgets move below the groups.
       </p>
 
-      <div class="flex items-center gap-2">
-        <Button
-          v-if="group"
-          type="button"
-          label="End group"
-          icon="pi pi-times-circle"
-          severity="danger"
-          text
-          @click="end"
+      <div data-form-footer :class="STICKY_FOOTER">
+        <FooterQuestion
+          v-if="askingDiscard"
+          question="Discard your changes?"
+          keep-label="Keep editing"
+          confirm-label="Discard"
+          @keep="discardGuard.keepEditing"
+          @confirm="discardGuard.discard"
         />
-        <span class="flex-1" />
-        <Button type="button" label="Cancel" severity="secondary" text @click="visible = false" />
-        <Button type="submit" :label="group ? 'Save' : 'Add group'" />
+        <div v-else class="flex flex-wrap items-center gap-2">
+          <FormRefusal :text="refusal?.reason ?? null" />
+          <Button
+            v-if="group"
+            type="button"
+            label="End group"
+            icon="pi pi-times-circle"
+            severity="danger"
+            text
+            @click="end"
+          />
+          <span v-if="!refusal" class="flex-1" />
+          <Button
+            type="button"
+            label="Cancel"
+            severity="secondary"
+            text
+            @click="discardGuard.requestClose"
+          />
+          <Button type="submit" :label="group ? 'Save' : 'Add group'" />
+        </div>
       </div>
     </form>
   </Dialog>

@@ -6,7 +6,14 @@ import Nora from '@primevue/themes/nora'
 import { settingsKey } from '@/db/SettingsKey'
 import { SHORT_ID_LENGTH, type ShortId } from '@/db/shortId'
 import { BOUND_STYLES, type BoundStyle } from '@/format/bound'
-import { DATE_FORMATS, TIME_FORMATS, type DateFormat, type TimeFormat } from '@/format/date'
+import {
+  DATE_FORMATS,
+  SHORT_DATE_FORMATS,
+  TIME_FORMATS,
+  type DateFormat,
+  type ShortDateFormat,
+  type TimeFormat,
+} from '@/format/date'
 
 // --- Domain types ---
 
@@ -80,6 +87,8 @@ export const LayoutKeys = {
   timeFormat: settingsKey<TimeFormat>('layout.timeFormat'),
   /** The order and shape of dates: the system's, ISO 8601, day first or month first. */
   dateFormat: settingsKey<DateFormat>('layout.dateFormat'),
+  /** The shape of dates shown without a year ("12 Nov"): like the full date format, or its own. */
+  shortDateFormat: settingsKey<ShortDateFormat>('layout.shortDateFormat'),
   /** Where the comparison sign of a partly-known total goes (src/format/bound.ts). */
   boundStyle: settingsKey<BoundStyle>('layout.boundStyle'),
   /** Whether the balances shown count the rows dated after today. */
@@ -141,6 +150,10 @@ export function isTimeFormat(value: unknown): value is TimeFormat {
 
 export function isDateFormat(value: unknown): value is DateFormat {
   return (DATE_FORMATS as readonly unknown[]).includes(value)
+}
+
+export function isShortDateFormat(value: unknown): value is ShortDateFormat {
+  return (SHORT_DATE_FORMATS as readonly unknown[]).includes(value)
 }
 
 export function isBoundStyle(value: unknown): value is BoundStyle {

@@ -5,6 +5,10 @@ import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
 import Message from 'primevue/message'
 import Select from 'primevue/select'
+import FooterQuestion from '@/components/FooterQuestion.vue'
+import FormRefusal from '@/components/FormRefusal.vue'
+import { useDiscardGuard } from '@/components/useDiscardGuard'
+import { STICKY_FOOTER, firstRefused, revealRefusal } from '@/components/refusedSave'
 import type { ShortId } from '@/db/shortId'
 import type { UUID } from '@/db/uuid'
 import { moveDayIn } from '@/budgets/piles'
@@ -43,6 +47,14 @@ const draft = ref<MoveDraft>(newMoveDraft(null, props.day))
 const attempted = ref(false)
 const failure = ref('')
 const busy = ref(false)
+/** The draft the form opened with (JSON): the form has changes when it differs. */
+let opened = ''
+
+const discardGuard = useDiscardGuard({
+  hasChanges: () => JSON.stringify(draft.value) !== opened,
+  close: () => (visible.value = false),
+})
+const { asking: askingDiscard } = discardGuard
 
 watch(
   visible,
@@ -52,6 +64,8 @@ watch(
       props.move === null ? newMoveDraft(props.budgetId, props.day) : draftFromMove(props.move)
     attempted.value = false
     failure.value = ''
+    opened = JSON.stringify(draft.value)
+    discardGuard.keepEditing()
   },
   { immediate: true },
 )
@@ -150,6 +164,17 @@ const errors = computed(() => {
   return found
 })
 
+/** The refused fields as the form reads, top to bottom. */
+const refusal = computed(() =>
+  attempted.value
+    ? firstRefused(errors.value, [
+        ['amount', 'move-amount'],
+        ['from', 'move-from'],
+        ['to', 'move-to'],
+      ])
+    : null,
+)
+
 function pick(which: 'from' | 'to', id: ShortId | null | undefined) {
   const side = draft.value[which]
   side.budget_id = id
@@ -171,7 +196,10 @@ async function save() {
   attempted.value = true
   failure.value = ''
   const cur = currency.value
-  if (Object.keys(errors.value).length > 0 || cur === null) return
+  if (Object.keys(errors.value).length > 0 || cur === null) {
+    if (refusal.value) await revealRefusal(refusal.value.inputId)
+    return
+  }
   busy.value = true
   try {
     const m = props.move
@@ -213,11 +241,12 @@ const sides = [
 
 <template>
   <Dialog
-    v-model:visible="visible"
+    :visible="visible"
     modal
     :header="move ? 'Edit move' : 'Move money'"
     :draggable="false"
     class="w-[32rem] max-w-[calc(100vw-2rem)]"
+    @update:visible="(open: boolean) => (open ? (visible = true) : discardGuard.requestClose())"
   >
     <form class="flex flex-col gap-4" novalidate @submit.prevent="save">
       <div class="flex flex-col gap-1">
@@ -231,6 +260,7 @@ const sides = [
             autofocus
             class="w-40"
             :invalid="attempted && errors.amount !== undefined"
+            :aria-invalid="attempted && errors.amount !== undefined ? 'true' : undefined"
             :aria-describedby="attempted && errors.amount ? 'move-amount-error' : undefined"
           />
           <span class="text-gray-500 dark:text-gray-400">{{ currency ?? '' }}</span>
@@ -252,6 +282,7 @@ const sides = [
               <BudgetSelect
                 :model-value="draft[s.which].budget_id"
                 :input-id="`move-${s.which}`"
+                :invalid="attempted && errors[s.which] !== undefined"
                 outside
                 @update:model-value="pick(s.which, $event)"
               />
@@ -295,21 +326,38 @@ const sides = [
 
       <Message v-if="failure" severity="error" :closable="false">{{ failure }}</Message>
 
-      <div class="flex items-center justify-between gap-2">
-        <Button
-          v-if="move"
-          type="button"
-          label="Remove"
-          icon="pi pi-trash"
-          severity="danger"
-          text
-          :disabled="busy"
-          @click="remove"
+      <div data-form-footer :class="STICKY_FOOTER">
+        <FooterQuestion
+          v-if="askingDiscard"
+          question="Discard your changes?"
+          keep-label="Keep editing"
+          confirm-label="Discard"
+          @keep="discardGuard.keepEditing"
+          @confirm="discardGuard.discard"
         />
-        <span v-else />
-        <div class="flex gap-2">
-          <Button type="button" label="Cancel" severity="secondary" text @click="visible = false" />
-          <Button type="submit" label="Save" :disabled="busy" />
+        <div v-else class="flex flex-wrap items-center justify-between gap-2">
+          <FormRefusal :text="refusal?.reason ?? null" />
+          <Button
+            v-if="move"
+            type="button"
+            label="Remove"
+            icon="pi pi-trash"
+            severity="danger"
+            text
+            :disabled="busy"
+            @click="remove"
+          />
+          <span v-else-if="!refusal" />
+          <div class="ml-auto flex gap-2">
+            <Button
+              type="button"
+              label="Cancel"
+              severity="secondary"
+              text
+              @click="discardGuard.requestClose"
+            />
+            <Button type="submit" label="Save" :disabled="busy" />
+          </div>
         </div>
       </div>
     </form>

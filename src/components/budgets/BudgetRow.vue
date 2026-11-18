@@ -14,7 +14,7 @@ import TotalText from './TotalText.vue'
 import { budgetLook } from './budgetLook'
 import { openEndedProjection, periodLimit } from './budgetPage'
 import { lookRule, type PageRow } from './budgetsPage'
-import { gaugeModel } from './gaugeModel'
+import { gaugeModel, missingRateNote } from './gaugeModel'
 import { periodLabel } from './periodLabel'
 
 /**
@@ -60,6 +60,15 @@ const availableSource = computed(() => {
     periodLimit(s)?.prorated ??
     openEndedProjection(s.period, props.dateQuery ?? props.today, props.today)
   )
+})
+/** The currencies any of the amounts lacks a rate for, once each, in the order met. */
+const rateNote = computed(() => {
+  const s = shown.value
+  if (s === null) return null
+  const lacking = [
+    ...new Set([...s.spent.missing_rates, ...s.available_missing_rates, ...s.booked.missing_rates]),
+  ]
+  return missingRateNote(lacking, s.settings.currency)
 })
 const bookedLater = computed(() => (shown.value?.booked.value ?? 0) > 0)
 /** Past the first warning threshold, as the gauge's own colour says. */
@@ -126,18 +135,33 @@ const to = computed(() => ({
             data-available
           />
         </span>
-        <span v-else class="text-sm tabular-nums">
-          <TotalText :total="shown.spent" :currency="shown.settings.currency" />
-          /
-          <AvailableText
-            :value="shown.ledger.available"
-            :currency="shown.settings.currency"
-            :missing="shown.available_missing_rates"
-            :derived="availableSource"
-            data-available
-          />
-          <span v-if="bookedLater" class="text-gray-500 dark:text-gray-400">
-            +<TotalText :total="shown.booked" :currency="shown.settings.currency" /> later
+        <span v-else class="flex flex-col items-start text-sm tabular-nums md:items-end">
+          <span data-amounts class="whitespace-nowrap">
+            <TotalText
+              :total="shown.spent"
+              :currency="shown.settings.currency"
+              :with-note="false"
+            />
+            /
+            <AvailableText
+              :value="shown.ledger.available"
+              :currency="shown.settings.currency"
+              :missing="shown.available_missing_rates"
+              :derived="availableSource"
+              :with-note="false"
+              data-available
+            />
+            <span v-if="bookedLater" class="text-gray-500 dark:text-gray-400">
+              +<TotalText
+                :total="shown.booked"
+                :currency="shown.settings.currency"
+                :with-note="false"
+              />
+              later
+            </span>
+          </span>
+          <span v-if="rateNote" data-rate-note class="text-xs text-gray-500 dark:text-gray-400">
+            {{ rateNote }}
           </span>
         </span>
       </span>

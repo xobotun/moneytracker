@@ -7,11 +7,13 @@ import { formatShortDate } from '@/format/date'
 import { CALENDAR_MONTH, EUR, settings } from '@/budgets/__tests__/fixtures'
 import type { Budget } from '@/budgets/types'
 import { DERIVED_CLASS } from '@/components/derived'
+import LookFields from '@/components/LookFields.vue'
 import { button, choose, input, pageText, settle, type } from '@/components/tags/__tests__/dom'
 import { useLayoutStore } from '@/stores/layout'
 import { useTagsStore } from '@/stores/tags'
 import { effectiveLook } from '@/tags/look'
 import BudgetEditDialog from '../BudgetEditDialog.vue'
+import { STICKY_FOOTER } from '@/components/refusedSave'
 import {
   allOf,
   escapeInPopover,
@@ -42,6 +44,15 @@ async function pickCondition(query: string, option: string) {
   await settle()
   await type('condition-search', query)
   button(option).click()
+  await settle()
+}
+
+/** Discard, by search of the whole page: a calendar's leaving popover can still be the topmost dialog. */
+async function pressDiscard() {
+  const found = [...document.querySelectorAll('button')].find(
+    (b) => b.textContent?.trim() === 'Discard',
+  )
+  found!.click()
   await settle()
 }
 
@@ -120,6 +131,11 @@ describe('BudgetEditDialog', () => {
       { from: '2026-11-14', definition: CALENDAR_MONTH },
     ])
     expect(h.store.versionsOf(madeHere()[0]!.id)[0]!.settings!.period_id).toBe(made.id)
+  })
+
+  it('renders its look through the shared LookFields', async () => {
+    const w = await open()
+    expect(w.findAllComponents(LookFields)).toHaveLength(1)
   })
 
   it("colour and icon come from the rule's first tag until picked, and the reset brings them back", async () => {
@@ -673,9 +689,11 @@ describe('BudgetEditDialog', () => {
       expect(headers()).toEqual(['Edit budget'])
       expect(w.emitted('update:visible')).toBeUndefined()
       expect(input('budget-name').value).toBe('Groceries')
-      // The calendar closed; the next Escape is the form's.
+      // The calendar closed; the next Escape is the form's, and a changed form asks first.
       expect(pick.getAttribute('aria-expanded')).toBe('false')
       await escape()
+      expect(pageText()).toContain('Discard your changes?')
+      await pressDiscard()
       expect(w.emitted('update:visible')).toEqual([[false]])
     })
 
@@ -692,6 +710,8 @@ describe('BudgetEditDialog', () => {
       expect(w.emitted('update:visible')).toBeUndefined()
       expect(input('budget-name').value).toBe('Groceries')
       await escape()
+      expect(pageText()).toContain('Discard your changes?')
+      await pressDiscard()
       expect(w.emitted('update:visible')).toEqual([[false]])
     })
 
@@ -703,6 +723,117 @@ describe('BudgetEditDialog', () => {
       await escape()
       expect(w.emitted('update:visible')).toBeUndefined()
       await escape()
+      expect(w.emitted('update:visible')).toEqual([[false]])
+    })
+  })
+
+  describe('unsaved changes are not lost on close (real transitions: Escape needs them)', () => {
+    const stubs = config.global.stubs
+    beforeEach(() => {
+      config.global.stubs = { ...stubs, transition: false }
+    })
+    afterEach(() => {
+      config.global.stubs = stubs
+    })
+    const escape = async () => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape' }))
+      await settle()
+    }
+    const QUESTION = 'Discard your changes?'
+
+    it('Escape on a changed form asks before discarding', async () => {
+      const before = foodLimits()
+      const w = await open(budgetOf(h.ids.foodBudget))
+      await type('budget-limit', '999')
+      await escape()
+      expect(headers()).toEqual(['Edit budget'])
+      expect(pageText()).toContain(QUESTION)
+      expect(w.emitted('update:visible')).toBeUndefined()
+      await press('Keep editing')
+      expect(pageText()).not.toContain(QUESTION)
+      expect(input('budget-limit').value).toBe('999')
+      await escape()
+      expect(pageText()).toContain(QUESTION)
+      await press('Discard')
+      expect(w.emitted('update:visible')).toEqual([[false]])
+      expect(foodLimits()).toEqual(before)
+    })
+
+    it('Escape while asking keeps editing', async () => {
+      const w = await open(budgetOf(h.ids.foodBudget))
+      await type('budget-limit', '999')
+      await escape()
+      await escape()
+      expect(pageText()).not.toContain(QUESTION)
+      expect(w.emitted('update:visible')).toBeUndefined()
+      expect(input('budget-limit').value).toBe('999')
+    })
+
+    it('an unchanged form, derived values included, closes on Escape without asking', async () => {
+      const w = await open()
+      await escape()
+      expect(pageText()).not.toContain(QUESTION)
+      expect(w.emitted('update:visible')).toEqual([[false]])
+    })
+
+    it('Edit Food, then Escape, closes at once, with no question', async () => {
+      const w = await open(budgetOf(h.ids.foodBudget))
+      await escape()
+      expect(pageText()).not.toContain(QUESTION)
+      expect(w.emitted('update:visible')).toEqual([[false]])
+    })
+
+    it('a new budget, whose start, period, look and limit kind are filled in, closes on Escape at once', async () => {
+      const w = await open()
+      await settle()
+      await escape()
+      expect(pageText()).not.toContain(QUESTION)
+      expect(w.emitted('update:visible')).toEqual([[false]])
+    })
+
+    it.each([
+      ['one with no period', { period_id: null }],
+      ['an at-least one', { limit_kind: 'at_least' as const }],
+      ['one counting income', { flow: 'income' as const }],
+    ])('an existing budget (%s) with derived values closes on Escape at once', async (_, over) => {
+      h.tick()
+      const id = (
+        await h.store.createBudget(
+          { name: 'Derived', colour: null, icon: null },
+          settings({ rule: allOf(tagCondition(h.ids.food)), ...over }),
+          '2026-10-01',
+        )
+      ).id
+      const w = await open(budgetOf(id))
+      await settle()
+      await escape()
+      expect(pageText()).not.toContain(QUESTION)
+      expect(w.emitted('update:visible')).toEqual([[false]])
+    })
+
+    it('Keep editing after Cancel returns the focus to the first field', async () => {
+      await open(budgetOf(h.ids.foodBudget))
+      await type('budget-name', 'Groceries')
+      // A real click focuses the button it presses.
+      button('Cancel').focus()
+      await press('Cancel')
+      await press('Keep editing')
+      expect(document.activeElement).toBe(input('budget-name'))
+    })
+
+    it('Cancel asks too', async () => {
+      const w = await open(budgetOf(h.ids.foodBudget))
+      await type('budget-name', 'Groceries')
+      await press('Cancel')
+      expect(pageText()).toContain(QUESTION)
+      expect(w.emitted('update:visible')).toBeUndefined()
+    })
+
+    it('a landed Save does not ask', async () => {
+      const w = await open(budgetOf(h.ids.foodBudget))
+      await type('budget-name', 'Groceries')
+      await press('Save')
+      expect(pageText()).not.toContain(QUESTION)
       expect(w.emitted('update:visible')).toEqual([[false]])
     })
   })
@@ -764,5 +895,51 @@ describe('BudgetEditDialog', () => {
     expect(pageText()).toContain('Leftover and overspend')
     await press("Use the limit's meaning from what it counts")
     expect(input('budget-limit-kind-at_least').checked).toBe(true)
+  })
+
+  it('a refused Save shows the name: scrolled to, focused, marked, and said by the footer', async () => {
+    const scrollIntoView = vi.fn()
+    HTMLElement.prototype.scrollIntoView = scrollIntoView
+    try {
+      await open()
+      await pickCondition('Food', 'Category Food')
+      await type('budget-limit', '700')
+      await press('Add budget')
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center' })
+      expect(scrollIntoView.mock.contexts[scrollIntoView.mock.contexts.length - 1]).toBe(
+        input('budget-name'),
+      )
+      expect(document.activeElement).toBe(input('budget-name'))
+      expect(input('budget-name').getAttribute('aria-invalid')).toBe('true')
+      expect(document.querySelector('[data-refusal]')?.textContent?.trim()).toBe(
+        'Give the budget a name.',
+      )
+      expect(document.querySelector('[data-refusal]')!.closest('[data-form-footer]')?.className).toContain(STICKY_FOOTER)
+      expect(madeHere()).toEqual([])
+    } finally {
+      delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView
+    }
+  })
+  it('a refusal inside More opens it, then scrolls to and focuses the field', async () => {
+    const scrollIntoView = vi.fn()
+    HTMLElement.prototype.scrollIntoView = scrollIntoView
+    try {
+      await open(budgetOf(h.ids.foodBudget))
+      await press('More')
+      await choose('carry-both-to', 'Send it to another budget')
+      await press('Less')
+      expect(input('carry-same')).toBeNull()
+      await press('Save')
+      expect(input('carry-same')).not.toBeNull()
+      expect(scrollIntoView.mock.contexts[scrollIntoView.mock.contexts.length - 1]).toBe(
+        input('carry-same'),
+      )
+      expect(document.activeElement).toBe(input('carry-same'))
+      expect(document.querySelector('[data-refusal]')?.textContent?.trim()).toBe(
+        'Choose the budget the money goes to.',
+      )
+    } finally {
+      delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView
+    }
   })
 })

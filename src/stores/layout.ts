@@ -2,7 +2,12 @@ import { type Ref, ref, computed } from 'vue'
 import { defineStore } from 'pinia'
 import { getSettingsRepository } from '@/db/init'
 import type { BoundStyle } from '@/format/bound'
-import { setDateTimeDisplay, type DateFormat, type TimeFormat } from '@/format/date'
+import {
+  setDateTimeDisplay,
+  type DateFormat,
+  type ShortDateFormat,
+  type TimeFormat,
+} from '@/format/date'
 import type { SettingsKey } from '@/db/SettingsKey'
 import type { ShortId } from '@/db/shortId'
 import type { Side } from '@/money/split'
@@ -17,6 +22,7 @@ import {
   isGroupNeighbours,
   isCollapseMode,
   isDateFormat,
+  isShortDateFormat,
   isLastAccounts,
   isShortIdArray,
   isLocationsView,
@@ -118,6 +124,8 @@ export const useLayoutStore = defineStore('layout', () => {
   /** Time and date display (src/format/date.ts follows them); 'system' = the device's locale. */
   const timeFormat = ref<TimeFormat>('system')
   const dateFormat = ref<DateFormat>('system')
+  /** Dates shown without a year: 'like-full' follows `dateFormat`. */
+  const shortDateFormat = ref<ShortDateFormat>('like-full')
   /** Where a partly-known total's comparison sign goes (MoneyText). */
   const boundStyle = ref<BoundStyle>('at-least')
   /** Whether the balances shown count the rows dated after today (the accounts store's shownBalance). */
@@ -157,6 +165,7 @@ export const useLayoutStore = defineStore('layout', () => {
       hydrateRef(LayoutKeys.transactionsLaterOpen, transactionsLaterOpen, isBoolean),
       hydrateRef(LayoutKeys.timeFormat, timeFormat, isTimeFormat),
       hydrateRef(LayoutKeys.dateFormat, dateFormat, isDateFormat),
+      hydrateRef(LayoutKeys.shortDateFormat, shortDateFormat, isShortDateFormat),
       hydrateRef(LayoutKeys.boundStyle, boundStyle, isBoundStyle),
       hydrateRef(LayoutKeys.balanceRows, balanceRows, isBalanceRows),
       hydrateRef(LayoutKeys.groupNeighbours, groupNeighbours, isGroupNeighbours),
@@ -172,7 +181,11 @@ export const useLayoutStore = defineStore('layout', () => {
   }
 
   function mirrorDateTimeDisplay(): void {
-    setDateTimeDisplay({ time: timeFormat.value, date: dateFormat.value })
+    setDateTimeDisplay({
+      time: timeFormat.value,
+      date: dateFormat.value,
+      short: shortDateFormat.value,
+    })
   }
 
   async function setTimeFormat(value: TimeFormat): Promise<void> {
@@ -181,6 +194,12 @@ export const useLayoutStore = defineStore('layout', () => {
 
   async function setDateFormat(value: DateFormat): Promise<void> {
     await persistOptimistic(LayoutKeys.dateFormat, dateFormat, value, () => mirrorDateTimeDisplay())
+  }
+
+  async function setShortDateFormat(value: ShortDateFormat): Promise<void> {
+    await persistOptimistic(LayoutKeys.shortDateFormat, shortDateFormat, value, () =>
+      mirrorDateTimeDisplay(),
+    )
   }
 
   async function setBoundStyle(value: BoundStyle): Promise<void> {
@@ -297,6 +316,7 @@ export const useLayoutStore = defineStore('layout', () => {
     transactionsLaterOpen,
     timeFormat,
     dateFormat,
+    shortDateFormat,
     boundStyle,
     balanceRows,
     groupNeighbours,
@@ -321,6 +341,7 @@ export const useLayoutStore = defineStore('layout', () => {
     setTransactionsLaterOpen,
     setTimeFormat,
     setDateFormat,
+    setShortDateFormat,
     setBoundStyle,
     setBalanceRows,
     setGroupNeighbours,

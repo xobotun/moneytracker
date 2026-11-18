@@ -5,6 +5,10 @@ import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
 import Message from 'primevue/message'
 import { moneyAmount } from '@/db/MoneyAmount'
+import FooterQuestion from '@/components/FooterQuestion.vue'
+import FormRefusal from '@/components/FormRefusal.vue'
+import { useDiscardGuard } from '@/components/useDiscardGuard'
+import { STICKY_FOOTER, revealRefusal } from '@/components/refusedSave'
 import type { ShortId } from '@/db/shortId'
 import type { CountedRow } from '@/budgets/engine'
 import type { PeriodRange } from '@/budgets/types'
@@ -72,6 +76,14 @@ const offered = ref<string[]>([])
 const attempted = ref(false)
 const failure = ref('')
 const busy = ref(false)
+/** How many shares the form opened with: another period added is a change too. */
+let openedCount = 0
+
+const discardGuard = useDiscardGuard({
+  hasChanges: () => typed.value.some(Boolean) || texts.value.length !== openedCount,
+  close: () => (visible.value = false),
+})
+const { asking: askingDiscard } = discardGuard
 
 const shareText = (n: number) => n.toFixed(decimals.value)
 
@@ -85,6 +97,8 @@ watch(
     typed.value = offered.value.map(() => false)
     attempted.value = false
     failure.value = ''
+    openedCount = texts.value.length
+    discardGuard.keepEditing()
   },
   { immediate: true },
 )
@@ -152,6 +166,18 @@ const message = computed(() => {
     : spreadError(amounts, purchase.value, decimals.value, currency.value)
 })
 
+/** The share a refusal is about: the first that is no amount, else (shares that do not add up) the last. */
+const refusedShare = computed(() => {
+  if (message.value === null) return null
+  const bad = parsed.value.findIndex((p) => 'error' in p)
+  return bad >= 0 ? bad : texts.value.length - 1
+})
+const refusal = computed(() =>
+  attempted.value && message.value !== null && refusedShare.value !== null
+    ? { reason: message.value, inputId: `spread-${refusedShare.value}` }
+    : null,
+)
+
 /** The purchase in the budget's currency: exact when it is the purchase's own, else converted. */
 const purchaseShown = computed(() => {
   if (purchase.value === null) return null
@@ -170,7 +196,10 @@ async function save() {
   attempted.value = true
   failure.value = ''
   const t = transaction.value
-  if (message.value !== null) return
+  if (refusal.value) {
+    await revealRefusal(refusal.value.inputId)
+    return
+  }
   if (t === null) {
     failure.value = 'This purchase is no longer there.'
     return
@@ -194,11 +223,12 @@ async function save() {
 
 <template>
   <Dialog
-    v-model:visible="visible"
+    :visible="visible"
     modal
     header="Spread over periods"
     :draggable="false"
     class="w-[32rem] max-w-[calc(100vw-2rem)]"
+    @update:visible="(open: boolean) => (open ? (visible = true) : discardGuard.requestClose())"
   >
     <Message v-if="blocked" severity="warn" :closable="false">{{ blocked }}</Message>
     <form v-else class="flex flex-col gap-4" novalidate @submit.prevent="save">
@@ -239,6 +269,7 @@ async function save() {
           @input="typed[i] = true"
           @change="committed(i)"
           :invalid="attempted && message !== null"
+          :aria-invalid="attempted && message !== null ? 'true' : undefined"
         />
         <span class="w-10 text-gray-500 dark:text-gray-400">{{ currency }}</span>
         <span class="w-8 shrink-0 md:w-20">
@@ -284,9 +315,26 @@ async function save() {
         message
       }}</Message>
       <Message v-if="failure" severity="error" :closable="false">{{ failure }}</Message>
-      <div class="flex justify-end gap-2">
-        <Button type="button" label="Cancel" severity="secondary" text @click="visible = false" />
-        <Button type="submit" label="Save" :disabled="busy" />
+      <div data-form-footer :class="STICKY_FOOTER">
+        <FooterQuestion
+          v-if="askingDiscard"
+          question="Discard your changes?"
+          keep-label="Keep editing"
+          confirm-label="Discard"
+          @keep="discardGuard.keepEditing"
+          @confirm="discardGuard.discard"
+        />
+        <div v-else class="flex flex-wrap items-center justify-end gap-2">
+          <FormRefusal :text="refusal?.reason ?? null" />
+          <Button
+            type="button"
+            label="Cancel"
+            severity="secondary"
+            text
+            @click="discardGuard.requestClose"
+          />
+          <Button type="submit" label="Save" :disabled="busy" />
+        </div>
       </div>
     </form>
   </Dialog>

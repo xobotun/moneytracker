@@ -19,6 +19,7 @@ import type { TransactionsRepository } from '@/db/repositories/TransactionsRepos
 
 /** The stub rate service: the budgets store asks it for missing rates. */
 export interface StubRateService {
+  ensure(day: string, pairs: [string, string][]): Promise<number>
   ensureMany(days: string[], pairs: [string, string][]): Promise<number>
 }
 
