@@ -7,7 +7,7 @@ import type { RowAction } from './rowShared'
 
 /**
  * The actions of a transaction row beside opening it: from `md` up each is a small text Button
- * with its icon and label, in the row's trailing `actions` track; on a phone one `⋯` Button
+ * with its icon and label (the action's `short` label when it has one, its full label then the Button's `title`), in the row's trailing `actions` track; on a phone one `⋯` Button
  * opens a popup Menu of the same actions (the app's only ellipsis). With none, an empty cell
  * keeps the track's width (a row that reserves it).
  */

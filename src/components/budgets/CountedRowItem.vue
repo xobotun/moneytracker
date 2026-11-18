@@ -48,7 +48,7 @@ const emit = defineEmits<{
 
 /** A row that does not count sets its title and amounts faint, as the Transactions page's future rows do their text. */
 const FAINT =
-  '[&_[data-title]]:opacity-60 [&_[data-text]]:opacity-60 [&_[data-wide-text]]:opacity-60 [&_[data-amounts]]:opacity-60'
+  '[&_[data-title]]:opacity-60 [&_[data-text]]:opacity-60 [&_[data-wide-text]]:opacity-60 [&_[data-cell]]:opacity-60 [&_[data-approx]]:opacity-60 [&_[data-base]]:opacity-60'
 const ctx = useRowContext(() => null)
 const title = computed(() => rowTitle(props.transaction, ctx.value))
 
@@ -94,7 +94,7 @@ const actions = computed<RowAction[]>(() => {
       label: 'Count it again',
       short: 'Count again',
       icon: 'pi pi-replay',
-      ariaLabel: `Count ${name} again`,
+      ariaLabel: `Count again ${name}`,
       run: () => emit('force', null),
     })
   } else if (reason.value === 'kept_out') {
@@ -103,14 +103,14 @@ const actions = computed<RowAction[]>(() => {
       label: 'Count in this budget',
       short: 'Count in',
       icon: 'pi pi-plus-circle',
-      ariaLabel: `Count ${name} in this budget`,
+      ariaLabel: `Count in ${name} for this budget`,
       run: () => emit('force', 'in'),
     })
   } else if (reason.value === 'forced_in') {
     out.push({
       key: 'back-to-rule',
       label: 'Back to the rule',
-      short: 'Back to rule',
+      short: 'Back to the rule',
       icon: 'pi pi-undo',
       ariaLabel: `Back to the rule for ${name}`,
       run: () => emit('force', null),
@@ -121,7 +121,7 @@ const actions = computed<RowAction[]>(() => {
       label: 'Leave out of this budget',
       short: 'Leave out',
       icon: 'pi pi-minus-circle',
-      ariaLabel: `Leave ${name} out of this budget`,
+      ariaLabel: `Leave out ${name} from this budget`,
       run: () => emit('force', 'out'),
     })
   }
@@ -129,7 +129,7 @@ const actions = computed<RowAction[]>(() => {
     out.push({
       key: 'spread',
       label: 'Spread over periods…',
-      short: 'Spread…',
+      short: 'Spread',
       icon: 'pi pi-calendar',
       ariaLabel: `Spread ${name} over periods…`,
       run: () => emit('spread'),

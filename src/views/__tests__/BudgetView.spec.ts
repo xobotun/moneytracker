@@ -289,18 +289,20 @@ describe('BudgetView', () => {
     const t = seeded(100)
     const pc = [...rowOf(t)!.querySelectorAll('[data-row-actions] [data-action]')]
     expect(pc.map((b) => b.getAttribute('aria-label'))).toEqual([
-      'Leave Food out of this budget',
+      'Leave out Food from this budget',
       'Spread Food over periods…',
     ])
     expect(rowOf(t)?.querySelector('[data-row-actions-menu]')).toBeNull()
     // A short label fits the actions track at the low end of the PC widths; the target is in the name.
-    expect(pc.map((b) => b.textContent?.trim())).toEqual(['Leave out', 'Spread…'])
+    expect(pc.map((b) => b.textContent?.trim())).toEqual(['Leave out', 'Spread'])
+    // The visible label is in the accessible name, word for word (label in name).
+    for (const b of pc) expect(b.getAttribute('aria-label')).toContain(b.textContent!.trim())
     expect(pc.map((b) => b.getAttribute('title'))).toEqual([
       'Leave out of this budget',
       'Spread over periods…',
     ])
     // Using one does not also open the transaction.
-    rowButton(t, 'Leave Food out of this budget').click()
+    rowButton(t, 'Leave out Food from this budget').click()
     await settle()
     expect(query().edit).toBeUndefined()
     expect(el('[data-counted-rows] ul')?.className).toContain('[--txn-actions:8rem]')
@@ -355,7 +357,7 @@ describe('BudgetView', () => {
       true,
     )
     expect(rowOf(lunch)?.querySelector('[data-why]')).toBeNull()
-    const press = rowButton(lunch, 'Count Max lunch in this budget')
+    const press = rowButton(lunch, 'Count in Max lunch for this budget')
     press.focus()
     press.click()
     await settle()
@@ -381,6 +383,25 @@ describe('BudgetView', () => {
     await open(h.ids.foodBudget)
     const continued = [a, b].filter((t) => rowOf(t)?.hasAttribute('data-continuation'))
     expect(continued).toHaveLength(1)
+  })
+
+  it('a compact list gives the actions a track wide enough for both on one line', async () => {
+    await open(h.ids.foodBudget)
+    expect(el('[data-counted-rows] ul')?.className).toContain('[--txn-actions:8rem]')
+    useLayoutStore().transactionRows = 'compact'
+    await settle()
+    expect(el('[data-counted-rows] ul')?.className).toContain('[--txn-actions:14rem]')
+  })
+
+  it("a day after today gets the Transactions page's future header tint", async () => {
+    await h.expense(9, h.ids.food, '2026-11-20', { description__user: 'Later' })
+    await open(h.ids.foodBudget)
+    const headers = [...document.querySelectorAll('[data-counted-rows] [data-day-header]')]
+    const later = headers.find((e) => e.textContent?.includes('20 Nov'))
+    expect(later?.className).toContain('background-image')
+    expect(headers.find((e) => e.textContent?.includes('Today'))?.className ?? '').not.toContain(
+      'background-image',
+    )
   })
 
   it("Hide amounts: the reveal Button is not inside the group line's Button", async () => {
@@ -411,15 +432,28 @@ describe('BudgetView', () => {
     await open(h.ids.foodBudget)
     const t = seeded(100)
     expect(rowOf(t)?.dataset.reason).toBe('rule')
-    rowButton(t, 'Leave Food out of this budget').click()
+    rowButton(t, 'Leave out Food from this budget').click()
     await settle()
     expect(rowOf(t)?.dataset.reason).toBe('forced_out')
     expect(rowOf(t)?.querySelector('[data-why]')?.textContent?.trim()).toBe('left out')
     // A row that does not count is set faint (title and amounts), as before.
-    const faint = () => rowOf(t)?.className.includes('[&_[data-amounts]]:opacity-60')
+    // The faint class targets elements that draw a box at every width (not the PC's `contents`
+    // wrapper, whose opacity does nothing), and the amount cell is one of them.
+    const faintTargets = () =>
+      (rowOf(t)?.className.match(/\[&_(\[data-[a-z-]+\])\]:opacity-60/g) ?? []).map((c) =>
+        c.slice(3, c.indexOf(']]') + 1),
+      )
+    const faint = () => faintTargets().length > 0
     expect(faint()).toBe(true)
+    expect(faintTargets()).toContain('[data-cell]')
+    for (const target of faintTargets()) {
+      for (const e of rowOf(t)!.querySelectorAll(target)) {
+        expect(e.className, target).not.toContain('md:contents')
+      }
+    }
+    expect(rowOf(t)!.querySelector('[data-cell]')).not.toBeNull()
     expect(number('spent')).toContain('330.00')
-    rowButton(t, 'Count Food again').click()
+    rowButton(t, 'Count again Food').click()
     await settle()
     expect(rowOf(t)?.dataset.reason).toBe('rule')
     expect(faint()).toBe(false)
@@ -868,7 +902,7 @@ describe('BudgetView', () => {
     expect(rowOf(t)?.querySelector('[data-no-rate]')?.textContent).toContain('no KZT → EUR rate')
     // The rate note is not what it counts, and a row that does not count has none.
     expect(rowOf(t)?.querySelector('[data-counts]')).toBeNull()
-    rowButton(t, 'Leave Food out of this budget').click()
+    rowButton(t, 'Leave out Food from this budget').click()
     await settle()
     expect(rowOf(t)?.querySelector('[data-no-rate]')).toBeNull()
   })

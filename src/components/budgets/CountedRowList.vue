@@ -9,14 +9,15 @@ import { groupByDay } from '@/transactions/groupByDay'
 import { continuationLooks } from '@/transactions/rowModel'
 import { useLayoutStore } from '@/stores/layout'
 import type { RateTable } from '@/money/rates'
-import { MUTED, useRowContext } from '@/components/transactions/rowShared'
+import { TIME_VAR, timeColumnWidth } from '@/components/transactions/columns'
+import { FUTURE_HEADER_BG, MUTED, useRowContext } from '@/components/transactions/rowShared'
 import type { Why } from './budgetPage'
 import CountedRowItem from './CountedRowItem.vue'
 
 /**
  * A budget's rows under plain day headers, by counting date, newest first as given (no day
  * totals). Each day is a `<ul>` of `CountedRowItem`s: the shared row is an `<li>`. Every row
- * reserves the actions track, narrow (8 rem): the short labels stack in it, which leaves the title room at the low end of the PC widths.
+ * reserves the actions track, narrow (8 rem; 14 rem for compact rows): the short labels stack in it, which leaves the title room at the low end of the PC widths.
  */
 const props = defineProps<{
   rows: readonly { row: CountedRow; t: Transaction; why: Why }[]
@@ -36,6 +37,10 @@ const emit = defineEmits<{
 }>()
 
 const layout = useLayoutStore()
+/** Narrow, so a full row fits from 768 px (its two actions stack); a compact row's other tracks are narrower, so both sit on one line. */
+const actionsTrack = computed(() =>
+  layout.transactionRows === 'compact' ? '[--txn-actions:14rem]' : '[--txn-actions:8rem]',
+)
 const ctx = useRowContext(() => null)
 /** Each day's rows with the neighbour rule's look for the full row (a compact row reads its own), as TransactionDay. */
 const days = computed(() =>
@@ -62,18 +67,19 @@ const days = computed(() =>
 </script>
 
 <template>
-  <div class="flex flex-col gap-3" data-counted-rows>
+  <div class="flex flex-col gap-3" :style="{ [TIME_VAR]: timeColumnWidth() }" data-counted-rows>
     <section v-for="d in days" :key="d.day" :aria-labelledby="`${idPrefix}-${d.day}`" data-day>
       <h3
         :id="`${idPrefix}-${d.day}`"
         class="border-b border-gray-200 py-1.5 text-sm font-semibold dark:border-gray-700"
+        :class="d.day > today ? FUTURE_HEADER_BG : undefined"
         data-day-header
       >
         <span v-if="d.name">{{ d.name }}</span
         >{{ d.name ? ' ' : ''
         }}<span :class="d.name ? ['font-normal', MUTED] : undefined">{{ d.date }}</span>
       </h3>
-      <ul class="[--txn-actions:8rem]">
+      <ul :class="actionsTrack">
         <CountedRowItem
           v-for="r in d.rows"
           :key="`${r.row.transaction_id}:${r.row.part}`"
