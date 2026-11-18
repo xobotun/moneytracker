@@ -93,6 +93,23 @@ describe('SpreadDialog', () => {
     expect(w.emitted('saved')).toEqual([[]])
   })
 
+  it("the Spread header is the transaction's row", async () => {
+    const cafe = (await held.tags!.create({ kind: 'merchant', name: 'Demo Corner Cafe' })).id
+    const t = await h.expense(500, category, '2026-11-10', {
+      merchant_id: cafe,
+      description__user: 'sofa',
+    })
+    await h.mount(SpreadDialog, {
+      props: { visible: true, budgetId: furniture, row: rowOf(t.id) },
+    })
+    const item = document.querySelector(`.p-dialog form li[data-id="${t.id}"]`)
+    expect(item).not.toBeNull()
+    // The row's title is the merchant, as on the Transactions page; its Button is off.
+    expect(item!.textContent).toContain('Demo Corner Cafe')
+    expect(item!.querySelector('[data-row-button]')).toBeNull()
+    expect(item!.parentElement!.tagName).toBe('UL')
+  })
+
   it('offered shares look derived until typed over, and come back when erased', async () => {
     const { row } = await sofa()
     await h.mount(SpreadDialog, { props: { visible: true, budgetId: furniture, row } })

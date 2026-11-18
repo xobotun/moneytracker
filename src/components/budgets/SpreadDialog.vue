@@ -12,14 +12,13 @@ import { STICKY_FOOTER, revealRefusal } from '@/components/refusedSave'
 import type { ShortId } from '@/db/shortId'
 import type { CountedRow } from '@/budgets/engine'
 import type { PeriodRange } from '@/budgets/types'
-import { useToday } from '@/composables/useToday'
 import { formatMoney, usualDecimals } from '@/format/currency'
 import { addDays } from '@/money/dates'
 import { useBudgetsStore } from '@/stores/budgets'
-import { useTagsStore } from '@/stores/tags'
 import { parseAmountInput } from '@/transactions/entryInput'
 import { DERIVED_CLASS } from '@/components/derived'
-import MoneyText from '@/components/MoneyText.vue'
+import TransactionItem from '@/components/transactions/TransactionItem.vue'
+import { useRowSupport } from '@/components/transactions/rowShared'
 import { periodLabel } from './periodLabel'
 import { spreadError, spreadPrefill, spreadPurchase, spreadRemainder } from './spreadForm'
 
@@ -34,8 +33,6 @@ const visible = defineModel<boolean>('visible', { required: true })
 const emit = defineEmits<{ saved: [] }>()
 
 const store = useBudgetsStore()
-const tags = useTagsStore()
-const { today } = useToday()
 
 const view = computed(() => store.view(props.budgetId))
 const settings = computed(() => view.value?.shown?.settings ?? null)
@@ -46,16 +43,9 @@ const transaction = computed(
   () => store.transactions.find((t) => t.id === props.row.transaction_id) ?? null,
 )
 
-const description = computed(() => {
-  const t = transaction.value
-  if (t === null) return ''
-  const typed = t.description__user?.trim()
-  if (typed) return typed
-  const named = [t.merchant_id, t.categories[0]?.category_id ?? null]
-    .map((id) => (id === null ? '' : tags.nameOf(id)))
-    .find((name) => name !== '')
-  return named ?? props.row.happened_on
-})
+const { today, now, deviceZone, tableFor } = useRowSupport(() =>
+  transaction.value ? [transaction.value] : [],
+)
 
 /** What blocks spreading, as the only thing the dialog then shows. */
 const blocked = computed(() => {
@@ -215,20 +205,6 @@ const refusal = computed(() =>
     : null,
 )
 
-/** The purchase in the budget's currency: exact when it is the purchase's own, else converted. */
-const purchaseShown = computed(() => {
-  if (purchase.value === null) return null
-  if (props.row.amount.currency !== currency.value) {
-    return { value: purchase.value, currency: currency.value }
-  }
-  return moneyAmount(
-    Math.round(purchase.value * 10 ** decimals.value),
-    decimals.value,
-    currency.value,
-  )
-})
-const otherCurrency = computed(() => props.row.amount.currency !== currency.value)
-
 async function save() {
   attempted.value = true
   failure.value = ''
@@ -269,20 +245,16 @@ async function save() {
   >
     <Message v-if="blocked" severity="warn" :closable="false">{{ blocked }}</Message>
     <form v-else class="flex flex-col gap-4" novalidate @submit.prevent="save">
-      <p>
-        <span class="font-medium">{{ description }}</span>
-        <span v-if="purchaseShown" class="ml-2 tabular-nums" data-purchase>
-          <template v-if="otherCurrency">
-            <MoneyText :amount="row.amount" />{{ ' ' }}
-            <MoneyText
-              :amount="purchaseShown"
-              prefix="≈"
-              class="text-gray-500 dark:text-gray-400"
-            />
-          </template>
-          <MoneyText v-else :amount="purchaseShown" />
-        </span>
-      </p>
+      <ul v-if="transaction" data-purchase>
+        <TransactionItem
+          :transaction="transaction"
+          :interactive="false"
+          :today="today"
+          :now="now"
+          :device-zone="deviceZone"
+          :table-for="tableFor"
+        />
+      </ul>
       <!-- A phone puts the period above its field; from md up, beside it. -->
       <div
         v-for="(_, i) in texts"

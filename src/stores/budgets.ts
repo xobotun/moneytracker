@@ -93,7 +93,7 @@ import { formatShortDate } from '@/format/date'
 import { addDays } from '@/money/dates'
 import { RateHistory } from '@/money/rateHistory'
 import { isIncomeCategory } from '@/tags/income'
-import { happenedOn } from '@/transactions/rowModel'
+import { happenedOn, rowText } from '@/transactions/rowModel'
 import { useAccountsStore } from './accounts'
 import { useTagsStore } from './tags'
 import { useTransactionsStore } from './transactions'
@@ -1785,14 +1785,10 @@ export const useBudgetsStore = defineStore('budgets', () => {
     return createMoves(inputs)
   }
 
-  /** How a spread's note names the purchase: its description, else its merchant or category, else its day. */
+  /** How a spread's note names the purchase: the title its row shows, else its day. */
   function purchaseName(t: Transaction): string {
-    const typed = t.description__user?.trim()
-    if (typed) return typed
-    const tagged = [t.merchant_id, t.categories[0]?.category_id ?? null]
-      .map((id) => (id === null ? '' : tags.nameOf(id)))
-      .find((name) => name !== '')
-    return tagged ?? happenedOn(t)
+    const ctx = { tagsById: tags.byId, accountsById: accounts.byId, viewAccountId: null }
+    return rowText(t, ctx).title || happenedOn(t)
   }
 
   // --- Tag edits and budget history (§7.2) ---
