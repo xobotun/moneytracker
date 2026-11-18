@@ -353,6 +353,35 @@ describe('manual starts', () => {
     ])
   })
 
+  // E5 re-review 2, minors: one full period from a regular start is that regular range, so a
+  // start the weekend moved, or a month day past a month's end, leaves no short period after it.
+  it('one full period from a start the weekend moved is its regular range', () => {
+    // The 25th, moved off Sunday 25 Oct to Friday 23 Oct: Oct 23 – Nov 24, then Nov 25.
+    const fromShifted = ctx(month25('previous'), { starts: [start('2026-10-23', 'one_period')] })
+    expect(periodsBetween(fromShifted, '2026-10-23', '2026-12-24')).toEqual([
+      r('2026-10-23', '2026-11-24'),
+      r('2026-11-25', '2026-12-24'),
+    ])
+  })
+
+  it("one full period from a period's own start on the 31st keeps the next month's start", () => {
+    // From 31 Oct to 29 Nov: 30 Nov, the clamped 31st, starts the next period.
+    const on31st: MonthsDefinition = { ...month25('none'), day: 31 }
+    const fromOct31 = ctx(on31st, { starts: [start('2026-10-31', 'one_period')] })
+    expect(periodsBetween(fromOct31, '2026-10-31', '2026-12-30')).toEqual([
+      r('2026-10-31', '2026-11-29'),
+      r('2026-11-30', '2026-12-30'),
+    ])
+  })
+
+  it('one full period from a start whose regular range the calendar cuts is a whole period', () => {
+    const cutWeeks = ctx(
+      { ...CALENDAR_WEEK, cut_at_month_end: true },
+      { starts: [start('2026-11-30', 'one_period')] },
+    )
+    expect(periodAt(cutWeeks, '2026-11-30')).toEqual(r('2026-11-30', '2026-12-06'))
+  })
+
   // 25 Oct 2026 is a Sunday, so these use weekend_shift 'none'.
   it('no longer skips the regular start after a late manual start: both pieces cut short', () =>
     expect(

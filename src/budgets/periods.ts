@@ -68,14 +68,17 @@ import { latestSaved, latestSavedKeepingFollows } from './versions'
 //    - 'to_period_end' (a start stored without `runs` too): to R's end, cut
 //      short with full_days L, so the running range, R's first piece, is cut
 //      short with L as well. A start on R's first day changes nothing.
-//    - 'one_period': one full period, not cut short: months and years kinds
-//      to the day before the same day `every` months or years later, or to
-//      the last day of that month when it has no such day (from 31 Oct to
-//      30 Nov; a start on a month's last day that the definition's day
-//      passes counts from that day: 30 Nov for the 31st runs to 30 Dec),
-//      week kinds 7 × `every` days, `days` `every` days. The day after it, unless it is a
-//      regular start, starts a range to the end of the regular range holding
-//      it, cut short with that range's full_days; then the regular rule.
+//    - 'one_period': one full period, not cut short. On R's first day, when
+//      the calendar leaves R whole, that is R itself and changes nothing (a
+//      payday the weekend moved, the 31st's clamped day). From any other
+//      day: months and years kinds to the day before the same day `every`
+//      months or years later, or to the last day of that month when it has
+//      no such day (from 31 Oct to 30 Nov; a start on a month's last day
+//      that the definition's day passes counts from that day), week kinds
+//      7 × `every` days, `days` `every` days. The day after it, unless it is
+//      a regular start, starts a range to the end of the regular range
+//      holding it, cut short with that range's full_days; then the regular
+//      rule.
 //    The start nearest to a day that a range started later holds, past that
 //    range's first day (`nearestPeriodStart`; a range that is a regular
 //    range changed nothing and counts as no manual one):
@@ -548,10 +551,15 @@ function startedAt(definition: Recurring, grid: Grid, manual: ManualStart, day: 
   const start = manual.date
   const holding = grid(start)
   if (manual.runs === 'one_period') {
-    const end = onePeriodEnd(definition, start)
-    // Manual unless it is the regular range itself: one started on a regular start can outlast it.
-    const regular = holding.start === start && holding.end === end
-    if (day <= end) return { ...whole(start, end, false, false), manual: !regular }
+    // From a regular start whose range the calendar leaves whole (a weekend-moved payday, the
+    // 31st on 31 Oct), one full period is that range: it changes nothing. From any other day,
+    // one full length, manual even on a regular start that it outlasts (a cut week's).
+    const own = holding.start === start && !holding.cut_short
+    const end = own ? holding.end : onePeriodEnd(definition, start)
+    if (day <= end) {
+      if (holding.start === start && holding.end === end) return holding
+      return { ...whole(start, end, false, false), manual: true }
+    }
     // Up to the end of the regular range holding the day after, cut short, unless that day starts one.
     const after = addDays(end, 1)
     const following = grid(after)
