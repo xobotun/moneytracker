@@ -106,6 +106,21 @@ export interface StartPreview {
   prorated: boolean
 }
 
+/** A budget as an archive or an unarchive writes it: its versions as stored, with their markers, and its stamps. */
+export interface ArchiveState {
+  versions: FollowingVersion<BudgetSettings | null>[]
+  archived_at_utc: Date | null
+  hidden_at_utc: Date | null
+}
+
+/** What an archive or an unarchive changed, for its Undo (`undoArchive`). */
+export interface ArchiveUndo {
+  budgetId: ShortId
+  before: ArchiveState
+  /** As the action left it: Undo refuses once the budget has changed since. */
+  after: ArchiveState
+}
+
 /** Closed periods listed per budget on the pages at first (design §10.2); "Show 12 more" raises it. */
 const HISTORY_LENGTH = 12
 
@@ -1345,7 +1360,7 @@ export const useBudgetsStore = defineStore('budgets', () => {
     id: ShortId,
     choice: ArchiveChoice,
     shown: PeriodRange | null,
-  ): Promise<void> {
+  ): Promise<ArchiveUndo> {
     if (choice !== 'stop_today' && (shown === null || !holdsToday(shown))) {
       throw new Error(
         'Archiving never changes the past: only the period that holds today can be dropped or counted to its end.',
@@ -1380,9 +1395,11 @@ export const useBudgetsStore = defineStore('budgets', () => {
       )
     }
     // The versions and the mark in one write: a failure leaves both as they were.
+    const before = archiveStateOf(id)
     await writeThrough(['budgets', 'budgetVersions'], () =>
       getBudgetRepositories().budgets.setArchived(id, true, archived),
     )
+    return { budgetId: id, before, after: archiveStateOf(id) }
   }
 
   /**
@@ -1396,7 +1413,7 @@ export const useBudgetsStore = defineStore('budgets', () => {
     id: ShortId,
     choice: UnarchiveChoice,
     shown: PeriodRange | null,
-  ): Promise<void> {
+  ): Promise<ArchiveUndo> {
     if (choice !== 'today' && (shown === null || !holdsToday(shown))) {
       throw new Error(
         'Unarchiving never changes the past: it counts from the period that holds today.',
@@ -1421,8 +1438,46 @@ export const useBudgetsStore = defineStore('budgets', () => {
       if (!(e instanceof RangeError)) throw e
       throw new Error('The budget never had settings to bring back.')
     }
+    const before = archiveStateOf(id)
     await writeThrough(['budgets', 'budgetVersions'], () =>
       getBudgetRepositories().budgets.setArchived(id, false, restored),
+    )
+    return { budgetId: id, before, after: archiveStateOf(id) }
+  }
+
+  /** The budget as an archive or an unarchive writes it, as the store holds it now. */
+  function archiveStateOf(id: ShortId): ArchiveState {
+    const budget = lists.value.budgets.find((b) => b.id === id)
+    return {
+      versions: versionsOf(id).map((v) => ({
+        from: v.from,
+        value: v.settings,
+        follows: v.follows,
+      })),
+      archived_at_utc: budget?.archived_at_utc ?? null,
+      hidden_at_utc: budget?.hidden_at_utc ?? null,
+    }
+  }
+
+  /**
+   * Undo of an archive or an unarchive (§9): puts back exactly what it changed, the versions,
+   * the archive day and whether the budget was hidden. Refused once the budget has changed
+   * since, which Undo would lose.
+   */
+  async function undoArchive(undo: ArchiveUndo): Promise<void> {
+    // A page keeps it in its state: the write clones the versions, and a reactive proxy cannot be.
+    const { budgetId, before, after } = toRaw(undo)
+    if (!sameValue(archiveStateOf(budgetId), after)) {
+      throw new Error('The budget has changed since: Undo would lose that change.')
+    }
+    const { versions, archived_at_utc, hidden_at_utc } = before
+    await writeThrough(['budgets', 'budgetVersions'], () =>
+      getBudgetRepositories().budgets.restoreArchived(
+        budgetId,
+        archived_at_utc,
+        hidden_at_utc,
+        versions,
+      ),
     )
   }
 
@@ -2038,6 +2093,7 @@ export const useBudgetsStore = defineStore('budgets', () => {
     namedPeriodAt,
     periodIfUnarchived,
     versionsAsListed,
+    undoArchive,
     budgetsUsing,
     createBudget,
     updateBudget,

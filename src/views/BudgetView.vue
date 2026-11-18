@@ -53,7 +53,7 @@ import type { BudgetMove, BudgetSettings, PeriodRange } from '@/budgets/types'
 import { formatShortDate } from '@/format/date'
 import { compareInListOrder } from '@/transactions/listOrder'
 import { addDays, isCalendarDate, todayLocal } from '@/money/dates'
-import { useBudgetsStore } from '@/stores/budgets'
+import { useBudgetsStore, type ArchiveUndo } from '@/stores/budgets'
 import { useLayoutStore } from '@/stores/layout'
 import { useTagsStore } from '@/stores/tags'
 import { useTransactionsStore } from '@/stores/transactions'
@@ -240,12 +240,17 @@ const countsOnlyText = computed(() =>
     : `Counts only ${label(onlyPeriod.value)}`,
 )
 // The store shows the day nearest the date asked for (the URL keeps that date); an archived
-// budget counts nowhere, so it has nothing to clamp to.
+// budget counts nowhere, so it has nothing to clamp to: it shows the date asked for, also when
+// it is archived (or an unarchive undone) while its page shows its period.
 watch(
   [onlyPeriod, () => store.shownDate, archived],
   () => {
     const p = onlyPeriod.value
-    if (p === null || archived.value) return
+    if (p === null) return
+    if (archived.value) {
+      if (store.shownDate !== askedDate.value) store.shownDate = askedDate.value
+      return
+    }
     const d = store.shownDate
     const clamped = d < p.start ? p.start : p.end !== null && d > p.end ? p.end : d
     if (clamped !== d) store.shownDate = clamped
@@ -481,13 +486,14 @@ async function removeMove(move: BudgetMove) {
   offerUndo({ kind: 'moves', ids: [move.id] })
 }
 
-// --- Undo (design §9): a removed move, a deleted transaction --------------------------------
+// --- Undo (design §9): a removed move, a deleted transaction, an archive… -------------------
 
 type Undoable =
   | { kind: 'moves'; ids: UUID[] }
   | { kind: 'transaction'; id: UUID }
   | { kind: 'start'; id: UUID }
   | { kind: 'force'; transactionId: UUID; budgetId: ShortId; was: 'in' }
+  | { kind: 'archive' | 'unarchive'; undo: ArchiveUndo }
 const UNDO_SECONDS = 10
 const undoable = ref<Undoable | null>(null)
 const undoError = ref<string | null>(null)
@@ -501,13 +507,17 @@ const undoKey = computed(() => {
       ? u.ids.join()
       : u.kind === 'force'
         ? `force:${u.transactionId}`
-        : u.id
+        : u.kind === 'archive' || u.kind === 'unarchive'
+          ? `${u.kind}:${u.undo.budgetId}`
+          : u.id
 })
 const UNDO_TEXT: Record<Undoable['kind'], string> = {
   moves: 'Move removed',
   transaction: 'Transaction deleted',
   start: 'New period started',
   force: 'Back to the rule',
+  archive: 'Budget archived',
+  unarchive: 'Budget unarchived',
 }
 const undoText = computed(() => (undoable.value === null ? '' : UNDO_TEXT[undoable.value.kind]))
 
@@ -527,6 +537,7 @@ async function undo() {
     if (u.kind === 'moves') await store.restoreMoves(u.ids)
     else if (u.kind === 'start') await store.removeStart(u.id)
     else if (u.kind === 'force') await store.force(u.budgetId, u.transactionId, u.was)
+    else if (u.kind === 'archive' || u.kind === 'unarchive') await store.undoArchive(u.undo)
     else await transactionsStore.restore(u.id)
   } catch (e) {
     if (undoable.value === u) {
@@ -1331,7 +1342,11 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
       </div>
 
       <template v-if="budget">
-        <BudgetEditDialog v-model:visible="editVisible" :budget="budget" />
+        <BudgetEditDialog
+          v-model:visible="editVisible"
+          :budget="budget"
+          @archived="offerUndo({ kind: 'archive', undo: $event })"
+        />
         <MoveDialog
           v-model:visible="moveVisible"
           :move="editingMove"
@@ -1357,6 +1372,7 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
           v-model:visible="archiveVisible"
           :budget="budget"
           :mode="archived ? 'unarchive' : 'archive'"
+          @done="offerUndo({ kind: archived ? 'archive' : 'unarchive', undo: $event })"
         />
       </template>
       <TransactionDialog

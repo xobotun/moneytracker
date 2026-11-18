@@ -306,8 +306,10 @@ describe('BudgetView', () => {
       button('Archive').click()
       await settle()
       expect(text('[data-archived]')).toBe('Archived on 14 Nov')
-      expect(text('[data-period-label]')).toBe('14 Sep – 30 Sep')
-      // Archived, it comes back from today the same way.
+      // Archived, it counts nowhere: the page shows today, as when opened archived.
+      expect(text('[data-no-period]')).toBe('Not counting on 14 Nov')
+      expect(text('[data-only]')).toBe('Counts only 14 Sep – 30 Sep')
+      // It comes back from today the same way.
       expect(button('Unarchive Trip')).toBeTruthy()
     })
 
@@ -1890,6 +1892,102 @@ describe('BudgetView', () => {
     expect(h.store.shownDate).toBe('2026-11-14')
     expect(el('[data-banner]')).toBeNull()
     expect(button('Archive')).toBeTruthy()
+  })
+
+  // Z1 fix, item 7: Archive and Unarchive had no Undo.
+  describe('Archive and Unarchive offer Undo, which puts the page back exactly', () => {
+    /** The page as it reads: its actions, and all under its title (numbers, rows, History). */
+    const pageNow = () => ({
+      actions: [...document.querySelectorAll('h1 + div button')].map((b) =>
+        b.getAttribute('aria-label'),
+      ),
+      page: text('[data-budget-page]'),
+    })
+
+    /** Picks `choice` in the open archive dialog, if it offers any, and confirms with `verb`. */
+    async function confirm(verb: 'Archive' | 'Unarchive', choice: string | null) {
+      if (choice !== null) {
+        input(`archive-choice-${choice}`).click()
+        await settle()
+      }
+      button(verb).click()
+      await settle()
+    }
+
+    /** Undo, then the page is as it was. */
+    async function undoTo(before: ReturnType<typeof pageNow>, toast: string) {
+      expect(pageNow()).not.toEqual(before)
+      expect(text('[data-undo-corner]')).toContain(toast)
+      button('Undo').click()
+      await settle()
+      expect(pageNow()).toEqual(before)
+      expect(text('[data-undo-corner]')).toBe('')
+    }
+
+    it.each(['drop_current', 'stop_today', 'stop_next'])('after Archive, %s', async (choice) => {
+      await open(h.ids.foodBudget)
+      const before = pageNow()
+      button('Archive Food').click()
+      await settle()
+      await confirm('Archive', choice)
+      await undoTo(before, 'Budget archived')
+    })
+
+    it.each(['current_start', 'today', 'next_start'])('after Unarchive, %s', async (choice) => {
+      const today = h.store.periodsOf(h.ids.foodBudget, '2026-11-14', '2026-11-14')[0]!
+      await h.store.archive(h.ids.foodBudget, 'drop_current', today)
+      h.tick()
+      await h.store.hide(h.ids.foodBudget)
+      await open(h.ids.foodBudget)
+      const before = pageNow()
+      expect(before.actions).toContain('Unhide Food')
+      button('Unarchive Food').click()
+      await settle()
+      await confirm('Unarchive', choice)
+      await undoTo(before, 'Budget unarchived')
+    })
+
+    it('after Archive and Unarchive of a budget that does not count today', async () => {
+      h.tick()
+      const period = await h.store.createPeriod(
+        'Trip',
+        { kind: 'range', start: '2026-09-14', end: '2026-09-30' },
+        '2020-01-01',
+      )
+      const food = h.store.versionsOf(h.ids.foodBudget)[0]!.settings!
+      h.tick()
+      const trip = await h.store.createBudget(
+        { name: 'Trip', colour: null, icon: null },
+        { ...food, period_id: period.id },
+        '2026-09-14',
+      )
+      await open(trip.id)
+      const active = pageNow()
+      button('Archive Trip').click()
+      await settle()
+      await confirm('Archive', null)
+      await undoTo(active, 'Budget archived')
+
+      await h.store.archive(trip.id, 'stop_today', null)
+      await open(trip.id)
+      const archived = pageNow()
+      button('Unarchive Trip').click()
+      await settle()
+      await confirm('Unarchive', null)
+      await undoTo(archived, 'Budget unarchived')
+    })
+
+    it("after the budget form's Archive", async () => {
+      await open(h.ids.foodBudget)
+      const before = pageNow()
+      button('Edit Food').click()
+      await settle()
+      button('Archive Food').click()
+      await settle()
+      await confirm('Archive', 'stop_today')
+      expect(document.querySelector('[role=dialog]')).toBeNull()
+      await undoTo(before, 'Budget archived')
+    })
   })
 
   // Z1 fix, item 4b: the gap between an archive and "From the next period" had no way back.

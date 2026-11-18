@@ -8,7 +8,7 @@ import type { Budget, PeriodRange } from '@/budgets/types'
 import type { ArchiveChoice, UnarchiveChoice } from '@/budgets/versions'
 import { formatShortDate } from '@/format/date'
 import { addDays } from '@/money/dates'
-import { useBudgetsStore } from '@/stores/budgets'
+import { useBudgetsStore, type ArchiveUndo } from '@/stores/budgets'
 
 /**
  * How archiving ends the current period, or unarchiving starts again (design
@@ -19,11 +19,11 @@ import { useBudgetsStore } from '@/stores/budgets'
  * line instead; archiving stops it from today on (what it counted stays),
  * unarchiving brings it back from today. One that has not started has
  * nothing to stop yet. The store's refusal shows here, and the dialog stays
- * open.
+ * open; `done` hands over what it changed, for Undo.
  */
 const props = defineProps<{ budget: Budget; mode: 'archive' | 'unarchive' }>()
 const visible = defineModel<boolean>('visible', { required: true })
-const emit = defineEmits<{ done: [] }>()
+const emit = defineEmits<{ done: [undo: ArchiveUndo] }>()
 
 type Choice = ArchiveChoice | UnarchiveChoice
 
@@ -157,9 +157,11 @@ async function confirm() {
   saving.value = true
   error.value = null
   try {
-    if (props.mode === 'archive') await store.archive(props.budget.id, picked as ArchiveChoice, s)
-    else await store.unarchive(props.budget.id, picked as UnarchiveChoice, s)
-    emit('done')
+    const undo =
+      props.mode === 'archive'
+        ? await store.archive(props.budget.id, picked as ArchiveChoice, s)
+        : await store.unarchive(props.budget.id, picked as UnarchiveChoice, s)
+    emit('done', undo)
     visible.value = false
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)

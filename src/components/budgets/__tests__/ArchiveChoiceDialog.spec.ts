@@ -48,7 +48,7 @@ describe('ArchiveChoiceDialog', () => {
       { from: '2026-12-01', settings: null },
     ])
     expect(h.store.budgets.find((b) => b.id === h.ids.foodBudget)?.archived_at_utc).not.toBeNull()
-    expect(w.emitted('done')).toEqual([[]])
+    expect(w.emitted('done')).toEqual([[expect.objectContaining({ budgetId: h.ids.foodBudget })]])
     expect(w.emitted('update:visible')).toEqual([[false]])
   })
 
@@ -126,7 +126,7 @@ describe('ArchiveChoiceDialog', () => {
       ])
       expect(h.store.budgets.find((b) => b.id === finished)?.archived_at_utc).not.toBeNull()
       expect(h.store.periodsOf(finished, '2026-01-01', '2026-12-31')).toEqual(past)
-      expect(w.emitted('done')).toEqual([[]])
+      expect(w.emitted('done')).toEqual([[expect.objectContaining({ budgetId: finished })]])
     })
 
     it('archives one whose trip has not started, which then never counts', async () => {
@@ -175,7 +175,7 @@ describe('ArchiveChoiceDialog', () => {
     await settle()
     expect(h.store.view(h.ids.foodBudget)?.shown?.period.start).toBe('2026-11-01')
     expect(h.store.budgets.find((b) => b.id === h.ids.foodBudget)?.archived_at_utc).toBeNull()
-    expect(w.emitted('done')).toEqual([[]])
+    expect(w.emitted('done')).toEqual([[expect.objectContaining({ budgetId: h.ids.foodBudget })]])
   })
 
   // Z1 fix, item 5: "From today" was the one choice with no hint.

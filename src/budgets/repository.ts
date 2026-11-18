@@ -69,6 +69,17 @@ export interface BudgetsRepository {
     archived: boolean,
     versions?: readonly FollowingVersion<BudgetSettings | null>[],
   ): Promise<void>
+  /**
+   * Puts back what `setArchived` changed (an archive's or an unarchive's Undo): archived_at_utc
+   * and hidden_at_utc exactly as given (hidden only while archived), and `versions` as the
+   * budget's version list, as `replaceVersions` would: one row update.
+   */
+  restoreArchived(
+    id: ShortId,
+    archivedAt: Date | null,
+    hiddenAt: Date | null,
+    versions: readonly FollowingVersion<BudgetSettings | null>[],
+  ): Promise<void>
   /** Sets or clears hidden_at_utc; only an archived budget can be hidden. */
   setHidden(id: ShortId, hidden: boolean): Promise<void>
   /** Every live version of every budget, by budget_id then `from`. */
