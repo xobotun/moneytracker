@@ -6,9 +6,13 @@ import { countingDate } from '@/aggregation/amounts'
 import type { CountedFlow, CountingOptions } from '@/aggregation/types'
 import { countsAnyPart } from '@/budgets/countable'
 import type { BudgetPeriodView, BudgetView, CountedRow } from '@/budgets/engine'
+import { LIMIT_WORD, wordsReading } from '@/budgets/gauge'
 import { daysBetween } from '@/budgets/periods'
+import { addDays } from '@/money/dates'
+import { compareInListOrder } from '@/transactions/listOrder'
 import type { BudgetMove, BudgetSettings, BudgetVersion, PeriodRange } from '@/budgets/types'
 import { sameValue } from '@/budgets/versions'
+import type { UpcomingChange } from '@/stores/budgets'
 import { formatShortDate } from '@/format/date'
 import { ruleSummary, type RuleNames } from './ruleText'
 
@@ -167,11 +171,6 @@ export function movesOfPeriod(
   return out
 }
 
-/** A transaction's moment as an instant, for ordering (its local text carries the offset). */
-function instantOf(t: Transaction): number {
-  return Date.parse(t.transaction_at.local)
-}
-
 /**
  * What "Count a transaction in…" offers (§10.2, §4.7): the transactions whose
  * counting date (by `date`) lies in the shown period and that the budget does
@@ -180,7 +179,8 @@ function instantOf(t: Transaction): number {
  * these. Left out too is what forcing in could not count: a transaction its
  * kind of counting lists no part of (a transfer in a spending budget,
  * anything in an envelope, `countsAnyPart`), and one dated after today while
- * the budget counts only up to today. Newest first. None without a shown
+ * the budget counts only up to today. Newest first, in the Transactions
+ * page's order within a day (`compareInListOrder`). None without a shown
  * period.
  */
 export function countInCandidates(
@@ -196,7 +196,7 @@ export function countInCandidates(
     view.rows.filter((r) => r.placement.counted).map((r) => r.transaction_id as string),
   )
   return transactions
-    .map((t) => ({ t, day: countingDate(t, date), at: instantOf(t) }))
+    .map((t) => ({ t, day: countingDate(t, date) }))
     .filter(
       ({ t, day }) =>
         !counted.has(t.id) &&
@@ -209,11 +209,7 @@ export function countInCandidates(
         ? a.day < b.day
           ? 1
           : -1
-        : a.at !== b.at
-          ? b.at - a.at
-          : a.t.id < b.t.id
-            ? 1
-            : -1,
+        : compareInListOrder(a.t, b.t, date === 'accounted' ? 'effective' : 'transaction_at'),
     )
     .map(({ t }) => t)
 }
@@ -310,4 +306,116 @@ export function settingsChanges(
     if (lines.length > 0) out.push({ from: v.from, lines })
   }
   return out
+}
+
+/**
+ * The settings changes still to come (`upcomingChanges`), oldest first, in the words History uses
+ * for a change: one entry per day. `base` is any settings of the budget; only the changed fields
+ * are compared, so the rest of it never shows.
+ */
+export function upcomingSettingsChanges(
+  upcoming: readonly UpcomingChange[],
+  base: BudgetSettings,
+  names: RuleNames,
+  periodName: (id: ShortId) => string,
+): SettingsChange[] {
+  const days = [...new Set(upcoming.map((u) => u.from))].sort()
+  return days.map((from) => {
+    const was: Record<string, unknown> = { ...base }
+    const now: Record<string, unknown> = { ...base }
+    for (const u of upcoming.filter((c) => c.from === from)) {
+      was[u.field] = u.was
+      now[u.field] = u.value
+    }
+    return {
+      from,
+      lines: differences(
+        was as unknown as BudgetSettings,
+        now as unknown as BudgetSettings,
+        names,
+        periodName,
+      ),
+    }
+  })
+}
+
+/** The page's label for each number of the shown period's ledger. */
+export interface NumberLabels {
+  allotted: string
+  /** What counted is called: spent, received or saved ("so far" while the period runs). */
+  soFar: string
+  /** What is booked after today. */
+  later: string
+  /** The limit in the breakdown under Allotted. */
+  limit: string
+}
+
+/**
+ * The words the budget page uses for its numbers. The row that holds the limit,
+ * the pile and the moves reads "Allotted" (design §11); the ledger field
+ * `available` and the `AvailableText` component keep their names in code.
+ * Income and transfers into accounts speak of receiving and saving; the limit
+ * is a "Target" when the budget wants at least that much and a "Cap" for income
+ * or saving at most (`wordsReading`). `settings.flow` and
+ * `settings.limit_kind` decide; nothing is stored for the words. Without
+ * settings (a budget with no version yet) the spending words stand. A closed
+ * period (`isClosed`) has nothing left "so far": Spent, Received, Saved.
+ */
+export function numberLabels(settings: BudgetSettings | null, closed: boolean): NumberLabels {
+  const income = settings?.flow === 'income'
+  const saving = settings?.flow === 'transfers_in'
+  const so = closed ? '' : ' so far'
+  return {
+    allotted: 'Allotted',
+    soFar: (income ? 'Received' : saving ? 'Saved' : 'Spent') + so,
+    later: income ? 'Expected later' : 'Booked for later',
+    limit: settings === null ? 'Limit' : LIMIT_WORD[wordsReading(settings)],
+  }
+}
+
+/**
+ * Whether the page shows "Left per day": only spending that wants at most. Income,
+ * transfers into accounts and a spending minimum have no daily room to spend.
+ */
+export function showsLeftPerDay(settings: BudgetSettings): boolean {
+  return settings.flow === 'spending' && settings.limit_kind === 'at_most'
+}
+
+/** Whether `period` ended before `today` (an open-ended one never does). */
+export function isClosed(
+  period: PeriodRange,
+  today: string,
+): period is PeriodRange & { end: string } {
+  return period.end !== null && period.end < today
+}
+
+/**
+ * The line under a closed period's label, "This period ended on 30 Sep" (the
+ * day as the display date format writes it); null while the period runs. A closed period drops what is still to come (booked
+ * for later, by the end, pace, left per day) and words its verdict as a result.
+ */
+export function endedText(period: PeriodRange, today: string): string | null {
+  return isClosed(period, today)
+    ? `This period ended on ${formatShortDate(period.end, today)}`
+    : null
+}
+
+/**
+ * For a date the budget has no period on (before its start, or archived): the
+ * latest period before it and the first one after it, each null when there is
+ * none. `versions` are the budget's, oldest first; `periodsOf` gives the periods
+ * overlapping a stretch of days (the store's, cut at the budget's own edges).
+ */
+export function periodsBeside(
+  versions: readonly Pick<BudgetVersion, 'from' | 'settings'>[],
+  day: string,
+  periodsOf: (from: string, to: string) => PeriodRange[],
+): { before: PeriodRange | null; after: PeriodRange | null } {
+  const at = [...versions].reverse().find((v) => v.from <= day)
+  const last = at === undefined ? null : addDays(at.from, -1)
+  const next = versions.find((v) => v.from > day && v.settings !== null)
+  return {
+    before: last === null ? null : (periodsOf(last, last)[0] ?? null),
+    after: next === undefined ? null : (periodsOf(next.from, next.from)[0] ?? null),
+  }
 }

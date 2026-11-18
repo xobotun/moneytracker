@@ -2,31 +2,27 @@
 import { computed } from 'vue'
 import Button from 'primevue/button'
 import MoneyText from '@/components/MoneyText.vue'
-import {
-  MUTED,
-  ROW_BUTTON_CLASS,
-  ROW_CONTENT_CLASS,
-  editLabel,
-  opensRow,
-  useRowContext,
-} from '@/components/transactions/rowShared'
+import TransactionItem from '@/components/transactions/TransactionItem.vue'
+import { rowTitle, useRowContext, type RowAction } from '@/components/transactions/rowShared'
+import type { ShortId } from '@/db/shortId'
+import type { TransactionListOrder } from '@/db/repositories/TransactionsRepository'
 import type { Transaction } from '@/db/types'
 import type { UUID } from '@/db/uuid'
 import type { CountedRow } from '@/budgets/engine'
-import { formatShortDate } from '@/format/date'
-import { useTagsStore } from '@/stores/tags'
-import { liveTag, rowText } from '@/transactions/rowModel'
+import type { RateTable } from '@/money/rates'
+import type { ContinuationLook } from '@/transactions/rowModel'
 import type { Why } from './budgetPage'
 import { missingRateNote } from './gaugeModel'
 
 /**
- * A transaction listed on a budget's page (design §10.2): its day, its title,
- * the amount that counts (the part, for a split) with its sign, converted
- * beside it when in another currency, and why it counts as it does when that
- * is not plain. The whole row opens the transaction dialog (`open`), as on
- * the Transactions list: its own Button (`data-row-button`) under the content.
- * Its actions: leave it out of the budget, count it again, back to the rule
- * (`force`), and spread it over periods (`spread`).
+ * A transaction listed on a budget's page (design §10.2): the Transactions page's own row
+ * (`TransactionItem`: category chips, ≈ amount, the device's row density), so a split row's
+ * category chip leads with the part that counts. What is the budget's own sits in the row's note
+ * slot: why it counts as it does when that is not plain, and "counts 12.00€" when the amount the
+ * budget counts differs from the one the row shows (a part, a refund's sign, another currency).
+ * The whole row opens the transaction dialog (`open`). Its actions (`RowAction`s, inside the
+ * row on a PC, behind ⋯ on a phone): leave it out of the budget, count it again, back to the
+ * rule, count it in (a kept-out row: `force`), and spread it over periods (`spread`).
  */
 const props = defineProps<{
   row: CountedRow
@@ -35,6 +31,14 @@ const props = defineProps<{
   currency: string
   why: Why
   today: string
+  now: Date
+  deviceZone: string
+  tableFor: (day: string) => RateTable
+  /** The day a row sits under: the accounted day when the budget counts by it. */
+  order: TransactionListOrder
+  /** The row above in the same day, and how this one continues it (the neighbour rule). */
+  above?: Transaction | null
+  continues?: ContinuationLook | null
 }>()
 const emit = defineEmits<{
   open: [id: UUID]
@@ -42,28 +46,15 @@ const emit = defineEmits<{
   spread: []
 }>()
 
+/**
+ * A row that does not count is faint all over but for its actions (the way back); the time fades
+ * with the rest (on a phone it sits in line 2). Each part the full or compact row draws fades
+ * once (none inside another), never a `md:contents` box.
+ */
+const FAINT =
+  '[&_[data-icon]]:opacity-60 [&_[data-title]]:opacity-60 [&_[data-line2]]:opacity-60 [&_[data-note]]:opacity-60 [&_[data-chips]]:opacity-60 [&_[data-text]]:opacity-60 [&_[data-wide-text]]:opacity-60 [&_[data-tags]]:opacity-60 [&_[data-account]]:opacity-60 [&_[data-cell]]:opacity-60 [&_[data-approx]]:opacity-60 [&_[data-base]]:opacity-60'
 const ctx = useRowContext(() => null)
-const tags = useTagsStore()
-const label = computed(() => editLabel(props.transaction, ctx.value))
-const title = computed(() => rowText(props.transaction, ctx.value).title)
-/** The part's category, named when the transaction is split. */
-const partCategory = computed(() => {
-  if (props.transaction.categories.length < 2) return null
-  const id = props.transaction.categories[props.row.part]?.category_id ?? null
-  return liveTag(id, tags.byId)?.name ?? null
-})
-
-/** The counted amount with its sign: a refund takes from the total. */
-const signed = computed(() => {
-  const a = props.row.amount
-  return props.row.sign === -1 ? { ...a, value: -a.value } : a
-})
-const otherCurrency = computed(() => props.row.amount.currency !== props.currency)
-const noRate = computed(() =>
-  props.row.converted === null
-    ? missingRateNote([props.row.amount.currency], props.currency)
-    : null,
-)
+const title = computed(() => rowTitle(props.transaction, ctx.value))
 
 const reason = computed(() => props.row.placement.reason.kind)
 const counted = computed(() => props.row.placement.counted)
@@ -71,118 +62,136 @@ const spreadable = computed(
   () => counted.value && props.row.sign === 1 && props.row.converted !== null,
 )
 
-/** A click on the row opens it, but not one on its actions or its link. */
-function onClick(event: MouseEvent) {
-  const target = event.target instanceof Element ? event.target : null
-  if (target?.closest('a')) return
-  if (opensRow(event)) emit('open', props.transaction.id)
-}
+/** A split's part that counts: its category leads the row's chip. */
+const focus = computed<ReadonlySet<ShortId> | null>(() => {
+  if (props.transaction.categories.length < 2) return null
+  const id = props.transaction.categories[props.row.part]?.category_id
+  return id === undefined ? null : new Set([id])
+})
 
-const ACTION_PT = { label: { class: 'hidden md:inline' } }
+/** What the budget counts, when the row's own amounts do not say it: null when they do. */
+const counts = computed(() => {
+  const r = props.row
+  if (!counted.value || r.sign === 0) return null
+  const other = r.amount.currency !== props.currency
+  if (props.transaction.categories.length < 2 && r.sign === 1 && !other) return null
+  if (!other) return { amount: { ...r.amount, value: r.sign * r.amount.value }, approx: false }
+  if (r.converted === null) return null
+  return { amount: { value: r.converted, currency: props.currency }, approx: true }
+})
+const noRate = computed(() =>
+  counted.value &&
+  props.row.sign !== 0 &&
+  props.row.converted === null &&
+  props.row.amount.currency !== props.currency
+    ? missingRateNote([props.row.amount.currency], props.currency)
+    : null,
+)
+const hasNote = computed(() => props.why !== null || counts.value !== null || noRate.value !== null)
+
+const actions = computed<RowAction[]>(() => {
+  const name = title.value
+  const out: RowAction[] = []
+  if (reason.value === 'forced_out') {
+    out.push({
+      key: 'count-again',
+      label: 'Count it again',
+      short: 'Count again',
+      icon: 'pi pi-replay',
+      ariaLabel: `Count again ${name}`,
+      run: () => emit('force', null),
+    })
+  } else if (reason.value === 'kept_out') {
+    out.push({
+      key: 'count-in',
+      label: 'Count in this budget',
+      short: 'Count in',
+      icon: 'pi pi-plus-circle',
+      ariaLabel: `Count in ${name} for this budget`,
+      run: () => emit('force', 'in'),
+    })
+  } else if (reason.value === 'forced_in') {
+    out.push({
+      key: 'back-to-rule',
+      label: 'Back to the rule',
+      short: 'Back to the rule',
+      icon: 'pi pi-undo',
+      ariaLabel: `Back to the rule for ${name}`,
+      run: () => emit('force', null),
+    })
+  } else if (counted.value) {
+    out.push({
+      key: 'leave-out',
+      label: 'Leave out of this budget',
+      short: 'Leave out',
+      icon: 'pi pi-minus-circle',
+      ariaLabel: `Leave out ${name} from this budget`,
+      run: () => emit('force', 'out'),
+    })
+  }
+  if (spreadable.value) {
+    out.push({
+      key: 'spread',
+      label: 'Spread over periods…',
+      short: 'Spread',
+      icon: 'pi pi-calendar',
+      ariaLabel: `Spread ${name} over periods…`,
+      run: () => emit('spread'),
+    })
+  }
+  return out
+})
 </script>
 
 <template>
-  <li
-    class="group relative cursor-pointer py-2"
-    :data-id="transaction.id"
-    :data-part="row.part"
+  <TransactionItem
+    :transaction="transaction"
+    :today="today"
+    :now="now"
+    :device-zone="deviceZone"
+    :table-for="tableFor"
+    :order="order"
+    :focus="focus"
+    :actions="actions"
+    reserve-actions
+    :above="above"
+    :continues="continues"
+    :class="counted && row.sign !== 0 ? undefined : FAINT"
+    :data-part-index="row.part"
     :data-reason="reason"
-    @click="onClick"
+    @open="emit('open', $event)"
   >
-    <Button
-      text
-      severity="secondary"
-      :class="ROW_BUTTON_CLASS"
-      :aria-label="label"
-      data-row-button
-    />
-    <div class="flex flex-wrap items-start gap-x-3 gap-y-1" :class="ROW_CONTENT_CLASS">
-      <div class="min-w-0 flex-1">
-        <p class="truncate font-medium" :class="counted ? undefined : MUTED" data-title>
-          {{ title }}
-        </p>
-        <p class="truncate text-sm" :class="MUTED">
-          <time :datetime="row.counting_date">{{ formatShortDate(row.counting_date, today) }}</time>
-          <template v-if="partCategory">{{ ' · ' }}{{ partCategory }}</template>
-          <template v-if="why">
-            {{ ' · ' }}
-            <Button
-              v-if="why.tagId"
-              as="router-link"
-              :to="{ path: '/tags', query: { kind: 'category', open: why.tagId } }"
-              :label="why.text"
-              link
-              size="small"
-              class="p-0! text-sm!"
-              data-why
-            />
-            <span v-else data-why>{{ why.text }}</span>
-          </template>
-        </p>
-      </div>
-      <div class="flex shrink-0 flex-col items-end text-right tabular-nums">
-        <span :class="row.sign === 0 || !counted ? MUTED : undefined" data-amount>
-          <MoneyText :amount="signed" />
-        </span>
-        <span v-if="otherCurrency" class="text-sm" :class="MUTED" data-converted>
+    <template v-if="hasNote" #note>
+      <template v-if="why">
+        <Button
+          v-if="why.tagId"
+          as="router-link"
+          :to="{ path: '/tags', query: { kind: 'category', open: why.tagId } }"
+          :label="why.text"
+          link
+          size="small"
+          class="p-0! text-sm!"
+          data-why
+          @click.stop
+        />
+        <span v-else data-why>{{ why.text }}</span>
+      </template>
+      <template v-if="counts">
+        <template v-if="why">{{ ' · ' }}</template>
+        <span data-counts>
+          counts
+          <!-- One piece ("≈ 2.94€"): a narrow title column breaks the note before it, not inside. -->
           <MoneyText
-            v-if="row.converted !== null"
-            :amount="{ value: row.converted, currency }"
-            prefix="≈"
+            :amount="counts.amount"
+            :prefix="counts.approx ? '≈' : undefined"
+            class="whitespace-nowrap"
           />
-          <template v-else>{{ noRate }}</template>
         </span>
-      </div>
-      <div class="flex w-full flex-wrap justify-end gap-1">
-        <Button
-          v-if="reason === 'forced_out'"
-          type="button"
-          label="Count it again"
-          icon="pi pi-replay"
-          severity="secondary"
-          text
-          size="small"
-          :aria-label="`Count ${title} again`"
-          :pt="ACTION_PT"
-          @click="emit('force', null)"
-        />
-        <Button
-          v-else-if="reason === 'forced_in'"
-          type="button"
-          label="Back to the rule"
-          icon="pi pi-undo"
-          severity="secondary"
-          text
-          size="small"
-          :aria-label="`Back to the rule for ${title}`"
-          :pt="ACTION_PT"
-          @click="emit('force', null)"
-        />
-        <Button
-          v-else-if="counted"
-          type="button"
-          label="Leave out of this budget"
-          icon="pi pi-minus-circle"
-          severity="secondary"
-          text
-          size="small"
-          :aria-label="`Leave ${title} out of this budget`"
-          :pt="ACTION_PT"
-          @click="emit('force', 'out')"
-        />
-        <Button
-          v-if="spreadable"
-          type="button"
-          label="Spread over periods…"
-          icon="pi pi-calendar"
-          severity="secondary"
-          text
-          size="small"
-          :aria-label="`Spread ${title} over periods…`"
-          :pt="ACTION_PT"
-          @click="emit('spread')"
-        />
-      </div>
-    </div>
-  </li>
+      </template>
+      <template v-if="noRate">
+        <template v-if="why">{{ ' · ' }}</template>
+        <span data-no-rate>{{ noRate }}</span>
+      </template>
+    </template>
+  </TransactionItem>
 </template>

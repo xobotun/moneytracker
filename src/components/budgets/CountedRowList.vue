@@ -1,0 +1,112 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import type { Transaction } from '@/db/types'
+import type { TransactionListOrder } from '@/db/repositories/TransactionsRepository'
+import type { UUID } from '@/db/uuid'
+import type { CountedRow } from '@/budgets/engine'
+import { dayName, formatDayHeader } from '@/format/date'
+import { groupByDay } from '@/transactions/groupByDay'
+import { continuationLooks } from '@/transactions/rowModel'
+import { useLayoutStore } from '@/stores/layout'
+import type { RateTable } from '@/money/rates'
+import { TIME_VAR, timeColumnWidth } from '@/components/transactions/columns'
+import { FUTURE_HEADER_BG, MUTED, useRowContext } from '@/components/transactions/rowShared'
+import type { Why } from './budgetPage'
+import CountedRowItem from './CountedRowItem.vue'
+
+/**
+ * A budget's rows under plain day headers, by counting date, newest first as given (no day
+ * totals). Each day is a `<ul>` of `CountedRowItem`s: the shared row is an `<li>`. Every row
+ * reserves the actions track, so the amounts line up. The list is a size container: from 48 rem
+ * wide its actions show their short labels side by side in a 15 rem track (a rem of slack over the
+ * widest pair, "Back to the rule" + "Spread", for a wider system font); a narrower list (any PC
+ * width where the list is under 48 rem, the sidebar open or not) shows only their icons (each
+ * Button keeps its name and title) in a 4 rem track, so the title keeps the room it has on the Transactions page. A container query, not
+ * `md:`, because it tells a narrow list from a wide one on a PC, not a phone from a PC.
+ */
+const props = defineProps<{
+  rows: readonly { row: CountedRow; t: Transaction; why: Why }[]
+  currency: string
+  today: string
+  now: Date
+  deviceZone: string
+  tableFor: (day: string) => RateTable
+  order: TransactionListOrder
+  /** Makes the day headings' ids unique when a page has several lists. */
+  idPrefix: string
+}>()
+const emit = defineEmits<{
+  open: [id: UUID]
+  force: [row: CountedRow, forced: 'in' | 'out' | null]
+  spread: [row: CountedRow]
+}>()
+
+const layout = useLayoutStore()
+/** The actions track and the labels, by the list's width (literal classes: Tailwind reads them here). */
+const ACTIONS_TRACK =
+  '[--txn-actions:4rem] [&_[data-action-label]]:hidden @3xl:[--txn-actions:15rem] @3xl:[&_[data-action-label]]:inline'
+const ctx = useRowContext(() => null)
+/** Each day's rows with the neighbour rule's look for the full row (a compact row reads its own), as TransactionDay. */
+const days = computed(() =>
+  groupByDay(props.rows, (r) => r.row.counting_date).map(({ day, rows }) => {
+    const looks =
+      layout.transactionRows === 'full'
+        ? continuationLooks(
+            rows.map((r) => r.t),
+            ctx.value,
+          )
+        : []
+    return {
+      day,
+      name: dayName(day, props.today),
+      date: formatDayHeader(day, props.today),
+      rows: rows.map((r, i) => ({
+        ...r,
+        above: rows[i - 1]?.t ?? null,
+        continues: looks[i] ?? null,
+      })),
+    }
+  }),
+)
+</script>
+
+<template>
+  <div
+    class="@container flex flex-col gap-3"
+    :style="{ [TIME_VAR]: timeColumnWidth() }"
+    data-counted-rows
+  >
+    <section v-for="d in days" :key="d.day" :aria-labelledby="`${idPrefix}-${d.day}`" data-day>
+      <h3
+        :id="`${idPrefix}-${d.day}`"
+        class="border-b border-gray-200 py-1.5 text-sm font-semibold dark:border-gray-700"
+        :class="d.day > today ? FUTURE_HEADER_BG : undefined"
+        data-day-header
+      >
+        <span v-if="d.name">{{ d.name }}</span
+        >{{ d.name ? ' ' : ''
+        }}<span :class="d.name ? ['font-normal', MUTED] : undefined">{{ d.date }}</span>
+      </h3>
+      <ul :class="ACTIONS_TRACK">
+        <CountedRowItem
+          v-for="r in d.rows"
+          :key="`${r.row.transaction_id}:${r.row.part}`"
+          :row="r.row"
+          :transaction="r.t"
+          :currency="currency"
+          :why="r.why"
+          :today="today"
+          :now="now"
+          :device-zone="deviceZone"
+          :table-for="tableFor"
+          :order="order"
+          :above="r.above"
+          :continues="r.continues"
+          @open="emit('open', $event)"
+          @force="emit('force', r.row, $event)"
+          @spread="emit('spread', r.row)"
+        />
+      </ul>
+    </section>
+  </div>
+</template>

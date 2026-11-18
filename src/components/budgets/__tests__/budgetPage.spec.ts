@@ -18,9 +18,14 @@ import {
 import type { BudgetMove, PeriodRange, PlacementReason } from '@/budgets/types'
 import {
   countInCandidates,
+  endedText,
+  isClosed,
   movesOfPeriod,
+  numberLabels,
   periodLimit,
+  periodsBeside,
   settingsChanges,
+  showsLeftPerDay,
   whyOf,
   type MoveRow,
 } from '../budgetPage'
@@ -194,6 +199,21 @@ describe('countInCandidates', () => {
     expect(countInCandidates([older], { ...view, shown: null }, 'accounted', CTX)).toEqual([])
   })
 
+  it('lists a date-overridden row by its override, as the Transactions page does', () => {
+    // Paid 10 Nov 09:00, accounted 12 Nov 13:00; another paid 12 Nov 12:00. The override row is newer.
+    const overridden = spend('2026-11-10', 20, 'office', {
+      transaction_at: { local: '2026-11-10T09:00:00.000+01:00', zone: 'Europe/Berlin' },
+      date_override: { local: '2026-11-12T13:00:00.000+01:00', zone: 'Europe/Berlin' },
+    } as Partial<Transaction>)
+    const paid = spend('2026-11-12', 30, 'office', {
+      transaction_at: { local: '2026-11-12T12:00:00.000+01:00', zone: 'Europe/Berlin' },
+    } as Partial<Transaction>)
+    expect(ids(countInCandidates([paid, overridden], viewOf(), 'accounted', CTX))).toEqual([
+      overridden.id,
+      paid.id,
+    ])
+  })
+
   it('goes by the counting date the budget uses', () => {
     const overridden = spend('2026-10-30', 20, 'office', {
       date_override: { local: '2026-11-02T00:00:00.000+01:00', zone: 'Europe/Berlin' },
@@ -314,5 +334,144 @@ describe('settingsChanges', () => {
       { from: '2026-11-01', lines: ['Archived'] },
       { from: '2026-12-01', lines: ['Unarchived'] },
     ])
+  })
+})
+
+describe('numberLabels', () => {
+  const of = (flow: 'spending' | 'income' | 'transfers_in', kind: 'at_most' | 'at_least') =>
+    numberLabels(settings({ flow, limit_kind: kind }), false)
+
+  it('words spending by what was spent, with a limit (a target for at least)', () => {
+    expect(of('spending', 'at_most')).toMatchObject({
+      allotted: 'Allotted',
+      soFar: 'Spent so far',
+      later: 'Booked for later',
+      limit: 'Limit',
+    })
+    expect(of('spending', 'at_least').limit).toBe('Target')
+  })
+
+  it('words income by what was received, expected later, against a target', () => {
+    expect(of('income', 'at_least')).toMatchObject({
+      soFar: 'Received so far',
+      later: 'Expected later',
+      limit: 'Target',
+    })
+  })
+
+  it('words transfers into accounts by what was saved', () => {
+    expect(of('transfers_in', 'at_least')).toMatchObject({
+      soFar: 'Saved so far',
+      later: 'Booked for later',
+      limit: 'Target',
+    })
+  })
+})
+
+describe('numberLabels by flow and limit kind', () => {
+  const rows: [
+    'spending' | 'income' | 'transfers_in',
+    'at_most' | 'at_least',
+    { soFar: string; later: string; limit: string },
+  ][] = [
+    ['spending', 'at_most', { soFar: 'Spent so far', later: 'Booked for later', limit: 'Limit' }],
+    ['spending', 'at_least', { soFar: 'Spent so far', later: 'Booked for later', limit: 'Target' }],
+    ['income', 'at_least', { soFar: 'Received so far', later: 'Expected later', limit: 'Target' }],
+    ['income', 'at_most', { soFar: 'Received so far', later: 'Expected later', limit: 'Cap' }],
+    [
+      'transfers_in',
+      'at_least',
+      { soFar: 'Saved so far', later: 'Booked for later', limit: 'Target' },
+    ],
+    ['transfers_in', 'at_most', { soFar: 'Saved so far', later: 'Booked for later', limit: 'Cap' }],
+  ]
+  for (const [flow, kind, words] of rows) {
+    it(`words ${flow} ${kind}`, () => {
+      expect(numberLabels(settings({ flow, limit_kind: kind }), false)).toMatchObject({
+        allotted: 'Allotted',
+        ...words,
+      })
+    })
+  }
+})
+
+describe('showsLeftPerDay', () => {
+  it('is for spending that wants at most, never for income, saving or an at-least budget', () => {
+    expect(showsLeftPerDay(settings({ flow: 'spending', limit_kind: 'at_most' }))).toBe(true)
+    expect(showsLeftPerDay(settings({ flow: 'spending', limit_kind: 'at_least' }))).toBe(false)
+    expect(showsLeftPerDay(settings({ flow: 'income', limit_kind: 'at_most' }))).toBe(false)
+    expect(showsLeftPerDay(settings({ flow: 'transfers_in', limit_kind: 'at_most' }))).toBe(false)
+  })
+})
+
+describe('a closed period', () => {
+  const closedOf = (flow: 'spending' | 'income' | 'transfers_in', kind: 'at_most' | 'at_least') =>
+    numberLabels(settings({ flow, limit_kind: kind }), true)
+
+  it('words what counted as spent, received or saved, not "so far"', () => {
+    expect(closedOf('spending', 'at_most').soFar).toBe('Spent')
+    expect(closedOf('income', 'at_least').soFar).toBe('Received')
+    expect(closedOf('income', 'at_most').soFar).toBe('Received')
+    expect(closedOf('transfers_in', 'at_least').soFar).toBe('Saved')
+  })
+
+  it('keeps Allotted and the limit words of its flow', () => {
+    expect(closedOf('spending', 'at_most')).toMatchObject({ allotted: 'Allotted', limit: 'Limit' })
+    expect(closedOf('income', 'at_most')).toMatchObject({ allotted: 'Allotted', limit: 'Cap' })
+  })
+
+  it('is one whose end is before today; an open-ended or running one is not', () => {
+    const p = (start: string, end: string | null) => ({ start, end }) as never
+    expect(isClosed(p('2026-10-01', '2026-10-31'), '2026-11-18')).toBe(true)
+    expect(isClosed(p('2026-11-01', '2026-11-18'), '2026-11-18')).toBe(false)
+    expect(isClosed(p('2026-11-01', '2026-11-30'), '2026-11-18')).toBe(false)
+    expect(isClosed(p('2026-10-01', null), '2026-11-18')).toBe(false)
+  })
+
+  it('says when it ended, nothing for a period still running', () => {
+    const p = (end: string | null) => ({ start: '2026-09-01', end }) as never
+    expect(endedText(p('2026-09-30'), '2026-11-18')).toBe('This period ended on Sep 30')
+    expect(endedText(p('2026-11-30'), '2026-11-18')).toBeNull()
+    expect(endedText(p(null), '2026-11-18')).toBeNull()
+  })
+})
+
+describe('periodsBeside', () => {
+  const range = (start: string, end: string | null): PeriodRange => ({ start, end }) as PeriodRange
+  /** Versions from the given days; `null` settings stand for archived. */
+  const versionsFrom = (...days: [string, boolean][]) =>
+    days.map(([from, counts]) => ({ from, settings: counts ? {} : null })) as never
+  /** One period a month, as the store's `periodsOf` answers for a single day. */
+  const monthOf = (from: string, to: string) => {
+    expect(from).toBe(to)
+    return [range(`${from.slice(0, 7)}-01`, `${from.slice(0, 7)}-28`)]
+  }
+
+  it('names the first period after a date before the budget starts, and none before', () => {
+    const beside = periodsBeside(versionsFrom(['2026-10-01', true]), '2026-09-15', monthOf)
+    expect(beside).toEqual({ before: null, after: range('2026-10-01', '2026-10-28') })
+  })
+
+  it('names the period before a date after the budget was archived, and none after', () => {
+    const beside = periodsBeside(
+      versionsFrom(['2026-01-01', true], ['2026-10-15', false]),
+      '2026-11-14',
+      monthOf,
+    )
+    expect(beside).toEqual({ before: range('2026-10-01', '2026-10-28'), after: null })
+  })
+
+  it('skips an archived version for the period after, finding the next one that counts', () => {
+    const beside = periodsBeside(
+      versionsFrom(['2026-01-01', true], ['2026-02-10', false], ['2026-04-01', true]),
+      '2026-03-05',
+      monthOf,
+    )
+    expect(beside.before).toEqual(range('2026-02-01', '2026-02-28'))
+    expect(beside.after).toEqual(range('2026-04-01', '2026-04-28'))
+  })
+
+  it('has none for a budget with no versions', () => {
+    expect(periodsBeside([], '2026-11-14', monthOf)).toEqual({ before: null, after: null })
   })
 })

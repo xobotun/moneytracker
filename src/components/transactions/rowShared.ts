@@ -86,6 +86,8 @@ export function editLabel(t: Transaction, ctx: RowContext): string {
 export interface RowAction {
   key: string
   label: string
+  /** A shorter label for the in-row Button from `md` up, where the actions track is narrow; `label` stays the ⋯ menu's and the Button's title. */
+  short?: string
   /** A PrimeIcons class ("pi pi-pencil"). */
   icon: string
   /** Names the target ("Rewe, 14:30: Leave out"). */

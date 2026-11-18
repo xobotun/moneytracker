@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h as render, provide, ref } from 'vue'
 import { RouterView } from 'vue-router'
+import { localMoment } from '@/db/LocalMoment'
 import { moneyAmount, type MoneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
 import type { Transaction } from '@/db/types'
 import { CALENDAR_WEEK, EUR } from '@/budgets/__tests__/fixtures'
 import { DERIVED_CLASS } from '@/components/derived'
+import { GAUGE_COLOURS } from '@/components/budgets/gaugeModel'
 import { PAGE_BAR } from '@/components/pageBar'
 import MoveDialog from '@/components/budgets/MoveDialog.vue'
 import { button, input, pageText, settle, type } from '@/components/tags/__tests__/dom'
@@ -16,6 +18,7 @@ import {
   teardownHarness,
   type Harness,
 } from '@/components/budgets/__tests__/harness'
+import { useLayoutStore } from '@/stores/layout'
 import { useTagsStore } from '@/stores/tags'
 
 vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/dbInitMock')).dbInit)
@@ -106,17 +109,104 @@ describe('BudgetView', () => {
     expect(heading.className).not.toContain('sr-only')
   })
 
+  it("a budget's page links back to Budgets with its date", async () => {
+    await open(h.ids.foodBudget, '?date=2026-10-15')
+    const back = el('a[aria-label="Back to Budgets"]')
+    expect(back).not.toBeNull()
+    expect(back!.textContent).toContain('Budgets')
+    expect(back!.getAttribute('href')).toBe('/budgets?date=2026-10-15')
+  })
+
+  it('the back link carries no date when the URL has none', async () => {
+    await open(h.ids.foodBudget)
+    expect(el('a[aria-label="Back to Budgets"]')!.getAttribute('href')).toBe('/budgets')
+  })
+
   it("shows the shown period's numbers", async () => {
     await open(h.ids.foodBudget)
     expect(text('h1')).toBe('Food')
     expect(text('[data-period-label]')).toBe('1 Nov – 30 Nov')
     expect(number('spent')).toContain('430.00')
-    expect(number('available')).toContain('700.00')
+    expect(number('allotted')).toContain('700.00')
     expect(number('left-per-day')).toContain('15.88')
     expect(number('pace')).toContain('326.67')
     expect(number('fullness')).toContain('61 %')
     expect(el('[role=img]')?.getAttribute('aria-label')).toContain('of the limit')
     expect(el('[data-banner]')).toBeNull()
+  })
+
+  describe('the verdict', () => {
+    /** Food (430 spent in the harness) goes to 941.96 by the end against 700: 730 spent so far, 211.96 booked for later. */
+    async function overspentFood() {
+      await h.expense(300, h.ids.food, '2026-11-12')
+      await h.expense(211.96, h.ids.food, '2026-11-20')
+    }
+    // The history rows below also carry data-verdict: count the ones in this period's section.
+    const verdicts = () => [
+      ...document.querySelectorAll('[aria-label="This period"] [data-verdict]'),
+    ]
+    const squash = (e: Element | null | undefined) => e?.textContent?.replace(/\s+/g, ' ').trim()
+
+    it('an overspent budget says so in the dial', async () => {
+      useLayoutStore().budgetPageGauge = 'dial'
+      await overspentFood()
+      await open(h.ids.foodBudget)
+      expect(text('[data-number="allotted"] dt')).toBe('Allotted')
+      expect(verdicts()).toHaveLength(1)
+      const verdict = verdicts()[0]!
+      expect(squash(verdict)).toBe('Overspent 241.96€')
+      expect(verdict.className).toContain(GAUGE_COLOURS.spent.over)
+      expect(squash(el('[data-verdict-of]'))).toBe('941.96€ of 700.00€')
+      // Over the gauge, but not inside it: its role=img would hide the verdict from a reader.
+      expect(el('[role=img]')!.contains(verdict)).toBe(false)
+      expect(el('[role=img]')!.contains(el('[data-info-hint]'))).toBe(false)
+    })
+
+    it('counts the allotted amount as limit, pile and moves, not the limit alone', async () => {
+      useLayoutStore().budgetPageGauge = 'dial'
+      await overspentFood()
+      h.tick()
+      await h.store.createMoves([
+        {
+          made_on: '2026-11-05',
+          from_budget_id: null,
+          from_date: null,
+          to_budget_id: h.ids.foodBudget,
+          to_date: '2026-11-05',
+          amount: EUR(100),
+          note: null,
+          spread_of: null,
+        },
+      ])
+      await open(h.ids.foodBudget)
+      expect(squash(el('[data-verdict-of]'))).toBe('941.96€ of 800.00€')
+      expect(squash(verdicts()[0])).toBe('Overspent 141.96€')
+    })
+
+    it('puts the verdict above the numbers with the bar look, once', async () => {
+      useLayoutStore().budgetPageGauge = 'bar'
+      await overspentFood()
+      await open(h.ids.foodBudget)
+      expect(verdicts()).toHaveLength(1)
+      const verdict = verdicts()[0]!
+      expect(squash(verdict)).toBe('Overspent 241.96€')
+      const numbers = el('[data-number="spent"]')!
+      expect(
+        verdict.compareDocumentPosition(numbers) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy()
+    })
+
+    it('words an available budget by what is left, in the neutral tone', async () => {
+      await open(h.ids.foodBudget)
+      expect(squash(verdicts()[0])).toBe('Available 270.00€')
+      expect(verdicts()[0]!.className).toContain(GAUGE_COLOURS.spent.neutral)
+    })
+
+    it('explains the ticks beside the gauge', async () => {
+      await open(h.ids.foodBudget)
+      const hint = el('[data-info-hint]')!
+      expect(hint.getAttribute('aria-label')).toBe('About the ticks')
+    })
   })
 
   it('leaves nothing per day on an overspent period, never a negative amount', async () => {
@@ -149,9 +239,212 @@ describe('BudgetView', () => {
     expect(text('[data-no-period]')).toBe('Starts 1 Oct')
     expect(el('[role=img]')).toBeNull()
     expect(text('[data-banner]')).toContain('Back to today')
-    button('Next period').click()
+    // Next names the first period that counts; Previous has nothing before the start.
+    expect(button('Next period: 1 Oct – 31 Oct').textContent).toContain('1 Oct – 31 Oct')
+    expect(el('button[aria-label^="Previous period"]')?.hasAttribute('disabled')).toBe(true)
+    button('Next period: 1 Oct – 31 Oct').click()
     await settle()
     expect(text('[data-period-label]')).toBe('1 Oct – 31 Oct')
+  })
+
+  it('a recurring budget archived since names the last period before the date on Previous', async () => {
+    const today = h.store.periodsOf(h.ids.foodBudget, '2026-11-14', '2026-11-14')[0]!
+    h.tick()
+    await h.store.archive(h.ids.foodBudget, 'drop_current', today)
+    await open(h.ids.foodBudget, '?date=2026-12-10')
+    expect(text('[data-no-period]')).toBe('Not counting on 10 Dec')
+    expect(button('Previous period: 1 Oct – 31 Oct').getAttribute('aria-label')).toContain('Oct')
+    expect(el('button[aria-label^="Next period"]')?.hasAttribute('disabled')).toBe(true)
+  })
+
+  describe('a budget with only one period', () => {
+    const arrows = () =>
+      document.querySelectorAll(
+        'button[aria-label^="Previous period"], button[aria-label^="Next period"]',
+      )
+
+    /** A trip budget on a September range: ended before today (14 Nov). */
+    async function trip() {
+      h.tick()
+      const period = await h.store.createPeriod(
+        'Trip',
+        { kind: 'range', start: '2026-09-14', end: '2026-09-30' },
+        '2026-09-14',
+      )
+      const food = h.store.versionsOf(h.ids.foodBudget)[0]!.settings!
+      h.tick()
+      return h.store.createBudget(
+        { name: 'Trip', colour: null, icon: null },
+        { ...food, period_id: period.id },
+        '2026-09-14',
+      )
+    }
+
+    it('a trip budget has no arrows and shows its one period from any date', async () => {
+      const made = await trip()
+      await open(made.id, '?date=2026-11-20')
+      expect(arrows()).toHaveLength(0)
+      expect(text('[data-period-label]')).toBe('14 Sep – 30 Sep')
+      expect(text('[data-only]')).toBe('Counts only 14 Sep – 30 Sep')
+      expect(text('[data-ended]')).toContain('This period ended on')
+      expect(el('[data-number="spent"] dt')?.textContent?.trim()).toBe('Spent')
+      expect(el('[data-banner]')).toBeNull()
+      // The URL keeps the date asked for; the store shows the nearest day of the period.
+      expect(query().date).toBe('2026-11-20')
+      expect(h.store.shownDate).toBe('2026-09-30')
+    })
+
+    it('a trip budget has no arrows on a day inside its period either', async () => {
+      const made = await trip()
+      await open(made.id, '?date=2026-09-20')
+      expect(arrows()).toHaveLength(0)
+      expect(el('[data-only]')).toBeNull()
+      expect(el('[data-banner]')).toBeNull()
+    })
+
+    it('shows a trip that has not started with the running labels', async () => {
+      h.tick()
+      const period = await h.store.createPeriod(
+        'Winter trip',
+        { kind: 'range', start: '2026-12-20', end: '2026-12-31' },
+        '2026-12-20',
+      )
+      const food = h.store.versionsOf(h.ids.foodBudget)[0]!.settings!
+      h.tick()
+      const made = await h.store.createBudget(
+        { name: 'Winter', colour: null, icon: null },
+        { ...food, period_id: period.id },
+        '2026-12-20',
+      )
+      await open(made.id)
+      expect(arrows()).toHaveLength(0)
+      expect(h.store.shownDate).toBe('2026-12-20')
+      expect(text('[data-only]')).toBe('Counts only 20 Dec – 31 Dec')
+      expect(el('[data-ended]')).toBeNull()
+      expect(el('[data-number="spent"] dt')?.textContent?.trim()).toBe('Spent so far')
+    })
+
+    it('a budget that went from monthly to a trip has arrows before and none after the change', async () => {
+      h.tick()
+      const period = await h.store.createPeriod(
+        'Winter trip',
+        { kind: 'range', start: '2026-12-01', end: '2026-12-31' },
+        '2026-12-01',
+      )
+      h.tick()
+      await h.store.changeSettings(
+        h.ids.foodBudget,
+        (s) => ({ ...s, period_id: period.id }),
+        'from_next',
+        h.store.view(h.ids.foodBudget)!.shown!.period,
+      )
+      await open(h.ids.foodBudget, '?date=2026-11-10')
+      expect(arrows().length).toBeGreaterThan(0)
+      expect(text('[data-period-label]')).toBe('1 Nov – 30 Nov')
+      expect(el('[data-only]')).toBeNull()
+      await h.router!.push(`/budgets/${h.ids.foodBudget}?date=2027-03-05`)
+      await settle()
+      expect(arrows()).toHaveLength(0)
+      expect(h.store.shownDate).toBe('2026-12-31')
+      expect(text('[data-only]')).toBe('Counts only 1 Dec – 31 Dec')
+    })
+
+    it('a budget that went from a trip to monthly has no arrows on the trip and arrows after it', async () => {
+      const made = await trip()
+      h.tick()
+      await h.store.changeSettings(
+        made.id,
+        (s) => ({ ...s, period_id: h.store.versionsOf(h.ids.foodBudget)[0]!.settings!.period_id }),
+        'from_next',
+        h.store.periodsOf(made.id, '2026-09-20', '2026-09-20')[0]!,
+      )
+      await open(made.id, '?date=2026-09-20')
+      expect(arrows()).toHaveLength(0)
+      await h.router!.push(`/budgets/${made.id}?date=2026-11-10`)
+      await settle()
+      expect(arrows().length).toBeGreaterThan(0)
+      expect(h.store.shownDate).toBe('2026-11-10')
+      expect(el('[data-only]')).toBeNull()
+    })
+
+    it('a period redefined from monthly to a range has arrows before the change day and none from it', async () => {
+      const periodId = h.store.versionsOf(h.ids.foodBudget)[0]!.settings!.period_id!
+      h.tick()
+      await h.store.changePeriod(
+        periodId,
+        () => ({ kind: 'range', start: '2026-12-01', end: '2026-12-31' }),
+        'from_next',
+        h.store.namedPeriodAt(periodId, '2026-11-14')!,
+      )
+      await open(h.ids.foodBudget, '?date=2026-11-10')
+      expect(arrows().length).toBeGreaterThan(0)
+      expect(el('[data-only]')).toBeNull()
+      for (const day of ['2026-12-01', '2026-12-15']) {
+        await h.router!.push(`/budgets/${h.ids.foodBudget}?date=${day}`)
+        await settle()
+        expect(arrows()).toHaveLength(0)
+        expect(text('[data-period-label]')).toBe('1 Dec – 31 Dec')
+        expect(h.store.shownDate).toBe(day)
+        expect(el('[data-only]')).toBeNull()
+      }
+      await h.router!.push(`/budgets/${h.ids.foodBudget}?date=2027-03-05`)
+      await settle()
+      expect(arrows()).toHaveLength(0)
+      expect(text('[data-only]')).toBe('Counts only 1 Dec – 31 Dec')
+    })
+
+    it('a period redefined from a range to monthly has no arrows on the range and arrows from the change day', async () => {
+      const made = await trip()
+      const monthly = h.store.periodVersions.find(
+        (v) => v.period_id === h.store.versionsOf(h.ids.foodBudget)[0]!.settings!.period_id,
+      )!.definition
+      const periodId = h.store.versionsOf(made.id)[0]!.settings!.period_id!
+      h.tick()
+      await h.store.changePeriod(
+        periodId,
+        () => monthly,
+        'from_next',
+        h.store.namedPeriodAt(periodId, '2026-09-20')!,
+      )
+      await open(made.id, '?date=2026-09-20')
+      expect(arrows()).toHaveLength(0)
+      for (const day of ['2026-10-01', '2026-11-10']) {
+        await h.router!.push(`/budgets/${made.id}?date=${day}`)
+        await settle()
+        expect(arrows().length).toBeGreaterThan(0)
+        expect(h.store.shownDate).toBe(day)
+        expect(el('[data-only]')).toBeNull()
+      }
+    })
+
+    it('an envelope has no arrows', async () => {
+      const food = h.store.versionsOf(h.ids.foodBudget)[0]!.settings!
+      h.tick()
+      const fund = await h.store.createBudget(
+        { name: 'Holiday fund', colour: null, icon: null },
+        { ...food, flow: 'nothing', limit: null, period_id: null, pace: 'off' },
+        '2026-10-01',
+      )
+      await open(fund.id, '?date=2026-09-15')
+      expect(arrows()).toHaveLength(0)
+      expect(h.store.shownDate).toBe('2026-10-01')
+      expect(text('[data-only]')).toBe('Counts only from 1 Oct')
+      expect(el('[data-banner]')).toBeNull()
+      expect(query().date).toBe('2026-09-15')
+    })
+
+    it('an envelope shown on a later date keeps its note and arrows away', async () => {
+      const food = h.store.versionsOf(h.ids.foodBudget)[0]!.settings!
+      h.tick()
+      const fund = await h.store.createBudget(
+        { name: 'Holiday fund', colour: null, icon: null },
+        { ...food, flow: 'nothing', limit: null, period_id: null, pace: 'off' },
+        '2026-10-01',
+      )
+      await open(fund.id)
+      expect(arrows()).toHaveLength(0)
+      expect(el('[data-only]')).toBeNull()
+    })
   })
 
   it('lists counted rows with why', async () => {
@@ -165,10 +458,11 @@ describe('BudgetView', () => {
 
     await open(h.ids.eatingOut)
     const why = (t: Transaction) => rowOf(t)?.querySelector('[data-why]')?.textContent?.trim()
-    expect(why(lunch)).toBe('kept out by Personal')
+    // Kept out: off the main list until its group's line is opened.
+    expect(rowOf(lunch)).toBeNull()
     expect(why(paper)).toBe('forced in')
     expect(why(rewe)).toBe('refund')
-    expect(rowOf(rewe)?.querySelector('[data-amount]')?.textContent).toContain('−12.00')
+    expect(rowOf(rewe)?.querySelector('[data-counts]')?.textContent).toContain('−12.00')
     expect(text('[data-kept-out]')).toContain('Kept out by Personal: 25.00')
     // Household shares: the dinner (40) and the refund (−12) count in Food too.
     expect(text('[data-also-counted]')).toBe('Also counted in: Food 28.00€')
@@ -183,6 +477,214 @@ describe('BudgetView', () => {
     expect(rowOf(lunch)?.querySelector('[data-why]')).toBeNull()
   })
 
+  it("the page's rows are the Transactions page's row, under day headers", async () => {
+    const office = await category('Office')
+    const t = await split('2026-11-09', [
+      [h.ids.food, 60],
+      [office, 80],
+    ])
+    await open(h.ids.foodBudget)
+    expect(rowOf(t)?.hasAttribute('data-transaction-item')).toBe(true)
+    expect(rowOf(t)?.dataset.partIndex).toBe('0')
+    // The chip of the part that counts leads with its amount.
+    expect(rowOf(t)?.querySelector('[data-part]')?.textContent).toContain('60.00')
+    const headers = [...document.querySelectorAll('[data-counted-rows] [data-day-header]')].map(
+      (e) => e.textContent?.trim(),
+    )
+    expect(headers).toContain('Mon, 9 Nov')
+    expect(
+      rowOf(t)?.closest('section')?.querySelector('[data-day-header]')?.textContent?.trim(),
+    ).toBe('Mon, 9 Nov')
+    // What the budget counts is the note's: the part, not the whole.
+    expect(rowOf(t)?.querySelector('[data-note] [data-counts]')?.textContent?.trim()).toBe(
+      'counts 60.00€',
+    )
+    // The amount is one piece: a narrow title column breaks the note before it, never inside it.
+    expect(rowOf(t)?.querySelector('[data-counts] .whitespace-nowrap')?.textContent?.trim()).toBe(
+      '60.00€',
+    )
+  })
+
+  it('actions sit in the row on a PC and behind ⋯ on a phone', async () => {
+    await open(h.ids.foodBudget)
+    const t = seeded(100)
+    const pc = [...rowOf(t)!.querySelectorAll('[data-row-actions] [data-action]')]
+    expect(pc.map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Leave out Food from this budget',
+      'Spread Food over periods…',
+    ])
+    expect(rowOf(t)?.querySelector('[data-row-actions-menu]')).toBeNull()
+    // A short label fits the actions track beside the other; the target is in the name.
+    expect(pc.map((b) => b.textContent?.trim())).toEqual(['Leave out', 'Spread'])
+    // The visible label is in the accessible name, word for word (label in name).
+    for (const b of pc) expect(b.getAttribute('aria-label')).toContain(b.textContent!.trim())
+    expect(pc.map((b) => b.getAttribute('title'))).toEqual([
+      'Leave out of this budget',
+      'Spread over periods…',
+    ])
+    // Using one does not also open the transaction.
+    rowButton(t, 'Leave out Food from this budget').click()
+    await settle()
+    expect(query().edit).toBeUndefined()
+
+    vi.stubGlobal('matchMedia', (q: string) => ({
+      matches: true,
+      media: q,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }))
+    try {
+      await h.router!.push(`/budgets/${h.ids.workMoney}`)
+      await vi.waitFor(() => expect(text('h1')).toBe('Work money'))
+      await open(h.ids.foodBudget)
+      const phone = rowOf(seeded(100))!
+      expect(phone.querySelector('[data-row-actions] [data-action]')).toBeNull()
+      expect(phone.querySelector('[data-row-actions-menu]')?.getAttribute('aria-label')).toBe(
+        'Actions for Food',
+      )
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('a kept-out row is not in the main list', async () => {
+    const lunch = await h.expense(25, h.ids.restaurants, '2026-11-06', { tags: [h.ids.work] })
+    await open(h.ids.eatingOut)
+    expect(text('[data-kept-out]')).toContain('Kept out by Personal: 25.00')
+    expect(rowOf(lunch)).toBeNull()
+  })
+
+  it('a kept-out transaction can be counted in from its group line', async () => {
+    const lunch = await h.expense(25, h.ids.restaurants, '2026-11-06', {
+      tags: [h.ids.work],
+      description__user: 'Max lunch',
+    })
+    await open(h.ids.eatingOut)
+    const spent = number('spent')
+    const line = button('Kept out by Personal:')
+    expect(line.getAttribute('aria-expanded')).toBe('false')
+    // A text Button with its chevron, not PrimeVue's icon-only box; the total stands beside it.
+    expect(line.classList.contains('p-button-icon-only')).toBe(false)
+    expect(line.querySelector('.pi-chevron-right')).not.toBeNull()
+    expect(text('[data-kept-out]')).toContain('Kept out by Personal: 25.00')
+    line.click()
+    await settle()
+    expect(line.getAttribute('aria-expanded')).toBe('true')
+    expect(line.querySelector('.pi-chevron-down')).not.toBeNull()
+    expect(rowOf(lunch)?.dataset.reason).toBe('kept_out')
+    // The same size as in the main list, not the line's small text; no repeat of the group's name.
+    expect(rowOf(lunch)?.closest('.text-base, .text-sm')?.classList.contains('text-base')).toBe(
+      true,
+    )
+    expect(rowOf(lunch)?.querySelector('[data-why]')).toBeNull()
+    const press = rowButton(lunch, 'Count in Max lunch for this budget')
+    press.focus()
+    press.click()
+    await settle()
+    expect(rowOf(lunch)?.dataset.reason).toBe('forced_in')
+    // The row moved to the main list: the focus follows it, not the page.
+    expect(document.activeElement).toBe(rowOf(lunch)?.querySelector('[data-row-button]'))
+    expect(number('spent')).not.toBe(spent)
+    expect(number('spent')).toContain('25.00')
+  })
+
+  it("the day headers are the Transactions page's: Today is named", async () => {
+    await h.expense(9, h.ids.food, '2026-11-14', { description__user: 'Bread' })
+    await open(h.ids.foodBudget)
+    const first = el('[data-counted-rows] [data-day-header]')!
+    expect(first.textContent?.replace(/\s+/g, ' ').trim()).toMatch(/^Today /)
+    expect(first.querySelector('span.font-normal')).not.toBeNull()
+  })
+
+  it("lists a day's rows newest first, as the Transactions page does", async () => {
+    const at = (time: string) => localMoment(`2026-11-12T${time}:00.000+01:00`, 'Europe/Berlin')
+    // The evening row is written first: its id is the smaller, so only its time puts it on top.
+    const evening = await h.expense(9, h.ids.food, '2026-11-12', {
+      description__user: 'Evening',
+      transaction_at: at('20:00'),
+    })
+    const morning = await h.expense(8, h.ids.food, '2026-11-12', {
+      description__user: 'Morning',
+      transaction_at: at('08:00'),
+    })
+    // A split at 09:00 the budget counts both parts of: its parts in their own order.
+    const both = await split('2026-11-12', [
+      [h.ids.food, 5],
+      [h.ids.restaurants, 6],
+    ])
+    await open(h.ids.foodBudget)
+    for (const density of ['full', 'compact'] as const) {
+      useLayoutStore().transactionRows = density
+      await settle()
+      const day = rowOf(evening)!.closest('section')!
+      const listed = [...day.querySelectorAll<HTMLElement>('li[data-id]')].map((li) =>
+        li.dataset.id === both.id ? `split ${li.dataset.partIndex}` : li.dataset.id,
+      )
+      expect(listed, density).toEqual([evening.id, 'split 0', 'split 1', morning.id])
+    }
+  })
+
+  it('compact rows follow the neighbour rule as on the Transactions page', async () => {
+    useLayoutStore().transactionRows = 'compact'
+    const a = await h.expense(8, h.ids.food, '2026-11-12', { description__user: 'Bakery' })
+    const b = await h.expense(9, h.ids.food, '2026-11-12', { description__user: 'Bakery' })
+    await open(h.ids.foodBudget)
+    const continued = [a, b].filter((t) => rowOf(t)?.hasAttribute('data-continuation'))
+    expect(continued).toHaveLength(1)
+  })
+
+  it("a row's actions sit on its line, labelled where the list has room", async () => {
+    await open(h.ids.foodBudget)
+    for (const density of ['full', 'compact'] as const) {
+      useLayoutStore().transactionRows = density
+      await settle()
+      const actions = rowOf(seeded(100))!.querySelector('[data-row-actions]')!
+      // Side by side, never stacked, and no taller than a line of text: the row keeps its height.
+      expect(actions.className, density).not.toContain('flex-wrap')
+      const buttons = [...actions.querySelectorAll('button')]
+      expect(buttons, density).toHaveLength(2)
+      for (const b of buttons) expect(b.className, density).toContain('py-0!')
+      expect(buttons.map((b) => b.querySelector('[data-action-label]')?.textContent)).toEqual([
+        'Leave out',
+        'Spread',
+      ])
+      // The list is a size container: one under 48 rem wide (any PC width, the sidebar open or
+      // not) shows the icons in a narrow track, so the title keeps its room; a wide one the labels, in a wide track.
+      const list = el('[data-counted-rows]')!
+      expect(list.classList.contains('@container'), density).toBe(true)
+      const track = list.querySelector('ul')!.classList
+      for (const c of [
+        '[--txn-actions:4rem]',
+        '@3xl:[--txn-actions:15rem]',
+        '[&_[data-action-label]]:hidden',
+        '@3xl:[&_[data-action-label]]:inline',
+      ]) {
+        expect(track.contains(c), `${density} ${c}`).toBe(true)
+      }
+    }
+  })
+
+  it("a day after today gets the Transactions page's future header tint", async () => {
+    await h.expense(9, h.ids.food, '2026-11-20', { description__user: 'Later' })
+    await open(h.ids.foodBudget)
+    const headers = [...document.querySelectorAll('[data-counted-rows] [data-day-header]')]
+    const later = headers.find((e) => e.textContent?.includes('20 Nov'))
+    expect(later?.className).toContain('background-image')
+    expect(headers.find((e) => e.textContent?.includes('Today'))?.className ?? '').not.toContain(
+      'background-image',
+    )
+  })
+
+  it("Hide amounts: the reveal Button is not inside the group line's Button", async () => {
+    await h.expense(25, h.ids.restaurants, '2026-11-06', { tags: [h.ids.work] })
+    useLayoutStore().hideAmounts = true
+    await open(h.ids.eatingOut)
+    const line = button('Kept out by Personal:')
+    expect(line.querySelector('button')).toBeNull()
+    button('Amount hidden, show it')
+    expect(line.getAttribute('aria-expanded')).toBe('false')
+  })
+
   it('a split shows the part that counts', async () => {
     const office = await category('Office')
     const t = await split('2026-11-09', [
@@ -190,31 +692,94 @@ describe('BudgetView', () => {
       [office, 80],
     ])
     await open(h.ids.foodBudget)
-    const amount = rowOf(t)?.querySelector('[data-amount]')?.textContent ?? ''
-    expect(amount).toContain('60.00')
-    expect(amount).not.toContain('140.00')
+    const part = rowOf(t)?.querySelector('[data-part]')?.textContent ?? ''
+    expect(part).toContain('60.00')
+    expect(rowOf(t)?.querySelector('[data-counts]')?.textContent).toContain('60.00')
     expect(rowOf(t)?.textContent).toContain('Food')
     expect(number('spent')).toContain('490.00')
+  })
+
+  it('Back to the rule offers Undo, and Undo forces the row in again', async () => {
+    const office = await category('Office')
+    const paper = await h.expense(15, office, '2026-11-07')
+    await h.store.force(h.ids.eatingOut, paper.id, 'in')
+    await open(h.ids.eatingOut)
+    expect(rowOf(paper)?.dataset.reason).toBe('forced_in')
+
+    rowButton(paper, `Back to the rule for ${paper.description__user ?? 'Office'}`).click()
+    await settle()
+    expect(rowOf(paper)).toBeNull()
+    // The toast, not the row's own button of the same name.
+    const toast = () => el('[data-undo-corner]')?.textContent ?? ''
+    expect(toast()).toContain('Back to the rule')
+    button('Undo').click()
+    await settle()
+    expect(rowOf(paper)?.dataset.reason).toBe('forced_in')
+    expect(toast()).not.toContain('Back to the rule')
   })
 
   it('Leave out moves a row to left out, and Count it again restores it', async () => {
     await open(h.ids.foodBudget)
     const t = seeded(100)
     expect(rowOf(t)?.dataset.reason).toBe('rule')
-    rowButton(t, 'Leave Food out of this budget').click()
+    rowButton(t, 'Leave out Food from this budget').click()
     await settle()
     expect(rowOf(t)?.dataset.reason).toBe('forced_out')
     expect(rowOf(t)?.querySelector('[data-why]')?.textContent?.trim()).toBe('left out')
-    // An amount that does not count is not set like the ones that do.
-    const amountFaint = () =>
-      rowOf(t)?.querySelector('[data-amount]')?.classList.contains('text-gray-500')
-    expect(amountFaint()).toBe(true)
+    // A row that does not count is set faint (title and amounts), as before.
+    // The faint class targets elements that draw a box at every width (not the PC's `contents`
+    // wrapper, whose opacity does nothing), and the amount cell is one of them.
+    const faintTargets = () =>
+      (rowOf(t)?.className.match(/\[&_(\[data-[a-z-]+\])\]:opacity-60/g) ?? []).map((c) =>
+        c.slice(3, c.indexOf(']]') + 1),
+      )
+    const faint = () => faintTargets().length > 0
+    expect(faint()).toBe(true)
+    expect(faintTargets()).toContain('[data-cell]')
+    for (const target of faintTargets()) {
+      for (const e of rowOf(t)!.querySelectorAll(target)) {
+        expect(e.className, target).not.toContain('md:contents')
+      }
+    }
+    expect(rowOf(t)!.querySelector('[data-cell]')).not.toBeNull()
     expect(number('spent')).toContain('330.00')
-    rowButton(t, 'Count Food again').click()
+    rowButton(t, 'Count again Food').click()
     await settle()
     expect(rowOf(t)?.dataset.reason).toBe('rule')
-    expect(amountFaint()).toBe(false)
+    expect(faint()).toBe(false)
     expect(number('spent')).toContain('430.00')
+  })
+
+  it('a left-out row is faint all over, its actions aside, in both densities', async () => {
+    await open(h.ids.foodBudget)
+    const t = seeded(100)
+    rowButton(t, 'Leave out Food from this budget').click()
+    await settle()
+    const targets = () =>
+      (rowOf(t)?.className.match(/\[&_(\[data-[a-z0-9-]+\])\]:opacity-60/g) ?? []).map((c) =>
+        c.slice(3, c.indexOf(']]') + 1),
+      )
+    // Whatever of the transaction the row draws, title to amounts, account, chips and note.
+    const drawn: Record<'full' | 'compact', string[]> = {
+      full: ['[data-icon]', '[data-title]', '[data-line2]', '[data-note]', '[data-chips]'],
+      compact: ['[data-wide-text]', '[data-tags]', '[data-account]', '[data-note]'],
+    }
+    for (const density of ['full', 'compact'] as const) {
+      useLayoutStore().transactionRows = density
+      await settle()
+      for (const target of [...drawn[density], '[data-cell]']) {
+        expect(rowOf(t)!.querySelector(target), `${density} draws ${target}`).not.toBeNull()
+        expect(targets(), `${density} ${target}`).toContain(target)
+      }
+      // Nothing is faded twice (a target inside another), and the way back stays at full strength.
+      for (const target of targets()) {
+        for (const e of rowOf(t)!.querySelectorAll(target)) {
+          const outer = targets().filter((o) => o !== target && e.parentElement?.closest(o))
+          expect(outer, `${density} ${target} inside`).toEqual([])
+          expect(e.querySelector('[data-row-actions]'), `${density} ${target}`).toBeNull()
+        }
+      }
+    }
   })
 
   it('Count a transaction in… lists what this budget does not count and forces the picked one in', async () => {
@@ -282,6 +847,183 @@ describe('BudgetView', () => {
     await vi.waitFor(() => expect(text('h1')).toBe('Holiday fund'))
     await settle()
     expect(() => button('Count a transaction in…')).toThrow()
+  })
+
+  describe('a closed period looks closed', () => {
+    const squash = (e: Element | null | undefined) => e?.textContent?.replace(/\s+/g, ' ').trim()
+    const RUNNING = ['booked', 'by-end', 'pace', 'left-per-day']
+
+    it('says it ended and drops the running numbers', async () => {
+      await h.expense(1691.39, h.ids.food, '2026-10-10')
+      await open(h.ids.foodBudget, '?date=2026-10-15')
+      expect(text('[data-ended]')).toBe('This period ended on 31 Oct')
+      expect(text('[data-number="spent"] dt')).toBe('Spent')
+      expect(text('[data-number="allotted"] dt')).toBe('Allotted')
+      expect(text('[data-number="limit"]')).toContain('Limit')
+      for (const name of RUNNING) expect(el(`[data-number="${name}"]`), name).toBeNull()
+      expect(number('fullness')).not.toBeNull()
+      expect(squash(el('[aria-label="This period"] [data-verdict]'))).toBe('over by 991.39€')
+      // The banner stays: a way back to today.
+      expect(text('[data-banner]')).toContain('Back to today')
+    })
+
+    it('reads "within, N left" when the period kept to its limit', async () => {
+      await h.expense(100, h.ids.food, '2026-10-10')
+      await open(h.ids.foodBudget, '?date=2026-10-15')
+      expect(squash(el('[aria-label="This period"] [data-verdict]'))).toBe('within, 600.00€ left')
+    })
+
+    it('says nothing of the kind about a running period', async () => {
+      await open(h.ids.foodBudget)
+      expect(el('[data-ended]')).toBeNull()
+      expect(text('[data-number="spent"] dt')).toBe('Spent so far')
+      for (const name of RUNNING) expect(el(`[data-number="${name}"]`), name).not.toBeNull()
+    })
+
+    it('keeps the words of an income budget: Received, a Target, "reached" or "short by"', async () => {
+      const food = h.store.versionsOf(h.ids.foodBudget)[0]!.settings!
+      h.tick()
+      const pay = await h.store.createBudget(
+        { name: 'Pay', colour: null, icon: null },
+        { ...food, flow: 'income', limit_kind: 'at_least', limit: EUR(1000) },
+        '2026-10-01',
+      )
+      await open(pay.id, '?date=2026-10-15')
+      expect(text('[data-number="spent"] dt')).toBe('Received')
+      expect(text('[data-number="limit"]')).toContain('Target')
+      expect(squash(el('[aria-label="This period"] [data-verdict]'))).toBe('short by 1,000.00€')
+      expect(el('[data-number="left-per-day"]')).toBeNull()
+    })
+
+    it('reads "reached" when a closed income budget got to its target', async () => {
+      const food = h.store.versionsOf(h.ids.foodBudget)[0]!.settings!
+      h.tick()
+      const pay = await h.store.createBudget(
+        { name: 'Pay', colour: null, icon: null },
+        {
+          ...food,
+          flow: 'income',
+          limit_kind: 'at_least',
+          limit: EUR(1000),
+          rule: allOf(tagCondition(h.ids.salary)),
+        },
+        '2026-10-01',
+      )
+      await income(1200, h.ids.salary, '2026-10-10')
+      await open(pay.id, '?date=2026-10-15')
+      expect(squash(el('[aria-label="This period"] [data-verdict]'))).toBe('reached')
+    })
+  })
+
+  describe('an income budget talks about income', () => {
+    /** A budget made from Food's settings, with the flow given; no transactions of its own. */
+    async function made(
+      flow: 'income' | 'transfers_in',
+      kind: 'at_least' | 'at_most' = 'at_least',
+    ) {
+      const food = h.store.versionsOf(h.ids.foodBudget)[0]!.settings!
+      h.tick()
+      return h.store.createBudget(
+        { name: 'Pay', colour: null, icon: null },
+        {
+          ...food,
+          flow,
+          limit_kind: kind,
+          limit: EUR(1000),
+          into_accounts: flow === 'transfers_in' ? [h.ids.wallet] : [],
+        },
+        '2026-10-01',
+      )
+    }
+    const squash = (e: Element | null | undefined) => e?.textContent?.replace(/\s+/g, ' ').trim()
+
+    it('shows Received so far, Expected later, Target and Still to reach, and no Left per day', async () => {
+      const pay = await made('income')
+      await open(pay.id)
+      expect(text('[data-number="spent"] dt')).toBe('Received so far')
+      expect(text('[data-number="booked"] dt')).toBe('Expected later')
+      expect(text('[data-number="limit"]')).toContain('Target')
+      expect(squash(el('[aria-label="This period"] [data-verdict]'))).toContain('Still to reach')
+      expect(el('[data-number="left-per-day"]')).toBeNull()
+      expect(number('pace')).not.toBeNull()
+    })
+
+    it('words an income budget set to at most as a cap: Cap, Room left, no Left per day', async () => {
+      const pay = await made('income', 'at_most')
+      await open(pay.id)
+      expect(text('[data-number="spent"] dt')).toBe('Received so far')
+      expect(text('[data-number="limit"]')).toContain('Cap')
+      expect(el('[data-number="left-per-day"]')).toBeNull()
+      expect(squash(el('[aria-label="This period"] [data-verdict]'))).toContain('Room left')
+    })
+
+    it('reads Over the cap by, in red, when an income cap is passed', async () => {
+      const salary = await category('Wages', true)
+      const food = h.store.versionsOf(h.ids.foodBudget)[0]!.settings!
+      h.tick()
+      const pay = await h.store.createBudget(
+        { name: 'Wages', colour: null, icon: null },
+        {
+          ...food,
+          flow: 'income',
+          rule: allOf(tagCondition(salary)),
+          limit_kind: 'at_most',
+          limit: EUR(1000),
+          into_accounts: [],
+        },
+        '2026-10-01',
+      )
+      await income(1200, salary, '2026-11-10')
+      await open(pay.id)
+      const verdictEl = el('[aria-label="This period"] [data-verdict]')
+      expect(squash(verdictEl)).toContain('Over the cap by')
+      expect(verdictEl?.className).toContain(GAUGE_COLOURS.overSpent)
+      expect(verdictEl?.className).not.toContain(GAUGE_COLOURS.spent.over)
+    })
+
+    it('words a spending budget set to at least: Target, Still to spend, no Left per day', async () => {
+      const food = h.store.versionsOf(h.ids.foodBudget)[0]!.settings!
+      h.tick()
+      const books = await h.store.createBudget(
+        { name: 'Books', colour: null, icon: null },
+        { ...food, flow: 'spending', limit_kind: 'at_least', limit: EUR(1000) },
+        '2026-10-01',
+      )
+      await open(books.id)
+      expect(text('[data-number="spent"] dt')).toBe('Spent so far')
+      expect(text('[data-number="limit"]')).toContain('Target')
+      expect(squash(el('[aria-label="This period"] [data-verdict]'))).toContain('Still to spend')
+      expect(el('[data-number="left-per-day"]')).toBeNull()
+    })
+
+    it('says Saved so far for transfers into accounts', async () => {
+      const pay = await made('transfers_in')
+      await open(pay.id)
+      expect(text('[data-number="spent"] dt')).toBe('Saved so far')
+      expect(text('[data-number="booked"] dt')).toBe('Booked for later')
+    })
+
+    it('still reads Still to reach when income expected later would reach the target', async () => {
+      const salary = await category('Wages', true)
+      const food = h.store.versionsOf(h.ids.foodBudget)[0]!.settings!
+      h.tick()
+      const pay = await h.store.createBudget(
+        { name: 'Wages', colour: null, icon: null },
+        {
+          ...food,
+          flow: 'income',
+          rule: allOf(tagCondition(salary)),
+          limit_kind: 'at_least',
+          limit: EUR(1000),
+          into_accounts: [],
+        },
+        '2026-10-01',
+      )
+      await income(1200, salary, '2026-11-20')
+      await open(pay.id)
+      expect(squash(el('[aria-label="This period"] [data-verdict]'))).toContain('Still to reach')
+      expect(number('booked')).toContain('1,200.00')
+    })
   })
 
   describe('an envelope', () => {
@@ -509,6 +1251,8 @@ describe('BudgetView', () => {
         expect(october, gone).not.toContain(gone)
       }
       expect(el('[data-history="2026-10-01"] [data-verdict]')).toBeNull()
+      // Its rows name what they hold: no Limit / Spent / Verdict columns over them.
+      expect(el('[data-history-header]')).toBeNull()
     })
   })
 
@@ -519,7 +1263,17 @@ describe('BudgetView', () => {
     expect(number('spent')).toContain('≥')
     expect(number('spent')).toContain('430.00')
     expect(number('spent')).toContain('no KZT → EUR rate')
-    expect(rowOf(t)?.querySelector('[data-converted]')?.textContent).toContain('no KZT → EUR rate')
+    // In the dial, larger than before and the relation kept to its amount: no line ends in "≥".
+    const verdict = el('[data-dial] [data-verdict]')!
+    expect(verdict.textContent).toMatch(/[≈≥≤]\u00a0/)
+    expect(verdict.className).toContain('text-sm')
+    expect(el('[data-dial] [data-verdict-of]')?.className).toContain('text-xs')
+    expect(rowOf(t)?.querySelector('[data-no-rate]')?.textContent).toContain('no KZT → EUR rate')
+    // The rate note is not what it counts, and a row that does not count has none.
+    expect(rowOf(t)?.querySelector('[data-counts]')).toBeNull()
+    rowButton(t, 'Leave out Food from this budget').click()
+    await settle()
+    expect(rowOf(t)?.querySelector('[data-no-rate]')).toBeNull()
   })
 
   describe('an amount lacking a rate shows ≈ and the currency, and only then (final review P3)', () => {
@@ -527,7 +1281,7 @@ describe('BudgetView', () => {
       await h.expense(moneyAmount(500000, 2, 'KZT'), h.ids.food, '2026-11-11')
       await open(h.ids.foodBudget)
       expect(number('by-end')).toContain('no KZT → EUR rate')
-      const available = text('[data-number="available"] dd')!
+      const available = text('[data-number="allotted"] dd')!
       expect(available).toContain('700.00€')
       expect(available).not.toContain('≈')
       expect(available).not.toContain('no KZT')
@@ -548,7 +1302,7 @@ describe('BudgetView', () => {
       )
       await h.expense(moneyAmount(500000, 2, 'KZT'), h.ids.food, '2026-10-11')
       await open(h.ids.foodBudget)
-      const available = text('[data-number="available"] dd')!
+      const available = text('[data-number="allotted"] dd')!
       expect(available).toContain('≈')
       expect(available).toContain('no KZT → EUR rate')
       // October itself: its pile had nothing fed in, so its available is exact.
@@ -578,7 +1332,7 @@ describe('BudgetView', () => {
     const moveRow = () => el(`li[data-move="${made!.id}"]`)
     expect(moveRow()?.textContent?.replace(/\s+/g, ' ')).toContain('50.00€ from Outside')
     expect(moveRow()?.textContent).toContain('Birthday money')
-    expect(number('available')).toContain('750.00')
+    expect(number('allotted')).toContain('750.00')
 
     button('Remove the move from Outside').click()
     await settle()
@@ -636,6 +1390,92 @@ describe('BudgetView', () => {
     expect(() => button('Show 12 more')).toThrow()
   })
 
+  describe('history as a compact table', () => {
+    it('is a table with one header', async () => {
+      await open(h.ids.foodBudget)
+      const headers = document.querySelectorAll('[data-history-header]')
+      expect(headers).toHaveLength(1)
+      const cells = [...headers[0]!.children].map((c) => c.textContent?.trim())
+      expect(cells).toEqual(['Period', 'Limit', 'Spent', 'Verdict'])
+    })
+
+    it('says Target and Received in the header of an income budget', async () => {
+      const food = h.store.versionsOf(h.ids.foodBudget)[0]!.settings!
+      h.tick()
+      const pay = await h.store.createBudget(
+        { name: 'Pay', colour: null, icon: null },
+        { ...food, flow: 'income', limit_kind: 'at_least' },
+        '2026-10-01',
+      )
+      await open(pay.id)
+      const cells = [...el('[data-history-header]')!.children].map((c) => c.textContent?.trim())
+      expect(cells).toEqual(['Period', 'Target', 'Received', 'Verdict'])
+    })
+
+    it("a row's phone labels follow the settings of its own period, not the budget's now", async () => {
+      const food = h.store.versionsOf(h.ids.foodBudget)[0]!.settings!
+      h.tick()
+      const pay = await h.store.createBudget(
+        { name: 'Pay', colour: null, icon: null },
+        { ...food, limit: EUR(1000) },
+        '2026-09-01',
+      )
+      const october = h.store.periodsOf(pay.id, '2026-10-01', '2026-10-01')[0]!
+      await h.store.changeSettings(
+        pay.id,
+        (s) => ({ ...s, flow: 'income', limit_kind: 'at_least' }),
+        'from_this',
+        october,
+      )
+      await open(pay.id)
+      const row = (start: string) => text(`li[data-history="${start}"]`)!
+      expect(row('2026-09-01')).toContain('Limit')
+      expect(row('2026-09-01')).toContain('Spent')
+      expect(row('2026-09-01')).not.toContain('Target')
+      expect(row('2026-10-01')).toContain('Target')
+      expect(row('2026-10-01')).toContain('Received')
+    })
+
+    it('the verdict carries its amount and colour', async () => {
+      await h.expense(1839.71, h.ids.food, '2026-10-10')
+      await open(h.ids.foodBudget)
+      const verdict = el('li[data-history="2026-10-01"] [data-verdict]')!
+      expect(verdict.textContent?.replace(/\s+/g, ' ').trim()).toBe('over by 1,139.71€')
+      expect(verdict.className).toContain(GAUGE_COLOURS.spent.over)
+    })
+
+    it('a phone row spaces its labels, and a separator wraps with the item it leads', async () => {
+      await h.expense(1839.71, h.ids.food, '2026-10-10')
+      await open(h.ids.foodBudget)
+      const row = el('li[data-history="2026-10-01"]')!
+      const squashed = row.textContent!.replace(/\s+/g, ' ')
+      expect(squashed).toContain('Limit 700.00€')
+      expect(squashed).toContain('Spent 1,839.71€')
+      // Each "·" is the first thing in the item after it: a verdict that wraps takes its "·" along,
+      // and the line's clip hides a "·" that starts a line, so none dangles at a line's end.
+      const separators = [...row.querySelectorAll('[aria-hidden="true"]')].filter(
+        (e) => e.textContent?.trim() === '·',
+      )
+      expect(separators.length).toBeGreaterThanOrEqual(2)
+      for (const sep of separators) {
+        const item = sep.parentElement!
+        expect(item.firstElementChild).toBe(sep)
+        expect(item.textContent!.replace('·', '').trim()).not.toBe('')
+        expect(item.closest('.overflow-x-clip')).not.toBeNull()
+      }
+      expect(
+        separators[separators.length - 1]!.parentElement!.querySelector('[data-verdict]'),
+      ).not.toBeNull()
+    })
+
+    it("the period's dates look like a link", async () => {
+      await open(h.ids.foodBudget)
+      const link = el('li[data-history="2026-10-01"] button')!
+      expect(link.className).toContain('p-button-link')
+      expect(link.getAttribute('aria-label')).toBe('Show 1 Oct – 31 Oct')
+    })
+  })
+
   it("a cut-short period's history row shows the prorated limit its verdict goes by", async () => {
     h.tick()
     const snacks = await h.store.createBudget(
@@ -651,7 +1491,7 @@ describe('BudgetView', () => {
     expect(limit.textContent?.trim()).toBe('406.45€')
     expect(limit.classList.contains(DERIVED_CLASS)).toBe(true)
     expect(limit.title).toBe('Prorated: 18 of 31 days')
-    expect(october.querySelector('[data-verdict]')?.textContent).toBe('over')
+    expect(october.querySelector('[data-verdict]')?.textContent?.trim()).toBe('over by 43.55€')
     // Shown, the period's numbers name the same limit.
     button('Show 14 Oct – 31 Oct').click()
     await settle()
@@ -667,7 +1507,9 @@ describe('BudgetView', () => {
     expect(whole.textContent?.trim()).toBe('700.00€')
     expect(whole.classList.contains(DERIVED_CLASS)).toBe(false)
     expect(whole.title).toBe('')
-    expect(el('li[data-history="2026-10-01"] [data-verdict]')?.textContent).toBe('within')
+    expect(el('li[data-history="2026-10-01"] [data-verdict]')?.textContent?.trim()).toBe(
+      'within, 250.00€ left',
+    )
   })
 
   it('shows each settings change next to the period it started', async () => {
@@ -705,6 +1547,47 @@ describe('BudgetView', () => {
     ])
   })
 
+  it('a limit change for the next period shows under the limit and at the top of History', async () => {
+    const november = h.store.periodsOf(h.ids.workMoney, '2026-11-14', '2026-11-14')[0]!
+    // This period only: Work money goes back to 150 from 1 Dec.
+    await h.store.changeSettings(
+      h.ids.workMoney,
+      (s) => ({ ...s, limit: EUR(250) }),
+      'this_only',
+      november,
+    )
+    await open(h.ids.workMoney)
+    expect(text('[data-number="limit"]')).toContain('250.00')
+    expect(text('[data-later-change]')).toBe('A change on 1 Dec still sets 150.00€.')
+    expect(document.querySelectorAll('[data-upcoming]')).toHaveLength(1)
+    // The first row under the table's header.
+    const first = el('#budget-history-heading')!.nextElementSibling!.querySelector(
+      'li:not([data-history-header])',
+    )!
+    expect(first.hasAttribute('data-upcoming')).toBe(true)
+    expect(text('[data-upcoming]')).toBe('From 1 Dec: Limit 250.00€ → 150.00€ (scheduled)')
+    expect(el('[data-upcoming]')!.className).toContain('text-gray')
+
+    // Showing December: the change is the shown period's own now.
+    await open(h.ids.workMoney, '?date=2026-12-14')
+    expect(el('[data-later-change]')).toBeNull()
+    expect(el('[data-upcoming]')).toBeNull()
+  })
+
+  it('a change that already happened shows no note and no scheduled row on an earlier period', async () => {
+    const november = h.store.periodsOf(h.ids.foodBudget, '2026-11-14', '2026-11-14')[0]!
+    // From 1 Nov: before today (14 Nov), after the October period shown below.
+    await h.store.changeSettings(
+      h.ids.foodBudget,
+      (s) => ({ ...s, limit: EUR(900) }),
+      'from_this',
+      november,
+    )
+    await open(h.ids.foodBudget, '?date=2026-10-14')
+    expect(el('[data-later-change]')).toBeNull()
+    expect(el('[data-upcoming]')).toBeNull()
+  })
+
   // Final re-review, New Breakage 1: its one period starts on 1 Oct, and the rule changed today.
   it('a budget with no period shows its rule as changed from today', async () => {
     h.tick()
@@ -729,7 +1612,23 @@ describe('BudgetView', () => {
       '2026-11-14',
     ])
     await open(h.ids.workMoney)
-    expect(text('[data-rule]')).toBe('Restaurants')
+    expect(text('[data-rule]')).toBe('Counts: Restaurants')
+  })
+
+  it('the rule line says what it is', async () => {
+    await open(h.ids.foodBudget)
+    expect(text('[data-rule]')).toBe('Counts: Food')
+    const food = h.store.versionsOf(h.ids.foodBudget)[0]!.settings!
+    h.tick()
+    const envelope = await h.store.createBudget(
+      { name: 'Holiday fund', colour: null, icon: null },
+      { ...food, flow: 'nothing', limit: null },
+      '2026-10-01',
+    )
+    await h.router!.push(`/budgets/${envelope.id}`)
+    await vi.waitFor(() => expect(text('h1')).toBe('Holiday fund'))
+    await settle()
+    expect(text('[data-rule]')).toBe('No transactions counted during this period')
   })
 
   it('names the budget in its actions', async () => {

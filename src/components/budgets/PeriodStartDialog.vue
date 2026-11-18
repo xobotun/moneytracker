@@ -6,11 +6,17 @@ import InputText from 'primevue/inputtext'
 import Message from 'primevue/message'
 import RadioButton from 'primevue/radiobutton'
 import DateInput from '@/components/DateInput.vue'
+import { DERIVED_CLASS } from '@/components/derived'
+import FormRefusal from '@/components/FormRefusal.vue'
+import MoneyText from '@/components/MoneyText.vue'
+import { STICKY_FOOTER, revealRefusal } from '@/components/refusedSave'
+import { daysBetween } from '@/budgets/periods'
 import type { ShortId } from '@/db/shortId'
-import type { Budget, PeriodStart } from '@/budgets/types'
+import type { Budget, PeriodRange, PeriodStart, StartRuns } from '@/budgets/types'
 import { formatShortDate } from '@/format/date'
 import { useBudgetsStore } from '@/stores/budgets'
 import { useCloseOnEscape } from './closeOnEscape'
+import { periodLabel } from './periodLabel'
 
 /**
  * "Start a new period now / on a date…" (design §6.4): a manual start that
@@ -19,7 +25,10 @@ import { useCloseOnEscape } from './closeOnEscape'
  * only this budget, which then has its own start while the others keep the
  * period's rule. A day before the period holding today would re-cut periods
  * that have closed, so it asks for "rewrite history" typed first (final
- * review P2). `periodId` is the period the budget is on today. The store's
+ * review P2). Unless the period is a one-off, it also asks how long the new
+ * period runs (to the end of the period it cuts, or one full period), and
+ * before Start lists the periods and limits the choices make (the store's
+ * `previewStart`, nothing computed here). `periodId` is the period the budget is on today. The store's
  * refusal shows here, and the dialog stays open; `done` hands the start over
  * for Undo.
  */
@@ -35,7 +44,9 @@ const day = ref<string | null>(null)
 const dayError = ref<string | null>(null)
 const scope = ref<'all' | 'one' | null>(null)
 const typed = ref('')
-const error = ref<string | null>(null)
+const runs = ref<StartRuns>('to_period_end')
+/** The reason Start was refused (the store's, or no day typed) and the field to look at, if any. */
+const refusal = ref<{ reason: string; inputId: string | null } | null>(null)
 const saving = ref(false)
 /** How many budgets use the period, worked out once per opening (`budgetsUsing` is not cheap). */
 const using = ref(0)
@@ -60,7 +71,8 @@ watch(
     dayError.value = null
     scope.value = null
     typed.value = ''
-    error.value = null
+    refusal.value = null
+    runs.value = 'to_period_end'
     calendarOpen.value = false
     using.value = store.budgetsUsing(props.periodId).length
   },
@@ -79,6 +91,39 @@ const floor = computed(() =>
 const rewriting = computed(
   () => start.value !== null && floor.value !== null && start.value < floor.value,
 )
+/** Whether the named period is a date range or a journey on the start's day: it has no length to repeat. */
+const oneOff = computed(() => start.value !== null && store.isOneOff(props.periodId, start.value))
+/** The periods the start would make, for a choice of how long it runs. */
+const piecesFor = (choice: StartRuns) =>
+  start.value === null || !/^\d{4}-\d{2}-\d{2}$/.test(start.value)
+    ? []
+    : store.previewStart(
+        props.budget.id,
+        props.periodId,
+        scope.value === 'one' ? 'budget' : 'all',
+        start.value,
+        choice,
+      )
+/** Where the new period would end under a choice; null when open-ended or unknown. */
+const endOf = (choice: StartRuns) =>
+  piecesFor(choice).find((p) => p.period.start === start.value)?.period.end ?? null
+const toEndLabel = computed(() => {
+  const end = endOf('to_period_end')
+  return `Until this period would have ended${end === null ? '' : ` (${shortDay(end)})`}`
+})
+const onePeriodLabel = computed(() => {
+  const end = endOf('one_period')
+  return `One full period${end === null ? '' : ` (until ${shortDay(end)})`}`
+})
+/** What Start would make, one line per period; nothing until the scope is chosen. */
+const preview = computed(() =>
+  scope.value === null ? [] : piecesFor(oneOff.value ? 'to_period_end' : runs.value),
+)
+const label = (period: PeriodRange) => periodLabel(period, store.today)
+const proratedSource = (period: PeriodRange) =>
+  period.end === null || period.full_days === null
+    ? undefined
+    : `Prorated: ${daysBetween(period.start, period.end)} of ${period.full_days} days`
 const shortDay = (d: string) => formatShortDate(d, store.today)
 
 async function confirm() {
@@ -86,23 +131,28 @@ async function confirm() {
   if (when.value === 'date') dateInput.value?.commit()
   const chosen = start.value
   if (chosen === null) {
-    error.value = dayError.value ?? 'Type the day the new period starts.'
+    refusal.value = {
+      reason: dayError.value ?? 'Type the day the new period starts.',
+      inputId: 'period-start-date',
+    }
+    await revealRefusal('period-start-date')
     return
   }
   if (rewriting.value && typed.value !== CONFIRM_TEXT) return
   saving.value = true
-  error.value = null
+  refusal.value = null
   try {
     const made = await store.startPeriod(
       props.periodId,
       scope.value === 'all' ? null : props.budget.id,
       chosen,
       rewriting.value,
+      oneOff.value ? 'to_period_end' : runs.value,
     )
     emit('done', made)
     visible.value = false
   } catch (e) {
-    error.value = e instanceof Error ? e.message : String(e)
+    refusal.value = { reason: e instanceof Error ? e.message : String(e), inputId: null }
   } finally {
     saving.value = false
   }
@@ -181,6 +231,48 @@ async function confirm() {
           </div>
         </div>
       </fieldset>
+      <fieldset v-if="!oneOff" class="flex flex-col gap-3" data-runs>
+        <legend class="mb-2 text-sm">How long it runs:</legend>
+        <div class="flex items-center gap-2">
+          <RadioButton
+            v-model="runs"
+            input-id="period-start-runs-to-period-end"
+            name="period-start-runs"
+            value="to_period_end"
+          />
+          <label for="period-start-runs-to-period-end">{{ toEndLabel }}</label>
+        </div>
+        <div class="flex items-center gap-2">
+          <RadioButton
+            v-model="runs"
+            input-id="period-start-runs-one-period"
+            name="period-start-runs"
+            value="one_period"
+          />
+          <label for="period-start-runs-one-period">{{ onePeriodLabel }}</label>
+        </div>
+      </fieldset>
+      <div v-if="preview.length > 0" class="flex flex-col gap-1" data-previews>
+        <p class="text-sm">It makes:</p>
+        <ul class="flex flex-col gap-1 text-sm">
+          <li
+            v-for="piece in preview"
+            :key="piece.period.start"
+            class="flex flex-wrap gap-x-1"
+            data-preview
+          >
+            {{ label(piece.period) }}:
+            <span
+              v-if="piece.limit"
+              class="tabular-nums"
+              :class="piece.prorated ? DERIVED_CLASS : undefined"
+              :title="piece.prorated ? proratedSource(piece.period) : undefined"
+              ><MoneyText :amount="piece.limit"
+            /></span>
+            <template v-else>no limit</template>
+          </li>
+        </ul>
+      </div>
       <div v-if="rewriting && floor" class="flex flex-col gap-2" data-rewrite>
         <Message severity="warn" :closable="false">
           {{ shortDay(start!) }} is before this period, which started on {{ shortDay(floor) }}: the
@@ -189,15 +281,17 @@ async function confirm() {
         <label for="period-start-rewrite">Type rewrite history to start it anyway.</label>
         <InputText id="period-start-rewrite" v-model="typed" autocomplete="off" />
       </div>
-      <Message v-if="error" severity="error" :closable="false">{{ error }}</Message>
-      <div class="flex justify-end gap-2">
-        <Button type="button" label="Cancel" severity="secondary" text @click="visible = false" />
-        <Button
-          type="submit"
-          label="Start"
-          :loading="saving"
-          :disabled="scope === null || (rewriting && typed !== CONFIRM_TEXT)"
-        />
+      <div data-form-footer :class="STICKY_FOOTER">
+        <div class="flex flex-wrap items-center justify-end gap-2">
+          <FormRefusal :text="refusal?.reason ?? null" />
+          <Button type="button" label="Cancel" severity="secondary" text @click="visible = false" />
+          <Button
+            type="submit"
+            label="Start"
+            :loading="saving"
+            :disabled="scope === null || (rewriting && typed !== CONFIRM_TEXT)"
+          />
+        </div>
       </div>
     </form>
   </Dialog>

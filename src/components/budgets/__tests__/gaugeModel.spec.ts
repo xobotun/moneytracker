@@ -135,7 +135,7 @@ describe('gaugeLabel', () => {
     const m = gaugeModel(v, TODAY, THRESHOLDS)
     expect(gaugeLabel(v, m, false)).toBe('69 % of the limit, within')
     expect(gaugeLabel(v, m, true)).toBe(
-      `69 % of the limit, within: ${formatMoney(EUR(480))} of ${eur(700)}`,
+      `69 % of the limit, within: ${formatMoney(EUR(480))} of ${eur(700)} allotted`,
     )
   })
 
@@ -145,7 +145,7 @@ describe('gaugeLabel', () => {
     const m = gaugeModel(v, TODAY, THRESHOLDS)
     expect(gaugeLabel(v, m, false)).toBe('at least 61 % of the limit, within; no KZT → EUR rate')
     expect(gaugeLabel(v, m, true)).toBe(
-      `at least 61 % of the limit, within: ≥ ${eur(430)} of ${eur(700)}; no KZT → EUR rate`,
+      `at least 61 % of the limit, within: ≥ ${eur(430)} of ${eur(700)} allotted; no KZT → EUR rate`,
     )
   })
 
@@ -164,5 +164,16 @@ describe('gaugeLabel', () => {
     expect(gaugeLabel(target, gaugeModel(target, TODAY, THRESHOLDS), false)).toBe(
       '50 % of the target, still running',
     )
+  })
+
+  it('names the limit as the page does, for all four readings', () => {
+    const words = (flow: 'spending' | 'income', limit_kind: 'at_most' | 'at_least') => {
+      const v = periodView({ settings: { flow, limit_kind, limit: EUR(700) }, spent: 350 })
+      return gaugeLabel(v, gaugeModel(v, TODAY, THRESHOLDS), false)
+    }
+    expect(words('spending', 'at_most')).toMatch(/ of the limit,/)
+    expect(words('spending', 'at_least')).toMatch(/ of the target,/)
+    expect(words('income', 'at_least')).toMatch(/ of the target,/)
+    expect(words('income', 'at_most')).toMatch(/ of the cap,/)
   })
 })

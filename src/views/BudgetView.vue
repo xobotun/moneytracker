@@ -1,47 +1,58 @@
 <script setup lang="ts">
-import { computed, ref, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Button from 'primevue/button'
 import Card from 'primevue/card'
 import Message from 'primevue/message'
 import IconBadge from '@/components/icons/IconBadge.vue'
+import InfoHint from '@/components/InfoHint.vue'
 import MoneyText from '@/components/MoneyText.vue'
 import { DERIVED_CLASS } from '@/components/derived'
 import ArchiveChoiceDialog from '@/components/budgets/ArchiveChoiceDialog.vue'
 import AvailableText from '@/components/budgets/AvailableText.vue'
 import BudgetEditDialog from '@/components/budgets/BudgetEditDialog.vue'
 import BudgetGauge from '@/components/budgets/BudgetGauge.vue'
+import BudgetVerdict from '@/components/budgets/BudgetVerdict.vue'
 import CountInDialog from '@/components/budgets/CountInDialog.vue'
-import CountedRowItem from '@/components/budgets/CountedRowItem.vue'
+import CountedRowList from '@/components/budgets/CountedRowList.vue'
 import MoveDialog from '@/components/budgets/MoveDialog.vue'
 import MoveRowItem from '@/components/budgets/MoveRowItem.vue'
 import PeriodStartDialog from '@/components/budgets/PeriodStartDialog.vue'
 import SpreadDialog from '@/components/budgets/SpreadDialog.vue'
 import TotalText from '@/components/budgets/TotalText.vue'
 import {
+  endedText,
   holdsDay,
+  isClosed,
   movesIntoPeriod,
   movesOfPeriod,
+  numberLabels,
+  showsLeftPerDay,
   openEndedProjection,
   periodLimit,
+  periodsBeside,
   settingsChanges,
+  upcomingSettingsChanges,
   whyOf,
   type PeriodLimit,
   type SettingsChange,
 } from '@/components/budgets/budgetPage'
+import { laterChangeNote } from '@/components/budgets/budgetForm'
 import { budgetLook } from '@/components/budgets/budgetLook'
 import { gaugeInputOf } from '@/components/budgets/gaugeModel'
 import { periodLabel } from '@/components/budgets/periodLabel'
+import { verdictParts } from '@/components/budgets/verdictText'
 import { ruleSummary, useRuleNames } from '@/components/budgets/ruleText'
 import TransactionDialog from '@/components/transactions/dialog/TransactionDialog.vue'
 import UndoToast from '@/components/transactions/UndoToast.vue'
-import { MUTED } from '@/components/transactions/rowShared'
+import { MUTED, useRowSupport } from '@/components/transactions/rowShared'
 import type { ShortId } from '@/db/shortId'
 import type { UUID } from '@/db/uuid'
 import type { BudgetPeriodView, CountedRow } from '@/budgets/engine'
-import { gaugeNumbers, verdict, type Verdict } from '@/budgets/gauge'
+import { gaugeNumbers } from '@/budgets/gauge'
 import type { BudgetMove, BudgetSettings, PeriodRange } from '@/budgets/types'
 import { formatShortDate } from '@/format/date'
+import { compareInListOrder } from '@/transactions/listOrder'
 import { addDays, isCalendarDate, todayLocal } from '@/money/dates'
 import { useBudgetsStore } from '@/stores/budgets'
 import { useLayoutStore } from '@/stores/layout'
@@ -149,8 +160,13 @@ const archivedText = computed(() => {
 const look = computed(() =>
   budget.value === null ? null : budgetLook(budget.value, settings.value?.rule ?? null, tags.byId),
 )
+/** The line under the period: what the budget counts; an envelope counts nothing. */
 const ruleText = computed(() =>
-  settings.value === null ? null : ruleSummary(settings.value.rule, names),
+  settings.value === null
+    ? null
+    : settings.value.flow === 'nothing'
+      ? 'No transactions counted during this period'
+      : `Counts: ${ruleSummary(settings.value.rule, names)}`,
 )
 
 /**
@@ -167,18 +183,76 @@ const label = (p: PeriodRange) => periodLabel(p, today.value)
 const day = (d: string) => formatShortDate(d, today.value)
 
 /** With no period at the date shown: the period before it and the one after, if any. */
-const periodBefore = computed<PeriodRange | null>(() => {
-  if (shown.value !== null) return null
-  const at = [...versions.value].reverse().find((v) => v.from <= store.shownDate)
-  if (at === undefined) return null
-  const last = addDays(at.from, -1)
-  return store.periodsOf(id.value, last, last)[0] ?? null
+const beside = computed(() =>
+  shown.value !== null
+    ? { before: null, after: null }
+    : periodsBeside(versions.value, store.shownDate, (from, to) =>
+        store.periodsOf(id.value, from, to),
+      ),
+)
+const periodBefore = computed(() => beside.value.before)
+const periodAfter = computed(() => beside.value.after)
+
+/** The date the URL asks for, which the page may show clamped into a one-off's period. */
+const askedDate = computed(() => dayFromQuery() ?? today.value)
+/** The settings version the date asked for falls under: the latest counting one up to it, else the first. */
+const era = computed(() => {
+  const counting = versions.value.filter((v) => v.settings !== null)
+  return [...counting].reverse().find((v) => v.from <= askedDate.value) ?? counting[0] ?? null
 })
-const periodAfter = computed<PeriodRange | null>(() => {
-  if (shown.value !== null) return null
-  const next = versions.value.find((v) => v.from > store.shownDate && v.settings !== null)
-  return next === undefined ? null : (store.periodsOf(id.value, next.from, next.from)[0] ?? null)
+/** The named period's definition version in effect on the date asked for (else its first); null with no named period. */
+const definitionVersion = computed(() => {
+  const periodId = era.value?.settings?.period_id
+  if (periodId === undefined || periodId === null) return null
+  const own = [...store.periodVersions]
+    .filter((v) => v.period_id === periodId)
+    .sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0))
+  return [...own].reverse().find((v) => v.from <= askedDate.value) ?? own[0] ?? null
 })
+/**
+ * Whether the budget has only one period at the date asked for: no named period, or one
+ * defined as a date range or a journey (by the settings and definition versions then in
+ * effect). It has no Previous / Next (§10.2); a budget that changed kind has them in its
+ * recurring era.
+ */
+const oneOff = computed(() => {
+  const periodId = era.value?.settings?.period_id
+  if (periodId === undefined) return false
+  if (periodId === null) return true
+  const kind = definitionVersion.value?.definition.kind
+  return kind === 'range' || kind === 'journey'
+})
+/** The one period of the one-off era (open-ended with no period); null for a recurring era, or while it has none. */
+const onlyPeriod = computed<PeriodRange | null>(() => {
+  const settingsFrom = era.value?.from
+  if (!oneOff.value || settingsFrom === undefined) return null
+  const defFrom = definitionVersion.value?.from ?? settingsFrom
+  const from = defFrom > settingsFrom ? defFrom : settingsFrom
+  return store.periodsOf(id.value, from, addDays(from, 3660))[0] ?? null
+})
+/** "Counts only 14 Sep – 30 Sep" when the date asked for lies outside a one-off's one period. */
+const countsOnlyText = computed(() =>
+  onlyPeriod.value === null || holdsDay(onlyPeriod.value, askedDate.value)
+    ? null
+    : `Counts only ${label(onlyPeriod.value)}`,
+)
+// The store shows the day nearest the date asked for (the URL keeps that date); an archived
+// budget counts nowhere, so it has nothing to clamp to.
+watch(
+  [onlyPeriod, () => store.shownDate, archived],
+  () => {
+    const p = onlyPeriod.value
+    if (p === null || archived.value) return
+    const d = store.shownDate
+    const clamped = d < p.start ? p.start : p.end !== null && d > p.end ? p.end : d
+    if (clamped !== d) store.shownDate = clamped
+  },
+  { immediate: true },
+)
+/** A Previous / Next button's name: its target's period when the date shown has none. */
+const targetName = (p: PeriodRange | null, word: string) => (p === null ? word : label(p))
+const targetAria = (p: PeriodRange | null, word: string) =>
+  p === null ? word : `${word}: ${label(p)}`
 
 function previousPeriod() {
   const s = shown.value
@@ -213,7 +287,14 @@ const noPeriodText = computed(() =>
 const onAnotherDay = computed(
   () => shown.value?.period.end === null && store.shownDate !== today.value,
 )
-const bannerShown = computed(() => !onTodaysPeriod.value || onAnotherDay.value)
+// A one-off with an end has only one period: nothing to go back from. Without one, the
+// note about the date asked for says it.
+const bannerShown = computed(
+  () =>
+    (!onTodaysPeriod.value || onAnotherDay.value) &&
+    countsOnlyText.value === null &&
+    !(oneOff.value && onlyPeriod.value?.end != null),
+)
 const bannerText = computed(() =>
   shown.value !== null && !onAnotherDay.value
     ? `Showing ${label(shown.value.period)}`
@@ -234,6 +315,14 @@ const projectedTo = computed(() =>
     ? null
     : openEndedProjection(shown.value.period, store.shownDate, today.value),
 )
+const TICKS_HINT =
+  'The thin mark is the pace: where an even pace puts you today. The thick mark is the limit.'
+/** The shown period ended before today: its numbers are results, not a run in progress. */
+const closed = computed(() => shown.value !== null && isClosed(shown.value.period, today.value))
+const endedLine = computed(() =>
+  shown.value === null ? null : endedText(shown.value.period, today.value),
+)
+const labels = computed(() => numberLabels(settings.value, closed.value))
 /** The limit its verdict goes by, prorated when the period is cut short. */
 const shownLimit = computed(() => (shown.value === null ? null : periodLimit(shown.value)))
 
@@ -254,23 +343,75 @@ const groupName = (gid: ShortId) => store.groups.find((g) => g.id === gid)?.name
 // --- The transactions of the period ----------------------------------------------------------
 
 const byId = computed(() => new Map(store.transactions.map((t) => [t.id as string, t])))
-/** The period's rows, newest first, each with its transaction and why it counts as it does. */
-const rows = computed(() =>
-  [...(view.value?.rows ?? [])].reverse().flatMap((row) => {
-    const t = byId.value.get(row.transaction_id)
-    return t === undefined
-      ? []
-      : [{ row, t, why: whyOf(row, t, { group: groupName, budget: budgetName }) }]
-  }),
+/** The day a row sits under: the accounted day when the budget counts by it. */
+const rowOrder = computed(() =>
+  shown.value?.settings.options.date === 'accounted' ? 'effective' : 'transaction_at',
 )
+/**
+ * The period's rows, each with its transaction and why it counts as it does: the newest day
+ * first, a day's rows in the Transactions page's order (`compareInListOrder`), a split's parts
+ * in their own order.
+ */
+const listed = computed(() =>
+  (view.value?.rows ?? [])
+    .flatMap((row) => {
+      const t = byId.value.get(row.transaction_id)
+      return t === undefined
+        ? []
+        : [{ row, t, why: whyOf(row, t, { group: groupName, budget: budgetName }) }]
+    })
+    .sort(
+      (a, b) =>
+        (a.row.counting_date === b.row.counting_date
+          ? 0
+          : a.row.counting_date < b.row.counting_date
+            ? 1
+            : -1) ||
+        compareInListOrder(a.t, b.t, rowOrder.value) ||
+        a.row.part - b.row.part,
+    ),
+)
+const isKeptOut = (r: CountedRow) => r.placement.reason.kind === 'kept_out'
+/** What a group above keeps out of the budget stays off the main list: its line opens it. */
+const rows = computed(() => listed.value.filter((r) => !isKeptOut(r.row)))
+/** A group's kept-out rows, without the why: the line above them says it. */
+const keptOutRows = (groupId: ShortId) =>
+  listed.value
+    .filter(
+      ({ row }) =>
+        row.placement.reason.kind === 'kept_out' && row.placement.reason.group_id === groupId,
+    )
+    .map((r) => ({ ...r, why: null }))
+const keptOutOpen = ref<ReadonlySet<ShortId>>(new Set())
+function toggleKeptOut(groupId: ShortId) {
+  const next = new Set(keptOutOpen.value)
+  if (!next.delete(groupId)) next.add(groupId)
+  keptOutOpen.value = next
+}
+const { now, deviceZone, tableFor } = useRowSupport(() => listed.value.map((r) => r.t))
 
 async function force(row: CountedRow, forced: 'in' | 'out' | null) {
   actionError.value = null
+  const pressedInRow = document.activeElement?.closest('li[data-id]') != null
+  // Only "Back to the rule" (a forced-in row set free) offers Undo: the other actions leave the row on screen.
+  const wasForcedIn = forced === null && row.placement.reason.kind === 'forced_in'
   try {
     await store.force(id.value, row.transaction_id, forced)
+    if (wasForcedIn) {
+      offerUndo({ kind: 'force', transactionId: row.transaction_id, budgetId: id.value, was: 'in' })
+    }
   } catch (e) {
     actionError.value = `Could not change how the transaction counts. ${messageOf(e)}`
   }
+  if (!pressedInRow) return
+  await nextTick()
+  // A row that moved (counted in from the kept-out list) took the focus with it: it goes to the
+  // row where it landed, or else the list's heading, never the page.
+  if (document.activeElement !== null && document.activeElement !== document.body) return
+  const landed = page.value?.querySelector<HTMLElement>(
+    `li[data-id="${row.transaction_id}"][data-part-index="${row.part}"] [data-row-button]`,
+  )
+  ;(landed ?? document.getElementById('budget-rows-heading'))?.focus()
 }
 
 const countInVisible = ref(false)
@@ -282,12 +423,11 @@ function openSpread(row: CountedRow) {
 }
 
 // The transaction dialog, kept in the URL as on the Transactions page (`?edit=<id>`).
-const rowsList = useTemplateRef<HTMLElement>('rowsList')
 const page = useTemplateRef<HTMLElement>('page')
 const dialog = useTemplateRef<InstanceType<typeof TransactionDialog>>('dialog')
 const { dialogTarget, openRow, closeDialog, onDialogKind } = useDialogOpeners({
   dialog: () => dialog.value,
-  list: () => rowsList.value,
+  list: () => page.value,
   scroller: () => page.value?.closest('main') ?? null,
   panelOpen: () => false,
   rewritten: () => Promise.resolve(),
@@ -336,6 +476,7 @@ type Undoable =
   | { kind: 'moves'; ids: UUID[] }
   | { kind: 'transaction'; id: UUID }
   | { kind: 'start'; id: UUID }
+  | { kind: 'force'; transactionId: UUID; budgetId: ShortId; was: 'in' }
 const UNDO_SECONDS = 10
 const undoable = ref<Undoable | null>(null)
 const undoError = ref<string | null>(null)
@@ -343,12 +484,19 @@ const undoAttempts = ref(0)
 let undoing = false
 const undoKey = computed(() => {
   const u = undoable.value
-  return u === null ? '' : u.kind === 'moves' ? u.ids.join() : u.id
+  return u === null
+    ? ''
+    : u.kind === 'moves'
+      ? u.ids.join()
+      : u.kind === 'force'
+        ? `force:${u.transactionId}`
+        : u.id
 })
 const UNDO_TEXT: Record<Undoable['kind'], string> = {
   moves: 'Move removed',
   transaction: 'Transaction deleted',
   start: 'New period started',
+  force: 'Back to the rule',
 }
 const undoText = computed(() => (undoable.value === null ? '' : UNDO_TEXT[undoable.value.kind]))
 
@@ -367,6 +515,7 @@ async function undo() {
   try {
     if (u.kind === 'moves') await store.restoreMoves(u.ids)
     else if (u.kind === 'start') await store.removeStart(u.id)
+    else if (u.kind === 'force') await store.force(u.budgetId, u.transactionId, u.was)
     else await transactionsStore.restore(u.id)
   } catch (e) {
     if (undoable.value === u) {
@@ -393,15 +542,6 @@ const changes = computed(() =>
   ),
 )
 
-const VERDICT_WORDS: Record<Verdict, string> = {
-  within: 'within',
-  warning: 'within',
-  over: 'over',
-  reached: 'reached',
-  short: 'short',
-  none: 'no number',
-}
-
 /** A part of how money came into or left an envelope's period, signed, in its currency. */
 interface HeldFlow {
   label: string
@@ -413,11 +553,11 @@ type HistoryItem =
       kind: 'period'
       view: BudgetPeriodView
       limit: PeriodLimit | null
-      verdict: string
+      verdict: ReturnType<typeof verdictParts>
       /** An envelope's period (it counts nothing): how money came and went, as its page lists it; null otherwise. */
       held: HeldFlow[] | null
     }
-  | { kind: 'change'; change: SettingsChange }
+  | { kind: 'change'; change: SettingsChange; scheduled: boolean }
 
 /** How money came into and left an envelope's period: the parts that are not 0, in the page's order. */
 function heldFlows(p: BudgetPeriodView): HeldFlow[] {
@@ -433,6 +573,31 @@ function heldFlows(p: BudgetPeriodView): HeldFlow[] {
     })),
   ].filter((f) => f.value !== 0)
 }
+
+/**
+ * The day after which a settings change is still to come: the later of today and the shown period's
+ * end (the date shown, if it has none). A change that already happened is history, not a plan.
+ */
+const upcomingAfter = computed(() => {
+  const end = shown.value?.period.end ?? store.shownDate
+  return end > today.value ? end : today.value
+})
+/** Every settings change still to come after the period shown, for the page's notes and the top of History. */
+const upcomingRaw = computed(() => store.upcomingChanges(id.value, upcomingAfter.value))
+/** The later limit changes, for the notes under the limit. */
+const laterLimitNotes = computed(() =>
+  upcomingRaw.value.filter((c) => c.field === 'limit').map((c) => laterChangeNote(c, today.value)),
+)
+const upcoming = computed(() =>
+  shown.value === null
+    ? []
+    : upcomingSettingsChanges(
+        upcomingRaw.value,
+        shown.value.settings,
+        names,
+        (pid) => store.periods.find((p) => p.id === pid)?.name ?? 'a deleted period',
+      ),
+)
 
 /**
  * The closed periods and the settings changes, newest first: each change right after the period
@@ -454,22 +619,41 @@ const history = computed<HistoryItem[]>(() => {
   for (const p of closed) {
     // What changed after this period ended: its own changes and newer ones come above it.
     while (pending.length > 0 && pending[0]!.from > (p.period.end ?? p.period.start)) {
-      items.push({ kind: 'change', change: pending.shift()! })
+      items.push({ kind: 'change', change: pending.shift()!, scheduled: false })
     }
-    const found = verdict(gaugeInputOf(p), today.value, layout.budgetThresholds)
     items.push({
       kind: 'period',
       view: p,
       limit: periodLimit(p),
-      verdict: VERDICT_WORDS[found],
+      verdict: verdictParts(p, today.value, layout.budgetThresholds, 'history'),
       held: p.settings.flow === 'nothing' ? heldFlows(p) : null,
     })
   }
-  for (const change of pending) items.push({ kind: 'change', change })
-  return items
+  for (const change of pending) items.push({ kind: 'change', change, scheduled: false })
+  return [
+    ...upcoming.value
+      .slice()
+      .reverse()
+      .map((change) => ({ kind: 'change' as const, change, scheduled: true })),
+    ...items,
+  ]
 })
 const historyCount = computed(() => view.value?.history.length ?? 0)
 const hasMoreHistory = computed(() => historyCount.value === store.historyLength)
+
+/** The History table's column heads: the words follow the budget as it is now. */
+const historyHeads = computed(() => {
+  const l = numberLabels(settings.value, true)
+  return { limit: l.limit, spent: l.soFar }
+})
+/** A row's own words (its phone prefixes): its period's settings, which may differ from today's. */
+const rowLabels = (view: BudgetPeriodView) => numberLabels(view.settings, true)
+/** The column heads name a counting period's cells: an envelope's rows name what they hold themselves. */
+const historyHasColumns = computed(() =>
+  history.value.some((item) => item.kind === 'period' && item.held === null),
+)
+/** A phone row's "·" before each of its items (`md:hidden`); the row's clip hides a line's first. */
+const SEPARATOR = 'inline-block w-5 text-center md:hidden'
 
 // --- Actions ----------------------------------------------------------------------------------
 
@@ -488,12 +672,29 @@ async function setHidden(hidden: boolean) {
   }
 }
 
+/** The Budgets page keeps the date this page was asked for. */
+const backQuery = computed(() => {
+  const day = dayFromQuery()
+  return day === null ? {} : { date: day }
+})
+
 const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
 </script>
 
 <template>
   <Card>
     <template #title>
+      <!-- The date asked for in this page's URL, not the shown one (which a one-off budget clamps). -->
+      <Button
+        as="router-link"
+        :to="{ path: '/budgets', query: backQuery }"
+        label="Budgets"
+        icon="pi pi-chevron-left"
+        link
+        size="small"
+        aria-label="Back to Budgets"
+        class="mb-1 !px-0"
+      />
       <div class="flex flex-wrap items-center gap-2">
         <IconBadge v-if="look" :icon="look.icon" :colour="look.colour" :fallback="look.fallback" />
         <!-- Always shown: on a phone the top bar names only the route ("Budget"), not which one. -->
@@ -582,12 +783,13 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
         <div class="flex flex-col gap-1">
           <div class="flex items-center gap-2">
             <Button
+              v-if="!oneOff"
               icon="pi pi-chevron-left"
-              label="Previous period"
+              :label="targetName(periodBefore, 'Previous period')"
               severity="secondary"
               text
               size="small"
-              aria-label="Previous period"
+              :aria-label="targetAria(periodBefore, 'Previous period')"
               :disabled="!hasPrevious"
               :pt="ICON_ONLY_ON_PHONE"
               @click="previousPeriod"
@@ -603,19 +805,25 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
               <span v-else data-no-period>{{ noPeriodText }}</span>
             </span>
             <Button
-              v-if="hasNext || !shown"
+              v-if="!oneOff && (hasNext || !shown)"
               icon="pi pi-chevron-right"
               icon-pos="right"
-              label="Next period"
+              :label="targetName(periodAfter, 'Next period')"
               severity="secondary"
               text
               size="small"
-              aria-label="Next period"
+              :aria-label="targetAria(periodAfter, 'Next period')"
               :disabled="!hasNext"
               :pt="ICON_ONLY_ON_PHONE"
               @click="nextPeriod"
             />
           </div>
+          <p v-if="endedLine" class="text-center text-sm" :class="MUTED" data-ended>
+            {{ endedLine }}
+          </p>
+          <p v-if="countsOnlyText" class="text-center text-sm" :class="MUTED" data-only>
+            {{ countsOnlyText }}
+          </p>
           <p v-if="ruleText" class="text-center text-sm" :class="MUTED" data-rule>
             {{ ruleText }}
           </p>
@@ -626,31 +834,53 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
           class="flex flex-col items-center gap-6 md:flex-row md:items-start"
           aria-label="This period"
         >
-          <BudgetGauge
-            v-if="!envelope"
-            :view="shown"
-            :look="layout.budgetPageGauge"
-            :today="today"
-            size="page"
-            :class="layout.budgetPageGauge === 'bar' ? 'w-full md:w-80' : undefined"
-          />
+          <!-- The verdict and the ticks' hint sit beside the gauge, never in it: its role=img would hide them. -->
+          <div
+            v-if="!envelope && layout.budgetPageGauge === 'dial'"
+            class="relative shrink-0"
+            data-dial
+          >
+            <BudgetGauge :view="shown" look="dial" :today="today" size="page" />
+            <!-- px-12: the text keeps to the square inside the ring, off its stroke. -->
+            <div
+              class="pointer-events-none absolute inset-0 flex items-center justify-center px-12"
+            >
+              <BudgetVerdict
+                :view="shown"
+                :today="today"
+                :mode="closed ? 'history' : 'page'"
+                compact
+              />
+            </div>
+            <InfoHint label="About the ticks" :text="TICKS_HINT" class="absolute top-0 right-0" />
+          </div>
+          <div
+            v-if="!envelope && layout.budgetPageGauge === 'bar'"
+            class="flex w-full flex-col gap-2 md:w-80"
+          >
+            <div class="flex items-start justify-between gap-2">
+              <BudgetVerdict :view="shown" :today="today" :mode="closed ? 'history' : 'page'" />
+              <InfoHint label="About the ticks" :text="TICKS_HINT" />
+            </div>
+            <BudgetGauge :view="shown" look="bar" :today="today" size="page" class="w-full" />
+          </div>
           <dl class="grid w-full grid-cols-[auto_1fr] gap-x-4 gap-y-1 md:w-auto">
             <template v-if="!envelope">
               <div class="contents" data-number="spent">
-                <dt :class="MUTED">Spent so far</dt>
+                <dt :class="MUTED">{{ labels.soFar }}</dt>
                 <dd><TotalText :total="shown.spent" :currency="currency" /></dd>
               </div>
-              <div class="contents" data-number="booked">
-                <dt :class="MUTED">Booked for later</dt>
+              <div v-if="!closed" class="contents" data-number="booked">
+                <dt :class="MUTED">{{ labels.later }}</dt>
                 <dd><TotalText :total="shown.booked" :currency="currency" /></dd>
               </div>
-              <div class="contents" data-number="by-end">
+              <div v-if="!closed" class="contents" data-number="by-end">
                 <dt :class="MUTED">By the end</dt>
                 <dd><TotalText :total="shown.by_end" :currency="currency" /></dd>
               </div>
             </template>
-            <div class="contents" :data-number="envelope ? 'holds' : 'available'">
-              <dt :class="MUTED">{{ envelope ? 'Holds' : 'Available' }}</dt>
+            <div class="contents" :data-number="envelope ? 'holds' : 'allotted'">
+              <dt :class="MUTED">{{ envelope ? 'Holds' : labels.allotted }}</dt>
               <dd>
                 <AvailableText
                   :value="shown.ledger.available"
@@ -663,7 +893,7 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
               <dd class="col-start-2 text-sm" :class="MUTED">
                 <ul class="flex flex-col">
                   <li v-if="!envelope" data-number="limit">
-                    {{ shown.settings.limit_kind === 'at_least' ? 'Target' : 'Limit' }}
+                    {{ labels.limit }}
                     <span
                       v-if="shownLimit"
                       class="tabular-nums"
@@ -674,6 +904,19 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
                     /></span>
                     <template v-else>none</template>
                   </li>
+                  <template v-if="!envelope">
+                    <li
+                      v-for="(note, i) in laterLimitNotes"
+                      :key="i"
+                      class="text-xs"
+                      data-later-change
+                    >
+                      <template v-for="(part, j) in note" :key="j"
+                        ><template v-if="typeof part === 'string'">{{ part }}</template
+                        ><MoneyText v-else :amount="part"
+                      /></template>
+                    </li>
+                  </template>
                   <li
                     v-if="!envelope || shown.ledger.pile_at_start !== 0"
                     data-number="pile-at-start"
@@ -720,7 +963,9 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
               </dd>
             </div>
             <div
-              v-if="!envelope && (numbers.pace !== null || shown.settings.pace === 'off')"
+              v-if="
+                !envelope && !closed && (numbers.pace !== null || shown.settings.pace === 'off')
+              "
               class="contents"
               data-number="pace"
             >
@@ -731,7 +976,12 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
               </dd>
             </div>
             <div
-              v-if="!envelope && numbers.left_per_day !== null"
+              v-if="
+                !envelope &&
+                !closed &&
+                showsLeftPerDay(shown.settings) &&
+                numbers.left_per_day !== null
+              "
               class="contents"
               data-number="left-per-day"
             >
@@ -772,10 +1022,49 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
               <TotalText :total="a.total" :currency="currency"
             /></template>
           </p>
-          <p v-for="k in view.kept_out_by" :key="k.group_id" data-kept-out>
-            Kept out by {{ groupName(k.group_id) }}:
-            <TotalText :total="k.total" :currency="currency" />
-          </p>
+          <div v-for="k in view.kept_out_by" :key="k.group_id" data-kept-out>
+            <div class="flex flex-wrap items-center gap-x-1">
+              <!-- The total stands outside the Button: Hide amounts' reveal is a Button too. -->
+              <Button
+                type="button"
+                severity="secondary"
+                text
+                size="small"
+                :aria-expanded="keptOutOpen.has(k.group_id)"
+                :aria-controls="`kept-out-${k.group_id}`"
+                @click="toggleKeptOut(k.group_id)"
+              >
+                <span
+                  :class="
+                    keptOutOpen.has(k.group_id) ? 'pi pi-chevron-down' : 'pi pi-chevron-right'
+                  "
+                  aria-hidden="true"
+                />
+                <span>Kept out by {{ groupName(k.group_id) }}:</span>
+              </Button>
+              {{ ' ' }}
+              <TotalText :total="k.total" :currency="currency" />
+            </div>
+            <div
+              v-if="keptOutOpen.has(k.group_id)"
+              :id="`kept-out-${k.group_id}`"
+              class="mt-1 text-base"
+            >
+              <CountedRowList
+                :rows="keptOutRows(k.group_id)"
+                :currency="currency"
+                :today="today"
+                :now="now"
+                :device-zone="deviceZone"
+                :table-for="tableFor"
+                :order="rowOrder"
+                :id-prefix="`kept-${k.group_id}`"
+                @open="openRow"
+                @force="force"
+                @spread="openSpread"
+              />
+            </div>
+          </div>
         </div>
 
         <section
@@ -784,7 +1073,9 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
           aria-labelledby="budget-rows-heading"
         >
           <div class="flex flex-wrap items-center gap-2">
-            <h2 id="budget-rows-heading" class="text-lg font-semibold">Transactions</h2>
+            <h2 id="budget-rows-heading" class="text-lg font-semibold" tabindex="-1">
+              Transactions
+            </h2>
             <Button
               class="ml-auto"
               label="Count a transaction in…"
@@ -797,25 +1088,21 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
               @click="countInVisible = true"
             />
           </div>
-          <ul
-            v-if="rows.length > 0"
-            ref="rowsList"
-            class="flex flex-col divide-y divide-gray-100 dark:divide-gray-800"
-            aria-label="Transactions of this period"
-          >
-            <CountedRowItem
-              v-for="r in rows"
-              :key="`${r.row.transaction_id}:${r.row.part}`"
-              :row="r.row"
-              :transaction="r.t"
+          <div v-if="rows.length > 0">
+            <CountedRowList
+              :rows="rows"
               :currency="currency"
-              :why="r.why"
               :today="today"
+              :now="now"
+              :device-zone="deviceZone"
+              :table-for="tableFor"
+              :order="rowOrder"
+              id-prefix="counted"
               @open="openRow"
-              @force="force(r.row, $event)"
-              @spread="openSpread(r.row)"
+              @force="force"
+              @spread="openSpread"
             />
-          </ul>
+          </div>
           <p v-else class="text-sm" :class="MUTED">Nothing counts in this period yet.</p>
         </section>
 
@@ -847,73 +1134,117 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
           <h2 id="budget-history-heading" class="text-lg font-semibold">History</h2>
           <ol
             v-if="history.length > 0"
-            class="flex flex-col divide-y divide-gray-100 dark:divide-gray-800"
+            class="grid grid-cols-1 md:grid-cols-[minmax(12rem,auto)_auto_auto_auto] md:justify-start md:gap-x-6"
           >
+            <li
+              v-if="historyHasColumns"
+              class="sr-only md:not-sr-only md:col-span-full md:grid md:grid-cols-subgrid md:border-b md:border-gray-200 md:pb-1 md:dark:border-gray-700"
+              :class="MUTED"
+              data-history-header
+            >
+              <span class="text-xs font-medium uppercase">Period</span>
+              <span class="text-xs font-medium uppercase">{{ historyHeads.limit }}</span>
+              <span class="text-xs font-medium uppercase">{{ historyHeads.spent }}</span>
+              <span class="text-xs font-medium uppercase">Verdict</span>
+            </li>
             <template
               v-for="item in history"
               :key="
                 item.kind === 'period'
                   ? `period:${item.view.period.start}`
-                  : `change:${item.change.from}`
+                  : `${item.scheduled ? 'upcoming' : 'change'}:${item.change.from}`
               "
             >
               <li
                 v-if="item.kind === 'period'"
-                class="flex flex-wrap items-center gap-x-4 gap-y-1 py-2"
+                class="flex flex-wrap items-center gap-x-2 gap-y-0 border-b border-gray-100 py-2 md:col-span-full md:grid md:grid-cols-subgrid md:gap-x-6 dark:border-gray-800"
                 :data-history="item.view.period.start"
               >
                 <Button
                   :label="label(item.view.period)"
-                  severity="secondary"
-                  text
+                  link
                   size="small"
-                  class="md:min-w-48 md:justify-start!"
+                  class="basis-full justify-start! p-0! md:basis-auto"
                   :aria-label="`Show ${label(item.view.period)}`"
                   @click="showDay(item.view.period.start)"
                 />
                 <!-- An envelope counts nothing: what it held at the end, and how money came and went. -->
                 <template v-if="item.held">
-                  <span class="text-sm md:min-w-36" data-held>
-                    Held
-                    <AvailableText
-                      :value="item.view.ledger.available"
-                      :currency="item.view.settings.currency"
-                      :missing="item.view.available_missing_rates"
-                    />
-                  </span>
-                  <span v-if="item.held.length > 0" class="text-sm" :class="MUTED" data-held-flows>
-                    <template v-for="(f, i) in item.held" :key="f.label"
-                      >{{ i > 0 ? ' · ' : '' }}{{ f.label }}
-                      <MoneyText
-                        :amount="{ value: f.value, currency: item.view.settings.currency }"
-                        class="tabular-nums"
-                    /></template>
-                  </span>
-                </template>
-                <template v-else>
-                  <span class="text-sm md:min-w-36" :class="MUTED">
-                    {{ item.view.settings.limit_kind === 'at_least' ? 'Target' : 'Limit' }}
+                  <span class="text-sm md:col-span-3 md:flex md:gap-x-6">
+                    <span data-held>
+                      Held
+                      <AvailableText
+                        :value="item.view.ledger.available"
+                        :currency="item.view.settings.currency"
+                        :missing="item.view.available_missing_rates"
+                      />
+                    </span>
                     <span
-                      v-if="item.limit"
-                      :class="item.limit.prorated ? DERIVED_CLASS : undefined"
-                      :title="item.limit.prorated ?? undefined"
-                      data-limit
-                      ><MoneyText
-                        :amount="{
-                          value: item.limit.value,
-                          currency: item.view.settings.currency,
-                        }"
-                    /></span>
-                    <template v-else>none</template>
+                      v-if="item.held.length > 0"
+                      class="text-sm"
+                      :class="MUTED"
+                      data-held-flows
+                    >
+                      <template v-for="(f, i) in item.held" :key="f.label"
+                        >{{ i > 0 ? ' · ' : '' }}{{ f.label }}
+                        <MoneyText
+                          :amount="{ value: f.value, currency: item.view.settings.currency }"
+                          class="tabular-nums"
+                      /></template>
+                    </span>
                   </span>
-                  <span class="text-sm">
-                    By the end
-                    <TotalText :total="item.view.by_end" :currency="item.view.settings.currency" />
-                  </span>
-                  <span class="ml-auto text-sm font-medium" data-verdict>{{ item.verdict }}</span>
                 </template>
+                <!-- Below md one line that wraps: each item leads with its "·", and the line starts a
+                     separator's width left of its clip, so a line's first "·" never shows. -->
+                <span v-else class="basis-full overflow-x-clip md:contents">
+                  <span class="-ml-5 flex flex-wrap items-baseline md:contents">
+                    <span class="text-sm" :class="MUTED">
+                      <span :class="SEPARATOR" aria-hidden="true">·</span>
+                      <span class="md:hidden">{{ `${rowLabels(item.view).limit} ` }}</span>
+                      <span
+                        v-if="item.limit"
+                        :class="item.limit.prorated ? DERIVED_CLASS : undefined"
+                        :title="item.limit.prorated ?? undefined"
+                        data-limit
+                        ><MoneyText
+                          :amount="{
+                            value: item.limit.value,
+                            currency: item.view.settings.currency,
+                          }"
+                      /></span>
+                      <template v-else>none</template>
+                    </span>
+                    <span class="text-sm">
+                      <span :class="[SEPARATOR, MUTED]" aria-hidden="true">·</span>
+                      <span class="md:hidden">{{ `${rowLabels(item.view).soFar} ` }}</span>
+                      <TotalText
+                        :total="item.view.by_end"
+                        :currency="item.view.settings.currency"
+                      />
+                    </span>
+                    <span class="text-sm">
+                      <span :class="[SEPARATOR, MUTED]" aria-hidden="true">·</span>
+                      <span
+                        class="font-medium tabular-nums"
+                        :class="item.verdict.toneClass"
+                        data-verdict
+                      >
+                        <template v-for="(part, i) in item.verdict.parts" :key="i">
+                          <template v-if="typeof part === 'string'">{{ part }}</template>
+                          <MoneyText v-else :amount="part" />
+                        </template>
+                      </span>
+                    </span>
+                  </span>
+                </span>
               </li>
-              <li v-else class="py-2 text-sm" :class="MUTED" :data-change="item.change.from">
+              <li
+                v-else
+                class="border-b border-gray-100 py-2 text-sm md:col-span-full dark:border-gray-800"
+                :class="MUTED"
+                :data-change="item.scheduled ? undefined : item.change.from"
+                :data-upcoming="item.scheduled ? item.change.from : undefined"
+              >
                 From {{ day(item.change.from) }}:
                 <template v-for="(line, i) in item.change.lines" :key="i"
                   >{{ i > 0 ? '; ' : ''
@@ -927,7 +1258,7 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
                       >none</template
                     ></template
                   ></template
-                >
+                ><template v-if="item.scheduled"> (scheduled)</template>
               </li>
             </template>
           </ol>

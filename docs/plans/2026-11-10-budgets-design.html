@@ -613,7 +613,7 @@ textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; 
       <div class="prose">
         <ul>
           <li><strong>Budgets page</strong>, after Transactions in the navigation <span class="call">my call</span>: group blocks with bars (shown at the top of this page); amber past the first warning threshold (80 %), red past the limit; a "Sort by fullness" toggle until you leave the page; the reorder mode; Add budget. It has a date to show, today by default. The date is a view choice only: leaving the page goes back to today, and nothing is saved on the device (Pavel, 14 Nov: "If that's a UI-only thing, don't make the device remember it").</li>
-          <li><strong>A budget's page</strong>: a dial, previous / next period, history as a list of past periods (a chart waits for analytics), the transactions and moves counted and why ("forced in", "kept out by Personal", "refund"), "also counted in" and "kept out by" lines, and Edit, Move money, Spread, Start a new period.</li>
+          <li><strong>A budget's page</strong>: a dial with the verdict in its middle ("Available 120 €" / "Overspent 241.96 €", with "&lt;by the end&gt; of &lt;allotted&gt;" under it; above the numbers with the bar look), previous / next period, history as a list of past periods (a chart waits for analytics), the transactions and moves counted and why ("forced in", "kept out by Personal", "refund"), "also counted in" and "kept out by" lines, and Edit, Move money, Spread, Start a new period.</li>
           <li><strong>The budget form</strong>: name and look, the rule, the limit with suggestions, the period, the group; everything else under "More". Saving a change opens the §7 pop-up.</li>
           <li><strong>The rule editor</strong>: "Count transactions that match all of:", conditions with a "when" / "not" toggle, nested blocks with an "any of" / "not any of" toggle, a plain summary and a live count underneath. It starts as "Any transaction"; one category replaces it with one condition.</li>
           <li><strong>Archive, never delete</strong> ("Let's not overwrite the history"). Archive, in the budget form's footer and a budget's page, keeps the history and asks how the current period ends: <em>drop the current period</em>, <em>keep it but stop counting today</em>, or <em>count it and stop at the next period</em>. Never the past; Unarchive offers the same three the other way round <span class="call">my call</span>. Archived budgets sit in a collapsed "Archived budgets (N)" section; Unarchive puts one back. <strong>Hide</strong> takes an archived budget off that list; "Show hidden (N)" brings it back into view <span class="call">my call</span>. Groups are ended and unused periods archived the same way.</li>
@@ -664,14 +664,15 @@ textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; 
             <tr><td>Spent so far</td><td>What counts in the period, dated up to today.</td><td class="num">430 €</td></tr>
             <tr><td>Booked for later</td><td>What counts in the period, dated after today.</td><td class="num">80 €</td></tr>
             <tr><td>By the end</td><td>Spent so far + booked for later.</td><td class="num">510 €</td></tr>
-            <tr><td>Available</td><td>Limit (prorated if cut short) + pile at the start + moves in − moves out.</td><td class="num">700 €</td></tr>
-            <tr><td>Pace</td><td>Straight: available × days gone / days in the period, or off (a curve from past periods waits for analytics).</td><td class="num">403 € (19 of 33 days)</td></tr>
-            <tr><td>Left per day</td><td>(Available − by the end) / days left, today included; never below 0.</td><td class="num">12.67 €</td></tr>
-            <tr><td>Last period</td><td>Its available amount and what it counted.</td><td class="num">690 of 700 €</td></tr>
-            <tr><td>Fullness</td><td>By the end / available; sorts the page.</td><td class="num">73 %</td></tr>
+            <tr><td>Allotted</td><td>Limit (prorated if cut short) + pile at the start + moves in − moves out.</td><td class="num">700 €</td></tr>
+            <tr><td>Pace</td><td>Straight: allotted × days gone / days in the period, or off (a curve from past periods waits for analytics).</td><td class="num">403 € (19 of 33 days)</td></tr>
+            <tr><td>Left per day</td><td>(Allotted − by the end) / days left, today included; never below 0.</td><td class="num">12.67 €</td></tr>
+            <tr><td>Last period</td><td>Its allotted amount and what it counted.</td><td class="num">690 of 700 €</td></tr>
+            <tr><td>Fullness</td><td>By the end / allotted; sorts the page.</td><td class="num">73 %</td></tr>
           </tbody>
         </table>
       </div>
+      <p>Income budgets word the same numbers as <strong>Received so far</strong> and <strong>Expected later</strong>, transfers into accounts as <strong>Saved so far</strong> (and Booked for later). The flow and the limit kind decide the rest; nothing is stored. A limit that wants at least that much is a <strong>Target</strong> (income, transfers into accounts, and a spending minimum such as at least 50 &euro; a month on books): the verdict is &ldquo;Still to reach N&rdquo; (spending: &ldquo;Still to spend N&rdquo;), N = allotted &minus; received (spent) so far, income expected later does not count, or &ldquo;Target reached&rdquo;. An income or transfers-into-accounts limit at most is a <strong>Cap</strong> (a mini-job earnings limit, a tax-free allowance): &ldquo;Room left N&rdquo; or &ldquo;Over the cap by N&rdquo; in red, computed like Available / Overspent. Only spending at most shows Left per day. Closed periods and History: target and spending minimum &ldquo;reached&rdquo; / &ldquo;short by N&rdquo;; cap &ldquo;within, N left&rdquo; / &ldquo;over the cap by N&rdquo;. The dial&rsquo;s colours and the carry-over follow the limit kind.</p>
     </section>
 
     <section id="data" data-sec="12" data-title="Data">

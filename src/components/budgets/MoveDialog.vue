@@ -11,7 +11,7 @@ import { useDiscardGuard } from '@/components/useDiscardGuard'
 import { STICKY_FOOTER, firstRefused, revealRefusal } from '@/components/refusedSave'
 import type { ShortId } from '@/db/shortId'
 import type { UUID } from '@/db/uuid'
-import { periodVerdict } from '@/budgets/gauge'
+import { periodVerdict, wordsReading } from '@/budgets/gauge'
 import { moveDayIn } from '@/budgets/piles'
 import type { BudgetMove } from '@/budgets/types'
 import { useBudgetsStore } from '@/stores/budgets'
@@ -92,7 +92,9 @@ function currencyOf(id: ShortId): string | null {
 /** Whether the budget's shown period is over its limit (the verdict "overspent"). */
 function isOverspent(id: ShortId | null): boolean {
   const shown = id === null ? null : (store.view(id)?.shown ?? null)
-  return shown !== null && periodVerdict(gaugeInputOf(shown), shown.spent.value).kind === 'overspent'
+  if (shown === null) return false
+  const { kind } = periodVerdict(gaugeInputOf(shown), shown.spent.value, wordsReading(shown.settings))
+  return kind === 'overspent'
 }
 
 /** How a budget stands in its shown period, in the lists' words; null when it does not count then. */

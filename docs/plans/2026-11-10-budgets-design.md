@@ -277,13 +277,13 @@ A new page "Budgets" in the navigation, after Transactions *(my call)*.
 ### 10.2 A budget's page
 
 Opened from its row (`/budgets/:id`).
-- A dial: the share spent, booked for later, the pace tick; next to it the numbers of §11.
+- A dial: the share spent, booked for later, the pace tick; the verdict in its middle ("Available 120 €" / "Overspent 241.96 €", with "<by the end> of <allotted>" under it; above the numbers with the bar look); next to it the numbers of §11. The ticks have hover titles and an "About the ticks" hint.
 - Previous / next period, to look at any past or future period the same way (§7.1).
 - History: a list of past periods, each with its dates, limit, what it counted, and within or over (the last 12, and a "Show 12 more" button). A chart of it comes with analytics (Pavel, 11 Nov: graphs wait for analytics).
 - **An envelope's page** (it counts nothing) shows what it holds, "Holds 120 €", with how money came and went: the pile at the start, moves in and out, carried in, and where its own carry-over went ("Carried out to Food"). It has no gauge, no spending numbers and no transactions; its Moves section shows even when empty ("No moves yet."). Its history rows read "Held 50 €" with the same breakdown (rulings while building step 1, 14 Nov).
 - An archived budget's page says so at the top: "Archived on 14 Nov", with "· Hidden" while hidden.
-- The transactions counted in the shown period, each with the amount that counts (the part, for a split) and why when it is not plain: "forced in", "kept out by Personal". Tapping one opens the transaction dialog. Each row offers **Leave out of this budget**; a **Count a transaction in…** action picks one that does not match.
-- "Also counted in: Lisbon 2026 210 €, Eating out 160 €" and "Kept out by Personal: 45 €".
+- The transactions counted in the shown period, in the Transactions page's own row (category chips, ≈ amount, the device's row density) under plain day headers by counting date. The row's note says what is the budget's own: why when it is not plain ("forced in", "left out", "refund") and, when the amount the budget counts differs from the one the row shows (a part, a refund's sign, another currency), "counts 60.00 €". Tapping one opens the transaction dialog. Each row offers **Leave out of this budget** (inside the row on a PC, on the row's line, where its Button reads "Leave out" to fit the actions track, or shows only its icon where the list is under 48 rem wide (any PC width, the sidebar open or not), and the full words are its title and the ⋯ menu's label; behind ⋯ on a phone); a **Count a transaction in…** action picks one that does not match.
+- "Also counted in: Lisbon 2026 210 €, Eating out 160 €" and "Kept out by Personal: 45 €". The latter is a line that opens into the rows that group kept out, which stay off the main list; each offers **Count in this budget**, which forces it in (design owner's call: forcing wins over keep-outs, §4.7).
 - Actions: Edit, Move money (§9), Start a new period now / on a date (§6.4), Archive or Unarchive, and Hide or Unhide for an archived one (§10.5).
 
 ### 10.3 The budget form
@@ -330,11 +330,13 @@ Pavel, review 2026-11-10: "Let's not delete budgets, only archive them. And hide
 | Spent so far | What counts in the period, dated up to today. |
 | Booked for later | What counts in the period, dated after today. |
 | By the end | Spent so far + booked for later. |
-| Available | The limit (prorated if cut short) + the pile at the start + moves in − moves out. |
-| Pace | Straight: available × days gone / days in the period, or off; per budget. Later, with analytics: the median or average curve of the last 1–12 periods, optionally without periods that had a journey. |
-| Left per day | (Available − by the end) / days left, today included, never below 0 (past what is available nothing is left; the gauge shows how far over); for periods longer than a day. |
-| Last period | Its available amount and what it counted. |
-| Fullness | By the end / available; sorts the page and (phase 2) the dialog's list. |
+| Allotted | The limit (prorated if cut short) + the pile at the start + moves in − moves out. The page's word for it is "Allotted"; "Available" is the verdict's, what is left of it ("Available 120 €", "Overspent 241.96 €"). In code the ledger field stays `available`. |
+| Pace | Straight: allotted × days gone / days in the period, or off; per budget. Later, with analytics: the median or average curve of the last 1–12 periods, optionally without periods that had a journey. |
+| Left per day | (Allotted − by the end) / days left, today included, never below 0 (past what is allotted nothing is left; the gauge shows how far over); for periods longer than a day. |
+| Last period | Its allotted amount and what it counted. |
+| Fullness | By the end / allotted; sorts the page and (phase 2) the dialog's list. |
+
+Income budgets word the same numbers as "Received so far" and "Expected later", transfers into accounts as "Saved so far" (and "Booked for later"). The flow and the limit kind decide the rest; nothing is stored. A limit that wants at least that much is a "Target" (income, transfers into accounts, and a spending minimum such as at least 50 € a month on books): the verdict is "Still to reach N" (spending: "Still to spend N"), N = allotted − received (spent) so far, income expected later does not count, or "Target reached". An income or transfers-into-accounts limit at most is a "Cap" (a mini-job earnings limit, a tax-free allowance): "Room left N" or "Over the cap by N" in red, computed like Available / Overspent. Only spending at most shows "Left per day". Closed periods and History: target and spending minimum "reached" / "short by N"; cap "within, N left" / "over the cap by N". The dial's colours and the carry-over follow the limit kind.
 
 An amount names a missing rate ("no KZT → EUR rate", beside "≈" or a bound) exactly when it lacks one itself, on both pages and in group totals (final review, 14 Nov). What is available lacks one only through what earlier periods fed it (its pile, carry-over sent to it, and their conversions), never through this period's own spending, which spent so far and by the end name.
 

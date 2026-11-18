@@ -24,6 +24,7 @@ import TransactionLaterBar, {
   LATER_DAYS_ID,
 } from '@/components/transactions/TransactionLaterBar.vue'
 import { FUTURE_BG, useRowSupport } from '@/components/transactions/rowShared'
+import { groupByDay } from '@/transactions/groupByDay'
 import { focusScrollerOf } from '@/components/focusScroller'
 import { getTransactionsRepository } from '@/db/init'
 import { zeroMoney, type MoneyAmount } from '@/db/MoneyAmount'
@@ -255,14 +256,13 @@ interface Day {
 
 /** `rows`, in order, grouped by day, each with its running balance (one account only). */
 function byDay(rows: readonly TransactionListRow[], sums: ReadonlyMap<UUID, MoneyAmount>): Day[] {
-  const result: Day[] = []
-  for (const row of rows) {
-    const item = { transaction: row.transaction, balance: sums.get(row.transaction.id) ?? null }
-    const last = result[result.length - 1]
-    if (last?.day === row.day) last.rows.push(item)
-    else result.push({ day: row.day, rows: [item] })
-  }
-  return result
+  return groupByDay(rows, (row) => row.day).map(({ day, rows }) => ({
+    day,
+    rows: rows.map((row) => ({
+      transaction: row.transaction,
+      balance: sums.get(row.transaction.id) ?? null,
+    })),
+  }))
 }
 /** Rows after today, above the list: only once it reaches today (after a jump, not until then). */
 const showsFuture = computed(() => atTop.value && future.value.length > 0)

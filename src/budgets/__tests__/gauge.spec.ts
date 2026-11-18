@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { gaugeNumbers, periodVerdict, verdict, type GaugeInput } from '../gauge'
+import { gaugeNumbers, periodVerdict, verdict, wordsReading, type GaugeInput } from '../gauge'
 import type { PeriodRange } from '../types'
 
 const NOVEMBER: PeriodRange = {
@@ -120,26 +120,58 @@ describe('verdict', () => {
 
 describe('periodVerdict', () => {
   it('at most: overspent or available from the ledger result', () => {
-    expect(periodVerdict(g(941.96, { result: -241.96 }), 0)).toEqual({
+    expect(periodVerdict(g(941.96, { result: -241.96 }), 0, 'spend_cap')).toEqual({
       kind: 'overspent',
       amount: 241.96,
     })
-    expect(periodVerdict(g(580, { result: 120 }), 0)).toEqual({ kind: 'available', amount: 120 })
+    expect(periodVerdict(g(580, { result: 120 }), 0, 'spend_cap')).toEqual({ kind: 'available', amount: 120 })
   })
 
   it('at least: still to reach against Allotted by what is received so far, then reached', () => {
     const target = (byEnd: number) =>
       g(byEnd, { limit_kind: 'at_least', available: 1500, result: byEnd - 1500 })
-    expect(periodVerdict(target(1500), 300)).toEqual({ kind: 'to_reach', amount: 1200 })
-    expect(periodVerdict(target(1500), 1500)).toEqual({ kind: 'reached', amount: null })
-    expect(periodVerdict(target(1600), 1600)).toEqual({ kind: 'reached', amount: null })
+    expect(periodVerdict(target(1500), 300, 'target')).toEqual({ kind: 'to_reach', amount: 1200 })
+    expect(periodVerdict(target(1500), 1500, 'target')).toEqual({ kind: 'reached', amount: null })
+    expect(periodVerdict(target(1600), 1600, 'target')).toEqual({ kind: 'reached', amount: null })
   })
 
   it('says none without a number by the end', () => {
-    expect(periodVerdict(g(null), 0)).toEqual({ kind: 'none', amount: null })
-    expect(periodVerdict(g(null, { limit_kind: 'at_least' }), 300)).toEqual({
+    expect(periodVerdict(g(null), 0, 'spend_cap')).toEqual({ kind: 'none', amount: null })
+    expect(periodVerdict(g(null, { limit_kind: 'at_least' }), 300, 'target')).toEqual({
       kind: 'none',
       amount: null,
     })
+  })
+})
+
+describe('wordsReading', () => {
+  it('names the words of each flow and limit kind', () => {
+    expect(wordsReading({ flow: 'spending', limit_kind: 'at_most' })).toBe('spend_cap')
+    expect(wordsReading({ flow: 'nothing', limit_kind: 'at_most' })).toBe('spend_cap')
+    expect(wordsReading({ flow: 'spending', limit_kind: 'at_least' })).toBe('spend_min')
+    expect(wordsReading({ flow: 'income', limit_kind: 'at_least' })).toBe('target')
+    expect(wordsReading({ flow: 'transfers_in', limit_kind: 'at_least' })).toBe('target')
+    expect(wordsReading({ flow: 'income', limit_kind: 'at_most' })).toBe('cap')
+    expect(wordsReading({ flow: 'transfers_in', limit_kind: 'at_most' })).toBe('cap')
+  })
+})
+
+describe('periodVerdict by reading', () => {
+  it('a cap: room left or over the cap, from the ledger result', () => {
+    expect(periodVerdict(g(300, { result: 700 }), 300, 'cap')).toEqual({
+      kind: 'room_left',
+      amount: 700,
+    })
+    expect(periodVerdict(g(1100, { result: -100 }), 1100, 'cap')).toEqual({
+      kind: 'over_cap',
+      amount: 100,
+    })
+  })
+
+  it('a spending minimum: still to spend against Allotted, then reached', () => {
+    const min = (byEnd: number) =>
+      g(byEnd, { limit_kind: 'at_least', available: 1500, result: byEnd - 1500 })
+    expect(periodVerdict(min(1500), 300, 'spend_min')).toEqual({ kind: 'to_spend', amount: 1200 })
+    expect(periodVerdict(min(1500), 1500, 'spend_min')).toEqual({ kind: 'reached', amount: null })
   })
 })

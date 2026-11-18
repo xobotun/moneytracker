@@ -2,7 +2,9 @@ import type { Total } from '@/aggregation/types'
 import type { BudgetPeriodView } from '@/budgets/engine'
 import {
   gaugeNumbers,
+  LIMIT_WORD,
   verdict,
+  wordsReading,
   type GaugeInput,
   type GaugeNumbers,
   type Verdict,
@@ -149,22 +151,23 @@ export function gaugeLabel(v: BudgetPeriodView, m: GaugeModel, amountsShown: boo
   const missing = [...new Set([...v.by_end.missing_rates, ...v.available_missing_rates])].sort()
   const note = missingRateNote(missing, currency)
   const tail = note === null ? '' : `; ${note}`
+  // `available` is the ledger's field name; the page words it "allotted" (limit, pile and moves) and the envelope "holding".
   const available = formatApprox({ value: v.ledger.available, currency })
   if (m.kind === 'envelope') {
     return amountsShown ? `An envelope holding ${available}${tail}` : `An envelope${tail}`
   }
   if (m.kind === 'unknown') {
-    return `No number by the end${amountsShown ? `, ${available} available` : ''}${tail}`
+    return `No number by the end${amountsShown ? `, ${available} allotted` : ''}${tail}`
   }
-  const target = v.settings.limit_kind === 'at_least' ? 'the target' : 'the limit'
+  const target = `the ${LIMIT_WORD[wordsReading(v.settings)].toLowerCase()}`
   const relation = v.by_end.relation
   const bound =
     relation === '≥' ? 'at least ' : relation === '≤' ? 'at most ' : note === null ? '' : 'about '
   const share =
     m.fullness === null
-      ? `Nothing available against ${target}`
+      ? `Nothing allotted against ${target}`
       : `${bound}${Math.round(m.fullness * 100)} % of ${target}`
-  const amounts = amountsShown ? `: ${totalText(v.by_end, currency)} of ${available}` : ''
+  const amounts = amountsShown ? `: ${totalText(v.by_end, currency)} of ${available} allotted` : ''
   return `${share}, ${VERDICT_WORDS[m.verdict]}${amounts}${tail}`
 }
 

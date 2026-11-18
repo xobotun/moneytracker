@@ -226,6 +226,7 @@ export interface AccountLeg {
 /**
  * Day and moment expressions per list order. They must match the list indexes
  * in 004_transaction_list character for character, or SQLite won't use them.
+ * `compareInListOrder` (src/transactions/listOrder.ts) mirrors them in memory: a change here changes it too (and its parity test).
  */
 const LIST_DAY: Record<TransactionListOrder, string> = {
   effective: 'substr(COALESCE(date_override_local, transaction_at_local), 1, 10)',
