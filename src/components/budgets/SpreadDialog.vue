@@ -17,6 +17,7 @@ import { addDays } from '@/money/dates'
 import { useBudgetsStore } from '@/stores/budgets'
 import { parseAmountInput } from '@/transactions/entryInput'
 import { DERIVED_CLASS } from '@/components/derived'
+import MoneyText from '@/components/MoneyText.vue'
 import TransactionItem from '@/components/transactions/TransactionItem.vue'
 import { useRowSupport } from '@/components/transactions/rowShared'
 import { periodLabel } from './periodLabel'
@@ -123,6 +124,18 @@ function removeLast() {
     offered.value.length = Math.min(offered.value.length, texts.value.length)
   }
 }
+
+/** The purchase in the budget's currency, to spread over the shares: converted when it is in another. */
+const purchaseShown = computed(() =>
+  purchase.value === null
+    ? null
+    : moneyAmount(
+        Math.round(purchase.value * 10 ** decimals.value),
+        decimals.value,
+        currency.value,
+      ),
+)
+const otherCurrency = computed(() => props.row.amount.currency !== currency.value)
 
 const isLast = (i: number) => i === texts.value.length - 1
 const purchaseText = computed(() =>
@@ -255,6 +268,10 @@ async function save() {
           :table-for="tableFor"
         />
       </ul>
+      <p v-if="purchaseShown && otherCurrency" class="text-sm tabular-nums" data-to-spread>
+        To spread:
+        <MoneyText :amount="purchaseShown" prefix="≈" />
+      </p>
       <!-- A phone puts the period above its field; from md up, beside it. -->
       <div
         v-for="(_, i) in texts"

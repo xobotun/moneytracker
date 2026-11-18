@@ -187,6 +187,28 @@ describe('SpreadDialog', () => {
     expect(purchase).toContain(`≈ ${formatApprox({ value: 500, currency: 'EUR' })}`)
   })
 
+  it("names the total to spread in the budget's currency when the purchase is in another", async () => {
+    await held.appliedRates!.setManual('2026-11-10', 'EUR', 'KZT', 500)
+    const t = await h.expense(moneyAmount(25000000, 2, 'KZT'), category, '2026-11-10', {
+      description__user: 'sofa',
+    })
+    await h.store.load()
+    await h.mount(SpreadDialog, {
+      props: { visible: true, budgetId: furniture, row: rowOf(t.id) },
+    })
+    const line = document.querySelector('[data-to-spread]')
+    expect(line).not.toBeNull()
+    expect(line!.textContent!.replace(/\s+/g, ' ')).toContain(
+      `To spread: ≈ ${formatApprox({ value: 500, currency: 'EUR' })}`,
+    )
+  })
+
+  it('shows no to-spread line for a purchase in the budget currency', async () => {
+    const { row } = await sofa()
+    await h.mount(SpreadDialog, { props: { visible: true, budgetId: furniture, row } })
+    expect(document.querySelector('[data-to-spread]')).toBeNull()
+  })
+
   it('hides the purchase under Hide amounts', async () => {
     const { row } = await sofa()
     useLayoutStore().hideAmounts = true
