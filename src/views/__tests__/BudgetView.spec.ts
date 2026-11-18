@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h as render, provide, ref } from 'vue'
 import { RouterView } from 'vue-router'
+import { localMoment } from '@/db/LocalMoment'
 import { moneyAmount, type MoneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
 import type { Transaction } from '@/db/types'
@@ -590,6 +591,34 @@ describe('BudgetView', () => {
     const first = el('[data-counted-rows] [data-day-header]')!
     expect(first.textContent?.replace(/\s+/g, ' ').trim()).toMatch(/^Today /)
     expect(first.querySelector('span.font-normal')).not.toBeNull()
+  })
+
+  it("lists a day's rows newest first, as the Transactions page does", async () => {
+    const at = (time: string) => localMoment(`2026-11-12T${time}:00.000+01:00`, 'Europe/Berlin')
+    // The evening row is written first: its id is the smaller, so only its time puts it on top.
+    const evening = await h.expense(9, h.ids.food, '2026-11-12', {
+      description__user: 'Evening',
+      transaction_at: at('20:00'),
+    })
+    const morning = await h.expense(8, h.ids.food, '2026-11-12', {
+      description__user: 'Morning',
+      transaction_at: at('08:00'),
+    })
+    // A split at 09:00 the budget counts both parts of: its parts in their own order.
+    const both = await split('2026-11-12', [
+      [h.ids.food, 5],
+      [h.ids.restaurants, 6],
+    ])
+    await open(h.ids.foodBudget)
+    for (const density of ['full', 'compact'] as const) {
+      useLayoutStore().transactionRows = density
+      await settle()
+      const day = rowOf(evening)!.closest('section')!
+      const listed = [...day.querySelectorAll<HTMLElement>('li[data-id]')].map((li) =>
+        li.dataset.id === both.id ? `split ${li.dataset.partIndex}` : li.dataset.id,
+      )
+      expect(listed, density).toEqual([evening.id, 'split 0', 'split 1', morning.id])
+    }
   })
 
   it('compact rows follow the neighbour rule as on the Transactions page', async () => {

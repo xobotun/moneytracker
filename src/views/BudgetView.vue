@@ -52,6 +52,7 @@ import type { BudgetPeriodView, CountedRow } from '@/budgets/engine'
 import { gaugeNumbers } from '@/budgets/gauge'
 import type { BudgetMove, BudgetSettings, PeriodRange } from '@/budgets/types'
 import { formatShortDate } from '@/format/date'
+import { compareInListOrder } from '@/transactions/listOrder'
 import { addDays, isCalendarDate, todayLocal } from '@/money/dates'
 import { useBudgetsStore } from '@/stores/budgets'
 import { useLayoutStore } from '@/stores/layout'
@@ -342,14 +343,33 @@ const groupName = (gid: ShortId) => store.groups.find((g) => g.id === gid)?.name
 // --- The transactions of the period ----------------------------------------------------------
 
 const byId = computed(() => new Map(store.transactions.map((t) => [t.id as string, t])))
-/** The period's rows, newest first, each with its transaction and why it counts as it does. */
+/** The day a row sits under: the accounted day when the budget counts by it. */
+const rowOrder = computed(() =>
+  shown.value?.settings.options.date === 'accounted' ? 'effective' : 'transaction_at',
+)
+/**
+ * The period's rows, each with its transaction and why it counts as it does: the newest day
+ * first, a day's rows in the Transactions page's order (`compareInListOrder`), a split's parts
+ * in their own order.
+ */
 const listed = computed(() =>
-  [...(view.value?.rows ?? [])].reverse().flatMap((row) => {
-    const t = byId.value.get(row.transaction_id)
-    return t === undefined
-      ? []
-      : [{ row, t, why: whyOf(row, t, { group: groupName, budget: budgetName }) }]
-  }),
+  (view.value?.rows ?? [])
+    .flatMap((row) => {
+      const t = byId.value.get(row.transaction_id)
+      return t === undefined
+        ? []
+        : [{ row, t, why: whyOf(row, t, { group: groupName, budget: budgetName }) }]
+    })
+    .sort(
+      (a, b) =>
+        (a.row.counting_date === b.row.counting_date
+          ? 0
+          : a.row.counting_date < b.row.counting_date
+            ? 1
+            : -1) ||
+        compareInListOrder(a.t, b.t, rowOrder.value) ||
+        a.row.part - b.row.part,
+    ),
 )
 const isKeptOut = (r: CountedRow) => r.placement.reason.kind === 'kept_out'
 /** What a group above keeps out of the budget stays off the main list: its line opens it. */
@@ -369,10 +389,6 @@ function toggleKeptOut(groupId: ShortId) {
   keptOutOpen.value = next
 }
 const { now, deviceZone, tableFor } = useRowSupport(() => listed.value.map((r) => r.t))
-/** The day a row sits under: the accounted day when the budget counts by it. */
-const rowOrder = computed(() =>
-  shown.value?.settings.options.date === 'accounted' ? 'effective' : 'transaction_at',
-)
 
 async function force(row: CountedRow, forced: 'in' | 'out' | null) {
   actionError.value = null
