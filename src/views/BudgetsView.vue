@@ -664,7 +664,7 @@ async function arrange(scope: ChangeScope) {
             v-if="!reordering"
             label="Sort by fullness"
             :icon="sortByFullness ? 'pi pi-check' : 'pi pi-sort-amount-down'"
-            :severity="sortByFullness ? undefined : 'secondary'"
+            severity="secondary"
             :outlined="!sortByFullness"
             size="small"
             aria-label="Sort budgets by fullness"
@@ -875,7 +875,7 @@ async function arrange(scope: ChangeScope) {
           >
             <div v-if="section.group" class="flex flex-col gap-1">
               <div
-                class="flex items-center gap-2 rounded-lg border-2 px-1"
+                class="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border-2 px-1"
                 :class="[
                   reordering
                     ? ['border-dashed', dropHighlight(`header:${section.group.id}`)]
@@ -907,21 +907,29 @@ async function arrange(scope: ChangeScope) {
                   :fallback="GROUPING_ICON"
                   small
                 />
-                <h2 class="min-w-0 truncate font-semibold" :class="{ 'flex-1': !section.arranged }">
+                <!-- Below md the name takes the row with the buttons and the chips wrap onto
+                     their own line under it (never beside or under the buttons); from md the
+                     chips sit after the name. -->
+                <h2
+                  class="min-w-0 flex-1 truncate font-semibold"
+                  :class="{ 'md:flex-initial': section.arranged }"
+                >
                   {{ section.group.name }}
                 </h2>
                 <span
                   v-if="section.arranged"
                   data-group-rules
-                  class="min-w-0 flex-1 text-xs text-gray-500 dark:text-gray-400"
+                  class="order-last flex min-w-0 basis-full flex-wrap gap-1 md:order-none md:basis-auto md:flex-1"
                 >
-                  <template
-                    v-for="(chip, i) in groupRuleChips(section.arranged, groupName)"
-                    :key="i"
+                  <span
+                    v-for="chip in groupRuleChips(section.arranged, groupName)"
+                    :key="chip.text"
+                    data-group-rule
+                    class="inline-flex max-w-full min-w-0 items-center gap-0.5 rounded-full border border-gray-300 bg-white/60 py-0.5 pr-1 pl-2 text-xs text-gray-600 dark:border-gray-600 dark:bg-black/20 dark:text-gray-300"
                   >
-                    <span v-if="i > 0" aria-hidden="true">&nbsp;·&nbsp;</span>
-                    <span data-group-rule :title="chip.title">{{ chip.text }}</span>
-                  </template>
+                    <span class="min-w-0 break-words">{{ chip.text }}</span>
+                    <InfoHint :text="chip.title" :label="`About ${chip.text}`" />
+                  </span>
                 </span>
                 <template v-if="reordering">
                   <Button
@@ -1078,7 +1086,10 @@ async function arrange(scope: ChangeScope) {
           aria-label="Archived budgets"
         >
           <div>
+            <!-- With no archived budget in view there is nothing to open: plain text, and
+                 "Show hidden" below does the work. -->
             <Button
+              v-if="archived.length > 0"
               :label="archivedLabel"
               :icon="archivedOpen ? 'pi pi-chevron-down' : 'pi pi-chevron-right'"
               severity="secondary"
@@ -1087,6 +1098,9 @@ async function arrange(scope: ChangeScope) {
               aria-controls="archived-budgets"
               @click="showArchived = !showArchived"
             />
+            <p v-else class="px-3 py-2 text-sm font-medium text-gray-600 dark:text-gray-300">
+              {{ archivedLabel }}
+            </p>
           </div>
           <div
             v-if="archivedOpen"

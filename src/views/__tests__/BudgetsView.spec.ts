@@ -324,16 +324,30 @@ describe('BudgetsView', () => {
     expect(section('Household').querySelector('[data-group-total]')).toBeNull()
   })
 
-  it("a group's rules show on its header", async () => {
+  it("a group's rules show on its header as chips, each explained by an info hint", async () => {
     await h.mount(BudgetsView)
     const rules = (label: string) => section(label).querySelector<HTMLElement>('[data-group-rules]')
-    expect(text(rules('Personal'))).toBe('Once · keeps out below')
-    expect(text(rules('Household'))).toBe('Shared · shared below')
-    const chips = [...rules('Personal')!.querySelectorAll('[data-group-rule]')]
-    expect(chips.map((c) => c.getAttribute('title'))).toEqual([
+    const chipTexts = (label: string) =>
+      [...rules(label)!.querySelectorAll('[data-group-rule]')].map((c) => text(c))
+    expect(chipTexts('Personal')).toEqual(['Once', 'keeps out below'])
+    expect(chipTexts('Household')).toEqual(['Shared', 'shared below'])
+    // Pills, not plain text; the explanation is an InfoHint (reaches touch and keyboard), not a title.
+    const chips = [...rules('Personal')!.querySelectorAll<HTMLElement>('[data-group-rule]')]
+    for (const chip of chips) {
+      expect(chip.classList.contains('rounded-full')).toBe(true)
+      expect(chip.hasAttribute('title')).toBe(false)
+    }
+    const explained = chips.map((c) => {
+      const hint = c.querySelector('[data-info-hint]')
+      return document.getElementById(hint!.getAttribute('aria-describedby')!)?.textContent?.trim()
+    })
+    expect(explained).toEqual([
       'Once: it counts only in the first of them, in page order',
       'Keep it out of every group below',
     ])
+    expect(
+      chips.map((c) => c.querySelector('[data-info-hint]')!.getAttribute('aria-label')),
+    ).toEqual(['About Once', 'About keeps out below'])
 
     h.tick()
     await h.store.arrange(
@@ -349,7 +363,29 @@ describe('BudgetsView', () => {
       h.store.view(h.ids.foodBudget)!.shown!.period,
     )
     await settle()
-    expect(text(rules('Personal'))).toBe('Once · keeps out of Household')
+    expect(chipTexts('Personal')).toEqual(['Once', 'keeps out of Household'])
+  })
+
+  it('the header wraps the chips onto their own line below md, in reorder mode too', async () => {
+    await h.mount(BudgetsView)
+    const check = () => {
+      const rules = section('Personal').querySelector<HTMLElement>('[data-group-rules]')!
+      const header = rules.parentElement!
+      expect(header.classList.contains('flex-wrap')).toBe(true)
+      // Full width and last below md, so never beside (or under) the Edit and arrow buttons.
+      expect(rules.classList.contains('basis-full')).toBe(true)
+      expect(rules.classList.contains('order-last')).toBe(true)
+      expect(rules.classList.contains('md:order-none')).toBe(true)
+      // Wide chips wrap inside the box instead of overflowing it.
+      expect(rules.classList.contains('min-w-0')).toBe(true)
+      expect(rules.classList.contains('flex-wrap')).toBe(true)
+      expect(
+        section('Personal').querySelector('h2')!.classList.contains('flex-1'),
+      ).toBe(true)
+    }
+    check()
+    await enterReorder()
+    check()
   })
 
   it('Together explains itself', async () => {
@@ -994,7 +1030,7 @@ describe('BudgetsView', () => {
       }
     })
 
-    it('a pressed Sort is filled and shows a check', async () => {
+    it('a pressed Sort shows a check and is not the primary fill', async () => {
       await h.mount(BudgetsView)
       const sort = () => button('Sort budgets by fullness')
       expect(sort().getAttribute('aria-pressed')).toBe('false')
@@ -1003,7 +1039,10 @@ describe('BudgetsView', () => {
       await click(sort())
       expect(sort().getAttribute('aria-pressed')).toBe('true')
       expect(sort().querySelector('.pi-check')).not.toBeNull()
-      expect(isPrimary(sort())).toBe(true)
+      // Not the primary fill of Add budget beside it: a filled secondary button.
+      expect(isPrimary(sort())).toBe(false)
+      expect(classes(sort())).toContain('p-button-secondary')
+      expect(classes(sort())).not.toContain('p-button-outlined')
     })
 
     it('the reorder pop-up is given the subject "the old order"', async () => {
@@ -1072,11 +1111,10 @@ describe('BudgetsView', () => {
     it('with only hidden budgets left, Show hidden (N) shows without opening the section', async () => {
       await h.store.hide(h.ids.workMoney)
       await h.mount(BudgetsView)
-      const toggle = button('Archived budgets (0 · 2 hidden)')
-      // Forced open, so the toggle says so, and no empty list is drawn.
-      expect(toggle.getAttribute('aria-expanded')).toBe('true')
+      // Nothing to open: the label is plain text, not a button that does nothing.
+      expect(() => button('Archived budgets (0 · 2 hidden)')).toThrow()
+      expect(pageText()).toContain('Archived budgets (0 · 2 hidden)')
       expect(document.querySelector('#archived-budgets > ul')).toBeNull()
-      expect(toggle.querySelector('.pi-chevron-down')).not.toBeNull()
       await click(button('Show hidden (2)'))
       expect(rowOf('Work money').className).toContain('opacity')
       expect(rowOf('Eating out').className).toContain('opacity')
