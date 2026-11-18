@@ -233,6 +233,23 @@ describe('SpreadDialog', () => {
     useLayoutStore().hideAmounts = false
   })
 
+  it('masks the amounts of the sum message and the footer refusal under Hide amounts', async () => {
+    const { row } = await sofa()
+    useLayoutStore().hideAmounts = true
+    await h.mount(SpreadDialog, { props: { visible: true, budgetId: furniture, row } })
+    await typeAll(['100', '100', '280'])
+    await settle()
+    const message = document.querySelector('[data-sum-message]')!.textContent!
+    expect(message).toContain('The shares add up to')
+    expect(message).not.toMatch(/\d+[.,]\d\d/)
+    await button('Save').click()
+    await settle()
+    const refusal = document.querySelector('[data-refusal]')!.textContent!
+    expect(refusal).toContain('The shares add up to')
+    expect(refusal).not.toMatch(/\d+[.,]\d\d/)
+    useLayoutStore().hideAmounts = false
+  })
+
   it('says why when there is no rate', async () => {
     const t = await h.expense(moneyAmount(250000, 2, 'KZT'), category, '2026-11-10')
     const found = rowOf(t.id)

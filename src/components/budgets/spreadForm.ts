@@ -37,12 +37,14 @@ export function spreadError(
   purchase: number,
   decimals: number,
   currency: string,
+  hideAmounts = false,
 ): string | null {
   const unit = 10 ** decimals
   const sum = amounts.reduce((total, a) => total + Math.round(a * unit), 0)
   const wanted = Math.round(purchase * unit)
   if (sum === wanted) return null
-  const text = (minor: number) => formatMoney(moneyAmount(minor, decimals, currency))
+  const text = (minor: number) =>
+    hideAmounts ? '•••' : formatMoney(moneyAmount(minor, decimals, currency))
   return `The shares add up to ${text(sum)}, not ${text(wanted)}.`
 }
 

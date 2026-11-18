@@ -199,7 +199,7 @@ const message = computed(() => {
   const last = texts.value.length - 1
   // A last share that follows the others always makes the sum; it can only go below 0.
   if (!typed.value[last] && texts.value[last]?.trim().startsWith('-')) {
-    return `The other shares add up to more than ${purchaseText.value}.`
+    return `The other shares add up to more than ${layout.hideAmounts ? '•••' : purchaseText.value}.`
   }
   const amounts: number[] = []
   for (const p of parsed.value) {
@@ -208,7 +208,7 @@ const message = computed(() => {
   }
   if (purchase.value === null || !typed.value[last]) return null
   // Only a typed last share can break the sum.
-  return spreadError(amounts, purchase.value, decimals.value, currency.value)
+  return spreadError(amounts, purchase.value, decimals.value, currency.value, layout.hideAmounts)
 })
 
 /**
