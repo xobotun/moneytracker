@@ -314,9 +314,8 @@ describe('BudgetsView', () => {
       'Household: Food',
     ])
     // 150 + 200 available: the fund's 1,000 is money it holds, not a limit counted against.
-    // (The line's text holds the Together hint's hidden description, read out by screen readers.)
     expect(text(section('Personal').querySelector('[data-group-total]'))).toBe(
-      'Together Each transaction counted once.0.00€ of 350.00€',
+      'Together 0.00€ of 350.00€',
     )
     // Food alone now: no total.
     expect(section('Household').querySelector('[data-group-total]')).toBeNull()

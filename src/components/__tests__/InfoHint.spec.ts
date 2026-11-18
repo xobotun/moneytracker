@@ -7,6 +7,8 @@ import InfoHint from '../InfoHint.vue'
 
 const TEXT = 'Each transaction counted once.'
 
+// Transitions stay real: the Popover binds its outside-click and Escape listeners in their hooks.
+// A leaving Popover stays in jsdom (no transition ever ends), so "hidden" is read off the Button.
 describe('InfoHint', () => {
   let wrapper: VueWrapper | null = null
 
@@ -15,7 +17,7 @@ describe('InfoHint', () => {
     wrapper = mount(InfoHint, {
       props: { text: TEXT, label: 'About Together' },
       attachTo: document.body,
-      global: { plugins: [[PrimeVue, { theme: { preset: Aura } }]] },
+      global: { plugins: [[PrimeVue, { theme: { preset: Aura } }]], stubs: { transition: false } },
     })
     await settle()
   })
@@ -27,7 +29,10 @@ describe('InfoHint', () => {
   })
 
   const hint = () => document.querySelector<HTMLButtonElement>('[data-info-hint]')!
-  const shown = () => document.querySelector('.p-popover')?.textContent?.trim() ?? null
+  const shown = () =>
+    hint().getAttribute('aria-expanded') === 'true'
+      ? (document.querySelector('.p-popover')?.textContent?.trim() ?? null)
+      : null
 
   it('is a Button named for what it explains, with no text showing yet', () => {
     expect(hint().tagName).toBe('BUTTON')
@@ -81,6 +86,51 @@ describe('InfoHint', () => {
     hint().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
     await settle()
     expect(shown()).toBeNull()
+  })
+
+  it('a tap outside hides it', async () => {
+    hint().click()
+    await settle()
+    expect(shown()).toBe(TEXT)
+
+    document.body.click()
+    await settle()
+    expect(shown()).toBeNull()
+  })
+
+  it('after the Popover closes itself on Escape, the next click opens and the one after closes', async () => {
+    hint().dispatchEvent(new MouseEvent('mouseenter'))
+    await settle()
+    expect(shown()).toBe(TEXT)
+
+    // Escape reaches the Popover's own document listener, not the Button.
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape' }))
+    await settle()
+    expect(shown()).toBeNull()
+
+    hint().click()
+    await settle()
+    expect(shown()).toBe(TEXT)
+    hint().click()
+    await settle()
+    expect(shown()).toBeNull()
+  })
+
+  it('takes the caller class and attributes on its one root', () => {
+    wrapper!.unmount()
+    wrapper = mount(InfoHint, {
+      props: { text: TEXT, label: 'About Together' },
+      attrs: { class: 'ml-1', 'data-caller': 'x' },
+      attachTo: document.body,
+      global: { plugins: [[PrimeVue, { theme: { preset: Aura } }]], stubs: { transition: false } },
+    })
+    expect(wrapper.element.classList.contains('ml-1')).toBe(true)
+    expect(wrapper.element.getAttribute('data-caller')).toBe('x')
+  })
+
+  it('keeps its description out of the text of the page around it', () => {
+    expect(wrapper!.element.textContent?.trim()).toBe('')
+    expect(document.getElementById(hint().getAttribute('aria-describedby')!)!.hidden).toBe(true)
   })
 
   it('the Button is described by the text', () => {
