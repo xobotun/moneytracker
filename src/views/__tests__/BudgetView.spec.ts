@@ -1012,6 +1012,31 @@ describe('BudgetView', () => {
       expect(text('[data-number="booked"] dt')).toBe('Booked for later')
     })
 
+    it('names the accounts a transfers-into-accounts budget counts, as the form does', async () => {
+      const food = h.store.versionsOf(h.ids.foodBudget)[0]!.settings!
+      h.tick()
+      const pay = await h.store.createBudget(
+        { name: 'Saving', colour: null, icon: null },
+        {
+          ...food,
+          flow: 'transfers_in',
+          rule: { type: 'everything' },
+          limit_kind: 'at_least',
+          limit: EUR(1000),
+          into_accounts: [h.ids.wallet],
+        },
+        '2026-10-01',
+      )
+      await open(pay.id)
+      expect(text('[data-rule]')).toBe('Counts: transfers into Wallet')
+    })
+
+    it('a transfers-into-accounts rule that narrows keeps its words after the accounts', async () => {
+      const pay = await made('transfers_in')
+      await open(pay.id)
+      expect(text('[data-rule]')).toBe('Counts: transfers into Wallet: Food')
+    })
+
     it('still reads Still to reach when income expected later would reach the target', async () => {
       const salary = await category('Wages', true)
       const food = h.store.versionsOf(h.ids.foodBudget)[0]!.settings!

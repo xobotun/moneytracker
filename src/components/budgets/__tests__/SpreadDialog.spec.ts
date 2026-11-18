@@ -218,6 +218,21 @@ describe('SpreadDialog', () => {
     useLayoutStore().hideAmounts = false
   })
 
+  it('puts no amount in any title or aria-label under Hide amounts', async () => {
+    const { row } = await sofa()
+    useLayoutStore().hideAmounts = true
+    await h.mount(SpreadDialog, { props: { visible: true, budgetId: furniture, row } })
+    await type('spread-0', '5')
+    const named = [...document.querySelectorAll('[title], [aria-label]')].flatMap((e) => [
+      e.getAttribute('title') ?? '',
+      e.getAttribute('aria-label') ?? '',
+    ])
+    expect(named.some((t) => t.includes('Back to the offered value'))).toBe(true)
+    expect(named.filter((t) => /\d+[.,]\d\d/.test(t))).toEqual([])
+    expect(document.querySelector('#spread-2')!.getAttribute('title')).toBe('The rest of the purchase')
+    useLayoutStore().hideAmounts = false
+  })
+
   it('says why when there is no rate', async () => {
     const t = await h.expense(moneyAmount(250000, 2, 'KZT'), category, '2026-11-10')
     const found = rowOf(t.id)

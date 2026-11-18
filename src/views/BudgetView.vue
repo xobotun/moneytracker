@@ -166,8 +166,15 @@ const ruleText = computed(() =>
     ? null
     : settings.value.flow === 'nothing'
       ? 'No transactions counted during this period'
-      : `Counts: ${ruleSummary(settings.value.rule, names)}`,
+      : `Counts: ${countsText(settings.value)}`,
 )
+/** What the rule counts; a transfers-into-accounts budget counts only transfers into its accounts. */
+function countsText(s: BudgetSettings): string {
+  const rule = ruleSummary(s.rule, names)
+  if (s.flow !== 'transfers_in') return rule
+  const into = `transfers into ${s.into_accounts.map((a) => names.account(a) ?? 'an unknown account').join(', ')}`
+  return s.rule.type === 'everything' ? into : `${into}: ${rule}`
+}
 
 /**
  * Today's period: the one holding today, or for an archived budget the one it would have
