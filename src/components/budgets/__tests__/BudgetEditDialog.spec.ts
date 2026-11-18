@@ -184,7 +184,7 @@ describe('BudgetEditDialog', () => {
     expect(input('budget-limit').className).not.toContain(DERIVED_CLASS)
   })
 
-  it('the (i) hint stays on the suggestion button\'s line: they wrap together', async () => {
+  it("the (i) hint stays on the suggestion button's line: they wrap together", async () => {
     await h.expense(630, h.ids.food, '2026-10-15')
     await open(budgetOf(h.ids.foodBudget))
     const hint = document.querySelector<HTMLElement>('[data-info-hint]')!
@@ -268,7 +268,9 @@ describe('BudgetEditDialog', () => {
       await spendOnWork()
       await open(budgetOf(h.ids.foodBudget))
       // Food's own 3 transactions (430) and the one Work money took (80).
-      expect(count()).toMatch(/^4 transactions in this period, 510.*; 80.* of it kept out by other rules$/)
+      expect(count()).toMatch(
+        /^4 transactions in this period, 510.*; 80.* of it kept out by other rules$/,
+      )
       expect(h.store.view(h.ids.foodBudget)!.shown!.spent.exact).toEqual(EUR(430)) // 510 - 80
     })
 
@@ -1108,6 +1110,11 @@ describe('BudgetEditDialog', () => {
 
     it('Keep editing after Cancel returns the focus to the first field', async () => {
       await open(budgetOf(h.ids.foodBudget))
+      // The dialog moves the focus into itself once its enter transition ends, a frame or two after
+      // mounting (later under load); wait for that, or it lands after the restore under test.
+      await vi.waitFor(() =>
+        expect(document.activeElement?.closest('[role=dialog]')).not.toBeNull(),
+      )
       await type('budget-name', 'Groceries')
       // A real click focuses the button it presses.
       button('Cancel').focus()
@@ -1173,7 +1180,10 @@ describe('BudgetEditDialog', () => {
 
   describe("an envelope's period (UX fixes C6)", () => {
     const shownPeriod = () =>
-      input('budget-period').closest('.p-select')?.querySelector('.p-select-label')?.textContent?.trim()
+      input('budget-period')
+        .closest('.p-select')
+        ?.querySelector('.p-select-label')
+        ?.textContent?.trim()
     const periodBox = () => input('budget-period').closest('.p-select') as HTMLElement
     const SOURCE = 'An envelope usually has no period'
     // A visible line, so focus and a phone see it too (a title shows on a mouse hover only).
