@@ -995,10 +995,20 @@ In a worktree of `budgets` with every track merged (`ux-z`), with a real install
 88. The Spread dialog's Reset of a share shows only its icon on a phone, which CLAUDE.md's rule for icon buttons allows where there is no room for the label (ruled during the build).
 89. A budget with no period, shown on another date than today, keeps the "Showing <date>" banner, since what an envelope holds changes with the date, while a one-off period with an end never shows it (ruled during the build).
 90. A budget's row actions show their labels by the width of the list, not of the window: from 64 rem of list width a 15 rem track holds their short labels, and a narrower list puts them behind the same ⋯ menu the phone uses, in a 2.5 rem track (each Button keeps its name and title in the menu); it is the codebase's first container query (`@container`, `@5xl:` in `CountedRowList.vue`), and a phone shows the ⋯ menu as always (ruled during the build; listed for Pavel below).
+91. A budget that does not count today (a finished date range, or a journey outside its dates) can still be archived, since archiving is the only way to retire it: its Archive dialog offers no choices, says "It counts nothing from <tomorrow> on; what it counted stays.", and stores the stop on tomorrow, so nothing it counted changes, a budget created today keeps its start, and the dialog and History name the same day (ruled during the build).
+92. A budget whose own start is after today cannot be archived: its Archive dialog says "It starts on <day>: there is nothing to stop yet.", because the stored versions cannot say "never counts" and still keep the budget's settings for Unarchive (ruled during the build; listed for Pavel below).
+93. The Budgets page offers "Add group" only in Reorder mode, as task D4 built it (ruled during the build).
+94. The Transactions page's bar of rows dated later keeps writing the year on both dates of a range that lies within one year other than this one, because the Transactions page does not change in this iteration, while the budgets pages write that year once (ruled during the build).
+95. Archive and Unarchive offer an Undo toast ("Budget archived", "Budget unarchived") as "New period started" does, and Undo restores exactly what they wrote (ruled during the build).
+96. Under Hide amounts no amount reaches a title or an aria-label, and every amount written as text in the budgets dialogs reads "•••", the Spread dialog's sum messages and its footer refusal included (ruled during the build).
+97. Under Hide amounts the amount inputs keep showing their numbers, typed and derived alike, a spread's shares included, as the budget form's limit and the Move amount already did (ruled during the build).
+98. A transfers-into-accounts budget's rule line names its accounts ("Counts: transfers into Wallet, Savings"), followed by its rule when it has one, instead of "Counts: Any transaction" (ruled during the build).
+99. The choice dialogs (Start a new period, Archive, Unarchive, Count in) close without asking "Discard your changes?", because a few radio choices are not typed work and task S2 gave the question to the five budgets forms only (ruled during the build; listed for Pavel below).
+100. A one-off period (a date range or a journey) is not restarted: a budget's page does not offer "Start a new period" for a budget whose period on the date shown is one-off, and the store refuses a start in one with "A one-off period has its own dates: change them in the period instead.", because a start that split a one-off broke its page's one-period view (ruled during the build; listed for Pavel below).
 
 ## Left for Pavel's call
 
-Pavel accepted each item marked so on 18 Nov, after each was explained to him: "All's good, thanks! And yeah, we aren't in production yet, so everything may change." (decisions record 8.11). The last two items came after that and are still open.
+Pavel accepted each item marked so on 18 Nov, after each was explained to him: "All's good, thanks! And yeah, we aren't in production yet, so everything may change." (decisions record 8.11). The last five items came after that and are still open.
 
 - F1: the discard question and the refusal pattern in the tag, account and account-group dialogs, and "Discard changes?" becoming "Discard your changes?" in the transaction dialog (call 56). Dropping it leaves two wordings for one question. *Accepted by Pavel, 18 Nov.*
 - F2: the colour-and-icon picker in the tag, account and account-group dialogs, which moves the tag dialog's Icon above its Colour (calls 22, 56). *Accepted by Pavel, 18 Nov.*
@@ -1013,8 +1023,11 @@ Pavel accepted each item marked so on 18 Nov, after each was explained to him: "
 - The verdict words for "at least" budgets (call 30, as amended: a spending minimum says "Still to spend N"). *Accepted by Pavel, 18 Nov.*
 - No app-wide task for the two-word toggle, since the survey found no other switch with two named states (call 18); Pavel may name one (the Transactions page's Full / Compact selector, say). *Accepted by Pavel, 18 Nov.*
 - On a date other than today, the budgets not running then are counted in the two lines "N budgets ended before <date>" and "N budgets start after <date>", hidden ones included, so nothing disappears silently (D5). *Accepted by Pavel, 18 Nov.*
-- The first container query (call 90): a budget's row actions show their labels by the list's own width, not the window's; CLAUDE.md's "One phone width" rule now says a container variant may size a part within the PC layout while phone vs PC stays `md:`. Pavel can drop it.
+- The first container query (call 90): a budget's row actions show their labels by the list's own width, not the window's, from 64 rem of list width, and sit behind the ⋯ menu below it, on a PC too; CLAUDE.md's "One phone width" rule now says a container variant may size a part within the PC layout while phone vs PC stays `md:`. Pavel can drop it.
 - At 768 px with the sidebar open, a compact row's title column on a budget's page measures 0 px, against 11 px on the Transactions page: close to parity with a page that is itself unreadable there, not a fix (the B pass review's minor 6).
+- A budget whose own start is after today cannot be archived: its Archive dialog says "It starts on <day>: there is nothing to stop yet." (call 92).
+- The choice dialogs (Start a new period, Archive, Unarchive, Count in) close without asking "Discard your changes?" (call 99).
+- A one-off period (a date range or a journey) is not restarted: a budget's page offers no "Start a new period" for it, and the store refuses a start in it (calls 36 and 100).
 
 ## Coverage
 
