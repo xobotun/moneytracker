@@ -215,6 +215,12 @@ describe('RuleEditor', () => {
     expect(looping!.disabled).toBe(true)
     const why = document.getElementById(looping!.getAttribute('aria-describedby') ?? '')
     expect(why?.textContent?.trim()).toBe('would count Food itself')
+    // Disabled, yet readable: it keeps full opacity (the browser's 0.6 left about 2.2:1) and a
+    // grey that holds 4.5:1; the reason line is the same legible grey, spaced from the next row.
+    expect(looping!.className).toContain('disabled:opacity-100!')
+    expect(looping!.className).toContain('disabled:text-gray-600')
+    expect(why?.className).toContain('text-gray-600')
+    expect(why?.className).toContain('mb-2')
     looping!.click()
     await settle()
     expect(w.emitted('update:modelValue')).toBeUndefined()

@@ -454,24 +454,23 @@ function setArchived(archived: boolean) {
               option-label="label"
               option-value="value"
               :class="[!shiftPicked && DERIVED_CLASS, 'grow']"
-              :title="
-                shiftPicked
-                  ? undefined
-                  : 'Follows the day: none on the 1st, else the previous working day'
-              "
+              :pt="!shiftPicked ? { label: { 'aria-describedby': 'period-shift-source' } } : undefined"
             />
             <Button
               v-if="shiftPicked"
-              label="Reset"
+              label="Use the derived shift"
               icon="pi pi-undo"
               text
               size="small"
               severity="secondary"
               aria-label="Use the derived weekend shift"
-              class="opacity-0 transition-opacity focus:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100"
+              class="md:opacity-0 md:transition-opacity md:focus:opacity-100 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
               @click="shiftPicked = false"
             />
           </div>
+          <small v-if="!shiftPicked" id="period-shift-source" data-shift-source :class="DERIVED_CLASS">
+            Follows the day: none on the 1st, else the previous working day
+          </small>
         </div>
         <!-- The weekend days only matter when the start moves off one (offWeekend in periods.ts). -->
         <fieldset v-if="shownShift !== 'none'" class="flex flex-col gap-1">

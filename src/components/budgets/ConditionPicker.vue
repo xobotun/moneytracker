@@ -196,7 +196,7 @@ function pick(choice: Choice) {
                 type="button"
                 text
                 severity="secondary"
-                class="w-full justify-start!"
+                class="w-full justify-start! disabled:text-gray-600! disabled:opacity-100! dark:disabled:text-gray-300!"
                 :aria-label="choice.name"
                 :disabled="choice.disabled !== null"
                 :aria-describedby="choice.disabled ? `${choice.key}-why` : undefined"
@@ -219,7 +219,7 @@ function pick(choice: Choice) {
               <small
                 v-if="choice.disabled"
                 :id="`${choice.key}-why`"
-                class="block pl-3 text-gray-500 dark:text-gray-400"
+                class="mt-0.5 mb-2 block pl-11 text-xs text-gray-600 dark:text-gray-300"
               >
                 {{ choice.disabled }}
               </small>

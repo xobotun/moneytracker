@@ -391,6 +391,8 @@ const preview = computed<RulePreview | null>(() => {
 const keptOut = computed(() => {
   const out = preview.value?.kept_out
   if (!out) return null
+  // A total with no number still counts when a rate is missing: the count must say so.
+  if (out.missing_rates.length > 0) return out
   const nothing = out.exact ? out.exact.value === 0 : out.value === null || out.value === 0
   return nothing ? null : out
 })
@@ -964,25 +966,28 @@ async function onScope(scope: ChangeScope) {
               :aria-describedby="shownErrors.limit ? 'budget-limit-error' : undefined"
               :disabled="archived"
             />
-            <Button
-              v-if="suggestion"
-              type="button"
-              severity="secondary"
-              text
-              size="small"
-              data-suggestion
-              title="The middle of what the last periods counted, rounded"
-              @click="useSuggestion"
-            >
-              <template v-if="layout.hideAmounts">Use the suggested limit</template>
-              <template v-else>Use <MoneyText :amount="suggestion.amount" /></template>
-            </Button>
-            <InfoHint
-              v-if="suggestion"
-              class="md:hidden"
-              :text="suggestionSource"
-              label="About the suggested limit"
-            />
+            <!-- Together in one nowrap box: on a phone the (i) never drops to a line of its own. -->
+            <span class="inline-flex flex-nowrap items-center gap-1">
+              <Button
+                v-if="suggestion"
+                type="button"
+                severity="secondary"
+                text
+                size="small"
+                data-suggestion
+                title="The middle of what the last periods counted, rounded"
+                @click="useSuggestion"
+              >
+                <template v-if="layout.hideAmounts">Use the suggested limit</template>
+                <template v-else>Use <MoneyText :amount="suggestion.amount" /></template>
+              </Button>
+              <InfoHint
+                v-if="suggestion"
+                class="md:hidden"
+                :text="suggestionSource"
+                label="About the suggested limit"
+              />
+            </span>
           </div>
           <small
             v-if="suggestion"
@@ -1059,7 +1064,7 @@ async function onScope(scope: ChangeScope) {
           <Button
             v-if="periodResettable"
             type="button"
-            label="Reset"
+            label="Use no period"
             icon="pi pi-undo"
             severity="secondary"
             text
@@ -1159,7 +1164,7 @@ async function onScope(scope: ChangeScope) {
           <Button
             v-if="!current && startTyped"
             type="button"
-            label="Reset"
+            label="Use the period's start"
             icon="pi pi-undo"
             severity="secondary"
             text

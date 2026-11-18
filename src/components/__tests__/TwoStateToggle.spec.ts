@@ -39,4 +39,12 @@ describe('TwoStateToggle', () => {
     expect(el.text()).toBe('when')
     expect(wrapper!.emitted('update:modelValue')).toEqual([[true], [false]])
   })
+
+  it('looks clickable at rest: an outline and a switch icon, not plain text', () => {
+    const el = toggle(false)
+    expect(el.classes()).toContain('p-button-outlined')
+    expect(el.find('.pi-sort-alt').exists()).toBe(true)
+    // It names the target for assistive tech; the icon is decoration.
+    expect(el.find('.pi-sort-alt').attributes('aria-hidden')).toBe('true')
+  })
 })

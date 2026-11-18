@@ -184,6 +184,15 @@ describe('BudgetEditDialog', () => {
     expect(input('budget-limit').className).not.toContain(DERIVED_CLASS)
   })
 
+  it('the (i) hint stays on the suggestion button\'s line: they wrap together', async () => {
+    await h.expense(630, h.ids.food, '2026-10-15')
+    await open(budgetOf(h.ids.foodBudget))
+    const hint = document.querySelector<HTMLElement>('[data-info-hint]')!
+    const suggestion = document.querySelector<HTMLElement>('[data-suggestion]')!
+    expect(hint.parentElement!.parentElement).toBe(suggestion.parentElement)
+    expect(suggestion.parentElement!.className).toContain('flex-nowrap')
+  })
+
   it('the suggestion names its periods', async () => {
     for (const month of ['05', '06', '07', '08', '09', '10'])
       await h.expense(100, h.ids.food, `2026-${month}-15`)
@@ -261,6 +270,21 @@ describe('BudgetEditDialog', () => {
       // Food's own 3 transactions (430) and the one Work money took (80).
       expect(count()).toMatch(/^4 transactions in this period, 510.*; 80.* of it kept out by other rules$/)
       expect(h.store.view(h.ids.foodBudget)!.shown!.spent.exact).toEqual(EUR(430)) // 510 - 80
+    })
+
+    it('a kept-out total with no number still says so, with the currencies it lacks a rate for', async () => {
+      await open(budgetOf(h.ids.foodBudget))
+      const real = h.store.preview.bind(h.store)
+      vi.spyOn(h.store, 'preview').mockImplementation((...args) => {
+        const p = real(...args)
+        return {
+          ...p,
+          kept_out: { value: null, exact: null, relation: '≥', missing_rates: ['DEMO'] },
+        }
+      })
+      // Any edit makes the preview compute again.
+      await type('budget-limit', '301')
+      expect(count()).toMatch(/; no number no DEMO → EUR rate of it kept out by other rules$/)
     })
 
     it('says nothing of keep-outs while none is', async () => {
@@ -608,6 +632,9 @@ describe('BudgetEditDialog', () => {
       expect(document.querySelector('[aria-label="Use the period\'s start"]')).toBeNull()
       await typeStart('2026-11-05')
       expect(startField().className).not.toContain(DERIVED_CLASS)
+      expect(
+        document.querySelector('[aria-label="Use the period\'s start"]')?.textContent?.trim(),
+      ).toBe("Use the period's start")
       await press("Use the period's start")
       expect(startField().value).toBe('2026-11-01')
       expect(startField().className).toContain(DERIVED_CLASS)
@@ -1193,7 +1220,10 @@ describe('BudgetEditDialog', () => {
       expect(shownPeriod()).toBe('No period')
       expect(document.querySelector('[aria-label="Use no period"]')).toBeNull()
       await choose('budget-period', 'Calendar month')
-      expect(document.querySelector('[aria-label="Use no period"]')).not.toBeNull()
+      const reset = document.querySelector('[aria-label="Use no period"]')
+      expect(reset).not.toBeNull()
+      // Visible text says what comes back, not just "Reset".
+      expect(reset!.textContent?.trim()).toBe('Use no period')
     })
   })
 
