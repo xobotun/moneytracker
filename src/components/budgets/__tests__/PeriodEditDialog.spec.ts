@@ -145,6 +145,31 @@ describe('PeriodEditDialog', () => {
     expect(document.querySelector('[aria-label="Use the derived weekend shift"]')).toBeNull()
   })
 
+  it('weekend days hide while the start stays on its day', async () => {
+    const weekendBoxes = () => document.querySelector('#period-weekend-6')
+    await edit(null)
+    await typeNumber('period-day', '25')
+    expect(shiftShown()).toBe('Move to the previous working day')
+    expect(weekendBoxes()).not.toBeNull()
+    await choose('period-shift', 'Stay on that day')
+    expect(weekendBoxes()).toBeNull()
+    expect(pageText()).not.toContain('Weekend days')
+    await choose('period-shift', 'Move to the next working day')
+    expect(weekendBoxes()).not.toBeNull()
+    // Derived "none" (the 1st) hides them too.
+    button('Use the derived weekend shift').click()
+    await settle()
+    await typeNumber('period-day', '1')
+    expect(shiftShown()).toBe('Stay on that day')
+    expect(weekendBoxes()).toBeNull()
+  })
+
+  it("the period's Archive button has the inbox icon", async () => {
+    await edit(periodOf(h.ids.month))
+    const archive = button('Archive')
+    expect(archive.querySelector('.pi-inbox')).not.toBeNull()
+  })
+
   it('says how many budgets use the period', async () => {
     await edit(periodOf(h.ids.month))
     expect(pageText()).toContain('Used by 3 budgets: Food, Eating out, Work money')

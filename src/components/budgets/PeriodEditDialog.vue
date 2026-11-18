@@ -473,7 +473,8 @@ function setArchived(archived: boolean) {
             />
           </div>
         </div>
-        <fieldset class="flex flex-col gap-1">
+        <!-- The weekend days only matter when the start moves off one (offWeekend in periods.ts). -->
+        <fieldset v-if="shownShift !== 'none'" class="flex flex-col gap-1">
           <legend class="mb-1 text-sm font-medium">Weekend days</legend>
           <div class="flex flex-wrap gap-3">
             <div v-for="w in WEEKDAYS" :key="w" class="flex items-center gap-1">
@@ -688,6 +689,7 @@ function setArchived(archived: boolean) {
         <Button
           v-if="period && period.archived_at_utc === null"
           label="Archive"
+          icon="pi pi-inbox"
           text
           severity="secondary"
           :disabled="saving"
