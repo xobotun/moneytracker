@@ -314,11 +314,21 @@ describe('BudgetsView', () => {
       'Household: Food',
     ])
     // 150 + 200 available: the fund's 1,000 is money it holds, not a limit counted against.
+    // (The line's text holds the Together hint's hidden description, read out by screen readers.)
     expect(text(section('Personal').querySelector('[data-group-total]'))).toBe(
-      'Together 0.00€ of 350.00€',
+      'Together Each transaction counted once.0.00€ of 350.00€',
     )
     // Food alone now: no total.
     expect(section('Household').querySelector('[data-group-total]')).toBeNull()
+  })
+
+  it('Together explains itself', async () => {
+    await h.mount(BudgetsView)
+    const hint = section('Household').querySelector('[data-group-total] [data-info-hint]')
+    expect(hint?.getAttribute('aria-label')).toBe('About Together')
+    expect(
+      document.getElementById(hint!.getAttribute('aria-describedby')!)?.textContent?.trim(),
+    ).toBe('Each transaction counted once.')
   })
 
   describe('an amount lacking a rate shows ≈ and the currency, and only then (final review P3)', () => {
