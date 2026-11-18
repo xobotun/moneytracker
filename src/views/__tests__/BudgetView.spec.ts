@@ -982,6 +982,33 @@ describe('BudgetView', () => {
     ])
   })
 
+  it('a limit change for the next period shows under the limit and at the top of History', async () => {
+    const november = h.store.periodsOf(h.ids.workMoney, '2026-11-14', '2026-11-14')[0]!
+    // This period only: Work money goes back to 150 from 1 Dec.
+    await h.store.changeSettings(
+      h.ids.workMoney,
+      (s) => ({ ...s, limit: EUR(250) }),
+      'this_only',
+      november,
+    )
+    await open(h.ids.workMoney)
+    expect(text('[data-number="limit"]')).toContain('250.00')
+    expect(text('[data-later-change]')).toBe('A change on 1 Dec still sets 150.00€.')
+    expect(document.querySelectorAll('[data-upcoming]')).toHaveLength(1)
+    // The first row under the table's header.
+    const first = el('#budget-history-heading')!.nextElementSibling!.querySelector(
+      'li:not([data-history-header])',
+    )!
+    expect(first.hasAttribute('data-upcoming')).toBe(true)
+    expect(text('[data-upcoming]')).toBe('From 1 Dec: Limit 250.00€ → 150.00€ (scheduled)')
+    expect(el('[data-upcoming]')!.className).toContain('text-gray')
+
+    // Showing December: the change is the shown period's own now.
+    await open(h.ids.workMoney, '?date=2026-12-14')
+    expect(el('[data-later-change]')).toBeNull()
+    expect(el('[data-upcoming]')).toBeNull()
+  })
+
   // Final re-review, New Breakage 1: its one period starts on 1 Oct, and the rule changed today.
   it('a budget with no period shows its rule as changed from today', async () => {
     h.tick()

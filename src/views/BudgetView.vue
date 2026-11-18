@@ -31,10 +31,12 @@ import {
   openEndedProjection,
   periodLimit,
   settingsChanges,
+  upcomingSettingsChanges,
   whyOf,
   type PeriodLimit,
   type SettingsChange,
 } from '@/components/budgets/budgetPage'
+import { laterChangeNote } from '@/components/budgets/budgetForm'
 import { budgetLook } from '@/components/budgets/budgetLook'
 import { gaugeInputOf } from '@/components/budgets/gaugeModel'
 import { periodLabel } from '@/components/budgets/periodLabel'
@@ -428,7 +430,7 @@ type HistoryItem =
       /** An envelope's period (it counts nothing): how money came and went, as its page lists it; null otherwise. */
       held: HeldFlow[] | null
     }
-  | { kind: 'change'; change: SettingsChange }
+  | { kind: 'change'; change: SettingsChange; scheduled: boolean }
 
 /** How money came into and left an envelope's period: the parts that are not 0, in the page's order. */
 function heldFlows(p: BudgetPeriodView): HeldFlow[] {
@@ -451,6 +453,25 @@ function heldFlows(p: BudgetPeriodView): HeldFlow[] {
  * or one between it and the closed ones) in its place by date. Changes after the period shown,
  * and before the oldest period listed while there are more to show, are left out.
  */
+/** The day after which a settings change is still to come: the shown period's end (the date shown, if it has none). */
+const upcomingAfter = computed(() => shown.value?.period.end ?? store.shownDate)
+/** Every settings change after the period shown, for the page's notes and the top of History. */
+const upcomingRaw = computed(() => store.upcomingChanges(id.value, upcomingAfter.value))
+/** The later limit changes, for the notes under the limit. */
+const laterLimitNotes = computed(() =>
+  upcomingRaw.value.filter((c) => c.field === 'limit').map((c) => laterChangeNote(c, today.value)),
+)
+const upcoming = computed(() =>
+  shown.value === null
+    ? []
+    : upcomingSettingsChanges(
+        upcomingRaw.value,
+        shown.value.settings,
+        names,
+        (pid) => store.periods.find((p) => p.id === pid)?.name ?? 'a deleted period',
+      ),
+)
+
 const history = computed<HistoryItem[]>(() => {
   const v = view.value
   if (v === undefined) return []
@@ -465,7 +486,7 @@ const history = computed<HistoryItem[]>(() => {
   for (const p of closed) {
     // What changed after this period ended: its own changes and newer ones come above it.
     while (pending.length > 0 && pending[0]!.from > (p.period.end ?? p.period.start)) {
-      items.push({ kind: 'change', change: pending.shift()! })
+      items.push({ kind: 'change', change: pending.shift()!, scheduled: false })
     }
     items.push({
       kind: 'period',
@@ -475,8 +496,14 @@ const history = computed<HistoryItem[]>(() => {
       held: p.settings.flow === 'nothing' ? heldFlows(p) : null,
     })
   }
-  for (const change of pending) items.push({ kind: 'change', change })
-  return items
+  for (const change of pending) items.push({ kind: 'change', change, scheduled: false })
+  return [
+    ...upcoming.value
+      .slice()
+      .reverse()
+      .map((change) => ({ kind: 'change' as const, change, scheduled: true })),
+    ...items,
+  ]
 })
 const historyCount = computed(() => view.value?.history.length ?? 0)
 const hasMoreHistory = computed(() => historyCount.value === store.historyLength)
@@ -714,6 +741,19 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
                     /></span>
                     <template v-else>none</template>
                   </li>
+                  <template v-if="!envelope">
+                    <li
+                      v-for="(note, i) in laterLimitNotes"
+                      :key="i"
+                      class="text-xs"
+                      data-later-change
+                    >
+                      <template v-for="(part, j) in note" :key="j"
+                        ><template v-if="typeof part === 'string'">{{ part }}</template
+                        ><MoneyText v-else :amount="part"
+                      /></template>
+                    </li>
+                  </template>
                   <li
                     v-if="!envelope || shown.ledger.pile_at_start !== 0"
                     data-number="pile-at-start"
@@ -911,7 +951,7 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
               :key="
                 item.kind === 'period'
                   ? `period:${item.view.period.start}`
-                  : `change:${item.change.from}`
+                  : `${item.scheduled ? 'upcoming' : 'change'}:${item.change.from}`
               "
             >
               <li
@@ -991,7 +1031,8 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
                 v-else
                 class="border-b border-gray-100 py-2 text-sm md:col-span-full dark:border-gray-800"
                 :class="MUTED"
-                :data-change="item.change.from"
+                :data-change="item.scheduled ? undefined : item.change.from"
+                :data-upcoming="item.scheduled ? item.change.from : undefined"
               >
                 From {{ day(item.change.from) }}:
                 <template v-for="(line, i) in item.change.lines" :key="i"
@@ -1006,7 +1047,7 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
                       >none</template
                     ></template
                   ></template
-                >
+                ><template v-if="item.scheduled"> (scheduled)</template>
               </li>
             </template>
           </ol>

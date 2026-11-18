@@ -10,6 +10,7 @@ import { isTarget } from '@/budgets/gauge'
 import { daysBetween } from '@/budgets/periods'
 import type { BudgetMove, BudgetSettings, BudgetVersion, PeriodRange } from '@/budgets/types'
 import { sameValue } from '@/budgets/versions'
+import type { UpcomingChange } from '@/stores/budgets'
 import { formatShortDate } from '@/format/date'
 import { ruleSummary, type RuleNames } from './ruleText'
 
@@ -311,6 +312,37 @@ export function settingsChanges(
     if (lines.length > 0) out.push({ from: v.from, lines })
   }
   return out
+}
+
+/**
+ * The settings changes still to come (`upcomingChanges`), oldest first, in the words History uses
+ * for a change: one entry per day. `base` is any settings of the budget; only the changed fields
+ * are compared, so the rest of it never shows.
+ */
+export function upcomingSettingsChanges(
+  upcoming: readonly UpcomingChange[],
+  base: BudgetSettings,
+  names: RuleNames,
+  periodName: (id: ShortId) => string,
+): SettingsChange[] {
+  const days = [...new Set(upcoming.map((u) => u.from))].sort()
+  return days.map((from) => {
+    const was: Record<string, unknown> = { ...base }
+    const now: Record<string, unknown> = { ...base }
+    for (const u of upcoming.filter((c) => c.from === from)) {
+      was[u.field] = u.was
+      now[u.field] = u.value
+    }
+    return {
+      from,
+      lines: differences(
+        was as unknown as BudgetSettings,
+        now as unknown as BudgetSettings,
+        names,
+        periodName,
+      ),
+    }
+  })
 }
 
 /** The page's label for each number of the shown period's ledger. */
