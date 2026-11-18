@@ -60,6 +60,19 @@ describe('CountInDialog', () => {
     expect(document.querySelector('button[aria-label="Count drill in Work money"]')).not.toBeNull()
   })
 
+  it("a day's header names the day, then its date, with a space between", async () => {
+    // The harness's today is 14 Nov 2026.
+    await h.expense(moneyAmount(1000, 2, 'EUR'), tools, '2026-11-14', { description__user: 'now' })
+    await h.expense(moneyAmount(1000, 2, 'EUR'), tools, '2026-11-13', { description__user: 'then' })
+    await h.store.load()
+    await open()
+    const headers = [...document.querySelectorAll('[data-day-header]')].map((e) => e.textContent)
+    expect(headers[0]).toMatch(/^Today\s+\S/)
+    expect(headers[1]).toMatch(/^Yesterday\s+\S/)
+    // As the Transactions page's header reads: the name, a space, the date.
+    expect(document.querySelector('[data-day-header]')!.textContent).toBe('Today Sat, 14 Nov')
+  })
+
   it('the Filter panel narrows the candidates', async () => {
     await h.expense(10, tools, '2026-11-10', { description__user: 'drill' })
     await h.expense(20, coffee, '2026-11-09', { description__user: 'latte' })

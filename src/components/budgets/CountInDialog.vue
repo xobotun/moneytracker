@@ -150,7 +150,7 @@ async function pick(id: UUID) {
     header="Count a transaction in"
     :draggable="false"
     :close-on-escape="!panelOpen"
-    class="w-[40rem] max-w-[calc(100vw-2rem)]"
+    class="w-[46rem] max-w-[calc(100vw-2rem)]"
   >
     <div class="flex flex-col gap-3">
       <p class="text-sm">
@@ -189,8 +189,9 @@ async function pick(id: UUID) {
             data-day-header
             class="sticky top-0 z-[5] border-b border-gray-200 bg-(--p-dialog-background) py-1.5 text-sm font-semibold dark:border-gray-700"
           >
-            <span v-if="dayName(d.day, today)">{{ dayName(d.day, today) }} </span
-            ><span :class="dayName(d.day, today) ? ['font-normal', MUTED] : undefined">{{
+            <span v-if="dayName(d.day, today)">{{ dayName(d.day, today) }}</span
+            >{{ dayName(d.day, today) ? ' ' : ''
+            }}<span :class="dayName(d.day, today) ? ['font-normal', MUTED] : undefined">{{
               formatDayHeader(d.day, today)
             }}</span>
           </h3>
