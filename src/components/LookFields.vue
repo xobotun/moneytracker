@@ -56,7 +56,7 @@ const colourRow = () => props.colourReset !== undefined || (props.showSources &&
         @update:model-value="(picked: Icon) => (icon = picked)"
       />
     </div>
-    <div v-if="iconRow()" class="flex min-h-[34px] items-center gap-2 text-sm">
+    <div v-if="iconRow()" class="flex min-h-[2.125rem] items-center gap-2 text-sm">
       <span v-if="showSources && iconSource" :class="DERIVED_CLASS">{{ iconSource }}</span>
       <Button
         v-else-if="iconReset"
@@ -81,7 +81,7 @@ const colourRow = () => props.colourReset !== undefined || (props.showSources &&
     >
       <ColourPicker v-model="colour" />
     </div>
-    <div v-if="colourRow()" class="flex min-h-[34px] items-center gap-2 text-sm">
+    <div v-if="colourRow()" class="flex min-h-[2.125rem] items-center gap-2 text-sm">
       <span v-if="showSources && colourSource" :class="DERIVED_CLASS">{{ colourSource }}</span>
       <Button
         v-else-if="colourReset"

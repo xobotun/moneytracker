@@ -77,12 +77,12 @@ describe('LookFields', () => {
 
   it('a per-part reset row keeps its height while it holds nothing', () => {
     const w = mountLook({ iconReset: null })
-    expect(w.find('.min-h-\\[34px\\]').exists()).toBe(true)
+    expect(w.find('[class*="min-h-[2.125rem]"]').exists()).toBe(true)
   })
 
   it('a null resetLabel reserves no height', () => {
     const w = mountLook({ resetLabel: null })
-    expect(w.find('.min-h-\\[34px\\]').exists()).toBe(false)
+    expect(w.find('[class*="min-h-[2.125rem]"]').exists()).toBe(false)
   })
 
   it('the icon tiles and colour swatches show the pointer, like buttons', () => {

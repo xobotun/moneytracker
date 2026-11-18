@@ -59,6 +59,9 @@ describe('AccountEditDialog', () => {
     const refusal = document.querySelector('[data-refusal]')
     expect(refusal?.textContent?.trim()).toBe('Give the account a name.')
     expect(refusal!.closest('[data-form-footer]')?.className).toContain(STICKY_FOOTER)
+    // On a line of its own: one basis class, so the CSS order cannot decide.
+    expect(refusal!.classList.contains('basis-full')).toBe(true)
+    expect(refusal!.classList.contains('basis-40')).toBe(false)
     expect(w.emitted('update:visible')).toBeUndefined()
   })
 

@@ -757,7 +757,7 @@ async function setArchived(archived: boolean) {
           />
           <label for="tag-is-income" class="text-sm font-medium">Income category</label>
         </div>
-        <div class="flex min-h-8 items-center gap-2 text-sm">
+        <div class="flex min-h-[2.125rem] items-center gap-2 text-sm">
           <span v-if="draft.is_income === null" :class="DERIVED_CLASS">
             Inherited: {{ incomeSource }}
           </span>
@@ -1008,7 +1008,7 @@ async function setArchived(archived: boolean) {
             fluid
           />
         </div>
-        <div v-if="inheritedCur.from" class="flex min-h-8 items-center gap-2 text-sm">
+        <div v-if="inheritedCur.from" class="flex min-h-[2.125rem] items-center gap-2 text-sm">
           <span v-if="draft.currency === null" :class="DERIVED_CLASS">
             Inherited: {{ currencySource }}
           </span>
