@@ -405,6 +405,25 @@ describe('BudgetView', () => {
       expect(squash(el('[aria-label="This period"] [data-verdict]'))).toBe('short by 1,000.00€')
       expect(el('[data-number="left-per-day"]')).toBeNull()
     })
+
+    it('reads "reached" when a closed income budget got to its target', async () => {
+      const food = h.store.versionsOf(h.ids.foodBudget)[0]!.settings!
+      h.tick()
+      const pay = await h.store.createBudget(
+        { name: 'Pay', colour: null, icon: null },
+        {
+          ...food,
+          flow: 'income',
+          limit_kind: 'at_least',
+          limit: EUR(1000),
+          rule: allOf(tagCondition(h.ids.salary)),
+        },
+        '2026-10-01',
+      )
+      await income(1200, h.ids.salary, '2026-10-10')
+      await open(pay.id, '?date=2026-10-15')
+      expect(squash(el('[aria-label="This period"] [data-verdict]'))).toBe('reached')
+    })
   })
 
   describe('an income budget talks about income', () => {

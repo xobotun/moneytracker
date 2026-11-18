@@ -356,17 +356,20 @@ export function showsLeftPerDay(settings: BudgetSettings): boolean {
 }
 
 /** Whether `period` ended before `today` (an open-ended one never does). */
-export function isClosed(period: PeriodRange, today: string): boolean {
+export function isClosed(
+  period: PeriodRange,
+  today: string,
+): period is PeriodRange & { end: string } {
   return period.end !== null && period.end < today
 }
 
 /**
- * The line under a closed period's label, "This period ended on 30 Sep"; null
- * while the period runs. A closed period drops what is still to come (booked
+ * The line under a closed period's label, "This period ended on 30 Sep" (the
+ * day as the display date format writes it); null while the period runs. A closed period drops what is still to come (booked
  * for later, by the end, pace, left per day) and words its verdict as a result.
  */
 export function endedText(period: PeriodRange, today: string): string | null {
-  return period.end !== null && isClosed(period, today)
+  return isClosed(period, today)
     ? `This period ended on ${formatShortDate(period.end, today)}`
     : null
 }
