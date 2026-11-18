@@ -89,8 +89,10 @@ import { latestSaved, latestSavedKeepingFollows } from './versions'
 //      start, a salary's, a version's; or a regular expected start, the
 //      payday "the next period" is saved as while the salary is awaited,
 //      however the salary then comes): held by a manual start's range, the
-//      first start after it, never the manual start before it; else as
-//      without restarts (on it, or on the salary's day, rule 3);
+//      first start after it, never the manual start before it; else like
+//      any other day, the restarts' starts counted (a restart soon after an
+//      early salary is nearer than the salary's day, so it takes what was
+//      saved for the payday: open for the design owner, TASKS);
 //    - a day that only an earlier restart made a start (the day after a
 //      full period), and that is no longer a start: the first start after
 //      the restart that made it, the start that follows the stretch it
@@ -101,9 +103,9 @@ import { latestSaved, latestSavedKeepingFollows } from './versions'
 //      only the manual starts up to it count: the one whose stretch it
 //      closed (full periods from 29 and 30 Jan both end on 28 Feb; 1 Mar
 //      closes the one from 30 Jan). Any number of restarts follow this rule;
-//    - any other day: the nearest start, as without restarts (call 47:
-//      inside a full period from 18 Nov, 2 Dec goes to 18 Nov, 10 Dec to
-//      18 Dec).
+//    - any other day: the nearest start, by call 47's rule with the
+//      restarts' starts counted (inside a full period from 18 Nov, 2 Dec
+//      goes to 18 Nov, 10 Dec to 18 Dec).
 //    So what was saved for a period's start (a definition, rule 3; through
 //    the engine, a budget's settings change, page order, archive, unarchive
 //    or switch) is never pulled back onto a restart, and never pushed past
