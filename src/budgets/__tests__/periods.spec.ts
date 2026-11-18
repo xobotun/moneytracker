@@ -404,6 +404,17 @@ describe('manual starts', () => {
       r('2026-12-01', '2026-12-10'),
     ]))
 
+  it("on a day with a start for the whole period and the budget's own, the budget's says how long", () => {
+    const both = ctx(CALENDAR_MONTH, {
+      budgetId: asShortId('food'),
+      starts: [
+        { budget_id: asShortId('food'), date: '2026-11-18', runs: 'one_period' },
+        { budget_id: null, date: '2026-11-18', runs: 'to_period_end' },
+      ],
+    })
+    expect(periodAt(both, '2026-11-18')).toEqual(r('2026-11-18', '2026-12-17'))
+  })
+
   it("ignores another budget's manual start", () =>
     expect(
       periodAt(
