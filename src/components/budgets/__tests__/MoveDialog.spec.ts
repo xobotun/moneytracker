@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { config } from '@vue/test-utils'
 import { moneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
-import { settings } from '@/budgets/__tests__/fixtures'
+import { EUR, settings } from '@/budgets/__tests__/fixtures'
 import { button, input, optionsOf, pageText, settle, type } from '@/components/tags/__tests__/dom'
 import MoveDialog from '../MoveDialog.vue'
 import { STICKY_FOOTER } from '@/components/refusedSave'
@@ -211,6 +211,58 @@ describe('MoveDialog', () => {
       expect(selectShows('move-to')).toBe('Choose a budget')
     })
 
+    // Only a spending cap overspends: the verdict is read by the budget's words (`wordsReading`).
+    // Read as a spending cap, each of these (its ledger result below 0) would be overspent and go
+    // on the To side.
+    describe('a budget of other words', () => {
+      const openOn = (budgetId: ShortId) =>
+        h.mount(MoveDialog, {
+          props: { visible: true, move: null, budgetId, day: '2026-11-14' },
+        })
+      const made = async (name: string, over: Parameters<typeof settings>[0]) => {
+        h.tick()
+        return (
+          await h.store.createBudget(
+            { name, colour: null, icon: null },
+            settings(over),
+            '2026-10-01',
+          )
+        ).id
+      }
+
+      it('an income budget over its cap still gives, and To starts empty', async () => {
+        const pay = await made('Pay', {
+          flow: 'income',
+          limit_kind: 'at_most',
+          limit: EUR(1000),
+          rule: allOf(tagCondition(h.ids.salary)),
+          period_id: h.ids.month,
+        })
+        await h.expense(1200, h.ids.salary, '2026-11-03', {
+          account_id__from: null,
+          account_id__to: h.ids.wallet,
+        })
+        await openOn(pay)
+        expect(sideState('from')).toMatch(/^Pay: over the cap by 200[.,]00/)
+        expect(selectShows('move-from')).toBe('Pay')
+        expect(selectShows('move-to')).toBe('Choose a budget')
+      })
+
+      it('a spending budget short of its target still gives, and To starts empty', async () => {
+        // At least 700 on Food: the harness's 430 leaves 270 to spend.
+        const goal = await made('Food goal', {
+          limit_kind: 'at_least',
+          limit: EUR(700),
+          rule: allOf(tagCondition(h.ids.food)),
+          period_id: h.ids.month,
+        })
+        await openOn(goal)
+        expect(sideState('from')).toMatch(/^Food goal: 270[.,]00.* to spend$/)
+        expect(selectShows('move-from')).toBe('Food goal')
+        expect(selectShows('move-to')).toBe('Choose a budget')
+      })
+    })
+
     it('each side says how its budget stands', async () => {
       await overspendFood()
       await open()
@@ -364,7 +416,9 @@ describe('MoveDialog', () => {
     expect(document.activeElement).toBe(input('move-amount'))
     expect(input('move-amount').getAttribute('aria-invalid')).toBe('true')
     expect(document.querySelector('[data-refusal]')?.textContent?.trim()).toBe('Type an amount.')
-    expect(document.querySelector('[data-refusal]')!.closest('[data-form-footer]')?.className).toContain(STICKY_FOOTER)
+    expect(
+      document.querySelector('[data-refusal]')!.closest('[data-form-footer]')?.className,
+    ).toContain(STICKY_FOOTER)
     expect(await moves()).toEqual([])
     expect(w.emitted('saved')).toBeUndefined()
   })

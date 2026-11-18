@@ -271,6 +271,15 @@ export function laterFieldChanges<T extends object>(
 
 export type ArchiveChoice = 'drop_current' | 'stop_today' | 'stop_next'
 
+/**
+ * The day "stop counting today" is stored on and counts nothing from: tomorrow, so today still
+ * counts and a budget created today keeps its start (§10.5). The one source for the archive,
+ * the store's landing of it and the Archive dialog's line, so they and History agree.
+ */
+export function stopTodayFrom(today: string): string {
+  return nextDay(today)
+}
+
 /** Archiving writes `null` settings from the chosen day and removes every version from then on (§10.5). */
 export function archiveVersions<T>(
   versions: readonly VersionInput<T | null>[],
@@ -282,7 +291,7 @@ export function archiveVersions<T>(
   const list = sortedCopy(versions)
   let day: string
   if (choice === 'drop_current') day = periodStart
-  else if (choice === 'stop_today') day = nextDay(today)
+  else if (choice === 'stop_today') day = stopTodayFrom(today)
   else {
     if (nextStart === null) throw new RangeError('stop_next needs a next period')
     day = nextStart

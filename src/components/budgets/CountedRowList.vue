@@ -17,13 +17,13 @@ import CountedRowItem from './CountedRowItem.vue'
 /**
  * A budget's rows under plain day headers, by counting date, newest first as given (no day
  * totals). Each day is a `<ul>` of `CountedRowItem`s: the shared row is an `<li>`. Every row
- * reserves the actions track, so the amounts line up. The list is a size container: from 64 rem
- * wide its actions show their short labels side by side in a 15 rem track (a rem of slack over the
- * widest pair, "Back to the rule" + "Spread", for a wider system font); a narrower list (any PC
- * width where the list is under 64 rem, the sidebar open or not) puts them behind the same `⋯` menu
- * the phone uses, one icon wide (2.5 rem), so the title keeps the room it has on the Transactions
- * page. A container query, not `md:`, because it tells a narrow list from a wide one on a PC, not
- * a phone from a PC.
+ * reserves the actions track, so the amounts line up. The list is a size container: from
+ * 64 rem wide its actions show their short labels side by side in a 15 rem track (a rem of
+ * slack over the widest pair, "Back to the rule" + "Spread", for a wider system font); a
+ * narrower list (any PC width where the list is under 64 rem, the sidebar open or not) puts
+ * them behind the same `⋯` menu the phone uses, one icon wide (2.5 rem), so the title keeps
+ * the room it has on the Transactions page. A container query, not `md:`, because it tells a
+ * narrow list from a wide one on a PC, not a phone from a PC.
  */
 const props = defineProps<{
   rows: readonly { row: CountedRow; t: Transaction; why: Why }[]

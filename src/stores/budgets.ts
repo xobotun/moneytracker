@@ -81,6 +81,7 @@ import {
   lastSettingsAt,
   laterFieldChanges,
   sameValue,
+  stopTodayFrom,
   unarchiveVersions,
   versionAt,
   type ArchiveChoice,
@@ -394,6 +395,14 @@ function withPeriodVersions(
   ]
 }
 
+/** A change of one setting that takes effect after a given day (`upcomingChanges`). */
+export interface UpcomingChange {
+  from: string // 'YYYY-MM-DD'
+  field: keyof BudgetSettings
+  value: BudgetSettings[keyof BudgetSettings]
+  was: BudgetSettings[keyof BudgetSettings]
+}
+
 /**
  * Budgets, worked out for one date: the write-through cache of the budget
  * data (design §13) and what the Budgets pages show.
@@ -427,14 +436,6 @@ function withPeriodVersions(
  * transactions are read after that save (`countsToWrite`), and a row is
  * never written for a transaction the store has not read.
  */
-/** A change of one setting that takes effect after a given day (`upcomingChanges`). */
-export interface UpcomingChange {
-  from: string // 'YYYY-MM-DD'
-  field: keyof BudgetSettings
-  value: BudgetSettings[keyof BudgetSettings]
-  was: BudgetSettings[keyof BudgetSettings]
-}
-
 export const useBudgetsStore = defineStore('budgets', () => {
   const loaded = ref(false)
   /** The last failure to read or work out the budgets; cleared by the next successful `load()`. */
@@ -1384,7 +1385,7 @@ export const useBudgetsStore = defineStore('budgets', () => {
         archiveVersions(versions, choice, periodStart, today.value, next),
         choice === 'drop_current' ? [periodStart] : choice === 'stop_next' ? [next] : [],
         versions,
-        choice === 'stop_today' ? [addDays(today.value, 1)] : [],
+        choice === 'stop_today' ? [stopTodayFrom(today.value)] : [],
       )
     } catch (e) {
       if (!(e instanceof RangeError)) throw e
