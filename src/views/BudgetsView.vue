@@ -189,6 +189,13 @@ const archived = computed(() =>
 const hidden = computed(() =>
   store.budgets.filter((b) => b.archived_at_utc !== null && b.hidden_at_utc !== null),
 )
+// Hidden budgets are counted too, so the label never reads 0 while one waits behind
+// "Show hidden".
+const archivedLabel = computed(() =>
+  hidden.value.length > 0
+    ? `Archived budgets (${archived.value.length} · ${hidden.value.length} hidden)`
+    : `Archived budgets (${archived.value.length})`,
+)
 const showArchived = ref(false)
 const showHidden = ref(false)
 const archivedError = ref<string | null>(null)
@@ -967,7 +974,7 @@ async function arrange(scope: ChangeScope) {
         >
           <div>
             <Button
-              :label="`Archived budgets (${archived.length})`"
+              :label="archivedLabel"
               :icon="showArchived ? 'pi pi-chevron-down' : 'pi pi-chevron-right'"
               severity="secondary"
               text
@@ -976,7 +983,11 @@ async function arrange(scope: ChangeScope) {
               @click="showArchived = !showArchived"
             />
           </div>
-          <div v-if="showArchived" id="archived-budgets" class="flex flex-col gap-2">
+          <div
+            v-if="showArchived || archived.length === 0"
+            id="archived-budgets"
+            class="flex flex-col gap-2"
+          >
             <ul class="flex flex-col gap-2">
               <li v-for="budget in archived" :key="budget.id">
                 <BudgetRow

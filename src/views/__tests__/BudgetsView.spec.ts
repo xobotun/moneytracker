@@ -863,7 +863,7 @@ describe('BudgetsView', () => {
     it('lists archived budgets collapsed with their count, and hidden ones behind Show hidden (N)', async () => {
       await h.mount(BudgetsView)
       expect(rowNames()).toEqual(['Food'])
-      const toggle = button('Archived budgets (1)')
+      const toggle = button('Archived budgets (1 · 1 hidden)')
       expect(toggle.getAttribute('aria-expanded')).toBe('false')
       expect(rowOf('Work money')).toBeUndefined()
       await click(toggle)
@@ -878,7 +878,7 @@ describe('BudgetsView', () => {
 
     it('Unhide brings a hidden budget back to the archived list', async () => {
       await h.mount(BudgetsView)
-      await click(button('Archived budgets (1)'))
+      await click(button('Archived budgets (1 · 1 hidden)'))
       await click(button('Show hidden (1)'))
       await click(button('Unhide Eating out'))
       expect(h.store.budgets.find((b) => b.id === h.ids.eatingOut)!.hidden_at_utc).toBeNull()
@@ -887,10 +887,20 @@ describe('BudgetsView', () => {
       expect(pageText()).not.toContain('Show hidden')
     })
 
+    it('with only hidden budgets left, Show hidden (N) shows without opening the section', async () => {
+      await h.store.hide(h.ids.workMoney)
+      await h.mount(BudgetsView)
+      const toggle = button('Archived budgets (0 · 2 hidden)')
+      expect(toggle.getAttribute('aria-expanded')).toBe('false')
+      await click(button('Show hidden (2)'))
+      expect(rowOf('Work money').className).toContain('opacity')
+      expect(rowOf('Eating out').className).toContain('opacity')
+    })
+
     it('an archived budget says it is not counting on a date after it stopped', async () => {
       await h.mount(BudgetsView)
       await click(button('One month later'))
-      await click(button('Archived budgets (1)'))
+      await click(button('Archived budgets (1 · 1 hidden)'))
       expect(text(rowOf('Work money'))).toContain('Not counting on 14 Dec')
       expect(rowOf('Work money').querySelector('[role=img]')).toBeNull()
     })
