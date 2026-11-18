@@ -499,6 +499,10 @@ describe('BudgetView', () => {
     expect(rowOf(t)?.querySelector('[data-note] [data-counts]')?.textContent?.trim()).toBe(
       'counts 60.00€',
     )
+    // The amount is one piece: a narrow title column breaks the note before it, never inside it.
+    expect(rowOf(t)?.querySelector('[data-counts] .whitespace-nowrap')?.textContent?.trim()).toBe(
+      '60.00€',
+    )
   })
 
   it('actions sit in the row on a PC and behind ⋯ on a phone', async () => {
@@ -510,7 +514,7 @@ describe('BudgetView', () => {
       'Spread Food over periods…',
     ])
     expect(rowOf(t)?.querySelector('[data-row-actions-menu]')).toBeNull()
-    // A short label fits the actions track at the low end of the PC widths; the target is in the name.
+    // A short label fits the actions track beside the other; the target is in the name.
     expect(pc.map((b) => b.textContent?.trim())).toEqual(['Leave out', 'Spread'])
     // The visible label is in the accessible name, word for word (label in name).
     for (const b of pc) expect(b.getAttribute('aria-label')).toContain(b.textContent!.trim())
@@ -522,7 +526,6 @@ describe('BudgetView', () => {
     rowButton(t, 'Leave out Food from this budget').click()
     await settle()
     expect(query().edit).toBeUndefined()
-    expect(el('[data-counted-rows] ul')?.className).toContain('[--txn-actions:8rem]')
 
     vi.stubGlobal('matchMedia', (q: string) => ({
       matches: true,
@@ -630,12 +633,35 @@ describe('BudgetView', () => {
     expect(continued).toHaveLength(1)
   })
 
-  it('a compact list gives the actions a track wide enough for both on one line', async () => {
+  it("a row's actions sit on its line, labelled where the list has room", async () => {
     await open(h.ids.foodBudget)
-    expect(el('[data-counted-rows] ul')?.className).toContain('[--txn-actions:8rem]')
-    useLayoutStore().transactionRows = 'compact'
-    await settle()
-    expect(el('[data-counted-rows] ul')?.className).toContain('[--txn-actions:14rem]')
+    for (const density of ['full', 'compact'] as const) {
+      useLayoutStore().transactionRows = density
+      await settle()
+      const actions = rowOf(seeded(100))!.querySelector('[data-row-actions]')!
+      // Side by side, never stacked, and no taller than a line of text: the row keeps its height.
+      expect(actions.className, density).not.toContain('flex-wrap')
+      const buttons = [...actions.querySelectorAll('button')]
+      expect(buttons, density).toHaveLength(2)
+      for (const b of buttons) expect(b.className, density).toContain('py-0!')
+      expect(buttons.map((b) => b.querySelector('[data-action-label]')?.textContent)).toEqual([
+        'Leave out',
+        'Spread',
+      ])
+      // The list is a size container: a narrow one (768 px with the sidebar open) shows the icons
+      // in a narrow track, so the title keeps its room; a wide one the labels, in a wide track.
+      const list = el('[data-counted-rows]')!
+      expect(list.classList.contains('@container'), density).toBe(true)
+      const track = list.querySelector('ul')!.classList
+      for (const c of [
+        '[--txn-actions:4rem]',
+        '@3xl:[--txn-actions:14rem]',
+        '[&_[data-action-label]]:hidden',
+        '@3xl:[&_[data-action-label]]:inline',
+      ]) {
+        expect(track.contains(c), `${density} ${c}`).toBe(true)
+      }
+    }
   })
 
   it("a day after today gets the Transactions page's future header tint", async () => {

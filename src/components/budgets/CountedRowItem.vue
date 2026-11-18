@@ -176,7 +176,12 @@ const actions = computed<RowAction[]>(() => {
         <template v-if="why">{{ ' · ' }}</template>
         <span data-counts>
           counts
-          <MoneyText :amount="counts.amount" :prefix="counts.approx ? '≈' : undefined" />
+          <!-- One piece ("≈ 2.94€"): a narrow title column breaks the note before it, not inside. -->
+          <MoneyText
+            :amount="counts.amount"
+            :prefix="counts.approx ? '≈' : undefined"
+            class="whitespace-nowrap"
+          />
         </span>
       </template>
       <template v-if="noRate">
