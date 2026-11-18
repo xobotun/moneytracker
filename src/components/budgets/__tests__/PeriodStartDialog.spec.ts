@@ -145,6 +145,33 @@ describe('PeriodStartDialog', () => {
       expect(input('period-start-runs-one-period')).toBeNull()
     })
 
+    // One copy of the rule: the store's `isOneOff` (the definitions as they apply). No state of
+    // the data was found where it and the raw period versions disagree, so the dialog is made to
+    // ask the store: its answer, not the versions' kind, decides.
+    it('shows the choice by what the store says about the start day', async () => {
+      const isOneOff = vi.spyOn(h.store, 'isOneOff').mockReturnValue(true)
+      await openWork()
+      await onDate('2026-11-18', 'one')
+      expect(isOneOff).toHaveBeenCalledWith(h.ids.month, '2026-11-18')
+      expect(input('period-start-runs-one-period')).toBeNull()
+      isOneOff.mockReturnValue(false)
+      await onDate('2026-11-19', 'one')
+      expect(input('period-start-runs-one-period')).not.toBeNull()
+    })
+
+    it('hides the choice for a journey period, as for a date range', async () => {
+      const trip = await h.store.createPeriod(
+        'Trip',
+        { kind: 'journey', journey_id: h.ids.work },
+        '2026-10-01',
+      )
+      await h.mount(PeriodStartDialog, {
+        props: { visible: true, budget: food(), periodId: trip.id },
+      })
+      expect(h.store.isOneOff(trip.id, '2026-11-18')).toBe(true)
+      expect(input('period-start-runs-one-period')).toBeNull()
+    })
+
     it('shows the store refusal beside the buttons', async () => {
       await workMoney()
       await openWork()

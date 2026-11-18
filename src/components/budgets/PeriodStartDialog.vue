@@ -92,14 +92,7 @@ const rewriting = computed(
   () => start.value !== null && floor.value !== null && start.value < floor.value,
 )
 /** Whether the named period is a date range or a journey on the start's day: it has no length to repeat. */
-const oneOff = computed(() => {
-  if (start.value === null) return false
-  const own = store.periodVersions
-    .filter((v) => v.period_id === props.periodId)
-    .sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0))
-  const kind = ([...own].reverse().find((v) => v.from <= start.value!) ?? own[0])?.definition.kind
-  return kind === 'range' || kind === 'journey'
-})
+const oneOff = computed(() => start.value !== null && store.isOneOff(props.periodId, start.value))
 /** The periods the start would make, for a choice of how long it runs. */
 const piecesFor = (choice: StartRuns) =>
   start.value === null || !/^\d{4}-\d{2}-\d{2}$/.test(start.value)

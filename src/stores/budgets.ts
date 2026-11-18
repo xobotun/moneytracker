@@ -1515,7 +1515,10 @@ export const useBudgetsStore = defineStore('budgets', () => {
     return holding?.start ?? day
   }
 
-  /** Whether the named period's definition in effect on `day` is a date range or a journey. */
+  /**
+   * Whether the named period's definition in effect on `day`, as it applies (`definitionsAsApplied`),
+   * is a date range or a journey: such a period has no length to repeat.
+   */
   function isOneOff(periodId: ShortId, day: string): boolean {
     const definitions = definitionsAsApplied(snapshotNow(), periodId)
     const kind = (versionAt(definitions, day) ?? definitions[0])?.value.kind
@@ -2016,6 +2019,7 @@ export const useBudgetsStore = defineStore('budgets', () => {
     periodStartFloor,
     startPeriod,
     previewStart,
+    isOneOff,
     removeStart,
     createGroup,
     updateGroup,
