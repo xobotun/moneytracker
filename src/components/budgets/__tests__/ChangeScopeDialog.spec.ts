@@ -2,6 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { config } from '@vue/test-utils'
 import type { PeriodRange } from '@/budgets/types'
 import type { ChangeScope } from '@/budgets/versions'
+import { EUR } from '@/budgets/__tests__/fixtures'
+import { formatMoney } from '@/format/currency'
+import { useLayoutStore } from '@/stores/layout'
 import { button, input, pageText, settle, type } from '@/components/tags/__tests__/dom'
 import ChangeScopeDialog from '../ChangeScopeDialog.vue'
 import type { NotePart } from '../budgetForm'
@@ -163,5 +166,78 @@ describe('ChangeScopeDialog', () => {
     await settle()
     expect(w.emitted('confirm')).toBeUndefined()
     expect(w.emitted('update:visible')).toEqual([[false]])
+  })
+
+  describe('the title and the line before the buttons (UX fixes C4)', () => {
+    const title = () => document.querySelector('.p-dialog-title')?.textContent?.trim()
+    const consequence = () =>
+      document.querySelector('[data-consequence]')?.textContent?.replace(/\s+/g, ' ').trim()
+
+    it('the title names what changed, several joined by "; "', async () => {
+      await h.mount(ChangeScopeDialog, {
+        props: {
+          visible: true,
+          period: NOVEMBER,
+          what: "Food's settings",
+          changes: [['Limit ', EUR(150), ' → ', EUR(250)], ['Pace: even → free']],
+        },
+      })
+      expect(title()).toBe(
+        `Limit ${formatMoney(EUR(150))} → ${formatMoney(EUR(250))}; Pace: even → free`,
+      )
+    })
+
+    it('the title keeps "Change <what>" without changes', async () => {
+      await ask()
+      expect(title()).toBe("Change Food's settings")
+    })
+
+    it('an amount in the title hides under Hide amounts', async () => {
+      useLayoutStore().hideAmounts = true
+      await h.mount(ChangeScopeDialog, {
+        props: { visible: true, period: NOVEMBER, what: 'x', changes: [['Limit ', EUR(250)]] },
+      })
+      expect(title()).toContain('Limit')
+      expect(title()).not.toContain(formatMoney(EUR(250)))
+    })
+
+    it('the line before the buttons explains the choice picked', async () => {
+      await h.mount(ChangeScopeDialog, {
+        props: { visible: true, period: NOVEMBER, what: 'x', subject: 'the old limit' },
+      })
+      const said: Record<string, string | undefined> = {}
+      for (const scope of ['from_this', 'from_next', 'this_only', 'all_history']) {
+        radio(scope).click()
+        await settle()
+        said[scope] = consequence()
+      }
+      expect(said).toEqual({
+        from_this: 'Past periods keep the old limit.',
+        from_next: 'This period finishes under the old limit.',
+        this_only: 'The next period goes back to the old limit.',
+        all_history: 'Every period, past ones included, takes the change.',
+      })
+    })
+
+    it('the subject defaults to the old settings', async () => {
+      await ask()
+      expect(consequence()).toBe('Past periods keep the old settings.')
+    })
+
+    it('a period with no end counts from today, and says days before today keep it', async () => {
+      await ask({ ...NOVEMBER, start: '2026-01-01', end: null, full_days: null })
+      expect(consequence()).toBe('Days before today keep the old settings.')
+    })
+
+    it('stands between the choices and the buttons', async () => {
+      await ask()
+      const line = document.querySelector('[data-consequence]')!
+      const apply = button('Apply')
+      expect(line.compareDocumentPosition(apply) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      expect(
+        document.querySelector('fieldset')!.compareDocumentPosition(line) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy()
+    })
   })
 })

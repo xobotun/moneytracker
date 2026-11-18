@@ -292,7 +292,10 @@ describe('BudgetEditDialog', () => {
     const w = await open(budgetOf(h.ids.foodBudget))
     await type('budget-limit', '800')
     await press('Save')
-    expect(headers()).toEqual(['Edit budget', "Change Food's settings"])
+    expect(headers()).toEqual([
+      'Edit budget',
+      `Limit ${formatMoney(EUR(700))} → ${formatMoney(EUR(800))}`,
+    ])
     input('change-scope-this_only').click()
     await settle()
     await press('Apply')
@@ -303,6 +306,19 @@ describe('BudgetEditDialog', () => {
     ])
     expect(w.emitted('saved')).toEqual([[h.ids.foodBudget]])
     expect(headers()).toEqual([])
+  })
+
+  it('the scope pop-up title names the change and its line says what each choice does', async () => {
+    await open(budgetOf(h.ids.workMoney))
+    await type('budget-limit', '250')
+    await press('Save')
+    const title = () => document.querySelectorAll('.p-dialog-title')[1]?.textContent?.trim()
+    const line = () => document.querySelector('[data-consequence]')?.textContent?.trim()
+    expect(title()).toBe(`Limit ${formatMoney(EUR(150))} → ${formatMoney(EUR(250))}`)
+    expect(line()).toBe('Past periods keep the old limit.')
+    input('change-scope-this_only').click()
+    await settle()
+    expect(line()).toBe('The next period goes back to the old limit.')
   })
 
   // Data design §2: a save writes only the fields it changes, so a later change of the same
@@ -318,7 +334,10 @@ describe('BudgetEditDialog', () => {
     await open(budgetOf(h.ids.foodBudget))
     await type('budget-limit', '800')
     await press('Save')
-    expect(headers()).toEqual(['Edit budget', "Change Food's settings"])
+    expect(headers()).toEqual([
+      'Edit budget',
+      `Limit ${formatMoney(EUR(700))} → ${formatMoney(EUR(800))}`,
+    ])
     expect(pageText()).toContain(`A change on 1 Dec still sets ${formatMoney(EUR(900))}.`)
     await press('Apply')
     expect(foodLimits()).toEqual([
@@ -344,7 +363,13 @@ describe('BudgetEditDialog', () => {
     const note = () => document.querySelector<HTMLElement>('[data-scope-notes]')?.textContent ?? ''
     expect(note()).toContain('A change on 1 Dec still sets')
     expect(note()).not.toContain(formatMoney(EUR(900)))
-    await press('Amount hidden, show it')
+    // The title's amounts hide too; reveal the note's own.
+    document
+      .querySelector<HTMLButtonElement>(
+        '[data-scope-notes] button[aria-label="Amount hidden, show it"]',
+      )!
+      .click()
+    await settle()
     expect(note()).toContain(`A change on 1 Dec still sets ${formatMoney(EUR(900))}.`)
   })
 
@@ -359,7 +384,7 @@ describe('BudgetEditDialog', () => {
     // The name and look are not kept per period: saved before the scope is asked.
     await press('Save')
     expect(budgetOf(h.ids.foodBudget).colour).toBe(hex)
-    expect(headers()).toEqual(['Edit budget', "Change Food's settings"])
+    expect(headers()).toEqual(['Edit budget', 'Rule: Food, but not #work'])
     await press('Apply')
     const rules = h.store.versionsOf(h.ids.foodBudget).map((v) => [v.from, v.settings?.rule])
     expect(rules).toEqual([
@@ -673,7 +698,10 @@ describe('BudgetEditDialog', () => {
         await type('budget-start', '2026-11-14')
         await type('budget-limit', '150')
         await press('Save')
-        expect(headers()).toEqual(['Edit budget', "Change Max's money's settings"])
+        expect(headers()).toEqual([
+          'Edit budget',
+          `Limit ${formatMoney(EUR(100))} → ${formatMoney(EUR(150))}`,
+        ])
         expect(document.querySelector('#change-scope-this_only')).not.toBeNull()
       })
 
@@ -691,7 +719,10 @@ describe('BudgetEditDialog', () => {
         const max = await moveMaxsStart('2026-10-01', '150')
         expect(headers()).toEqual(['Edit budget', "Change Max's money's group"])
         await press('Apply')
-        expect(headers()).toEqual(['Edit budget', "Change Max's money's settings"])
+        expect(headers()).toEqual([
+          'Edit budget',
+          `Limit ${formatMoney(EUR(100))} → ${formatMoney(EUR(150))}`,
+        ])
         // The settings' question starts from its own default again.
         expect(input('change-scope-from_this').checked).toBe(true)
         await press('Apply')

@@ -719,6 +719,7 @@ function setArchived(archived: boolean) {
     v-model:visible="scopeOpen"
     :period="scopeRange"
     :what="period.name"
+    subject="the old definition"
     @confirm="applyScope"
   />
 </template>
