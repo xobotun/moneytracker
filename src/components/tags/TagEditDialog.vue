@@ -124,10 +124,17 @@ let opening = 0
  * What the form opened with (JSON): it has changes when the draft or the keep-the-old-name choice
  * now differs. A stored tag's is taken once its details are in the draft.
  */
-let opened = ''
+let opened: TagDraft = draft.value
+let openedKeep: boolean | null = null
 const snapshot = () => JSON.stringify([draft.value, keepChoice.value])
+const openedSnapshot = () => JSON.stringify([opened, openedKeep])
+/** Takes the draft as it is now as what the form opened with (a copy: the draft is edited in place). */
+function markOpened() {
+  opened = JSON.parse(JSON.stringify(draft.value)) as TagDraft
+  openedKeep = keepChoice.value
+}
 const discardGuard = useDiscardGuard({
-  hasChanges: () => snapshot() !== opened,
+  hasChanges: () => snapshot() !== openedSnapshot(),
   close: () => (visible.value = false),
 })
 const { asking: askingDiscard } = discardGuard
@@ -164,7 +171,7 @@ async function reset() {
       : newTagDraft(props.kind, props.parentId)
     carried.value = []
     shownNames.value = []
-    opened = snapshot()
+    markOpened()
     void prepareMap(current, props.parentId)
     return
   }
@@ -173,13 +180,17 @@ async function reset() {
   // may type meanwhile, so they fill only the detail fields).
   draft.value = draftFromTag(tag, noDetails(), mergedNames(tag, store.tags))
   shownNames.value = [...draft.value.otherNames]
-  opened = snapshot()
+  markOpened()
   loading.value = true
   try {
     const details = await store.details(tag)
     if (current !== opening) return
     Object.assign(draft.value, detailDraft(details))
-    opened = snapshot()
+    // Only the details join what the form opened with: a name typed meanwhile is a change.
+    opened = {
+      ...opened,
+      ...(JSON.parse(JSON.stringify(detailDraft(details))) as Partial<TagDraft>),
+    }
     void prepareMap(current, tag.parent_id)
     if (tag.kind === 'journey') {
       const dates = await store.journeyDates(tag.id)

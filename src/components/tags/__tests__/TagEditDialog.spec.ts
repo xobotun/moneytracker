@@ -171,6 +171,56 @@ describe('TagEditDialog', () => {
     }
   })
 
+  it.each([
+    [
+      'radius',
+      'location',
+      'tag-radius',
+      '0',
+      'The radius is a whole number of metres, at least 1.',
+    ],
+    ['currency', 'journey', 'tag-currency', 'a b', 'A currency code has no spaces.'],
+  ] as const)(
+    'a refused Save focuses and marks the %s field',
+    async (_what, kind, id, typed, reason) => {
+      HTMLElement.prototype.scrollIntoView = vi.fn()
+      try {
+        await open(kind, null)
+        await type('tag-name', 'Place')
+        input(id).value = typed
+        input(id).dispatchEvent(new Event('input'))
+        input(id).dispatchEvent(new Event('blur'))
+        await settle()
+        await save(kind === 'journey' ? 'Add journey' : 'Add location')
+        expect(document.activeElement).toBe(input(id))
+        const shown = document.querySelector('[data-refusal]')?.textContent?.trim()
+        expect(shown).toBe(reason)
+      } finally {
+        delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView
+      }
+    },
+  )
+
+  it('text typed while the details are still being read counts as a change', async () => {
+    const shop = await tagsRepo.create({ kind: 'location', name: 'Shop' })
+    const store = useTagsStore()
+    let release!: () => void
+    const gate = new Promise<void>((r) => (release = r))
+    const real = store.details.bind(store)
+    vi.spyOn(store, 'details').mockImplementation(async (t) => {
+      await gate
+      return real(t)
+    })
+    const w = await open('location', shop)
+    await type('tag-name', 'Shop 2')
+    release()
+    await settle()
+    button('Cancel').click()
+    await settle()
+    expect(text()).toContain('Discard your changes?')
+    expect(w.emitted('update:visible')).toBeUndefined()
+  })
+
   it("Cancel on a changed form asks 'Discard your changes?'", async () => {
     const w = await open('category', null)
     button('Cancel').click()

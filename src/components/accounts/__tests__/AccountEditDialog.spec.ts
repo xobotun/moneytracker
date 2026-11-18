@@ -50,6 +50,15 @@ describe('AccountEditDialog', () => {
     expect(w.emitted('update:visible')).toEqual([[false]])
   })
 
+  it('a half-typed tag counts as a change: Cancel asks', async () => {
+    const w = await h.mount(AccountEditDialog, { props: { visible: true, account: null } })
+    await type('account-tags', 'half')
+    button('Cancel').click()
+    await settle()
+    expect(pageText()).toContain('Discard your changes?')
+    expect(w.emitted('update:visible')).toBeUndefined()
+  })
+
   it('Cancel on an unchanged form closes at once', async () => {
     const w = await h.mount(AccountEditDialog, { props: { visible: true, account: null } })
     button('Cancel').click()

@@ -82,7 +82,9 @@ function visibleTagName(id: ShortId): string | null {
 /** What the form opened with (JSON): it has changes when the draft now differs. */
 let opened = ''
 const discardGuard = useDiscardGuard({
-  hasChanges: () => JSON.stringify(draft.value) !== opened,
+  // Text typed into the tags field and not yet a chip is a change too.
+  hasChanges: () =>
+    JSON.stringify(draft.value) !== opened || (tagsField.value?.pendingText() ?? '') !== '',
   close: () => (visible.value = false),
 })
 const { asking: askingDiscard } = discardGuard
