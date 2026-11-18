@@ -16,6 +16,15 @@ describe('periodLabel', () => {
     )
   })
 
+  it('writes the year once, at the end, for a range within another year', () => {
+    expect(periodLabel(range('2027-01-01', '2027-01-31'), TODAY, 'en-GB')).toBe(
+      '1 Jan – 31 Jan 2027',
+    )
+    expect(periodLabel(range('2027-01-01', '2027-01-31'), TODAY, 'en-US')).toBe(
+      'Jan 1 – Jan 31, 2027',
+    )
+  })
+
   it('names a one-day period once', () => {
     expect(periodLabel(range('2026-11-30', '2026-11-30'), TODAY, 'en-GB')).toBe('30 Nov')
   })
