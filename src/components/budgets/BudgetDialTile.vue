@@ -5,6 +5,8 @@ import { useBudgetsStore } from '@/stores/budgets'
 import { useLayoutStore } from '@/stores/layout'
 import BudgetGauge from './BudgetGauge.vue'
 import NoteParts from './NoteParts.vue'
+import { GAUGE_COLOURS } from './gaugeModel'
+import { toneText } from './calendarModel'
 import { budgetRoute, noPeriodText, type PageRow } from './budgetsPage'
 import { verdictParts } from './verdictText'
 
@@ -26,6 +28,14 @@ const verdict = computed(() =>
   shown.value === null
     ? null
     : verdictParts(shown.value, props.today, layout.budgetThresholds, 'side'),
+)
+/** Over a cap the words are the gauge's red; otherwise the tone's readable shade (4.5:1), not the bar's colour. */
+const verdictClass = computed(() =>
+  verdict.value === null
+    ? ''
+    : verdict.value.toneClass === GAUGE_COLOURS.overSpent
+      ? verdict.value.toneClass
+      : toneText(verdict.value.tone),
 )
 const noPeriod = computed(() =>
   noPeriodText(store.versionsOf(budget.value.id), props.dateQuery ?? props.today, props.today),
@@ -52,7 +62,7 @@ const noPeriod = computed(() =>
       v-if="verdict"
       data-verdict
       class="w-full text-xs tabular-nums"
-      :class="verdict.toneClass"
+      :class="verdictClass"
     >
       <NoteParts :parts="verdict.parts" />
     </span>

@@ -8,6 +8,9 @@ import { monthTitle, toneColours, toneText } from '../calendarModel'
 import type { GaugeTone } from '../gaugeModel'
 import { allOf, setupHarness, tagCondition, teardownHarness, type Harness } from './harness'
 
+// The route loads the budget's page lazily; a cold import can outlast a waitFor, and these tests
+// are about the calendar, not that page.
+vi.mock('@/views/BudgetView.vue', () => ({ default: {} }))
 vi.mock('@/db/init', async () => (await import('./dbInitMock')).dbInit)
 
 let h: Harness
@@ -160,10 +163,33 @@ describe('BudgetsCalendar', () => {
     expect(route().query.date).toBeUndefined()
   })
 
+  it('a monthly budget has one Tab stop on its name and one on each period', async () => {
+    await h.mount(BudgetsView)
+    const food = h.ids.foodBudget
+    const tabbable = (el: Element) => el.getAttribute('tabindex') !== '-1'
+    const names = weeks().flatMap((monday) =>
+      [...week(monday!).querySelectorAll('[data-lane-name]')].filter((n) => text(n) === 'Food'),
+    )
+    expect(names).toHaveLength(6)
+    expect(names.filter(tabbable)).toHaveLength(1)
+    expect(tabbable(names[0]!)).toBe(true)
+    const pieces = weeks().flatMap((monday) => piecesOf(monday!, food))
+    expect(pieces.length).toBeGreaterThan(3)
+    // October, November and December: three periods, however many weeks they run over.
+    const stops = pieces.filter(tabbable)
+    expect(stops).toHaveLength(3)
+    // The links left out of the Tab order name the same period as one that is in it.
+    const stopTitles = stops.map((p) => p.getAttribute('aria-label'))
+    for (const p of pieces.filter((p) => !tabbable(p))) {
+      expect(stopTitles).toContain(p.getAttribute('aria-label'))
+    }
+  })
+
   it("a lane's name opens its budget's page, from a Tab stop", async () => {
     await h.mount(BudgetsView)
     const route = () => h.router!.currentRoute.value
-    const name = [...week('2026-11-09').querySelectorAll<HTMLAnchorElement>('[data-lane-name]')].find(
+    // The first week's name is the lane's Tab stop (the others stay clickable).
+    const name = [...week('2026-10-26').querySelectorAll<HTMLAnchorElement>('[data-lane-name]')].find(
       (n) => text(n) === 'Food',
     )!
     expect(name.tagName).toBe('A')

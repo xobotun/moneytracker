@@ -1,10 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { settings } from '@/budgets/__tests__/fixtures'
+import { EUR, settings } from '@/budgets/__tests__/fixtures'
 import { formatShortDate } from '@/format/date'
 import { useLayoutStore } from '@/stores/layout'
 import BudgetsView from '@/views/BudgetsView.vue'
+import { toneText } from '../calendarModel'
+import { GAUGE_COLOURS } from '../gaugeModel'
 import { allOf, setupHarness, tagCondition, teardownHarness, type Harness } from './harness'
 
+// The route loads the budget's page lazily; a cold import can outlast a waitFor, and these tests
+// are about the dials, not that page.
+vi.mock('@/views/BudgetView.vue', () => ({ default: {} }))
 vi.mock('@/db/init', async () => (await import('./dbInitMock')).dbInit)
 
 let h: Harness
@@ -78,6 +83,20 @@ describe('BudgetsDials', () => {
     expect(tile.closest('[data-dials-group]')!.getAttribute('aria-label')).toBe('Household')
     expect(tile.querySelector('[role="img"]')!.getAttribute('data-kind')).toBe('envelope')
     expect(text(tile.querySelector('[data-verdict]'))).toMatch(/^holds/)
+  })
+
+  it("a verdict is in its tone's readable shade, not the gauge's bar colour", async () => {
+    h.tick()
+    await h.store.createBudget(
+      { name: 'Tight food', colour: null, icon: null },
+      settings({ rule: allOf(tagCondition(h.ids.food)), limit: EUR(500), period_id: h.ids.month }),
+      '2026-10-01',
+    )
+    await h.mount(BudgetsView)
+    const verdict = tileOf('Tight food').querySelector('[data-verdict]')!
+    // 427 of 500 is past the 80 % threshold: amber.
+    for (const c of toneText('warning').split(' ')) expect(verdict.className).toContain(c)
+    expect(verdict.className).not.toContain(GAUGE_COLOURS.spent.warning.split(' ')[0])
   })
 
   it('a budget that starts later says so', async () => {

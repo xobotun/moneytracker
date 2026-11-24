@@ -90,13 +90,27 @@ const drawn = computed(() => {
   return { lanes, groups }
 })
 
-const weeks = computed(() =>
-  grid.value.weeks.map((days) => ({
+/**
+ * The month's weeks with each lane's pieces. A lane has one Tab stop on its name (the first
+ * week's) and one on each period (its first piece in the month); the other links of the same
+ * target stay clickable but are left out of the Tab order.
+ */
+const weeks = computed(() => {
+  const seen = new Set<string>()
+  return grid.value.weeks.map((days, w) => ({
     monday: days[0]!,
     days,
-    pieces: drawn.value.lanes.map((l) => weekPieces(l.lane.periods, days, props.today)),
-  })),
-)
+    nameStop: w === 0,
+    pieces: drawn.value.lanes.map((l) =>
+      weekPieces(l.lane.periods, days, props.today).map((piece) => {
+        const key = `${l.lane.row.budget.id}|${piece.period.view.period.start}`
+        const stop = !seen.has(key)
+        seen.add(key)
+        return { piece, stop }
+      }),
+    ),
+  }))
+})
 
 const inMonth = (day: string) => day.slice(0, 7) === grid.value.month
 /** A month's first day with its month ("1 Nov", by the date settings), any other day its number. */
@@ -236,6 +250,7 @@ usePinnedHeader(() => pinned.value)
           :key="`name-${l.lane.row.budget.id}`"
           :to="budgetRoute(l.lane.row.budget.id, dateQuery)"
           data-lane-name
+          :tabindex="week.nameStop ? undefined : -1"
           :title="l.lane.row.budget.name"
           :aria-label="l.lane.row.budget.name"
           class="relative z-[2] flex min-w-0 cursor-pointer items-center gap-0.5 overflow-hidden px-0.5 text-[11px] text-gray-700 outline-none hover:bg-gray-100 md:gap-1.5 md:px-2 md:text-[13px] dark:text-gray-200 dark:hover:bg-gray-800 focus:z-20 focus:w-max focus:max-w-[min(20rem,80vw)] focus:overflow-visible focus:rounded focus:bg-(--p-card-background) focus:shadow-md focus:ring-2 focus:ring-(--p-primary-color)"
@@ -252,10 +267,11 @@ usePinnedHeader(() => pinned.value)
 
         <template v-for="(l, k) in drawn.lanes" :key="`pieces-${l.lane.row.budget.id}`">
           <RouterLink
-            v-for="piece in week.pieces[k]"
+            v-for="{ piece, stop } in week.pieces[k]"
             :key="`${piece.period.view.period.start}-${piece.part}`"
             :to="piece.period.to"
             data-piece
+            :tabindex="stop ? undefined : -1"
             :data-part="piece.part"
             :data-tone="piece.period.tone"
             :data-budget-id="l.lane.row.budget.id"
