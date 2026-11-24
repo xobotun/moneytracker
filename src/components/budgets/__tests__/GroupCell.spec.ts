@@ -19,4 +19,12 @@ describe('GroupCell', () => {
     expect(classes).toContain('focus:whitespace-normal')
     expect(label.attributes('title')).toBe(group.name)
   })
+
+  it("keeps little padding in the calendar's short lanes", () => {
+    const tall = mount(GroupCell, { props: { group } }).get('[tabindex="-1"]').classes()
+    expect(tall).toEqual(expect.arrayContaining(['py-2', 'rounded-lg']))
+    const dense = mount(GroupCell, { props: { group, dense: true } }).get('[tabindex="-1"]').classes()
+    expect(dense).toEqual(expect.arrayContaining(['py-0.5', 'rounded-sm']))
+    expect(dense).not.toContain('py-2')
+  })
 })

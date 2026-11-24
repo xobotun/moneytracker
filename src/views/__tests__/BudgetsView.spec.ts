@@ -159,6 +159,21 @@ describe('BudgetsView', () => {
     expect(viewOption('Dials')).toBeNull()
   })
 
+  it('the switch offers List, Calendar and Dials, each named', async () => {
+    await h.mount(BudgetsView)
+    const group = document.querySelector<HTMLElement>('[aria-label^="Show budgets as"]')!
+    expect(group.getAttribute('aria-label')).toBe(
+      'Show budgets as a list, a calendar or dials (kept on this device)',
+    )
+    // No aria-label of their own: each option is named by its text, there for screen readers on a phone.
+    const options = [...group.querySelectorAll<HTMLElement>('button')]
+    expect(options.map((b) => b.getAttribute('aria-label') ?? text(b))).toEqual([
+      'List',
+      'Calendar',
+      'Dials',
+    ])
+  })
+
   it('names no amount while amounts are hidden', async () => {
     useLayoutStore().hideAmounts = true
     await h.expense(50, h.ids.food, '2026-11-20')

@@ -270,6 +270,10 @@ describe('useLayoutStore', () => {
     await store.hydrate()
     expect(store.budgetsPageView).toBe('dials')
 
+    mockStore.set('budgets.pageView', 'calendar')
+    await store.hydrate()
+    expect(store.budgetsPageView).toBe('calendar')
+
     setActivePinia(createPinia())
     const other = useLayoutStore()
     mockStore.set('budgets.pageView', 'table')

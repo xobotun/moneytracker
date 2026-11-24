@@ -9,10 +9,11 @@ import { budgetRoute, noPeriodText, type PageRow } from './budgetsPage'
 import { verdictParts } from './verdictText'
 
 /**
- * A budget as a dial on the Budgets page (Dials mode): the gauge drawn as a dial
- * (an envelope's too: a bare track), its name, and its verdict in a few words ("120.00€
- * left", "holds 1,000.00€") in the gauge's tone. With no period on the date shown it says
- * why instead, as the List's row does. It opens the budget's page on that date.
+ * A budget as a dial on the Budgets page (Dials mode, and below the calendar for a budget
+ * with no period): the gauge drawn as a dial (an envelope's too: a bare track), its name,
+ * and its verdict in a few words ("120.00€ left", "holds 1,000.00€") in the gauge's tone.
+ * With no period on the date shown it says why instead, as the List's row does. It opens
+ * the budget's page on that date.
  */
 const props = defineProps<{ row: PageRow; today: string; dateQuery: string | null }>()
 

@@ -38,8 +38,8 @@ export const BALANCE_ROWS = ['up-to-today', 'including-later'] as const
  */
 export const GROUP_NEIGHBOURS = ['always', 'compact', 'full', 'never'] as const
 
-/** How the Budgets page shows its budgets: as rows, or as dials, a gauge for each in its group. */
-export const BUDGETS_PAGE_VIEWS = ['list', 'dials'] as const
+/** How the Budgets page shows its budgets: as rows, as a month calendar of their periods, or as dials, a gauge for each in its group. */
+export const BUDGETS_PAGE_VIEWS = ['list', 'calendar', 'dials'] as const
 
 /** The keyboard a phone opens for an amount: the number pad, or the full one (a pad may lack the comma). */
 export const AMOUNT_KEYBOARDS = ['number-pad', 'full'] as const
