@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { gaugeNumbers, periodVerdict, verdict, wordsReading, type GaugeInput } from '../gauge'
+import {
+  fullnessSoFar,
+  gaugeNumbers,
+  periodVerdict,
+  verdict,
+  wordsReading,
+  type GaugeInput,
+} from '../gauge'
 import type { PeriodRange } from '../types'
 
 const NOVEMBER: PeriodRange = {
@@ -82,6 +89,14 @@ describe('gaugeNumbers', () => {
     expect(gaugeNumbers(g(430, { available: 0 }), TODAY).fullness).toBeNull()
     expect(gaugeNumbers(g(430, { available: -50 }), TODAY).fullness).toBeNull()
     expect(gaugeNumbers(g(null), TODAY)).toMatchObject({ fullness: null, left_per_day: null })
+  })
+})
+
+describe('fullnessSoFar', () => {
+  it('fullness so far is what is spent so far of what is allotted', () => {
+    expect(fullnessSoFar(g(70, { available: 100 }), 25)).toBe(0.25)
+    expect(fullnessSoFar(g(70, { available: 0 }), 25)).toBeNull()
+    expect(fullnessSoFar(g(70, { available: 100 }), null)).toBeNull()
   })
 })
 

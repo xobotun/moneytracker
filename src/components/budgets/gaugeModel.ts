@@ -1,6 +1,7 @@
 import type { Total } from '@/aggregation/types'
 import type { BudgetPeriodView } from '@/budgets/engine'
 import {
+  fullnessSoFar,
   gaugeNumbers,
   LIMIT_WORD,
   verdict,
@@ -12,7 +13,8 @@ import {
 import { formatApprox, formatMoney } from '@/format/currency'
 
 // What a budget's gauge draws (design §10.1, §10.2, §11), as fractions of the
-// bar or dial, for BudgetBar and BudgetDial alike; and how it reads aloud.
+// bar or dial, for BudgetBar and BudgetDial alike; how it reads aloud; and how
+// its share is written ("61 %", "≥ 61 %") on the budget's page and the calendar.
 
 /** The gauge's input from a period as the engine gives it. */
 export function gaugeInputOf(v: BudgetPeriodView): GaugeInput {
@@ -36,6 +38,8 @@ export interface GaugeModel {
   tone: GaugeTone
   numbers: GaugeNumbers
   fullness: number | null
+  /** What is spent so far of what is allotted (`fullnessSoFar`); null as there. */
+  fullnessSoFar: number | null
   /** Fractions of the bar, in this order along it; together at most 1. */
   spent: number
   booked: number // the lighter shade of spent
@@ -73,6 +77,7 @@ export function gaugeModel(
     tone: toneOf(found),
     numbers,
     fullness: numbers.fullness,
+    fullnessSoFar: fullnessSoFar(input, v.spent.value),
   }
   const kind =
     v.settings.flow === 'nothing' ? 'envelope' : input.by_end === null ? 'unknown' : 'limit'
@@ -130,6 +135,21 @@ const VERDICT_WORDS: Record<Verdict, string> = {
 /** "no KZT, GEL → EUR rate", or null when every rate is there. */
 export function missingRateNote(missing: readonly string[], currency: string): string | null {
   return missing.length === 0 ? null : `no ${missing.join(', ')} → ${currency} rate`
+}
+
+/**
+ * A share as the pages write it (§11 Fullness): '70 %'; with the bound's sign
+ * ('≥ 61 %', '≤ 61 %') when `total` is not exact and its relation is not ≈,
+ * never a plain smaller percentage (design §2); null without a fraction.
+ */
+export function fullnessText(fraction: number | null, total: Total): string | null {
+  if (fraction === null) return null
+  return `${isBound(total) ? `${total.relation} ` : ''}${Math.round(fraction * 100)} %`
+}
+
+/** The total is a bound (≥ / ≤) that leaves out currencies with no rate, not a number to round. */
+export function isBound(total: Total): boolean {
+  return total.exact === null && total.relation !== '≈'
 }
 
 /** A total as the label reads it: exact in full, else ≈ / ≥ / ≤ and the converted value. */

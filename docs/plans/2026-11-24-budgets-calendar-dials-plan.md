@@ -71,7 +71,7 @@ Decided while planning (each can be vetoed):
 - **P7.** Percentages are written as the budget's page writes Fullness ("96 %", with "≥ " or "≤ " before a bound), through `fullnessText`, which moves from `BudgetView.vue` into `gaugeModel.ts`.
 - **P8.** The dashed part still to come shows "≈ N %" only when its gauge draws something booked for later; a period that has not started and has nothing booked carries no label.
 - **P9.** A piece carries its label only in the week where its part ends, and a one-day piece shows its label from `md` up only (its title still names it), so a daily budget does not crowd a phone.
-- **P10.** A listed budget is a dial below the calendar when its shown period is an envelope's (flow `nothing`) or has no end; when it has no shown period, it is a dial only if every one of its periods in the month is such a period. Every other listed budget is a lane, even with no period in the month.
+- **P10.** A listed budget is a dial below the calendar when its shown period is an envelope's (flow `nothing`) or has no end; when it has no shown period, it is a dial only if it has at least one period in the month and every one of them is such a period (preflight F1). Every other listed budget is a lane, even with no period in the month.
 - **P11.** The calendar's month buttons step the date shown by one month the way List's "+1 month" does (`stepDate`, keeping the day of the month) and go through the page's `show()`, so `?date=`, the "Showing …" banner and Back to today behave as in List.
 - **P12.** Today, beside the month buttons, shows today and is disabled while today shows.
 - **P13.** In Calendar the month bar (previous month, the month's name, next month, Today, the legend) replaces List's week and month step buttons and date field; Dials keeps List's date row.
@@ -347,6 +347,7 @@ Decided while planning (each can be vetoed):
       - `spent: 87` gives tone `'warning'`;
       - `spent: 71` gives tone `'neutral'` and `colours.strong === GAUGE_COLOURS.spent.neutral`.
     - "a running period shows its share so far and, with something booked, by its end": 9–15 Nov, `spent: 25, booked: 45, available: 100` → `doneText '25 %'`, `byEndText '≈ 70 %'`; with `booked: 0`, `byEndText` is null.
+    - "a bound by the end keeps its own sign, never "≈" before it": the same running period with `by_end` a bound of 70 gives `byEndText '≥ 70 %'` (and `'≤ 70 %'` for ≤): "≈ " goes before the text only when `fullnessText` wrote no bound (preflight F7).
     - "a bound and a missing rate show in the text and the title": `by_end` `{ exact: null, value: 61, relation: '≥', missing_rates: ['KZT'] }` on an ended period gives `doneText '≥ 61 %'`, and its title contains "at least 61 %" and "no KZT → EUR rate".
     - "titles name the budget, the period and the amounts, and no amount while hidden":
       - an ended period's title equals `` `Groceries · ${periodLabel(view.period, today)}: ${gaugeLabel(view, model, true)}` ``;
@@ -360,7 +361,7 @@ Decided while planning (each can be vetoed):
       - The same period, week 26 Oct–1 Nov: column 0, span 6, `roundEnd` true, label `'… %'`.
       - 1–30 Nov (running), week 9–15 Nov: a `so-far` piece (column 0, span 6, `roundEnd` false, with its label), then a `to-come` piece (column 6, span 1, no label).
       - The same period, week 30 Nov–6 Dec: a `to-come` piece (column 0, span 1, `roundEnd` true, labelled when something is booked).
-    - "a period ending today has nothing still to come": 8–14 Nov → one `so-far` piece with `roundEnd` true.
+    - "a period ending today has nothing still to come": 8–14 Nov → in the week of 9–15 Nov, one `so-far` piece (column 0, span 6, `roundEnd` true, labelled); in the week of 2–8 Nov, one `so-far` piece (column 6, span 1, `roundStart` true, `roundEnd` false, no label) (preflight F8).
     - "a daily budget's one-day pieces keep their label off a phone": a 3 Nov period (start = end) gives `span 1`, `labelOnPhone: false`.
     - "every listed budget is a lane or a dial, exactly once". The sections hold:
       - a weekly budget (lane);
@@ -370,7 +371,7 @@ Decided while planning (each can be vetoed):
       - a budget starting in March (`shown: null`, no period in the month: lane);
       - a group holding only the envelope.
       In `calendarLayout`, the lane names and pile names together equal the listed names, each once; piles keep page order; the envelope's group has no lane group.
-    - "the legend follows the device's first threshold": `legendItems([0.75, 1]).map((i) => i.text)` equals `['under 75 %', '75 % or more', 'over or short', 'target reached', 'so far', 'still to come']`.
+    - "the legend follows the device's first threshold": `legendItems([0.75, 1]).map((i) => i.text)` equals `['under 75 %', '75 % or more', 'over or short', 'target reached', 'so far', 'still to come']`; `legendItems([0.825, 1])` starts `'under 82.5 %'`, `'82.5 % or more'`, written as `thresholdsText` writes it (preflight F6).
     - "months are named in full": `monthTitle('2026-11-14', 'en-GB') === 'November 2026'` and `monthName('2026-10-14', 'en-GB') === 'October'`.
 
 - [ ] **Step 2: Run them and see them fail**
@@ -499,3 +500,17 @@ Task 2:
 - The Sort by fullness and Reorder test asserts `button(...)` throws, since the shared `button` helper throws on a missing button rather than returning null.
 - The view switch sits first in the header's button group; the Sort by fullness and Reorder buttons leave it while Dials show, and the sort setting is kept for List.
 - A group's name in `GroupCell` runs up the cell on a phone and across it from `md`, and a click or a tap on it widens it over its neighbours (it is not a Tab stop).
+
+Task 3:
+- `gaugeModel.ts` also exports `isBound(total)`, the one rule for "this total is a bound" (not exact, relation ≥ or ≤): `fullnessText` writes the sign by it and `calendarPeriod` puts "≈ " before `byEndText` exactly when it is false, since a `Total`'s relation is ≈, ≥ or ≤ and never "=" (preflight F7).
+- `fullnessText`'s test also checks that an exact total writes no bound whatever its relation, so the "not exact" half of the rule has a test of its own.
+- Every `GaugeModel` carries `fullnessSoFar`, an envelope's and one with no number by the end too, since the number does not depend on the fill.
+- `BudgetView.vue`'s Fullness computed is renamed `shownFullness`, since the imported `fullnessText` takes its old name, and it stays null while no period is shown.
+- In the 2–8 Nov week, the 8–14 Nov period's one-day piece has `roundStart` true, as the interface defines it (the part starts the period in this week), with `roundEnd` false and no label; the preflight's "roundStart false" read as a slip (preflight F8).
+- A running period whose share so far has no number (nothing allotted, or spent so far without a rate) has no "N % so far; " in its title and no label on its so-far piece.
+- A running period with no end gets a to-come part from tomorrow that runs to the end of each week, unrounded and unlabelled, while its so-far part is labelled in today's week.
+- An upcoming period has "something booked" when its gauge draws something booked (booked + over-booked above 0), the same test `byEndText` uses, so its title adds the gauge's label exactly when its dashed part carries "≈ N %".
+- Every listed budget whose shown period has no end becomes a dial below the calendar, not only envelopes and piles (preflight F16, accepted).
+- `monthTitle` and `monthName` use the runtime's locale when none is given, as `formatShortDate` does; the date format setting orders days and months, which a month's name does not have.
+- An envelope's period inside a lane (a budget that held an envelope for part of the month but is not a pile) reads "0 %" when ended and "0 % so far; An envelope holding …" while it runs, as the brief's `doneText` rule gives it, though the budget's page shows no Fullness for an envelope; left for Task 4 or the manager to decide.
+- The calendar spec's first red run failed on its missing module, so each rule of `calendarModel.ts`, `fullnessSoFar` and `fullnessText` was checked by a mutation that broke it: 35 mutations, every one failing a test on its assertion once the exact-total case was added, and every test of the calendar spec failing on at least one of them (the month names' UTC rule under `TZ=America/New_York`).
