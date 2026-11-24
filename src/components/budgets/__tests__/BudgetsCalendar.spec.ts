@@ -142,6 +142,9 @@ describe('BudgetsCalendar', () => {
     const labelClasses = running.querySelector('[data-piece-label]')!.className
     for (const c of toneText(tone).split(' ')) expect(labelClasses).toContain(c)
     expect(labelClasses).not.toContain(toneColours(tone).strong.split(' ')[0])
+    // On PC it hides while its piece is narrower than a long label (a container query, which jsdom
+    // cannot lay out: the width was looked at in a browser at 768 px).
+    expect(labelClasses).toContain('md:@max-[5.5rem]:hidden')
     const ended = piecesOf('2026-10-26', food)[0]!
     expect(ended.getAttribute('title')).toMatch(/^Food · /)
     expect(ended.getAttribute('aria-label')).toBe(ended.getAttribute('title'))

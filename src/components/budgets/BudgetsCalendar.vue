@@ -49,6 +49,13 @@ const WEEKDAYS = Object.values(WEEKDAY_NAMES)
 const STRIPES = {
   backgroundImage: 'repeating-linear-gradient(135deg, currentColor 0 4px, transparent 4px 7px)',
 }
+/**
+ * A label wider than its piece would run under the next piece: on PC (the phone's narrow labels
+ * are shown by the model only where they fit) it hides while the piece is narrower than the
+ * longest wide label ("1467 % so far", about 84 px at 12 px), measured at 768 px with the
+ * sidebar open, where a two-day piece is 73 px.
+ */
+const LABEL_FITS = 'md:@max-[5.5rem]:hidden'
 const DASHED = 'border border-dashed border-gray-400 bg-(--p-card-background) dark:border-gray-500'
 
 const grid = computed(() => monthGrid(props.shownDate))
@@ -277,7 +284,7 @@ usePinnedHeader(() => pinned.value)
             :data-budget-id="l.lane.row.budget.id"
             :title="piece.period.title"
             :aria-label="piece.period.title"
-            class="group relative z-[3] flex min-w-0 cursor-pointer items-stretch gap-0.5 pt-px focus-visible:outline-2 focus-visible:outline-(--p-primary-color) md:gap-1"
+            class="group @container relative z-[3] flex min-w-0 cursor-pointer items-stretch gap-0.5 pt-px focus-visible:outline-2 focus-visible:outline-(--p-primary-color) md:gap-1"
             :class="[
               piece.roundStart ? 'pl-0.5' : '',
               piece.roundEnd ? 'pr-0.5' : '',
@@ -305,6 +312,7 @@ usePinnedHeader(() => pinned.value)
                   ? 'font-medium text-gray-600 italic dark:text-gray-400'
                   : ['font-semibold', toneText(piece.period.tone)],
                 piece.labelOnPhone ? '' : 'hidden md:inline',
+                LABEL_FITS,
               ]"
             >
               <span class="md:hidden">{{ piece.label.narrow }}</span>
