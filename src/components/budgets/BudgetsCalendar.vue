@@ -19,6 +19,7 @@ import {
   legendItems,
   monthTitle,
   toneColours,
+  toneText,
   weekPieces,
   type CalendarLane,
   type CalendarPiece,
@@ -284,8 +285,8 @@ usePinnedHeader(() => pinned.value)
               class="shrink-0 self-center text-[10px] whitespace-nowrap md:text-xs"
               :class="[
                 piece.part === 'to-come'
-                  ? 'font-medium text-gray-500 italic dark:text-gray-400'
-                  : ['font-semibold', piece.period.colours.strong],
+                  ? 'font-medium text-gray-600 italic dark:text-gray-400'
+                  : ['font-semibold', toneText(piece.period.tone)],
                 piece.labelOnPhone ? '' : 'hidden md:inline',
               ]"
             >

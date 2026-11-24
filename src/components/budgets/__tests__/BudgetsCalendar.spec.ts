@@ -4,7 +4,8 @@ import { button, pageText, settle } from '@/components/tags/__tests__/dom'
 import { formatShortDate } from '@/format/date'
 import { useLayoutStore } from '@/stores/layout'
 import BudgetsView from '@/views/BudgetsView.vue'
-import { monthTitle } from '../calendarModel'
+import { monthTitle, toneColours, toneText } from '../calendarModel'
+import type { GaugeTone } from '../gaugeModel'
 import { allOf, setupHarness, tagCondition, teardownHarness, type Harness } from './harness'
 
 vi.mock('@/db/init', async () => (await import('./dbInitMock')).dbInit)
@@ -132,6 +133,12 @@ describe('BudgetsCalendar', () => {
       [],
       [],
     ])
+    // A label is written in its tone's readable shade, not its bar's colour.
+    const running = piecesOf('2026-11-09', food)[0]!
+    const tone = running.getAttribute('data-tone') as GaugeTone
+    const labelClasses = running.querySelector('[data-piece-label]')!.className
+    for (const c of toneText(tone).split(' ')) expect(labelClasses).toContain(c)
+    expect(labelClasses).not.toContain(toneColours(tone).strong.split(' ')[0])
     const ended = piecesOf('2026-10-26', food)[0]!
     expect(ended.getAttribute('title')).toMatch(/^Food · /)
     expect(ended.getAttribute('aria-label')).toBe(ended.getAttribute('title'))

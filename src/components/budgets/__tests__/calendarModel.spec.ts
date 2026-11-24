@@ -16,6 +16,7 @@ import {
   monthName,
   monthTitle,
   toneColours,
+  toneText,
   weekPieces,
   type CalendarContext,
   type CalendarPeriod,
@@ -88,6 +89,16 @@ describe('calendarPeriod', () => {
         light: GAUGE_COLOURS.booked[tone],
       })
     }
+  })
+
+  it("a period's words take a darker shade of its tone than its bar, red when over or short", () => {
+    expect(toneText('neutral')).toBe('text-sky-700 dark:text-sky-400')
+    expect(toneText('warning')).toBe('text-amber-700 dark:text-amber-400')
+    expect(toneText('over')).toBe('text-red-700 dark:text-red-400')
+    expect(toneText('short')).toBe('text-red-700 dark:text-red-400')
+    expect(toneText('reached')).toBe('text-green-800 dark:text-green-400')
+    for (const tone of ['neutral', 'warning', 'over', 'reached', 'short'] as const)
+      expect(toneText(tone)).not.toBe(toneColours(tone).strong)
   })
 
   it('an envelope period inside a lane shows no percentage, ended or running, and reads as an envelope', () => {

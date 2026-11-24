@@ -53,6 +53,23 @@ export function toneColours(tone: GaugeTone): { strong: string; light: string } 
     : { strong: GAUGE_COLOURS.spent[tone], light: GAUGE_COLOURS.booked[tone] }
 }
 
+/**
+ * A period's words in its tone (its label), readable on the card in both themes (4.5:1 or
+ * more): darker shades of its bar's hues, since the bar's own colours (amber-500 the
+ * lightest) are too light for small text on white. Over and short are red, as their bars.
+ */
+const TONE_TEXT: Record<GaugeTone, string> = {
+  neutral: 'text-sky-700 dark:text-sky-400',
+  warning: 'text-amber-700 dark:text-amber-400',
+  over: 'text-red-700 dark:text-red-400',
+  reached: 'text-green-800 dark:text-green-400',
+  short: 'text-red-700 dark:text-red-400',
+}
+
+export function toneText(tone: GaugeTone): string {
+  return TONE_TEXT[tone]
+}
+
 function stateOf(period: PeriodRange, today: string): CalendarState {
   if (period.end !== null && period.end < today) return 'ended'
   return period.start > today ? 'upcoming' : 'running'
