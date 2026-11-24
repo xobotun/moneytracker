@@ -38,6 +38,9 @@ export const BALANCE_ROWS = ['up-to-today', 'including-later'] as const
  */
 export const GROUP_NEIGHBOURS = ['always', 'compact', 'full', 'never'] as const
 
+/** How the Budgets page shows its budgets: as rows, or as dials, a gauge for each in its group. */
+export const BUDGETS_PAGE_VIEWS = ['list', 'dials'] as const
+
 /** The keyboard a phone opens for an amount: the number pad, or the full one (a pad may lack the comma). */
 export const AMOUNT_KEYBOARDS = ['number-pad', 'full'] as const
 
@@ -60,6 +63,7 @@ export interface LastAccounts {
 
 export type AmountKeyboard = (typeof AMOUNT_KEYBOARDS)[number]
 export type BudgetGaugeLook = (typeof BUDGET_GAUGE_LOOKS)[number]
+export type BudgetsPageView = (typeof BUDGETS_PAGE_VIEWS)[number]
 export type NavPosition = (typeof NAV_POSITIONS)[number]
 export type CollapseMode = (typeof COLLAPSE_MODES)[number]
 export type TagRowStyle = (typeof TAG_ROW_STYLES)[number]
@@ -109,6 +113,8 @@ export const LayoutKeys = {
   budgetPageGauge: settingsKey<BudgetGaugeLook>('budgets.pageGauge'),
   /** The warning thresholds, fractions of the limit: [0.8, 1] by default. */
   budgetThresholds: settingsKey<number[]>('budgets.thresholds'),
+  /** How the Budgets page shows its budgets: 'list' by default. */
+  budgetsPageView: settingsKey<BudgetsPageView>('budgets.pageView'),
 }
 
 // --- Theme presets map (used by bootstrap + settings UI) ---
@@ -174,6 +180,10 @@ export function isAmountKeyboard(value: unknown): value is AmountKeyboard {
 
 export function isBudgetGaugeLook(value: unknown): value is BudgetGaugeLook {
   return (BUDGET_GAUGE_LOOKS as readonly unknown[]).includes(value)
+}
+
+export function isBudgetsPageView(value: unknown): value is BudgetsPageView {
+  return (BUDGETS_PAGE_VIEWS as readonly unknown[]).includes(value)
 }
 
 /** 1 to 5 finite numbers, strictly ascending, each from 0.01 to 10 (1 % to 1000 %). */

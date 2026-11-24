@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import Button from 'primevue/button'
 import Card from 'primevue/card'
 import Message from 'primevue/message'
+import SelectButton from 'primevue/selectbutton'
 import DateInput from '@/components/DateInput.vue'
 import InfoHint from '@/components/InfoHint.vue'
 import PageTitle from '@/components/PageTitle.vue'
@@ -12,6 +13,7 @@ import { GROUPING_ICON } from '@/components/accounts/groupingForm'
 import { groupTints } from '@/components/accounts/groupTint'
 import BudgetEditDialog from '@/components/budgets/BudgetEditDialog.vue'
 import BudgetRow from '@/components/budgets/BudgetRow.vue'
+import BudgetsDials from '@/components/budgets/BudgetsDials.vue'
 import ChangeScopeDialog from '@/components/budgets/ChangeScopeDialog.vue'
 import GroupEditDialog from '@/components/budgets/GroupEditDialog.vue'
 import AvailableText from '@/components/budgets/AvailableText.vue'
@@ -53,6 +55,7 @@ import type {
 import { sameValue, type ChangeScope } from '@/budgets/versions'
 import { useBudgetsStore } from '@/stores/budgets'
 import { useLayoutStore } from '@/stores/layout'
+import type { BudgetsPageView } from '@/stores/layout-types'
 import { useTagsStore } from '@/stores/tags'
 import { usePointerDrag } from './usePointerDrag'
 
@@ -158,6 +161,25 @@ const drawn = computed(() =>
   sections.value.filter((s) => s.group !== null || s.rows.length > 0 || reordering.value),
 )
 const sectionKey = (s: PageSection) => s.group?.id ?? 'ungrouped'
+
+// --- The view: the List, or Dials (kept on this device) ---
+
+const VIEWS: { value: BudgetsPageView; label: string; icon: string }[] = [
+  { value: 'list', label: 'List', icon: 'pi pi-list' },
+  { value: 'dials', label: 'Dials', icon: 'pi pi-gauge' },
+]
+const viewError = ref<string | null>(null)
+/** Dials stand in for the List's lists; reordering (a List tool) always shows the List. */
+const dials = computed(() => layout.budgetsPageView === 'dials' && !reordering.value)
+async function setView(choice: BudgetsPageView | null) {
+  if (choice === null) return // one is always chosen
+  viewError.value = null
+  try {
+    await layout.setBudgetsPageView(choice)
+  } catch (e) {
+    viewError.value = `Could not keep the view on this device. ${(e as Error).message}`
+  }
+}
 
 // "Sort by fullness": every budget fullest first, groups set aside. A look for
 // the moment, kept nowhere: leaving the page ends it. Reorder mode and it
@@ -305,7 +327,7 @@ async function onDialogHidden() {
   pendingScrollId = null
   await nextTick()
   document
-    .querySelector(`[data-budget-list] [data-budget-id="${id}"]`)
+    .querySelector(`[data-budget-list] [data-budget-id="${id}"], [data-dials] [data-budget-id="${id}"]`)
     ?.scrollIntoView({ behavior: 'instant', block: 'center' })
 }
 
@@ -660,8 +682,23 @@ async function arrange(scope: ChangeScope) {
       <div class="flex flex-wrap items-center justify-between gap-2">
         <PageTitle>Budgets</PageTitle>
         <div v-if="offering" class="ml-auto flex flex-wrap gap-2">
-          <Button
+          <SelectButton
             v-if="!reordering"
+            :model-value="layout.budgetsPageView"
+            :options="VIEWS"
+            option-value="value"
+            option-label="label"
+            :allow-empty="false"
+            aria-label="Show budgets as a list or dials (kept on this device)"
+            @update:model-value="setView"
+          >
+            <template #option="{ option }">
+              <span :class="option.icon" aria-hidden="true" />
+              <span class="sr-only md:not-sr-only">{{ option.label }}</span>
+            </template>
+          </SelectButton>
+          <Button
+            v-if="!reordering && !dials"
             label="Sort by fullness"
             :icon="sortByFullness ? 'pi pi-check' : 'pi pi-sort-amount-down'"
             :severity="sortByFullness ? undefined : 'secondary'"
@@ -673,7 +710,7 @@ async function arrange(scope: ChangeScope) {
             @click="sortByFullness = !sortByFullness"
           />
           <Button
-            v-if="!sortByFullness && !reordering"
+            v-if="!sortByFullness && !reordering && !dials"
             label="Reorder"
             icon="pi pi-sort-alt"
             severity="secondary"
@@ -781,6 +818,9 @@ async function arrange(scope: ChangeScope) {
       <Message v-if="store.error" severity="error" :closable="false" class="mb-3">
         {{ store.error }}
       </Message>
+      <Message v-if="viewError" severity="error" :closable="false" class="mb-3">
+        {{ viewError }}
+      </Message>
 
       <template v-if="!store.loaded">
         <p v-if="!store.error" class="text-gray-500 dark:text-gray-400">Loading budgets…</p>
@@ -831,8 +871,16 @@ async function arrange(scope: ChangeScope) {
           {{ reorderError }}
         </Message>
 
+        <BudgetsDials
+          v-if="dials"
+          :sections="drawn"
+          :today="store.today"
+          :date-query="dateQuery"
+          :just-added="justAdded"
+        />
+
         <ul
-          v-if="sortByFullness && !reordering"
+          v-else-if="sortByFullness && !reordering"
           data-budget-list
           class="flex flex-col gap-2"
           aria-label="Budgets, fullest first"

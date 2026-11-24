@@ -489,3 +489,13 @@ Task 1:
 - The "no range, nothing in range" test also asks a snapshot holding a budget, so an engine that listed every budget with an empty list without a range would fail it.
 - Fix round 1 (review I1): `horizonOf` also reaches the end of each budget's period holding the range's last day, since with `rangeTo` as only one more day a period running past the grid missed the carries of other budgets' shorter periods (Max's November on October's grid had 780 available where List has 900).
 - Fix round 1 (review I2, M1): the guard test gets a fixture that reaches the ledger on every route (an envelope fed by a weekly leftover, moves into it between the date shown and the grid's last day, a weekly overspend landing in a monthly period both runs hold, a kept-out row, an own pile, a dropped move), and also compares `dropped_moves` and the identity of `counts`; it is renamed "a range leaves every view, group total, dropped move and count as it was".
+
+Task 2:
+- After "Add budget", the scroll to the new budget and its ring also find its tile in Dials: the scroll selector is `[data-budget-list] [data-budget-id], [data-dials] [data-budget-id]` and `BudgetsDials` takes an optional `justAdded` prop that rings that tile as List rings a row (preflight F11).
+- The Dials Hide-amounts test creates an envelope inline, since an envelope's tile is the one whose verdict is an amount ("holds ≈ …"), and checks that no amount reaches text, `title` or `aria-label` (preflight F9).
+- `BudgetsDials.spec` reads each `[data-dials-group]` with its own small reader, since `BudgetsView.spec`'s `sections()` is module-local (preflight F10).
+- "a phone shows two columns" is named "uses two columns by default": it checks the class only, and the breakpoint is shown in the Look at 390 px (preflight F12).
+- The `noPeriodText` test's "Not counting" case uses versions from 1 Aug (settings) and 1 Sep (ended) on 15 Sep, since versions starting in October on 15 Sep read "Starts 1 Oct", as the helper is the old `BudgetRow` rule moved unchanged.
+- The Sort by fullness and Reorder test asserts `button(...)` throws, since the shared `button` helper throws on a missing button rather than returning null.
+- The view switch sits first in the header's button group; the Sort by fullness and Reorder buttons leave it while Dials show, and the sort setting is kept for List.
+- A group's name in `GroupCell` runs up the cell on a phone and across it from `md`, and a click or a tap on it widens it over its neighbours (it is not a Tab stop).

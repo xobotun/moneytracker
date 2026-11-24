@@ -3,7 +3,6 @@ import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import IconBadge from '@/components/icons/IconBadge.vue'
 import { DERIVED_CLASS } from '@/components/derived'
-import { formatShortDate } from '@/format/date'
 import { useBudgetsStore } from '@/stores/budgets'
 import { useLayoutStore } from '@/stores/layout'
 import type { BudgetGaugeLook } from '@/stores/layout-types'
@@ -13,7 +12,7 @@ import BudgetGauge from './BudgetGauge.vue'
 import TotalText from './TotalText.vue'
 import { budgetLook } from './budgetLook'
 import { openEndedProjection, periodLimit } from './budgetPage'
-import { lookRule, type PageRow } from './budgetsPage'
+import { budgetRoute, lookRule, noPeriodText, type PageRow } from './budgetsPage'
 import { gaugeModel, missingRateNote } from './gaugeModel'
 import { periodLabel } from './periodLabel'
 
@@ -83,21 +82,10 @@ const surface = computed(() =>
     : 'border-gray-200 bg-(--p-card-background) hover:bg-gray-50 dark:border-gray-700 dark:hover:bg-gray-800',
 )
 
-const day = (d: string) => formatShortDate(d, props.today)
-/** Why there is no period on the date shown. */
-const noPeriod = computed(() => {
-  const date = props.dateQuery ?? props.today
-  const start = versions.value[0]?.from
-  return start !== undefined && start > date
-    ? `Starts ${day(start)}`
-    : `Not counting on ${day(date)}`
-})
-
-const to = computed(() => ({
-  name: 'budget',
-  params: { id: budget.value.id },
-  query: props.dateQuery === null ? {} : { date: props.dateQuery },
-}))
+const noPeriod = computed(() =>
+  noPeriodText(versions.value, props.dateQuery ?? props.today, props.today),
+)
+const to = computed(() => budgetRoute(budget.value.id, props.dateQuery))
 </script>
 
 <template>

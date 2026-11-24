@@ -18,7 +18,9 @@ import {
   type Harness,
 } from '@/components/budgets/__tests__/harness'
 import { formatShortDate } from '@/format/date'
+import { getSettingsRepository } from '@/db/init'
 import { useLayoutStore } from '@/stores/layout'
+import { LayoutKeys } from '@/stores/layout-types'
 import BudgetsView from '../BudgetsView.vue'
 
 vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/dbInitMock')).dbInit)
@@ -73,6 +75,12 @@ async function click(el: HTMLElement | null) {
   await settle()
 }
 
+/** The view switch's option labelled `label`. */
+const viewOption = (label: string) =>
+  [...document.querySelectorAll<HTMLElement>('[aria-label^="Show budgets as"] button')].find(
+    (b) => text(b) === label,
+  ) ?? null
+
 async function enterReorder() {
   await click(button('Reorder'))
 }
@@ -112,6 +120,43 @@ describe('BudgetsView', () => {
     expect(rowOf('Food').querySelector('[role=img]')?.getAttribute('aria-label')).toContain(
       '61 % of the limit',
     )
+  })
+
+  it('the view switch shows Dials, and this device keeps it', async () => {
+    await h.mount(BudgetsView)
+    const names = rowNames()
+    await click(viewOption('Dials'))
+    expect(document.querySelector('[data-dials]')).not.toBeNull()
+    expect(document.querySelector('[data-budget-list]')).toBeNull()
+    expect(useLayoutStore().budgetsPageView).toBe('dials')
+    expect(await getSettingsRepository().get(LayoutKeys.budgetsPageView)).toBe('dials')
+    await click(viewOption('List'))
+    expect(document.querySelector('[data-dials]')).toBeNull()
+    expect(rowNames()).toEqual(names)
+  })
+
+  it('a view the device could not keep goes back and says so', async () => {
+    await h.mount(BudgetsView)
+    vi.spyOn(getSettingsRepository(), 'set').mockRejectedValueOnce(new Error('disk full'))
+    await click(viewOption('Dials'))
+    expect(document.querySelector('[data-budget-list]')).not.toBeNull()
+    expect(document.querySelector('[data-dials]')).toBeNull()
+    expect(pageText()).toContain('Could not keep the view on this device.')
+  })
+
+  it('Sort by fullness and Reorder are List tools; Dials keeps the date row', async () => {
+    await h.mount(BudgetsView)
+    await click(viewOption('Dials'))
+    expect(() => button('Sort by fullness')).toThrow()
+    expect(() => button('Reorder')).toThrow()
+    expect(document.querySelector('[role=group][aria-label="Date shown"]')).not.toBeNull()
+  })
+
+  it('the switch hides while reordering', async () => {
+    await h.mount(BudgetsView)
+    expect(viewOption('Dials')).not.toBeNull()
+    await enterReorder()
+    expect(viewOption('Dials')).toBeNull()
   })
 
   it('names no amount while amounts are hidden', async () => {
