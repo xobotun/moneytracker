@@ -1,3 +1,4 @@
+import type { RouteLocationRaw } from 'vue-router'
 import type { ShortId } from '@/db/shortId'
 import type { RuleNode, Total } from '@/aggregation/types'
 import type { ArrangementEdit } from '@/budgets/arrangementEdits'
@@ -13,6 +14,7 @@ import type {
   GroupInside,
   PeriodRange,
 } from '@/budgets/types'
+import { formatShortDate } from '@/format/date'
 import { addDays } from '@/money/dates'
 import { gaugeModel } from './gaugeModel'
 
@@ -288,4 +290,21 @@ export function lookRule(row: PageRow, versions: readonly BudgetVersion[]): Rule
     if (settings !== null) return settings.rule
   }
   return null
+}
+
+/** A budget's page on the date shown (`date`, null for today): the address a row or a dial opens. */
+export function budgetRoute(id: ShortId, date: string | null): RouteLocationRaw {
+  return { name: 'budget', params: { id }, query: date === null ? {} : { date } }
+}
+
+/** Why a budget has no period on `date`: it starts later, or it is not counting then. */
+export function noPeriodText(
+  versions: readonly BudgetVersion[],
+  date: string,
+  today: string,
+): string {
+  const start = versions[0]?.from
+  return start !== undefined && start > date
+    ? `Starts ${formatShortDate(start, today)}`
+    : `Not counting on ${formatShortDate(date, today)}`
 }

@@ -1834,6 +1834,20 @@ describe('useBudgetsStore', () => {
       expect(store.transactions.map((t) => t.id)).toContain(added.id)
     })
 
+    it("works out the month grid's periods while showsMonth is on", async () => {
+      const starts = () => store.monthPeriods(foodBudget).map((p) => p.period.start)
+      expect(store.monthPeriods(foodBudget)).toEqual([])
+      store.showsMonth = true
+      await nextTick()
+      expect(starts()).toEqual(['2026-10-01', '2026-11-01', '2026-12-01'])
+      store.shownDate = '2026-12-10'
+      await nextTick()
+      expect(starts()).toEqual(['2026-11-01', '2026-12-01', '2027-01-01'])
+      store.showsMonth = false
+      await nextTick()
+      expect(store.monthPeriods(foodBudget)).toEqual([])
+    })
+
     it('shows more history when asked', async () => {
       await store.setStart(foodBudget, '2025-09-01')
       for (let m = 0; m < 14; m++) {

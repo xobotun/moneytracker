@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { asShortId, type ShortId } from '@/db/shortId'
+import { formatShortDate } from '@/format/date'
 import { primeIcon } from '@/icons/sets'
 import type { Total } from '@/aggregation/types'
 import type { BudgetPeriodView, BudgetView } from '@/budgets/engine'
@@ -14,9 +15,11 @@ import {
   version,
 } from '@/budgets/__tests__/fixtures'
 import {
+  budgetRoute,
   byFullness,
   inPageOrder,
   lookRule,
+  noPeriodText,
   outsideOnDate,
   pageSections,
   scopePeriod,
@@ -318,5 +321,27 @@ describe('reordering helpers', () => {
     // The page's ends.
     expect(stepEdit(listed, sections, id('w'), -1)).toBeNull()
     expect(stepEdit(listed, sections, id('y'), 1)).toBeNull()
+  })
+
+  it('budgetRoute carries the date only off today', () => {
+    const x = asShortId('x')
+    expect(budgetRoute(x, null)).toEqual({ name: 'budget', params: { id: x }, query: {} })
+    expect(budgetRoute(x, '2026-10-15')).toEqual({
+      name: 'budget',
+      params: { id: x },
+      query: { date: '2026-10-15' },
+    })
+  })
+
+  it('noPeriodText says when a budget starts, else that it is not counting', () => {
+    const later = [version('b', '2026-12-01', settings())]
+    expect(noPeriodText(later, '2026-11-14', '2026-11-14')).toBe(
+      `Starts ${formatShortDate('2026-12-01', '2026-11-14')}`,
+    )
+    // Ended: its last version, from 1 Sep, switches it off.
+    const earlier = [version('b', '2026-08-01', settings()), version('b', '2026-09-01', null)]
+    expect(noPeriodText(earlier, '2026-09-15', '2026-11-14')).toBe(
+      `Not counting on ${formatShortDate('2026-09-15', '2026-11-14')}`,
+    )
   })
 })

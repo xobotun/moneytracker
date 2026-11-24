@@ -262,6 +262,36 @@ describe('useLayoutStore', () => {
     expect(third.budgetPageGauge).toBe('bar')
   })
 
+  it("keeps the Budgets page's view on this device", async () => {
+    const store = useLayoutStore()
+    expect(store.budgetsPageView).toBe('list')
+
+    mockStore.set('budgets.pageView', 'dials')
+    await store.hydrate()
+    expect(store.budgetsPageView).toBe('dials')
+
+    mockStore.set('budgets.pageView', 'calendar')
+    await store.hydrate()
+    expect(store.budgetsPageView).toBe('calendar')
+
+    setActivePinia(createPinia())
+    const other = useLayoutStore()
+    mockStore.set('budgets.pageView', 'table')
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    await other.hydrate()
+    expect(warn).toHaveBeenCalledTimes(1)
+    warn.mockRestore()
+    expect(other.budgetsPageView).toBe('list')
+
+    mockStore.clear()
+    await other.setBudgetsPageView('dials')
+    expect(mockStore.get('budgets.pageView')).toBe('dials')
+
+    writeMode.value = 'fail'
+    await expect(other.setBudgetsPageView('list')).rejects.toThrow('disk full')
+    expect(other.budgetsPageView).toBe('dials')
+  })
+
   it('rememberAccounts keeps the other side', async () => {
     const store = useLayoutStore()
     await store.rememberAccounts({ from: 'aaaaaaaaaaaa' as ShortId })

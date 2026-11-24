@@ -32,6 +32,15 @@ export interface GaugeNumbers {
   fullness: number | null // by the end / available; null when nothing is available or by the end has no number
 }
 
+/**
+ * What is spent (received) so far over what is allotted; null when nothing is
+ * allotted or spent so far has no number. A running period's "N % so far" in
+ * the Budgets calendar, beside `fullness`, which counts by the end.
+ */
+export function fullnessSoFar(g: GaugeInput, spentSoFar: number | null): number | null {
+  return spentSoFar !== null && g.available > 0 ? spentSoFar / g.available : null
+}
+
 /** within / warning / over for "at most"; none / reached / short for "at least"; none without a number. */
 export type Verdict = 'within' | 'warning' | 'over' | 'none' | 'reached' | 'short'
 

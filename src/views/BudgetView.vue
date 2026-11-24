@@ -38,7 +38,7 @@ import {
 } from '@/components/budgets/budgetPage'
 import { laterChangeNote } from '@/components/budgets/budgetForm'
 import { budgetLook } from '@/components/budgets/budgetLook'
-import { gaugeInputOf } from '@/components/budgets/gaugeModel'
+import { fullnessText, gaugeInputOf } from '@/components/budgets/gaugeModel'
 import { periodLabel } from '@/components/budgets/periodLabel'
 import { verdictParts } from '@/components/budgets/verdictText'
 import { ruleSummary, useRuleNames } from '@/components/budgets/ruleText'
@@ -351,13 +351,10 @@ const shownLimit = computed(() => (shown.value === null ? null : periodLimit(sho
 
 const money = (value: number) => ({ value, currency: currency.value })
 
-const fullnessText = computed(() => {
-  const f = numbers.value?.fullness ?? null
-  const byEnd = shown.value?.by_end
-  if (f === null || byEnd === undefined) return null
-  const bound = byEnd.exact === null && byEnd.relation !== '≈' ? `${byEnd.relation} ` : ''
-  return `${bound}${Math.round(f * 100)} %`
-})
+/** Fullness as the numbers list writes it ("61 %", "≥ 61 %"). */
+const shownFullness = computed(() =>
+  shown.value === null ? null : fullnessText(numbers.value?.fullness ?? null, shown.value.by_end),
+)
 
 const budgetName = (bid: ShortId) =>
   store.budgets.find((b) => b.id === bid)?.name ?? 'Another budget'
@@ -1068,9 +1065,9 @@ const ICON_ONLY_ON_PHONE = { label: { class: 'hidden md:inline' } }
                 <span class="text-sm" :class="MUTED"> ({{ label(view.previous.period) }})</span>
               </dd>
             </div>
-            <div v-if="!envelope && fullnessText" class="contents" data-number="fullness">
+            <div v-if="!envelope && shownFullness" class="contents" data-number="fullness">
               <dt :class="MUTED">Fullness</dt>
-              <dd class="tabular-nums">{{ fullnessText }}</dd>
+              <dd class="tabular-nums">{{ shownFullness }}</dd>
             </div>
           </dl>
         </section>

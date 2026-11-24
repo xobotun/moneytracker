@@ -1976,6 +1976,182 @@ describe('the budget engine', () => {
   })
 })
 
+describe('in_range: the periods of the calendar shown', () => {
+  /** `monthGrid('2026-11-14')`'s days: Monday 26 Oct to Sunday 6 Dec. */
+  const NOVEMBER_GRID = { from: '2026-10-26', to: '2026-12-06' }
+  /** `monthGrid('2026-10-10')`'s days: Monday 28 Sep to Sunday 1 Nov. */
+  const OCTOBER_GRID = { from: '2026-09-28', to: '2026-11-01' }
+
+  const startsOf = (result: EngineResult, budgetId: string) =>
+    result.in_range.get(id(budgetId))!.map((p) => p.period.start)
+
+  it("works out a weekly budget's periods over the range, past the shown period", () => {
+    const r = compute({
+      budgets: [budget('weekly')],
+      budgetVersions: [version('weekly', '2026-10-01', settings({ period_id: id('week') }))],
+      shownDate: '2026-11-03',
+      rangeShown: NOVEMBER_GRID,
+    })
+    // Without the range, the periods stop at the one holding 9 Nov (the shown week's end, plus one).
+    expect(startsOf(r, 'weekly')).toEqual([
+      '2026-10-26',
+      '2026-11-02',
+      '2026-11-09',
+      '2026-11-16',
+      '2026-11-23',
+      '2026-11-30',
+    ])
+    const periods = r.in_range.get(id('weekly'))!
+    expect(periods[periods.length - 1]!.ledger.available).toBe(700)
+  })
+
+  it('hands out the same objects as shown and history', () => {
+    const r = compute({ ...grouped(), transactions: NOVEMBER, rangeShown: NOVEMBER_GRID })
+    const food = view(r, 'food')
+    const inRange = r.in_range.get(id('food'))!
+    expect(startsOf(r, 'food')).toEqual(['2026-10-01', '2026-11-01', '2026-12-01'])
+    expect(inRange[1]).toBe(food.shown)
+    expect(inRange[0]).toBe(food.history[0])
+  })
+
+  it("a period running past the range's last day has what List shows for it", () => {
+    // Weekly Groceries sends its leftover to Max's monthly pile; today 24 Nov.
+    const s: Partial<EngineSnapshot> = {
+      today: '2026-11-24',
+      budgets: [budget('max'), budget('weekly')],
+      budgetVersions: [
+        version('max', '2026-10-01', settings({ rule: tagRule('max') })),
+        version(
+          'weekly',
+          '2026-10-01',
+          settings({
+            rule: tagRule('Groceries'),
+            limit: EUR(50),
+            period_id: id('week'),
+            carry_over: { ...DROP, leftover: { to: 'budget', budget_id: id('max') } },
+          }),
+        ),
+      ],
+      transactions: [spend('2026-11-03', 20, 'Groceries'), spend('2026-11-17', 30, 'Groceries')],
+    }
+    const inRange = (shownDate: string, range: typeof NOVEMBER_GRID, start: string) =>
+      compute({ ...s, shownDate, rangeShown: range })
+        .in_range.get(id('max'))!
+        .find((p) => p.period.start === start)
+    const listed = (shownDate: string) => view(compute({ ...s, shownDate }), 'max').shown
+    // Max's November, running, on October's grid (to 1 Nov): every week of November carries into it.
+    expect(inRange('2026-10-10', OCTOBER_GRID, '2026-11-01')).toEqual(listed('2026-11-24'))
+    // Max's December on November's grid (to 6 Dec).
+    expect(inRange('2026-11-14', NOVEMBER_GRID, '2026-12-01')).toEqual(listed('2026-12-10'))
+  })
+
+  it('a range leaves every view, group total, dropped move and count as it was', () => {
+    // The ledger is the one stage a longer horizon reaches: give it work on every route.
+    const withLedgerWork = (shownDate: string): Partial<EngineSnapshot> => ({
+      ...grouped(),
+      budgets: ['max', 'food', 'eating_out', 'lisbon', 'weekly', 'fund'].map((b) => budget(b)),
+      budgetVersions: [
+        version('max', '2026-10-01', settings({ rule: tagRule('max') })),
+        // Food keeps its own pile.
+        version('food', '2026-10-01', { ...FOOD, carry_over: { ...DROP, leftover: OWN } }),
+        version(
+          'eating_out',
+          '2026-10-01',
+          settings({
+            rule: tagRule('Restaurants'),
+            limit: EUR(200),
+            carry_over: { ...DROP, leftover: { to: 'budget', budget_id: id('max') } },
+          }),
+        ),
+        version('lisbon', '2026-10-01', settings({ rule: tagRule('lisbon'), limit: EUR(1500) })),
+        // Weekly Groceries: its leftover to the envelope, its overspend to Max's month.
+        version(
+          'weekly',
+          '2026-10-01',
+          settings({
+            rule: tagRule('Groceries'),
+            limit: EUR(50),
+            period_id: id('week'),
+            carry_over: {
+              ...DROP,
+              leftover: { to: 'budget', budget_id: id('fund') },
+              overspend: { to: 'budget', budget_id: id('max') },
+            },
+          }),
+        ),
+        // An envelope: open-ended, it holds only what has landed by the date shown.
+        version(
+          'fund',
+          '2026-10-01',
+          settings({ flow: 'nothing', limit: null, period_id: null, pace: 'off' }),
+        ),
+      ],
+      arrangements: [
+        arrangementVersion('2026-01-01', {
+          groups: [PERSONAL, HOUSEHOLD, TRIPS],
+          ungrouped: [id('weekly'), id('fund')],
+        }),
+      ],
+      moves: [
+        move('m1', 50, ['food', '2026-10-05'], ['eating_out', '2026-10-05'], '2026-10-05'),
+        // Into the envelope after each date shown and before its grid's last day.
+        move('m2', 40, ['food', '2026-10-20'], ['fund', '2026-10-20'], '2026-10-20'),
+        move('m3', 30, ['food', '2026-11-20'], ['fund', '2026-11-20'], '2026-11-20'),
+        // From before Food's start: dropped.
+        move('m4', 10, ['food', '2026-09-15'], ['fund', '2026-10-20'], '2026-09-15'),
+      ],
+      transactions: [
+        ...NOVEMBER,
+        // Tagged max: Max's group keeps them out of Food's.
+        spend('2026-10-08', 25, 'Food', { tags: [id('max')] }),
+        spend('2026-11-07', 40, 'Food', { tags: [id('max')] }),
+        spend('2026-10-20', 20, 'Groceries'),
+        spend('2026-11-03', 30, 'Groceries'),
+        // Booked: the weeks of 23 Nov and 7 Dec overspend by 20, sent to Max's month.
+        spend('2026-11-25', 70, 'Groceries'),
+        spend('2026-12-09', 70, 'Groceries'),
+      ],
+      shownDate,
+    })
+    const cases = [
+      // Without the range, the periods stop at the ones holding 1 Dec, so Max's
+      // December never hears of the week of 7 Dec.
+      { shownDate: '2026-11-14', range: NOVEMBER_GRID, max: '2026-12-01', carried: 180 },
+      // Without the range, at the ones holding 21 Nov (move m3), so Max's
+      // November never hears of the week of 23 Nov.
+      { shownDate: '2026-10-10', range: OCTOBER_GRID, max: '2026-11-01', carried: 230 },
+    ]
+    for (const { shownDate, range, max, carried } of cases) {
+      const engine = createBudgetEngine()
+      const s = snapshot({ tags: TAGS, ...withLedgerWork(shownDate) })
+      const without = engine.compute(s)
+      const withRange = engine.compute({ ...s, rangeShown: range })
+      // The range adds periods the run without it lacks: Max's month takes Eating out's
+      // leftover less the 20 the week overspent.
+      const maxPeriod = withRange.in_range.get(id('max'))!.find((p) => p.period.start === max)!
+      expect(maxPeriod.ledger.carried_in).toBe(carried)
+      expect(withRange.budgets).toEqual(without.budgets)
+      expect(withRange.group_totals).toEqual(without.group_totals)
+      expect(without.dropped_moves).toEqual(['m4'])
+      expect(withRange.dropped_moves).toEqual(without.dropped_moves)
+      // The same placements: opening the calendar starts no counts check.
+      expect(withRange.counts).toBe(without.counts)
+    }
+  })
+
+  it('keeps its result for a fresh but equal range', () => {
+    const engine = createBudgetEngine()
+    const s = snapshot({ tags: TAGS, ...food(), transactions: NOVEMBER })
+    const first = engine.compute({ ...s, rangeShown: { ...NOVEMBER_GRID } })
+    expect(engine.compute({ ...s, rangeShown: { ...NOVEMBER_GRID } })).toBe(first)
+  })
+
+  it('no range, nothing in range', () => {
+    expect(compute({}).in_range.size).toBe(0)
+    expect(compute({ ...food(), transactions: NOVEMBER }).in_range.size).toBe(0)
+  })
+})
+
 /** A seeded PRNG: the same edits on every run. */
 function mulberry32(seed: number): () => number {
   let a = seed

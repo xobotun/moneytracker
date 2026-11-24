@@ -16,6 +16,7 @@ import {
   isAmountKeyboard,
   isBalanceRows,
   isBudgetGaugeLook,
+  isBudgetsPageView,
   isBudgetThresholds,
   isBoolean,
   isBoundStyle,
@@ -34,6 +35,7 @@ import {
   type AmountKeyboard,
   type BalanceRows,
   type BudgetGaugeLook,
+  type BudgetsPageView,
   type GroupNeighbours,
   type LastAccounts,
   type NavPosition,
@@ -48,6 +50,7 @@ export {
   type AmountKeyboard,
   type BalanceRows,
   type BudgetGaugeLook,
+  type BudgetsPageView,
   type GroupNeighbours,
   type LastAccounts,
   type NavPosition,
@@ -141,6 +144,7 @@ export const useLayoutStore = defineStore('layout', () => {
   const budgetListGauge = ref<BudgetGaugeLook>('bar')
   const budgetPageGauge = ref<BudgetGaugeLook>('dial')
   const budgetThresholds = ref<number[]>([0.8, 1])
+  const budgetsPageView = ref<BudgetsPageView>('list')
   const isTemporarilyToggled = ref(false)
 
   const navItems = ref([
@@ -176,6 +180,7 @@ export const useLayoutStore = defineStore('layout', () => {
       hydrateRef(LayoutKeys.budgetListGauge, budgetListGauge, isBudgetGaugeLook),
       hydrateRef(LayoutKeys.budgetPageGauge, budgetPageGauge, isBudgetGaugeLook),
       hydrateRef(LayoutKeys.budgetThresholds, budgetThresholds, isBudgetThresholds),
+      hydrateRef(LayoutKeys.budgetsPageView, budgetsPageView, isBudgetsPageView),
     ])
     mirrorDateTimeDisplay()
   }
@@ -250,6 +255,10 @@ export const useLayoutStore = defineStore('layout', () => {
   /** `value` must pass `isBudgetThresholds` (`parseThresholds` gives such). */
   async function setBudgetThresholds(value: number[]): Promise<void> {
     await persistOptimistic(LayoutKeys.budgetThresholds, budgetThresholds, value)
+  }
+
+  async function setBudgetsPageView(value: BudgetsPageView): Promise<void> {
+    await persistOptimistic(LayoutKeys.budgetsPageView, budgetsPageView, value)
   }
 
   async function setNavPosition(value: NavPosition): Promise<void> {
@@ -327,6 +336,7 @@ export const useLayoutStore = defineStore('layout', () => {
     budgetListGauge,
     budgetPageGauge,
     budgetThresholds,
+    budgetsPageView,
     isTemporarilyToggled,
     navItems,
     hydrate,
@@ -352,6 +362,7 @@ export const useLayoutStore = defineStore('layout', () => {
     setBudgetListGauge,
     setBudgetPageGauge,
     setBudgetThresholds,
+    setBudgetsPageView,
     effectivePosition,
     pageInBar,
     isVertical,

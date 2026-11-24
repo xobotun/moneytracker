@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import Button from 'primevue/button'
 import Card from 'primevue/card'
 import Message from 'primevue/message'
+import SelectButton from 'primevue/selectbutton'
 import DateInput from '@/components/DateInput.vue'
 import InfoHint from '@/components/InfoHint.vue'
 import PageTitle from '@/components/PageTitle.vue'
@@ -12,11 +13,14 @@ import { GROUPING_ICON } from '@/components/accounts/groupingForm'
 import { groupTints } from '@/components/accounts/groupTint'
 import BudgetEditDialog from '@/components/budgets/BudgetEditDialog.vue'
 import BudgetRow from '@/components/budgets/BudgetRow.vue'
+import BudgetsCalendar from '@/components/budgets/BudgetsCalendar.vue'
+import BudgetsDials from '@/components/budgets/BudgetsDials.vue'
 import ChangeScopeDialog from '@/components/budgets/ChangeScopeDialog.vue'
 import GroupEditDialog from '@/components/budgets/GroupEditDialog.vue'
 import AvailableText from '@/components/budgets/AvailableText.vue'
 import TotalText from '@/components/budgets/TotalText.vue'
 import { budgetLook } from '@/components/budgets/budgetLook'
+import { monthName, monthTitle } from '@/components/budgets/calendarModel'
 import {
   byFullness,
   groupRuleChips,
@@ -53,11 +57,13 @@ import type {
 import { sameValue, type ChangeScope } from '@/budgets/versions'
 import { useBudgetsStore } from '@/stores/budgets'
 import { useLayoutStore } from '@/stores/layout'
+import type { BudgetsPageView } from '@/stores/layout-types'
 import { useTagsStore } from '@/stores/tags'
 import { usePointerDrag } from './usePointerDrag'
 
 // The Budgets page (design §10.1): every active budget in its group, in
-// priority order (§5), each showing its period that holds the date shown.
+// priority order (§5), each showing its period that holds the date shown;
+// as a list, a month calendar of their periods or dials (the view switch).
 
 const store = useBudgetsStore()
 const layout = useLayoutStore()
@@ -110,6 +116,10 @@ function step(unit: 'week' | 'month', by: 1 | -1) {
   show(stepDate(store.shownDate, unit, by))
 }
 
+/** The calendar's month buttons: the date shown a month earlier and later, its day kept (P11). */
+const monthBefore = computed(() => stepDate(store.shownDate, 'month', -1))
+const monthAfter = computed(() => stepDate(store.shownDate, 'month', 1))
+
 function typed(day: string | null) {
   if (day !== null && day !== store.shownDate) show(day)
 }
@@ -158,6 +168,35 @@ const drawn = computed(() =>
   sections.value.filter((s) => s.group !== null || s.rows.length > 0 || reordering.value),
 )
 const sectionKey = (s: PageSection) => s.group?.id ?? 'ungrouped'
+
+// --- The view: the List, the Calendar or Dials (kept on this device) ---
+
+const VIEWS: { value: BudgetsPageView; label: string; icon: string }[] = [
+  { value: 'list', label: 'List', icon: 'pi pi-list' },
+  { value: 'calendar', label: 'Calendar', icon: 'pi pi-calendar' },
+  { value: 'dials', label: 'Dials', icon: 'pi pi-gauge' },
+]
+const viewError = ref<string | null>(null)
+/** The Calendar or Dials stand in for the List's lists; reordering (a List tool) always shows the List. */
+const dials = computed(() => layout.budgetsPageView === 'dials' && !reordering.value)
+const calendar = computed(() => layout.budgetsPageView === 'calendar' && !reordering.value)
+// The engine works out the month's periods only while the calendar shows: a budget's
+// page, List and Dials compute as they did without it.
+watch(
+  () => layout.budgetsPageView === 'calendar',
+  (on) => (store.showsMonth = on),
+  { immediate: true },
+)
+onBeforeUnmount(() => (store.showsMonth = false))
+async function setView(choice: BudgetsPageView | null) {
+  if (choice === null) return // one is always chosen
+  viewError.value = null
+  try {
+    await layout.setBudgetsPageView(choice)
+  } catch (e) {
+    viewError.value = `Could not keep the view on this device. ${(e as Error).message}`
+  }
+}
 
 // "Sort by fullness": every budget fullest first, groups set aside. A look for
 // the moment, kept nowhere: leaving the page ends it. Reorder mode and it
@@ -305,7 +344,7 @@ async function onDialogHidden() {
   pendingScrollId = null
   await nextTick()
   document
-    .querySelector(`[data-budget-list] [data-budget-id="${id}"]`)
+    .querySelector(`[data-budget-list] [data-budget-id="${id}"], [data-dials] [data-budget-id="${id}"]`)
     ?.scrollIntoView({ behavior: 'instant', block: 'center' })
 }
 
@@ -660,8 +699,23 @@ async function arrange(scope: ChangeScope) {
       <div class="flex flex-wrap items-center justify-between gap-2">
         <PageTitle>Budgets</PageTitle>
         <div v-if="offering" class="ml-auto flex flex-wrap gap-2">
-          <Button
+          <SelectButton
             v-if="!reordering"
+            :model-value="layout.budgetsPageView"
+            :options="VIEWS"
+            option-value="value"
+            option-label="label"
+            :allow-empty="false"
+            aria-label="Show budgets as a list, a calendar or dials (kept on this device)"
+            @update:model-value="setView"
+          >
+            <template #option="{ option }">
+              <span :class="option.icon" aria-hidden="true" />
+              <span class="sr-only md:not-sr-only">{{ option.label }}</span>
+            </template>
+          </SelectButton>
+          <Button
+            v-if="!reordering && !dials && !calendar"
             label="Sort by fullness"
             :icon="sortByFullness ? 'pi pi-check' : 'pi pi-sort-amount-down'"
             :severity="sortByFullness ? undefined : 'secondary'"
@@ -673,7 +727,7 @@ async function arrange(scope: ChangeScope) {
             @click="sortByFullness = !sortByFullness"
           />
           <Button
-            v-if="!sortByFullness && !reordering"
+            v-if="!sortByFullness && !reordering && !dials && !calendar"
             label="Reorder"
             icon="pi pi-sort-alt"
             severity="secondary"
@@ -717,8 +771,49 @@ async function arrange(scope: ChangeScope) {
           />
         </div>
       </div>
+      <!-- In the Calendar the month bar stands in for the date row: a month back or on, Today. -->
       <div
-        v-if="offering && !reordering"
+        v-if="offering && calendar"
+        class="mt-2 flex flex-wrap items-center gap-1"
+        role="group"
+        aria-label="Month shown"
+      >
+        <Button
+          :label="monthName(monthBefore)"
+          icon="pi pi-angle-left"
+          severity="secondary"
+          text
+          size="small"
+          :aria-label="`Show ${monthTitle(monthBefore)}`"
+          :pt="{ label: { class: 'hidden md:inline' } }"
+          @click="show(monthBefore)"
+        />
+        <h2 data-month class="min-w-0 px-1 text-center text-base font-semibold md:min-w-40 md:text-lg">
+          {{ monthTitle(store.shownDate) }}
+        </h2>
+        <Button
+          :label="monthName(monthAfter)"
+          icon="pi pi-angle-right"
+          icon-pos="right"
+          severity="secondary"
+          text
+          size="small"
+          :aria-label="`Show ${monthTitle(monthAfter)}`"
+          :pt="{ label: { class: 'hidden md:inline' } }"
+          @click="show(monthAfter)"
+        />
+        <Button
+          label="Today"
+          severity="secondary"
+          outlined
+          size="small"
+          class="ml-1"
+          :disabled="showingToday"
+          @click="show(store.today)"
+        />
+      </div>
+      <div
+        v-else-if="offering && !reordering"
         class="mt-2 flex flex-wrap items-center gap-1"
         role="group"
         aria-label="Date shown"
@@ -781,6 +876,9 @@ async function arrange(scope: ChangeScope) {
       <Message v-if="store.error" severity="error" :closable="false" class="mb-3">
         {{ store.error }}
       </Message>
+      <Message v-if="viewError" severity="error" :closable="false" class="mb-3">
+        {{ viewError }}
+      </Message>
 
       <template v-if="!store.loaded">
         <p v-if="!store.error" class="text-gray-500 dark:text-gray-400">Loading budgets…</p>
@@ -831,8 +929,23 @@ async function arrange(scope: ChangeScope) {
           {{ reorderError }}
         </Message>
 
+        <BudgetsDials
+          v-if="dials"
+          :sections="drawn"
+          :today="store.today"
+          :date-query="dateQuery"
+          :just-added="justAdded"
+        />
+
+        <BudgetsCalendar
+          v-else-if="calendar"
+          :sections="drawn"
+          :today="store.today"
+          :shown-date="store.shownDate"
+        />
+
         <ul
-          v-if="sortByFullness && !reordering"
+          v-else-if="sortByFullness && !reordering"
           data-budget-list
           class="flex flex-col gap-2"
           aria-label="Budgets, fullest first"

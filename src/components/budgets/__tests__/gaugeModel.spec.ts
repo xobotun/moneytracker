@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { EUR, periodView } from '@/budgets/__tests__/fixtures'
+import { EUR, eurTotal, periodView } from '@/budgets/__tests__/fixtures'
 import { formatApprox, formatMoney } from '@/format/currency'
-import { gaugeInputOf, gaugeLabel, gaugeModel } from '../gaugeModel'
+import { fullnessText, gaugeInputOf, gaugeLabel, gaugeModel } from '../gaugeModel'
 
 const TODAY = '2026-11-14'
 const THRESHOLDS = [0.8, 1]
@@ -126,6 +126,27 @@ describe('gaugeModel', () => {
     const m = gaugeModel(periodView({ available: 0 }), TODAY, THRESHOLDS)
     expect([m.spent, m.booked, m.overSpent, m.overBooked]).toEqual([0, 0, 0, 0])
     expect([m.limitAt, m.paceAt]).toEqual([null, null])
+  })
+
+  it('gives the fullness so far from what is spent so far, with or without a fill', () => {
+    const m = gaugeModel(periodView({ spent: 430, booked: 50 }), TODAY, THRESHOLDS)
+    expect(m.fullnessSoFar).toBeCloseTo(430 / 700)
+    const noNumber = { value: null, exact: null, relation: '≈' as const, missing_rates: ['KZT'] }
+    const unknown = periodView({ totals: { spent: noNumber, by_end: noNumber } })
+    expect(gaugeModel(unknown, TODAY, THRESHOLDS).fullnessSoFar).toBeNull()
+  })
+})
+
+describe('fullnessText', () => {
+  it('fullnessText writes the share, with a bound only for ≥ and ≤', () => {
+    expect(fullnessText(0.7, eurTotal(70))).toBe('70 %')
+    const bound = { exact: null, value: 61, relation: '≥' as const, missing_rates: ['KZT'] }
+    expect(fullnessText(0.61, bound)).toBe('≥ 61 %')
+    expect(fullnessText(0.61, { ...bound, relation: '≤' })).toBe('≤ 61 %')
+    expect(fullnessText(0.61, { ...bound, relation: '≈' })).toBe('61 %')
+    // An exact total is no bound, whatever its relation says.
+    expect(fullnessText(0.7, { ...eurTotal(70), relation: '≥' })).toBe('70 %')
+    expect(fullnessText(null, eurTotal(70))).toBeNull()
   })
 })
 

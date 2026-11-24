@@ -53,12 +53,15 @@ import { lastSettingsAt, latestSaved, latestSavedKeepingFollows, versionAt } fro
 
 // The budgets engine (design §13): every budget computed in one pass for the
 // date shown, kept until an input changes. One pass: each budget's periods
-// from its start up to the shown period's end; each split part checked once
+// from its start up to the shown period's end (`horizonOf`: further for a
+// later move or the range shown); each split part checked once
 // against every budget's rule and placed by the counting policy (§5); the
 // placements summed per period (spent, booked for later, by the end); the
 // ledger (piles, carry-over, moves) over every budget's periods at once; and,
 // from the placements alone, what each transaction counted in (`counts`, the
-// rows of `budget_counts`, data design §5).
+// rows of `budget_counts`, data design §5). Given a range of days
+// (`rangeShown`, a calendar's month), it also hands out every budget's
+// periods over it (`in_range`), leaving every view of the date shown as it was.
 // Nothing is stored and nothing is fetched: the rates a total lacks are
 // reported (`rates_needed`) for the caller to fetch outside any database
 // transaction, and the totals show a bound naming the currency meanwhile.
@@ -110,6 +113,8 @@ export interface EngineSnapshot {
   moves: readonly BudgetMove[]
   rates: RateHistory
   journeyDates: ReadonlyMap<ShortId, { start: string | null; end: string | null }>
+  /** Days whose periods `in_range` lists (the month a calendar shows); none: null or left out. */
+  rangeShown?: { from: string; to: string } | null
 }
 
 /** An amount listed on a budget, and whether and why it counts there. */
@@ -183,6 +188,8 @@ export interface EngineResult {
    * identity while only the date shown, rates or moves change.
    */
   counts: ReadonlyMap<UUID, BudgetCountValues>
+  /** Per live budget, its periods overlapping `rangeShown`, oldest first: the same objects as `shown` and `history`. Empty without a range. */
+  in_range: ReadonlyMap<ShortId, BudgetPeriodView[]>
 }
 
 export interface BudgetEngine {
@@ -442,22 +449,30 @@ function spansOf(versions: ReadonlyMap<ShortId, Versions>): Map<ShortId, BudgetS
 
 /**
  * The last day every budget's periods must reach: the latest of shownDate,
- * the shown periods' ends and the moves' days (a move from a later period must
- * find it), plus one so a shown period's carry finds where it lands.
+ * the shown periods' ends, the moves' days (a move from a later period must
+ * find it), and the last day of the range shown (`rangeTo`: a calendar's
+ * month) with the ends of the periods holding it, plus one so a shown
+ * period's carry finds where it lands. A period is complete only once every
+ * period ending before it is listed: a period running past the range's last
+ * day takes the carries of other budgets' shorter periods that end inside it.
  */
 function horizonOf(
   spans: ReadonlyMap<ShortId, BudgetSpan[]>,
   inputs: PeriodInputs,
   shownDate: string,
   moves: readonly LedgerMove[],
+  rangeTo: string | null,
 ): string {
   let last = shownDate
   const later = (day: string | null) => {
     if (day !== null && day > last) last = day
   }
+  later(rangeTo)
   for (const [id, list] of spans) {
-    const shown = budgetPeriodsBetween(list, contextsFor(inputs, id), shownDate, shownDate)[0]
-    later(shown?.end ?? null)
+    const holding = (day: string) =>
+      budgetPeriodsBetween(list, contextsFor(inputs, id), day, day)[0]
+    later(holding(shownDate)?.end ?? null)
+    if (rangeTo !== null) later(holding(rangeTo)?.end ?? null)
   }
   for (const m of moves) {
     later(m.from_date)
@@ -1069,6 +1084,11 @@ function missingRatesOf(
 
 // ---- Views ------------------------------------------------------------------
 
+/**
+ * Every budget's view of the date shown, and, given a range of days
+ * (`rangeFrom` to `rangeTo`), its periods overlapping it: the same objects
+ * the views take `shown` and `history` from. No range: no entry.
+ */
 function viewsOf(
   budgets: readonly Budget[],
   totals: ReadonlyMap<ShortId, PeriodTotals[]>,
@@ -1077,9 +1097,12 @@ function viewsOf(
   rates: RateHistory,
   shownDate: string,
   historyLength: number,
-): Map<ShortId, BudgetView> {
+  rangeFrom: string | null,
+  rangeTo: string | null,
+): { views: Map<ShortId, BudgetView>; inRange: Map<ShortId, BudgetPeriodView[]> } {
   const missing = missingRatesOf(totals, rates, shownDate)
   const out = new Map<ShortId, BudgetView>()
+  const inRange = new Map<ShortId, BudgetPeriodView[]>()
   for (const budget of budgets) {
     const list = totals.get(budget.id) ?? []
     const ledger = stage.ledger.budgets.get(budget.id) ?? []
@@ -1115,8 +1138,16 @@ function viewsOf(
       kept_out_by: keptOutBy(rows, currency),
       history: closed.slice(Math.max(0, closed.length - historyLength)).reverse(),
     })
+    if (rangeFrom !== null && rangeTo !== null) {
+      inRange.set(
+        budget.id,
+        periods.filter(
+          (p) => p.period.start <= rangeTo && (p.period.end === null || p.period.end >= rangeFrom),
+        ),
+      )
+    }
   }
-  return out
+  return { views: out, inRange }
 }
 
 /**
@@ -1274,6 +1305,7 @@ export function createBudgetEngine(): BudgetEngine {
       stage: LedgerStage,
       orders: readonly VersionInput<Arrangement>[],
       counted: ReadonlyMap<UUID, BudgetCountValues>,
+      inRange: ReadonlyMap<ShortId, BudgetPeriodView[]>,
     ): EngineResult => ({
       budgets: budgetViews,
       group_totals: groups,
@@ -1282,6 +1314,7 @@ export function createBudgetEngine(): BudgetEngine {
       missing_rates: stage.ledger.missing_rates,
       arrangements: orders,
       counts: counted,
+      in_range: inRange,
     }),
   )
 
@@ -1313,8 +1346,11 @@ export function createBudgetEngine(): BudgetEngine {
   return {
     compute(s) {
       const { liveTransactions, index, inputs, sp, eff, ctx } = applied(s)
+      // Two strings, not the object: a fresh but equal range keeps the memoized stages.
+      const rangeFrom = s.rangeShown?.from ?? null
+      const rangeTo = s.rangeShown?.to ?? null
       const ledgerMoves = moves(s.moves)
-      const lists = periodLists(sp, inputs, horizon(sp, inputs, s.shownDate, ledgerMoves))
+      const lists = periodLists(sp, inputs, horizon(sp, inputs, s.shownDate, ledgerMoves, rangeTo))
       const orders = arrangements(s.arrangements, inputs)
       const placed = placements(
         liveTransactions,
@@ -1327,7 +1363,7 @@ export function createBudgetEngine(): BudgetEngine {
       )
       const t = totals(rows(placed, s.rates, index), lists, eff, s.today)
       const stage = ledger(t, ledgerMoves, eff, s.rates, s.today, s.shownDate)
-      const budgetViews = views(
+      const { views: budgetViews, inRange } = views(
         budgets(s.budgets),
         t,
         eff,
@@ -1335,6 +1371,8 @@ export function createBudgetEngine(): BudgetEngine {
         s.rates,
         s.shownDate,
         s.historyLength,
+        rangeFrom,
+        rangeTo,
       )
       return result(
         budgetViews,
@@ -1343,6 +1381,7 @@ export function createBudgetEngine(): BudgetEngine {
         stage,
         orders,
         counts(placed),
+        inRange,
       )
     },
     preview(s, settings, range, owner, groupId) {
