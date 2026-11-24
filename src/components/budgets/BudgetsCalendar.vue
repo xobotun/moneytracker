@@ -3,6 +3,7 @@ import { computed, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import IconBadge from '@/components/icons/IconBadge.vue'
 import { DERIVED_CLASS } from '@/components/derived'
+import { budgetRoute } from './budgetsPage'
 import { monthGrid } from '@/budgets/monthGrid'
 import type { BudgetGroup } from '@/budgets/types'
 import { formatShortDate } from '@/format/date'
@@ -230,13 +231,14 @@ usePinnedHeader(() => pinned.value)
           :style="{ gridColumn: 1, gridRow: `${g.row} / span ${g.span}` }"
         />
 
-        <div
+        <RouterLink
           v-for="l in drawn.lanes"
           :key="`name-${l.lane.row.budget.id}`"
+          :to="budgetRoute(l.lane.row.budget.id, dateQuery)"
           data-lane-name
-          tabindex="-1"
           :title="l.lane.row.budget.name"
-          class="relative z-[2] flex min-w-0 items-center gap-0.5 overflow-hidden px-0.5 text-[11px] text-gray-700 outline-none md:gap-1.5 md:px-2 md:text-[13px] dark:text-gray-200 focus:z-20 focus:w-max focus:max-w-[min(20rem,80vw)] focus:overflow-visible focus:rounded focus:bg-(--p-card-background) focus:shadow-md focus:ring-2 focus:ring-(--p-primary-color)"
+          :aria-label="l.lane.row.budget.name"
+          class="relative z-[2] flex min-w-0 cursor-pointer items-center gap-0.5 overflow-hidden px-0.5 text-[11px] text-gray-700 outline-none hover:bg-gray-100 md:gap-1.5 md:px-2 md:text-[13px] dark:text-gray-200 dark:hover:bg-gray-800 focus:z-20 focus:w-max focus:max-w-[min(20rem,80vw)] focus:overflow-visible focus:rounded focus:bg-(--p-card-background) focus:shadow-md focus:ring-2 focus:ring-(--p-primary-color)"
           :style="{ gridRow: l.row, gridColumn: 2 }"
         >
           <IconBadge
@@ -246,7 +248,7 @@ usePinnedHeader(() => pinned.value)
             :fallback="l.badge.fallback"
           />
           <span class="min-w-0 truncate">{{ l.lane.row.budget.name }}</span>
-        </div>
+        </RouterLink>
 
         <template v-for="(l, k) in drawn.lanes" :key="`pieces-${l.lane.row.budget.id}`">
           <RouterLink
@@ -257,20 +259,19 @@ usePinnedHeader(() => pinned.value)
             :data-part="piece.part"
             :data-tone="piece.period.tone"
             :data-budget-id="l.lane.row.budget.id"
-            :data-estimated="piece.period.view.period.estimated ? '' : undefined"
             :title="piece.period.title"
             :aria-label="piece.period.title"
             class="group relative z-[3] flex min-w-0 cursor-pointer items-stretch gap-0.5 pt-px focus-visible:outline-2 focus-visible:outline-(--p-primary-color) md:gap-1"
             :class="[
               piece.roundStart ? 'pl-0.5' : '',
               piece.roundEnd ? 'pr-0.5' : '',
-              piece.period.view.period.estimated ? DERIVED_CLASS : '',
             ]"
             :style="{ gridRow: l.row, gridColumn: `${piece.column + 3} / span ${piece.span}` }"
           >
             <span
               class="min-w-1 flex-1 group-hover:outline-2 group-hover:-outline-offset-2 group-hover:outline-gray-900 dark:group-hover:outline-gray-100"
-              :class="bar(piece)"
+              :data-estimated="piece.period.view.period.estimated ? '' : undefined"
+              :class="[bar(piece), piece.period.view.period.estimated ? DERIVED_CLASS : '']"
             >
               <span
                 v-if="piece.part === 'so-far'"

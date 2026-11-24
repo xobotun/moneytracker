@@ -160,6 +160,22 @@ describe('BudgetsCalendar', () => {
     expect(route().query.date).toBeUndefined()
   })
 
+  it("a lane's name opens its budget's page, from a Tab stop", async () => {
+    await h.mount(BudgetsView)
+    const route = () => h.router!.currentRoute.value
+    const name = [...week('2026-11-09').querySelectorAll<HTMLAnchorElement>('[data-lane-name]')].find(
+      (n) => text(n) === 'Food',
+    )!
+    expect(name.tagName).toBe('A')
+    expect(name.getAttribute('tabindex')).not.toBe('-1')
+    expect(name.getAttribute('aria-label')).toBe('Food')
+    expect(name.getAttribute('title')).toBe('Food')
+    await click(name)
+    await vi.waitFor(() => expect(route().name).toBe('budget'))
+    expect(route().path).toBe(`/budgets/${h.ids.foodBudget}`)
+    expect(route().query.date).toBeUndefined()
+  })
+
   it('month navigation and Today move the date shown', async () => {
     await h.mount(BudgetsView)
     const route = () => h.router!.currentRoute.value
@@ -223,10 +239,14 @@ describe('BudgetsCalendar', () => {
     await h.mount(BudgetsView)
     const estimated = [
       ...document.querySelectorAll<HTMLElement>(`[data-piece][data-budget-id="${made.id}"]`),
-    ].filter((p) => p.hasAttribute('data-estimated'))
+    ].filter((p) => p.querySelector('[data-estimated]'))
     expect(estimated.length).toBeGreaterThan(0)
     for (const piece of estimated) {
-      expect(piece.className).toContain('opacity-80')
+      const bar = piece.querySelector<HTMLElement>('[data-estimated]')!
+      expect(bar.className).toContain('opacity-80')
+      expect(piece.className).not.toContain('opacity-80')
+      for (const label of piece.querySelectorAll<HTMLElement>('[data-piece-label]'))
+        expect(label.closest('.opacity-80')).toBeNull()
       expect(piece.getAttribute('title')).toContain('(expected payday; moves when the salary arrives)')
     }
     const food = document.querySelectorAll<HTMLElement>(
@@ -234,8 +254,8 @@ describe('BudgetsCalendar', () => {
     )
     expect(food.length).toBeGreaterThan(0)
     for (const piece of food) {
-      expect(piece.hasAttribute('data-estimated')).toBe(false)
-      expect(piece.className).not.toContain('opacity-80')
+      expect(piece.querySelector('[data-estimated]')).toBeNull()
+      expect(piece.querySelector('.opacity-80')).toBeNull()
     }
   })
 
