@@ -28,6 +28,7 @@ import {
   nextPeriodDayOf,
   periodLimitOf,
   periodsOf as enginePeriodsOf,
+  type BudgetPeriodView,
   type BudgetView,
   type EngineResult,
   type EngineSnapshot,
@@ -46,6 +47,7 @@ import type {
   VersionChanges,
   VersionInput,
 } from '@/budgets/repository'
+import { monthGrid } from '@/budgets/monthGrid'
 import { moveDayIn } from '@/budgets/piles'
 import { spreadMoves } from '@/budgets/spread'
 import {
@@ -254,6 +256,12 @@ function reasonOf(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
 }
 
+/** The days of the month grid holding `day`: the range the Budgets page's calendar shows. */
+function monthRange(day: string): { from: string; to: string } {
+  const { from, to } = monthGrid(day)
+  return { from, to }
+}
+
 const NO_NEXT_PERIOD = 'This period has no end, so there is no next period.'
 
 /**
@@ -417,7 +425,9 @@ export interface UpcomingChange {
  * The engine (src/budgets/engine.ts) recomputes every budget when an input
  * changes: this store's writes, a transaction write (the transactions store's
  * `revision`, which re-reads the transactions), the tags and accounts stores'
- * lists, rates arriving, `shownDate` and the date. The engine is memoized on
+ * lists, rates arriving, `shownDate`, the date, and the calendar opening or
+ * closing (`showsMonth`: while it shows, the engine also works out every
+ * period of the month grid holding `shownDate`). The engine is memoized on
  * the identity of each input, so only the lists a change touched are read
  * again. After each computation, the rates it lacks are asked of the
  * RateService in the background, outside any database transaction: a gauge
@@ -443,6 +453,8 @@ export const useBudgetsStore = defineStore('budgets', () => {
   const { today } = useToday()
   /** The date every budget shows its period of (§10.1): today on every page entry; never saved. */
   const shownDate = ref(today.value)
+  /** The Budgets page's calendar is open: every budget's periods over the month grid holding `shownDate` are worked out too (`monthPeriods`). */
+  const showsMonth = ref(false)
   const result = shallowRef<EngineResult | null>(null)
   /** Closed periods each view's `history` lists, newest first: 12 on entering a page, raised by "Show 12 more". */
   const historyLength = ref(HISTORY_LENGTH)
@@ -539,6 +551,7 @@ export const useBudgetsStore = defineStore('budgets', () => {
       rates: l.rates,
       // A journey with no start makes no period: the engine reads only start and end.
       journeyDates: toRaw(tags.journeyDatesById),
+      rangeShown: showsMonth.value ? monthRange(shownDate.value) : null,
     }
   }
 
@@ -796,6 +809,7 @@ export const useBudgetsStore = defineStore('budgets', () => {
       () => tags.journeyDatesById,
       () => accounts.accounts,
       shownDate,
+      showsMonth,
       historyLength,
     ],
     () => {
@@ -836,6 +850,11 @@ export const useBudgetsStore = defineStore('budgets', () => {
   /** Every budget worked out for `shownDate`, archived and hidden ones included. */
   function view(id: ShortId): BudgetView | undefined {
     return result.value?.budgets.get(id)
+  }
+
+  /** The budget's periods overlapping the month grid holding `shownDate`, oldest first; none while `showsMonth` is off. */
+  function monthPeriods(id: ShortId): BudgetPeriodView[] {
+    return result.value?.in_range.get(id) ?? []
   }
 
   /**
@@ -1905,7 +1924,12 @@ export const useBudgetsStore = defineStore('budgets', () => {
    */
   function tagEditImpact(edit: TagEdit): BudgetImpact[] {
     if (lists.value.budgets.length === 0) return []
-    const now = { ...snapshotNow(), shownDate: today.value, historyLength: Infinity }
+    const now = {
+      ...snapshotNow(),
+      shownDate: today.value,
+      historyLength: Infinity,
+      rangeShown: null, // no calendar's periods: only the history is compared
+    }
     const after = simulateTagEdit(now.tags, now.transactions, edit, new Date())
     const engine = createBudgetEngine()
     const before = engine.compute(now)
@@ -2071,6 +2095,7 @@ export const useBudgetsStore = defineStore('budgets', () => {
     error,
     today,
     shownDate,
+    showsMonth,
     historyLength,
     result,
     budgets,
@@ -2090,6 +2115,7 @@ export const useBudgetsStore = defineStore('budgets', () => {
     ensureLoaded,
     whenCountsWritten,
     view,
+    monthPeriods,
     preview,
     suggestion,
     suggest,

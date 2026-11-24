@@ -150,7 +150,7 @@ Decided while planning (each can be vetoed):
     - "February 2027 starts on a Monday and fills four weeks": `monthGrid('2027-02-10')` → `from: '2027-02-01'`, `to: '2027-02-28'`, 4 weeks.
     - "a month ending on a Tuesday runs into April": `monthGrid('2026-03-31')` → `from: '2026-02-23'`, `to: '2026-04-05'`, 6 weeks.
   - `engine.spec.ts`, new `describe('in_range: the periods of the calendar shown')`:
-    - "works out a weekly budget's periods over the range, past the shown period": the snapshot holds **only** a weekly budget (named period `week`, from `2026-10-01`), `shownDate: '2026-11-03'`, `rangeShown: { from: '2026-10-26', to: '2026-12-06' }`. Expect `in_range.get(weekly)!.map((p) => p.period.start)` to equal `['2026-10-26', '2026-11-02', '2026-11-09', '2026-11-16', '2026-11-23', '2026-11-30']`, and the last one's `ledger.available` to be 700. Without a range, the horizon stops on 10 Nov, so this fails until `horizonOf` reaches the range.
+    - "works out a weekly budget's periods over the range, past the shown period": the snapshot holds **only** a weekly budget (named period `week`, from `2026-10-01`), `shownDate: '2026-11-03'`, `rangeShown: { from: '2026-10-26', to: '2026-12-06' }`. Expect `in_range.get(weekly)!.map((p) => p.period.start)` to equal `['2026-10-26', '2026-11-02', '2026-11-09', '2026-11-16', '2026-11-23', '2026-11-30']`, and the last one's `ledger.available` to be 700. Without a range, the horizon stops on 9 Nov, so this fails until `horizonOf` reaches the range.
     - "hands out the same objects as shown and history": with the `grouped()` fixture and NOVEMBER's transactions, `rangeShown` = November's grid. Food's in-range list contains `view(result, 'food').shown` by identity (`toBe`), and its October entry is `toBe(view(…).history[0])`.
     - "a range leaves every view and group total as it was". Only the ledger can feel a longer horizon, so the snapshot gives it work:
       - the `grouped()` budgets and NOVEMBER's transactions;
@@ -478,3 +478,10 @@ Decided while planning (each can be vetoed):
 ## Calls made while building
 
 (Each task adds its own here, one standalone sentence each, in the task's commit.)
+
+Task 1:
+- While a range is given, `in_range` holds an entry for every live budget, an empty list when none of its periods overlaps the range; without a range it holds no entry at all.
+- The horizon test's text said the periods stop on 10 Nov without a range; it now says 9 Nov, since the shown week ends on 8 Nov and `horizonOf` adds one day (preflight F14).
+- `tagEditImpact` computes with `rangeShown: null`, so an open calendar adds no periods to the two engine runs that compare histories (preflight F15); no test can tell the difference, since only the work done changes.
+- The engine spec adds "keeps its result for a fresh but equal range", which fails when the range object, rather than its two days, reaches a memoized stage.
+- The "no range, nothing in range" test also asks a snapshot holding a budget, so an engine that listed every budget with an empty list without a range would fail it.

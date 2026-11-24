@@ -1976,6 +1976,107 @@ describe('the budget engine', () => {
   })
 })
 
+describe('in_range: the periods of the calendar shown', () => {
+  /** `monthGrid('2026-11-14')`'s days: Monday 26 Oct to Sunday 6 Dec. */
+  const NOVEMBER_GRID = { from: '2026-10-26', to: '2026-12-06' }
+  /** `monthGrid('2026-10-10')`'s days: Monday 28 Sep to Sunday 1 Nov. */
+  const OCTOBER_GRID = { from: '2026-09-28', to: '2026-11-01' }
+
+  const startsOf = (result: EngineResult, budgetId: string) =>
+    result.in_range.get(id(budgetId))!.map((p) => p.period.start)
+
+  it("works out a weekly budget's periods over the range, past the shown period", () => {
+    const r = compute({
+      budgets: [budget('weekly')],
+      budgetVersions: [version('weekly', '2026-10-01', settings({ period_id: id('week') }))],
+      shownDate: '2026-11-03',
+      rangeShown: NOVEMBER_GRID,
+    })
+    // Without the range, the periods stop at the one holding 9 Nov (the shown week's end, plus one).
+    expect(startsOf(r, 'weekly')).toEqual([
+      '2026-10-26',
+      '2026-11-02',
+      '2026-11-09',
+      '2026-11-16',
+      '2026-11-23',
+      '2026-11-30',
+    ])
+    const periods = r.in_range.get(id('weekly'))!
+    expect(periods[periods.length - 1]!.ledger.available).toBe(700)
+  })
+
+  it('hands out the same objects as shown and history', () => {
+    const r = compute({ ...grouped(), transactions: NOVEMBER, rangeShown: NOVEMBER_GRID })
+    const food = view(r, 'food')
+    const inRange = r.in_range.get(id('food'))!
+    expect(startsOf(r, 'food')).toEqual(['2026-10-01', '2026-11-01', '2026-12-01'])
+    expect(inRange[1]).toBe(food.shown)
+    expect(inRange[0]).toBe(food.history[0])
+  })
+
+  it('a range leaves every view and group total as it was', () => {
+    // The ledger is the one stage a longer horizon reaches: give it work.
+    const withLedgerWork = (shownDate: string): Partial<EngineSnapshot> => ({
+      ...grouped(),
+      budgets: ['max', 'food', 'eating_out', 'lisbon', 'weekly'].map((b) => budget(b)),
+      budgetVersions: [
+        version('max', '2026-10-01', settings({ rule: tagRule('max') })),
+        version('food', '2026-10-01', { ...FOOD, carry_over: { ...DROP, leftover: OWN } }),
+        version(
+          'eating_out',
+          '2026-10-01',
+          settings({
+            rule: tagRule('Restaurants'),
+            limit: EUR(200),
+            carry_over: { ...DROP, leftover: { to: 'budget', budget_id: id('max') } },
+          }),
+        ),
+        version('lisbon', '2026-10-01', settings({ rule: tagRule('lisbon'), limit: EUR(1500) })),
+        version(
+          'weekly',
+          '2026-10-01',
+          settings({ rule: tagRule('Groceries'), limit: EUR(50), period_id: id('week') }),
+        ),
+      ],
+      arrangements: [
+        arrangementVersion('2026-01-01', {
+          groups: [PERSONAL, HOUSEHOLD, TRIPS],
+          ungrouped: [id('weekly')],
+        }),
+      ],
+      moves: [move('m1', 50, ['food', '2026-11-01'], ['eating_out', '2026-11-01'])],
+      transactions: NOVEMBER,
+      shownDate,
+    })
+    const cases = [
+      { shownDate: '2026-11-14', range: NOVEMBER_GRID, lastWeek: '2026-11-30' },
+      { shownDate: '2026-10-10', range: OCTOBER_GRID, lastWeek: '2026-10-26' },
+    ]
+    for (const { shownDate, range, lastWeek } of cases) {
+      const s = withLedgerWork(shownDate)
+      const without = compute(s)
+      const withRange = compute({ ...s, rangeShown: range })
+      // The range is applied: the weekly budget's periods run to the grid's last week.
+      const weeks = startsOf(withRange, 'weekly')
+      expect(weeks[weeks.length - 1]).toBe(lastWeek)
+      expect(withRange.budgets).toEqual(without.budgets)
+      expect(withRange.group_totals).toEqual(without.group_totals)
+    }
+  })
+
+  it('keeps its result for a fresh but equal range', () => {
+    const engine = createBudgetEngine()
+    const s = snapshot({ tags: TAGS, ...food(), transactions: NOVEMBER })
+    const first = engine.compute({ ...s, rangeShown: { ...NOVEMBER_GRID } })
+    expect(engine.compute({ ...s, rangeShown: { ...NOVEMBER_GRID } })).toBe(first)
+  })
+
+  it('no range, nothing in range', () => {
+    expect(compute({}).in_range.size).toBe(0)
+    expect(compute({ ...food(), transactions: NOVEMBER }).in_range.size).toBe(0)
+  })
+})
+
 /** A seeded PRNG: the same edits on every run. */
 function mulberry32(seed: number): () => number {
   let a = seed
