@@ -1009,7 +1009,7 @@ In a worktree of `budgets` with every track merged (`ux-z`), with a real install
 
 ## Left for Pavel's call
 
-Pavel accepted each item marked so on 18 Nov, after each was explained to him: "All's good, thanks! And yeah, we aren't in production yet, so everything may change." (decisions record 8.11). The last five items came after that and are still open.
+Pavel accepted each item marked so on 18 Nov, after each was explained to him: "All's good, thanks! And yeah, we aren't in production yet, so everything may change." (decisions record 8.11). The last five items came after that; Pavel accepted them on 24 Nov (decisions record 8.11, note of 24 Nov).
 
 - F1: the discard question and the refusal pattern in the tag, account and account-group dialogs, and "Discard changes?" becoming "Discard your changes?" in the transaction dialog (call 56). Dropping it leaves two wordings for one question. *Accepted by Pavel, 18 Nov.*
 - F2: the colour-and-icon picker in the tag, account and account-group dialogs, which moves the tag dialog's Icon above its Colour (calls 22, 56). *Accepted by Pavel, 18 Nov.*
@@ -1024,11 +1024,11 @@ Pavel accepted each item marked so on 18 Nov, after each was explained to him: "
 - The verdict words for "at least" budgets (call 30, as amended: a spending minimum says "Still to spend N"). *Accepted by Pavel, 18 Nov.*
 - No app-wide task for the two-word toggle, since the survey found no other switch with two named states (call 18); Pavel may name one (the Transactions page's Full / Compact selector, say). *Accepted by Pavel, 18 Nov.*
 - On a date other than today, the budgets not running then are counted in the two lines "N budgets ended before <date>" and "N budgets start after <date>", hidden ones included, so nothing disappears silently (D5). *Accepted by Pavel, 18 Nov.*
-- The first container query (call 90): a budget's row actions show their labels by the list's own width, not the window's, from 64 rem of list width, and sit behind the ⋯ menu below it, on a PC too; CLAUDE.md's "One phone width" rule now says a container variant may size a part within the PC layout while phone vs PC stays `md:`. Pavel can drop it.
-- At 768 px with the sidebar open, a compact row's title column on a budget's page measures 0 px, against 11 px on the Transactions page: close to parity with a page that is itself unreadable there, not a fix (the B pass review's minor 6).
-- A budget whose own start is after today cannot be archived: its Archive dialog says "It starts on <day>: there is nothing to stop yet." (call 92).
-- The choice dialogs (Start a new period, Archive, Unarchive, Count in) close without asking "Discard your changes?" (call 99).
-- A one-off period (a date range or a journey) is not restarted: a budget's page offers no "Start a new period" for it, and the store refuses a start in it (calls 36 and 100).
+- The first container query (call 90): a budget's row actions show their labels by the list's own width, not the window's, from 64 rem of list width, and sit behind the ⋯ menu below it, on a PC too; CLAUDE.md's "One phone width" rule now says a container variant may size a part within the PC layout while phone vs PC stays `md:`. Pavel can drop it. *Accepted by Pavel, 24 Nov.*
+- At 768 px with the sidebar open, a compact row's title column on a budget's page measures 0 px, against 11 px on the Transactions page: close to parity with a page that is itself unreadable there, not a fix (the B pass review's minor 6). *Accepted by Pavel, 24 Nov.*
+- A budget whose own start is after today cannot be archived: its Archive dialog says "It starts on <day>: there is nothing to stop yet." (call 92). *Accepted by Pavel, 24 Nov.*
+- The choice dialogs (Start a new period, Archive, Unarchive, Count in) close without asking "Discard your changes?" (call 99). *Accepted by Pavel, 24 Nov.*
+- A one-off period (a date range or a journey) is not restarted: a budget's page offers no "Start a new period" for it, and the store refuses a start in it (calls 36 and 100). *Accepted by Pavel, 24 Nov.*
 
 ## Coverage
 
