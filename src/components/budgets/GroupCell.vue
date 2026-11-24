@@ -26,7 +26,7 @@ const style = computed(() => {
       tabindex="-1"
       :title="group.name"
       :style="style"
-      class="absolute inset-y-0 left-0 w-full overflow-hidden rounded-lg bg-(--tint-light) px-1 py-2 text-xs font-semibold text-ellipsis [writing-mode:vertical-rl] rotate-180 outline-none dark:bg-(--tint-dark) md:rotate-0 md:px-2 md:[writing-mode:horizontal-tb] md:line-clamp-4 md:break-words focus:z-20 focus:h-max focus:max-h-none focus:w-max focus:max-w-[min(20rem,80vw)] focus:rotate-0 focus:overflow-visible focus:bg-(--tint-light) focus:px-2 focus:shadow-md focus:ring-2 focus:ring-(--p-primary-color) focus:[writing-mode:horizontal-tb] dark:focus:bg-(--tint-dark)"
+      class="absolute inset-y-0 left-0 h-full w-full overflow-hidden rounded-lg bg-(--tint-light) px-1 py-2 text-xs font-semibold text-ellipsis whitespace-nowrap [writing-mode:vertical-rl] rotate-180 outline-none dark:bg-(--tint-dark) md:rotate-0 md:px-2 md:[writing-mode:horizontal-tb] md:line-clamp-4 md:break-words md:whitespace-normal focus:z-20 focus:h-max focus:max-h-none focus:w-max focus:max-w-[min(20rem,80vw)] focus:rotate-0 focus:overflow-visible focus:whitespace-normal focus:bg-(--tint-light) focus:px-2 focus:shadow-md focus:ring-2 focus:ring-(--p-primary-color) focus:[writing-mode:horizontal-tb] dark:focus:bg-(--tint-dark)"
     >
       {{ group.name }}
     </div>
