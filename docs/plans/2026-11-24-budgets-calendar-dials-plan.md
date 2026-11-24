@@ -116,7 +116,7 @@ Decided while planning (each can be vetoed):
 
 **Files:**
 - Create: `src/budgets/monthGrid.ts`, `src/budgets/__tests__/monthGrid.spec.ts`
-- Modify: `src/budgets/engine.ts` (`EngineSnapshot`, `EngineResult`, `horizonOf` at 448, `viewsOf` at 1072, `createBudgetEngine().compute` at 1288), `src/stores/budgets.ts` (`snapshotNow` at 520, the recompute watch at 793, the returned object)
+- Modify: `src/budgets/engine.ts` (`EngineSnapshot`, `EngineResult`, `horizonOf` at 448, `viewsOf` at 1072, `createBudgetEngine().compute` at 1314), `src/stores/budgets.ts` (`snapshotNow` at 520, the recompute watch at 793, the returned object)
 - Test: `src/budgets/__tests__/engine.spec.ts`, `src/stores/__tests__/budgets.spec.ts`
 
 **Interfaces:**
@@ -152,7 +152,13 @@ Decided while planning (each can be vetoed):
   - `engine.spec.ts`, new `describe('in_range: the periods of the calendar shown')`:
     - "works out a weekly budget's periods over the range, past the shown period": the snapshot holds **only** a weekly budget (named period `week`, from `2026-10-01`), `shownDate: '2026-11-03'`, `rangeShown: { from: '2026-10-26', to: '2026-12-06' }`. Expect `in_range.get(weekly)!.map((p) => p.period.start)` to equal `['2026-10-26', '2026-11-02', '2026-11-09', '2026-11-16', '2026-11-23', '2026-11-30']`, and the last one's `ledger.available` to be 700. Without a range, the horizon stops on 10 Nov, so this fails until `horizonOf` reaches the range.
     - "hands out the same objects as shown and history": with the `grouped()` fixture and NOVEMBER's transactions, `rangeShown` = November's grid. Food's in-range list contains `view(result, 'food').shown` by identity (`toBe`), and its October entry is `toBe(view(…).history[0])`.
-    - "a range leaves every view and group total as it was": two engines over the same `grouped()` snapshot, one with November's grid and one without. `expect(withRange.budgets).toEqual(without.budgets)` and `expect(withRange.group_totals).toEqual(without.group_totals)`.
+    - "a range leaves every view and group total as it was". Only the ledger can feel a longer horizon, so the snapshot gives it work:
+      - the `grouped()` budgets and NOVEMBER's transactions;
+      - Food keeps its leftover (`carry_over.leftover: OWN`);
+      - Eating out carries its leftover to Max's money (`{ to: 'budget', budget_id: 'max' }`);
+      - a `move('m1', 50, ['food', '2026-11-01'], ['eating_out', '2026-11-01'])`;
+      - a weekly budget, so the range really adds periods.
+      Two engines compute it, one with November's grid and one without. `expect(withRange.budgets).toEqual(without.budgets)` and `expect(withRange.group_totals).toEqual(without.group_totals)`. The same holds at `shownDate: '2026-10-10'` with October's grid.
     - "no range, nothing in range": `compute({}).in_range.size` is 0.
   - `budgets.spec.ts`: "works out the month grid's periods while showsMonth is on". On the spec's own setup (today 14 Nov, Food monthly from 1 Oct), `monthPeriods(foodBudget)` is `[]` at first. After `store.showsMonth = true; await nextTick()`, the starts are `['2026-10-01', '2026-11-01', '2026-12-01']`. After `store.shownDate = '2026-12-10'`, they are `['2026-11-01', '2026-12-01', '2027-01-01']`. After `showsMonth = false`, the list is `[]` again.
 
@@ -169,7 +175,7 @@ Decided while planning (each can be vetoed):
 - [ ] **Step 4: Run them and see them pass**
   Same command. Expected: PASS.
 
-- [ ] **Step 5: The gate, then commit**
+- [ ] **Step 5: The gate, then commit** (no Look: this task changes no page; `showsMonth` stays off until Task 4 turns it on)
   ```bash
   git add src/budgets/monthGrid.ts src/budgets/__tests__/monthGrid.spec.ts src/budgets/engine.ts src/budgets/__tests__/engine.spec.ts src/stores/budgets.ts src/stores/__tests__/budgets.spec.ts
   git commit -m "feat(budgets): the engine works out every period of a range of days"
@@ -214,7 +220,7 @@ Decided while planning (each can be vetoed):
 - `BudgetsView`, the header: a `SelectButton` built like `TagsView.vue:546-563`, shown while `offering && !reordering`:
   - Options: `{ value: 'list', label: 'List', icon: 'pi pi-list' }` and `{ value: 'dials', label: 'Dials', icon: 'pi pi-gauge' }`.
   - Each option draws its icon and `<span class="sr-only md:not-sr-only">{{ label }}</span>`.
-  - `:allow-empty="false"` and `aria-label="Show budgets as a list, a calendar or dials (kept on this device)"`.
+  - `:allow-empty="false"` and `aria-label="Show budgets as a list or dials (kept on this device)"` (Task 4 makes it "…as a list, a calendar or dials…").
   - On failure, an error `Message`: "Could not keep the view on this device. <reason>".
   - Sort by fullness and Reorder show only in List (P14).
   - In Dials, `<BudgetsDials :sections="drawn" :today="store.today" :date-query="dateQuery" />` stands in for List's lists. The date row, the banner, the Archived section and the two collapsed lines stay as they are.
@@ -375,7 +381,9 @@ Decided while planning (each can be vetoed):
 - [ ] **Step 4: Run them and see them pass**
   Same command. Expected: PASS.
 
-- [ ] **Step 5: The gate, then commit**
+- [ ] **Step 5: Look** at Demo Food's page at 1440 px, one screenshot: Fullness reads as before ("N %"). The calendar model itself draws nothing yet.
+
+- [ ] **Step 6: The gate, then commit**
   ```bash
   git commit -m "feat(budgets): a calendar model over the engine's periods: pieces, tones, labels, titles"
   ```
@@ -393,7 +401,7 @@ Decided while planning (each can be vetoed):
 - Consumes: `monthGrid`, `store.showsMonth`, `store.monthPeriods` (Task 1); `GroupCell`, `BudgetDialTile`, the switch (Task 2); `calendarLayout`, `weekPieces`, `legendItems`, `monthTitle`, `monthName` (Task 3).
 - Produces: `BudgetsCalendar.vue`, props `{ sections: PageSection[]; today: string; shownDate: string }`.
 - `BudgetsView`:
-  - The switch gets `{ value: 'calendar', label: 'Calendar', icon: 'pi pi-calendar' }` between List and Dials.
+  - The switch gets `{ value: 'calendar', label: 'Calendar', icon: 'pi pi-calendar' }` between List and Dials, and its `aria-label` becomes "Show budgets as a list, a calendar or dials (kept on this device)".
   - `watch(() => layout.budgetsPageView === 'calendar', (on) => (store.showsMonth = on), { immediate: true })`, and `store.showsMonth = false` in `onBeforeUnmount`.
   - In Calendar, the "Date shown" row gives way to a month bar (`role="group"`, `aria-label="Month shown"`):
     - previous: a `Button` with `label` = `monthName(prev)` (hidden below `md`), `icon="pi pi-angle-left"` and `aria-label` = `` `Show ${monthTitle(prev)}` ``, where `prev = stepDate(store.shownDate, 'month', -1)`; it calls `show(prev)`;
@@ -407,7 +415,7 @@ Decided while planning (each can be vetoed):
     - Columns `grid-cols-[2.5rem_3.25rem_repeat(7,minmax(0,1fr))] md:grid-cols-[6rem_9.5rem_repeat(7,minmax(0,1fr))]`. Rows: one day row, then one row per lane. The day row and the lanes are 1.125 rem high on a phone and 1.375 rem from `md`.
     - Day row: a day outside the month is faint on a grey band (`bg-gray-100 dark:bg-gray-800/60`). Today's column has a primary tint (`bg-(--p-primary-color)/10`) and `aria-current="date"` (P16).
     - A `GroupCell` spans each group's lanes.
-    - Each lane's name cell (`data-lane-name`) holds `IconBadge inline` and the name, cut with an ellipsis, with `title` and focus as P18.
+    - Each lane's name cell (`data-lane-name`) holds `IconBadge inline` and the name, cut with an ellipsis, with `title` and focus as P18. The badge's icon and colour come from `budgetLook(budget, lookRule(row, store.versionsOf(budget.id)), tags.byId)`, as `BudgetRow` gets them.
     - Each piece is a `RouterLink` (`data-piece`, `data-part`, `data-tone`, `data-budget-id`) placed by `column` / `span`, filling the lane's height. Its `title` and `aria-label` are the period's title.
     - Bars: an `ended` bar is `bg-current` in `colours.strong`. A `so-far` bar is `colours.light` under stripes of `colours.strong` (`repeating-linear-gradient(135deg, currentColor 0 4px, transparent 4px 7px)`). A `to-come` bar is `border border-dashed border-gray-400 dark:border-gray-500` on the card's background. Corners are rounded only at `roundStart` / `roundEnd`.
     - Label (`data-piece-label`): after the bar, `whitespace-nowrap`, `text-[10px] md:text-xs`, in `colours.strong` (italic grey for `to-come`). It shows `narrow` below `md` and `wide` from `md` up, and is hidden below `md` when `!labelOnPhone`.
