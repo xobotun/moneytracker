@@ -450,8 +450,11 @@ function spansOf(versions: ReadonlyMap<ShortId, Versions>): Map<ShortId, BudgetS
 /**
  * The last day every budget's periods must reach: the latest of shownDate,
  * the shown periods' ends, the moves' days (a move from a later period must
- * find it) and the last day of the range shown (`rangeTo`: a calendar's
- * month), plus one so a shown period's carry finds where it lands.
+ * find it), and the last day of the range shown (`rangeTo`: a calendar's
+ * month) with the ends of the periods holding it, plus one so a shown
+ * period's carry finds where it lands. A period is complete only once every
+ * period ending before it is listed: a period running past the range's last
+ * day takes the carries of other budgets' shorter periods that end inside it.
  */
 function horizonOf(
   spans: ReadonlyMap<ShortId, BudgetSpan[]>,
@@ -466,8 +469,10 @@ function horizonOf(
   }
   later(rangeTo)
   for (const [id, list] of spans) {
-    const shown = budgetPeriodsBetween(list, contextsFor(inputs, id), shownDate, shownDate)[0]
-    later(shown?.end ?? null)
+    const holding = (day: string) =>
+      budgetPeriodsBetween(list, contextsFor(inputs, id), day, day)[0]
+    later(holding(shownDate)?.end ?? null)
+    if (rangeTo !== null) later(holding(rangeTo)?.end ?? null)
   }
   for (const m of moves) {
     later(m.from_date)

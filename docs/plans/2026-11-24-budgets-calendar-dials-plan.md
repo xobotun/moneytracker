@@ -47,7 +47,7 @@ What Pavel asked (24 Nov):
 2. **A budget with no period on the date shown** (a trip that has ended, one that starts later) still gets a lane holding whatever periods it has in the month; it is never turned into a dial, and no listed budget is missing or drawn twice. Test: Task 3 "every listed budget is a lane or a dial, exactly once".
 3. **An amount without a rate or with only a bound** shows its bound ("≥ 61 %"), and the title names the missing rate; never a plain smaller percentage (design §2). Test: Task 3 "a bound and a missing rate show in the text and the title".
 4. **Hide amounts**: no amount in any text, title or aria-label of Calendar, the dials below it, or Dials. Tests: Task 2 "Hide amounts leaves no amount in the dials"; Task 4 "Hide amounts leaves no amount in the calendar".
-5. **The range leaves List's numbers alone**: asking the engine for the month changes no shown view, history or group total. Test: Task 1 "a range leaves every view and group total as it was".
+5. **The range leaves List's numbers alone**: asking the engine for the month changes no shown view, history, group total, dropped move or count. Test: Task 1 "a range leaves every view, group total, dropped move and count as it was".
 
 ## Calls
 
@@ -152,13 +152,15 @@ Decided while planning (each can be vetoed):
   - `engine.spec.ts`, new `describe('in_range: the periods of the calendar shown')`:
     - "works out a weekly budget's periods over the range, past the shown period": the snapshot holds **only** a weekly budget (named period `week`, from `2026-10-01`), `shownDate: '2026-11-03'`, `rangeShown: { from: '2026-10-26', to: '2026-12-06' }`. Expect `in_range.get(weekly)!.map((p) => p.period.start)` to equal `['2026-10-26', '2026-11-02', '2026-11-09', '2026-11-16', '2026-11-23', '2026-11-30']`, and the last one's `ledger.available` to be 700. Without a range, the horizon stops on 9 Nov, so this fails until `horizonOf` reaches the range.
     - "hands out the same objects as shown and history": with the `grouped()` fixture and NOVEMBER's transactions, `rangeShown` = November's grid. Food's in-range list contains `view(result, 'food').shown` by identity (`toBe`), and its October entry is `toBe(view(…).history[0])`.
-    - "a range leaves every view and group total as it was". Only the ledger can feel a longer horizon, so the snapshot gives it work:
+    - "a period running past the range's last day has what List shows for it" (review I1): a weekly Groceries budget (50 EUR) sends its leftover to Max (monthly), Groceries spends on 3 and 17 Nov, today 24 Nov. Max's November in `in_range` on October's grid (`shownDate` 10 Oct) `toEqual`s List's shown period on 24 Nov, and Max's December on November's grid `toEqual`s List's on 10 Dec. With `rangeTo` only one more day, November's `available` is 780 instead of 900.
+    - "a range leaves every view, group total, dropped move and count as it was" (review I2, M1). Only the ledger can feel a longer horizon, so the snapshot gives it work on every route:
       - the `grouped()` budgets and NOVEMBER's transactions;
       - Food keeps its leftover (`carry_over.leftover: OWN`);
       - Eating out carries its leftover to Max's money (`{ to: 'budget', budget_id: 'max' }`);
-      - a `move('m1', 50, ['food', '2026-11-01'], ['eating_out', '2026-11-01'])`;
-      - a weekly budget, so the range really adds periods.
-      Two engines compute it, one with November's grid and one without. `expect(withRange.budgets).toEqual(without.budgets)` and `expect(withRange.group_totals).toEqual(without.group_totals)`. The same holds at `shownDate: '2026-10-10'` with October's grid.
+      - a weekly Groceries budget whose leftover goes to an envelope (`fund`: flow `nothing`, no limit, no period) and whose overspend goes to Max's month, with Groceries spends on 20 Oct, 3 Nov, 25 Nov and 9 Dec (the last two overspend their weeks);
+      - `move('m1', 50, ['food', '2026-10-05'], ['eating_out', '2026-10-05'], '2026-10-05')`, two moves from Food into the envelope dated 20 Oct and 20 Nov (after each date shown, before its grid's last day), and one from before Food's start, which is dropped;
+      - two Food spends tagged `max`, kept out of Food by Max's group.
+      One engine computes it without and then with November's grid, and the same at `shownDate: '2026-10-10'` with October's grid. The range must add periods the run without it lacks: Max's December (November's grid) carries in 180, and Max's November (October's grid) 230, each with the 20 EUR a week past the run without the range overspent. Then `budgets` and `group_totals` are `toEqual`, `dropped_moves` is equal (`['m4']`), and `counts` is the same object (`toBe`). It fails when the range leaks into the ledger's `as_of`.
     - "no range, nothing in range": `compute({}).in_range.size` is 0.
   - `budgets.spec.ts`: "works out the month grid's periods while showsMonth is on". On the spec's own setup (today 14 Nov, Food monthly from 1 Oct), `monthPeriods(foodBudget)` is `[]` at first. After `store.showsMonth = true; await nextTick()`, the starts are `['2026-10-01', '2026-11-01', '2026-12-01']`. After `store.shownDate = '2026-12-10'`, they are `['2026-11-01', '2026-12-01', '2027-01-01']`. After `showsMonth = false`, the list is `[]` again.
 
@@ -168,7 +170,7 @@ Decided while planning (each can be vetoed):
 
 - [ ] **Step 3: Implement `monthGrid`, the engine's range and the store's switch**
   - `monthGrid`: plain date arithmetic on `YYYY-MM-DD` strings with `addDays` (`src/money/dates.ts`); the weekday from `Date.UTC`.
-  - `horizonOf(spans, inputs, shownDate, moves, rangeTo: string | null)`: `rangeTo` counts as one more day the periods must reach. In `compute`, pass `s.rangeShown?.to ?? null`.
+  - `horizonOf(spans, inputs, shownDate, moves, rangeTo: string | null)`: `rangeTo`, and the end of each budget's period holding it, count as more days the periods must reach (as the shown period's end does), so a period running past the range's last day gets every carry from other budgets' shorter periods (review I1). In `compute`, pass `s.rangeShown?.to ?? null`.
   - `viewsOf(…, rangeFrom: string | null, rangeTo: string | null)` returns `{ views, inRange }`. `inRange` holds, per budget, the `periods` it already builds that overlap the range: `start <= to && (end === null || end >= from)`. With no range it is an empty map. The memoized stages take the two strings, so an unchanged range hits. `groupTotals` and `result` take `.views`; `result` also takes `inRange` as `in_range`.
   - Store: `showsMonth = ref(false)`. `snapshotNow()` adds `rangeShown: showsMonth.value ? { from, to } of monthGrid(shownDate.value) : null`. Add `showsMonth` to the watch list that recomputes, beside `shownDate`. Return `showsMonth` and `monthPeriods`.
 
@@ -485,3 +487,5 @@ Task 1:
 - `tagEditImpact` computes with `rangeShown: null`, so an open calendar adds no periods to the two engine runs that compare histories (preflight F15); no test can tell the difference, since only the work done changes.
 - The engine spec adds "keeps its result for a fresh but equal range", which fails when the range object, rather than its two days, reaches a memoized stage.
 - The "no range, nothing in range" test also asks a snapshot holding a budget, so an engine that listed every budget with an empty list without a range would fail it.
+- Fix round 1 (review I1): `horizonOf` also reaches the end of each budget's period holding the range's last day, since with `rangeTo` as only one more day a period running past the grid missed the carries of other budgets' shorter periods (Max's November on October's grid had 780 available where List has 900).
+- Fix round 1 (review I2, M1): the guard test gets a fixture that reaches the ledger on every route (an envelope fed by a weekly leftover, moves into it between the date shown and the grid's last day, a weekly overspend landing in a monthly period both runs hold, a kept-out row, an own pile, a dropped move), and also compares `dropped_moves` and the identity of `counts`; it is renamed "a range leaves every view, group total, dropped move and count as it was".
