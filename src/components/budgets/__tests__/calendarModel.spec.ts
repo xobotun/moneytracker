@@ -90,12 +90,37 @@ describe('calendarPeriod', () => {
     }
   })
 
+  it('an envelope period inside a lane shows no percentage, ended or running, and reads as an envelope', () => {
+    const envelope = { settings: { flow: 'nothing' as const, limit: null, period_id: null } }
+    const ended = cal(periodFrom('2026-11-02', '2026-11-08', envelope))
+    const running = cal(periodFrom('2026-11-09', '2026-11-15', envelope))
+    const ordinary = cal(periodFrom('2026-11-16', '2026-11-22', { spent: 25 }))
+    for (const p of [ended, running]) {
+      expect(p.doneText).toBeNull()
+      expect(p.byEndText).toBeNull()
+      expect(p.title).not.toContain('%')
+      expect(p.title).toContain('An envelope holding')
+    }
+    const shown = ['2026-11-02', '2026-11-09'].flatMap((monday) =>
+      weekPieces([ended, running, ordinary], week(monday), TODAY),
+    )
+    const labels = (of: CalendarPeriod) => shown.filter((x) => x.period === of).map((x) => x.label)
+    expect(labels(ended)).toEqual([null])
+    expect(labels(running)).toEqual([null, null])
+    expect(
+      cal(periodFrom('2026-11-02', '2026-11-08', envelope), { ...CTX, amountsShown: false }).title,
+    ).toMatch(/: An envelope$/)
+    expect(cal(periodFrom('2026-11-02', '2026-11-08', { spent: 25 })).doneText).toBe('25 %')
+  })
+
   it('a running period shows its share so far and, with something booked, by its end', () => {
     const running = cal(periodFrom('2026-11-09', '2026-11-15', { spent: 25, booked: 45 }))
     expect(running.state).toBe('running')
     expect(running.doneText).toBe('25 %')
     expect(running.byEndText).toBe('≈ 70 %')
-    expect(cal(periodFrom('2026-11-09', '2026-11-15', { spent: 25, booked: 0 })).byEndText).toBeNull()
+    expect(
+      cal(periodFrom('2026-11-09', '2026-11-15', { spent: 25, booked: 0 })).byEndText,
+    ).toBeNull()
   })
 
   it('a period still to come shows nothing done, and by its end only with something booked', () => {
@@ -331,7 +356,9 @@ describe('weekPieces', () => {
   })
 
   it('a running period with no share so far carries no label', () => {
-    const nothingAllotted = [cal(periodFrom('2026-11-09', '2026-11-15', { available: 0, spent: 25 }))]
+    const nothingAllotted = [
+      cal(periodFrom('2026-11-09', '2026-11-15', { available: 0, spent: 25 })),
+    ]
     expect(nothingAllotted[0]!.doneText).toBeNull()
     expect(nothingAllotted[0]!.title).not.toContain('so far')
     expect(pieces(nothingAllotted, '2026-11-09')).toMatchObject([
@@ -378,7 +405,8 @@ const section = (group: BudgetGroup | null, rows: PageRow[]): PageSection => ({
 
 const envelopeView = (start = '2026-10-01') =>
   periodFrom(start, null, { settings: { flow: 'nothing', limit: null, period_id: null } })
-const openView = (start = '2026-10-01') => periodFrom(start, null, { settings: { period_id: null } })
+const openView = (start = '2026-10-01') =>
+  periodFrom(start, null, { settings: { period_id: null } })
 const weekView = (start: string) => periodFrom(start, addDays(start, 6))
 
 describe('isPile', () => {
@@ -463,10 +491,11 @@ describe('legendItems', () => {
   })
 
   it('writes a fractional threshold as Settings does', () => {
-    expect(legendItems([0.825, 1]).slice(0, 2).map((i) => i.text)).toEqual([
-      'under 82.5 %',
-      '82.5 % or more',
-    ])
+    expect(
+      legendItems([0.825, 1])
+        .slice(0, 2)
+        .map((i) => i.text),
+    ).toEqual(['under 82.5 %', '82.5 % or more'])
   })
 })
 

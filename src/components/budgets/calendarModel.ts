@@ -76,12 +76,15 @@ export function calendarPeriod(
 ): CalendarPeriod {
   const state = stateOf(view.period, ctx.today)
   const model = gaugeModel(view, ctx.today, ctx.thresholds)
+  // An envelope counts nothing, so it has no fullness (its page shows none): no percentage, ended or running.
   const doneText =
-    state === 'ended'
-      ? fullnessText(model.fullness, view.by_end)
-      : state === 'running'
-        ? fullnessText(model.fullnessSoFar, view.spent)
-        : null
+    model.kind === 'envelope'
+      ? null
+      : state === 'ended'
+        ? fullnessText(model.fullness, view.by_end)
+        : state === 'running'
+          ? fullnessText(model.fullnessSoFar, view.spent)
+          : null
   const booked = model.booked + model.overBooked > 0
   const byEnd = state !== 'ended' && booked ? fullnessText(model.fullness, view.by_end) : null
   const byEndText = byEnd === null || isBound(view.by_end) ? byEnd : `≈ ${byEnd}`
