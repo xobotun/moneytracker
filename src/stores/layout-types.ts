@@ -6,7 +6,14 @@ import Nora from '@primevue/themes/nora'
 import { settingsKey } from '@/db/SettingsKey'
 import { SHORT_ID_LENGTH, type ShortId } from '@/db/shortId'
 import { BOUND_STYLES, type BoundStyle } from '@/format/bound'
-import { DATE_FORMATS, TIME_FORMATS, type DateFormat, type TimeFormat } from '@/format/date'
+import {
+  DATE_FORMATS,
+  SHORT_DATE_FORMATS,
+  TIME_FORMATS,
+  type DateFormat,
+  type ShortDateFormat,
+  type TimeFormat,
+} from '@/format/date'
 
 // --- Domain types ---
 
@@ -31,8 +38,22 @@ export const BALANCE_ROWS = ['up-to-today', 'including-later'] as const
  */
 export const GROUP_NEIGHBOURS = ['always', 'compact', 'full', 'never'] as const
 
+/** How the Budgets page shows its budgets: as rows, as a month calendar of their periods, or as dials, a gauge for each in its group. */
+export const BUDGETS_PAGE_VIEWS = ['list', 'calendar', 'dials'] as const
+
 /** The keyboard a phone opens for an amount: the number pad, or the full one (a pad may lack the comma). */
 export const AMOUNT_KEYBOARDS = ['number-pad', 'full'] as const
+
+/** How a budget's gauge is drawn (Settings → Budgets, design §10.6): a bar or a dial. */
+export const BUDGET_GAUGE_LOOKS = ['bar', 'dial'] as const
+
+/**
+ * The budget warning thresholds a device keeps (design §10.6): 1 to 5
+ * fractions of the limit (0.8 = 80 %), strictly ascending, each from 1 % to
+ * 1000 %. A gauge turns amber from the first.
+ */
+export const BUDGET_THRESHOLD_COUNT = { min: 1, max: 5 } as const
+export const BUDGET_THRESHOLD_RANGE = { min: 0.01, max: 10 } as const
 
 /** The accounts the transaction dialog last used, per side; null = none yet. */
 export interface LastAccounts {
@@ -41,6 +62,8 @@ export interface LastAccounts {
 }
 
 export type AmountKeyboard = (typeof AMOUNT_KEYBOARDS)[number]
+export type BudgetGaugeLook = (typeof BUDGET_GAUGE_LOOKS)[number]
+export type BudgetsPageView = (typeof BUDGETS_PAGE_VIEWS)[number]
 export type NavPosition = (typeof NAV_POSITIONS)[number]
 export type CollapseMode = (typeof COLLAPSE_MODES)[number]
 export type TagRowStyle = (typeof TAG_ROW_STYLES)[number]
@@ -68,6 +91,8 @@ export const LayoutKeys = {
   timeFormat: settingsKey<TimeFormat>('layout.timeFormat'),
   /** The order and shape of dates: the system's, ISO 8601, day first or month first. */
   dateFormat: settingsKey<DateFormat>('layout.dateFormat'),
+  /** The shape of dates shown without a year ("12 Nov"): like the full date format, or its own. */
+  shortDateFormat: settingsKey<ShortDateFormat>('layout.shortDateFormat'),
   /** Where the comparison sign of a partly-known total goes (src/format/bound.ts). */
   boundStyle: settingsKey<BoundStyle>('layout.boundStyle'),
   /** Whether the balances shown count the rows dated after today. */
@@ -82,6 +107,14 @@ export const LayoutKeys = {
   onJourney: settingsKey<boolean>('transactions.onJourney'),
   /** Journeys the dialog has already offered to join, so each is offered once. */
   offeredJourneys: settingsKey<ShortId[]>('transactions.offeredJourneys'),
+  /** How the Budgets page and pickers draw gauges: bars (default) or dials. */
+  budgetListGauge: settingsKey<BudgetGaugeLook>('budgets.listGauge'),
+  /** How a budget's own page draws its gauge: a dial (default) or a bar. */
+  budgetPageGauge: settingsKey<BudgetGaugeLook>('budgets.pageGauge'),
+  /** The warning thresholds, fractions of the limit: [0.8, 1] by default. */
+  budgetThresholds: settingsKey<number[]>('budgets.thresholds'),
+  /** How the Budgets page shows its budgets: 'list' by default. */
+  budgetsPageView: settingsKey<BudgetsPageView>('budgets.pageView'),
 }
 
 // --- Theme presets map (used by bootstrap + settings UI) ---
@@ -125,6 +158,10 @@ export function isDateFormat(value: unknown): value is DateFormat {
   return (DATE_FORMATS as readonly unknown[]).includes(value)
 }
 
+export function isShortDateFormat(value: unknown): value is ShortDateFormat {
+  return (SHORT_DATE_FORMATS as readonly unknown[]).includes(value)
+}
+
 export function isBoundStyle(value: unknown): value is BoundStyle {
   return (BOUND_STYLES as readonly unknown[]).includes(value)
 }
@@ -139,6 +176,30 @@ export function isGroupNeighbours(value: unknown): value is GroupNeighbours {
 
 export function isAmountKeyboard(value: unknown): value is AmountKeyboard {
   return (AMOUNT_KEYBOARDS as readonly unknown[]).includes(value)
+}
+
+export function isBudgetGaugeLook(value: unknown): value is BudgetGaugeLook {
+  return (BUDGET_GAUGE_LOOKS as readonly unknown[]).includes(value)
+}
+
+export function isBudgetsPageView(value: unknown): value is BudgetsPageView {
+  return (BUDGETS_PAGE_VIEWS as readonly unknown[]).includes(value)
+}
+
+/** 1 to 5 finite numbers, strictly ascending, each from 0.01 to 10 (1 % to 1000 %). */
+export function isBudgetThresholds(value: unknown): value is number[] {
+  if (!Array.isArray(value)) return false
+  if (value.length < BUDGET_THRESHOLD_COUNT.min || value.length > BUDGET_THRESHOLD_COUNT.max) {
+    return false
+  }
+  return value.every(
+    (t, i) =>
+      typeof t === 'number' &&
+      Number.isFinite(t) &&
+      t >= BUDGET_THRESHOLD_RANGE.min &&
+      t <= BUDGET_THRESHOLD_RANGE.max &&
+      (i === 0 || t > (value[i - 1] as number)),
+  )
 }
 
 const SHORT_ID_SHAPE = new RegExp(`^[0-9A-Za-z]{${SHORT_ID_LENGTH}}$`)

@@ -26,7 +26,7 @@ const swatchRing = (selected: boolean) =>
       v-for="preset in COLOUR_PRESETS"
       :key="preset"
       type="button"
-      class="size-8 rounded-full ring-offset-2 ring-offset-white transition-shadow dark:ring-offset-gray-900"
+      class="size-8 cursor-pointer rounded-full ring-offset-2 ring-offset-white transition-shadow dark:ring-offset-gray-900"
       :class="swatchRing(colour.toLowerCase() === preset)"
       :style="{ backgroundColor: preset }"
       :aria-label="COLOUR_PRESET_NAMES[preset]"

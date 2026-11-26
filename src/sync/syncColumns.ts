@@ -46,7 +46,19 @@ export const EQUALITY_IGNORED_COLUMNS: Record<string, readonly string[]> = {
   ...DERIVED_COLUMNS,
   applied_rates: ['created_at_utc', 'updated_at_utc'],
   images: ['created_at_utc', 'updated_at_utc'],
+  // Every device computes the same row for a transaction
+  // (docs/plans/2026-11-14-budgets-data-design.md §5).
+  budget_counts: ['created_at_utc', 'updated_at_utc'],
 }
+
+/**
+ * Tables each device recomputes from the other tables (`budget_counts`, from
+ * the transactions and the budgets). A conflict on one of their rows is
+ * settled as any other (delete wins, then the newest) but not reported: the
+ * next computation on this device rewrites the row from the merged data
+ * anyway, so nobody's change is lost.
+ */
+export const RECOMPUTED_TABLES: ReadonlySet<string> = new Set(['budget_counts'])
 
 /**
  * How firmly a row holds in a sync conflict, for tables where some rows must
@@ -101,6 +113,8 @@ export const SYNC_COLUMNS: Record<string, ColumnDescriptor[]> = {
     { name: 'created_at_utc', sqlType: 'TEXT', nullable: false },
     { name: 'updated_at_utc', sqlType: 'TEXT', nullable: false },
     { name: 'deleted_at_utc', sqlType: 'TEXT', nullable: true },
+    // Added by migration 007, so it comes last in the table.
+    { name: 'is_income', sqlType: 'INTEGER', nullable: true },
   ],
 
   location_details: [
@@ -214,6 +228,78 @@ export const SYNC_COLUMNS: Record<string, ColumnDescriptor[]> = {
     { name: 'journey_id', sqlType: 'TEXT', nullable: true },
     { name: 'description__user', sqlType: 'TEXT', nullable: true },
     { name: 'description__auto', sqlType: 'TEXT', nullable: true },
+    { name: 'created_at_utc', sqlType: 'TEXT', nullable: false },
+    { name: 'updated_at_utc', sqlType: 'TEXT', nullable: false },
+    { name: 'deleted_at_utc', sqlType: 'TEXT', nullable: true },
+  ],
+
+  budget_periods: [
+    { name: 'id', sqlType: 'TEXT', nullable: true },
+    { name: 'name', sqlType: 'TEXT', nullable: false },
+    { name: 'history', sqlType: 'TEXT', nullable: false },
+    { name: 'starts', sqlType: 'TEXT', nullable: false },
+    { name: 'archived_at_utc', sqlType: 'TEXT', nullable: true },
+    { name: 'created_at_utc', sqlType: 'TEXT', nullable: false },
+    { name: 'updated_at_utc', sqlType: 'TEXT', nullable: false },
+    { name: 'deleted_at_utc', sqlType: 'TEXT', nullable: true },
+  ],
+
+  budget_groups: [
+    { name: 'id', sqlType: 'TEXT', nullable: true },
+    { name: 'name', sqlType: 'TEXT', nullable: false },
+    { name: 'icon', sqlType: 'TEXT', nullable: false },
+    { name: 'colour', sqlType: 'TEXT', nullable: false },
+    { name: 'history', sqlType: 'TEXT', nullable: false },
+    { name: 'created_at_utc', sqlType: 'TEXT', nullable: false },
+    { name: 'updated_at_utc', sqlType: 'TEXT', nullable: false },
+    { name: 'deleted_at_utc', sqlType: 'TEXT', nullable: true },
+  ],
+
+  budgets: [
+    { name: 'id', sqlType: 'TEXT', nullable: true },
+    { name: 'name', sqlType: 'TEXT', nullable: false },
+    { name: 'colour', sqlType: 'TEXT', nullable: true },
+    { name: 'icon', sqlType: 'TEXT', nullable: true },
+    { name: 'history', sqlType: 'TEXT', nullable: false },
+    { name: 'starts', sqlType: 'TEXT', nullable: false },
+    { name: 'archived_at_utc', sqlType: 'TEXT', nullable: true },
+    { name: 'hidden_at_utc', sqlType: 'TEXT', nullable: true },
+    { name: 'created_at_utc', sqlType: 'TEXT', nullable: false },
+    { name: 'updated_at_utc', sqlType: 'TEXT', nullable: false },
+    { name: 'deleted_at_utc', sqlType: 'TEXT', nullable: true },
+  ],
+
+  budget_moves: [
+    { name: 'id', sqlType: 'TEXT', nullable: true },
+    { name: 'made_on', sqlType: 'TEXT', nullable: false },
+    { name: 'budget_id__from', sqlType: 'TEXT', nullable: true },
+    { name: 'budget_id__to', sqlType: 'TEXT', nullable: true },
+    { name: 'period_date__from', sqlType: 'TEXT', nullable: true },
+    { name: 'period_date__to', sqlType: 'TEXT', nullable: true },
+    { name: 'amount_value', sqlType: 'INTEGER', nullable: false },
+    { name: 'amount_scale', sqlType: 'INTEGER', nullable: false },
+    { name: 'amount_currency', sqlType: 'TEXT', nullable: false },
+    { name: 'note', sqlType: 'TEXT', nullable: true },
+    { name: 'spread_of', sqlType: 'TEXT', nullable: true },
+    { name: 'created_at_utc', sqlType: 'TEXT', nullable: false },
+    { name: 'updated_at_utc', sqlType: 'TEXT', nullable: false },
+    { name: 'deleted_at_utc', sqlType: 'TEXT', nullable: true },
+  ],
+
+  budget_overrides: [
+    { name: 'id', sqlType: 'TEXT', nullable: true },
+    { name: 'budget_id', sqlType: 'TEXT', nullable: false },
+    { name: 'transaction_id', sqlType: 'TEXT', nullable: false },
+    { name: 'force', sqlType: 'TEXT', nullable: false },
+    { name: 'created_at_utc', sqlType: 'TEXT', nullable: false },
+    { name: 'updated_at_utc', sqlType: 'TEXT', nullable: false },
+    { name: 'deleted_at_utc', sqlType: 'TEXT', nullable: true },
+  ],
+
+  budget_counts: [
+    { name: 'id', sqlType: 'TEXT', nullable: true },
+    { name: 'counted', sqlType: 'TEXT', nullable: false },
+    { name: 'not_counted', sqlType: 'TEXT', nullable: false },
     { name: 'created_at_utc', sqlType: 'TEXT', nullable: false },
     { name: 'updated_at_utc', sqlType: 'TEXT', nullable: false },
     { name: 'deleted_at_utc', sqlType: 'TEXT', nullable: true },

@@ -304,6 +304,92 @@ describe('RateService', () => {
     })
   })
 
+  describe('ensureMany', () => {
+    interface YearProvider extends FakeProvider {
+      yearCalls: number[]
+      failYear: boolean
+      /** Publication days of 2025 and 2024. */
+      published: string[]
+    }
+    let yb: YearProvider
+    let svc: RateService
+    const pub = (date: string) => eur('bank', date, { USD: 1 + Number(date.slice(-2)) / 100 })
+
+    function build(online: () => boolean = () => true) {
+      yb = Object.assign(fake('bank', 10), {
+        yearCalls: [] as number[],
+        failYear: false,
+        published: ['2025-03-03', '2025-03-07', '2025-03-10', '2025-01-01', '2024-12-30'],
+        async fetchYear(year: number) {
+          yb.yearCalls.push(year)
+          if (yb.failYear) throw new Error('down')
+          return yb.published
+            .filter((d) => d.startsWith(String(year)))
+            .sort()
+            .map(pub)
+        },
+      }) as YearProvider
+      svc = new RateService({
+        exchangeRates: library,
+        appliedRates: applied,
+        providers: [yb],
+        today: () => TODAY,
+        online,
+      })
+    }
+
+    it('fills many days from one year file', async () => {
+      build()
+      expect(
+        await svc.ensureMany(['2025-03-03', '2025-03-08', '2025-03-09'], [['EUR', 'USD']]),
+      ).toBe(3)
+      expect(yb.yearCalls).toEqual([2025])
+      expect(yb.calls).toEqual([])
+      expect(await applied.find('2025-03-08', 'EUR', 'USD')).toMatchObject({
+        reference_date: '2025-03-07',
+      })
+    })
+
+    it('loads the year before for a day in the first week of January', async () => {
+      build()
+      await svc.ensureMany(['2025-01-02'], [['EUR', 'USD']])
+      expect([...yb.yearCalls].sort()).toEqual([2024, 2025])
+      expect(await applied.find('2025-01-02', 'EUR', 'USD')).toMatchObject({
+        reference_date: '2025-01-01',
+      })
+    })
+
+    it('downloads a year file once per session', async () => {
+      build()
+      await svc.ensureMany(['2025-03-03'], [['EUR', 'USD']])
+      await svc.ensureMany(['2025-03-07'], [['EUR', 'USD']])
+      expect(yb.yearCalls).toEqual([2025])
+    })
+
+    it('still asks for a day file after the year file ends', async () => {
+      build()
+      // 2025-03-12 is past the year file's newest publication (03-10).
+      await svc.ensureMany(['2025-03-12'], [['EUR', 'USD']])
+      expect(yb.calls).toEqual(['2025-03-12'])
+    })
+
+    it('falls back to day files when a year file fails', async () => {
+      build()
+      yb.failYear = true
+      yb.answers = { '2025-03-03': [pub('2025-03-03')] }
+      await svc.ensureMany(['2025-03-03'], [['EUR', 'USD']])
+      expect(yb.calls).toEqual(['2025-03-03'])
+      expect((await applied.find('2025-03-03', 'EUR', 'USD'))!.rate).toBeCloseTo(1.03)
+    })
+
+    it('fetches nothing offline', async () => {
+      build(() => false)
+      await svc.ensureMany(['2025-03-03'], [['EUR', 'USD']])
+      expect(yb.yearCalls).toEqual([])
+      expect(yb.calls).toEqual([])
+    })
+  })
+
   it('is stale without rates newer than yesterday', async () => {
     expect(await service.isStale()).toBe(true)
     await library.save(eur('agg', '2026-10-23', { USD: 2 }))

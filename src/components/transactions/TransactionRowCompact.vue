@@ -23,8 +23,10 @@ import {
   notYetHappened,
   overrideMarker,
   transactionKind,
+  type ContinuationLook,
 } from '@/transactions/rowModel'
-import { GRID_CLASS, columnLayout, gridColumn } from './columns'
+import RowActions from './RowActions.vue'
+import { COLUMNS, GRID_CLASS, columnLayout, gridColumn } from './columns'
 import {
   KIND_COLOUR,
   MUTED,
@@ -34,8 +36,10 @@ import {
   editLabel,
   opensRow,
   rowChips,
+  rowTitle,
   ruleAbove,
   useRowContext,
+  type RowAction,
 } from './rowShared'
 
 /**
@@ -47,28 +51,52 @@ import {
  * (`columns.ts`) with the categories and tags, the account and the ≈ base amount
  * in columns of their own. The whole row opens it (`open`), as a full row does.
  */
-const props = defineProps<{
-  transaction: Transaction
-  balance: MoneyAmount | null
-  above: Transaction | null
-  today: string
-  order: TransactionListOrder
-  viewAccountId: ShortId | null
-  /** The categories filtered on: their part leads the PC's category chip, with its amount. */
-  focus: ReadonlySet<ShortId> | null
-  tableFor: (day: string) => RateTable
-  now: Date
-  /** The device's time zone, read once for the whole list. */
-  deviceZone: string
-}>()
+const props = withDefaults(
+  defineProps<{
+    transaction: Transaction
+    balance: MoneyAmount | null
+    above: Transaction | null
+    /** Taken for the same props as a full row's (`TransactionItem`); a compact row reads its own continuation. */
+    continues?: ContinuationLook | null
+    today: string
+    order: TransactionListOrder
+    viewAccountId: ShortId | null
+    /** The categories filtered on: their part leads the PC's category chip, with its amount. */
+    focus: ReadonlySet<ShortId> | null
+    tableFor: (day: string) => RateTable
+    now: Date
+    /** The device's time zone, read once for the whole list. */
+    deviceZone: string
+    /** False in a dialog's header: no Button, nothing opens. */
+    interactive?: boolean
+    /** The row Button's name; "Edit Rewe, 14:30" when left out. */
+    buttonLabel?: string
+    /** Actions beside opening the row: inside it from `md` up, behind a ⋯ menu on a phone (`RowActions`). */
+    actions?: readonly RowAction[]
+    /**
+     * Gives the row the actions track (a fixed width, `--txn-actions`, 12 rem unless the list sets
+     * it) even with no action of its own, drawing an empty cell of that width there; a list where
+     * only some rows have an action passes it on every row, so the amount columns line up.
+     */
+    reserveActions?: boolean
+  }>(),
+  {
+    continues: null,
+    interactive: true,
+    buttonLabel: undefined,
+    actions: () => [],
+    reserveActions: false,
+  },
+)
 const emit = defineEmits<{ open: [id: UUID] }>()
 
 const ctx = useRowContext(() => props.viewAccountId)
 const settings = useMoneySettingsStore()
 const layout = useLayoutStore()
-const label = computed(() => editLabel(props.transaction, ctx.value))
+const label = computed(() => props.buttonLabel ?? editLabel(props.transaction, ctx.value))
+const title = computed(() => rowTitle(props.transaction, ctx.value))
 function onClick(event: MouseEvent) {
-  if (opensRow(event)) emit('open', props.transaction.id)
+  if (props.interactive && opensRow(event)) emit('open', props.transaction.id)
 }
 
 /** The row above for the neighbour rule: none when the setting leaves compact rows alone. */
@@ -86,7 +114,11 @@ const cell = computed(
 const colour = computed(() => KIND_COLOUR[transactionKind(props.transaction)])
 const faded = computed(() => notYetHappened(props.transaction, props.now))
 
-const columns = computed(() => columnLayout('compact', props.viewAccountId !== null))
+const hasActions = computed(() => props.actions.length > 0)
+const actionsTrack = computed(() => hasActions.value || props.reserveActions)
+const columns = computed(() =>
+  columnLayout('compact', props.viewAccountId !== null, actionsTrack.value),
+)
 const gridClass = computed(() => GRID_CLASS[columns.value])
 const column = (key: Parameters<typeof gridColumn>[1]) => gridColumn(columns.value, key)
 
@@ -120,13 +152,18 @@ const RAIL = '-my-1 self-stretch border-l border-gray-200 py-1 pl-3 dark:border-
 <template>
   <!-- 44 px high on a phone, a whole touch target; the content centred in it. -->
   <li
-    class="group relative flex min-h-11 cursor-pointer flex-col justify-center py-1 md:min-h-0"
-    :class="[faded ? 'opacity-85' : undefined, ruleAbove(above, continuation)]"
+    class="group relative flex min-h-11 flex-col justify-center py-1 md:min-h-0"
+    :class="[
+      interactive ? 'cursor-pointer' : undefined,
+      faded ? 'opacity-85' : undefined,
+      ruleAbove(above, continuation),
+    ]"
     :data-id="transaction.id"
     :data-continuation="continuation ? '' : undefined"
     @click="onClick"
   >
     <Button
+      v-if="interactive"
       text
       severity="secondary"
       :class="ROW_BUTTON_CLASS"
@@ -198,7 +235,7 @@ const RAIL = '-my-1 self-stretch border-l border-gray-200 py-1 pl-3 dark:border-
         </template>
       </div>
       <p
-        v-if="columns === 'compact'"
+        v-if="COLUMNS[columns].includes('account')"
         class="hidden min-w-0 truncate md:block"
         :style="{ gridColumn: column('account') }"
         data-account
@@ -228,11 +265,27 @@ const RAIL = '-my-1 self-stretch border-l border-gray-200 py-1 pl-3 dark:border-
       <span
         v-if="balance"
         class="min-w-28 shrink-0 text-right text-sm whitespace-nowrap tabular-nums"
-        :style="{ gridColumn: columns === 'compact-balance' ? column('balance') : undefined }"
+        :style="{
+          gridColumn: COLUMNS[columns].includes('balance') ? column('balance') : undefined,
+        }"
         data-balance
         ><span class="sr-only">{{ 'balance ' }}</span
         ><MoneyText :amount="balance" signed
       /></span>
+      <RowActions
+        v-if="actionsTrack"
+        :actions="actions"
+        :title="title"
+        :style="{ gridColumn: column('actions') }"
+      />
     </div>
+    <p
+      v-if="$slots.note"
+      class="relative z-[1] text-sm pl-[calc(var(--txn-time,4.5rem)+0.75rem)]"
+      :class="MUTED"
+      data-note
+    >
+      <slot name="note" />
+    </p>
   </li>
 </template>

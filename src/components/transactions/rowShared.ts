@@ -1,11 +1,14 @@
-import { computed, type ComputedRef } from 'vue'
+import { computed, watch, type ComputedRef, type Ref } from 'vue'
 import type { MoneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
 import type { Tag, Transaction } from '@/db/types'
-import { formatShortDate, formatTimeOfDay } from '@/format/date'
+import { useDayRates } from '@/views/useDayRates'
+import { useToday } from '@/composables/useToday'
+import { deviceZone as readDeviceZone, formatShortDate, formatTimeOfDay } from '@/format/date'
 import type { RateTable } from '@/money/rates'
 import type { Converted } from '@/money/totals'
 import { useAccountsStore } from '@/stores/accounts'
+import { useMoneySettingsStore } from '@/stores/moneySettings'
 import { useTagsStore } from '@/stores/tags'
 import { effectiveLook, type TagLook } from '@/tags/look'
 import { pathLabel, tagPath } from '@/tags/tree'
@@ -13,6 +16,7 @@ import { toBase } from '@/transactions/dayTotals'
 import {
   categorySummary,
   liveTag,
+  happenedOn,
   rowText,
   transactionKind,
   type AmountCell,
@@ -68,10 +72,66 @@ export const ROW_BUTTON_CLASS = [
 /** A row's content, above its Button. */
 export const ROW_CONTENT_CLASS = 'relative z-[1]'
 
-/** What a row's Button is called: "Edit Rewe, 14:30" — the full row's title, whatever the neighbour rule shows. */
+/** What a row is called: its full title, whatever the neighbour rule shows ("Rewe"), else its kind. */
+export function rowTitle(t: Transaction, ctx: RowContext): string {
+  return rowText(t, ctx).title || transactionKind(t)
+}
+
+/** What a row's Button is called: "Edit Rewe, 14:30". */
 export function editLabel(t: Transaction, ctx: RowContext): string {
-  const title = rowText(t, ctx).title || transactionKind(t)
-  return `Edit ${title}, ${formatTimeOfDay(t.transaction_at.local)}`
+  return `Edit ${rowTitle(t, ctx)}, ${formatTimeOfDay(t.transaction_at.local)}`
+}
+
+/** An action a row offers beside its own: inside the row from `md` up, behind a ⋯ menu on a phone. */
+export interface RowAction {
+  key: string
+  label: string
+  /** A shorter label for the in-row Button from `md` up, where the actions track is narrow; `label` stays the ⋯ menu's and the Button's title. */
+  short?: string
+  /** A PrimeIcons class ("pi pi-pencil"). */
+  icon: string
+  /** Names the target ("Rewe, 14:30: Leave out"). */
+  ariaLabel: string
+  run: () => void
+}
+
+/**
+ * What a row needs outside the Transactions list: today, now, the device zone, and rate tables
+ * kept for the days of `rows` (the same pairs the list asks for). A day after today converts at
+ * today's rates: a day to come has no rates yet, and resolving one would store (and sync) an
+ * applied rate dated in the future.
+ */
+export function useRowSupport(rows: () => readonly Transaction[]): {
+  today: Readonly<Ref<string>>
+  now: Readonly<Ref<Date>>
+  deviceZone: string
+  tableFor: (day: string) => RateTable
+} {
+  const { today, now } = useToday()
+  const money = useMoneySettingsStore()
+  const rates = useDayRates()
+  const rateDay = (day: string) => (day > today.value ? today.value : day)
+  const tableFor = (day: string) => rates.tableFor(rateDay(day))
+  watch(
+    [rows, () => money.baseCurrency, today],
+    () => {
+      const base = money.baseCurrency
+      const byDay = new Map<string, Map<string, readonly [string, string]>>()
+      for (const t of rows()) {
+        for (const currency of [t.amount__from.currency, t.amount__to.currency]) {
+          if (currency === base) continue
+          const day = rateDay(happenedOn(t))
+          const pairs = byDay.get(day) ?? new Map<string, readonly [string, string]>()
+          pairs.set(currency, [currency, base])
+          byDay.set(day, pairs)
+        }
+      }
+      for (const [day, pairs] of byDay) rates.need(day, [...pairs.values()])
+    },
+    { immediate: true },
+  )
+  // Read once for every row, like today: a row names its zone when it is another.
+  return { today, now, deviceZone: readDeviceZone(), tableFor }
 }
 
 /**

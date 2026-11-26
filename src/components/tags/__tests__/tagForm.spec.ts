@@ -134,6 +134,7 @@ describe('saveInputFromDraft', () => {
       otherNames: { shown: ['Billa', 'REWE Markt'], kept: ['Billa', 'REWE City'] },
       colour: null,
       icon: null,
+      is_income: null,
       details: {
         ...noDetails(),
         position: { latitude: 52.5, longitude: 13.4 },
@@ -161,6 +162,7 @@ describe('createInputFromDraft', () => {
       synonyms: ['Roma'],
       colour: COLOUR_PRESETS[0],
       icon: primeIcon('globe'),
+      is_income: null,
       details: { ...noDetails(), start_date: '2026-05-01', currency: 'EUR' },
     })
   })

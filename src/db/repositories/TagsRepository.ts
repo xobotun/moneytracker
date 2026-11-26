@@ -38,6 +38,8 @@ import { newParentName } from '@/tags/journeys'
 import { effectiveLook } from '@/tags/look'
 import { todayLocal } from '@/money/dates'
 import {
+  booleanFromNullableColumn,
+  booleanToNullableColumn,
   iconFromNullableColumn,
   iconToNullableColumn,
   instantFromColumn,
@@ -61,6 +63,7 @@ export type TagRow = {
   retired_names: string
   colour: string | null
   icon: string | null
+  is_income: number | null
   merged_into_id: string | null
   archived_at_utc: string | null
   created_at_utc: string
@@ -76,6 +79,8 @@ export type TagCreateInput = {
   synonyms?: string[]
   colour?: string | null
   icon?: Icon | null
+  /** A category's: null = inherited; other kinds store null whatever this says. */
+  is_income?: boolean | null
   /** The details of a location, merchant or journey, written in the same transaction. */
   details?: TagDetailValues
 }
@@ -92,8 +97,17 @@ export type TagSaveInput = {
   otherNames: OtherNamesEdit
   colour: string | null // null = inherited
   icon: Icon | null // null = inherited
+  /** A category's: null = inherited; ignored for other kinds. */
+  is_income: boolean | null
   /** The fields of the tag's kind are saved; the others are ignored. */
   details: TagDetailValues
+}
+
+/** "Keep history" on a tag edit (`TagsRepository.archiveWithHistory`). */
+export interface KeepHistoryInput {
+  id: ShortId // the old tag: its description becomes `description`, and it is archived
+  description: string
+  copy: { id: ShortId; input: TagCreateInput } | null // a move's copy, its id minted by the caller
 }
 
 export type TagUpdateInput = {
@@ -102,6 +116,8 @@ export type TagUpdateInput = {
   synonyms?: string[]
   colour?: string | null
   icon?: Icon | null
+  /** A category's: null = inherited; ignored for other kinds. */
+  is_income?: boolean | null
 }
 
 export function rowToTag(row: TagRow): Tag {
@@ -116,6 +132,7 @@ export function rowToTag(row: TagRow): Tag {
     retired_names: jsonArrayFromColumn<string>(row.retired_names),
     colour: row.colour,
     icon: iconFromNullableColumn(row.icon),
+    is_income: booleanFromNullableColumn(row.is_income),
     merged_into_id: shortIdFromNullableColumn(row.merged_into_id),
     archived_at_utc: instantFromNullableColumn(row.archived_at_utc),
     created_at_utc: instantFromColumn(row.created_at_utc),
@@ -129,12 +146,21 @@ function namesOf(tag: Pick<Tag, 'name' | 'synonyms'>): string[] {
   return [tag.name, ...tag.synonyms]
 }
 
-/** The tags called `key` (case-folded): main names first, then synonyms, each in the given order. */
+/**
+ * The tags called `key` (case-folded): main names first, then synonyms; within
+ * each, active tags before archived ones, each in the given order.
+ */
 function byName(tags: readonly Tag[], key: string): Tag[] {
+  const activeFirst = (list: Tag[]) => [
+    ...list.filter((t) => t.archived_at_utc === null),
+    ...list.filter((t) => t.archived_at_utc !== null),
+  ]
   const named = tags.filter((t) => foldCase(t.name) === key)
   return [
-    ...named,
-    ...tags.filter((t) => !named.includes(t) && t.synonyms.some((s) => foldCase(s) === key)),
+    ...activeFirst(named),
+    ...activeFirst(
+      tags.filter((t) => !named.includes(t) && t.synonyms.some((s) => foldCase(s) === key)),
+    ),
   ]
 }
 
@@ -217,6 +243,11 @@ function detailsOfKind(kind: TagKind, values: TagDetailValues): TagDetailValues 
   if (kind === 'location') next.radius_metres ??= DEFAULT_LOCATION_RADIUS_METRES
   if (kind === 'location' || kind === 'merchant') next.auto_match ??= true
   return next
+}
+
+/** The income flag as stored: only categories carry one. */
+function incomeToColumn(kind: TagKind, isIncome: boolean | null): number | null {
+  return kind === 'category' ? booleanToNullableColumn(isIncome) : null
 }
 
 /** The fields of the kind where source and target both have a value and the values differ. */
@@ -313,8 +344,8 @@ export async function insertTag(
   await assertNamesFree(tx, input.kind, parentId, [input.name, ...synonyms])
   await tx.run(
     `INSERT INTO tags (id, kind, name, parent_id, moved_at_utc, description, synonyms, colour,
-                       icon, created_at_utc, updated_at_utc)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                       icon, is_income, created_at_utc, updated_at_utc)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       id,
       input.kind,
@@ -325,6 +356,7 @@ export async function insertTag(
       jsonArrayToColumn(synonyms),
       optionalTextToColumn(input.colour),
       iconToNullableColumn(input.icon ?? null),
+      incomeToColumn(input.kind, input.is_income ?? null),
       now,
       now,
     ],
@@ -474,6 +506,8 @@ export class TagsRepository {
       if (colour !== tag.colour) set('colour', colour)
       const icon = iconToNullableColumn(input.icon)
       if (icon !== iconToNullableColumn(tag.icon)) set('icon', icon)
+      const income = incomeToColumn(tag.kind, input.is_income)
+      if (income !== booleanToNullableColumn(tag.is_income)) set('is_income', income)
       if (moves) {
         set('parent_id', parentId)
         set('moved_at_utc', now)
@@ -527,7 +561,9 @@ export class TagsRepository {
    * The live tag of `kind` called `name`, by its name or a synonym, ignoring
    * case. `parentId`: null = at the top level; undefined = under any parent.
    * Among several matches (sync duplicates, or other parents) a main name
-   * beats a synonym, then the oldest tag wins.
+   * beats a synonym, then an active tag beats an archived one ("keep
+   * history" leaves an archived tag beside its copy, budgets design §7.2),
+   * then the oldest tag wins.
    *
    * When no live tag matches, the merged tags of `kind` (under `parentId`)
    * are matched the same way, and the answer is the live tag at the end of
@@ -618,12 +654,21 @@ export class TagsRepository {
       sets.push('icon = ?')
       params.push(iconToNullableColumn(patch.icon))
     }
+    if (patch.is_income !== undefined) {
+      // The value is replaced inside the transaction, once the tag's kind is read.
+      sets.push('is_income = ?')
+      params.push(booleanToNullableColumn(patch.is_income))
+    }
     if (sets.length === 0) return
     sets.push('updated_at_utc = ?')
     params.push(instantToColumn(new Date()))
     params.push(id)
 
     await this.db.transaction(async (tx) => {
+      if (patch.is_income !== undefined) {
+        const { kind } = await liveTagOrThrow(tx, id, 'Tag')
+        params[sets.indexOf('is_income = ?')] = incomeToColumn(kind, patch.is_income)
+      }
       if (patch.name !== undefined || patch.synonyms !== undefined) {
         const tag = await liveTagOrThrow(tx, id, 'Tag')
         const had = new Set(namesOf(tag).map(foldCase))
@@ -769,6 +814,33 @@ export class TagsRepository {
   /** Offers the live tag in pickers again. Unarchiving an active tag changes nothing. */
   async unarchive(id: ShortId): Promise<void> {
     await this.setArchived(id, false)
+  }
+
+  /**
+   * "Keep history" (budgets design §7.2) in one database transaction: inserts
+   * the copy, if any (checked as `create` checks it, so a name taken at its
+   * level refuses it), gives the old tag its noted description and archives
+   * it (an archived one keeps its archive date), then runs `alongside` on the
+   * same transaction (the budgets' widened rules). A refusal or a failure in
+   * any step changes nothing. `alongside` writes only through `tx` and awaits
+   * no network.
+   */
+  async archiveWithHistory(
+    input: KeepHistoryInput,
+    alongside: (tx: SqlExecutor) => Promise<void>,
+  ): Promise<void> {
+    const now = instantToColumn(new Date())
+    await this.db.transaction(async (tx) => {
+      await liveTagOrThrow(tx, input.id, 'Tag')
+      if (input.copy !== null) await insertTag(tx, input.copy.id, input.copy.input, now)
+      await tx.run(
+        `UPDATE tags SET description = ?, archived_at_utc = COALESCE(archived_at_utc, ?),
+                         updated_at_utc = ?
+         WHERE id = ?`,
+        [optionalTextToColumn(input.description), now, now, input.id],
+      )
+      await alongside(tx)
+    })
   }
 
   private async setArchived(id: ShortId, archived: boolean): Promise<void> {

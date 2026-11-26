@@ -22,6 +22,15 @@ async function migratedDb(): Promise<Database> {
 }
 
 const CUTOFF = '2026-05-01T00:00:00.000Z'
+// The tables migration 008 adds.
+const BUDGET_TABLES = [
+  'budget_periods',
+  'budget_groups',
+  'budgets',
+  'budget_moves',
+  'budget_overrides',
+  'budget_counts',
+]
 
 describe('csvCodec', () => {
   let dbs: Database[] = []
@@ -242,6 +251,7 @@ describe('csvCodec', () => {
       dbs.push(src, dst)
       const locId = newId()
       const accId = newId()
+      const txId = newId()
       await src.run(
         `INSERT INTO tags (id, kind, name, synonyms, moved_at_utc, created_at_utc, updated_at_utc)
          VALUES (?, 'location', 'Home', '[]', ?, ?, ?)`,
@@ -317,13 +327,53 @@ describe('csvCodec', () => {
          VALUES (?, ?, NULL, 100, 2, 'USD', 100, 2, 'USD',
                  '2026-05-01T09:00:00.000+00:00', 'UTC', ?, ?, ?, ?)`,
         [
-          newId(),
+          txId,
           accId,
           'Lunch, "the usual"\nwith Anna',
           '{"source":"ocr","raw":"MENU 1,00\\n\\"Bar\\""}',
           CUTOFF,
           CUTOFF,
         ],
+      )
+      await src.run(
+        `INSERT INTO budget_periods (id, name, history, starts, archived_at_utc,
+                                     created_at_utc, updated_at_utc)
+         VALUES ('period000001', 'Payday month',
+                 '[{"from":"2026-05-01","set":{"kind":"days","every":30,"anchor":"2026-05-01"}}]',
+                 '["2026-05-14"]', NULL, ?, ?)`,
+        [CUTOFF, CUTOFF],
+      )
+      await src.run(
+        `INSERT INTO budget_groups (id, name, icon, colour, history, created_at_utc, updated_at_utc)
+         VALUES ('group0000001', 'Household', '{"kind":"set","set":"pi","name":"home"}', '#ff0000',
+                 '[{"from":"2026-05-01","set":{"place":0,"inside":"shared"}}]', ?, ?)`,
+        [CUTOFF, CUTOFF],
+      )
+      await src.run(
+        `INSERT INTO budgets (id, name, colour, icon, history, starts, archived_at_utc,
+                              hidden_at_utc, created_at_utc, updated_at_utc)
+         VALUES ('budget000001', 'Food, "the usual"', NULL, NULL,
+                 '[{"from":"2026-05-01","set":{"limit":null}}]',
+                 '[{"period_id":"period000001","date":"2026-05-20"}]', ?, NULL, ?, ?)`,
+        [CUTOFF, CUTOFF, CUTOFF],
+      )
+      await src.run(
+        `INSERT INTO budget_moves (id, made_on, budget_id__from, budget_id__to,
+                                   period_date__from, period_date__to,
+                                   amount_value, amount_scale, amount_currency, note, spread_of,
+                                   created_at_utc, updated_at_utc)
+         VALUES (?, '2026-05-01', 'budget000001', NULL, '2026-05-01', NULL, 5000, 2, 'USD', NULL, ?, ?, ?)`,
+        [newId(), txId, CUTOFF, CUTOFF],
+      )
+      await src.run(
+        `INSERT INTO budget_overrides (id, budget_id, transaction_id, force, created_at_utc, updated_at_utc)
+         VALUES (?, 'budget000001', ?, 'out', ?, ?)`,
+        [newId(), txId, CUTOFF, CUTOFF],
+      )
+      await src.run(
+        `INSERT INTO budget_counts (id, counted, not_counted, created_at_utc, updated_at_utc)
+         VALUES (?, '[]', '[{"budget_id":"budget000001","why":"left_out"}]', ?, ?)`,
+        [txId, CUTOFF, CUTOFF],
       )
       const bundle = await exportAllTables(src)
       for (const t of SYNC_TABLES) {
@@ -435,6 +485,40 @@ describe('csvCodec', () => {
       bundle.set('transactions', [header])
       await importAllTables(dst, bundle)
       expect(await dst.exec('SELECT id FROM tags')).toEqual([{ id: 'food' }])
+    })
+
+    it('importAllTables skips a table the database lacks when the bundle has none', async () => {
+      // A remote written before migration 008: no budget tables in the database
+      // built at its version, and no budget files in its bundle.
+      const src = await migratedDb()
+      const dst = new Database()
+      await dst.init()
+      await runMigrations(dst, ALL_MIGRATIONS.slice(0, 7))
+      dbs.push(src, dst)
+      await seedTag(src, {
+        id: 'food',
+        name: 'Food',
+        kind: 'category',
+        created: CUTOFF,
+        updated: CUTOFF,
+      })
+      const bundle = await exportAllTables(src)
+      for (const name of BUDGET_TABLES) bundle.delete(name)
+      expect(bundle.size).toBe(10)
+
+      await importAllTables(dst, bundle)
+
+      expect(await dst.exec('SELECT id FROM tags')).toEqual([{ id: 'food' }])
+    })
+
+    it('importAllTables still refuses a missing file for a table the database has', async () => {
+      const src = await migratedDb()
+      const dst = await migratedDb()
+      dbs.push(src, dst)
+      const bundle = await exportAllTables(src)
+      bundle.delete('tags')
+
+      await expect(importAllTables(dst, bundle)).rejects.toThrow(/missing CSV for "tags"/)
     })
   })
 })

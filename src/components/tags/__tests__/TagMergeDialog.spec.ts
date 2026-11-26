@@ -8,6 +8,20 @@ import { Database } from '@/db/Database'
 import { ALL_MIGRATIONS, runMigrations } from '@/db/migrations'
 import { TagsRepository } from '@/db/repositories/TagsRepository'
 import { TagDetailsRepository } from '@/db/repositories/TagDetailsRepository'
+import { AccountsRepository } from '@/db/repositories/AccountsRepository'
+import { AccountGroupingsRepository } from '@/db/repositories/AccountGroupingsRepository'
+import { AppliedRatesRepository } from '@/db/repositories/AppliedRatesRepository'
+import { TransactionsRepository } from '@/db/repositories/TransactionsRepository'
+import { localMoment } from '@/db/LocalMoment'
+import { moneyAmount } from '@/db/MoneyAmount'
+import type { ShortId } from '@/db/shortId'
+import { getBudgetRepositories, setBudgetRepositories } from '@/budgets/init'
+import type { BudgetRepositories } from '@/budgets/repository'
+import { createSqliteBudgetRepositories } from '@/db/repositories/budgets'
+import { CALENDAR_MONTH, EUR, settings, tagRule } from '@/budgets/__tests__/fixtures'
+import { useAccountsStore } from '@/stores/accounts'
+import { useBudgetsStore } from '@/stores/budgets'
+import { useTransactionsStore } from '@/stores/transactions'
 import type { Tag } from '@/db/types'
 import { useTagsStore } from '@/stores/tags'
 import TagMergeDialog from '../TagMergeDialog.vue'
@@ -18,9 +32,19 @@ import { addAccount, spend } from './records'
 // module-level repository registry is replaced.
 let tagsRepo: TagsRepository
 let detailsRepo: TagDetailsRepository
+// What the budgets store reads, for the merges that may change budgets' past.
+let accountsRepo: AccountsRepository
+let groupingsRepo: AccountGroupingsRepository
+let transactionsRepo: TransactionsRepository
+let appliedRepo: AppliedRatesRepository
 vi.mock('@/db/init', () => ({
   getTagsRepository: () => tagsRepo,
   getTagDetailsRepository: () => detailsRepo,
+  getAccountsRepository: () => accountsRepo,
+  getAccountGroupingsRepository: () => groupingsRepo,
+  getTransactionsRepository: () => transactionsRepo,
+  getAppliedRatesRepository: () => appliedRepo,
+  getRateService: () => ({ ensureMany: async () => 0 }),
 }))
 
 describe('TagMergeDialog', () => {
@@ -42,12 +66,19 @@ describe('TagMergeDialog', () => {
     await runMigrations(db, ALL_MIGRATIONS)
     tagsRepo = new TagsRepository(db)
     detailsRepo = new TagDetailsRepository(db)
+    accountsRepo = new AccountsRepository(db)
+    groupingsRepo = new AccountGroupingsRepository(db)
+    transactionsRepo = new TransactionsRepository(db)
+    appliedRepo = new AppliedRatesRepository(db)
+    // A merge asks the budgets first, whether there are any.
+    setBudgetRepositories(createSqliteBudgetRepositories(db, () => new Date()))
   })
 
   afterEach(async () => {
     wrapper?.unmount()
     wrapper = null
     document.body.innerHTML = ''
+    setBudgetRepositories(null)
     await db.close()
   })
 
@@ -265,5 +296,174 @@ describe('TagMergeDialog', () => {
     expect(button('Merge').disabled).toBe(true)
     await pick('position', 'target')
     expect(button('Merge').disabled).toBe(false)
+  })
+
+  describe("budgets' past (design §7.2)", () => {
+    let repos: BudgetRepositories
+    let month: ShortId
+    let food: Tag
+    let coffee: Tag
+    let groceries: Tag
+    let account: ShortId
+
+    beforeEach(async () => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      vi.setSystemTime(new Date(2026, 10, 14, 12, 0, 0)) // today: 14 Nov 2026
+      repos = getBudgetRepositories()
+      food = await tagsRepo.create({ kind: 'category', name: 'Food' })
+      coffee = await tagsRepo.create({ kind: 'category', name: 'Coffee', parent_id: food.id })
+      groceries = await tagsRepo.create({ kind: 'category', name: 'Groceries' })
+      account = await addAccount(db)
+      await spend(db, account, coffee.id) // 5 € on 1 Jul 2026
+      month = (await repos.periods.create('Calendar month', '2020-01-01', CALENDAR_MONTH)).id
+    })
+
+    afterEach(async () => {
+      const budgets = useBudgetsStore()
+      for (const s of [budgets, useTransactionsStore(), useAccountsStore()]) s.$dispose()
+      await new Promise((resolve) => setTimeout(resolve, 10))
+      await budgets.whenCountsWritten()
+      vi.useRealTimers()
+    })
+
+    async function budgetOn(tag: Tag): Promise<ShortId> {
+      const budget = await repos.budgets.create(
+        { name: tag.name, colour: null, icon: null },
+        '2026-01-01',
+        settings({ rule: tagRule(tag.id), period_id: month }),
+      )
+      return budget.id
+    }
+
+    const historyDialog = () =>
+      [...document.querySelectorAll('[role=dialog]')].find((d) =>
+        d.textContent?.includes("This changes budgets' past"),
+      )
+
+    async function mergeCoffeeIntoGroceries() {
+      const w = await open(coffee)
+      await choose('merge-target', 'Groceries')
+      button('Merge').click()
+      await settle()
+      return w
+    }
+
+    it("a merge that changes a budget's past asks first; keeping history archives the source", async () => {
+      await budgetOn(food)
+      const w = await mergeCoffeeIntoGroceries()
+      expect(historyDialog()).toBeDefined()
+      expect((await tagsRepo.findById(coffee.id))!.merged_into_id).toBeNull()
+      button('Keep history').click()
+      await settle()
+      const kept = await tagsRepo.findById(coffee.id)
+      expect(kept).toMatchObject({
+        merged_into_id: null,
+        description: 'Replaced by Groceries on 14 Nov 2026',
+      })
+      expect(kept!.archived_at_utc).not.toBeNull()
+      expect(w.emitted('merged')).toEqual([[]])
+      expect(w.emitted('update:visible')).toEqual([[false]])
+    })
+
+    it('rewriting history merges, and the budgets count the rows it moved', async () => {
+      const groceriesBudget = await budgetOn(groceries)
+      // This month's coffee: the budgets store must read the rows the merge rewrote.
+      const amount = moneyAmount(300, 2, 'EUR')
+      await transactionsRepo.create({
+        account_id__from: account,
+        account_id__to: null,
+        amount__from: amount,
+        amount__to: amount,
+        categories: [{ category_id: coffee.id, amount__from: amount, amount__to: amount }],
+        location_id: null,
+        location_lat: null,
+        location_lon: null,
+        tags: [],
+        transaction_at: localMoment('2026-11-10T12:00:00.000+01:00', 'Europe/Berlin'),
+        date_override: null,
+      })
+      const w = await mergeCoffeeIntoGroceries()
+      expect(historyDialog()).toBeDefined()
+      const budgets = useBudgetsStore()
+      expect(budgets.view(groceriesBudget)?.shown?.spent.value).toBe(0)
+      await type('tag-history-confirm', 'rewrite history')
+      button('Rewrite history').click()
+      await settle()
+      expect(await tagsRepo.findById(coffee.id)).toBeNull()
+      expect(w.emitted('merged')).toEqual([[]])
+      expect(budgets.view(groceriesBudget)?.shown?.spent.value).toBe(3)
+      expect(
+        budgets.view(groceriesBudget)?.history.find((p) => p.period.start === '2026-07-01')?.by_end
+          .value,
+      ).toBe(5)
+    })
+
+    // The merge rewrites the budget rows that name the source (T6) behind the budgets store's
+    // copy: the store reads them again, or a save from its copy would write the source back.
+    it('after a merge the budgets hold the rules it rewrote, and a save keeps the target', async () => {
+      const lunch = await tagsRepo.create({ kind: 'category', name: 'Lunch' })
+      const lunchBudget = await budgetOn(lunch)
+      const w = await open(lunch)
+      await choose('merge-target', 'Groceries')
+      button('Merge').click()
+      await settle()
+      expect(historyDialog()).toBeUndefined()
+      expect(w.emitted('merged')).toEqual([[]])
+      const budgets = useBudgetsStore()
+      expect(budgets.versionsOf(lunchBudget).map((v) => v.settings?.rule)).toEqual([
+        tagRule(groceries.id),
+      ])
+
+      const shown = budgets.view(lunchBudget)!.shown!.period
+      await budgets.saveSettings(lunchBudget, { limit: EUR(900) }, 'from_this', shown)
+      const stored = (await repos.budgets.listVersions()).filter((v) => v.budget_id === lunchBudget)
+      expect(stored.map((v) => [v.from, v.settings?.rule])).toEqual([
+        ['2026-01-01', tagRule(groceries.id)],
+        ['2026-11-01', tagRule(groceries.id)],
+      ])
+    })
+
+    // Final review I2, refined: a load in flight read the rules before the merge rewrote them;
+    // the store must not settle on what that load read.
+    it('a merge while the budgets are being read: the store ends with the merged rule', async () => {
+      const lunch = await tagsRepo.create({ kind: 'category', name: 'Lunch' })
+      const lunchBudget = await budgetOn(lunch)
+      const budgets = useBudgetsStore()
+      await budgets.load()
+      // A page entered meanwhile: its load has read the rules and is still running.
+      let release!: () => void
+      const held = new Promise<void>((resolve) => (release = resolve))
+      const versions = repos.budgets.listVersions.bind(repos.budgets)
+      vi.spyOn(repos.budgets, 'listVersions').mockImplementationOnce(async () => {
+        const rows = await versions()
+        await held
+        return rows
+      })
+      const page = budgets.load()
+      await vi.waitFor(() => expect(repos.budgets.listVersions).toHaveBeenCalled())
+      const w = await open(lunch)
+      await choose('merge-target', 'Groceries')
+      button('Merge').click()
+      await settle()
+      release()
+      await page
+      await vi.waitFor(() => expect(w.emitted('merged')).toEqual([[]]))
+      expect(budgets.versionsOf(lunchBudget).map((v) => v.settings?.rule)).toEqual([
+        tagRule(groceries.id),
+      ])
+    })
+
+    it('a merge that changes nothing merges at once', async () => {
+      await budgetOn(groceries)
+      const lunch = await tagsRepo.create({ kind: 'category', name: 'Lunch' })
+      const w = await open(lunch)
+      await choose('merge-target', 'Groceries')
+      button('Merge').click()
+      await settle()
+      expect(historyDialog()).toBeUndefined()
+      expect(await tagsRepo.findById(lunch.id)).toBeNull()
+      expect(w.emitted('merged')).toEqual([[]])
+      expect(useBudgetsStore().loaded).toBe(true) // it looked
+    })
   })
 })

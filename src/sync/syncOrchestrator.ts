@@ -67,6 +67,15 @@ export interface SyncDeps {
   maxAttempts?: number
   /** Waits between attempts — injectable so tests don't sleep. Defaults to setTimeout. */
   sleep?: (ms: number) => Promise<void>
+  /**
+   * Called each time a merge has committed into the local database, before
+   * its upload: from then on the local database holds what the merge
+   * brought, though the upload may still fail (then `runSync` rejects) or
+   * lose the race. Then the next attempt starts over from the remote, and
+   * need not end in a merge or an upload: it may stop for a remote written
+   * by a newer app, or reject (a failure, or too many attempts).
+   */
+  onMerged?: () => void
 }
 
 const DEFAULT_MAX_ATTEMPTS = 5
@@ -188,6 +197,7 @@ async function attemptSync(
     // The merge also makes the remote's rows the base: should the upload
     // lose the race, the next attempt compares with the remote it merged.
     const conflicts = await mergeDatabases(localDb, remoteDb, changes, source)
+    deps.onMerged?.()
 
     if (!(await upload(remoteMeta))) return CAS_MISS // another device uploaded during our merge; re-merge next attempt
     return { decision: 'merge', conflicts, uploaded: true }

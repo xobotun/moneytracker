@@ -15,8 +15,7 @@ import { useAccountsStore } from '@/stores/accounts'
 import { useMoneySettingsStore } from '@/stores/moneySettings'
 import { accountDayFlow, dayTotals } from '@/transactions/dayTotals'
 import { continuationLooks } from '@/transactions/rowModel'
-import TransactionRow from './TransactionRow.vue'
-import TransactionRowCompact from './TransactionRowCompact.vue'
+import TransactionItem from './TransactionItem.vue'
 import { GRID_CLASS, columnLayout, headerPlacement } from './columns'
 import { FUTURE_HEADER_BG, KIND_COLOUR, MUTED, useRowContext } from './rowShared'
 
@@ -216,22 +215,8 @@ const flow = computed(() => {
     <!-- A row draws its own top border, so none cuts a run of continuations. -->
     <ul>
       <template v-for="(row, i) in rows" :key="row.transaction.id">
-        <TransactionRowCompact
-          v-if="mode === 'compact'"
-          :transaction="row.transaction"
-          :balance="row.balance"
-          :above="rows[i - 1]?.transaction ?? null"
-          :today="today"
-          :order="order"
-          :view-account-id="viewAccountId"
-          :focus="focus"
-          :table-for="tableFor"
-          :now="now"
-          :device-zone="deviceZone"
-          @open="emit('open', $event)"
-        />
-        <TransactionRow
-          v-else
+        <TransactionItem
+          :mode="mode"
           :transaction="row.transaction"
           :balance="row.balance"
           :above="rows[i - 1]?.transaction ?? null"

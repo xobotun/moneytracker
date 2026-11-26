@@ -4,6 +4,7 @@ import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
 import Message from 'primevue/message'
 import SelectButton from 'primevue/selectbutton'
+import { revealRefusal } from '@/components/refusedSave'
 import { provideUnparsedTexts } from '@/components/unparsedTexts'
 import { useIsPhone } from '@/composables/useIsPhone'
 import { useToday } from '@/composables/useToday'
@@ -20,7 +21,7 @@ import type { TransactionKind } from '@/transactions/rowModel'
 import { useTransactionDialog, type DialogTarget } from '@/views/useTransactionDialog'
 import DialogFieldsPc from './DialogFieldsPc.vue'
 import DialogFieldsPhone from './DialogFieldsPhone.vue'
-import FooterQuestion from './FooterQuestion.vue'
+import FooterQuestion from '@/components/FooterQuestion.vue'
 import JourneyOffer from './JourneyOffer.vue'
 import { INPUT_IDS, blockedInputId, firstInOrder, type SaveBlock } from './inputIds'
 import type { DialogFields, FieldsPosition } from './useDialogFields'
@@ -28,7 +29,7 @@ import type { DialogFields, FieldsPosition } from './useDialogFields'
 /**
  * Adds or edits one transaction (docs/plans/2026-11-01-transaction-dialog-design.md; UX round 1).
  * Open while `target` is set; the page closes it on `close`, which follows every way out: ✕,
- * Cancel, Escape and a click outside (asking "Discard changes?" first when anything was typed),
+ * Cancel, Escape and a click outside (asking "Discard your changes?" first when anything was typed),
  * and a landed Save or Delete (`deleted` first, Task 18). `kind`: the kind switch, for the page's
  * URL; the draft has switched already, keeping what was typed.
  *
@@ -51,7 +52,7 @@ import type { DialogFields, FieldsPosition } from './useDialogFields'
  * switch beside it; every value as saved (nothing derives in an edit draft). Delete, at the
  * footer's left, asks "Delete this transaction?" in the footer's place, Keep focused, so an Enter
  * pressed out of habit keeps it; Escape keeps it too. Delete there deletes, edits typed or not, and
- * closes with no "Discard changes?"; the page offers Undo.
+ * closes with no "Discard your changes?"; the page offers Undo.
  *
  * On the phone (below `md`, 2a, UX1–6) it fills the screen the user sees: its height and top
  * follow the visual viewport, so the footer, Save full width (an edit's Delete icon beside it),
@@ -329,10 +330,8 @@ async function submit(): Promise<void> {
     saveError.value = null
     if (refusal.inputId !== null) {
       await fields.value?.reveal?.(refusal.inputId)
-      const field = document.getElementById(refusal.inputId)
-      field?.focus()
-      // Its text selected, so what is typed next replaces it (a part's "78" → "80", not "7880").
-      if (field instanceof HTMLInputElement) field.select()
+      // Focused with its text selected, so what is typed next replaces it (a part's "78" → "80", not "7880").
+      await revealRefusal(refusal.inputId)
     }
     return
   }
@@ -562,7 +561,7 @@ defineExpose({ hasChanges, askDiscard: requestClose })
         </div>
         <FooterQuestion
           v-else-if="question === 'discard'"
-          question="Discard changes?"
+          question="Discard your changes?"
           keep-label="Keep editing"
           confirm-label="Discard"
           @keep="keepEditing"

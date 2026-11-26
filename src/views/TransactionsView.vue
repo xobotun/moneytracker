@@ -23,7 +23,8 @@ import TransactionFilterBar from '@/components/transactions/TransactionFilterBar
 import TransactionLaterBar, {
   LATER_DAYS_ID,
 } from '@/components/transactions/TransactionLaterBar.vue'
-import { FUTURE_BG } from '@/components/transactions/rowShared'
+import { FUTURE_BG, useRowSupport } from '@/components/transactions/rowShared'
+import { groupByDay } from '@/transactions/groupByDay'
 import { focusScrollerOf } from '@/components/focusScroller'
 import { getTransactionsRepository } from '@/db/init'
 import { zeroMoney, type MoneyAmount } from '@/db/MoneyAmount'
@@ -54,13 +55,12 @@ import {
   toListFilter,
   type ListFilterState,
 } from '@/transactions/filter'
-import { happenedOn } from '@/transactions/rowModel'
 import { useToday } from '@/composables/useToday'
-import { useDayRates } from './useDayRates'
 import { useDialogOpeners } from './useDialogOpeners'
 import { usePinnedHeader } from './usePinnedHeader'
 import { anchorOffset, firstRowBelow, firstRowEndingBelow, restoreAnchor } from './scrollAnchor'
 import { useTransactionList, type TransactionListParams } from './useTransactionList'
+import { holdStartupWork } from '@/startupWork'
 
 // The Transactions list (docs/plans/2026-10-28-transactions-list-design.md):
 // read-only, newest first, opening at today; the days after it fold into the
@@ -256,14 +256,13 @@ interface Day {
 
 /** `rows`, in order, grouped by day, each with its running balance (one account only). */
 function byDay(rows: readonly TransactionListRow[], sums: ReadonlyMap<UUID, MoneyAmount>): Day[] {
-  const result: Day[] = []
-  for (const row of rows) {
-    const item = { transaction: row.transaction, balance: sums.get(row.transaction.id) ?? null }
-    const last = result[result.length - 1]
-    if (last?.day === row.day) last.rows.push(item)
-    else result.push({ day: row.day, rows: [item] })
-  }
-  return result
+  return groupByDay(rows, (row) => row.day).map(({ day, rows }) => ({
+    day,
+    rows: rows.map((row) => ({
+      transaction: row.transaction,
+      balance: sums.get(row.transaction.id) ?? null,
+    })),
+  }))
 }
 /** Rows after today, above the list: only once it reaches today (after a jump, not until then). */
 const showsFuture = computed(() => atTop.value && future.value.length > 0)
@@ -292,33 +291,7 @@ const isEmpty = computed(() => !showsFuture.value && past.value.length === 0)
 
 // --- Rates: each shown day's, resolved in the background (§8) ---
 
-const rates = useDayRates()
-/**
- * The day whose rates convert a row that happened on `day`: that day, but
- * never one after today. A day to come has no rates yet, and resolving one
- * would store (and sync) an applied rate dated in the future; such a row
- * shows today's rates instead.
- */
-const rateDay = (day: string) => (day > today.value ? today.value : day)
-const tableFor = (day: string) => rates.tableFor(rateDay(day))
-watch(
-  [future, past, () => money.baseCurrency],
-  () => {
-    const base = money.baseCurrency
-    const byDay = new Map<string, Map<string, readonly [string, string]>>()
-    for (const { transaction: t } of [...future.value, ...past.value]) {
-      for (const currency of [t.amount__from.currency, t.amount__to.currency]) {
-        if (currency === base) continue
-        const day = rateDay(happenedOn(t))
-        const pairs = byDay.get(day) ?? new Map<string, readonly [string, string]>()
-        pairs.set(currency, [currency, base])
-        byDay.set(day, pairs)
-      }
-    }
-    for (const [day, pairs] of byDay) rates.need(day, [...pairs.values()])
-  },
-  { immediate: true },
-)
+const { tableFor } = useRowSupport(() => [...future.value, ...past.value].map((r) => r.transaction))
 
 // --- Loading ---
 
@@ -350,6 +323,11 @@ async function repairUrl() {
   if (!written || retired) await writeFilter(next)
 }
 
+// The app's background work at startup (the budgets' first load) waits until the first rows are
+// on screen, so its reads queue behind the list's (final review I3, src/startupWork.ts).
+const releaseStartupWork = holdStartupWork()
+onBeforeUnmount(releaseStartupWork)
+
 onMounted(async () => {
   try {
     await Promise.all([
@@ -365,6 +343,7 @@ onMounted(async () => {
   ready.value = true
   await nextTick()
   openIfReady()
+  releaseStartupWork()
 })
 
 // --- Opening at today ---

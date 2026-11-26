@@ -37,8 +37,12 @@ import { LayoutKeys } from '@/stores/layout-types'
 import { useLayoutStore } from '@/stores/layout'
 import { button, pageText, stubBrowser, tick } from '@/components/tags/__tests__/dom'
 import { GRID_CLASS } from '@/components/transactions/columns'
+import TransactionFilterChips from '@/components/transactions/TransactionFilterChips.vue'
+import TransactionFilterPanel from '@/components/transactions/TransactionFilterPanel.vue'
+import TransactionItem from '@/components/transactions/TransactionItem.vue'
 import { FUTURE_HEADER_BG } from '@/components/transactions/rowShared'
 import TransactionsView from '../TransactionsView.vue'
+import { afterFirstPage } from '@/startupWork'
 
 // Real stores and repositories over an in-memory database; only the
 // module-level repository registry is replaced.
@@ -242,6 +246,35 @@ describe('TransactionsView', () => {
     return main
   }
 
+  // Final review I3: the budgets' startup load read every transaction ahead of the list's first
+  // page. It now starts after the page the app opened on has shown its content.
+  it("holds the startup's background work until its first rows are on screen", async () => {
+    const eur = await account('Revolut EUR', 'EUR')
+    const food = await tag('Food')
+    await add(eur, 'EUR', today, 200, food, { description__user: 'today' })
+    // The first page's read waits until the test lets it go.
+    let open!: () => void
+    const gate = new Promise<void>((resolve) => (open = resolve))
+    const listPage = transactionsRepo.listPage.bind(transactionsRepo)
+    vi.spyOn(transactionsRepo, 'listPage').mockImplementation(async (...args) => {
+      await gate
+      return listPage(...args)
+    })
+    let shownWhenStarted: (string | undefined)[] | null = null
+    await router.push('/transactions')
+    await router.isReady()
+    wrapper = mount(TransactionsView, {
+      attachTo: document.body,
+      global: { plugins: [pinia, router, [PrimeVue, { theme: { preset: Aura } }]] },
+    })
+    void afterFirstPage(router).then(() => (shownWhenStarted = titles()))
+    await settle()
+    expect(shownWhenStarted).toBeNull()
+    open()
+    await settle()
+    expect(shownWhenStarted).toEqual(['today'])
+  })
+
   it("opens with today's day at the top and future days above", async () => {
     const eur = await account('Revolut EUR', 'EUR')
     const food = await tag('Food')
@@ -274,6 +307,32 @@ describe('TransactionsView', () => {
     expect(todaySection!.style.scrollMarginTop).toBe('101px')
     // Marked for main.css: what Tab reaches below it scrolls clear of it (usePinnedHeader).
     expect(toolbar.hasAttribute('data-pinned')).toBe(true)
+  })
+
+  it('renders its rows through the shared row', async () => {
+    const eur = await account('Revolut EUR', 'EUR')
+    const food = await tag('Food')
+    await add(eur, 'EUR', addDays(today, -1), 300, food)
+    await add(eur, 'EUR', today, 200, food)
+    await add(eur, 'EUR', today, 100, food)
+
+    const page = await mountView()
+
+    const rows = document.querySelectorAll('li[data-id]')
+    expect(rows).toHaveLength(3)
+    expect(page.findAllComponents(TransactionItem)).toHaveLength(rows.length)
+  })
+
+  it('renders the shared filter', async () => {
+    const eur = await account('Revolut EUR', 'EUR')
+    await add(eur, 'EUR', today, 100, await tag('Food'))
+
+    const page = await mountView(`?account=${eur}`)
+
+    expect(page.findAllComponents(TransactionFilterPanel)).toHaveLength(1)
+    expect(page.findAllComponents(TransactionFilterChips)).toHaveLength(1)
+    expect(button('Filter, 1 active')).toBeDefined()
+    expect(button('Remove filter Account: Revolut EUR')).toBeDefined()
   })
 
   it('pins the page title with the toolbar', async () => {

@@ -16,12 +16,19 @@ const Empty = { template: '<div />' }
 async function makeRouter(path: string): Promise<Router> {
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: ['/transactions', '/accounts', '/tags', '/page-two', '/about', '/settings'].map(
-      (p) => ({
-        path: p,
-        component: Empty,
-      }),
-    ),
+    routes: [
+      '/transactions',
+      '/budgets',
+      '/budgets/:id',
+      '/accounts',
+      '/tags',
+      '/page-two',
+      '/about',
+      '/settings',
+    ].map((p) => ({
+      path: p,
+      component: Empty,
+    })),
   })
   await router.push(path)
   await router.isReady()
@@ -85,6 +92,30 @@ describe('navigation links and accessible names', () => {
       })
     })
 
+    it('lists Budgets right after Transactions', async () => {
+      useLayoutStore().collapseMode = 'always-expanded'
+      const wrapper = mountWith(AppSidebar, pinia, await makeRouter('/budgets'))
+
+      const links = wrapper.findAll('nav a')
+      expect(links[1]?.attributes('href')).toBe('/budgets')
+      expect(links[1]?.text()).toContain('Budgets')
+      expect(links[1]?.attributes('aria-current')).toBe('page')
+      expect(useLayoutStore().navItems[1]).toEqual({
+        label: 'Budgets',
+        icon: 'pi pi-chart-pie',
+        route: '/budgets',
+      })
+    })
+
+    it("marks Budgets on a budget's page too", async () => {
+      useLayoutStore().collapseMode = 'always-expanded'
+      const wrapper = mountWith(AppSidebar, pinia, await makeRouter('/budgets/food'))
+
+      expect(wrapper.find('a[href="/budgets"]').attributes('aria-current')).toBe('page')
+      expect(wrapper.find('a[href="/budgets"]').classes()).toContain('font-semibold')
+      expect(wrapper.find('a[href="/transactions"]').attributes('aria-current')).toBeUndefined()
+    })
+
     it('has no Home: the app opens on Transactions', async () => {
       useLayoutStore().collapseMode = 'always-expanded'
       const wrapper = mountWith(AppSidebar, pinia, await makeRouter('/transactions'))
@@ -117,6 +148,13 @@ describe('navigation links and accessible names', () => {
 
       expect(wrapper.find('a[href="/page-two"]').attributes('aria-current')).toBe('page')
       expect(wrapper.find('a[href="/about"]').attributes('aria-current')).toBeUndefined()
+    })
+
+    it("marks Budgets on a budget's page too", async () => {
+      const wrapper = mountWith(AppMenubar, pinia, await makeRouter('/budgets/food'))
+
+      expect(wrapper.find('a[href="/budgets"]').attributes('aria-current')).toBe('page')
+      expect(wrapper.find('a[href="/budgets"]').classes()).toContain('font-semibold')
     })
 
     it('links to Settings with an accessible name', async () => {

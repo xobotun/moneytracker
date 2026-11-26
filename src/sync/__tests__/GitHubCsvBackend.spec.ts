@@ -5,7 +5,9 @@ import { GitHubCsvBackend } from '../GitHubCsvBackend'
 import { exportTableToCsvFiles } from '../csvCodec'
 import { seedTags } from './helpers'
 import { FakeGitHubRemote } from './fakes'
-import { rowsEqual } from '../rows'
+import { readRows, rowsEqual } from '../rows'
+import { mergeDatabases } from '../mergeEngine'
+import { cutoffDetector } from '../changeDetection'
 import { SYNC_TABLES } from '../syncTables'
 import { newId } from '../../db/uuid'
 import type { SyncMetadata } from '../types'
@@ -393,5 +395,100 @@ describe('GitHubCsvBackend', () => {
       dbs.push(downloaded)
       expect(await downloaded.exec('SELECT id FROM tags')).toEqual([])
     })
+  })
+  it('downloads a remote written before a later migration, which then migrates and merges', async () => {
+    // A remote the last device wrote on the app one migration back: the tags CSV has no
+    // `is_income` column (migration 007) and the metadata says schema 6.
+    const { backend, remote } = setup()
+    const src = await migratedDb()
+    dbs.push(src)
+    const tagId = newId()
+    await src.run(
+      `INSERT INTO tags (id, kind, name, synonyms, moved_at_utc, created_at_utc, updated_at_utc)
+       VALUES (?, 'category', 'Food', '[]', ?, ?, ?)`,
+      [tagId, CUTOFF, CUTOFF, CUTOFF],
+    )
+    const tags = SYNC_TABLES.find((t) => t.name === 'tags')!
+    const [current] = await exportTableToCsvFiles(src, tags)
+    const [header, ...rows] = current!.trimEnd().split('\n')
+    const keep = header!.split(',').map((name) => name !== 'is_income')
+    const without = (line: string) =>
+      line
+        .split(',')
+        .filter((_, i) => keep[i])
+        .join(',')
+    expect(header).toContain('is_income')
+    remote.injectForeignCommit([
+      {
+        path: 'metadata.json',
+        content: JSON.stringify(META({ migrationVersion: 6, hash: 'sha256:x' })) + '\n',
+      },
+      { path: 'data/tags-0001.csv', content: [header!, ...rows].map(without).join('\n') + '\n' },
+      ...(await Promise.all(
+        SYNC_TABLES.filter((t) => t.name !== 'tags').map(async (t) => {
+          const cols = (await exportTableToCsvFiles(src, t))[0]!
+          return { path: `data/${t.name}-0001.csv`, content: cols }
+        }),
+      )),
+    ])
+
+    await backend.getMetadata()
+    const downloaded = await backend.downloadDatabase()
+    dbs.push(downloaded)
+    const columns = (await downloaded.exec<{ name: string }>('PRAGMA table_info(tags)')).map(
+      (c) => c.name,
+    )
+    expect(columns).not.toContain('is_income')
+
+    await runMigrations(downloaded, ALL_MIGRATIONS)
+    const local = await migratedDb()
+    dbs.push(local)
+    await mergeDatabases(local, downloaded, cutoffDetector(CUTOFF))
+    const merged = await readRows(local, 'tags')
+    expect(merged.map((r) => [r.id, r.name, r.is_income])).toEqual([[tagId, 'Food', null]])
+  })
+
+  it('downloads a remote written before migration 008', async () => {
+    // A remote the last device wrote on the app before the budget tables: the
+    // metadata says schema 7, and there is no budget CSV file at all.
+    const { backend, remote } = setup()
+    const src = await migratedDb()
+    dbs.push(src)
+    const tagId = newId()
+    await src.run(
+      `INSERT INTO tags (id, kind, name, synonyms, moved_at_utc, created_at_utc, updated_at_utc)
+       VALUES (?, 'category', 'Food', '[]', ?, ?, ?)`,
+      [tagId, CUTOFF, CUTOFF, CUTOFF],
+    )
+    const older = SYNC_TABLES.filter((t) => !t.name.startsWith('budget'))
+    expect(older).toHaveLength(10)
+    remote.injectForeignCommit([
+      {
+        path: 'metadata.json',
+        content: JSON.stringify(META({ migrationVersion: 7, hash: 'sha256:x' })) + '\n',
+      },
+      ...(await Promise.all(
+        older.map(async (t) => ({
+          path: `data/${t.name}-0001.csv`,
+          content: (await exportTableToCsvFiles(src, t))[0]!,
+        })),
+      )),
+    ])
+
+    await backend.getMetadata()
+    const downloaded = await backend.downloadDatabase()
+    dbs.push(downloaded)
+    expect(
+      await downloaded.exec(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'budgets'",
+      ),
+    ).toEqual([])
+
+    await runMigrations(downloaded, ALL_MIGRATIONS)
+    const local = await migratedDb()
+    dbs.push(local)
+    await mergeDatabases(local, downloaded, cutoffDetector(CUTOFF))
+    const merged = await readRows(local, 'tags')
+    expect(merged.map((r) => [r.id, r.name])).toEqual([[tagId, 'Food']])
   })
 })

@@ -10,6 +10,8 @@ import { ALL_MIGRATIONS, runMigrations } from '@/db/migrations'
 import { TagsRepository } from '@/db/repositories/TagsRepository'
 import { TagDetailsRepository } from '@/db/repositories/TagDetailsRepository'
 import { SettingsRepository } from '@/db/repositories/SettingsRepository'
+import { createSqliteBudgetRepositories } from '@/db/repositories/budgets'
+import { setBudgetRepositories } from '@/budgets/init'
 import { LayoutKeys } from '@/stores/layout-types'
 import { useLayoutStore } from '@/stores/layout'
 import { formatDay } from '@/format/date'
@@ -97,6 +99,8 @@ describe('TagsView', () => {
     tagsRepo = new TagsRepository(db)
     detailsRepo = new TagDetailsRepository(db)
     settingsRepo = new SettingsRepository(db)
+    // A merge, a move or a delete asks the budgets first; there are none here.
+    setBudgetRepositories(createSqliteBudgetRepositories(db))
     router = createRouter({
       history: createMemoryHistory(),
       routes: [{ path: '/tags', component: TagsView }],
@@ -107,6 +111,7 @@ describe('TagsView', () => {
     wrapper?.unmount()
     wrapper = null
     document.body.innerHTML = ''
+    setBudgetRepositories(null)
     await db.close()
   })
 
@@ -155,6 +160,18 @@ describe('TagsView', () => {
     await mountView('/tags?kind=merchant')
     expect(treeRows()).toEqual(['Rewe'])
     expect(document.querySelector('[role=tab][aria-selected=true]')!.textContent).toBe('Merchants')
+  })
+
+  it('opens the tag named by ?open=', async () => {
+    const salary = await tagsRepo.create({ kind: 'category', name: 'Salary', is_income: true })
+    await tagsRepo.create({ kind: 'category', name: 'Food' })
+    await mountView(`/tags?kind=category&open=${salary.id}`)
+    expect(document.querySelector('[role=dialog] .p-dialog-title')?.textContent).toBe(
+      'Edit category',
+    )
+    expect(input('tag-name').value).toBe('Salary')
+    // Dropped once open: a reload or a tab switch does not open it again.
+    expect(router.currentRoute.value.query).toEqual({ kind: 'category' })
   })
 
   it('pins the tabs and the filter row over the list as it scrolls', async () => {
@@ -850,6 +867,9 @@ describe('TagsView', () => {
       await settle()
       await type('tag-name', 'Armenia')
       button('Cancel').click()
+      await settle()
+      // A name was typed: Cancel asks first.
+      button('Discard').click()
       await settle()
       expect(treeRows()).toEqual(['Georgia'])
       expect((await tagsRepo.findById(georgia.id))!.parent_id).toBeNull()

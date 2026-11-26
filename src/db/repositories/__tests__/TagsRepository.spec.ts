@@ -1,9 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { primeIcon } from '@/icons/sets'
 import { Database } from '../../Database'
-import { runMigrations } from '../../migrations'
-import { migration as settingsMigration } from '../../migrations/001_settings'
-import { migration as domainMigration } from '../../migrations/002_domain_schema'
+import { ALL_MIGRATIONS, runMigrations } from '../../migrations'
 import {
   CategoryInUseError,
   DeletedTagError,
@@ -14,7 +12,7 @@ import {
   TagLoopError,
   TagNotFoundError,
 } from '../../errors'
-import { asShortId, type ShortId } from '../../shortId'
+import { asShortId, newShortId, type ShortId } from '../../shortId'
 import type { TagKind } from '../../types'
 import { mergedNames } from '@/tags/otherNames'
 import { localMoment } from '../../LocalMoment'
@@ -34,7 +32,7 @@ describe('TagsRepository', () => {
   beforeEach(async () => {
     db = new Database()
     await db.init()
-    await runMigrations(db, [settingsMigration, domainMigration])
+    await runMigrations(db, ALL_MIGRATIONS)
     repo = new TagsRepository(db)
   })
 
@@ -352,6 +350,41 @@ describe('TagsRepository', () => {
 
     await repo.softDelete(berlin.id)
     expect(await repo.findByName('location', 'berlin')).toBeNull()
+  })
+
+  describe('findByName and archived tags', () => {
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    it('prefers an active tag over an older archived one of the same name', async () => {
+      // "Keep history" leaves the archived Coffee under Food and its copy under Leisure.
+      vi.useFakeTimers({ toFake: ['Date'] })
+      vi.setSystemTime(new Date('2026-11-14T10:00:00.000Z'))
+      const food = await repo.create({ kind: 'category', name: 'Food' })
+      const old = await repo.create({ kind: 'category', name: 'Coffee', parent_id: food.id })
+      await repo.archive(old.id)
+      vi.setSystemTime(new Date('2026-11-14T10:00:01.000Z'))
+      const leisure = await repo.create({ kind: 'category', name: 'Leisure' })
+      const copy = await repo.create({ kind: 'category', name: 'Coffee', parent_id: leisure.id })
+
+      expect((await repo.findByName('category', 'coffee'))?.id).toBe(copy.id)
+      // Only the archived one there: it is still found.
+      expect((await repo.findByName('category', 'coffee', food.id))?.id).toBe(old.id)
+    })
+
+    it('still lets an archived main name beat an active synonym', async () => {
+      const lidl = await repo.create({ kind: 'merchant', name: 'Lidl' })
+      await repo.archive(lidl.id)
+      const shops = await repo.create({ kind: 'merchant', name: 'Shops' })
+      await repo.create({
+        kind: 'merchant',
+        name: 'Discounter',
+        parent_id: shops.id,
+        synonyms: ['Lidl'],
+      })
+      expect((await repo.findByName('merchant', 'lidl'))?.id).toBe(lidl.id)
+    })
   })
 
   describe('findByName through merged tags', () => {
@@ -758,6 +791,86 @@ describe('TagsRepository', () => {
     })
   })
 
+  describe('archiveWithHistory', () => {
+    let coffee: ShortId
+    let leisure: ShortId
+
+    beforeEach(async () => {
+      const food = await repo.create({ kind: 'category', name: 'Food' })
+      coffee = (
+        await repo.create({
+          kind: 'category',
+          name: 'Coffee',
+          parent_id: food.id,
+          description: 'Beans',
+          synonyms: ['Café'],
+        })
+      ).id
+      leisure = (await repo.create({ kind: 'category', name: 'Leisure' })).id
+    })
+
+    const copyOf = (id: ShortId) => ({
+      id,
+      input: {
+        kind: 'category' as const,
+        name: 'Coffee',
+        parent_id: leisure,
+        synonyms: ['Café'],
+      },
+    })
+
+    it('inserts the copy, notes and archives the old tag, then runs alongside, in one transaction', async () => {
+      const copyId = newShortId()
+      const transaction = vi.spyOn(db, 'transaction')
+      let seen: unknown[] = []
+      await repo.archiveWithHistory(
+        { id: coffee, description: 'Beans\n\nReplaced', copy: copyOf(copyId) },
+        async (tx) => {
+          // What the transaction holds by now: the copy, and the old tag noted and archived.
+          seen = await tx.exec(
+            `SELECT id, parent_id, description, archived_at_utc IS NOT NULL AS archived
+             FROM tags WHERE id IN (?, ?) ORDER BY name, id = ?`,
+            [coffee, copyId, copyId],
+          )
+          await tx.run("UPDATE tags SET colour = '#123456' WHERE id = ?", [leisure])
+        },
+      )
+      expect(transaction).toHaveBeenCalledOnce()
+      expect(seen).toEqual([
+        { id: coffee, parent_id: expect.any(String), description: 'Beans\n\nReplaced', archived: 1 },
+        { id: copyId, parent_id: leisure, description: null, archived: 0 },
+      ])
+      expect(await repo.findById(copyId)).toMatchObject({
+        name: 'Coffee',
+        parent_id: leisure,
+        synonyms: ['Café'],
+        archived_at_utc: null,
+      })
+      const old = await repo.findById(coffee)
+      expect(old).toMatchObject({ description: 'Beans\n\nReplaced' })
+      expect(old!.archived_at_utc).not.toBeNull()
+      expect((await repo.findById(leisure))!.colour).toBe('#123456')
+    })
+
+    it('rolls all of it back when alongside throws', async () => {
+      const copyId = newShortId()
+      await expect(
+        repo.archiveWithHistory(
+          { id: coffee, description: 'Beans\n\nReplaced', copy: copyOf(copyId) },
+          async () => {
+            throw new Error('disk')
+          },
+        ),
+      ).rejects.toThrow('disk')
+      expect(await repo.findById(copyId)).toBeNull()
+      expect((await repo.list('category')).filter((t) => t.name === 'Coffee')).toHaveLength(1)
+      expect(await repo.findById(coffee)).toMatchObject({
+        description: 'Beans',
+        archived_at_utc: null,
+      })
+    })
+  })
+
   describe('save', () => {
     let details: TagDetailsRepository
     beforeEach(() => {
@@ -775,9 +888,35 @@ describe('TagsRepository', () => {
         otherNames: { shown, kept: shown },
         colour: tag.colour,
         icon: tag.icon,
+        is_income: tag.is_income,
         details: await readDetailValues(db, id, tag.kind),
       }
     }
+
+    it("stores a category's income flag, null by default", async () => {
+      const plain = await repo.create({ kind: 'category', name: 'Food' })
+      expect(plain.is_income).toBeNull()
+      const earnings = await repo.create({ kind: 'category', name: 'Earnings', is_income: true })
+      expect(earnings.is_income).toBe(true)
+      expect((await repo.findById(earnings.id))!.is_income).toBe(true)
+
+      await repo.save(earnings.id, { ...(await asIs(earnings.id)), is_income: false })
+      expect((await repo.findById(earnings.id))!.is_income).toBe(false)
+
+      await repo.update(earnings.id, { is_income: null })
+      expect((await repo.findById(earnings.id))!.is_income).toBeNull()
+      await repo.update(earnings.id, { is_income: true })
+      expect((await repo.findById(earnings.id))!.is_income).toBe(true)
+    })
+
+    it('keeps the flag off other kinds', async () => {
+      const shop = await repo.create({ kind: 'merchant', name: 'Shop', is_income: true })
+      expect(shop.is_income).toBeNull()
+      await repo.save(shop.id, { ...(await asIs(shop.id)), is_income: true })
+      expect((await repo.findById(shop.id))!.is_income).toBeNull()
+      await repo.update(shop.id, { is_income: true })
+      expect((await repo.findById(shop.id))!.is_income).toBeNull()
+    })
 
     /** `asIs`, with only `kept` left of the other names it shows. */
     async function keeping(id: ShortId, kept: string[]): Promise<TagSaveInput> {
@@ -1303,6 +1442,7 @@ describe('TagsRepository', () => {
           otherNames: { shown: [], kept: [] },
           colour: null,
           icon: null,
+          is_income: null,
           details: { ...none, currency },
         })
       await save('lari')

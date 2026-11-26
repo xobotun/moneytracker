@@ -70,6 +70,33 @@ describe('useLayoutStore', () => {
     expect(other.timeFormat).toBe('12h')
   })
 
+  it('keeps the format of dates without a year on this device and applies it', async () => {
+    const store = useLayoutStore()
+    expect(store.shortDateFormat).toBe('like-full')
+    await store.setDateFormat('iso')
+
+    await store.setShortDateFormat('day-first')
+    expect(mockStore.get('layout.shortDateFormat')).toBe('day-first')
+    expect(formatShortDate('2026-11-12', '2026-11-18', 'en-GB')).toBe('12 Nov')
+
+    setActivePinia(createPinia())
+    const other = useLayoutStore()
+    mockStore.set('layout.shortDateFormat', 'weird')
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    await other.hydrate()
+    vi.restoreAllMocks()
+    expect(other.shortDateFormat).toBe('like-full')
+
+    mockStore.set('layout.shortDateFormat', 'month-first')
+    await other.hydrate()
+    expect(other.shortDateFormat).toBe('month-first')
+    expect(formatShortDate('2026-11-12', '2026-11-18', 'en-GB')).toBe('Nov 12')
+
+    writeMode.value = 'fail'
+    await expect(other.setShortDateFormat('day-first')).rejects.toThrow('disk full')
+    expect(other.shortDateFormat).toBe('month-first')
+  })
+
   it('keeps the bound style on this device', async () => {
     const store = useLayoutStore()
     expect(store.boundStyle).toBe('at-least')
@@ -175,6 +202,94 @@ describe('useLayoutStore', () => {
     writeMode.value = 'fail'
     await expect(third.setAmountKeyboard('number-pad')).rejects.toThrow('disk full')
     expect(third.amountKeyboard).toBe('full')
+  })
+
+  it('keeps the budget gauge looks and thresholds on this device', async () => {
+    const store = useLayoutStore()
+    expect(store.budgetListGauge).toBe('bar')
+    expect(store.budgetPageGauge).toBe('dial')
+    expect(store.budgetThresholds).toEqual([0.8, 1])
+
+    mockStore.set('budgets.listGauge', 'dial')
+    mockStore.set('budgets.pageGauge', 'bar')
+    mockStore.set('budgets.thresholds', [0.5, 0.9, 1.2])
+    await store.hydrate()
+    expect(store.budgetListGauge).toBe('dial')
+    expect(store.budgetPageGauge).toBe('bar')
+    expect(store.budgetThresholds).toEqual([0.5, 0.9, 1.2])
+
+    for (const bad of [
+      [1, 0.8],
+      [],
+      [0.8, 0.8],
+      [0, 1],
+      [0.8, 11],
+      [0.1, 0.2, 0.3, 0.4, 0.5, 0.6],
+      ['0.8'],
+      [NaN],
+      0.8,
+    ]) {
+      setActivePinia(createPinia())
+      const other = useLayoutStore()
+      mockStore.set('budgets.listGauge', 'pie')
+      mockStore.set('budgets.thresholds', bad)
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      await other.hydrate()
+      expect(warn).toHaveBeenCalledTimes(2)
+      warn.mockRestore()
+      expect(other.budgetListGauge).toBe('bar')
+      expect(other.budgetThresholds, JSON.stringify(bad)).toEqual([0.8, 1])
+    }
+
+    setActivePinia(createPinia())
+    const third = useLayoutStore()
+    await third.setBudgetListGauge('dial')
+    await third.setBudgetPageGauge('bar')
+    await third.setBudgetThresholds([0.5, 0.9])
+    expect(mockStore.get('budgets.listGauge')).toBe('dial')
+    expect(mockStore.get('budgets.pageGauge')).toBe('bar')
+    expect(mockStore.get('budgets.thresholds')).toEqual([0.5, 0.9])
+
+    writeMode.value = 'hang'
+    void third.setBudgetThresholds([0.7, 1])
+    expect(third.budgetThresholds).toEqual([0.7, 1]) // shown before the save settles
+    writeMode.value = 'fail'
+    await expect(third.setBudgetThresholds([0.6, 1])).rejects.toThrow('disk full')
+    expect(third.budgetThresholds).toEqual([0.7, 1])
+    await expect(third.setBudgetListGauge('bar')).rejects.toThrow('disk full')
+    expect(third.budgetListGauge).toBe('dial')
+    await expect(third.setBudgetPageGauge('dial')).rejects.toThrow('disk full')
+    expect(third.budgetPageGauge).toBe('bar')
+  })
+
+  it("keeps the Budgets page's view on this device", async () => {
+    const store = useLayoutStore()
+    expect(store.budgetsPageView).toBe('list')
+
+    mockStore.set('budgets.pageView', 'dials')
+    await store.hydrate()
+    expect(store.budgetsPageView).toBe('dials')
+
+    mockStore.set('budgets.pageView', 'calendar')
+    await store.hydrate()
+    expect(store.budgetsPageView).toBe('calendar')
+
+    setActivePinia(createPinia())
+    const other = useLayoutStore()
+    mockStore.set('budgets.pageView', 'table')
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    await other.hydrate()
+    expect(warn).toHaveBeenCalledTimes(1)
+    warn.mockRestore()
+    expect(other.budgetsPageView).toBe('list')
+
+    mockStore.clear()
+    await other.setBudgetsPageView('dials')
+    expect(mockStore.get('budgets.pageView')).toBe('dials')
+
+    writeMode.value = 'fail'
+    await expect(other.setBudgetsPageView('list')).rejects.toThrow('disk full')
+    expect(other.budgetsPageView).toBe('dials')
   })
 
   it('rememberAccounts keeps the other side', async () => {

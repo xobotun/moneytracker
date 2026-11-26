@@ -468,6 +468,7 @@ Calls to check:
 - calendar month and salary search: "Good."
 - journey as the period: "Good idea, thanks!"
 - new budget start: "What is 'this period'? But yeah, when a budget is created, and a non-calendar-bound period is created alongside it, start the period from the day of creation. If a budget joins an existing period, do not relaunch it. Budgets can be archived."
+  - *Note, 18 Nov (UX review, 8.11):* a new budget now starts, by default, at the start of its picked period's range that holds today, after Pavel's comment on `first-period-prorated`; a period not tied to the calendar that is made with the budget still starts on the day it is created (design §7).
 - piles and moves: "Looks good. Make sure to dedicate an agent to write tests on that."
 - deleted tags and tag edits: "Hmm. I'd prefer that tag renames and merges wouldn't affect the historical budgets, somehow. Maybe offer two variants when renaming such a tag? One to change history, and another one to archive an old tag an create a new one?"
 - one pass and the cache: "Yup."
@@ -478,6 +479,10 @@ Calls to check:
 Then, in the terminal: "I'm running out of time, I need to go – and I still haven't discussed the database with you. :/ Please tell `budgets-implementer-manager` session what needs to be done, after you are done processing my answers. Don't let it work on the database layer, though. API, though it can – but not the tables yet. I hope this won't make this part of the project too different from the other ones..."
 
 Where each went: design §4.2 (income flag now, refund switch in phase 2; envelopes), §7 (a budget's start; suggestions as a placeholder; "kept per period" in plain words), §7.2 (rewrite or keep history), §9 (moves editable with Undo; spread only in budgeting), §10.1 (the date shown is a view choice), §12 (audit log), §14 (phase 1 in two steps, tables after the data discussion), §17 (questions for the next session).
+
+*Note, 14 Nov (later the same day):* Pavel then told the `budgets-implementer-manager` session directly: "Small things, such as income category flag, refund flag on a transaction, or edits to the tags table are ok." So the income-category flag is built in step 1, with its own migration (`007_income_categories`, a nullable `tags.is_income`); budget data still gets no tables until the data discussion. The refund switch stays in phase 2, as his answer above has it ("schedule it for later"). Where it went: design §12 and §14, the [step 1 plan](2026-11-14-budgets-step1-plan.md).
+
+*Note, 14 Nov (the data discussion, later the same day):* the audit log and the cache took another shape in [the data design](2026-11-14-budgets-data-design.md). What counted where is the synced `budget_counts` table, and the moves' change history is the GitHub history of `budget_moves` (§5); closed periods' totals stay in memory, with no cache table until a measurement asks for one (§1). Where it went: design §12, §13, §14.
 
 ### 8.9 Calls confirmed before leaving (14 Nov)
 
@@ -490,6 +495,103 @@ Where each went: design §4.2 (income flag now, refund switch in phase 2; envelo
 *Asked:* "Approve the design so I write the phase 1 plan?"
 
 **Pick:** I'll read it first.
+
+### 8.11 UX review (18 Nov), Pavel's comments as written
+
+Pavel triaged the black-box UX review of the `budgets` branch on its review page (https://claude.ai/artifact/QWAtbDb4aba3ont74YiKpF): a verdict for each of the 37 findings (35 fix, one won't fix, one to discuss) and, for most, a comment. They were read back from the page's database (collection `answers`) and are copied here as he typed them, typos included (one `<` escaped so that Markdown shows it), in the page's order (most severe first). No comment on `archived-count-zero`, `suggestion-unexplained`, `back-to-rule-no-undo`, `reorder-primary` and `phone-header-labels` (all fix).
+
+- `empty-block-counts-nothing` (fix):
+  > Also, make a new component for the selector "any of / not any of". It should have a way to provide a custom word "for the disabled state" and "for the enabled state". I.e. I propose to use  here "when"/"not" \<condition>. This way it'll be less misleading than always displaying "not".
+- `errors-out-of-view-phone` (fix):
+  > Also, highlight the field, not just make the red text.
+- `journey-period-dead-end` (fix):
+  > Hmm. Also, maybe drop the "prev"/"next" on trips and one-off periods?
+- `new-period-runs-44-days` (fix):
+  > Makes sense. It's hard for me to imagine the 44-day period, but accidentally overriding a weekly period with a fortnight sounds plausible.
+- `first-period-prorated` (fix):
+  > Yes, please default the start to the start of the current period.
+  >
+  > Only the period variants that explicitly require a starting date should by default start today.
+- `available-reads-as-left` (fix):
+  > Maybe reword "available" into "allotted"?
+  > And yeah, adding "available"/"overspent" N moneys sounds like a good idea for this page. I think it could fit into the middle of the gauge, together with the "spent" and "limit"?
+- `income-uses-spending-words` (fix):
+  > Do we have a marking that this budget is for income? If not, we need to add it.
+  > And yeah, alternative wording depending on this flag, even if it is derived.
+- `scheduled-changes-invisible` (fix):
+  > Yup, a note "A change on Dec 1 still sets 200.00€." sounds nice.
+  >
+  > Also, please use the same format of rows for the transactions show in here that we use on the "transactions" page
+- `transaction-row-actions` (fix):
+  > Huh, yeah. On phone, put it behind the breadcrumbs, and on PC – there's enough space in the row itself.
+  > Also, shouldn't the "left out options" have a way to force these into this budget?
+- `spread-no-remainder` (fix):
+  > Exactly, please.
+- `escape-discards-edits` (fix):
+  > Also, there should be an "undo" action later, as with categories, iirc.
+- `group-rules-invisible` (fix):
+  > Yeah, please.
+- `live-count-vs-page` (fix):
+  > Or rather "82.51€ of it kept out by other rules". I suspect there may be more budgets in that list.
+- `closed-period-labels` (fix):
+  > Hmm. Not sure it is a really necessary complication.
+  >
+  > Actually, we have a lot of past periods. Let's add a second set of labels – and also show somewhere in visible font that this budget period has ended. Current "showing Xth to Yth of month" seems a bit generic, we need to somehow signify that this is a closed period.
+- `rule-summary-unlabelled` (fix):
+  > Maybe "no transactions counted during this period"?
+- `spread-name-differs` (fix):
+  > Absolutely!
+  >
+  > In my eyes, that's a major flaw here. We need to show transactions as uniformly across the app as we can. Please save it somewhere as a memory.
+- `move-from-overspent` (fix):
+  > Yeah, please do so. It's a nice timesaving thing, and if the user really meant to expend even more money, there's a "swap" button there anyways.
+- `count-in-list-context` (fix):
+  > I suppose we need to extract the filter from the transacctions page and put it here too.
+  > And yeah, we need to make the transactions rows look uniform across the app.
+- `picker-cycle-late` (fix):
+  > Good point. Show the category to the user so they will know that nothing has bugged out – but forbid to select it, because it'll form a loop.
+- `pre-start-layout-jumps` (to discuss):
+  > The historical view should represent what the order was back then at a given date. And it should show that somewhere on the page that "the current positioning and grouping and amounts represent what was back then on that date, or will be in the future on that date" or something along the words.
+  >
+  > No idea what should happen to the budgets that stopped to be or will stop to be. Don't show?
+- `envelope-leftovers` (fix):
+  > Yup
+- `history-rows` (fix):
+  > Yeah, makes sense. Also that "over/within" is too far away on the right on the PC.
+  >
+  > Also please make all clickable elements shown as clickable, make it a memory.
+- `dial-without-number` (fix):
+  > That'd be great.
+- `scope-popup-no-consequences` (fix):
+  > Yeahm I think we could add an explanation after the list, but before the buttons
+- `add-budget-no-feedback` (fix):
+  > Scroll down, please. But not in a dramatic way, in an instant one.
+- `together-less-than-sum` (fix):
+  > Create a new "(i)" widget to be reused app-wide
+- `date-field-iso` (fix):
+  > Yeah, respect the settings.
+  > But I like the way it shows ISO in the selector, and "12 Nov" in the label.
+  > Add a second setting for all entries that don't need the year to be shown.
+- `group-vs-budget-look` (fix):
+  > Try to use the same widgets across the app, add it as a memory.
+- `two-archive-buttons` (won't fix):
+  > Add an icon, but wording is good. It's obvious it is about the currently open pop-up.
+- `weekend-days-irrelevant` (fix):
+  > Yeah, forms should show only relevant settings. I doubt the computation takes into the account that the period is monthly-but-not-on-weekends. If it is, though, they should stay.
+- `no-back-link` (fix):
+  > I'd say it's a "Moderate" issue. :D
+- `rate-note-wraps` (fix):
+  > Yeah, it'll be good to have it look like "≥ 138,419.86€ / 3,000.00€" and " no DEMO → EUR rate " below.
+
+On `pre-start-layout-jumps`, his answer the same day, as [the task file](2026-11-18-budgets-ux-fixes.md) quotes it (§4): "looks good. Maybe even separate that 6 are further in the past, and 2 are from the future".
+
+*Asked* (through budgets-brainstorm, 18 Nov): may an income or transfers-into-accounts budget be "at most"? **Pick:** "Caps allowed, own words". The task file (§2) gives the cases: a mini-job's monthly earnings limit, the tax-free allowance for interest, a yearly cap on payments into an account.
+
+Where they went: the task file, which the design owner wrote from them, and [its plan](2026-11-18-budgets-ux-fixes-plan.md); in the design, §6.4 (how long a restarted period runs), §7 (a new budget's start), §10.1 (the date view), §10.2 (period arrows, closed periods, counting in a kept-out transaction) and §11 ("Allotted", the verdict, income and transfers-into-accounts words, closed periods).
+
+*Note, 18 Nov (later the same day):* each call the plan left for Pavel was explained to him by budgets-implementer-manager-3: the shared form pieces in the tag, account and account-group dialogs and "Discard your changes?" in the transaction dialog (track F); the line under the dial set by the end against Allotted (call 26); a "this period only" limit covering the whole of one full period restarted by hand, with its two Undo edges (call 38a); a new budget's start, where only a period made in the form starts today (call 70); budgets not running on another date, hidden ones included, counted in the date view's two lines; the words of a spending "at least" budget (call 30); manual starts saved before the change running until the period would have ended (call 40); and the plan's calls 11, 15, 18, 23–24 and 50–51. **Pavel:** "All's good, thanks! And yeah, we aren't in production yet, so everything may change." All are accepted; none was vetoed.
+
+*Note, 24 Nov 2026:* after reading all 54 decisions the build manager made on his behalf while building the UX fixes, **Pavel:** "Still, I think I agree with all of them." That accepts every call made during the UX-fixes build, including the five the plan's "Left for Pavel's call" still held open: the first container query (a budget's row actions behind the ⋯ menu below 64 rem of list width), the compact row's title at 768 px, a budget whose own start is after today not being archivable, the choice dialogs (Start a new period, Archive, Unarchive, Count in) closing without "Discard your changes?", and a one-off period not being restarted. The early-salary restart rule stays parked for the design owner.
 
 ---
 

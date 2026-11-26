@@ -103,4 +103,53 @@ describe('central bank providers', () => {
       createCentralBank({ id: 'nbk', home: 'KZT' }, fetchFn).fetchDay('2026-10-23', TODAY),
     ).rejects.toThrow()
   })
+
+  describe('year files', () => {
+    const kzt = { id: 'nbk', home: 'KZT' }
+
+    it('read a year file', async () => {
+      const { urls, inits, fetchFn } = stubFetch(
+        json({
+          year: '2025',
+          kzt: {
+            '2025-01-03': { eur: 0.00191 },
+            '2025-01-02': { eur: 0.0019, usd: 0.002 },
+          },
+        }),
+      )
+      expect(await createCentralBank(kzt, fetchFn).fetchYear!(2025, TODAY)).toEqual([
+        {
+          date: '2025-01-02',
+          base_currency: 'KZT',
+          provider: 'nbk',
+          rates: { EUR: 0.0019, USD: 0.002 },
+        },
+        { date: '2025-01-03', base_currency: 'KZT', provider: 'nbk', rates: { EUR: 0.00191 } },
+      ])
+      expect(urls).toEqual([
+        'https://raw.githubusercontent.com/xobotun/exchange-rates/main/v1/nbk/years/2025/currencies/kzt.json',
+      ])
+      expect(inits[0]?.cache).toBe('default')
+    })
+
+    it('bypass the browser cache only for the current year', async () => {
+      const { inits, fetchFn } = stubFetch(json({ year: '2026', kzt: {} }))
+      await createCentralBank(kzt, fetchFn).fetchYear!(2026, TODAY)
+      expect(inits[0]?.cache).toBe('no-store')
+    })
+
+    it('have no year before 2019 and none for a 404', async () => {
+      const { urls, fetchFn } = stubFetch(status(404))
+      const bank = createCentralBank(kzt, fetchFn)
+      expect(await bank.fetchYear!(2018, TODAY)).toEqual([])
+      expect(urls).toEqual([])
+      expect(await bank.fetchYear!(2019, TODAY)).toEqual([])
+      expect(urls).toHaveLength(1)
+    })
+
+    it('reject a file for another home currency', async () => {
+      const { fetchFn } = stubFetch(json({ year: '2025', eur: { '2025-01-02': { usd: 1 } } }))
+      await expect(createCentralBank(kzt, fetchFn).fetchYear!(2025, TODAY)).rejects.toThrow()
+    })
+  })
 })

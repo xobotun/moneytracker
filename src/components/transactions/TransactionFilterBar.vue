@@ -13,29 +13,19 @@ import DatePicker from 'primevue/datepicker'
 import IconField from 'primevue/iconfield'
 import InputIcon from 'primevue/inputicon'
 import InputText from 'primevue/inputtext'
-import Popover from 'primevue/popover'
-import MultiSelect from 'primevue/multiselect'
 import SelectButton from 'primevue/selectbutton'
 import MoneyText from '@/components/MoneyText.vue'
 import PageTitle from '@/components/PageTitle.vue'
 import { PAGE_ACTIONS_ID, usePageBar } from '@/components/pageBar'
-import TagOptionLabel from '@/components/tags/TagOptionLabel.vue'
 import { focusScrollerOf } from '@/components/focusScroller'
 import type { MoneyAmount } from '@/db/MoneyAmount'
-import type { ShortId } from '@/db/shortId'
-import type { Account, TagKind } from '@/db/types'
 import { pickerDateFormat } from '@/format/date'
 import { todayLocal } from '@/money/dates'
 import { useAccountsStore } from '@/stores/accounts'
 import type { TransactionRowStyle } from '@/stores/layout'
-import { useTagsStore } from '@/stores/tags'
-import { tagTreeOptions, type TagTreeOption } from '@/tags/tree'
-import {
-  activeFilterCount,
-  FILTER_KINDS,
-  statementAccountId,
-  type ListFilterState,
-} from '@/transactions/filter'
+import { activeFilterCount, statementAccountId, type ListFilterState } from '@/transactions/filter'
+import TransactionFilterChips from './TransactionFilterChips.vue'
+import TransactionFilterPanel from './TransactionFilterPanel.vue'
 
 /**
  * The Transactions page's filter bar (design §2, §7): the search box, the
@@ -44,7 +34,10 @@ import {
  * picked) and Jump to a date (a move of the list, not a filter: a day picked
  * closes the panel), and the row
  * density beside them, then on the PC Add; under it, Back to today while the list is moved, and
- * each account and tag picked as a chip that removes it. It holds no filter
+ * each account and tag picked as a chip that removes it. The Filter button
+ * with its panel (`TransactionFilterPanel`) and the chips
+ * (`TransactionFilterChips`) are shared; this bar puts Jump to a date and Rows
+ * in the panel. It holds no filter
  * of its own: `state` comes from the URL, `jumpedTo` from the list on screen,
  * and every change is emitted.
  */
@@ -72,7 +65,6 @@ const emit = defineEmits<{
 
 const bar = usePageBar()
 const accounts = useAccountsStore()
-const tags = useTagsStore()
 
 // --- Search: typed text reaches the URL after a pause ---
 
@@ -155,157 +147,33 @@ function typed(value: string | undefined) {
 }
 onBeforeUnmount(() => clearTimeout(timer))
 
-// --- The Filter panel ---
+// --- The Filter panel (TransactionFilterPanel), with Jump to a date and Rows in it ---
 
-const panel = useTemplateRef<InstanceType<typeof Popover>>('panel')
-const panelBody = useTemplateRef<HTMLElement>('panelBody')
-// PrimeVue's Button type hides $el: the button element is what takes the focus.
-const filterButton = useTemplateRef<ComponentPublicInstance>('filterButton')
-const panelOpen = ref(false)
-const count = computed(() => activeFilterCount(props.state))
+const filterPanel = useTemplateRef<InstanceType<typeof TransactionFilterPanel>>('filterPanel')
 
 /**
- * Tells the page when the panel opens and closes: the page holds the list
- * still meanwhile, as PrimeVue closes a popover whenever its button's
- * scroller scrolls. The panel can still close with the focus in it (the page
- * scrolled by hand, or clamped to a shorter list, or the calendar took it back
- * after a pick), and PrimeVue hands the focus back to the Filter button on
- * Escape only: the Filter button takes it then, so it never drops to <body>.
- * A panel closed from inside (`closePanel`) has told the page already; its
- * closing on screen only looks after the focus.
+ * The Filter panel opened or closed: the page hears it, as it holds the list
+ * still meanwhile. A day picked or typed in Jump to a date and not yet taken
+ * moves the list as the panel closes, told first: a jump wins over whatever
+ * the page held back for the closing (a filter picked earlier in the panel
+ * waits to open the list), so the list moves once, to the day.
  */
-// Kept from opening: by the time the panel says it hides, its template ref is
-// already cleared, while its content is still on screen, leaving.
-let panelElement: HTMLElement | null = null
 function onPanel(open: boolean) {
   if (open) {
-    panelElement = panelBody.value
-    // The fields are new, their searches empty: the last panel's went with it.
-    searching.value = new Set()
+    // The fields are new: the last panel's typed day went with it.
     typedDay = undefined
-    panelOpen.value = true
     emit('panel', true)
     return
   }
-  const active = document.activeElement
-  const inPanel =
-    active !== null &&
-    (panelElement?.contains(active) ||
-      // A field's own list (MultiSelect, DatePicker) is drawn outside the panel.
-      active.closest('.p-multiselect-overlay, .p-datepicker-panel') !== null)
-  if (active === null || active === document.body || inPanel) focusFilterButton()
-  panelElement = null
-  closed()
-}
-
-function focusFilterButton() {
-  ;(filterButton.value?.$el as HTMLElement | undefined)?.focus()
-}
-
-/**
- * Tells the page the panel closed, once. A day picked or typed in Jump to a
- * date and not yet taken moves the list now, told first: a jump wins over
- * whatever the page held back for the closing (a filter picked earlier in the
- * panel waits to open the list), so the list moves once, to the day.
- */
-function closed() {
-  if (!panelOpen.value) return
-  panelOpen.value = false
   const day = typedDay
   typedDay = undefined
   if (day !== undefined) emit('jump', day)
   emit('panel', false)
 }
 
-/**
- * Closes the panel from inside it, back to the Filter button: Escape, Enter
- * on a typed day, or a day picked. The page hears it closed at once (after
- * the jump it brings), not a render later, when the panel leaves the screen.
- */
-function closePanel() {
-  panel.value?.hide()
-  focusFilterButton()
-  closed()
-}
-
-/**
- * Escape closes the panel, back to the Filter button, also from a field in
- * it: PrimeVue's MultiSelect keeps every Escape to itself, and as a filter
- * pick never closes the panel (nor a multi-select's list), Escape is the
- * keyboard's way out. A field with its own list open closes that first.
- * Escape cancels: a day typed and not yet taken goes with the panel (Enter,
- * or a tap outside, takes it).
- */
-function onPanelKeydown(event: KeyboardEvent) {
-  if (event.key !== 'Escape') return
-  if ((event.target as Element).getAttribute('aria-expanded') === 'true') return
+/** Escape closed the panel: a day typed and not yet taken goes with it (Enter, or a tap outside, takes it). */
+function onPanelCancel() {
   typedDay = undefined
-  closePanel()
-}
-
-const archivedMark = (archived: boolean) => (archived ? ' (archived)' : '')
-const accountLabel = (a: Account) => a.name + archivedMark(a.archived_at_utc !== null)
-
-/**
- * The accounts as the Accounts page orders them: each group's, then those in
- * no group ("Other accounts", or "Accounts" when there are no groups), then
- * the archived ones, marked (their history still matters).
- */
-const accountGroups = computed(() => {
-  const sections = accounts.sections.filter((s) => s.accounts.length > 0)
-  const grouped = sections.some((s) => s.grouping !== null)
-  const groups = sections.map((s) => ({
-    label: s.grouping?.name ?? (grouped ? 'Other accounts' : 'Accounts'),
-    items: s.accounts.map((a) => ({ id: a.id, label: accountLabel(a) })),
-  }))
-  if (accounts.archived.length > 0) {
-    groups.push({
-      label: 'Archived',
-      items: accounts.archived.map((a) => ({ id: a.id, label: accountLabel(a) })),
-    })
-  }
-  return groups
-})
-
-/** The singular name of a kind: the picker's label and the start of its chips ("Category: Food"). */
-const KIND_TITLES: Record<TagKind, string> = {
-  category: 'Category',
-  merchant: 'Merchant',
-  location: 'Location',
-  journey: 'Journey',
-  tag: 'Tag',
-}
-
-/** Each kind's tags in their tree (`tagTreeOptions`): one picker each. */
-const tagOptions = computed(
-  () =>
-    Object.fromEntries(
-      FILTER_KINDS.map((kind) => [kind, tagTreeOptions(tags.tags, kind)]),
-    ) as Record<TagKind, TagTreeOption[]>,
-)
-
-/**
- * The kinds whose picker is narrowed by a search: their options show the
- * whole path, unindented, as a found tag's parents may not be listed. A
- * picker keeps its search text while its list is closed, and so does this;
- * the closed panel takes its pickers with it, so it starts empty each time
- * the panel opens (`onPanel`).
- */
-const searching = ref(new Set<TagKind>())
-function onSearch(kind: TagKind, text: string) {
-  const next = new Set(searching.value)
-  if (text.trim() === '') next.delete(kind)
-  else next.add(kind)
-  searching.value = next
-}
-
-/** A tag option as its list shows it: its name indented by its depth, or its path while searching. */
-function shownOption(kind: TagKind, option: TagTreeOption) {
-  const whole = searching.value.has(kind)
-  return {
-    option: { ...option, label: whole ? option.label : option.name },
-    indent: whole || option.depth === 0 ? undefined : `${Math.min(option.depth, 6) * 1.25}rem`,
-  }
 }
 
 // Jump to a date: the DatePicker works in Dates at local midnight; the jump is 'YYYY-MM-DD'.
@@ -332,7 +200,7 @@ function dayTyped(value: Date | Date[] | (Date | null)[] | null | undefined) {
 }
 function pickDay(value: Date) {
   dayTyped(value)
-  closePanel()
+  filterPanel.value?.close()
 }
 /**
  * Enter in the date's field takes a typed day (a day picked with Enter in the
@@ -342,75 +210,13 @@ function pickDay(value: Date) {
 function takeTypedDay(event: KeyboardEvent) {
   if (typedDay === undefined) return
   event.preventDefault()
-  closePanel()
+  filterPanel.value?.close()
 }
 
-function change(patch: Partial<ListFilterState>) {
-  emit('change', { ...props.state, ...patch })
-}
+// --- Chips (TransactionFilterChips) and Back to today ---
 
-function pickTags(kind: TagKind, ids: ShortId[]) {
-  change({ tagIds: { ...props.state.tagIds, [kind]: ids } })
-}
-
-// --- Chips: one per account and tag picked ---
-
-/**
- * A chip, in parts: on a phone only `name` shows (the row stays short beside
- * an account's balance, as the row chips lead with the leaf); from `md` up the
- * kind and the path above the tag too. Its button is always named whole.
- */
-interface Chip {
-  key: string
-  /** "Account", "Category" */
-  kind: string
-  /** The path above the tag ("Food" for Food › Groceries); '' for an account or a top-level tag. */
-  parents: string
-  /** "Revolut EUR", "Groceries", with " (archived)" when it is */
-  name: string
-  /** The filters without it. */
-  without: Partial<ListFilterState>
-}
-
-/** "Category: Food › Groceries": what a chip says from `md` up, and its button's name after "Remove filter". */
-const chipLabel = (chip: Chip) =>
-  `${chip.kind}: ${chip.parents === '' ? '' : `${chip.parents} › `}${chip.name}`
-
-const chips = computed<Chip[]>(() => {
-  const s = props.state
-  const result: Chip[] = s.accountIds.map((id) => {
-    const account = accounts.byId.get(id)
-    return {
-      key: `account:${id}`,
-      kind: 'Account',
-      parents: '',
-      name: account ? accountLabel(account) : id,
-      without: { accountIds: s.accountIds.filter((other) => other !== id) },
-    }
-  })
-  for (const kind of FILTER_KINDS) {
-    const options = tagOptions.value[kind]
-    for (const id of s.tagIds[kind]) {
-      const option = options.find((o) => o.id === id)
-      result.push({
-        key: `${kind}:${id}`,
-        kind: KIND_TITLES[kind],
-        parents: option?.parents ?? '',
-        name: option?.name ?? id,
-        without: {
-          tagIds: { ...s.tagIds, [kind]: s.tagIds[kind].filter((other) => other !== id) },
-        },
-      })
-    }
-  }
-  return result
-})
-
-/** A chip goes with its account or tag, taking the focus away with it: the page's scroller keeps it. */
-function removeChip(event: Event, chip: Chip) {
-  focusScrollerOf(event.currentTarget)
-  change(chip.without)
-}
+/** Whether a chip shows: one per account and tag picked. */
+const hasChips = computed(() => activeFilterCount(props.state) > 0)
 
 /** Back to today: the button goes with the jump, taking the focus away: the page's scroller keeps it. */
 function backToToday(event: Event) {
@@ -494,19 +300,46 @@ function pickDensity(style: TransactionRowStyle | null) {
             />
           </span>
         </div>
-        <Button
-          ref="filterButton"
-          label="Filter"
-          icon="pi pi-filter"
-          severity="secondary"
-          :outlined="count === 0"
-          :badge="count > 0 ? String(count) : undefined"
-          :aria-label="count > 0 ? `Filter, ${count} active` : 'Filter'"
-          aria-haspopup="dialog"
-          :aria-expanded="panelOpen"
-          :pt="{ label: { class: 'hidden md:inline' } }"
-          @click="panel?.toggle($event)"
-        />
+        <TransactionFilterPanel
+          ref="filterPanel"
+          :state="state"
+          @change="(next: ListFilterState) => emit('change', next)"
+          @panel="onPanel"
+          @cancel="onPanelCancel"
+        >
+          <!-- A move, not a filter: a day picked in the calendar (a new value, then
+               date-select) closes the panel; a typed one (a new value only) waits for Enter. -->
+          <div class="flex flex-col gap-1" @keydown.enter="takeTypedDay">
+            <label for="transactions-filter-date" class="text-sm font-medium">Jump to a date</label>
+            <DatePicker
+              :model-value="date"
+              input-id="transactions-filter-date"
+              :date-format="pickerDateFormat()"
+              placeholder="Today"
+              fluid
+              @update:model-value="dayTyped"
+              @date-select="pickDay"
+            />
+          </div>
+          <!-- The toolbar's own switch is hidden on a phone: it lives here. -->
+          <div class="flex flex-col gap-1 md:hidden">
+            <span class="text-sm font-medium">Rows</span>
+            <SelectButton
+              :model-value="density"
+              :options="DENSITIES"
+              option-value="value"
+              option-label="label"
+              :allow-empty="false"
+              aria-label="Rows: full or compact (kept on this device)"
+              @update:model-value="pickDensity"
+            >
+              <template #option="{ option }">
+                <span :class="option.icon" aria-hidden="true" />
+                <span>{{ option.label }}</span>
+              </template>
+            </SelectButton>
+          </div>
+        </TransactionFilterPanel>
         <Button
           label="Hide amounts"
           :icon="hideAmounts ? 'pi pi-eye-slash' : 'pi pi-eye'"
@@ -558,7 +391,7 @@ function pickDensity(style: TransactionRowStyle | null) {
 
     <!-- The first row of the pinned area when the title row is empty: its own top padding. -->
     <div
-      v-if="chips.length > 0 || jumpedTo !== null"
+      v-if="hasChips || jumpedTo !== null"
       :class="['flex items-center gap-2 pb-2', bar.inBar.value && 'pt-2']"
       data-chip-row
     >
@@ -574,32 +407,10 @@ function pickDensity(style: TransactionRowStyle | null) {
             @click="backToToday($event)"
           />
         </span>
-        <ul
-          v-if="chips.length > 0"
-          class="flex shrink-0 gap-2 md:min-w-0 md:shrink md:flex-wrap"
-          aria-label="Active filters"
-        >
-          <li v-for="chip in chips" :key="chip.key" class="shrink-0">
-            <Button
-              severity="secondary"
-              size="small"
-              rounded
-              :aria-label="`Remove filter ${chipLabel(chip)}`"
-              @click="removeChip($event, chip)"
-            >
-              <!-- In the button's own slot: a PrimeVue label cannot hide a part of itself.
-                   A phone shows the name alone; the kind and the path join it from md up. -->
-              <span class="p-button-label">
-                <span class="hidden md:inline" data-chip-kind>{{ `${chip.kind}: ` }}</span>
-                <span v-if="chip.parents !== ''" class="hidden md:inline" data-chip-parents>{{
-                  `${chip.parents} › `
-                }}</span>
-                <span data-chip-name>{{ chip.name }}</span>
-              </span>
-              <span class="p-button-icon pi pi-times" aria-hidden="true" />
-            </Button>
-          </li>
-        </ul>
+        <TransactionFilterChips
+          :state="state"
+          @change="(next: ListFilterState) => emit('change', next)"
+        />
       </div>
       <!-- Beside the scrolling chips, never inside one: Hide amounts makes the amount a button. -->
       <span
@@ -611,102 +422,5 @@ function pickDensity(style: TransactionRowStyle | null) {
         <MoneyText :amount="balanceNow" signed />
       </span>
     </div>
-
-    <Popover
-      ref="panel"
-      role="dialog"
-      aria-label="Filters"
-      @show="onPanel(true)"
-      @hide="onPanel(false)"
-    >
-      <div
-        ref="panelBody"
-        class="flex w-72 max-w-full flex-col gap-3"
-        @keydown.capture="onPanelKeydown"
-      >
-        <!-- Several of each may be picked: any of them within one picker, and every picker
-             with a pick (and the search) at once. A pick keeps the field's list open. -->
-        <div class="flex flex-col gap-1">
-          <label for="transactions-filter-account" class="text-sm font-medium">Account</label>
-          <MultiSelect
-            :model-value="[...state.accountIds]"
-            input-id="transactions-filter-account"
-            :options="accountGroups"
-            option-group-label="label"
-            option-group-children="items"
-            option-label="label"
-            option-value="id"
-            placeholder="All accounts"
-            :show-toggle-all="false"
-            show-clear
-            fluid
-            @update:model-value="(ids: ShortId[]) => change({ accountIds: ids })"
-          />
-        </div>
-        <div v-for="kind in FILTER_KINDS" :key="kind" class="flex flex-col gap-1">
-          <label :for="`transactions-filter-${kind}`" class="text-sm font-medium">{{
-            KIND_TITLES[kind]
-          }}</label>
-          <MultiSelect
-            :model-value="[...state.tagIds[kind]]"
-            :input-id="`transactions-filter-${kind}`"
-            :options="tagOptions[kind]"
-            option-label="label"
-            option-value="id"
-            :placeholder="`Any ${KIND_TITLES[kind].toLowerCase()}`"
-            filter
-            :show-toggle-all="false"
-            show-clear
-            fluid
-            @filter="(e: { value: string }) => onSearch(kind, e.value)"
-            @update:model-value="(ids: ShortId[]) => pickTags(kind, ids)"
-          >
-            <!-- Named by its path for screen readers (the option's label); shown by its name
-                 under its parent, or by its path while a search narrows the list. -->
-            <template #option="{ option }">
-              <span
-                class="flex min-w-0"
-                data-depth
-                :style="{ paddingLeft: shownOption(kind, option).indent }"
-              >
-                <TagOptionLabel :option="shownOption(kind, option).option" />
-              </span>
-            </template>
-          </MultiSelect>
-        </div>
-        <!-- A move, not a filter: a day picked in the calendar (a new value, then
-             date-select) closes the panel; a typed one (a new value only) waits for Enter. -->
-        <div class="flex flex-col gap-1" @keydown.enter="takeTypedDay">
-          <label for="transactions-filter-date" class="text-sm font-medium">Jump to a date</label>
-          <DatePicker
-            :model-value="date"
-            input-id="transactions-filter-date"
-            :date-format="pickerDateFormat()"
-            placeholder="Today"
-            fluid
-            @update:model-value="dayTyped"
-            @date-select="pickDay"
-          />
-        </div>
-        <!-- The toolbar's own switch is hidden on a phone: it lives here. -->
-        <div class="flex flex-col gap-1 md:hidden">
-          <span class="text-sm font-medium">Rows</span>
-          <SelectButton
-            :model-value="density"
-            :options="DENSITIES"
-            option-value="value"
-            option-label="label"
-            :allow-empty="false"
-            aria-label="Rows: full or compact (kept on this device)"
-            @update:model-value="pickDensity"
-          >
-            <template #option="{ option }">
-              <span :class="option.icon" aria-hidden="true" />
-              <span>{{ option.label }}</span>
-            </template>
-          </SelectButton>
-        </div>
-      </div>
-    </Popover>
   </div>
 </template>

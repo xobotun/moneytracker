@@ -1,6 +1,6 @@
 import { PROVIDER_LEVELS } from '../levels'
 import type { RateProvider } from '../providers'
-import { downloadRateFile, LATEST_FILE, parseRateFile } from './rateFile'
+import { downloadRateFile, LATEST_FILE, parseRateFile, parseYearFile } from './rateFile'
 
 // Central banks' official rates, read from the rates repo
 // (https://github.com/xobotun/exchange-rates — its README is the contract).
@@ -14,6 +14,9 @@ export const RATES_REPO_URL = 'https://raw.githubusercontent.com/xobotun/exchang
 
 /** The repo's history starts here; a date it does not hold yet answers 404. */
 export const RATES_REPO_FIRST_DATE = '2019-12-24'
+
+/** The first calendar year the repo has a year file for. */
+const RATES_REPO_FIRST_YEAR = 2019
 
 export interface CentralBank {
   /** The repo's provider id. */
@@ -49,6 +52,13 @@ export function createCentralBank(
       const url = `${RATES_REPO_URL}/${id}/${tag}/currencies/${home.toLowerCase()}.json`
       const body = await downloadRateFile(fetchFn, [url], tag === LATEST_FILE)
       return body === null ? [] : [parseRateFile(body, home, id)]
+    },
+    async fetchYear(year, today) {
+      if (year < RATES_REPO_FIRST_YEAR) return []
+      const url = `${RATES_REPO_URL}/${id}/years/${year}/currencies/${home.toLowerCase()}.json`
+      // Only the current year's file still grows; earlier ones may be cached.
+      const body = await downloadRateFile(fetchFn, [url], String(year) === today.slice(0, 4))
+      return body === null ? [] : parseYearFile(body, home, id)
     },
   }
 }

@@ -1,6 +1,6 @@
 import type { Database, SqlExecutor } from '../Database'
 import { recalculateBalances } from '../balances'
-import type { TagKind, Transaction } from '../types'
+import type { BudgetCountValues, TagKind, Transaction } from '../types'
 import {
   categoryPartsFromColumn,
   categoryPartsToColumn,
@@ -25,6 +25,7 @@ import type { ShortId } from '../shortId'
 import { assertTransactionRules } from './transactionRules'
 import { insertTag, type TagCreateInput } from './TagsRepository'
 import { arrayHas, PART_CATEGORY_ID } from '../tagReferences'
+import { EMPTY_COUNTS, writeCountsIn } from './budgets/counts'
 
 type TransactionRow = {
   id: string
@@ -73,6 +74,13 @@ export type TransactionCreateInput = Omit<
 export type TransactionUpdateInput = Partial<
   Omit<Transaction, 'id' | 'created_at_utc' | 'updated_at_utc' | 'deleted_at_utc'>
 >
+
+/**
+ * What a live transaction counts in (`budget_counts`, data design §5), as the
+ * budgets store's engine places it. Called inside the database transaction
+ * that writes it: synchronous, and reads nothing.
+ */
+export type BudgetCounter = (t: Transaction) => BudgetCountValues
 
 /** A tag the dialog makes together with the transaction; `id` is minted by the caller (`newShortId`). */
 export interface NewTagInput {
@@ -218,6 +226,7 @@ export interface AccountLeg {
 /**
  * Day and moment expressions per list order. They must match the list indexes
  * in 004_transaction_list character for character, or SQLite won't use them.
+ * `compareInListOrder` (src/transactions/listOrder.ts) mirrors them in memory: a change here changes it too (and its parity test).
  */
 const LIST_DAY: Record<TransactionListOrder, string> = {
   effective: 'substr(COALESCE(date_override_local, transaction_at_local), 1, 10)',
@@ -229,6 +238,7 @@ const LIST_MOMENT: Record<TransactionListOrder, string> = {
 }
 
 /** SQL for "the row carries one of the ids (one JSON parameter, pushed to `params`) as a tag of this kind". */
+// `matchesListFilter` (src/transactions/filter.ts) mirrors this in memory: a change here changes it too (and its parity test).
 function tagMatchSql(match: TagMatch, params: unknown[]): string {
   params.push(JSON.stringify(match.ids))
   const inIds = 'IN (SELECT value FROM json_each(?))'
@@ -247,7 +257,17 @@ function tagMatchSql(match: TagMatch, params: unknown[]): string {
 }
 
 export class TransactionsRepository {
+  private counter: BudgetCounter | null = null
+
   constructor(private db: Database) {}
+
+  /**
+   * Sets what each write stores in `budget_counts` for its transaction (the
+   * budgets store, once it has read the budgets); null stores nothing.
+   */
+  setBudgetCounter(counter: BudgetCounter | null): void {
+    this.counter = counter
+  }
 
   async create(
     input: TransactionCreateInput,
@@ -264,7 +284,7 @@ export class TransactionsRepository {
     const dateOverrideColumns = localMomentToColumns('date_override', input.date_override)
     const tagsJson = jsonArrayToColumn(input.tags)
 
-    await this.writeRefreshingBalances(id, async (tx) => {
+    await this.writeRefreshingCaches(id, now, async (tx) => {
       await insertNewTags(tx, newTags, now)
       await assertTransactionRules(
         tx,
@@ -317,12 +337,15 @@ export class TransactionsRepository {
   }
 
   /**
-   * Runs `write` on transaction `id` and refreshes the cached balance of every
-   * account it touches before or after (a moved leg changes both), in one
-   * database transaction — the cache never lags behind a committed write.
+   * Runs `write` on transaction `id`, then refreshes what is cached from it,
+   * in one database transaction, so no cache lags behind a committed write:
+   * the balance of every account it touches before or after (a moved leg
+   * changes both), and, with a counter set, its `budget_counts` row stamped
+   * `now`.
    */
-  private async writeRefreshingBalances(
+  private async writeRefreshingCaches(
     id: UUID,
+    now: string,
     write: (tx: SqlExecutor) => Promise<unknown>,
   ): Promise<void> {
     const accountsOf = async (tx: SqlExecutor) =>
@@ -337,7 +360,34 @@ export class TransactionsRepository {
       await write(tx)
       const after = await accountsOf(tx)
       await recalculateBalances(tx, [...new Set([...before, ...after])])
+      await this.writeCounts(tx, id, now)
     })
+  }
+
+  /**
+   * The transaction's `budget_counts` row, as the counter places the row as
+   * written (live or not): empty lists for a deleted one. A counter that
+   * throws writes nothing and stops no save: the budgets store's next check
+   * writes the row.
+   */
+  private async writeCounts(tx: SqlExecutor, id: UUID, now: string): Promise<void> {
+    const counter = this.counter
+    if (counter === null) return
+    const rows = await tx.exec<TransactionRow>('SELECT * FROM transactions WHERE id = ?', [id])
+    const row = rows[0]
+    if (row === undefined) return
+    let values: BudgetCountValues
+    if (row.deleted_at_utc !== null) {
+      values = EMPTY_COUNTS
+    } else {
+      try {
+        values = counter(rowToTransaction(row))
+      } catch (e) {
+        console.warn('Saved, but could not work out which budgets count the transaction.', e)
+        return
+      }
+    }
+    await writeCountsIn(tx, id, values, now)
   }
 
   async findById(id: UUID): Promise<Transaction | null> {
@@ -372,6 +422,7 @@ export class TransactionsRepository {
   }): Promise<TransactionListRow[]> {
     const day = LIST_DAY[q.order]
     const moment = LIST_MOMENT[q.order]
+    // `matchesListFilter` (src/transactions/filter.ts) mirrors this filter in memory: a change here changes it too (and its parity test).
     const where = ['deleted_at_utc IS NULL']
     const params: unknown[] = []
     const { filter, before, after } = q
@@ -612,7 +663,7 @@ export class TransactionsRepository {
     params.push(now)
     params.push(id)
 
-    await this.writeRefreshingBalances(id, async (tx) => {
+    await this.writeRefreshingCaches(id, now, async (tx) => {
       await insertNewTags(tx, newTags, now)
       const rows = await tx.exec<TransactionRow>('SELECT * FROM transactions WHERE id = ?', [id])
       if (rows.length === 0) throw new Error(`Transaction ${id} not found`)
@@ -624,7 +675,7 @@ export class TransactionsRepository {
 
   async softDelete(id: UUID): Promise<void> {
     const now = instantToColumn(new Date())
-    await this.writeRefreshingBalances(id, (tx) =>
+    await this.writeRefreshingCaches(id, now, (tx) =>
       tx.run('UPDATE transactions SET deleted_at_utc = ?, updated_at_utc = ? WHERE id = ?', [
         now,
         now,
@@ -640,7 +691,7 @@ export class TransactionsRepository {
    */
   async restore(id: UUID): Promise<void> {
     const now = instantToColumn(new Date())
-    await this.writeRefreshingBalances(id, async (tx) => {
+    await this.writeRefreshingCaches(id, now, async (tx) => {
       const rows = await tx.exec<{ deleted_at_utc: string | null }>(
         'SELECT deleted_at_utc FROM transactions WHERE id = ?',
         [id],

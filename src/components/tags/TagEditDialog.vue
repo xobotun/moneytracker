@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
 import InputNumber from 'primevue/inputnumber'
@@ -7,25 +7,33 @@ import Textarea from 'primevue/textarea'
 import Select from 'primevue/select'
 import DatePicker from 'primevue/datepicker'
 import Checkbox from 'primevue/checkbox'
+import ToggleSwitch from 'primevue/toggleswitch'
 import Button from 'primevue/button'
 import Message from 'primevue/message'
+import FooterQuestion from '@/components/FooterQuestion.vue'
+import FormRefusal from '@/components/FormRefusal.vue'
 import IconBadge from '@/components/icons/IconBadge.vue'
-import ColourPicker from '@/components/accounts/ColourPicker.vue'
-import IconPicker from '@/components/accounts/IconPicker.vue'
+import { useDiscardGuard } from '@/components/useDiscardGuard'
+import { STICKY_FOOTER, firstRefused, revealRefusal } from '@/components/refusedSave'
+import LookFields from '@/components/LookFields.vue'
 import CurrencyInput from '@/components/CurrencyInput.vue'
 import ChipsInput from '@/components/ChipsInput.vue'
 import { DERIVED_CLASS } from '@/components/derived'
+import { useBudgetsStore } from '@/stores/budgets'
 import { useLayoutStore } from '@/stores/layout'
 import { useTagsStore } from '@/stores/tags'
+import type { BudgetImpact, TagEdit } from '@/budgets/tagHistory'
 import { CategoryInUseError, DuplicateTagNameError, TagLoopError } from '@/db/errors'
 import { DEFAULT_LOCATION_RADIUS_METRES, noDetails } from '@/db/repositories/TagDetailsRepository'
 import LocationMap from './LocationMap.vue'
+import TagHistoryDialog from './TagHistoryDialog.vue'
 import TagOptionLabel from './TagOptionLabel.vue'
 import type { LatLon } from './mapView'
 import { asShortId, type ShortId } from '@/db/shortId'
 import type { Tag, TagKind } from '@/db/types'
 import { KIND_ICONS, effectiveLook, inheritedLook, type TagLook } from '@/tags/look'
 import { effectiveCurrency, inheritedCurrency, newParentName } from '@/tags/journeys'
+import { inheritedIncome } from '@/tags/income'
 import type { Icon } from '@/icons/types'
 import {
   carriedNames,
@@ -111,6 +119,25 @@ const mapReady = ref(false)
 // Counts openings, so details read for an earlier one are dropped.
 let opening = 0
 
+/**
+ * What the form opened with (JSON): it has changes when the draft or the keep-the-old-name choice
+ * now differs. A stored tag's is taken once its details are in the draft.
+ */
+let opened: TagDraft = draft.value
+let openedKeep: boolean | null = null
+const snapshot = () => JSON.stringify([draft.value, keepChoice.value])
+const openedSnapshot = () => JSON.stringify([opened, openedKeep])
+/** Takes the draft as it is now as what the form opened with (a copy: the draft is edited in place). */
+function markOpened() {
+  opened = JSON.parse(JSON.stringify(draft.value)) as TagDraft
+  openedKeep = keepChoice.value
+}
+const discardGuard = useDiscardGuard({
+  hasChanges: () => snapshot() !== openedSnapshot(),
+  close: () => (visible.value = false),
+})
+const { asking: askingDiscard } = discardGuard
+
 // Start from a fresh draft each time the dialog opens.
 watch(
   visible,
@@ -132,6 +159,7 @@ async function reset() {
   derivedDates.value = { start: null, end: null }
   mapReady.value = false
   mapFallback.value = null
+  discardGuard.keepEditing()
   const tag = props.tag
   if (!tag) {
     draft.value = props.continues
@@ -142,6 +170,7 @@ async function reset() {
       : newTagDraft(props.kind, props.parentId)
     carried.value = []
     shownNames.value = []
+    markOpened()
     void prepareMap(current, props.parentId)
     return
   }
@@ -150,11 +179,17 @@ async function reset() {
   // may type meanwhile, so they fill only the detail fields).
   draft.value = draftFromTag(tag, noDetails(), mergedNames(tag, store.tags))
   shownNames.value = [...draft.value.otherNames]
+  markOpened()
   loading.value = true
   try {
     const details = await store.details(tag)
     if (current !== opening) return
     Object.assign(draft.value, detailDraft(details))
+    // Only the details join what the form opened with: a name typed meanwhile is a change.
+    opened = {
+      ...opened,
+      ...(JSON.parse(JSON.stringify(detailDraft(details))) as Partial<TagDraft>),
+    }
     void prepareMap(current, tag.parent_id)
     if (tag.kind === 'journey') {
       const dates = await store.journeyDates(tag.id)
@@ -204,6 +239,15 @@ function pickOnMap(latitude: number, longitude: number) {
 const errors = computed(() => validateDraft(draft.value))
 // Errors appear only after the first save attempt, not while typing.
 const shownErrors = computed<TagDraftErrors>(() => (submitted.value ? errors.value : {}))
+const refusal = computed(() =>
+  firstRefused(shownErrors.value, [
+    ['name', 'tag-name'],
+    ['position', 'tag-latitude'],
+    ['radius', 'tag-radius'],
+    ['dates', 'tag-start-date'],
+    ['currency', 'tag-currency'],
+  ]),
+)
 
 // --- Parent and links: live tags by path ---
 
@@ -297,8 +341,21 @@ const shownIcon = computed({
   set: (icon: Icon) => (draft.value.icon = icon),
 })
 const lookSource = (from: Tag | null) => (from ? `from ${from.name}` : 'the default')
+// The Reset buttons' texts: "Use the colour from Food" / "Use the default colour".
+const lookReset = (part: string, from: Tag | null) =>
+  from ? `Use the ${part} from ${from.name}` : `Use the default ${part}`
 const colourSource = computed(() => lookSource(inherited.value.colourFrom))
 const iconSource = computed(() => lookSource(inherited.value.iconFrom))
+
+// What a category under the chosen parent inherits for the income flag.
+const incomeInherited = computed(() => inheritedIncome(draft.value.parent_id, lookById.value))
+const incomeSource = computed(() =>
+  incomeInherited.value.from ? `from ${incomeInherited.value.from.name}` : 'the default',
+)
+const shownIncome = computed({
+  get: () => draft.value.is_income ?? incomeInherited.value.value,
+  set: (income: boolean) => (draft.value.is_income = income),
+})
 
 // --- Other names ---
 
@@ -387,6 +444,56 @@ const shownCurrency = computed({
 })
 const currencySource = computed(() => `from ${inheritedCur.value.from?.name ?? ''}`)
 
+// --- Budgets' past: a move or a delete may change it (design §7.2) ---
+
+const budgets = useBudgetsStore()
+const historyVisible = ref(false)
+/** The edit the history dialog asks about, and what each answer does. */
+const asking = shallowRef<{
+  edit: TagEdit
+  impacts: BudgetImpact[]
+  rewrite: () => Promise<void>
+  keep: () => Promise<void>
+  failed: (e: unknown) => string
+} | null>(null)
+
+/**
+ * Does `edit` as asked (`rewrite`) when it changes no budget's past, and
+ * says whether it did; otherwise opens the history dialog, whose answer runs
+ * `rewrite` or `keep` ("Keep history").
+ */
+async function unlessPastChanges(
+  edit: TagEdit,
+  rewrite: () => Promise<void>,
+  keep: () => Promise<void>,
+  failed: (e: unknown) => string,
+): Promise<boolean> {
+  const impacts = await budgets.impactOfTagEdit(edit)
+  if (impacts.length === 0) {
+    await rewrite()
+    return true
+  }
+  asking.value = { edit, impacts, rewrite, keep, failed }
+  historyVisible.value = true
+  return false
+}
+
+async function answer(choice: 'keep' | 'rewrite') {
+  const a = asking.value
+  if (!a) return
+  saving.value = true
+  error.value = null
+  try {
+    await (choice === 'keep' ? a.keep() : a.rewrite())
+    visible.value = false
+  } catch (e) {
+    error.value = a.failed(e)
+    confirmingDelete.value = false
+  } finally {
+    saving.value = false
+  }
+}
+
 // --- Save, delete, merge ---
 
 function saveError(e: unknown): string {
@@ -417,16 +524,34 @@ async function save() {
   // A name typed without Enter (Save blurs the field, which keeps it too).
   otherNamesField.value?.commit()
   submitted.value = true
-  if (Object.keys(errors.value).length > 0) return
+  if (Object.keys(errors.value).length > 0) {
+    if (refusal.value) await revealRefusal(refusal.value.inputId)
+    return
+  }
   saving.value = true
   error.value = null
   try {
     if (props.tag) {
+      const tag = props.tag
       const input = saveInputFromDraft(draft.value, shownNames.value)
       if (renamed.value && keepOldName.value) {
-        input.otherNames.kept = withOtherName(input.otherNames.kept, props.tag.name)
+        input.otherNames.kept = withOtherName(input.otherNames.kept, tag.name)
       }
-      await store.save(props.tag.id, input)
+      const parentNow = (store.byId.get(tag.id) ?? tag).parent_id
+      if (input.parent_id !== parentNow) {
+        const move: TagEdit = { kind: 'move', id: tag.id, parent_id: input.parent_id }
+        const done = await unlessPastChanges(
+          move,
+          () => store.save(tag.id, input),
+          // The other changes go to the tag where it is; the copy takes them along.
+          async () => {
+            await store.save(tag.id, { ...input, parent_id: parentNow })
+            await budgets.keepHistory(move)
+          },
+          saveError,
+        )
+        if (!done) return
+      } else await store.save(tag.id, input)
     } else if (props.continues) {
       await store.continueJourney(props.continues.id, createInputFromDraft(props.kind, draft.value))
       await turnOnJourney()
@@ -456,18 +581,27 @@ async function askDelete() {
   }
 }
 
+function deleteError(e: unknown): string {
+  return e instanceof CategoryInUseError
+    ? `Every transaction needs a category, so a category in use can only be merged into another one.`
+    : `Could not delete the ${noun.value}. ${(e as Error).message}`
+}
+
 async function remove() {
   if (!props.tag) return
+  const id = props.tag.id
   saving.value = true
   error.value = null
   try {
-    await store.remove(props.tag.id)
-    visible.value = false
+    const done = await unlessPastChanges(
+      { kind: 'delete', id },
+      () => store.remove(id),
+      () => budgets.keepHistory({ kind: 'delete', id }),
+      deleteError,
+    )
+    if (done) visible.value = false
   } catch (e) {
-    error.value =
-      e instanceof CategoryInUseError
-        ? `Every transaction needs a category, so a category in use can only be merged into another one.`
-        : `Could not delete the ${noun.value}. ${(e as Error).message}`
+    error.value = deleteError(e)
     confirmingDelete.value = false
   } finally {
     saving.value = false
@@ -504,12 +638,13 @@ async function setArchived(archived: boolean) {
 
 <template>
   <Dialog
-    v-model:visible="visible"
+    :visible="visible"
     modal
     :header="`${tag ? 'Edit' : 'New'} ${noun}`"
     :draggable="false"
-    :close-on-escape="closeOnEscape && !iconDialogOpen"
+    :close-on-escape="closeOnEscape && !iconDialogOpen && !historyVisible"
     class="w-[34rem] max-w-[calc(100vw-2rem)]"
+    @update:visible="(open: boolean) => (open ? (visible = true) : discardGuard.requestClose())"
   >
     <form class="flex flex-col gap-5" novalidate @submit.prevent="save">
       <Message v-if="continueNote" severity="info" :closable="false" data-continue-note>
@@ -535,6 +670,7 @@ async function setArchived(archived: boolean) {
             maxlength="60"
             autocomplete="off"
             :invalid="!!shownErrors.name"
+            :aria-invalid="shownErrors.name ? 'true' : undefined"
             :aria-describedby="shownErrors.name ? 'tag-name-error' : undefined"
           />
           <small v-if="shownErrors.name" id="tag-name-error" class="text-red-600">
@@ -596,17 +732,34 @@ async function setArchived(archived: boolean) {
         <Textarea id="tag-description" v-model="draft.description" rows="2" auto-resize fluid />
       </div>
 
-      <div class="flex flex-col gap-2">
-        <span class="text-sm font-medium">Colour</span>
-        <div
-          :class="draft.colour === null ? DERIVED_CLASS : undefined"
-          :title="draft.colour === null ? `Inherited: ${colourSource}` : undefined"
-        >
-          <ColourPicker v-model="shownColour" />
+      <LookFields
+        v-model:icon="shownIcon"
+        v-model:colour="shownColour"
+        v-model:open="iconDialogOpen"
+        :owner-noun="noun"
+        :fallback="KIND_ICONS[kind]"
+        show-sources
+        :icon-source="draft.icon === null ? `Inherited: ${iconSource}` : null"
+        :colour-source="draft.colour === null ? `Inherited: ${colourSource}` : null"
+        :icon-reset="draft.icon !== null ? lookReset('icon', inherited.iconFrom) : null"
+        :colour-reset="draft.colour !== null ? lookReset('colour', inherited.colourFrom) : null"
+        @reset-icon="draft.icon = null"
+        @reset-colour="draft.colour = null"
+      />
+
+      <div v-if="kind === 'category'" class="flex flex-col gap-1">
+        <div class="flex items-center gap-2">
+          <ToggleSwitch
+            v-model="shownIncome"
+            input-id="tag-is-income"
+            :class="draft.is_income === null ? DERIVED_CLASS : undefined"
+            :title="draft.is_income === null ? `Inherited: ${incomeSource}` : undefined"
+          />
+          <label for="tag-is-income" class="text-sm font-medium">Income category</label>
         </div>
-        <div class="flex min-h-8 items-center gap-2 text-sm">
-          <span v-if="draft.colour === null" :class="DERIVED_CLASS">
-            Inherited: {{ colourSource }}
+        <div class="flex min-h-[2.125rem] items-center gap-2 text-sm">
+          <span v-if="draft.is_income === null" :class="DERIVED_CLASS">
+            Inherited: {{ incomeSource }}
           </span>
           <Button
             v-else
@@ -616,40 +769,13 @@ async function setArchived(archived: boolean) {
             severity="secondary"
             text
             size="small"
-            :aria-label="`Use the colour ${colourSource}`"
-            @click="draft.colour = null"
+            aria-label="Inherit the income flag"
+            @click="draft.is_income = null"
           />
         </div>
-      </div>
-
-      <div class="flex flex-col gap-2">
-        <span class="text-sm font-medium">Icon</span>
-        <div
-          :class="draft.icon === null ? DERIVED_CLASS : undefined"
-          :title="draft.icon === null ? `Inherited: ${iconSource}` : undefined"
-        >
-          <IconPicker
-            v-model="shownIcon"
-            v-model:open="iconDialogOpen"
-            :colour="shownColour"
-            :owner-noun="noun"
-            :fallback="KIND_ICONS[kind]"
-          />
-        </div>
-        <div class="flex min-h-8 items-center gap-2 text-sm">
-          <span v-if="draft.icon === null" :class="DERIVED_CLASS">Inherited: {{ iconSource }}</span>
-          <Button
-            v-else
-            type="button"
-            label="Reset"
-            icon="pi pi-undo"
-            severity="secondary"
-            text
-            size="small"
-            :aria-label="`Use the icon ${iconSource}`"
-            @click="draft.icon = null"
-          />
-        </div>
+        <small class="text-gray-500 dark:text-gray-400">
+          Income here counts as earnings; income in other categories is treated as a refund.
+        </small>
       </div>
 
       <template v-if="kind === 'location'">
@@ -882,7 +1008,7 @@ async function setArchived(archived: boolean) {
             fluid
           />
         </div>
-        <div v-if="inheritedCur.from" class="flex min-h-8 items-center gap-2 text-sm">
+        <div v-if="inheritedCur.from" class="flex min-h-[2.125rem] items-center gap-2 text-sm">
           <span v-if="draft.currency === null" :class="DERIVED_CLASS">
             Inherited: {{ currencySource }}
           </span>
@@ -909,115 +1035,140 @@ async function setArchived(archived: boolean) {
 
       <Message v-if="error" severity="error" :closable="false">{{ error }}</Message>
 
-      <div
-        v-if="confirmingDelete && tag"
-        class="flex flex-col gap-3 rounded-md border border-red-300 p-3 dark:border-red-800"
-        role="alert"
-      >
-        <template v-if="mustMerge">
-          <p>
-            Every transaction needs a category, so a category in use can only be merged into another
-            one. “{{ tag.name }}” is used {{ uses }} time{{ uses === 1 ? '' : 's' }}.
-          </p>
-          <div class="flex justify-end gap-2">
-            <Button
-              type="button"
-              label="Keep it"
-              severity="secondary"
-              text
-              @click="confirmingDelete = false"
-            />
-            <Button type="button" label="Merge into…" @click="merge" />
-          </div>
-        </template>
-        <template v-else>
-          <p>
-            Delete “{{ tag.name }}”?
-            <template v-if="uses > 0">
-              Used by {{ uses }} transaction{{ uses === 1 ? '' : 's' }} or account{{
-                uses === 1 ? '' : 's'
-              }}: they keep it, hidden, and get it back if you restore it.
-            </template>
-            <template v-if="childCount > 0">Its sub-{{ nouns }} move up one level.</template>
-          </p>
-          <div class="flex justify-end gap-2">
-            <Button
-              type="button"
-              label="Keep it"
-              severity="secondary"
-              text
-              @click="confirmingDelete = false"
-            />
-            <Button
-              type="button"
-              :label="`Delete ${noun}`"
-              severity="danger"
-              :loading="saving"
-              @click="remove"
-            />
-          </div>
-        </template>
-      </div>
-      <div v-else class="flex flex-wrap items-center gap-2">
-        <Button
-          v-if="tag"
-          type="button"
-          label="Delete"
-          icon="pi pi-trash"
-          severity="danger"
-          text
-          :aria-label="`Delete ${tag.name}`"
-          :pt="{ label: { class: 'hidden md:inline' } }"
-          :disabled="saving || loading"
-          @click="askDelete"
+      <div data-form-footer :class="STICKY_FOOTER">
+        <FooterQuestion
+          v-if="askingDiscard"
+          question="Discard your changes?"
+          keep-label="Keep editing"
+          confirm-label="Discard"
+          @keep="discardGuard.keepEditing"
+          @confirm="discardGuard.discard"
         />
-        <Button
-          v-if="tag"
-          type="button"
-          label="Merge into…"
-          icon="pi pi-arrow-right-arrow-left"
-          severity="secondary"
-          text
-          :aria-label="`Merge ${tag.name} into another ${noun}`"
-          :pt="{ label: { class: 'hidden md:inline' } }"
-          :disabled="saving || loading"
-          @click="merge"
-        />
-        <Button
-          v-if="tag && archivedOn"
-          type="button"
-          label="Unarchive"
-          icon="pi pi-replay"
-          severity="secondary"
-          text
-          :aria-label="`Unarchive ${tag.name}`"
-          :pt="{ label: { class: 'hidden md:inline' } }"
-          :disabled="saving || loading"
-          @click="setArchived(false)"
-        />
-        <Button
-          v-else-if="tag"
-          type="button"
-          label="Archive"
-          icon="pi pi-inbox"
-          severity="secondary"
-          text
-          :aria-label="`Archive ${tag.name}`"
-          :pt="{ label: { class: 'hidden md:inline' } }"
-          :disabled="saving || loading"
-          @click="setArchived(true)"
-        />
-        <!-- Kept together on the right, on a line of their own on a narrow screen. -->
-        <div class="ml-auto flex gap-2">
-          <Button type="button" label="Cancel" severity="secondary" text @click="visible = false" />
+        <div
+          v-else-if="confirmingDelete && tag"
+          class="flex flex-col gap-3 rounded-md border border-red-300 p-3 dark:border-red-800"
+          role="alert"
+        >
+          <template v-if="mustMerge">
+            <p>
+              Every transaction needs a category, so a category in use can only be merged into
+              another one. “{{ tag.name }}” is used {{ uses }} time{{ uses === 1 ? '' : 's' }}.
+            </p>
+            <div class="flex justify-end gap-2">
+              <Button
+                type="button"
+                label="Keep it"
+                severity="secondary"
+                text
+                @click="confirmingDelete = false"
+              />
+              <Button type="button" label="Merge into…" @click="merge" />
+            </div>
+          </template>
+          <template v-else>
+            <p>
+              Delete “{{ tag.name }}”?
+              <template v-if="uses > 0">
+                Used by {{ uses }} transaction{{ uses === 1 ? '' : 's' }} or account{{
+                  uses === 1 ? '' : 's'
+                }}: they keep it, hidden, and get it back if you restore it.
+              </template>
+              <template v-if="childCount > 0">Its sub-{{ nouns }} move up one level.</template>
+            </p>
+            <div class="flex justify-end gap-2">
+              <Button
+                type="button"
+                label="Keep it"
+                severity="secondary"
+                text
+                @click="confirmingDelete = false"
+              />
+              <Button
+                type="button"
+                :label="`Delete ${noun}`"
+                severity="danger"
+                :loading="saving"
+                @click="remove"
+              />
+            </div>
+          </template>
+        </div>
+        <div v-else class="flex flex-wrap items-center gap-2">
+          <FormRefusal :text="refusal?.reason ?? null" />
           <Button
-            type="submit"
-            :label="tag ? 'Save' : `Add ${noun}`"
-            :loading="saving"
-            :disabled="loading || loadFailed"
+            v-if="tag"
+            type="button"
+            label="Delete"
+            icon="pi pi-trash"
+            severity="danger"
+            text
+            :aria-label="`Delete ${tag.name}`"
+            :pt="{ label: { class: 'hidden md:inline' } }"
+            :disabled="saving || loading"
+            @click="askDelete"
           />
+          <Button
+            v-if="tag"
+            type="button"
+            label="Merge into…"
+            icon="pi pi-arrow-right-arrow-left"
+            severity="secondary"
+            text
+            :aria-label="`Merge ${tag.name} into another ${noun}`"
+            :pt="{ label: { class: 'hidden md:inline' } }"
+            :disabled="saving || loading"
+            @click="merge"
+          />
+          <Button
+            v-if="tag && archivedOn"
+            type="button"
+            label="Unarchive"
+            icon="pi pi-replay"
+            severity="secondary"
+            text
+            :aria-label="`Unarchive ${tag.name}`"
+            :pt="{ label: { class: 'hidden md:inline' } }"
+            :disabled="saving || loading"
+            @click="setArchived(false)"
+          />
+          <Button
+            v-else-if="tag"
+            type="button"
+            label="Archive"
+            icon="pi pi-inbox"
+            severity="secondary"
+            text
+            :aria-label="`Archive ${tag.name}`"
+            :pt="{ label: { class: 'hidden md:inline' } }"
+            :disabled="saving || loading"
+            @click="setArchived(true)"
+          />
+          <!-- Kept together on the right, on a line of their own on a narrow screen. -->
+          <div class="ml-auto flex gap-2">
+            <Button
+              type="button"
+              label="Cancel"
+              severity="secondary"
+              text
+              @click="discardGuard.requestClose"
+            />
+            <Button
+              type="submit"
+              :label="tag ? 'Save' : `Add ${noun}`"
+              :loading="saving"
+              :disabled="loading || loadFailed"
+            />
+          </div>
         </div>
       </div>
     </form>
+    <TagHistoryDialog
+      v-if="asking"
+      v-model:visible="historyVisible"
+      :edit="asking.edit"
+      :impacts="asking.impacts"
+      @keep="answer('keep')"
+      @rewrite="answer('rewrite')"
+    />
   </Dialog>
 </template>

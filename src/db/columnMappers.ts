@@ -2,8 +2,9 @@ import { type MoneyAmount, moneyAmount } from './MoneyAmount'
 import { type LocalMoment, localMoment } from './LocalMoment'
 import { type UUID, asUuid } from './uuid'
 import { type ShortId, asShortId } from './shortId'
-import type { CategoryPart } from './types'
+import type { BudgetCountValues, CategoryPart, NotCountedWhy } from './types'
 import { iconFromJson, iconToJson, type Icon } from '../icons/types'
+import type { HistoryEntry } from '../budgets/history'
 
 // ---------- MoneyAmount ↔ three columns ----------
 
@@ -144,6 +145,63 @@ export function categoryPartsFromColumn(
   }))
 }
 
+// ---------- HistoryEntry[] ↔ JSON array column ----------
+//
+// The cumulative `history` of a budget, a named period or a group (data
+// design §2; the codec is src/budgets/history.ts). Reading checks only the
+// shape, a list of {from: text, set: object}; the codec checks the days and
+// the fields.
+
+export function historyToColumn(entries: readonly HistoryEntry[]): string {
+  return JSON.stringify(entries)
+}
+
+/** The entries of a `history` column; `what` names its row in the error (a budget's name). */
+export function historyFromColumn(text: string, what: string): HistoryEntry[] {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(text)
+  } catch {
+    parsed = null
+  }
+  const isObject = (v: unknown): v is Record<string, unknown> =>
+    typeof v === 'object' && v !== null && !Array.isArray(v)
+  if (
+    !Array.isArray(parsed) ||
+    !parsed.every((e) => isObject(e) && typeof e.from === 'string' && isObject(e.set))
+  ) {
+    throw new Error(`${what}: its history is not a list of entries`)
+  }
+  return parsed as HistoryEntry[]
+}
+
+// ---------- BudgetCountValues ↔ two JSON array columns ----------
+//
+// `budget_counts.counted` (budget ids) and `not_counted` ({budget_id, why}),
+// written with one key order so every device writes the same text.
+
+export function countValuesToColumns(v: BudgetCountValues): {
+  counted: string
+  not_counted: string
+} {
+  return {
+    counted: jsonArrayToColumn(v.counted),
+    not_counted: jsonArrayToColumn(v.not_counted.map(({ budget_id, why }) => ({ budget_id, why }))),
+  }
+}
+
+export function countValuesFromRow(row: {
+  counted: string
+  not_counted: string
+}): BudgetCountValues {
+  return {
+    counted: jsonArrayFromColumn<string>(row.counted).map(asShortId),
+    not_counted: jsonArrayFromColumn<{ budget_id: string; why: NotCountedWhy }>(
+      row.not_counted,
+    ).map(({ budget_id, why }) => ({ budget_id: asShortId(budget_id), why })),
+  }
+}
+
 // ---------- Icon ↔ JSON object column ----------
 //
 // Tags, accounts and account groups store their icon as a JSON object
@@ -178,6 +236,15 @@ export function booleanToColumn(b: boolean): number {
 
 export function booleanFromColumn(n: number): boolean {
   return n === 1
+}
+
+/** A flag where NULL means "inherited" (`tags.is_income`), not false. */
+export function booleanToNullableColumn(b: boolean | null): number | null {
+  return b === null ? null : booleanToColumn(b)
+}
+
+export function booleanFromNullableColumn(n: number | null): boolean | null {
+  return n === null ? null : booleanFromColumn(n)
 }
 
 // ---------- Date (Instant) ↔ ISO 8601 UTC TEXT column ----------

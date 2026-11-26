@@ -31,6 +31,12 @@ export interface RateProvider {
    * one file share one download. Without it: LATEST_FILE for today and later.
    */
   fileFor?(date: string, today: string): string
+  /**
+   * Every publication of calendar `year`, one row per publication day (the
+   * rates repo's year file); [] when the file does not exist. Rejects on
+   * network or server errors. Providers without year files omit it.
+   */
+  fetchYear?(year: number, today: string): Promise<ExchangeRateInput[]>
 }
 
 /** The file `provider` serves `date` from (see RateProvider.fileFor). */

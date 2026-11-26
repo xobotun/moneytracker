@@ -178,12 +178,53 @@ describe('runSync', () => {
       return originalTryUpload(localDb, metadata, expected)
     }
 
-    const outcome = await runSync(local, d)
+    let merges = 0
+    const outcome = await runSync(local, { ...d, onMerged: () => merges++ })
 
     expect(outcome.decision).toBe('merge')
     expect(outcome.uploaded).toBe(true)
     // Both the original remote row and the sneaked-in row survived the re-merge.
     expect((await readRows(local, 'tags')).map((r) => r.id).sort()).toEqual(['loc-1', 'loc-2'])
+    expect(merges).toBe(2)
+  })
+
+  it('tells the caller once its merge is in the local database, though the upload then fails', async () => {
+    local = await newMigratedDb()
+    backend = new FakeSyncBackend()
+    const d = deps(backend)
+    const remoteDb = await newMigratedDb()
+    const at = '2026-05-21T00:00:00.000Z'
+    await seedTag(remoteDb, { id: 'loc-remote', name: 'From B', created: at, updated: at })
+    await backend.setRemote(
+      remoteDb,
+      META({ device: 'dev-B', hash: await d.backend.hashDatabase(remoteDb) }),
+    )
+    const events: string[] = []
+    backend.tryUpload = async () => {
+      events.push('upload')
+      throw new Error('offline')
+    }
+
+    await expect(runSync(local, { ...d, onMerged: () => events.push('merged') })).rejects.toThrow(
+      'offline',
+    )
+
+    expect(events).toEqual(['merged', 'upload'])
+    expect((await readRows(local, 'tags')).map((r) => r.id)).toEqual(['loc-remote'])
+  })
+
+  it('tells the caller of no merge when none happened', async () => {
+    local = await newMigratedDb()
+    backend = new FakeSyncBackend()
+    let merges = 0
+    const d = { ...deps(backend), onMerged: () => merges++ }
+
+    expect((await runSync(local, d)).decision).toBe('first-sync-upload')
+    expect((await runSync(local, d)).decision).toBe('none')
+    const at = '2026-05-21T00:00:00.000Z'
+    await seedTag(local, { id: 'loc-local', name: 'Here', created: at, updated: at })
+    expect((await runSync(local, d)).decision).toBe('upload-local')
+    expect(merges).toBe(0)
   })
 
   it('aborts when the remote schema is newer than this app', async () => {

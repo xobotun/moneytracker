@@ -98,6 +98,8 @@ User may interrupt the sync at any time, the app will have to use the local data
       (applied rates, account groups); tags also reference each other, so foreign keys are checked at COMMIT
    2. accounts
    3. transactions
+   4. the budget tables: named periods and groups, then budgets, then moves, overrides and counts, which
+      reference transactions (`SYNC_TABLES`)
    For each row that differs between the two sides:
    - Changed on only one side → upsert it into the other side.
    - Changed on both sides → **conflict**, resolve per the section below.
@@ -113,6 +115,8 @@ User may interrupt the sync at any time, the app will have to use the local data
      The hash is that of a snapshot of the local rows taken just before the upload.
    - If they differ, another device uploaded while we were merging. Discard the upload, update the expected remote state,
      and **go back to step 3** to re-merge against the new remote.
+   - If the upload fails after a merge (offline, or the remote is now written by a newer app), the merge stays in the
+     local database, and the app still reads the merged data again (`SyncDeps.onMerged`).
 
    Concurrent use by two devices is unlikely in practice, so this primitive CAS
    loop is sufficient; it just needs to never silently clobber a foreign upload.
@@ -142,7 +146,8 @@ hash leaves out) are settled the same way below, but not reported.
   devices keep their own copies forever.
 
 Every conflicting row (the chosen winner and the discarded loser) is collected and included in an **email to the user** 
-so the discarded change is never lost silently. Email sending is deferred — it needs a Supabase Edge Function and will
+so the discarded change is never lost silently. The exception is a `budget_counts` row: every device recomputes it from
+the merged data, so a conflict on it is settled the same way but not reported (`RECOMPUTED_TABLES`). Email sending is deferred — it needs a Supabase Edge Function and will
 be implemented later.
 
 > This is last-writer-wins at row granularity. It cannot tell apart "both
@@ -159,7 +164,8 @@ merge, in the same transaction, `repairTags` mends them in this order:
    the tag with the latest `updated_at_utc` is restored from the side where it was live, stamped
    `max(the cycle's latest updated_at_utc + 1 ms, that row's updated_at_utc)`. Reported as `loop-undone`.
 2. **References to merged tags** move to the end of each merge chain (transactions, accounts, the details
-   tables, child tags). No timestamp is bumped.
+   tables, child tags, and the budgets' and named periods' histories: rules, salary rules, a journey period's
+   journey). No timestamp is bumped.
 3. **Categories in use** are restored: a deleted, unmerged category that a live transaction uses comes back from
    the side where it was live (or as its tombstone, when no side had it live), stamped
    `max(deleted_at_utc + 1 ms, that row's updated_at_utc)`. Reported as `delete-undone`.

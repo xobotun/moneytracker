@@ -10,11 +10,26 @@ import { ALL_MIGRATIONS, runMigrations } from '@/db/migrations'
 import { TagsRepository } from '@/db/repositories/TagsRepository'
 import { TagDetailsRepository, noDetails } from '@/db/repositories/TagDetailsRepository'
 import { SettingsRepository } from '@/db/repositories/SettingsRepository'
+import { AccountsRepository } from '@/db/repositories/AccountsRepository'
+import { AccountGroupingsRepository } from '@/db/repositories/AccountGroupingsRepository'
+import { AppliedRatesRepository } from '@/db/repositories/AppliedRatesRepository'
+import { TransactionsRepository } from '@/db/repositories/TransactionsRepository'
+import { getBudgetRepositories, setBudgetRepositories } from '@/budgets/init'
+import { createSqliteBudgetRepositories } from '@/db/repositories/budgets'
+import { CALENDAR_MONTH, settings, tagRule } from '@/budgets/__tests__/fixtures'
+import { useAccountsStore } from '@/stores/accounts'
+import { useBudgetsStore } from '@/stores/budgets'
+import { useTransactionsStore } from '@/stores/transactions'
 import { LayoutKeys } from '@/stores/layout-types'
 import { useLayoutStore } from '@/stores/layout'
 import type { Tag, TagKind } from '@/db/types'
 import type { ShortId } from '@/db/shortId'
 import { DERIVED_CLASS } from '@/components/derived'
+import LookFields from '@/components/LookFields.vue'
+import { COLOUR_PRESETS, COLOUR_PRESET_NAMES } from '@/format/colours'
+import { QUICK_ICONS, iconLabel } from '@/icons/sets'
+import { sameIcon } from '@/icons/types'
+import { STICKY_FOOTER } from '@/components/refusedSave'
 import { formatDay } from '@/format/date'
 import { todayLocal } from '@/money/dates'
 import { useTagsStore } from '@/stores/tags'
@@ -27,10 +42,20 @@ import { addAccount, spend } from './records'
 let tagsRepo: TagsRepository
 let detailsRepo: TagDetailsRepository
 let settingsRepo: SettingsRepository
+// What the budgets store reads, for the edits that may change budgets' past.
+let accountsRepo: AccountsRepository
+let groupingsRepo: AccountGroupingsRepository
+let transactionsRepo: TransactionsRepository
+let appliedRepo: AppliedRatesRepository
 vi.mock('@/db/init', () => ({
   getTagsRepository: () => tagsRepo,
   getTagDetailsRepository: () => detailsRepo,
   getSettingsRepository: () => settingsRepo,
+  getAccountsRepository: () => accountsRepo,
+  getAccountGroupingsRepository: () => groupingsRepo,
+  getTransactionsRepository: () => transactionsRepo,
+  getAppliedRatesRepository: () => appliedRepo,
+  getRateService: () => ({ ensureMany: async () => 0 }),
 }))
 
 // Leaflet does not run in jsdom: the map is a button that picks Munich, and
@@ -72,12 +97,19 @@ describe('TagEditDialog', () => {
     tagsRepo = new TagsRepository(db)
     detailsRepo = new TagDetailsRepository(db)
     settingsRepo = new SettingsRepository(db)
+    accountsRepo = new AccountsRepository(db)
+    groupingsRepo = new AccountGroupingsRepository(db)
+    transactionsRepo = new TransactionsRepository(db)
+    appliedRepo = new AppliedRatesRepository(db)
+    // A move or a delete asks the budgets first, whether there are any.
+    setBudgetRepositories(createSqliteBudgetRepositories(db, () => new Date()))
   })
 
   afterEach(async () => {
     wrapper?.unmount()
     wrapper = null
     document.body.innerHTML = ''
+    setBudgetRepositories(null)
     await db.close()
   })
 
@@ -123,6 +155,106 @@ describe('TagEditDialog', () => {
     await save('Add category')
     expect(text()).toContain('Give the tag a name.')
     expect(await tagsRepo.list()).toEqual([])
+  })
+
+  it('a refused Save focuses and marks the field, and the footer says why', async () => {
+    const scrollIntoView = vi.fn()
+    HTMLElement.prototype.scrollIntoView = scrollIntoView
+    try {
+      const w = await open('category', null)
+      await save('Add category')
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center' })
+      expect(document.activeElement).toBe(input('tag-name'))
+      expect(input('tag-name').getAttribute('aria-invalid')).toBe('true')
+      const refusal = document.querySelector('[data-refusal]')
+      expect(refusal?.textContent?.trim()).toBe('Give the tag a name.')
+      expect(refusal!.closest('[data-form-footer]')?.className).toContain(STICKY_FOOTER)
+      expect(w.emitted('update:visible')).toBeUndefined()
+    } finally {
+      delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView
+    }
+  })
+
+  it.each([
+    [
+      'radius',
+      'location',
+      'tag-radius',
+      '0',
+      'The radius is a whole number of metres, at least 1.',
+    ],
+    ['currency', 'journey', 'tag-currency', 'a b', 'A currency code has no spaces.'],
+  ] as const)(
+    'a refused Save focuses and marks the %s field',
+    async (_what, kind, id, typed, reason) => {
+      HTMLElement.prototype.scrollIntoView = vi.fn()
+      try {
+        await open(kind, null)
+        await type('tag-name', 'Place')
+        input(id).value = typed
+        input(id).dispatchEvent(new Event('input'))
+        input(id).dispatchEvent(new Event('blur'))
+        await settle()
+        await save(kind === 'journey' ? 'Add journey' : 'Add location')
+        expect(document.activeElement).toBe(input(id))
+        const shown = document.querySelector('[data-refusal]')?.textContent?.trim()
+        expect(shown).toBe(reason)
+      } finally {
+        delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView
+      }
+    },
+  )
+
+  it('text typed while the details are still being read counts as a change', async () => {
+    const shop = await tagsRepo.create({ kind: 'location', name: 'Shop' })
+    const store = useTagsStore()
+    let release!: () => void
+    const gate = new Promise<void>((r) => (release = r))
+    const real = store.details.bind(store)
+    vi.spyOn(store, 'details').mockImplementation(async (t) => {
+      await gate
+      return real(t)
+    })
+    const w = await open('location', shop)
+    await type('tag-name', 'Shop 2')
+    release()
+    await settle()
+    button('Cancel').click()
+    await settle()
+    expect(text()).toContain('Discard your changes?')
+    expect(w.emitted('update:visible')).toBeUndefined()
+  })
+
+  it("Cancel on a changed form asks 'Discard your changes?'", async () => {
+    const w = await open('category', null)
+    button('Cancel').click()
+    await settle()
+    expect(w.emitted('update:visible')).toEqual([[false]]) // unchanged: closes at once
+    await w.setProps({ visible: false })
+    await w.setProps({ visible: true })
+    await settle()
+    await type('tag-name', 'Food')
+    button('Cancel').click()
+    await settle()
+    expect(text()).toContain('Discard your changes?')
+    expect(w.emitted('update:visible')).toHaveLength(1)
+    button('Keep editing').click()
+    await settle()
+    expect(text()).not.toContain('Discard your changes?')
+    button('Cancel').click()
+    await settle()
+    button('Discard').click()
+    await settle()
+    expect(w.emitted('update:visible')).toEqual([[false], [false]])
+  })
+
+  it('an edit of a stored tag, untouched, closes without asking once its details are read', async () => {
+    const place = await tagsRepo.create({ kind: 'location', name: 'Home' })
+    const w = await open('location', place)
+    button('Cancel').click()
+    await settle()
+    expect(text()).not.toContain('Discard your changes?')
+    expect(w.emitted('update:visible')).toEqual([[false]])
   })
 
   it('creates a child that inherits its look', async () => {
@@ -238,6 +370,49 @@ describe('TagEditDialog', () => {
     expect(options).toEqual(['None (top level)', 'Fun'])
   })
 
+  it('renders its look through the shared LookFields, and a picked icon and colour reach it', async () => {
+    const w = await open('category', null)
+    expect(w.findAllComponents(LookFields)).toHaveLength(1)
+    const look = () => w.getComponent(LookFields)
+    const colour = COLOUR_PRESETS.find((c) => c !== look().props('colour'))!
+    button(COLOUR_PRESET_NAMES[colour]!).click()
+    await settle()
+    expect(look().props('colour')).toBe(colour)
+    const quick = primeIcon(QUICK_ICONS.find((n) => !sameIcon(primeIcon(n), look().props('icon')!))!)
+    button(iconLabel(quick)).click()
+    await settle()
+    expect(sameIcon(look().props('icon')!, quick)).toBe(true)
+    await type('tag-name', 'Food')
+    await save('Add category')
+    const food = await tagsRepo.findByName('category', 'Food', null)
+    expect(food!.colour).toBe(colour)
+    expect(sameIcon(food!.icon!, quick)).toBe(true)
+  })
+
+  it('an inherited look the app filled in is not a change; a picked one is', async () => {
+    const food = await tagsRepo.create({
+      kind: 'category',
+      name: 'Food',
+      colour: '#ef4444',
+      icon: primeIcon('tag'),
+    })
+    const w = await open('category', null, food.id)
+    button('Cancel').click()
+    await settle()
+    expect(text()).not.toContain('Discard your changes?')
+    expect(w.emitted('update:visible')).toEqual([[false]])
+    await w.setProps({ visible: false })
+    await w.setProps({ visible: true })
+    await settle()
+    const colour = COLOUR_PRESETS.find((c) => c !== w.getComponent(LookFields).props('colour'))!
+    button(COLOUR_PRESET_NAMES[colour]!).click()
+    await settle()
+    button('Cancel').click()
+    await settle()
+    expect(text()).toContain('Discard your changes?')
+    expect(w.emitted('update:visible')).toHaveLength(1)
+  })
+
   it('shows the inherited colour as derived and resets an own one', async () => {
     const food = await tagsRepo.create({
       kind: 'category',
@@ -256,12 +431,167 @@ describe('TagEditDialog', () => {
     expect(inherited()).toHaveLength(1) // only the icon so far
     button('Use the colour from Food').click()
     await settle()
-    // Now the colour too, before the icon in the dialog.
+    // Now the colour too (the icon comes first in the dialog).
     expect(inherited()).toHaveLength(2)
-    expect(inherited()[0]!.querySelector('[aria-label="Custom colour"]')).not.toBeNull()
+    expect(inherited()[1]!.querySelector('[aria-label="Custom colour"]')).not.toBeNull()
     for (const picker of inherited()) expect(picker.className).toContain(DERIVED_CLASS)
     await save()
     expect(await tagsRepo.findById(snacks.id)).toMatchObject({ colour: null })
+  })
+
+  it('resets the colour and the icon one at a time, each line naming its source', async () => {
+    const food = await tagsRepo.create({
+      kind: 'category',
+      name: 'Food',
+      colour: '#ef4444',
+      icon: primeIcon('tag'),
+    })
+    const snacks = await tagsRepo.create({
+      kind: 'category',
+      name: 'Snacks',
+      parent_id: food.id,
+      colour: '#3b82f6',
+      icon: primeIcon('gift'),
+    })
+    await open('category', snacks)
+    expect(text()).not.toContain('Inherited: from Food')
+    button('Use the colour from Food').click()
+    await settle()
+    expect(text()).toContain('Inherited: from Food') // the colour line; the icon still has its Reset
+    expect(() => button('Use the icon from Food')).not.toThrow()
+    button('Use the icon from Food').click()
+    await settle()
+    expect(() => button('Use the icon from Food')).toThrow()
+    await save()
+    expect(await tagsRepo.findById(snacks.id)).toMatchObject({ colour: null, icon: null })
+  })
+
+  it('a per-part reset reads grammatically and carries its text as a hover title', async () => {
+    const lone = await tagsRepo.create({
+      kind: 'category',
+      name: 'Lone',
+      colour: '#3b82f6',
+      icon: primeIcon('gift'),
+    })
+    await open('category', lone)
+    expect(button('Use the default colour').title).toBe('Use the default colour')
+    expect(button('Use the default icon').title).toBe('Use the default icon')
+  })
+
+  it('resetting only the icon keeps an own colour', async () => {
+    const food = await tagsRepo.create({
+      kind: 'category',
+      name: 'Food',
+      colour: '#ef4444',
+      icon: primeIcon('tag'),
+    })
+    const snacks = await tagsRepo.create({
+      kind: 'category',
+      name: 'Snacks',
+      parent_id: food.id,
+      colour: '#3b82f6',
+      icon: primeIcon('gift'),
+    })
+    await open('category', snacks)
+    button('Use the icon from Food').click()
+    await settle()
+    await save()
+    expect(await tagsRepo.findById(snacks.id)).toMatchObject({ colour: '#3b82f6', icon: null })
+  })
+
+  describe('income flag', () => {
+    const switchEl = () => input('tag-is-income')
+
+    it("shows a sub-category's inherited income flag as derived", async () => {
+      const earnings = await tagsRepo.create({
+        kind: 'category',
+        name: 'Earnings',
+        is_income: true,
+      })
+      const salary = await tagsRepo.create({
+        kind: 'category',
+        name: 'Salary',
+        parent_id: earnings.id,
+      })
+      await open('category', salary)
+      expect(switchEl().checked).toBe(true)
+      const derived = switchEl().closest('[title]')!
+      expect(derived.getAttribute('title')).toBe('Inherited: from Earnings')
+      expect(derived.className).toContain(DERIVED_CLASS)
+    })
+
+    it('only the income value looks derived, not its label', async () => {
+      const food = await tagsRepo.create({ kind: 'category', name: 'Food' })
+      await open('category', food)
+      const label = document.querySelector('label[for=tag-is-income]')!
+      // Every ancestor up to the dialog's content: none fades the label.
+      for (
+        let el: Element | null = label;
+        el && !el.classList.contains('p-dialog-content');
+        el = el.parentElement
+      ) {
+        expect(el.className).not.toContain(DERIVED_CLASS)
+      }
+      expect(switchEl().closest(`.${DERIVED_CLASS}`)).not.toBeNull()
+      const inherited = [...document.querySelectorAll('span')].find(
+        (s) => s.textContent?.trim() === 'Inherited: the default',
+      )!
+      expect(inherited.className).toContain(DERIVED_CLASS)
+    })
+
+    it('shows a top-level category as not income, inherited from the default', async () => {
+      const food = await tagsRepo.create({ kind: 'category', name: 'Food' })
+      await open('category', food)
+      expect(switchEl().checked).toBe(false)
+      expect(switchEl().closest('[title]')!.getAttribute('title')).toBe('Inherited: the default')
+    })
+
+    it('saves an own income flag and resets it to inherited', async () => {
+      const earnings = await tagsRepo.create({
+        kind: 'category',
+        name: 'Earnings',
+        is_income: true,
+      })
+      const refunds = await tagsRepo.create({
+        kind: 'category',
+        name: 'Refunds',
+        parent_id: earnings.id,
+      })
+      await open('category', refunds)
+      switchEl().click() // on -> off: typed, no longer derived
+      await settle()
+      expect(switchEl().checked).toBe(false)
+      expect(switchEl().closest('[title]')).toBeNull() // no longer derived
+      await save()
+      expect((await tagsRepo.findById(refunds.id))!.is_income).toBe(false)
+
+      wrapper!.unmount()
+      wrapper = null
+      document.body.innerHTML = ''
+      await open('category', (await tagsRepo.findById(refunds.id))!)
+      expect(switchEl().checked).toBe(false)
+      button('Inherit the income flag').click()
+      await settle()
+      expect(switchEl().checked).toBe(true)
+      expect(switchEl().closest('[title]')!.getAttribute('title')).toBe('Inherited: from Earnings')
+      await save()
+      expect((await tagsRepo.findById(refunds.id))!.is_income).toBeNull()
+    })
+
+    it('creates a category with a typed income flag', async () => {
+      await open('category', null)
+      await type('tag-name', 'Salary')
+      switchEl().click()
+      await settle()
+      await save('Add category')
+      expect((await tagsRepo.findByName('category', 'Salary', null))!.is_income).toBe(true)
+    })
+
+    it('shows no income switch for a merchant', async () => {
+      const shop = await tagsRepo.create({ kind: 'merchant', name: 'Shop' })
+      await open('merchant', shop)
+      expect(document.getElementById('tag-is-income')).toBeNull()
+    })
   })
 
   it("edits a location's address, position and merchant", async () => {
@@ -953,5 +1283,123 @@ describe('TagEditDialog', () => {
       .dispatchEvent(new Event('click'))
     await settle()
     expect(w.emitted('merge')![0]).toEqual([food])
+  })
+
+  describe("budgets' past (design §7.2)", () => {
+    let food: Tag
+    let coffee: Tag
+    let leisure: Tag
+
+    beforeEach(async () => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      vi.setSystemTime(new Date(2026, 10, 14, 12, 0, 0)) // today: 14 Nov 2026
+      const repos = getBudgetRepositories()
+      food = await tagsRepo.create({ kind: 'category', name: 'Food' })
+      coffee = await tagsRepo.create({
+        kind: 'category',
+        name: 'Coffee',
+        parent_id: food.id,
+        description: 'Beans',
+      })
+      leisure = await tagsRepo.create({ kind: 'category', name: 'Leisure' })
+      await spend(db, await addAccount(db), coffee.id) // 5 € on 1 Jul 2026
+      const month = (await repos.periods.create('Calendar month', '2020-01-01', CALENDAR_MONTH)).id
+      await repos.budgets.create(
+        { name: 'Food', colour: null, icon: null },
+        '2026-01-01',
+        settings({ rule: tagRule(food.id), period_id: month }),
+      )
+    })
+
+    afterEach(async () => {
+      const budgets = useBudgetsStore()
+      for (const s of [budgets, useTransactionsStore(), useAccountsStore()]) s.$dispose()
+      await new Promise((resolve) => setTimeout(resolve, 10))
+      await budgets.whenCountsWritten()
+      vi.useRealTimers()
+    })
+
+    const historyDialog = () =>
+      [...document.querySelectorAll('[role=dialog]')].find((d) =>
+        d.textContent?.includes("This changes budgets' past"),
+      )
+
+    async function moveCoffeeUnderLeisure() {
+      const w = await open('category', coffee)
+      await choose('tag-parent', 'Leisure')
+      await save()
+      return w
+    }
+
+    it("a move that changes a budget's past asks first", async () => {
+      const w = await moveCoffeeUnderLeisure()
+      expect(historyDialog()).toBeDefined()
+      expect(historyDialog()!.querySelector('[data-budget]')!.textContent).toContain('Food')
+      expect((await tagsRepo.findById(coffee.id))!.parent_id).toBe(food.id)
+      // Cancel leaves the tag where it is and the edit open.
+      button('Cancel').click()
+      await settle()
+      expect(historyDialog()).toBeUndefined()
+      expect((await tagsRepo.findById(coffee.id))!.parent_id).toBe(food.id)
+      expect(w.emitted('update:visible')).toBeUndefined()
+    })
+
+    it('rewrites history once asked to, typed', async () => {
+      const w = await moveCoffeeUnderLeisure()
+      await type('tag-history-confirm', 'rewrite history')
+      button('Rewrite history').click()
+      await settle()
+      expect((await tagsRepo.findById(coffee.id))!.parent_id).toBe(leisure.id)
+      expect(w.emitted('update:visible')).toEqual([[false]])
+    })
+
+    it('keeps history: the tag stays, archived with a note, and a copy goes under the new parent', async () => {
+      const w = await open('category', coffee)
+      await type('tag-name', 'Café')
+      await choose('tag-parent', 'Leisure')
+      await save()
+      button('Keep history').click()
+      await settle()
+      const old = await tagsRepo.findById(coffee.id)
+      // The rename shows everywhere, on the archived tag too (keep the old name: on by default).
+      expect(old).toMatchObject({
+        name: 'Café',
+        parent_id: food.id,
+        description: 'Beans\n\nReplaced by Café under Leisure on 14 Nov 2026',
+      })
+      expect(old!.archived_at_utc).not.toBeNull()
+      const copy = (await tagsRepo.list('category')).find(
+        (t) => t.name === 'Café' && t.id !== coffee.id,
+      )
+      expect(copy).toMatchObject({ parent_id: leisure.id, synonyms: ['Coffee'] })
+      expect(w.emitted('update:visible')).toEqual([[false]])
+    })
+
+    it('a move that changes nothing saves at once', async () => {
+      // Leisure has no transactions: under Food it changes no total.
+      const w = await open('category', leisure)
+      await choose('tag-parent', 'Food')
+      await save()
+      expect(historyDialog()).toBeUndefined()
+      expect((await tagsRepo.findById(leisure.id))!.parent_id).toBe(food.id)
+      expect(w.emitted('update:visible')).toEqual([[false]])
+      expect(useBudgetsStore().loaded).toBe(true) // it looked
+    })
+
+    it("a delete that changes a budget's past asks first; keeping history archives instead", async () => {
+      const w = await open('category', food)
+      button('Delete Food').click()
+      await settle()
+      await save('Delete category')
+      expect(historyDialog()).toBeDefined()
+      expect(await tagsRepo.findById(food.id)).not.toBeNull()
+      button('Keep history').click()
+      await settle()
+      const kept = await tagsRepo.findById(food.id)
+      expect(kept).toMatchObject({ description: 'Archived instead of deleted on 14 Nov 2026' })
+      expect(kept!.archived_at_utc).not.toBeNull()
+      expect((await tagsRepo.findById(coffee.id))!.parent_id).toBe(food.id)
+      expect(w.emitted('update:visible')).toEqual([[false]])
+    })
   })
 })

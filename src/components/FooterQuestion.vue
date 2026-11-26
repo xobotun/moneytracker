@@ -3,7 +3,7 @@ import { onMounted, ref, useId } from 'vue'
 import Button from 'primevue/button'
 
 /**
- * A question that stands in for a dialog's footer, in place ("Discard changes?", "Delete this
+ * A question that stands in for a dialog's footer, in place ("Discard your changes?", "Delete this
  * transaction?"; UX19). The keep Button takes the focus, so an Enter pressed out of habit keeps.
  */
 defineProps<{

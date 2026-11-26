@@ -1,7 +1,18 @@
 import { describe, expect, it } from 'vitest'
+import { localMoment } from '@/db/LocalMoment'
+import { moneyAmount } from '@/db/MoneyAmount'
+import { AccountsRepository } from '@/db/repositories/AccountsRepository'
+import { TagsRepository } from '@/db/repositories/TagsRepository'
+import {
+  TransactionsRepository,
+  type TransactionCreateInput,
+  type TransactionListFilter,
+} from '@/db/repositories/TransactionsRepository'
 import { asShortId, type ShortId } from '@/db/shortId'
 import type { TagKind } from '@/db/types'
-import { asUuid } from '@/db/uuid'
+import { asUuid, type UUID } from '@/db/uuid'
+import { primeIcon } from '@/icons/sets'
+import { newMigratedDb } from '@/sync/__tests__/helpers'
 import { byId, merged, tag } from '@/tags/__tests__/fixtures'
 import {
   EMPTY_FILTER,
@@ -12,6 +23,7 @@ import {
   focusCategories,
   jumpFromQuery,
   jumpTarget,
+  matchesListFilter,
   repairFilter,
   statementAccountId,
   toListFilter,
@@ -230,5 +242,173 @@ describe('focusCategories', () => {
     )
     expect(focusCategories(state([], { merchant: ['shop'] }), tags)).toBeNull()
     expect(focusCategories(EMPTY_FILTER, tags)).toBeNull()
+  })
+})
+
+describe('matchesListFilter', () => {
+  // Review focus 4: a list held in memory ("Count a transaction in…") filters
+  // with the Transactions page's filter, and must keep the rows the page shows.
+  it('matchesListFilter keeps exactly the rows listPage returns', async () => {
+    const db = await newMigratedDb()
+    try {
+      const accounts = new AccountsRepository(db)
+      const tagsRepo = new TagsRepository(db)
+      const repo = new TransactionsRepository(db)
+      const account = async (name: string) =>
+        (
+          await accounts.create({
+            name,
+            balance: moneyAmount(0, 2, 'EUR'),
+            tags: [],
+            colour: '#336699',
+            icon: primeIcon('wallet'),
+            grouping_id: null,
+          })
+        ).id
+      const tagOf = async (kind: TagKind, name: string, parent_id: ShortId | null = null) =>
+        (await tagsRepo.create({ kind, name, parent_id })).id
+
+      const card = await account('Card')
+      const cash = await account('Cash')
+      const savings = await account('Savings')
+      const food = await tagOf('category', 'Food')
+      const groceries = await tagOf('category', 'Groceries', food)
+      const fun = await tagOf('category', 'Fun')
+      const rewe = await tagOf('merchant', 'Rewe')
+      const lidl = await tagOf('merchant', 'Lidl')
+      const home = await tagOf('location', 'Home')
+      const trip = await tagOf('journey', 'Trip')
+      const gift = await tagOf('tag', 'Gift')
+
+      let day = 0
+      /** A row from `from` to `to` in EUR, one category part per [category, cents]. */
+      async function add(
+        from: ShortId | null,
+        to: ShortId | null,
+        parts: [ShortId, number][],
+        over: Partial<TransactionCreateInput> = {},
+      ) {
+        const eur = (cents: number) => moneyAmount(cents, 2, 'EUR')
+        const total = eur(parts.reduce((sum, [, cents]) => sum + cents, 0))
+        day += 1
+        await repo.create({
+          account_id__from: from,
+          account_id__to: to,
+          amount__from: total,
+          amount__to: total,
+          transaction_at: localMoment(
+            `2026-10-${String(day).padStart(2, '0')}T12:00:00.000+00:00`,
+            'UTC',
+          ),
+          date_override: null,
+          tags: [],
+          categories: parts.map(([category_id, cents]) => ({
+            category_id,
+            amount__from: eur(cents),
+            amount__to: eur(cents),
+          })),
+          location_lat: null,
+          location_lon: null,
+          location_id: null,
+          ...over,
+        })
+      }
+      await add(card, null, [[food, 1200]], { description__user: 'Weekly shop' })
+      await add(card, null, [[groceries, 850]], { merchant_id: rewe, location_id: home })
+      await add(card, null, [[fun, 1500]], { journey_id: trip, description__user: 'Cinema' })
+      await add(cash, null, [[groceries, 400]], { journey_id: trip, tags: [gift] })
+      await add(cash, null, [[fun, 700]], { merchant_id: rewe })
+      // A split, with a tag and a description.
+      await add(
+        card,
+        null,
+        [
+          [food, 300],
+          [fun, 500],
+        ],
+        { tags: [gift], description__user: 'Picnic snacks' },
+      )
+      // A transfer: on Cash by its "to" leg.
+      await add(card, cash, [[fun, 5000]])
+      // An income, found by "gift" through its description, not a tag.
+      await add(null, cash, [[fun, 10000]], { description__user: 'Birthday gift money' })
+      await add(cash, null, [[food, 900]], { location_id: home, journey_id: trip })
+      await add(card, null, [[groceries, 600]], { description__user: 'Rewe bakery' })
+      await add(
+        cash,
+        null,
+        [
+          [groceries, 450],
+          [fun, 250],
+        ],
+        { merchant_id: lidl, tags: [gift] },
+      )
+      await add(savings, null, [[groceries, 999]], { location_id: home })
+
+      const tags = await tagsRepo.listAll()
+      const descriptions = await repo.descriptions()
+      const all = await repo.list()
+      expect(all).toHaveLength(12)
+
+      const states: Record<string, ListFilterState> = {
+        'one account': state([card]),
+        'one account, a transfer into it included': state([cash]),
+        'two accounts': state([card, savings]),
+        'a parent category, its sub-category included': state([], { category: [food] }),
+        'a category and a journey': state([], { category: [groceries], journey: [trip] }),
+        'two categories': state([], { category: [groceries, fun] }),
+        'a merchant': state([], { merchant: [rewe] }),
+        'two merchants': state([], { merchant: [rewe, lidl] }),
+        'a location': state([], { location: [home] }),
+        'a journey': state([], { journey: [trip] }),
+        'a plain tag': state([], { tag: [gift] }),
+        'a search matching a description': state([], {}, 'picnic'),
+        'a search matching a category, not its sub-category': state([], {}, 'food'),
+        'a search matching a merchant and a description': state([], {}, 'REWE'),
+        'a search matching a location': state([], {}, 'home'),
+        'a search matching a journey': state([], {}, 'trip'),
+        'a search matching a plain tag and a description': state([], {}, 'gift'),
+        'an account and a search': state([card], {}, 'rewe'),
+        'an account, two kinds and a search': state(
+          [cash],
+          { category: [food], journey: [trip] },
+          'trip',
+        ),
+      }
+      const filters: Record<string, TransactionListFilter> = Object.fromEntries(
+        Object.entries(states).map(([name, s]) => [name, toListFilter(s, tags, descriptions)]),
+      )
+      // Filters the page never builds, each matching nothing.
+      const empty: Record<string, TransactionListFilter> = {
+        'no account': { accountIds: [] },
+        'a kind with no tag': { tags: { merchant: [] } },
+        'a search matching nothing': { search: { ids: [], tags: [] } },
+      }
+
+      const selected: Record<string, UUID[]> = {}
+      const kept: Record<string, UUID[]> = {}
+      for (const [name, filter] of Object.entries({ ...filters, ...empty })) {
+        const page = await repo.listPage({ filter, order: 'effective', limit: 100 })
+        selected[name] = page.map((row) => row.transaction.id).sort()
+        kept[name] = all
+          .filter((t) => matchesListFilter(t, filter))
+          .map((t) => t.id)
+          .sort()
+      }
+      // Each filter the page builds narrows the list: neither nothing nor everything.
+      for (const name of Object.keys(filters)) {
+        expect(selected[name]!.length, name).toBeGreaterThan(0)
+        expect(selected[name]!.length, name).toBeLessThan(all.length)
+      }
+      for (const name of Object.keys(empty)) expect(selected[name], name).toEqual([])
+      expect(kept).toEqual(selected)
+
+      // listPage reads live rows only; the day bounds are the page's, not the filter's.
+      expect(matchesListFilter({ ...all[0]!, deleted_at_utc: new Date() }, {})).toBe(false)
+      const bounds = { fromDay: '2000-01-01', afterDay: '2100-01-01' }
+      expect(all.every((t) => matchesListFilter(t, bounds))).toBe(true)
+    } finally {
+      await db.close()
+    }
   })
 })

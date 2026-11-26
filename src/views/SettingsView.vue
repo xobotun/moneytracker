@@ -11,9 +11,11 @@ import RadioButton from 'primevue/radiobutton'
 import Button from 'primevue/button'
 import Message from 'primevue/message'
 import BaseCurrencySetting from '@/components/BaseCurrencySetting.vue'
+import BudgetSettingsSection from '@/components/budgets/BudgetSettingsSection.vue'
 import { formatMoment } from '@/format/date'
 import { useSettingsOptions } from './useSettingsOptions'
 import { useSyncSettings } from './useSyncSettings'
+import { useBudgetsStore } from '@/stores/budgets'
 import { useCurrencyFormatsStore } from '@/stores/currencyFormats'
 import { applyProviderConfig, getDatabase, getSyncBackend } from '@/db/init'
 import { GitHubTransport } from '@/sync/GitHubTransport'
@@ -56,19 +58,27 @@ const {
   selectedTimeFormat,
   dateFormatOptions,
   selectedDateFormat,
+  shortDateFormatOptions,
+  selectedShortDateFormat,
 } = useSettingsOptions()
 
 // `getSyncBackend` is passed as a getter (not called) so the composable reads
 // the live registry each time: saving the provider config rebuilds the
 // backend, and "Sync now" / availability follow it without a reload.
-// After a sync, the currency formats are read again: the merge may have
-// changed them.
+// After a sync, and after one whose upload failed once its merge was in the
+// database (`afterSync`), the currency formats are read again: the merge may
+// have changed them. So are the budgets, when there are any (the merge may
+// have brought the first ones): the merge may have brought transactions and
+// rates, and the budget counts it settled are checked against them.
 const currencyFormats = useCurrencyFormatsStore()
+const budgets = useBudgetsStore()
 const sync = useSyncSettings({
   db: getDatabase(),
   backend: getSyncBackend,
   onProviderConfigSaved: applyProviderConfig,
-  afterSync: () => currencyFormats.load(),
+  afterSync: async () => {
+    await Promise.all([currencyFormats.load(), budgets.loadIfAny()])
+  },
 })
 const backendAvailable = sync.backendAvailable
 
@@ -250,6 +260,15 @@ async function onValidateS3(): Promise<void> {
             optionLabel="name"
           />
         </div>
+        <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-1">
+          <label for="short-date-format">Dates without a year</label>
+          <Select
+            id="short-date-format"
+            v-model="selectedShortDateFormat"
+            :options="shortDateFormatOptions"
+            optionLabel="name"
+          />
+        </div>
         <div class="flex flex-col gap-1">
           <div class="flex flex-col gap-1 md:flex-row md:items-center md:justify-between">
             <label for="group-neighbours">Group neighbouring transactions</label>
@@ -351,6 +370,11 @@ async function onValidateS3(): Promise<void> {
           </Message>
         </div>
       </div>
+
+      <Divider align="left" type="solid">
+        <b>Budgets</b>
+      </Divider>
+      <BudgetSettingsSection />
 
       <Divider align="left" type="solid">
         <b>This device</b>

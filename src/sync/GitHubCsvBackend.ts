@@ -1,6 +1,6 @@
 import { Database } from '../db/Database'
 import { ALL_MIGRATIONS, runMigrations } from '../db/migrations'
-import { exportAllTables, importAllTables } from './csvCodec'
+import { exportAllTables, importAllTables, tableNames } from './csvCodec'
 import { gitBlobSha } from './gitBlobSha'
 import { hashDatabase } from './hashDatabase'
 import type { GitHubTransport, TreeEntry } from './GitHubTransport'
@@ -57,7 +57,7 @@ function csvFilePath(table: string, index: number): string {
  *    or its first non-null tryUpload — verified by test.
  *  - downloadDatabase() returns a fresh in-memory Database with migrations
  *    applied to metadata.migrationVersion, then CSVs imported via the
- *    bulk json_each path.
+ *    bulk json_each path. A table that schema version lacks needs no files.
  *  - tryUpload exports every CSV plus metadata.json on every call but sends
  *    only files whose git blob id differs from the snapshot's; each sent
  *    file is a full blob (see the design doc's "Assumptions accepted on
@@ -114,9 +114,7 @@ export class GitHubCsvBackend implements SyncBackend {
       throw new Error('GitHubCsvBackend.downloadDatabase: no remote (metadata.json missing)')
     const meta = JSON.parse(await this.transport.getBlob(metadataSha)) as SyncMetadata
 
-    // Fetch every CSV. Done sequentially for simplicity (the destination DB
-    // does not exist yet, so nothing forbids parallel fetches); parallelism
-    // can be added later if the serialised network cost starts to matter.
+    // The snapshot's data files, by table and number.
     const shasByTable = new Map<string, Map<number, string>>()
     for (const [path, sha] of this.snapshot.files) {
       const m = /^data\/(.+)-(\d{4,})\.csv$/.exec(path)
@@ -125,29 +123,47 @@ export class GitHubCsvBackend implements SyncBackend {
       shas.set(Number(m[2]), sha)
       shasByTable.set(m[1]!, shas)
     }
-    const bundle = new Map<string, string[]>()
-    for (const t of SYNC_TABLES) {
-      const shas = shasByTable.get(t.name) ?? new Map<number, string>()
-      const csvs: string[] = []
-      // Indexes must run 1..N without a gap, N >= 1.
-      for (let i = 1; i <= Math.max(shas.size, 1); i++) {
-        const sha = shas.get(i)
-        if (sha === undefined) {
-          throw new Error(`GitHubCsvBackend.downloadDatabase: missing ${csvFilePath(t.name, i)}`)
-        }
-        csvs.push(await this.transport.getBlob(sha))
-      }
-      bundle.set(t.name, csvs)
-    }
 
     // Fresh in-memory DB at the schema version the snapshot was written
     // against. The orchestrator's schema gate handles migrating it up to
-    // the local version when required.
+    // the local version when required (and never downloads a remote newer
+    // than the app). Built before the fetches: the tables it has are the
+    // ones the remote has files for.
     const db = new Database()
     await db.init()
-    await runMigrations(db, ALL_MIGRATIONS.slice(0, meta.migrationVersion))
-    await importAllTables(db, bundle)
-    return db
+    try {
+      await runMigrations(db, ALL_MIGRATIONS.slice(0, meta.migrationVersion))
+      const present = await tableNames(db)
+
+      // Fetch every CSV. Done sequentially for simplicity (nothing is written
+      // to the destination DB until all are in, so nothing forbids parallel
+      // fetches); parallelism can be added later if the serialised network
+      // cost starts to matter.
+      const bundle = new Map<string, string[]>()
+      for (const t of SYNC_TABLES) {
+        // A table a later migration adds (the budget tables, 008) is not in a
+        // remote written before it: no files are needed, and any there are
+        // ignored like old-layout ones. The migrations add it before the merge.
+        if (!present.has(t.name)) continue
+        const shas = shasByTable.get(t.name) ?? new Map<number, string>()
+        const csvs: string[] = []
+        // Indexes must run 1..N without a gap, N >= 1.
+        for (let i = 1; i <= Math.max(shas.size, 1); i++) {
+          const sha = shas.get(i)
+          if (sha === undefined) {
+            throw new Error(`GitHubCsvBackend.downloadDatabase: missing ${csvFilePath(t.name, i)}`)
+          }
+          csvs.push(await this.transport.getBlob(sha))
+        }
+        bundle.set(t.name, csvs)
+      }
+
+      await importAllTables(db, bundle)
+      return db
+    } catch (e) {
+      await db.close()
+      throw e
+    }
   }
 
   async hashDatabase(db: Database): Promise<string> {

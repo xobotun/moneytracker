@@ -40,6 +40,7 @@ export interface Tag {
   retired_names: string[] // names that no longer find the tag through a tag merged into it (src/tags/otherNames.ts)
   colour: string | null // null = inherited from the parent (see src/tags/look.ts)
   icon: Icon | null // null = inherited from the parent (see src/tags/look.ts)
+  is_income: boolean | null // categories only: null = inherited from the parent, top-level null = not income (src/tags/income.ts); other kinds null
   merged_into_id: ShortId | null // the tag this one was merged into (then also deleted); null = not merged
   archived_at_utc: Date | null // when it was archived: still live (on its transactions, found by name), no longer offered in pickers; null = active
   created_at_utc: Date
@@ -233,4 +234,99 @@ export interface Transaction {
   created_at_utc: Date
   updated_at_utc: Date
   deleted_at_utc: Date | null
+}
+
+// Budgets: the rows of the budget tables (migration 008). § numbers refer to
+// docs/plans/2026-11-10-budgets-design.md. The settings, period definitions
+// and page orders kept per period are the expanded version types of
+// src/budgets/types.ts, which re-exports these.
+
+/** A budget itself: what is not kept per period (§7: names, colours and icons show everywhere). */
+export interface Budget {
+  id: ShortId
+  name: string
+  colour: string | null // null = derived from the rule's first tag
+  icon: Icon | null // null = derived from the rule's first tag
+  archived_at_utc: Date | null // when it was archived (§10.5): off the page and the pickers, history kept; null = active
+  hidden_at_utc: Date | null // when an archived budget was hidden from "Archived budgets"; null = shown
+  created_at_utc: Date
+  updated_at_utc: Date
+  deleted_at_utc: Date | null // never set by the app: budgets are archived, not deleted
+}
+
+/** A named period itself (§6.1); its definition is kept per period. */
+export interface BudgetPeriod {
+  id: ShortId
+  name: string
+  archived_at_utc: Date | null // an unused period can be archived (§10.5); null = active
+  created_at_utc: Date
+  updated_at_utc: Date
+  deleted_at_utc: Date | null // never set by the app
+}
+
+/** A group's look; its place and switches are in the arrangement, kept per period (§5). */
+export interface BudgetGroup {
+  id: ShortId
+  name: string
+  icon: Icon
+  colour: string
+  created_at_utc: Date
+  updated_at_utc: Date
+  deleted_at_utc: Date | null // never set by the app: a group is ended by leaving the arrangement
+}
+
+/**
+ * Money moved between piles (§9): between budgets, between periods of one
+ * budget, or from or to Outside. A period is named by a day inside it, so a
+ * move follows a change of the period's definition. Not a transaction: no
+ * account or balance changes. Editable and removable (soft delete, Undo).
+ */
+export interface BudgetMove {
+  id: UUID // UUIDv7
+  made_on: string // 'YYYY-MM-DD' the day it was made: the conversion's rate date
+  from_budget_id: ShortId | null // null = Outside
+  from_date: string | null // a day inside the giving period; null with Outside
+  to_budget_id: ShortId | null // null = Outside
+  to_date: string | null // a day inside the receiving period; null with Outside
+  amount: MoneyAmount // in the giving budget's currency; the receiving one's when from Outside
+  note: string | null
+  spread_of: UUID | null // the transaction a "Spread over periods" wrote it for; null = made by hand
+  created_at_utc: Date
+  updated_at_utc: Date
+  deleted_at_utc: Date | null
+}
+
+/** A transaction counted in a budget whatever its rule, or left out of it (§4.7); removed by soft delete. */
+export interface BudgetOverride {
+  id: UUID // nameBasedId('budget_overrides', budget_id, transaction_id)
+  budget_id: ShortId
+  transaction_id: UUID
+  force: 'in' | 'out'
+  created_at_utc: Date
+  updated_at_utc: Date
+  deleted_at_utc: Date | null
+}
+
+/**
+ * Why a budget whose rule matched a transaction (or that was forced to count
+ * it) counted no part of it: left out on the budget's page, kept out by a
+ * group above, or taken by an earlier budget of a "once" group.
+ */
+export type NotCountedWhy = 'left_out' | 'kept_out' | 'once'
+
+/** What a transaction counted in (docs/plans/2026-11-14-budgets-data-design.md §5). */
+export interface BudgetCountValues {
+  counted: ShortId[] // budgets that counted a part of the transaction, by id
+  not_counted: { budget_id: ShortId; why: NotCountedWhy }[] // matched or forced, counted no part, by budget_id
+}
+
+/**
+ * A `budget_counts` row: derived, never shown in the app. Every device
+ * computes the same rows; the GitHub history keeps what counted where.
+ */
+export interface BudgetCounts extends BudgetCountValues {
+  id: UUID // the transaction's id
+  created_at_utc: Date
+  updated_at_utc: Date
+  deleted_at_utc: Date | null // never set
 }

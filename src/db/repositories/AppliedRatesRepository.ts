@@ -108,6 +108,14 @@ export class AppliedRatesRepository {
     return rows.map(rowToAppliedRate)
   }
 
+  /** Every live row, rows with no rate included, by date and pair. */
+  async listAll(): Promise<AppliedRate[]> {
+    const rows = await this.db.exec<AppliedRateRow>(
+      'SELECT * FROM applied_rates WHERE deleted_at_utc IS NULL ORDER BY date, currency_a, currency_b',
+    )
+    return rows.map(rowToAppliedRate)
+  }
+
   /** The app's own (not manual) live rows of `sinceDate` and later. */
   async listAuto(sinceDate: string): Promise<AppliedRate[]> {
     const rows = await this.db.exec<AppliedRateRow>(

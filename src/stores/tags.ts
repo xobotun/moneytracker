@@ -7,6 +7,7 @@ import type { TagCreateInput, TagSaveInput } from '@/db/repositories/TagsReposit
 import type { JourneyDates } from '@/db/repositories/TagDetailsRepository'
 import { newTagLook } from '@/tags/look'
 import { foldCase } from '@/tags/otherNames'
+import { subtreesOf } from '@/tags/subtrees'
 
 /**
  * Tags of every kind, read from SQLite (the source of truth) and re-read after
@@ -38,6 +39,8 @@ export const useTagsStore = defineStore('tags', () => {
   })
 
   const byId = computed(() => new Map<ShortId, Tag>(tags.value.map((t) => [t.id, t])))
+  /** Each tag's subtree (live for the Tags page and filters, `forRules` for budgets), built once per load. */
+  const subtrees = computed(() => subtreesOf(tags.value))
 
   async function load(): Promise<void> {
     const repo = getTagsRepository()
@@ -179,6 +182,7 @@ export const useTagsStore = defineStore('tags', () => {
     journeyDatesById,
     detailLinks,
     byId,
+    subtrees,
     load,
     nameOf,
     resolvePlainTags,

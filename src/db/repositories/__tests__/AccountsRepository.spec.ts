@@ -1,15 +1,16 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import type { RuleNode } from '@/aggregation/types'
+import { payday, settings, tagRule } from '@/budgets/__tests__/fixtures'
 import { primeIcon } from '@/icons/sets'
 import { Database } from '../../Database'
-import { runMigrations } from '../../migrations'
-import { migration as settingsMigration } from '../../migrations/001_settings'
-import { migration as domainMigration } from '../../migrations/002_domain_schema'
+import { ALL_MIGRATIONS, runMigrations } from '../../migrations'
 import { AccountsRepository } from '../AccountsRepository'
 import { AccountGroupingsRepository } from '../AccountGroupingsRepository'
 import { TagsRepository } from '../TagsRepository'
 import { moneyAmount } from '../../MoneyAmount'
 import { asShortId, type ShortId } from '../../shortId'
 import {
+  AccountInBudgetsError,
   DeletedTagError,
   DuplicateReferenceError,
   TagKindMismatchError,
@@ -25,7 +26,7 @@ describe('AccountsRepository', () => {
   beforeEach(async () => {
     db = new Database()
     await db.init()
-    await runMigrations(db, [settingsMigration, domainMigration])
+    await runMigrations(db, ALL_MIGRATIONS)
     repo = new AccountsRepository(db)
     groupings = new AccountGroupingsRepository(db)
     tags = new TagsRepository(db)
@@ -265,6 +266,128 @@ describe('AccountsRepository', () => {
     expect(await repo.findById(account.id)).toBeNull()
     const list = await repo.list()
     expect(list).toHaveLength(0)
+  })
+
+  describe('an account named by budgets', () => {
+    const AT = '2026-10-01T00:00:00.000Z'
+    const account = (name: string) =>
+      repo.create({
+        name,
+        balance: moneyAmount(0, 2, 'EUR'),
+        tags: [],
+        grouping_id: null,
+        colour: '#000',
+        icon: primeIcon('wallet'),
+      })
+    /** A spending budget on groceries from October; `later` is set from December on. */
+    const budgetHistory = (later: Record<string, unknown> = { limit: null }) => [
+      {
+        from: '2026-10-01',
+        set: {
+          ...settings({ rule: tagRule('groceries') }),
+          counting: true,
+          group_id: null,
+          place: null,
+        },
+      },
+      { from: '2026-12-01', set: later },
+    ]
+    const insertBudget = (id: string, name: string, history: unknown, deleted = false) =>
+      db.run(
+        `INSERT INTO budgets (id, name, history, created_at_utc, updated_at_utc, deleted_at_utc)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        [id, name, JSON.stringify(history), AT, AT, deleted ? AT : null],
+      )
+    const insertPeriod = (id: string, name: string, history: unknown) =>
+      db.run(
+        `INSERT INTO budget_periods (id, name, history, created_at_utc, updated_at_utc)
+         VALUES (?, ?, ?, ?, ?)`,
+        [id, name, JSON.stringify(history), AT, AT],
+      )
+    const anyOf = (...children: RuleNode[]): RuleNode => ({ type: 'any', negated: false, children })
+    const accountRule = (id: ShortId): RuleNode => ({ type: 'account', id, negated: true })
+
+    it('refuses to delete an account a budget rule names in a later history entry', async () => {
+      const card = await account('Card')
+      await insertBudget(
+        'food',
+        'Food',
+        budgetHistory({ rule: anyOf(tagRule('groceries'), accountRule(card.id)) }),
+      )
+
+      const refused = repo.softDelete(card.id)
+      await expect(refused).rejects.toThrow(AccountInBudgetsError)
+      await expect(refused).rejects.toMatchObject({
+        names: ['Food'],
+        message: 'It is named in the rules of Food.',
+      })
+      expect(await repo.findById(card.id)).not.toBeNull()
+    })
+
+    it("refuses to delete an account in a budget's into_accounts", async () => {
+      const savings = await account('Savings')
+      await insertBudget(
+        'save',
+        'Food',
+        budgetHistory({ flow: 'transfers_in', into_accounts: [savings.id] }),
+      )
+
+      await expect(repo.softDelete(savings.id)).rejects.toMatchObject({ names: ['Food'] })
+      expect(await repo.findById(savings.id)).not.toBeNull()
+    })
+
+    it("refuses to delete an account a named period's salary rule names", async () => {
+      const salaryAccount = await account('Salary account')
+      await insertPeriod('payday', 'Payday month', [
+        { from: '2026-10-01', set: payday(tagRule('salary')) },
+        {
+          from: '2026-12-01',
+          set: {
+            salary: { rule: accountRule(salaryAccount.id), days_before: 7, days_after: 7 },
+          },
+        },
+      ])
+
+      await expect(repo.softDelete(salaryAccount.id)).rejects.toMatchObject({
+        names: ['Payday month'],
+      })
+    })
+
+    it('names every budget and period naming it, sorted', async () => {
+      const card = await account('Card')
+      await insertBudget('rent', 'Rent', budgetHistory({ rule: accountRule(card.id) }))
+      await insertBudget('food', 'Food', budgetHistory({ into_accounts: [card.id] }))
+      await insertPeriod('payday', 'Payday month', [
+        { from: '2026-10-01', set: payday(accountRule(card.id)) },
+      ])
+
+      await expect(repo.softDelete(card.id)).rejects.toMatchObject({
+        names: ['Food', 'Payday month', 'Rent'],
+        message: 'It is named in the rules of Food, Payday month, Rent.',
+      })
+    })
+
+    it('deletes an account no rule names', async () => {
+      const card = await account('Card')
+      const other = await account('Other')
+      // Its id as a tag, as a budget and in a deleted budget's rule; another account's rule.
+      await insertBudget(
+        'tags',
+        'Tags',
+        budgetHistory({
+          rule: anyOf(tagRule(card.id), { type: 'budget', id: card.id, negated: false }),
+        }),
+      )
+      await insertBudget('gone', 'Gone', budgetHistory({ rule: accountRule(card.id) }), true)
+      await insertBudget('other', 'Other', budgetHistory({ rule: accountRule(other.id) }))
+      await insertPeriod('payday', 'Payday month', [
+        { from: '2026-10-01', set: payday(tagRule(card.id)) },
+      ])
+
+      await repo.softDelete(card.id)
+
+      expect(await repo.findById(card.id)).toBeNull()
+    })
   })
 
   describe('archive', () => {

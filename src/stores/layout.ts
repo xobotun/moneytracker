@@ -2,7 +2,12 @@ import { type Ref, ref, computed } from 'vue'
 import { defineStore } from 'pinia'
 import { getSettingsRepository } from '@/db/init'
 import type { BoundStyle } from '@/format/bound'
-import { setDateTimeDisplay, type DateFormat, type TimeFormat } from '@/format/date'
+import {
+  setDateTimeDisplay,
+  type DateFormat,
+  type ShortDateFormat,
+  type TimeFormat,
+} from '@/format/date'
 import type { SettingsKey } from '@/db/SettingsKey'
 import type { ShortId } from '@/db/shortId'
 import type { Side } from '@/money/split'
@@ -10,11 +15,15 @@ import {
   LayoutKeys,
   isAmountKeyboard,
   isBalanceRows,
+  isBudgetGaugeLook,
+  isBudgetsPageView,
+  isBudgetThresholds,
   isBoolean,
   isBoundStyle,
   isGroupNeighbours,
   isCollapseMode,
   isDateFormat,
+  isShortDateFormat,
   isLastAccounts,
   isShortIdArray,
   isLocationsView,
@@ -25,6 +34,8 @@ import {
   isTransactionRowStyle,
   type AmountKeyboard,
   type BalanceRows,
+  type BudgetGaugeLook,
+  type BudgetsPageView,
   type GroupNeighbours,
   type LastAccounts,
   type NavPosition,
@@ -38,6 +49,8 @@ import {
 export {
   type AmountKeyboard,
   type BalanceRows,
+  type BudgetGaugeLook,
+  type BudgetsPageView,
   type GroupNeighbours,
   type LastAccounts,
   type NavPosition,
@@ -114,6 +127,8 @@ export const useLayoutStore = defineStore('layout', () => {
   /** Time and date display (src/format/date.ts follows them); 'system' = the device's locale. */
   const timeFormat = ref<TimeFormat>('system')
   const dateFormat = ref<DateFormat>('system')
+  /** Dates shown without a year: 'like-full' follows `dateFormat`. */
+  const shortDateFormat = ref<ShortDateFormat>('like-full')
   /** Where a partly-known total's comparison sign goes (MoneyText). */
   const boundStyle = ref<BoundStyle>('at-least')
   /** Whether the balances shown count the rows dated after today (the accounts store's shownBalance). */
@@ -125,10 +140,16 @@ export const useLayoutStore = defineStore('layout', () => {
   const lastAccounts = ref<LastAccounts>({ from: null, to: null })
   const onJourney = ref(false)
   const offeredJourneys = ref<ShortId[]>([])
+  /** Settings → Budgets (keys `budgets.*`): how gauges are drawn and where they turn amber. */
+  const budgetListGauge = ref<BudgetGaugeLook>('bar')
+  const budgetPageGauge = ref<BudgetGaugeLook>('dial')
+  const budgetThresholds = ref<number[]>([0.8, 1])
+  const budgetsPageView = ref<BudgetsPageView>('list')
   const isTemporarilyToggled = ref(false)
 
   const navItems = ref([
     { label: 'Transactions', icon: 'pi pi-list', route: '/transactions' },
+    { label: 'Budgets', icon: 'pi pi-chart-pie', route: '/budgets' },
     { label: 'Accounts', icon: 'pi pi-wallet', route: '/accounts' },
     { label: 'Tags', icon: 'pi pi-tags', route: '/tags' },
     { label: 'Page Two', icon: 'pi pi-file', route: '/page-two' },
@@ -148,6 +169,7 @@ export const useLayoutStore = defineStore('layout', () => {
       hydrateRef(LayoutKeys.transactionsLaterOpen, transactionsLaterOpen, isBoolean),
       hydrateRef(LayoutKeys.timeFormat, timeFormat, isTimeFormat),
       hydrateRef(LayoutKeys.dateFormat, dateFormat, isDateFormat),
+      hydrateRef(LayoutKeys.shortDateFormat, shortDateFormat, isShortDateFormat),
       hydrateRef(LayoutKeys.boundStyle, boundStyle, isBoundStyle),
       hydrateRef(LayoutKeys.balanceRows, balanceRows, isBalanceRows),
       hydrateRef(LayoutKeys.groupNeighbours, groupNeighbours, isGroupNeighbours),
@@ -155,12 +177,20 @@ export const useLayoutStore = defineStore('layout', () => {
       hydrateRef(LayoutKeys.lastAccounts, lastAccounts, isLastAccounts),
       hydrateRef(LayoutKeys.onJourney, onJourney, isBoolean),
       hydrateRef(LayoutKeys.offeredJourneys, offeredJourneys, isShortIdArray),
+      hydrateRef(LayoutKeys.budgetListGauge, budgetListGauge, isBudgetGaugeLook),
+      hydrateRef(LayoutKeys.budgetPageGauge, budgetPageGauge, isBudgetGaugeLook),
+      hydrateRef(LayoutKeys.budgetThresholds, budgetThresholds, isBudgetThresholds),
+      hydrateRef(LayoutKeys.budgetsPageView, budgetsPageView, isBudgetsPageView),
     ])
     mirrorDateTimeDisplay()
   }
 
   function mirrorDateTimeDisplay(): void {
-    setDateTimeDisplay({ time: timeFormat.value, date: dateFormat.value })
+    setDateTimeDisplay({
+      time: timeFormat.value,
+      date: dateFormat.value,
+      short: shortDateFormat.value,
+    })
   }
 
   async function setTimeFormat(value: TimeFormat): Promise<void> {
@@ -169,6 +199,12 @@ export const useLayoutStore = defineStore('layout', () => {
 
   async function setDateFormat(value: DateFormat): Promise<void> {
     await persistOptimistic(LayoutKeys.dateFormat, dateFormat, value, () => mirrorDateTimeDisplay())
+  }
+
+  async function setShortDateFormat(value: ShortDateFormat): Promise<void> {
+    await persistOptimistic(LayoutKeys.shortDateFormat, shortDateFormat, value, () =>
+      mirrorDateTimeDisplay(),
+    )
   }
 
   async function setBoundStyle(value: BoundStyle): Promise<void> {
@@ -206,6 +242,23 @@ export const useLayoutStore = defineStore('layout', () => {
       ...offeredJourneys.value,
       id,
     ])
+  }
+
+  async function setBudgetListGauge(value: BudgetGaugeLook): Promise<void> {
+    await persistOptimistic(LayoutKeys.budgetListGauge, budgetListGauge, value)
+  }
+
+  async function setBudgetPageGauge(value: BudgetGaugeLook): Promise<void> {
+    await persistOptimistic(LayoutKeys.budgetPageGauge, budgetPageGauge, value)
+  }
+
+  /** `value` must pass `isBudgetThresholds` (`parseThresholds` gives such). */
+  async function setBudgetThresholds(value: number[]): Promise<void> {
+    await persistOptimistic(LayoutKeys.budgetThresholds, budgetThresholds, value)
+  }
+
+  async function setBudgetsPageView(value: BudgetsPageView): Promise<void> {
+    await persistOptimistic(LayoutKeys.budgetsPageView, budgetsPageView, value)
   }
 
   async function setNavPosition(value: NavPosition): Promise<void> {
@@ -272,6 +325,7 @@ export const useLayoutStore = defineStore('layout', () => {
     transactionsLaterOpen,
     timeFormat,
     dateFormat,
+    shortDateFormat,
     boundStyle,
     balanceRows,
     groupNeighbours,
@@ -279,6 +333,10 @@ export const useLayoutStore = defineStore('layout', () => {
     lastAccounts,
     onJourney,
     offeredJourneys,
+    budgetListGauge,
+    budgetPageGauge,
+    budgetThresholds,
+    budgetsPageView,
     isTemporarilyToggled,
     navItems,
     hydrate,
@@ -293,6 +351,7 @@ export const useLayoutStore = defineStore('layout', () => {
     setTransactionsLaterOpen,
     setTimeFormat,
     setDateFormat,
+    setShortDateFormat,
     setBoundStyle,
     setBalanceRows,
     setGroupNeighbours,
@@ -300,6 +359,10 @@ export const useLayoutStore = defineStore('layout', () => {
     rememberAccounts,
     setOnJourney,
     markJourneyOffered,
+    setBudgetListGauge,
+    setBudgetPageGauge,
+    setBudgetThresholds,
+    setBudgetsPageView,
     effectivePosition,
     pageInBar,
     isVertical,
