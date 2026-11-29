@@ -29,20 +29,23 @@ export interface PlanContext {
   zone: string
   /** Units of `to` for one `from` on that day; null when no rate is known. */
   rateOn(day: string, from: string, to: string): number | null
-  /** The currency of an account of the app, when known: a transfer to or from an account in another currency is converted. */
-  currencyOf?(account: ShortId): string | null
+  /** The currency of an account of the app; null only when unknown, taken as the line's own (a transfer to an account in another currency is converted). */
+  currencyOf(account: ShortId): string | null
 }
 
-export type Planned =
-  | { input: TransactionCreateInput; missing: [] }
-  | { input: TransactionCreateInput | null; missing: Missing[] }
-
-type Slot = 'category' | 'fee' | 'tax'
-interface PartSpec {
-  slot: Slot
+/** A part that waits for a category: `slot` says which answer it needs, and the amounts are its own. */
+export interface WaitingPart {
+  slot: 'category' | 'fee' | 'tax'
   from: MoneyAmount
   to: MoneyAmount
 }
+
+export type Planned =
+  | { input: TransactionCreateInput; missing: []; waiting: [] }
+  | { input: TransactionCreateInput | null; missing: Missing[]; waiting: WaitingPart[] }
+
+type Slot = WaitingPart['slot']
+type PartSpec = WaitingPart
 
 const negate = (m: MoneyAmount): MoneyAmount => moneyAmount(-m.value, m.scale, m.currency)
 const abs = (m: MoneyAmount): MoneyAmount => (m.value < 0 ? negate(m) : m)
@@ -79,9 +82,6 @@ function eachOnce(parts: readonly CategoryPart[]): CategoryPart[] {
   return merged
 }
 
-/** The parts that wait for a category, so `withToSort` can fill each with its own amounts. */
-const unfilled = new WeakMap<TransactionCreateInput, PartSpec[]>()
-
 function momentOf(unit: PlanUnit, ctx: PlanContext) {
   if (unit.timed) return momentAt(unit.at, ctx.zone)
   const first = unit.kind === 'single' ? unit.line : unit.out
@@ -100,22 +100,25 @@ interface Shape {
   parts: PartSpec[]
 }
 
-function convert(m: MoneyAmount, to: string, day: string, ctx: PlanContext): MoneyAmount | null {
-  if (m.currency === to) return m
-  const rate = ctx.rateOn(day, m.currency, to)
-  if (rate === null) return null
-  return moneyAmount(Math.round(m.value * rate), m.scale, to)
-}
-
-/** The amount of the unit's other currency a transfer's far side holds. */
+/**
+ * The amount of a transfer's far side: `m` in the other account's currency at the day's rate.
+ * With no rate it is 0 there and `rate` is asked for: Pavel types the amount (design §9.2).
+ */
 function farSide(
   m: MoneyAmount,
   other: ShortId,
   day: string,
   ctx: PlanContext,
-): MoneyAmount | null {
-  const cur = ctx.currencyOf?.(other) ?? null
-  return cur === null ? m : convert(m, cur, day, ctx)
+  missing: Missing[],
+): MoneyAmount {
+  const cur = ctx.currencyOf(other)
+  if (cur === null || cur === m.currency) return m
+  const rate = ctx.rateOn(day, m.currency, cur)
+  if (rate === null) {
+    if (!missing.includes('rate')) missing.push('rate')
+    return moneyAmount(0, m.scale, cur)
+  }
+  return moneyAmount(Math.round(m.value * rate), m.scale, cur)
 }
 
 function zeroLike(m: MoneyAmount): MoneyAmount {
@@ -148,7 +151,9 @@ function shapeSingle(
 ): Shape | null {
   const side = accountSide(line)
   const fee = feeOf(line)
-  const purchase = line.pdf?.purchase ? abs(line.pdf.purchase) : null
+  // A purchase in the account's own currency adds nothing (and would break the sides' sums).
+  const foreign = line.pdf?.purchase
+  const purchase = foreign && foreign.currency !== line.currency ? abs(foreign) : null
   const other = guess.other_account.value
   const outgoing = side.value < 0 || (side.value === 0 && line.kind === 'charge')
   const mag = abs(side)
@@ -200,11 +205,7 @@ function shapeSingle(
   if (outgoing) {
     if (other !== null) {
       const sent = minus(mag, fee)
-      const far = farSide(sent, other, day, ctx)
-      if (far === null) {
-        missing.push('account')
-        return null
-      }
+      const far = farSide(sent, other, day, ctx, missing)
       return {
         from: account,
         to: other,
@@ -230,12 +231,7 @@ function shapeSingle(
   const paid = purchase ?? plus(side, fee)
   let payingTotal = paid
   if (other !== null) {
-    const far = farSide(paid, other, day, ctx)
-    if (far === null) {
-      missing.push('account')
-      return null
-    }
-    payingTotal = far
+    payingTotal = farSide(paid, other, day, ctx, missing)
   }
   const feeOnPaying = payingTotal.currency === paid.currency ? fee : zeroLike(payingTotal)
   const mainFrom = fee.value === 0 ? payingTotal : minus(payingTotal, feeOnPaying)
@@ -280,7 +276,7 @@ export function planTransaction(
     unit.kind === 'single'
       ? shapeSingle(unit.line, unit.account_id, guess, ctx, day, missing)
       : shapePair(unit)
-  if (shape === null) return { input: null, missing }
+  if (shape === null) return { input: null, missing, waiting: [] }
 
   const ids: Record<Slot, ShortId | null> = {
     category: guess.category?.value ?? null,
@@ -322,30 +318,37 @@ export function planTransaction(
     description__user: null,
     description__auto: autoSummary(line),
   }
-  if (waiting.length === 0) return { input, missing: [] }
-  unfilled.set(input, waiting)
-  return { input, missing }
+  if (waiting.length === 0 && missing.length === 0) return { input, missing: [], waiting: [] }
+  return { input, missing, waiting }
 }
 
 /**
  * The input with each category the guess lacked given to "To sort" (design §9.5), each part with
- * its own amounts; null while an account is missing (no input). An input that was edited after
- * planning, so that its waiting parts are no longer known, gets what its parts leave over.
+ * its own amounts (`waiting`, from `planTransaction`); null while an account or the far side's
+ * rate is missing. Given no waiting parts for an input that still lacks a category (it was
+ * edited), it gets one part with what its parts leave over.
  */
 export function withToSort(
   input: TransactionCreateInput | null,
   missing: readonly Missing[],
   toSort: ShortId,
+  waiting: readonly WaitingPart[] = [],
 ): TransactionCreateInput | null {
-  if (input === null || missing.includes('account') || missing.includes('cash_account')) return null
+  if (
+    input === null ||
+    missing.includes('account') ||
+    missing.includes('cash_account') ||
+    missing.includes('rate')
+  ) {
+    return null
+  }
   const needs = missing.some(
     (m) => m === 'category' || m === 'fee_category' || m === 'tax_category',
   )
   if (!needs) return input
-  const parts = unfilled.get(input)
   let added: CategoryPart[]
-  if (parts) {
-    added = parts.map((p) => ({ category_id: toSort, amount__from: p.from, amount__to: p.to }))
+  if (waiting.length > 0) {
+    added = waiting.map((p) => ({ category_id: toSort, amount__from: p.from, amount__to: p.to }))
   } else {
     const left = (side: 'amount__from' | 'amount__to'): MoneyAmount =>
       minus(

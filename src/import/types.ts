@@ -188,7 +188,13 @@ export type WaitReason =
   | 'no_pocket'
   | 'no_account'
   | 'incomplete'
-export type Missing = 'category' | 'fee_category' | 'tax_category' | 'cash_account' | 'account'
+export type Missing =
+  | 'category'
+  | 'fee_category'
+  | 'tax_category'
+  | 'cash_account'
+  | 'account'
+  | 'rate' // a transfer between currencies whose day has no rate: the far side's amount is left for Pavel
 
 export type GuessSource =
   | { kind: 'rule'; rule_id: UUID }
