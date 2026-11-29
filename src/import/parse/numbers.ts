@@ -25,10 +25,10 @@ interface Split {
 }
 
 const CORE = /\d(?:[\d\s'.,]*\d)?/
-const CURRENCY = /^(?:\p{Sc}+|\p{L}{2,5}\.?)$/u
+const CURRENCY = /^(?:\p{Sc}+|[A-Z]{3})$/u
 
 /** Cuts a text into its digits (spaces of every kind folded to U+0020), currency and sign. */
-function split(text: string): Split | null {
+function split(text: string, currencies: readonly string[] = []): Split | null {
   let s = text.trim()
   let negative = false
   const paren = /^\((.*)\)$/s.exec(s)
@@ -45,7 +45,7 @@ function split(text: string): Split | null {
   const cleanAfter = after.replace(/[+\-−\s()]/g, '')
   if (cleanBefore !== '' && cleanAfter !== '') return null
   const currency = cleanBefore || cleanAfter || null
-  if (currency !== null && !CURRENCY.test(currency)) return null
+  if (currency !== null && !CURRENCY.test(currency) && !currencies.includes(currency)) return null
   return { core: match[0].replace(/\s/g, ' '), currency, negative }
 }
 
@@ -54,7 +54,10 @@ function digitsToNumber(digits: string): number | null {
   return Number.isSafeInteger(value) ? value : null
 }
 
-function readCore(core: string, style: NumberStyle): { value: number; scale: number } | null {
+function readCore(
+  core: string,
+  style: NumberStyle,
+): { value: number; scale: number } | 'tooLarge' | null {
   const other = style.decimal === '.' ? ',' : '.'
   const parts = core.split(style.decimal)
   if (parts.length > 2) return null
@@ -71,15 +74,32 @@ function readCore(core: string, style: NumberStyle): { value: number; scale: num
   }
   if (style.group !== other && fracText.includes(other)) return null
   const value = digitsToNumber(intDigits + fracText)
-  return value === null ? null : { value, scale: fracText.length }
+  return value === null ? 'tooLarge' : { value, scale: fracText.length }
 }
 
-export function parseAmount(text: string, style: NumberStyle): ParsedAmount | null {
-  const parts = split(text)
-  if (!parts) return null
-  const read = readCore(parts.core, style)
-  if (!read) return null
-  return { ...read, currency: parts.currency, negative: parts.negative }
+/**
+ * Like `parseAmount`, but says why a text is not read. `currencies` lists the codes beyond the
+ * three-uppercase-letter ones (and the currency symbols) that count as a currency.
+ */
+export function readAmount(
+  text: string,
+  style: NumberStyle,
+  currencies: readonly string[] = [],
+): { amount: ParsedAmount } | { error: string } {
+  const parts = split(text, currencies)
+  const read = parts ? readCore(parts.core, style) : null
+  if (!parts || read === null) return { error: `Cannot read the number "${text}".` }
+  if (read === 'tooLarge') return { error: `The number "${text}" is too large.` }
+  return { amount: { ...read, currency: parts.currency, negative: parts.negative } }
+}
+
+export function parseAmount(
+  text: string,
+  style: NumberStyle,
+  currencies: readonly string[] = [],
+): ParsedAmount | null {
+  const result = readAmount(text, style, currencies)
+  return 'amount' in result ? result.amount : null
 }
 
 /**
@@ -87,7 +107,11 @@ export function parseAmount(text: string, style: NumberStyle): ParsedAmount | nu
  * decimal); a space or apostrophe is a group; one separator followed by exactly three digits in
  * every sample is a group separator, otherwise a decimal one.
  */
-export function inferNumberStyle(samples: readonly string[]): NumberStyle | { error: string } {
+export function inferNumberStyle(
+  samples: readonly string[],
+  currencies: readonly string[] = [],
+): NumberStyle | { error: string } {
+  if (samples.length === 0) return { error: 'There are no numbers to read.' }
   const found: { decimal: '.' | ',' | null; group: NumberStyle['group'] | null } = {
     decimal: null,
     group: null,
@@ -106,7 +130,7 @@ export function inferNumberStyle(samples: readonly string[]): NumberStyle | { er
   }
 
   for (const sample of samples) {
-    const parts = split(sample)
+    const parts = split(sample, currencies)
     if (!parts) return { error: `Cannot read the number "${sample}".` }
     const { core } = parts
     const hasComma = core.includes(',')
@@ -142,10 +166,13 @@ export function inferNumberStyle(samples: readonly string[]): NumberStyle | { er
     }
   }
 
-  const style: NumberStyle = { decimal: found.decimal ?? '.', group: found.group ?? '' }
-  if (style.group === style.decimal) return conflict
+  const style: NumberStyle = {
+    decimal: found.decimal ?? (found.group === '.' ? ',' : '.'),
+    group: found.group ?? '',
+  }
   for (const sample of samples) {
-    if (parseAmount(sample, style) === null) return { error: `Cannot read the number "${sample}".` }
+    const result = readAmount(sample, style, currencies)
+    if ('error' in result) return result
   }
   return style
 }

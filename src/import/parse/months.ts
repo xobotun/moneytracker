@@ -25,33 +25,13 @@ const NAMES: readonly (readonly string[])[] = [
   // August
   ['august', 'aug', 'август', 'августа', 'авг', 'օգոստոս', 'тамыз'],
   // September
-  [
-    'september',
-    'sep',
-    'sept',
-    'сентябрь',
-    'сентября',
-    'сен',
-    'сент',
-    'սեպտեմբեր',
-    'қыркүйек',
-  ],
+  ['september', 'sep', 'sept', 'сентябрь', 'сентября', 'сен', 'сент', 'սեպտեմբեր', 'қыркүйек'],
   // October
   ['october', 'oct', 'oktober', 'okt', 'октябрь', 'октября', 'окт', 'հոկտեմբեր', 'қазан'],
   // November
   ['november', 'nov', 'ноябрь', 'ноября', 'ноя', 'нояб', 'նոյեմբեր', 'қараша'],
   // December
-  [
-    'december',
-    'dec',
-    'dezember',
-    'dez',
-    'декабрь',
-    'декабря',
-    'дек',
-    'դեկտեմբեր',
-    'желтоқсан',
-  ],
+  ['december', 'dec', 'dezember', 'dez', 'декабрь', 'декабря', 'дек', 'դեկտեմբեր', 'желтоқсан'],
 ]
 
 /** The Armenian nominative names; the genitive adds `ի` (`նոյեմբերի`), added below for all of them. */

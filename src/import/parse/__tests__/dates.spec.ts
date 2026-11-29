@@ -81,4 +81,130 @@ describe('inferDateStyle and parseDate', () => {
     expect(parseDate('13.13.2026', DMY)).toBeNull()
     expect(parseDate('1.2', DMY)).toBeNull()
   })
+
+  it('is an error for no samples or samples of month words only', () => {
+    expect(inferDateStyle([], 'DMY')).toHaveProperty('error')
+    expect(inferDateStyle(['Mar Mar Mar'], 'DMY')).toHaveProperty('error')
+    expect(inferDateStyle(['May May May'], 'DMY')).toHaveProperty('error')
+  })
+
+  it('puts the two-digit year pivot between 69 and 70', () => {
+    const style: DateStyle = { order: 'DMY', twoDigitYear: true }
+    expect(parseDate('01.01.69', style)).toBe('2069-01-01')
+    expect(parseDate('01.01.70', style)).toBe('1970-01-01')
+  })
+
+  it('reads every month in each language', () => {
+    const months: Record<string, string[]> = {
+      en: [
+        'January',
+        'February',
+        'March',
+        'April',
+        'May',
+        'June',
+        'July',
+        'August',
+        'September',
+        'October',
+        'November',
+        'December',
+      ],
+      de: [
+        'Januar',
+        'Februar',
+        'März',
+        'April',
+        'Mai',
+        'Juni',
+        'Juli',
+        'August',
+        'September',
+        'Oktober',
+        'November',
+        'Dezember',
+      ],
+      ruNom: [
+        'январь',
+        'февраль',
+        'март',
+        'апрель',
+        'май',
+        'июнь',
+        'июль',
+        'август',
+        'сентябрь',
+        'октябрь',
+        'ноябрь',
+        'декабрь',
+      ],
+      ruGen: [
+        'января',
+        'февраля',
+        'марта',
+        'апреля',
+        'мая',
+        'июня',
+        'июля',
+        'августа',
+        'сентября',
+        'октября',
+        'ноября',
+        'декабря',
+      ],
+      hy: [
+        'հունվար',
+        'փետրվար',
+        'մարտ',
+        'ապրիլ',
+        'մայիս',
+        'հունիս',
+        'հուլիս',
+        'օգոստոս',
+        'սեպտեմբեր',
+        'հոկտեմբեր',
+        'նոյեմբեր',
+        'դեկտեմբեր',
+      ],
+      hyGen: [
+        'հունվարի',
+        'փետրվարի',
+        'մարտի',
+        'ապրիլի',
+        'մայիսի',
+        'հունիսի',
+        'հուլիսի',
+        'օգոստոսի',
+        'սեպտեմբերի',
+        'հոկտեմբերի',
+        'նոյեմբերի',
+        'դեկտեմբերի',
+      ],
+      kk: [
+        'қаңтар',
+        'ақпан',
+        'наурыз',
+        'сәуір',
+        'мамыр',
+        'маусым',
+        'шілде',
+        'тамыз',
+        'қыркүйек',
+        'қазан',
+        'қараша',
+        'желтоқсан',
+      ],
+      enAbbr: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
+    }
+    for (const [language, names] of Object.entries(months)) {
+      expect(names).toHaveLength(12)
+      names.forEach((name, index) => {
+        const expected = `2026-${String(index + 1).padStart(2, '0')}-03`
+        expect(parseDate(`3 ${name} 2026`, DMY), `${language} ${name}`).toBe(expected)
+      })
+    }
+    ;['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'].forEach((r, i) => {
+      expect(parseDate(`3-${r}-2026`, DMY)).toBe(`2026-${String(i + 1).padStart(2, '0')}-03`)
+    })
+  })
 })

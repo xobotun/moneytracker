@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { inferNumberStyle, parseAmount, type NumberStyle } from '../numbers'
+import { inferNumberStyle, parseAmount, readAmount, type NumberStyle } from '../numbers'
 
 describe('parseAmount', () => {
   it('reads each grouping', () => {
@@ -39,6 +39,27 @@ describe('parseAmount', () => {
     expect(parseAmount('500 ₸', style)).toMatchObject({ currency: '₸' })
   })
 
+  it('takes a currency only as a symbol, three capitals or an allowed code', () => {
+    const style: NumberStyle = { decimal: '.', group: ',' }
+    expect(parseAmount('12.34 CR', style)).toBeNull()
+    expect(parseAmount('Total 12.34', style)).toBeNull()
+    expect(parseAmount('12.34 CR', style, ['CR'])).toMatchObject({ currency: 'CR' })
+    expect(parseAmount('USD 12.34', style)).toMatchObject({ currency: 'USD' })
+    expect(parseAmount('12.34 usd', style)).toBeNull()
+  })
+
+  it('says a number above the safe integer is too large, not garbage', () => {
+    const style: NumberStyle = { decimal: '.', group: ',' }
+    expect(parseAmount('99,999,999,999,999,999.99', style)).toBeNull()
+    expect(readAmount('99,999,999,999,999,999.99', style)).toEqual({
+      error: 'The number "99,999,999,999,999,999.99" is too large.',
+    })
+    expect(readAmount('abc', style)).toEqual({ error: 'Cannot read the number "abc".' })
+    expect(inferNumberStyle(['99,999,999,999,999,999.99'])).toEqual({
+      error: 'The number "99,999,999,999,999,999.99" is too large.',
+    })
+  })
+
   it('an unreadable number is null', () => {
     const style: NumberStyle = { decimal: '.', group: ',' }
     expect(parseAmount('abc', style)).toBeNull()
@@ -59,6 +80,15 @@ describe('inferNumberStyle', () => {
     expect(inferNumberStyle(['-1 234.56 KZT', '0.5 KZT'])).toEqual({ decimal: '.', group: ' ' })
     expect(inferNumberStyle(['12', '0,123', '1,5'])).toEqual({ decimal: ',', group: '' })
     expect(inferNumberStyle(['12', '7'])).toEqual({ decimal: '.', group: '' })
+  })
+
+  it('is an error for no samples, and for a space mixed with both separators', () => {
+    expect(inferNumberStyle([])).toHaveProperty('error')
+    expect(inferNumberStyle(['1 234,567.8'])).toHaveProperty('error')
+  })
+
+  it('a dot-grouped file without decimals keeps the comma as its decimal', () => {
+    expect(inferNumberStyle(['1.234.567'])).toEqual({ decimal: ',', group: '.' })
   })
 
   it('an unreadable number is an error', () => {

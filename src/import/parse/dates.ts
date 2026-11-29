@@ -107,6 +107,7 @@ export function inferDateStyle(
   samples: readonly string[],
   fallback: DateOrder,
 ): DateStyle | { error: string } {
+  if (samples.length === 0) return { error: 'There are no dates to read.' }
   const widths = new Set<number>()
   let dayFirst = false
   let monthFirst = false
@@ -116,8 +117,8 @@ export function inferDateStyle(
     const tokens = tokenize(sample)
     if (!tokens) return { error: `Cannot read the date "${sample}".` }
     const numeric = tokens.filter((token) => !token.named)
-    const year = tokens.length === 3 ? (numeric[0]!.digits === 4 ? numeric[0]! : numeric[numeric.length - 1]!) : null
-    if (!year) return { error: `Cannot read the date "${sample}".` }
+    if (numeric.length === 0) return { error: `Cannot read the date "${sample}".` }
+    const year = numeric[0]!.digits === 4 ? numeric[0]! : numeric[numeric.length - 1]!
     widths.add(year.digits)
     if (tokens.some((token) => token.named)) continue
     if (tokens[0]!.digits === 4) {
