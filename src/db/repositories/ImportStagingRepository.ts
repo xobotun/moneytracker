@@ -1,0 +1,652 @@
+import type {
+  AccountHints,
+  FileFormat,
+  KeptEdit,
+  LineChoice,
+  ParsedFile,
+  ParsedLine,
+  PartAnswer,
+  StagedFile,
+  StagedLine,
+  StagedValueKey,
+} from '@/import/types'
+import type { Database, SqlExecutor } from '../Database'
+import { localMoment, type LocalMoment } from '../LocalMoment'
+import { moneyAmount, type MoneyAmount } from '../MoneyAmount'
+import type { CategoryPart } from '../types'
+import {
+  instantFromColumn,
+  instantFromNullableColumn,
+  instantToColumn,
+  instantToNullableColumn,
+  jsonObjectFromColumn,
+  jsonObjectToColumn,
+  uuidFromColumn,
+  uuidFromNullableColumn,
+} from '../columnMappers'
+import type { UUID } from '../uuid'
+import type { TransactionUpdateInput } from './TransactionsRepository'
+
+// The import's review in progress (design §6.3), in the staging database: a
+// second SQLite database on this device (`STAGING_MIGRATIONS`), never the
+// app's, so nothing here is synced, hashed, merged or uploaded. The two
+// databases are never in one transaction: a commit writes the app's database
+// first, then takes its lines out of staging here.
+//
+// A dropped file stays here with its bytes after its lines are imported,
+// until the user removes it, so it can be downloaded again under its name
+// (design §12.1). Its bytes have a table of their own
+// (`import_staged_contents`), written once when it is staged, so an answer
+// about the file never rewrites them. A file is in the review while it has
+// staged lines or has never been imported (a file that could not be read has
+// no lines, and shows its note there).
+
+type StagedFileRow = {
+  id: string
+  name: string
+  format: string
+  content_hash: string
+  added_at_utc: string
+  zone: string
+  zone_source: string
+  answers: string
+  hints: string
+  linked_to: string | null
+  note: string | null
+}
+
+type StagedLineRow = {
+  ref: string
+  file_id: string
+  line: string
+  choice: string | null
+}
+
+/** A file kept on this device, as the "Files on this device" list shows it (design §12.1). */
+export interface KeptFile {
+  id: UUID
+  name: string
+  format: FileFormat
+  period: { from: string; to: string } | null // the first and last day its lines cover ('YYYY-MM-DD'), given when staged; null: no lines
+  size: number // bytes
+  added_at: Date
+  imported_at: Date | null // when an Import last committed its lines; null: only in review so far
+  staged_lines: number // its lines still in the review
+}
+
+/** A file's imported marker: what `setImportedIn` gives as it was, and Undo gives back (`restoreIn`). */
+export interface FileMarker {
+  id: UUID
+  imported_at: Date | null
+}
+
+/** A kept file's name and bytes, for saving it again. */
+export interface FileDownload {
+  name: string
+  bytes: Uint8Array
+}
+
+/** A transaction's fields as they were before an Import changed them. */
+export interface FormerValues {
+  transaction_id: UUID
+  values: TransactionUpdateInput
+}
+
+/**
+ * What the last Import did, kept as `last_commit` for its Undo (engine plan
+ * Task 20, which fills and reads it): the transactions it created, the rows
+ * it added to with the values its lines replaced, the pending rows it
+ * replaced with their line and their transaction's former fields, the import
+ * lines it recorded, and what it took out of staging (the lines, and the
+ * files' former markers).
+ */
+export interface LastCommit {
+  stamp: string // the Import's stamp, an ISO 8601 UTC instant
+  created: UUID[]
+  added: FormerValues[]
+  pending: (FormerValues & { line_id: UUID })[]
+  recorded: UUID[]
+  files: FileMarker[]
+  lines: StagedLine[]
+}
+
+/** The staged values kept as plain JSON; `last_commit` has its own codec (`lastCommit`). */
+export type PlainValueKey = Exclude<StagedValueKey, 'last_commit'>
+
+/** The columns of a staged file the review reads. */
+const FILE_COLUMNS =
+  'f.id, f.name, f.format, f.content_hash, f.added_at_utc, f.zone, f.zone_source, f.answers, f.hints, f.linked_to, f.note'
+
+/** SQL: the staged file `f` is in the review: it has staged lines, or has never been imported. */
+const IN_REVIEW = `(f.imported_at_utc IS NULL
+  OR EXISTS (SELECT 1 FROM import_staged_lines l WHERE l.file_id = f.id))`
+
+/** SQL: `column` is one of the JSON array parameter's values. */
+const IN_LIST = (column: string) => `${column} IN (SELECT value FROM json_each(?))`
+
+// JSON drops what makes a MoneyAmount or a LocalMoment one (frozen, checked),
+// and turns a Date into text: they are made again here, at the boundary.
+
+const money = (m: MoneyAmount): MoneyAmount => moneyAmount(m.value, m.scale, m.currency)
+const nullableMoney = (m: MoneyAmount | null): MoneyAmount | null => (m === null ? null : money(m))
+const moment = (m: LocalMoment): LocalMoment => localMoment(m.local, m.zone)
+const parts = (list: readonly CategoryPart[]): CategoryPart[] =>
+  list.map((part) => ({
+    ...part,
+    amount__from: money(part.amount__from),
+    amount__to: money(part.amount__to),
+  }))
+
+function lineFromJson(line: ParsedLine): ParsedLine {
+  return {
+    ...line,
+    amount: money(line.amount),
+    fee: money(line.fee),
+    balance: nullableMoney(line.balance),
+    pdf:
+      line.pdf === null
+        ? null
+        : {
+            ...line.pdf,
+            purchase: nullableMoney(line.pdf.purchase),
+            fee: nullableMoney(line.pdf.fee),
+          },
+  }
+}
+
+function keptEditFromJson(edit: KeptEdit): KeptEdit {
+  const input = edit.input
+  return {
+    ...edit,
+    input: {
+      ...input,
+      amount__from: money(input.amount__from),
+      amount__to: money(input.amount__to),
+      transaction_at: moment(input.transaction_at),
+      date_override: input.date_override === null ? null : moment(input.date_override),
+      categories: parts(input.categories),
+    },
+  }
+}
+
+function choiceFromJson(choice: LineChoice | null): LineChoice | null {
+  if (choice === null || choice.edit === undefined) return choice
+  return { ...choice, edit: keptEditFromJson(choice.edit) }
+}
+
+/** A transaction's fields: the ones `values` names, their amounts and moments made again. */
+function valuesFromJson(values: TransactionUpdateInput): TransactionUpdateInput {
+  const revived: TransactionUpdateInput = { ...values }
+  if (values.amount__from) revived.amount__from = money(values.amount__from)
+  if (values.amount__to) revived.amount__to = money(values.amount__to)
+  if (values.transaction_at) revived.transaction_at = moment(values.transaction_at)
+  if (values.date_override) revived.date_override = moment(values.date_override)
+  if (values.categories) revived.categories = parts(values.categories)
+  return revived
+}
+
+function rowToStagedFile(row: StagedFileRow): StagedFile {
+  const hints = jsonObjectFromColumn<unknown>(row.hints) as unknown as AccountHints
+  return {
+    id: uuidFromColumn(row.id),
+    name: row.name,
+    format: row.format as FileFormat,
+    content_hash: row.content_hash,
+    added_at: instantFromColumn(row.added_at_utc),
+    zone: row.zone,
+    zone_source: row.zone_source as StagedFile['zone_source'],
+    answers: jsonObjectFromColumn<PartAnswer>(row.answers),
+    hints: { ...hints, first_balance: nullableMoney(hints.first_balance ?? null) },
+    linked_to: uuidFromNullableColumn(row.linked_to),
+    note: row.note,
+  }
+}
+
+function rowToStagedLine(row: StagedLineRow): StagedLine {
+  return {
+    ref: row.ref,
+    file_id: uuidFromColumn(row.file_id),
+    line: lineFromJson(jsonObjectFromColumn<unknown>(row.line) as unknown as ParsedLine),
+    choice: choiceFromJson(row.choice === null ? null : (JSON.parse(row.choice) as LineChoice)),
+  }
+}
+
+/** `last_commit` as stored: instants as ISO text, the rest as plain JSON. */
+type LastCommitJson = Omit<LastCommit, 'files'> & {
+  files: { id: string; imported_at_utc: string | null }[]
+}
+
+function lastCommitToColumn(commit: LastCommit): string {
+  const stored: LastCommitJson = {
+    ...commit,
+    files: commit.files.map((f) => ({
+      id: f.id,
+      imported_at_utc: instantToNullableColumn(f.imported_at),
+    })),
+  }
+  return JSON.stringify(stored)
+}
+
+function lastCommitFromColumn(text: string): LastCommit {
+  const stored = jsonObjectFromColumn<unknown>(text) as unknown as LastCommitJson
+  return {
+    ...stored,
+    added: stored.added.map((a) => ({ ...a, values: valuesFromJson(a.values) })),
+    pending: stored.pending.map((p) => ({ ...p, values: valuesFromJson(p.values) })),
+    files: stored.files.map((f) => ({
+      id: uuidFromColumn(f.id),
+      imported_at: instantFromNullableColumn(f.imported_at_utc),
+    })),
+    lines: stored.lines.map((l) => ({
+      ...l,
+      line: lineFromJson(l.line),
+      choice: choiceFromJson(l.choice),
+    })),
+  }
+}
+
+/** The staged line rows of `lines`, as one JSON parameter. */
+const linesParameter = (lines: readonly StagedLine[]) =>
+  JSON.stringify(
+    lines.map((l) => ({
+      ref: l.ref,
+      file_id: l.file_id,
+      position: l.line.position,
+      line: JSON.stringify(l.line),
+      choice: l.choice === null ? null : JSON.stringify(l.choice),
+    })),
+  )
+
+export class ImportStagingRepository {
+  /** `db`: the staging database (`initStagingDatabase`), never the app's. */
+  constructor(private readonly db: Database) {}
+
+  /** One transaction of the staging database, for the `*In` methods. */
+  transaction<T>(fn: (tx: SqlExecutor) => Promise<T>): Promise<T> {
+    return this.db.transaction(fn)
+  }
+
+  /** The files in the review, in the order they were dropped. */
+  async files(): Promise<StagedFile[]> {
+    const rows = await this.db.exec<StagedFileRow>(
+      `SELECT ${FILE_COLUMNS} FROM import_staged_files f
+       WHERE ${IN_REVIEW}
+       ORDER BY f.added_at_utc, f.id`,
+    )
+    return rows.map(rowToStagedFile)
+  }
+
+  /** The staged lines, by file (in the order dropped), then by place in the file. */
+  async lines(): Promise<StagedLine[]> {
+    const rows = await this.db.exec<StagedLineRow>(
+      `SELECT l.ref, l.file_id, l.line, l.choice FROM import_staged_lines l
+       JOIN import_staged_files f ON f.id = l.file_id
+       ORDER BY f.added_at_utc, f.id, l.position`,
+    )
+    return rows.map(rowToStagedLine)
+  }
+
+  /** The file's bytes; null when there is no such file. */
+  async content(fileId: UUID): Promise<Uint8Array | null> {
+    const rows = await this.db.exec<{ content: Uint8Array }>(
+      'SELECT content FROM import_staged_contents WHERE file_id = ?',
+      [fileId],
+    )
+    return rows[0]?.content ?? null
+  }
+
+  /**
+   * Stages a dropped file, its parsed lines (refs `<file id>:<position>`, no
+   * choice yet) and its bytes, which it keeps until the file is removed, with
+   * the period its lines cover (`ParsedFile.period`, kept on the file so it
+   * outlives the lines). Gives the id of the file row the lines went under.
+   *
+   * A file kept on the device but out of the review (imported, no line left),
+   * dropped again, is read into the review again under its own row: the lines
+   * are staged under its id (not `file.id`), the review's answers of `file`
+   * replace its old ones, and its name, bytes, period and imported marker
+   * stay. A file still in the review is refused (the hash is unique): check
+   * `hasContent` first. A file without its bytes is refused.
+   */
+  async addFile(
+    file: StagedFile,
+    lines: readonly ParsedLine[],
+    content: Uint8Array,
+    period: ParsedFile['period'],
+  ): Promise<UUID> {
+    if (!(content instanceof Uint8Array)) {
+      throw new Error(`A staged file keeps its bytes: none given for ${file.name}`)
+    }
+    return this.db.transaction(async (tx) => {
+      const [kept] = await tx.exec<{ id: string }>(
+        `SELECT f.id FROM import_staged_files f WHERE f.content_hash = ? AND NOT ${IN_REVIEW}`,
+        [file.content_hash],
+      )
+      let id = file.id
+      if (kept) {
+        id = uuidFromColumn(kept.id)
+        await tx.run(
+          `UPDATE import_staged_files
+           SET zone = ?, zone_source = ?, answers = ?, hints = ?, linked_to = ?, note = ?
+           WHERE id = ?`,
+          [
+            file.zone,
+            file.zone_source,
+            jsonObjectToColumn(file.answers),
+            JSON.stringify(file.hints),
+            file.linked_to,
+            file.note,
+            id,
+          ],
+        )
+      } else {
+        await tx.run(
+          `INSERT INTO import_staged_files (id, name, format, content_hash, added_at_utc, zone,
+             zone_source, answers, hints, linked_to, note, period_from, period_to)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            id,
+            file.name,
+            file.format,
+            file.content_hash,
+            instantToColumn(file.added_at),
+            file.zone,
+            file.zone_source,
+            jsonObjectToColumn(file.answers),
+            JSON.stringify(file.hints),
+            file.linked_to,
+            file.note,
+            period?.from ?? null,
+            period?.to ?? null,
+          ],
+        )
+        // wa-sqlite binds an empty array as NULL: an empty file is written as zeroblob(0).
+        await tx.run(
+          content.byteLength === 0
+            ? 'INSERT INTO import_staged_contents (file_id, content) VALUES (?, zeroblob(0))'
+            : 'INSERT INTO import_staged_contents (file_id, content) VALUES (?, ?)',
+          content.byteLength === 0 ? [id] : [id, content],
+        )
+      }
+      if (lines.length > 0) {
+        await tx.run(
+          `INSERT INTO import_staged_lines (ref, file_id, position, line, choice)
+           SELECT json_extract(l.value, '$.ref'), json_extract(l.value, '$.file_id'),
+                  json_extract(l.value, '$.position'), json_extract(l.value, '$.line'), NULL
+           FROM json_each(?) AS l`,
+          [
+            linesParameter(
+              lines.map((line) => ({
+                ref: `${id}:${line.position}`,
+                file_id: id,
+                line,
+                choice: null,
+              })),
+            ),
+          ],
+        )
+      }
+      return id
+    })
+  }
+
+  /** Whether a file with these bytes (`content_hash`) is in the review. */
+  async hasContent(hash: string): Promise<boolean> {
+    const rows = await this.db.exec(
+      `SELECT 1 FROM import_staged_files f WHERE f.content_hash = ? AND ${IN_REVIEW}`,
+      [hash],
+    )
+    return rows.length > 0
+  }
+
+  /** Writes the fields `patch` names; the others stay. */
+  async updateFile(
+    id: UUID,
+    patch: Partial<Pick<StagedFile, 'zone' | 'zone_source' | 'answers' | 'linked_to' | 'note'>>,
+  ): Promise<void> {
+    const columns: Record<string, unknown> = {}
+    if (patch.zone !== undefined) columns.zone = patch.zone
+    if (patch.zone_source !== undefined) columns.zone_source = patch.zone_source
+    if (patch.answers !== undefined) columns.answers = jsonObjectToColumn(patch.answers)
+    if (patch.linked_to !== undefined) columns.linked_to = patch.linked_to
+    if (patch.note !== undefined) columns.note = patch.note
+    const names = Object.keys(columns)
+    if (names.length === 0) return
+    await this.db.run(
+      `UPDATE import_staged_files SET ${names.map((n) => `${n} = ?`).join(', ')} WHERE id = ?`,
+      [...Object.values(columns), id],
+    )
+  }
+
+  /**
+   * Removes the file from this device: its staged lines and its bytes first
+   * (the foreign keys are ON DELETE RESTRICT), the links of other files to it,
+   * then the file.
+   */
+  async removeFile(id: UUID): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      await tx.run('DELETE FROM import_staged_lines WHERE file_id = ?', [id])
+      await tx.run('DELETE FROM import_staged_contents WHERE file_id = ?', [id])
+      await tx.run('UPDATE import_staged_files SET linked_to = NULL WHERE linked_to = ?', [id])
+      await tx.run('DELETE FROM import_staged_files WHERE id = ?', [id])
+    })
+  }
+
+  /** Writes the lines' choices in one statement; a null choice clears it. A ref given twice keeps its last. */
+  async setChoices(changes: readonly { ref: string; choice: LineChoice | null }[]): Promise<void> {
+    if (changes.length === 0) return
+    const last = new Map(changes.map((c) => [c.ref, c.choice]))
+    await this.db.run(
+      `UPDATE import_staged_lines SET choice = json_extract(c.value, '$.choice')
+       FROM json_each(?) AS c
+       WHERE import_staged_lines.ref = json_extract(c.value, '$.ref')`,
+      [
+        JSON.stringify(
+          [...last].map(([ref, choice]) => ({
+            ref,
+            choice: choice === null ? null : JSON.stringify(choice),
+          })),
+        ),
+      ],
+    )
+  }
+
+  /** The review's value under `key`, plain JSON; null when none is kept. */
+  async value<T>(key: PlainValueKey): Promise<T | null> {
+    const rows = await this.db.exec<{ value: string }>(
+      'SELECT value FROM import_staged_values WHERE key = ?',
+      [key],
+    )
+    return rows[0] === undefined ? null : (JSON.parse(rows[0].value) as T)
+  }
+
+  /** Keeps `value` under `key` as plain JSON; null forgets it. */
+  setValue<T>(key: PlainValueKey, value: T | null): Promise<void> {
+    return this.valueIn(this.db, key, value)
+  }
+
+  /** `setValue` in `tx`, a transaction of the staging database (`transaction`). */
+  valueIn<T>(tx: SqlExecutor, key: PlainValueKey, value: T | null): Promise<void> {
+    return writeValue(tx, key, value === null ? null : JSON.stringify(value))
+  }
+
+  /** What the last Import did, for its Undo; null when there is nothing to undo. */
+  async lastCommit(): Promise<LastCommit | null> {
+    const rows = await this.db.exec<{ value: string }>(
+      `SELECT value FROM import_staged_values WHERE key = 'last_commit'`,
+    )
+    return rows[0] === undefined ? null : lastCommitFromColumn(rows[0].value)
+  }
+
+  /** Keeps what an Import did, in `tx` (its staging step); null forgets it (Undo done). */
+  setLastCommitIn(tx: SqlExecutor, commit: LastCommit | null): Promise<void> {
+    return writeValue(tx, 'last_commit', commit === null ? null : lastCommitToColumn(commit))
+  }
+
+  /**
+   * Takes the lines out of staging (a commit's step, in `tx`). Their files
+   * stay, with their bytes, even when their last line goes (design §12.1): a
+   * commit marks them with `setImportedIn`, and they leave the review once
+   * they have no line left.
+   */
+  async removeLinesIn(tx: SqlExecutor, refs: readonly string[]): Promise<void> {
+    if (refs.length === 0) return
+    await tx.run(`DELETE FROM import_staged_lines WHERE ${IN_LIST('ref')}`, [JSON.stringify(refs)])
+  }
+
+  /**
+   * Sets the files' imported marker in `tx` (a commit's step): `at`, the
+   * moment of the Import that committed their lines, or null (only in review).
+   * Gives each file's marker as it was, for the commit to keep in
+   * `last_commit` and Undo to give back (`restoreIn`).
+   */
+  async setImportedIn(
+    tx: SqlExecutor,
+    fileIds: readonly UUID[],
+    at: Date | null,
+  ): Promise<FileMarker[]> {
+    if (fileIds.length === 0) return []
+    const ids = JSON.stringify(fileIds)
+    const former = await tx.exec<{ id: string; imported_at_utc: string | null }>(
+      `SELECT id, imported_at_utc FROM import_staged_files WHERE ${IN_LIST('id')} ORDER BY id`,
+      [ids],
+    )
+    await tx.run(`UPDATE import_staged_files SET imported_at_utc = ? WHERE ${IN_LIST('id')}`, [
+      instantToNullableColumn(at),
+      ids,
+    ])
+    return former.map((row) => ({
+      id: uuidFromColumn(row.id),
+      imported_at: instantFromNullableColumn(row.imported_at_utc),
+    }))
+  }
+
+  /**
+   * Puts lines back into staging, for Undo, in `tx`: the files still on the
+   * device get back their imported marker as it was (`setImportedIn`'s
+   * result); nothing else of a file changes, so what the user changed in the
+   * review since stays. The lines come back with their choices; a line
+   * already staged is kept as it is. A file removed since cannot come back
+   * without its bytes: its lines are left out, and dropping the file again
+   * stages them again.
+   */
+  async restoreIn(
+    tx: SqlExecutor,
+    files: readonly FileMarker[],
+    lines: readonly StagedLine[],
+  ): Promise<void> {
+    if (files.length > 0) {
+      await tx.run(
+        `UPDATE import_staged_files SET imported_at_utc = json_extract(r.value, '$.imported_at_utc')
+         FROM json_each(?) AS r
+         WHERE import_staged_files.id = json_extract(r.value, '$.id')`,
+        [
+          JSON.stringify(
+            files.map((f) => ({
+              id: f.id,
+              imported_at_utc: instantToNullableColumn(f.imported_at),
+            })),
+          ),
+        ],
+      )
+    }
+    if (lines.length === 0) return
+    await tx.run(
+      `INSERT INTO import_staged_lines (ref, file_id, position, line, choice)
+       SELECT json_extract(l.value, '$.ref'), json_extract(l.value, '$.file_id'),
+              json_extract(l.value, '$.position'), json_extract(l.value, '$.line'),
+              json_extract(l.value, '$.choice')
+       FROM json_each(?) AS l
+       WHERE json_extract(l.value, '$.file_id') IN (SELECT id FROM import_staged_files)
+       ON CONFLICT (ref) DO NOTHING`,
+      [linesParameter(lines)],
+    )
+  }
+
+  /**
+   * Discards the review: every staged line and value but `last_commit`, and
+   * the files never imported with their bytes. A file already imported stays
+   * on the device, with its bytes; a link to a file removed here goes with it.
+   * `last_commit` stays, so the last Import can still be undone.
+   */
+  async clear(): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      await tx.run('DELETE FROM import_staged_lines')
+      await tx.run(`DELETE FROM import_staged_values WHERE key <> 'last_commit'`)
+      await tx.run(
+        `DELETE FROM import_staged_contents WHERE file_id IN
+           (SELECT id FROM import_staged_files WHERE imported_at_utc IS NULL)`,
+      )
+      await tx.run('DELETE FROM import_staged_files WHERE imported_at_utc IS NULL')
+      await tx.run(
+        `UPDATE import_staged_files SET linked_to = NULL
+         WHERE linked_to IS NOT NULL AND linked_to NOT IN (SELECT id FROM import_staged_files)`,
+      )
+    })
+  }
+
+  /** Every file kept on this device, in or out of the review, the newest dropped first. */
+  async keptFiles(): Promise<KeptFile[]> {
+    // length() of a BLOB reads its size, not its bytes.
+    const rows = await this.db.exec<{
+      id: string
+      name: string
+      format: string
+      period_from: string | null
+      period_to: string | null
+      size: number | null
+      added_at_utc: string
+      imported_at_utc: string | null
+      staged_lines: number
+    }>(
+      `SELECT f.id, f.name, f.format, f.period_from, f.period_to, length(c.content) AS size,
+              f.added_at_utc, f.imported_at_utc,
+              (SELECT COUNT(*) FROM import_staged_lines l WHERE l.file_id = f.id) AS staged_lines
+       FROM import_staged_files f
+       LEFT JOIN import_staged_contents c ON c.file_id = f.id
+       ORDER BY f.added_at_utc DESC, f.id DESC`,
+    )
+    return rows.map((row) => ({
+      id: uuidFromColumn(row.id),
+      name: row.name,
+      format: row.format as FileFormat,
+      period:
+        row.period_from === null || row.period_to === null
+          ? null
+          : { from: row.period_from, to: row.period_to },
+      size: row.size ?? 0,
+      added_at: instantFromColumn(row.added_at_utc),
+      imported_at: instantFromNullableColumn(row.imported_at_utc),
+      staged_lines: row.staged_lines,
+    }))
+  }
+
+  /** The file's name and bytes, byte for byte as dropped; null when there is no such file. */
+  async download(fileId: UUID): Promise<FileDownload | null> {
+    const rows = await this.db.exec<{ name: string; content: Uint8Array }>(
+      `SELECT f.name, c.content FROM import_staged_files f
+       JOIN import_staged_contents c ON c.file_id = f.id
+       WHERE f.id = ?`,
+      [fileId],
+    )
+    const row = rows[0]
+    return row === undefined ? null : { name: row.name, bytes: row.content }
+  }
+}
+
+/** Writes the value's JSON text under `key` in `tx`; null removes it. */
+async function writeValue(
+  tx: SqlExecutor,
+  key: StagedValueKey,
+  json: string | null,
+): Promise<void> {
+  if (json === null) {
+    await tx.run('DELETE FROM import_staged_values WHERE key = ?', [key])
+    return
+  }
+  await tx.run(
+    `INSERT INTO import_staged_values (key, value) VALUES (?, ?)
+     ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+    [key, json],
+  )
+}

@@ -1,7 +1,9 @@
 import type { Migration } from './index'
 
-// The import's tables (docs/plans/2026-11-28-import-design.md §6). Two are
-// synced, three are device-local.
+// The import's synced tables (docs/plans/2026-11-28-import-design.md §6). The
+// review in progress is not here: it lives in the staging database, a second
+// database on this device with its own schema list (`STAGING_MIGRATIONS`,
+// src/db/migrations/staging/), so nothing staged reaches the app's database.
 //
 // `import_lines` (synced, §6.1): one row per statement line ever seen and
 // decided on, the bookkeeping the Import page and the memory read. Its id is
@@ -20,11 +22,6 @@ import type { Migration } from './index'
 // account of an ATM withdrawal per currency, the fee and tax categories), as
 // a JSON pattern and a JSON outcome. Its id is name-based too, one rule per
 // question, so the newer answer replaces the older.
-//
-// The `import_staged_*` tables (§6.3) hold the review in progress on this
-// device only, like `settings`: no sync columns, not in SYNC_TABLES, never
-// merged, hashed or written to CSV (they ride along unread in a SQLite-blob
-// upload). Nothing reaches the synced tables before Import.
 export const migration: Migration = {
   version: 10,
   up: `
@@ -65,38 +62,6 @@ export const migration: Migration = {
       created_at_utc  TEXT NOT NULL,                                     -- ISO 8601 UTC instant
       updated_at_utc  TEXT NOT NULL,                                     -- ISO 8601 UTC instant
       deleted_at_utc  TEXT                                               -- ISO 8601 UTC instant; NULL = live
-    );
-
-    -- Device-local: a file dropped for review.
-    CREATE TABLE import_staged_files (
-      id              TEXT PRIMARY KEY,                                  -- UUIDv7
-      name            TEXT NOT NULL,                                     -- the file's name as dropped
-      format          TEXT NOT NULL,                                     -- the detected format (FileFormat), 'unknown' when not recognised
-      content_hash    TEXT NOT NULL UNIQUE,                              -- hash of the file's bytes: the same file dropped twice is staged once
-      added_at_utc    TEXT NOT NULL,                                     -- ISO 8601 UTC instant: when it was dropped
-      zone            TEXT NOT NULL,                                     -- IANA zone name the file's wall-clock times are read in
-      zone_source     TEXT NOT NULL CHECK (zone_source IN ('default', 'overlap', 'typed')), -- where the zone came from: the default, the lines already recorded, the user
-      answers         TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(answers)), -- JSON object: part key -> the account question's answer
-      hints           TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(hints)), -- JSON object: what the parser knows about the account (AccountHints)
-      linked_to       TEXT,                                              -- UUIDv7 of another staged file this one is linked to; NULL = none
-      note            TEXT,                                              -- a note on the file (why it was not read, what its parser noticed); NULL = none
-      content         BLOB                                               -- the PDF's bytes, kept only for the dialog's crop; NULL = not kept
-    );
-
-    -- Device-local: a parsed line under review, with the user's choice.
-    CREATE TABLE import_staged_lines (
-      ref             TEXT PRIMARY KEY,                                  -- '<file id>:<position>'
-      file_id         TEXT NOT NULL REFERENCES import_staged_files(id) ON DELETE RESTRICT, -- UUIDv7 of its staged file
-      position        INTEGER NOT NULL,                                  -- the line's place in its file (ParsedLine.position)
-      line            TEXT NOT NULL CHECK (json_valid(line)),            -- JSON object: the parsed line (ParsedLine)
-      choice          TEXT CHECK (json_valid(choice))                    -- JSON object: the user's tick, decision and edits (LineChoice); NULL = none yet
-    );
-
-    -- Device-local: the review's other answers (cash accounts, fee and tax
-    -- categories, rules and tags to make on Import, the last Import).
-    CREATE TABLE import_staged_values (
-      key             TEXT PRIMARY KEY,                                  -- a StagedValueKey: 'answers', 'rules', 'new_tags', 'last_commit'
-      value           TEXT NOT NULL CHECK (json_valid(value))            -- JSON value
     );
   `,
 }

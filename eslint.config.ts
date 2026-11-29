@@ -34,7 +34,7 @@ export default defineConfigWithVueTs(
 
   {
     ...pluginVitest.configs.recommended,
-    files: ['src/**/__tests__/*'],
+    files: ['src/**/__tests__/*', 'scripts/__tests__/*'],
     rules: {
       ...pluginVitest.configs.recommended.rules,
       // Vitest supports `expect(value, message)`; allow the message argument.

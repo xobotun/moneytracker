@@ -380,6 +380,49 @@ describe('tag references', () => {
     expect(await row('tags', 'id', sibling)).toMatchObject({ parent_id: y })
   })
 
+  it("a merge redirects a rule's merchant and category", async () => {
+    const reweX = await tag('reweX0000001', 'merchant', 'REWE Markt')
+    const reweY = await tag('reweY0000001', 'merchant', 'Rewe')
+    const foodX = await tag('foodX0000001', 'category', 'Everyday food')
+    const foodY = await tag('foodY0000001', 'category', 'Groceries')
+    const tea = await tag('tea000000001', 'category', 'Tea')
+    async function rule(id: string, outcome: object, opts: { deleted?: boolean } = {}) {
+      await db.run(
+        `INSERT INTO import_rules (id, source, account_id, pattern, outcome,
+                                   created_at_utc, updated_at_utc, deleted_at_utc)
+         VALUES (?, NULL, NULL, '{"type":"fee"}', ?, ?, ?, ?)`,
+        [id, JSON.stringify(outcome), AT, AT, opts.deleted ? AT : null],
+      )
+    }
+    // Stored with sorted keys (ruleId's canonical JSON); the rewrite keeps their order.
+    await rule('shop', { category_id: foodX, merchant_id: reweX })
+    await rule('fees', { category_id: tea })
+    await rule('old', { merchant_id: reweX }, { deleted: true })
+    await rule('account', { account_id: 'reweX0000001', other_account_id: 'foodX0000001' })
+
+    await redirect(reweX, reweY, true)
+    await redirect(foodX, foodY, true)
+
+    const rules = Object.fromEntries(
+      (
+        await db.exec<{ id: string; outcome: string; updated_at_utc: string }>(
+          'SELECT id, outcome, updated_at_utc FROM import_rules',
+        )
+      ).map((r) => [r.id, [r.outcome, r.updated_at_utc]]),
+    )
+    expect(rules).toEqual({
+      shop: [JSON.stringify({ category_id: foodY, merchant_id: reweY }), NOW],
+      // A rule naming none of the merged tags is not written; a deleted one is rewritten unstamped.
+      fees: [JSON.stringify({ category_id: tea }), AT],
+      old: [JSON.stringify({ merchant_id: reweY }), AT],
+      // Accounts are not tags, whatever their ids look like.
+      account: [
+        JSON.stringify({ account_id: 'reweX0000001', other_account_id: 'foodX0000001' }),
+        AT,
+      ],
+    })
+  })
+
   describe('in budget and period histories', () => {
     const STAMPED = '2026-01-01T00:00:00.000Z'
     const MERGED_AT = '2026-11-14T10:00:00.000Z'

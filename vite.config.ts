@@ -1,4 +1,4 @@
-import { copyFileSync } from 'node:fs'
+import { copyFileSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath, URL } from 'node:url'
 
@@ -27,6 +27,15 @@ function spaFallback404(): Plugin {
   }
 }
 
+/**
+ * The precache's size limit and `mustList` (the files that must be precached),
+ * which scripts/check-precache.mjs checks the build against after every
+ * `npm run build`.
+ */
+const precache = JSON.parse(
+  readFileSync(fileURLToPath(new URL('./precache.config.json', import.meta.url)), 'utf8'),
+) as { maximumFileSizeToCacheInBytes: number; mustList: string[] }
+
 // https://vite.dev/config/
 export default defineConfig({
   base: process.env.BASE_URL || '/',
@@ -40,8 +49,14 @@ export default defineConfig({
       workbox: {
         // Workbox's default plus what must be there offline: JSON for the
         // emoji picker's data (src/icons/emojiPicker.ts), WOFF2 for the
-        // PrimeIcons font (every browser the app runs in reads WOFF2).
-        globPatterns: ['**/*.{js,wasm,css,html,json,woff2}'],
+        // PrimeIcons font (every browser the app runs in reads WOFF2), MJS for
+        // the pdf.js worker (src/import/pdfText.ts).
+        globPatterns: ['**/*.{js,mjs,wasm,css,html,json,woff2}'],
+        // vite-plugin-pwa fails the build on a file these patterns take that
+        // is bigger; the postbuild check (scripts/check-precache.mjs) also
+        // fails on any other built file over it, and on a `mustList` file
+        // the precache lacks.
+        maximumFileSizeToCacheInBytes: precache.maximumFileSizeToCacheInBytes,
       },
       manifest: {
         name: 'Money Tracker',
@@ -88,5 +103,16 @@ export default defineConfig({
   },
   optimizeDeps: {
     exclude: ['wa-sqlite'],
+  },
+  build: {
+    rollupOptions: {
+      output: {
+        // pdf.js in a chunk of its own (`assets/pdfjs-*.js`), loaded when a PDF
+        // is read and precached like the rest, so it reads offline. A function,
+        // not `{ pdfjs: ['pdfjs-dist'] }`: that form emits an empty chunk while
+        // nothing imports pdf.js.
+        manualChunks: (id) => (id.includes('/node_modules/pdfjs-dist/') ? 'pdfjs' : undefined),
+      },
+    },
   },
 })

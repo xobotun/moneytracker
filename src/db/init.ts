@@ -1,6 +1,7 @@
 import { shallowRef } from 'vue'
 import { Database } from './Database'
 import { ALL_MIGRATIONS, runMigrations } from './migrations'
+import { STAGING_MIGRATIONS } from './migrations/staging'
 import { SettingsRepository } from './repositories/SettingsRepository'
 import { TagsRepository } from './repositories/TagsRepository'
 import { TagDetailsRepository } from './repositories/TagDetailsRepository'
@@ -12,6 +13,9 @@ import { AccountGroupingsRepository } from './repositories/AccountGroupingsRepos
 import { TransactionsRepository } from './repositories/TransactionsRepository'
 import { BalanceCorrectionsRepository } from './repositories/BalanceCorrectionsRepository'
 import { ImagesRepository } from './repositories/ImagesRepository'
+import { ImportLinesRepository } from './repositories/ImportLinesRepository'
+import { ImportRulesRepository } from './repositories/ImportRulesRepository'
+import { ImportStagingRepository } from './repositories/ImportStagingRepository'
 import { RateService } from '../money/rateService'
 import { PROVIDERS } from '../money/providers'
 import { todayLocal } from '../money/dates'
@@ -35,7 +39,26 @@ let accountGroupingsRepository: AccountGroupingsRepository | null = null
 let transactionsRepository: TransactionsRepository | null = null
 let balanceCorrectionsRepository: BalanceCorrectionsRepository | null = null
 let imagesRepository: ImagesRepository | null = null
+let importLinesRepository: ImportLinesRepository | null = null
+let importRulesRepository: ImportRulesRepository | null = null
 let rateService: RateService | null = null
+
+// The import's staging database (design §6.3): the review in progress, in a
+// second SQLite database on this device with its own wa-sqlite module, file
+// and IndexedDB database, so nothing staged ever reaches the app's database
+// (and with it a sync, a hash, a merge or an upload). Opened lazily, by the
+// first caller of initStagingDatabase(), never at the app's start. Each
+// Database has its own module and its own lock: never await one database
+// inside the other's transaction.
+//
+// IDBBatchAtomicVFS names its Web Locks after the file's path only, not its
+// IndexedDB database: the staging file must never be named like the app's
+// database file (`moneytracker.db`), or the two would take each other's locks.
+const STAGING_FILE = 'moneytracker-import.db'
+const STAGING_IDB = 'moneytracker-import'
+let stagingDatabase: Database | null = null
+let stagingOpening: Promise<Database> | null = null
+let importStagingRepository: ImportStagingRepository | null = null
 
 export async function initDatabase(): Promise<void> {
   database = new Database()
@@ -52,6 +75,8 @@ export async function initDatabase(): Promise<void> {
   transactionsRepository = new TransactionsRepository(database)
   balanceCorrectionsRepository = new BalanceCorrectionsRepository(database)
   imagesRepository = new ImagesRepository(database)
+  importLinesRepository = new ImportLinesRepository(database)
+  importRulesRepository = new ImportRulesRepository(database)
   rateService = new RateService({
     exchangeRates: exchangeRatesRepository,
     appliedRates: appliedRatesRepository,
@@ -173,16 +198,89 @@ export function getImagesRepository(): ImagesRepository {
   return imagesRepository
 }
 
+export function getImportLinesRepository(): ImportLinesRepository {
+  if (!importLinesRepository)
+    throw new Error('Database not initialized. Call initDatabase() first.')
+  return importLinesRepository
+}
+
+export function getImportRulesRepository(): ImportRulesRepository {
+  if (!importRulesRepository)
+    throw new Error('Database not initialized. Call initDatabase() first.')
+  return importRulesRepository
+}
+
+async function openStagingDatabase(): Promise<Database> {
+  const db = new Database()
+  await db.init({ filePath: STAGING_FILE, persist: true, idbName: STAGING_IDB })
+  try {
+    await runMigrations(db, STAGING_MIGRATIONS)
+  } catch (e) {
+    await db.close()
+    throw e
+  }
+  return db
+}
+
+/**
+ * Opens the staging database once: a call while it opens waits for the same
+ * open, and a call after it resolves at once. A failed open is forgotten, so
+ * the next call tries again.
+ */
+export function initStagingDatabase(): Promise<void> {
+  if (stagingOpening === null) {
+    const opening = openStagingDatabase()
+    stagingOpening = opening
+    opening.then(
+      (db) => {
+        // closeDatabase() may have run meanwhile: it closes this one itself.
+        if (stagingOpening !== opening) return
+        stagingDatabase = db
+        importStagingRepository = new ImportStagingRepository(db)
+      },
+      () => {
+        if (stagingOpening === opening) stagingOpening = null
+      },
+    )
+  }
+  return stagingOpening.then(() => {})
+}
+
+export function getStagingDatabase(): Database {
+  if (!stagingDatabase)
+    throw new Error('Staging database not open. Call initStagingDatabase() first.')
+  return stagingDatabase
+}
+
+/** The import's review in progress, over the staging database. */
+export function getImportStagingRepository(): ImportStagingRepository {
+  if (!importStagingRepository)
+    throw new Error('Staging database not open. Call initStagingDatabase() first.')
+  return importStagingRepository
+}
+
 /** Resolves and refreshes exchange rates (see src/money/rateService.ts). */
 export function getRateService(): RateService {
   if (!rateService) throw new Error('Database not initialized. Call initDatabase() first.')
   return rateService
 }
 
-/** Closes the database and resets module-level singletons. Useful for testing. */
+/**
+ * Closes the database and the staging database (waiting for an open still in
+ * flight), and resets module-level singletons. Useful for testing.
+ */
 export async function closeDatabase(): Promise<void> {
   if (database) {
     await database.close()
+  }
+  const opening = stagingOpening
+  stagingOpening = null
+  stagingDatabase = null
+  importStagingRepository = null
+  if (opening) {
+    // A failed open has nothing to close.
+    const staging = await opening.catch(() => null)
+    await staging?.close()
   }
   database = null
   syncBackend.value = null
@@ -197,5 +295,7 @@ export async function closeDatabase(): Promise<void> {
   transactionsRepository = null
   balanceCorrectionsRepository = null
   imagesRepository = null
+  importLinesRepository = null
+  importRulesRepository = null
   rateService = null
 }
