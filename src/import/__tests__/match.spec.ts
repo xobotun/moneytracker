@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { moneyAmount, type MoneyAmount } from '@/db/MoneyAmount'
-import { localMoment, momentFromWallSeconds, type LocalMoment } from '@/db/LocalMoment'
+import { localMoment, momentAt, momentFromWallSeconds, type LocalMoment } from '@/db/LocalMoment'
 import { asShortId, type ShortId } from '@/db/shortId'
 import { asUuid, type UUID } from '@/db/uuid'
 import type { TimeSource, Transaction } from '@/db/types'
@@ -17,6 +17,9 @@ const FOOD = asShortId('food')
 const UBER = asShortId('uber')
 const AMAZON = asShortId('amazon')
 const BERLIN = asShortId('berlin')
+const CASH = asShortId('cash-eur')
+const NETFLIX = asShortId('netflix')
+const SPOTIFY = asShortId('spotify')
 
 const eur = (cents: number): MoneyAmount => moneyAmount(cents, 2, 'EUR')
 const amd = (luma: number): MoneyAmount => moneyAmount(luma, 2, 'AMD')
@@ -28,15 +31,19 @@ function wall(at: string, zone = 'Europe/Berlin'): LocalMoment {
 /** The instant of a Berlin wall clock, as a CSV line's moment. */
 const berlin = (at: string): Date => new Date(wall(at).local)
 
-/** A timed Revolut CSV card payment of −12.40 € at 09:12:30 Berlin on 7 Nov 2026. */
+/**
+ * A timed Revolut CSV card payment of −12.40 € at 09:12:30 Berlin on 7 Nov 2026. Its `day` is the
+ * Berlin date of its moment unless given.
+ */
 function line(over: Partial<MatchLine> = {}): MatchLine {
+  const at = over.at ?? berlin('2026-11-07 09:12:30')
   return {
     ref: 'L1',
     account_id: REV,
-    at: berlin('2026-11-07 09:12:30'),
+    at,
     timed: true,
     booking_dated: false,
-    day: '2026-11-07',
+    day: momentAt(at, 'Europe/Berlin').local.slice(0, 10),
     amount: eur(-1240),
     fee: eur(0),
     purchase: null,
@@ -44,6 +51,7 @@ function line(over: Partial<MatchLine> = {}): MatchLine {
     merchant: null,
     city: null,
     other_account: null,
+    counterpart: null,
     ...over,
   }
 }
@@ -269,7 +277,7 @@ describe('matchLines: lines with a time of day', () => {
       fee: eur(15),
     })
     const rows = [
-      expense('r1', 790, '2026-11-07 18:30:00'),
+      expense('r1', 790, '2026-11-07 18:30:01'),
       expense('r2', 790, '2026-11-07 18:31:05'),
     ]
     const results = match([l1, l2], rows)
@@ -386,15 +394,25 @@ describe('matchLines: lines with a time of day', () => {
       })
     expect(added(only(match([l], [typed(2340)])))).toBe('r1')
 
+    // The default adds keeping Pavel's amounts; the bank's amount is his to pick.
     const result = waiting(only(match([l], [typed(2290)])))
     expect(result.reason).toBe('foreign_amount_differs')
-    expect(result.preselected).toEqual({ kind: 'add', transaction_id: 'r1', use_bank_amount: true })
+    expect(result.preselected).toEqual({
+      kind: 'add',
+      transaction_id: 'r1',
+      use_bank_amount: false,
+    })
     // Another price paid in AMD is another payment, not a correction to offer.
     const other = expense('r2', 2106, '2026-11-07 09:12:10', { amount__to: amd(900_000) })
     expect(only(match([l], [other])).kind).toBe('none')
     // Without times (a PDF alone), on its date.
     const pdf = dated('2026-11-07', { amount: eur(-2340), purchase: paid })
     expect(waiting(only(match([pdf], [typed(2290)]))).reason).toBe('foreign_amount_differs')
+    // A booking-dated card line finding it days before keeps Pavel's amounts too.
+    const booked = dated('2026-11-09', { amount: eur(-2340), purchase: paid, booking_dated: true })
+    const days = waiting(only(match([booked], [typed(2290)])))
+    expect(days.reason).toBe('booking_date')
+    expect(days.preselected).toEqual({ kind: 'add', transaction_id: 'r1', use_bank_amount: false })
   })
 
   it('suggests a two-currency row near in euros without the PDF', () => {
@@ -406,7 +424,7 @@ describe('matchLines: lines with a time of day', () => {
       })
     const near = waiting(only(match([l], [typed(2300)]))) // 1.7 % less
     expect(near.reason).toBe('foreign_likely')
-    expect(near.preselected).toEqual({ kind: 'add', transaction_id: 'r1', use_bank_amount: true })
+    expect(near.preselected).toEqual({ kind: 'add', transaction_id: 'r1', use_bank_amount: false })
     expect(only(match([l], [typed(2237)])).kind).toBe('none') // 4.4 % less
 
     // The pair's own tolerance is the one used.
@@ -489,9 +507,9 @@ describe('matchLines: lines with a time of day', () => {
     const first = waiting(only(results, 'torn'))
     expect(first.reason).toBe('ambiguous')
     expect(first.candidates.map((c) => c.transaction.id)).toEqual(['x', 'y'])
-    // It waits too, listing the row without taking it.
+    // It waits too, as a suggested transfer, listing the row without taking it.
     const second = waiting(only(results, 'named'))
-    expect(second.reason).toBe('ambiguous')
+    expect(second.reason).toBe('transfer_suggested')
     expect(second.preselected).toBeNull()
     expect(second.candidates.map((c) => c.transaction.id)).toEqual(['x'])
   })
@@ -509,6 +527,114 @@ describe('matchLines: lines with a time of day', () => {
     const hour = waiting(only(results, 'N'))
     expect(hour.reason).toBe('hour_off')
     expect(hour.preselected).toEqual({ kind: 'add', transaction_id: 'z', use_bank_amount: false })
+  })
+
+  it('a row typed to the minute stands for its whole minute', () => {
+    // A receipt printed at 12:30:58, typed "12:30"; the bank wrote 12:31:03 (design §8.1).
+    const l = line({ at: berlin('2026-11-07 12:31:03') })
+    const candidate = chosen(only(match([l], [expense('r1', 1240, '2026-11-07 12:30:00')])))
+    expect(candidate.transaction.id).toBe('r1')
+    expect(candidate.gap_seconds).toBe(63)
+    expect(candidate.reasons).toContain('typed to the minute')
+    // Past the minute and 60 s more, no.
+    expect(only(match([l], [expense('r1', 1240, '2026-11-07 12:29:00')])).kind).not.toBe('add')
+    // A row with seconds, or a time read from a receipt, is its instant: ±60 s.
+    expect(only(match([l], [expense('r1', 1240, '2026-11-07 12:30:01')])).kind).not.toBe('add')
+    const receipt = expense('r1', 1240, '2026-11-07 12:30:00', { transaction_at_source: 'receipt' })
+    expect(only(match([l], [receipt])).kind).not.toBe('add')
+    // A row saved before the time's source was kept counts as typed.
+    const old = expense('r1', 1240, '2026-11-07 12:30:00', { transaction_at_source: null })
+    expect(added(only(match([l], [old])))).toBe('r1')
+  })
+
+  it('twins typed to the minute pair even when the second line is past the minute', () => {
+    const l1 = line({ ref: 'L1', at: berlin('2026-11-07 10:00:50'), amount: eur(-250) })
+    const l2 = line({ ref: 'L2', at: berlin('2026-11-07 10:01:05'), amount: eur(-250) })
+    const first = expense('0194a000-0000-7000-8000-000000000001', 250, '2026-11-07 10:00:00')
+    const second = expense('0194a000-0000-7000-8000-000000000002', 250, '2026-11-07 10:00:00')
+    const results = match([l2, l1], [second, first])
+    expect(added(only(results, 'L1'))).toBe(first.id)
+    expect(added(only(results, 'L2'))).toBe(second.id)
+    // Typed a minute apart.
+    const r1 = expense('r1', 250, '2026-11-07 10:00:00')
+    const r2 = expense('r2', 250, '2026-11-07 10:01:00')
+    const apart = match([l1, l2], [r2, r1])
+    expect(added(only(apart, 'L1'))).toBe('r1')
+    expect(added(only(apart, 'L2'))).toBe('r2')
+  })
+
+  it('a merchant that leads keeps twins from crossing', () => {
+    // Two subscriptions billed at the same second; Pavel typed both "00:00", Spotify first.
+    const netflix = line({
+      ref: 'netflix',
+      at: berlin('2026-11-07 00:00:05'),
+      amount: eur(-999),
+      merchant: NETFLIX,
+    })
+    const spotify = line({
+      ref: 'spotify',
+      at: berlin('2026-11-07 00:00:07'),
+      amount: eur(-999),
+      merchant: SPOTIFY,
+    })
+    const forSpotify = expense('0194a000-0000-7000-8000-000000000001', 999, '2026-11-07 00:00:00', {
+      merchant_id: SPOTIFY,
+    })
+    const forNetflix = expense('0194a000-0000-7000-8000-000000000002', 999, '2026-11-07 00:00:00', {
+      merchant_id: NETFLIX,
+    })
+    const results = match([netflix, spotify], [forSpotify, forNetflix])
+    expect(added(only(results, 'netflix'))).toBe(forNetflix.id)
+    expect(added(only(results, 'spotify'))).toBe(forSpotify.id)
+  })
+
+  it('twins pair on their exact amounts, whatever a line a cent off', () => {
+    const l1 = line({ ref: 'L1', at: berlin('2026-11-07 10:00:01'), amount: eur(-250) })
+    const l2 = line({ ref: 'L2', at: berlin('2026-11-07 10:00:14'), amount: eur(-250) })
+    const l3 = line({ ref: 'L3', at: berlin('2026-11-07 10:00:30'), amount: eur(-251) })
+    const r1 = expense('r1', 250, '2026-11-07 10:00:01')
+    const r2 = expense('r2', 250, '2026-11-07 10:00:14')
+    const results = match([l1, l2, l3], [r1, r2])
+    expect(added(only(results, 'L1'))).toBe('r1')
+    expect(added(only(results, 'L2'))).toBe('r2')
+    expect(only(results, 'L3').kind).toBe('none')
+  })
+
+  it('twins typed as now get their rows as defaults in time order', () => {
+    const l1 = line({ ref: 'L1', at: berlin('2026-11-07 10:00:01'), amount: eur(-250) })
+    const l2 = line({ ref: 'L2', at: berlin('2026-11-07 10:00:14'), amount: eur(-250) })
+    const now = { transaction_at_source: 'now' as TimeSource }
+    const r1 = expense('r1', 250, '2026-11-07 10:03:20', now)
+    const r2 = expense('r2', 250, '2026-11-07 10:03:45', now)
+    const results = match([l2, l1], [r2, r1])
+    for (const [ref, id] of [
+      ['L1', 'r1'],
+      ['L2', 'r2'],
+    ] as const) {
+      const result = waiting(only(results, ref))
+      expect(result.reason).toBe('now_time')
+      expect(result.preselected).toEqual({
+        kind: 'add',
+        transaction_id: id,
+        use_bank_amount: false,
+      })
+    }
+  })
+
+  it('the same day is the bank’s day against the row’s own date', () => {
+    // 23:30 in Berlin on the 7th; the row typed 02:00 on the 8th in Yerevan, half an hour earlier.
+    const l = line({ at: berlin('2026-11-07 23:30:00') })
+    expect(l.day).toBe('2026-11-07')
+    const yerevan = expense(
+      'r1',
+      1240,
+      localMoment('2026-11-08T02:00:00.000+04:00', 'Asia/Yerevan'),
+    )
+    expect(only(match([l], [yerevan])).kind).toBe('none')
+    // The caller's day decides: told the bank's day was the 8th, it is the same day.
+    expect(waiting(only(match([{ ...l, day: '2026-11-08' }], [yerevan]))).reason).toBe(
+      'same_day_far',
+    )
   })
 
   it('a row proposed to one line is not proposed to another', () => {
@@ -579,6 +705,29 @@ describe('matchLines: lines with a date only', () => {
     ).toBe('booking_date')
     expect(only(match([booked], [expense('r4', 1240, '2026-10-31 13:00:00')])).kind).toBe('none')
     expect(only(match([booked], [expense('r5', 1240, '2026-11-07 13:00:00')])).kind).toBe('none')
+  })
+
+  it('two dated lines a day either side of one row both wait without a default', () => {
+    const before = dated('2026-11-03', { ref: 'before' })
+    const after = dated('2026-11-05', { ref: 'after' })
+    const results = match([before, after], [expense('r1', 1240, '2026-11-04 12:00:00')])
+    for (const ref of ['before', 'after']) {
+      const result = waiting(only(results, ref))
+      expect(result.reason).toBe('near_day')
+      expect(result.preselected).toBeNull()
+    }
+  })
+
+  it('a booking-dated line scores the row nearer its booking date higher', () => {
+    const booked = dated('2026-11-06', { booking_dated: true })
+    const rows = [
+      expense('far', 1240, '2026-11-02 12:00:00'),
+      expense('near', 1240, '2026-11-05 12:00:00'),
+    ]
+    const result = waiting(only(match([booked], rows)))
+    expect(result.reason).toBe('ambiguous')
+    expect(result.candidates.map((c) => c.transaction.id)).toEqual(['near', 'far'])
+    expect(result.candidates[0]!.score).toBeGreaterThan(result.candidates[1]!.score)
   })
 
   it('twins on one date pair one to one', () => {
@@ -653,6 +802,66 @@ describe('matchLines: own transfers', () => {
     // A transfer in one currency keeps the exact amount.
     const euros = transfer('r5', [REV, eur(19800)], [JOINT, eur(19800)], '2026-11-08 10:00:00')
     expect(only(match([{ ...l, other_account: JOINT }], [euros])).kind).toBe('none')
+  })
+
+  it('two lines about as near to one transfer row both wait', () => {
+    const row = transfer('r1', [REV, eur(20000)], [IDBANK, amd(7_800_000)], '2026-11-07 17:00:00')
+    const early = line({
+      ref: 'early',
+      at: berlin('2026-11-02 10:00:00'),
+      amount: eur(-20000),
+      kind: 'transfer',
+      other_account: IDBANK,
+    })
+    const late = line({
+      ...early,
+      ref: 'late',
+      at: berlin('2026-11-07 10:00:00'),
+      day: '2026-11-07',
+    })
+    const results = match([early, late], [row])
+    for (const ref of ['early', 'late']) {
+      const result = waiting(only(results, ref))
+      expect(result.reason).toBe('transfer_suggested')
+      expect(result.preselected).toBeNull()
+      expect(result.candidates.map((c) => c.transaction.id)).toEqual(['r1'])
+    }
+    // The nearer day scores higher.
+    const scores = ['early', 'late'].map((ref) => waiting(only(results, ref)).candidates[0]!.score)
+    expect(scores[1]).toBeGreaterThan(scores[0]!)
+    // Alone, the line adds.
+    expect(added(only(match([early], [row]), 'early'))).toBe('r1')
+    // Without evidence, both are suggested the row, neither gets it as a default.
+    const plain = [early, late].map((l) => ({ ...l, other_account: null }))
+    const suggested = match(plain, [row])
+    for (const ref of ['early', 'late']) {
+      expect(waiting(only(suggested, ref)).reason).toBe('transfer_suggested')
+      expect(waiting(only(suggested, ref)).preselected).toBeNull()
+    }
+  })
+
+  it('an ATM line is suggested only the move into its cash account', () => {
+    const atm = line({ amount: eur(-10000), kind: 'atm', counterpart: CASH })
+    const toIdbank = transfer(
+      'r1',
+      [REV, eur(10000)],
+      [IDBANK, amd(3_900_000)],
+      '2026-11-08 10:00:00',
+    )
+    const toCash = transfer('r2', [REV, eur(10000)], [CASH, eur(10000)], '2026-11-08 10:00:00')
+    expect(only(match([atm], [toIdbank])).kind).toBe('none')
+    const suggested = waiting(only(match([atm], [toIdbank, toCash])))
+    expect(suggested.reason).toBe('transfer_suggested')
+    expect(suggested.preselected).toEqual({
+      kind: 'add',
+      transaction_id: 'r2',
+      use_bank_amount: false,
+    })
+    expect(suggested.candidates.map((c) => c.transaction.id)).toEqual(['r2'])
+    // With no cash account answered, a move is listed but nothing is proposed.
+    const unknown = waiting(only(match([{ ...atm, counterpart: null }], [toCash])))
+    expect(unknown.reason).toBe('transfer_suggested')
+    expect(unknown.preselected).toBeNull()
   })
 })
 

@@ -1,5 +1,4 @@
 import { moneyAmount, moneyToNumber, sumMoney, type MoneyAmount } from '../db/MoneyAmount'
-import { momentAt } from '../db/LocalMoment'
 import type { ShortId } from '../db/shortId'
 import type { UUID } from '../db/uuid'
 import type { Transaction } from '../db/types'
@@ -11,23 +10,28 @@ import type { Candidate, Decision, LineKind, WaitReason } from './types'
 // Matching statement lines to rows already in the app, one to one (design §8). It does not learn:
 // the rule is made of facts, every number comes from the tolerance module (§8.6), and a fixed
 // score only breaks ties. Each candidate names the facts it rests on (`reasons`), which the
-// decision log keeps (§6.1).
+// decision log keeps (§6.1). No default changes Pavel's amounts: "Use the bank's amount" is
+// offered, never pre-selected.
 //
 // The order, per account (claims are per account: a transfer row between two of Pavel's accounts
 // takes one line of each, design §7):
 // 1. Confident candidates: a timed line's rows within `sameMomentSeconds` (±60 s, not "the same
-//    clock minute": see `Tolerances.sameMomentSeconds`), then a dated line's rows on its own date.
-//    Twins pair in time order; otherwise a line takes its best free row only when it leads.
+//    clock minute": see `Tolerances.sameMomentSeconds`; a row typed without seconds counts as its
+//    whole minute, `typedMinuteSeconds`), then a dated line's rows on its own date. Twins pair in
+//    time order; otherwise a line takes its best free row only when it leads.
 // 2. Evidence of another of Pavel's accounts: the transfer row between the two, within
 //    `transferDays`, is added to without asking (§8.5).
 // 3. A dated line with nothing on its own date: the day before and after (waits `near_day`);
 //    a booking-dated card line: its booking date and the days before it (waits `booking_date`).
-// 4. Lines still without a row: a two-currency row at the same moment (`foreign_likely`), a row
-//    exactly an hour off (`hour_off`), a row typed as "now" that day (`now_time`), a transfer row
-//    within `transferDays` (`transfer_suggested`), a row the same day far apart (`same_day_far`).
+// 4. Lines still without a row, rule by rule: a two-currency row at the same moment
+//    (`foreign_likely`), a row exactly an hour off (`hour_off`), a row typed as "now" that day
+//    (`now_time`), a transfer row within `transferDays` (`transfer_suggested`), a row the same day
+//    far apart (`same_day_far`).
 // A row given to one line (added to, or proposed as its default) is offered to no other line of
 // that account. A row a waiting line is still choosing among (a wait with no default) is never
-// given to another line by a later step: that line waits too, listing it.
+// given to another line by a later step: that line waits too, listing it. In steps 2 and 3 and for
+// `transfer_suggested`, where a row may be days from a line, two lines about as near to one row
+// (within `score.lead`) both wait.
 
 /** A statement line to match, as the review hands it over. */
 export interface MatchLine {
@@ -39,14 +43,23 @@ export interface MatchLine {
   timed: boolean
   /** A card line of a PDF read without its CSV: `day` is its booking date (design §7.2). */
   booking_dated: boolean
-  /** A dated line's date, 'YYYY-MM-DD'. A timed line's day is taken at each row's place instead. */
+  /**
+   * The civil day at the bank's place ('YYYY-MM-DD'), from the file's zone: the caller works it
+   * out, as for `PairLine.day` (pairs.ts). A booking-dated line: its booking date. Every day rule
+   * (the same date, a day away, the same day, the transfer days) compares it with the row's own
+   * date (`transaction_at`'s wall date).
+   */
   day: string
   /**
    * The account side, signed: what the line moved on its account (a Revolut CSV line:
    * `Amount − Fee`; a PDF line: its amount), in the account's currency.
    */
   amount: MoneyAmount
-  /** The bank's fee on top of the price (Revolut's Fee), zero when none: the price is `amount + fee`. */
+  /**
+   * The bank's fee on top of the price (Revolut's Fee), zero when none, positive whichever way the
+   * money goes: the price is `amount + fee` (out: −14.93 + 0.15 = −14.78; in: interest
+   * 0.10 + 0.04 = 0.14).
+   */
   fee: MoneyAmount
   /** What was paid at the till in another currency (a PDF's original amount), unsigned; null when unknown. */
   purchase: MoneyAmount | null
@@ -57,6 +70,12 @@ export interface MatchLine {
   city: string | null
   /** Evidence of another of Pavel's accounts on the other side: an identifier rule named it (§8.5). */
   other_account: ShortId | null
+  /**
+   * The other side when it is known without evidence (an ATM line: the cash account answered for
+   * its currency); null when unknown. `transfer_suggested` then looks only at transfer rows with
+   * that account on the other side. An ATM line with none is shown such rows, none proposed.
+   */
+  counterpart: ShortId | null
 }
 
 export interface MatchContext {
@@ -68,6 +87,11 @@ export interface MatchContext {
   tolerances(a: string, b: string): Tolerances
 }
 
+/**
+ * What became of a line. A wait with no default lists rows Pavel is asked to choose among:
+ * `ambiguous` lists two or more (or, on a dated line's own date, the one row another line is still
+ * choosing among); the other reasons may list one row another line is about as near to.
+ */
 export type MatchResult =
   | { kind: 'add'; candidate: Candidate; candidates: Candidate[] }
   | {
@@ -150,6 +174,22 @@ function around(line: MatchLine, byInstant: readonly Transaction[], t: Tolerance
   return out
 }
 
+/** Where a row sits in time from the line, for the score and the reasons. */
+interface When {
+  score: number
+  texts: string[]
+}
+
+/** A rule for lines still without a row (step 4): its reason, its rows, and whether it proposes one. */
+interface Rule {
+  reason: WaitResult['reason']
+  edges: (line: MatchLine, rows: readonly Transaction[]) => Edge[]
+  /** Two lines about as near to one row both wait (the rows may be days away). */
+  rivals: boolean
+  /** The line may get one of its rows as its default. */
+  proposes: (line: MatchLine) => boolean
+}
+
 function matchAccount(
   lines: readonly MatchLine[],
   rows: readonly Transaction[],
@@ -180,15 +220,21 @@ function matchAccount(
     }
   }
   const open = () => sorted.filter((line) => !results.has(line.ref) && line.amount.value !== 0)
-  const assignAll = (edgesOf: (line: MatchLine) => Edge[], targets: readonly MatchLine[]) =>
-    assign(
-      targets,
-      new Map(targets.map((line) => [line.ref, edgesOf(line)])),
+  const assignAll = (
+    edgesOf: (line: MatchLine) => Edge[],
+    targets: readonly MatchLine[],
+    rivals: boolean,
+  ) =>
+    assign(targets, new Map(targets.map((line) => [line.ref, edgesOf(line)])), {
       taken,
       contested,
       rank,
       ctx,
-    )
+      rivals,
+    })
+  /** A wait with no default: `ambiguous` for two rows or more, else the step's own reason. */
+  const undecided = (edges: Edge[], reason: WaitResult['reason']) =>
+    waitFor(edges.length > 1 ? 'ambiguous' : reason, edges, null)
 
   // 1. Confident candidates: the lines with a time of day first, since a row within a minute of
   // the line is stronger evidence than a row somewhere on its date.
@@ -197,11 +243,12 @@ function matchAccount(
     for (const [ref, assigned] of assignAll(
       (line) => confidentEdges(line, free(line), ctx),
       targets,
+      false,
     )) {
       if (!assigned) continue
-      if ('ambiguous' in assigned) settle(ref, waitAmbiguous(assigned.ambiguous))
+      if ('ambiguous' in assigned) settle(ref, waitFor('ambiguous', assigned.ambiguous, null))
       else if (assigned.took.foreign) {
-        settle(ref, waitFor('foreign_amount_differs', assigned.edges, add(assigned.took, true)))
+        settle(ref, waitFor('foreign_amount_differs', assigned.edges, add(assigned.took)))
       } else settle(ref, added(assigned.took, assigned.edges))
     }
   }
@@ -211,37 +258,64 @@ function matchAccount(
   for (const [ref, assigned] of assignAll(
     (line) => transferEdges(line, free(line), ctx, line.other_account),
     withEvidence,
+    true,
   )) {
     if (!assigned) continue
-    if ('ambiguous' in assigned) settle(ref, waitAmbiguous(assigned.ambiguous))
+    if ('ambiguous' in assigned) settle(ref, undecided(assigned.ambiguous, 'transfer_suggested'))
     else settle(ref, added(assigned.took, assigned.edges))
   }
 
   // 3. A dated line a day away, or before its booking date.
   const dated = open().filter((line) => !line.timed)
   const bookingDated = new Set(dated.filter((line) => line.booking_dated).map((line) => line.ref))
-  for (const [ref, assigned] of assignAll((line) => laterEdges(line, free(line), ctx), dated)) {
+  for (const [ref, assigned] of assignAll(
+    (line) => laterEdges(line, free(line), ctx),
+    dated,
+    true,
+  )) {
     if (!assigned) continue
-    if ('ambiguous' in assigned) settle(ref, waitAmbiguous(assigned.ambiguous))
-    else {
-      const reason = bookingDated.has(ref) ? 'booking_date' : 'near_day'
-      settle(ref, waitFor(reason, assigned.edges, add(assigned.took, assigned.took.foreign)))
+    const reason = bookingDated.has(ref) ? 'booking_date' : 'near_day'
+    if ('ambiguous' in assigned) settle(ref, undecided(assigned.ambiguous, reason))
+    else settle(ref, waitFor(reason, assigned.edges, add(assigned.took)))
+  }
+
+  // 4. Lines still without a row, rule by rule: a line goes to the next rule only when this one
+  // finds no free row for it.
+  for (const rule of fallbackRules(ctx)) {
+    const targets = open()
+    const edges = new Map(targets.map((line) => [line.ref, rule.edges(line, free(line))]))
+    const proposing = targets.filter(
+      (line) => edges.get(line.ref)!.length > 0 && rule.proposes(line),
+    )
+    for (const line of targets) {
+      const listed = edges.get(line.ref)!
+      if (listed.length > 0 && !rule.proposes(line)) {
+        settle(
+          line.ref,
+          waitFor(
+            rule.reason,
+            listed,
+            rule.reason === 'same_day_far' ? { kind: 'separate' } : null,
+          ),
+        )
+      }
+    }
+    for (const [ref, assigned] of assign(proposing, edges, {
+      taken,
+      contested,
+      rank,
+      ctx,
+      rivals: rule.rivals,
+    })) {
+      if (!assigned) continue
+      if ('ambiguous' in assigned) settle(ref, waitFor(rule.reason, assigned.ambiguous, null))
+      else settle(ref, waitFor(rule.reason, assigned.edges, add(assigned.took)))
     }
   }
-
-  // 4. Lines still without a row, one after another in time order.
-  for (const line of sorted) {
-    if (results.has(line.ref)) continue
-    settle(
-      line.ref,
-      line.amount.value === 0
-        ? { kind: 'none' }
-        : fallback(line, free(line), ctx, taken, contested),
-    )
-  }
+  for (const line of sorted) if (!results.has(line.ref)) settle(line.ref, { kind: 'none' })
 
   // A waiting line lists no row another line of the account was added to or got as its default
-  // (a later stage may have given away a row an earlier wait listed beside its own). A wait left
+  // (a later step may have given away a row an earlier wait listed beside its own). A wait left
   // with no row is a payment of its own.
   const holder = new Map<UUID, string>()
   for (const line of sorted) {
@@ -301,14 +375,32 @@ const dayOf = (row: Transaction) => row.transaction_at.local.slice(0, 10)
 const daysBetween = (from: string, to: string) =>
   Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS)
 
-/** The line's day at the row's place: a timed line's instant on the row's wall clock, else its date. */
-function lineDayAt(line: MatchLine, row: Transaction): string {
-  return line.timed ? momentAt(line.at, row.transaction_at.zone).local.slice(0, 10) : line.day
-}
-
-/** Seconds between the line's instant and the row's. */
+/** Seconds between the line's instant and the row's, as they are. */
 const gapOf = (line: MatchLine, row: Transaction) =>
   Math.abs(instantOf(row) - line.at.getTime()) / 1000
+
+/** The row's time was typed to the minute: its seconds ":00", typed or saved before the source was kept. */
+function typedToMinute(row: Transaction): boolean {
+  const source = row.transaction_at_source
+  if (source !== 'typed' && source !== null) return false
+  const seconds = /T\d{2}:\d{2}:(\d{2})(?:\.(\d+))?/.exec(row.transaction_at.local)
+  return seconds !== null && seconds[1] === '00' && /^0*$/.test(seconds[2] ?? '')
+}
+
+/**
+ * Seconds from the line's instant to the row's time moved by `shiftMs`: to its whole minute
+ * [m, m + `typedMinuteSeconds`) when it was typed to the minute, else to its instant.
+ */
+function distance(line: MatchLine, row: Transaction, t: Tolerances, shiftMs = 0): number {
+  const from = instantOf(row) + shiftMs
+  const to = typedToMinute(row) ? from + t.typedMinuteSeconds * 1000 : from
+  const at = line.at.getTime()
+  return (at < from ? from - at : at > to ? at - to : 0) / 1000
+}
+
+/** How near within a window, from 1 (no distance) down to 0 (its edge): the time weight's share. */
+const closeness = (distanceIn: number, window: number) =>
+  window > 0 ? Math.max(0, window - distanceIn) / window : distanceIn === 0 ? 1 : 0
 
 const tolerancesOf = (line: MatchLine, ctx: MatchContext) =>
   ctx.tolerances(line.amount.currency, line.amount.currency)
@@ -333,10 +425,10 @@ interface AmountFit {
 }
 
 /**
- * How a leg in the line's currency fits the line's amount: exactly; within `minorUnits` of the
- * last digit the bank writes (Revolut always writes cents, so ±0.01 €, design §8.1); or as the
- * price without the fee (|Amount|, what the till showed: the fee explains the difference, §9.3,
- * call 5). Null when it does not fit.
+ * How a leg in the line's currency fits the line's amount: exactly; as the price without the fee
+ * (|Amount|, what the till showed: the fee explains the difference, §9.3, call 5); or within
+ * `minorUnits` of the last digit the bank writes (Revolut always writes cents, so ±0.01 €, design
+ * §8.1). Null when it does not fit.
  */
 function fitAmount(line: MatchLine, leg: MoneyAmount, t: Tolerances): AmountFit | null {
   const bank = abs(line.amount)
@@ -429,11 +521,13 @@ function merchantAndCity(line: MatchLine, row: Transaction, ctx: MatchContext, t
   return { score, texts }
 }
 
-/** The time between two moments, as a reason. */
-function timeText(line: MatchLine, row: Transaction, gap: number): string {
-  if (Math.floor(line.at.getTime() / 60_000) === Math.floor(instantOf(row) / 60_000))
-    return 'same minute'
-  return `${Math.round(gap)} s apart`
+/** The time between two moments, as reasons; a row matched only as a typed minute says so. */
+function timeTexts(line: MatchLine, row: Transaction, t: Tolerances): string[] {
+  const gap = gapOf(line, row)
+  const sameMinute = Math.floor(line.at.getTime() / 60_000) === Math.floor(instantOf(row) / 60_000)
+  const texts = [sameMinute ? 'same minute' : `${Math.round(gap)} s apart`]
+  if (gap > t.sameMomentSeconds) texts.push('typed to the minute')
+  return texts
 }
 
 function dayText(offset: number): string {
@@ -454,7 +548,7 @@ function edge(
   ctx: MatchContext,
   t: Tolerances,
   evidence: AmountEvidence,
-  when: { score: number; text: string; gap: number | null },
+  when: { score: number; texts: string[]; gap: number | null },
 ): Edge {
   const extra = merchantAndCity(line, row, ctx, t)
   return {
@@ -464,38 +558,49 @@ function edge(
       transaction: row,
       score: evidence.weight + when.score + extra.score,
       gap_seconds: when.gap,
-      day_offset: daysBetween(lineDayAt(line, row), dayOf(row)),
+      day_offset: daysBetween(line.day, dayOf(row)),
       exact_amount: evidence.exact,
-      reasons: [when.text, ...evidence.texts, ...extra.texts],
+      reasons: [...when.texts, ...evidence.texts, ...extra.texts],
     },
   }
 }
 
-/** A timed line's rows within `sameMomentSeconds`; a dated line's on its own date (booking-dated: none). */
+/**
+ * A timed line's rows within `sameMomentSeconds` (a row typed to the minute measured as its whole
+ * minute); a dated line's on its own date (booking-dated: none).
+ */
 function confidentEdges(line: MatchLine, rows: readonly Transaction[], ctx: MatchContext): Edge[] {
   const t = tolerancesOf(line, ctx)
+  const S = t.sameMomentSeconds
   const edges: Edge[] = []
   for (const row of rows) {
     const evidence = amountEvidence(line, row, t)
     if (!evidence) continue
     if (line.timed) {
-      const gap = gapOf(line, row)
-      if (gap > t.sameMomentSeconds) continue
-      const score = (t.score.time * (t.sameMomentSeconds - gap)) / t.sameMomentSeconds
-      edges.push(edge(line, row, ctx, t, evidence, { score, text: timeText(line, row, gap), gap }))
+      const d = distance(line, row, t)
+      if (d > S) continue
+      const when = {
+        score: (t.score.time * (S - d)) / S,
+        texts: timeTexts(line, row, t),
+        gap: gapOf(line, row),
+      }
+      edges.push(edge(line, row, ctx, t, evidence, when))
     } else if (!line.booking_dated && dayOf(row) === line.day) {
       // A row on the line's own date counts as no gap in time.
-      edges.push(
-        edge(line, row, ctx, t, evidence, { score: t.score.time, text: dayText(0), gap: null }),
-      )
+      const when = { score: t.score.time, texts: [dayText(0)], gap: null }
+      edges.push(edge(line, row, ctx, t, evidence, when))
     }
   }
   return edges
 }
 
-/** A dated line's rows the day before and after; a booking-dated one's from its booking date back. */
+/**
+ * A dated line's rows the day before and after; a booking-dated one's from its booking date back.
+ * The nearer day scores higher (the time weight over the window).
+ */
 function laterEdges(line: MatchLine, rows: readonly Transaction[], ctx: MatchContext): Edge[] {
   const t = tolerancesOf(line, ctx)
+  const window = line.booking_dated ? t.bookingLookbackDays : 1
   const edges: Edge[] = []
   for (const row of rows) {
     const offset = daysBetween(line.day, dayOf(row))
@@ -506,15 +611,17 @@ function laterEdges(line: MatchLine, rows: readonly Transaction[], ctx: MatchCon
     const evidence = amountEvidence(line, row, t)
     if (!evidence) continue
     const text = line.booking_dated ? bookingText(offset) : dayText(offset)
-    edges.push(edge(line, row, ctx, t, evidence, { score: 0, text, gap: null }))
+    const score = t.score.time * closeness(Math.abs(offset), window)
+    edges.push(edge(line, row, ctx, t, evidence, { score, texts: [text], gap: null }))
   }
   return edges
 }
 
 /**
- * Transfer rows with the line's leg, to `to` when given, within `transferDays`. The leg's amount:
- * a row in two currencies (its other side typed, this one derived at the day's rate) within the
- * pair's `nearPercent`; a row in one currency as any amount is (design §8.5, §8.6).
+ * Transfer rows with the line's leg, `to` on the other side when given, within `transferDays`; the
+ * nearer day scores higher. The leg's amount: a row in two currencies (its other side typed, this
+ * one derived at the day's rate) within the pair's `nearPercent`; a row in one currency as any
+ * amount is (design §8.5, §8.6).
  */
 function transferEdges(
   line: MatchLine,
@@ -528,7 +635,7 @@ function transferEdges(
     if (!isTransfer(row)) continue
     const other = line.amount.value < 0 ? row.account_id__to : row.account_id__from
     if (to !== null && other !== to) continue
-    const offset = daysBetween(lineDayAt(line, row), dayOf(row))
+    const offset = daysBetween(line.day, dayOf(row))
     if (Math.abs(offset) > t.transferDays) continue
     const evidence = transferEvidence(line, row, ctx, t)
     if (!evidence) continue
@@ -536,7 +643,8 @@ function transferEdges(
     const what =
       to !== null ? 'a transfer between the same two accounts' : 'a transfer on this account'
     const named = { ...evidence, texts: [what, ...evidence.texts] }
-    edges.push(edge(line, row, ctx, t, named, { score: 0, text: dayText(offset), gap }))
+    const score = t.score.time * closeness(Math.abs(offset), t.transferDays)
+    edges.push(edge(line, row, ctx, t, named, { score, texts: [dayText(offset)], gap }))
   }
   return edges
 }
@@ -577,6 +685,104 @@ function percentOff(line: MatchLine, leg: MoneyAmount): number | null {
   return (Math.abs(moneyToNumber(leg) - bank) / bank) * 100
 }
 
+/**
+ * The rules for a line with no row of its own (design §8.1, §8.3, §8.5), in this order: a
+ * two-currency row at the same moment, near in the account's currency (a CSV line, no purchase
+ * side); a row exactly an hour off; a row typed as "now" the same day; a transfer row within
+ * `transferDays` (no evidence; with a known counterpart, only rows to it); any other row the same
+ * day ("Two separate transactions" its default). Each waits.
+ */
+function fallbackRules(ctx: MatchContext): Rule[] {
+  /** The rows whose amount fits the line (not only its paid side) and that `accept` takes. */
+  const fitting =
+    (accept: (line: MatchLine, row: Transaction, t: Tolerances) => When | null) =>
+    (line: MatchLine, rows: readonly Transaction[]): Edge[] => {
+      const t = tolerancesOf(line, ctx)
+      const edges: Edge[] = []
+      for (const row of rows) {
+        const evidence = amountEvidence(line, row, t)
+        if (!evidence || evidence.foreign) continue
+        const when = accept(line, row, t)
+        if (when) edges.push(edge(line, row, ctx, t, evidence, { ...when, gap: gapOf(line, row) }))
+      }
+      return edges
+    }
+  const sameDay = (line: MatchLine, row: Transaction) => line.day === dayOf(row)
+  const always = () => true
+
+  const foreignLikely = (line: MatchLine, rows: readonly Transaction[]): Edge[] => {
+    if (!line.timed || line.purchase !== null) return []
+    const t = tolerancesOf(line, ctx)
+    const S = t.sameMomentSeconds
+    const edges: Edge[] = []
+    for (const row of rows) {
+      const leg = ownLeg(line, row)
+      const world = worldSide(line, row)
+      if (!leg || !world || world.currency === leg.currency) continue
+      const d = distance(line, row, t)
+      const percent = percentOff(line, leg)
+      const near = ctx.tolerances(leg.currency, world.currency).nearPercent
+      if (d > S || percent === null || percent > near) continue
+      const evidence = {
+        weight: t.score.minorUnit,
+        exact: false,
+        foreign: true,
+        texts: [`${percent.toFixed(1)} % apart in ${leg.currency}`, `paid in ${world.currency}`],
+      }
+      const when = { score: (t.score.time * (S - d)) / S, texts: timeTexts(line, row, t) }
+      edges.push(edge(line, row, ctx, t, evidence, { ...when, gap: gapOf(line, row) }))
+    }
+    return edges
+  }
+
+  const hourOff = fitting((line, row, t) => {
+    if (!line.timed) return null
+    const S = t.sameMomentSeconds
+    const H = t.hourOffSeconds * 1000
+    const d = Math.min(distance(line, row, t, H), distance(line, row, t, -H))
+    return d <= S ? { score: (t.score.time * (S - d)) / S, texts: ['exactly one hour off'] } : null
+  })
+  const nowTime = fitting((line, row, t) =>
+    line.timed &&
+    distance(line, row, t) > t.sameMomentSeconds &&
+    sameDay(line, row) &&
+    row.transaction_at_source === 'now'
+      ? { score: 0, texts: ['time typed as now'] }
+      : null,
+  )
+  const sameDayFar = fitting((line, row, t) =>
+    line.timed && distance(line, row, t) > t.sameMomentSeconds && sameDay(line, row)
+      ? { score: 0, texts: [`same day, ${apart(gapOf(line, row))} apart`] }
+      : null,
+  )
+  const suggestedTransfer = (line: MatchLine, rows: readonly Transaction[]): Edge[] =>
+    line.other_account === null && TRANSFER_KINDS.has(line.kind)
+      ? transferEdges(line, rows, ctx, line.counterpart)
+      : []
+
+  return [
+    { reason: 'foreign_likely', edges: foreignLikely, rivals: false, proposes: always },
+    { reason: 'hour_off', edges: hourOff, rivals: false, proposes: always },
+    { reason: 'now_time', edges: nowTime, rivals: false, proposes: always },
+    {
+      reason: 'transfer_suggested',
+      edges: suggestedTransfer,
+      rivals: true,
+      // An ATM line whose cash account is not known yet is shown the moves, none proposed.
+      proposes: (line) => line.kind !== 'atm' || line.counterpart !== null,
+    },
+    { reason: 'same_day_far', edges: sameDayFar, rivals: false, proposes: () => false },
+  ]
+}
+
+/** A gap of hours as '7 h 35 min'. */
+function apart(seconds: number): string {
+  const minutes = Math.round(seconds / 60)
+  const h = Math.floor(minutes / 60)
+  const m = minutes % 60
+  return h === 0 ? `${m} min` : `${h} h ${m} min`
+}
+
 // ---------- one to one ----------
 
 const byScore = (a: Edge, b: Edge) =>
@@ -592,66 +798,87 @@ const byTime = (a: Transaction, b: Transaction) =>
 /** Scores this close are equal: a lead of exactly `lead` counts (no floating-point crumbs). */
 const EPSILON = 1e-9
 
+interface AssignContext {
+  taken: Set<UUID>
+  contested: ReadonlySet<UUID>
+  rank: ReadonlyMap<string, number>
+  ctx: MatchContext
+  /** Two lines about as near to one row (within `score.lead`) both wait. */
+  rivals: boolean
+}
+
 /**
- * Assigns rows to the lines, one to one. Lines and rows that share candidates form groups. A group
- * of k equal lines and k equal rows that pair in time order (twins: two equal small payments
- * seconds apart, both typed) is paired in that order (design §8.1). Otherwise each line, best
- * score first, takes its best free row when it leads the next by `score.lead`; a row taken frees
- * the choice of the lines that wanted it too, so this repeats until nothing more is taken, and
- * the lines left wait `ambiguous`. A line all of whose rows went to others gets null. A row in
- * `contested` (another line still chooses among it) is never taken: twins holding one are not
- * paired, and a line whose best row is one waits.
+ * Assigns rows to the lines, one to one. Lines and rows that share candidates form groups.
+ * - Twins: a group of k equal lines and k equal rows that pair in time order (two equal small
+ *   payments seconds apart, both typed) is paired in that order (design §8.1), unless a line has
+ *   another row of the group that leads its own by `score.lead` (a merchant that agrees). Groups
+ *   of exact amounts are paired first, so a line a cent off does not break twins.
+ * - Otherwise each line, best score first, takes its best free row when it leads the next by
+ *   `score.lead`; a row taken frees the choice of the lines that wanted it too, so this repeats
+ *   until nothing more is taken, and the lines left wait.
+ * A line all of whose rows went to others gets null. A row in `contested` (another line still
+ * chooses among it) is never taken. With `rivals`, a line does not take a row that another
+ * undecided line, whose best row it is too, scores within `score.lead` of it.
  */
 function assign(
   lines: readonly MatchLine[],
   edgesOf: ReadonlyMap<string, Edge[]>,
-  taken: Set<UUID>,
-  contested: ReadonlySet<UUID>,
-  rank: ReadonlyMap<string, number>,
-  ctx: MatchContext,
+  { taken, contested, rank, ctx, rivals }: AssignContext,
 ): Map<string, Assigned> {
   const out = new Map<string, Assigned>()
   const freeEdges = (line: MatchLine) =>
     (edgesOf.get(line.ref) ?? []).filter((e) => !taken.has(e.row.id)).sort(byScore)
+  const exactEdges = (line: MatchLine) =>
+    freeEdges(line).filter((e) => e.candidate.exact_amount && !e.foreign)
+  const leadOf = (line: MatchLine) => tolerancesOf(line, ctx).score.lead
 
-  const pending: MatchLine[] = []
-  for (const group of groups(
-    lines.filter((line) => freeEdges(line).length > 0),
-    freeEdges,
-  )) {
-    const pairs = group.rows.some((row) => contested.has(row.id))
-      ? null
-      : twins(group.lines, group.rows, freeEdges, rank)
-    if (!pairs) {
-      pending.push(...group.lines)
-      continue
-    }
-    const edges = new Map(group.lines.map((line) => [line.ref, freeEdges(line)]))
-    for (const [line, took] of pairs) {
-      taken.add(took.row.id)
-      out.set(line.ref, { took, edges: edges.get(line.ref)! })
+  for (const edgesFor of [exactEdges, freeEdges]) {
+    const targets = lines.filter((line) => !out.has(line.ref) && edgesFor(line).length > 0)
+    for (const group of groups(targets, edgesFor)) {
+      if (group.rows.some((row) => contested.has(row.id))) continue
+      const pairs = twins(group.lines, group.rows, edgesFor, rank, leadOf)
+      if (!pairs) continue
+      const before = new Map(group.lines.map((line) => [line.ref, freeEdges(line)]))
+      for (const [line, took] of pairs) {
+        taken.add(took.row.id)
+        out.set(line.ref, { took, edges: before.get(line.ref)! })
+      }
     }
   }
 
-  let open = pending
+  let open = lines.filter((line) => !out.has(line.ref) && (edgesOf.get(line.ref) ?? []).length > 0)
   while (open.length > 0) {
     const best = (line: MatchLine) => freeEdges(line)[0]?.candidate.score ?? -Infinity
     const ordered = [...open].sort(
       (a, b) => best(b) - best(a) || rank.get(a.ref)! - rank.get(b.ref)!,
     )
+    const undecided = new Set(ordered)
     const still: MatchLine[] = []
     for (const line of ordered) {
       const edges = freeEdges(line)
       const [first, second] = edges
       if (!first) {
         out.set(line.ref, null)
+        undecided.delete(line)
         continue
       }
-      const lead = tolerancesOf(line, ctx).score.lead
+      const lead = leadOf(line)
       const leads = !second || first.candidate.score - second.candidate.score >= lead - EPSILON
-      if (leads && !contested.has(first.row.id)) {
+      const rivalled =
+        rivals &&
+        [...undecided].some((other) => {
+          if (other === line) return false
+          const theirs = freeEdges(other)[0]
+          return (
+            theirs !== undefined &&
+            theirs.row.id === first.row.id &&
+            first.candidate.score - theirs.candidate.score < lead - EPSILON
+          )
+        })
+      if (leads && !rivalled && !contested.has(first.row.id)) {
         taken.add(first.row.id)
         out.set(line.ref, { took: first, edges })
+        undecided.delete(line)
       } else still.push(line)
     }
     if (still.length === open.length) break
@@ -702,13 +929,15 @@ function groups(
 /**
  * Twins: as many lines as rows, the lines' amounts equal, the rows' legs equal, and the i-th line
  * in time order a candidate of the i-th row in time order (rows at one instant, typed to the
- * minute, in the order they were typed: UUIDv7 ids sort so). The pairs, or null.
+ * minute, in the order they were typed: UUIDv7 ids sort so). Not when a line has another row of
+ * the group leading its own by `score.lead` (Netflix's line and Netflix's row). The pairs, or null.
  */
 function twins(
   lines: readonly MatchLine[],
   rows: readonly Transaction[],
   edgesOf: (line: MatchLine) => Edge[],
   rank: ReadonlyMap<string, number>,
+  leadOf: (line: MatchLine) => number,
 ): [MatchLine, Edge][] | null {
   const [first] = lines
   if (!first || lines.length !== rows.length) return null
@@ -724,8 +953,13 @@ function twins(
   const rowsInOrder = [...rows].sort(byTime)
   const pairs: [MatchLine, Edge][] = []
   for (const [i, line] of inOrder.entries()) {
-    const e = edgesOf(line).find((candidate) => candidate.row.id === rowsInOrder[i]!.id)
+    const edges = edgesOf(line)
+    const e = edges.find((candidate) => candidate.row.id === rowsInOrder[i]!.id)
     if (!e) return null
+    const lead = leadOf(line)
+    if (edges.some((other) => other.candidate.score - e.candidate.score >= lead - EPSILON)) {
+      return null
+    }
     pairs.push([line, e])
   }
   return pairs
@@ -733,10 +967,11 @@ function twins(
 
 // ---------- results ----------
 
-const add = (e: Edge, useBankAmount: boolean): Decision => ({
+/** "Add to this row", keeping Pavel's amounts: "Use the bank's amount" is his to pick. */
+const add = (e: Edge): Decision => ({
   kind: 'add',
   transaction_id: e.row.id,
-  use_bank_amount: useBankAmount,
+  use_bank_amount: false,
 })
 
 function added(took: Edge, edges: readonly Edge[]): MatchResult {
@@ -756,96 +991,4 @@ function waitFor(
     candidates: [...edges].sort(byScore).map((e) => e.candidate),
     preselected,
   }
-}
-
-const waitAmbiguous = (edges: readonly Edge[]) => waitFor('ambiguous', edges, null)
-
-/**
- * A line with no row of its own (design §8.1, §8.3, §8.5), in this order: a two-currency row at
- * the same moment, near in the account's currency (a CSV line, no purchase side); a row exactly an
- * hour off; a row typed as "now" the same day; a transfer row within `transferDays` (no evidence);
- * any other row the same day. Each waits; one row is proposed as the default where the rule
- * proposes adding (and is then given to this line); several, or one in `contested`, are listed
- * with none proposed.
- */
-function fallback(
-  line: MatchLine,
-  rows: readonly Transaction[],
-  ctx: MatchContext,
-  taken: Set<UUID>,
-  contested: ReadonlySet<UUID>,
-): MatchResult {
-  const t = tolerancesOf(line, ctx)
-  const S = t.sameMomentSeconds
-  const proposing = (reason: WaitResult['reason'], edges: Edge[], useBankAmount: boolean) => {
-    const only = edges.length === 1 && !contested.has(edges[0]!.row.id) ? edges[0]! : null
-    if (only) taken.add(only.row.id)
-    return waitFor(reason, edges, only ? add(only, useBankAmount) : null)
-  }
-  const fitting = (accept: (row: Transaction, gap: number) => string | null): Edge[] => {
-    const edges: Edge[] = []
-    for (const row of rows) {
-      const evidence = amountEvidence(line, row, t)
-      if (!evidence || evidence.foreign) continue
-      const gap = gapOf(line, row)
-      const text = accept(row, gap)
-      if (text !== null) edges.push(edge(line, row, ctx, t, evidence, { score: 0, text, gap }))
-    }
-    return edges
-  }
-  const sameDay = (row: Transaction) => lineDayAt(line, row) === dayOf(row)
-
-  if (line.timed && line.purchase === null) {
-    const edges: Edge[] = []
-    for (const row of rows) {
-      const leg = ownLeg(line, row)
-      const world = worldSide(line, row)
-      if (!leg || !world || world.currency === leg.currency) continue
-      const gap = gapOf(line, row)
-      const percent = percentOff(line, leg)
-      const near = ctx.tolerances(leg.currency, world.currency).nearPercent
-      if (gap > S || percent === null || percent > near) continue
-      const evidence = {
-        weight: t.score.minorUnit,
-        exact: false,
-        foreign: true,
-        texts: [`${percent.toFixed(1)} % apart in ${leg.currency}`, `paid in ${world.currency}`],
-      }
-      const score = (t.score.time * (S - gap)) / S
-      edges.push(edge(line, row, ctx, t, evidence, { score, text: timeText(line, row, gap), gap }))
-    }
-    if (edges.length > 0) return proposing('foreign_likely', edges, true)
-  }
-
-  if (line.timed) {
-    const hourOff = fitting((_, gap) =>
-      Math.abs(gap - t.hourOffSeconds) <= S ? 'exactly one hour off' : null,
-    )
-    if (hourOff.length > 0) return proposing('hour_off', hourOff, false)
-    const now = fitting((row, gap) =>
-      gap > S && sameDay(row) && row.transaction_at_source === 'now' ? 'time typed as now' : null,
-    )
-    if (now.length > 0) return proposing('now_time', now, false)
-  }
-
-  if (line.other_account === null && TRANSFER_KINDS.has(line.kind)) {
-    const edges = transferEdges(line, rows, ctx, null)
-    if (edges.length > 0) return proposing('transfer_suggested', edges, false)
-  }
-
-  if (line.timed) {
-    const far = fitting((row, gap) =>
-      gap > S && sameDay(row) ? `same day, ${apart(gap)} apart` : null,
-    )
-    if (far.length > 0) return waitFor('same_day_far', far, { kind: 'separate' })
-  }
-  return { kind: 'none' }
-}
-
-/** A gap of hours as '7 h 35 min'. */
-function apart(seconds: number): string {
-  const minutes = Math.round(seconds / 60)
-  const h = Math.floor(minutes / 60)
-  const m = minutes % 60
-  return h === 0 ? `${m} min` : `${h} h ${m} min`
 }
