@@ -208,7 +208,7 @@ Pavel, 2026-11-29: "Try to make pdf parsers to be able to consume multiple types
 - **Dates:** the day/month/year orders DMY, MDY and YMD; separators `.`, `/`, `-` and space; month names and abbreviations in at least English, German, Russian (nominative and genitive), Armenian and Kazakh; 2- and 4-digit years. The order is inferred per file (any day above 12 decides; otherwise the format's declared default), never per line.
 - **Numbers:** `1,234.56`, `1.234,56`, `1 234,56` (with a space, a no-break space U+00A0 or a narrow no-break space U+202F), `1'234.56`; a leading or trailing currency symbol or code; the signs `-`, `−` (U+2212), a trailing minus and parentheses. Inferred per file.
 - The planner reads the Wikipedia article "List of date formats by country" and lists the formats covered.
-- A PDF whose dates or numbers the module cannot read is listed as not recognised, with the reason.
+- A PDF whose dates or numbers the module cannot read is listed as "Not readable", with the reason: its format is recognised, its data is not readable (`readStatement`, `src/import/detect.ts`).
 
 ### 7.5 Later formats
 
@@ -432,7 +432,7 @@ A Revolut CSV time is Berlin wall-clock time, also for payments abroad [checked 
 
 - **Route and nav.** A page at `/import` with a nav item "Import" (the nav list is `src/stores/layout.ts`; its place in the list is the builder's call).
 - **Drop zone.** One area that takes one file or many by drag and drop. Clicking it opens the system file dialog with several files selectable (Pavel: "Let's design for simple drag-and-drop area, but when you click on it, it opens a dialog in which it will let to open more than one file."). Later it also takes pasted screenshots and several photos of one receipt. On an Android phone with the app installed, files also arrive through "Send to" (§12.1).
-- **Files.** The dropped files are listed with their detected format and what each brought ("Revolut CSV · 1,576 lines · Current, two pockets"), or "not recognised" with the reason. Each can be downloaded again or removed (§12.1). When a Revolut statement's lines name pockets and no statement of those pockets is among the files, the list says so and offers to add them ("Add your pockets' statements too (Holiday, Rainy day): each pocket's lines and balance are then checked"; made-up pocket names). It does not block Review. Pavel, round 2: "if we detect that the user dropped a revolut-shaped statement, ask him to also supply pdfs and csv's from pockets."
+- **Files.** The dropped files are listed with their detected format and what each brought ("Revolut CSV · 1,576 lines · Current, two pockets"), or "Not recognised" (no reader knows the format), or "Not readable" with the reason (a known format whose data cannot be read). Each can be downloaded again or removed (§12.1). When a Revolut statement's lines name pockets and no statement of those pockets is among the files, the list says so and offers to add them ("Add your pockets' statements too (Holiday, Rainy day): each pocket's lines and balance are then checked"; made-up pocket names). It does not block Review. Pavel, round 2: "if we detect that the user dropped a revolut-shaped statement, ask him to also supply pdfs and csv's from pockets."
 - **Questions.** The first time, the account question (§11.2), and the cash-account and fee-category questions when first needed.
 - **The review table.**
   - Lines grouped by state (§9.1), "Waits for you" first and open; "Seen before" and "Dropped" folded.

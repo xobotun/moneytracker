@@ -27,7 +27,11 @@ export const REVOLUT_BALANCE_MODELS: Record<string, BalanceModel> = {
   Savings: 'shared_by_pockets',
 }
 
-const POCKET_PRODUCTS = ['Deposit', 'Savings']
+/**
+ * The products whose lines name a pocket in their text (design §11.3): the one
+ * list, for the CSV and the account PDF.
+ */
+export const POCKET_PRODUCTS: readonly string[] = ['Deposit', 'Savings']
 
 /** The pocket a Deposit or Savings line names in its text; null when it names none. */
 export function pocketOf(text: string): string | null {
