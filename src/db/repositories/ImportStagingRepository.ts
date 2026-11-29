@@ -56,7 +56,7 @@ type StagedLineRow = {
   choice: string | null
 }
 
-/** A file kept on this device, as the "Files on this device" list shows it. */
+/** A file kept on this device, as the "Files on this device" list shows it (design §12.1). */
 export interface KeptFile {
   id: UUID
   name: string
@@ -64,8 +64,12 @@ export interface KeptFile {
   period: { from: string; to: string } | null // the first and last day its lines name, as written ('YYYY-MM-DD'); null: no lines
   size: number // bytes
   added_at: Date
-  imported_at: Date | null // when its lines were last committed by an Import; null: never
+  imported_at: Date | null // when an Import last committed its lines; null: only in review so far
+  staged_lines: number // its lines still in the review
 }
+
+/** A staged file with the imported marker it had: what Undo gives back (`restoreIn`). */
+export type RestoredFile = StagedFile & { imported_at: Date | null }
 
 /** A kept file's name and bytes, for saving it again. */
 export interface FileDownload {
@@ -222,76 +226,88 @@ export class ImportStagingRepository {
 
   /**
    * Stages a dropped file, its parsed lines (refs `<file id>:<position>`, no
-   * choice yet) and its bytes, which it keeps until the file is removed. The
+   * choice yet) and its bytes, which it keeps until the file is removed; the
    * period its lines cover is kept on the file, so it outlives the lines.
+   * Gives the id of the file row the lines went under.
    *
-   * A file kept on the device after its import, dropped again, comes back
-   * under the new id, with its lines staged again: its row is replaced, the
-   * imported marker carried over, and links to it follow it. A file still in
-   * the review is refused (the hash is unique): check `hasContent` first.
+   * A file kept on the device but out of the review (imported, no line left),
+   * dropped again, is read into the review again under its own row: the lines
+   * are staged under its id (not `file.id`), the review's answers of `file`
+   * replace its old ones, and its name, bytes, period and imported marker
+   * stay. A file still in the review is refused (the hash is unique): check
+   * `hasContent` first.
    */
   async addFile(
     file: StagedFile,
     lines: readonly ParsedLine[],
     content: Uint8Array,
-  ): Promise<void> {
-    const period = linesPeriod(lines)
-    await this.db.transaction(async (tx) => {
-      const [kept] = await tx.exec<{ id: string; imported_at_utc: string | null }>(
-        `SELECT f.id, f.imported_at_utc FROM import_staged_files f
-         WHERE f.content_hash = ? AND NOT ${IN_REVIEW}`,
+  ): Promise<UUID> {
+    return this.db.transaction(async (tx) => {
+      const [kept] = await tx.exec<{ id: string }>(
+        `SELECT f.id FROM import_staged_files f WHERE f.content_hash = ? AND NOT ${IN_REVIEW}`,
         [file.content_hash],
       )
+      let id = file.id
       if (kept) {
-        // Out of the review, so it has no staged lines.
-        await tx.run('DELETE FROM import_staged_files WHERE id = ?', [kept.id])
-        await tx.run('UPDATE import_staged_files SET linked_to = ? WHERE linked_to = ?', [
-          file.id,
-          kept.id,
-        ])
+        id = uuidFromColumn(kept.id)
+        await tx.run(
+          `UPDATE import_staged_files
+           SET zone = ?, zone_source = ?, answers = ?, hints = ?, linked_to = ?, note = ?
+           WHERE id = ?`,
+          [
+            file.zone,
+            file.zone_source,
+            jsonObjectToColumn(file.answers),
+            JSON.stringify(file.hints),
+            file.linked_to,
+            file.note,
+            id,
+          ],
+        )
+      } else {
+        const period = linesPeriod(lines)
+        await tx.run(
+          `INSERT INTO import_staged_files (id, name, format, content_hash, added_at_utc, zone,
+             zone_source, answers, hints, linked_to, note, period_from, period_to, content)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, coalesce(?, zeroblob(0)))`,
+          [
+            id,
+            file.name,
+            file.format,
+            file.content_hash,
+            instantToColumn(file.added_at),
+            file.zone,
+            file.zone_source,
+            jsonObjectToColumn(file.answers),
+            JSON.stringify(file.hints),
+            file.linked_to,
+            file.note,
+            period?.from ?? null,
+            period?.to ?? null,
+            // wa-sqlite binds an empty array as NULL; the coalesce keeps an empty file empty.
+            content,
+          ],
+        )
       }
-      await tx.run(
-        `INSERT INTO import_staged_files (id, name, format, content_hash, added_at_utc, zone,
-           zone_source, answers, hints, linked_to, note, content, size, start_date, end_date,
-           imported_at_utc)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, coalesce(?, zeroblob(0)), ?, ?, ?, ?)`,
-        [
-          file.id,
-          file.name,
-          file.format,
-          file.content_hash,
-          instantToColumn(file.added_at),
-          file.zone,
-          file.zone_source,
-          jsonObjectToColumn(file.answers),
-          JSON.stringify(file.hints),
-          file.linked_to,
-          file.note,
-          // wa-sqlite binds an empty array as NULL; the coalesce keeps an empty file empty.
-          content,
-          content.byteLength,
-          period?.from ?? null,
-          period?.to ?? null,
-          kept?.imported_at_utc ?? null,
-        ],
-      )
-      if (lines.length === 0) return
-      await tx.run(
-        `INSERT INTO import_staged_lines (ref, file_id, position, line, choice)
-         SELECT json_extract(l.value, '$.ref'), json_extract(l.value, '$.file_id'),
-                json_extract(l.value, '$.position'), json_extract(l.value, '$.line'), NULL
-         FROM json_each(?) AS l`,
-        [
-          linesParameter(
-            lines.map((line) => ({
-              ref: `${file.id}:${line.position}`,
-              file_id: file.id,
-              line,
-              choice: null,
-            })),
-          ),
-        ],
-      )
+      if (lines.length > 0) {
+        await tx.run(
+          `INSERT INTO import_staged_lines (ref, file_id, position, line, choice)
+           SELECT json_extract(l.value, '$.ref'), json_extract(l.value, '$.file_id'),
+                  json_extract(l.value, '$.position'), json_extract(l.value, '$.line'), NULL
+           FROM json_each(?) AS l`,
+          [
+            linesParameter(
+              lines.map((line) => ({
+                ref: `${id}:${line.position}`,
+                file_id: id,
+                line,
+                choice: null,
+              })),
+            ),
+          ],
+        )
+      }
+      return id
     })
   }
 
@@ -384,9 +400,9 @@ export class ImportStagingRepository {
 
   /**
    * Takes the lines out of staging (a commit's step, in `tx`). Their files
-   * stay, with their bytes, even when their last line goes: a commit marks
-   * them with `setImportedIn`, and they leave the review once they have no
-   * line left.
+   * stay, with their bytes, even when their last line goes (design §12.1): a
+   * commit marks them with `setImportedIn`, and they leave the review once
+   * they have no line left.
    */
   async removeLinesIn(tx: SqlExecutor, refs: readonly string[]): Promise<void> {
     if (refs.length === 0) return
@@ -394,29 +410,42 @@ export class ImportStagingRepository {
   }
 
   /**
-   * Sets the files' imported marker in `tx`: `at`, the moment of the Import
-   * that last committed their lines, or null (never imported, as Undo may
-   * need to put back).
+   * Sets the files' imported marker in `tx` (a commit's step): `at`, the
+   * moment of the Import that committed their lines, or null (only in review).
+   * Gives each file's former marker, for Undo to give back (`restoreIn`).
    */
-  async setImportedIn(tx: SqlExecutor, fileIds: readonly UUID[], at: Date | null): Promise<void> {
-    if (fileIds.length === 0) return
+  async setImportedIn(
+    tx: SqlExecutor,
+    fileIds: readonly UUID[],
+    at: Date | null,
+  ): Promise<Map<UUID, Date | null>> {
+    if (fileIds.length === 0) return new Map()
+    const ids = JSON.stringify(fileIds)
+    const former = await tx.exec<{ id: string; imported_at_utc: string | null }>(
+      `SELECT id, imported_at_utc FROM import_staged_files WHERE ${IN_LIST('id')}`,
+      [ids],
+    )
     await tx.run(`UPDATE import_staged_files SET imported_at_utc = ? WHERE ${IN_LIST('id')}`, [
       instantToNullableColumn(at),
-      JSON.stringify(fileIds),
+      ids,
     ])
+    return new Map(
+      former.map((row) => [uuidFromColumn(row.id), instantFromNullableColumn(row.imported_at_utc)]),
+    )
   }
 
   /**
-   * Puts lines back into staging, for Undo, in `tx`: the files still on the
-   * device get back the review's answers they had (zone, answers, hints,
-   * link, note; their bytes, period and imported marker stay), and the lines
-   * come back with their choices. A file removed since cannot come back
-   * without its bytes: its lines are left out, and dropping the file again
-   * stages them again. A line already staged is kept as it is.
+   * Puts lines back into staging, for Undo, in `tx`. The files still on the
+   * device get back their imported marker as it was (`former` of
+   * `setImportedIn`) and the review's answers they had (zone, answers, hints,
+   * link, note); their bytes and period stay. The lines come back with their
+   * choices; a line already staged is kept as it is. A file removed since
+   * cannot come back without its bytes: its lines are left out, and dropping
+   * the file again stages them again.
    */
   async restoreIn(
     tx: SqlExecutor,
-    files: readonly StagedFile[],
+    files: readonly RestoredFile[],
     lines: readonly StagedLine[],
   ): Promise<void> {
     if (files.length > 0) {
@@ -429,7 +458,8 @@ export class ImportStagingRepository {
            linked_to = CASE WHEN json_extract(r.value, '$.linked_to') IN
                                (SELECT id FROM import_staged_files)
                             THEN json_extract(r.value, '$.linked_to') END,
-           note = json_extract(r.value, '$.note')
+           note = json_extract(r.value, '$.note'),
+           imported_at_utc = json_extract(r.value, '$.imported_at_utc')
          FROM json_each(?) AS r
          WHERE import_staged_files.id = json_extract(r.value, '$.id')`,
         [
@@ -442,6 +472,7 @@ export class ImportStagingRepository {
               hints: JSON.stringify(f.hints),
               linked_to: f.linked_to,
               note: f.note,
+              imported_at_utc: instantToNullableColumn(f.imported_at),
             })),
           ),
         ],
@@ -479,31 +510,36 @@ export class ImportStagingRepository {
 
   /** Every file kept on this device, in or out of the review, the newest dropped first. */
   async keptFiles(): Promise<KeptFile[]> {
+    // length() of a BLOB reads its size, not its bytes.
     const rows = await this.db.exec<{
       id: string
       name: string
       format: string
-      start_date: string | null
-      end_date: string | null
+      period_from: string | null
+      period_to: string | null
       size: number
       added_at_utc: string
       imported_at_utc: string | null
+      staged_lines: number
     }>(
-      `SELECT id, name, format, start_date, end_date, size, added_at_utc, imported_at_utc
-       FROM import_staged_files
-       ORDER BY added_at_utc DESC, id DESC`,
+      `SELECT f.id, f.name, f.format, f.period_from, f.period_to, length(f.content) AS size,
+              f.added_at_utc, f.imported_at_utc,
+              (SELECT COUNT(*) FROM import_staged_lines l WHERE l.file_id = f.id) AS staged_lines
+       FROM import_staged_files f
+       ORDER BY f.added_at_utc DESC, f.id DESC`,
     )
     return rows.map((row) => ({
       id: uuidFromColumn(row.id),
       name: row.name,
       format: row.format as FileFormat,
       period:
-        row.start_date === null || row.end_date === null
+        row.period_from === null || row.period_to === null
           ? null
-          : { from: row.start_date, to: row.end_date },
+          : { from: row.period_from, to: row.period_to },
       size: row.size,
       added_at: instantFromColumn(row.added_at_utc),
       imported_at: instantFromNullableColumn(row.imported_at_utc),
+      staged_lines: row.staged_lines,
     }))
   }
 

@@ -58,7 +58,6 @@ describe('the staging database: the import tables', () => {
       zone: 'Europe/Berlin',
       zone_source: 'default',
       content: new Uint8Array([1, 2, 3]),
-      size: 3,
       ...over,
     })
   const insertStagedLine = (over: Record<string, unknown> = {}) =>
@@ -117,11 +116,10 @@ describe('the staging database: the import tables', () => {
       ['hints', 'TEXT', 1],
       ['linked_to', 'TEXT', 0],
       ['note', 'TEXT', 0],
-      ['content', 'BLOB', 1],
-      ['size', 'INTEGER', 1],
-      ['start_date', 'TEXT', 0],
-      ['end_date', 'TEXT', 0],
+      ['period_from', 'TEXT', 0],
+      ['period_to', 'TEXT', 0],
       ['imported_at_utc', 'TEXT', 0],
+      ['content', 'BLOB', 1],
     ])
     expect(await columns('import_staged_lines')).toEqual([
       ['ref', 'TEXT', 0],
