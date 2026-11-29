@@ -17,21 +17,40 @@ function row(iso: string, zone: string, over: Partial<Transaction> = {}): Transa
   n += 1
   return {
     id: asUuid(`0194a000-0000-7000-8000-${String(n).padStart(12, '0')}`),
-    account_id__from: asShortId('acc-main____'), account_id__to: null,
-    amount__from: eur, amount__to: eur, transaction_at: localMoment(iso, zone),
-    transaction_at_source: 'typed' as TimeSource, date_override: null, tags: [], categories: [],
-    merchant_id: null, location_lat: null, location_lon: null, location_id: null, journey_id: null,
-    description__user: null, description__auto: null, created_at_utc: D, updated_at_utc: D,
-    deleted_at_utc: null, ...over,
+    account_id__from: asShortId('acc-main____'),
+    account_id__to: null,
+    amount__from: eur,
+    amount__to: eur,
+    transaction_at: localMoment(iso, zone),
+    transaction_at_source: 'typed' as TimeSource,
+    date_override: null,
+    tags: [],
+    categories: [],
+    merchant_id: null,
+    location_lat: null,
+    location_lon: null,
+    location_id: null,
+    journey_id: null,
+    description__user: null,
+    description__auto: null,
+    created_at_utc: D,
+    updated_at_utc: D,
+    deleted_at_utc: null,
+    ...over,
   }
 }
 const ctx = (over: Partial<ZoneContext> = {}): ZoneContext => ({
-  rows: [], journeys: new Map(), statementZone: 'Europe/Berlin', zoneAt: null,
-  tolerances: DEFAULT_TOLERANCES, ...over,
+  rows: [],
+  journeys: new Map(),
+  statementZone: 'Europe/Berlin',
+  zoneAt: null,
+  tolerances: DEFAULT_TOLERANCES,
+  ...over,
 })
 // 2026-11-05 12:00 UTC, the moment of the line.
 const AT = new Date('2026-11-05T12:00:00.000Z')
-const hoursAway = (h: number) => new Date(AT.getTime() + h * 3_600_000).toISOString().replace('Z', '+00:00')
+const hoursAway = (h: number) =>
+  new Date(AT.getTime() + h * 3_600_000).toISOString().replace('Z', '+00:00')
 
 describe('zoneFor', () => {
   const journeys = new Map([[TRIP, { start: '2026-11-01', end: '2026-11-10' }]])
@@ -48,22 +67,30 @@ describe('zoneFor', () => {
     expect(zoneFor(AT, ctx({ rows: [old], journeys: j })).source.kind).toBe('typed_row')
   })
   it('an imported row of the journey does not give its zone', () => {
-    const bank = row('2026-11-05T09:00:00.000+01:00', 'Europe/Berlin', { journey_id: TRIP, transaction_at_source: 'bank' })
+    const bank = row('2026-11-05T09:00:00.000+01:00', 'Europe/Berlin', {
+      journey_id: TRIP,
+      transaction_at_source: 'bank',
+    })
     const mine = row('2026-11-03T09:00:00.000+04:00', 'Asia/Yerevan', { journey_id: TRIP })
     expect(zoneFor(AT, ctx({ rows: [bank, mine], journeys })).value).toBe('Asia/Yerevan')
   })
   it('a journey with no start is skipped', () => {
     const j = new Map([[TRIP, { start: null, end: '2026-11-10' }]])
-    const r = row('2026-11-05T09:00:00.000+04:00', 'Asia/Yerevan', { journey_id: TRIP, transaction_at_source: 'bank' })
+    // A typed row of the journey, more than 36 hours away: only the journey rule could give its zone.
+    const r = row(hoursAway(-60), 'Asia/Yerevan', { journey_id: TRIP })
     expect(zoneFor(AT, ctx({ rows: [r], journeys: j })).source).toEqual({ kind: 'statement' })
   })
   it('else the nearest typed row within 36 hours', () => {
     const r = row(hoursAway(-35), 'Asia/Almaty')
     expect(zoneFor(AT, ctx({ rows: [r] }))).toEqual({
-      value: 'Asia/Almaty', source: { kind: 'typed_row', transaction_id: r.id },
+      value: 'Asia/Almaty',
+      source: { kind: 'typed_row', transaction_id: r.id },
     })
     const far = row(hoursAway(-37), 'Asia/Almaty')
-    expect(zoneFor(AT, ctx({ rows: [far] }))).toEqual({ value: 'Europe/Berlin', source: { kind: 'statement' } })
+    expect(zoneFor(AT, ctx({ rows: [far] }))).toEqual({
+      value: 'Europe/Berlin',
+      source: { kind: 'statement' },
+    })
   })
   it('takes the nearest of the typed rows', () => {
     const a = row(hoursAway(-20), 'Asia/Almaty')
@@ -75,7 +102,8 @@ describe('zoneFor', () => {
     const seen: number[][] = []
     const zoneAt = (lat: number, lon: number) => (seen.push([lat, lon]), 'Asia/Yerevan')
     expect(zoneFor(AT, ctx({ rows: [r], zoneAt }))).toEqual({
-      value: 'Asia/Yerevan', source: { kind: 'coordinates', transaction_id: r.id },
+      value: 'Asia/Yerevan',
+      source: { kind: 'coordinates', transaction_id: r.id },
     })
     expect(seen).toEqual([[40.18, 44.51]])
     expect(r.transaction_at.zone).toBe('Europe/Berlin')

@@ -92,15 +92,6 @@ export default defineConfig({
       '@': fileURLToPath(new URL('./src', import.meta.url))
     },
   },
-  build: {
-    rollupOptions: {
-      output: {
-        // The offline time-zone boundary lookup (src/import/zones.ts) is loaded on demand; its
-        // own chunk keeps its name for the precache check.
-        manualChunks: { tz: ['@photostructure/tz-lookup'] },
-      },
-    },
-  },
   optimizeDeps: {
     exclude: ['wa-sqlite'],
   },
@@ -111,7 +102,14 @@ export default defineConfig({
         // is read and precached like the rest, so it reads offline. A function,
         // not `{ pdfjs: ['pdfjs-dist'] }`: that form emits an empty chunk while
         // nothing imports pdf.js.
-        manualChunks: (id) => (id.includes('/node_modules/pdfjs-dist/') ? 'pdfjs' : undefined),
+        //
+        // The offline time-zone boundary lookup (src/import/zones.ts) is loaded on
+        // demand too, in a chunk named `tz` for the precache check.
+        manualChunks: (id) => {
+          if (id.includes('/node_modules/pdfjs-dist/')) return 'pdfjs'
+          if (id.includes('/node_modules/@photostructure/tz-lookup/')) return 'tz'
+          return undefined
+        },
       },
     },
   },

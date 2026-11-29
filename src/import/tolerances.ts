@@ -31,6 +31,8 @@ export interface Tolerances {
   refundDays: number
   /** A pending card hold may differ from the booked amount by this percent (tips, fuel pre-authorisations). */
   pendingPercent: number
+  /** What the memory's guesses weigh (design §10); see `MemoryTolerances`. */
+  memory: MemoryTolerances
   /** Scoring weights of a candidate (§8.3); none is negative: a city that disagrees removes nothing (§8.4). */
   score: {
     /** The exact amount beats a near one. */
@@ -48,6 +50,25 @@ export interface Tolerances {
   }
 }
 
+/** The numbers of the memory's examples (design §10, confirmed in round 2). */
+export interface MemoryTolerances {
+  /** Only the newest this many of the most alike lines count: a year of habit must not outvote a new one. */
+  sample: number
+  /** When this many of the newest agree they decide at once ("I think that three main categories in a row should trigger the new autodecision"). */
+  streak: number
+  /** How alike an example is: each is added when it holds. Exactly the same amount outweighs all the rest together up to the account (32 > 16), so "PayPal −24.91" goes like the last "PayPal −24.91". */
+  alike: {
+    amount: number
+    account: number
+    source: number
+    kind: number
+    sign: number
+    near: number
+  }
+  /** An amount of the same currency within this percent counts as near (`alike.near`). */
+  nearPercent: number
+}
+
 export const DEFAULT_TOLERANCES: Tolerances = {
   sameMomentSeconds: 60,
   hourOffSeconds: 3600,
@@ -58,6 +79,12 @@ export const DEFAULT_TOLERANCES: Tolerances = {
   typedZoneHours: 36,
   refundDays: 90,
   pendingPercent: 10,
+  memory: {
+    sample: 10,
+    streak: 3,
+    alike: { amount: 32, account: 16, source: 8, kind: 4, sign: 2, near: 1 },
+    nearPercent: 20,
+  },
   score: { exact: 100, minorUnit: 50, time: 10, merchant: 20, cityAgrees: 10, lead: 20 },
 }
 
@@ -70,6 +97,11 @@ export function tolerancesFor(currencyA: string, currencyB: string): Tolerances 
   return {
     ...DEFAULT_TOLERANCES,
     ...override,
+    memory: {
+      ...DEFAULT_TOLERANCES.memory,
+      ...override?.memory,
+      alike: { ...DEFAULT_TOLERANCES.memory.alike, ...override?.memory?.alike },
+    },
     score: { ...DEFAULT_TOLERANCES.score, ...override?.score },
   }
 }
