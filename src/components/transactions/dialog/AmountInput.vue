@@ -62,6 +62,8 @@ const props = defineProps<{
   ariaLabel?: string
   /** The id of what else describes the input, after its own reason. */
   describedby?: string
+  /** Takes a leading sign (a balance correction: a balance may be below zero); else a sign is refused. */
+  signed?: boolean
 }>()
 const emit = defineEmits<{
   error: [reason: string | null]
@@ -135,7 +137,9 @@ const derivedText = computed(() => {
 const derivedMinus = computed(() => (derived.value && derived.value.value < 0 ? '−' : ''))
 /** The guide around what is shown: the typed text, or the derived value in its place. */
 const guide = computed(() =>
-  formatGuide(currencyFormatOf(props.currency), derivedText.value || text.value),
+  formatGuide(currencyFormatOf(props.currency), derivedText.value || text.value, undefined, {
+    signed: props.signed,
+  }),
 )
 
 /** A split cell's own padding: tighter, so its digits get the room. */
@@ -274,7 +278,7 @@ if (unparsed.kept) setError(unparsed.kept.error)
 
 /** Whether the text already says `amount` as shown ("12,5" for 12.5 stays as typed). */
 function textSays(amount: MoneyAmount | null): boolean {
-  const parsed = parseAmountInput(text.value, props.currency)
+  const parsed = parseAmountInput(text.value, props.currency, { signed: props.signed })
   const shown = shownOf(amount)
   if ('empty' in parsed) return shown === null
   if ('error' in parsed || shown === null) return false
@@ -291,7 +295,7 @@ watch([model, () => props.round, () => props.source], ([next]) => {
 function commit(): void {
   if (!pending.value) return
   settled.value = text.value
-  const parsed = parseAmountInput(text.value, props.currency)
+  const parsed = parseAmountInput(text.value, props.currency, { signed: props.signed })
   setError('error' in parsed ? parsed.error : null)
   const next = 'amount' in parsed ? parsed.amount : null
   // Typed over a derived value, the same amount becomes typed too. Weighed against the model

@@ -83,6 +83,19 @@ describe('BalanceCorrectionsRepository', () => {
     expect(await balanceOf(cash)).toEqual(eur(12379))
   })
 
+  it('takes a balance below zero (an overdraft) and zero', async () => {
+    await income(cash, 15000, '2026-11-01T09:00:00.000+01:00')
+    const c = await repo.create({
+      account_id: cash,
+      balance: eur(-25000),
+      corrected_at: at('2026-11-29T11:00:00.000+01:00'),
+    })
+    expect(c.balance).toEqual(eur(-25000))
+    expect(await balanceOf(cash)).toEqual(eur(-25000))
+    await repo.update(c.id, { balance: eur(0) })
+    expect(await balanceOf(cash)).toEqual(eur(0))
+  })
+
   it('stores an empty note as none', async () => {
     const c = await repo.create({
       account_id: cash,

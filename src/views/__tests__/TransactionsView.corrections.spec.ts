@@ -206,6 +206,42 @@ describe('TransactionsView: balance corrections', () => {
     expect(day.querySelector('[data-flow-out]')).toBeNull()
   })
 
+  it('takes a balance below zero (an overdraft), typed with a minus or by Change the sign', async () => {
+    await add(yesterday, '09:00', 15000, true)
+    await mountView(`?account=${cash}`)
+    const open = async () => {
+      document
+        .querySelector<HTMLButtonElement>('[data-statement-header] [data-correct-balance]')!
+        .click()
+      await settle()
+    }
+
+    await open()
+    await typeInto('correction-amount', '-250')
+    button('Correct').click()
+    await settle()
+    await settle()
+    expect(dialog()).toBeNull()
+    expect(useAccountsStore(pinia).byId.get(cash)!.balance).toEqual(moneyAmount(-250, 0, 'EUR'))
+    const row = correctionRows()[0]!
+    // The difference stays derived: −250 counted, 150 before it.
+    expect(row.querySelector('[data-difference]')!.textContent).toContain(
+      formatMoney(moneyAmount(40000, 2, 'EUR')),
+    )
+    expect(row.querySelector('[data-balance]')!.textContent).toContain('−')
+
+    // Typed without a sign, then turned below zero by the button (a phone's number pad has no minus).
+    await open()
+    await typeInto('correction-amount', '80')
+    button('Change the sign').click()
+    await settle()
+    expect(input('correction-amount').value).toBe('-80')
+    button('Correct').click()
+    await settle()
+    await settle()
+    expect(useAccountsStore(pinia).byId.get(cash)!.balance).toEqual(moneyAmount(-80, 0, 'EUR'))
+  })
+
   it('sits among the rows by its moment, and the rows after it count from it', async () => {
     await add(yesterday, '09:00', 15000, true)
     const before = await add(today, '08:00', 1000)

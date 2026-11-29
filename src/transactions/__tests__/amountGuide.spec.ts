@@ -70,6 +70,16 @@ describe('formatGuide', () => {
     expect(shown(EUR, '  ')).toBe('[  ]000.00€')
   })
 
+  it('completes a signed amount in a field that takes a sign', () => {
+    const signed = (r: CurrencyFormatSpec, typed: string) => {
+      const { before, after } = formatGuide(r, typed, 'en', { signed: true })
+      return `${before}[${typed}]${after}`
+    }
+    expect(signed(EUR, '-250')).toBe('[-250].00€')
+    expect(signed(EUR, '−250,5')).toBe('[−250,5]0€')
+    expect(signed(USD, '-12')).toBe('$[-12].00')
+  })
+
   it('text that does not parse gets no suffix, but keeps the prefix in its place', () => {
     expect(shown(EUR, '12a')).toBe('[12a]')
     expect(shown(USD, '12a')).toBe('$[12a]')

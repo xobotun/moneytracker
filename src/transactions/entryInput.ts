@@ -14,11 +14,26 @@ export type AmountParse = { amount: MoneyAmount } | { error: string } | { empty:
 /**
  * An amount as typed: spaces (also no-break) are dropped, exactly one "." or "," is the
  * decimal point, no thousands separators. The scale is what was typed ("12" is scale 0).
+ * A sign is refused (a transaction's kind gives it), unless the field is `signed`: a balance
+ * correction's amount may be below zero (an overdraft), typed with "-" or "−" ("+" is allowed).
  */
-export function parseAmountInput(text: string, currency: string): AmountParse {
+export function parseAmountInput(
+  text: string,
+  currency: string,
+  opts: { signed?: boolean } = {},
+): AmountParse {
   const t = text.replace(/[\s ]/g, '')
   if (t === '') return { empty: true }
-  if (/^[-−+]/.test(t)) return { error: 'Type the amount without a sign' }
+  const sign = /^[-−+]/.exec(t)?.[0]
+  if (sign !== undefined && !opts.signed) return { error: 'Type the amount without a sign' }
+  const parsed = unsignedAmount(sign === undefined ? t : t.slice(sign.length), currency)
+  if (!('amount' in parsed) || (sign !== '-' && sign !== '−')) return parsed
+  const { value, scale } = parsed.amount
+  return { amount: moneyAmount(value === 0 ? 0 : -value, scale, currency) }
+}
+
+/** The digits of an amount typed without a sign: see `parseAmountInput`. */
+function unsignedAmount(t: string, currency: string): AmountParse {
   if (!/^[\d.,]+$/.test(t)) return { error: 'Not an amount' }
   const parts = t.split(/[.,]/)
   if (parts.length > 2) return { error: 'Use one decimal point, no thousands separators' }

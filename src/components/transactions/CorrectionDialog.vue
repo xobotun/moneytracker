@@ -18,6 +18,7 @@ import { ACCOUNT_ICON } from '@/components/accounts/accountForm'
 import AmountInput from '@/components/transactions/dialog/AmountInput.vue'
 import { getTransactionsRepository } from '@/db/init'
 import { momentAt, wallOf, type LocalMoment } from '@/db/LocalMoment'
+import { moneyAmount } from '@/db/MoneyAmount'
 import type { AccountLeg } from '@/db/repositories/TransactionsRepository'
 import type { ShortId } from '@/db/shortId'
 import type { BalanceCorrection } from '@/db/types'
@@ -43,7 +44,8 @@ import { balanceBefore } from '@/transactions/runningBalance'
  * or `correction` to edit (its account stays). Under the amount, faint, the app's own balance at
  * that moment and the difference the amount typed makes, both following the day and time. The
  * moment is now until a day or time is typed (faint: derived); an edit shows its own and keeps
- * its zone. Save is refused until an amount is typed. An edit can be deleted, after a question
+ * its zone. Save is refused until an amount is typed. The amount may be below zero (an overdraft):
+ * typed with a minus, or turned round by "±", as a phone's number pad has no minus. An edit can be deleted, after a question
  * in the footer; the page offers Undo (`deleted`).
  */
 const props = defineProps<{
@@ -168,6 +170,14 @@ function onUnparsed(inputId: string, reason: string | null) {
   unparsed.value = next
 }
 
+/** The amount below zero, or back above it: what is typed is committed first. */
+function flipSign() {
+  amountField.value?.commit()
+  const b = form.value.balance
+  if (b === null || b.value === 0) return
+  form.value = { ...form.value, balance: moneyAmount(-b.value, b.scale, b.currency) }
+}
+
 async function save() {
   amountField.value?.commit()
   dateField.value?.commit()
@@ -239,17 +249,33 @@ const NOTE = 'text-sm text-gray-500 dark:text-gray-400'
 
       <div class="flex flex-col gap-1">
         <label :for="IDS.amount" class="text-sm font-medium">I have</label>
-        <AmountInput
-          ref="amountField"
-          v-model="form.balance"
-          :currency="currency"
-          sign=""
-          :input-id="IDS.amount"
-          :invalid="refusal !== null"
-          :reason="refusal"
-          describedby="correction-before"
-          @error="onUnparsed(IDS.amount, $event)"
-        />
+        <div class="flex items-start gap-2">
+          <AmountInput
+            ref="amountField"
+            v-model="form.balance"
+            class="flex-1"
+            :currency="currency"
+            sign=""
+            signed
+            :input-id="IDS.amount"
+            :invalid="refusal !== null"
+            :reason="refusal"
+            describedby="correction-before"
+            @error="onUnparsed(IDS.amount, $event)"
+          />
+          <!-- A phone's number pad has no minus: the sign is one tap here. -->
+          <Button
+            type="button"
+            label="±"
+            severity="secondary"
+            outlined
+            class="min-h-10"
+            aria-label="Change the sign"
+            title="Change the sign: a balance below zero, such as an overdraft"
+            data-change-sign
+            @click="flipSign"
+          />
+        </div>
         <p
           v-if="before"
           id="correction-before"

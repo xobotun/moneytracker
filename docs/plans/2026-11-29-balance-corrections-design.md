@@ -61,7 +61,7 @@ It also gets an index on `(account_id, day, julianday, id)` for the live rows.
 - **Transactions page, one account's statement:** a "Correct balance" button next to "balance now". On the PC it sits in the statement header; on a phone an outlined "Correct" sits beside the account chip's balance.
 - **Not in the transaction dialog.** The transaction dialog's kinds stay expense, income and transfer. A correction has no categories, sides or currencies to pick, so it gets a small dialog of its own.
 - **The dialog** names the account and has these fields:
-  - **I have:** the amount, in the account's currency. It must be typed; Save is refused while it is empty.
+  - **I have:** the amount, in the account's currency. It must be typed; Save is refused while it is empty. It may be zero or below zero (Pavel, 2026-11-29: "there are cases when I may have an overdraft"): typed with a minus, or turned round by a "±" button beside the field, since a phone's number pad has no minus.
   - **Date and time:** "now" by default, shown faint as derived. Typing either one makes the moment typed.
   - **Note.**
   - **Before the save:** under the amount, the app's balance at that moment is shown faint ("The app has 150.00 € then"), followed by the difference once an amount is typed. Both follow the date and time.
@@ -112,6 +112,7 @@ The import side (offering the conversion, comparing a statement's closing balanc
 - A correction is entered in a small dialog of its own, not as a fourth kind in the transaction dialog. **May be controversial.**
 - The correction dialog opens from a "Correct" button on each account row of the Accounts page, and from a "Correct balance" button beside "balance now" in one account's statement on the Transactions page. **Sensible.**
 - The amount must be typed; the dialog does not save the app's own balance as a correction by itself. **Sensible.**
+- The amount may be zero or below zero, and a "±" button beside it changes its sign, for a phone's number pad that has no minus key. **Sensible.**
 - The moment defaults to now, and the dialog shows the app's balance at that moment and the difference before Save. **Sensible.**
 - A saved correction's account cannot be changed; delete it and add another. **Sensible.**
 - An archived account can be corrected; a deleted one cannot. An account with live corrections cannot be deleted. **Sensible.**
