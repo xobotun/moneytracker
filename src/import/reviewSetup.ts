@@ -406,28 +406,37 @@ export interface ReviewKeys {
   fates: Map<string, Fate>
   /** Every line with an account (or a provisional one), keyed (Task 11), copies left out. */
   keyed: Map<string, KeyedLine>
+  /** A copy of a line in a second file of the same account and source → the line kept. */
+  copies: Map<string, string>
   /**
-   * The lines shown as another one (ref → the ref shown): a copy of a line in a second file of
-   * the same account and source, and the lesser line of a bridge within the review (a PDF or
-   * savings line → its CSV line, `bridgeInReview`).
+   * The lesser line of a bridge within the review → the line it is the same bank line as (a PDF
+   * or savings line → its CSV line, `bridgeInReview`). The review shows it as that line unless
+   * that line was recorded already (`mergedLine`).
    */
-  shownAs: Map<string, string>
-  /** Each shown line as the review reads it: a CSV line with its PDF line's extras and both raws. */
-  lines: Map<string, ParsedLine>
-}
-
-/** The raw fields of a line shown as another one, under its source's name, beside the shown line's own. */
-function withRawOf(line: ParsedLine, lesser: ParsedLine): ParsedLine {
-  const prefix = lesser.source === 'revolut-pdf' ? 'PDF' : 'Savings statement'
-  const raw = { ...line.raw }
-  for (const [key, value] of Object.entries(lesser.raw)) raw[`${prefix} ${key}`] = value
-  return { ...line, raw }
+  bridged: Map<string, string>
 }
 
 /**
- * Keys every line that has an account (design §7), within the review merges the lines that are
- * one bank line (design §7.2: the CSV's key and time, with the PDF's extras), and finds which
- * copy of a line in a second file of the same source is which.
+ * A line with what the lines of other sources that are the same bank line add: a CSV line takes
+ * a PDF line's extras (`pdf`: the purchase side, the acceptor, the IBAN, the fee), and the raw
+ * fields of each, under its source's name, beside its own (design §7.2).
+ */
+export function mergedLine(line: ParsedLine, lessers: readonly ParsedLine[]): ParsedLine {
+  let out = line
+  for (const lesser of lessers) {
+    if (lesser.pdf && out.pdf === null) out = { ...out, pdf: lesser.pdf }
+    const prefix = lesser.source === 'revolut-pdf' ? 'PDF' : 'Savings statement'
+    const raw = { ...out.raw }
+    for (const [key, value] of Object.entries(lesser.raw)) raw[`${prefix} ${key}`] = value
+    out = { ...out, raw }
+  }
+  return out
+}
+
+/**
+ * Keys every line that has an account (design §7), finds the lines of one review that are one
+ * bank line in two sources (`bridgeInReview`), and which copy of a line in a second file of the
+ * same source is which.
  */
 export function reviewKeys(s: ReviewSnapshot, rules: readonly ImportRule[]): ReviewKeys {
   const staged = stagedOf(s)
@@ -439,7 +448,7 @@ export function reviewKeys(s: ReviewSnapshot, rules: readonly ImportRule[]): Rev
   const byRef = new Map(keyed.map((k) => [k.ref, k]))
   const original = new Map<string, ParsedLine>(staged.map((x) => [x.ref, x.line]))
 
-  const shownAs = new Map<string, string>()
+  const copyOf = new Map<string, string>()
   // A copy is the line of the same account, source and key with the same number in its own file.
   if (copies.length > 0) {
     const copySet = new Set(copies)
@@ -466,24 +475,13 @@ export function reviewKeys(s: ReviewSnapshot, rules: readonly ImportRule[]): Rev
         const keeper = items.find(
           (k) => !copySet.has(k.ref) && byRef.get(k.ref)?.occurrence === numbered.get(i.ref),
         )
-        if (keeper) shownAs.set(i.ref, keeper.ref)
+        if (keeper) copyOf.set(i.ref, keeper.ref)
       }
     }
   }
 
-  const lines = new Map<string, ParsedLine>(keyed.map((k) => [k.ref, original.get(k.ref)!]))
-  for (const [lesser, primary] of bridgeInReview(keyed, original)) {
-    shownAs.set(lesser, primary)
-    const from = original.get(lesser)!
-    let line = lines.get(primary)!
-    if (from.pdf && line.pdf === null) line = { ...line, pdf: from.pdf }
-    lines.set(primary, withRawOf(line, from))
-  }
-  for (const ref of shownAs.keys()) {
-    byRef.delete(ref)
-    lines.delete(ref)
-  }
-  return { staged, parts, fates, keyed: byRef, shownAs, lines }
+  const bridged = bridgeInReview(keyed, original)
+  return { staged, parts, fates, keyed: byRef, copies: copyOf, bridged }
 }
 
 function compareBalance(a: MoneyAmount | null, b: MoneyAmount | null): number {

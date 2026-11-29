@@ -129,6 +129,11 @@ export function sideOf(line: ParsedLine): Side {
   return side.value < 0 || (side.value === 0 && line.kind === 'charge') ? 'from' : 'to'
 }
 
+/** Whether the row has the line's account on the line's side: a line can add to it. */
+export function onLineSide(row: Transaction, line: ParsedLine, account: ShortId): boolean {
+  return sideOf(line) === 'from' ? row.account_id__from === account : row.account_id__to === account
+}
+
 /** The price, without the fee: what the till showed (out) or what was sent (in), positive. */
 export function priceOf(line: ParsedLine): MoneyAmount {
   // The fee is positive either way: out −14.93 + 0.15 = −14.78; in 9.85 + 0.15 = 10.00.
@@ -165,6 +170,12 @@ export interface AddOptions {
   bankAmount: boolean
   /** A pick: the row takes the bank's time too. */
   bankTime: boolean
+  /**
+   * Whether the fee may be split into a part of its own here (false: a line seen through a
+   * bridge brings only what its source has; `feeCategory` then only names the fee part, which
+   * takes 0 of a foreign purchase side).
+   */
+  splitFee?: boolean
 }
 
 /**
@@ -185,6 +196,7 @@ export function addPatch(line: ParsedLine, row: Transaction, o: AddOptions): Tra
   if (sameCurrency && o.bankAmount) {
     amounts = withSideAmount(row, side, movedOf(line), out ? fee : null, o.feeCategory)
   } else if (
+    o.splitFee !== false &&
     sameCurrency &&
     out &&
     fee.value !== 0 &&

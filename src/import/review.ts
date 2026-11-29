@@ -27,9 +27,10 @@ import { importTransactionId, isSyntheticTime, lookUp, pocketAccountsOf, type Re
 import { matchLines, type MatchContext, type MatchLine, type MatchResult } from './match'
 import { guessLine, type MemoryContext } from './memory'
 import { identifierIn, loneLegFor, pairTransfers, type LoneLeg, type PairLine } from './pairs'
-import { inProportion, isTransfer, addPatch, completePatch, created, editedSince, feeChangePatch, loneLegPatch, patched, writtenOf } from './reviewPatch'
+import { inProportion, isTransfer, onLineSide, addPatch, completePatch, created, editedSince, feeChangePatch, loneLegPatch, patched, writtenOf } from './reviewPatch'
 import { accountSide, feeOf, planTransaction, withToSort, type PlanContext, type Planned } from './revolutPlan'
 import {
+  mergedLine,
   resolvedAnswers,
   setupOf,
   type ReviewSnapshot,
@@ -231,7 +232,7 @@ export function buildReview(s: ReviewSnapshot): Review {
     refundable: s.refundable,
     tolerances: DEFAULT_TOLERANCES,
   }
-  const lineOf = (ref: string): ParsedLine => keys.lines.get(ref)!
+  const lineOf = (ref: string): ParsedLine => lines.get(ref)!
   const keyOf = (ref: string): KeyedLine => keys.keyed.get(ref)!
   const evidence = new Map<string, ReturnType<typeof identifierIn>>()
   const evidenceOf = (ref: string) => {
@@ -288,13 +289,18 @@ export function buildReview(s: ReviewSnapshot): Review {
     rateOn: s.rateOn,
     currencyOf,
   })
-  /** A move between two of Pavel's accounts that nothing names a category for takes "Transfers". */
+  /**
+   * Two statement lines paired into a move between Pavel's own accounts (a pocket move, the
+   * personal and the joint account) that nothing names a category for take "Transfers": a pair is
+   * ticked by default, and every transaction needs a category part. A single line planned as a
+   * transfer (an ATM line, one naming another account) gets none and waits, like any line.
+   */
   const withTransferDefault = (guess: Guess): Guess =>
     guess.category !== null
       ? guess
       : { ...guess, category: { value: namedTag('category', TRANSFERS), source: { kind: 'transfer_default' } } }
   const planOne = (ref: string, line = lineOf(ref)): { planned: Planned; guess: Guess } => {
-    let guess = guessOf(ref)
+    const guess = guessOf(ref)
     const unit = {
       kind: 'single' as const,
       line,
@@ -302,13 +308,7 @@ export function buildReview(s: ReviewSnapshot): Review {
       at: keyOf(ref).line_at,
       timed: line.started !== null,
     }
-    let planned = planTransaction(unit, guess, planContext(guess))
-    const input = planned.input
-    if (input?.account_id__from && input.account_id__to && (planned.missing as readonly Missing[]).includes('category')) {
-      guess = withTransferDefault(guess)
-      planned = planTransaction(unit, guess, planContext(guess))
-    }
-    return { planned, guess }
+    return { planned: planTransaction(unit, guess, planContext(guess)), guess }
   }
 
   // ---- a create proposal: the plan, Pavel's kept edit, "To sort" when ticked on purpose ----
@@ -367,8 +367,6 @@ export function buildReview(s: ReviewSnapshot): Review {
 
   const out: { order: number; line: ReviewLine }[] = []
   const orderOf = (ref: string) => stagedByRef.get(ref)?.order ?? Number.MAX_SAFE_INTEGER
-  const shownHere = new Map<string, string[]>()
-  for (const [from, to] of keys.shownAs) shownHere.set(to, [...(shownHere.get(to) ?? []), from])
   const mergedOf = (refs: readonly string[]) => refs.flatMap((r) => shownHere.get(r) ?? [])
   const make = (
     ref: string,
@@ -414,8 +412,10 @@ export function buildReview(s: ReviewSnapshot): Review {
   // ---- the pick list and the choices every line is offered ----
   const pickChoices = (ref: string, account: ShortId | null): Decision[] => {
     if (account === null) return []
+    const line = lines.get(ref)
     return (s.pickable.get(ref) ?? [])
       .filter((t) => t.deleted_at_utc === null && !claimedBy(account, t.id))
+      .filter((t) => line === undefined || onLineSide(t, line, account))
       .filter((t) => (holderOf(account, t.id) ?? ref) === ref)
       .map((t): Decision => ({ kind: 'pick', transaction_id: t.id }))
   }
@@ -431,10 +431,14 @@ export function buildReview(s: ReviewSnapshot): Review {
       .map((c) => ({ kind: 'add', transaction_id: c.transaction.id, use_bank_amount: true }))
     return { free, add, bank }
   }
-  /** Ignore is offered on a line naming no pocket only when its file answered a pocket it could be recorded under. */
+  /**
+   * Ignore is offered on a line naming no pocket only when its file answered a pocket it is
+   * recorded under (the first by id, Task 18); a line with no account at all cannot be recorded.
+   */
   const canIgnore = (ref: string) => {
     const fate = keys.fates.get(ref)
-    return fate?.kind !== 'no_pocket' || fate.pockets.length > 0
+    if (fate?.kind === 'no_pocket') return fate.pockets.length > 0
+    return fate?.kind !== 'no_account'
   }
   const accountChoices = (ref: string): Decision[] => {
     const x = stagedByRef.get(ref)!
@@ -494,8 +498,29 @@ export function buildReview(s: ReviewSnapshot): Review {
         ]),
     ),
   )
+  // The lines of one review that are one bank line (a CSV line and its PDF line) show as one,
+  // the CSV's key and time with the PDF's extras, unless the CSV line was recorded already: the
+  // PDF line then shows on its own and adds what it has to that row (design §7.2). A copy of a
+  // line in a second file of the same source shows as that line.
+  const shownAs = new Map(keys.copies)
+  for (const [lesser, primary] of keys.bridged) {
+    const r = lookedUp.get(primary)
+    if (r?.kind === 'seen' || r?.kind === 'changed' || r?.kind === 'bridged') {
+      const own = lookedUp.get(lesser)
+      if (own === undefined || own.kind === 'new') lookedUp.set(lesser, { kind: 'bridged', row: r.row })
+    } else shownAs.set(lesser, primary)
+  }
+  const shownHere = new Map<string, string[]>()
+  for (const [from, to] of shownAs) shownHere.set(to, [...(shownHere.get(to) ?? []), from])
+  const lines = new Map<string, ParsedLine>()
+  for (const ref of keys.keyed.keys()) {
+    if (shownAs.has(ref)) continue
+    const lessers = (shownHere.get(ref) ?? []).filter((r) => keys.bridged.has(r))
+    lines.set(ref, mergedLine(stagedByRef.get(ref)!.line, lessers.map((r) => stagedByRef.get(r)!.line)))
+  }
+
   for (const x of keys.staged) {
-    if (keys.shownAs.has(x.ref)) continue
+    if (shownAs.has(x.ref)) continue
     const fate = keys.fates.get(x.ref)!
     const found = lookedUp.get(x.ref)
     const unassigned =
@@ -506,6 +531,17 @@ export function buildReview(s: ReviewSnapshot): Review {
       push(make(x.ref, { group: 'dropped', why: '0.00: nothing moved.', account_id: null }))
     } else if (fate.kind === 'ignored_part') {
       push(make(x.ref, { group: 'seen', why: 'Ignored by your rule.', account_id: null }))
+    } else if (unassigned && fate.kind === 'no_pocket' && fate.provisional !== null && x.choice?.decision?.kind === 'ignore') {
+      // Ignored by Pavel: recorded under the pocket account it is keyed under.
+      push(
+        make(x.ref, {
+          group: 'seen',
+          why: 'Ignored by you.',
+          proposal: { action: 'ignore' },
+          choices: [{ kind: 'ignore' }, ...accountChoices(x.ref)],
+        }),
+        true,
+      )
     } else if (unassigned) {
       const noPocket = fate.kind === 'no_pocket'
       const names = noPocket ? fate.pockets.map(accountName).filter((n) => n !== '') : []
@@ -527,6 +563,13 @@ export function buildReview(s: ReviewSnapshot): Review {
   }
 
   // ---------- 2. what the table of lines already holds ----------
+  /** A decision that sends a completing line elsewhere: a transaction of its own, a row of Pavel's, or ignored. */
+  const elsewhere = (choice: LineChoice | null) => {
+    const kind = choice?.decision?.kind
+    return (
+      kind === 'separate' || kind === 'ignore' || kind === 'add' || kind === 'pick' || kind === 'link_transfer'
+    )
+  }
   const open: string[] = [] // lines no row of the table has, to pair, match or create
   const ambiguous: { ref: string; found: Extract<Recorded, { kind: 'pending_ambiguous' }> }[] = []
   const feeCategory = answers.fee
@@ -571,7 +614,7 @@ export function buildReview(s: ReviewSnapshot): Review {
   }
 
   for (const [ref, found] of lookedUp) {
-    if (keys.shownAs.has(ref)) continue
+    if (shownAs.has(ref)) continue
     const fate = keys.fates.get(ref)!
     if (fate.kind === 'no_pocket' && !['seen', 'changed', 'bridged'].includes(found.kind)) continue
     const line = lineOf(ref)
@@ -660,6 +703,10 @@ export function buildReview(s: ReviewSnapshot): Review {
       case 'completes': {
         const pending = found.pending
         const tid = pending.transaction_id
+        if (elsewhere(choice)) {
+          open.push(ref) // Pavel chose another fate for it than completing its pending row.
+          break
+        }
         if (!live(tid)) {
           completeDeleted(ref, pending)
           break
@@ -789,10 +836,11 @@ export function buildReview(s: ReviewSnapshot): Review {
   function bridgePatch(line: ParsedLine, k: KeyedLine, row: ImportLine, t: Transaction) {
     const patch = addPatch(line, t, {
       merchant: null,
-      feeCategory: null,
+      feeCategory,
       at: null,
       bankAmount: false,
       bankTime: false,
+      splitFee: false,
     })
     // A CSV after its PDF brings the Started moment, while the time the PDF line wrote still holds.
     const written = writtenOf(row)
@@ -843,13 +891,15 @@ export function buildReview(s: ReviewSnapshot): Review {
       else completion(ref, named, t, ids)
       continue
     }
-    if (decision?.kind === 'ignore' || decision?.kind === 'separate') {
-      if (decision.kind === 'separate') open.push(ref)
-      else
-        push(
-          make(ref, { group: 'seen', why: 'Ignored by you.', proposal: { action: 'ignore' }, choices: [{ kind: 'ignore' }] }),
-          true,
-        )
+    if (decision?.kind === 'ignore') {
+      push(
+        make(ref, { group: 'seen', why: 'Ignored by you.', proposal: { action: 'ignore' }, choices: [{ kind: 'ignore' }] }),
+        true,
+      )
+      continue
+    }
+    if (elsewhere(choice)) {
+      open.push(ref) // a transaction of its own, or a row of Pavel's
       continue
     }
     const one = options.length === 1 ? options[0]! : null
@@ -937,7 +987,7 @@ export function buildReview(s: ReviewSnapshot): Review {
       d.kind === 'link_transfer' && lone
         ? !takenLegs.has(lone.transaction.id) && lone.transaction.deleted_at_utc === null
         : row !== undefined &&
-          (row.account_id__from === account || row.account_id__to === account) &&
+          onLineSide(row, lineOf(ref), account) &&
           holderOf(account, row.id) === null &&
           !claimedBy(account, row.id) &&
           !takenPending.has(row.id)
@@ -1425,25 +1475,25 @@ export function buildReview(s: ReviewSnapshot): Review {
   }
 
   // ---------- the review ----------
-  const lines = out
+  const reviewLines = out
     .sort((a, b) => GROUP_ORDER.indexOf(a.line.group) - GROUP_ORDER.indexOf(b.line.group) || a.order - b.order)
     .map((x) => x.line)
   const counts = Object.fromEntries(GROUP_ORDER.map((g) => [g, 0])) as Record<ReviewGroup, number>
-  for (const l of lines) counts[l.group] += 1
+  for (const l of reviewLines) counts[l.group] += 1
   const prompts: PromptKey[] = []
   const prompt = (p: PromptKey) => {
     if (!prompts.some((q) => JSON.stringify(q) === JSON.stringify(p))) prompts.push(p)
   }
-  for (const l of lines) {
+  for (const l of reviewLines) {
     if (l.missing.includes('fee_category')) prompt({ kind: 'fee' })
     if (l.missing.includes('tax_category')) prompt({ kind: 'tax' })
     if (l.missing.includes('cash_account')) {
-      const line = keys.lines.get(l.ref) ?? stagedByRef.get(l.ref)?.line
+      const line = lines.get(l.ref) ?? stagedByRef.get(l.ref)?.line
       if (line) prompt({ kind: 'cash', currency: line.pdf?.purchase?.currency ?? line.currency })
     }
   }
   for (const p of extraPrompts) prompt(p)
-  return { lines, counts, prompts, before: balancesBeforeWith(s, keys), new_tags: newTags }
+  return { lines: reviewLines, counts, prompts, before: balancesBeforeWith(s, keys), new_tags: newTags }
 }
 
 // ---------- helpers ----------
