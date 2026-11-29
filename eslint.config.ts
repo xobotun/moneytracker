@@ -1,15 +1,20 @@
 import { globalIgnores } from 'eslint/config'
-import { defineConfigWithVueTs, vueTsConfigs } from '@vue/eslint-config-typescript'
+import { fileURLToPath } from 'node:url'
+import { configureVueProject, defineConfigWithVueTs, vueTsConfigs } from '@vue/eslint-config-typescript'
 import pluginVue from 'eslint-plugin-vue'
 import pluginPlaywright from 'eslint-plugin-playwright'
 import pluginVitest from '@vitest/eslint-plugin'
 import pluginOxlint from 'eslint-plugin-oxlint'
 import skipFormatting from 'eslint-config-prettier/flat'
 
-// To allow more languages other than `ts` in `.vue` files, uncomment the following lines:
-// import { configureVueProject } from '@vue/eslint-config-typescript'
-// configureVueProject({ scriptLangs: ['ts', 'tsx'] })
-// More info at https://github.com/vuejs/eslint-config-typescript/#advanced-setup
+// The Vue config globs every `.vue` file under `rootDir` and its own ignore list does not prune
+// the walk (its patterns are made absolute, the glob's entries are relative), so with the default
+// root it walks and reads every worktree under `.claude/` (tens of thousands of files, then an
+// out-of-memory crash). All `.vue` files live in `src/`, so the root is `src/`.
+configureVueProject({
+  scriptLangs: ['ts'],
+  rootDir: fileURLToPath(new URL('./src', import.meta.url)),
+})
 
 export default defineConfigWithVueTs(
   {
