@@ -12,6 +12,13 @@ export interface Tolerances {
    * we decided to do so.").
    */
   sameMomentSeconds: number
+  /**
+   * A time typed without seconds (":00", typed or of unknown source) stands for its whole minute:
+   * the line is measured against [m, m + this), so `sameMomentSeconds` reaches from m − 60 s to
+   * m + 120 s. A receipt printed at 12:30:58 and typed "12:30" is then the bank's 12:31:03 (design
+   * §8.1's example). Provisional, for Pavel to confirm (Task 14 review ruling).
+   */
+  typedMinuteSeconds: number
   /** A till clock that stays on winter time is exactly one hour off: proposed as the same payment (§8.1). */
   hourOffSeconds: number
   /** Amounts in one currency agree within this many minor units (a bank's rounding); otherwise exact. */
@@ -50,6 +57,7 @@ export interface Tolerances {
 
 export const DEFAULT_TOLERANCES: Tolerances = {
   sameMomentSeconds: 60,
+  typedMinuteSeconds: 60,
   hourOffSeconds: 3600,
   minorUnits: 1,
   nearPercent: 3,
