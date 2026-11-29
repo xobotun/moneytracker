@@ -281,6 +281,32 @@ describe('the transaction draft', () => {
     })
   })
 
+  it("a new draft's time left to now saves as now, a typed one as typed", () => {
+    let d = newDraft('expense', OPENED)
+    d = setAccount(d, 'from', id('Revolut'))
+    d = typeAmount(d, 'to', money(1250, 2, 'EUR'))
+    d = setTag(d, 'category', groceries.id)
+    expect(toCreate(d, resolveDraft(d, ctx())).input.transaction_at_source).toBe('now')
+    const typed = setWhen(d, { day: '2026-10-30', time: '09:15' })
+    expect(toCreate(typed, resolveDraft(typed, ctx())).input.transaction_at_source).toBe('typed')
+  })
+
+  it('an edit that changes the time saves it as typed; one that does not leaves the source', () => {
+    const stored = txn({ id: asUuid('src'), transaction_at_source: 'bank' })
+    const same = draftFromTransaction(stored)
+    expect(toPatch(same, resolveDraft(same, ctx()), stored).patch.transaction_at_source).toBe(
+      undefined,
+    )
+    const noted = setDescription(same, 'a note')
+    const { patch: kept } = toPatch(noted, resolveDraft(noted, ctx()), stored)
+    expect(kept.description__user).toBe('a note')
+    expect(kept).not.toHaveProperty('transaction_at_source')
+    const moved = setWhen(same, { day: '2026-10-28', time: '18:00' })
+    const { patch } = toPatch(moved, resolveDraft(moved, ctx()), stored)
+    expect(patch.transaction_at).toBeDefined()
+    expect(patch.transaction_at_source).toBe('typed')
+  })
+
   it('one currency writes both sides exactly', () => {
     let d = newDraft('expense', OPENED)
     d = setAccount(d, 'from', id('Revolut'))
@@ -968,6 +994,7 @@ describe('the transaction draft', () => {
     const retimed = setWhen(draftFromTransaction(tbilisi), { day: '2026-10-26', time: '15:00' })
     expect(toPatch(retimed, resolveDraft(retimed, ctx()), tbilisi).patch).toEqual({
       transaction_at: momentFromWall('2026-10-26', '15:00', 'Asia/Tbilisi'),
+      transaction_at_source: 'typed',
     })
   })
 

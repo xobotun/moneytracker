@@ -50,6 +50,7 @@ export function typedValue(field: TagDetailField, a: Answer): TagDetailValues[Ta
     case 'radius_metres':
       return a.radius
     case 'auto_match':
+    case 'is_online':
       return null // a flag has no third value: the dialog offers only the two sides
     case 'merchant_id':
     case 'default_category_id':

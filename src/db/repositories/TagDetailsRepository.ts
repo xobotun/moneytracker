@@ -41,6 +41,7 @@ type MerchantDetailsRow = {
   tag_id: string
   default_category_id: string | null
   auto_match: number
+  is_online: number
 }
 
 type JourneyDetailsRow = {
@@ -107,7 +108,7 @@ async function readLocation(ex: SqlExecutor, id: ShortId): Promise<LocationDetai
 
 async function readMerchant(ex: SqlExecutor, id: ShortId): Promise<MerchantDetails | null> {
   const rows = await ex.exec<MerchantDetailsRow>(
-    `SELECT tag_id, default_category_id, auto_match FROM merchant_details
+    `SELECT tag_id, default_category_id, auto_match, is_online FROM merchant_details
      WHERE tag_id = ? AND deleted_at_utc IS NULL`,
     [id],
   )
@@ -117,6 +118,7 @@ async function readMerchant(ex: SqlExecutor, id: ShortId): Promise<MerchantDetai
     tag_id: shortIdFromColumn(row.tag_id),
     default_category_id: shortIdFromNullableColumn(row.default_category_id),
     auto_match: booleanFromColumn(row.auto_match),
+    is_online: booleanFromColumn(row.is_online),
   }
 }
 
@@ -139,7 +141,7 @@ async function readJourney(ex: SqlExecutor, id: ShortId): Promise<JourneyDetails
 /** The detail fields each kind of tag has; the other kinds have none. */
 export const DETAIL_FIELDS_BY_KIND: Record<TagKind, readonly TagDetailField[]> = {
   location: ['address', 'position', 'merchant_id', 'radius_metres', 'auto_match'],
-  merchant: ['default_category_id', 'auto_match'],
+  merchant: ['default_category_id', 'auto_match', 'is_online'],
   journey: ['start_date', 'end_date', 'currency'],
   category: [],
   tag: [],
@@ -153,6 +155,7 @@ export function noDetails(): TagDetailValues {
     merchant_id: null,
     radius_metres: null,
     auto_match: null,
+    is_online: null,
     default_category_id: null,
     start_date: null,
     end_date: null,
@@ -183,6 +186,7 @@ export async function readDetailValues(
     const d = await readMerchant(ex, id)
     values.default_category_id = d?.default_category_id ?? null
     values.auto_match = d?.auto_match ?? true
+    values.is_online = d?.is_online ?? false
   } else if (kind === 'journey') {
     const d = await readJourney(ex, id)
     values.start_date = d?.start_date ?? null
@@ -313,14 +317,22 @@ export async function writeDetailValues(
     )
   } else if (kind === 'merchant') {
     await ex.run(
-      `INSERT INTO merchant_details (tag_id, default_category_id, auto_match, created_at_utc,
-                                     updated_at_utc)
-       VALUES (?, ?, ?, ?, ?)
+      `INSERT INTO merchant_details (tag_id, default_category_id, auto_match, is_online,
+                                     created_at_utc, updated_at_utc)
+       VALUES (?, ?, ?, ?, ?, ?)
        ON CONFLICT(tag_id) DO UPDATE SET
          default_category_id = excluded.default_category_id,
          auto_match = excluded.auto_match,
+         is_online = excluded.is_online,
          updated_at_utc = excluded.updated_at_utc, deleted_at_utc = NULL`,
-      [id, v.default_category_id, booleanToColumn(v.auto_match ?? true), now, now],
+      [
+        id,
+        v.default_category_id,
+        booleanToColumn(v.auto_match ?? true),
+        booleanToColumn(v.is_online ?? false),
+        now,
+        now,
+      ],
     )
   } else if (kind === 'journey') {
     await ex.run(
@@ -583,12 +595,16 @@ export class TagDetailsRepository {
    */
   async setMerchant(
     id: ShortId,
-    d: Omit<MerchantDetails, 'tag_id' | 'auto_match'> & { auto_match?: boolean },
+    d: Omit<MerchantDetails, 'tag_id' | 'auto_match' | 'is_online'> & {
+      auto_match?: boolean
+      is_online?: boolean
+    },
   ): Promise<void> {
     await this.write(id, 'merchant', 'Merchant details', {
       ...noDetails(),
       default_category_id: d.default_category_id,
       auto_match: d.auto_match ?? true,
+      is_online: d.is_online ?? false,
     })
   }
 

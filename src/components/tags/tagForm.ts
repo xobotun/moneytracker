@@ -28,6 +28,7 @@ export interface TagDraft {
   longitude: number | null
   radius_metres: number | null // a location's; empty = the default
   auto_match: boolean | null // a location's or merchant's; null for other kinds
+  is_online: boolean | null // a merchant's; null for other kinds
   merchant_id: ShortId | null
   default_category_id: ShortId | null
   start_date: string | null // 'YYYY-MM-DD'; null = derived from the journey's transactions
@@ -84,6 +85,7 @@ export function newTagDraft(
     longitude: null,
     radius_metres: kind === 'location' ? DEFAULT_LOCATION_RADIUS_METRES : null,
     auto_match: kind === 'location' || kind === 'merchant' ? true : null,
+    is_online: kind === 'merchant' ? false : null,
     merchant_id: null,
     default_category_id: null,
     start_date: null,
@@ -99,6 +101,7 @@ type DetailDraft = Pick<
   | 'longitude'
   | 'radius_metres'
   | 'auto_match'
+  | 'is_online'
   | 'merchant_id'
   | 'default_category_id'
   | 'start_date'
@@ -114,6 +117,7 @@ export function detailDraft(details: TagDetailValues): DetailDraft {
     longitude: details.position?.longitude ?? null,
     radius_metres: details.radius_metres,
     auto_match: details.auto_match,
+    is_online: details.is_online,
     merchant_id: details.merchant_id,
     default_category_id: details.default_category_id,
     start_date: details.start_date,
@@ -187,6 +191,7 @@ function detailsFromDraft(draft: TagDraft): TagDetailValues {
     merchant_id: draft.merchant_id,
     radius_metres: draft.radius_metres,
     auto_match: draft.auto_match,
+    is_online: draft.is_online,
     default_category_id: draft.default_category_id,
     start_date: draft.start_date,
     end_date: draft.end_date,

@@ -914,6 +914,7 @@ export function toCreate(
       amount__from: totals.from,
       amount__to: totals.to,
       transaction_at: r.moment,
+      transaction_at_source: r.when.typed ? 'typed' : 'now',
       date_override: overrideAt(d.overrideDay, r.moment),
       tags: [...d.tags],
       categories,
@@ -971,7 +972,10 @@ function editPatch(
     if (categories === null) complete = false
     else if (!sameCategories(categories, stored.categories)) patch.categories = categories
   }
-  if (!sameWall(r.when.value, wallOf(stored.transaction_at))) patch.transaction_at = r.moment
+  if (!sameWall(r.when.value, wallOf(stored.transaction_at))) {
+    patch.transaction_at = r.moment
+    patch.transaction_at_source = 'typed'
+  }
   const storedOverride = stored.date_override === null ? null : wallOf(stored.date_override).day
   if (d.overrideDay !== storedOverride) patch.date_override = overrideAt(d.overrideDay, r.moment)
   if (!sameIds(d.tags, stored.tags)) patch.tags = [...d.tags]

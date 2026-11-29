@@ -48,6 +48,7 @@ export function tx(over: Partial<Transaction> = {}): Transaction {
     amount__from: eur(10),
     amount__to: eur(10),
     transaction_at: localMoment('2025-11-10T12:00:00.000+01:00', 'Europe/Berlin'),
+    transaction_at_source: null,
     date_override: null,
     tags: [],
     categories: [part('Groceries', 1000)],
