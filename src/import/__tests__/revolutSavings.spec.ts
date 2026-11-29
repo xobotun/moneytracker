@@ -176,11 +176,51 @@ describe('revolutSavings', () => {
     expect(lines[2]!.position).toBe(2)
   })
 
-  it('stops at the notes below the table', async () => {
-    const { lines } = await read(
-      savingsPage(1, [row('Jul 3, 2026', `Deposit to "${POCKET}"`, { in: '€5.00', balance: '€5.00' })]),
+  it('stops at a note below the table that starts with a digit', async () => {
+    const runs = savingsPage(1, [
+      row('Jul 3, 2026', `Deposit to "${POCKET}"`, { in: '€5.00', balance: '€5.00' }),
+    ])
+    runs.push(
+      { page: 1, x: 40, y: 110, size: 9, width: 90, text: '12 Notes on interest' },
+      { page: 1, x: 380, y: 110, size: 9, width: 30, text: '€1.00' },
     )
+    const { lines } = await revolutSavings.read(file, null, runs.sort(compareRuns))
     expect(lines).toHaveLength(1)
+    expect(lines[0]!.amount).toEqual(eur(500))
+  })
+
+  it('refuses a file that names two pockets, none, or a line without one', async () => {
+    const two = read(
+      savingsPage(1, [
+        row('Jul 3, 2026', `Deposit to "${POCKET}"`, { in: '€5.00', balance: '€5.00' }),
+        row('Jul 4, 2026', 'Deposit to "Car"', { in: '€5.00', balance: '€10.00' }),
+      ]),
+    )
+    await expect(two).rejects.toThrow(/2 pockets/)
+    const none = read(
+      savingsPage(1, [row('Jul 3, 2026', 'Something else', { in: '€5.00', balance: '€5.00' })]),
+    )
+    await expect(none).rejects.toThrow(/no line names a pocket/)
+    const mixed = read(
+      savingsPage(1, [
+        row('Jul 3, 2026', `Deposit to "${POCKET}"`, { in: '€5.00', balance: '€5.00' }),
+        row('Jul 4, 2026', 'Something else', { in: '€5.00', balance: '€10.00' }),
+      ]),
+    )
+    await expect(mixed).rejects.toThrow(/names no pocket/)
+  })
+
+  it('rejects a negative Money in or Balance and reads Money out by its magnitude', async () => {
+    await expect(
+      read(savingsPage(1, [row('Jul 3, 2026', `Deposit to "${POCKET}"`, { in: '-€5.00', balance: '€5.00' })])),
+    ).rejects.toThrow(/row 1: Money in.*negative/)
+    await expect(
+      read(savingsPage(1, [row('Jul 3, 2026', `Deposit to "${POCKET}"`, { in: '€5.00', balance: '-€5.00' })])),
+    ).rejects.toThrow(/row 1: Balance.*negative/)
+    const { lines } = await read(
+      savingsPage(1, [row('Jul 3, 2026', `Withdrawal from "${POCKET}"`, { out: '-€5.00', balance: '€5.00' })]),
+    )
+    expect(lines[0]!.amount).toEqual(eur(-500))
   })
 
   it('names the pocket in its hints and declares the balance model', async () => {

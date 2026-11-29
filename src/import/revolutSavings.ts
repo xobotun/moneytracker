@@ -83,8 +83,15 @@ function columnOf(run: TextRun, header: Header): ColumnName {
 }
 
 function startsDate(text: string): boolean {
-  const first = text.trim().split(/[\s.,/-]+/, 1)[0] ?? ''
-  return /^\d/.test(first) || MONTH_NAMES.has(foldMonth(first))
+  const words = text.trim().split(/[\s.,/-]+/)
+  const first = words[0] ?? ''
+  if (MONTH_NAMES.has(foldMonth(first))) return true
+  // A number opens a row only as a date: `28.11.2026`, `28 Nov 2026`; a note's "12 Notes" does not.
+  return (
+    /^\d{1,4}$/.test(first) &&
+    (/^\d{1,4}[./-]\d{1,2}[./-]\d{1,4}/.test(text.trim()) ||
+      MONTH_NAMES.has(foldMonth(words[1] ?? '')))
+  )
 }
 
 function emptyCells(): Cells {
@@ -203,6 +210,8 @@ export const revolutSavings: FormatReader = {
     const money = (text: string, number: number, what: string, negate = false): MoneyAmount => {
       const read = readAmount(text, numberStyle)
       if ('error' in read) return fail(number, `${what}: ${read.error}`)
+      // Money out is written unsigned (its column says the direction); the others cannot be negative.
+      if (read.amount.negative && !negate) return fail(number, `${what} "${text}" is negative`)
       const code = read.amount.currency === null ? null : (SYMBOLS[read.amount.currency] ?? read.amount.currency)
       if (code === null || !/^[A-Z]{3}$/.test(code)) return fail(number, `${what} "${text}" names no currency`)
       if (currency !== null && currency !== code) return fail(number, `${what} is in ${code}, not ${currency}`)
@@ -250,6 +259,15 @@ export const revolutSavings: FormatReader = {
 
     const pockets: string[] = []
     for (const l of lines) if (l.pocket && !pockets.includes(l.pocket)) pockets.push(l.pocket)
+    if (pockets.length !== 1 || lines.some((l) => l.pocket === null)) {
+      throw new Error(
+        pockets.length === 0
+          ? 'Revolut savings statement: no line names a pocket'
+          : lines.some((l) => l.pocket === null)
+            ? 'Revolut savings statement: a line names no pocket'
+            : `Revolut savings statement: the file names ${pockets.length} pockets, a statement is one pocket's`,
+      )
+    }
     const days = lines.map((l) => l.date!).sort()
     return {
       format: 'revolut-savings-pdf',
