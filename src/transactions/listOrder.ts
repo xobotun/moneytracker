@@ -3,7 +3,7 @@ import type { TransactionListOrder } from '@/db/repositories/TransactionsReposit
 import type { Transaction } from '@/db/types'
 
 /** The moment a row sits at in the list: the date override when the order goes by it, else when it was paid. */
-function listMoment(t: Transaction, order: TransactionListOrder): LocalMoment {
+export function listMoment(t: Transaction, order: TransactionListOrder): LocalMoment {
   return order === 'effective' ? (t.date_override ?? t.transaction_at) : t.transaction_at
 }
 

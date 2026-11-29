@@ -3,6 +3,7 @@ import { defineStore } from 'pinia'
 import {
   getAccountGroupingsRepository,
   getAccountsRepository,
+  getBalanceCorrectionsRepository,
   getTransactionsRepository,
 } from '@/db/init'
 import type { Account, AccountGrouping } from '@/db/types'
@@ -209,6 +210,11 @@ export const useAccountsStore = defineStore('accounts', () => {
     return getTransactionsRepository().countByAccountId(id)
   }
 
+  /** How many live balance corrections the account has. */
+  function correctionCount(id: ShortId): Promise<number> {
+    return getBalanceCorrectionsRepository().countByAccountId(id)
+  }
+
   /** Rebuilds one account's cached balance; returns whether it changed. */
   async function recalculateBalance(id: ShortId): Promise<boolean> {
     const changed = await getAccountsRepository().recalculateBalances([id])
@@ -217,14 +223,18 @@ export const useAccountsStore = defineStore('accounts', () => {
   }
 
   /**
-   * Soft-deletes the account. Refused while live transactions use it: a soft
-   * delete skips the foreign-key check, so they would silently point at a
-   * deleted account.
+   * Soft-deletes the account. Refused while live transactions or balance
+   * corrections use it: a soft delete skips the foreign-key check, so they
+   * would silently point at a deleted account.
    */
   async function remove(id: ShortId): Promise<void> {
-    const used = await getTransactionsRepository().countByAccountId(id)
-    if (used > 0) {
-      throw new Error(`It is still used by ${used} transaction${used === 1 ? '' : 's'}.`)
+    const [used, corrected] = await Promise.all([transactionCount(id), correctionCount(id)])
+    if (used > 0 || corrected > 0) {
+      const parts = [
+        ...(used > 0 ? [`${used} transaction${used === 1 ? '' : 's'}`] : []),
+        ...(corrected > 0 ? [`${corrected} balance correction${corrected === 1 ? '' : 's'}`] : []),
+      ]
+      throw new Error(`It is still used by ${parts.join(' and ')}.`)
     }
     await getAccountsRepository().softDelete(id)
     await load()
@@ -338,6 +348,7 @@ export const useAccountsStore = defineStore('accounts', () => {
     recalculateBalances,
     recalculateBalance,
     transactionCount,
+    correctionCount,
     remove,
     archive,
     unarchive,

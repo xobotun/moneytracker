@@ -1,5 +1,9 @@
 import { ref, shallowRef, watch, type Ref } from 'vue'
-import { getAccountsRepository, getTransactionsRepository } from '@/db/init'
+import {
+  getAccountsRepository,
+  getBalanceCorrectionsRepository,
+  getTransactionsRepository,
+} from '@/db/init'
 import type { MoneyAmount } from '@/db/MoneyAmount'
 import type {
   TransactionListCursor,
@@ -11,7 +15,8 @@ import type { ShortId } from '@/db/shortId'
 import type { UUID } from '@/db/uuid'
 import { addDays } from '@/money/dates'
 import { jumpTarget } from '@/transactions/filter'
-import { endOfDayBalances, runningBalances } from '@/transactions/runningBalance'
+import { showsCorrections, type CorrectionListRow } from '@/transactions/correctionRows'
+import { endOfDayBalances, walkBalances } from '@/transactions/runningBalance'
 
 /** Rows per page, down or up (a page then runs on to the end of its last day, or the start of its first). */
 export const PAGE_SIZE = 50
@@ -51,9 +56,16 @@ export interface TransactionListParams {
  * header always adds up the whole day.
  *
  * With one account, `balances` holds the running balance after each of its
- * transactions, computed over all its live legs whatever the other filters
- * and however far the pages reach (design §6); `dayEnds` the balance at the
- * end of each of its days, from the same legs.
+ * transactions and balance corrections, computed over all its live legs and
+ * corrections whatever the other filters and however far the pages reach
+ * (design §6); `dayEnds` the balance at the end of each of its days, from the
+ * same legs.
+ *
+ * `corrections` holds every live balance correction the filter shows (only
+ * while it filters by nothing but accounts: `showsCorrections`), each with the
+ * balance just before it; the page merges in those that fall among the rows
+ * loaded (`withCorrections`). They are few, so they are read whole, with each
+ * reload and refresh.
  *
  * `reload` starts over, and so does any change of `params` (by value, or of
  * its `key`). Only the newest load counts: results of one overtaken by a
@@ -70,6 +82,8 @@ export interface TransactionListParams {
 export function useTransactionList(params: Ref<TransactionListParams>): {
   future: Ref<TransactionListRow[]>
   past: Ref<TransactionListRow[]>
+  /** The balance corrections the filter shows, newest first, wherever they lie. */
+  corrections: Ref<CorrectionListRow[]>
   balances: Ref<ReadonlyMap<UUID, MoneyAmount>>
   dayEnds: Ref<ReadonlyMap<string, MoneyAmount>>
   /** The account `dayEnds` belong to; null while none are loaded (before the first load, after a failed one, with no account). */
@@ -108,6 +122,7 @@ export function useTransactionList(params: Ref<TransactionListParams>): {
   // Shallow: rows are replaced, never changed in place, and may be many.
   const future = shallowRef<TransactionListRow[]>([])
   const past = shallowRef<TransactionListRow[]>([])
+  const corrections = shallowRef<CorrectionListRow[]>([])
   const balances = shallowRef<ReadonlyMap<UUID, MoneyAmount>>(new Map())
   const dayEnds = shallowRef<ReadonlyMap<string, MoneyAmount>>(new Map())
   const endsFor = ref<ShortId | null>(null)
@@ -259,8 +274,31 @@ export function useTransactionList(params: Ref<TransactionListParams>): {
     const account = await getAccountsRepository().findById(accountId)
     if (!account) return none
     const legs = await getTransactionsRepository().accountLegs(accountId)
-    const after = runningBalances(legs, account.balance.currency)
+    const { after } = walkBalances(legs, account.balance.currency)
     return { after, ends: endOfDayBalances(legs, after) }
+  }
+
+  /**
+   * The live corrections `p`'s filter shows, each with the balance just before it, from a walk
+   * of its account's history (one read of the legs per account that has any).
+   */
+  async function correctionsOf(p: TransactionListParams): Promise<CorrectionListRow[]> {
+    if (!showsCorrections(p.filter)) return []
+    const found = await getBalanceCorrectionsRepository().list(p.filter.accountIds)
+    const before = new Map<UUID, MoneyAmount>()
+    await Promise.all(
+      [...new Set(found.map((c) => c.account_id))].map(async (accountId) => {
+        const account = await getAccountsRepository().findById(accountId)
+        if (!account) return
+        const legs = await getTransactionsRepository().accountLegs(accountId)
+        for (const [id, m] of walkBalances(legs, account.balance.currency).before) before.set(id, m)
+      }),
+    )
+    return found.map((correction) => ({
+      correction,
+      day: correction.corrected_at.local.slice(0, 10),
+      before: before.get(correction.id) ?? null,
+    }))
   }
 
   function fail(e: unknown): void {
@@ -273,14 +311,16 @@ export function useTransactionList(params: Ref<TransactionListParams>): {
     loading.value = true
     error.value = null
     try {
-      const [ahead, first, sums] = await Promise.all([
+      const [ahead, first, sums, set] = await Promise.all([
         allBelow({ ...p.filter, afterDay: p.today }, p.order, null),
         openingRows(p),
         balancesOf(p.accountId),
+        correctionsOf(p),
       ])
       if (run !== generation) return
       future.value = ahead
       past.value = first.rows
+      corrections.value = set
       done.value = reachedEnd = first.last
       atTop.value = first.top
       startDay.value = jumpTarget(p.startDay, p.today)
@@ -294,6 +334,7 @@ export function useTransactionList(params: Ref<TransactionListParams>): {
       // Rows of the previous filter would pass for this one's: clear them.
       future.value = []
       past.value = []
+      corrections.value = []
       balances.value = new Map()
       dayEnds.value = new Map()
       endsFor.value = null
@@ -335,10 +376,11 @@ export function useTransactionList(params: Ref<TransactionListParams>): {
     const span: TransactionListFilter = { ...p.filter, fromDay: top }
     if (bottom !== null) span.afterDay = addDays(bottom, -1)
     try {
-      const [ahead, fresh, sums] = await Promise.all([
+      const [ahead, fresh, sums, set] = await Promise.all([
         allBelow({ ...p.filter, afterDay: p.today }, p.order, null),
         allBelow(span, p.order, null),
         balancesOf(p.accountId),
+        correctionsOf(p),
       ])
       if (run !== generation || mine !== refreshRun) return
       beforeAdding?.()
@@ -351,6 +393,7 @@ export function useTransactionList(params: Ref<TransactionListParams>): {
         ...(bottom === null ? [] : now.filter((r) => r.day < bottom)),
       ]
       future.value = ahead
+      corrections.value = set
       balances.value = sums.after
       dayEnds.value = sums.ends
       endsFor.value = p.accountId
@@ -416,6 +459,7 @@ export function useTransactionList(params: Ref<TransactionListParams>): {
   return {
     future,
     past,
+    corrections,
     balances,
     dayEnds,
     endsFor,

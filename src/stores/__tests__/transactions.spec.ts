@@ -11,6 +11,7 @@ import {
   TransactionsRepository,
   type TransactionCreateInput,
 } from '@/db/repositories/TransactionsRepository'
+import { BalanceCorrectionsRepository } from '@/db/repositories/BalanceCorrectionsRepository'
 import { localMoment } from '@/db/LocalMoment'
 import { moneyAmount, zeroMoney } from '@/db/MoneyAmount'
 import { newShortId, type ShortId } from '@/db/shortId'
@@ -27,7 +28,9 @@ let groupingsRepo: AccountGroupingsRepository
 let transactionsRepo: TransactionsRepository
 let tagsRepo: TagsRepository
 let detailsRepo: TagDetailsRepository
+let correctionsRepo: BalanceCorrectionsRepository
 vi.mock('@/db/init', () => ({
+  getBalanceCorrectionsRepository: () => correctionsRepo,
   getAccountsRepository: () => accountsRepo,
   getAccountGroupingsRepository: () => groupingsRepo,
   getTransactionsRepository: () => transactionsRepo,
@@ -50,6 +53,7 @@ describe('useTransactionsStore', () => {
     transactionsRepo = new TransactionsRepository(db)
     tagsRepo = new TagsRepository(db)
     detailsRepo = new TagDetailsRepository(db)
+    correctionsRepo = new BalanceCorrectionsRepository(db)
     wallet = (
       await accountsRepo.create({
         name: 'Wallet',
@@ -166,5 +170,28 @@ describe('useTransactionsStore', () => {
       { id: lolita, input: { kind: 'merchant', name: 'Lolita', ...newTagLook('merchant') } },
     ])
     expect(tags.byId.get(lolita)?.name).toBe('Lolita')
+  })
+
+  it('writes a balance correction through, re-reads the balances and tells the list', async () => {
+    const accounts = useAccountsStore()
+    await accounts.load()
+    const store = useTransactionsStore()
+    await store.create(input(15000))
+    const before = store.revision
+    const at = localMoment('2026-11-29T11:00:00.000+01:00', 'Europe/Berlin')
+
+    const c = await store.createCorrection({ account_id: wallet, balance: eur(12379), corrected_at: at })
+    expect(accounts.byId.get(wallet)?.balance).toEqual(eur(12379))
+    expect(store.revision).toBe(before + 1)
+    expect(await store.findCorrection(c.id)).toEqual(c)
+
+    await store.updateCorrection(c.id, { balance: eur(12000) })
+    expect(accounts.byId.get(wallet)?.balance).toEqual(eur(12000))
+    await store.removeCorrection(c.id)
+    expect(accounts.byId.get(wallet)?.balance).toEqual(eur(-15000))
+    expect(await store.findCorrection(c.id)).toBeNull()
+    await store.restoreCorrection(c.id)
+    expect(accounts.byId.get(wallet)?.balance).toEqual(eur(12000))
+    expect(store.revision).toBe(before + 4)
   })
 })

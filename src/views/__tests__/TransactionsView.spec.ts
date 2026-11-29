@@ -9,6 +9,7 @@ import DatePicker from 'primevue/datepicker'
 import { newMigratedDb } from '@/sync/__tests__/helpers'
 import type { Database } from '@/db/Database'
 import { AccountsRepository } from '@/db/repositories/AccountsRepository'
+import { BalanceCorrectionsRepository } from '@/db/repositories/BalanceCorrectionsRepository'
 import { AccountGroupingsRepository } from '@/db/repositories/AccountGroupingsRepository'
 import { AppliedRatesRepository } from '@/db/repositories/AppliedRatesRepository'
 import { ExchangeRatesRepository } from '@/db/repositories/ExchangeRatesRepository'
@@ -54,7 +55,9 @@ let detailsRepo: TagDetailsRepository
 let settingsRepo: SettingsRepository
 let appliedRepo: AppliedRatesRepository
 let rateService: RateService
+let correctionsRepo: BalanceCorrectionsRepository
 vi.mock('@/db/init', () => ({
+  getBalanceCorrectionsRepository: () => correctionsRepo,
   getTransactionsRepository: () => transactionsRepo,
   getAccountsRepository: () => accountsRepo,
   getAccountGroupingsRepository: () => groupingsRepo,
@@ -136,6 +139,7 @@ describe('TransactionsView', () => {
     setActivePinia(pinia)
     db = await newMigratedDb()
     transactionsRepo = new TransactionsRepository(db)
+    correctionsRepo = new BalanceCorrectionsRepository(db)
     accountsRepo = new AccountsRepository(db)
     groupingsRepo = new AccountGroupingsRepository(db)
     tagsRepo = new TagsRepository(db)

@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import { newMigratedDb } from '@/sync/__tests__/helpers'
 import type { Database } from '@/db/Database'
 import { AccountsRepository } from '@/db/repositories/AccountsRepository'
+import { BalanceCorrectionsRepository } from '@/db/repositories/BalanceCorrectionsRepository'
 import { TagsRepository } from '@/db/repositories/TagsRepository'
 import {
   TransactionsRepository,
@@ -21,7 +22,9 @@ import { useTransactionList } from '../useTransactionList'
 // repository registry is replaced.
 let transactionsRepo: TransactionsRepository
 let accountsRepo: AccountsRepository
+let correctionsRepo: BalanceCorrectionsRepository
 vi.mock('@/db/init', () => ({
+  getBalanceCorrectionsRepository: () => correctionsRepo,
   getTransactionsRepository: () => transactionsRepo,
   getAccountsRepository: () => accountsRepo,
 }))
@@ -46,6 +49,7 @@ describe('useTransactionList', () => {
   beforeEach(async () => {
     db = await newMigratedDb()
     transactionsRepo = new TransactionsRepository(db)
+    correctionsRepo = new BalanceCorrectionsRepository(db)
     accountsRepo = new AccountsRepository(db)
     const account = async (name: string, currency: string) =>
       (
@@ -390,6 +394,63 @@ describe('useTransactionList', () => {
     one.params.value = { ...one.params.value, filter: {}, order: 'effective', accountId: null }
     await vi.waitFor(() => expect(one.list.balances.value.size).toBe(0))
     expect(one.list.dayEnds.value.size).toBe(0)
+  })
+
+  it('reads the corrections the filter shows, each with the balance before it', async () => {
+    const tenge = (value: number) => moneyAmount(value, 2, 'KZT')
+    const euro = (value: number) => moneyAmount(value, 2, 'EUR')
+    const income = await transactionsRepo.create({
+      account_id__from: null,
+      account_id__to: kaspi,
+      amount__from: tenge(500000),
+      amount__to: tenge(500000),
+      transaction_at: localMoment(`${addDays(TODAY, -3)}T09:00:00.000+05:00`, 'Asia/Almaty'),
+      date_override: null,
+      tags: [],
+      categories: [
+        { category_id: category, amount__from: tenge(500000), amount__to: tenge(500000) },
+      ],
+      location_lat: null,
+      location_lon: null,
+      location_id: null,
+    })
+    const counted = await correctionsRepo.create({
+      account_id: kaspi,
+      balance: tenge(450000),
+      corrected_at: localMoment(`${addDays(TODAY, -1)}T09:00:00.000+05:00`, 'Asia/Almaty'),
+    })
+    const opened = await correctionsRepo.create({
+      account_id: revolut,
+      balance: euro(10000),
+      corrected_at: localMoment(`${addDays(TODAY, 2)}T09:00:00.000+01:00`, 'Europe/Berlin'),
+    })
+
+    const all = list()
+    await all.list.reload()
+    expect(all.list.corrections.value).toEqual([
+      // Nothing before it: zero.
+      { correction: opened, day: addDays(TODAY, 2), before: moneyAmount(0, 0, 'EUR') },
+      { correction: counted, day: addDays(TODAY, -1), before: tenge(500000) },
+    ])
+    // The rows stay the transactions' own: the page merges the corrections in.
+    expect(all.list.past.value.map((r) => r.transaction.id)).toEqual([income.id])
+
+    const one = list({ filter: { accountIds: [kaspi] }, order: 'transaction_at', accountId: kaspi })
+    await one.list.reload()
+    expect(one.list.corrections.value.map((r) => r.correction.id)).toEqual([counted.id])
+    // The statement's balance after the correction is its amount.
+    expect(one.list.balances.value.get(counted.id)).toEqual(tenge(450000))
+    expect(one.list.dayEnds.value.get(addDays(TODAY, -1))).toEqual(tenge(450000))
+
+    // A category filter or a search shows none.
+    const tagged = list({ filter: { tags: { category: [category] } } })
+    await tagged.list.reload()
+    expect(tagged.list.corrections.value).toEqual([])
+
+    // A refresh reads them again.
+    await correctionsRepo.softDelete(counted.id)
+    await all.list.refresh()
+    expect(all.list.corrections.value.map((r) => r.correction.id)).toEqual([opened.id])
   })
 
   it('refresh keeps the pages loaded and the jump', async () => {

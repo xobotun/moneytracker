@@ -1,18 +1,23 @@
 import { ref } from 'vue'
 import { defineStore } from 'pinia'
-import { getTransactionsRepository } from '@/db/init'
+import { getBalanceCorrectionsRepository, getTransactionsRepository } from '@/db/init'
+import type {
+  BalanceCorrectionInput,
+  BalanceCorrectionPatch,
+} from '@/db/repositories/BalanceCorrectionsRepository'
 import type {
   NewTagInput,
   TransactionCreateInput,
   TransactionUpdateInput,
 } from '@/db/repositories/TransactionsRepository'
-import type { Transaction } from '@/db/types'
+import type { BalanceCorrection, Transaction } from '@/db/types'
 import type { UUID } from '@/db/uuid'
 import { useAccountsStore } from './accounts'
 import { useTagsStore } from './tags'
 
 /**
- * Writing one transaction, for the transaction dialog. The rows themselves
+ * Writing one transaction, for the transaction dialog, or one balance
+ * correction, for the correction dialog. The rows themselves
  * are read by the Transactions list (`useTransactionList`), page by page, so
  * this store holds none: it tells the list that something changed by bumping
  * `revision`.
@@ -78,5 +83,46 @@ export const useTransactionsStore = defineStore('transactions', () => {
     await written(false)
   }
 
-  return { revision, find, create, update, remove, restore }
+  // --- Balance corrections: written the same way, read by the same list ---
+
+  /** The live correction `id`; null when there is none. */
+  function findCorrection(id: UUID): Promise<BalanceCorrection | null> {
+    return getBalanceCorrectionsRepository().findById(id)
+  }
+
+  async function createCorrection(input: BalanceCorrectionInput): Promise<BalanceCorrection> {
+    const correction = await getBalanceCorrectionsRepository().create(input)
+    await written(false)
+    return correction
+  }
+
+  async function updateCorrection(id: UUID, patch: BalanceCorrectionPatch): Promise<void> {
+    await getBalanceCorrectionsRepository().update(id, patch)
+    await written(false)
+  }
+
+  /** Soft-deletes the correction; `restoreCorrection` brings it back (Undo). */
+  async function removeCorrection(id: UUID): Promise<void> {
+    await getBalanceCorrectionsRepository().softDelete(id)
+    await written(false)
+  }
+
+  async function restoreCorrection(id: UUID): Promise<void> {
+    await getBalanceCorrectionsRepository().restore(id)
+    await written(false)
+  }
+
+  return {
+    revision,
+    find,
+    create,
+    update,
+    remove,
+    restore,
+    findCorrection,
+    createCorrection,
+    updateCorrection,
+    removeCorrection,
+    restoreCorrection,
+  }
 })
