@@ -6,11 +6,13 @@ import type { Account, ImportRule, ImportRulePattern, ImportRuleOutcome } from '
 import {
   ACCOUNT_SCORE,
   answerFromRanking,
+  answerPart,
   openingBalance,
   rankAccounts,
   type RankInput,
 } from '../accounts'
 import type { AccountHints } from '../types'
+import { isLineByLine, partsOf } from '../parts'
 import { eur, line } from './fixtures'
 
 const id = (s: string) => asShortId(s.padEnd(12, '0'))
@@ -177,14 +179,85 @@ describe('rankAccounts and answerFromRanking', () => {
   })
 })
 
+describe('rules and file names', () => {
+  it('two rules naming the same account for the part still answer it', () => {
+    const rules = [
+      rule({ type: 'part', part: KEY }, { account_id: id('main') }),
+      rule({ type: 'part', part: KEY }, { account_id: id('main') }),
+    ]
+    expect(answerFromRanking(rankAccounts(input({ rules })), rules, KEY)).toEqual({
+      answer: { account_id: id('main') },
+      answer_source: 'rule',
+    })
+  })
+
+  it('the file name alone never answers a part', () => {
+    const ranked = rankAccounts(input({ hints: { ...hints, file_name: 'Joint-2026.csv' } }))
+    expect(ranked[0]!.score).toBe(ACCOUNT_SCORE.fileName)
+    expect(answerFromRanking(ranked, [], KEY)).toEqual({ answer: null, answer_source: null })
+  })
+
+  it('an account name shorter than 3 characters never matches a file name', () => {
+    const ranked = rankAccounts(
+      input({ hints: { ...hints, file_name: 'ab-2026.csv' }, accounts: [account('ab', 'ab')] }),
+    )
+    expect(ranked[0]!.score).toBe(0)
+  })
+
+  it('an account without structured evidence is not answered from its words', () => {
+    const fake = [{ account_id: id('main'), score: 100, reasons: ['Your rule named it'] }]
+    expect(answerFromRanking(fake, [], KEY).answer).toBeNull()
+  })
+})
+
+describe('answerPart', () => {
+  const deposit = (pocket: string | null) => line({ product: 'Deposit', pocket })
+  const FILE = asUuid('0194a000-0000-7000-8000-000000000001')
+
+  it('answers the lines naming no pocket line by line', () => {
+    const parts = partsOf(FILE, [line(), deposit('Holiday'), deposit(null)])
+    const none = parts[2]!
+    expect(isLineByLine(none, parts)).toBe(true)
+    expect(answerPart(none, parts, [], [])).toEqual({
+      answer: { line_by_line: true },
+      answer_source: null,
+    })
+  })
+
+  it('gives any other part what the ranking gives', () => {
+    const parts = partsOf(FILE, [line(), deposit('Holiday'), deposit(null)])
+    const ranked = rankAccounts(input({ recorded: [id('joint')] }))
+    expect(answerPart(parts[0]!, parts, ranked, [])).toEqual({
+      answer: { account_id: id('joint') },
+      answer_source: 'recorded',
+    })
+    const rules = [rule({ type: 'part', part: parts[1]!.key }, { ignore: true })]
+    expect(answerPart(parts[1]!, parts, [], rules)).toEqual({
+      answer: { ignore: true },
+      answer_source: 'rule',
+    })
+  })
+})
+
 describe('openingBalance', () => {
-  it('works the balance before the first line out of the one after it', () => {
-    const first = line({ amount: eur(-1000), fee: eur(50), balance: eur(10000) })
-    const h = { ...hints, first_balance: eur(10000) }
-    expect(openingBalance(h, [line({ balance: null }), first])).toEqual(eur(11050))
+  const first = line({ amount: eur(-1000), fee: eur(50), balance: eur(10000) })
+  const h = { ...hints, first_balance: eur(10000) }
+
+  it('with the fee on top, takes the fee back too', () => {
+    expect(openingBalance(h, [line({ balance: null }), first], { feeOnTop: true })).toEqual(
+      eur(11050),
+    )
+  })
+
+  it('without it, only the amount moved the balance', () => {
+    expect(openingBalance(h, [first], { feeOnTop: false })).toEqual(eur(11000))
+  })
+
+  it('is null when no line has the first balance', () => {
+    expect(openingBalance(h, [line({ balance: eur(5) })], { feeOnTop: true })).toBeNull()
   })
 
   it('is null without a first balance', () => {
-    expect(openingBalance(hints, [line()])).toBeNull()
+    expect(openingBalance(hints, [line()], { feeOnTop: true })).toBeNull()
   })
 })

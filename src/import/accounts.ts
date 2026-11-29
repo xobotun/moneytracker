@@ -1,13 +1,8 @@
 import { moneyAmount, type MoneyAmount } from '../db/MoneyAmount'
 import type { ShortId } from '../db/shortId'
 import type { Account, ImportRule } from '../db/types'
-import type {
-  AccountHints,
-  ParsedLine,
-  PartKey,
-  PartView,
-  RankedAccount,
-} from './types'
+import { isLineByLine, type PartShape } from './parts'
+import type { AccountHints, ParsedLine, PartKey, PartView, RankedAccount } from './types'
 
 /** What each piece of evidence adds to an account's score (design §11.2). */
 export const ACCOUNT_SCORE = {
@@ -28,6 +23,17 @@ export const ACCOUNT_REASON = {
   sameName: 'Named like the pocket',
   fileName: 'The file name names it',
 } as const
+
+/** The kinds of evidence that add to a score; `reasons` are only their words. */
+export type AccountEvidence = keyof typeof ACCOUNT_SCORE
+
+/** A ranked account that also keeps its evidence in structured form. */
+export interface ScoredAccount extends RankedAccount {
+  evidence: AccountEvidence[]
+}
+
+/** A file name shorter than this never names an account (too many false hits). */
+const MIN_FILE_NAME_MATCH = 3
 
 /** Leader must beat the runner-up by this much to answer a part without asking. */
 const LEAD = 20
@@ -57,7 +63,7 @@ const lower = (s: string) => s.trim().toLowerCase()
  * balance, a part rule, a name like the pocket's, the file name naming it.
  * A scored list; nothing is learned. Equal scores keep the order of `accounts`.
  */
-export function rankAccounts(input: RankInput): RankedAccount[] {
+export function rankAccounts(input: RankInput): ScoredAccount[] {
   const { hints, part, recorded, continues, rules, accounts } = input
   const identifiers = [hints.iban, hints.card].filter((x): x is string => !!x).map(compact)
   const live = rules.filter((r) => r.deleted_at_utc === null)
@@ -82,12 +88,14 @@ export function rankAccounts(input: RankInput): RankedAccount[] {
         a.archived_at_utc === null &&
         a.balance.currency === part.currency,
     )
-    .map((a): RankedAccount => {
+    .map((a): ScoredAccount => {
       let score = 0
       const reasons: string[] = []
-      const add = (key: keyof typeof ACCOUNT_SCORE) => {
+      const evidence: AccountEvidence[] = []
+      const add = (key: AccountEvidence) => {
         score += ACCOUNT_SCORE[key]
         reasons.push(ACCOUNT_REASON[key])
+        evidence.push(key)
       }
       if (recorded.includes(a.id)) add('recorded')
       if (identifierAccounts.has(a.id)) add('identifier')
@@ -95,8 +103,8 @@ export function rankAccounts(input: RankInput): RankedAccount[] {
       if (ruleAccounts.has(a.id)) add('rule')
       const name = lower(a.name)
       if (part.pocket !== null && name !== '' && name === lower(part.pocket)) add('sameName')
-      if (name !== '' && fileName.includes(name)) add('fileName')
-      return { account_id: a.id, score, reasons }
+      if (name.length >= MIN_FILE_NAME_MATCH && fileName.includes(name)) add('fileName')
+      return { account_id: a.id, score, reasons, evidence }
     })
   // Array.prototype.sort is stable: equal scores keep the order of `accounts`.
   return ranked.sort((x, y) => y.score - x.score)
@@ -109,7 +117,7 @@ export function rankAccounts(input: RankInput): RankedAccount[] {
  * least 20; or the one account that exactly one part rule names. Else none.
  */
 export function answerFromRanking(
-  ranked: readonly RankedAccount[],
+  ranked: readonly (RankedAccount & { evidence?: readonly AccountEvidence[] })[],
   rules: readonly ImportRule[],
   key: PartKey,
 ): Pick<PartView, 'answer' | 'answer_source'> {
@@ -121,18 +129,36 @@ export function answerFromRanking(
   if (top) {
     const lead = top.score - (next?.score ?? 0)
     const source = (['recorded', 'identifier', 'balance'] as const).find((k) =>
-      top.reasons.includes(ACCOUNT_REASON[k]),
+      top.evidence?.includes(k),
     )
     if (source && lead >= LEAD) {
       return { answer: { account_id: top.account_id }, answer_source: source }
     }
   }
-  const accountRules = named.filter((r) => r.outcome.account_id)
-  const only = accountRules.length === 1 ? accountRules[0]!.outcome.account_id! : null
+  // One account named by several rules is still one account.
+  const named_accounts = [...new Set(named.flatMap((r) => r.outcome.account_id ?? []))]
+  const only = named_accounts.length === 1 ? named_accounts[0]! : null
   if (only && ranked.some((r) => r.account_id === only)) {
     return { answer: { account_id: only }, answer_source: 'rule' }
   }
   return { answer: null, answer_source: null }
+}
+
+/**
+ * Answers a part completely: the lines of a pocket product that name no pocket
+ * are decided line by line (design §11.3); any other part gets what
+ * `answerFromRanking` gives (an ignore rule first). The one call for the review.
+ */
+export function answerPart(
+  part: PartShape,
+  allParts: readonly PartShape[],
+  ranked: readonly (RankedAccount & { evidence?: readonly AccountEvidence[] })[],
+  rules: readonly ImportRule[],
+): Pick<PartView, 'answer' | 'answer_source'> {
+  if (isLineByLine(part, allParts)) {
+    return { answer: { line_by_line: true }, answer_source: null }
+  }
+  return answerFromRanking(ranked, rules, part.key)
 }
 
 /**
@@ -144,6 +170,7 @@ export function answerFromRanking(
 export function openingBalance(
   hints: AccountHints,
   lines: readonly ParsedLine[],
+  rule: { feeOnTop: boolean },
 ): MoneyAmount | null {
   const after = hints.first_balance
   if (!after) return null
@@ -157,5 +184,5 @@ export function openingBalance(
   const scale = Math.max(after.scale, first.amount.scale, first.fee.scale)
   const at = (m: MoneyAmount) => m.value * 10 ** (scale - m.scale)
   if (first.amount.currency !== after.currency) return null
-  return moneyAmount(at(after) - at(first.amount) + at(first.fee), scale, after.currency)
+  return moneyAmount(at(after) - at(first.amount) + (rule.feeOnTop ? at(first.fee) : 0), scale, after.currency)
 }
