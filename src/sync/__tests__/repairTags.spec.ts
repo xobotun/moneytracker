@@ -394,6 +394,25 @@ describe('repairTags', () => {
     ).toEqual({ history: JSON.stringify(history('groceries')), updated_at_utc: T0 })
   })
 
+  it('repairTags redirects a merged tag inside an import rule without a stamp', async () => {
+    // The merge reached this device by sync: every device makes the same rewrite.
+    const T0 = '2026-04-01T00:00:00.000Z'
+    await tag('groceries')
+    await tag('coffee', { mergedInto: 'groceries', deleted: T1 })
+    await db.run(
+      `INSERT INTO import_rules (id, source, account_id, pattern, outcome,
+                                 created_at_utc, updated_at_utc)
+       VALUES ('rule', NULL, NULL, '{"type":"fee"}', '{"category_id":"coffee"}', ?, ?)`,
+      [T0, T0],
+    )
+
+    await repair(await side(), await side())
+
+    expect(
+      (await db.exec("SELECT outcome, updated_at_utc FROM import_rules WHERE id = 'rule'"))[0],
+    ).toEqual({ outcome: '{"category_id":"groceries"}', updated_at_utc: T0 })
+  })
+
   describe('a deleted category in use', () => {
     it('is restored as the live side had it, one millisecond after its delete, and reported', async () => {
       await tag('fun', { deleted: T1 })
