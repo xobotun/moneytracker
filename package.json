@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "run-p type-check \"build-only {@}\" --",
+    "postbuild": "node scripts/check-precache.mjs",
     "preview": "vite preview",
     "test:unit": "vitest",
     "test:live": "vitest run --config vitest.live.config.ts",
@@ -28,6 +29,7 @@
     "leaflet": "^1.9.4",
     "leaflet.markercluster": "^1.5.3",
     "papaparse": "^5.5.4",
+    "pdfjs-dist": "6.5.438",
     "pinia": "^3.0.4",
     "primeicons": "^7.0.0",
     "primevue": "^4.5.4",
