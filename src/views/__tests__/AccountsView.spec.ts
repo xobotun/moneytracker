@@ -1038,7 +1038,10 @@ describe('AccountsView', () => {
       const cash = await accountIn('Cash', 'EUR')
       await income(cash.id, 15000, 'EUR')
       const w = await mountView()
-      await w.find('button[aria-label="Correct the balance of Cash"]').trigger('click')
+      const correct = w.find('button[aria-label="Correct the balance of Cash"]')
+      // The bullseye, not the "=" that looked like the reorder handle's bars.
+      expect(correct.find('.pi-bullseye').exists()).toBe(true)
+      await correct.trigger('click')
       await settle()
       const dialog = document.querySelector('[role=dialog]')!
       expect(dialog.textContent).toContain('Correct the balance')
@@ -1056,9 +1059,7 @@ describe('AccountsView', () => {
       await settle()
 
       expect(document.querySelector('[role=dialog]')).toBeNull()
-      expect((await accountsRepo.findById(cash.id))!.balance).toEqual(
-        moneyAmount(12379, 2, 'EUR'),
-      )
+      expect((await accountsRepo.findById(cash.id))!.balance).toEqual(moneyAmount(12379, 2, 'EUR'))
       expect(w.text()).toContain(formatMoney(moneyAmount(12379, 2, 'EUR')))
     })
 

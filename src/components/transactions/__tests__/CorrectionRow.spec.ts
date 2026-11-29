@@ -100,6 +100,12 @@ describe('CorrectionRow', () => {
     expect(none.find('[data-difference]').text()).toBe('')
   })
 
+  it('wears the bullseye, not the "=" that looked like the reorder handle', () => {
+    const w = mountRow('full', null)
+    expect(w.find('[data-icon] .pi-bullseye').exists()).toBe(true)
+    expect(w.find('.pi-equals').exists()).toBe(false)
+  })
+
   it('opens on a click, named after its account and time', async () => {
     const w = mountRow('full', null)
     expect(w.find('[data-row-button]').attributes('aria-label')).toMatch(

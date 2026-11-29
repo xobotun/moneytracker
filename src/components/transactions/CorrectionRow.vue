@@ -7,13 +7,13 @@ import { DERIVED_CLASS } from '@/components/derived'
 import type { ShortId } from '@/db/shortId'
 import { formatMoney } from '@/format/currency'
 import { formatTimeOfDay } from '@/format/date'
-import { primeIcon } from '@/icons/sets'
 import type { TagLook } from '@/tags/look'
 import { useAccountsStore } from '@/stores/accounts'
 import { useLayoutStore } from '@/stores/layout'
 import type { TransactionRowStyle } from '@/stores/layout-types'
 import { correctionDifference, type CorrectionListRow } from '@/transactions/correctionRows'
 import { COLUMNS, GRID_CLASS, columnLayout, gridColumn, type ColumnKey } from './columns'
+import { CORRECTION_ICON } from './correctionLook'
 import { MUTED, ROW_BUTTON_CLASS, ROW_CONTENT_CLASS, opensRow } from './rowShared'
 
 /**
@@ -39,7 +39,6 @@ const emit = defineEmits<{ open: [row: CorrectionListRow] }>()
 const accounts = useAccountsStore()
 const layout = useLayoutStore()
 
-const CORRECTION_ICON = primeIcon('equals')
 /** The badge: the app's neutral grey, like a transfer's. */
 const LOOK: TagLook = { icon: CORRECTION_ICON, colour: '#64748b', fallback: CORRECTION_ICON }
 

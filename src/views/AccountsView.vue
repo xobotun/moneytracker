@@ -8,6 +8,7 @@ import Tag from 'primevue/tag'
 import IconBadge from '@/components/icons/IconBadge.vue'
 import AccountEditDialog from '@/components/accounts/AccountEditDialog.vue'
 import CorrectionDialog from '@/components/transactions/CorrectionDialog.vue'
+import { CORRECTION_ICON_CLASS } from '@/components/transactions/correctionLook'
 import AccountsByCurrency from '@/components/accounts/AccountsByCurrency.vue'
 import AccountTagChips from '@/components/accounts/AccountTagChips.vue'
 import BalanceDisplay from '@/components/accounts/BalanceDisplay.vue'
@@ -579,7 +580,7 @@ function tintStyle(grouping: AccountGrouping) {
                   <Button
                     v-if="!reordering"
                     label="Correct"
-                    icon="pi pi-equals"
+                    :icon="CORRECTION_ICON_CLASS"
                     severity="secondary"
                     text
                     :aria-label="`Correct the balance of ${account.name}`"
@@ -688,7 +689,7 @@ function tintStyle(grouping: AccountGrouping) {
                 <BalanceDisplay :view="shown(account)" :base-currency="baseCurrency" />
                 <Button
                   label="Correct"
-                  icon="pi pi-equals"
+                  :icon="CORRECTION_ICON_CLASS"
                   severity="secondary"
                   text
                   :aria-label="`Correct the balance of ${account.name}`"

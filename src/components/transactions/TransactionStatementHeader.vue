@@ -3,6 +3,7 @@ import Button from 'primevue/button'
 import type { MoneyAmount } from '@/db/MoneyAmount'
 import type { Account } from '@/db/types'
 import MoneyText from '@/components/MoneyText.vue'
+import { CORRECTION_ICON_CLASS } from './correctionLook'
 import { MUTED } from './rowShared'
 
 /**
@@ -28,7 +29,7 @@ const emit = defineEmits<{ correct: [] }>()
     <div class="flex shrink-0 items-end gap-3">
       <Button
         label="Correct balance"
-        icon="pi pi-equals"
+        :icon="CORRECTION_ICON_CLASS"
         severity="secondary"
         text
         size="small"

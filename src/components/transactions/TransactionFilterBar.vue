@@ -25,6 +25,7 @@ import { useAccountsStore } from '@/stores/accounts'
 import type { TransactionRowStyle } from '@/stores/layout'
 import { activeFilterCount, statementAccountId, type ListFilterState } from '@/transactions/filter'
 import TransactionFilterChips from './TransactionFilterChips.vue'
+import { CORRECTION_ICON_CLASS } from './correctionLook'
 import TransactionFilterPanel from './TransactionFilterPanel.vue'
 
 /**
@@ -426,6 +427,7 @@ function pickDensity(style: TransactionRowStyle | null) {
              would read as part of it. -->
         <Button
           label="Correct"
+          :icon="CORRECTION_ICON_CLASS"
           severity="secondary"
           outlined
           size="small"

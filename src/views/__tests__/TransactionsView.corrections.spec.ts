@@ -164,11 +164,18 @@ describe('TransactionsView: balance corrections', () => {
     await settle()
   }
 
-  it("corrects Cash from the statement: 150 € in the app, 123.79 € found", async () => {
+  it('corrects Cash from the statement: 150 € in the app, 123.79 € found', async () => {
     await add(yesterday, '09:00', 15000, true)
     await mountView(`?account=${cash}`)
 
-    document.querySelector<HTMLButtonElement>('[data-statement-header] [data-correct-balance]')!.click()
+    const correct = document.querySelector<HTMLButtonElement>(
+      '[data-statement-header] [data-correct-balance]',
+    )!
+    expect(correct.querySelector('.pi-bullseye')).not.toBeNull()
+    expect(
+      document.querySelector('[data-account-balance] [data-correct-balance] .pi-bullseye'),
+    ).not.toBeNull()
+    correct.click()
     await settle()
     expect(dialog()?.textContent).toContain('Correct the balance')
     // What the app has now, before anything is typed; Save is refused until an amount is.
@@ -193,9 +200,7 @@ describe('TransactionsView: balance corrections', () => {
     expect(row!.querySelector('[data-title]')!.textContent).toContain('Balance correction')
     // The amount typed in the Balance column, the difference faint beside it.
     expect(row!.querySelector('[data-balance]')!.textContent).toContain(formatMoney(eur(12379)))
-    expect(row!.querySelector('[data-difference]')!.textContent).toContain(
-      formatMoney(eur(2621)),
-    )
+    expect(row!.querySelector('[data-difference]')!.textContent).toContain(formatMoney(eur(2621)))
     expect(row!.querySelector('[data-difference] .opacity-80')).not.toBeNull()
     expect(useAccountsStore(pinia).byId.get(cash)!.balance).toEqual(eur(12379))
     const head = document.querySelector('[data-statement-header]')!
@@ -249,8 +254,9 @@ describe('TransactionsView: balance corrections', () => {
     const after = await add(today, '10:00', 500)
     await mountView(`?account=${cash}`)
 
-    const ids = [...document.querySelectorAll<HTMLElement>(`section[data-day="${today}"] li[data-id]`)]
-      .map((li) => li.dataset.id)
+    const ids = [
+      ...document.querySelectorAll<HTMLElement>(`section[data-day="${today}"] li[data-id]`),
+    ].map((li) => li.dataset.id)
     expect(ids).toEqual([after.id, c.id, before.id])
     const balanceOf = (id: string) =>
       document.querySelector(`li[data-id="${id}"] [data-balance]`)!.textContent
