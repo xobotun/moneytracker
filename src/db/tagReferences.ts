@@ -15,8 +15,9 @@ import {
 // Every place a tag id is stored, apart from the tags table's own merged_into_id
 // (a merge chain is history: sync follows it to its end). Keep these lists in
 // step with the schema when a column referencing tags is added: the id
-// columns, the JSON lists of ids, the category parts, and the `history` JSON
-// of budgets and named periods (`HISTORY_TABLES`).
+// columns, the JSON lists of ids, the category parts, the `history` JSON
+// of budgets and named periods (`HISTORY_TABLES`), and an import rule's
+// `outcome` (`redirectOutcome`).
 
 /** Columns holding a single tag id, as [table, column]. */
 const SINGLE_REFERENCES = [
@@ -67,6 +68,27 @@ const HISTORY_TABLES = [
   ['budgets', redirectBudgetSet],
   ['budget_periods', redirectPeriodSet],
 ] as const
+
+/** An import rule's outcome fields naming a tag (`ImportRuleOutcome`); its accounts are not tags. */
+const OUTCOME_TAG_FIELDS = ['merchant_id', 'category_id'] as const
+
+/**
+ * An import rule's `outcome` with its merchant and category redirected; null
+ * when neither is. The rest of the JSON keeps its keys and their order, so
+ * every device that makes the same rewrite writes the same text. Throws when
+ * it is not an object.
+ */
+function redirectOutcome(outcome: string, redirects: TagRedirects): string | null {
+  const fields: unknown = JSON.parse(outcome)
+  if (!isFields(fields)) throw new Error('An outcome is an object')
+  let next = fields
+  for (const field of OUTCOME_TAG_FIELDS) {
+    const id = fields[field]
+    const to = typeof id === 'string' ? redirects.get(id as ShortId) : undefined
+    if (to !== undefined) next = { ...next, [field]: to }
+  }
+  return next === fields ? null : JSON.stringify(next)
+}
 
 /**
  * The `history` value with each entry's `set` redirected (`redirectSet`);
@@ -151,10 +173,11 @@ export function redirectParts(
  * parts, the accounts' plain tags, a location's merchant, a merchant's
  * default category, the parent of `fromId`'s children, and in every entry of
  * a history, a budget's rule, a named period's salary rule and a journey
- * period's journey. A list that would hold `toId` twice keeps it once; two
- * parts of one category are summed. A history none of whose entries names
- * `fromId` is not written. Writes plain SQL, without the repositories' rules:
- * rows may keep references to deleted tags.
+ * period's journey, and an import rule's merchant and category. A list that
+ * would hold `toId` twice keeps it once; two parts of one category are
+ * summed. A history none of whose entries names `fromId`, and a rule whose
+ * outcome does not, are not written. Writes plain SQL, without the
+ * repositories' rules: rows may keep references to deleted tags.
  *
  * `bump`: set `updated_at_utc` to `now` (default: the current instant) on the
  * rewritten live rows — a merge is a user edit — and `moved_at_utc` on the
@@ -297,6 +320,16 @@ export async function redirectTagReferencesByMap(
       redirectHistory(row.history, (set) => redirectSet(set, map)),
     )
   }
+
+  // Import rules: only the ones whose outcome names a redirected tag are read.
+  const rules = await tx.exec<{ id: string; outcome: string }>(
+    `SELECT id, outcome FROM import_rules
+     WHERE json_type(outcome) = 'object'
+       AND (json_extract(outcome, '$.merchant_id') IN (SELECT key FROM json_each(?1))
+            OR json_extract(outcome, '$.category_id') IN (SELECT key FROM json_each(?1)))`,
+    [redirectsJson],
+  )
+  await writeBack('import_rules', 'outcome', rules, (row) => redirectOutcome(row.outcome, map))
 }
 
 /**

@@ -10,6 +10,12 @@ export interface DatabaseOptions {
   /** Use persistent storage (IndexedDB via IDBBatchAtomicVFS). Requires async WASM build. */
   persist?: boolean
   /**
+   * The IndexedDB database `persist` writes to: `moneytracker` by default (the
+   * app's). The import's staging database has its own (`moneytracker-import`),
+   * so the two never share storage.
+   */
+  idbName?: string
+  /**
    * Advanced: register this VFS as the connection's default VFS instead of
    * IDBBatchAtomicVFS (`persist: true`) or SQLite's built-in `:memory:`
    * handling (the default). Used by sqliteBlobCodec.openDatabaseFromBlob to
@@ -91,7 +97,7 @@ export class Database {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         'wa-sqlite/src/examples/IDBBatchAtomicVFS.js' as any
       )
-      const vfs = new IDBBatchAtomicVFS('moneytracker')
+      const vfs = new IDBBatchAtomicVFS(options.idbName ?? 'moneytracker')
       this.sqlite3.vfs_register(vfs, true)
     }
 

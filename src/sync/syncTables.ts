@@ -32,9 +32,11 @@ export interface SyncTable {
  * `exchange_rates`, the device-local rate library: it can always be downloaded
  * again (it still rides along inside an uploaded blob, never merged).
  * `sync_base` and `sync_base_info` (the per-row hashes of the last agreed
- * state, see syncBase.ts) are device-local in the same way, and so are the
- * import's review in progress, `import_staged_files`, `import_staged_lines`
- * and `import_staged_values` (migration 010).
+ * state, see syncBase.ts) are device-local in the same way. The import's
+ * review in progress (`import_staged_files`, `import_staged_lines`,
+ * `import_staged_values`) is not in the app's database at all: it lives in the
+ * staging database, a second database on the device (`STAGING_MIGRATIONS`),
+ * which no sync, hash, merge or upload reads. Never list its tables here.
  */
 export const SYNC_TABLES: readonly SyncTable[] = [
   { name: 'images', pk: 'id' },
