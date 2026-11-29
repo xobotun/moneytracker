@@ -18,11 +18,14 @@ const money = (cents: number, currency = 'EUR', scale = 2): MoneyAmount =>
   moneyAmount(cents, scale, currency)
 
 function pl(over: Partial<PairLine> & { ref: string }): PairLine {
+  const at = over.at ?? new Date('2026-01-02T10:00:00Z')
   return {
     file_id: FILE_A,
+    source: 'revolut-csv',
+    day: at.toISOString().slice(0, 10),
     account_id: PERSONAL,
     product: 'Current',
-    at: new Date('2026-01-02T10:00:00Z'),
+    at,
     timed: true,
     amount: money(-5000),
     kind: 'transfer',
@@ -85,6 +88,51 @@ describe('pairTransfers', () => {
     ]
     const pairs = pairTransfers(lines, [], noRate, tols)
     expect(pairs).toEqual([{ out: 'p1', in: 'c1', evidence: 'same_second' }])
+  })
+
+  it('gives the same pairs whatever the order of the lines', () => {
+    const lines = [
+      pl({
+        ref: 'out',
+        account_id: POCKET,
+        product: 'Deposit',
+        amount: money(-700),
+        text: 'To EUR Holiday',
+      }),
+      pl({
+        ref: 'a-pocket',
+        account_id: POCKET2,
+        product: 'Deposit',
+        amount: money(700),
+        text: 'From EUR Holiday',
+      }),
+      pl({ ref: 'z-current', account_id: PERSONAL, amount: money(700), text: 'From EUR Holiday' }),
+    ]
+    const want = [{ out: 'out', in: 'z-current', evidence: 'same_second' }]
+    expect(pairTransfers(lines, [], noRate, tols)).toEqual(want)
+    expect(pairTransfers([...lines].reverse(), [], noRate, tols)).toEqual(want)
+  })
+
+  it('prefers a Current leg on either side', () => {
+    const lines = [
+      pl({ ref: 'current-out', account_id: PERSONAL, amount: money(-700), text: 'To EUR Holiday' }),
+      pl({
+        ref: 'pocket-in',
+        account_id: POCKET,
+        product: 'Deposit',
+        amount: money(700),
+        text: 'From EUR Holiday',
+      }),
+      pl({
+        ref: 'joint-in',
+        account_id: JOINT,
+        product: 'Deposit',
+        amount: money(700),
+        text: 'From EUR Holiday',
+      }),
+    ]
+    const r = (x: PairLine[]) => pairTransfers(x, [], noRate, tols).length
+    expect(r(lines)).toBe(1)
   })
 
   it('does not pair a line that is not a transfer', () => {
@@ -204,10 +252,26 @@ describe('pairTransfers', () => {
     })
     expect(identifierIn('Transfer to *5678', null, rules)?.account_id).toBe(IDBANK)
     expect(identifierIn('Transfer to ****5679', null, rules)).toBeNull()
-    const iban = [rule('AM00 1234 5678', IDBANK)]
-    expect(identifierIn('Payment', 'am00123456 78', iban)?.account_id).toBe(IDBANK)
-    expect(identifierIn('to AM00 1234 5678 thanks', null, iban)?.account_id).toBe(IDBANK)
+    const iban = [rule('DE89 3704 0044 0532 0130 00', IDBANK)]
+    expect(identifierIn('Payment', 'de89370400440532013000', iban)?.account_id).toBe(IDBANK)
+    expect(identifierIn('to DE89 3704 0044 0532 0130 00 thanks', null, iban)?.account_id).toBe(
+      IDBANK,
+    )
+    expect(identifierIn('to DE893704004405320130001 thanks', null, iban)).toBeNull()
     expect(identifierIn('nothing', null, rules)).toBeNull()
+  })
+
+  it('ignores a rule that is not an IBAN or a masked card, so a short one cannot match inside a reference', () => {
+    const short = [rule('AM00 1234', IDBANK)]
+    expect(identifierIn('Ref AM001234 for 12.34', 'AM001234', short)).toBeNull()
+    expect(identifierIn('Ref 123456', null, [rule('123456', IDBANK)])).toBeNull()
+  })
+
+  it('returns no account when rules of two accounts match', () => {
+    const two = [rule('****5678', IDBANK), rule('*5678', JOINT)]
+    expect(identifierIn('Transfer to ****5678', null, two)).toBeNull()
+    const same = [rule('****5678', IDBANK), rule('*5678', IDBANK)]
+    expect(identifierIn('Transfer to ****5678', null, same)?.account_id).toBe(IDBANK)
   })
 
   const revolut = pl({
@@ -241,9 +305,28 @@ describe('pairTransfers', () => {
     expect(pairTransfers([revolut, idbank], [rule('****1111', IDBANK)], rateOn, tols)).toEqual([])
   })
 
+  it('counts the days of an evidence pair at the bank place, not in UTC', () => {
+    const rules = [rule('****5678', IDBANK)]
+    const out = (day: string) =>
+      ({ ...revolut, timed: false, at: new Date(`${day}T00:00:00Z`), day }) as PairLine
+    // Almaty 02:00 on 19 Nov is 21:00Z on 18 Nov: 6 local days after 13 Nov (5 in UTC).
+    const late = { ...idbank, timed: true, at: new Date('2026-11-18T21:00:00Z'), day: '2026-11-19' }
+    expect(pairTransfers([out('2026-11-13'), late], rules, rateOn, tols)).toEqual([])
+    // Yerevan 01:00 on 13 Nov is 21:00Z on 12 Nov: 5 local days before 18 Nov (6 in UTC).
+    const early = {
+      ...idbank,
+      timed: true,
+      at: new Date('2026-11-12T21:00:00Z'),
+      day: '2026-11-13',
+    }
+    expect(pairTransfers([out('2026-11-18'), early], rules, rateOn, tols)).toEqual([
+      { out: 'rev', in: 'idb', evidence: 'identifier' },
+    ])
+  })
+
   it('does not pair on evidence when the amounts or days are off', () => {
     const rules = [rule('****5678', IDBANK)]
-    const far = { ...idbank, at: new Date('2026-11-20T00:00:00Z') }
+    const far = { ...idbank, at: new Date('2026-11-20T00:00:00Z'), day: '2026-11-20' }
     expect(pairTransfers([revolut, far], rules, rateOn, tols)).toEqual([])
     const off = { ...idbank, amount: money(7000000, 'AMD') }
     expect(pairTransfers([revolut, off], rules, rateOn, tols)).toEqual([])
@@ -256,6 +339,7 @@ function leg(over: {
   to?: typeof PERSONAL | null
   amount?: MoneyAmount
   at?: string
+  source?: string
   deleted?: boolean
 }): LoneLeg {
   const amount = over.amount ?? money(5000)
@@ -266,11 +350,16 @@ function leg(over: {
     account_id__to: over.to === undefined ? null : over.to,
     amount__from: amount,
     amount__to: amount,
+    transaction_at: {
+      local: `${(over.at ?? '2026-01-02T10:00:00Z').slice(0, 10)}T10:00:00.000+00:00`,
+      zone: 'UTC',
+    },
     deleted_at_utc: over.deleted ? new Date(0) : null,
   } as unknown as Transaction
   const line = {
     id: asUuid('00000000-0000-4000-8000-0000000000b1'),
     transaction_id: tid,
+    source: over.source ?? 'revolut-csv',
     line_at_utc: new Date(over.at ?? '2026-01-02T10:00:00Z'),
     deleted_at_utc: null,
   } as unknown as ImportLine
@@ -283,41 +372,64 @@ describe('loneLegFor', () => {
 
   it('finds the lone first leg', () => {
     const l = leg({})
-    expect(loneLegFor(joint, [l], tol)).toBe(l)
+    expect(loneLegFor(joint, [l], tol, null)).toBe(l)
   })
 
   it('finds the lone income leg for an outgoing line', () => {
     const l = leg({ from: null, to: PERSONAL })
-    expect(loneLegFor({ ...joint, amount: money(-5000) }, [l], tol)).toBe(l)
+    expect(loneLegFor({ ...joint, amount: money(-5000) }, [l], tol, null)).toBe(l)
   })
 
   it('does not take a leg of the same account, another amount, a deleted row or the same sign', () => {
-    expect(loneLegFor({ ...joint, account_id: PERSONAL }, [leg({})], tol)).toBeNull()
-    expect(loneLegFor(joint, [leg({ amount: money(4000) })], tol)).toBeNull()
-    expect(loneLegFor(joint, [leg({ deleted: true })], tol)).toBeNull()
-    expect(loneLegFor({ ...joint, amount: money(-5000) }, [leg({})], tol)).toBeNull()
-    expect(loneLegFor(joint, [leg({ from: PERSONAL, to: JOINT })], tol)).toBeNull()
+    expect(loneLegFor({ ...joint, account_id: PERSONAL }, [leg({})], tol, null)).toBeNull()
+    expect(loneLegFor(joint, [leg({ amount: money(4000) })], tol, null)).toBeNull()
+    expect(loneLegFor(joint, [leg({ deleted: true })], tol, null)).toBeNull()
+    expect(loneLegFor({ ...joint, amount: money(-5000) }, [leg({})], tol, null)).toBeNull()
+    expect(loneLegFor(joint, [leg({ from: PERSONAL, to: JOINT })], tol, null)).toBeNull()
   })
 
-  it('finds a leg days apart between banks at the day rate, and none beyond the window', () => {
-    const idb = pl({
+  const idb = (over: Partial<PairLine> = {}) =>
+    pl({
       ref: 'i',
       account_id: IDBANK,
+      source: 'idbank-csv',
       timed: false,
       at: new Date('2026-01-04T00:00:00Z'),
       amount: money(7760000, 'AMD'),
+      ...over,
     })
+  const eurAmd = tolerancesFor('EUR', 'AMD')
+  const rate = () => 390
+
+  it('finds a leg days apart between banks at the day rate, and none beyond the window', () => {
     const l = leg({ amount: money(20000) })
-    const rate = () => 390
-    expect(loneLegFor(idb, [l], tolerancesFor('EUR', 'AMD'), rate)).toBe(l)
-    expect(loneLegFor(idb, [l], tolerancesFor('EUR', 'AMD'))).toBeNull()
-    expect(
-      loneLegFor(
-        { ...idb, at: new Date('2026-01-20T00:00:00Z') },
-        [l],
-        tolerancesFor('EUR', 'AMD'),
-        rate,
-      ),
-    ).toBeNull()
+    expect(loneLegFor(idb(), [l], eurAmd, rate)).toBe(l)
+    expect(loneLegFor(idb({ day: '2026-01-20' }), [l], eurAmd, rate)).toBeNull()
+  })
+
+  it('a null rate means no match between two currencies', () => {
+    expect(loneLegFor(idb(), [leg({ amount: money(20000) })], eurAmd, null)).toBeNull()
+    expect(loneLegFor(idb(), [leg({ amount: money(20000) })], eurAmd, () => null)).toBeNull()
+  })
+
+  it('one bank needs the same second: unrelated equal amounts three days apart do not pair', () => {
+    const l = leg({ at: '2026-01-02T10:00:00Z' })
+    const later = { ...joint, at: new Date('2026-01-05T10:00:00Z'), day: '2026-01-05' }
+    expect(loneLegFor(later, [l], tol, null)).toBeNull()
+  })
+
+  it('counts days at the bank place, not in UTC', () => {
+    // Almaty 02:00 on 19 Nov is 21:00Z on 18 Nov: 6 local days after 13 Nov, 5 in UTC.
+    const l = leg({ amount: money(20000), at: '2026-11-13T10:00:00Z' })
+    const late = idb({
+      timed: true,
+      at: new Date('2026-11-18T21:00:00Z'),
+      day: '2026-11-19',
+    })
+    expect(loneLegFor(late, [l], eurAmd, rate)).toBeNull()
+    // Yerevan 01:00 on 13 Nov is 21:00Z on 12 Nov: 5 local days before 18 Nov, 6 in UTC.
+    const early = idb({ timed: true, at: new Date('2026-11-12T21:00:00Z'), day: '2026-11-13' })
+    const l18 = leg({ amount: money(20000), at: '2026-11-18T10:00:00Z' })
+    expect(loneLegFor(early, [l18], eurAmd, rate)).toBe(l18)
   })
 })

@@ -7,12 +7,15 @@ import type { MoneyAmount } from '../db/MoneyAmount'
 import type { ShortId } from '../db/shortId'
 import type { UUID } from '../db/uuid'
 import type { ImportLine, ImportRule, Transaction } from '../db/types'
+import { wallOf } from '../db/LocalMoment'
 import type { LineKind } from './types'
 import type { Tolerances } from './tolerances'
 
 export interface PairLine {
   ref: string
   file_id: UUID
+  source: string // the statement family ('revolut-csv', …): its first word is the bank
+  day: string // the civil day at the bank's place ('YYYY-MM-DD'), from the file's zone: the caller works it out
   account_id: ShortId
   product: string
   at: Date
@@ -35,7 +38,7 @@ export interface LoneLeg {
   line: ImportLine
 }
 
-type RateOn = (day: string, from: string, to: string) => number | null
+export type RateOn = (day: string, from: string, to: string) => number | null
 
 const DAY_MS = 86_400_000
 
@@ -43,12 +46,13 @@ function number(amount: MoneyAmount): number {
   return amount.value / 10 ** amount.scale
 }
 
-function dayOf(at: Date): string {
-  return at.toISOString().slice(0, 10)
+/** Whole civil days between two 'YYYY-MM-DD' days. */
+function dayGap(a: string, b: string): number {
+  return Math.abs(Date.parse(a) - Date.parse(b)) / DAY_MS
 }
 
-function dayGap(a: Date, b: Date): number {
-  return Math.abs(Date.parse(dayOf(a)) - Date.parse(dayOf(b))) / DAY_MS
+function bankOf(source: string): string {
+  return source.split('-')[0]!
 }
 
 function sameAmountOpposite(a: MoneyAmount, b: MoneyAmount): boolean {
@@ -81,7 +85,7 @@ function agree(
   a: MoneyAmount,
   b: MoneyAmount,
   day: string,
-  rateOn: RateOn | undefined,
+  rateOn: RateOn | null,
   tol: Tolerances,
 ): boolean {
   const x = Math.abs(number(a))
@@ -100,32 +104,37 @@ function pairKey(a: PairLine, b: PairLine): { out: string; in: string } {
   return a.amount.value < 0 ? { out: a.ref, in: b.ref } : { out: b.ref, in: a.ref }
 }
 
-/** Same second, opposite amounts, different accounts, both transfers: one pair, the best candidate each time. */
+/**
+ * Same second, opposite amounts, different accounts, both transfers. Every possible pair is scored
+ * (a Current leg on either side, the same description shape) and the best are taken first, ties
+ * broken by ref, so the result does not depend on the order of the input.
+ */
 function pairSameSecond(
   lines: readonly PairLine[],
   used: Set<string>,
   pairs: Pair[],
   accept: (a: PairLine, b: PairLine) => boolean,
 ): void {
+  const edges: { a: PairLine; b: PairLine; score: number; key: string }[] = []
   for (const a of lines) {
     if (used.has(a.ref) || a.kind !== 'transfer' || !a.timed) continue
-    let best: PairLine | null = null
-    let bestScore = -1
     for (const b of lines) {
-      if (b === a || used.has(b.ref) || b.kind !== 'transfer' || !b.timed) continue
+      if (b.ref <= a.ref || used.has(b.ref) || b.kind !== 'transfer' || !b.timed) continue
       if (b.account_id === a.account_id || !accept(a, b)) continue
       if (second(a.at) !== second(b.at) || !sameAmountOpposite(a.amount, b.amount)) continue
-      const score = (b.product === 'Current' ? 2 : 0) + (shape(a.text) === shape(b.text) ? 1 : 0)
-      if (score > bestScore) {
-        best = b
-        bestScore = score
-      }
+      const score =
+        (a.product === 'Current' ? 2 : 0) +
+        (b.product === 'Current' ? 2 : 0) +
+        (shape(a.text) === shape(b.text) ? 1 : 0)
+      edges.push({ a, b, score, key: `${a.ref}\u0000${b.ref}` })
     }
-    if (best) {
-      used.add(a.ref)
-      used.add(best.ref)
-      pairs.push({ ...pairKey(a, best), evidence: 'same_second' })
-    }
+  }
+  edges.sort((x, y) => y.score - x.score || (x.key < y.key ? -1 : x.key > y.key ? 1 : 0))
+  for (const { a, b } of edges) {
+    if (used.has(a.ref) || used.has(b.ref)) continue
+    used.add(a.ref)
+    used.add(b.ref)
+    pairs.push({ ...pairKey(a, b), evidence: 'same_second' })
   }
 }
 
@@ -138,31 +147,45 @@ function normalizeIban(value: string): string {
   return value.replace(/\s+/g, '').toUpperCase()
 }
 
-/** The account of Pavel's that a rule maps an identifier in the line's text or IBAN to: `****1234`, `*1234`, an IBAN. */
+/** An IBAN's shape: two country letters, two check digits, 11 to 30 more letters or digits. */
+const IBAN_SHAPE = /^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/
+
+/** The IBAN as the text may write it (spaces between any characters), not inside a longer run of letters or digits. */
+function ibanInText(iban: string, text: string): boolean {
+  const spaced = [...iban].join('\\s?')
+  return new RegExp(`(?<![A-Za-z0-9])${spaced}(?![A-Za-z0-9])`, 'i').test(text)
+}
+
+/**
+ * The account of Pavel's that a rule maps an identifier in the line's text or IBAN to: `****1234`,
+ * `*1234`, an IBAN (only one of an IBAN's shape). Rules of two different accounts matching is
+ * ambiguous: no account.
+ */
 export function identifierIn(
   text: string,
   iban: string | null,
   rules: readonly ImportRule[],
 ): { account_id: ShortId; rule_id: UUID } | null {
   const masked = [...text.matchAll(/\*+\s*(\d{2,})/g)].map((m) => m[1]!)
-  const squashed = normalizeIban(text)
   const ownIban = iban ? normalizeIban(iban) : null
+  const hits: { account_id: ShortId; rule_id: UUID }[] = []
   for (const rule of rules) {
     if (rule.deleted_at_utc || rule.pattern.type !== 'identifier') continue
     const accountId = rule.outcome.account_id
     if (!accountId) continue
     const identifier = rule.pattern.identifier
     const digits = digitsOfMasked(identifier)
-    if (digits !== null) {
-      if (masked.includes(digits)) return { account_id: accountId, rule_id: rule.id }
-      continue
+    let hit: boolean
+    if (digits !== null) hit = masked.includes(digits)
+    else {
+      const wanted = normalizeIban(identifier)
+      hit = IBAN_SHAPE.test(wanted) && (ownIban === wanted || ibanInText(wanted, text))
     }
-    const wanted = normalizeIban(identifier)
-    if (wanted && (ownIban === wanted || squashed.includes(wanted))) {
-      return { account_id: accountId, rule_id: rule.id }
-    }
+    if (hit) hits.push({ account_id: accountId, rule_id: rule.id })
   }
-  return null
+  const first = hits[0]
+  if (!first || hits.some((h) => h.account_id !== first.account_id)) return null
+  return first
 }
 
 /**
@@ -189,19 +212,19 @@ export function pairTransfers(
     if (used.has(line.ref)) continue
     const evidence = identifierIn(line.text, line.iban, rules)
     if (!evidence || evidence.account_id === line.account_id) continue
-    const matches: { other: PairLine; gap: number; off: number }[] = []
+    const matches: { other: PairLine; gap: number }[] = []
     for (const other of lines) {
       if (other === line || used.has(other.ref) || other.account_id !== evidence.account_id)
         continue
       if (Math.sign(other.amount.value) !== -Math.sign(line.amount.value)) continue
       const tol = tolerances(line.amount.currency, other.amount.currency)
-      const gap = dayGap(line.at, other.at)
+      const gap = dayGap(line.day, other.day)
       if (gap > tol.transferDays) continue
       const out = line.amount.value < 0 ? line : other
       const into = out === line ? other : line
-      const days = [dayOf(out.at), dayOf(into.at)]
+      const days = [out.day, into.day]
       if (!days.some((day) => agree(out.amount, into.amount, day, rateOn, tol))) continue
-      matches.push({ other, gap, off: Math.abs(number(out.amount)) })
+      matches.push({ other, gap })
     }
     matches.sort((x, y) => x.gap - y.gap)
     const first = matches[0]
@@ -215,16 +238,16 @@ export function pairTransfers(
 
 /**
  * The one-leg row of another of Pavel's accounts that a line is the other side of: a live expense
- * from, or income into, that account, made by a statement line, with the opposite amount at the same
- * second (one bank) or within `transferDays` and, for two currencies, `nearPercent` at the day's
- * rate (between banks; without `rateOn` two currencies never match). The nearest in time wins; two
- * equally near mean none.
+ * from, or income into, that account, made by a statement line, with the opposite amount. Within one
+ * bank only the same second counts; between banks, within `transferDays` of civil days and, for two
+ * currencies, `nearPercent` at the day's rate (`null` rates: two currencies never match). The
+ * nearest in time wins; two equally near mean none.
  */
 export function loneLegFor(
   line: PairLine,
   legs: readonly LoneLeg[],
   tol: Tolerances,
-  rateOn?: RateOn,
+  rateOn: RateOn | null,
 ): LoneLeg | null {
   const found: { leg: LoneLeg; gap: number }[] = []
   for (const leg of legs) {
@@ -239,21 +262,22 @@ export function loneLegFor(
     // The row's own side is positive; the line must be the opposite sign.
     if (expense ? line.amount.value <= 0 : line.amount.value >= 0) continue
     const legAmount = expense ? t.amount__from : t.amount__to
+    const legSigned = { ...legAmount, value: expense ? -legAmount.value : legAmount.value } // as the account saw it
     const at = leg.line.line_at_utc
-    const seconds = Math.abs(at.getTime() - line.at.getTime()) / 1000
-    if (
-      line.timed &&
-      second(at) === second(line.at) &&
-      sameAmountOpposite(legAmount, line.amount)
-    ) {
-      found.push({ leg, gap: 0 })
+    if (bankOf(leg.line.source) === bankOf(line.source)) {
+      if (
+        line.timed &&
+        second(at) === second(line.at) &&
+        sameAmountOpposite(legSigned, line.amount)
+      ) {
+        found.push({ leg, gap: 0 })
+      }
       continue
     }
-    const days = dayGap(at, line.at)
-    if (days > tol.transferDays) continue
-    const day = dayOf(line.at)
-    if (!agree(legAmount, line.amount, day, rateOn, tol)) continue
-    found.push({ leg, gap: Math.max(seconds, 1) })
+    const legDay = wallOf(t.transaction_at).day
+    if (dayGap(legDay, line.day) > tol.transferDays) continue
+    if (!agree(legAmount, line.amount, line.day, rateOn, tol)) continue
+    found.push({ leg, gap: Math.max(Math.abs(at.getTime() - line.at.getTime()) / 1000, 1) })
   }
   found.sort((a, b) => a.gap - b.gap)
   const first = found[0]
