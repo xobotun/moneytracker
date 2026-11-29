@@ -33,7 +33,7 @@ const POCKET_PRODUCTS = ['Deposit', 'Savings']
 export function pocketOf(text: string): string | null {
   const move = /^(?:To|From) [A-Za-z]{3} (.+)$/.exec(text)
   if (move) return move[1]!.trim()
-  const interest = /^Net interest paid to (?:'([^']+)'|"([^"]+)") for /i.exec(text)
+  const interest = /^Net interest paid to (?:'(.+)'|"(.+)") for /i.exec(text)
   if (interest) return interest[1] ?? interest[2] ?? null
   return null
 }
@@ -64,12 +64,13 @@ export function kindOf(type: string, text: string): LineKind {
 }
 
 /** An exact decimal ('-12.34') as an amount; its scale is the digits written after the point. */
-function decimal(text: string, currency: string, what: string): MoneyAmount {
+function decimal(text: string, currency: string, what: string, row: number): MoneyAmount {
   const m = /^(-?)(\d+)(?:\.(\d+))?$/.exec(text.trim())
-  if (!m) throw new Error(`Revolut CSV: ${what} "${text}" is not a number`)
+  if (!m) throw new Error(`Revolut CSV: row ${row}: ${what} "${text}" is not a number`)
   const fraction = m[3] ?? ''
   const value = Number(`${m[2]}${fraction}`)
-  return moneyAmount(m[1] ? -value : value, fraction.length, currency)
+  // `value === 0` keeps '-0.00' from becoming -0.
+  return moneyAmount(m[1] && value !== 0 ? -value : value, fraction.length, currency)
 }
 
 const STATES: Record<string, BankState> = {
@@ -80,8 +81,9 @@ const STATES: Record<string, BankState> = {
 
 function rowToLine(row: Record<string, string>, position: number): ParsedLine {
   const f = (name: string) => (row[name] ?? '').trim()
+  const rowNumber = position + 1 // the data row's number, the header not counted
   const state = STATES[f('State')]
-  if (!state) throw new Error(`Revolut CSV: unknown state "${f('State')}"`)
+  if (!state) throw new Error(`Revolut CSV: row ${rowNumber}: unknown state "${f('State')}"`)
   const type = f('Type')
   const product = f('Product')
   const currency = f('Currency')
@@ -97,9 +99,9 @@ function rowToLine(row: Record<string, string>, position: number): ParsedLine {
     started: f('Started Date') || null,
     completed: f('Completed Date') || null,
     date: null,
-    amount: decimal(f('Amount'), currency, 'Amount'),
-    fee: f('Fee') === '' ? moneyAmount(0, 2, currency) : decimal(f('Fee'), currency, 'Fee'),
-    balance: f('Balance') === '' ? null : decimal(f('Balance'), currency, 'Balance'),
+    amount: decimal(f('Amount'), currency, 'Amount', rowNumber),
+    fee: f('Fee') === '' ? moneyAmount(0, 2, currency) : decimal(f('Fee'), currency, 'Fee', rowNumber),
+    balance: f('Balance') === '' ? null : decimal(f('Balance'), currency, 'Balance', rowNumber),
     kind: kindOf(type, text),
     type,
     state,
@@ -128,9 +130,16 @@ export const revolutCsv: FormatReader = {
     const parsed = Papa.parse<Record<string, string>>(text.replace(/^﻿/, ''), {
       header: true,
       skipEmptyLines: true,
+      // Pinned to ',' like src/sync/csvCodec.ts: without it Papa auto-detects the
+      // delimiter and can report a spurious "Unable to auto-detect delimiting
+      // character" error on a header-only file.
+      delimiter: ',',
     })
     if (parsed.errors.length > 0) {
-      throw new Error(`Revolut CSV: ${parsed.errors[0]!.message}`)
+      const e = parsed.errors[0]!
+      throw new Error(
+        `Revolut CSV: ${e.row === undefined ? '' : `row ${e.row + 1}: `}${e.message}`,
+      )
     }
     const lines = parsed.data.map((row, i) => rowToLine(row, i))
     const pockets: string[] = []
@@ -148,10 +157,16 @@ export const revolutCsv: FormatReader = {
       hints: {
         iban: null,
         card: null,
+        // A Revolut CSV is one currency, so the first line's is the file's.
         currency: lines[0]?.currency ?? null,
         file_name: file.name,
         pockets,
-        first_balance: lines.find((l) => l.balance !== null)?.balance ?? null,
+        // The balance after the first Current line that has one (a pending line has
+        // none): the account ranking derives the account's opening from it. Deposit
+        // and Savings come first in the file, so the product is picked on purpose.
+        first_balance:
+          lines.find((l) => REVOLUT_BALANCE_MODELS[l.product] === 'per_line' && l.balance !== null)
+            ?.balance ?? null,
       },
       balance_models: REVOLUT_BALANCE_MODELS,
     }

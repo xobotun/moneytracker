@@ -113,6 +113,7 @@ describe('revolutCsv', () => {
         row({ Product: 'Deposit', Type: 'Transfer', Description: 'To EUR Holiday', Balance: '10.00' }),
         row({ Product: 'Deposit', Type: 'Transfer', Description: 'To EUR Car' }),
         row({ Product: 'Deposit', Type: 'Transfer', Description: 'To EUR Holiday' }),
+        row(),
       ),
       null,
     )
@@ -123,7 +124,7 @@ describe('revolutCsv', () => {
       currency: 'EUR',
       file_name: 'my.csv',
       pockets: ['Holiday', 'Car'],
-      first_balance: eur(1000),
+      first_balance: eur(45678),
     })
     expect(r.period).toEqual({ from: '2026-01-02', to: '2026-01-03' })
     expect(r.balance_models).toEqual({
@@ -139,5 +140,68 @@ describe('revolutCsv', () => {
     expect(revolutCsv.recognises(file, other, null)).toBe(false)
     expect(revolutCsv.recognises(file, null, null)).toBe(false)
     await expect(read(other)).rejects.toThrow()
+  })
+
+  it('takes the first balance from the first Current line that has one', async () => {
+    const r = await read(
+      csv(
+        row({ Product: 'Deposit', Type: 'Transfer', Description: 'To EUR Holiday', Balance: '1000.00' }),
+        row({ State: 'PENDING', 'Completed Date': '', Balance: '' }),
+        row({ Balance: '456.78' }),
+        row({ Balance: '400.00' }),
+      ),
+    )
+    expect(r.hints.first_balance).toEqual(eur(45678))
+  })
+
+  it('has no first balance without a Current line', async () => {
+    const r = await read(csv(row({ Product: 'Deposit', Type: 'Transfer', Description: 'x' })))
+    expect(r.hints.first_balance).toBeNull()
+  })
+
+  it('names which row failed and refuses bad data', async () => {
+    await expect(read(csv(row(), row({ State: 'WEIRD' })))).rejects.toThrow(
+      /row 2: unknown state "WEIRD"/,
+    )
+    await expect(read(csv(row({ Amount: '12,34' })))).rejects.toThrow(/row 1: Amount "12,34"/)
+    await expect(read(csv(row(), row({ Fee: 'abc' })))).rejects.toThrow(/row 2: Fee "abc"/)
+    await expect(read(csv(row({ Balance: '1e3' })))).rejects.toThrow(/row 1: Balance "1e3"/)
+    // a row with too few fields is a Papa error
+    await expect(read(csv(row(), 'Card Payment,Current,2026-01-02 18:41:07'))).rejects.toThrow(
+      /row 2: Too few fields/,
+    )
+  })
+
+  it('reads -0.00 as zero, not minus zero', async () => {
+    const { lines } = await read(csv(row({ Amount: '-0.00', Fee: '9.99' })))
+    expect(Object.is(lines[0]!.amount.value, -0)).toBe(false)
+    expect(lines[0]!.amount.value).toBe(0)
+  })
+
+  it('maps every Type to its kind', async () => {
+    const types = ['Interest', 'Transfer', 'ATM', 'Charge', 'Card Payment']
+    const { lines } = await read(csv(...types.map((Type) => row({ Type }))))
+    expect(lines.map((l) => l.kind)).toEqual([
+      'interest',
+      'transfer',
+      'atm',
+      'charge',
+      'card_payment',
+    ])
+  })
+
+  it('names the pocket of a Savings line and of one with an apostrophe', async () => {
+    const { lines } = await read(
+      csv(
+        row({ Product: 'Savings', Type: 'Transfer', Description: 'To EUR Rainy day' }),
+        row({ Product: 'Deposit', Type: 'Transfer', Description: "To EUR Pavel's fund" }),
+        row({
+          Product: 'Deposit',
+          Type: 'Interest',
+          Description: "Net Interest Paid to 'Pavel's fund' for Jan 4, 2026",
+        }),
+      ),
+    )
+    expect(lines.map((l) => l.pocket)).toEqual(['Rainy day', "Pavel's fund", "Pavel's fund"])
   })
 })

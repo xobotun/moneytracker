@@ -24,6 +24,8 @@ export const READERS: FormatReader[] = [revolutCsv]
 
 export interface ReadResult extends ParsedFile {
   content_hash: string
+  /** Why the file could not be read (a recognised format with bad data); null otherwise. */
+  error: string | null
 }
 
 async function sha256Hex(bytes: ArrayBuffer): Promise<string> {
@@ -44,11 +46,28 @@ export async function readStatement(file: ReadFile): Promise<ReadResult> {
   const content_hash = await sha256Hex(file.bytes)
   const text = isPdf(file.bytes) ? null : new TextDecoder('utf-8').decode(file.bytes)
   const reader = READERS.find((r) => r.recognises(file, text, null))
-  if (reader) return { ...(await reader.read(file, text, null)), content_hash }
+  if (reader) {
+    // One unreadable file must not lose the others dropped with it (design §5).
+    try {
+      return { ...(await reader.read(file, text, null)), content_hash, error: null }
+    } catch (e) {
+      return unlisted(file, content_hash, 'Not readable', e instanceof Error ? e.message : String(e))
+    }
+  }
+  return unlisted(file, content_hash, 'Not recognised', null)
+}
+
+function unlisted(
+  file: ReadFile,
+  content_hash: string,
+  note: string,
+  error: string | null,
+): ReadResult {
   return {
     format: 'unknown',
     lines: [],
-    note: 'Not recognised',
+    note,
+    error,
     period: null,
     hints: {
       iban: null,
