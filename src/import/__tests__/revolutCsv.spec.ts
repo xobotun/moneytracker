@@ -1,0 +1,207 @@
+import { describe, expect, it } from 'vitest'
+import { csv, row } from './csvFixtures'
+import {
+  REVOLUT_BALANCE_MODELS,
+  REVOLUT_CSV_HEADER,
+  kindOf,
+  pocketOf,
+  revolutCsv,
+} from '../revolutCsv'
+import { eur } from './fixtures'
+
+const file = { name: 'statement.csv', bytes: new ArrayBuffer(0) }
+const read = (text: string) => revolutCsv.read(file, text, null)
+
+describe('revolutCsv', () => {
+  it('reads every field of a completed card payment', async () => {
+    const { lines } = await read(csv(row()))
+    expect(lines).toHaveLength(1)
+    expect(lines[0]).toMatchObject({
+      source: 'revolut-csv',
+      position: 0,
+      product: 'Current',
+      currency: 'EUR',
+      pocket: null,
+      started: '2026-01-02 18:41:07',
+      completed: '2026-01-03 11:20:45',
+      amount: eur(-1234),
+      fee: eur(0),
+      balance: eur(45678),
+      kind: 'card_payment',
+      type: 'Card Payment',
+      state: 'completed',
+      text: 'Lidl',
+    })
+    expect(lines[0]!.raw).toEqual({
+      Type: 'Card Payment',
+      Product: 'Current',
+      'Started Date': '2026-01-02 18:41:07',
+      'Completed Date': '2026-01-03 11:20:45',
+      Description: 'Lidl',
+      Amount: '-12.34',
+      Fee: '0.00',
+      Currency: 'EUR',
+      State: 'COMPLETED',
+      Balance: '456.78',
+    })
+  })
+
+  it('keeps a quoted description with a comma and doubled quotes', async () => {
+    const text = `Net Interest Paid to 'Holiday' for Jan 4, 2026`
+    const quoted = 'To EUR "Instant Access Savings", Holiday'
+    const { lines } = await read(
+      csv(
+        row({ Type: 'Interest', Product: 'Deposit', Description: text, Amount: '0.12' }),
+        row({ Type: 'Transfer', Product: 'Deposit', Description: quoted }),
+      ),
+    )
+    expect(lines[0]!.text).toBe(text)
+    expect(lines[0]!.pocket).toBe('Holiday')
+    expect(lines[1]!.text).toBe(quoted)
+  })
+
+  it('reads pending and reverted lines without completion and balance', async () => {
+    const { lines } = await read(
+      csv(
+        row({ State: 'REVERTED', 'Completed Date': '', Balance: '' }),
+        row({ State: 'PENDING', 'Completed Date': '', Balance: '' }),
+      ),
+    )
+    expect(lines.map((l) => l.state)).toEqual(['reverted', 'pending'])
+    for (const l of lines) {
+      expect(l.completed).toBeNull()
+      expect(l.balance).toBeNull()
+    }
+  })
+
+  it('reads a BOM and CRLF line ends', async () => {
+    const text = '﻿' + csv(row(), row({ Description: 'Uber' })).replace(/\n/g, '\r\n')
+    expect(revolutCsv.recognises(file, text, null)).toBe(true)
+    const { lines } = await read(text)
+    expect(lines.map((l) => l.text)).toEqual(['Lidl', 'Uber'])
+  })
+
+  it('names the pocket of Deposit lines only', async () => {
+    const { lines } = await read(
+      csv(
+        row({ Product: 'Deposit', Type: 'Transfer', Description: 'To EUR Holiday' }),
+        row({ Product: 'Deposit', Type: 'Transfer', Description: 'From EUR Holiday' }),
+        row({ Product: 'Deposit', Type: 'Transfer', Description: 'From Instant Access Savings' }),
+        row({ Product: 'Current', Type: 'Transfer', Description: 'To EUR Holiday' }),
+      ),
+    )
+    expect(lines.map((l) => l.pocket)).toEqual(['Holiday', 'Holiday', null, null])
+    expect(pocketOf('To USD Car fund')).toBe('Car fund')
+    expect(pocketOf('Net interest paid to "Flexible" for Jan 4, 2026')).toBe('Flexible')
+    expect(pocketOf('RevPayment supporting withdrawal')).toBeNull()
+  })
+
+  it('tells a card top-up from a SEPA top-up', async () => {
+    expect(kindOf('Topup', 'Payment from Someone')).toBe('top_up')
+    expect(kindOf('Deposit', 'Payment from Someone')).toBe('top_up')
+    expect(kindOf('Deposit', 'Top-up by *1234')).toBe('card_top_up')
+    expect(kindOf('Topup', 'Top-up by *1234')).toBe('card_top_up')
+    expect(kindOf('Card Refund', 'x')).toBe('card_refund')
+    expect(kindOf('Rev Payment', 'x')).toBe('rev_payment')
+    expect(kindOf('Exchange', 'x')).toBe('other')
+  })
+
+  it('reports its hints and balance models', async () => {
+    const r = await revolutCsv.read(
+      { name: 'my.csv', bytes: new ArrayBuffer(0) },
+      csv(
+        row({ Product: 'Deposit', Type: 'Transfer', Description: 'To EUR Holiday', Balance: '10.00' }),
+        row({ Product: 'Deposit', Type: 'Transfer', Description: 'To EUR Car' }),
+        row({ Product: 'Deposit', Type: 'Transfer', Description: 'To EUR Holiday' }),
+        row(),
+      ),
+      null,
+    )
+    expect(r.format).toBe('revolut-csv')
+    expect(r.hints).toEqual({
+      iban: null,
+      card: null,
+      currency: 'EUR',
+      file_name: 'my.csv',
+      pockets: ['Holiday', 'Car'],
+      first_balance: eur(45678),
+    })
+    expect(r.period).toEqual({ from: '2026-01-02', to: '2026-01-03' })
+    expect(r.balance_models).toEqual({
+      Current: 'per_line',
+      Deposit: 'shared_by_pockets',
+      Savings: 'shared_by_pockets',
+    })
+    expect(revolutCsv.balance_models).toBe(REVOLUT_BALANCE_MODELS)
+  })
+
+  it('refuses another header', async () => {
+    const other = REVOLUT_CSV_HEADER.replace('Fee', 'Costs') + '\n'
+    expect(revolutCsv.recognises(file, other, null)).toBe(false)
+    expect(revolutCsv.recognises(file, null, null)).toBe(false)
+    await expect(read(other)).rejects.toThrow()
+  })
+
+  it('takes the first balance from the first Current line that has one', async () => {
+    const r = await read(
+      csv(
+        row({ Product: 'Deposit', Type: 'Transfer', Description: 'To EUR Holiday', Balance: '1000.00' }),
+        row({ State: 'PENDING', 'Completed Date': '', Balance: '' }),
+        row({ Balance: '456.78' }),
+        row({ Balance: '400.00' }),
+      ),
+    )
+    expect(r.hints.first_balance).toEqual(eur(45678))
+  })
+
+  it('has no first balance without a Current line', async () => {
+    const r = await read(csv(row({ Product: 'Deposit', Type: 'Transfer', Description: 'x' })))
+    expect(r.hints.first_balance).toBeNull()
+  })
+
+  it('names which row failed and refuses bad data', async () => {
+    await expect(read(csv(row(), row({ State: 'WEIRD' })))).rejects.toThrow(
+      /row 3: unknown state "WEIRD"/,
+    )
+    await expect(read(csv(row({ Amount: '12,34' })))).rejects.toThrow(/row 2: Amount "12,34"/)
+    await expect(read(csv(row(), row({ Fee: 'abc' })))).rejects.toThrow(/row 3: Fee "abc"/)
+    await expect(read(csv(row({ Balance: '1e3' })))).rejects.toThrow(/row 2: Balance "1e3"/)
+    // a row with too few fields is a Papa error
+    await expect(read(csv(row(), 'Card Payment,Current,2026-01-02 18:41:07'))).rejects.toThrow(
+      /row 3: Too few fields/,
+    )
+  })
+
+  it('reads -0.00 as zero, not minus zero', async () => {
+    const { lines } = await read(csv(row({ Amount: '-0.00', Fee: '9.99' })))
+    expect(Object.is(lines[0]!.amount.value, -0)).toBe(false)
+    expect(lines[0]!.amount.value).toBe(0)
+  })
+
+  it('maps every Type to its kind', async () => {
+    const types = ['Interest', 'Transfer', 'ATM', 'Charge', 'Card Payment']
+    const { lines } = await read(csv(...types.map((Type) => row({ Type }))))
+    expect(lines.map((l) => l.kind)).toEqual([
+      'interest',
+      'transfer',
+      'atm',
+      'charge',
+      'card_payment',
+    ])
+  })
+
+  it('names the pocket of a Savings line and of one with an apostrophe', async () => {
+    const { lines } = await read(
+      csv(
+        row({ Product: 'Savings', Type: 'Transfer', Description: 'To EUR Rainy day' }),
+        row({ Product: 'Deposit', Type: 'Transfer', Description: "To EUR Pavel's fund" }),
+        row({
+          Product: 'Deposit',
+          Type: 'Interest',
+          Description: "Net Interest Paid to 'Pavel's fund' for Jan 4, 2026",
+        }),
+      ),
+    )
+    expect(lines.map((l) => l.pocket)).toEqual(['Rainy day', "Pavel's fund", "Pavel's fund"])
+  })
+})
