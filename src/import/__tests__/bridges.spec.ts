@@ -11,6 +11,8 @@ import {
   CSV_FILE_2,
   HOLIDAY,
   PDF_FILE,
+  RAINY,
+  NO_POCKETS,
   byRef,
   csvInterest,
   input,
@@ -38,9 +40,13 @@ function recordAll(inputs: readonly KeyInput[]): ImportLine[] {
   return keyed.map((k) => recordedAs(k, inputs.find((i) => i.ref === k.ref)!.line))
 }
 
+function inReview(inputs: readonly KeyInput[]) {
+  return bridgeInReview(assignOccurrences(inputs).keyed, byRef(inputs))
+}
+
 function look(inputs: readonly KeyInput[], rows: readonly ImportLine[]) {
   const { keyed } = assignOccurrences(inputs)
-  return { keyed, found: lookUp(keyed, byRef(inputs), rows, DEFAULT_TOLERANCES) }
+  return { keyed, found: lookUp(keyed, byRef(inputs), rows, DEFAULT_TOLERANCES, NO_POCKETS) }
 }
 
 describe('bridges', () => {
@@ -133,9 +139,8 @@ describe('bridges', () => {
       { account_id: HOLIDAY },
     )
     const saving = input(savingsLine({ position: 1 }), { account_id: HOLIDAY })
-    const { keyed } = assignOccurrences([pdf, csv, saving, pdfInterest, interest])
     // The lesser source's line is the same as the CSV's: a PDF line, and a savings line.
-    expect(bridgeInReview(keyed)).toEqual(
+    expect(inReview([pdf, csv, saving, pdfInterest, interest])).toEqual(
       new Map([
         [pdf.ref, csv.ref],
         [saving.ref, interest.ref],
@@ -143,11 +148,9 @@ describe('bridges', () => {
       ]),
     )
     // Without the CSV, a savings line is the same as the PDF's line.
-    const { keyed: noCsv } = assignOccurrences([saving, pdfInterest])
-    expect(bridgeInReview(noCsv)).toEqual(new Map([[saving.ref, pdfInterest.ref]]))
+    expect(inReview([saving, pdfInterest])).toEqual(new Map([[saving.ref, pdfInterest.ref]]))
     // Lines of different accounts never bridge.
-    const { keyed: apart } = assignOccurrences([csv, input(pdfLine(), { account_id: HOLIDAY })])
-    expect(bridgeInReview(apart)).toEqual(new Map())
+    expect(inReview([csv, input(pdfLine(), { account_id: HOLIDAY })])).toEqual(new Map())
   })
 
   it('twins bridge in order', () => {
@@ -206,9 +209,7 @@ describe('bridges', () => {
     expect(partly.get(pdf2.ref)).toEqual({ kind: 'new' })
 
     // Within one review too.
-    const inputs = [input(out1), input(back), input(out2), pdf1, pdf2]
-    const { keyed: together } = assignOccurrences(inputs)
-    expect(bridgeInReview(together)).toEqual(
+    expect(inReview([input(out1), input(back), input(out2), pdf1, pdf2])).toEqual(
       new Map([
         [pdf1.ref, `${CSV_FILE}:0`],
         [pdf2.ref, `${CSV_FILE}:2`],
@@ -322,12 +323,168 @@ describe('bridges', () => {
     )
     expect(bridgesOf(csv.line, BERLIN)[1]).toBe('pocket|2026-01-04|50.00')
     expect(bridgesOf(saving.line, BERLIN)).toEqual(['pocket|2026-01-05|50.00'])
-    const { keyed } = assignOccurrences([csv, pdf, saving])
-    expect(bridgeInReview(keyed)).toEqual(
+    expect(inReview([csv, pdf, saving])).toEqual(
       new Map([
         [pdf.ref, csv.ref],
         [saving.ref, csv.ref],
       ]),
     )
+  })
+
+  it('a Deposit line naming no pocket finds its savings line under the pocket it is keyed under', () => {
+    // A Revolut Pay purchase funded from the Rainy Day pocket names no pocket.
+    const csv = input(
+      csvInterest({
+        position: 7,
+        pocket: null,
+        type: 'Transfer',
+        kind: 'transfer',
+        text: 'RevPayment supporting withdrawal',
+        started: '2026-01-06 09:00:00',
+        completed: '2026-01-06 09:00:00',
+        amount: eur(-2000),
+        fee: eur(0),
+        balance: eur(98000),
+      }),
+      { account_id: RAINY },
+    )
+    const saving = input(
+      savingsLine({
+        position: 4,
+        pocket: 'Rainy Day',
+        date: '2026-01-06',
+        amount: eur(-2000),
+        balance: eur(48000),
+        kind: 'transfer',
+        text: 'Withdrawal from "Rainy Day"',
+      }),
+      { account_id: RAINY },
+    )
+    expect(bridgesOf(csv.line, BERLIN)).toContain('pocket|2026-01-06|-20.00')
+    // The account PDF's line of it names no pocket either.
+    const pdf = pdfLine({
+      product: 'Deposit',
+      pocket: null,
+      date: '2026-01-06',
+      amount: eur(-2000),
+      fee: eur(0),
+      balance: eur(98000),
+      text: 'RevPayment supporting withdrawal',
+    })
+    expect(bridgesOf(pdf, BERLIN)).toEqual([
+      'stmt|Deposit|2026-01-06|-20.00|980.00',
+      'pocket|2026-01-06|-20.00',
+    ])
+    const rows = recordAll([csv])
+    expect(look([saving], rows).found.get(saving.ref)).toEqual({ kind: 'bridged', row: rows[0] })
+    // Both in one review: one line.
+    expect(inReview([csv, saving])).toEqual(new Map([[saving.ref, csv.ref]]))
+    // Its pocket bridge is never looked up under another pocket's account.
+    const underHoliday = input(csv.line, { account_id: HOLIDAY })
+    const { keyed } = assignOccurrences([underHoliday])
+    const savingRows = recordAll([saving])
+    expect(
+      lookUp(
+        keyed,
+        byRef([underHoliday]),
+        savingRows,
+        DEFAULT_TOLERANCES,
+        new Map([[underHoliday.ref, [RAINY]]]),
+      ).get(underHoliday.ref),
+    ).toEqual({ kind: 'new' })
+  })
+
+  it("a pocket's own lines claim its savings line before a line naming no pocket", () => {
+    const named = input(
+      csvInterest({
+        position: 8,
+        pocket: 'Rainy Day',
+        type: 'Transfer',
+        kind: 'transfer',
+        text: 'From EUR Rainy Day',
+        started: '2026-01-06 10:00:00',
+        completed: '2026-01-06 10:00:00',
+        amount: eur(-2000),
+        fee: eur(0),
+        balance: eur(96000),
+      }),
+      { account_id: RAINY },
+    )
+    // Earlier in the day, naming no pocket, keyed under the same pocket.
+    const unnamed = input(
+      csvInterest({
+        position: 7,
+        pocket: null,
+        type: 'Transfer',
+        kind: 'transfer',
+        text: 'RevPayment supporting withdrawal',
+        started: '2026-01-06 09:00:00',
+        completed: '2026-01-06 09:00:00',
+        amount: eur(-2000),
+        fee: eur(0),
+        balance: eur(98000),
+      }),
+      { account_id: RAINY },
+    )
+    const saving = input(
+      savingsLine({
+        position: 4,
+        pocket: 'Rainy Day',
+        date: '2026-01-06',
+        amount: eur(-2000),
+        balance: eur(48000),
+        text: 'Withdrawal from "Rainy Day"',
+      }),
+      { account_id: RAINY },
+    )
+    const savingRows = recordAll([saving])
+    const { found } = look([unnamed, named], savingRows)
+    expect(found.get(named.ref)).toEqual({ kind: 'bridged', row: savingRows[0] })
+    expect(found.get(unnamed.ref)).toEqual({ kind: 'new' })
+    expect(inReview([unnamed, named, saving])).toEqual(new Map([[saving.ref, named.ref]]))
+  })
+
+  it('CSV twins bridge in the order they completed', () => {
+    // A started first and completed last; the PDF lists them as completed: B, then A.
+    const a = csvLine({
+      position: 2,
+      started: '2026-01-04 08:00:00',
+      completed: '2026-01-04 10:00:09',
+      amount: eur(-500),
+      fee: eur(0),
+      balance: eur(9500),
+    })
+    const b = csvLine({
+      position: 0,
+      started: '2026-01-04 09:00:00',
+      completed: '2026-01-04 10:00:01',
+      amount: eur(-500),
+      fee: eur(0),
+      balance: eur(9500),
+    })
+    const x = csvLine({
+      position: 1,
+      started: '2026-01-04 09:30:00',
+      completed: '2026-01-04 10:00:05',
+      amount: eur(500),
+      fee: eur(0),
+      balance: eur(10000),
+    })
+    const pdfAt = (position: number, cents: number, balance: number) =>
+      input(pdfLine({ position, amount: eur(cents), fee: eur(0), balance: eur(balance) }))
+    const [p1, px, p2] = [pdfAt(0, -500, 9500), pdfAt(1, 500, 10000), pdfAt(2, -500, 9500)]
+    const csvInputs = [input(a), input(b), input(x)]
+    expect(inReview([...csvInputs, p1!, px!, p2!])).toEqual(
+      new Map([
+        [p1!.ref, `${CSV_FILE}:0`],
+        [px!.ref, `${CSV_FILE}:1`],
+        [p2!.ref, `${CSV_FILE}:2`],
+      ]),
+    )
+    // The same against the CSV recorded earlier.
+    const rows = recordAll(csvInputs)
+    const { found } = look([p1!, p2!], rows)
+    expect(found.get(p1!.ref)).toEqual({ kind: 'bridged', row: rows[1] })
+    expect(found.get(p2!.ref)).toEqual({ kind: 'bridged', row: rows[0] })
   })
 })

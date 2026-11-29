@@ -1,4 +1,6 @@
 import { describe, it, expect } from 'vitest'
+import { asShortId } from '@/db/shortId'
+import type { ImportLine } from '@/db/types'
 import { nameBasedId, asUuid } from '@/db/uuid'
 import {
   DEFAULT_ZONE,
@@ -11,10 +13,12 @@ import {
   lineAt,
   lineKeyOf,
   lookUp,
+  pocketAccountsOf,
   rawOf,
+  type KeyInput,
 } from '../keys'
 import { DEFAULT_TOLERANCES } from '../tolerances'
-import type { ParsedLine } from '../types'
+import type { ParsedLine, PartAnswer, PartKey } from '../types'
 import { eur, line } from './fixtures'
 import {
   BERLIN,
@@ -23,6 +27,7 @@ import {
   CURRENT,
   HOLIDAY,
   RAINY,
+  NO_POCKETS,
   byRef,
   csvInterest,
   input,
@@ -207,7 +212,7 @@ describe('keys', () => {
     const second = [100, 200, 300].map((b, i) => line({ position: i, balance: eur(b * 100) }))
     const inputs = second.map((l) => input(l, { file_id: CSV_FILE_2 }))
     const { keyed } = assignOccurrences(inputs)
-    const found = lookUp(keyed, byRef(inputs), rows, DEFAULT_TOLERANCES)
+    const found = lookUp(keyed, byRef(inputs), rows, DEFAULT_TOLERANCES, NO_POCKETS)
     expect(keyed.map((k) => found.get(k.ref))).toEqual([
       { kind: 'seen', row: rows[0] },
       { kind: 'seen', row: rows[1] },
@@ -226,7 +231,7 @@ describe('keys', () => {
       recordedAs(keyed[0]!, lines[0]!, { deleted_at_utc: new Date('2026-01-06T09:00:00.000Z') }),
       recordedAs(keyed[1]!, lines[1]!),
     ]
-    const found = lookUp(keyed, byRef(inputs), rows, DEFAULT_TOLERANCES)
+    const found = lookUp(keyed, byRef(inputs), rows, DEFAULT_TOLERANCES, NO_POCKETS)
     expect(found.get(keyed[0]!.ref)).toEqual({ kind: 'new' })
     expect(found.get(keyed[1]!.ref)).toEqual({ kind: 'seen', row: rows[1] })
   })
@@ -287,13 +292,17 @@ describe('keys', () => {
       )
     const near = completed(-810)
     const { keyed: nKeyed } = assignOccurrences([near])
-    expect(lookUp(nKeyed, byRef([near]), [row], DEFAULT_TOLERANCES).get(near.ref)).toEqual({
+    expect(
+      lookUp(nKeyed, byRef([near]), [row], DEFAULT_TOLERANCES, NO_POCKETS).get(near.ref),
+    ).toEqual({
       kind: 'completes',
       pending: row,
     })
     const far = completed(-900)
     const { keyed: fKeyed } = assignOccurrences([far])
-    expect(lookUp(fKeyed, byRef([far]), [row], DEFAULT_TOLERANCES).get(far.ref)).toEqual({
+    expect(
+      lookUp(fKeyed, byRef([far]), [row], DEFAULT_TOLERANCES, NO_POCKETS).get(far.ref),
+    ).toEqual({
       kind: 'new',
     })
     // Another second, or the other sign, is another line.
@@ -301,18 +310,24 @@ describe('keys', () => {
       file_id: CSV_FILE_2,
     })
     const { keyed: lKeyed } = assignOccurrences([later])
-    expect(lookUp(lKeyed, byRef([later]), [row], DEFAULT_TOLERANCES).get(later.ref)).toEqual({
+    expect(
+      lookUp(lKeyed, byRef([later]), [row], DEFAULT_TOLERANCES, NO_POCKETS).get(later.ref),
+    ).toEqual({
       kind: 'new',
     })
     const refund = completed(810)
     const { keyed: rKeyed } = assignOccurrences([refund])
-    expect(lookUp(rKeyed, byRef([refund]), [row], DEFAULT_TOLERANCES).get(refund.ref)).toEqual({
+    expect(
+      lookUp(rKeyed, byRef([refund]), [row], DEFAULT_TOLERANCES, NO_POCKETS).get(refund.ref),
+    ).toEqual({
       kind: 'new',
     })
     // The pending line itself, in a later export that still holds it, is seen.
     const again = input(pendingLine({ position: 3 }), { file_id: CSV_FILE_2 })
     const { keyed: aKeyed } = assignOccurrences([again])
-    expect(lookUp(aKeyed, byRef([again]), [row], DEFAULT_TOLERANCES).get(again.ref)).toEqual({
+    expect(
+      lookUp(aKeyed, byRef([again]), [row], DEFAULT_TOLERANCES, NO_POCKETS).get(again.ref),
+    ).toEqual({
       kind: 'seen',
       row,
     })
@@ -327,13 +342,17 @@ describe('keys', () => {
       { file_id: CSV_FILE_2 },
     )
     const { keyed } = assignOccurrences([done])
-    expect(lookUp(keyed, byRef([done]), [joined], DEFAULT_TOLERANCES).get(done.ref)).toEqual({
+    expect(
+      lookUp(keyed, byRef([done]), [joined], DEFAULT_TOLERANCES, NO_POCKETS).get(done.ref),
+    ).toEqual({
       kind: 'completes',
       pending: joined,
     })
     // A pending row already replaced by its completed line is not completed again.
     const replaced = { ...joined, state: 'replaced' as const, replaced_by: keyed[0]!.id }
-    expect(lookUp(keyed, byRef([done]), [replaced], DEFAULT_TOLERANCES).get(done.ref)).toEqual({
+    expect(
+      lookUp(keyed, byRef([done]), [replaced], DEFAULT_TOLERANCES, NO_POCKETS).get(done.ref),
+    ).toEqual({
       kind: 'new',
     })
   })
@@ -344,14 +363,18 @@ describe('keys', () => {
     const row = recordedAs(pKeyed[0]!, pending.line)
     const reverted = input(pendingLine({ state: 'reverted' }), { file_id: CSV_FILE_2 })
     const { keyed } = assignOccurrences([reverted])
-    expect(lookUp(keyed, byRef([reverted]), [row], DEFAULT_TOLERANCES).get(reverted.ref)).toEqual({
+    expect(
+      lookUp(keyed, byRef([reverted]), [row], DEFAULT_TOLERANCES, NO_POCKETS).get(reverted.ref),
+    ).toEqual({
       kind: 'pending_reverted',
       pending: row,
     })
     // Recorded once (Task 18 records it as ignored), a later export sees it.
     const skipped = recordedAs(keyed[0]!, reverted.line, { state: 'skipped', transaction_id: null })
     expect(
-      lookUp(keyed, byRef([reverted]), [row, skipped], DEFAULT_TOLERANCES).get(reverted.ref),
+      lookUp(keyed, byRef([reverted]), [row, skipped], DEFAULT_TOLERANCES, NO_POCKETS).get(
+        reverted.ref,
+      ),
     ).toEqual({ kind: 'seen', row: skipped })
   })
 
@@ -374,7 +397,7 @@ describe('keys', () => {
     const far = done(1, -840)
     const near = done(2, -800)
     const { keyed } = assignOccurrences([far, near])
-    const found = lookUp(keyed, byRef([far, near]), [row], DEFAULT_TOLERANCES)
+    const found = lookUp(keyed, byRef([far, near]), [row], DEFAULT_TOLERANCES, NO_POCKETS)
     expect(found.get(near.ref)).toEqual({ kind: 'completes', pending: row })
     expect(found.get(far.ref)).toEqual({ kind: 'new' })
   })
@@ -400,7 +423,7 @@ describe('keys', () => {
     const look = (l: ParsedLine) => {
       const i = input(l, { file_id: CSV_FILE_2 })
       const { keyed } = assignOccurrences([i])
-      return lookUp(keyed, byRef([i]), [row], DEFAULT_TOLERANCES).get(i.ref)
+      return lookUp(keyed, byRef([i]), [row], DEFAULT_TOLERANCES, NO_POCKETS).get(i.ref)
     }
     expect(look(line({ fee: eur(15) }))).toEqual({ kind: 'changed', row, fields: ['fee'] })
     expect(look(line({ fee: eur(15), balance: eur(45663) }))).toEqual({
@@ -447,17 +470,42 @@ describe('keys', () => {
     const { keyed: eKeyed } = assignOccurrences([earlier])
     const skipped = recordedAs(eKeyed[0]!, unnamed, { state: 'skipped', transaction_id: null })
 
-    // Now its account is not decided: the caller keys it under the first pocket.
+    // Now its account is not decided: the caller keys it under the first pocket, and gives the
+    // pockets its file answered.
+    const answers: Record<PartKey, PartAnswer> = {
+      'revolut-csv|Current|EUR|': { account_id: CURRENT },
+      'revolut-csv|Deposit|EUR|Holiday': { account_id: HOLIDAY },
+      'revolut-csv|Deposit|EUR|Rainy Day': { account_id: RAINY },
+      'revolut-csv|Deposit|EUR|Old Car': { ignore: true },
+      'revolut-csv|Deposit|USD|Trip': { account_id: asShortId('acctTripUsd1') },
+      'revolut-csv|Deposit|EUR|': { line_by_line: true },
+    }
+    expect(pocketAccountsOf(answers, unnamed)).toEqual([HOLIDAY, RAINY])
+    expect(pocketAccountsOf(answers, named.line)).toEqual([])
     const now = input(unnamed, { account_id: HOLIDAY })
     const all = [named, rainy, now]
     const { keyed } = assignOccurrences(all)
-    const found = lookUp(keyed, byRef(all), [skipped], DEFAULT_TOLERANCES)
-    expect(found.get(now.ref)).toEqual({ kind: 'seen', row: skipped })
-    // A line of another file is not looked up under this file's pockets.
-    const elsewhere = input(unnamed, { account_id: HOLIDAY, file_id: CSV_FILE_2 })
-    const { keyed: oKeyed } = assignOccurrences([elsewhere])
+    const pockets = new Map([[now.ref, pocketAccountsOf(answers, unnamed)]])
+    expect(lookUp(keyed, byRef(all), [skipped], DEFAULT_TOLERANCES, pockets).get(now.ref)).toEqual({
+      kind: 'seen',
+      row: skipped,
+    })
+    // Without the file's pockets it is looked up under its own account only.
     expect(
-      lookUp(oKeyed, byRef([elsewhere]), [skipped], DEFAULT_TOLERANCES).get(elsewhere.ref),
+      lookUp(keyed, byRef(all), [skipped], DEFAULT_TOLERANCES, NO_POCKETS).get(now.ref),
+    ).toEqual({ kind: 'new' })
+    // A line naming its pocket is never looked up under another pocket's account.
+    const misKeyed = input(csvInterest({ position: 3 }), { account_id: HOLIDAY })
+    const { keyed: mKeyed } = assignOccurrences([misKeyed])
+    const underRainy = recordedAs({ ...mKeyed[0]!, account_id: RAINY }, misKeyed.line)
+    expect(
+      lookUp(
+        mKeyed,
+        byRef([misKeyed]),
+        [underRainy],
+        DEFAULT_TOLERANCES,
+        new Map([[misKeyed.ref, [RAINY]]]),
+      ).get(misKeyed.ref),
     ).toEqual({ kind: 'new' })
   })
 
@@ -500,5 +548,199 @@ describe('keys', () => {
       zone: DEFAULT_ZONE,
       source: 'default',
     })
+  })
+})
+
+describe('a pending line completed in another source', () => {
+  const PDF_FILE_2 = asUuid('0194a000-0000-7000-8000-0000000000d2')
+  // Corner Bakery, −7.90: held on Jan 28 (08:03:29 in the CSV), booked on Jan 29.
+  const csvPending = (over: Partial<ParsedLine> = {}) => input(pendingLine(over))
+  const pdfPending = (over: Partial<ParsedLine> = {}) =>
+    input(
+      pdfLine({
+        position: 0,
+        state: 'pending',
+        date: '2026-01-28',
+        amount: eur(-790),
+        fee: eur(0),
+        balance: null,
+        text: 'Corner Bakery',
+        ...over,
+      }),
+    )
+  const pdfDone = (over: Partial<ParsedLine> = {}) =>
+    input(
+      pdfLine({
+        position: 1,
+        date: '2026-01-29',
+        amount: eur(-790),
+        fee: eur(0),
+        balance: eur(40000),
+        text: 'Corner Bakery',
+        ...over,
+      }),
+      { file_id: PDF_FILE_2 },
+    )
+  const csvDone = (over: Partial<ParsedLine> = {}) =>
+    input(
+      line({
+        position: 5,
+        started: '2026-01-28 08:03:29',
+        completed: '2026-01-29 10:00:00',
+        amount: eur(-790),
+        balance: eur(40000),
+        text: 'Corner Bakery',
+        ...over,
+      }),
+      { file_id: CSV_FILE_2 },
+    )
+  const recordOne = (i: KeyInput, over: Partial<ImportLine> = {}) =>
+    recordedAs(assignOccurrences([i]).keyed[0]!, i.line, over)
+  const lookAll = (inputs: readonly KeyInput[], rows: readonly ImportLine[]) =>
+    lookUp(assignOccurrences(inputs).keyed, byRef(inputs), rows, DEFAULT_TOLERANCES, NO_POCKETS)
+  const lookOne = (i: KeyInput, rows: readonly ImportLine[]) => lookAll([i], rows).get(i.ref)
+
+  it('a PDF line completes a CSV pending row by its booking day', () => {
+    const row = recordOne(csvPending())
+    expect(lookOne(pdfDone(), [row])).toEqual({ kind: 'completes', pending: row })
+    // A weekend fee added at booking: held −14.78, booked −14.93.
+    const held = recordOne(csvPending({ amount: eur(-1478) }))
+    expect(lookOne(pdfDone({ amount: eur(-1493) }), [held])).toEqual({
+      kind: 'completes',
+      pending: held,
+    })
+    // And the CSV's own completed line, by the second, with the fee on top of its Amount.
+    expect(lookOne(csvDone({ amount: eur(-1478), fee: eur(15) }), [held])).toEqual({
+      kind: 'completes',
+      pending: held,
+    })
+  })
+
+  it('a PDF line completes a PDF pending row', () => {
+    const row = recordOne(pdfPending())
+    expect(lookOne(pdfDone(), [row])).toEqual({ kind: 'completes', pending: row })
+  })
+
+  it('a CSV line completes a PDF pending row by its Started day', () => {
+    const row = recordOne(pdfPending())
+    expect(lookOne(csvDone(), [row])).toEqual({ kind: 'completes', pending: row })
+    expect(lookOne(csvDone({ started: '2026-01-27 23:59:59' }), [row])).toEqual({ kind: 'new' })
+  })
+
+  it('a booking day may be up to pendingDays after the start day', () => {
+    expect(DEFAULT_TOLERANCES.pendingDays).toBe(7)
+    const row = recordOne(csvPending())
+    const on = (date: string) => lookOne(pdfDone({ date }), [row])
+    expect(on('2026-01-28')).toEqual({ kind: 'completes', pending: row })
+    expect(on('2026-02-04')).toEqual({ kind: 'completes', pending: row })
+    expect(on('2026-02-05')).toEqual({ kind: 'new' })
+    expect(on('2026-01-27')).toEqual({ kind: 'new' })
+    // Another sign, or an amount beyond pendingPercent, is another payment.
+    expect(lookOne(pdfDone({ amount: eur(790) }), [row])).toEqual({ kind: 'new' })
+    expect(lookOne(pdfDone({ amount: eur(-900) }), [row])).toEqual({ kind: 'new' })
+  })
+
+  it('another text found by its day waits with the completion proposed', () => {
+    const row = recordOne(csvPending())
+    expect(lookOne(pdfDone({ text: 'Kiosk' }), [row])).toEqual({
+      kind: 'pending_ambiguous',
+      pending: [row],
+      reverted: false,
+      reason: 'text',
+    })
+    // By the second, a changed text is still the same payment (§7.1).
+    expect(lookOne(csvDone({ text: 'CORNER BAKERY GMBH' }), [row])).toEqual({
+      kind: 'completes',
+      pending: row,
+    })
+  })
+
+  it('several candidates wait, both ways', () => {
+    const first = recordOne(csvPending())
+    const second = recordOne(csvPending({ position: 1, started: '2026-01-28 12:00:00' }))
+    expect(lookOne(pdfDone(), [second, first])).toEqual({
+      kind: 'pending_ambiguous',
+      pending: [first, second],
+      reverted: false,
+      reason: 'several',
+    })
+    const one = pdfDone()
+    const other = pdfDone({ position: 2, date: '2026-01-30', balance: eur(38000) })
+    const found = lookAll([one, other], [first])
+    for (const i of [one, other]) {
+      expect(found.get(i.ref)).toEqual({
+        kind: 'pending_ambiguous',
+        pending: [first],
+        reverted: false,
+        reason: 'several',
+      })
+    }
+  })
+
+  it('rows of one transaction are one candidate', () => {
+    const csvRow = recordOne(csvPending())
+    const pdfRow = recordOne(pdfPending(), { transaction_id: csvRow.transaction_id })
+    expect(lookOne(pdfDone(), [csvRow, pdfRow])).toEqual({ kind: 'completes', pending: pdfRow })
+  })
+
+  it('a reverted line claims its pending row first', () => {
+    const row = recordOne(csvPending())
+    const reverted = input(
+      pdfLine({
+        position: 3,
+        state: 'reverted',
+        date: '2026-01-28',
+        amount: eur(-790),
+        fee: eur(0),
+        balance: null,
+        text: 'Corner Bakery',
+      }),
+      { file_id: PDF_FILE_2 },
+    )
+    const done = pdfDone()
+    const found = lookAll([done, reverted], [row])
+    expect(found.get(reverted.ref)).toEqual({ kind: 'pending_reverted', pending: row })
+    expect(found.get(done.ref)).toEqual({ kind: 'new' })
+    // A reverted PDF line is dated by its start: another day is another line.
+    const later = input({ ...reverted.line, date: '2026-01-29' }, { file_id: PDF_FILE_2 })
+    expect(lookOne(later, [row])).toEqual({ kind: 'new' })
+  })
+
+  it('a same-second match claims first', () => {
+    const row = recordOne(csvPending())
+    // Another balance, so the two are not one bank line within the review.
+    const pdf = pdfDone({ balance: eur(39000) })
+    const csv = csvDone()
+    const found = lookAll([pdf, csv], [row])
+    expect(found.get(csv.ref)).toEqual({ kind: 'completes', pending: row })
+    expect(found.get(pdf.ref)).toEqual({ kind: 'new' })
+  })
+
+  it('the lesser line of a bridge within the review does not search', () => {
+    // A PDF pending row; the CSV and the PDF of its completed line, one bank line, in one review.
+    const row = recordOne(pdfPending())
+    const csv = csvDone()
+    const pdf = pdfDone()
+    const found = lookAll([csv, pdf], [row])
+    expect(found.get(csv.ref)).toEqual({ kind: 'completes', pending: row })
+    expect(found.get(pdf.ref)).toEqual({ kind: 'new' })
+    // A CSV pending row, completed by the second, the same.
+    const csvRow = recordOne(csvPending())
+    const both = lookAll([csv, pdf], [csvRow])
+    expect(both.get(csv.ref)).toEqual({ kind: 'completes', pending: csvRow })
+    expect(both.get(pdf.ref)).toEqual({ kind: 'new' })
+  })
+
+  it('a CSV pending line, then its PDF, then a CSV export end with one transaction', () => {
+    const pendingRow = recordOne(csvPending())
+    const pdf = pdfDone()
+    expect(lookOne(pdf, [pendingRow])).toEqual({ kind: 'completes', pending: pendingRow })
+    // Recorded as Task 18 records a completion: the PDF line on the same transaction, the
+    // pending row replaced by it.
+    const pdfRow = recordOne(pdf, { transaction_id: pendingRow.transaction_id })
+    const replaced = { ...pendingRow, state: 'replaced' as const, replaced_by: pdfRow.id }
+    const found = lookOne(csvDone(), [replaced, pdfRow])
+    expect(found).toEqual({ kind: 'bridged', row: pdfRow })
+    expect(pdfRow.transaction_id).toBe(pendingRow.transaction_id)
   })
 })

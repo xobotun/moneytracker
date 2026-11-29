@@ -1,5 +1,5 @@
-import type { MoneyAmount } from '../db/MoneyAmount'
 import type { ImportLine } from '../db/types'
+import { decimalOf, decimalText, keyText, minus, parseDecimal, type Decimal } from './decimals'
 import { textMatch } from './textMatch'
 import {
   STATEMENT_SOURCES,
@@ -15,75 +15,6 @@ import {
 // fields (`LineFields`), which a recorded line keeps in `raw.parsed` (`rawOf`, keys.ts), so a
 // staged line and a recorded one give the same keys. Keys and bridges are persisted (in ids
 // and in the table of lines), so their text is frozen once written.
-
-// ---------- exact decimals ----------
-
-/** An exact decimal: an integer and its scale (-1234 at 2 → -12.34). */
-export interface Decimal {
-  readonly value: bigint
-  readonly scale: number
-}
-
-export function decimalOf(amount: MoneyAmount): Decimal {
-  return { value: BigInt(amount.value), scale: amount.scale }
-}
-
-/** '-12.34' → -1234 at 2; null for anything that is not a plain decimal. */
-export function parseDecimal(text: string): Decimal | null {
-  const m = /^(-?)(\d+)(?:\.(\d+))?$/.exec(text)
-  if (!m) return null
-  const fraction = m[3] ?? ''
-  const value = BigInt(`${m[2]}${fraction}`)
-  return { value: m[1] ? -value : value, scale: fraction.length }
-}
-
-/** The decimal at its own scale: -1234 at 2 → '-12.34', 0 at 2 → '0.00', -5 at 2 → '-0.05'. */
-export function decimalText(d: Decimal): string {
-  const negative = d.value < 0n
-  const digits = (negative ? -d.value : d.value).toString().padStart(d.scale + 1, '0')
-  const whole = digits.slice(0, digits.length - d.scale)
-  const fraction = digits.slice(digits.length - d.scale)
-  return `${negative ? '-' : ''}${whole}${d.scale > 0 ? `.${fraction}` : ''}`
-}
-
-/**
- * The decimal as a key writes it, whatever scale it was written at: at least two decimals,
- * more only where a digit needs them ('1500' and '1500.000' → '1500.00'; 0.125 → '0.125'). So
- * a source that writes an amount with other decimals than another still gives the same key.
- */
-export function keyText(d: Decimal): string {
-  let { value, scale } = d
-  while (scale > 2 && value % 10n === 0n) {
-    value /= 10n
-    scale -= 1
-  }
-  if (scale < 2) {
-    value *= 10n ** BigInt(2 - scale)
-    scale = 2
-  }
-  return decimalText({ value, scale })
-}
-
-function atScale(d: Decimal, scale: number): bigint {
-  return d.value * 10n ** BigInt(scale - d.scale)
-}
-
-/** The two decimals at their larger scale. */
-export function aligned(a: Decimal, b: Decimal): [bigint, bigint, number] {
-  const scale = Math.max(a.scale, b.scale)
-  return [atScale(a, scale), atScale(b, scale), scale]
-}
-
-export function minus(a: Decimal, b: Decimal): Decimal {
-  const [x, y, scale] = aligned(a, b)
-  return { value: x - y, scale }
-}
-
-/** Below zero, zero or above zero, as -1, 0 or 1; the scale does not matter (1.5 = 1.50). */
-export function compareDecimals(a: Decimal, b: Decimal): number {
-  const [x, y] = aligned(a, b)
-  return x < y ? -1 : x > y ? 1 : 0
-}
 
 /** Text compared by code units, the same on every device (never by locale). */
 export function compareText(a: string, b: string): number {
@@ -185,22 +116,32 @@ export function bridgeKind(bridge: string): string {
 }
 
 /** The day a wall-clock time was written on ('2026-01-05 00:30:00' → '2026-01-05'). */
-function dayOf(wall: string): string {
+export function dayOf(wall: string): string {
   return wall.slice(0, 10)
+}
+
+/**
+ * The amount the account moved by: the CSV's Amount − Fee (the fee is charged on top, §11.1);
+ * a PDF's or a savings statement's amount, which is already that net side.
+ */
+export function netOf(source: string, f: LineFields): Decimal | null {
+  const amount = parseDecimal(f.amount)
+  if (amount === null) return null
+  if (source !== 'revolut-csv') return amount
+  const fee = parseDecimal(f.fee)
+  return fee === null ? null : minus(amount, fee)
 }
 
 /** The bridge keys of a line's parsed fields, from the source that gave them. */
 function bridgesFrom(source: string, f: LineFields): string[] {
   if (f.state === 'reverted') return [] // a reverted line never matches anything (§7.1)
-  const amount = parseDecimal(f.amount)
-  const fee = parseDecimal(f.fee)
+  const amount = netOf(source, f)
   const balance = f.balance === null ? null : parseDecimal(f.balance)
-  if (amount === null || fee === null) return []
+  if (amount === null) return []
+  const net = keyText(amount)
   const out: string[] = []
   switch (source as ImportSource) {
-    case 'revolut-csv': {
-      // The account moves by Amount − Fee; the PDFs print that net amount (§11.1).
-      const net = keyText(minus(amount, fee))
+    case 'revolut-csv':
       if (f.state === 'pending') {
         if (f.started !== null)
           out.push(`stmt-pending|${dayOf(f.started)}|${net}|${textMatch(f.text)}`)
@@ -209,27 +150,24 @@ function bridgesFrom(source: string, f: LineFields): string[] {
       if (f.completed !== null && balance !== null) {
         out.push(`stmt|${f.product}|${dayOf(f.completed)}|${net}|${keyText(balance)}`)
       }
-      // The savings statement dates interest by the CSV's Started day (§7.3).
-      if (f.product === 'Deposit' && f.pocket !== null && f.started !== null) {
+      // Every completed Deposit line, whether or not its text names its pocket: a line keyed
+      // under a pocket's account meets that pocket's savings statement. The savings statement
+      // dates interest by the CSV's Started day (§7.3).
+      if (f.product === 'Deposit' && f.started !== null)
         out.push(`pocket|${dayOf(f.started)}|${net}`)
-      }
       break
-    }
-    case 'revolut-pdf': {
-      // Its amount is already the account's side; a `Fee:` sub-line is part of it.
-      const net = keyText(amount)
+    case 'revolut-pdf':
       if (f.date === null) break
       if (f.state === 'pending') {
         out.push(`stmt-pending|${f.date}|${net}|${textMatch(f.text)}`)
         break
       }
       if (balance !== null) out.push(`stmt|${f.product}|${f.date}|${net}|${keyText(balance)}`)
-      if (f.product === 'Deposit' && f.pocket !== null) out.push(`pocket|${f.date}|${net}`)
+      if (f.product === 'Deposit') out.push(`pocket|${f.date}|${net}`)
       break
-    }
     case 'revolut-savings-pdf':
       // No balance: the CSV and the account PDF hold only the pockets' combined one (§7.3).
-      if (f.date !== null) out.push(`pocket|${f.date}|${keyText(amount)}`)
+      if (f.date !== null) out.push(`pocket|${f.date}|${net}`)
       break
   }
   return out
@@ -238,9 +176,9 @@ function bridgesFrom(source: string, f: LineFields): string[] {
 /**
  * The line's bridge keys (design §7.2, §7.3): `stmt|<product>|<completion day>|<debited
  * amount>|<balance>` for a completed CSV or account-PDF line, `stmt-pending|<start day>|<amount>|
- * <text match>` for a pending one, and `pocket|<day>|<credited amount>` for a Deposit line naming
- * a pocket (the CSV's Started day, the PDF's date) and for a savings line. Days are the days the
- * file wrote, so the zone does not change them; it is taken so every key function reads alike.
+ * <text match>` for a pending one, and `pocket|<day>|<credited amount>` for every completed
+ * Deposit line (the CSV's Started day, the PDF's date) and for a savings line. Days are the days
+ * the file wrote, so the zone does not change them; it is taken so every key function reads alike.
  */
 export function bridgesOf(line: ParsedLine, _zone: string): string[] {
   return bridgesFrom(line.source, fieldsOf(line))
@@ -250,6 +188,23 @@ export function bridgesOf(line: ParsedLine, _zone: string): string[] {
 export function bridgesOfRecorded(row: ImportLine): string[] {
   const fields = recordedFieldsOf(row)
   return fields === null ? [] : bridgesFrom(row.source, fields)
+}
+
+/**
+ * The order the lines, or the recorded rows, of one bridge are paired in: those naming a pocket
+ * before those naming none (a pocket's own lines claim its savings lines first), then the time
+ * they wrote (Completed, else Started, else the date: the order the bank's statements list them
+ * in), then Started. Ties are broken by the caller (a line's position, a row's occurrence).
+ */
+export function compareBankOrder(a: LineFields, b: LineFields): number {
+  return (
+    Number(a.pocket === null) - Number(b.pocket === null) ||
+    compareText(
+      a.completed ?? a.started ?? a.date ?? '',
+      b.completed ?? b.started ?? b.date ?? '',
+    ) ||
+    compareText(a.started ?? '', b.started ?? '')
+  )
 }
 
 // ---------- within one review ----------
@@ -264,17 +219,26 @@ function rankOf(source: string): number {
  * greater, in `STATEMENT_SOURCES` order: a PDF line to its CSV line, a savings line to its CSV
  * line, or to its PDF line when the review holds no CSV line for it. Bridge keys are counted:
  * the n-th line of a source with a key is the n-th line of the other source with that key, the
- * lines taken in the time they carry and then in the order given (the files' own order).
+ * lines taken in `compareBankOrder` and then by position. `lines` gives each keyed line's parsed
+ * line by ref, as for `lookUp`.
  */
-export function bridgeInReview(lines: readonly KeyedLine[]): Map<string, string> {
-  const ordered = lines
-    .map((k, index) => ({ k, index }))
-    .filter(({ k }) => rankOf(k.source) >= 0)
+export function bridgeInReview(
+  keyed: readonly KeyedLine[],
+  lines: ReadonlyMap<string, ParsedLine>,
+): Map<string, string> {
+  const ordered = keyed
+    .filter((k) => rankOf(k.source) >= 0)
+    .map((k) => {
+      const line = lines.get(k.ref)
+      if (!line) throw new Error(`bridgeInReview: no parsed line for ${k.ref}`)
+      return { k, line, fields: fieldsOf(line) }
+    })
     .sort(
       (a, b) =>
         compareText(a.k.account_id, b.k.account_id) ||
-        a.k.line_at.getTime() - b.k.line_at.getTime() ||
-        a.index - b.index,
+        compareBankOrder(a.fields, b.fields) ||
+        a.line.position - b.line.position ||
+        compareText(a.k.ref, b.k.ref),
     )
     .map(({ k }) => k)
   const groupKey = (account: string, source: string, bridge: string) =>

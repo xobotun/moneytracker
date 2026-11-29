@@ -31,6 +31,12 @@ export interface Tolerances {
   refundDays: number
   /** A pending card hold may differ from the booked amount by this percent (tips, fuel pre-authorisations). */
   pendingPercent: number
+  /**
+   * A completed line dated only by its booking day (an account PDF's) completes a pending row
+   * whose start day is at most this many days before it (the same day included). Card payments
+   * book 1–5 days after the payment (design §7.2), so 7 leaves room for a weekend on top.
+   */
+  pendingDays: number
   /** Scoring weights of a candidate (§8.3); none is negative: a city that disagrees removes nothing (§8.4). */
   score: {
     /** The exact amount beats a near one. */
@@ -58,6 +64,7 @@ export const DEFAULT_TOLERANCES: Tolerances = {
   typedZoneHours: 36,
   refundDays: 90,
   pendingPercent: 10,
+  pendingDays: 7,
   score: { exact: 100, minorUnit: 50, time: 10, merchant: 20, cityAgrees: 10, lead: 20 },
 }
 

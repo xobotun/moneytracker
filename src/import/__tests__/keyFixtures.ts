@@ -1,4 +1,4 @@
-import { asShortId } from '@/db/shortId'
+import { asShortId, type ShortId } from '@/db/shortId'
 import { asUuid, type UUID } from '@/db/uuid'
 import type { ImportLine } from '@/db/types'
 import { rawOf, type KeyInput } from '../keys'
@@ -143,6 +143,9 @@ export function recordedAs(
     ...over,
   }
 }
+
+/** No line looked up under other pockets' accounts (`lookUp`'s `pocketAccounts`). */
+export const NO_POCKETS: ReadonlyMap<string, readonly ShortId[]> = new Map()
 
 /** The lines by ref, as `lookUp` takes them. */
 export function byRef(inputs: readonly KeyInput[]): Map<string, ParsedLine> {

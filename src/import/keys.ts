@@ -5,23 +5,36 @@ import type { ImportLine } from '../db/types'
 import { nameBasedId, type UUID } from '../db/uuid'
 import {
   BRIDGE_KINDS,
-  aligned,
+  bridgeInReview,
   bridgeKind,
   bridgesOf,
   bridgesOfRecorded,
-  compareDecimals,
+  compareBankOrder,
   compareText,
-  decimalOf,
+  dayOf,
   fieldsOf,
-  keyText,
-  parseDecimal,
+  netOf,
   recordedFieldsOf,
-  type Decimal,
   type LineFields,
 } from './bridges'
+import {
+  aligned,
+  compareDecimals,
+  decimalOf,
+  keyText,
+  parseDecimal,
+  type Decimal,
+} from './decimals'
 import { textMatch } from './textMatch'
 import type { Tolerances } from './tolerances'
-import { STATEMENT_SOURCES, type ImportSource, type KeyedLine, type ParsedLine } from './types'
+import {
+  STATEMENT_SOURCES,
+  type ImportSource,
+  type KeyedLine,
+  type ParsedLine,
+  type PartAnswer,
+  type PartKey,
+} from './types'
 
 // Line keys, occurrences and lookups in the table of lines (design §7). Count, don't test for
 // existence: a key the file holds n times and the table m times adds the lines beyond m, and
@@ -242,6 +255,7 @@ export function assignOccurrences(lines: readonly KeyInput[]): {
 
 // ---------- lookups in the table of lines ----------
 
+/** What the table of lines already holds for a keyed line (`lookUp`). */
 export type Recorded =
   | { kind: 'new' }
   | { kind: 'seen'; row: ImportLine }
@@ -249,25 +263,53 @@ export type Recorded =
   | { kind: 'changed'; row: ImportLine; fields: ('fee' | 'balance')[] }
   | { kind: 'completes'; pending: ImportLine }
   | { kind: 'pending_reverted'; pending: ImportLine }
+  /**
+   * The line may be the completed version of a recorded pending row (or, `reverted`, its reverted
+   * version), but not surely, so it waits for Pavel with that proposed; it is never `new`.
+   * `several`: it has more than one candidate, or its one candidate is wanted by another line too
+   * (`pending` holds one row per transaction). `text`: its one candidate was found by its day,
+   * and the texts differ.
+   */
+  | {
+      kind: 'pending_ambiguous'
+      pending: ImportLine[]
+      reverted: boolean
+      reason: 'several' | 'text'
+    }
 
-/** The staged file a ref names (`<file id>:<position>`, design §6.3). */
-function fileOfRef(ref: string): string {
-  const colon = ref.lastIndexOf(':')
-  return colon < 0 ? ref : ref.slice(0, colon)
+/**
+ * The accounts a line naming no pocket is also looked up under (`lookUp`'s `pocketAccounts`, by
+ * ref): those its file answered for a pocket of the line's source, product and currency
+ * (`StagedFile.answers`, keyed by `PartKey` `<source>|<product>|<currency>|<pocket>`), sorted by
+ * id. None for a line that names a pocket.
+ */
+export function pocketAccountsOf(
+  answers: Readonly<Record<PartKey, PartAnswer>>,
+  line: ParsedLine,
+): ShortId[] {
+  if (line.pocket !== null) return []
+  const head = `${line.source}|${line.product}|${line.currency}|`
+  const accounts = new Set<ShortId>()
+  for (const [key, answer] of Object.entries(answers)) {
+    if (key.startsWith(head) && key.length > head.length && 'account_id' in answer) {
+      accounts.add(answer.account_id)
+    }
+  }
+  return [...accounts].sort(compareText)
 }
 
 function isPendingKey(key: string): boolean {
   return key.startsWith('csv|') ? key.endsWith('|pending') : key.startsWith('pdf|pending|')
 }
 
-/** The order lines and rows of one bridge are paired in: their time as written, then their place. */
-function bankOrder(f: LineFields): [string, string] {
-  return [f.completed ?? f.started ?? f.date ?? '', f.started ?? '']
-}
-
 function sameValue(a: Decimal | null, b: Decimal | null): boolean {
   if (a === null || b === null) return a === b
   return compareDecimals(a, b) === 0
+}
+
+function absDiff(a: Decimal, b: Decimal): Decimal {
+  const [x, y, scale] = aligned(a, b)
+  return { value: x > y ? x - y : y - x, scale }
 }
 
 /** The same sign, and within `percent` of the pending amount. */
@@ -280,6 +322,10 @@ function nearPending(amount: Decimal, pending: Decimal, percent: number): boolea
   return Number(diff) * 100 <= Number(base) * percent
 }
 
+function addDays(day: string, days: number): string {
+  return new Date(dayStart(day).getTime() + days * 86_400_000).toISOString().slice(0, 10)
+}
+
 /**
  * What the table of lines already holds for each keyed line (design §7, §9.4):
  * 1. `seen`: a live row of the same account, source, key and occurrence, or `changed` when its
@@ -290,20 +336,31 @@ function nearPending(amount: Decimal, pending: Decimal, percent: number): boolea
  * 2. `bridged`: a line whose bridge matches a live row of another statement source of the same
  *    account. Bridges are counted like keys: the n-th line of the account and source with a
  *    bridge (seen ones included) is the n-th row of each other source with it, sources
- *    counted one by one; lines and rows taken in their time as written, then their place.
- * 3. `completes`: a completed line with a Started time and a pending-key row (any state but
- *    `replaced`) of the same account and product, the same Started second and the same sign
- *    within `pendingPercent`; a reverted line with such a row is `pending_reverted`.
+ *    counted one by one, lines and rows taken in `compareBankOrder`. A `pocket` bridge is
+ *    looked up only under the account the line is keyed under, never under other pockets'.
+ * 3. A completed line that is neither (`completes`) or a reverted one (`pending_reverted`), and
+ *    a live pending-key row (any state but `replaced`) of an account it is looked up under: the
+ *    same product (a PDF's Pending section names none), the same sign and its account side
+ *    within `pendingPercent` of the row's, and
+ *    - both with a Started time: the same second; these pair first, the closest amounts first;
+ *    - else by day: a line with a Started time against a PDF pending row, its Started day is
+ *      the row's date; a booking-dated line (a completed PDF line) is booked from the row's start
+ *      day to `pendingDays` after it; a reverted PDF line, dated by its start, on the start day.
+ *      Reverted lines claim their rows first. A line with one candidate that no other line
+ *      wants completes it when the texts agree, else waits (`pending_ambiguous`, `text`); any
+ *      other line with candidates waits (`several`). Rows of one transaction are one candidate.
+ *    The lesser line of a bridge within the review (`bridgeInReview`) does not search: it is
+ *    the same bank line as the one it bridges to.
  * 4. The rest are `new`.
- * A line naming no pocket is looked up under its own account and under each account its file's
- * lines naming a pocket of the same product and currency are keyed under: the accounts its file
- * answered for those pockets (the file is the ref's `<file id>`).
+ * A line naming no pocket is looked up under its own account and under `pocketAccounts`' accounts
+ * for its ref (`pocketAccountsOf`: those its file answered for pockets of its product and currency).
  */
 export function lookUp(
   keyed: readonly KeyedLine[],
   lines: ReadonlyMap<string, ParsedLine>,
   recorded: readonly ImportLine[],
   tolerances: Tolerances,
+  pocketAccounts: ReadonlyMap<string, readonly ShortId[]>,
 ): Map<string, Recorded> {
   const lineOf = (k: KeyedLine): ParsedLine => {
     const l = lines.get(k.ref)
@@ -314,25 +371,11 @@ export function lookUp(
   const found = new Map<string, Recorded>()
 
   // The accounts each line is looked up under.
-  const pocketGroup = (k: KeyedLine, l: ParsedLine) =>
-    JSON.stringify([fileOfRef(k.ref), l.source, l.product, l.currency])
-  const pocketAccounts = new Map<string, Set<ShortId>>()
-  for (const k of keyed) {
-    const l = lineOf(k)
-    if (l.pocket === null) continue
-    const group = pocketGroup(k, l)
-    const accounts = pocketAccounts.get(group) ?? new Set<ShortId>()
-    accounts.add(k.account_id)
-    pocketAccounts.set(group, accounts)
-  }
   const accountsOf = new Map<string, ShortId[]>()
   for (const k of keyed) {
-    const l = lineOf(k)
     const others =
-      l.pocket === null
-        ? [...(pocketAccounts.get(pocketGroup(k, l)) ?? [])]
-            .filter((a) => a !== k.account_id)
-            .sort(compareText)
+      lineOf(k).pocket === null
+        ? (pocketAccounts.get(k.ref) ?? []).filter((a) => a !== k.account_id)
         : []
     accountsOf.set(k.ref, [k.account_id, ...others])
   }
@@ -369,10 +412,10 @@ export function lookUp(
   const bridgeGroup = (account: string, source: string, bridge: string) =>
     JSON.stringify([account, source, bridge])
   for (const row of live) {
-    if (!STATEMENT_SOURCES.includes(row.source as ImportSource)) continue
     const fields = recordedFieldsOf(row)
     if (fields === null) continue
     fieldsOfRow.set(row.id, fields)
+    if (!STATEMENT_SOURCES.includes(row.source as ImportSource)) continue
     for (const b of bridgesOfRecorded(row)) {
       const group = bridgeGroup(row.account_id, row.source, b)
       const rows = rowsByBridge.get(group)
@@ -381,30 +424,28 @@ export function lookUp(
     }
   }
   for (const rows of rowsByBridge.values()) {
-    rows.sort((a, b) => {
-      const [fa, fb] = [bankOrder(fieldsOfRow.get(a.id)!), bankOrder(fieldsOfRow.get(b.id)!)]
-      return (
-        compareText(fa[0], fb[0]) ||
-        compareText(fa[1], fb[1]) ||
+    rows.sort(
+      (a, b) =>
+        compareBankOrder(fieldsOfRow.get(a.id)!, fieldsOfRow.get(b.id)!) ||
         a.occurrence - b.occurrence ||
         compareText(a.line_key, b.line_key) ||
-        compareText(a.id, b.id)
-      )
-    })
+        compareText(a.id, b.id),
+    )
   }
   const ordered = keyed
-    .map((k) => ({ k, l: lineOf(k) }))
-    .sort((a, b) => {
-      const [fa, fb] = [bankOrder(fieldsOf(a.l)), bankOrder(fieldsOf(b.l))]
-      return (
+    .map((k) => {
+      const l = lineOf(k)
+      const fields = fieldsOf(l)
+      return { k, l, fields, net: netOf(l.source, fields)! }
+    })
+    .sort(
+      (a, b) =>
         compareText(a.k.account_id, b.k.account_id) ||
         compareText(a.k.source, b.k.source) ||
-        compareText(fa[0], fb[0]) ||
-        compareText(fa[1], fb[1]) ||
+        compareBankOrder(a.fields, b.fields) ||
         a.l.position - b.l.position ||
-        compareText(a.k.ref, b.k.ref)
-      )
-    })
+        compareText(a.k.ref, b.k.ref),
+    )
   const linesByBridge = new Map<string, KeyedLine[]>()
   for (const { k } of ordered) {
     for (const b of k.bridges) {
@@ -423,7 +464,9 @@ export function lookUp(
       for (const b of k.bridges) {
         if (bridgeKind(b) !== kind || found.has(k.ref)) continue
         const j = linesByBridge.get(bridgeGroup(k.account_id, k.source, b))!.indexOf(k)
-        search: for (const account of accountsOf.get(k.ref)!) {
+        // A pocket bridge names no pocket: only the account the line is keyed under is its pocket.
+        const accounts = kind === 'pocket' ? [k.account_id] : accountsOf.get(k.ref)!
+        search: for (const account of accounts) {
           for (const other of STATEMENT_SOURCES) {
             if (other === k.source) continue
             const row = rowsByBridge.get(bridgeGroup(account, other, b))?.[j]
@@ -438,51 +481,137 @@ export function lookUp(
     }
   }
 
-  // 3. The completed or reverted version of a pending row.
-  const pendingRows = live.filter((row) => {
-    if (row.state === 'replaced' || !isPendingKey(row.line_key)) return false
-    const fields = recordedFieldsOf(row)
-    return fields !== null && fields.started !== null
-  })
-  // Every line and pending row that may be one payment, the closest amounts paired first, so a
-  // pending row goes to one line only, and to the line nearest its amount.
-  const pairs: { place: number; k: KeyedLine; l: ParsedLine; row: ImportLine; diff: Decimal }[] = []
-  ordered.forEach(({ k, l }, place) => {
-    if (found.has(k.ref) || l.state === 'pending' || l.started === null) return
-    const amount = decimalOf(l.amount)
-    const accounts = accountsOf.get(k.ref)!
-    for (const row of pendingRows) {
-      if (!accounts.includes(row.account_id)) continue
-      const fields = recordedFieldsOf(row)!
-      const pendingAmount = parseDecimal(fields.amount)!
-      if (
-        fields.product !== l.product ||
-        row.line_at_utc.getTime() !== k.line_at.getTime() ||
-        !nearPending(amount, pendingAmount, tolerances.pendingPercent)
-      ) {
-        continue
+  // 3. The completed or reverted version of a recorded pending row.
+  interface Pending {
+    row: ImportLine
+    fields: LineFields
+    startDay: string
+    net: Decimal
+    group: string // its transaction: rows of one transaction are one candidate
+  }
+  const pendingRows: Pending[] = []
+  for (const row of live) {
+    const fields = fieldsOfRow.get(row.id)
+    if (row.state === 'replaced' || !isPendingKey(row.line_key) || !fields) continue
+    const startDay = fields.started !== null ? dayOf(fields.started) : fields.date
+    const net = netOf(row.source, fields)
+    if (startDay === null || !DAY.test(startDay) || net === null) continue
+    pendingRows.push({ row, fields, startDay, net, group: row.transaction_id ?? row.id })
+  }
+  pendingRows.sort(
+    (a, b) =>
+      compareText(a.startDay, b.startDay) ||
+      a.row.line_at_utc.getTime() - b.row.line_at_utc.getTime() ||
+      compareText(a.row.line_key, b.row.line_key) ||
+      a.row.occurrence - b.row.occurrence ||
+      compareText(a.row.id, b.row.id),
+  )
+  type Searching = (typeof ordered)[number]
+  const how = ({ k, l, net }: Searching, p: Pending): 'second' | 'day' | null => {
+    if (!accountsOf.get(k.ref)!.includes(p.row.account_id)) return null
+    if (p.row.source !== 'revolut-pdf' && p.fields.product !== l.product) return null
+    if (!nearPending(net, p.net, tolerances.pendingPercent)) return null
+    if (l.started !== null) {
+      if (p.fields.started !== null) {
+        return p.row.line_at_utc.getTime() === k.line_at.getTime() ? 'second' : null
       }
-      const [x, y, scale] = aligned(amount, pendingAmount)
-      pairs.push({ place, k, l, row, diff: { value: x > y ? x - y : y - x, scale } })
+      return dayOf(l.started) === p.startDay ? 'day' : null
+    }
+    if (l.date === null) return null
+    if (l.state === 'reverted') return l.date === p.startDay ? 'day' : null
+    return p.startDay <= l.date && l.date <= addDays(p.startDay, tolerances.pendingDays)
+      ? 'day'
+      : null
+  }
+  const sure = (l: ParsedLine, row: ImportLine): Recorded =>
+    l.state === 'completed'
+      ? { kind: 'completes', pending: row }
+      : { kind: 'pending_reverted', pending: row }
+  const lesser = new Set(bridgeInReview(keyed, lines).keys())
+  const searching = ordered.filter(
+    ({ k, l }) =>
+      !found.has(k.ref) &&
+      !lesser.has(k.ref) &&
+      (l.state === 'completed' || l.state === 'reverted') &&
+      l.source !== 'revolut-savings-pdf', // a pocket's statement lists no pending lines
+  )
+  const claimed = new Set<string>() // groups a line has taken
+
+  // By the second: the closest amounts pair first, a reverted line before a completed one.
+  const pairs: { place: number; s: Searching; p: Pending; diff: Decimal }[] = []
+  searching.forEach((s, place) => {
+    for (const p of pendingRows) {
+      if (how(s, p) === 'second') pairs.push({ place, s, p, diff: absDiff(s.net, p.net) })
     }
   })
   pairs.sort(
     (a, b) =>
+      Number(a.s.l.state !== 'reverted') - Number(b.s.l.state !== 'reverted') ||
       compareDecimals(a.diff, b.diff) ||
       a.place - b.place ||
-      a.row.occurrence - b.row.occurrence ||
-      compareText(a.row.id, b.row.id),
+      a.p.row.occurrence - b.p.row.occurrence ||
+      compareText(a.p.row.id, b.p.row.id),
   )
-  const usedPending = new Set<string>()
-  for (const { k, l, row } of pairs) {
-    if (found.has(k.ref) || usedPending.has(row.id)) continue
-    usedPending.add(row.id)
-    found.set(
-      k.ref,
-      l.state === 'completed'
-        ? { kind: 'completes', pending: row }
-        : { kind: 'pending_reverted', pending: row },
-    )
+  for (const { s, p } of pairs) {
+    if (found.has(s.k.ref) || claimed.has(p.group)) continue
+    claimed.add(p.group)
+    found.set(s.k.ref, sure(s.l, p.row))
+  }
+
+  // By the day: reverted lines first, then completed ones.
+  const rank = (source: string) => STATEMENT_SOURCES.indexOf(source as ImportSource)
+  const representative = (rows: readonly Pending[], source: string): Pending =>
+    [...rows].sort(
+      (a, b) =>
+        Number(a.row.source !== source) - Number(b.row.source !== source) ||
+        rank(a.row.source) - rank(b.row.source) ||
+        a.row.occurrence - b.row.occurrence ||
+        compareText(a.row.id, b.row.id),
+    )[0]!
+  for (const phase of ['reverted', 'completed'] as const) {
+    const candidates = new Map<string, Map<string, Pending[]>>() // ref → group → rows
+    const wanted = new Map<string, number>() // group → lines of this phase wanting it
+    for (const s of searching) {
+      if (s.l.state !== phase || found.has(s.k.ref)) continue
+      const groups = new Map<string, Pending[]>()
+      for (const p of pendingRows) {
+        if (claimed.has(p.group) || how(s, p) !== 'day') continue
+        const rows = groups.get(p.group)
+        if (rows) rows.push(p)
+        else groups.set(p.group, [p])
+      }
+      if (groups.size === 0) continue
+      candidates.set(s.k.ref, groups)
+      for (const g of groups.keys()) wanted.set(g, (wanted.get(g) ?? 0) + 1)
+    }
+    for (const { k, l } of searching) {
+      const groups = candidates.get(k.ref)
+      if (!groups) continue
+      const reps = [...groups.values()].map((rows) => representative(rows, l.source).row)
+      const [only] = groups.keys()
+      if (groups.size > 1 || wanted.get(only!)! > 1) {
+        found.set(k.ref, {
+          kind: 'pending_ambiguous',
+          pending: reps,
+          reverted: phase === 'reverted',
+          reason: 'several',
+        })
+        continue
+      }
+      claimed.add(only!)
+      const agrees = groups.get(only!)!.some((p) => textMatch(p.fields.text) === textMatch(l.text))
+      found.set(
+        k.ref,
+        agrees
+          ? sure(l, reps[0]!)
+          : {
+              kind: 'pending_ambiguous',
+              pending: reps,
+              reverted: phase === 'reverted',
+              reason: 'text',
+            },
+      )
+    }
   }
 
   // 4. The rest are new, under their own occurrences.
