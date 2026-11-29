@@ -889,4 +889,61 @@ describe('a pending line completed in another source', () => {
       pending: twin,
     })
   })
+
+  /** The hold reverted, as the PDF's Reverted section lists it: by its start day only. */
+  const pdfReverted = () =>
+    input(
+      pdfLine({
+        position: 3,
+        state: 'reverted',
+        date: '2026-01-28',
+        amount: eur(-790),
+        fee: eur(0),
+        balance: null,
+        text: 'Corner Bakery',
+      }),
+      { file_id: PDF_FILE_2 },
+    )
+
+  it('a revert known only by its day leaves each twin hold to its own completed line', () => {
+    // Two holds of −7.90 seconds apart, both pending, each on a transaction of its own.
+    const first = recordOne(csvPending({ position: 0, started: '2026-01-28 08:03:08' }))
+    const second = recordOne(csvPending({ position: 1, started: '2026-01-28 08:03:29' }))
+    // The PDF lists one of them reverted, by its day: it cannot tell which.
+    expect(lookOne(pdfReverted(), [first, second])).toEqual({
+      kind: 'pending_ambiguous',
+      pending: [first, second],
+      reverted: true,
+      reason: 'several',
+    })
+    // Pavel undid the first; the reverted line is recorded.
+    const revertedRow = recordOne(pdfReverted(), { state: 'skipped', transaction_id: null })
+    // The CSV then completes the second at its own second.
+    expect(lookOne(csvDone(), [first, second, revertedRow])).toEqual({
+      kind: 'completes',
+      pending: second,
+    })
+    // A different payment found by its day completes neither.
+    const another = pdfDone({ date: '2026-02-02', amount: eur(-820), balance: eur(39180) })
+    expect(lookOne(another, [first, second, revertedRow])).toEqual({ kind: 'new' })
+  })
+
+  it('a revert known only from the PDF keeps its hold from every line but its own completion', () => {
+    const pendingRow = recordOne(csvPending())
+    expect(lookOne(pdfReverted(), [pendingRow])).toEqual({
+      kind: 'pending_reverted',
+      pending: pendingRow,
+    })
+    const revertedRow = recordOne(pdfReverted(), { state: 'skipped', transaction_id: null })
+    const rows = [pendingRow, revertedRow]
+    // Another payment, found by its day: new.
+    const another = pdfDone({ date: '2026-02-02', amount: eur(-820), balance: eur(39180) })
+    expect(lookOne(another, rows)).toEqual({ kind: 'new' })
+    // The CSV's own reverted line of that second, later: not asked about again.
+    const csvReverted = input(pendingLine({ state: 'reverted' }), { file_id: CSV_FILE_2 })
+    expect(lookOne(csvReverted, rows)).toEqual({ kind: 'new' })
+    // Only a completed line at the hold's own second still completes it: the reverted line the
+    // PDF listed was then a twin's, never pending in the CSV.
+    expect(lookOne(csvDone(), rows)).toEqual({ kind: 'completes', pending: pendingRow })
+  })
 })

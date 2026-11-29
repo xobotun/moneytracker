@@ -343,13 +343,15 @@ function addDays(day: string, days: number): string {
  *    hold has not ended. A hold is the account, the start (the Started second when the row has
  *    one, else the start day) and the account side's amount; two holds are the same when all
  *    three agree, the start compared by the second when both have one, else by the day. A hold
- *    has ended when a live statement row records the same hold reverted (in any state, on any
- *    transaction), or, on the row's own transaction, records the same hold as a pending row
- *    in state `replaced` (the hold seen by another source, completed) or as a completed line
- *    with a Started time. Another line on the transaction (a payment Pavel combined with it or
- *    picked it onto) does not end it. Then: the same product (the PDF's Pending and Reverted
- *    lines are Current's), the same sign and the account side within `pendingPercent` of the
- *    row's, and
+ *    has ended when a live statement row records the same hold reverted with a Started time
+ *    (in any state, on any transaction), or, on the row's own transaction, records the same
+ *    hold as a pending row in state `replaced` (the hold seen by another source, completed) or
+ *    as a completed line with a Started time. Another line on the transaction (a payment Pavel
+ *    combined with it or picked it onto) does not end it. A recorded reverted line known only
+ *    by its day (the PDF's) may be this hold's or a twin's: such a row pairs only with a
+ *    completed line at its own Started second. Then: the same product (the PDF's Pending and
+ *    Reverted lines are Current's), the same sign and the account side within `pendingPercent`
+ *    of the row's, and
  *    - both with a Started time: the same second; these pair first, the closest amounts first;
  *    - else by day: a line with a Started time against a PDF pending row, its Started day is
  *      the row's date; a booking-dated line (a completed PDF line) is booked from the row's start
@@ -497,6 +499,12 @@ export function lookUp(
     startDay: string
     net: Decimal
     group: string // its transaction: rows of one transaction are one candidate
+    /**
+     * A reverted line known only by its day (the PDF's) is recorded for a hold like this one:
+     * it may be this hold's or a twin's, so only a completed line at the row's own Started
+     * second still completes it.
+     */
+    dayBlocked: boolean
   }
   // A hold: the account, its start (the second when the line has a Started time, else the day)
   // and the amount the account moves by. A line or row without one is no hold.
@@ -519,16 +527,23 @@ export function lookUp(
     (a.instant !== null && b.instant !== null ? a.instant === b.instant : a.day === b.day)
 
   // A pending row is done, and never completed or undone by another line, when its own hold
-  // has ended: a recorded reverted line of the same hold (any state, any transaction), or, on
-  // the same transaction, the same hold's pending row seen by another source in state
-  // `replaced`, or the same hold's completed line with a Started time. Another line on the
-  // transaction (a payment Pavel combined with it or picked it onto) does not end it. Rows from
-  // a sync count alike.
+  // has ended: a recorded reverted line of the same hold with a Started time (any state, any
+  // transaction), or, on the same transaction, the same hold's pending row seen by another
+  // source in state `replaced`, or the same hold's completed line with a Started time. Another
+  // line on the transaction (a payment Pavel combined with it or picked it onto) does not end
+  // it. A recorded reverted line known only by its day marks the pending rows of its hold
+  // `dayBlocked` instead. Rows from a sync count alike.
   const statementRows = live.filter((r) => STATEMENT_SOURCES.includes(r.source as ImportSource))
   const ended: { hold: Hold; transaction: UUID | null }[] = []
+  const dayReverted: Hold[] = []
   for (const r of statementRows) {
     const fields = fieldsOfRow.get(r.id)
     if (!fields) continue
+    if (fields.state === 'reverted' && fields.started === null) {
+      const hold = holdOf(r, fields)
+      if (hold) dayReverted.push(hold)
+      continue
+    }
     const pending = isPendingKey(r.line_key)
     const counts =
       fields.state === 'reverted' ||
@@ -558,6 +573,7 @@ export function lookUp(
       startDay: hold.day,
       net: hold.net,
       group: row.transaction_id ?? row.id,
+      dayBlocked: dayReverted.some((h) => sameHold(h, hold)),
     })
   }
   pendingRows.sort(
@@ -569,7 +585,12 @@ export function lookUp(
       compareText(a.row.id, b.row.id),
   )
   type Searching = (typeof ordered)[number]
-  const how = ({ k, l, net }: Searching, p: Pending): 'second' | 'day' | null => {
+  const how = (s: Searching, p: Pending): 'second' | 'day' | null => {
+    const match = pairing(s, p)
+    if (!p.dayBlocked) return match
+    return match === 'second' && s.l.state === 'completed' ? 'second' : null
+  }
+  const pairing = ({ k, l, net }: Searching, p: Pending): 'second' | 'day' | null => {
     if (!accountsOf.get(k.ref)!.includes(p.row.account_id)) return null
     if (p.fields.product !== l.product) return null
     if (!nearPending(net, p.net, tolerances.pendingPercent)) return null
