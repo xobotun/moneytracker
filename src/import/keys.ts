@@ -339,16 +339,19 @@ function addDays(day: string, days: number): string {
  *    counted one by one, lines and rows taken in `compareBankOrder`. A `pocket` bridge is
  *    looked up only under the account the line is keyed under, never under other pockets'.
  * 3. A completed line that is neither (`completes`) or a reverted one (`pending_reverted`), and
- *    a live pending-key row (any state but `replaced`) of an account it is looked up under: the
- *    same product (a PDF's Pending section names none), the same sign and its account side
- *    within `pendingPercent` of the row's, and
+ *    a live pending-key row (any state but `replaced`) of an account it is looked up under, whose
+ *    transaction holds no other statement line of that account (a leftover pending row of a
+ *    transaction already completed is never completed or undone again): the same product (the
+ *    PDF's Pending and Reverted lines are Current's), the same sign and its account side within
+ *    `pendingPercent` of the row's, and
  *    - both with a Started time: the same second; these pair first, the closest amounts first;
  *    - else by day: a line with a Started time against a PDF pending row, its Started day is
  *      the row's date; a booking-dated line (a completed PDF line) is booked from the row's start
  *      day to `pendingDays` after it; a reverted PDF line, dated by its start, on the start day.
  *      Reverted lines claim their rows first. A line with one candidate that no other line
- *      wants completes it when the texts agree, else waits (`pending_ambiguous`, `text`); any
- *      other line with candidates waits (`several`). Rows of one transaction are one candidate.
+ *      wants completes it when the texts agree, and only then takes it; else it waits
+ *      (`pending_ambiguous`, `text`) and leaves the row to a line whose text agrees. Any other
+ *      line with candidates waits (`several`). Rows of one transaction are one candidate.
  *    The lesser line of a bridge within the review (`bridgeInReview`) does not search: it is
  *    the same bank line as the one it bridges to.
  * 4. The rest are `new`.
@@ -489,10 +492,24 @@ export function lookUp(
     net: Decimal
     group: string // its transaction: rows of one transaction are one candidate
   }
+  // A transaction that already holds a statement line of the account that is no pending one
+  // (its completed line, or a line added to it) is done: its pending rows left over are never
+  // completed or undone by another line. Rows that arrive by a sync count alike.
+  const done = new Set(
+    live
+      .filter(
+        (r) =>
+          r.transaction_id !== null &&
+          STATEMENT_SOURCES.includes(r.source as ImportSource) &&
+          !isPendingKey(r.line_key),
+      )
+      .map((r) => JSON.stringify([r.account_id, r.transaction_id])),
+  )
   const pendingRows: Pending[] = []
   for (const row of live) {
     const fields = fieldsOfRow.get(row.id)
     if (row.state === 'replaced' || !isPendingKey(row.line_key) || !fields) continue
+    if (done.has(JSON.stringify([row.account_id, row.transaction_id]))) continue
     const startDay = fields.started !== null ? dayOf(fields.started) : fields.date
     const net = netOf(row.source, fields)
     if (startDay === null || !DAY.test(startDay) || net === null) continue
@@ -509,7 +526,7 @@ export function lookUp(
   type Searching = (typeof ordered)[number]
   const how = ({ k, l, net }: Searching, p: Pending): 'second' | 'day' | null => {
     if (!accountsOf.get(k.ref)!.includes(p.row.account_id)) return null
-    if (p.row.source !== 'revolut-pdf' && p.fields.product !== l.product) return null
+    if (p.fields.product !== l.product) return null
     if (!nearPending(net, p.net, tolerances.pendingPercent)) return null
     if (l.started !== null) {
       if (p.fields.started !== null) {
@@ -598,8 +615,9 @@ export function lookUp(
         })
         continue
       }
-      claimed.add(only!)
+      // Only a line whose text agrees takes the row; one of another text waits without it.
       const agrees = groups.get(only!)!.some((p) => textMatch(p.fields.text) === textMatch(l.text))
+      if (agrees) claimed.add(only!)
       found.set(
         k.ref,
         agrees

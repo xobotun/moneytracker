@@ -743,4 +743,88 @@ describe('a pending line completed in another source', () => {
     expect(found).toEqual({ kind: 'bridged', row: pdfRow })
     expect(pdfRow.transaction_id).toBe(pendingRow.transaction_id)
   })
+
+  it('a pending row left on a completed transaction is not completed again', () => {
+    // The CSV's and the PDF's pending rows of one hold, on one transaction.
+    const csvRow = recordOne(csvPending())
+    const pdfRow = recordOne(pdfPending(), { transaction_id: csvRow.transaction_id })
+    const done = csvDone()
+    expect(lookOne(done, [csvRow, pdfRow])).toEqual({ kind: 'completes', pending: csvRow })
+    const doneRow = recordOne(done, { transaction_id: csvRow.transaction_id })
+    const csvReplaced = { ...csvRow, state: 'replaced' as const, replaced_by: doneRow.id }
+    // A later PDF: the same completed line, and another visit booked within the window.
+    const same = pdfDone()
+    const another = pdfDone({
+      position: 2,
+      date: '2026-02-02',
+      amount: eur(-820),
+      balance: eur(39180),
+    })
+    const found = lookAll([same, another], [csvReplaced, pdfRow, doneRow])
+    expect(found.get(same.ref)).toEqual({ kind: 'bridged', row: doneRow })
+    expect(found.get(another.ref)).toEqual({ kind: 'new' })
+
+    // The other way round: the PDF completes its own pending row, the CSV's is left over.
+    expect(lookOne(same, [csvRow, pdfRow])).toEqual({ kind: 'completes', pending: pdfRow })
+    const sameRow = recordOne(same, { transaction_id: csvRow.transaction_id })
+    const pdfReplaced = { ...pdfRow, state: 'replaced' as const, replaced_by: sameRow.id }
+    expect(lookOne(another, [csvRow, pdfReplaced, sameRow])).toEqual({ kind: 'new' })
+  })
+
+  it('a reverted hold does not undo a completed transaction', () => {
+    const csvRow = recordOne(csvPending())
+    const pdfRow = recordOne(pdfPending(), { transaction_id: csvRow.transaction_id })
+    const doneRow = recordOne(csvDone(), { transaction_id: csvRow.transaction_id })
+    const csvReplaced = { ...csvRow, state: 'replaced' as const, replaced_by: doneRow.id }
+    // A second hold of that visit, reverted, in the PDF's Reverted section (dated by its start).
+    const reverted = input(
+      pdfLine({
+        position: 3,
+        state: 'reverted',
+        date: '2026-01-28',
+        amount: eur(-790),
+        fee: eur(0),
+        balance: null,
+        text: 'Corner Bakery',
+      }),
+      { file_id: PDF_FILE_2 },
+    )
+    expect(lookOne(reverted, [csvReplaced, pdfRow, doneRow])).toEqual({ kind: 'new' })
+    // A completed line of another account on the same transaction (an own transfer's other
+    // leg) does not count: the pending row is still this account's to complete.
+    const otherLeg = {
+      ...doneRow,
+      id: asUuid('0194c000-0000-7000-8000-000000000001'),
+      account_id: HOLIDAY,
+    }
+    expect(lookOne(reverted, [csvReplaced, pdfRow, otherLeg])).toEqual({
+      kind: 'pending_reverted',
+      pending: pdfRow,
+    })
+  })
+
+  it('a reverted line of another text leaves the pending row to the line whose text agrees', () => {
+    const row = recordOne(csvPending())
+    const kiosk = input(
+      pdfLine({
+        position: 0,
+        state: 'reverted',
+        date: '2026-01-28',
+        amount: eur(-750),
+        fee: eur(0),
+        balance: null,
+        text: 'Kiosk',
+      }),
+      { file_id: PDF_FILE_2 },
+    )
+    const done = pdfDone()
+    const found = lookAll([kiosk, done], [row])
+    expect(found.get(kiosk.ref)).toEqual({
+      kind: 'pending_ambiguous',
+      pending: [row],
+      reverted: true,
+      reason: 'text',
+    })
+    expect(found.get(done.ref)).toEqual({ kind: 'completes', pending: row })
+  })
 })
