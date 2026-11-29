@@ -424,6 +424,17 @@ describe('TransactionFilterBar', () => {
     expect(ul.classList.contains('md:flex-wrap')).toBe(true)
   })
 
+  it('offers to correct the balance beside it on a phone', async () => {
+    const w = mountBar({ accountIds: [id('Kaspi')] })
+    const correct = document.querySelector<HTMLButtonElement>(
+      '[data-account-balance] button[aria-label="Correct the balance of Kaspi"]',
+    )!
+    expect(correct.textContent?.trim()).toBe('Correct')
+    correct.click()
+    await nextTick()
+    expect(w.emitted('correct')).toHaveLength(1)
+  })
+
   it("shows the account's chip while its balance is not known yet, without the balance", async () => {
     const w = mountBar({ accountIds: [id('Kaspi')] })
     await w.setProps({ balanceNow: null })

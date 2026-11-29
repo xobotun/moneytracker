@@ -422,15 +422,15 @@ function pickDensity(style: TransactionRowStyle | null) {
       >
         <span class="text-muted-color">balance now</span>
         <MoneyText :amount="balanceNow" signed />
-        <!-- The statement header's "Correct balance", icon only on a phone. -->
+        <!-- The statement header's "Correct balance", outlined: beside a figure, a bare icon
+             would read as part of it. -->
         <Button
-          icon="pi pi-equals"
+          label="Correct"
           severity="secondary"
-          text
-          rounded
+          outlined
           size="small"
+          class="ml-1"
           :aria-label="`Correct the balance of ${selectedAccount.name}`"
-          title="Correct balance"
           data-correct-balance
           @click="emit('correct')"
         />
