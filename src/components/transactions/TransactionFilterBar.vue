@@ -61,6 +61,8 @@ const emit = defineEmits<{
   panel: [open: boolean]
   /** The Add button: a new transaction; the button, for the focus to come back to. */
   add: [opener: HTMLElement]
+  /** "Correct balance" beside the one account's balance on a phone: a balance correction of it. */
+  correct: []
 }>()
 
 const bar = usePageBar()
@@ -416,10 +418,22 @@ function pickDensity(style: TransactionRowStyle | null) {
       <span
         v-if="selectedAccount && balanceNow"
         data-account-balance
-        class="flex shrink-0 items-baseline gap-1 text-sm md:hidden"
+        class="flex shrink-0 items-center gap-1 text-sm md:hidden"
       >
         <span class="text-muted-color">balance now</span>
         <MoneyText :amount="balanceNow" signed />
+        <!-- The statement header's "Correct balance", icon only on a phone. -->
+        <Button
+          icon="pi pi-equals"
+          severity="secondary"
+          text
+          rounded
+          size="small"
+          :aria-label="`Correct the balance of ${selectedAccount.name}`"
+          title="Correct balance"
+          data-correct-balance
+          @click="emit('correct')"
+        />
       </span>
     </div>
   </div>

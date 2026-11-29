@@ -4,7 +4,7 @@ import type {
   TransactionListOrder,
   TransactionListRow,
 } from '@/db/repositories/TransactionsRepository'
-import type { BalanceCorrection } from '@/db/types'
+import type { BalanceCorrection, Transaction } from '@/db/types'
 import { listMoment } from './listOrder'
 
 // Balance corrections in the Transactions list
@@ -22,6 +22,11 @@ export interface CorrectionListRow {
 
 /** A row of the Transactions list: a transaction, or a balance correction. */
 export type ListEntry = TransactionListRow | CorrectionListRow
+
+/** A row as a day of the list draws it, with the account's balance after it in a statement. */
+export type DayRow =
+  | { transaction: Transaction; balance: MoneyAmount | null }
+  | { correction: CorrectionListRow; balance: MoneyAmount | null }
 
 export function isCorrectionRow(entry: ListEntry): entry is CorrectionListRow {
   return 'correction' in entry

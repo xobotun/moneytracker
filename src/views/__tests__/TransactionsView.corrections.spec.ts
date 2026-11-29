@@ -1,0 +1,278 @@
+import { describe, it, expect, beforeEach, afterEach, beforeAll, afterAll, vi } from 'vitest'
+import { mount, type VueWrapper } from '@vue/test-utils'
+import { createPinia, setActivePinia, type Pinia } from 'pinia'
+import { createMemoryHistory, createRouter, type Router } from 'vue-router'
+import PrimeVue from 'primevue/config'
+import Aura from '@primevue/themes/aura'
+import { newMigratedDb } from '@/sync/__tests__/helpers'
+import type { Database } from '@/db/Database'
+import { AccountsRepository } from '@/db/repositories/AccountsRepository'
+import { BalanceCorrectionsRepository } from '@/db/repositories/BalanceCorrectionsRepository'
+import { AccountGroupingsRepository } from '@/db/repositories/AccountGroupingsRepository'
+import { AppliedRatesRepository } from '@/db/repositories/AppliedRatesRepository'
+import { ExchangeRatesRepository } from '@/db/repositories/ExchangeRatesRepository'
+import { SettingsRepository } from '@/db/repositories/SettingsRepository'
+import { TagDetailsRepository } from '@/db/repositories/TagDetailsRepository'
+import { TagsRepository } from '@/db/repositories/TagsRepository'
+import { TransactionsRepository } from '@/db/repositories/TransactionsRepository'
+import { localMoment } from '@/db/LocalMoment'
+import { moneyAmount } from '@/db/MoneyAmount'
+import type { ShortId } from '@/db/shortId'
+import { primeIcon } from '@/icons/sets'
+import { formatMoney } from '@/format/currency'
+import { addDays, todayLocal } from '@/money/dates'
+import { RateService } from '@/money/rateService'
+import { useAccountsStore } from '@/stores/accounts'
+import { button, input, settle, stubBrowser } from '@/components/tags/__tests__/dom'
+import TransactionsView from '../TransactionsView.vue'
+
+// Balance corrections on the Transactions page
+// (docs/plans/2026-11-29-balance-corrections-design.md §4, §5): real stores and repositories over
+// an in-memory database, a real (memory-history) router.
+let transactionsRepo: TransactionsRepository
+let correctionsRepo: BalanceCorrectionsRepository
+let accountsRepo: AccountsRepository
+let groupingsRepo: AccountGroupingsRepository
+let tagsRepo: TagsRepository
+let detailsRepo: TagDetailsRepository
+let settingsRepo: SettingsRepository
+let appliedRepo: AppliedRatesRepository
+let rateService: RateService
+vi.mock('@/db/init', () => ({
+  getBalanceCorrectionsRepository: () => correctionsRepo,
+  getTransactionsRepository: () => transactionsRepo,
+  getAccountsRepository: () => accountsRepo,
+  getAccountGroupingsRepository: () => groupingsRepo,
+  getTagsRepository: () => tagsRepo,
+  getTagDetailsRepository: () => detailsRepo,
+  getSettingsRepository: () => settingsRepo,
+  getAppliedRatesRepository: () => appliedRepo,
+  getRateService: () => rateService,
+}))
+
+class FakeObserver {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+
+const today = todayLocal()
+const yesterday = addDays(today, -1)
+const eur = (cents: number) => moneyAmount(cents, 2, 'EUR')
+
+describe('TransactionsView: balance corrections', () => {
+  let db: Database
+  let pinia: Pinia
+  let router: Router
+  let wrapper: VueWrapper | null = null
+  let cash: ShortId
+  let food: ShortId
+
+  beforeAll(() => {
+    stubBrowser()
+    vi.stubGlobal('IntersectionObserver', FakeObserver)
+    Element.prototype.scrollIntoView = function () {} as Element['scrollIntoView']
+  })
+  afterAll(() => {
+    vi.unstubAllGlobals()
+    delete (Element.prototype as Partial<Element>).scrollIntoView
+  })
+
+  beforeEach(async () => {
+    pinia = createPinia()
+    setActivePinia(pinia)
+    db = await newMigratedDb()
+    transactionsRepo = new TransactionsRepository(db)
+    correctionsRepo = new BalanceCorrectionsRepository(db)
+    accountsRepo = new AccountsRepository(db)
+    groupingsRepo = new AccountGroupingsRepository(db)
+    tagsRepo = new TagsRepository(db)
+    detailsRepo = new TagDetailsRepository(db)
+    settingsRepo = new SettingsRepository(db)
+    appliedRepo = new AppliedRatesRepository(db)
+    rateService = new RateService({
+      exchangeRates: new ExchangeRatesRepository(db),
+      appliedRates: appliedRepo,
+      providers: [],
+      today: () => today,
+    })
+    router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: '/transactions', component: TransactionsView }],
+    })
+    cash = (
+      await accountsRepo.create({
+        name: 'Cash',
+        balance: eur(0),
+        tags: [],
+        colour: '#336699',
+        icon: primeIcon('wallet'),
+        grouping_id: null,
+      })
+    ).id
+    food = (await tagsRepo.create({ kind: 'category', name: 'Food' })).id
+  })
+
+  afterEach(async () => {
+    wrapper?.unmount()
+    wrapper = null
+    document.body.innerHTML = ''
+    await db.close()
+  })
+
+  async function mountView(query = '') {
+    await router.push(`/transactions${query}`)
+    await router.isReady()
+    wrapper = mount(TransactionsView, {
+      attachTo: document.body,
+      global: { plugins: [pinia, router, [PrimeVue, { theme: { preset: Aura } }]] },
+    })
+    await settle()
+    await settle()
+  }
+
+  /** An income or an expense of `cents` on Cash at `time` on `day` (Berlin). */
+  function add(day: string, time: string, cents: number, income = false) {
+    const amount = eur(cents)
+    return transactionsRepo.create({
+      account_id__from: income ? null : cash,
+      account_id__to: income ? cash : null,
+      amount__from: amount,
+      amount__to: amount,
+      transaction_at: localMoment(`${day}T${time}:00.000+01:00`, 'Europe/Berlin'),
+      date_override: null,
+      tags: [],
+      categories: [{ category_id: food, amount__from: amount, amount__to: amount }],
+      location_lat: null,
+      location_lon: null,
+      location_id: null,
+    })
+  }
+  const correct = (day: string, time: string, cents: number) =>
+    correctionsRepo.create({
+      account_id: cash,
+      balance: eur(cents),
+      corrected_at: localMoment(`${day}T${time}:00.000+01:00`, 'Europe/Berlin'),
+    })
+
+  const correctionRows = () => [...document.querySelectorAll<HTMLElement>('li[data-correction]')]
+  const dialog = () => document.querySelector('[role=dialog]')
+  async function typeInto(id: string, text: string) {
+    const field = input(id)
+    field.value = text
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+    await settle()
+  }
+
+  it("corrects Cash from the statement: 150 € in the app, 123.79 € found", async () => {
+    await add(yesterday, '09:00', 15000, true)
+    await mountView(`?account=${cash}`)
+
+    document.querySelector<HTMLButtonElement>('[data-statement-header] [data-correct-balance]')!.click()
+    await settle()
+    expect(dialog()?.textContent).toContain('Correct the balance')
+    // What the app has now, before anything is typed; Save is refused until an amount is.
+    expect(document.querySelector('[data-before]')?.textContent).toContain(formatMoney(eur(15000)))
+    button('Correct').click()
+    await settle()
+    expect(dialog()?.textContent).toContain('Type how much the account holds.')
+
+    await typeInto('correction-amount', '123.79')
+    input('correction-amount').dispatchEvent(new Event('blur'))
+    await settle()
+    expect(document.querySelector('[data-before] [data-difference]')?.textContent).toContain(
+      formatMoney(eur(2621)),
+    )
+    button('Correct').click()
+    await settle()
+    await settle()
+
+    expect(dialog()).toBeNull()
+    const [row] = correctionRows()
+    expect(row).toBeDefined()
+    expect(row!.querySelector('[data-title]')!.textContent).toContain('Balance correction')
+    // The amount typed in the Balance column, the difference faint beside it.
+    expect(row!.querySelector('[data-balance]')!.textContent).toContain(formatMoney(eur(12379)))
+    expect(row!.querySelector('[data-difference]')!.textContent).toContain(
+      formatMoney(eur(2621)),
+    )
+    expect(row!.querySelector('[data-difference] .opacity-80')).not.toBeNull()
+    expect(useAccountsStore(pinia).byId.get(cash)!.balance).toEqual(eur(12379))
+    const head = document.querySelector('[data-statement-header]')!
+    expect(head.textContent).toContain(formatMoney(eur(12379)))
+    // The day's end is the amount typed; a correction is not money out.
+    const day = row!.closest('section')!
+    expect(day.querySelector('[data-end]')!.textContent).toContain(formatMoney(eur(12379)))
+    expect(day.querySelector('[data-flow-out]')).toBeNull()
+  })
+
+  it('sits among the rows by its moment, and the rows after it count from it', async () => {
+    await add(yesterday, '09:00', 15000, true)
+    const before = await add(today, '08:00', 1000)
+    const c = await correct(today, '09:00', 10000)
+    const after = await add(today, '10:00', 500)
+    await mountView(`?account=${cash}`)
+
+    const ids = [...document.querySelectorAll<HTMLElement>(`section[data-day="${today}"] li[data-id]`)]
+      .map((li) => li.dataset.id)
+    expect(ids).toEqual([after.id, c.id, before.id])
+    const balanceOf = (id: string) =>
+      document.querySelector(`li[data-id="${id}"] [data-balance]`)!.textContent
+    expect(balanceOf(before.id)).toContain(formatMoney(eur(14000)))
+    expect(balanceOf(c.id)).toContain(formatMoney(eur(10000)))
+    expect(balanceOf(after.id)).toContain(formatMoney(eur(9500)))
+  })
+
+  it('shows "set to" in the all-accounts list, counts in no day total, and hides under a category filter', async () => {
+    await add(yesterday, '09:00', 15000, true)
+    await correct(today, '09:00', 12379)
+    await mountView()
+
+    const [row] = correctionRows()
+    expect(row!.textContent).toContain('Cash')
+    expect(row!.textContent).toContain(`set to ${formatMoney(eur(12379))}`)
+    // Today holds only the correction: nothing spent or earned.
+    expect(document.querySelector(`section[data-day="${today}"] [data-totals]`)).toBeNull()
+
+    wrapper!.unmount()
+    wrapper = null
+    await mountView(`?category=${food}`)
+    expect(correctionRows()).toEqual([])
+  })
+
+  it('edits a correction from its row, and deletes it with Undo', async () => {
+    await add(yesterday, '09:00', 15000, true)
+    const c = await correct(today, '09:00', 12379)
+    await mountView(`?account=${cash}`)
+
+    correctionRows()[0]!.querySelector<HTMLButtonElement>('[data-row-button]')!.click()
+    await settle()
+    expect(dialog()?.textContent).toContain('Edit balance correction')
+    expect(input('correction-amount').value).toBe('123.79')
+    await typeInto('correction-amount', '120')
+    button('Save').click()
+    await settle()
+    await settle()
+    // Kept as typed: 120, the currency's decimals added only when shown.
+    const typed = moneyAmount(120, 0, 'EUR')
+    expect((await correctionsRepo.findById(c.id))!.balance).toEqual(typed)
+    expect(useAccountsStore(pinia).byId.get(cash)!.balance).toEqual(typed)
+
+    correctionRows()[0]!.querySelector<HTMLButtonElement>('[data-row-button]')!.click()
+    await settle()
+    button('Delete the correction').click()
+    await settle()
+    button('Delete correction').click()
+    await settle()
+    await settle()
+    expect(correctionRows()).toEqual([])
+    expect(useAccountsStore(pinia).byId.get(cash)!.balance).toEqual(eur(15000))
+    expect(document.querySelector('[data-add-corner]')!.textContent).toContain('Correction deleted')
+
+    button('Undo').click()
+    await settle()
+    await settle()
+    expect(correctionRows()).toHaveLength(1)
+    expect(useAccountsStore(pinia).byId.get(cash)!.balance).toEqual(typed)
+  })
+})

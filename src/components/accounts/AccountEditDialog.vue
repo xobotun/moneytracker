@@ -71,6 +71,8 @@ const recalculated = ref<{
 const currencyLocked = ref(false)
 // Transactions on the account being edited; null while counting (or for a new one).
 const transactionCount = ref<number | null>(null)
+// Its live balance corrections, counted with the transactions.
+const correctionCount = ref<number | null>(null)
 
 /** A tag's name for the editor; null for a deleted or unknown tag. */
 function visibleTagName(id: ShortId): string | null {
@@ -110,24 +112,39 @@ watch(
   { immediate: true },
 )
 
-// An account that transactions use keeps its currency (their amounts are in
-// it, and its balance counts only amounts in its own currency): the dialog
-// shows it read-only instead of the picker. Read-only until the count is
-// known, so it cannot change in between.
+// An account that transactions or balance corrections use keeps its currency
+// (their amounts are in it, and its balance counts only amounts in its own
+// currency): the dialog shows it read-only instead of the picker. Read-only
+// until the count is known, so it cannot change in between.
 async function checkCurrencyLock() {
   const account = props.account
   currencyLocked.value = account !== null
   transactionCount.value = null
+  correctionCount.value = null
   if (!account) return
   try {
-    const n = await store.transactionCount(account.id)
+    const [n, c] = await Promise.all([
+      store.transactionCount(account.id),
+      store.correctionCount(account.id),
+    ])
     if (props.account?.id !== account.id) return // the dialog moved on meanwhile
     transactionCount.value = n
-    currencyLocked.value = n > 0
+    correctionCount.value = c
+    currencyLocked.value = n + c > 0
   } catch (e) {
     error.value = `Could not check the account's transactions, so its currency stays as it is. ${(e as Error).message}`
   }
 }
+
+/** What locks the currency, said beside it: "3 transactions, 1 correction". */
+const usedBy = computed(() => {
+  const n = transactionCount.value ?? 0
+  const c = correctionCount.value ?? 0
+  return [
+    ...(n > 0 ? [`${n} transaction${n === 1 ? '' : 's'}`] : []),
+    ...(c > 0 ? [`${c} correction${c === 1 ? '' : 's'}`] : []),
+  ].join(', ')
+})
 
 const errors = computed(() => validateDraft(draft.value))
 // Errors appear only after the first save attempt, not while typing.
@@ -334,8 +351,8 @@ async function setArchived(archived: boolean) {
           <span class="text-sm text-gray-500 dark:text-gray-400">
             {{ currencyName(account.balance.currency) }}
           </span>
-          <span v-if="transactionCount" class="text-xs text-gray-500 dark:text-gray-400">
-            ({{ transactionCount }} transaction{{ transactionCount === 1 ? '' : 's' }})
+          <span v-if="usedBy" class="text-xs text-gray-500 dark:text-gray-400">
+            ({{ usedBy }})
           </span>
         </p>
       </div>

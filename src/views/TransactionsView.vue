@@ -16,6 +16,7 @@ import Message from 'primevue/message'
 import { TIME_VAR, columnLayout, timeColumnWidth } from '@/components/transactions/columns'
 import TransactionStatementHeader from '@/components/transactions/TransactionStatementHeader.vue'
 import TransactionDialog from '@/components/transactions/dialog/TransactionDialog.vue'
+import CorrectionDialog from '@/components/transactions/CorrectionDialog.vue'
 import UndoToast from '@/components/transactions/UndoToast.vue'
 import TransactionColumnLabels from '@/components/transactions/TransactionColumnLabels.vue'
 import TransactionDay from '@/components/transactions/TransactionDay.vue'
@@ -28,11 +29,17 @@ import { groupByDay } from '@/transactions/groupByDay'
 import { focusScrollerOf } from '@/components/focusScroller'
 import { getTransactionsRepository } from '@/db/init'
 import { zeroMoney, type MoneyAmount } from '@/db/MoneyAmount'
-import type {
-  TransactionListOrder,
-  TransactionListRow,
-} from '@/db/repositories/TransactionsRepository'
-import type { Transaction } from '@/db/types'
+import type { TransactionListOrder } from '@/db/repositories/TransactionsRepository'
+import type { BalanceCorrection } from '@/db/types'
+import type { ShortId } from '@/db/shortId'
+import { addDays } from '@/money/dates'
+import {
+  isCorrectionRow,
+  withCorrections,
+  type CorrectionListRow,
+  type DayRow,
+  type ListEntry,
+} from '@/transactions/correctionRows'
 import type { UUID } from '@/db/uuid'
 import { deviceZone } from '@/format/date'
 import { useAccountsStore } from '@/stores/accounts'
@@ -220,7 +227,7 @@ const statementAccount = computed(() =>
     ? undefined
     : accounts.accounts.find((a) => a.id === oneAccountId.value),
 )
-const { future, past, balances, dayEnds, endsFor, done, atTop } = list
+const { future, past, corrections, balances, dayEnds, endsFor, done, atTop } = list
 /**
  * The day the list on screen is moved to, null at today: the URL's (`jumpDay`)
  * once its list has loaded. Back to today shows by it, so the pinned area
@@ -251,23 +258,51 @@ const focus = computed(() => focusCategories(state.value, tags.tags))
 
 interface Day {
   day: string
-  rows: { transaction: Transaction; balance: MoneyAmount | null }[]
+  rows: DayRow[]
 }
 
 /** `rows`, in order, grouped by day, each with its running balance (one account only). */
-function byDay(rows: readonly TransactionListRow[], sums: ReadonlyMap<UUID, MoneyAmount>): Day[] {
+function byDay(rows: readonly ListEntry[], sums: ReadonlyMap<UUID, MoneyAmount>): Day[] {
   return groupByDay(rows, (row) => row.day).map(({ day, rows }) => ({
     day,
-    rows: rows.map((row) => ({
-      transaction: row.transaction,
-      balance: sums.get(row.transaction.id) ?? null,
-    })),
+    rows: rows.map((row): DayRow => {
+      if (isCorrectionRow(row)) {
+        return { correction: row, balance: sums.get(row.correction.id) ?? null }
+      }
+      return { transaction: row.transaction, balance: sums.get(row.transaction.id) ?? null }
+    }),
   }))
 }
+
+/**
+ * The rows after today with the balance corrections among them (design of corrections §4): the
+ * future block holds every row after today, so every correction after today belongs there.
+ */
+const futureEntries = computed<ListEntry[]>(() =>
+  withCorrections(
+    future.value,
+    corrections.value,
+    { from: addDays(today.value, 1), to: '9999-12-31' },
+    order.value,
+  ),
+)
+/**
+ * Today and the older days loaded, with the corrections among them: those on the days the pages
+ * span, from the newest loaded (today, once the list reaches it) down to the oldest loaded day —
+ * every older one once the list is read to its end. A correction on a day not loaded yet comes
+ * with the page that reaches it.
+ */
+const pastEntries = computed<ListEntry[]>(() => {
+  const rows = past.value
+  if (rows.length === 0 && !done.value) return rows
+  const to = atTop.value ? today.value : (rows[0]?.day ?? today.value)
+  const from = done.value ? null : (rows[rows.length - 1]?.day ?? null)
+  return withCorrections(rows, corrections.value, { from, to }, order.value)
+})
 /** Rows after today, above the list: only once it reaches today (after a jump, not until then). */
-const showsFuture = computed(() => atTop.value && future.value.length > 0)
+const showsFuture = computed(() => atTop.value && futureEntries.value.length > 0)
 /** The days after today, newest first: behind the Later bar. */
-const laterDays = computed(() => byDay(future.value, balances.value))
+const laterDays = computed(() => byDay(futureEntries.value, balances.value))
 /** The first and the last of them, for the bar; null when there are none or they wait for the top (no bar). */
 const laterSpan = computed(() => {
   const days = laterDays.value
@@ -275,7 +310,7 @@ const laterSpan = computed(() => {
   return showsFuture.value && last && first ? { first: first.day, last: last.day } : null
 })
 /** Today and the older days; after a jump, the day jumped to, the older days and the newer ones loaded so far. */
-const pastDays = computed(() => byDay(past.value, balances.value))
+const pastDays = computed(() => byDay(pastEntries.value, balances.value))
 /** What every day of the list is shown with, folded or not. */
 const dayProps = computed(() => ({
   today: today.value,
@@ -287,7 +322,7 @@ const dayProps = computed(() => ({
   now: now.value,
   deviceZone: zone,
 }))
-const isEmpty = computed(() => !showsFuture.value && past.value.length === 0)
+const isEmpty = computed(() => !showsFuture.value && pastEntries.value.length === 0)
 
 // --- Rates: each shown day's, resolved in the background (§8) ---
 
@@ -360,7 +395,7 @@ usePinnedHeader(() => pinned.value)
  * with rows, else the list's oldest day (the page above it is loaded too).
  */
 function openingDay(): string | undefined {
-  const rows = past.value
+  const rows = pastEntries.value
   const jump = jumpDay.value
   if (jump === null) return rows[0]?.day
   return (rows.find((r) => r.day <= jump) ?? rows[rows.length - 1])?.day
@@ -382,7 +417,9 @@ function openAtToday() {
   const day = openingDay()
   placeList(
     day,
-    jumpDay.value === null ? todayHasAbove() : past.value[0]?.day !== day || showsFuture.value,
+    jumpDay.value === null
+      ? todayHasAbove()
+      : pastEntries.value[0]?.day !== day || showsFuture.value,
   )
   shownWhenPlaced = dayOnScreen()
 }
@@ -405,7 +442,7 @@ function atTodaysOpening(): boolean {
   const main = pinned.value?.closest('main')
   if (!main) return false
   if (!todayHasAbove()) return main.scrollTop <= 1
-  const section = sectionOf(past.value[0]?.day)
+  const section = sectionOf(pastEntries.value[0]?.day)
   const area = pinned.value
   if (!section || !area) return false
   return Math.abs(section.getBoundingClientRect().top - area.getBoundingClientRect().bottom) <= 1
@@ -420,7 +457,7 @@ function atTodaysOpening(): boolean {
  * which tells `readerPlace` the reader has left it since.
  */
 function placeAtToday() {
-  placeList(past.value[0]?.day, todayHasAbove())
+  placeList(pastEntries.value[0]?.day, todayHasAbove())
   if (jumpDay.value === null) shownWhenPlaced = dayOnScreen()
 }
 
@@ -574,7 +611,7 @@ function readerPlace(): string | null {
   const shown = dayOnScreen()
   if (shown === undefined || shown === shownWhenPlaced) return jumpDay.value
   const atEdge = dayOf(rowInView(firstRowEndingBelow)) ?? shown
-  const newest = (atTop.value ? past.value[0]?.day : undefined) ?? today.value
+  const newest = (atTop.value ? pastEntries.value[0]?.day : undefined) ?? today.value
   return atEdge >= newest ? null : jumpTarget(shown, today.value)
 }
 
@@ -860,10 +897,34 @@ watch(
   },
 )
 
+// --- Balance corrections: entered and edited in a dialog of their own ---
+
+/** The correction dialog: a new correction for an account, or one to edit. */
+const correctionVisible = ref(false)
+const correctionFor = ref<ShortId | null>(null)
+const correctionEdited = ref<BalanceCorrection | null>(null)
+
+/** "Correct balance" by the statement's balance: a new correction of its account, now. */
+function correctBalance() {
+  if (oneAccountId.value === null) return
+  correctionFor.value = oneAccountId.value
+  correctionEdited.value = null
+  correctionVisible.value = true
+}
+
+/** A correction row, clicked or pressed: edit it. */
+function openCorrection(row: CorrectionListRow) {
+  correctionFor.value = null
+  correctionEdited.value = row.correction
+  correctionVisible.value = true
+}
+
 // --- After a delete: Undo for a few seconds (design §9, UX19) ---
 
 /** The row the dialog deleted last, while its Undo toast shows. */
 const undoable = ref<UUID | null>(null)
+/** What that row is: a transaction, or a balance correction. */
+const undoKind = ref<'transaction' | 'correction'>('transaction')
 /** Why the last Undo failed, said in the toast in place of what happened. */
 const undoError = ref<string | null>(null)
 /** Undos that failed for this toast: each one gives it the whole time again. */
@@ -872,8 +933,9 @@ const UNDO_SECONDS = 10
 /** The row an Undo is restoring right now. */
 let undoing: UUID | null = null
 
-function onDeleted(id: UUID) {
+function onDeleted(id: UUID, kind: 'transaction' | 'correction' = 'transaction') {
   undoable.value = id
+  undoKind.value = kind
   undoError.value = null
   undoAttempts.value = 0
 }
@@ -894,7 +956,8 @@ async function undoDelete() {
   if (id === null || undoing !== null) return
   undoing = id
   try {
-    await transactions.restore(id)
+    if (undoKind.value === 'correction') await transactions.restoreCorrection(id)
+    else await transactions.restore(id)
   } catch (e) {
     if (undoable.value === id) {
       undoError.value = `Could not undo. ${(e as Error).message}`
@@ -936,6 +999,7 @@ const isDev = import.meta.env.DEV
             :density="layout.transactionRows"
             :hide-amounts="layout.hideAmounts"
             :balance-now="balanceNow"
+            @correct="correctBalance"
             @change="changeFilter"
             @jump="jumpTo"
             @density="setDensity"
@@ -947,6 +1011,7 @@ const isDev = import.meta.env.DEV
             v-if="statementAccount"
             :account="statementAccount"
             :balance-now="balanceNow"
+            @correct="correctBalance"
           />
           <TransactionColumnLabels
             :layout="columnLayout(layout.transactionRows, oneAccountId !== null)"
@@ -1019,7 +1084,7 @@ const isDev = import.meta.env.DEV
               data-future-block
             >
               <TransactionLaterBar
-                :count="future.length"
+                :count="futureEntries.length"
                 :first-day="laterSpan.first"
                 :last-day="laterSpan.last"
                 :today="today"
@@ -1039,6 +1104,7 @@ const isDev = import.meta.env.DEV
                   :rows="d.rows"
                   :end="dayEnds.get(d.day) ?? null"
                   @open="openRow"
+                  @correction="openCorrection"
                 />
               </div>
             </div>
@@ -1050,6 +1116,7 @@ const isDev = import.meta.env.DEV
               :rows="d.rows"
               :end="dayEnds.get(d.day) ?? null"
               @open="openRow"
+              @correction="openCorrection"
             />
           </div>
           <div v-if="!done" ref="sentinel" class="h-px" aria-hidden="true" data-sentinel="older" />
@@ -1073,7 +1140,7 @@ const isDev = import.meta.env.DEV
         <UndoToast
           v-if="undoable"
           :key="undoable"
-          :text="undoError ?? 'Transaction deleted'"
+          :text="undoError ?? (undoKind === 'correction' ? 'Correction deleted' : 'Transaction deleted')"
           :seconds="UNDO_SECONDS"
           :attempt="undoAttempts"
           @undo="undoDelete"
@@ -1096,6 +1163,12 @@ const isDev = import.meta.env.DEV
         @close="closeDialog"
         @deleted="onDeleted"
         @kind="onDialogKind"
+      />
+      <CorrectionDialog
+        v-model:visible="correctionVisible"
+        :account-id="correctionFor"
+        :correction="correctionEdited"
+        @deleted="onDeleted($event, 'correction')"
       />
     </template>
   </Card>

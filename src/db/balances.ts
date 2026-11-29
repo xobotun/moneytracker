@@ -49,7 +49,7 @@ const LIVE_CORRECTIONS = `
   WHERE c.deleted_at_utc IS NULL`
 
 /** An amount of one account's balance at one scale: its parts add up to the balance. */
-interface Part {
+type Part = {
   account_id: string
   scale: number
   value: number
