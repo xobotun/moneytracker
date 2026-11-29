@@ -62,11 +62,14 @@ const candidates = computed<Transaction[]>(() => {
   return countInCandidates(store.transactions, v, v.shown.settings.options.date, counting)
 })
 
-/** What `TransactionsRepository.descriptions()` reads, from the transactions held. */
+/** What `TransactionsRepository.descriptions()` reads, from the transactions held: the note, and the bank's text (`description__auto.text`) when there is one, joined by a newline. */
 const descriptions = computed(() =>
-  store.transactions.flatMap((t) =>
-    t.description__user === null ? [] : [{ id: t.id as UUID, description: t.description__user }],
-  ),
+  store.transactions.flatMap((t) => {
+    const auto = t.description__auto as { text?: unknown } | null
+    const bank = auto !== null && typeof auto.text === 'string' ? auto.text : null
+    const text = [t.description__user, bank].filter((v): v is string => v !== null).join('\n')
+    return text === '' ? [] : [{ id: t.id as UUID, description: text }]
+  }),
 )
 
 /** The candidates the filter keeps: the rows the Transactions page lists for the same filter. */

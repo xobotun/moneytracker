@@ -107,6 +107,21 @@ describe('CountInDialog', () => {
     expect(rows()[0]!.textContent).toContain('latte')
   })
 
+  it("the search box finds the bank's text of an imported row, as the page does", async () => {
+    await h.expense(10, tools, '2026-11-10', {
+      description__user: 'drill',
+      description__auto: { text: 'CARD PAYMENT HARDWARE' },
+    })
+    await h.expense(20, coffee, '2026-11-09', { description__auto: { other: 1 } })
+    await open()
+    const box = document.querySelector<HTMLInputElement>('#count-in-search')!
+    box.value = 'hardware'
+    box.dispatchEvent(new Event('input'))
+    await settle()
+    expect(rows()).toHaveLength(1)
+    expect(rows()[0]!.textContent).toContain('drill')
+  })
+
   it('picking a row counts it in', async () => {
     const t = await h.expense(10, tools, '2026-11-10', { description__user: 'drill' })
     const w = await open()

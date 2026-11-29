@@ -56,7 +56,7 @@
   export interface AccountLeg { id: UUID; value: number; scale: number; currency: string }  // signed: + into, − out of the account
   listPage(q: { filter: TransactionListFilter; order: TransactionListOrder; before?: TransactionListCursor | null; limit: number }): Promise<TransactionListRow[]>
   accountLegs(accountId: ShortId): Promise<AccountLeg[]>          // live legs, oldest first: the `transaction_at` list order reversed (day, moment, id); was moment-only until the final review
-  descriptions(): Promise<{ id: UUID; description: string }[]>  // live rows with description__user
+  descriptions(): Promise<{ id: UUID; description: string }[]>  // live rows with a note or a bank text (the note, and `description__auto.text` when there is one, joined by a newline)
   ```
 - Order and day (spec §3): `effective` → day `substr(COALESCE(date_override_local, transaction_at_local), 1, 10)`, moment `julianday(COALESCE(date_override_local, transaction_at_local))`; `transaction_at` → day `substr(transaction_at_local, 1, 10)`, moment `julianday(transaction_at_local)`. Sort `day DESC, moment DESC, id DESC`; `before` is the keyset `(day, moment, id) < cursor`. Live rows only.
 - Migration 004 (`version: 4`), `up` starting with `CREATE`: two partial indexes `WHERE deleted_at_utc IS NULL` — `idx_transactions_list_effective` on (the effective day expression, the effective moment expression, `id`) and `idx_transactions_list_at` on (the `transaction_at` day expression, its moment expression, `id`). The ORDER BY text must match the index expressions character for character (see the comment at `002_domain_schema.ts:185-187`).

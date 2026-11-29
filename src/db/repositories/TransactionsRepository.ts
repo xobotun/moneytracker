@@ -1,6 +1,12 @@
 import type { Database, SqlExecutor } from '../Database'
 import { recalculateBalances } from '../balances'
-import type { BalanceCorrection, BudgetCountValues, TagKind, TimeSource, Transaction } from '../types'
+import type {
+  BalanceCorrection,
+  BudgetCountValues,
+  TagKind,
+  TimeSource,
+  Transaction,
+} from '../types'
 import type { MoneyAmount } from '../MoneyAmount'
 import { BalanceCorrectionsRepository, insertCorrection } from './BalanceCorrectionsRepository'
 import {
@@ -92,6 +98,15 @@ export type TransactionUpdateInput = Partial<
  * that writes it: synchronous, and reads nothing.
  */
 export type BudgetCounter = (t: Transaction) => BudgetCountValues
+
+/**
+ * One write of `writeBatch`. A `create` on the id of a deleted row revives it:
+ * every field comes from `input`.
+ */
+export type BulkWrite =
+  | { op: 'create'; id: UUID; input: TransactionCreateInput }
+  | { op: 'update'; id: UUID; patch: TransactionUpdateInput }
+  | { op: 'delete'; id: UUID }
 
 /** A tag the dialog makes together with the transaction; `id` is minted by the caller (`newShortId`). */
 export interface NewTagInput {
@@ -277,6 +292,248 @@ function tagMatchSql(match: TagMatch, params: unknown[]): string {
   }
 }
 
+/** The rules a new row (a create or a revive) must meet; the omitted merchant and journey are none. */
+function assertCreateRules(tx: SqlExecutor, input: TransactionCreateInput): Promise<void> {
+  return assertTransactionRules(
+    tx,
+    { ...input, merchant_id: input.merchant_id ?? null, journey_id: input.journey_id ?? null },
+    null,
+  )
+}
+
+/** Soft-deletes the transaction `id` at `now`. */
+async function softDeleteRow(tx: SqlExecutor, id: UUID, now: string): Promise<void> {
+  await tx.run('UPDATE transactions SET deleted_at_utc = ?, updated_at_utc = ? WHERE id = ?', [
+    now,
+    now,
+    id,
+  ])
+}
+
+/** The accounts the stored row `id` has a leg on (none when there is no such row). */
+async function accountsOfRow(tx: SqlExecutor, id: UUID): Promise<ShortId[]> {
+  const rows = await tx.exec<{ a: string | null; b: string | null }>(
+    'SELECT account_id__from AS a, account_id__to AS b FROM transactions WHERE id = ?',
+    [id],
+  )
+  return rows.flatMap((r) =>
+    [r.a, r.b].filter((v): v is string => v !== null).map(shortIdFromColumn),
+  )
+}
+
+/** Inserts the transaction `id` as `input` says, rules checked; `now` stamps both timestamps. */
+async function insertTransaction(
+  tx: SqlExecutor,
+  id: UUID,
+  input: TransactionCreateInput,
+  now: string,
+): Promise<void> {
+  await assertCreateRules(tx, input)
+  await tx.run(
+    `INSERT INTO transactions (${TRANSACTION_COLUMNS.join(', ')}, created_at_utc, updated_at_utc)
+     VALUES (${[...TRANSACTION_COLUMNS, 'created_at_utc', 'updated_at_utc'].map(() => '?').join(', ')})`,
+    [id, ...inputColumnValues(input), now, now],
+  )
+}
+
+/** The columns an insert fills from a create input, `id` first. */
+const TRANSACTION_COLUMNS = [
+  'id',
+  'account_id__from',
+  'account_id__to',
+  'amount_value__from',
+  'amount_scale__from',
+  'amount_currency__from',
+  'amount_value__to',
+  'amount_scale__to',
+  'amount_currency__to',
+  'transaction_at_local',
+  'transaction_at_zone',
+  'transaction_at_source',
+  'date_override_local',
+  'date_override_zone',
+  'tags',
+  'categories',
+  'merchant_id',
+  'location_lat',
+  'location_lon',
+  'location_id',
+  'journey_id',
+  'description__user',
+  'description__auto',
+] as const
+
+/** The values of `TRANSACTION_COLUMNS` after `id`, from a create input. */
+function inputColumnValues(input: TransactionCreateInput): unknown[] {
+  const from = moneyToColumns('amount__from', input.amount__from)
+  const to = moneyToColumns('amount__to', input.amount__to)
+  const at = localMomentToColumns('transaction_at', input.transaction_at)
+  const override = localMomentToColumns('date_override', input.date_override)
+  return [
+    input.account_id__from,
+    input.account_id__to,
+    from.amount_value__from,
+    from.amount_scale__from,
+    from.amount_currency__from,
+    to.amount_value__to,
+    to.amount_scale__to,
+    to.amount_currency__to,
+    at.transaction_at_local,
+    at.transaction_at_zone,
+    input.transaction_at_source ?? null,
+    override.date_override_local,
+    override.date_override_zone,
+    jsonArrayToColumn(input.tags),
+    categoryPartsToColumn(input.categories),
+    input.merchant_id ?? null,
+    input.location_lat,
+    input.location_lon,
+    input.location_id,
+    input.journey_id ?? null,
+    optionalTextToColumn(input.description__user),
+    jsonObjectToNullableColumn(input.description__auto ?? null),
+  ]
+}
+
+/** The `SET` parts and parameters (no `updated_at_utc`) for the fields `patch` sets. */
+function updateColumns(patch: TransactionUpdateInput): { sets: string[]; params: unknown[] } {
+  const sets: string[] = []
+  const params: unknown[] = []
+
+  if (patch.account_id__from !== undefined) {
+    sets.push('account_id__from = ?')
+    params.push(patch.account_id__from)
+  }
+
+  if (patch.account_id__to !== undefined) {
+    sets.push('account_id__to = ?')
+    params.push(patch.account_id__to)
+  }
+
+  if (patch.amount__from !== undefined) {
+    const moneyColumns = moneyToColumns('amount__from', patch.amount__from)
+    sets.push('amount_value__from = ?')
+    params.push(moneyColumns.amount_value__from)
+    sets.push('amount_scale__from = ?')
+    params.push(moneyColumns.amount_scale__from)
+    sets.push('amount_currency__from = ?')
+    params.push(moneyColumns.amount_currency__from)
+  }
+
+  if (patch.amount__to !== undefined) {
+    const moneyColumns = moneyToColumns('amount__to', patch.amount__to)
+    sets.push('amount_value__to = ?')
+    params.push(moneyColumns.amount_value__to)
+    sets.push('amount_scale__to = ?')
+    params.push(moneyColumns.amount_scale__to)
+    sets.push('amount_currency__to = ?')
+    params.push(moneyColumns.amount_currency__to)
+  }
+
+  if (patch.transaction_at !== undefined) {
+    const localMomentColumns = localMomentToColumns('transaction_at', patch.transaction_at)
+    sets.push('transaction_at_local = ?')
+    params.push(localMomentColumns.transaction_at_local)
+    sets.push('transaction_at_zone = ?')
+    params.push(localMomentColumns.transaction_at_zone)
+  }
+
+  if (patch.transaction_at_source !== undefined) {
+    sets.push('transaction_at_source = ?')
+    params.push(patch.transaction_at_source)
+  }
+
+  if (patch.date_override !== undefined) {
+    const localMomentColumns = localMomentToColumns('date_override', patch.date_override)
+    sets.push('date_override_local = ?')
+    params.push(localMomentColumns.date_override_local)
+    sets.push('date_override_zone = ?')
+    params.push(localMomentColumns.date_override_zone)
+  }
+
+  if (patch.tags !== undefined) {
+    sets.push('tags = ?')
+    params.push(jsonArrayToColumn(patch.tags))
+  }
+
+  if (patch.categories !== undefined) {
+    sets.push('categories = ?')
+    params.push(categoryPartsToColumn(patch.categories))
+  }
+
+  if (patch.merchant_id !== undefined) {
+    sets.push('merchant_id = ?')
+    params.push(patch.merchant_id)
+  }
+
+  if (patch.location_lat !== undefined) {
+    sets.push('location_lat = ?')
+    params.push(patch.location_lat)
+  }
+
+  if (patch.location_lon !== undefined) {
+    sets.push('location_lon = ?')
+    params.push(patch.location_lon)
+  }
+
+  if (patch.location_id !== undefined) {
+    sets.push('location_id = ?')
+    params.push(patch.location_id)
+  }
+
+  if (patch.journey_id !== undefined) {
+    sets.push('journey_id = ?')
+    params.push(patch.journey_id)
+  }
+
+  if (patch.description__user !== undefined) {
+    sets.push('description__user = ?')
+    params.push(optionalTextToColumn(patch.description__user))
+  }
+
+  if (patch.description__auto !== undefined) {
+    sets.push('description__auto = ?')
+    params.push(jsonObjectToNullableColumn(patch.description__auto))
+  }
+
+  return { sets, params }
+}
+
+/** Brings the deleted transaction `id` back with every field from `input`; `now` is its `updated_at_utc`. */
+async function reviveTransaction(
+  tx: SqlExecutor,
+  id: UUID,
+  input: TransactionCreateInput,
+  now: string,
+): Promise<void> {
+  await assertCreateRules(tx, input)
+  await tx.run(
+    `UPDATE transactions SET ${TRANSACTION_COLUMNS.slice(1)
+      .map((c) => `${c} = ?`)
+      .join(', ')}, updated_at_utc = ?, deleted_at_utc = NULL WHERE id = ?`,
+    [...inputColumnValues(input), now, id],
+  )
+}
+
+/** Applies `patch` to the live or deleted transaction `id`, rules checked on the row as it will be; `now` is its `updated_at_utc`. */
+async function updateTransaction(
+  tx: SqlExecutor,
+  id: UUID,
+  patch: TransactionUpdateInput,
+  { sets, params }: { sets: string[]; params: unknown[] },
+  now: string,
+): Promise<void> {
+  const rows = await tx.exec<TransactionRow>('SELECT * FROM transactions WHERE id = ?', [id])
+  if (rows.length === 0) throw new Error(`Transaction ${id} not found`)
+  const stored = rowToTransaction(rows[0]!)
+  await assertTransactionRules(tx, withPatch(stored, patch), stored)
+  if (sets.length === 0) return
+  await tx.run(
+    `UPDATE transactions SET ${[...sets, 'updated_at_utc = ?'].join(', ')} WHERE id = ?`,
+    [...params, now, id],
+  )
+}
+
 export class TransactionsRepository {
   private counter: BudgetCounter | null = null
 
@@ -296,65 +553,10 @@ export class TransactionsRepository {
   ): Promise<Transaction> {
     const id = newId()
     const now = instantToColumn(new Date())
-    const merchantId = input.merchant_id ?? null
-    const journeyId = input.journey_id ?? null
-
-    const amountFromColumns = moneyToColumns('amount__from', input.amount__from)
-    const amountToColumns = moneyToColumns('amount__to', input.amount__to)
-    const transactionAtColumns = localMomentToColumns('transaction_at', input.transaction_at)
-    const dateOverrideColumns = localMomentToColumns('date_override', input.date_override)
-    const tagsJson = jsonArrayToColumn(input.tags)
-
     await this.writeRefreshingCaches(id, now, async (tx) => {
       await insertNewTags(tx, newTags, now)
-      await assertTransactionRules(
-        tx,
-        { ...input, merchant_id: merchantId, journey_id: journeyId },
-        null,
-      )
-      await tx.run(
-        `INSERT INTO transactions (
-        id,
-        account_id__from, account_id__to,
-        amount_value__from, amount_scale__from, amount_currency__from,
-        amount_value__to, amount_scale__to, amount_currency__to,
-        transaction_at_local, transaction_at_zone, transaction_at_source,
-        date_override_local, date_override_zone,
-        tags, categories, merchant_id,
-        location_lat, location_lon, location_id, journey_id,
-        description__user, description__auto,
-        created_at_utc, updated_at_utc
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [
-          id,
-          input.account_id__from,
-          input.account_id__to,
-          amountFromColumns.amount_value__from,
-          amountFromColumns.amount_scale__from,
-          amountFromColumns.amount_currency__from,
-          amountToColumns.amount_value__to,
-          amountToColumns.amount_scale__to,
-          amountToColumns.amount_currency__to,
-          transactionAtColumns.transaction_at_local,
-          transactionAtColumns.transaction_at_zone,
-          input.transaction_at_source ?? null,
-          dateOverrideColumns.date_override_local,
-          dateOverrideColumns.date_override_zone,
-          tagsJson,
-          categoryPartsToColumn(input.categories),
-          merchantId,
-          input.location_lat,
-          input.location_lon,
-          input.location_id,
-          journeyId,
-          optionalTextToColumn(input.description__user),
-          jsonObjectToNullableColumn(input.description__auto ?? null),
-          now,
-          now,
-        ],
-      )
+      await insertTransaction(tx, id, input, now)
     })
-
     return (await this.findById(id))!
   }
 
@@ -370,17 +572,10 @@ export class TransactionsRepository {
     now: string,
     write: (tx: SqlExecutor) => Promise<unknown>,
   ): Promise<void> {
-    const accountsOf = async (tx: SqlExecutor) =>
-      (
-        await tx.exec<{ a: string | null; b: string | null }>(
-          'SELECT account_id__from AS a, account_id__to AS b FROM transactions WHERE id = ?',
-          [id],
-        )
-      ).flatMap((r) => [r.a, r.b].filter((v): v is string => v !== null).map(shortIdFromColumn))
     await this.db.transaction(async (tx) => {
-      const before = await accountsOf(tx)
+      const before = await accountsOfRow(tx, id)
       await write(tx)
-      const after = await accountsOf(tx)
+      const after = await accountsOfRow(tx, id)
       await recalculateBalances(tx, [...new Set([...before, ...after])])
       await this.writeCounts(tx, id, now)
     })
@@ -410,6 +605,89 @@ export class TransactionsRepository {
       }
     }
     await writeCountsIn(tx, id, values, now)
+  }
+
+  /**
+   * Many writes in one database transaction (the import's): the new tags, each
+   * write (rules checked), `alsoIn`, then the balance of every account any
+   * write touched, before or after, rebuilt once, and each written id's
+   * `budget_counts` row through the counter. Every write is stamped `stamp`.
+   * Any throw, `alsoIn`'s too, rolls the whole batch back.
+   */
+  async writeBatch(
+    writes: readonly BulkWrite[],
+    newTags: readonly NewTagInput[],
+    stamp: string,
+    alsoIn?: (tx: SqlExecutor) => Promise<void>,
+  ): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      const touched = new Set<ShortId>()
+      await insertNewTags(tx, newTags, stamp)
+      for (const write of writes) {
+        for (const a of await accountsOfRow(tx, write.id)) touched.add(a)
+        switch (write.op) {
+          case 'create': {
+            const stored = await tx.exec<{ deleted_at_utc: string | null }>(
+              'SELECT deleted_at_utc FROM transactions WHERE id = ?',
+              [write.id],
+            )
+            if (stored.length === 0) {
+              await insertTransaction(tx, write.id, write.input, stamp)
+            } else if (stored[0]!.deleted_at_utc === null) {
+              throw new Error(`Transaction ${write.id} exists`)
+            } else {
+              await reviveTransaction(tx, write.id, write.input, stamp)
+            }
+            break
+          }
+          case 'update':
+            await updateTransaction(tx, write.id, write.patch, updateColumns(write.patch), stamp)
+            break
+          case 'delete': {
+            const stored = await tx.exec<{ deleted_at_utc: string | null }>(
+              'SELECT deleted_at_utc FROM transactions WHERE id = ?',
+              [write.id],
+            )
+            if (stored.length === 0) throw new Error(`Transaction ${write.id} not found`)
+            // A tombstone is not stamped again: a newer stamp could beat another device's revival.
+            if (stored[0]!.deleted_at_utc === null) await softDeleteRow(tx, write.id, stamp)
+            break
+          }
+        }
+        for (const a of await accountsOfRow(tx, write.id)) touched.add(a)
+      }
+      await alsoIn?.(tx)
+      await recalculateBalances(tx, [...touched])
+      for (const id of new Set(writes.map((w) => w.id))) await this.writeCounts(tx, id, stamp)
+    })
+  }
+
+  /** The live rows with a leg on any of `accountIds`, on `fromDay` ('YYYY-MM-DD', the day at the place) or later. */
+  async listForImport(accountIds: readonly ShortId[], fromDay: string): Promise<Transaction[]> {
+    if (accountIds.length === 0) return []
+    const ids = JSON.stringify(accountIds)
+    const rows = await this.db.exec<TransactionRow>(
+      `SELECT * FROM transactions
+       WHERE deleted_at_utc IS NULL
+         AND (account_id__from IN (SELECT value FROM json_each(?))
+              OR account_id__to IN (SELECT value FROM json_each(?)))
+         AND ${LIST_DAY.transaction_at} >= ?
+       ORDER BY ${TRANSACTION_ORDER_BY.transaction_at}`,
+      [ids, ids, fromDay],
+    )
+    return rows.map(rowToTransaction)
+  }
+
+  /** The live rows of any account whose moment lies in `from` to `to`, both included. */
+  async rowsAround(from: Date, to: Date): Promise<Transaction[]> {
+    const rows = await this.db.exec<TransactionRow>(
+      `SELECT * FROM transactions
+       WHERE deleted_at_utc IS NULL
+         AND ${LIST_MOMENT.transaction_at} BETWEEN julianday(?) AND julianday(?)
+       ORDER BY ${TRANSACTION_ORDER_BY.transaction_at}`,
+      [instantToColumn(from), instantToColumn(to)],
+    )
+    return rows.map(rowToTransaction)
   }
 
   async findById(id: UUID): Promise<Transaction | null> {
@@ -560,11 +838,20 @@ export class TransactionsRepository {
       )
   }
 
-  /** Every live transaction with a description of its own, for text search. */
+  /**
+   * Every live transaction with a text of its own, for text search: the user's
+   * note and the bank's text of an imported row (`description__auto.text`),
+   * joined by a newline.
+   */
   async descriptions(): Promise<{ id: UUID; description: string }[]> {
     const rows = await this.db.exec<{ id: string; description: string }>(
-      `SELECT id, description__user AS description FROM transactions
-       WHERE deleted_at_utc IS NULL AND description__user IS NOT NULL`,
+      `SELECT id, CASE
+                WHEN description__user IS NOT NULL AND bank IS NOT NULL THEN description__user || char(10) || bank
+                ELSE COALESCE(description__user, bank)
+              END AS description
+       FROM (SELECT id, description__user, json_extract(description__auto, '$.text') AS bank
+             FROM transactions WHERE deleted_at_utc IS NULL)
+       WHERE description__user IS NOT NULL OR bank IS NOT NULL`,
     )
     return rows.map((row) => ({ id: uuidFromColumn(row.id), description: row.description }))
   }
@@ -604,131 +891,19 @@ export class TransactionsRepository {
     patch: TransactionUpdateInput,
     newTags: readonly NewTagInput[] = [],
   ): Promise<void> {
-    const sets: string[] = []
-    const params: unknown[] = []
-
-    if (patch.account_id__from !== undefined) {
-      sets.push('account_id__from = ?')
-      params.push(patch.account_id__from)
-    }
-
-    if (patch.account_id__to !== undefined) {
-      sets.push('account_id__to = ?')
-      params.push(patch.account_id__to)
-    }
-
-    if (patch.amount__from !== undefined) {
-      const moneyColumns = moneyToColumns('amount__from', patch.amount__from)
-      sets.push('amount_value__from = ?')
-      params.push(moneyColumns.amount_value__from)
-      sets.push('amount_scale__from = ?')
-      params.push(moneyColumns.amount_scale__from)
-      sets.push('amount_currency__from = ?')
-      params.push(moneyColumns.amount_currency__from)
-    }
-
-    if (patch.amount__to !== undefined) {
-      const moneyColumns = moneyToColumns('amount__to', patch.amount__to)
-      sets.push('amount_value__to = ?')
-      params.push(moneyColumns.amount_value__to)
-      sets.push('amount_scale__to = ?')
-      params.push(moneyColumns.amount_scale__to)
-      sets.push('amount_currency__to = ?')
-      params.push(moneyColumns.amount_currency__to)
-    }
-
-    if (patch.transaction_at !== undefined) {
-      const localMomentColumns = localMomentToColumns('transaction_at', patch.transaction_at)
-      sets.push('transaction_at_local = ?')
-      params.push(localMomentColumns.transaction_at_local)
-      sets.push('transaction_at_zone = ?')
-      params.push(localMomentColumns.transaction_at_zone)
-    }
-
-    if (patch.transaction_at_source !== undefined) {
-      sets.push('transaction_at_source = ?')
-      params.push(patch.transaction_at_source)
-    }
-
-    if (patch.date_override !== undefined) {
-      const localMomentColumns = localMomentToColumns('date_override', patch.date_override)
-      sets.push('date_override_local = ?')
-      params.push(localMomentColumns.date_override_local)
-      sets.push('date_override_zone = ?')
-      params.push(localMomentColumns.date_override_zone)
-    }
-
-    if (patch.tags !== undefined) {
-      sets.push('tags = ?')
-      params.push(jsonArrayToColumn(patch.tags))
-    }
-
-    if (patch.categories !== undefined) {
-      sets.push('categories = ?')
-      params.push(categoryPartsToColumn(patch.categories))
-    }
-
-    if (patch.merchant_id !== undefined) {
-      sets.push('merchant_id = ?')
-      params.push(patch.merchant_id)
-    }
-
-    if (patch.location_lat !== undefined) {
-      sets.push('location_lat = ?')
-      params.push(patch.location_lat)
-    }
-
-    if (patch.location_lon !== undefined) {
-      sets.push('location_lon = ?')
-      params.push(patch.location_lon)
-    }
-
-    if (patch.location_id !== undefined) {
-      sets.push('location_id = ?')
-      params.push(patch.location_id)
-    }
-
-    if (patch.journey_id !== undefined) {
-      sets.push('journey_id = ?')
-      params.push(patch.journey_id)
-    }
-
-    if (patch.description__user !== undefined) {
-      sets.push('description__user = ?')
-      params.push(optionalTextToColumn(patch.description__user))
-    }
-
-    if (patch.description__auto !== undefined) {
-      sets.push('description__auto = ?')
-      params.push(jsonObjectToNullableColumn(patch.description__auto))
-    }
-
-    if (sets.length === 0) return
+    const columns = updateColumns(patch)
+    if (columns.sets.length === 0) return
 
     const now = instantToColumn(new Date())
-    sets.push('updated_at_utc = ?')
-    params.push(now)
-    params.push(id)
-
     await this.writeRefreshingCaches(id, now, async (tx) => {
       await insertNewTags(tx, newTags, now)
-      const rows = await tx.exec<TransactionRow>('SELECT * FROM transactions WHERE id = ?', [id])
-      if (rows.length === 0) throw new Error(`Transaction ${id} not found`)
-      const stored = rowToTransaction(rows[0]!)
-      await assertTransactionRules(tx, withPatch(stored, patch), stored)
-      await tx.run(`UPDATE transactions SET ${sets.join(', ')} WHERE id = ?`, params)
+      await updateTransaction(tx, id, patch, columns, now)
     })
   }
 
   async softDelete(id: UUID): Promise<void> {
     const now = instantToColumn(new Date())
-    await this.writeRefreshingCaches(id, now, (tx) =>
-      tx.run('UPDATE transactions SET deleted_at_utc = ?, updated_at_utc = ? WHERE id = ?', [
-        now,
-        now,
-        id,
-      ]),
-    )
+    await this.writeRefreshingCaches(id, now, (tx) => softDeleteRow(tx, id, now))
   }
 
   /**
@@ -756,11 +931,7 @@ export class TransactionsRepository {
       if (income.account_id__from !== null || accountId === null) {
         throw new Error('Only an income can become a balance correction')
       }
-      await tx.run('UPDATE transactions SET deleted_at_utc = ?, updated_at_utc = ? WHERE id = ?', [
-        now,
-        now,
-        id,
-      ])
+      await softDeleteRow(tx, id, now)
       await insertCorrection(
         tx,
         correctionId,
