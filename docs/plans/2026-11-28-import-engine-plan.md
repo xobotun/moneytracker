@@ -113,13 +113,13 @@ Pavel (29 Nov 2026): "Subagent driven – and multilayered. `budget-import-brain
 
 | Table | Columns |
 |---|---|
-| `import_lines` (synced) | `id TEXT PRIMARY KEY` (UUIDv5, `importLineId`), `source TEXT NOT NULL`, `account_id TEXT NOT NULL REFERENCES accounts(id)`, `line_key TEXT NOT NULL`, `occurrence INTEGER NOT NULL CHECK (occurrence >= 1)`, `line_at_utc TEXT NOT NULL` (the line's bank moment), `state TEXT NOT NULL CHECK (state IN ('imported','joined','skipped','pending','replaced'))`, `replaced_by TEXT REFERENCES import_lines(id)`, `transaction_id TEXT REFERENCES transactions(id)`, `text__match TEXT NOT NULL`, `kind TEXT NOT NULL`, `raw TEXT NOT NULL CHECK (json_valid(raw))`, `written TEXT CHECK (json_valid(written))`, `decision TEXT CHECK (json_valid(decision))`; `CHECK ((state = 'skipped') = (transaction_id IS NULL))`, `CHECK ((state = 'replaced') = (replaced_by IS NOT NULL))` |
+| `import_lines` (synced) | `id TEXT PRIMARY KEY` (UUIDv5, `importLineId`), `source TEXT NOT NULL`, `account_id TEXT NOT NULL REFERENCES accounts(id)`, `line_key TEXT NOT NULL`, `occurrence INTEGER NOT NULL CHECK (occurrence >= 1)`, `line_at_utc TEXT NOT NULL` (the line's bank moment), `state TEXT NOT NULL CHECK (state IN ('imported','joined','skipped','pending','replaced'))`, `replaced_by TEXT REFERENCES import_lines(id)`, `transaction_id TEXT REFERENCES transactions(id)`, `text_match TEXT NOT NULL`, `kind TEXT NOT NULL`, `raw TEXT NOT NULL CHECK (json_valid(raw))`, `written TEXT CHECK (json_valid(written))`, `decision TEXT CHECK (json_valid(decision))`; `CHECK ((state = 'skipped') = (transaction_id IS NULL))`, `CHECK ((state = 'replaced') = (replaced_by IS NOT NULL))` |
 | `import_rules` (synced) | `id TEXT PRIMARY KEY` (UUIDv5, `ruleId`), `source TEXT` (NULL = any), `account_id TEXT REFERENCES accounts(id)` (NULL = any), `pattern TEXT NOT NULL CHECK (json_valid(pattern))`, `outcome TEXT NOT NULL CHECK (json_valid(outcome))` |
 | `import_staged_files` (device-local) | `id TEXT PRIMARY KEY` (UUIDv7), `name TEXT NOT NULL`, `format TEXT NOT NULL`, `content_hash TEXT NOT NULL UNIQUE`, `added_at_utc TEXT NOT NULL`, `zone TEXT NOT NULL`, `zone_source TEXT NOT NULL CHECK (zone_source IN ('default','overlap','typed'))`, `answers TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(answers))`, `hints TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(hints))`, `linked_to TEXT`, `note TEXT`, `content BLOB` (the PDF's bytes, kept only for the dialog's crop, page plan Task P12) |
 | `import_staged_lines` (device-local) | `ref TEXT PRIMARY KEY` (`<file id>:<position>`), `file_id TEXT NOT NULL REFERENCES import_staged_files(id)`, `position INTEGER NOT NULL`, `line TEXT NOT NULL CHECK (json_valid(line))`, `choice TEXT CHECK (json_valid(choice))` |
 | `import_staged_values` (device-local) | `key TEXT PRIMARY KEY`, `value TEXT NOT NULL CHECK (json_valid(value))` |
 
-Indexes: `import_lines(source, account_id, line_key)`, `import_lines(text__match)`, `import_lines(transaction_id)`, `import_lines(account_id, line_at_utc)`. Every column carries its comment, as `008_budgets.ts` does.
+Indexes: `import_lines(source, account_id, line_key)`, `import_lines(text_match)`, `import_lines(transaction_id)`, `import_lines(account_id, line_at_utc)`. Every column carries its comment, as `008_budgets.ts` does.
 
 In `002_domain_schema.ts`, edited in place (design §6.6):
 - `transactions` gains `transaction_at_source TEXT CHECK (transaction_at_source IS NULL OR transaction_at_source IN ('typed','now','bank','receipt'))` right after `transaction_at_zone` — NULL = unknown (a row saved before the dialog set it, or demo data).
@@ -134,7 +134,7 @@ In `002_domain_schema.ts`, edited in place (design §6.6):
   export interface ImportLine {
     id: UUID; source: string; account_id: ShortId; line_key: string; occurrence: number; line_at_utc: Date
     state: ImportLineState; replaced_by: UUID | null; transaction_id: UUID | null
-    text__match: string; kind: string; raw: Record<string, unknown>
+    text_match: string; kind: string; raw: Record<string, unknown>
     written: Record<string, unknown> | null // the transactions columns this line wrote, and their values
     decision: DecisionLog | null
     created_at_utc: Date; updated_at_utc: Date; deleted_at_utc: Date | null
@@ -142,7 +142,7 @@ In `002_domain_schema.ts`, edited in place (design §6.6):
   export type ImportRulePattern =
     | { type: 'part'; part: string } // a part of a file (`PartKey`) → an account, or ignore
     | { type: 'text'; text: string; prefix: boolean; kind: string | null; sign: 1 | -1 | null }
-    | { type: 'identifier'; identifier: string } // a masked card (`****7316`) or an IBAN → one of Pavel's accounts (Claude's call: identifiers kept as rules, design §6.2)
+    | { type: 'identifier'; identifier: string } // a masked card (`****1234`) or an IBAN → one of Pavel's accounts (Claude's call: identifiers kept as rules, design §6.2)
     | { type: 'cash'; currency: string } | { type: 'fee' } | { type: 'tax' }
     | { type: 'card'; card: string } // a top-up from an external card → the paying account
   export interface ImportRuleOutcome { account_id?: ShortId; ignore?: true; merchant_id?: ShortId | null; category_id?: ShortId; other_account_id?: ShortId }
@@ -575,14 +575,14 @@ In `002_domain_schema.ts`, edited in place (design §6.6):
   export interface PairLine { ref: string; file_id: UUID; account_id: ShortId; product: string; at: Date; timed: boolean; amount: MoneyAmount; kind: LineKind; text: string; iban: string | null }
   export interface Pair { out: string; in: string; evidence: 'same_second' | 'identifier' }
   export function pairTransfers(lines: readonly PairLine[], rules: readonly ImportRule[], rateOn: (day: string, from: string, to: string) => number | null, tolerances: (a: string, b: string) => Tolerances): Pair[]
-  export function identifierIn(text: string, iban: string | null, rules: readonly ImportRule[]): { account_id: ShortId; rule_id: UUID } | null // `****7316`, `*7316`, an IBAN
+  export function identifierIn(text: string, iban: string | null, rules: readonly ImportRule[]): { account_id: ShortId; rule_id: UUID } | null // `****1234`, `*1234`, an IBAN
   export interface LoneLeg { transaction: Transaction; line: ImportLine } // a one-leg row of another of Pavel's accounts, made by a statement line
   export function loneLegFor(line: PairLine, legs: readonly LoneLeg[], tol: Tolerances): LoneLeg | null
   ```
 - Within one bank, automatic: legs within one file first (different accounts, the same second, opposite amounts), then across files among the lines left (both of kind transfer), preferring Current legs and the same description shape. A payment from a pocket (pocket −x, Current +x, the payment −x) gives one pair and leaves the payment.
 - Between banks: a line whose text or IBAN names an identifier a rule maps to one of Pavel's accounts pairs with that account's leg (a row or a line in the review, opposite sign, within `transferDays` and `nearPercent` at the day's rate) automatically, listed as a pair (Claude's call: identifiers kept as rules). Without evidence, no automatic pair (Task 14 proposes it, waiting).
 - `loneLegFor`: a live expense from, or income into, another of Pavel's accounts, made by a statement line, with the opposite amount at the same second (Revolut to Revolut) or within `transferDays` and `nearPercent` (between banks) → the line is its other side; the review proposes turning it into a transfer, waiting (design §8.5, Pavel: "automatically turn it into a transfer – but mark it for the user to confirm anyways").
-- [ ] **Step 1: Write the failing tests.** "pairs a pocket move"; "pairs the pocket legs of a payment from a pocket and leaves the payment"; "pairs the personal and the joint account across files"; "pairs within the file before across files at one second"; "does not pair different seconds, equal signs or one account"; "finds a masked card in the text" (`Transfer to ****7316` and a rule `****7316` → idbank AMD); "pairs on evidence across banks" (Revolut −200.00 on 12 Nov naming `****7316`; an idbank line +77,600 AMD on 13 Nov, the day's rate 390 → one pair, `identifier`); "no evidence, no automatic pair across banks"; "finds the lone first leg" (an expense of 50.00 from the personal account recorded at 10:00:00, a joint line +50.00 at 10:00:00 → that leg).
+- [ ] **Step 1: Write the failing tests.** "pairs a pocket move"; "pairs the pocket legs of a payment from a pocket and leaves the payment"; "pairs the personal and the joint account across files"; "pairs within the file before across files at one second"; "does not pair different seconds, equal signs or one account"; "finds a masked card in the text" (`Transfer to ****5678` and a rule `****5678` → idbank AMD); "pairs on evidence across banks" (Revolut −200.00 on 12 Nov naming `****5678`; an idbank line +77,600 AMD on 13 Nov, the day's rate 390 → one pair, `identifier`); "no evidence, no automatic pair across banks"; "finds the lone first leg" (an expense of 50.00 from the personal account recorded at 10:00:00, a joint line +50.00 at 10:00:00 → that leg).
 - [ ] **Step 2: Run** `npx vitest run src/import/__tests__/pairs.spec.ts`: FAIL.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run** the same: PASS; then the gate.

@@ -37,7 +37,7 @@ describe('migration 010: the import tables', () => {
       state: 'imported',
       replaced_by: null,
       transaction_id: 'tx-1',
-      text__match: 'lidl',
+      text_match: 'lidl',
       kind: 'card_payment',
       raw: '{"Type":"Card Payment","Description":"Lidl"}',
       written: null,
@@ -137,7 +137,7 @@ describe('migration 010: the import tables', () => {
       [
         'account_id, line_at_utc',
         'source, account_id, line_key',
-        'text__match',
+        'text_match',
         'transaction_id',
       ].sort(),
     )

@@ -366,7 +366,7 @@ export interface ImportLine {
   state: ImportLineState
   replaced_by: UUID | null // a replaced pending line: the completed line's row; null otherwise
   transaction_id: UUID | null // null = ignored ('skipped')
-  text__match: string
+  text_match: string
   kind: string
   raw: Record<string, unknown>
   written: Record<string, unknown> | null // the transactions columns this line wrote, and their values
@@ -380,7 +380,7 @@ export interface ImportLine {
 export type ImportRulePattern =
   | { type: 'part'; part: string } // a part of a file (`PartKey`) → an account, or ignore
   | { type: 'text'; text: string; prefix: boolean; kind: string | null; sign: 1 | -1 | null }
-  | { type: 'identifier'; identifier: string } // a masked card (`****7316`) or an IBAN → one of Pavel's accounts (Claude's call: identifiers kept as rules, design §6.2)
+  | { type: 'identifier'; identifier: string } // a masked card (`****1234`) or an IBAN → one of Pavel's accounts (Claude's call: identifiers kept as rules, design §6.2)
   | { type: 'cash'; currency: string }
   | { type: 'fee' }
   | { type: 'tax' }

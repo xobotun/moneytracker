@@ -259,7 +259,7 @@ export const SYNC_COLUMNS: Record<string, ColumnDescriptor[]> = {
     { name: 'state', sqlType: 'TEXT', nullable: false },
     { name: 'replaced_by', sqlType: 'TEXT', nullable: true },
     { name: 'transaction_id', sqlType: 'TEXT', nullable: true },
-    { name: 'text__match', sqlType: 'TEXT', nullable: false },
+    { name: 'text_match', sqlType: 'TEXT', nullable: false },
     { name: 'kind', sqlType: 'TEXT', nullable: false },
     { name: 'raw', sqlType: 'TEXT', nullable: false },
     { name: 'written', sqlType: 'TEXT', nullable: true },

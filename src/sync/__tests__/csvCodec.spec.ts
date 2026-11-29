@@ -380,7 +380,7 @@ describe('csvCodec', () => {
       )
       await src.run(
         `INSERT INTO import_lines (id, source, account_id, line_key, occurrence, line_at_utc,
-           state, replaced_by, transaction_id, text__match, kind, raw, written, decision,
+           state, replaced_by, transaction_id, text_match, kind, raw, written, decision,
            created_at_utc, updated_at_utc)
          VALUES ('line-1', 'revolut-csv', ?, 'key-1', 2, '2026-05-01T07:00:00.000Z', 'joined',
            NULL, ?, 'menu', 'card_payment', '{"Description":"MENU 1,00"}',
@@ -445,7 +445,7 @@ describe('csvCodec', () => {
       }
       await src.run(
         `INSERT INTO import_lines (id, source, account_id, line_key, occurrence, line_at_utc,
-           state, transaction_id, text__match, kind, raw, decision, created_at_utc, updated_at_utc)
+           state, transaction_id, text_match, kind, raw, decision, created_at_utc, updated_at_utc)
          VALUES ('line', 'revolut-csv', 'acc', 'key', 1, '2026-01-02T17:41:07.000Z', 'imported',
            'tx', 'smith jr nyc', 'transfer', ?, ?, ?, ?)`,
         // The decision indented, so its cell holds real line breaks too.

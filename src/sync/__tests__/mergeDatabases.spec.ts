@@ -90,7 +90,7 @@ describe('mergeDatabases', () => {
     const line = (tx: SqlExecutor, id: string, state: string, replacedBy: string | null) =>
       tx.run(
         `INSERT INTO import_lines (id, source, account_id, line_key, occurrence, line_at_utc,
-           state, replaced_by, transaction_id, text__match, kind, raw,
+           state, replaced_by, transaction_id, text_match, kind, raw,
            created_at_utc, updated_at_utc)
          VALUES (?, 'revolut-csv', 'acc-1', ?, 1, ?, ?, ?, 'txn-1', 'lidl', 'card_payment',
            '{}', ?, ?)`,

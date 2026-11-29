@@ -170,7 +170,7 @@ describe('hashDatabase', () => {
     const line = (db: Database, raw: string) =>
       db.run(
         `INSERT INTO import_lines (id, source, account_id, line_key, occurrence, line_at_utc, state,
-           transaction_id, text__match, kind, raw, created_at_utc, updated_at_utc)
+           transaction_id, text_match, kind, raw, created_at_utc, updated_at_utc)
          VALUES ('line', 'revolut-csv', 'acc', 'key', 1, ?, 'imported', 'tx', 'lidl',
            'card_payment', ?, ?, ?)`,
         [AT, raw, AT, AT],

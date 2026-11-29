@@ -38,7 +38,7 @@ export const migration: Migration = {
       state           TEXT NOT NULL CHECK (state IN ('imported', 'joined', 'skipped', 'pending', 'replaced')), -- internal names; the screen says "Adds to your row", "Ignored"
       replaced_by     TEXT REFERENCES import_lines(id) ON DELETE RESTRICT, -- UUIDv5 of the completed line's row that replaced this pending one; NULL unless 'replaced'
       transaction_id  TEXT REFERENCES transactions(id) ON DELETE RESTRICT, -- the transaction it created or added to; NULL = ignored ('skipped')
-      text__match     TEXT NOT NULL,                                     -- the bank's text, normalized for the memory
+      text_match      TEXT NOT NULL,                                     -- the bank's text, normalized for the memory
       kind            TEXT NOT NULL,                                     -- the line type, normalized across languages ('card_payment', 'transfer', 'interest', …)
       raw             TEXT NOT NULL CHECK (json_valid(raw)),             -- JSON object: the line as the file gave it, every field, unmasked
       written         TEXT CHECK (json_valid(written)),                  -- JSON object: the columns of its transaction this line wrote, and their values; NULL = none
@@ -52,7 +52,7 @@ export const migration: Migration = {
     -- Counting a key's recorded lines (design §7), the memory's text lookup,
     -- the lines of a transaction, and an account's lines in a statement's period.
     CREATE INDEX idx_import_lines_key         ON import_lines(source, account_id, line_key);
-    CREATE INDEX idx_import_lines_text        ON import_lines(text__match);
+    CREATE INDEX idx_import_lines_text        ON import_lines(text_match);
     CREATE INDEX idx_import_lines_transaction ON import_lines(transaction_id);
     CREATE INDEX idx_import_lines_account_at  ON import_lines(account_id, line_at_utc);
 
