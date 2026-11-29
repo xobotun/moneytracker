@@ -6,6 +6,7 @@ import { localMoment } from '../../LocalMoment'
 import { moneyAmount, zeroMoney } from '../../MoneyAmount'
 import type { ShortId } from '../../shortId'
 import { newId } from '../../uuid'
+import { NoCategoryError, PartsSumError } from '../../errors'
 import type { BudgetCountValues } from '../../types'
 import { AccountsRepository } from '../AccountsRepository'
 import { TagsRepository } from '../TagsRepository'
@@ -127,27 +128,6 @@ describe('TransactionsRepository: bulk writes', () => {
     expect(await balance(bank)).toEqual(eur(-500))
   })
 
-  it('a create on a deleted id revives it, every field from the input', async () => {
-    const id = newId()
-    await repo.writeBatch([{ op: 'create', id, input: spend(wallet, 500) }], [], STAMP)
-    await repo.writeBatch([{ op: 'delete', id }], [], STAMP)
-    expect(await balance(wallet)).toEqual(eur(0))
-    const later = '2026-11-21T08:00:00.000Z'
-    await repo.writeBatch(
-      [{ op: 'create', id, input: { ...spend(bank, 900), description__user: 'again' } }],
-      [],
-      later,
-    )
-    const row = await repo.findById(id)
-    expect(row?.account_id__from).toBe(bank)
-    expect(row?.amount__from).toEqual(eur(900))
-    expect(row?.description__user).toBe('again')
-    expect(row?.deleted_at_utc).toBeNull()
-    expect(row?.updated_at_utc.toISOString()).toBe(later)
-    expect(await balance(wallet)).toEqual(eur(0))
-    expect(await balance(bank)).toEqual(eur(-900))
-  })
-
   it('refuses a create on a live id', async () => {
     const id = newId()
     await repo.writeBatch([{ op: 'create', id, input: spend(wallet, 500) }], [], STAMP)
@@ -156,7 +136,7 @@ describe('TransactionsRepository: bulk writes', () => {
     ).rejects.toThrow(`Transaction ${id} exists`)
   })
 
-  it('a refused write rolls back the batch and its alsoIn', async () => {
+  it('a refused write rolls back the batch', async () => {
     const good = newId()
     const bad = { ...spend(wallet, 500), categories: [] }
     await expect(
@@ -167,14 +147,100 @@ describe('TransactionsRepository: bulk writes', () => {
         ],
         [],
         STAMP,
+      ),
+    ).rejects.toThrow(NoCategoryError)
+    expect(await repo.findById(good)).toBeNull()
+    expect(await balance(wallet)).toEqual(eur(0))
+  })
+
+  it('a throw in alsoIn rolls back the batch and what alsoIn wrote', async () => {
+    const good = newId()
+    await expect(
+      repo.writeBatch(
+        [{ op: 'create', id: good, input: spend(wallet, 300) }],
+        [],
+        STAMP,
         async (tx) => {
-          await tx.run("INSERT INTO settings (key, value) VALUES ('from-alsoIn', '1')")
+          await tx.run(
+            "INSERT INTO settings (key, value, updated_at_utc) VALUES ('from-alsoIn', '1', '2026-11-20T08:00:00.000Z')",
+          )
+          throw new Error('alsoIn failed')
         },
       ),
-    ).rejects.toThrow()
+    ).rejects.toThrow('alsoIn failed')
     expect(await repo.findById(good)).toBeNull()
     expect(await db.exec("SELECT 1 FROM settings WHERE key = 'from-alsoIn'")).toHaveLength(0)
     expect(await balance(wallet)).toEqual(eur(0))
+  })
+
+  it('does not stamp a deleted row again, and refuses to delete a missing one', async () => {
+    const id = newId()
+    await repo.writeBatch([{ op: 'create', id, input: spend(wallet, 300) }], [], STAMP)
+    const first = '2026-11-21T08:00:00.000Z'
+    await repo.writeBatch([{ op: 'delete', id }], [], first)
+    await repo.writeBatch([{ op: 'delete', id }], [], '2026-11-22T08:00:00.000Z')
+    const rows = await db.exec<{ deleted_at_utc: string; updated_at_utc: string }>(
+      'SELECT deleted_at_utc, updated_at_utc FROM transactions WHERE id = ?',
+      [id],
+    )
+    expect(rows[0]).toEqual({ deleted_at_utc: first, updated_at_utc: first })
+    await expect(repo.writeBatch([{ op: 'delete', id: newId() }], [], STAMP)).rejects.toThrow(
+      /not found/,
+    )
+  })
+
+  it('checks the rules on an update and on a revive', async () => {
+    const id = newId()
+    await repo.writeBatch([{ op: 'create', id, input: spend(wallet, 300) }], [], STAMP)
+    const parts = { categories: [{ category_id: food, amount__from: eur(1), amount__to: eur(1) }] }
+    await expect(
+      repo.writeBatch(
+        [{ op: 'update', id, patch: { amount__from: eur(900), amount__to: eur(900), ...parts } }],
+        [],
+        STAMP,
+      ),
+    ).rejects.toThrow(PartsSumError)
+    await repo.writeBatch([{ op: 'delete', id }], [], STAMP)
+    await expect(
+      repo.writeBatch(
+        [{ op: 'create', id, input: { ...spend(wallet, 300), ...parts } }],
+        [],
+        STAMP,
+      ),
+    ).rejects.toThrow(PartsSumError)
+    // Refused: still deleted, still unchanged.
+    expect(await repo.findById(id)).toBeNull()
+  })
+
+  it('a create on a deleted id revives it: every field from the input, created_at kept', async () => {
+    const id = newId()
+    const merchant = (await new TagsRepository(db).create({ kind: 'merchant', name: 'Shop' })).id
+    await repo.writeBatch(
+      [
+        {
+          op: 'create',
+          id,
+          input: { ...spend(wallet, 500), merchant_id: merchant, description__user: 'old note' },
+        },
+      ],
+      [],
+      STAMP,
+    )
+    await repo.writeBatch([{ op: 'delete', id }], [], STAMP)
+    expect(await balance(wallet)).toEqual(eur(0))
+    const later = '2026-11-21T08:00:00.000Z'
+    // The input omits the merchant and the note the deleted row had: they become empty.
+    await repo.writeBatch([{ op: 'create', id, input: spend(bank, 900) }], [], later)
+    const row = await repo.findById(id)
+    expect(row?.account_id__from).toBe(bank)
+    expect(row?.amount__from).toEqual(eur(900))
+    expect(row?.merchant_id).toBeNull()
+    expect(row?.description__user).toBeNull()
+    expect(row?.deleted_at_utc).toBeNull()
+    expect(row?.created_at_utc.toISOString()).toBe(STAMP)
+    expect(row?.updated_at_utc.toISOString()).toBe(later)
+    expect(await balance(wallet)).toEqual(eur(0))
+    expect(await balance(bank)).toEqual(eur(-900))
   })
 
   it("stores each row's budget counts through the counter", async () => {
@@ -206,7 +272,6 @@ describe('TransactionsRepository: bulk writes', () => {
     await repo.writeBatch([{ op: 'delete', id: a }], [], '2026-11-21T08:00:00.000Z')
     const after = await db.exec<{ counted: string }>('SELECT counted FROM budget_counts')
     expect(JSON.parse(after[0]!.counted)).toEqual([])
-    void b
   })
 
   it('lists the rows on the accounts from a day on', async () => {

@@ -402,4 +402,27 @@ describe('balanceBefore', () => {
     expect(await balanceBefore(db, id, new Date('2026-11-03T00:00:00.000Z'))).toEqual(eur(4000))
     expect(await balanceBefore(db, id, new Date('2026-11-06T00:00:00.000Z'))).toEqual(eur(100))
   })
+
+  it('far in the future equals the rebuilt cache: ties, another currency, a deleted correction', async () => {
+    const id = await cash()
+    const at = '2026-11-10T20:00:00.000+01:00'
+    await leg(id, 20000, '2026-11-01T09:00:00.000+01:00')
+    await correction(id, 5000, at)
+    await leg(id, -100, at) // the same moment: counted before the correction
+    await leg(id, -300, '2026-11-11T09:00:00.000+01:00')
+    // A correction in another currency and a deleted one are left out.
+    const now = '2026-10-25T10:00:00.000Z'
+    await db.run(
+      `INSERT INTO balance_corrections (id, account_id, balance_value, balance_scale,
+         balance_currency, corrected_at_local, corrected_at_zone, created_at_utc, updated_at_utc,
+         deleted_at_utc)
+       VALUES (?, ?, 1, 2, 'USD', '2026-11-12T09:00:00.000+01:00', 'Europe/Berlin', ?, ?, NULL),
+              (?, ?, 2, 2, 'EUR', '2026-11-13T09:00:00.000+01:00', 'Europe/Berlin', ?, ?, ?)`,
+      [newId(), id, now, now, newId(), id, now, now, now],
+    )
+    await recalculateBalances(db)
+    const cached = (await accounts.findById(id))!.balance
+    expect(cached).toEqual(eur(4700))
+    expect(await balanceBefore(db, id, new Date('2100-01-01T00:00:00.000Z'))).toEqual(cached)
+  })
 })

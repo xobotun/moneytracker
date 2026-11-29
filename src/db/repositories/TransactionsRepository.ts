@@ -292,6 +292,35 @@ function tagMatchSql(match: TagMatch, params: unknown[]): string {
   }
 }
 
+/** The rules a new row (a create or a revive) must meet; the omitted merchant and journey are none. */
+function assertCreateRules(tx: SqlExecutor, input: TransactionCreateInput): Promise<void> {
+  return assertTransactionRules(
+    tx,
+    { ...input, merchant_id: input.merchant_id ?? null, journey_id: input.journey_id ?? null },
+    null,
+  )
+}
+
+/** Soft-deletes the transaction `id` at `now`. */
+async function softDeleteRow(tx: SqlExecutor, id: UUID, now: string): Promise<void> {
+  await tx.run('UPDATE transactions SET deleted_at_utc = ?, updated_at_utc = ? WHERE id = ?', [
+    now,
+    now,
+    id,
+  ])
+}
+
+/** The accounts the stored row `id` has a leg on (none when there is no such row). */
+async function accountsOfRow(tx: SqlExecutor, id: UUID): Promise<ShortId[]> {
+  const rows = await tx.exec<{ a: string | null; b: string | null }>(
+    'SELECT account_id__from AS a, account_id__to AS b FROM transactions WHERE id = ?',
+    [id],
+  )
+  return rows.flatMap((r) =>
+    [r.a, r.b].filter((v): v is string => v !== null).map(shortIdFromColumn),
+  )
+}
+
 /** Inserts the transaction `id` as `input` says, rules checked; `now` stamps both timestamps. */
 async function insertTransaction(
   tx: SqlExecutor,
@@ -299,16 +328,10 @@ async function insertTransaction(
   input: TransactionCreateInput,
   now: string,
 ): Promise<void> {
-  const merchantId = input.merchant_id ?? null
-  const journeyId = input.journey_id ?? null
-  await assertTransactionRules(
-    tx,
-    { ...input, merchant_id: merchantId, journey_id: journeyId },
-    null,
-  )
+  await assertCreateRules(tx, input)
   await tx.run(
     `INSERT INTO transactions (${TRANSACTION_COLUMNS.join(', ')}, created_at_utc, updated_at_utc)
-     VALUES (?, ${[...TRANSACTION_COLUMNS.slice(1), 'c', 'u'].map(() => '?').join(', ')})`,
+     VALUES (${[...TRANSACTION_COLUMNS, 'created_at_utc', 'updated_at_utc'].map(() => '?').join(', ')})`,
     [id, ...inputColumnValues(input), now, now],
   )
 }
@@ -483,11 +506,7 @@ async function reviveTransaction(
   input: TransactionCreateInput,
   now: string,
 ): Promise<void> {
-  await assertTransactionRules(
-    tx,
-    { ...input, merchant_id: input.merchant_id ?? null, journey_id: input.journey_id ?? null },
-    null,
-  )
+  await assertCreateRules(tx, input)
   await tx.run(
     `UPDATE transactions SET ${TRANSACTION_COLUMNS.slice(1)
       .map((c) => `${c} = ?`)
@@ -501,9 +520,9 @@ async function updateTransaction(
   tx: SqlExecutor,
   id: UUID,
   patch: TransactionUpdateInput,
+  { sets, params }: { sets: string[]; params: unknown[] },
   now: string,
 ): Promise<void> {
-  const { sets, params } = updateColumns(patch)
   const rows = await tx.exec<TransactionRow>('SELECT * FROM transactions WHERE id = ?', [id])
   if (rows.length === 0) throw new Error(`Transaction ${id} not found`)
   const stored = rowToTransaction(rows[0]!)
@@ -553,17 +572,10 @@ export class TransactionsRepository {
     now: string,
     write: (tx: SqlExecutor) => Promise<unknown>,
   ): Promise<void> {
-    const accountsOf = async (tx: SqlExecutor) =>
-      (
-        await tx.exec<{ a: string | null; b: string | null }>(
-          'SELECT account_id__from AS a, account_id__to AS b FROM transactions WHERE id = ?',
-          [id],
-        )
-      ).flatMap((r) => [r.a, r.b].filter((v): v is string => v !== null).map(shortIdFromColumn))
     await this.db.transaction(async (tx) => {
-      const before = await accountsOf(tx)
+      const before = await accountsOfRow(tx, id)
       await write(tx)
-      const after = await accountsOf(tx)
+      const after = await accountsOfRow(tx, id)
       await recalculateBalances(tx, [...new Set([...before, ...after])])
       await this.writeCounts(tx, id, now)
     })
@@ -610,18 +622,9 @@ export class TransactionsRepository {
   ): Promise<void> {
     await this.db.transaction(async (tx) => {
       const touched = new Set<ShortId>()
-      const accountsOf = async (id: UUID) => {
-        const rows = await tx.exec<{ a: string | null; b: string | null }>(
-          'SELECT account_id__from AS a, account_id__to AS b FROM transactions WHERE id = ?',
-          [id],
-        )
-        for (const r of rows) {
-          for (const v of [r.a, r.b]) if (v !== null) touched.add(shortIdFromColumn(v))
-        }
-      }
       await insertNewTags(tx, newTags, stamp)
       for (const write of writes) {
-        await accountsOf(write.id)
+        for (const a of await accountsOfRow(tx, write.id)) touched.add(a)
         switch (write.op) {
           case 'create': {
             const stored = await tx.exec<{ deleted_at_utc: string | null }>(
@@ -638,16 +641,20 @@ export class TransactionsRepository {
             break
           }
           case 'update':
-            await updateTransaction(tx, write.id, write.patch, stamp)
+            await updateTransaction(tx, write.id, write.patch, updateColumns(write.patch), stamp)
             break
-          case 'delete':
-            await tx.run(
-              'UPDATE transactions SET deleted_at_utc = ?, updated_at_utc = ? WHERE id = ?',
-              [stamp, stamp, write.id],
+          case 'delete': {
+            const stored = await tx.exec<{ deleted_at_utc: string | null }>(
+              'SELECT deleted_at_utc FROM transactions WHERE id = ?',
+              [write.id],
             )
+            if (stored.length === 0) throw new Error(`Transaction ${write.id} not found`)
+            // A tombstone is not stamped again: a newer stamp could beat another device's revival.
+            if (stored[0]!.deleted_at_utc === null) await softDeleteRow(tx, write.id, stamp)
             break
+          }
         }
-        await accountsOf(write.id)
+        for (const a of await accountsOfRow(tx, write.id)) touched.add(a)
       }
       await alsoIn?.(tx)
       await recalculateBalances(tx, [...touched])
@@ -884,24 +891,19 @@ export class TransactionsRepository {
     patch: TransactionUpdateInput,
     newTags: readonly NewTagInput[] = [],
   ): Promise<void> {
-    if (updateColumns(patch).sets.length === 0) return
+    const columns = updateColumns(patch)
+    if (columns.sets.length === 0) return
 
     const now = instantToColumn(new Date())
     await this.writeRefreshingCaches(id, now, async (tx) => {
       await insertNewTags(tx, newTags, now)
-      await updateTransaction(tx, id, patch, now)
+      await updateTransaction(tx, id, patch, columns, now)
     })
   }
 
   async softDelete(id: UUID): Promise<void> {
     const now = instantToColumn(new Date())
-    await this.writeRefreshingCaches(id, now, (tx) =>
-      tx.run('UPDATE transactions SET deleted_at_utc = ?, updated_at_utc = ? WHERE id = ?', [
-        now,
-        now,
-        id,
-      ]),
-    )
+    await this.writeRefreshingCaches(id, now, (tx) => softDeleteRow(tx, id, now))
   }
 
   /**
@@ -929,11 +931,7 @@ export class TransactionsRepository {
       if (income.account_id__from !== null || accountId === null) {
         throw new Error('Only an income can become a balance correction')
       }
-      await tx.run('UPDATE transactions SET deleted_at_utc = ?, updated_at_utc = ? WHERE id = ?', [
-        now,
-        now,
-        id,
-      ])
+      await softDeleteRow(tx, id, now)
       await insertCorrection(
         tx,
         correctionId,
