@@ -77,6 +77,15 @@ export default defineConfig({
       '@': fileURLToPath(new URL('./src', import.meta.url))
     },
   },
+  build: {
+    rollupOptions: {
+      output: {
+        // The offline time-zone boundary lookup (src/import/zones.ts) is loaded on demand; its
+        // own chunk keeps its name for the precache check.
+        manualChunks: { tz: ['@photostructure/tz-lookup'] },
+      },
+    },
+  },
   optimizeDeps: {
     exclude: ['wa-sqlite'],
   },

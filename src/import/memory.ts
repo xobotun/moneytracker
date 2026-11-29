@@ -1,0 +1,455 @@
+import type { MoneyAmount } from '../db/MoneyAmount'
+import type { ShortId } from '../db/shortId'
+import type { UUID } from '../db/uuid'
+import type {
+  Account,
+  ImportLine,
+  ImportRule,
+  Tag,
+  TagDetailValues,
+  Transaction,
+} from '../db/types'
+import { mergedNamesByTag } from '../tags/otherNames'
+import { merchantText, textMatch } from './textMatch'
+import type { Tolerances } from './tolerances'
+import type { Guess, Guessed, GuessSource, LineKind } from './types'
+
+/** A recorded line with the transaction it made or joined, as that transaction is now (Task 2's `ImportExample`). */
+export interface ImportExample {
+  line: ImportLine
+  transaction: Transaction
+}
+
+/** What the memory needs to know of a line. */
+export interface MemoryLine {
+  ref: string
+  source: string
+  account_id: ShortId
+  kind: LineKind
+  amount: MoneyAmount
+  text: string
+  text_match: string
+  at: Date
+  reference: string | null
+}
+
+export interface MemoryContext {
+  rules: readonly ImportRule[]
+  examples: readonly ImportExample[]
+  tags: readonly Tag[]
+  details: ReadonlyMap<ShortId, TagDetailValues>
+  accounts: readonly Account[]
+  refundable: readonly Transaction[]
+  tolerances: Tolerances
+}
+
+type StepContext = Omit<MemoryContext, 'examples' | 'refundable'>
+
+/** How many of the most alike earlier lines are looked at, and how many in a row decide at once. */
+const SAMPLE = 10
+const STREAK = 3
+const DAY_MS = 86_400_000
+
+// ---- shared helpers ----
+
+function liveTag(tags: readonly Tag[], id: ShortId, kind: Tag['kind']): boolean {
+  const tag = tags.find((t) => t.id === id)
+  return !!tag && tag.kind === kind && tag.deleted_at_utc === null
+}
+function liveAccount(accounts: readonly Account[], id: ShortId): boolean {
+  const account = accounts.find((a) => a.id === id)
+  return !!account && account.deleted_at_utc === null
+}
+function sign(amount: MoneyAmount): number {
+  return Math.sign(amount.value)
+}
+function number(amount: MoneyAmount): number {
+  return amount.value / 10 ** amount.scale
+}
+function sameAmount(a: MoneyAmount, b: MoneyAmount): boolean {
+  return a.currency === b.currency && a.value * 10 ** b.scale === b.value * 10 ** a.scale
+}
+function noSource(): GuessSource {
+  // Nothing was found to go on: an examples source with no examples.
+  return { kind: 'examples', count: 0, agreeing: 0, streak: false, line_ids: [] }
+}
+
+// ---- rules ----
+
+interface TextRule {
+  rule: ImportRule
+  key: number[]
+}
+
+/** The live text rules that match the line and whose accounts and tags are live, most specific first. */
+function matchingRules(line: MemoryLine, ctx: StepContext): ImportRule[] {
+  const found: TextRule[] = []
+  for (const rule of ctx.rules) {
+    const pattern = rule.pattern
+    if (rule.deleted_at_utc !== null || pattern.type !== 'text') continue
+    if (rule.source !== null && rule.source !== line.source) continue
+    if (rule.account_id !== null && rule.account_id !== line.account_id) continue
+    if (pattern.kind !== null && pattern.kind !== line.kind) continue
+    if (pattern.sign !== null && pattern.sign !== sign(line.amount)) continue
+    const text = textMatch(pattern.text)
+    if (!text) continue
+    const equal = line.text_match === text
+    if (!equal && !(pattern.prefix && line.text_match.startsWith(text))) continue
+    const out = rule.outcome
+    // A rule for an account or to ignore gives nothing a line's guess needs.
+    if (
+      out.merchant_id === undefined &&
+      out.category_id === undefined &&
+      out.other_account_id === undefined
+    )
+      continue
+    if (out.merchant_id && !liveTag(ctx.tags, out.merchant_id, 'merchant')) continue
+    if (out.category_id && !liveTag(ctx.tags, out.category_id, 'category')) continue
+    if (out.other_account_id && !liveAccount(ctx.accounts, out.other_account_id)) continue
+    if (rule.account_id !== null && !liveAccount(ctx.accounts, rule.account_id)) continue
+    found.push({
+      rule,
+      key: [
+        equal ? 1 : 0,
+        rule.account_id !== null ? 1 : 0,
+        rule.source !== null ? 1 : 0,
+        pattern.kind !== null ? 1 : 0,
+        pattern.sign !== null ? 1 : 0,
+        text.length,
+        rule.updated_at_utc.getTime(),
+      ],
+    })
+  }
+  found.sort((a, b) => {
+    for (let i = 0; i < a.key.length; i++) if (a.key[i] !== b.key[i]) return b.key[i]! - a.key[i]!
+    return a.rule.id < b.rule.id ? -1 : 1
+  })
+  return found.map((f) => f.rule)
+}
+
+// ---- merchant names ----
+
+/** Every name that finds a merchant, with how close to its own name each is (0 name, 1 synonym, 2 retired or merged). */
+function merchantNames(ctx: StepContext): { id: ShortId; text: string; rank: number }[] {
+  const merged = mergedNamesByTag(ctx.tags as Tag[])
+  const names: { id: ShortId; text: string; rank: number }[] = []
+  for (const tag of ctx.tags) {
+    if (tag.kind !== 'merchant' || tag.deleted_at_utc !== null) continue
+    names.push({ id: tag.id, text: textMatch(tag.name), rank: 0 })
+    for (const s of tag.synonyms) names.push({ id: tag.id, text: textMatch(s), rank: 1 })
+    for (const s of [...tag.retired_names, ...(merged.get(tag.id) ?? [])])
+      names.push({ id: tag.id, text: textMatch(s), rank: 2 })
+  }
+  return names.filter((n) => n.text !== '')
+}
+
+function merchantByName(line: MemoryLine, ctx: StepContext): ShortId | null {
+  const wanted = textMatch(merchantText(line.text))
+  if (!wanted) return null
+  let best: { id: ShortId; rank: number } | null = null
+  for (const n of merchantNames(ctx)) {
+    if (n.text !== wanted) continue
+    if (ctx.details.get(n.id)?.auto_match === false) continue
+    if (!best || n.rank < best.rank) best = n
+  }
+  return best ? best.id : null
+}
+
+interface MerchantStep {
+  value: ShortId | null
+  source: GuessSource
+}
+
+/** The merchant step: a rule, then a merchant's name. A rule can also say "no merchant" (null). */
+function merchantStep(line: MemoryLine, ctx: StepContext): MerchantStep | null {
+  for (const rule of matchingRules(line, ctx)) {
+    if (rule.outcome.merchant_id !== undefined) {
+      return { value: rule.outcome.merchant_id, source: { kind: 'rule', rule_id: rule.id } }
+    }
+  }
+  const named = merchantByName(line, ctx)
+  if (named) return { value: named, source: { kind: 'merchant_name', merchant_id: named } }
+  return null
+}
+
+/** The merchant step alone: the merchant a rule gives, then the one a merchant name does. */
+export function guessMerchant(line: MemoryLine, ctx: StepContext): Guessed<ShortId> | null {
+  const step = merchantStep(line, ctx)
+  return step && step.value !== null ? { value: step.value, source: step.source } : null
+}
+
+// ---- examples ----
+
+interface Scored {
+  example: ImportExample
+  score: number
+  at: number
+}
+
+/** The account-side amount of the example's transaction on the example line's account, signed. */
+function legOf(example: ImportExample): MoneyAmount | null {
+  const t = example.transaction
+  const account = example.line.account_id
+  if (t.account_id__from === account)
+    return { ...t.amount__from, value: -t.amount__from.value }
+  if (t.account_id__to === account) return t.amount__to
+  return null
+}
+
+function score(line: MemoryLine, example: ImportExample): number {
+  let s = 0
+  const leg = legOf(example)
+  if (leg && sameAmount(leg, line.amount)) s += 32
+  if (example.line.account_id === line.account_id) s += 16
+  if (example.line.source === line.source) s += 8
+  if (example.line.kind === line.kind) s += 4
+  if (leg && sign(leg) === sign(line.amount)) s += 2
+  if (
+    leg &&
+    leg.currency === line.amount.currency &&
+    Math.abs(number(leg) - number(line.amount)) <= 0.2 * Math.abs(number(line.amount))
+  )
+    s += 1
+  return s
+}
+
+/**
+ * The sample of earlier lines that decide (design §10): those with the same text, and those of
+ * the merchant when it is known, whose transaction is live; the most alike, the last ten by moment.
+ */
+function sampleOf(
+  line: MemoryLine,
+  examples: readonly ImportExample[],
+  merchant: ShortId | null,
+): ImportExample[] {
+  const byTransaction = new Map<UUID, Scored>()
+  for (const example of examples) {
+    if (example.line.deleted_at_utc !== null || example.transaction.deleted_at_utc !== null) continue
+    const at = example.line.line_at_utc.getTime()
+    if (at >= line.at.getTime()) continue
+    const same = example.line.text_match === line.text_match
+    const ofMerchant = merchant !== null && example.transaction.merchant_id === merchant
+    if (!same && !ofMerchant) continue
+    // Two lines of one transaction (a CSV line and its PDF line) are one example: the newest.
+    const known = byTransaction.get(example.transaction.id)
+    if (known && known.at >= at) continue
+    byTransaction.set(example.transaction.id, { example, score: score(line, example), at })
+  }
+  const all = [...byTransaction.values()]
+  if (all.length === 0) return []
+  const top = Math.max(...all.map((s) => s.score))
+  return all
+    .filter((s) => s.score === top)
+    .sort((a, b) => a.at - b.at || (a.example.line.id < b.example.line.id ? -1 : 1))
+    .slice(-SAMPLE)
+    .map((s) => s.example)
+}
+
+interface Decided<T> {
+  value: T
+  source: GuessSource
+}
+
+/** One field's decision over the sample: the last 3 in a row, else the weighted vote. */
+function decide<T extends string | null>(
+  sample: readonly ImportExample[],
+  outcome: (example: ImportExample) => { value: T } | null,
+): Decided<T> | null {
+  const outcomes: { value: T; id: UUID }[] = []
+  for (const example of sample) {
+    const o = outcome(example)
+    if (o) outcomes.push({ value: o.value, id: example.line.id })
+  }
+  if (outcomes.length === 0) return null
+  const count = outcomes.length
+  const newest = outcomes.slice(-STREAK)
+  const streak = count >= STREAK && newest.every((o) => o.value === newest[0]!.value)
+  let winner: T
+  if (streak) {
+    winner = newest[0]!.value
+  } else {
+    const weights = new Map<T, { weight: number; newest: number }>()
+    outcomes.forEach((o, index) => {
+      const weight = SAMPLE - (count - 1 - index)
+      const known = weights.get(o.value)
+      if (known) {
+        known.weight += weight
+        known.newest = index
+      } else weights.set(o.value, { weight, newest: index })
+    })
+    let best: { value: T; weight: number; newest: number } | null = null
+    for (const [value, w] of weights) {
+      if (!best || w.weight > best.weight || (w.weight === best.weight && w.newest > best.newest))
+        best = { value, ...w }
+    }
+    winner = best!.value
+  }
+  return {
+    value: winner,
+    source: {
+      kind: 'examples',
+      count,
+      agreeing: outcomes.filter((o) => o.value === winner).length,
+      streak,
+      line_ids: sample.map((e) => e.line.id),
+    },
+  }
+}
+
+/** The category of a transaction as the examples count it: its biggest part on the line's account side. */
+function mainCategory(t: Transaction): ShortId | null {
+  let best: { id: ShortId; size: number } | null = null
+  for (const part of t.categories) {
+    const size = Math.abs(part.amount__from.value / 10 ** part.amount__from.scale)
+    if (!best || size > best.size) best = { id: part.category_id, size }
+  }
+  return best ? best.id : null
+}
+
+/** The other account of a transfer: the end that is not the line's own account. */
+function otherAccount(example: ImportExample): ShortId | null {
+  const t = example.transaction
+  const own = example.line.account_id
+  if (t.account_id__from !== null && t.account_id__to !== null) {
+    return t.account_id__from === own ? t.account_id__to : t.account_id__from
+  }
+  return null
+}
+
+// ---- refunds ----
+
+/** The category of the payment a refund gives back (design §11.1), or null. */
+function refundedCategory(
+  line: MemoryLine,
+  ctx: MemoryContext,
+  merchant: ShortId | null,
+): { category: ShortId; transaction_id: UUID } | null {
+  const refund = number(line.amount)
+  const at = line.at.getTime()
+  const sameTextTransactions = new Set(
+    ctx.examples.filter((e) => e.line.text_match === line.text_match).map((e) => e.transaction.id),
+  )
+  const earlier = ctx.refundable
+    .filter(
+      (t) =>
+        t.deleted_at_utc === null &&
+        t.account_id__from === line.account_id &&
+        new Date(t.transaction_at.local).getTime() < at,
+    )
+    .sort(
+      (a, b) =>
+        new Date(b.transaction_at.local).getTime() - new Date(a.transaction_at.local).getTime(),
+    )
+  const live = (t: Transaction) => {
+    const category = mainCategory(t)
+    return category && liveTag(ctx.tags, category, 'category') ? category : null
+  }
+  // With the PDF, the acceptor's reference ties a refund to its payment.
+  if (line.reference) {
+    const byReference = earlier.find((t) => t.description__auto?.reference === line.reference)
+    const category = byReference && live(byReference)
+    if (byReference && category) return { category, transaction_id: byReference.id }
+  }
+  const within = ctx.tolerances.refundDays * DAY_MS
+  for (const t of earlier) {
+    if (at - new Date(t.transaction_at.local).getTime() > within) continue
+    if (!sameAmount(t.amount__from, { ...line.amount, value: Math.abs(line.amount.value) })) continue
+    if (Math.abs(number(t.amount__from)) !== Math.abs(refund)) continue
+    const alike = (merchant !== null && t.merchant_id === merchant) || sameTextTransactions.has(t.id)
+    if (!alike) continue
+    const category = live(t)
+    if (category) return { category, transaction_id: t.id }
+  }
+  return null
+}
+
+// ---- the guess ----
+
+const MERCHANT_KINDS: readonly LineKind[] = ['card_payment', 'rev_payment', 'card_refund']
+
+/**
+ * What a line is (design §10): per field, rules set by hand first, then (for a refund) the
+ * payment it gives back, then the examples, then merchant names and the merchant's default
+ * category. Nothing found leaves the merchant and the category empty: the line is incomplete.
+ */
+export function guessLine(line: MemoryLine, ctx: MemoryContext): Omit<Guess, 'zone'> {
+  const rules = matchingRules(line, ctx)
+  const ruleFor = <K extends 'merchant_id' | 'category_id' | 'other_account_id'>(key: K) =>
+    rules.find((r) => r.outcome[key] !== undefined)
+  const step = merchantStep(line, ctx)
+
+  // Examples: the same text, and the lines of the merchant a rule or a name gives.
+  const sample = sampleOf(line, ctx.examples, step ? step.value : null)
+
+  // Merchant
+  let merchant: Guessed<ShortId | null> = { value: null, source: noSource() }
+  const ruleMerchant = ruleFor('merchant_id')
+  if (ruleMerchant) {
+    merchant = { value: ruleMerchant.outcome.merchant_id ?? null, source: { kind: 'rule', rule_id: ruleMerchant.id } }
+  } else {
+    const fromExamples = decide<ShortId | null>(sample, (e) => {
+      const id = e.transaction.merchant_id
+      return { value: id && liveTag(ctx.tags, id, 'merchant') ? id : null }
+    })
+    if (fromExamples && fromExamples.value !== null) merchant = fromExamples
+    else if (step && step.value !== null) merchant = { value: step.value, source: step.source }
+    else if (fromExamples) merchant = fromExamples
+  }
+
+  // Category
+  let category: Guessed<ShortId> | null = null
+  const ruleCategory = ruleFor('category_id')
+  if (ruleCategory) {
+    category = {
+      value: ruleCategory.outcome.category_id!,
+      source: { kind: 'rule', rule_id: ruleCategory.id },
+    }
+  }
+  if (!category && line.kind === 'card_refund') {
+    const refunded = refundedCategory(line, ctx, merchant.value)
+    if (refunded)
+      category = {
+        value: refunded.category,
+        source: { kind: 'refunded', transaction_id: refunded.transaction_id },
+      }
+  }
+  if (!category) {
+    const fromExamples = decide<ShortId | null>(sample, (e) => {
+      const id = mainCategory(e.transaction)
+      return id && liveTag(ctx.tags, id, 'category') ? { value: id } : null
+    })
+    if (fromExamples && fromExamples.value !== null)
+      category = { value: fromExamples.value, source: fromExamples.source }
+  }
+  if (!category && merchant.value !== null) {
+    const fallback = ctx.details.get(merchant.value)?.default_category_id ?? null
+    if (fallback && liveTag(ctx.tags, fallback, 'category'))
+      category = { value: fallback, source: { kind: 'merchant_default', merchant_id: merchant.value } }
+  }
+
+  // Other account
+  let other: Guessed<ShortId | null> = { value: null, source: noSource() }
+  const ruleOther = ruleFor('other_account_id')
+  if (ruleOther) {
+    other = {
+      value: ruleOther.outcome.other_account_id!,
+      source: { kind: 'rule', rule_id: ruleOther.id },
+    }
+  } else {
+    const fromExamples = decide<ShortId | null>(sample, (e) => {
+      const id = otherAccount(e)
+      return { value: id && liveAccount(ctx.accounts, id) ? id : null }
+    })
+    if (fromExamples) other = fromExamples
+  }
+
+  // A new merchant is offered for a shop no merchant's name, other name or rule gives.
+  let newMerchant: string | null = null
+  if (merchant.value === null && MERCHANT_KINDS.includes(line.kind)) {
+    const text = merchantText(line.text)
+    const wanted = textMatch(text)
+    if (text && wanted && !merchantNames(ctx).some((n) => n.text === wanted)) newMerchant = text
+  }
+
+  return { merchant, category, other_account: other, new_merchant: newMerchant }
+}
