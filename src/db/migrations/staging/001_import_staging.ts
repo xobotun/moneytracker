@@ -12,7 +12,8 @@ import type { Migration } from '../index'
 // until the user removes it: it can be downloaded again under its name (the
 // user's copy may be gone, or it came through Android's "Send to …"; design
 // §12.1). A file is in the review while it has staged lines or has never been
-// imported.
+// imported. Every staged file has its bytes in `import_staged_contents`: the
+// repository writes them with the file (`ImportStagingRepository.addFile`).
 export const migration: Migration = {
   version: 1,
   up: `
@@ -28,11 +29,16 @@ export const migration: Migration = {
       hints           TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(hints)), -- JSON object: what the parser knows about the account (AccountHints)
       linked_to       TEXT,                                              -- UUIDv7 of another staged file this one is linked to; NULL = none
       note            TEXT,                                              -- a note on the file (why it was not read, what its parser noticed); NULL = none
-      period_from     TEXT,                                              -- 'YYYY-MM-DD' the first day its lines name, as written when staged; NULL = no lines
-      period_to       TEXT,                                              -- 'YYYY-MM-DD' the last day its lines name, as written when staged; NULL = no lines
-      imported_at_utc TEXT,                                              -- ISO 8601 UTC instant: when its lines were last committed by an Import; NULL = never
-      -- Last: SQLite reaches a column after a large value only by reading through it.
-      content         BLOB NOT NULL                                      -- the file's bytes as dropped: for its download, and a PDF's for the dialog's crop
+      period_from     TEXT,                                              -- 'YYYY-MM-DD' the first day its lines cover (ParsedFile.period), given when staged; NULL = no lines
+      period_to       TEXT,                                              -- 'YYYY-MM-DD' the last day its lines cover (ParsedFile.period), given when staged; NULL = no lines
+      imported_at_utc TEXT                                               -- ISO 8601 UTC instant: when its lines were last committed by an Import; NULL = never
+    );
+
+    -- A staged file's bytes, in a table of their own: written once when the
+    -- file is staged, so an answer about the file never rewrites them.
+    CREATE TABLE import_staged_contents (
+      file_id         TEXT PRIMARY KEY REFERENCES import_staged_files(id) ON DELETE RESTRICT, -- UUIDv7 of its staged file
+      content         BLOB NOT NULL                                      -- the file's bytes as dropped: for its Download, and a PDF's for the dialog's crop
     );
 
     -- A parsed line under review, with the user's choice.

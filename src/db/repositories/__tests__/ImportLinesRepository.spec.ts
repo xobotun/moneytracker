@@ -156,6 +156,35 @@ describe('ImportLinesRepository', () => {
     expect(line!.decision!.records).toEqual([decided(STAMP), decided(LATER, 'add')])
   })
 
+  it('reads a malformed decision log as one with no records, everywhere', async () => {
+    await record([write(), write({ id: asUuid('line-2'), line_key: 'k2' })])
+    await db.run(`UPDATE import_lines SET decision = ? WHERE id = 'line-1'`, [
+      '{"records":"oops","note":"older shape"}',
+    ])
+    await db.run(`UPDATE import_lines SET decision = '[1, 2]' WHERE id = 'line-2'`)
+
+    const read = async () =>
+      Object.fromEntries(
+        [
+          ...(await repo.forKeys('revolut-csv', [KEY])),
+          ...(await repo.forKeys('revolut-csv', ['k2'])),
+        ].map((l) => [l.id, l.decision]),
+      )
+    expect(await read()).toEqual({
+      'line-1': { records: [], note: 'older shape' },
+      'line-2': { records: [] },
+    })
+
+    // Recording and forgetting read it the same way: the new record is the first.
+    await record([write({ decision: [decided(LATER, 'add')] })], LATER)
+    await forget([asUuid('line-2')], LATER)
+    expect((await stored('line-2')).decision).toBe('[1, 2]')
+    expect((await read())['line-1']).toEqual({
+      records: [decided(LATER, 'add')],
+      note: 'older shape',
+    })
+  })
+
   it('records a replaced pending line before the completed line that replaced it', async () => {
     // replaced_by references the table itself: the order of a write must not matter.
     const completed = write({ id: asUuid('line-2'), line_key: `${KEY}|completed` })

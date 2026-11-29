@@ -57,7 +57,6 @@ describe('the staging database: the import tables', () => {
       added_at_utc: AT,
       zone: 'Europe/Berlin',
       zone_source: 'default',
-      content: new Uint8Array([1, 2, 3]),
       ...over,
     })
   const insertStagedLine = (over: Record<string, unknown> = {}) =>
@@ -78,6 +77,7 @@ describe('the staging database: the import tables', () => {
         )
       ).map((t) => t.name)
     expect(await tables(db)).toEqual([
+      'import_staged_contents',
       'import_staged_files',
       'import_staged_lines',
       'import_staged_values',
@@ -119,6 +119,9 @@ describe('the staging database: the import tables', () => {
       ['period_from', 'TEXT', 0],
       ['period_to', 'TEXT', 0],
       ['imported_at_utc', 'TEXT', 0],
+    ])
+    expect(await columns('import_staged_contents')).toEqual([
+      ['file_id', 'TEXT', 0],
       ['content', 'BLOB', 1],
     ])
     expect(await columns('import_staged_lines')).toEqual([
@@ -155,8 +158,18 @@ describe('the staging database: the import tables', () => {
     ).rejects.toThrow(/CHECK constraint failed/)
   })
 
-  it('refuses a file without its bytes', async () => {
-    await expect(insertStagedFile({ content: null })).rejects.toThrow(/NOT NULL constraint failed/)
+  it("refuses a file's bytes that are missing or belong to no file, and keeps a file with bytes", async () => {
+    const insertContent = (content: Uint8Array | null, fileId = 'file-1') =>
+      insert('import_staged_contents', { file_id: fileId, content })
+    await expect(insertContent(new Uint8Array([1]))).rejects.toThrow(
+      /FOREIGN KEY constraint failed/,
+    )
+    await insertStagedFile()
+    await expect(insertContent(null)).rejects.toThrow(/NOT NULL constraint failed/)
+    await insertContent(new Uint8Array([1, 2, 3]))
+    await expect(db.run(`DELETE FROM import_staged_files WHERE id = 'file-1'`)).rejects.toThrow(
+      /FOREIGN KEY constraint failed/,
+    )
   })
 
   it('refuses a staged line of an unknown file, or one that is not JSON', async () => {
@@ -206,7 +219,7 @@ describe('the staging database on the device', () => {
       const tables = await getStagingDatabase().exec<{ name: string }>(
         `SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'import_staged%'`,
       )
-      expect(tables).toHaveLength(3)
+      expect(tables).toHaveLength(4)
       expect(await getImportStagingRepository().files()).toEqual([])
 
       await closeDatabase()

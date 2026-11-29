@@ -8,7 +8,11 @@ import { STAGING_MIGRATIONS } from '../../migrations/staging'
 import { runMigrations } from '../../migrations'
 import { asShortId } from '../../shortId'
 import { asUuid } from '../../uuid'
-import { ImportStagingRepository } from '../ImportStagingRepository'
+import {
+  ImportStagingRepository,
+  type FileMarker,
+  type LastCommit,
+} from '../ImportStagingRepository'
 
 const FILE = asUuid('0194a000-0000-7000-8000-000000000001')
 const PDF = asUuid('0194a000-0000-7000-8000-000000000002')
@@ -18,6 +22,9 @@ const FOOD = asShortId('food00000001')
 const IMPORTED = new Date('2026-11-29T10:00:00.000Z')
 
 const bytes = (...values: number[]) => new Uint8Array(values)
+/** The periods the parsers give: the CSV's lines' first and last day, the PDF statement's own. */
+const CSV_PERIOD = { from: '2026-01-01', to: '2026-01-04' }
+const PDF_PERIOD = { from: '2026-01-01', to: '2026-01-31' }
 const usd = (cents: number) => moneyAmount(cents, 2, 'USD')
 
 /** A file's three lines: a card payment, a pending one started a day earlier, a refund. */
@@ -99,7 +106,7 @@ describe('ImportStagingRepository', () => {
       hints: { ...stagedFile().hints, iban: 'XX00 0000', first_balance: eur(45678) },
     })
     const lines = [...csvLines(), pdfLine()].map((l, position) => ({ ...l, position }))
-    await repo.addFile(file, lines, bytes(1, 2, 3))
+    await repo.addFile(file, lines, bytes(1, 2, 3), CSV_PERIOD)
 
     expect(await repo.files()).toEqual([file])
     const staged = await repo.lines()
@@ -113,11 +120,12 @@ describe('ImportStagingRepository', () => {
   })
 
   it("keeps every file's bytes and its period", async () => {
-    await repo.addFile(stagedFile(), csvLines(), bytes(1, 2, 3))
+    await repo.addFile(stagedFile(), csvLines(), bytes(1, 2, 3), CSV_PERIOD)
     await repo.addFile(
       stagedFile({ id: PDF, name: 'statement.pdf', format: 'revolut-pdf', content_hash: 'pdf' }),
       [pdfLine()],
       bytes(37, 80, 68, 70),
+      PDF_PERIOD,
     )
 
     // A CSV's bytes come back byte for byte under its name, as a PDF's do.
@@ -129,15 +137,23 @@ describe('ImportStagingRepository', () => {
     expect(await repo.content(PDF)).toEqual(bytes(37, 80, 68, 70))
     expect(await repo.content(AGAIN)).toBeNull()
     expect(await repo.download(AGAIN)).toBeNull()
-    // The period: from the pending line's start to the last line's completion; a PDF line's date.
+    // The period is the one the parser gave: the PDF statement's own month, wider than its line.
     expect((await repo.keptFiles()).map((f) => [f.id, f.period])).toEqual([
-      [PDF, { from: '2026-01-10', to: '2026-01-10' }],
-      [FILE, { from: '2026-01-01', to: '2026-01-04' }],
+      [PDF, PDF_PERIOD],
+      [FILE, CSV_PERIOD],
     ])
   })
 
+  it('a file without its bytes is refused', async () => {
+    await expect(
+      repo.addFile(stagedFile(), csvLines(), undefined as unknown as Uint8Array, CSV_PERIOD),
+    ).rejects.toThrow(/keeps its bytes/)
+    expect(await repo.keptFiles()).toEqual([])
+    expect(await repo.lines()).toEqual([])
+  })
+
   it('lists the kept files with their size, period and imported marker', async () => {
-    await repo.addFile(stagedFile(), csvLines(), bytes(1, 2, 3))
+    await repo.addFile(stagedFile(), csvLines(), bytes(1, 2, 3), CSV_PERIOD)
     await repo.addFile(
       stagedFile({
         id: PDF,
@@ -148,6 +164,7 @@ describe('ImportStagingRepository', () => {
       }),
       [pdfLine()],
       bytes(37, 80, 68, 70, 45),
+      PDF_PERIOD,
     )
     await repo.addFile(
       stagedFile({
@@ -160,6 +177,7 @@ describe('ImportStagingRepository', () => {
       }),
       [],
       bytes(),
+      null,
     )
     await commit([`${FILE}:0`, `${FILE}:2`])
 
@@ -178,7 +196,7 @@ describe('ImportStagingRepository', () => {
         id: PDF,
         name: 'statement.pdf',
         format: 'revolut-pdf',
-        period: { from: '2026-01-10', to: '2026-01-10' },
+        period: PDF_PERIOD,
         size: 5,
         added_at: new Date('2026-01-06T09:00:00.000Z'),
         imported_at: null,
@@ -188,7 +206,7 @@ describe('ImportStagingRepository', () => {
         id: FILE,
         name: 'statement.csv',
         format: 'revolut-csv',
-        period: { from: '2026-01-01', to: '2026-01-04' },
+        period: CSV_PERIOD,
         size: 3,
         added_at: new Date('2026-01-05T09:00:00.000Z'),
         imported_at: IMPORTED,
@@ -199,14 +217,19 @@ describe('ImportStagingRepository', () => {
 
   it('a file dropped twice is found by its hash', async () => {
     expect(await repo.hasContent('sha256:statement')).toBe(false)
-    await repo.addFile(stagedFile(), csvLines(), bytes(1))
+    await repo.addFile(stagedFile(), csvLines(), bytes(1), CSV_PERIOD)
     expect(await repo.hasContent('sha256:statement')).toBe(true)
     expect(await repo.hasContent('sha256:other')).toBe(false)
   })
 
   it('updateFile changes what the review answered for a file', async () => {
-    await repo.addFile(stagedFile(), csvLines(), bytes(1))
-    await repo.addFile(stagedFile({ id: PDF, content_hash: 'pdf' }), [pdfLine()], bytes(2))
+    await repo.addFile(stagedFile(), csvLines(), bytes(1), CSV_PERIOD)
+    await repo.addFile(
+      stagedFile({ id: PDF, content_hash: 'pdf' }),
+      [pdfLine()],
+      bytes(2),
+      PDF_PERIOD,
+    )
     await repo.updateFile(FILE, {
       zone: 'Europe/Lisbon',
       zone_source: 'typed',
@@ -230,7 +253,7 @@ describe('ImportStagingRepository', () => {
   })
 
   it('setChoices writes several choices in one go', async () => {
-    await repo.addFile(stagedFile(), csvLines(), bytes(1))
+    await repo.addFile(stagedFile(), csvLines(), bytes(1), CSV_PERIOD)
     const ignore: LineChoice = { ticked: true, decision: { kind: 'ignore' } }
     const kept: LineChoice = { ticked: false, edit: keptEdit(), create_merchant: true }
 
@@ -269,7 +292,7 @@ describe('ImportStagingRepository', () => {
   })
 
   it('removeLinesIn keeps the file when its last line goes', async () => {
-    await repo.addFile(stagedFile(), csvLines(), bytes(1, 2, 3))
+    await repo.addFile(stagedFile(), csvLines(), bytes(1, 2, 3), CSV_PERIOD)
     await repo.transaction((tx) => repo.removeLinesIn(tx, [`${FILE}:0`, `${FILE}:2`]))
     expect((await repo.lines()).map((l) => l.ref)).toEqual([`${FILE}:1`])
 
@@ -280,11 +303,12 @@ describe('ImportStagingRepository', () => {
   })
 
   it('a file leaves the review once its lines are committed, and stays on the device', async () => {
-    await repo.addFile(stagedFile(), csvLines(), bytes(1, 2, 3))
+    await repo.addFile(stagedFile(), csvLines(), bytes(1, 2, 3), CSV_PERIOD)
     await repo.addFile(
       stagedFile({ id: PDF, content_hash: 'pdf', added_at: new Date('2026-01-06T00:00:00Z') }),
       [pdfLine()],
       bytes(4),
+      PDF_PERIOD,
     )
 
     // Some lines committed: the file is still in the review, with its rest.
@@ -304,7 +328,7 @@ describe('ImportStagingRepository', () => {
   })
 
   it('a kept file not in review takes its lines again under the same row', async () => {
-    await repo.addFile(stagedFile(), csvLines(), bytes(1, 2, 3))
+    await repo.addFile(stagedFile(), csvLines(), bytes(1, 2, 3), CSV_PERIOD)
     await commit([`${FILE}:0`, `${FILE}:1`, `${FILE}:2`])
     expect(await repo.files()).toEqual([])
     expect(await repo.hasContent('sha256:statement')).toBe(false)
@@ -317,7 +341,7 @@ describe('ImportStagingRepository', () => {
       zone: 'Europe/Lisbon',
       zone_source: 'overlap',
     })
-    expect(await repo.addFile(again, csvLines(), bytes(1, 2, 3))).toBe(FILE)
+    expect(await repo.addFile(again, csvLines(), bytes(1, 2, 3), CSV_PERIOD)).toBe(FILE)
 
     expect(await repo.hasContent('sha256:statement')).toBe(true)
     expect((await repo.lines()).map((l) => l.ref)).toEqual([`${FILE}:0`, `${FILE}:1`, `${FILE}:2`])
@@ -331,19 +355,20 @@ describe('ImportStagingRepository', () => {
   })
 
   it('a file still in the review is not staged twice', async () => {
-    await repo.addFile(stagedFile(), csvLines(), bytes(1))
-    await expect(repo.addFile(stagedFile({ id: AGAIN }), csvLines(), bytes(1))).rejects.toThrow(
-      /UNIQUE constraint failed/,
-    )
+    await repo.addFile(stagedFile(), csvLines(), bytes(1), CSV_PERIOD)
+    await expect(
+      repo.addFile(stagedFile({ id: AGAIN }), csvLines(), bytes(1), CSV_PERIOD),
+    ).rejects.toThrow(/UNIQUE constraint failed/)
     expect((await repo.lines()).every((l) => l.file_id === FILE)).toBe(true)
   })
 
   it("removeFile takes the file's staged lines with it", async () => {
-    await repo.addFile(stagedFile(), csvLines(), bytes(1, 2, 3))
+    await repo.addFile(stagedFile(), csvLines(), bytes(1, 2, 3), CSV_PERIOD)
     await repo.addFile(
       stagedFile({ id: PDF, content_hash: 'pdf', linked_to: FILE }),
       [pdfLine()],
       bytes(4),
+      PDF_PERIOD,
     )
     await repo.setChoices([{ ref: `${FILE}:0`, choice: { ticked: true } }])
 
@@ -356,8 +381,7 @@ describe('ImportStagingRepository', () => {
   })
 
   it("restoreIn puts lines and a file's former marker back", async () => {
-    const file = stagedFile({ answers: { 'revolut-csv|Current|EUR|': { account_id: ACCOUNT } } })
-    await repo.addFile(file, csvLines(), bytes(1, 2, 3))
+    await repo.addFile(stagedFile(), csvLines(), bytes(1, 2, 3), CSV_PERIOD)
     await commit([`${FILE}:1`]) // an earlier Import
     await repo.setChoices([{ ref: `${FILE}:2`, choice: { ticked: true, edit: keptEdit() } }])
     const removed: StagedLine[] = await repo.lines()
@@ -368,19 +392,20 @@ describe('ImportStagingRepository', () => {
       await repo.removeLinesIn(tx, [`${FILE}:0`, `${FILE}:2`])
       return repo.setImportedIn(tx, [FILE], later)
     })
-    expect(former).toEqual(new Map([[FILE, IMPORTED]]))
+    expect(former).toEqual([{ id: FILE, imported_at: IMPORTED }])
     expect(await repo.files()).toEqual([])
+    // A zone corrected after the Import, before its Undo.
     await repo.updateFile(FILE, { zone: 'Europe/Lisbon', zone_source: 'typed' })
 
-    await repo.transaction((tx) =>
-      repo.restoreIn(tx, [{ ...file, imported_at: former.get(FILE)! }], removed),
-    )
+    await repo.transaction((tx) => repo.restoreIn(tx, former, removed))
 
     expect(await repo.lines()).toEqual(removed)
-    // The file is as the Import found it; its bytes stay.
-    expect(await repo.files()).toEqual([file])
-    expect(await repo.download(FILE)).toEqual({ name: 'statement.csv', bytes: bytes(1, 2, 3) })
     expect((await repo.keptFiles())[0]!.imported_at).toEqual(IMPORTED)
+    // Only the marker goes back: what the user changed since stays, and so do the bytes.
+    expect(await repo.files()).toEqual([
+      stagedFile({ zone: 'Europe/Lisbon', zone_source: 'typed' }),
+    ])
+    expect(await repo.download(FILE)).toEqual({ name: 'statement.csv', bytes: bytes(1, 2, 3) })
 
     // A file only in review before the Import goes back to no marker.
     await repo.transaction(async (tx) => {
@@ -389,55 +414,175 @@ describe('ImportStagingRepository', () => {
         removed.map((l) => l.ref),
       )
       await repo.setImportedIn(tx, [FILE], later)
-      await repo.restoreIn(tx, [{ ...file, imported_at: null }], removed)
+      await repo.restoreIn(tx, [{ id: FILE, imported_at: null }], removed)
     })
     expect((await repo.keptFiles())[0]!.imported_at).toBeNull()
   })
 
   it('restoreIn leaves out the lines of a file removed since', async () => {
-    await repo.addFile(stagedFile(), csvLines(), bytes(1, 2, 3))
-    await repo.addFile(stagedFile({ id: PDF, content_hash: 'pdf' }), [pdfLine()], bytes(4))
-    const removed = await repo.lines()
-    const files = (await repo.files()).map((f) => ({ ...f, imported_at: null }))
-    await commit(
-      removed.map((l) => l.ref),
-      [FILE, PDF],
+    await repo.addFile(stagedFile(), csvLines(), bytes(1, 2, 3), CSV_PERIOD)
+    await repo.addFile(
+      stagedFile({ id: PDF, content_hash: 'pdf' }),
+      [pdfLine()],
+      bytes(4),
+      PDF_PERIOD,
     )
+    const removed = await repo.lines()
+    const former = await repo.transaction(async (tx) => {
+      await repo.removeLinesIn(
+        tx,
+        removed.map((l) => l.ref),
+      )
+      return repo.setImportedIn(tx, [FILE, PDF], IMPORTED)
+    })
     await repo.removeFile(FILE)
 
-    await repo.transaction((tx) => repo.restoreIn(tx, files, removed))
+    await repo.transaction((tx) => repo.restoreIn(tx, former, removed))
 
     expect((await repo.lines()).map((l) => l.ref)).toEqual([`${PDF}:0`])
-    expect((await repo.keptFiles()).map((f) => f.id)).toEqual([PDF])
+    expect((await repo.keptFiles()).map((f) => [f.id, f.imported_at])).toEqual([[PDF, null]])
+  })
+
+  it("keeps the last Import's record as it was, through storage, for its Undo", async () => {
+    await repo.addFile(stagedFile(), csvLines(), bytes(1, 2, 3), CSV_PERIOD)
+    await repo.setChoices([{ ref: `${FILE}:2`, choice: { ticked: true, edit: keptEdit() } }])
+    const taken = (await repo.lines()).filter((l) => l.ref !== `${FILE}:1`)
+    const input = keptEdit().input
+    const commitRecord = (files: FileMarker[]): LastCommit => ({
+      stamp: '2026-11-29T10:00:00.000Z',
+      created: [asUuid('created-1')],
+      added: [
+        {
+          transaction_id: asUuid('added-1'),
+          values: {
+            description__auto: null,
+            transaction_at: input.transaction_at,
+            transaction_at_source: 'typed',
+          },
+        },
+      ],
+      pending: [
+        {
+          line_id: asUuid('pending-line'),
+          transaction_id: asUuid('pending-tx'),
+          values: {
+            amount__from: eur(-1000),
+            amount__to: eur(-1000),
+            categories: input.categories,
+            date_override: null,
+          },
+        },
+      ],
+      recorded: [asUuid('line-1')],
+      files,
+      lines: taken,
+    })
+
+    // The commit's staging step, then Undo reading it back.
+    let written: LastCommit | null = null
+    await repo.transaction(async (tx) => {
+      await repo.removeLinesIn(
+        tx,
+        taken.map((l) => l.ref),
+      )
+      written = commitRecord(await repo.setImportedIn(tx, [FILE], IMPORTED))
+      await repo.setLastCommitIn(tx, written)
+    })
+    const read = await repo.lastCommit()
+    expect(read).toEqual(commitRecord([{ id: FILE, imported_at: null }]))
+    expect(read).toEqual(written)
+    expect(read!.files[0]!.imported_at).toBeNull()
+    expect(Object.isFrozen(read!.pending[0]!.values.amount__from)).toBe(true)
+    expect(Object.isFrozen(read!.pending[0]!.values.categories![0]!.amount__to)).toBe(true)
+    expect(Object.isFrozen(read!.added[0]!.values.transaction_at)).toBe(true)
+    expect(Object.isFrozen(read!.lines[1]!.choice!.edit!.input.amount__from)).toBe(true)
+
+    await repo.transaction(async (tx) => {
+      await repo.restoreIn(tx, read!.files, read!.lines)
+      await repo.setLastCommitIn(tx, null)
+    })
+    expect((await repo.keptFiles())[0]!.imported_at).toBeNull()
+    expect((await repo.lines()).map((l) => l.ref)).toEqual([`${FILE}:0`, `${FILE}:1`, `${FILE}:2`])
+    expect(await repo.lastCommit()).toBeNull()
+
+    // A marker that was set comes back as the instant it was.
+    await repo.transaction(async (tx) => {
+      await repo.setLastCommitIn(tx, commitRecord([{ id: FILE, imported_at: IMPORTED }]))
+    })
+    expect((await repo.lastCommit())!.files).toEqual([{ id: FILE, imported_at: IMPORTED }])
   })
 
   it('clear empties the review and keeps the imported files', async () => {
-    await repo.addFile(stagedFile({ linked_to: PDF }), csvLines(), bytes(1, 2, 3))
+    await repo.addFile(stagedFile({ linked_to: PDF }), csvLines(), bytes(1, 2, 3), CSV_PERIOD)
     await repo.addFile(
       stagedFile({ id: PDF, content_hash: 'pdf', linked_to: FILE }),
       [pdfLine()],
       bytes(4),
+      PDF_PERIOD,
     )
     await repo.addFile(
       stagedFile({ id: AGAIN, content_hash: 'again', linked_to: PDF }),
       [],
       bytes(),
+      null,
     )
     await commit([`${FILE}:0`])
     await repo.setValue('answers', { cash: {}, fee: null, tax: null })
-    await repo.setValue('last_commit', { stamp: 'x' })
+    await repo.setValue('rules', [])
 
     await repo.clear()
 
     expect(await repo.lines()).toEqual([])
     expect(await repo.files()).toEqual([])
     expect(await repo.value('answers')).toBeNull()
-    expect(await repo.value('last_commit')).toBeNull()
+    expect(await repo.value('rules')).toBeNull()
     expect((await repo.keptFiles()).map((f) => [f.id, f.imported_at])).toEqual([[FILE, IMPORTED]])
     expect(await repo.download(FILE)).toEqual({ name: 'statement.csv', bytes: bytes(1, 2, 3) })
+    // The bytes of the files it removed go with them.
+    expect(await db.exec('SELECT file_id FROM import_staged_contents')).toEqual([{ file_id: FILE }])
     // Its link to a file the clear removed goes with that file.
     expect(await db.exec('SELECT linked_to FROM import_staged_files')).toEqual([
       { linked_to: null },
     ])
+  })
+
+  it('Discard keeps the last Import, which can still be undone', async () => {
+    await repo.addFile(stagedFile(), csvLines(), bytes(1, 2, 3), CSV_PERIOD)
+    await repo.addFile(
+      stagedFile({ id: PDF, content_hash: 'pdf' }),
+      [pdfLine()],
+      bytes(4),
+      PDF_PERIOD,
+    )
+    const taken = (await repo.lines()).filter((l) => l.file_id === FILE && l.ref !== `${FILE}:1`)
+    await repo.transaction(async (tx) => {
+      await repo.removeLinesIn(
+        tx,
+        taken.map((l) => l.ref),
+      )
+      const files = await repo.setImportedIn(tx, [FILE], IMPORTED)
+      await repo.setLastCommitIn(tx, {
+        stamp: IMPORTED.toISOString(),
+        created: [],
+        added: [],
+        pending: [],
+        recorded: [],
+        files,
+        lines: taken,
+      })
+    })
+
+    await repo.clear()
+
+    // The rest of the review is gone, with the file no Import read; the Import's record stays.
+    expect(await repo.lines()).toEqual([])
+    expect((await repo.keptFiles()).map((f) => f.id)).toEqual([FILE])
+    const last = await repo.lastCommit()
+    expect(last).not.toBeNull()
+
+    await repo.transaction((tx) => repo.restoreIn(tx, last!.files, last!.lines))
+    expect((await repo.lines()).map((l) => l.ref)).toEqual([`${FILE}:0`, `${FILE}:2`])
+    expect((await repo.files()).map((f) => f.id)).toEqual([FILE])
+    expect((await repo.keptFiles())[0]!.imported_at).toBeNull()
   })
 })

@@ -63,12 +63,14 @@ export interface ImportedSoFar {
 }
 
 /**
- * The stored decision log, with `records` a list. A log that is not
- * `{ records: [...] }` (written by something else) counts as an empty one, so
- * one malformed row does not block an import; any other keys are kept.
+ * The stored decision log; null when there is none. A log that is not
+ * `{ records: [...] }` (written by something else, or an older shape) reads
+ * as one with no records, its other keys kept: every reader sees the same
+ * log, and one malformed row neither breaks a read nor blocks an import.
  */
-function storedLog(decision: string | null): DecisionLog {
-  const log: unknown = decision === null ? null : JSON.parse(decision)
+function decisionLogFromColumn(decision: string | null): DecisionLog | null {
+  if (decision === null) return null
+  const log: unknown = JSON.parse(decision)
   if (log === null || typeof log !== 'object' || Array.isArray(log)) return { records: [] }
   const records = (log as Partial<DecisionLog>).records
   return { ...log, records: Array.isArray(records) ? records : [] }
@@ -89,7 +91,7 @@ function rowToImportLine(row: ImportLineRow): ImportLine {
     kind: row.kind,
     raw: jsonObjectFromColumn<unknown>(row.raw),
     written: jsonObjectFromNullableColumn<unknown>(row.written),
-    decision: row.decision === null ? null : (JSON.parse(row.decision) as DecisionLog),
+    decision: decisionLogFromColumn(row.decision),
     created_at_utc: instantFromColumn(row.created_at_utc),
     updated_at_utc: instantFromColumn(row.updated_at_utc),
     deleted_at_utc: instantFromNullableColumn(row.deleted_at_utc),
@@ -236,7 +238,9 @@ export class ImportLinesRepository {
       `SELECT id, decision FROM import_lines WHERE ${IN_LIST('id')}`,
       [JSON.stringify(rows.map((r) => r.id))],
     )
-    const logs = new Map(stored.map((r) => [r.id, storedLog(r.decision)]))
+    const logs = new Map(
+      stored.map((r) => [r.id, decisionLogFromColumn(r.decision) ?? { records: [] }]),
+    )
     const written = rows.map((row) => {
       // A line written twice in one call gathers both writes' records.
       const earlier = logs.get(row.id) ?? { records: [] }
@@ -310,7 +314,7 @@ export class ImportLinesRepository {
     )
     if (rows.length === 0) return
     const forgotten = rows.map((row) => {
-      const log = storedLog(row.decision)
+      const log = decisionLogFromColumn(row.decision) ?? { records: [] }
       const newest = log.records[log.records.length - 1]
       if (newest === undefined) return { id: row.id, decision: row.decision }
       const records = [...log.records.slice(0, -1), { ...newest, undone_at: stamp }]

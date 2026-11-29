@@ -46,8 +46,14 @@ let rateService: RateService | null = null
 // The import's staging database (design §6.3): the review in progress, in a
 // second SQLite database on this device with its own wa-sqlite module, file
 // and IndexedDB database, so nothing staged ever reaches the app's database
-// (and with it a sync, a hash, a merge or an upload). Opened by the import
-// store's load(), not at the app's start.
+// (and with it a sync, a hash, a merge or an upload). Opened lazily, by the
+// first caller of initStagingDatabase(), never at the app's start. Each
+// Database has its own module and its own lock: never await one database
+// inside the other's transaction.
+//
+// IDBBatchAtomicVFS names its Web Locks after the file's path only, not its
+// IndexedDB database: the staging file must never be named like the app's
+// database file (`moneytracker.db`), or the two would take each other's locks.
 const STAGING_FILE = 'moneytracker-import.db'
 const STAGING_IDB = 'moneytracker-import'
 let stagingDatabase: Database | null = null
