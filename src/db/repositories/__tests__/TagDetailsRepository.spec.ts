@@ -68,6 +68,7 @@ describe('TagDetailsRepository', () => {
       tag_id: rewe.id,
       default_category_id: groceries.id,
       auto_match: true,
+      is_online: false,
     })
     expect(await repo.getJourney(lisbon.id)).toEqual({
       tag_id: lisbon.id,
@@ -656,6 +657,24 @@ describe('TagDetailsRepository', () => {
       // Plain text order (upper case first), not the device's locale.
       expect(await ids(1000)).toEqual([upper.id, first.id, second.id, b.id])
     })
+  })
+
+  it('a merchant is not online until marked', async () => {
+    const shop = await tags.create({ kind: 'merchant', name: 'Shop' })
+    expect((await repo.values(shop.id, 'merchant')).is_online).toBe(false)
+    await repo.setMerchant(shop.id, { default_category_id: null })
+    expect((await repo.getMerchant(shop.id))!.is_online).toBe(false)
+    const food = await tags.create({ kind: 'category', name: 'Food' })
+    expect((await repo.values(food.id, 'category')).is_online).toBeNull()
+  })
+
+  it('stores is_online', async () => {
+    const shop = await tags.create({ kind: 'merchant', name: 'Shop' })
+    await repo.setMerchant(shop.id, { default_category_id: null, is_online: true })
+    expect((await repo.getMerchant(shop.id))!.is_online).toBe(true)
+    expect((await repo.values(shop.id, 'merchant')).is_online).toBe(true)
+    await repo.setMerchant(shop.id, { default_category_id: null })
+    expect((await repo.getMerchant(shop.id))!.is_online).toBe(false)
   })
 
   it('stores whether a location matches transactions automatically, on by default', async () => {
