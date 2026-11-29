@@ -707,6 +707,72 @@ describe('matchLines: lines with a time of day', () => {
     expect(only(results, 'L2').kind).not.toBe('add')
   })
 
+  describe('twins are not paired beside a row outside them that ties for one line', () => {
+    const paid = amd(1_000_000)
+    const receipt = { transaction_at_source: 'receipt' as TimeSource }
+    /** Paid 10,000.00 AMD, its euros estimated at 22.90: no merchant, so it ties rather than leads. */
+    const foreign = (id: string, at: string, source: TimeSource = 'receipt') =>
+      expense(id, 2290, at, {
+        transaction_at_source: source,
+        amount__to: paid,
+        categories: [{ category_id: FOOD, amount__from: eur(2290), amount__to: paid }],
+      })
+    const reasons = (results: Map<string, MatchResult>, refs: string[]) =>
+      refs.map((ref) => waiting(only(results, ref)).reason)
+
+    it('a foreign row with the same paid amount, at a line’s second', () => {
+      const l1 = line({
+        ref: 'L1',
+        at: berlin('2026-11-07 10:00:10'),
+        amount: eur(-2340),
+        purchase: paid,
+      })
+      const l2 = line({ ref: 'L2', at: berlin('2026-11-07 10:00:40'), amount: eur(-2340) })
+      const e1 = expense('e1', 2340, '2026-11-07 10:00:30', receipt)
+      const e2 = expense('e2', 2340, '2026-11-07 10:00:50', receipt)
+      expect(
+        reasons(match([l1, l2], [e1, e2, foreign('f-foreign', '2026-11-07 10:00:10')]), [
+          'L1',
+          'L2',
+        ]),
+      ).toEqual(['ambiguous', 'ambiguous'])
+    })
+
+    it('a row a cent off with the merchant and the city, nearer in time', () => {
+      const l1 = line({
+        ref: 'L1',
+        at: berlin('2026-11-07 10:00:30'),
+        amount: eur(-250),
+        merchant: UBER,
+        city: 'Berlin',
+      })
+      const l2 = line({ ref: 'L2', at: berlin('2026-11-07 10:00:58'), amount: eur(-250) })
+      const e1 = expense('e1', 250, '2026-11-07 10:01:25', receipt)
+      const e2 = expense('e2', 250, '2026-11-07 10:01:40', receipt)
+      const cent = expense('m-cent', 251, '2026-11-07 10:00:30', {
+        ...receipt,
+        merchant_id: UBER,
+        location_id: BERLIN,
+      })
+      expect(reasons(match([l1, l2], [e1, e2, cent]), ['L1', 'L2'])).toEqual([
+        'ambiguous',
+        'ambiguous',
+      ])
+    })
+
+    it('a foreign row on the date of two dated lines', () => {
+      const d1 = dated('2026-11-07', { ref: 'D1', amount: eur(-2340), purchase: paid })
+      const d2 = dated('2026-11-07', { ref: 'D2', amount: eur(-2340) })
+      const e1 = expense('e1', 2340, '2026-11-07 08:00:00')
+      const e2 = expense('e2', 2340, '2026-11-07 12:00:00')
+      const f = foreign('f-foreign', '2026-11-07 19:00:00', 'typed')
+      expect(reasons(match([d1, d2], [e1, e2, f]), ['D1', 'D2'])).toEqual([
+        'ambiguous',
+        'ambiguous',
+      ])
+    })
+  })
+
   it('twins typed as now get their rows as defaults in time order', () => {
     const l1 = line({ ref: 'L1', at: berlin('2026-11-07 10:00:01'), amount: eur(-250) })
     const l2 = line({ ref: 'L2', at: berlin('2026-11-07 10:00:14'), amount: eur(-250) })

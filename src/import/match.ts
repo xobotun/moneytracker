@@ -811,10 +811,12 @@ interface AssignContext {
  * Assigns rows to the lines, one to one. Lines and rows that share candidates form groups.
  * - Twins: a group of k ≥ 2 equal lines and k equal rows that pair in time order (two equal small
  *   payments seconds apart, both typed) is paired in that order (design §8.1), unless a line has
- *   another free row, in the group or not, that leads its own by `score.lead` (a merchant that
- *   agrees, a foreign row with the same paid amount). Groups of exact amounts are paired first,
- *   so a line a cent off does not break twins; a lone line is never a twin, so it always goes
- *   through the lead check below.
+ *   another free row that leads its own by `score.lead` (a merchant that agrees), or, for a row
+ *   outside the group, leads or ties within `score.lead` (a foreign row with the same paid
+ *   amount, a row a cent off with the merchant and the city): the twins' rows tie with each other
+ *   by construction, a row beyond them does not. Groups of exact amounts are paired first, so a
+ *   line a cent off does not break twins; a lone line is never a twin, so it always goes through
+ *   the lead check below.
  * - Otherwise each line, best score first, takes its best free row when it leads the next by
  *   `score.lead`; a row taken frees the choice of the lines that wanted it too, so this repeats
  *   until nothing more is taken, and the lines left wait.
@@ -932,8 +934,9 @@ function groups(
  * Twins: two or more lines and as many rows, the lines' amounts equal, the rows' legs equal, and
  * the i-th line in time order a candidate (`edgesOf`) of the i-th row in time order (rows at one
  * instant, typed to the minute, in the order they were typed: UUIDv7 ids sort so). Not when a line
- * has any other free row (`allEdgesOf`, not only this pass's) leading its own by `score.lead`
- * (Netflix's line and Netflix's row; a foreign row with the same paid amount). The pairs, or null.
+ * has any other free row (`allEdgesOf`, not only this pass's) that leads its own by `score.lead`
+ * (Netflix's line and Netflix's row), nor, for a row outside the group, one that leads or ties
+ * within `score.lead` (a foreign row with the same paid amount, tied or ahead). The pairs, or null.
  */
 function twins(
   lines: readonly MatchLine[],
@@ -955,15 +958,19 @@ function twins(
   }
   const inOrder = [...lines].sort((a, b) => rank.get(a.ref)! - rank.get(b.ref)!)
   const rowsInOrder = [...rows].sort(byTime)
+  const inGroup = new Set(rows.map((row) => row.id))
   const pairs: [MatchLine, Edge][] = []
   for (const [i, line] of inOrder.entries()) {
     const e = edgesOf(line).find((candidate) => candidate.row.id === rowsInOrder[i]!.id)
     if (!e) return null
     const lead = leadOf(line)
-    const others = allEdgesOf(line)
-    if (others.some((other) => other.candidate.score - e.candidate.score >= lead - EPSILON)) {
-      return null
-    }
+    const blocked = allEdgesOf(line).some((other) => {
+      if (other.row.id === e.row.id) return false
+      const gap = other.candidate.score - e.candidate.score
+      // The twins' own rows tie with each other by construction; a row beyond them must not.
+      return inGroup.has(other.row.id) ? gap >= lead - EPSILON : gap > -lead + EPSILON
+    })
+    if (blocked) return null
     pairs.push([line, e])
   }
   return pairs
