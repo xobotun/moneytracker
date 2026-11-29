@@ -1,0 +1,853 @@
+# Import, part 1: the engine — implementation plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Read every Revolut source (the CSV, the account PDF and the per-pocket savings statement), each alone or together, keep the review on the device, classify every line against the table of lines and the transactions already in the app, guess what new lines are, and commit an import (create or add to transactions, record every line with its decision), so that the page (part 2) only draws what the import store gives.
+
+**Architecture:** Migration `009_import` adds two synced tables (`import_lines` with its decision log, `import_rules`) and three device-local staging tables; migration `010_import_columns` adds `transactions.transaction_at_source` and `merchant_details.is_online` with `ALTER TABLE … ADD COLUMN` (Pavel keeps real data: migrations 001–008 are never edited). Pure modules in `src/import/` parse files into one line shape (PDF parsers through one shared date and number module), rank the app's accounts for each part of a file, compute line keys and the bridges between sources of one account, pair own transfers, match lines to transactions under one tolerance module, guess from rules and the memory, and turn each Revolut line type into a proposed transaction. `buildReview` puts them together over a snapshot the store reads. A bulk write path on `TransactionsRepository` commits in even batches. The Pinia store `useImportStore` is write-through over the staging tables.
+
+**Tech Stack:** Vue 3 + TypeScript, Pinia, wa-sqlite (tests use the in-memory `Database`), PapaParse (lazy, as `csvCodec.ts` loads it), `pdfjs-dist` 6.5.438 and `@photostructure/tz-lookup` 11.8.0 (both new, lazy, precached), Vitest.
+
+**Spec:** [2026-11-28-import-design.md](2026-11-28-import-design.md) as revised on 29 Nov 2026 (binding; its header lists where Pavel's answers override the [mockup](2026-11-28-import-mockup.html)), and Pavel's words in the [Q&A record](2026-11-28-import-decisions.md), "Review page, round 1". The sample layouts: the analysis report of Pavel's statements, which the manager pastes into each brief; it lives outside the repository and is never committed, since it names the sample files and cards' last four digits. Read the design and your task's files before you start; this plan does not repeat them. The page plan, [2026-11-28-import-page-plan.md](2026-11-28-import-page-plan.md), consumes Task 19's store.
+
+## How this plan runs
+
+Pavel (29 Nov 2026): "Subagent driven – and multilayered. `budget-import-brainstormer` will start `budget-import-manager-{1..N}` one by one when these will run out of context (>80% used). And `budget-import-manager-*` will spawn as much subagents in parallel as possible to implement those tasks."
+
+- **Layers.** `budget-import-brainstormer` holds the design and talks to Pavel. It starts one manager at a time, `budget-import-manager-1`, then `-2`, … A manager runs the plans: for each task an implementer subagent in its own worktree, then a reviewer subagent on the result, and every task of a wave at once.
+- **Waves** (tasks in one wave touch disjoint files; a wave starts when the one before is merged):
+  - Wave 1: Task 1.
+  - Wave 2: Tasks 2, 3, 4, 5, 6, 8.
+  - Wave 3: Tasks 7, 9, 10, 11, 12, 13, 14, 15, 16.
+  - Wave 4: Task 17. Wave 5: Task 18. Wave 6: Task 19.
+  - Wave 7: Tasks 20, 21, 22.
+  - The page plan starts after wave 6 and runs beside wave 7 (its file map is disjoint from Tasks 20–22); its P6 and P7 wait for Task 20.
+- **Worktrees.** One per task, branched from `import` when its wave starts, merged back by the manager after review. Never push, never touch `main`.
+  ```bash
+  cd /Users/pavel.maminov/work/playground/moneytracker
+  git worktree add .claude/worktrees/import-<slug> -b import-<slug> import
+  ln -s ../../../node_modules .claude/worktrees/import-<slug>/node_modules
+  ```
+  A task that adds a dependency (Tasks 5 and 15) gets a `node_modules` of its own instead (`rm node_modules && npm ci`, then the install); after merging it the manager runs `npm ci` in the main checkout, so the other worktrees' symlinks see the package.
+- **The gate** before a merge, in the task's worktree: `npm run lint && npm run type-check -- --force && npm run test:unit -- --run && npm run build` (from Task 5 on, `npm run build` ends with the precache check). `--force` because the symlinked `node_modules` shares `vue-tsc`'s build info between worktrees. The manager runs the gate again on `import` after each merge. A single-file run (`npx vitest run <path>`) is for iterating only.
+- **Provisional steps.** A step that rests on a call Pavel has not answered yet (the context page is still open) is marked "(provisional: <call>)". Before dispatching such a task the manager asks the brainstormer for Pavel's answers and adjusts the step; a call still unanswered is built as written.
+- **Handover.** When a manager's context passes 80 % or the plans are done, it starts no new task, waits for the tasks in flight (or records where they stand), and writes `.superpowers/sdd/2026-11-28-import/handover-<k>.md` (git-ignored by `.git/info/exclude`):
+  1. done tasks, each with its merge commit on `import`;
+  2. tasks in flight: worktree, branch, last state, what is left;
+  3. open calls: provisional calls Pavel answered since and the steps they changed; "Calls made while building" entries waiting for a ruling; review findings not fixed yet;
+  4. the branch state: `import`'s head, the gate's last result there, any uncommitted file;
+  5. next: the wave and the tasks to start;
+  6. lessons: what bit (a flaky test, a tool, a convention).
+  It then tells the brainstormer, which starts manager k + 1 with the note's path. A new manager reads this plan, the page plan, the design and the newest handover note before anything else.
+- **Reports.** Each implementer reports the checks it ran and their results ("not run" when one could not run), the TASKS.md lines its work completes (only the manager edits TASKS.md), and every call it made that this plan does not, also added to "Calls made while building" below in its commit.
+- **Commits** end with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
+- **Before the first task** the manager commits the design files and both plans on `import`, so every worktree has them.
+- **Fixtures.** Every value is made up, in the samples' exact layouts; never copy a value from `report-samples/`. Task 1 creates `src/import/__tests__/fixtures.ts` (`line(over)`, `eur(cents)`, `stagedFile(over)`); Task 8 adds `csvFixtures.ts`, Task 5 `runFixtures.ts`, so parallel tasks never edit one fixture file. Tags come from `tag()` (`src/tags/__tests__/fixtures.ts`), databases from `newMigratedDb()` and `seedAccount` / `seedTag` / `seedTransaction` (`src/sync/__tests__/helpers.ts`). Bare ids in the snippets are shorthand for `asShortId` / `asUuid`.
+
+## Global Constraints
+
+- No server: files are read in the browser, and every part of the import works offline from the first visit, pdf.js included (design §3, §12).
+- New migrations only: `009_import` and `010_import_columns`; migrations 001–008 are never edited, whatever CLAUDE.md's development clause allows (design §3).
+- No AI reading of any file (Pavel: "Not multimodal-AI-imported, not yet."), no masking of the raw lines (Pavel: "do not mask data – I'll keep my repo private."), no summing of lines: one statement line is one transaction (Pavel: "One entry in a report must match to one transaction exactly.").
+- Nothing is written to synced tables before Import (design §5 step 4); the review lives in device-local tables.
+- SQLite conventions (CLAUDE.md): affinity types only; `_utc` instants; `_local` + `_zone` moments; money as `_value` / `_scale` / `_currency`; JSON columns `CHECK (json_valid(col))`; flags `INTEGER NOT NULL DEFAULT 0 CHECK (col IN (0, 1))`; sync columns on synced tables; foreign keys `ON DELETE RESTRICT`; a migration's `up` starts with a statement keyword.
+- Every synced table is in `SYNC_TABLES` (parents before children) and `SYNC_COLUMNS`; `ROWS_PER_CSV_FILE` never changes.
+- Database transactions stay short and never await the network or a lazy `import()`; inside one, only `tx` is used.
+- A transaction keeps at least one category part, and each side's parts add up exactly to that side's amount (`transactionRules.ts`).
+- Matching does not learn: a fixed score only breaks ties, every number it uses lives in the tolerance module (design §8.6), and every decision is kept in the decision log (design §6.1).
+- "Import all as is" creates only complete transactions (Pavel: "I want only valid transactions to be created via "Import all as is"").
+- A line that adds to a row only fills what the row lacks, and makes its time more precise; it never changes amounts, categories, account, place or note unless Pavel picks "Use the bank's amount" (design §9.3). "Edited since" compares only the fields a line wrote (design §9.7).
+- The import never creates a merchant by itself (design §10).
+- The screen's words are Pavel's: "Adds to your row", "Two separate transactions", "Ignore"; internal state names (`joined`, `skipped`) stay in the database only (design §9.1).
+- Stores are write-through: a failed write leaves the state as it was.
+- Tests must catch the bug: for a test written after its code, undo the code, see the assertion fail, restore it. Never loosen an assertion.
+- Knowledge files hold checked facts; a task that changes a fact written in CLAUDE.md, `docs/` or `src/` comments updates every copy in the same commit.
+
+## Review Focus
+
+1. **Sources of one account that overlap** (two CSV exports, a CSV then its PDF, a PDF then its CSV, a savings statement beside them) add each line once and only add what the earlier source lacked: Task 11, "a PDF line finds its CSV line recorded earlier through the bridge" and "a second export after the first adds only its new lines"; Task 21, "a PDF imported after its CSV adds nothing and brings the paid amounts".
+2. **Two equal small payments seconds apart, both typed by hand,** pair with their own rows in time order; neither is dropped and neither row is claimed twice: Task 14, "pairs twins in time order".
+3. **"Import all as is" over lines the memory cannot place** creates no transaction without a category; they stay waiting until ticked: Task 17, "Import all as is leaves an incomplete line"; Task 19, "Import all as is creates only complete transactions".
+4. **A batch that fails halfway through a long import** leaves the earlier batches written and every other line staged, and no line is recorded without its transaction: Task 18, "a refused batch keeps the earlier batches and stages the rest".
+5. **A line whose transaction Pavel deleted, imported again by hand,** brings the same transaction back instead of failing on its id: Task 7, "a create on a deleted id revives it"; Task 18, "importing a line again revives its deleted transaction".
+
+## File map
+
+| File | Task | Responsibility |
+|---|---|---|
+| `src/db/migrations/009_import.ts`, `010_import_columns.ts`, `index.ts`; `src/db/types.ts` (import rows); `src/import/types.ts`; `src/import/__tests__/fixtures.ts`; `src/sync/syncTables.ts`, `syncColumns.ts` | 1 | Tables and columns, the contract, sync registration |
+| `src/db/repositories/Import{Lines,Rules,Staging}Repository.ts`, `src/db/init.ts`, `src/db/tagReferences.ts` | 2 | Reading and writing the import tables; rules' tags follow merges |
+| `src/db/types.ts` (`Transaction`, `TagDetailValues`), `TransactionsRepository.ts` (the column only), `TagDetailsRepository.ts`, `TagsRepository.ts` (merge conflicts), `src/transactions/draft.ts` | 3 | Where a time came from; online merchants |
+| `src/import/parse/{dates,numbers,months}.ts` | 4 | One date and number module for every PDF parser |
+| `src/import/pdfText.ts`, `src/import/__tests__/runFixtures.ts`, `package.json`, `vite.config.ts`, `precache.config.json`, `scripts/check-precache.mjs` | 5 | pdf.js, offline, and the precache check |
+| `src/db/LocalMoment.ts`, `src/import/tolerances.ts` | 6 | Instants with seconds; every tolerance and weight in one place |
+| `TransactionsRepository.ts` (bulk path, reads, search), `src/db/balances.ts`, `src/stores/transactions.ts` | 7 | The bulk write path and the reads the import needs |
+| `src/import/revolutCsv.ts`, `src/import/detect.ts`, `src/import/__tests__/csvFixtures.ts` | 8 | The Revolut CSV; the format registry |
+| `src/import/revolutPdf.ts` | 9 | The Revolut account PDF, alone |
+| `src/import/revolutSavings.ts` | 10 | The Revolut savings statement (provisional) |
+| `src/import/keys.ts`, `src/import/bridges.ts` | 11 | Line keys, occurrences, bridges between sources, lookups in the table of lines |
+| `src/import/accounts.ts`, `src/import/parts.ts`, `src/import/balanceModels.ts` | 12 | The shared account ranking, the parts of a file, balance models per format |
+| `src/import/pairs.ts` | 13 | Own transfers, identifier evidence, the lone first leg |
+| `src/import/match.ts` | 14 | Matching lines to transactions, one-to-one |
+| `src/import/textMatch.ts`, `src/import/memory.ts`, `src/import/zones.ts`, `package.json` | 15 | Guesses; the zone of a new transaction |
+| `src/import/revolutPlan.ts`, `src/import/autoSummary.ts`, `src/transactions/autoNote.ts` | 16 | Each Revolut line as a transaction; completeness; the summary |
+| `src/import/review.ts`, `src/import/balanceCheck.ts`, `src/import/detect.ts` (registry wiring) | 17 | The review |
+| `src/import/commitPlan.ts`, `src/import/commit.ts`, `src/import/decisionLog.ts` | 18 | Committing in even batches, with the decision log |
+| `src/stores/importReview.ts` | 19 | `useImportStore` |
+| `src/import/undo.ts`, `src/stores/importReview.ts` (undo) | 20 | Undo of an import |
+| `src/import/__tests__/endToEnd.spec.ts`, `src/sync/__tests__/import.spec.ts` | 21 | Headless end to end; sync scenarios |
+| `src/import/__tests__/revolut.samples.spec.ts`, `vitest.samples.config.ts`, `vitest.config.ts`, `package.json` (script), CLAUDE.md | 22 | The local check over the real files; docs |
+
+---
+
+## Wave 1
+
+### Task 1: Tables, columns, the contract and sync registration
+
+**Files:**
+- Create: `src/db/migrations/009_import.ts`, `010_import_columns.ts`, `src/import/types.ts`, `src/import/__tests__/fixtures.ts`, `src/db/__tests__/importSchema.spec.ts`.
+- Modify: `src/db/migrations/index.ts`, `src/db/types.ts` (the import row types only), `src/sync/syncTables.ts`, `src/sync/syncColumns.ts`, CLAUDE.md ("Sync tables", "Per-device state").
+- Tests: `src/sync/__tests__/syncTables.spec.ts`, `hashDatabase.spec.ts`, `mergeDatabases.spec.ts`, `csvCodec.spec.ts`, `GitHubCsvBackend.spec.ts`, `src/db/__tests__/budgetsSchema.spec.ts` (its version pin). `syncColumns.spec.ts` covers the descriptors by itself.
+
+**Schema.** `009_import` (column order = `SYNC_COLUMNS` order; synced tables end with `created_at_utc TEXT NOT NULL, updated_at_utc TEXT NOT NULL, deleted_at_utc TEXT`):
+
+| Table | Columns |
+|---|---|
+| `import_lines` (synced) | `id TEXT PRIMARY KEY` (UUIDv5, `importLineId`), `source TEXT NOT NULL`, `account_id TEXT NOT NULL REFERENCES accounts(id)`, `line_key TEXT NOT NULL`, `occurrence INTEGER NOT NULL CHECK (occurrence >= 1)`, `line_at_utc TEXT NOT NULL` (the line's bank moment), `state TEXT NOT NULL CHECK (state IN ('imported','joined','skipped','pending','replaced'))`, `replaced_by TEXT REFERENCES import_lines(id)`, `transaction_id TEXT REFERENCES transactions(id)`, `text__match TEXT NOT NULL`, `kind TEXT NOT NULL`, `raw TEXT NOT NULL CHECK (json_valid(raw))`, `written TEXT CHECK (json_valid(written))`, `decision TEXT CHECK (json_valid(decision))`; `CHECK ((state = 'skipped') = (transaction_id IS NULL))`, `CHECK ((state = 'replaced') = (replaced_by IS NOT NULL))` |
+| `import_rules` (synced) | `id TEXT PRIMARY KEY` (UUIDv5, `ruleId`), `source TEXT` (NULL = any), `account_id TEXT REFERENCES accounts(id)` (NULL = any), `pattern TEXT NOT NULL CHECK (json_valid(pattern))`, `outcome TEXT NOT NULL CHECK (json_valid(outcome))` |
+| `import_staged_files` (device-local) | `id TEXT PRIMARY KEY` (UUIDv7), `name TEXT NOT NULL`, `format TEXT NOT NULL`, `content_hash TEXT NOT NULL UNIQUE`, `added_at_utc TEXT NOT NULL`, `zone TEXT NOT NULL`, `zone_source TEXT NOT NULL CHECK (zone_source IN ('default','overlap','typed'))`, `answers TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(answers))`, `hints TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(hints))`, `linked_to TEXT`, `note TEXT`, `content BLOB` (the PDF's bytes, kept only for the dialog's crop, page plan Task P12) |
+| `import_staged_lines` (device-local) | `ref TEXT PRIMARY KEY` (`<file id>:<position>`), `file_id TEXT NOT NULL REFERENCES import_staged_files(id)`, `position INTEGER NOT NULL`, `line TEXT NOT NULL CHECK (json_valid(line))`, `choice TEXT CHECK (json_valid(choice))` |
+| `import_staged_values` (device-local) | `key TEXT PRIMARY KEY`, `value TEXT NOT NULL CHECK (json_valid(value))` |
+
+Indexes: `import_lines(source, account_id, line_key)`, `import_lines(text__match)`, `import_lines(transaction_id)`, `import_lines(account_id, line_at_utc)`. Every column carries its comment, as `008_budgets.ts` does.
+
+`010_import_columns` (two statements, as `007_income_categories.ts` adds a column):
+- `ALTER TABLE transactions ADD COLUMN transaction_at_source TEXT CHECK (transaction_at_source IS NULL OR transaction_at_source IN ('typed','now','bank','bank_date','receipt'))` — NULL = unknown, every row saved before it (provisional: the time source's name and values, design §6.6; `bank_date` is this plan's addition, call 4).
+- `ALTER TABLE merchant_details ADD COLUMN is_online INTEGER NOT NULL DEFAULT 0 CHECK (is_online IN (0, 1))`.
+
+`SYNC_TABLES` gains, after `transactions` and before `budget_periods`: `import_lines`, then `import_rules`. `SYNC_COLUMNS.transactions` and `.merchant_details` gain the new column last.
+
+**Interfaces:**
+- Produces, in `src/db/types.ts`:
+  ```ts
+  export type ImportLineState = 'imported' | 'joined' | 'skipped' | 'pending' | 'replaced' // internal; the screen says "Adds to your row", "Ignored"
+  export interface ImportLine {
+    id: UUID; source: string; account_id: ShortId; line_key: string; occurrence: number; line_at_utc: Date
+    state: ImportLineState; replaced_by: UUID | null; transaction_id: UUID | null
+    text__match: string; kind: string; raw: Record<string, unknown>
+    written: Record<string, unknown> | null // the transactions columns this line wrote, and their values
+    decision: DecisionLog | null
+    created_at_utc: Date; updated_at_utc: Date; deleted_at_utc: Date | null
+  }
+  export type ImportRulePattern =
+    | { type: 'part'; part: string } // a part of a file (`PartKey`) → an account, or ignore
+    | { type: 'text'; text: string; prefix: boolean; kind: string | null; sign: 1 | -1 | null }
+    | { type: 'identifier'; identifier: string } // a masked card (`****7316`) or an IBAN → one of Pavel's accounts (provisional: identifiers kept as rules, design §6.2)
+    | { type: 'cash'; currency: string } | { type: 'fee' } | { type: 'tax' }
+    | { type: 'card'; card: string } // a top-up from an external card → the paying account
+  export interface ImportRuleOutcome { account_id?: ShortId; ignore?: true; merchant_id?: ShortId | null; category_id?: ShortId; other_account_id?: ShortId }
+  export interface ImportRule { id: UUID; source: string | null; account_id: ShortId | null; pattern: ImportRulePattern; outcome: ImportRuleOutcome; created_at_utc: Date; updated_at_utc: Date; deleted_at_utc: Date | null }
+  ```
+- Produces, `src/import/types.ts` (the contract every later task uses; extend it only in your own task's commit and say so in the report):
+  ```ts
+  export type ImportSource = 'revolut-csv' | 'revolut-pdf' | 'revolut-savings-pdf'
+  export type FileFormat = ImportSource | 'unknown'
+  export const STATEMENT_SOURCES: readonly ImportSource[] // all three: one statement family per account (design §7)
+  export type LineKind = 'card_payment' | 'card_refund' | 'rev_payment' | 'transfer' | 'top_up' | 'card_top_up' | 'interest' | 'atm' | 'charge' | 'other'
+  export type BankState = 'completed' | 'pending' | 'reverted'
+  export type BalanceModel = 'per_line' | 'shared_by_pockets' | 'per_pocket' | 'none' // declared by each format per product (design §11.2)
+  export interface AccountHints { iban: string | null; card: string | null; currency: string | null; file_name: string; pockets: string[]; first_balance: MoneyAmount | null }
+  export interface PdfExtras {
+    purchase: MoneyAmount | null; rate: string | null; to: string | null; city: string | null
+    card: string | null; reference: string | null; iban: string | null; fee: MoneyAmount | null
+    area: { page: number; top: number; bottom: number } | null // where the row sits, for the dialog's crop
+  }
+  export interface ParsedLine {
+    source: ImportSource; position: number; product: string; currency: string
+    pocket: string | null // the pocket a Deposit or Savings line names in its text; a savings statement line: its pocket
+    started: string | null; completed: string | null // 'YYYY-MM-DD HH:MM:SS' as written (CSV); null otherwise
+    date: string | null // a PDF line's 'YYYY-MM-DD': the booking date, or the start date in Pending and Reverted
+    amount: MoneyAmount // CSV: Amount, signed; PDF: the account side, signed by its column
+    fee: MoneyAmount; balance: MoneyAmount | null
+    kind: LineKind; type: string; state: BankState; text: string
+    pdf: PdfExtras | null; raw: Record<string, string>
+  }
+  export interface ParsedFile { format: FileFormat; lines: ParsedLine[]; note: string | null; period: { from: string; to: string } | null; hints: AccountHints; balance_models: Record<string, BalanceModel> }
+  export type PartKey = string // `${source}|${product}|${currency}|${pocket ?? ''}`
+  export type PartAnswer = { account_id: ShortId } | { ignore: true } | { line_by_line: true }
+  export interface StagedFile { id: UUID; name: string; format: FileFormat; content_hash: string; added_at: Date; zone: string; zone_source: 'default' | 'overlap' | 'typed'; answers: Record<PartKey, PartAnswer>; hints: AccountHints; linked_to: UUID | null; note: string | null }
+  export type Decision =
+    | { kind: 'add'; transaction_id: UUID; use_bank_amount: boolean } // "Add to this row", "Use the bank's amount"
+    | { kind: 'separate' } // "Two separate transactions"
+    | { kind: 'ignore' }
+    | { kind: 'pocket'; account_id: ShortId } | { kind: 'account'; account_id: ShortId }
+    | { kind: 'link_transfer'; transaction_id: UUID } // a transfer between banks, or a lone first leg
+    | { kind: 'update_pending'; overwrite: boolean } | { kind: 'delete_pending' } | { kind: 'import_again' }
+  export interface KeptEdit { input: TransactionCreateInput; newTags: NewTagInput[] }
+  export interface LineChoice { ticked?: boolean; decision?: Decision; edit?: KeptEdit; create_merchant?: boolean }
+  export interface StagedLine { ref: string; file_id: UUID; line: ParsedLine; choice: LineChoice | null }
+  export type StagedValueKey = 'answers' | 'rules' | 'new_tags' | 'last_commit'
+  export interface StagedAnswers { cash: Record<string, ShortId>; fee: ShortId | null; tax: ShortId | null }
+  export interface StagedTag { id: ShortId; kind: 'category' | 'merchant'; name: string }
+  export type ReviewGroup = 'waits' | 'new' | 'pair' | 'completes' | 'adds' | 'seen' | 'dropped'
+  export const GROUP_ORDER: readonly ReviewGroup[] = ['waits', 'new', 'pair', 'completes', 'adds', 'seen', 'dropped']
+  export type WaitReason =
+    | 'ambiguous' | 'near_day' | 'booking_date' | 'foreign_amount_differs' | 'foreign_likely' | 'same_day_far' | 'now_time' | 'hour_off'
+    | 'transfer_suggested' | 'lone_leg' | 'changed' | 'pending_edited' | 'pending_reverted' | 'no_pocket' | 'no_account' | 'incomplete'
+  export type Missing = 'category' | 'fee_category' | 'tax_category' | 'cash_account' | 'account'
+  export type GuessSource =
+    | { kind: 'rule'; rule_id: UUID } | { kind: 'examples'; count: number; agreeing: number }
+    | { kind: 'merchant_name'; merchant_id: ShortId } | { kind: 'merchant_default'; merchant_id: ShortId }
+    | { kind: 'refunded'; transaction_id: UUID } | { kind: 'identifier'; rule_id: UUID }
+    | { kind: 'journey'; journey_id: ShortId } | { kind: 'typed_row'; transaction_id: UUID } | { kind: 'coordinates'; transaction_id: UUID } | { kind: 'statement' }
+  export interface Guessed<T> { value: T; source: GuessSource }
+  export interface Guess { merchant: Guessed<ShortId | null>; category: Guessed<ShortId> | null; other_account: Guessed<ShortId | null>; new_merchant: string | null; zone: Guessed<string> }
+  export interface KeyedLine { ref: string; account_id: ShortId; source: ImportSource; line_key: string; occurrence: number; id: UUID; line_at: Date; text_match: string; bridges: string[] }
+  export interface Candidate { transaction: Transaction; score: number; gap_seconds: number | null; day_offset: number; exact_amount: boolean; reasons: string[] }
+  export type Proposal =
+    | { action: 'create'; id: UUID; input: TransactionCreateInput }
+    | { action: 'revive'; id: UUID; input: TransactionCreateInput }
+    | { action: 'add'; transaction_id: UUID; patch: TransactionUpdateInput } // adds to a row, a bridged source, a lone leg made a transfer
+    | { action: 'complete'; transaction_id: UUID; patch: TransactionUpdateInput | null }
+    | { action: 'record'; transaction_id: UUID | null; patch: TransactionUpdateInput | null }
+    | { action: 'ignore' } | { action: 'delete'; transaction_id: UUID }
+  export interface DecisionRecord {
+    at: string // ISO instant of the Import
+    proposed: { outcome: Proposal['action'] | 'wait'; reason: WaitReason | null; candidates: { transaction_id: UUID; score: number; reasons: string[] }[]; guesses: { field: 'merchant' | 'category' | 'other_account' | 'zone'; value: string | null; source: GuessSource }[] }
+    chosen: { outcome: Proposal['action']; transaction_id: UUID | null; by: 'app' | 'pavel' }
+    undone_at?: string
+  }
+  export interface DecisionLog { records: DecisionRecord[] } // every record kept, newest last
+  export interface ReviewLine {
+    ref: string; refs: string[]; group: ReviewGroup; reason: WaitReason | null; missing: Missing[]
+    why: string; if_ticked: string | null; choices: Decision[]; preselected: Decision | null
+    candidates: Candidate[]; locked: boolean; ticked: boolean; bridged: boolean
+    account_id: ShortId | null; key: KeyedLine | null; proposal: Proposal | null
+    preview: Transaction | null; guess: Guess | null; recorded: ImportLine | null; transaction_deleted: boolean
+  }
+  export interface PartView { file_id: UUID; key: PartKey; product: string; currency: string; pocket: string | null; lines: number; answer: PartAnswer | null; answer_source: 'asked' | 'recorded' | 'balance' | 'identifier' | 'rule' | null; ranked: RankedAccount[] }
+  export interface RankedAccount { account_id: ShortId; score: number; reasons: string[] }
+  export type PromptKey = { kind: 'cash'; currency: string } | { kind: 'fee' } | { kind: 'tax' }
+  export interface BalanceCheck { model: BalanceModel; account_ids: ShortId[]; app: MoneyAmount; statement: MoneyAmount; waiting: string[]; probable_opening: UUID | null }
+  export interface Review { lines: ReviewLine[]; counts: Record<ReviewGroup, number>; prompts: PromptKey[]; before: BalanceCheck[] }
+  export interface CommitResult { stamp: string; lines: number; files: number; created: number; pairs: number; added: number; completed: number; ignored: number; not_again: number; still_waiting: number; after: BalanceCheck[] }
+  ```
+- Produces, `src/import/__tests__/fixtures.ts`: `eur(cents)`; `line(over)` (a completed Revolut CSV card payment: `Current`, EUR, `Lidl`, −12.34, fee 0, balance 456.78, started `2026-01-02 18:41:07`, completed `2026-01-03 11:20:45`); `stagedFile(over)` (zone `Europe/Berlin`, `default`).
+
+- [ ] **Step 1: Write the failing tests.**
+  - importSchema.spec "creates the import tables at version 10": the five tables in `sqlite_master`; `transactions` and `merchant_details` have the new columns; `MAX(version)` is 10.
+  - importSchema.spec, refusals: a state outside the five, a skipped line with a transaction, a replaced line without `replaced_by`, raw that is not JSON (`/CHECK constraint failed/`), a line for an unknown account (`/FOREIGN KEY constraint failed/`), a time source `'guessed'`, `is_online = 2`.
+  - importSchema.spec "keeps existing rows valid": a transaction and a merchant written at version 8, then migrated → `transaction_at_source` NULL, `is_online` 0.
+  - budgetsSchema.spec "creates the six budget tables at version 8": its `MAX(version)` check becomes "version 8 is applied" (its subject is migration 008, so the assertion stays exact).
+  - syncTables.spec: 18 tables; `accounts` and `transactions` before `import_lines`; `accounts` before `import_rules`; pks `id`. Grep `src/db/__tests__` and `src/sync/__tests__` for other pins of 16 tables or version 8 and move them.
+  - hashDatabase.spec "hashes import lines and rules"; mergeDatabases.spec "merges a replaced pending line whose replacement comes later in the table" (deferred foreign keys); csvCodec.spec "round-trips an import line's raw and decision JSON with commas, quotes and a newline".
+  - GitHubCsvBackend.spec "downloads a remote written before migration 009", in the shape of the v7 test: metadata `migrationVersion: 8`, files for the sixteen older tables → resolves; after `runMigrations` and `mergeDatabases` into a fresh database, the local tags hold the remote's tag and its transactions have `transaction_at_source` NULL.
+- [ ] **Step 2: Run** `npx vitest run src/db/__tests__/importSchema.spec.ts src/db/__tests__/budgetsSchema.spec.ts src/sync/__tests__`: the new tests FAIL.
+- [ ] **Step 3: Implement** both migrations, the types, the contract, the fixtures, `SYNC_TABLES` and `SYNC_COLUMNS` (nothing in `DERIVED_COLUMNS`, `EQUALITY_IGNORED_COLUMNS`, `RECOMPUTED_TABLES` or `ROW_RANK`). The `syncTables.ts` comment says `import_lines` references itself like `tags`, which the deferred foreign-key checks cover. CLAUDE.md: "Sync tables" names the two import tables, the self-reference and the two new columns; "Per-device state" names the three `import_staged_*` tables (device-local like `settings`, riding along unread in a SQLite-blob upload).
+- [ ] **Step 4: Run** the same: PASS; then the gate.
+- [ ] **Step 5: Commit** `git add -A src CLAUDE.md && git commit -m "feat(import): migrations 009 and 010, the import contract and sync registration"`
+
+---
+
+## Wave 2
+
+### Task 2: The import repositories
+
+**Files:** create `src/db/repositories/ImportLinesRepository.ts`, `ImportRulesRepository.ts`, `ImportStagingRepository.ts` and their specs; modify `src/db/init.ts` (getters `getImportLinesRepository`, `getImportRulesRepository`, `getImportStagingRepository`, reset in `closeDatabase`), `src/db/tagReferences.ts` (+ `src/db/__tests__/tagReferences.spec.ts`, `src/sync/__tests__/repairTags.spec.ts`).
+
+**Interfaces:**
+- Produces:
+  ```ts
+  // ImportLinesRepository.ts
+  export type ImportLineWrite = Omit<ImportLine, 'created_at_utc' | 'updated_at_utc' | 'deleted_at_utc'>
+  export interface ImportExample { line: ImportLine; transaction: Transaction } // the transaction as it is now
+  export interface ImportedSoFar { account_id: ShortId; sources: string[]; line_at: Date }
+  export class ImportLinesRepository {
+    constructor(db: Database)
+    forKeys(source: string, lineKeys: readonly string[]): Promise<ImportLine[]> // live, any account
+    inPeriod(accountIds: readonly ShortId[], from: Date, to: Date): Promise<ImportLine[]> // live rows by line_at_utc: the bridges and the pending rows read these
+    claimedTransactionIds(accountIds: readonly ShortId[]): Promise<Set<UUID>> // live rows of a statement source with a transaction
+    examples(textMatches: readonly string[]): Promise<ImportExample[]> // live imported/joined rows with a live transaction
+    forTransactions(ids: readonly UUID[]): Promise<ImportLine[]> // the lines that wrote to these transactions
+    newestPerAccount(): Promise<ImportedSoFar[]>
+    recordIn(tx: SqlExecutor, rows: readonly ImportLineWrite[], stamp: string): Promise<void> // upsert; appends the new decision record to the stored log
+    forgetIn(tx: SqlExecutor, ids: readonly UUID[], stamp: string): Promise<void> // soft delete; marks the newest decision record `undone_at`
+  }
+  // ImportRulesRepository.ts
+  export type ImportRuleInput = Pick<ImportRule, 'source' | 'account_id' | 'pattern' | 'outcome'>
+  export function ruleId(rule: ImportRuleInput): UUID
+  export class ImportRulesRepository { constructor(db: Database); list(): Promise<ImportRule[]>; saveIn(tx: SqlExecutor, rules: readonly ImportRuleInput[], stamp: string): Promise<void>; remove(id: UUID): Promise<void> }
+  // ImportStagingRepository.ts
+  export class ImportStagingRepository {
+    constructor(db: Database)
+    files(): Promise<StagedFile[]>; lines(): Promise<StagedLine[]>; content(fileId: UUID): Promise<Uint8Array | null>
+    addFile(file: StagedFile, lines: readonly ParsedLine[], content?: Uint8Array): Promise<void>
+    hasContent(hash: string): Promise<boolean>
+    updateFile(id: UUID, patch: Partial<Pick<StagedFile, 'zone' | 'zone_source' | 'answers' | 'linked_to' | 'note'>>): Promise<void>
+    removeFile(id: UUID): Promise<void>
+    setChoices(changes: readonly { ref: string; choice: LineChoice | null }[]): Promise<void>
+    value<T>(key: StagedValueKey): Promise<T | null>; setValue<T>(key: StagedValueKey, value: T | null): Promise<void>
+    valueIn<T>(tx: SqlExecutor, key: StagedValueKey, value: T | null): Promise<void>
+    removeLinesIn(tx: SqlExecutor, refs: readonly string[]): Promise<void> // a file whose last line goes goes with it
+    restoreIn(tx: SqlExecutor, files: readonly StagedFile[], lines: readonly StagedLine[]): Promise<void> // for Undo
+    clear(): Promise<void>
+  }
+  ```
+- `recordIn` upserts by id: a new id is inserted with both stamps `stamp`; an existing one, live or deleted, gets every field written, `updated_at_utc = stamp`, `deleted_at_utc = NULL`, and its `decision.records` gains the new record (earlier ones are kept, design §6.1).
+- `ruleId`: a `part` rule is `nameBasedId('import_rule', source ?? '', 'part', part, outcome.account_id ?? 'ignore')` (several accounts may claim one part); any other rule `nameBasedId('import_rule', source ?? '', account_id ?? '', <pattern as canonical JSON>)` (stating it again replaces its outcome). `saveIn` upserts like `recordIn`.
+- `tagReferences.ts`: the tag ids in `import_rules.outcome` join `redirectTagReferencesByMap` (which `redirectTagReferences` calls), in the budgets' way: a row is stamped only under `opts.bump` (`TagsRepository.merge` passes `true`, `repairTags` `false`), and a row naming none of the merged tags is not written.
+
+- [ ] **Step 1: Write the failing tests.**
+  - ImportLinesRepository.spec: "records a line and reads it back by key" (every field); "recording an id again overwrites it, brings a forgotten row back and keeps its earlier decision records" (two records after the second `recordIn`); "forgetting marks the newest decision undone"; "forKeys finds a key under any account"; "inPeriod reads the rows of the accounts by their moment"; "examples read the transaction as it is now"; "examples leave out deleted transactions and ignored lines"; "claimedTransactionIds leaves out other accounts and ignored lines"; "newestPerAccount gives each account's newest moment and its sources".
+  - ImportRulesRepository.spec: "a part rule per account keeps two accounts for one part"; "stating a text rule again replaces its outcome"; "an identifier rule is one row per identifier"; "remove forgets it; saving it again brings it back".
+  - ImportStagingRepository.spec: "adds a file with its lines and reads them back" (MoneyAmounts round-trip); "keeps a PDF's bytes only when given"; "a file dropped twice is found by its hash"; "setChoices writes several choices in one go"; "removeLinesIn removes the file with its last line"; "restoreIn puts files and lines back"; "clear empties the three tables".
+  - tagReferences.spec "a merge redirects a rule's merchant and category"; repairTags.spec "repairTags redirects a merged tag inside an import rule without a stamp".
+- [ ] **Step 2: Run** `npx vitest run src/db/repositories/__tests__/ImportLinesRepository.spec.ts src/db/repositories/__tests__/ImportRulesRepository.spec.ts src/db/repositories/__tests__/ImportStagingRepository.spec.ts src/db/__tests__/tagReferences.spec.ts src/sync/__tests__/repairTags.spec.ts`: the new tests FAIL.
+- [ ] **Step 3: Implement** the three repositories (row mappers at the boundary), the getters and the redirects.
+- [ ] **Step 4: Run** the same: PASS; then the gate.
+- [ ] **Step 5: Commit** `git add src && git commit -m "feat(import): repositories for lines, rules and staging"`
+
+### Task 3: Where a time came from; online merchants (design §6.6)
+
+**Files:** modify `src/db/types.ts` (`Transaction.transaction_at_source`, `TagDetailValues.is_online`, `MerchantDetails.is_online`), `src/db/repositories/TransactionsRepository.ts` (read and write the column only), `TagDetailsRepository.ts` (`merchant: ['default_category_id', 'auto_match', 'is_online']`), `TagsRepository.ts` (the merge's detail conflicts), `src/transactions/draft.ts`; their specs.
+
+**Interfaces:**
+- Produces: `export type TimeSource = 'typed' | 'now' | 'bank' | 'bank_date' | 'receipt'` in `src/db/types.ts`; `Transaction.transaction_at_source: TimeSource | null`; `TransactionCreateInput` and `TransactionUpdateInput` take it as optional (create: `?? null`). `TagDetailValues.is_online: boolean | null` (merchants only; `false` when unset). (provisional: the time source's name and values)
+- The dialog sets the source through the draft: `toCreate` gives `typed` when `r.when.typed`, else `now`; `toPatch` gives `typed` when the wall clock changed. A merge with differing `is_online` values asks like the other `merchant_details` fields (a `TagDetailConflict`).
+- [ ] **Step 1: Write the failing tests.** TransactionsRepository.spec "stores where a time came from" (create with `bank` → read back `bank`; created without → NULL; update to `typed`). draft.spec "a new draft's time left to now saves as now, a typed one as typed"; "an edit that changes the time saves it as typed; one that does not leaves the source". TagDetailsRepository.spec "a merchant is not online until marked" and "stores is_online". TagsRepository.spec "a merge asks when the merchants differ on online".
+- [ ] **Step 2: Run** `npx vitest run src/db/repositories/__tests__/TransactionsRepository.spec.ts src/transactions/__tests__/draft.spec.ts src/db/repositories/__tests__/TagDetailsRepository.spec.ts src/db/repositories/__tests__/TagsRepository.spec.ts`: the new tests FAIL.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** the same: PASS; then the gate.
+- [ ] **Step 5: Commit** `git add src && git commit -m "feat(transactions): record where a time came from; online merchants"`
+
+### Task 4: One date and number module for every PDF parser (design §7.4)
+
+**Files:** create `src/import/parse/dates.ts`, `numbers.ts`, `months.ts` and `src/import/parse/__tests__/{dates,numbers}.spec.ts`.
+
+**Interfaces:**
+- Produces:
+  ```ts
+  // dates.ts
+  export type DateOrder = 'DMY' | 'MDY' | 'YMD' | 'YDM'
+  export interface DateStyle { order: DateOrder; twoDigitYear: boolean }
+  export function inferDateStyle(samples: readonly string[], fallback: DateOrder): DateStyle | { error: string } // one style per file, never per line
+  export function parseDate(text: string, style: DateStyle): string | null // 'YYYY-MM-DD'
+  // numbers.ts
+  export interface NumberStyle { decimal: '.' | ','; group: '' | ',' | '.' | ' ' | "'" }
+  export function inferNumberStyle(samples: readonly string[]): NumberStyle | { error: string }
+  export function parseAmount(text: string, style: NumberStyle): { value: number; scale: number; currency: string | null; negative: boolean } | null // exact decimals, never floats
+  // months.ts
+  export const MONTH_NAMES: ReadonlyMap<string, number> // folded name or abbreviation → 1–12
+  ```
+- Covered, from the Wikipedia article "List of date formats by country" (read 29 Nov 2026) within design §7.4's list:
+  - **Orders:** DMY (most of Europe, Armenia, Russia, Kazakhstan in Russian, the UK, Ireland), MDY (the United States, the Philippines), YMD (ISO, China, Japan, Korea, Hungary, Lithuania, Sweden). YDM (Kazakh short form `yyyy.dd.mm`) only when a parser declares it; it is never inferred.
+  - **Separators:** `.`, `/`, `-`, space, and combinations with a trailing dot (`28.11.2026.`, Hungarian `2026. 11. 28.`, German long `28. November 2026`); the CJK markers `年 月 日` and Korean `년 월 일`; a Russian or Kazakh year marker `г.` / `ж.` dropped; a comma after the day (`Nov 3, 2026`).
+  - **Months:** names and abbreviations in English, German, Russian (nominative and genitive: `ноябрь` / `ноября`), Armenian (`նոյեմբեր`, and the genitive `նոյեմբերի`), Kazakh (`қараша`) and Roman numerals (`d-XII-yyyy`, Romania); case-folded, with or without a trailing dot.
+  - **Years:** 4 digits; 2 digits read as 2000–2069 for `00`–`69` and 1900–1999 for `70`–`99`. Leading zeros optional.
+  - **Inference:** any first or second field above 12 decides DMY or MDY for the whole file; all fields ≤ 12 → the parser's declared default; a four-digit first field → YMD.
+  - **Not covered** (named in a comment): weekday names, English ordinals (`28th`), Spanish `d de mmmm de yyyy`, era years (Japan, Taiwan ROC), Buddhist-era years (Thailand), right-to-left Persian dates.
+- Numbers (design §7.4): `1,234.56`, `1.234,56`, `1 234,56` (space, U+00A0, U+202F), `1'234.56`; a leading or trailing symbol (`€`, `$`, `֏`, `₸`) or ISO code; signs `-`, `−` (U+2212), a trailing minus and parentheses; inferred per file (a value with both separators decides; one separator followed by exactly three digits in every sample is a group separator).
+- A file whose dates or numbers the module cannot read gives `{ error }`; the parser lists the file as not recognised with that reason.
+- [ ] **Step 1: Write the failing tests.** dates.spec: "reads each order once inferred" (`['03.11.2026', '28.11.2026']` → DMY, `parseDate('03.11.2026')` → `2026-11-03`; `['11/03/2026', '11/28/2026']` → MDY; `['2026-11-28']` → YMD); "a file of small days takes the declared default" (`['03.11.2026', '04.11.2026']`, fallback MDY → MDY); "reads month names in every listed language" (`Nov 3, 2026`, `3. November 2026`, `3 ноября 2026 г.`, `3 նոյեմբերի 2026`, `3 қараша 2026`, `3-XI-2026`, `2026年11月3日`, `2026. 11. 3.` → all `2026-11-03`); "reads two-digit years" (`03.11.26` → 2026, `03.11.71` → 1971); "never infers the Kazakh year-day-month" (`2026.03.11` → YMD → `2026-03-11`; declared YDM → `2026-11-03`); "a file of mixed orders is an error". numbers.spec: "reads each grouping" (`1,234.56`, `1.234,56`, `1 234,56` with each of the three spaces, `1'234.56` → 123456 at scale 2); "reads signs and currencies" (`-12.34`, `−12.34`, `12.34-`, `(12.34)` → negative; `€1,234.56` currency `€`; `8,000.00 AMD` currency `AMD`; `$12.34` → `$`); "infers grouping from the file" (`['1,234', '12,345']` alone → `{ decimal: '.', group: ',' }`); "an unreadable number is an error".
+- [ ] **Step 2: Run** `npx vitest run src/import/parse`: FAIL (modules missing).
+- [ ] **Step 3: Implement.** Parsing builds `MoneyAmount`-ready integers from the digits, never through `parseFloat`.
+- [ ] **Step 4: Run** the same: PASS; then the gate.
+- [ ] **Step 5: Commit** `git add src/import/parse && git commit -m "feat(import): one date and number module for every PDF parser"`
+
+### Task 5: pdf.js, offline, and the precache check (design §12)
+
+**Files:** create `src/import/pdfText.ts`, `src/import/__tests__/pdfText.spec.ts`, `src/import/__tests__/runFixtures.ts`, `precache.config.json`, `scripts/check-precache.mjs`; modify `package.json` / `package-lock.json`, `vite.config.ts`.
+
+**Interfaces:**
+- Produces:
+  ```ts
+  export interface TextRun { page: number; x: number; y: number; size: number; width: number; text: string } // PDF units, y up
+  export interface PdfjsLike { getDocument(src: { data: Uint8Array }): { promise: Promise<PdfDocLike> } }
+  export function loadPdfjs(): Promise<PdfjsLike> // import('pdfjs-dist') and its worker (`pdfjs-dist/build/pdf.worker.min.mjs?url`), once
+  export function extractRuns(bytes: ArrayBuffer, pdfjs: PdfjsLike): Promise<TextRun[]> // x = t[4], y = t[5], size = hypot(t[2], t[3]); by page, y descending, x
+  ```
+  `runFixtures.ts`: `page(n, rows)` builds runs with the header `Date` (x 40), `Description` (x 120), `Money out` (x 380), `Money in` (x 450), `Balance` (x 520), body at size 9, sub-lines at size 7, and page furniture; `row(date, title, { out?, in?, balance?, sub?: string[] })`.
+- **Dependency:** `pdfjs-dist` 6.5.438, pinned exactly (`--save-exact`; published 1 Nov 2026, the latest; its `engines` asks Node ≥ 22.13, CI's Node 22 is newer).
+- **Offline:** the pdf.js chunk is named (`build.rollupOptions.output.manualChunks`: `pdfjs: ['pdfjs-dist']`) and the worker is emitted as an asset; Workbox `globPatterns` gains `mjs`, and `maximumFileSizeToCacheInBytes` is set explicitly from `precache.config.json` (`{ "maximumFileSizeToCacheInBytes": 2097152 }`; raised there, with a reason, only if a file needs it). `scripts/check-precache.mjs` reads the built `dist/sw.js` precache manifest and the limit: it fails unless the pdf.js chunk (`assets/pdfjs-*.js`) and the worker (`*pdf.worker*.mjs`) are listed and each built file is under the limit. `package.json` gains `"postbuild": "node scripts/check-precache.mjs"`, so every `npm run build` (the gate, Deploy) runs it. Task 15 adds its own chunk to the check.
+- [ ] **Step 1: Write the failing test.** pdfText.spec "maps pdf.js items to runs, top to bottom": a fake `PdfjsLike` with two pages; items `{ str, transform: [9,0,0,9,40,700], width }` → runs in order, `size` 9, empty strings dropped.
+- [ ] **Step 2: Run** `npx vitest run src/import/__tests__/pdfText.spec.ts`: FAIL.
+- [ ] **Step 3: Implement.** In the worktree: `rm node_modules && npm ci && npm install --save-exact pdfjs-dist@6.5.438`; the adapter, the chunk, the config, the script.
+- [ ] **Step 4: Run** the test: PASS; then the gate. Then check that the check catches the bug: set the limit to 1000 bytes → `npm run build` fails naming the files; remove `mjs` from `globPatterns` → it fails naming the worker; restore both. The adapter over the real pdf.js is not run by the gate (Task 22's local check runs it).
+- [ ] **Step 5: Commit** `git add package.json package-lock.json vite.config.ts precache.config.json scripts src/import && git commit -m "feat(import): pdf.js, precached for offline use, with a build check"`
+
+### Task 6: Instants with seconds, and every tolerance in one place (design §8.6)
+
+**Files:** modify `src/db/LocalMoment.ts` (+ `LocalMoment.spec.ts`); create `src/import/tolerances.ts`, `src/import/__tests__/tolerances.spec.ts`.
+
+**Interfaces:**
+- Produces:
+  ```ts
+  // LocalMoment.ts
+  export function momentFromWallSeconds(day: string, time: string /* 'HH:MM:SS' */, zone: string): LocalMoment // as momentFromWall, keeping the seconds
+  // tolerances.ts
+  export interface Tolerances {
+    sameMomentSeconds: number // 60
+    hourOffSeconds: number // 3600
+    minorUnits: number // 1
+    nearPercent: number // 3
+    transferDays: number // 5
+    bookingLookbackDays: number // 5 (provisional: booking-dated PDF lines, design §7.2)
+    typedZoneHours: number // 36
+    refundDays: number // 90 (provisional: refunds, design §11.1)
+    pendingPercent: number // 10
+    score: { exact: number; minorUnit: number; time: number; merchant: number; cityAgrees: number; lead: number } // 100, 50, 10, 20, 10, 20
+  }
+  export const DEFAULT_TOLERANCES: Tolerances
+  export const PAIR_OVERRIDES: Readonly<Record<string, Partial<Tolerances>>> // key `EUR/KZT`, codes sorted; empty for now
+  export function tolerancesFor(currencyA: string, currencyB: string): Tolerances
+  ```
+- Each default carries a comment saying why. `sameMomentSeconds` says why it is ±60 s rather than the same clock minute: a receipt printed at 12:30:58 and a bank entry at 12:31:03 are the same payment in different minutes (design §8.1, Pavel: "Just add a comment somewhere why we decided to do so."). `PAIR_OVERRIDES`' comment shows how a pair is tuned (Pavel: "Or 3.5% for KZT, and 0.25% for EUR"). No city weight is negative (design §8.4).
+- [ ] **Step 1: Write the failing tests.** LocalMoment.spec "keeps the seconds of a wall clock" (`momentFromWallSeconds('2026-01-02', '18:41:07', 'Europe/Berlin').local` → `'2026-01-02T18:41:07.000+01:00'`). tolerances.spec "gives the defaults for any pair"; "an override for a pair applies whichever way round" (a test-only override `EUR/KZT: { nearPercent: 3.5 }` through a `vi.mock` of the overrides → `tolerancesFor('KZT', 'EUR').nearPercent` 3.5, `transferDays` 5); "no weight is negative".
+- [ ] **Step 2: Run** `npx vitest run src/db/__tests__/LocalMoment.spec.ts src/import/__tests__/tolerances.spec.ts`: FAIL.
+- [ ] **Step 3: Implement.** `momentFromWallSeconds` reuses `fromWallMs`.
+- [ ] **Step 4: Run** the same: PASS; then the gate.
+- [ ] **Step 5: Commit** `git add src && git commit -m "feat(import): instants with seconds; one tolerance module"`
+
+### Task 8: The Revolut CSV, and the format registry
+
+**Files:** create `src/import/revolutCsv.ts`, `src/import/detect.ts`, `src/import/__tests__/csvFixtures.ts`, `revolutCsv.spec.ts`, `detect.spec.ts`.
+
+**Interfaces:**
+- Produces:
+  ```ts
+  // revolutCsv.ts
+  export const REVOLUT_CSV_HEADER = 'Type,Product,Started Date,Completed Date,Description,Amount,Fee,Currency,State,Balance'
+  export const revolutCsv: FormatReader
+  export function pocketOf(text: string): string | null
+  export function kindOf(type: string, text: string): LineKind
+  export const REVOLUT_BALANCE_MODELS: Record<string, BalanceModel> // { Current: 'per_line', Deposit: 'shared_by_pockets', Savings: 'shared_by_pockets' }: the pocket-sum rule lives here only
+  // detect.ts
+  export interface ReadFile { name: string; bytes: ArrayBuffer }
+  export interface FormatReader { format: ImportSource; recognises(file: ReadFile, text: string | null, runs: readonly TextRun[] | null): boolean; read(file: ReadFile, text: string | null, runs: readonly TextRun[] | null): Promise<ParsedFile> }
+  export const READERS: FormatReader[] // revolutCsv now; Task 17 adds the PDF and savings readers
+  export interface ReadResult extends ParsedFile { content_hash: string } // SHA-256 hex (crypto.subtle)
+  export function readStatement(file: ReadFile): Promise<ReadResult> // text for CSV, runs (loadPdfjs + extractRuns) for a PDF; the first reader that recognises it; else 'unknown', note 'Not recognised'
+  ```
+- `pocketOf`: `To EUR <name>`, `From EUR <name>` (any three-letter currency), `Net Interest Paid to '<name>' for …`, `Net interest paid to "<name>" for …`; anything else (`From Instant Access Savings`, `RevPayment supporting withdrawal`) → null; set on Deposit and Savings lines only. `kindOf` as design §11.1's types (`Topup` / `Deposit` → top_up unless the text starts with `Top-up by *` → card_top_up). The file's `hints`: currency, file name, pockets, the first balance per product; no IBAN (the CSV has none).
+- [ ] **Step 1: Write the failing tests.** `csvFixtures.ts`: `csv(...rows)` (the header, LF) and `row(over)` in the analysis report's layout. revolutCsv.spec: "reads every field of a completed card payment" (`Card Payment,Current,2026-01-02 18:41:07,2026-01-03 11:20:45,Lidl,-12.34,0.00,EUR,COMPLETED,456.78` → amount −1234/2, balance 45678/2, `raw` holds the ten fields); "keeps a quoted description with a comma and doubled quotes" (pocket `Holiday`); "reads pending and reverted lines without completion and balance"; "reads a BOM and CRLF line ends"; "names the pocket of Deposit lines only"; "tells a card top-up from a SEPA top-up"; "reports its hints and balance models"; "refuses another header". detect.spec: "recognises a Revolut CSV by its header"; "lists anything else as not recognised"; "hashes the bytes".
+- [ ] **Step 2: Run** `npx vitest run src/import/__tests__/revolutCsv.spec.ts src/import/__tests__/detect.spec.ts`: FAIL.
+- [ ] **Step 3: Implement.** Amounts parse as exact decimals; `readStatement` calls `loadPdfjs` only for a PDF, outside any database transaction.
+- [ ] **Step 4: Run** the same: PASS; then the gate.
+- [ ] **Step 5: Commit** `git add src/import && git commit -m "feat(import): read the Revolut CSV; the format registry"`
+
+---
+
+## Wave 3
+
+### Task 7: The bulk write path and the reads the import needs
+
+**Files:** modify `src/db/repositories/TransactionsRepository.ts`, `src/db/balances.ts`, `src/stores/transactions.ts`; tests `src/db/repositories/__tests__/TransactionsRepository.bulk.spec.ts`, `TransactionsRepository.spec.ts`, `src/db/__tests__/balances.spec.ts`, `src/stores/__tests__/transactions.spec.ts`.
+
+**Interfaces:**
+- Produces:
+  ```ts
+  export type BulkWrite =
+    | { op: 'create'; id: UUID; input: TransactionCreateInput } // on a deleted id: revived, every field from input
+    | { op: 'update'; id: UUID; patch: TransactionUpdateInput }
+    | { op: 'delete'; id: UUID }
+  writeBatch(writes: readonly BulkWrite[], newTags: readonly NewTagInput[], stamp: string, alsoIn?: (tx: SqlExecutor) => Promise<void>): Promise<void>
+  listForImport(accountIds: readonly ShortId[], fromDay: string): Promise<Transaction[]> // live, a leg on any of them, day ≥ fromDay
+  rowsAround(from: Date, to: Date): Promise<Transaction[]> // live rows of any account in the window: the zone's sources (journeys, typed rows, coordinates)
+  // balances.ts
+  export function balanceBefore(db: SqlExecutor, accountId: ShortId, at: Date): Promise<MoneyAmount>
+  // stores/transactions.ts
+  wroteMany(madeTags: boolean): Promise<void>
+  ```
+- `writeBatch`: one database transaction: the new tags, each write with `assertTransactionRules`, then `alsoIn(tx)`, then `recalculateBalances(tx, <every account touched, before and after>)` once, then each written id's budget counts through the counter (as `writeCounts`). Every write stamped `stamp`. A `create` on a live id throws `Transaction <id> exists`; any throw rolls back the whole batch, `alsoIn`'s writes included. `create`, `update` and `softDelete` share the insert and update code with it.
+- `descriptions()` also returns `json_extract(description__auto, '$.text')` (joined to the note by a newline), so search finds the bank's text (design §6.4).
+- **Grep check** (design §6.5): `TRANSACTION_ORDER_BY` and `TransactionListCursor.id` use the id only to break ties; grep `src` for other readers of time in a transaction id and list any in the report.
+- [ ] **Step 1: Write the failing tests.** bulk.spec: "writes a batch with the ids given" (`created_at_utc` = the stamp); "rebuilds each touched account's balance once" (the real `recalculateBalances` wrapped in a `vi.fn` through `vi.mock` → one call with both ids; balances right); "a create on a deleted id revives it"; "a refused write rolls back the batch and its alsoIn" (an `import_staged_values` row inserted by `alsoIn` is not there); "stores each row's budget counts through the counter"; "lists the rows on the accounts from a day on"; "lists the rows around a moment". TransactionsRepository.spec "search finds the bank's text of an imported row". balances.spec "gives the balance before an instant". transactions.spec "wroteMany re-reads the accounts and bumps the revision".
+- [ ] **Step 2: Run** `npx vitest run src/db/repositories/__tests__/TransactionsRepository.bulk.spec.ts src/db/repositories/__tests__/TransactionsRepository.spec.ts src/db/__tests__/balances.spec.ts src/stores/__tests__/transactions.spec.ts`: the new tests FAIL.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** the same: PASS; then the gate.
+- [ ] **Step 5: Commit** `git add src && git commit -m "feat(transactions): a bulk write path and the reads an import needs"`
+
+### Task 9: The Revolut account PDF, alone (design §7.2)
+
+**Files:** create `src/import/revolutPdf.ts`, `src/import/__tests__/revolutPdf.spec.ts`.
+
+**Interfaces:**
+- Consumes: `TextRun`, `runFixtures.ts` (Task 5); `inferDateStyle`, `parseDate`, `inferNumberStyle`, `parseAmount` (Task 4); `pocketOf`, `REVOLUT_BALANCE_MODELS` (Task 8).
+- Produces: `export const revolutPdf: FormatReader` (recognises `Revolut Bank UAB` and a section heading; never a `Savings Statement`).
+- Reading follows the analysis report's parsing rules: sections (`Pending from …` → pending, `date` = start date, no balance; `Account transactions from …` → Current; `Deposit transactions from …` → Deposit; `Personal and Group Pockets` → Savings; `Reverted from …` → reverted, dated by start); a row starts at a date run in the date column; normal-size lines continue the title; small sub-lines `To:`, `From:`, `Card:`, `Reference:`, `Fee:`, the rate line and the original amount in the Money out column; the row's amount from the normal-size run only, its sign from the column; the payee's IBAN from a `To: <payee>, <IBAN>` sub-line; `pdf.area` from the row's runs; page furniture and the repeated header skipped. Dates and numbers through Task 4's module (the date style inferred over the file, default MDY for this format). The header gives `hints.iban` and the account name. Without a CSV it is a complete source: kinds from the text and sub-lines (`Card:` → card_payment or card_refund by column, `Net Interest` → interest, `Cash withdrawal at` → atm, `To EUR` / `From EUR` → transfer, `Top-up by *` → card_top_up, `Payment from` → top_up, else transfer out or top_up in).
+- [ ] **Step 1: Write the failing tests.** "reads a card payment with its acceptor and card" (`Jan 3, 2026` / `Lidl` / out `€12.34` / balance `€456.78` / `To: Lidl Filiale, Berlin, DEU`, `Card: ******1234` → `date` `2026-01-03`, amount −1234/2, kind card_payment, `pdf.city` `Berlin`); "takes a foreign payment's amount from the normal-size run" (out `€20.20`, small `€20.00`, `Fee: €0.20`, the rate line, small `8,000.00 AMD` → amount −2020/2, `pdf.fee` 20/2, `pdf.purchase` 800000/2 AMD); "reads a dollar original amount"; "reads the payee's IBAN on a transfer" (`To: A Person, DE00 0000 0000 0000 0000 00` → `pdf.iban`); "joins a title wrapped onto a second line"; "reads the sections" (Pending, Deposit, Reverted); "gives each row its area on the page"; "reads the account's IBAN from the header"; "skips page furniture and the repeated header"; "lists a file whose dates the module cannot read as not recognised, with the reason".
+- [ ] **Step 2: Run** `npx vitest run src/import/__tests__/revolutPdf.spec.ts`: FAIL.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** the same: PASS; then the gate.
+- [ ] **Step 5: Commit** `git add src/import && git commit -m "feat(import): read the Revolut account PDF on its own"`
+
+### Task 10: The Revolut savings statement (design §7.3)
+
+(provisional: the savings statement read in the first version)
+
+**Files:** create `src/import/revolutSavings.ts`, `src/import/__tests__/revolutSavings.spec.ts`.
+
+**Interfaces:**
+- Produces: `export const revolutSavings: FormatReader` (recognises `Savings Statement` and Revolut's name); lines with `source: 'revolut-savings-pdf'`, `product: 'Deposit'`, `pocket` from the line texts (`Deposit to "<pocket>"`, `Withdrawal from "<pocket>"`, `Net interest paid to "<pocket>" for …`), `date`, `amount` (Money in positive, Money out negative), `balance` (the pocket's own), kinds `transfer` or `interest`; `balance_models: { Deposit: 'per_pocket' }`; `hints.pockets` the one pocket named.
+- Its columns are Date | Description | Gross interest | Money in | Money out | Balance; the "Gross interest" column holds a rate and is kept in `raw` only. A date wrapped onto two lines (`Aug 10,` / `2026`) and a row split across a page break are joined. Dates and numbers through Task 4's module.
+- [ ] **Step 1: Write the failing tests** (runs in the savings layout, made in the spec from `runFixtures.ts`' helpers): "reads a deposit, a withdrawal and an interest line with the pocket's balance"; "keeps the rate column out of the amount"; "joins a date wrapped onto two lines"; "joins a row split across pages"; "names the pocket in its hints"; "is not taken for an account PDF, nor the other way round".
+- [ ] **Step 2: Run** `npx vitest run src/import/__tests__/revolutSavings.spec.ts`: FAIL.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** the same: PASS; then the gate.
+- [ ] **Step 5: Commit** `git add src/import && git commit -m "feat(import): read the Revolut savings statement"`
+
+### Task 11: Keys, occurrences, bridges and the table of lines (design §7)
+
+**Files:** create `src/import/keys.ts`, `src/import/bridges.ts` and their specs.
+
+**Interfaces:**
+- Produces:
+  ```ts
+  // keys.ts
+  export const DEFAULT_ZONE = 'Europe/Berlin'
+  export function instantOfWall(wall: string, zone: string): Date
+  export function isSyntheticTime(at: Date): boolean // exactly 00:00:00.000 UTC
+  export function lineAt(line: ParsedLine, zone: string): Date // Started; a dated line: its date at 00:00Z
+  export function lineKeyOf(line: ParsedLine, zone: string): string
+  export function importLineId(source: string, accountId: ShortId, lineKey: string, occurrence: number): UUID
+  export function importTransactionId(lineIds: readonly UUID[]): UUID // the smallest
+  export interface KeyInput { ref: string; file_id: UUID; account_id: ShortId; line: ParsedLine; zone: string }
+  export function assignOccurrences(lines: readonly KeyInput[]): { keyed: KeyedLine[]; copies: string[] }
+  export type Recorded =
+    | { kind: 'new' } | { kind: 'seen'; row: ImportLine } | { kind: 'bridged'; row: ImportLine }
+    | { kind: 'changed'; row: ImportLine; fields: ('fee' | 'balance')[] }
+    | { kind: 'completes'; pending: ImportLine } | { kind: 'pending_reverted'; pending: ImportLine }
+  export function lookUp(keyed: readonly KeyedLine[], lines: ReadonlyMap<string, ParsedLine>, recorded: readonly ImportLine[], tolerances: Tolerances): Map<string, Recorded>
+  export function chooseZone(lines: readonly ParsedLine[], candidates: readonly string[], recordedKeys: ReadonlySet<string>): { zone: string; source: 'default' | 'overlap' }
+  // bridges.ts
+  export function bridgesOf(line: ParsedLine, zone: string): string[]
+  export function bridgesOfRecorded(row: ImportLine): string[] // the same keys, worked out from `raw`
+  export function bridgeInReview(lines: readonly KeyedLine[]): Map<string, string> // ref → the ref of the line it is the same as, in another source of the same account
+  ```
+- Keys (design §7.1–§7.3): CSV completed `csv|${product}|${started ISO}|${completed ISO}|${amount}|${currency}`; CSV pending `csv|${product}|${started ISO}|${amount}|${currency}|pending`; PDF `pdf|${section}|${date}|${amount}|${balance}`; PDF pending `pdf|pending|${date}|${amount}|${textMatch(title)}`; savings `sav|${date}|${amount}|${balance}`. Occurrences per account and key, ordered by Balance, then file and position. Several files of one account and source in one review: the largest per-file count; the other copies go to `copies`.
+- Bridges (design §7.2, §7.3): `stmt|${product}|${completion day}|${debited amount}|${balance}` for a completed CSV line (Completed day, `Amount − Fee`) and for a completed PDF line (`date`, amount); `stmt-pending|${start day}|${amount}|${textMatch(text)}` for pending lines of both; `pocket|${day}|${credited amount}` for a Deposit line naming a pocket (the CSV's Started day, the PDF's date) and for a savings line (provisional: the savings statement read in the first version). The savings bridge carries no balance: the CSV and the account PDF hold only the pockets' combined balance. Bridge keys are counted by occurrence like line keys.
+- `lookUp`: per account and key, the first *m* lines (m = live rows with that key) are `seen`, or `changed` when Fee or Balance differ from the row's `raw`; then a line whose bridge matches a live row of another statement source of the same account is `bridged` (seen through the bridge); the rest are new with occurrence m + 1, …. A completed line with no recorded key `completes` a pending-key row (any state but `replaced`) of the same account and product, the same Started second and the same sign within `pendingPercent`; a reverted line with such a row is `pending_reverted`. A line naming no pocket is looked up under each account its file answered for a pocket of the same product and currency.
+- `chooseZone` (time zones still discussed in chat; design §7.1): the candidate under which most completed keys are already recorded, when that is at least 3 and more than under `DEFAULT_ZONE`; else `DEFAULT_ZONE`.
+- [ ] **Step 1: Write the failing tests.** keys.spec: "converts Berlin wall clocks to instants"; "keys a line in the repeated hour the same way twice" (`2026-10-25 02:30:00`); "tells a synthetic time"; "keys a completed CSV line" (the fixture → `'csv|Current|2026-01-02T17:41:07.000Z|2026-01-03T10:20:45.000Z|-12.34|EUR'`); "keys a pending line with its marker"; "keys a PDF and a savings line"; "keys the en-gb and en-us copies of a line alike"; "orders twins by balance"; "two files of one account count a key once"; "a second export after the first adds only its new lines" (two rows recorded for a key held three times → two `seen`, one new with occurrence 3); "derives line and transaction ids from their parts"; "finds the pending row of a completed line" (−7.90 → −8.10 `completes`; −9.00 `new`); "finds a pending row a typed row was added to"; "a reverted line proposes undoing its pending row"; "a changed fee is a change, a changed text is not"; "chooses the zone the recorded keys were made under". bridges.spec: "a PDF line finds its CSV line recorded earlier through the bridge" (CSV `Yerevan City` −14.78 fee 0.15 completed `2026-01-04 06:02:10` balance 442.07, recorded; PDF `Jan 4, 2026` out `€14.93` balance `€442.07` → `bridged`); "a CSV line finds its PDF line recorded earlier"; "a savings line finds its CSV Deposit line" (interest started `2026-01-04 04:37:21`, Amount 0.12 Fee 0.03 → `pocket|2026-01-04|0.09`) (provisional: the savings statement); "bridges a CSV and a PDF line within one review"; "twins bridge in order".
+- [ ] **Step 2: Run** `npx vitest run src/import/__tests__/keys.spec.ts src/import/__tests__/bridges.spec.ts`: FAIL.
+- [ ] **Step 3: Implement.** `textMatch` comes from Task 15's `textMatch.ts`; until it is merged, import it from a local copy of its rule (case-fold, accents, non-letters, months, digit words) in `bridges.ts` and say so in the report; Task 17 points it at `textMatch.ts`.
+- [ ] **Step 4: Run** the same: PASS; then the gate.
+- [ ] **Step 5: Commit** `git add src/import && git commit -m "feat(import): line keys, occurrences, bridges and lookups"`
+
+### Task 12: The shared account ranking, parts and balance models (design §11.2)
+
+**Files:** create `src/import/accounts.ts`, `src/import/parts.ts`, `src/import/balanceModels.ts` and their specs.
+
+**Interfaces:**
+- Produces:
+  ```ts
+  // accounts.ts
+  export interface RankInput { hints: AccountHints; part: { product: string; currency: string; pocket: string | null }; recorded: ShortId[]; continues: ShortId[]; rules: readonly ImportRule[]; accounts: readonly Account[] }
+  export const ACCOUNT_SCORE = { recorded: 100, identifier: 90, balance: 80, rule: 60, sameName: 30, fileName: 10 } as const
+  export function rankAccounts(input: RankInput): RankedAccount[] // live accounts in the part's currency, best first; reasons as the account question shows them
+  export function answerFromRanking(ranked: readonly RankedAccount[], rules: readonly ImportRule[]): Pick<PartView, 'answer' | 'answer_source'>
+  // parts.ts
+  export function partKeyOf(line: ParsedLine): PartKey
+  export function partsOf(fileId: UUID, lines: readonly ParsedLine[]): Omit<PartView, 'answer' | 'answer_source' | 'ranked'>[]
+  // balanceModels.ts
+  export function balanceGroups(files: readonly StagedFile[], models: Record<UUID, Record<string, BalanceModel>>, answers: (file: UUID, part: PartKey) => ShortId | null): { model: BalanceModel; file_id: UUID; product: string; account_ids: ShortId[] }[]
+  ```
+- `rankAccounts`: lines of the part already recorded under an account (`recorded`), an `identifier` rule matching the header IBAN or card, an opening balance equal to the account's balance before the first line (`continues`), a `part` rule, the account named like the pocket, the file name naming the account; each adds its `ACCOUNT_SCORE`, a scored list with reasons, no learning. `answerFromRanking`: the top account answers the part without asking when it has `recorded`, `identifier` or `balance` among its reasons and leads the next by at least 20, or when exactly one `part` rule names the part (or an ignore rule); else no answer. The part naming no pocket is answered `line_by_line`; a savings statement's part is its pocket (provisional: the savings statement read in the first version).
+- `balanceGroups`: a `per_line` product is one group per account; `shared_by_pockets` sums the accounts the product's parts were answered with (Revolut's Deposit, declared in `revolutCsv.ts` only); `per_pocket` one group per pocket; `none` no group. Nothing here knows Revolut.
+- [ ] **Step 1: Write the failing tests.** accounts.spec: "recorded lines rank an account first and answer the part"; "a header IBAN that an identifier rule names answers the part" (provisional: identifiers kept as rules); "a continuing balance answers the part"; "two part rules for Current only rank" (no answer; both listed with "your rule"); "a pocket ranks the account of the same name"; "only accounts in the part's currency are ranked". parts.spec: "lists Current, each pocket, and the lines naming no pocket"; "the lines naming no pocket are decided line by line"; "a savings statement has one part, its pocket". balanceModels.spec: "sums the pockets of a product declared shared"; "a per-line product checks one account"; "a format declaring none is not checked".
+- [ ] **Step 2: Run** `npx vitest run src/import/__tests__/accounts.spec.ts src/import/__tests__/parts.spec.ts src/import/__tests__/balanceModels.spec.ts`: FAIL.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** the same: PASS; then the gate.
+- [ ] **Step 5: Commit** `git add src/import && git commit -m "feat(import): rank accounts for every parser; balance models per format"`
+
+### Task 13: Own transfers, evidence and the lone first leg (design §8.5)
+
+**Files:** create `src/import/pairs.ts`, `src/import/__tests__/pairs.spec.ts`.
+
+**Interfaces:**
+- Produces:
+  ```ts
+  export interface PairLine { ref: string; file_id: UUID; account_id: ShortId; product: string; at: Date; timed: boolean; amount: MoneyAmount; kind: LineKind; text: string; iban: string | null }
+  export interface Pair { out: string; in: string; evidence: 'same_second' | 'identifier' }
+  export function pairTransfers(lines: readonly PairLine[], rules: readonly ImportRule[], rateOn: (day: string, from: string, to: string) => number | null, tolerances: (a: string, b: string) => Tolerances): Pair[]
+  export function identifierIn(text: string, iban: string | null, rules: readonly ImportRule[]): { account_id: ShortId; rule_id: UUID } | null // `****7316`, `*7316`, an IBAN
+  export interface LoneLeg { transaction: Transaction; line: ImportLine } // a one-leg row of another of Pavel's accounts, made by a statement line
+  export function loneLegFor(line: PairLine, legs: readonly LoneLeg[], tol: Tolerances): LoneLeg | null
+  ```
+- Within one bank, automatic: legs within one file first (different accounts, the same second, opposite amounts), then across files among the lines left (both of kind transfer), preferring Current legs and the same description shape. A payment from a pocket (pocket −x, Current +x, the payment −x) gives one pair and leaves the payment.
+- Between banks: a line whose text or IBAN names an identifier a rule maps to one of Pavel's accounts pairs with that account's leg (a row or a line in the review, opposite sign, within `transferDays` and `nearPercent` at the day's rate) automatically, listed as a pair (provisional: identifiers kept as rules). Without evidence, no automatic pair (Task 14 proposes it, waiting).
+- `loneLegFor`: a live expense from, or income into, another of Pavel's accounts, made by a statement line, with the opposite amount at the same second (Revolut to Revolut) or within `transferDays` and `nearPercent` (between banks) → the line is its other side; the review proposes turning it into a transfer, waiting (design §8.5, Pavel: "automatically turn it into a transfer – but mark it for the user to confirm anyways").
+- [ ] **Step 1: Write the failing tests.** "pairs a pocket move"; "pairs the pocket legs of a payment from a pocket and leaves the payment"; "pairs the personal and the joint account across files"; "pairs within the file before across files at one second"; "does not pair different seconds, equal signs or one account"; "finds a masked card in the text" (`Transfer to ****7316` and a rule `****7316` → idbank AMD); "pairs on evidence across banks" (Revolut −200.00 on 12 Nov naming `****7316`; an idbank line +77,600 AMD on 13 Nov, the day's rate 390 → one pair, `identifier`); "no evidence, no automatic pair across banks"; "finds the lone first leg" (an expense of 50.00 from the personal account recorded at 10:00:00, a joint line +50.00 at 10:00:00 → that leg).
+- [ ] **Step 2: Run** `npx vitest run src/import/__tests__/pairs.spec.ts`: FAIL.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** the same: PASS; then the gate.
+- [ ] **Step 5: Commit** `git add src/import && git commit -m "feat(import): own transfers, identifier evidence, the lone first leg"`
+
+### Task 14: Matching lines to transactions (design §8)
+
+**Files:** create `src/import/match.ts`, `src/import/__tests__/match.spec.ts`.
+
+**Interfaces:**
+- Produces:
+  ```ts
+  export interface MatchLine {
+    ref: string; account_id: ShortId; at: Date; timed: boolean; booking_dated: boolean // a card line of a PDF read without its CSV
+    day: string; amount: MoneyAmount; purchase: MoneyAmount | null
+    kind: LineKind; merchant: ShortId | null; city: string | null; other_account: ShortId | null
+  }
+  export interface MatchContext { claimed: ReadonlySet<UUID>; placeNames(locationId: ShortId): readonly string[]; isOnline(merchantId: ShortId): boolean; tolerances(a: string, b: string): Tolerances }
+  export type MatchResult =
+    | { kind: 'add'; candidate: Candidate; candidates: Candidate[] }
+    | { kind: 'wait'; reason: Extract<WaitReason, 'ambiguous' | 'near_day' | 'booking_date' | 'foreign_amount_differs' | 'foreign_likely' | 'same_day_far' | 'now_time' | 'hour_off' | 'transfer_suggested'>; candidates: Candidate[]; preselected: Decision | null }
+    | { kind: 'none' }
+  export function matchLines(lines: readonly MatchLine[], rows: readonly Transaction[], ctx: MatchContext): Map<string, MatchResult>
+  ```
+- The rules, as design §8 states them, every number from the tolerance module: a candidate is a live row with a leg on the line's account, its sign the line's, not in `claimed`. Timed: the leg's amount equal, or within `minorUnits`; the row's instant within `sameMomentSeconds`. Score: `exact` or `minorUnit`, plus `time × (S − gap) / S`, plus `merchant` when the row's merchant is the line's guess, plus `cityAgrees` when the line's city is among the row's place's names; a city that disagrees changes nothing, and an online merchant's lines ignore the city (design §8.4). Date-only: the exact purchase amount and currency on the row's world side, else the account side within one minor unit; the line's own date first, the day before and after only when it has none (a ±1-day match waits `near_day`). A booking-dated card line looks from its booking date back `bookingLookbackDays`, and a match there waits `booking_date` (provisional: booking-dated PDF lines).
+- Assignment: lines and rows sharing candidates form groups; a group of k lines and k rows of one account with equal amounts that pair in time order is assigned in that order (twins); otherwise each line, best score first, takes its best free candidate when it leads the next by `score.lead`, else waits `ambiguous`.
+- Lines with no candidate: with a purchase side, a row with that purchase within `sameMomentSeconds` whose account side differs waits `foreign_amount_differs` (equal: it adds); CSV only, a two-currency row within `sameMomentSeconds` and `nearPercent` waits `foreign_likely`; a row exactly `hourOffSeconds` away (± `sameMomentSeconds`) with the same account and amount waits `hour_off`, with `preselected` "add to this row" (design §8.1); a row of the same account and amount the same day whose time came from `now` waits `now_time`, proposing to add; another row the same day more than `sameMomentSeconds` away waits `same_day_far` (ticking keeps "Two separate transactions"); a transfer line with a transfer row on its account within `transferDays` and `nearPercent`, no evidence, waits `transfer_suggested`. Else `none`.
+- `Candidate.reasons` name the facts ("same minute, exact amount", "20 s apart, within 0.01 €", "same date", "one day earlier", "exactly one hour off", "time typed as now"), kept in the decision log.
+- [ ] **Step 1: Write the failing tests.** "adds to a row of the same minute and amount" (line −12.40 at 09:12:30 Berlin, row at 09:12 → `add`, gap 30); "adds within one minor unit when it is the only one"; "matches across zones by the instant" (row `2026-11-07T22:30:20.000+05:00` Asia/Almaty, line `2026-11-07 18:30:20` Berlin → gap 0); "never pairs rows whole hours apart"; "waits when two rows fit" (Uber −7.90 at 18:30:20; rows at 18:30:00 and 18:31:05 → `ambiguous`); "a merchant that agrees decides"; "pairs twins in time order" (lines −2.50 at 10:00:01 and 10:00:14; rows at the same moments); "a disagreeing city costs nothing" (two rows, one at a place named Berlin, the line's city Köln → still `ambiguous`); "an online merchant ignores the city"; "matches a direct debit by its date"; "a match only a day away waits"; "a booking-dated card line looks back five days and waits" (booked 6 Nov, row on 4 Nov → `booking_date`) (provisional: booking-dated PDF lines); "adds a foreign payment by its purchase side, and waits when the euros differ"; "suggests a two-currency row near in euros without the PDF" (1.7 % → `foreign_likely`; 4.4 % → `none`); "proposes a receipt an hour off as the same payment" (row 13:04:20 summer time, line 14:04:10 → `hour_off`, `preselected` add); "a row typed as now the same day waits as likely" (`now_time`); "a row the same day but later waits as two separate"; "a claimed row is no candidate"; "suggests a transfer typed a day later"; "every reason is named" (each result's candidates carry `reasons`).
+- [ ] **Step 2: Run** `npx vitest run src/import/__tests__/match.spec.ts`: FAIL.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** the same: PASS; then the gate.
+- [ ] **Step 5: Commit** `git add src/import && git commit -m "feat(import): match lines to transactions"`
+
+### Task 15: The memory and the zone of a new transaction (design §10, §11.4)
+
+**Files:** create `src/import/textMatch.ts`, `src/import/memory.ts`, `src/import/zones.ts` and their specs; modify `package.json` / `package-lock.json` (`@photostructure/tz-lookup`), `vite.config.ts` (its chunk), `scripts/check-precache.mjs` (its chunk in the check).
+
+**Interfaces:**
+- Produces:
+  ```ts
+  // textMatch.ts
+  export function textMatch(text: string): string
+  export function merchantText(text: string): string
+  // memory.ts
+  export interface MemoryLine { ref: string; source: string; account_id: ShortId; kind: LineKind; amount: MoneyAmount; text: string; text_match: string; at: Date; reference: string | null }
+  export interface MemoryContext { rules: readonly ImportRule[]; examples: readonly ImportExample[]; tags: readonly Tag[]; details: ReadonlyMap<ShortId, TagDetailValues>; accounts: readonly Account[]; refundable: readonly Transaction[]; tolerances: Tolerances }
+  export function guessLine(line: MemoryLine, ctx: MemoryContext): Omit<Guess, 'zone'>
+  // zones.ts
+  export interface ZoneContext { rows: readonly Transaction[]; journeys: ReadonlyMap<ShortId, { start: string; end: string | null }>; statementZone: string; zoneAt: ((lat: number, lon: number) => string) | null; tolerances: Tolerances }
+  export function zoneFor(at: Date, ctx: ZoneContext): Guessed<string>
+  export function loadZoneLookup(): Promise<(lat: number, lon: number) => string> // import('@photostructure/tz-lookup'), once
+  ```
+- `textMatch`: NFKD with combining marks dropped, lowercase, non-letters as spaces, English month names and words holding a digit dropped, spaces collapsed. `merchantText`: the `*city` suffix and trailing digits removed, case kept.
+- Order (design §10): live `text` rules whose tags and accounts are live, most specific first; then examples (context: the same account 16, the same source 8, the same kind 4, the same sign 2, an amount within 20 % 1); among the outcomes at the highest context, the newest example decides and how many agree breaks ties and shows in the source (provisional: the newest example decides); then merchant names (`textMatch(merchantText(text))` equal to a merchant's name, synonym or merged name, skipping `auto_match` off; the default category from `merchant_details`); nothing found → merchant null and **category null** (the line is incomplete, design §9.2). A refund: after the rules, the newest earlier payment on its account to the same merchant or `text_match` for exactly its amount within `refundDays` gives its category; with the PDF, the same reference first (provisional: refunds). `new_merchant` = `merchantText(text)` for a card, rev payment or refund line with no merchant guessed and no merchant of that name.
+- `zoneFor` (design §11.4): the zone of Pavel's rows in a journey whose dates cover `at` (the nearest such row); else the nearest row with no import line made it within `typedZoneHours`; else the statement's zone. When the chosen row has coordinates and `zoneAt` is given, the zone comes from them (provisional: the zone from a row's coordinates); a row's stored zone is never rewritten.
+- **Dependency:** `@photostructure/tz-lookup` 11.8.0, pinned exactly (5 Nov 2026; CC0; no dependencies; about 88 KB with its boundary data inside, so it works offline). Loaded lazily, outside any database transaction, in a named chunk (`tz: ['@photostructure/tz-lookup']`) that the precache check also asserts.
+- [ ] **Step 1: Write the failing tests.** textMatch.spec: the two interest wordings alike; `REWE.de` → `rewe de`; `Top-up by *1234` → `top up by`; `ALDI SÜD` → `aldi sud`; `merchantText('Flixbus*Munchen')` → `Flixbus`. memory.spec: "a rule beats the examples"; "an account rule beats a rule for any account"; "the newest example decides between equally specific ones" (ten Groceries, then one newer Household → Household, `{ count: 11, agreeing: 1 }`) (provisional: the newest example decides); "an example on the same account beats more examples elsewhere"; "reads what the transaction says now"; "leaves out examples whose transaction is deleted"; "finds a merchant by a synonym, and its default category"; "skips a merchant whose auto match is off, and offers no new one of that name"; "nothing known leaves the category empty" (`category` null); "offers a new merchant for an unknown shop"; "a refund takes the category of a payment of exactly its amount within 90 days" (refund +20.00 on 30 Nov; Amazon −20.00 Electronics on 7 Nov and −35.00 Books on 20 Nov → Electronics; the −20.00 on 1 Aug alone → no refund guess) (provisional: refunds). zones.spec: "a journey covering the moment gives its rows' zone" (a journey 1–10 Nov with a row in Asia/Yerevan; a typed Berlin row 2 hours away → Asia/Yerevan, `journey`); "else a typed row within 36 hours" (35 h → its zone; 37 h → the statement's); "coordinates beat the stored zone" (a row saved in Europe/Berlin at 40.18, 44.51 with a stub `zoneAt` → `Asia/Yerevan`, `coordinates`) (provisional: the zone from a row's coordinates); "an imported row is no typed row".
+- [ ] **Step 2: Run** `npx vitest run src/import/__tests__/textMatch.spec.ts src/import/__tests__/memory.spec.ts src/import/__tests__/zones.spec.ts`: FAIL.
+- [ ] **Step 3: Implement.** In the worktree: `rm node_modules && npm ci && npm install --save-exact @photostructure/tz-lookup@11.8.0`; the chunk and the check.
+- [ ] **Step 4: Run** the same: PASS; then the gate (the precache check lists the `tz` chunk).
+- [ ] **Step 5: Commit** `git add package.json package-lock.json vite.config.ts scripts src/import && git commit -m "feat(import): guess what a line is; the zone of a new transaction"`
+
+### Task 16: What each Revolut line becomes, and completeness (design §11.1, §9.2)
+
+**Files:** create `src/import/revolutPlan.ts`, `src/import/autoSummary.ts` and their specs; modify `src/transactions/autoNote.ts` (+ spec).
+
+**Interfaces:**
+- Produces:
+  ```ts
+  export type PlanUnit =
+    | { kind: 'single'; line: ParsedLine; account_id: ShortId; at: Date; timed: boolean }
+    | { kind: 'pair'; out: ParsedLine; in: ParsedLine; from: ShortId; to: ShortId; at: Date; timed: boolean }
+  export interface PlanContext { fee: ShortId | null; tax: ShortId | null; cash: Readonly<Record<string, ShortId>>; zone: string; rateOn(day: string, from: string, to: string): number | null }
+  export type Planned = { input: TransactionCreateInput; missing: [] } | { input: TransactionCreateInput | null; missing: Missing[] }
+  export function planTransaction(unit: PlanUnit, guess: Omit<Guess, 'zone'>, ctx: PlanContext): Planned
+  export function accountSide(line: ParsedLine): MoneyAmount // CSV: Amount − Fee; a PDF or savings line: amount
+  export function withToSort(input: TransactionCreateInput | null, missing: readonly Missing[], toSort: ShortId): TransactionCreateInput | null // fills missing categories with "To sort"; null while an account is missing
+  export function autoSummary(line: ParsedLine): Record<string, unknown>
+  ```
+- `planTransaction` follows design §11.1 row by row (amounts exact, parts adding up per side): card and rev payments (the fee part; the purchase side from the PDF, the fee part 0 there); refunds; top-ups and `Payment from …` (an income, or a transfer from `guess.other_account`); card top-ups (unequal sides in one currency); pairs; ATM (into `ctx.cash[currency]`, the fee part 0 on the cash side); interest (+Amount Interest, −Fee tax); charges (the fee alone). A line with evidence of another of Pavel's accounts and no leg found becomes a transfer to it, its other side at the day's rate when the currencies differ. `transaction_at` = `momentAt(unit.at, ctx.zone)` for a timed line, noon of its date for a dated one; `transaction_at_source` `bank` or `bank_date` (provisional: the time source's values); `description__auto` = `autoSummary(line)`.
+- `missing` (design §9.2): `category` when the guess has none, `fee_category` / `tax_category` when a fee or tax part needs one not answered, `cash_account` for an ATM line in a currency with no cash account; `account` is never set here: the review sets it for a line whose own account is undecided. A line missing only categories is incomplete and tickable; one missing an account is locked (call 7).
+- `autoSummary` keys, empty ones left out: `text`, `source` (`Revolut CSV`, `Revolut PDF`, `Revolut CSV + PDF`, `Revolut savings statement`), `type`, `started`, `completed`, `booked`, `fee`, `paid`, `rate`, `at`, `card`, `reference`, `iban`. `autoNoteText` keeps `text` first and words the rest (`Statement:`, `Type:`, `Started:`, `Completed:`, `Booked:`, `Fee:`, `Paid:`, `Rate:`, `At:`, `Card:`, `Reference:`, `IBAN:`); the PROVISIONAL note in `autoNote.ts` becomes a pointer to this format.
+- [ ] **Step 1: Write the failing tests.** A helper asserts each side's parts add up. "a card payment is an expense in the guessed category"; "a weekend fee is a part of its own" (−14.78, fee 0.15 → 14.93; parts 14.78 and 0.15); "with the PDF the purchase side is the paid amount" (5,800.00 AMD; the fee part 0.00 AMD); "a PDF line alone is dated at noon of its booking date, source bank_date"; "a refund is an income"; "a payment from one of your accounts is a transfer"; "a card top-up with a fee has unequal sides in one currency" (100.00 / 99.00; parts 99/99 and 1/0); "an ATM withdrawal moves money into the cash account"; "interest is one income with a negative tax part" (0.14, −0.04 → 0.10); "a charge is the fee alone"; "a pair is one transfer"; "a line with evidence and no leg is a transfer at the day's rate" (−200.00 EUR, rate 390 → 78,000.00 AMD); "a line nothing covers is incomplete" (`missing: ['category']`, input with no category part); "a missing cash account locks the line" (`missing: ['cash_account']`); "withToSort fills the missing categories" (provisional: To sort for a ticked incomplete line); autoSummary "summarises a linked line, leaving out empty fields"; autoNote "words the import's summary" (`{ text: 'REWE.de', source: 'Revolut CSV', fee: '0.15' }` → `REWE.de\nStatement: Revolut CSV\nFee: 0.15`).
+- [ ] **Step 2: Run** `npx vitest run src/import/__tests__/revolutPlan.spec.ts src/import/__tests__/autoSummary.spec.ts src/transactions/__tests__/autoNote.spec.ts`: the new tests FAIL.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** the same: PASS; then the gate.
+- [ ] **Step 5: Commit** `git add src && git commit -m "feat(import): what each Revolut line becomes; complete or not"`
+
+---
+
+## Wave 4
+
+### Task 17: The review (design §5 steps 5–7, §9)
+
+**Files:** create `src/import/review.ts`, `src/import/balanceCheck.ts`, `src/import/__tests__/reviewFixtures.ts`, `review.spec.ts`, `balanceCheck.spec.ts`; modify `src/import/detect.ts` (`READERS` gains `revolutPdf`, `revolutSavings`), `src/import/bridges.ts` (its `textMatch` from `textMatch.ts`).
+
+**Interfaces:**
+- Produces:
+  ```ts
+  export interface ReviewSnapshot {
+    files: readonly StagedFile[]; lines: readonly StagedLine[]
+    answers: StagedAnswers; newTags: readonly StagedTag[]
+    recorded: readonly ImportLine[] // forKeys of the staged keys, plus inPeriod of the involved accounts
+    claimed: ReadonlySet<UUID>; rules: readonly ImportRule[]; examples: readonly ImportExample[]
+    transactions: readonly Transaction[] // listForImport from the files' first day − transferDays
+    around: readonly Transaction[] // rowsAround the files' period ± typedZoneHours
+    loneLegs: readonly LoneLeg[]
+    accounts: readonly Account[]; tags: readonly Tag[]; details: ReadonlyMap<ShortId, TagDetailValues>
+    journeys: ReadonlyMap<ShortId, { start: string; end: string | null }>
+    zoneAt: ((lat: number, lon: number) => string) | null; rateOn(day: string, from: string, to: string): number | null
+  }
+  export function buildReview(s: ReviewSnapshot): Review
+  export function allAsIsRefs(review: Review): string[] // every row of New, Transfer pairs, Completes and Adds to your row, plus the ticked rows of Waits and Seen before
+  export function tickedRefs(review: Review): string[]
+  export function balancesBefore(s: ReviewSnapshot): BalanceCheck[]
+  export function balancesAfter(s: ReviewSnapshot, review: Review): BalanceCheck[]
+  ```
+- In order: drop reverted and 0.00 lines (`dropped`); lines of parts answered `ignore` → `seen` ("Ignored by your rule"); each line's account (a part's answer; a line naming no pocket: a savings statement in the review that names it (provisional: the savings statement), its `pocket` decision, or `waits` `no_pocket`, locked); within the review, bridged lines become one line (the CSV's key and time, the PDF's or savings statement's details through `withPdf`-like merging); key and look up (Task 11); pair (Task 13); guess (Task 15) and the zone (`zoneFor`); match the rest (Task 14) and the lone legs (Task 13: `waits` `lone_leg`, its proposal an `add` that turns the leg into a transfer); plan (Task 16).
+- Groups, words and defaults (design §9.1): New, Adds to your row, Transfer pair and Completes ticked; Waits unticked; Seen and Dropped not offered. `why` and `if_ticked` in Pavel's words ("If ticked: adds the bank's data to your row at 18:30"; for `same_day_far`, "If ticked: two separate transactions"). `choices` in this order where they apply: add to a candidate, use the bank's amount, two separate transactions, ignore, a pocket or an account, link the transfer, update or keep, delete; `preselected` from the match.
+- Incomplete lines (`missing` holds only categories) wait with reason `incomplete`, tickable; ticked, their proposal fills "To sort" (`withToSort`, the staged `new_tags` minting it once) (provisional: To sort for a ticked incomplete line). A line missing an account is locked.
+- `seen`: a key seen → `recorded`, `transaction_deleted` when its transaction is deleted, an ignored one or a deleted one offers `import_again`. A `bridged` line is `seen` with `bridged: true` and the proposal `add` that records it `joined` and brings what the earlier source lacked: a CSV after its PDF the Started moment (when the PDF line's written `transaction_at` still holds), a PDF after its CSV the purchase side, the acceptor and the IBAN in the summary; it goes with the next Import without a tick (call 2). `changed` waits; ticking records the new raw and puts the new fee into the fee part while the fee part still holds what the line wrote (design §9.3). `completes`: proposal `complete` when every field the pending line wrote holds its value, else `waits` `pending_edited`. `pending_reverted` waits; ticking deletes.
+- A decision moves the line to its group and ticks it (an `ignore` → `seen`, "Ignored by you", proposal `ignore`). A kept edit replaces the plan's input except `description__auto` and a `transaction_at` whose wall clock and zone are unchanged (the line's own, with seconds). Kept edits' and rules' tag ids follow merges; a kept edit naming a deleted tag drops that field back to the guess; an id not in the tags table yet is a tag still to be created.
+- Balances (design §11.2) through `balanceGroups` (Task 12): before Import, each group's opening balance against the app's balance before its first line; after Import, the app's balance through the Started moment (or the date) of the group's last completed line against that line's balance, `waiting` naming the lines still waiting or pending there, and `probable_opening` an income on one of its accounts that no import line made, in the file's period, equal to the difference within one minor unit (it is named, never called wrong).
+- [ ] **Step 1: Write the failing tests** (`reviewFixtures.ts`: `snapshot(over)` with accounts Revolut EUR, Rainy day, Holiday, Cash EUR, Joint EUR, idbank AMD; categories Food › Groceries, Household, Bank fees, Taxes, Interest; merchant Rewe (synonym `REWE.de`, default Groceries); answers fee, tax and cash EUR; one CSV answered `Current` → Revolut EUR, `Rainy day` → Rainy day; `rateOn` stubbed).
+  - "groups a statement as the mockup does" (a typed Rewe row −31.20 at 10:05 and its line at 10:05:12 → `adds`; a known Lidl line → `new`; a pocket move → one `pair` row with both refs; a reverted line → `dropped`; counts).
+  - "Import all as is leaves an incomplete line" (`nahkauf` −11.99, nothing known → `waits` `incomplete`, unticked, not in `allAsIsRefs`; ticked → its proposal's category is the minted To sort) (provisional: To sort).
+  - "a line naming no pocket waits, locked, until a savings statement or Pavel names it" (with a staged savings statement naming Holiday on that day and amount → assigned to Holiday) (provisional: the savings statement).
+  - "a PDF imported after its CSV adds to the same transaction" (CSV recorded with a transaction; the PDF line → `seen`, `bridged`, proposal `add` with the AMD purchase side).
+  - "a CSV imported after its PDF brings the times" (the PDF line wrote noon `bank_date`; the CSV line's proposal sets the Started moment and `bank`).
+  - "a lone first leg is proposed as a transfer and waits" (`lone_leg`, the proposal turns the expense into a transfer to Joint EUR).
+  - "a receipt an hour off is proposed as the same payment" (`hour_off`, `preselected` add).
+  - "a seen line is not offered, an ignored one can be imported again"; "Decide moves a line to the group it chose, ticked"; "a kept edit replaces the guess but keeps the summary and the seconds"; "completes a pending row, and asks when the fields it wrote were edited" (an edited note does not count; an edited amount does); "two files of one account show each line once"; "the words are Pavel's" (`why` and `if_ticked` hold "adds the bank's data to your row", never "joins").
+  - balanceCheck.spec: "a file whose opening balance continues the account's says so" (1,240.18 before the first line; first line Balance 1,227.84 after −12.34); "pockets of a product declared shared are compared as one sum, and a per-pocket statement per pocket"; "after Import a difference names the waiting lines"; "names a possible starting income without calling it wrong".
+- [ ] **Step 2: Run** `npx vitest run src/import/__tests__/review.spec.ts src/import/__tests__/balanceCheck.spec.ts src/import/__tests__/detect.spec.ts`: FAIL.
+- [ ] **Step 3: Implement** `buildReview`, `allAsIsRefs`, `tickedRefs`, the balance checks, the registry wiring and the `textMatch` import.
+- [ ] **Step 4: Run** the same: PASS; then the gate.
+- [ ] **Step 5: Commit** `git add src/import && git commit -m "feat(import): build the review"`
+
+---
+
+## Wave 5
+
+### Task 18: Committing an import, with the decision log (design §6.1, §9.3–§9.5, §9.7, §14)
+
+**Files:** create `src/import/commitPlan.ts`, `src/import/commit.ts`, `src/import/decisionLog.ts` and their specs.
+
+**Interfaces:**
+- Produces:
+  ```ts
+  // commitPlan.ts
+  export const MAX_BATCH = 300
+  export function batchSizes(lines: number): number[] // n = ceil(N / 300) batches of ceil(N / n) lines: 302 → [151, 151]
+  export interface CommitUnit { refs: string[]; writes: BulkWrite[]; records: ImportLineWrite[]; newTags: NewTagInput[]; outcome: 'created' | 'pair' | 'added' | 'completed' | 'ignored' | 'deleted' | 'recorded' }
+  export function planCommit(review: Review, refs: readonly string[], mode: 'import' | 'ignore', snapshot: ReviewSnapshot, stamp: string): CommitUnit[]
+  export function leavingRefs(review: Review, snapshot: ReviewSnapshot, committed: readonly string[]): string[] // seen (unticked), dropped, copies, and the lines of PDFs and savings statements whose CSV leaves
+  export function batchesOf(units: readonly CommitUnit[]): CommitUnit[][] // filled up to batchSizes' size without splitting a unit; if a batch would then pass MAX_BATCH, one more batch is added and the units spread again
+  // decisionLog.ts
+  export function decisionFor(line: ReviewLine, chosen: DecisionRecord['chosen'], at: string): DecisionRecord
+  // commit.ts
+  export interface CommitDeps { transactions: TransactionsRepository; lines: ImportLinesRepository; rules: ImportRulesRepository; staging: ImportStagingRepository }
+  export function writeCommit(deps: CommitDeps, units: readonly CommitUnit[], extras: { rules: ImportRuleInput[]; leaving: string[] }, stamp: string): Promise<{ written: CommitUnit[]; error: Error | null }>
+  ```
+- Units: `create` (id `importTransactionId`, recorded `imported`, or `pending` for a pending line); `revive` (a `create` write on the existing id); `add` — fills only what the row lacks (the merchant, the purchase side with the parts' world sides in proportion and the remainder on the largest part, `description__auto` when NULL), makes the time more precise (a `now` time takes the bank's moment and source `bank`; a typed time to the minute gains the bank's seconds and keeps `typed`, call 6), and with `use_bank_amount` changes every category part in proportion to its amount, the remainder on the largest part (design §9.3); the lone-leg `add` sets the missing account and its side, making a transfer; recorded `joined`. `complete` (the completed line under its own key, `imported` or `joined` like its pending row, the pending row `replaced` with `replaced_by`; the update rescales a split's parts in proportion, so a receipt's item parts take a new amount, design §9.7). `ignore` (`skipped`, no transaction). `delete` (a soft delete; the pending row stays `pending`). `record` (the raw written again; the fee part updated when §9.3's rule allows).
+- `written` holds, per line, the transactions columns it set or filled and their values; "edited since" compares only those (design §9.7). Every record carries `decisionFor`: what was proposed (the outcome, every candidate with its score and reasons, each guess with its source) and what was chosen, by the app (a line that went in by its default) or by Pavel (a tick on a waiting line, a decision, an edit), at the stamp.
+- `writeCommit`: one `writeBatch` per batch, `alsoIn` recording the batch's lines and removing them from staging; the first batch also saves the staged rules and creates every unit's `newTags` once (ids the tags table already holds left out); the last also removes `extras.leaving` (they count in `not_again`) and any staged file left with no line; then `setValue('rules', null)`. One stamp for every batch. A batch that throws stops the commit: earlier batches stay, its lines and later ones stay staged, and the error is returned with what was written.
+- [ ] **Step 1: Write the failing tests.** commitPlan.spec: "splits 302 lines into two batches of 151" (`batchSizes(302)` → `[151, 151]`; 300 → `[300]`; 601 → `[201, 201, 199]`); "batches never split a unit, and none passes 300" (599 singles then a pair at lines 300–301: no batch holds more than 300); "a new line creates a transaction with an id from its line"; "a pair creates one transaction from the smaller line id"; "an add fills only what the row lacks"; "an add gives a one-currency row the paid foreign amount"; "using the bank's amount changes every part in proportion" (15.00 + 3.30 = 18.30 → 18.62: 15.26 and 3.36, the cent of rounding to the largest); "a time typed as now takes the bank's moment" (`now` 18:42 → 18:30:20, `bank`); "a typed time to the minute gains the seconds" (18:30 → 18:30:20, still `typed`); "a lone first leg becomes a transfer"; "completing a pending row replaces it in the same unit and rescales item parts" (parts Groceries 10.00 + Household 4.78 written by a receipt-like edit, amount 14.78 → 15.12: 10.23 and 4.89); "a categories edit does not block a pending update of the amount" (`written` holds amount and fee part only); "ignore records the line without a transaction"; "every record carries its decision" (a waiting line ticked by Pavel → `by: 'pavel'`, its two candidates with scores and reasons; a New line → `by: 'app'`). commit.spec: "writes transactions, records lines and empties the staging"; "the second import of the same file adds nothing"; "importing a line again revives its deleted transaction"; "a refused batch keeps the earlier batches and stages the rest" (three units, sizes forced to 1 through `batchSizes`' spy; the second names a category deleted after the review → error; the first recorded with its transaction; the rest staged and unrecorded); "saves the staged rules and creates each new tag once"; "stamps every row of one import alike".
+- [ ] **Step 2: Run** `npx vitest run src/import/__tests__/commitPlan.spec.ts src/import/__tests__/commit.spec.ts src/import/__tests__/decisionLog.spec.ts`: FAIL.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** the same: PASS; then the gate.
+- [ ] **Step 5: Commit** `git add src/import && git commit -m "feat(import): commit in even batches, with the decision log"`
+
+---
+
+## Wave 6
+
+### Task 19: The import store
+
+**Files:** create `src/stores/importReview.ts`, `src/stores/__tests__/importReview.spec.ts`.
+
+**Interfaces:**
+- Produces (the page plan uses exactly these names):
+  ```ts
+  export type ImportPhase = 'empty' | 'accounts' | 'review' | 'result'
+  export interface StagedFileView extends StagedFile { lines: number; parts: PartView[]; zone_note: string | null }
+  export const useImportStore = defineStore('import', () => ({
+    loaded, error, phase, files, review, prompts, answers, staged, result, importedSoFar, rules,
+    load(): Promise<void>,
+    addFiles(files: readonly File[]): Promise<{ added: string[]; already: string[] }>,
+    removeFile(id: UUID): Promise<void>,
+    answerPart(fileId: UUID, part: PartKey, answer: PartAnswer): Promise<void>,
+    setZone(fileId: UUID, zone: string): Promise<void>,
+    answerPrompt(prompt: PromptKey, id: ShortId): Promise<void>,
+    setTicked(refs: readonly string[], ticked: boolean): Promise<void>,
+    decide(ref: string, decision: Decision): Promise<void>,
+    keep(ref: string, edit: KeptEdit, also: { applyToOthers: boolean; always: boolean }): Promise<void>,
+    saveNow(ref: string, edit: KeptEdit, also: { applyToOthers: boolean; always: boolean }): Promise<void>, // keeps the edit, then imports this row through the same commit path
+    setCreateMerchant(ref: string, on: boolean): Promise<void>,
+    importSelected(): Promise<CommitResult>, importAllAsIs(): Promise<CommitResult>,
+    allAsIsCounts, // ComputedRef<{ total: number; waitingTicked: number; waitingLeft: number; incompleteLeft: number }>
+    ignoreSelected(): Promise<void>, discard(): Promise<void>, dismissResult(): void,
+    saveRule(rule: ImportRuleInput): Promise<void>, removeRule(id: UUID): Promise<void>,
+  }))
+  ```
+- `phase`: `result` while `result` is set; else `accounts` while a staged file has a part with no answer; else `review` while any file is staged; else `empty`. `setTicked` writes the choices and patches `ticked` in the held review without rebuilding it.
+- The snapshot's reads: `forKeys` and `inPeriod` (the lines recorded), `claimedTransactionIds`, `examples`, `forTransactions` of the one-leg rows on Pavel's other accounts (the lone legs), `listForImport`, `rowsAround`, the tags store's `journeyDatesById`; for the account ranking, `forKeys` per part and `balanceBefore` per account in the part's currency; `rateOn` from `RateHistory` (`src/money/rateHistory.ts`, built from `AppliedRatesRepository.listAll`), the missing days asked of `RateService.ensureMany` in the background as the budgets store does, the review rebuilt when they arrive.
+- Every other action writes to staging (or commits), then rebuilds the review from a fresh snapshot, every read and every lazy load (`loadPdfjs`, `loadZoneLookup`) outside any database transaction. `addFiles` reads each file (`readStatement`), skips a hash already staged, stages the rest (a PDF's bytes too, for the page plan's crop), links them, and chooses each CSV's zone. `keep` with `applyToOthers` copies the merchant and category to the other staged lines with the same `text_match` that have no edit of their own; `always` stages a `text` rule. `answerPart` stages a `part` rule. Import takes one stamp, plans, writes, re-reads (`wroteMany`), sets `result` (with `balancesAfter`), refreshes `importedSoFar`, rebuilds. `saveNow` writes no `result`; the review rebuilds without the row.
+- [ ] **Step 1: Write the failing tests** (a migrated in-memory database behind `@/db/init`, as `src/components/budgets/__tests__/dbInitMock.ts` does; `File`s made from `csvFixtures.ts`): "stages a dropped CSV and asks for its accounts"; "a file dropped twice is staged once"; "a new store instance finds the staged review" (answers, ticks, decisions, kept edits); "answers move to the review"; "a range of boxes ticks in one write"; "Decide moves the line and ticks it"; "Keep for import with apply to others copies the category to the same text"; "Always stages a rule written with the import"; "Save now imports one row and leaves the rest staged" (its transaction exists; `phase` stays `review`); "Import selected writes the ticked lines and leaves the rest staged"; "Import all as is creates only complete transactions" (an incomplete `nahkauf` line stays waiting; `allAsIsCounts.incompleteLeft` 1); "Ignore selected remembers the lines as ignored" (`skipped` rows); "Discard forgets the review and records nothing"; "removing a file takes its lines out"; "changing a file's zone keys its lines again"; "lines not offered leave staging with an Import".
+- [ ] **Step 2: Run** `npx vitest run src/stores/__tests__/importReview.spec.ts`: FAIL.
+- [ ] **Step 3: Implement** `useImportStore`.
+- [ ] **Step 4: Run** the same: PASS; then the gate.
+- [ ] **Step 5: Commit** `git add src/stores && git commit -m "feat(import): the import store"`
+
+---
+
+## Wave 7
+
+### Task 20: Undo of an import (design §9.6)
+
+**Files:** create `src/import/undo.ts`, `src/import/__tests__/undo.spec.ts`; modify `src/import/commit.ts` (it writes the record), `src/stores/importReview.ts` (`undoLast(): Promise<void>`, `canUndo: ComputedRef<boolean>`, `undoBlocked: ComputedRef<string | null>`) and its spec.
+
+- The commit writes, in its last batch, `import_staged_values.last_commit`: the stamp, the transactions it created, for each row it added to the values its lines replaced, the pending rows it replaced with their former state, the import line ids it recorded, and the staged files and lines it removed. `canUndo`: every such transaction and import line is live and still carries the stamp (nothing edited it since, by Pavel or a sync); else `undoBlocked` says why ("Undo takes back exactly what this import did, while nothing has changed those rows since; it goes once you edit one of them or a sync brings changes.").
+- `undoLast`, one `writeBatch`: soft-deletes the created transactions, writes back the replaced values, puts back the pending rows (state `pending`, `replaced_by` NULL, the transaction's former fields), forgets its lines (`forgetIn`: they stay in the decision log as undone), restores the staged files and lines (`restoreIn`) and clears `last_commit`; balances and budget counts with it.
+- [ ] **Step 1: Write the failing tests.** undo.spec: "undo removes what the import created and gives back what it added" (the added Rewe row's `description__auto` NULL again); "undo puts the pending rows back"; "undo stages the lines again" (the same refs); "undo keeps the decision log, marked undone"; "no undo once a row changed since" (edit one created row → `canUndo` false, `undoBlocked` set); "importing again after undo revives the same ids".
+- [ ] **Step 2: Run** `npx vitest run src/import/__tests__/undo.spec.ts src/stores/__tests__/importReview.spec.ts`: the new tests FAIL.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** the same: PASS; then the gate.
+- [ ] **Step 5: Commit** `git add src && git commit -m "feat(import): undo an import"`
+
+### Task 21: End to end, and sync
+
+**Files:** create `src/import/__tests__/endToEnd.spec.ts`, `src/sync/__tests__/import.spec.ts` (reuse `src/sync/__tests__/devices.ts`).
+
+- [ ] **Step 1: Write the tests.** endToEnd.spec, through the store over one in-memory database, with a made-up month of the personal account as a CSV, its PDF (`extractRuns` mocked) and one pocket's savings statement, and a typed row for one of its payments: "a month goes in with its typed row added to" (counts per group; the typed row keeps its amount and gains `description__auto` and the bank's seconds; balances equal the statement's last balance); "importing an overlapping export adds nothing it already had"; "a PDF imported after its CSV adds nothing and brings the paid amounts"; "a CSV imported after its PDF adds nothing and brings the times"; "a savings statement assigns the line naming no pocket" (provisional: the savings statement); "a pending line is updated by its completed line"; "an undone import leaves nothing but its log". sync/import.spec: "two devices importing the same file end with one row per line"; "a pending row replaced on one device merges on the other"; "an import rule stated on two devices is one row"; "the decision logs of one line on two devices: the newer row wins".
+- [ ] **Step 2: Check that they catch the bug.** They should pass; for each, break the code it covers once (the occurrence count, the bridge, the deterministic id, the deferred foreign keys) and see it fail on its assertion, then restore.
+- [ ] **Step 3: Run** `npx vitest run src/import/__tests__/endToEnd.spec.ts src/sync/__tests__/import.spec.ts`: PASS; then the gate.
+- [ ] **Step 4: Commit** `git add src && git commit -m "test(import): end to end and sync scenarios"`
+
+### Task 22: The local check over the real files, and the docs
+
+**Files:** create `src/import/__tests__/revolut.samples.spec.ts`, `vitest.samples.config.ts`; modify `vitest.config.ts` (exclude `**/*.samples.spec.ts`), `package.json` (script `test:samples`: `vitest run --config vitest.samples.config.ts`), CLAUDE.md ("Commands": `npm run test:samples`; "Workflow": `src/import/` and `src/import/parse/` in the code list, `useImportStore` in `src/stores/`; "SQLite Conventions": the two new columns).
+
+- **Decided:** a local-only spec over the real files in the git-ignored `report-samples/` (`MT_SAMPLES_DIR`, default `<cwd>/report-samples`), excluded from `test:unit` and CI like `*.live.spec.ts`, its own Node config and script, every `describe` skipped when the folder is absent. Files found by pattern (`account-statement_*.csv`, `account-statement_*.pdf`, `savings_statement_*.pdf`), never by name; PDFs read through `pdfjs-dist/legacy/build/pdf.mjs`. Invariants only, as counts and booleans (`expect(n).toBe(0)`, never `toEqual` on lines), so a failure prints no bank value: every line of every file parses; every completed line continues its balance (per its declared model); every line gets a distinct id after occurrences; importing one export of an account after another adds 0 lines over their overlap; every completed PDF line bridges to exactly one CSV line; every savings line bridges to one CSV Deposit line; every pair `pairTransfers` finds has opposite amounts. No count from the files is written into the spec.
+- [ ] **Step 1:** write the spec and the config; `npm run test:samples` in the main checkout (where `report-samples/` is) must pass; in a worktree it reports the suite skipped. Report it as "run in the main checkout: passed" or "not run".
+- [ ] **Step 2:** the docs as listed; the design's §16 open points get a dated note for anything the real files settled (only what the check proved).
+- [ ] **Step 3: Run** the gate (it must not pick up the samples spec: `npm run test:unit -- --run` lists no `*.samples.spec.ts`).
+- [ ] **Step 4: Commit** `git add src vitest.samples.config.ts vitest.config.ts package.json CLAUDE.md docs && git commit -m "test(import): a local check over the real statements; docs"`
+
+---
+
+## Calls made while planning (for Pavel to veto)
+
+Kept from the first round because Pavel asked for an example or more context (the context page asks them):
+1. **Sensible.** A rule stated twice, on one device or two, is one row whose outcome the newer statement replaces; only a file part can name several accounts, so that the personal and the joint Revolut account can both be `Current`.
+2. **Sensible.** Earlier lines count by how closely their context fits: the same account most, then the same source, the same kind, the same sign, an amount within 20 %.
+3. **Sensible.** No merchant is offered for creation when one of that name exists, even one that is never matched by itself.
+
+New in this revision:
+4. **May be controversial (provisional, extends design §6.6).** A line that has only a date (a PDF or savings line read without its CSV) gets noon of that date as its time and the time source `bank_date`, so a later CSV line knows it may replace that time.
+5. **Sensible.** A line found through the bridge to a source imported earlier shows under "Seen before" and goes in with the next Import without a tick: it is recorded as added to the same transaction and brings only what the earlier source lacked (the times, the paid amounts, the acceptor, the IBAN).
+6. **Sensible.** A typed time to the minute that gains the bank's seconds keeps its source "typed"; a time that came from "now" and takes the bank's moment becomes "bank".
+7. **Sensible.** A line missing only a category (its own, the fee's or the tax's) waits as incomplete and can be ticked on purpose; a line missing an account (a pocket, a cash account, the other side of a transfer) is locked until the account is picked.
+8. **May be controversial.** A line whose text names one of Pavel's accounts by an identifier, when that account's side is not in the app yet, becomes a transfer to that account, its other side at the day's rate when the currencies differ.
+9. **Sensible.** The savings statement bridges to the CSV's and the account PDF's Deposit lines by day and credited amount only, since those files hold the pockets' combined balance, not each pocket's.
+10. **Sensible.** Every decision record of a line is kept, newest last, so an import that is undone and then imported again shows both.
+11. **Sensible.** The account question answers a part without asking when lines already recorded, an identifier rule or a continuing balance point to one account clearly, or exactly one rule names the part.
+12. **Sensible.** Batches are filled up to ⌈N / n⌉ lines without splitting a transfer pair or a pending completion, so a batch may hold a line more or less than its neighbours; one that would pass 300 makes one batch more.
+13. **Sensible.** The date module also reads the Kazakh year.day.month form when a parser declares it, never by inference, and reads two-digit years 00–69 as 2000–2069 and 70–99 as 1970–1999.
+14. **Sensible (dependencies).** pdf.js is `pdfjs-dist` 6.5.438 and the time-zone lookup `@photostructure/tz-lookup` 11.8.0, both pinned exactly, each in a named chunk that the service worker precaches at install, and every build checks that both chunks and the pdf.js worker are in the precache manifest and under its size limit.
+
+## Calls made while building
+
+(Each task adds its own here, one standalone sentence each, in the task's commit.)

@@ -1,0 +1,1237 @@
+<title>Import context</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Layout: one reading column; a sticky bar with the answer count; groups in the order an import runs, each opened by a small sketch of its screen in the app's look; one roomy card per entry with plain words, examples, the proposal and the answer. */
+:root {
+  --bg: #f4f6f8;
+  --surface: #ffffff;
+  --sunk: #edf1f5;
+  --ink: #0f172a;
+  --text: #334155;
+  --muted: #64748b;
+  --faint: #7d8aa0;
+  --line: #e2e8f0;
+  --line-strong: #cbd5e1;
+  --accent: #047857;
+  --accent-soft: #ecfdf5;
+  --on-accent: #ffffff;
+  --wait-bg: #fef3c7;
+  --wait-ink: #92400e;
+  --join-bg: #eff6ff;
+  --join-ink: #1d4ed8;
+  --pend-bg: #f5f3ff;
+  --pend-ink: #6d28d9;
+  --seen-bg: #f1f5f9;
+  --seen-ink: #475569;
+  --change: #c2410c;
+  --on-change: #ffffff;
+  --more: #1d4ed8;
+  --on-more: #ffffff;
+  --focus: #10b981;
+  --font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0b1120; --surface: #111a2e; --sunk: #17223a; --ink: #f1f5f9; --text: #cbd5e1; --muted: #94a3b8; --faint: #7f8da6;
+    --line: #22304a; --line-strong: #33425f; --accent: #34d399; --accent-soft: #0b2e24; --on-accent: #04261b;
+    --wait-bg: #3b2a0b; --wait-ink: #fcd34d; --join-bg: #14234a; --join-ink: #93c5fd; --pend-bg: #261a47; --pend-ink: #c4b5fd;
+    --seen-bg: #1c2740; --seen-ink: #a8b5c9; --change: #fb923c; --on-change: #2a1204; --more: #93c5fd; --on-more: #0b1735; --focus: #34d399;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0b1120; --surface: #111a2e; --sunk: #17223a; --ink: #f1f5f9; --text: #cbd5e1; --muted: #94a3b8; --faint: #7f8da6;
+  --line: #22304a; --line-strong: #33425f; --accent: #34d399; --accent-soft: #0b2e24; --on-accent: #04261b;
+  --wait-bg: #3b2a0b; --wait-ink: #fcd34d; --join-bg: #14234a; --join-ink: #93c5fd; --pend-bg: #261a47; --pend-ink: #c4b5fd;
+  --seen-bg: #1c2740; --seen-ink: #a8b5c9; --change: #fb923c; --on-change: #2a1204; --more: #93c5fd; --on-more: #0b1735; --focus: #34d399;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  background: var(--bg); color: var(--text);
+  font-family: var(--font); font-size: 15px; line-height: 1.55;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 28px 72px;
+}
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg); }
+.wrap { max-width: 860px; margin: 0 auto; display: grid; gap: 22px; }
+h1, h2, h3 { color: var(--ink); text-wrap: balance; margin: 0; }
+h1 { font-size: 30px; font-weight: 650; letter-spacing: -0.01em; }
+h2 { font-size: 22px; font-weight: 650; }
+h3 { font-size: 18px; font-weight: 600; }
+p { margin: 0; }
+a { color: var(--accent); }
+.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+code { font-family: var(--mono); font-size: 0.88em; }
+
+/* Top */
+header.top { display: grid; gap: 12px; }
+.eyebrow { font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+.lede { max-width: 68ch; }
+.notes { margin: 0; padding-left: 20px; display: grid; gap: 4px; max-width: 70ch; }
+.legend { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 13px; color: var(--muted); align-items: center; }
+.legend .item { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+
+/* Sticky bar */
+.bar {
+  position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5;
+  background: var(--bg); padding-block: 10px; border-bottom: 1px solid var(--line);
+  display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center;
+}
+.counts { font-variant-numeric: tabular-nums; font-size: 14px; }
+.counts b { color: var(--ink); font-weight: 650; font-size: 16px; }
+.meter { flex: 1 1 120px; max-width: 220px; height: 6px; border-radius: 3px; background: var(--sunk); overflow: hidden; }
+.meter i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .25s; }
+.savestate { font-size: 13px; color: var(--muted); }
+.savestate.err { color: var(--change); }
+.filters { margin-left: auto; }
+.fbtn { font: inherit; font-size: 13px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--text); border-radius: 999px; padding: 4px 12px; cursor: pointer; }
+.fbtn:hover { background: var(--sunk); }
+.fbtn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.dbnote { font-size: 13.5px; padding: 8px 12px; border-radius: 8px; background: var(--sunk); color: var(--muted); }
+.dbnote.err { color: var(--change); }
+
+nav.toc { display: grid; gap: 8px; }
+nav.toc h2 { font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+nav.toc ol { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px; }
+nav.toc a { display: inline-flex; gap: 8px; align-items: baseline; text-decoration: none; color: var(--text); border: 1px solid var(--line); background: var(--surface); border-radius: 8px; padding: 5px 10px; font-size: 13.5px; }
+nav.toc a:hover { border-color: var(--line-strong); background: var(--sunk); }
+nav.toc a .n { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 12.5px; }
+nav.toc a.done .n { color: var(--accent); }
+
+/* Groups */
+section.group { display: grid; gap: 14px; scroll-margin-top: 80px; padding-top: 18px; border-top: 1px solid var(--line); }
+.gstep { font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+.gintro { display: grid; gap: 10px; max-width: 72ch; }
+.decide { border-left: 3px solid var(--accent); padding: 4px 0 4px 12px; color: var(--ink); font-weight: 500; max-width: 72ch; }
+.gcount { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* Screen sketches in the app's look */
+.screen { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); overflow: hidden; }
+.screen .cap { font-size: 11.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); padding: 8px 14px; border-bottom: 1px solid var(--line); background: var(--sunk); font-weight: 600; }
+.screen .body { padding: 12px 14px; display: grid; gap: 10px; font-size: 13.5px; min-width: 0; }
+.screen .title { font-weight: 600; color: var(--ink); font-size: 15px; }
+.m { color: var(--muted); font-size: 0.93em; }
+.guess { color: var(--muted); }
+.bdg { display: inline-flex; align-items: center; font-size: 12px; border-radius: 999px; padding: 1px 9px; font-weight: 500; white-space: nowrap; }
+.bdg.wait { background: var(--wait-bg); color: var(--wait-ink); }
+.bdg.new { background: var(--accent-soft); color: var(--accent); }
+.bdg.join { background: var(--join-bg); color: var(--join-ink); }
+.bdg.pend { background: var(--pend-bg); color: var(--pend-ink); }
+.bdg.seen { background: var(--seen-bg); color: var(--seen-ink); }
+.sbtn { display: inline-flex; align-items: center; font-size: 12.5px; border: 1px solid var(--line-strong); border-radius: 6px; padding: 2px 10px; color: var(--text); background: var(--surface); white-space: nowrap; }
+.sbtn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+.chip { display: inline-flex; font-size: 12px; border-radius: 6px; padding: 1px 8px; background: var(--seen-bg); color: var(--text); }
+.chip.guess { background: transparent; border: 1px dashed var(--line-strong); color: var(--muted); }
+.box { width: 14px; height: 14px; border: 1.5px solid var(--line-strong); border-radius: 3px; flex: none; margin-top: 3px; display: inline-block; }
+.box.on { background: var(--accent); border-color: var(--accent); }
+.ghd { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding-top: 4px; }
+.mrow { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 10px; padding: 8px 0; border-top: 1px solid var(--line); align-items: start; }
+.mrow .lab { font-weight: 500; color: var(--ink); }
+.mrow .lab.guess { color: var(--muted); }
+.mrow .amt { text-align: right; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mrow .why { font-size: 12.5px; color: var(--wait-ink); }
+.mrow .why.pend { color: var(--pend-ink); }
+.mrow .acts { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; margin-top: 4px; font-size: 12.5px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 3px; }
+.qgrid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1.2fr); gap: 8px 14px; align-items: center; }
+.qgrid .h { font-size: 11px; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+.qgrid .field { border: 1px solid var(--line-strong); border-radius: 6px; padding: 3px 8px; }
+.qgrid .field.guess { color: var(--muted); }
+.qgrid .sep { grid-column: 1 / -1; border-top: 1px solid var(--line); }
+.foot { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; align-items: center; }
+.kvt { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 16px; }
+.kvt > span:nth-child(even) { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* Entries */
+article.entry { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px 16px; display: grid; gap: 12px; min-width: 0; scroll-margin-top: 80px; }
+article.entry.answered { border-color: color-mix(in srgb, var(--line) 40%, var(--accent)); }
+.chead { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }
+.tag { display: inline-flex; align-items: center; font-size: 12px; border-radius: 999px; padding: 2px 9px; font-weight: 600; white-space: nowrap; }
+.tag.prop { background: var(--wait-bg); color: var(--wait-ink); }
+.tag.yours { background: var(--join-bg); color: var(--join-ink); }
+.tag.expl { background: var(--accent-soft); color: var(--accent); }
+.tag.was { background: var(--seen-bg); color: var(--seen-ink); font-weight: 500; }
+blockquote.said { margin: 0; padding: 8px 12px; border-radius: 8px; background: var(--sunk); font-size: 14px; display: grid; gap: 4px; max-width: 72ch; }
+blockquote.said b { font-size: 11.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+blockquote.said q { font-style: italic; }
+.plain { display: grid; gap: 8px; max-width: 72ch; color: var(--ink); }
+.ex { display: grid; gap: 6px; min-width: 0; }
+.exhead { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; font-size: 14px; font-weight: 500; color: var(--ink); }
+.v { display: inline-flex; font-size: 11.5px; font-weight: 600; letter-spacing: 0.03em; border-radius: 4px; padding: 1px 7px; white-space: nowrap; }
+.v.yes { background: var(--accent-soft); color: var(--accent); }
+.v.wait { background: var(--wait-bg); color: var(--wait-ink); }
+.v.no { background: var(--seen-bg); color: var(--seen-ink); }
+.v.info { background: var(--join-bg); color: var(--join-ink); }
+.tw { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; }
+table.t { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+table.t th { text-align: left; font-size: 11.5px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); font-weight: 600; padding: 7px 10px; background: var(--sunk); border-bottom: 1px solid var(--line); }
+table.t td { padding: 8px 10px; border-top: 1px solid var(--line); vertical-align: top; color: var(--ink); }
+table.t tr:first-child td { border-top: 0; }
+table.t td .m { display: block; }
+ol.steps { margin: 0; padding-left: 22px; display: grid; gap: 4px; max-width: 70ch; }
+.proposal { border-radius: 8px; background: var(--accent-soft); padding: 10px 14px; display: grid; gap: 3px; max-width: 72ch; }
+.proposal b { font-size: 11.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--accent); font-weight: 650; }
+.proposal p { color: var(--ink); }
+
+.answer { border-top: 1px dashed var(--line); padding-top: 12px; display: grid; gap: 8px; }
+.picks { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.picks .plabel { font-size: 12.5px; color: var(--muted); margin-right: 4px; }
+.pbtn { font: inherit; font-size: 14px; padding: 6px 16px; border-radius: 6px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--text); cursor: pointer; }
+.pbtn:hover:not(:disabled) { background: var(--sunk); }
+.pbtn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.pbtn[aria-pressed="true"][data-v="change"] { background: var(--change); border-color: var(--change); color: var(--on-change); }
+.pbtn[aria-pressed="true"][data-v="more"] { background: var(--more); border-color: var(--more); color: var(--on-more); }
+.pbtn:disabled { opacity: 0.5; cursor: not-allowed; }
+textarea.note { font: inherit; font-size: 14px; width: 100%; min-height: 56px; resize: vertical; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--bg); color: var(--ink); }
+textarea.note::placeholder { color: var(--faint); }
+textarea.note:disabled { opacity: 0.6; }
+.status { font-size: 12.5px; color: var(--muted); min-height: 1.2em; }
+.status.err { color: var(--change); }
+
+button:focus-visible, textarea:focus-visible, a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+@media (max-width: 600px) {
+  h1 { font-size: 26px; }
+  article.entry { padding: 14px; }
+  .filters { margin-left: 0; }
+  .meter { max-width: none; }
+  section.group, article.entry { scroll-margin-top: 120px; }
+  .qgrid { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .qgrid .h { display: none; }
+  .qgrid .sep { margin-top: 6px; }
+  /* Example tables become stacked cards on a phone, each cell labelled by its column */
+  .tw { border: 0; overflow: visible; }
+  table.t, table.t tbody, table.t tr, table.t td { display: block; width: 100%; }
+  table.t thead { display: none; }
+  table.t tr { border: 1px solid var(--line); border-radius: 8px; padding: 4px 0; margin-bottom: 8px; }
+  table.t td { border-top: 0; padding: 4px 10px; }
+  table.t td::before { content: attr(data-label); display: block; font-size: 11px; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<div class="wrap">
+  <header class="top">
+    <div class="eyebrow">Moneytracker · Import · review round 2 · 29 Nov 2026</div>
+    <h1>Import context</h1>
+    <p class="lede">On the <a href="https://claude.ai/artifact/JaHTTqksB6SBD5mdkwifqt" target="_blank" rel="noopener">first review page</a> you asked for examples or more context on 18 entries. Here they are, grouped by the screen or step of an import they belong to. Each group starts with a sketch of that screen and what you decide there. Each entry has plain words, examples that fit and examples that don't, the proposal, and your answer: OK, Change, or Need more context.</p>
+    <ul class="notes">
+      <li>Time zones are not on this page; we'll talk them through in chat.</li>
+      <li>The sketches use the words you asked for: “Adds to your row” (was “Joins your row”), “Two separate transactions” (was “Import as new”) and “Ignore” (was “Skip”). Every name and amount is made up.</li>
+      <li>The full screens are in the <a href="https://claude.ai/artifact/CAHXQUFEegmSfoaMm5f5BL" target="_blank" rel="noopener">mockup</a>.</li>
+      <li>Answers save themselves: a pick at once, text a moment after you stop typing. Click a pressed pick again to clear it.</li>
+    </ul>
+    <div class="legend">
+      <span class="item"><span class="tag prop">Claude's proposal</span> a call Claude made; it holds only if you say OK</span>
+      <span class="item"><span class="tag yours">From your note</span> what you asked for, and how Claude would build it</span>
+      <span class="item"><span class="tag expl">Explained</span> already accepted or planned; here with examples</span>
+    </div>
+  </header>
+
+  <div class="bar" role="region" aria-label="Progress">
+    <div class="counts" id="counts" aria-live="polite"></div>
+    <div class="meter" aria-hidden="true"><i id="meter"></i></div>
+    <span class="savestate" id="savestate" aria-live="polite"></span>
+    <div class="filters"><button class="fbtn" id="f-open" type="button" aria-pressed="false">Unanswered only</button></div>
+  </div>
+
+  <div class="dbnote" id="dbnote">Loading your saved answers…</div>
+
+  <nav class="toc" aria-label="Contents">
+    <h2>Steps of an import</h2>
+    <ol id="toc"></ol>
+  </nav>
+
+  <!-- ============ 1. Files ============ -->
+  <section class="group" id="g-files" data-title="Dropping files" aria-labelledby="h-files">
+    <div class="gstep">Step 1</div>
+    <h2 id="h-files">Dropping files</h2>
+    <div class="screen" aria-label="Sketch: the file list after dropping three files">
+      <div class="cap">Import page · the file list</div>
+      <div class="body">
+        <div class="mrow" style="border-top: 0"><span class="box" style="visibility: hidden"></span><div><span class="lab">account-statement_2026-11-01_2026-11-28.csv</span> <span class="bdg new">Revolut CSV</span><div class="m">143 lines · 1 Nov – 28 Nov 2026 · Current and Deposit (two pockets)</div></div><span class="sbtn">Remove</span></div>
+        <div class="mrow"><span class="box" style="visibility: hidden"></span><div><span class="lab">account-statement_2026-11-01_2026-11-28.pdf</span> <span class="bdg new">Revolut PDF</span><div class="m">Linked to the CSV line by line · adds the paid amount and currency for 9 foreign payments</div></div><span class="sbtn">Remove</span></div>
+        <div class="mrow"><span class="box" style="visibility: hidden"></span><div><span class="lab">savings-statement_2026-11.pdf</span> <span class="bdg new">Revolut savings statement</span><div class="m">31 lines · 1 Nov – 28 Nov 2026 · one pocket (its lines name “Holiday”)</div></div><span class="sbtn">Remove</span></div>
+      </div>
+    </div>
+    <div class="gintro">
+      <p>The first step: you drop one file or several on the Import page, and the app lists what it recognised in each. After your answers, every file works on its own: a Revolut PDF without its CSV, a CSV without its PDF, or both, in any order. Dropping the second one later adds nothing twice; it only fills in details (times from the CSV, the amount paid abroad from the PDF).</p>
+    </div>
+    <p class="decide">Here you decide whether the app also reads a pocket's savings statement in the first version.</p>
+
+    <article class="entry" id="ctx-savings-statement" data-group="files">
+      <div class="chead"><span class="tag prop">Claude's proposal</span><span class="tag was">first page: savings statement listed, not read</span></div>
+      <h3>A pocket's savings statement</h3>
+      <blockquote class="said"><b>You wrote</b><q>Sorry, didn't understand the question. […] Regardless, I plan for Revolut import to attach all pdfs I have, so the importer will have all data.</q></blockquote>
+      <div class="plain">
+        <p>Revolut gives each savings pocket a PDF of its own, the savings statement: every deposit into that pocket, every withdrawal from it and the daily interest, each with that pocket's own running balance.</p>
+        <p>The account's CSV and PDF work differently. Their Deposit part keeps one balance for all your pockets together, and a line says which pocket it belongs to only in its text (“To EUR Holiday”). Two kinds of line name no pocket at all: a pocket's first deposit, written under the pocket's old name, and a Revolut Pay purchase paid from a pocket (“RevPayment supporting withdrawal”). Today those lines wait for you to pick the pocket.</p>
+        <p>Reading the savings statement gives three things. Every line in it belongs to that one pocket, so the account's lines that name no pocket can be placed without asking. Each pocket's balance can be checked line by line, not only the two pockets' sum. And dropped on its own, it imports that pocket's lines, with dates only, since it has no times. Which pocket a statement belongs to is asked once, like any part of a file, with the pocket named in its lines suggested.</p>
+      </div>
+      <div class="ex">
+        <div class="exhead"><span class="v yes">Placed without asking</span>A Revolut Pay purchase paid from a pocket</div>
+        <div class="tw"><table class="t"><thead><tr><th>In the account's CSV</th><th>In Holiday's savings statement</th><th>What happens</th></tr></thead><tbody>
+          <tr><td>Sun 15 Nov, 11:20<span class="m">RevPayment supporting withdrawal · Deposit · <span class="num">−24.99 €</span></span></td><td>15 Nov<span class="m">Withdrawal · <span class="num">−24.99 €</span></span></td><td>The line goes to Holiday and does not wait.</td></tr>
+        </tbody></table></div>
+      </div>
+      <div class="ex">
+        <div class="exhead"><span class="v wait">Still waits</span>Only the account's CSV and PDF dropped</div>
+        <div class="tw"><table class="t"><thead><tr><th>In the account's CSV</th><th>Savings statement</th><th>What happens</th></tr></thead><tbody>
+          <tr><td>Sun 15 Nov, 11:20<span class="m">RevPayment supporting withdrawal · <span class="num">−24.99 €</span></span></td><td>not dropped</td><td>Waits: “Rainy day or Holiday?”, with one button per pocket.</td></tr>
+        </tbody></table></div>
+      </div>
+      <div class="ex">
+        <div class="exhead"><span class="v info">Balance check</span>What can be checked against the bank</div>
+        <div class="tw"><table class="t"><thead><tr><th>Account</th><th>App</th><th>Bank</th></tr></thead><tbody>
+          <tr><td>Rainy day + Holiday, CSV only</td><td class="num">3,520.40 €</td><td><span class="num">3,520.40 €</span> ✓<span class="m">only the sum can be checked</span></td></tr>
+          <tr><td>Holiday, with its savings statement</td><td class="num">1,210.40 €</td><td><span class="num">1,210.40 €</span> ✓<span class="m">checked line by line</span></td></tr>
+          <tr><td>Rainy day, with its savings statement</td><td class="num">2,310.00 €</td><td><span class="num">2,310.00 €</span> ✓<span class="m">checked line by line</span></td></tr>
+        </tbody></table></div>
+      </div>
+      <div class="proposal"><b>Proposal</b><p>Read the savings statement in the first version. Its lines place the account's Deposit lines in the right pocket, each pocket's balance is checked line by line, and a savings statement dropped on its own imports that pocket's lines with dates only.</p></div>
+      <div class="answer" data-answer></div>
+    </article>
+  </section>
+
+  <!-- ============ 2. Account question ============ -->
+  <section class="group" id="g-accounts" data-title="The account question" aria-labelledby="h-accounts">
+    <div class="gstep">Step 2, the first time a file comes</div>
+    <h2 id="h-accounts">The account question</h2>
+    <div class="screen" aria-label="Sketch: which accounts are these?">
+      <div class="cap">Import page · “Which accounts are these?” (mockup board 2)</div>
+      <div class="body">
+        <div class="title">Which accounts are these?</div>
+        <div class="m">Asked once per part of the file. The answers are remembered for the next import.</div>
+        <div class="qgrid">
+          <span class="h">In the file</span><span class="h">Account in the app</span><span class="h">Why</span>
+          <div><b>Current · EUR</b><div class="m">96 lines</div></div><span class="field guess">Revolut EUR ▾</span><span class="m">The file's first balance continues this account's balance of 31 Oct</span>
+          <span class="sep"></span>
+          <div><b>Deposit · “Rainy day”</b><div class="m">38 lines name this pocket</div></div><span class="field guess">Rainy day ▾</span><span class="m">An account with the same name</span>
+          <span class="sep"></span>
+          <div><b>Deposit · “Holiday”</b><div class="m">22 lines name this pocket</div></div><span><span class="field" style="color: var(--faint)">Choose an account ▾</span> <span class="sbtn">New account</span></span><span class="m">No account has this name</span>
+          <span class="sep"></span>
+          <div><b>Deposit · lines naming no pocket</b><div class="m">2 lines</div></div><span class="m">Decided line by line in the review</span><span class="m">They wait for you</span>
+        </div>
+        <div class="foot"><span class="m">Holiday still needs an account</span><span class="sbtn">Cancel</span><span class="sbtn primary">Review 143 lines</span></div>
+      </div>
+    </div>
+    <div class="gintro">
+      <p>A Revolut CSV doesn't say which account it is. It has parts, taken from its Product column: <b>Current</b> (the main account), <b>Deposit</b> (your savings pockets; each line names its pocket in its text) and <b>Savings</b> (Revolut's “Personal and Group Pockets”). The first time a file comes, the app asks which of your accounts in the app each part is. The answers are kept as rules, so the next export of the same account goes straight to the review.</p>
+    </div>
+    <p class="decide">Here you confirm or pick the app account for each part of the file; the card below is about how the app suggests one.</p>
+
+    <article class="entry" id="ctx-account-suggestions" data-group="accounts">
+      <div class="chead"><span class="tag expl">Explained</span><span class="tag yours">with your ranking idea</span></div>
+      <h3>How the app suggests an account</h3>
+      <blockquote class="said"><b>You wrote</b><q>Not sure what exactly is meant here, but it is sensible</q><q>Try to add heuristics to the pdf parsing engine – and use those to rank which accounts are more likely to be in question.</q></blockquote>
+      <div class="plain">
+        <p>For each part of the file the app sorts your accounts from most to least likely and picks the first. The pick is drawn faint, like every guess, with the reason next to it, and you keep it or choose another. Only accounts in the part's currency are offered. If none fits, “New account” opens the usual account dialog with the pocket's name and the currency already filled in.</p>
+        <p>What counts, strongest first: lines of this part already imported into an account (a second export of the same month); a file balance that continues an account's balance in the app; an answer you gave before; an account with the pocket's name. When lines already imported or a continuing balance confirm an account, or exactly one earlier answer names one, the part is answered without asking and shows where the answer came from, with a Change button.</p>
+        <p>Every file reader reports what it knows about its file (the currency, pocket names, the first balance, an IBAN or a masked card number when the file has one), and one shared step ranks your accounts from it. Later bank formats get the same kind of suggestions. It is a plain scored list that does not learn.</p>
+      </div>
+      <div class="ex">
+        <div class="exhead"><span class="v yes">Picked</span>The balance continues</div>
+        <div class="tw"><table class="t"><thead><tr><th>In the file</th><th>Your accounts on 31 Oct</th><th>Result</th></tr></thead><tbody>
+          <tr><td>Current · EUR<span class="m">first line 1 Nov: <span class="num">−12.40 €</span>, balance after it <span class="num">1,227.78 €</span></span></td><td>Revolut EUR <span class="num">1,240.18 €</span><span class="m">Joint EUR <span class="num">410.00 €</span></span></td><td>Revolut EUR, since 1,240.18 − 12.40 = 1,227.78</td></tr>
+        </tbody></table></div>
+      </div>
+      <div class="ex">
+        <div class="exhead"><span class="v yes">Suggested</span>The same name</div>
+        <div class="tw"><table class="t"><thead><tr><th>In the file</th><th>Your accounts</th><th>Result</th></tr></thead><tbody>
+          <tr><td>Deposit · “Rainy day” · 38 lines</td><td>Rainy day (EUR)</td><td>Rainy day, faint, “an account with the same name”</td></tr>
+        </tbody></table></div>
+      </div>
+      <div class="ex">
+        <div class="exhead"><span class="v no">Nothing fits</span>A pocket you have no account for</div>
+        <div class="tw"><table class="t"><thead><tr><th>In the file</th><th>Your accounts</th><th>Result</th></tr></thead><tbody>
+          <tr><td>Deposit · “Holiday” · 22 lines</td><td>none called Holiday</td><td>No suggestion. “New account” opens the account dialog with “Holiday” and EUR filled in.</td></tr>
+        </tbody></table></div>
+      </div>
+      <div class="ex">
+        <div class="exhead"><span class="v yes">No question</span>A second export of the same month</div>
+        <div class="tw"><table class="t"><thead><tr><th>In the file</th><th>Already imported</th><th>Result</th></tr></thead><tbody>
+          <tr><td>Current · EUR · 1–30 Nov</td><td>143 of its lines, into Revolut EUR, last week</td><td>Revolut EUR, answered: “from lines already imported”</td></tr>
+        </tbody></table></div>
+      </div>
+      <div class="proposal"><b>Proposal</b><p>For each part, rank your accounts in its currency by: lines already imported, a balance that continues, your earlier answers, the same name. Pick the best one, show why, and let you change it. One shared ranking for every bank format, with no learning.</p></div>
+      <div class="answer" data-answer></div>
+    </article>
+  </section>
+
+  <!-- ============ 3. Matching ============ -->
+  <section class="group" id="g-matching" data-title="Is this line one of your rows?" aria-labelledby="h-matching">
+    <div class="gstep">Step 3, in the review</div>
+    <h2 id="h-matching">Is this bank line one of your rows?</h2>
+    <div class="screen" aria-label="Sketch: the review's groups">
+      <div class="cap">Import page · the review (mockup board 3)</div>
+      <div class="body">
+        <div class="ghd"><span class="box"></span><span class="bdg wait">Wait for you · 2</span><span class="m">Not imported unless you tick them</span></div>
+        <div class="mrow"><span class="box"></span><div><div class="lab">Uber</div><div class="m">Sat 7 Nov, 18:30 · Revolut EUR</div><div class="why">Two of your rows fit: Uber −7.90 € at 18:30 and at 18:31.</div><div class="acts"><span class="sbtn">Decide</span><span class="m">If ticked: adds the bank's data to your row at 18:30</span></div></div><span class="amt">−7.90 €</span></div>
+        <div class="mrow"><span class="box"></span><div><div class="lab">Lidl</div><div class="m">Mon 9 Nov, 09:12 · Revolut EUR</div><div class="why">Your row Lidl −12.40 € on this day is at 19:40, ten hours later.</div><div class="acts"><span class="sbtn">Decide</span><span class="m">If ticked: two separate transactions</span></div></div><span class="amt">−12.40 €</span></div>
+        <div class="ghd" style="border-top: 1px solid var(--line); padding-top: 8px"><span class="box on"></span><span class="bdg join">Adds to your row · 88</span><span class="m">Same account, amount and minute as a row you typed; nothing of yours changes</span><span class="sbtn">Unfold</span></div>
+        <div class="ghd" style="border-top: 1px solid var(--line); padding-top: 8px"><span class="box on"></span><span class="bdg new">New · 38</span><span class="m">No row of yours is this payment</span></div>
+      </div>
+    </div>
+    <div class="gintro">
+      <p>Before guessing anything, the app asks of each bank line: is this a payment you already typed? It looks at your rows on the same account with the same amount, and for a line with a time, within the same minute (60 seconds). If exactly one row fits, the line adds the bank's data to it (the bank's text, the exact time, the amount paid abroad) and nothing of yours changes. If none fits, the line becomes a new transaction. If more than one fits, or something doesn't add up, the line waits for you.</p>
+    </div>
+    <p class="decide">Here you decide when the app may pair a bank line with your row by itself, and when it must ask.</p>
+
+    <article class="entry" id="ctx-pdf-booking-dates" data-group="matching">
+      <div class="chead"><span class="tag prop">Claude's proposal</span><span class="tag was">new: follows from “every file alone”</span></div>
+      <h3>A Revolut PDF on its own: booking dates</h3>
+      <blockquote class="said"><b>You wrote</b><q>Let's implement the version that could survive only one one source of data from the very start, not someday later.</q></blockquote>
+      <div class="plain">
+        <p>The Revolut PDF has dates but no times. For a card payment the date is the booking date: the day the payment was completed, usually 1 to 5 days after you paid. Pending payments carry the day you paid.</p>
+        <p>Your rule for lines with dates only: try the exact date first, and only when it has nothing, the day before and the day after; a match on a neighbouring day waits for you. With booking dates this misses most of your rows. A payment booked one day after you paid waits. One booked two or more days later finds nothing and comes in as a second copy of the row you typed.</p>
+        <p>So for lines dated by their booking day, the proposal looks back from the booking date over the 5 days before it. A payment can't be booked before you made it, so a row after the booking date never fits. A row found in that window always waits for you, because a date alone is weak evidence. Once the CSV of the same period is imported as well, its exact minute decides as usual.</p>
+      </div>
+      <div class="ex">
+        <div class="exhead"><span class="v wait">Waits</span>Paid on Sunday, booked on Tuesday</div>
+        <div class="tw"><table class="t"><thead><tr><th>PDF line</th><th>Your row</th><th>What happens</th></tr></thead><tbody>
+          <tr><td>booked Tue 3 Nov<span class="m">Rewe · <span class="num">−31.20 €</span></span></td><td>Sun 1 Nov, 10:05<span class="m">Rewe · <span class="num">−31.20 €</span></span></td><td>Today's rule: nothing on 2–4 Nov, so a second Rewe row. Proposed: found 2 days back; waits as “probably your row of 1 Nov”.</td></tr>
+        </tbody></table></div>
+      </div>
+      <div class="ex">
+        <div class="exhead"><span class="v wait">Waits</span>Booked the next day</div>
+        <div class="tw"><table class="t"><thead><tr><th>PDF line</th><th>Your row</th><th>What happens</th></tr></thead><tbody>
+          <tr><td>booked Wed 4 Nov<span class="m">Uber · <span class="num">−7.90 €</span></span></td><td>Tue 3 Nov, 18:30<span class="m">Uber · <span class="num">−7.90 €</span></span></td><td>Waits, under today's rule and under the proposal alike.</td></tr>
+        </tbody></table></div>
+      </div>
+      <div class="ex">
+        <div class="exhead"><span class="v no">Doesn't fit</span>Too early, or after the booking</div>
+        <div class="tw"><table class="t"><thead><tr><th>PDF line</th><th>Your row</th><th>What happens</th></tr></thead><tbody>
+          <tr><td>booked Tue 10 Nov<span class="m">Lidl · <span class="num">−12.40 €</span></span></td><td>Mon 2 Nov<span class="m">Lidl · <span class="num">−12.40 €</span>, 8 days earlier</span></td><td>Outside the 5 days: a new transaction.</td></tr>
+          <tr><td>booked Tue 10 Nov<span class="m">Lidl · <span class="num">−12.40 €</span></span></td><td>Wed 11 Nov<span class="m">Lidl · <span class="num">−12.40 €</span>, after the booking</span></td><td>Can't be this payment: a new transaction.</td></tr>
+        </tbody></table></div>
+      </div>
+      <div class="proposal"><b>Proposal</b><p>For lines dated by their booking day, look for your rows from the booking date back 5 days. A row found there waits for you; it never goes in by itself unless the CSV of the same period gives the exact minute.</p></div>
+      <div class="answer" data-answer></div>
+    </article>
+
+    <article class="entry" id="ctx-twins-in-order" data-group="matching">
+      <div class="chead"><span class="tag expl">Explained</span></div>
+      <h3>Two equal payments seconds apart</h3>
+      <blockquote class="said"><b>You wrote</b><q>Not sure how it looks like. Sounds ok?</q></blockquote>
+      <div class="plain">
+        <p>Sometimes the same amount is paid twice within seconds, such as two bus tickets bought one after the other. The bank file then has two identical lines, and you may have typed two identical rows. The app pairs them in time order: the earlier bank line with your earlier row, the later line with the later row. Neither line is dropped as a copy of the other, and no row gets two bank lines.</p>
+      </div>
+      <div class="ex">
+        <div class="exhead"><span class="v yes">Fits</span>Two lines, two rows</div>
+        <div class="tw"><table class="t"><thead><tr><th>Bank lines</th><th>Your rows</th><th>What happens</th></tr></thead><tbody>
+          <tr><td>08:15:02 · BVG · <span class="num">−2.30 €</span></td><td>08:15 · BVG · <span class="num">−2.30 €</span> (typed first)</td><td>Adds to your first row</td></tr>
+          <tr><td>08:15:15 · BVG · <span class="num">−2.30 €</span></td><td>08:15 · BVG · <span class="num">−2.30 €</span> (typed second)</td><td>Adds to your second row</td></tr>
+        </tbody></table></div>
+      </div>
+      <div class="ex">
+        <div class="exhead"><span class="v no">One row short</span>Two lines, one row</div>
+        <div class="tw"><table class="t"><thead><tr><th>Bank lines</th><th>Your rows</th><th>What happens</th></tr></thead><tbody>
+          <tr><td>08:15:02 · BVG · <span class="num">−2.30 €</span></td><td>08:15 · BVG · <span class="num">−2.30 €</span></td><td>Adds to your row</td></tr>
+          <tr><td>08:15:15 · BVG · <span class="num">−2.30 €</span></td><td>none left</td><td>A new transaction: the bank charged you twice, so you get two rows</td></tr>
+        </tbody></table></div>
+      </div>
+      <div class="ex">
+        <div class="exhead"><span class="v no">Doesn't fit</span>One row for both tickets</div>
+        <div class="tw"><table class="t"><thead><tr><th>Bank lines</th><th>Your row</th><th>What happens</th></tr></thead><tbody>
+          <tr><td>08:15:02 · <span class="num">−2.30 €</span><span class="m">08:15:15 · <span class="num">−2.30 €</span></span></td><td>08:15 · BVG · <span class="num">−4.60 €</span></td><td>No pair: the app never adds bank lines up. Both come in as new and your −4.60 € row stays, so the balance check after Import shows 4.60 € too much spent until you delete your row.</td></tr>
+        </tbody></table></div>
+      </div>
+      <div class="proposal"><b>Proposal</b><p>Pair equal bank lines and equal rows of one account one to one, in time order.</p></div>
+      <div class="answer" data-answer></div>
+    </article>
+
+    <article class="entry" id="ctx-one-statement-family" data-group="matching">
+      <div class="chead"><span class="tag expl">Explained</span></div>
+      <h3>A bank line and a receipt can both add to one row; two bank lines can't</h3>
+      <blockquote class="said"><b>You wrote</b><q>Need an example. But sounds ok.</q></blockquote>
+      <div class="plain">
+        <p>The app knows two kinds of evidence for a payment: a bank statement (the Revolut CSV and PDF, later other banks' statements) and a receipt (a later import mode). A payment shows up in a bank statement once, so a row you typed takes at most one bank line. A receipt is a different kind of evidence and can add its items to the same row.</p>
+        <p>The CSV and the PDF of one account are not two claims on your row. The app recognises a PDF line as the same bank line as its CSV line (same day, same amount, same balance), so the PDF only adds its details, such as the amount paid abroad or the city.</p>
+      </div>
+      <div class="ex">
+        <div class="exhead"><span class="v yes">Fits</span>A bank line, then a receipt</div>
+        <div class="tw"><table class="t"><thead><tr><th>Arrives</th><th>Your row</th><th>What happens</th></tr></thead><tbody>
+          <tr><td>CSV · Sun 1 Nov, 10:05:12<span class="m">Rewe · <span class="num">−31.20 €</span></span></td><td>Sun 1 Nov, 10:05<span class="m">Rewe · <span class="num">−31.20 €</span> · Food</span></td><td>Adds to your row</td></tr>
+          <tr><td>Receipt photo of that visit, later</td><td>the same row</td><td>Also adds to it: its items and their categories</td></tr>
+        </tbody></table></div>
+      </div>
+      <div class="ex">
+        <div class="exhead"><span class="v info">Same line</span>The PDF of the same month</div>
+        <div class="tw"><table class="t"><thead><tr><th>Arrives</th><th>Your row</th><th>What happens</th></tr></thead><tbody>
+          <tr><td>PDF · booked Mon 2 Nov<span class="m">REWE · <span class="num">−31.20 €</span> · Leipzig</span></td><td>already has the CSV line above</td><td>Recognised as the same bank line; adds the city. Not a second claim.</td></tr>
+        </tbody></table></div>
+      </div>
+      <div class="ex">
+        <div class="exhead"><span class="v no">Doesn't fit</span>Two bank lines, one row</div>
+        <div class="tw"><table class="t"><thead><tr><th>Bank lines</th><th>Your row</th><th>What happens</th></tr></thead><tbody>
+          <tr><td>CSV · 10:05:12 · Rewe · <span class="num">−31.20 €</span><span class="m">CSV · 10:05:48 · Rewe · <span class="num">−31.20 €</span></span></td><td>10:05 · Rewe · <span class="num">−31.20 €</span> (one row)</td><td>The first adds to your row. The second can't add to it as well and comes in as a new transaction.</td></tr>
+        </tbody></table></div>
+      </div>
+      <div class="proposal"><b>Proposal</b><p>A row takes at most one bank-statement line. Receipts are a separate kind of evidence and can add to the same row.</p></div>
+      <div class="answer" data-answer></div>
+    </article>
+
+    <article class="entry" id="ctx-online-merchants" data-group="matching">
+      <div class="chead"><span class="tag yours">From your note</span></div>
+      <h3>The shop's city, and online merchants</h3>
+      <blockquote class="said"><b>You wrote</b><q>This may be the acceptor city of the company registration. […] Please add a flag to merchants to be an "online location", without a physical coordinates/location.</q></blockquote>
+      <div class="plain">
+        <p>For card payments the Revolut PDF prints a city: where the company that took the money says it is. For a shop that is often the shop's own city, but it can be a head office: a Rewe in Leipzig may print Köln, and an online shop may print a city in another country.</p>
+        <p>So a city now only helps. A city that agrees with your row's place adds a little weight to the pairing (10 points); one that disagrees changes nothing (it used to subtract 20).</p>
+        <p>And merchants get an “Online” checkbox in the merchant dialog on the Tags page, off by default. For an online merchant the import ignores the city completely and never fills in a place for its lines.</p>
+      </div>
+      <div class="ex">
+        <div class="exhead"><span class="v yes">Helps</span>The city agrees</div>
+        <div class="tw"><table class="t"><thead><tr><th>PDF line</th><th>Your row</th><th>Effect on the pairing</th></tr></thead><tbody>
+          <tr><td>Rewe · <span class="num">−31.20 €</span> · Leipzig</td><td>Rewe · <span class="num">−31.20 €</span> · place: Leipzig</td><td>+10 points</td></tr>
+        </tbody></table></div>
+      </div>
+      <div class="ex">
+        <div class="exhead"><span class="v no">Ignored</span>The city disagrees, or the merchant is online</div>
+        <div class="tw"><table class="t"><thead><tr><th>PDF line</th><th>Your row</th><th>Effect</th></tr></thead><tbody>
+          <tr><td>Rewe · <span class="num">−31.20 €</span> · Köln</td><td>Rewe · <span class="num">−31.20 €</span> · place: Leipzig</td><td>0 points: a head office's city no longer counts against the pair</td></tr>
+          <tr><td>An online shop · <span class="num">−45.00 €</span> · a city abroad</td><td>its merchant is marked Online</td><td>The city is ignored, and no place is filled in for the new transaction</td></tr>
+        </tbody></table></div>
+      </div>
+      <div class="proposal"><b>Proposal</b><p>A city that agrees with your row's place adds 10 points; one that disagrees adds nothing. A new “Online” flag on merchants, off by default: their lines ignore cities and never get a place filled in.</p></div>
+      <div class="answer" data-answer></div>
+    </article>
+
+    <article class="entry" id="ctx-time-source" data-group="matching">
+      <div class="chead"><span class="tag prop">Claude's proposal</span><span class="tag yours">from your note</span></div>
+      <h3>Where a transaction's time came from</h3>
+      <blockquote class="said"><b>You wrote</b><q>Maybe we should also track internally if the time was entered by user/by scanning the cheque, or using the `now()` call? Just a flag to the transactions?</q><q>If the time was precise up to the minute, or it was automatically derived using `now()`, we probably should improve the precision.</q></blockquote>
+      <div class="plain">
+        <p>Each transaction would remember where its time came from: <b>typed</b> (you set or changed it in the dialog), <b>now</b> (you left the time the dialog filled in when you opened it), <b>bank</b> (from a statement line) or <b>receipt</b> (from a receipt). Rows saved before this change are marked unknown.</p>
+        <p>The import uses the mark twice. A row whose time is “now” may be a payment typed hours later, so a bank line with the same amount on the same day is offered as probably the same payment; it still waits for you. And when a bank line adds to your row, it makes the time more exact: a “now” time is replaced by the bank's once you confirm, and a time typed to the minute gets the bank's seconds.</p>
+      </div>
+      <div class="ex">
+        <div class="exhead"><span class="v info">In the dialog</span>How the mark is set</div>
+        <div class="tw"><table class="t"><thead><tr><th>What you do</th><th>Time saved</th><th>Marked</th></tr></thead><tbody>
+          <tr><td>Open “New expense” at the till at 12:31 and save without touching the time</td><td class="num">12:31</td><td>now</td></tr>
+          <tr><td>Open it at home at 21:05, set the time to 12:30, save</td><td class="num">12:30</td><td>typed</td></tr>
+          <tr><td>A transaction created from a CSV line</td><td>the bank's time</td><td>bank</td></tr>
+          <tr><td>Rows saved before this change</td><td>as they are</td><td>unknown</td></tr>
+        </tbody></table></div>
+      </div>
+      <div class="ex">
+        <div class="exhead"><span class="v wait">Waits, now as a likely pair</span>A row typed in the evening, time left as it was</div>
+        <div class="tw"><table class="t"><thead><tr><th>Bank line</th><th>Your row</th><th>What happens</th></tr></thead><tbody>
+          <tr><td>Mon 9 Nov, 09:12:30<span class="m">Lidl · <span class="num">−12.40 €</span></span></td><td>Mon 9 Nov, 19:40 · Lidl · <span class="num">−12.40 €</span><span class="m">time marked now</span></td><td>Waits as “probably your row, typed later”. If ticked: adds to your row, whose time becomes 09:12:30.</td></tr>
+        </tbody></table></div>
+      </div>
+      <div class="ex">
+        <div class="exhead"><span class="v no">Stays separate</span>The same row with a typed time</div>
+        <div class="tw"><table class="t"><thead><tr><th>Bank line</th><th>Your row</th><th>What happens</th></tr></thead><tbody>
+          <tr><td>Mon 9 Nov, 09:12:30<span class="m">Lidl · <span class="num">−12.40 €</span></span></td><td>Mon 9 Nov, 19:40 · Lidl · <span class="num">−12.40 €</span><span class="m">time marked typed</span></td><td>Waits as today, proposing two separate transactions: you set 19:40 yourself.</td></tr>
+        </tbody></table></div>
+      </div>
+      <div class="ex">
+        <div class="exhead"><span class="v yes">Fits</span>A typed time gets the bank's seconds</div>
+        <div class="tw"><table class="t"><thead><tr><th>Bank line</th><th>Your row</th><th>What happens</th></tr></thead><tbody>
+          <tr><td>Sun 1 Nov, 10:05:41<span class="m">Rewe · <span class="num">−31.20 €</span></span></td><td>Sun 1 Nov, 10:05 · Rewe · <span class="num">−31.20 €</span><span class="m">time marked typed</span></td><td>Adds to your row; its time becomes 10:05:41.</td></tr>
+        </tbody></table></div>
+      </div>
+      <div class="proposal"><b>Proposal</b><p>Add “where the time came from” to transactions (typed, now, bank, receipt; unknown for older rows), set by the dialog and by imports, and use it as in the examples.</p></div>
+      <div class="answer" data-answer></div>
+    </article>
+  </section>
+
+  <!-- ============ 4. Tuning ============ -->
+  <section class="group" id="g-tuning" data-title="Tuning the matching later" aria-labelledby="h-tuning">
+    <div class="gstep">Behind the review</div>
+    <h2 id="h-tuning">Tuning the matching later</h2>
+    <div class="screen" aria-label="The numbers the matching uses today">
+      <div class="cap">No screen · the numbers the matching uses today</div>
+      <div class="body">
+        <div class="kvt">
+          <span>Same minute: bank time and your row's time at most</span><span>60 s apart</span>
+          <span>Same amount: exact, or off by one minor unit</span><span>0.01 €</span>
+          <span>Foreign payment typed at the till vs the bank's euro amount</span><span>within 3 %</span>
+          <span>Transfer between two banks: amounts at the day's rate, and dates</span><span>3 %, 5 days</span>
+          <span>Scores: exact amount · one minor unit off</span><span>100 · 50</span>
+          <span>Close in time · same merchant · city agrees</span><span>up to 10 · 20 · 10</span>
+          <span>A line takes its best row only with a lead of</span><span>20 points</span>
+        </div>
+      </div>
+    </div>
+    <div class="gintro">
+      <p>These numbers decide when a bank line and your row are the same payment. You asked to be able to change them later, and to see afterwards which automatic decisions were right. Neither has a screen in the first version.</p>
+    </div>
+    <p class="decide">Here you decide whether the numbers and the record of decisions are shaped the way you want before anything gets tuned.</p>
+
+    <article class="entry" id="ctx-tolerances-per-currency" data-group="tuning">
+      <div class="chead"><span class="tag yours">From your note</span></div>
+      <h3>Which numbers can differ per currency</h3>
+      <blockquote class="said"><b>You wrote</b><q>Same here, we may want to make it 3.5% later, for example. Or 3.5% for KZT, and 0.25% for EUR, idk. Not sure if it makes sense, please correct me.</q></blockquote>
+      <div class="plain">
+        <p>The percentage only matters when the two amounts were converted at different rates. When a EUR card pays in euros, nothing is converted: your −31.20 € and the bank's −31.20 € must be equal to the cent (one cent off is still accepted). A percentage for EUR would never be used.</p>
+        <p>It matters in two cases. One is a payment in another currency that you typed at the till: the app filled in the euro side from the day's rate, while the bank used its own rate. The other is a transfer between banks in two currencies, where euros leave Revolut and drams arrive at idbank. How far the two drift apart depends on the bank and the pair. Revolut charges its weekend markup as a separate fee, which the app keeps as its own part. The design notes that Bank CenterCredit takes 1–2 % more tenge at foreign online shops.</p>
+        <p>So the right place to change it is per currency pair, as you guessed: a default of 3 % with overrides such as “KZT card paying in USD: 3.5 %”. All these numbers live in one place in the code, each with a note saying why it is what it is.</p>
+      </div>
+      <div class="ex">
+        <div class="exhead"><span class="v yes">Fits</span>One currency: exact amounts</div>
+        <div class="tw"><table class="t"><thead><tr><th>Your row</th><th>Bank line</th><th>Result</th></tr></thead><tbody>
+          <tr><td>Rewe · <span class="num">−31.20 €</span><span class="m">EUR card, shop in euros</span></td><td class="num">−31.20 €</td><td>Equal: pairs. No percentage involved.</td></tr>
+        </tbody></table></div>
+      </div>
+      <div class="ex">
+        <div class="exhead"><span class="v no">Doesn't fit</span>One currency, a different amount</div>
+        <div class="tw"><table class="t"><thead><tr><th>Your row</th><th>Bank line</th><th>Result</th></tr></thead><tbody>
+          <tr><td>Rewe · <span class="num">−31.20 €</span></td><td class="num">−31.50 €</td><td>Not the same payment: one-currency amounts must be equal to the cent.</td></tr>
+        </tbody></table></div>
+      </div>
+      <div class="ex">
+        <div class="exhead"><span class="v wait">Within 3 %</span>A payment in drams, CSV only</div>
+        <div class="tw"><table class="t"><thead><tr><th>Your row</th><th>Bank line</th><th>Result</th></tr></thead><tbody>
+          <tr><td>Yerevan City · 8,000 ֏<span class="m">the app's euro side: <span class="num">−18.30 €</span></span></td><td class="num">−18.62 €</td><td>1.7 % apart: likely the same payment; waits for you.</td></tr>
+          <tr><td>Yerevan City · 8,000 ֏<span class="m">the app's euro side: <span class="num">−18.30 €</span></span></td><td class="num">−19.10 €</td><td>4.4 % apart: not offered as a pair.</td></tr>
+        </tbody></table></div>
+      </div>
+      <div class="proposal"><b>Proposal</b><p>One place in the code for every matching number (60 s, one minor unit, 3 %, 5 days, the scores), each with a note why. The percentage can be overridden per currency pair. Payments in one currency keep exact amounts.</p></div>
+      <div class="answer" data-answer></div>
+    </article>
+
+    <article class="entry" id="ctx-decision-log" data-group="tuning">
+      <div class="chead"><span class="tag yours">From your note</span></div>
+      <h3>A record of each decision, for tuning later</h3>
+      <blockquote class="said"><b>You wrote</b><q>I want to adjust these scores at a later time, please make sure that we have a way to look back in time and see which decisions were correct, and which were not.</q></blockquote>
+      <div class="plain">
+        <p>With every imported line the app keeps, synced like the line itself, what it proposed and what was finally chosen. What it proposed means the outcome, every candidate row with its score and the reasons, and for a guess the rule or the earlier lines behind it. What was chosen is recorded with who chose it, the app or you, and when.</p>
+        <p>Later, a pairing you undo (an Undo of the import, or deleting or splitting off the row the line was added to) can be told apart from one you kept. That is the data for tuning the numbers. There is no screen to look at it in the first version.</p>
+      </div>
+      <div class="ex">
+        <div class="exhead"><span class="v info">Example record</span>A line that waited, decided by you</div>
+        <div class="tw"><table class="t"><thead><tr><th>Field</th><th>Recorded</th></tr></thead><tbody>
+          <tr><td>Bank line</td><td>Uber · <span class="num">−7.90 €</span> · Sat 7 Nov, 18:30:20 · Revolut EUR</td></tr>
+          <tr><td>Proposed</td><td>Wait for you: two of your rows fit</td></tr>
+          <tr><td>Candidate 1</td><td>your row 18:30:00 · score 126.7<span class="m">exact amount 100 · 20 s apart 6.7 · same merchant 20</span></td></tr>
+          <tr><td>Candidate 2</td><td>your row 18:31:05 · score 122.5<span class="m">exact amount 100 · 45 s apart 2.5 · same merchant 20; lead 4.2, under 20</span></td></tr>
+          <tr><td>Category guess</td><td>Transport › Taxi, from 6 earlier “Uber” lines</td></tr>
+          <tr><td>Chosen</td><td>by you, 29 Nov 14:02: adds to your row of 18:31</td></tr>
+        </tbody></table></div>
+      </div>
+      <div class="ex">
+        <div class="exhead"><span class="v info">Example record</span>A line paired by the app</div>
+        <div class="tw"><table class="t"><thead><tr><th>Field</th><th>Recorded</th></tr></thead><tbody>
+          <tr><td>Bank line</td><td>Rewe · <span class="num">−31.20 €</span> · Sun 1 Nov, 10:05:12 · Revolut EUR</td></tr>
+          <tr><td>Proposed</td><td>Adds to your row of 10:05 · score 128.0<span class="m">exact amount 100 · 12 s apart 8.0 · same merchant 20; no other candidate</span></td></tr>
+          <tr><td>Chosen</td><td>by the app, “Import all as is”, 29 Nov 14:05</td></tr>
+          <tr><td>Later</td><td>If you delete that row or split the bank line off it, the record shows the pairing was undone.</td></tr>
+        </tbody></table></div>
+      </div>
+      <div class="proposal"><b>Proposal</b><p>Keep this record with every line from the first version on, synced; no screen for it yet.</p></div>
+      <div class="answer" data-answer></div>
+    </article>
+  </section>
+
+  <!-- ============ 5. Guesses ============ -->
+  <section class="group" id="g-guesses" data-title="What the app guesses" aria-labelledby="h-guesses">
+    <div class="gstep">Step 4, in the review</div>
+    <h2 id="h-guesses">What the app guesses for a new line</h2>
+    <div class="screen" aria-label="Sketch: new lines with their guesses">
+      <div class="cap">Import page · the review (mockup board 3)</div>
+      <div class="body">
+        <div class="ghd"><span class="box"></span><span class="bdg wait">Wait for you · 1</span><span class="m">Not imported unless you tick them</span></div>
+        <div class="mrow"><span class="box"></span><div><div class="lab">nahkauf</div><div class="m">Sun 1 Nov, 16:40 · no merchant: nothing known by this name · new merchant “nahkauf”</div><div class="why">No category: nothing earlier says what this is</div></div><span class="amt">−11.99 €</span></div>
+        <div class="ghd" style="border-top: 1px solid var(--line); padding-top: 8px"><span class="box on"></span><span class="bdg new">New · 38</span><span class="m">Faint values are guesses; hover one to see where it came from</span></div>
+        <div class="mrow"><span class="box on"></span><div><div class="lab guess">Rewe</div><div class="m">Sun 1 Nov, 10:05 · REWE.de · Revolut EUR</div><div class="chips"><span class="chip guess">Food › Groceries</span></div><div class="m">hover: “from 12 earlier REWE.de lines”</div></div><span class="amt">−31.20 €</span></div>
+        <div class="mrow"><span class="box on"></span><div><div class="lab guess">Yerevan City</div><div class="m">Sat 7 Nov, 12:10 · Revolut EUR · paid 5,800 ֏</div><div class="chips"><span class="chip guess">Food › Groceries 14.78 €</span><span class="chip">Bank fees 0.15 €</span></div></div><span class="amt">−14.93 €</span></div>
+      </div>
+    </div>
+    <div class="gintro">
+      <p>For a line that becomes a new transaction, the app guesses its merchant and category, in this order:</p>
+      <ol class="steps">
+        <li>a rule you set;</li>
+        <li>earlier imported lines with the same bank text, reading what those transactions say now, so a category you change later in Transactions teaches it too;</li>
+        <li>a merchant whose name or other name equals the text, with that merchant's default category.</li>
+      </ol>
+      <p>Guesses are drawn fainter, and hovering one names its source. If nothing gives a category, the line waits (see “Import all as is” below).</p>
+    </div>
+    <p class="decide">Here you decide which earlier lines win when they disagree, how a refund finds its category, and what the app offers when a shop is new.</p>
+
+    <article class="entry" id="ctx-merchant-exists" data-group="guesses">
+      <div class="chead"><span class="tag expl">Explained</span></div>
+      <h3>A merchant that already exists</h3>
+      <blockquote class="said"><b>You wrote</b><q>Give me an example of that. I suppose, there can be different Rewe in different locations. It is the same merchant, but different locations, maybe?</q></blockquote>
+      <div class="plain">
+        <p>Yes. In the app the merchant is the company or chain, and each shop is a location. “Rewe” is one merchant tag; “Rewe Karl-Liebknecht-Str.” and “Rewe Hauptbahnhof” are location tags. Different Rewe shops are one merchant and several locations.</p>
+        <p>When a bank text names no merchant the app knows, the review offers to create one from the text (“new merchant 'nahkauf'”), and creates it only if you tick it. That offer is not made when a merchant of exactly that name already exists, even one you set not to be matched automatically. That setting means “don't put this merchant on lines by yourself”, not “I don't have it”.</p>
+        <p>The app recognises a merchant only when the bank text, cleaned up (case, accents, punctuation, trailing numbers, a “*city” ending), equals the merchant's name or one of its other names. It doesn't guess from a text that merely starts the same.</p>
+      </div>
+      <div class="ex">
+        <div class="exhead"><span class="v yes">Fits</span>The text is one of the merchant's names</div>
+        <div class="tw"><table class="t"><thead><tr><th>Bank text</th><th>Your merchants</th><th>The review shows</th></tr></thead><tbody>
+          <tr><td>REWE.de</td><td>Rewe, other name “REWE.de”</td><td>Merchant Rewe (faint, “merchant name”), with Rewe's default category</td></tr>
+        </tbody></table></div>
+      </div>
+      <div class="ex">
+        <div class="exhead"><span class="v info">Offer</span>A shop you have no merchant for</div>
+        <div class="tw"><table class="t"><thead><tr><th>Bank text</th><th>Your merchants</th><th>The review shows</th></tr></thead><tbody>
+          <tr><td>nahkauf</td><td>none by that name</td><td>No merchant; offers “new merchant 'nahkauf'”, created only if you tick it</td></tr>
+        </tbody></table></div>
+      </div>
+      <div class="ex">
+        <div class="exhead"><span class="v no">No offer</span>The merchant exists, or the text is longer</div>
+        <div class="tw"><table class="t"><thead><tr><th>Bank text</th><th>Your merchants</th><th>The review shows</th></tr></thead><tbody>
+          <tr><td>nahkauf</td><td>nahkauf, set not to match automatically</td><td>No merchant, and no offer to create one: it exists</td></tr>
+          <tr><td>REWE Markt GmbH</td><td>Rewe, without that other name</td><td>No merchant guessed; offers “new merchant 'REWE Markt GmbH'”. Pick Rewe in the line's dialog instead: the next “REWE Markt GmbH” line is then guessed Rewe from this one.</td></tr>
+        </tbody></table></div>
+      </div>
+      <div class="proposal"><b>Proposal</b><p>Offer “new merchant” only when no merchant of that name exists. Recognise merchants by an equal name or other name, not by a text that starts the same.</p></div>
+      <div class="answer" data-answer></div>
+    </article>
+
+    <article class="entry" id="ctx-newest-decides" data-group="guesses">
+      <div class="chead"><span class="tag expl">Explained</span><span class="tag was">Claude's call</span></div>
+      <h3>When earlier lines disagree, the newest wins</h3>
+      <blockquote class="said"><b>You wrote</b><q>I need an example, cannot infer the rule from the abstract wording, sorry.</q></blockquote>
+      <div class="plain">
+        <p>Say the bank text “REWE.de” came 13 times before. The first 12 you left in Food › Groceries; the 13th, a vacuum cleaner, you changed to Household. Which category should the 14th get?</p>
+        <p>The proposal: the newest earlier line decides, so the 14th is guessed Household, and the hint says how many agreed: “from the newest of 13 earlier REWE.de lines (12 said Food › Groceries)”. A correction takes effect on the very next line.</p>
+        <p>The other way round, the majority would decide: the 14th would be Groceries, and Household would win only after 12 more corrections. The design said both things, and they can't both hold.</p>
+        <p>This applies among lines that are equally alike; an earlier line on the same account outweighs newer ones elsewhere (next card).</p>
+      </div>
+      <div class="ex">
+        <div class="exhead"><span class="v info">Example</span>“REWE.de” over a year</div>
+        <div class="tw"><table class="t"><thead><tr><th>Line</th><th>What you did</th><th>Guess for the next line</th></tr></thead><tbody>
+          <tr><td>1–12, Jan–Oct</td><td>kept Food › Groceries</td><td>Food › Groceries</td></tr>
+          <tr><td>13, 3 Nov</td><td>changed to Household (a vacuum cleaner)</td><td>Household<span class="m">hint: 12 of 13 said Food › Groceries</span></td></tr>
+          <tr><td>14, 10 Nov</td><td>guessed Household; you change it back to Food › Groceries</td><td>Food › Groceries<span class="m">hint: 13 of 14 said Food › Groceries</span></td></tr>
+        </tbody></table></div>
+      </div>
+      <div class="ex">
+        <div class="exhead"><span class="v no">The other rule</span>If the majority decided</div>
+        <div class="tw"><table class="t"><thead><tr><th>Line</th><th>Guess</th><th>Why</th></tr></thead><tbody>
+          <tr><td>14, 10 Nov</td><td>Food › Groceries</td><td>12 against 1; your Household correction counts only after 12 more</td></tr>
+        </tbody></table></div>
+      </div>
+      <div class="proposal"><b>Proposal</b><p>Among equally alike earlier lines the newest decides; how many agree breaks ties and shows in the hint.</p></div>
+      <div class="answer" data-answer></div>
+    </article>
+
+    <article class="entry" id="ctx-context-weighs" data-group="guesses">
+      <div class="chead"><span class="tag expl">Explained</span><span class="tag was">Claude's call</span></div>
+      <h3>Which earlier lines count most</h3>
+      <blockquote class="said"><b>You wrote</b><q>Same here</q> (an example was needed)</blockquote>
+      <div class="plain">
+        <p>Earlier lines with the same bank text don't all count the same: the more a line is like the new one, the more it counts. Points, from most to least: the same account 16, the same kind of file 8 (Revolut CSV, a PDF…), the same line type 4 (card payment, refund, transfer…), the same direction 2 (money out or in), an amount within 20 % 1.</p>
+        <p>The guess comes from the earlier lines with the most points; among those, the newest decides (card above).</p>
+      </div>
+      <div class="ex">
+        <div class="exhead"><span class="v yes">Same account wins</span>One line here beats five elsewhere</div>
+        <div class="tw"><table class="t"><thead><tr><th>New line</th><th>Earlier lines</th><th>Guess</th></tr></thead><tbody>
+          <tr><td>REWE.de · <span class="num">−31.20 €</span><span class="m">card payment · Revolut EUR</span></td><td>1 line on Revolut EUR → Food › Groceries, 31 points<span class="m">5 lines on Joint EUR → Household, 15 points each</span></td><td>Food › Groceries</td></tr>
+        </tbody></table></div>
+      </div>
+      <div class="ex">
+        <div class="exhead"><span class="v yes">The amount tips it</span>A monthly direct debit among other payments to one payee</div>
+        <div class="tw"><table class="t"><thead><tr><th>New line</th><th>Earlier lines</th><th>Guess</th></tr></thead><tbody>
+          <tr><td>PayPal Europe · <span class="num">−40.00 €</span></td><td>10 lines of −40.00 € → Subscriptions, 31 points<span class="m">6 lines of other amounts → Shopping, 30 points</span></td><td>Subscriptions</td></tr>
+        </tbody></table></div>
+      </div>
+      <div class="ex">
+        <div class="exhead"><span class="v no">Payments count less</span>A refund looks at refunds first</div>
+        <div class="tw"><table class="t"><thead><tr><th>New line</th><th>Earlier lines</th><th>Guess</th></tr></thead><tbody>
+          <tr><td>REWE.de · <span class="num">+12.99 €</span><span class="m">card refund</span></td><td>REWE.de payments → Food › Groceries, 24 points<span class="m">one REWE.de refund → Household, 30 points</span></td><td>Household. But a refund first looks for the payment it refunds (the refunds card below).</td></tr>
+        </tbody></table></div>
+      </div>
+      <div class="proposal"><b>Proposal</b><p>Weigh earlier lines by how alike they are (account 16, kind of file 8, line type 4, direction 2, amount within 20 % 1), take the guess from the most alike, and let the newest among them decide.</p></div>
+      <div class="answer" data-answer></div>
+    </article>
+
+    <article class="entry" id="ctx-refunds" data-group="guesses">
+      <div class="chead"><span class="tag prop">Claude's proposal</span><span class="tag was">replaces “the newest payment”</span></div>
+      <h3>Which category a refund gets</h3>
+      <blockquote class="said"><b>You wrote</b><q>Not sure – but since refunds may arrive 7 days or 30 days later – it should not take the most recent payment on the account and merchant. Or I need an example to understand you better.</q></blockquote>
+      <div class="plain">
+        <p>A card refund is money coming back for something you bought. It should land in the category of that purchase, so the refund lowers that category's spending instead of looking like income.</p>
+        <p>You were right that “the newest payment” is wrong: refunds come 7 to 30 days later, and by then you have often bought something else from the same shop.</p>
+        <p>Proposal: look for an earlier payment on the same account, to the same merchant or with the same bank text, for exactly the refunded amount, within the 90 days before the refund. If there is one, the refund takes its category; if there are several, the newest. If there is none, the usual guesses decide: a rule, earlier refunds with the same text, the merchant's default category.</p>
+      </div>
+      <div class="ex">
+        <div class="exhead"><span class="v yes">Fits</span>The exact amount, 23 days earlier</div>
+        <div class="tw"><table class="t"><thead><tr><th>Refund</th><th>Earlier Amazon payments</th><th>Category</th></tr></thead><tbody>
+          <tr><td>Thu 26 Nov · Amazon · <span class="num">+23.99 €</span></td><td>3 Nov <span class="num">−23.99 €</span> Electronics<span class="m">20 Nov <span class="num">−45.00 €</span> Books</span></td><td>Electronics. The old rule would have taken Books, the newest payment of at least 23.99 €.</td></tr>
+          <tr><td>Thu 26 Nov · Amazon · <span class="num">+23.99 €</span></td><td>3 Nov <span class="num">−23.99 €</span> Electronics<span class="m">18 Nov <span class="num">−23.99 €</span> Toys</span></td><td>Toys, the newer of the two exact matches</td></tr>
+        </tbody></table></div>
+      </div>
+      <div class="ex">
+        <div class="exhead"><span class="v no">Doesn't fit</span>Part of an order, or too old</div>
+        <div class="tw"><table class="t"><thead><tr><th>Refund</th><th>Earlier Amazon payments</th><th>Category</th></tr></thead><tbody>
+          <tr><td>26 Nov · <span class="num">+10.00 €</span><span class="m">part of an order</span></td><td>20 Nov <span class="num">−45.00 €</span> Books</td><td>No payment of exactly 10.00 €: the usual guesses; with none, the line waits for a category.</td></tr>
+          <tr><td>26 Nov · <span class="num">+23.99 €</span></td><td>12 Jun <span class="num">−23.99 €</span> Electronics<span class="m">167 days earlier</span></td><td>Older than 90 days: the usual guesses.</td></tr>
+        </tbody></table></div>
+      </div>
+      <div class="proposal"><b>Proposal</b><p>A refund takes the category of an earlier payment on the same account, to the same merchant or with the same bank text, for exactly the refunded amount within 90 days (the newest such). Otherwise the usual guesses decide.</p></div>
+      <div class="answer" data-answer></div>
+    </article>
+  </section>
+
+  <!-- ============ 6. Rules ============ -->
+  <section class="group" id="g-rules" data-title="Rules you set once" aria-labelledby="h-rules">
+    <div class="gstep">On the Import page, any time</div>
+    <h2 id="h-rules">Rules you set once</h2>
+    <div class="screen" aria-label="Sketch: the rules list">
+      <div class="cap">Import page · “Rules”, folded under “Imported so far”</div>
+      <div class="body">
+        <div class="title">Rules · 5</div>
+        <div class="mrow" style="border-top: 0"><span></span><span>Revolut CSV · Current · EUR → Revolut EUR</span><span><span class="sbtn">Edit</span> <span class="sbtn">Delete</span></span></div>
+        <div class="mrow"><span></span><span>Revolut CSV · Deposit · “Holiday” → Holiday</span><span><span class="sbtn">Edit</span> <span class="sbtn">Delete</span></span></div>
+        <div class="mrow"><span></span><span>ATM withdrawals in EUR → Cash EUR</span><span><span class="sbtn">Edit</span> <span class="sbtn">Delete</span></span></div>
+        <div class="mrow"><span></span><span>Fees → Bank fees</span><span><span class="sbtn">Edit</span> <span class="sbtn">Delete</span></span></div>
+        <div class="mrow"><span></span><span>“REWE.de” on Revolut EUR → Rewe · Food › Groceries</span><span><span class="sbtn">Edit</span> <span class="sbtn">Delete</span></span></div>
+      </div>
+    </div>
+    <div class="gintro">
+      <p>A rule is an answer the app keeps so that it doesn't ask again: which account a part of a file is (the account question), which cash account ATM withdrawals in a currency go to, which category fees and withheld tax go to, and “Always use this for 'REWE.de' on Revolut EUR” from a line's dialog. Rules come before every other guess. They are listed on the Import page, each in words, with Edit and Delete.</p>
+    </div>
+    <p class="decide">Here you decide what happens when the same question gets answered twice.</p>
+
+    <article class="entry" id="ctx-rule-said-twice" data-group="rules">
+      <div class="chead"><span class="tag expl">Explained</span></div>
+      <h3>Answering the same question twice</h3>
+      <blockquote class="said"><b>You wrote</b><q>Sorry, don't get the meaning. Maybe your language is too judical and formal? Still, I will try my best not to have two similarly-named "Current" accounts. :)</q></blockquote>
+      <div class="plain">
+        <p>If you answer the same question again, the new answer replaces the old one: there is still one rule, not two. That also holds when the two answers come from two devices; after sync, the later answer wins.</p>
+        <p>One exception is the account question. “Current” there is not one of your accounts: it is what Revolut writes in every Revolut file for the main account. Your personal and your joint Revolut exports both have a part called “Current · EUR”, so that question keeps one answer per account: Current → Revolut EUR and Current → Joint EUR. Which one applies to a new file is decided by lines already imported or a balance that continues; if neither tells, the app asks. Your own accounts can be named anything.</p>
+      </div>
+      <div class="ex">
+        <div class="exhead"><span class="v yes">One rule</span>A new answer replaces the old one</div>
+        <div class="tw"><table class="t"><thead><tr><th>First answer</th><th>Later answer</th><th>Result</th></tr></thead><tbody>
+          <tr><td>March: ATM withdrawals in EUR → Cash EUR</td><td>June: ATM withdrawals in EUR → Wallet EUR</td><td>One rule, → Wallet EUR. The list shows one line.</td></tr>
+          <tr><td>Laptop: Fees → Bank fees</td><td>Phone, before syncing: Fees → Fees &amp; charges</td><td>After sync, one rule: the later answer.</td></tr>
+        </tbody></table></div>
+      </div>
+      <div class="ex">
+        <div class="exhead"><span class="v info">The exception</span>Two Revolut accounts, both “Current” in their files</div>
+        <div class="tw"><table class="t"><thead><tr><th>First answer</th><th>Later answer</th><th>Result</th></tr></thead><tbody>
+          <tr><td>Personal export: Current · EUR → Revolut EUR</td><td>Joint export: Current · EUR → Joint EUR</td><td>Two rules, one per account. Each new file goes to the account its lines or its balance point to.</td></tr>
+        </tbody></table></div>
+      </div>
+      <div class="proposal"><b>Proposal</b><p>One rule per question, a newer answer replacing the older; only “which account is this part of a Revolut file” keeps one answer per account.</p></div>
+      <div class="answer" data-answer></div>
+    </article>
+  </section>
+
+  <!-- ============ 7. Import all as is ============ -->
+  <section class="group" id="g-importall" data-title="Import all as is" aria-labelledby="h-importall">
+    <div class="gstep">Step 5, the end of the review</div>
+    <h2 id="h-importall">Import all as is, and lines with no category</h2>
+    <div class="screen" aria-label="Sketch: the review's action bar">
+      <div class="cap">Import page · the bar under the review (mockup board 3)</div>
+      <div class="body">
+        <div class="mrow" style="border-top: 0; grid-template-columns: minmax(0, 1fr)"><div><b>92 selected</b> <span class="m">3 new, 1 pending completion, 88 add to your rows</span><div class="m">“Import all as is” takes the 130 lines that don't wait; the 6 that wait stay here unless ticked</div></div></div>
+        <div class="foot"><span class="sbtn">Ignore selected</span><span class="sbtn">Import all as is</span><span class="sbtn primary">Import selected</span></div>
+      </div>
+    </div>
+    <div class="gintro">
+      <p>At the bottom of the review there are three buttons. “Import selected” imports the lines you ticked. “Import all as is” imports every line that doesn't wait, without opening any of them, after a confirmation with the counts. “Ignore selected” records lines as ignored, so a later statement doesn't offer them again. Lines that wait go in only if you tick them.</p>
+    </div>
+    <p class="decide">Here you decide what happens to lines the app can't complete by itself, above all lines with no category.</p>
+
+    <article class="entry" id="ctx-incomplete-lines" data-group="importall">
+      <div class="chead"><span class="tag yours">Your decision</span><span class="tag prop">Claude's proposal for ticked lines</span></div>
+      <h3>Lines with no category, and your first big import</h3>
+      <blockquote class="said"><b>You wrote</b><q>I want only valid transactions to be created via "Import all as is", and the ones that need review or are missing something should not be automatically created, only after `--force` flag, basically. :D</q></blockquote>
+      <div class="plain">
+        <p>Your decision: “Import all as is” creates only complete transactions. A line that lacks something a transaction needs, usually a category, waits like a suspicious line, and “Import all as is” leaves it in the review.</p>
+        <p><b>What this means for your first import of years of history.</b> A line gets a category from a rule, from earlier imported lines with the same text, or from a merchant's default category. In the first import there are no earlier imported lines and hardly any rules. So only two kinds of line go through by themselves: lines that add to rows you typed (your row already has its category), and lines whose bank text equals a merchant you already have that has a default category. Everything else waits: new shops, transfers to people, most direct debits, interest, even the moves between your pockets. In a years-long first import that is probably most of the lines, so “Import all as is” alone would bring in only part of the history.</p>
+        <p>Ways through: fix one shop's line in its dialog with “Apply to the other lines with this text in this import” ticked, so one fix covers that shop; import a few months first, so the next import learns from them; or force it, as below.</p>
+      </div>
+      <div class="ex">
+        <div class="exhead"><span class="v info">Made-up numbers</span>A first import of three years</div>
+        <div class="tw"><table class="t"><thead><tr><th>Lines</th><th>How many</th><th>With “Import all as is”</th></tr></thead><tbody>
+          <tr><td>Add to rows you typed</td><td class="num">1,200</td><td>go in</td></tr>
+          <tr><td>Text equals a merchant you have, with a default category</td><td class="num">600</td><td>go in</td></tr>
+          <tr><td>Everything else</td><td class="num">3,200</td><td>wait for a category</td></tr>
+        </tbody></table></div>
+      </div>
+      <div class="ex">
+        <div class="exhead"><span class="v wait">The forced path</span>Your “--force”</div>
+        <ol class="steps">
+          <li>Show “Wait for you” with the group filter.</li>
+          <li>Tick the lines with no category, one by one or with a Shift-click range over them.</li>
+          <li>Press “Import selected”.</li>
+          <li>Ticked lines that still have no category come in with the category “To sort”, created the first time it is needed. You sort them later in Transactions.</li>
+        </ol>
+        <p class="m">Careful with the group's box: it ticks every waiting line that isn't locked, the suspicious ones too, and each of those then takes the action it proposes (“adds the bank's data to your row at 18:30”). A locked line (a pocket not picked yet) can't be ticked until you choose. With a group of their own (see the proposal), one box would tick exactly the lines with no category.</p>
+      </div>
+      <div class="proposal"><b>Proposal</b><p>Lines missing a category wait, and “Import all as is” leaves them. Lines you tick anyway come in with the category “To sort”. If you'd rather see these lines in a group of their own, apart from the suspicious ones, say so in the box.</p></div>
+      <div class="answer" data-answer></div>
+    </article>
+  </section>
+
+  <!-- ============ 8. Later ============ -->
+  <section class="group" id="g-later" data-title="Lines that come back later" aria-labelledby="h-later">
+    <div class="gstep">A later import</div>
+    <h2 id="h-later">Lines that come back later</h2>
+    <div class="screen" aria-label="Sketch: a pending payment completed">
+      <div class="cap">Import page · the review, “Completes a pending one” (mockup board 3)</div>
+      <div class="body">
+        <div class="ghd"><span class="box on"></span><span class="bdg pend">Completes a pending one · 1</span><span class="m">Rows an earlier import brought in while still pending</span></div>
+        <div class="mrow"><span class="box on"></span><div><div class="lab">Uber</div><div class="m">Wed 28 Oct, 18:30 · Revolut EUR · Transport › Taxi</div><div class="why pend">Pending at the last import (−7.90 €), completed now at −8.10 €. Your saved row gets the final amount; you have not edited it since.</div></div><span class="amt">−8.10 €<span class="m" style="display: block; font-weight: 400">was −7.90 €</span></span></div>
+      </div>
+    </div>
+    <div class="gintro">
+      <p>An imported transaction can be touched again later. The next export brings the same line in a newer form (a pending payment completed, a fee changed), or a receipt for the same payment adds its items. For each line it imported, the app remembers which fields of the transaction it wrote and what it wrote there. If those fields still hold that, the newer data goes in; if you changed them, the line waits for you.</p>
+    </div>
+    <p class="decide">Here you decide what a later file or a receipt may change in a transaction that is already in the app.</p>
+
+    <article class="entry" id="ctx-statement-then-receipt" data-group="later">
+      <div class="chead"><span class="tag yours">From your note</span></div>
+      <h3>A bank line first and a receipt later, or the reverse</h3>
+      <blockquote class="said"><b>You wrote</b><q>What in case when a transaction was imported from the bank statement, and then it was updated from the cheque? How will that work? Please make sure it won't conflict.</q></blockquote>
+      <div class="plain">
+        <p>Each source remembers the fields it wrote. When the bank later updates a transaction, the app checks only the fields that bank line wrote. A receipt that splits the transaction into item categories doesn't count as your edit, so it doesn't block the bank's later update. That update then rescales the item parts in proportion, with the rounding remainder on the largest part.</p>
+        <p>Receipts come in a later version; this makes sure the two don't conflict once they do.</p>
+      </div>
+      <div class="ex">
+        <div class="exhead"><span class="v yes">Goes in</span>Bank, then a receipt, then the bank completes the payment</div>
+        <div class="tw"><table class="t"><thead><tr><th>Step</th><th>The transaction afterwards</th></tr></thead><tbody>
+          <tr><td>Pending CSV line: a restaurant, <span class="num">−40.00 €</span></td><td><span class="num">−40.00 €</span> · Restaurants (guessed)</td></tr>
+          <tr><td>Receipt photo: food 30.00 €, drinks 10.00 €</td><td><span class="num">−40.00 €</span> · Restaurants 30.00 € + Drinks 10.00 €</td></tr>
+          <tr><td>Next CSV: completed at <span class="num">−42.00 €</span> (tip added)</td><td><span class="num">−42.00 €</span> · Restaurants 31.50 € + Drinks 10.50 €<span class="m">the amount was still the bank's, so it updates, and the parts grow in proportion</span></td></tr>
+        </tbody></table></div>
+      </div>
+      <div class="ex">
+        <div class="exhead"><span class="v wait">Waits</span>You changed the amount yourself</div>
+        <div class="tw"><table class="t"><thead><tr><th>Step</th><th>The transaction afterwards</th></tr></thead><tbody>
+          <tr><td>Pending CSV line <span class="num">−40.00 €</span>; you then typed <span class="num">−43.00 €</span>, guessing the tip</td><td class="num">−43.00 €</td></tr>
+          <tr><td>Next CSV: completed at <span class="num">−42.00 €</span></td><td>Waits for you: “the bank says −42.00 €, your row says −43.00 €”</td></tr>
+        </tbody></table></div>
+      </div>
+      <div class="ex">
+        <div class="exhead"><span class="v info">The reverse</span>Receipt first, bank later</div>
+        <div class="tw"><table class="t"><thead><tr><th>Step</th><th>The transaction afterwards</th></tr></thead><tbody>
+          <tr><td>Receipt photo: Rewe, 19:42:10, items in Food and Household</td><td><span class="num">−31.20 €</span> · Food 24.70 € + Household 6.50 €</td></tr>
+          <tr><td>CSV line: Rewe <span class="num">−31.20 €</span> at 19:42:31</td><td>Adds to it: the bank's text and data. The receipt's items and categories stay.</td></tr>
+        </tbody></table></div>
+      </div>
+      <div class="proposal"><b>Proposal</b><p>A later bank update checks only the fields that bank line wrote. A receipt's item split doesn't block it, and the update rescales the item parts in proportion.</p></div>
+      <div class="answer" data-answer></div>
+    </article>
+
+    <article class="entry" id="ctx-changed-line-fee" data-group="later">
+      <div class="chead"><span class="tag expl">Explained</span></div>
+      <h3>A line that comes back with a different fee</h3>
+      <blockquote class="said"><b>You wrote</b><q>Didn't quite understand the question, sorry. But fees should be recorded and updated, yeah.</q></blockquote>
+      <div class="plain">
+        <p>A line you imported earlier can appear in a later export with a different fee or a different running balance, if the bank changed it after you imported it. It is still the same payment (same times, same amount), so the app shows it under “Wait for you” as changed: “the fee is now 0.15 €”.</p>
+        <p>Ticking it records the bank's new version of the line. If the transaction still holds what the import wrote, its fee part is updated to match, and the total with it. If you changed those fields yourself since, the transaction stays as you left it, and the balance check after Import shows the difference.</p>
+      </div>
+      <div class="ex">
+        <div class="exhead"><span class="v yes">Updated</span>The fee goes into its own part</div>
+        <div class="tw"><table class="t"><thead><tr><th>Imported earlier</th><th>Later export</th><th>After ticking</th></tr></thead><tbody>
+          <tr><td>Sat 7 Nov · Yerevan City · <span class="num">−14.78 €</span>, fee 0.00 €<span class="m">Food › Groceries 14.78 €</span></td><td>the same line, fee 0.15 €</td><td><span class="num">−14.93 €</span><span class="m">Food › Groceries 14.78 € + Bank fees 0.15 €</span></td></tr>
+        </tbody></table></div>
+      </div>
+      <div class="ex">
+        <div class="exhead"><span class="v no">Left alone</span>You had changed the amount</div>
+        <div class="tw"><table class="t"><thead><tr><th>Imported earlier</th><th>Later export</th><th>After ticking</th></tr></thead><tbody>
+          <tr><td>The same, but you changed the amount to <span class="num">−15.00 €</span> yourself</td><td>the same line, fee 0.15 €</td><td>Stays <span class="num">−15.00 €</span>. The bank's new line is recorded, and the balance check shows the 0.07 € difference.</td></tr>
+        </tbody></table></div>
+      </div>
+      <div class="proposal"><b>Proposal</b><p>Ticking a changed line records the bank's new version. If the transaction still holds what the import wrote, its fee part and total are updated; otherwise it stays as you left it.</p></div>
+      <div class="answer" data-answer></div>
+    </article>
+  </section>
+
+  <!-- ============ 9. After Import ============ -->
+  <section class="group" id="g-after" data-title="After Import: balances" aria-labelledby="h-after">
+    <div class="gstep">Step 6, after Import</div>
+    <h2 id="h-after">After Import: the balance check</h2>
+    <div class="screen" aria-label="Sketch: balances against the statement">
+      <div class="cap">Import page · the result (mockup board 7)</div>
+      <div class="body">
+        <div class="title">Imported 130 lines from 2 files</div>
+        <div class="m">38 new transactions · 3 transfers between your own accounts · 88 added the bank's data to rows you typed · 6 still wait for you</div>
+        <div class="title" style="font-size: 14px; margin-top: 4px">Balances against the statement</div>
+        <div class="tw"><table class="t"><thead><tr><th>Account</th><th>App</th><th>Statement</th><th></th></tr></thead><tbody>
+          <tr><td>Revolut EUR</td><td class="num">1,121.38 €</td><td class="num">1,108.98 €</td><td style="color: var(--wait-ink)">differs by 12.40 €: Lidl −12.40 € of 9 Nov still waits for you</td></tr>
+          <tr><td>Rainy day + Holiday</td><td class="num">3,520.40 €</td><td class="num">3,520.40 €</td><td style="color: var(--accent)">✓ matches (Revolut keeps one balance for both pockets)</td></tr>
+        </tbody></table></div>
+      </div>
+    </div>
+    <div class="gintro">
+      <p>After Import the page sums up what happened and puts each account's balance in the app next to the last balance the statement printed. When the two differ, it tries to name why: lines still waiting on that account, or an income that probably counts money twice.</p>
+    </div>
+    <p class="decide">Here you decide what the app says about a balance difference until there is a way to correct balances.</p>
+
+    <article class="entry" id="ctx-starting-money" data-group="after">
+      <div class="chead"><span class="tag expl">Explained</span><span class="tag yours">with your correction idea</span></div>
+      <h3>Starting money counted twice, and the correction</h3>
+      <blockquote class="said"><b>You wrote</b><q>Not sure what is meant here, but it also may be just me recording stuff incorrectly.</q><q>I want to have a new type of transaction, not 'income' or 'withdrawal', but 'correction'. It will set money to a specific amount at a given time.</q></blockquote>
+      <div class="plain">
+        <p>When you began using an account in the app, you entered the money already on it as one income, say “Starting balance +1,500.00 €” on 1 Sep 2026. If you now import Revolut history from before 1 Sep, the imported lines bring that money in too: the salaries and transfers that built it up. The account then shows 1,500.00 € more than the bank, because the money is counted twice.</p>
+        <p>After Import the app spots it: the balances differ by exactly 1,500.00 €, and there is an income on that account, inside the imported period, that no bank line made, for exactly that amount. It names that row as the probable cause, with a link that opens it. A difference can also be a plain typing mistake, as you said; then nothing matches, and the app only shows the difference.</p>
+        <p>Your idea, a correction: instead of an income that adds money, a correction says what the account held at a moment (“on 1 Sep, Revolut EUR held 1,500.00 €”) and the app works out the difference itself. Imported history before 1 Sep then doesn't count twice: if the imported lines already bring the account to 1,500.00 €, the correction adds nothing. It also makes counting cash easy: the app says 150.00 €, you count 123.79 €, you type 123.79 € and the app records −26.21 €.</p>
+        <p>Corrections get a design of their own, and whether they come before or after the import is still open (asked in chat). If they come after, the plan is: the import shows the difference and the probable starting income, you fix it by hand, and once corrections exist, the balance check offers to turn that starting income into a correction.</p>
+      </div>
+      <div class="ex">
+        <div class="exhead"><span class="v yes">Named</span>The starting income explains the difference</div>
+        <div class="tw"><table class="t"><thead><tr><th>After Import</th><th>The app finds</th><th>It says</th></tr></thead><tbody>
+          <tr><td>Revolut EUR: app <span class="num">3,000.00 €</span>, bank <span class="num">1,500.00 €</span></td><td>“Starting balance +1,500.00 €” on 1 Sep, made by no bank line</td><td>“probably counted twice: Starting balance +1,500.00 € of 1 Sep”, with a link that opens it</td></tr>
+        </tbody></table></div>
+      </div>
+      <div class="ex">
+        <div class="exhead"><span class="v no">Not named</span>Other differences</div>
+        <div class="tw"><table class="t"><thead><tr><th>After Import</th><th>The app finds</th><th>It says</th></tr></thead><tbody>
+          <tr><td>differs by 12.40 €</td><td>Lidl −12.40 € of 9 Nov still waits</td><td>“differs by 12.40 €: Lidl −12.40 € of 9 Nov still waits for you”</td></tr>
+          <tr><td>differs by 37.15 €</td><td>nothing of that amount</td><td>“differs by 37.15 €”, with no cause; perhaps a row typed with a wrong amount</td></tr>
+        </tbody></table></div>
+      </div>
+      <div class="proposal"><b>Proposal</b><p>After Import, when balances differ, name as the probable cause an income on that account, in the file's period, that no bank line made and that equals the difference, with a link to it. Until corrections exist you fix it by hand; then the check offers to turn that income into a correction.</p></div>
+      <div class="answer" data-answer></div>
+    </article>
+  </section>
+</div>
+
+<script>
+const PICKS = [{ v: "ok", label: "OK" }, { v: "change", label: "Change" }, { v: "more", label: "Need more context" }];
+const el = (tag, cls, text) => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+};
+
+// Example tables: label each cell with its column, for the stacked phone layout
+document.querySelectorAll("table.t").forEach(t => {
+  const heads = Array.from(t.querySelectorAll("thead th")).map(th => th.textContent.trim());
+  t.querySelectorAll("tbody tr").forEach(tr => {
+    Array.from(tr.children).forEach((td, i) => { if (heads[i]) td.dataset.label = heads[i]; });
+  });
+});
+
+const GROUPS = Array.from(document.querySelectorAll("section.group"));
+const ENTRIES = Array.from(document.querySelectorAll("article.entry"));
+
+const state = {};    // doc id -> { pick, text }
+const ui = {};       // doc id -> { card, btns, ta, st, failed }
+let col = null;
+const chains = {}, timers = {}, dirty = {}, inflight = {};
+const touched = new Set();
+let failed = 0;
+
+function isAnswered(id) {
+  const s = state[id];
+  return !!s && (!!s.pick || (s.text || "").trim() !== "");
+}
+
+// ---------- answer blocks ----------
+ENTRIES.forEach(card => {
+  const id = card.id;
+  const title = card.querySelector("h3").textContent;
+  const host = card.querySelector("[data-answer]");
+  host.className = "answer";
+  const picks = el("div", "picks");
+  picks.setAttribute("role", "group");
+  picks.setAttribute("aria-label", "Your answer on: " + title);
+  picks.append(el("span", "plabel", "Your call"));
+  const btns = {};
+  PICKS.forEach(p => {
+    const b = el("button", "pbtn", p.label);
+    b.type = "button"; b.dataset.v = p.v; b.disabled = true; b.id = id + "--" + p.v;
+    b.setAttribute("aria-pressed", "false");
+    b.addEventListener("click", () => onPick(id, p.v));
+    btns[p.v] = b; picks.append(b);
+  });
+  host.append(picks);
+  const ta = el("textarea", "note");
+  ta.id = id + "--text"; ta.rows = 2; ta.disabled = true;
+  ta.placeholder = "What should change, or what is still unclear (optional)";
+  ta.setAttribute("aria-label", "Comment on: " + title);
+  ta.addEventListener("input", () => onInput(id));
+  ta.addEventListener("blur", () => flush(id));
+  host.append(ta);
+  const st = el("div", "status"); st.setAttribute("aria-live", "polite");
+  host.append(st);
+  ui[id] = { card, btns, ta, st, failed: false };
+});
+
+// ---------- contents ----------
+(function renderToc() {
+  const ol = document.getElementById("toc");
+  GROUPS.forEach(g => {
+    const li = el("li");
+    const a = el("a"); a.href = "#" + g.id;
+    a.append(el("span", null, g.dataset.title));
+    const n = el("span", "n"); n.id = "toc-" + g.id;
+    a.append(n); li.append(a); ol.append(li);
+    const h = g.querySelector("h2");
+    const c = el("span", "gcount"); c.id = "gc-" + g.id;
+    h.after(c);
+  });
+})();
+
+function refreshCard(id) {
+  const u = ui[id]; const s = state[id] || {};
+  Object.keys(u.btns).forEach(v => u.btns[v].setAttribute("aria-pressed", s.pick === v ? "true" : "false"));
+  u.card.classList.toggle("answered", isAnswered(id));
+}
+function refreshCounts() {
+  const done = ENTRIES.filter(c => isAnswered(c.id)).length;
+  const counts = document.getElementById("counts");
+  counts.textContent = "";
+  counts.append(el("b", null, done + " / " + ENTRIES.length));
+  counts.append(document.createTextNode(" answered"));
+  document.getElementById("meter").style.width = (100 * done / ENTRIES.length) + "%";
+  GROUPS.forEach(g => {
+    const es = ENTRIES.filter(c => c.closest("section.group") === g);
+    const d = es.filter(c => isAnswered(c.id)).length;
+    const t = document.getElementById("toc-" + g.id);
+    t.textContent = d + "/" + es.length;
+    t.parentElement.classList.toggle("done", d === es.length);
+    document.getElementById("gc-" + g.id).textContent =
+      es.length + (es.length === 1 ? " entry" : " entries") + " · " + d + " answered";
+  });
+}
+function refreshSaveState() {
+  const box = document.getElementById("savestate");
+  if (!col) { box.textContent = ""; return; }
+  const busy = Object.keys(inflight).some(k => inflight[k] > 0) || Object.keys(dirty).some(k => dirty[k]);
+  box.classList.toggle("err", failed > 0 && !busy);
+  box.textContent = busy ? "Saving…" : failed > 0 ? "Some answers were not saved" : "All answers saved";
+}
+
+// ---------- filter (a per-viewer convenience) ----------
+const fOpen = document.getElementById("f-open");
+function applyFilters() {
+  const onlyOpen = fOpen.getAttribute("aria-pressed") === "true";
+  ENTRIES.forEach(c => {
+    const u = ui[c.id];
+    c.hidden = onlyOpen && isAnswered(c.id) && !touched.has(c.id) && document.activeElement !== u.ta;
+  });
+  GROUPS.forEach(g => {
+    g.hidden = onlyOpen && ENTRIES.filter(c => c.closest("section.group") === g).every(c => c.hidden);
+  });
+}
+fOpen.addEventListener("click", () => {
+  fOpen.setAttribute("aria-pressed", fOpen.getAttribute("aria-pressed") === "true" ? "false" : "true");
+  try { localStorage.setItem("import-context.f-open", fOpen.getAttribute("aria-pressed")); } catch (e) {}
+  touched.clear();
+  applyFilters();
+});
+try { if (localStorage.getItem("import-context.f-open") === "true") fOpen.setAttribute("aria-pressed", "true"); } catch (e) {}
+
+// ---------- saving ----------
+function setStatus(id, text, err) { const st = ui[id].st; st.textContent = text; st.classList.toggle("err", !!err); }
+function clock() { const d = new Date(); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); }
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+function write(id) {
+  if (!col) return;
+  const s = state[id] || {};
+  const body = { pick: s.pick || null, text: s.text || "", updatedAt: new Date().toISOString() };
+  inflight[id] = (inflight[id] || 0) + 1;
+  setStatus(id, "Saving…"); refreshSaveState();
+  const doSet = () => col.doc(id).set(body);
+  const prev = chains[id] || Promise.resolve();
+  chains[id] = prev.then(() => doSet().catch(e => {
+    if (e && e.code === "unavailable") return sleep(400 + Math.random() * 800).then(doSet);
+    throw e;
+  })).then(
+    () => {
+      inflight[id]--;
+      if (ui[id].failed) { ui[id].failed = false; failed = Math.max(0, failed - 1); }
+      setStatus(id, "Saved " + clock()); refreshSaveState();
+    },
+    e => {
+      inflight[id]--;
+      if (!ui[id].failed) { ui[id].failed = true; failed++; }
+      const code = e && e.code;
+      const why = code === "invalid_argument" ? "this view may not write answers"
+        : code === "quota_exceeded" ? "the page's storage is full"
+        : code === "resource_exhausted" ? "too many saves at once; pick or type again in a moment"
+        : code === "revoked" || code === "not_granted" ? "saving was turned off for this view; reload the page"
+        : "the connection failed; pick or type again to retry";
+      setStatus(id, "Not saved: " + why + ".", true); refreshSaveState();
+    }
+  );
+}
+function onPick(id, v) {
+  const s = state[id] || (state[id] = { pick: null, text: "" });
+  touched.add(id);
+  s.pick = s.pick === v ? null : v;
+  if (dirty[id]) { s.text = ui[id].ta.value; dirty[id] = false; clearTimeout(timers[id]); timers[id] = null; }
+  refreshCard(id); refreshCounts();
+  write(id);
+}
+function onInput(id) {
+  const s = state[id] || (state[id] = { pick: null, text: "" });
+  s.text = ui[id].ta.value;
+  touched.add(id);
+  dirty[id] = true;
+  setStatus(id, "Typing…"); refreshSaveState();
+  clearTimeout(timers[id]);
+  timers[id] = setTimeout(() => flush(id), 900);
+  refreshCard(id); refreshCounts();
+}
+function flush(id) {
+  clearTimeout(timers[id]); timers[id] = null;
+  if (!dirty[id]) return;
+  dirty[id] = false;
+  write(id);
+}
+function flushAll() { Object.keys(dirty).forEach(id => { if (dirty[id]) flush(id); }); }
+window.addEventListener("pagehide", flushAll);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flushAll(); });
+
+function applySnapshot(snap) {
+  snap.docs.forEach(d => {
+    const id = d.id;
+    if (!ui[id]) return;
+    if ((inflight[id] || 0) > 0 || dirty[id]) return;
+    const data = d.data() || {};
+    const s = state[id] || (state[id] = { pick: null, text: "" });
+    s.pick = typeof data.pick === "string" ? data.pick : null;
+    s.text = typeof data.text === "string" ? data.text : "";
+    if (document.activeElement !== ui[id].ta) ui[id].ta.value = s.text;
+    refreshCard(id);
+  });
+  refreshCounts();
+  applyFilters();
+}
+function enable(on) {
+  Object.keys(ui).forEach(id => {
+    const u = ui[id];
+    Object.keys(u.btns).forEach(v => { u.btns[v].disabled = !on; });
+    u.ta.disabled = !on;
+  });
+}
+async function start() {
+  const note = document.getElementById("dbnote");
+  let db = null;
+  try { db = window.claude && window.claude.use ? await window.claude.use("db") : null; } catch (e) { db = null; }
+  if (!db) {
+    note.textContent = "Answers cannot be saved in this view, so the buttons and boxes are off. Open the page on claude.ai, signed in, to answer.";
+    note.classList.add("err");
+    return;
+  }
+  col = db.collection("answers");
+  let first = true;
+  col.onSnapshot(snap => {
+    applySnapshot(snap);
+    if (first) {
+      first = false; enable(true);
+      note.textContent = "Answers save themselves as you pick or type, and are kept with this page.";
+      refreshSaveState();
+    }
+  }, err => {
+    const code = err && err.code;
+    if (code === "revoked") { enable(false); note.textContent = "Saving stopped for this view. Reload the page to go on answering."; }
+    else { note.textContent = "Live updates stopped; your answers still save. Reload the page to see answers given elsewhere."; }
+    note.classList.add("err");
+    if (first) { first = false; enable(code !== "revoked"); }
+  });
+}
+
+refreshCounts();
+applyFilters();
+start();
+</script>

@@ -719,6 +719,7 @@ Agreed with Pavel 2026-11-10, before reports (his wife's priority): [Q&A record]
     - Cash vs. non-cash
 - Charts / tables for each dimension
 - Cross-currency totals using exchange-rate history
+- **Aggregate similar transactions weekly or monthly** (Pavel, 2026-11-28, with analytics): a checkbox that shows many small like rows (Revolut's daily "Net interest paid", about 30 a month per deposit) as one per week or month in the list and in reports. Display only: the import keeps one transaction per statement line (Pavel: "One entry in a report must match to one transaction exactly")
 
 ### External sync — automatic flows and full UI
 
@@ -793,17 +794,19 @@ Known sync defects, postponed (review 2026-10-18; the blob ones until Supabase o
 
 ### Import
 
+- **Design in review:** [docs/plans/2026-11-28-import-design.md](docs/plans/2026-11-28-import-design.md) (Q&A: [2026-11-28-import-decisions.md](docs/plans/2026-11-28-import-decisions.md)). Revolut CSV, PDF and savings statements first; the build goes into To Do once its plans are approved
 - Bank statement import (format TBD — likely CSV / OFX / institution-specific parsers)
 - Push notification import (format TBD — Android notification listener export, parsing rules per bank)
 - Mapping rules from raw entries to transactions, accounts, and tags
 - Matching imported lines to merchants honours `merchant_details.auto_match`: a merchant with it off is not matched by itself
 - Dedup against existing transactions (a statement line that matches a hand-entered transaction fills that transaction's `description__auto` instead of adding a second one)
-- Later: **live balances and transactions from banks (open banking)** — automatic ingest of transactions too; needs a licensed aggregator and per-country coverage (ideas, group 3 item 9)
+- Later: **open banking: Revolut's open banking API** (Pavel, 2026-11-29: "We need to be able to connect to Revolut's openbanking api."), for transactions and live balances; what the API allows (who may connect, from a static PWA with no server) is not researched yet. The import design's line shape takes an API source (design §15). The 2026-10-28 ideas doc (group 3 item 9) expected a licensed aggregator and per-country coverage for open banking in general
 - Later: **scanning receipts**, and **reading them (OCR) with each item sorted into a category**, which splits the transaction by category
+- Later: **pasting a screenshot of a bank app's transaction list** (Pavel, 2026-11-28: "accept screenshots in a simple copy-paste way"): the bank apps on the phone and the PC show times that the idbank, bcc.kz and Revolut PDF statements leave out
 
 ### Later (decided 2026-10-28, from docs/ideas/2026-10-28-tags-accounts-ideas.md)
 
-- **Check a balance against the bank, and correct it** (ideas, must-have 4): type what the bank shows, record a correction for the difference; also gives opening balances without counting them as income (needs a category kind that reports leave out)
+- **Check a balance against the bank, and correct it** (ideas, must-have 4): a new kind of transaction, a correction. Pavel, 2026-11-29: "I want to have a new type of transaction, not "income" or "withdrawal", but "correction". It will set money to a specific amount at a given time. This way, we'll be able to not count starting money twice, and to simplify cash counting. For example, if my account states I have 150 EUR, and I was able to find only 123.79 EUR in my pockets, I don't want to calculate how much I need to deduct from the current account value. I want to type in how much I have." In progress (2026-11-29): a separate agent designs and builds it on branch `corrections` (Pavel: "spawn a new agent right away"). Once merged, the import offers to turn an account's starting income into a correction (import design §11.2)
 - **Probable duplicates** (must-have 6): same names after folding case, accents and punctuation at any level, nearby locations with similar names. Wait for real data
 - **Forgiving search** (must-have 9): ignore accents and punctuation; also match addresses and descriptions
 - **Usage counts and "last used" per tag** (nice-to-have 1): beware false positives — a trip two years ago with another planned does not make its merchants obsolete

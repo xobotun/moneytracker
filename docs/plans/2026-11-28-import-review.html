@@ -1,0 +1,931 @@
+<title>Import review</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Layout: one reading column; a sticky bar with the answer counts and filters; the questions first, then one card per call, grouped by subject in the order an import runs; engineering and layout calls folded at the end. */
+:root {
+  --bg: #f4f6f8;
+  --surface: #ffffff;
+  --sunk: #edf1f5;
+  --ink: #0f172a;
+  --text: #334155;
+  --muted: #64748b;
+  --faint: #7d8aa0;
+  --line: #e2e8f0;
+  --line-strong: #cbd5e1;
+  --accent: #047857;
+  --accent-soft: #ecfdf5;
+  --on-accent: #ffffff;
+  --risk-bg: #fef3c7;
+  --risk-ink: #92400e;
+  --info-bg: #eff6ff;
+  --info-ink: #1d4ed8;
+  --change: #c2410c;
+  --on-change: #ffffff;
+  --focus: #10b981;
+  --font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0b1120; --surface: #111a2e; --sunk: #17223a; --ink: #f1f5f9; --text: #cbd5e1; --muted: #94a3b8; --faint: #7f8da6;
+    --line: #22304a; --line-strong: #33425f; --accent: #34d399; --accent-soft: #0b2e24; --on-accent: #04261b;
+    --risk-bg: #3b2a0b; --risk-ink: #fcd34d; --info-bg: #14234a; --info-ink: #93c5fd; --change: #fb923c; --on-change: #2a1204; --focus: #34d399;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0b1120; --surface: #111a2e; --sunk: #17223a; --ink: #f1f5f9; --text: #cbd5e1; --muted: #94a3b8; --faint: #7f8da6;
+  --line: #22304a; --line-strong: #33425f; --accent: #34d399; --accent-soft: #0b2e24; --on-accent: #04261b;
+  --risk-bg: #3b2a0b; --risk-ink: #fcd34d; --info-bg: #14234a; --info-ink: #93c5fd; --change: #fb923c; --on-change: #2a1204; --focus: #34d399;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  background: var(--bg); color: var(--text);
+  font-family: var(--font); font-size: 15px; line-height: 1.55;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 28px 72px;
+}
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg); }
+.wrap { max-width: 860px; margin: 0 auto; display: grid; gap: 22px; }
+h1, h2, h3 { color: var(--ink); text-wrap: balance; margin: 0; }
+h1 { font-size: 30px; font-weight: 650; letter-spacing: -0.01em; }
+h2 { font-size: 21px; font-weight: 650; }
+h3 { font-size: 17px; font-weight: 600; }
+p { margin: 0; }
+a { color: var(--accent); }
+a:hover { text-decoration-thickness: 2px; }
+.mono { font-family: var(--mono); font-size: 0.86em; }
+
+/* Top */
+header.top { display: grid; gap: 12px; }
+.eyebrow { font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+.lede { max-width: 68ch; }
+.docs { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.docs .row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 16px; padding: 10px 16px; border-top: 1px solid var(--line); align-items: baseline; }
+.docs .row:first-child { border-top: 0; }
+.docs .name { font-weight: 600; color: var(--ink); }
+.docs .what { font-size: 13.5px; color: var(--muted); grid-column: 1 / -1; }
+.docs .state { font-size: 12px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.how { display: grid; gap: 6px; max-width: 70ch; }
+.how ul { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
+
+/* Sticky bar */
+.bar {
+  position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5;
+  background: var(--bg); padding-block: 10px; border-bottom: 1px solid var(--line);
+  display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center;
+}
+.counts { display: flex; flex-wrap: wrap; gap: 2px 14px; font-variant-numeric: tabular-nums; font-size: 14px; }
+.counts b { color: var(--ink); font-weight: 650; font-size: 16px; }
+.meter { flex: 1 1 120px; max-width: 220px; height: 6px; border-radius: 3px; background: var(--sunk); overflow: hidden; }
+.meter i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .25s; }
+.savestate { font-size: 13px; color: var(--muted); min-width: 9em; }
+.savestate.err { color: var(--change); }
+.filters { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+.fbtn {
+  font: inherit; font-size: 13px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--text);
+  border-radius: 999px; padding: 4px 12px; cursor: pointer;
+}
+.fbtn:hover { background: var(--sunk); }
+.fbtn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+
+.dbnote { font-size: 13.5px; padding: 8px 12px; border-radius: 8px; background: var(--sunk); color: var(--muted); }
+.dbnote.err { color: var(--change); }
+
+/* Contents */
+nav.toc { display: grid; gap: 8px; }
+nav.toc h2 { font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+nav.toc ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+nav.toc a {
+  display: inline-flex; gap: 8px; align-items: baseline; text-decoration: none; color: var(--text);
+  border: 1px solid var(--line); background: var(--surface); border-radius: 8px; padding: 5px 10px; font-size: 13.5px;
+}
+nav.toc a:hover { border-color: var(--line-strong); background: var(--sunk); }
+nav.toc a .n { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 12.5px; }
+nav.toc a.done .n { color: var(--accent); }
+
+/* Sections */
+section.block { display: grid; gap: 14px; scroll-margin-top: 80px; }
+.shead { display: grid; gap: 4px; padding-top: 10px; }
+.shead p { color: var(--muted); font-size: 14px; max-width: 72ch; }
+.legend { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 13px; color: var(--muted); align-items: center; }
+.legend span.item { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.group { display: grid; gap: 12px; scroll-margin-top: 80px; }
+.ghead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding-top: 14px; border-top: 1px solid var(--line); }
+.ghead h3 { font-size: 18px; }
+.ghead .gcount { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ghead .gintro { flex-basis: 100%; font-size: 14px; color: var(--muted); }
+
+/* Cards */
+article.card {
+  background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
+  padding: 16px 20px 16px; display: grid; gap: 10px; min-width: 0; scroll-margin-top: 80px;
+}
+article.card.answered { border-color: color-mix(in srgb, var(--line) 40%, var(--accent)); }
+.chead { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }
+.lbl { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; border-radius: 999px; padding: 2px 9px; font-weight: 600; white-space: nowrap; }
+.lbl.s { background: var(--accent-soft); color: var(--accent); }
+.lbl.c { background: var(--risk-bg); color: var(--risk-ink); }
+.lbl.qa { background: var(--info-bg); color: var(--info-ink); font-weight: 500; white-space: normal; }
+.lbl.opt { background: var(--sunk); color: var(--muted); font-weight: 500; }
+.qnum { font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.ctext { max-width: 72ch; color: var(--ink); font-size: 15.5px; }
+.qbody { display: grid; gap: 8px; max-width: 72ch; }
+.prov { border-radius: 8px; background: var(--sunk); padding: 10px 14px; display: grid; gap: 2px; max-width: 72ch; font-size: 14.5px; }
+.prov b { font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+.src { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+
+.answer { border-top: 1px dashed var(--line); padding-top: 12px; display: grid; gap: 8px; }
+.picks { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.picks .plabel { font-size: 12.5px; color: var(--muted); margin-right: 4px; }
+.pbtn {
+  font: inherit; font-size: 14px; padding: 6px 16px; border-radius: 6px; border: 1px solid var(--line-strong);
+  background: var(--surface); color: var(--text); cursor: pointer; text-align: left;
+}
+.pbtn:hover:not(:disabled) { background: var(--sunk); }
+.pbtn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.pbtn[aria-pressed="true"][data-v="change"],
+.pbtn[aria-pressed="true"][data-v="leave-out"] { background: var(--change); border-color: var(--change); color: var(--on-change); }
+.pbtn:disabled { opacity: 0.5; cursor: not-allowed; }
+.picks.wide { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 8px; }
+.picks.wide .pbtn { padding: 10px 14px; display: grid; gap: 3px; }
+.picks.wide .pbtn .pt { font-weight: 600; }
+.picks.wide .pbtn .pd { font-size: 13px; opacity: 0.85; }
+textarea.note {
+  font: inherit; font-size: 14px; width: 100%; min-height: 56px; resize: vertical; padding: 8px 10px;
+  border: 1px solid var(--line-strong); border-radius: 6px; background: var(--bg); color: var(--ink);
+}
+textarea.note::placeholder { color: var(--faint); }
+textarea.note:disabled { opacity: 0.6; }
+.status { font-size: 12.5px; color: var(--muted); min-height: 1.2em; }
+.status.err { color: var(--change); }
+
+/* Info lists */
+.info { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px 20px; display: grid; gap: 10px; }
+.info ul { margin: 0; padding-left: 20px; display: grid; gap: 8px; max-width: 72ch; }
+.info li { font-size: 14.5px; }
+.info li .sample { display: block; color: var(--muted); font-size: 13.5px; }
+details.eng { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
+details.eng > summary { cursor: pointer; padding: 14px 20px; list-style: none; display: grid; gap: 4px; }
+details.eng > summary::-webkit-details-marker { display: none; }
+details.eng > summary h2 { font-size: 18px; }
+details.eng > summary h2::before { content: "▸ "; color: var(--muted); }
+details.eng[open] > summary h2::before { content: "▾ "; }
+details.eng > summary p { color: var(--muted); font-size: 14px; max-width: 72ch; }
+.englist { padding: 0 20px 12px; display: grid; }
+.englist .eitem { border-top: 1px solid var(--line); padding-block: 10px; display: grid; gap: 4px; }
+
+button:focus-visible, textarea:focus-visible, summary:focus-visible, a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+@media (max-width: 600px) {
+  h1 { font-size: 26px; }
+  article.card { padding: 14px 14px; }
+  .filters { margin-left: 0; }
+  .meter { max-width: none; }
+  .savestate { min-width: 0; }
+  section.block, .group, article.card { scroll-margin-top: 120px; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<div class="wrap">
+  <header class="top">
+    <div class="eyebrow">Moneytracker · Import · 28 Nov 2026</div>
+    <h1>Import review</h1>
+    <p class="lede">The Import page brings transactions in from bank statements, Revolut's CSV and PDF first. Its design, a UI mockup and a two-part plan are written; nothing is built or committed yet. This page holds what only you can answer and every call Claude made on your behalf while writing them.</p>
+    <div class="docs" aria-label="The documents under review">
+      <div class="row"><span class="name">Design</span><span class="state">written</span><span class="what">What the import does and why: line keys, matching, the memory, what each Revolut line becomes (docs/plans/2026-11-28-import-design.md).</span></div>
+      <div class="row"><span class="name">UI mockup</span><span class="state">published</span><span class="what">Eight boards of the Import page on a PC and a phone, plus its UI calls. <a href="https://claude.ai/artifact/CAHXQUFEegmSfoaMm5f5BL" target="_blank" rel="noopener">Open the mockup</a>.</span></div>
+      <div class="row"><span class="name">Engine plan</span><span class="state">16 tasks</span><span class="what">Tables, parsers, keys, matching, guesses, committing an import, the store.</span></div>
+      <div class="row"><span class="name">Page plan</span><span class="state">12 tasks, 2 optional</span><span class="what">The Import page, the dialog for an imported line, the result after Import, the Settings note.</span></div>
+    </div>
+    <div class="how">
+      <p><b>How to answer.</b></p>
+      <ul>
+        <li>Each question has quick picks and a text box; each call has OK and Change and a comment box. Pick, type, or both.</li>
+        <li>Answers save themselves: a pick at once, text a moment after you stop typing. Each card says “Saved”. Click a pressed pick again to clear it.</li>
+        <li>Your answers in the Q&amp;A record are not asked again. Calls you already saw in the Q&amp;A without vetoing are marked.</li>
+      </ul>
+    </div>
+  </header>
+
+  <div class="bar" role="region" aria-label="Progress">
+    <div class="counts" id="counts" aria-live="polite"></div>
+    <div class="meter" aria-hidden="true"><i id="meter"></i></div>
+    <span class="savestate" id="savestate" aria-live="polite"></span>
+    <div class="filters">
+      <button class="fbtn" id="f-open" type="button" aria-pressed="false">Unanswered only</button>
+      <button class="fbtn" id="f-risk" type="button" aria-pressed="false">Controversial only</button>
+    </div>
+  </div>
+
+  <div class="dbnote" id="dbnote">Loading your saved answers…</div>
+
+  <nav class="toc" aria-label="Contents">
+    <h2>Contents</h2>
+    <ul id="toc"></ul>
+  </nav>
+
+  <section class="block" id="questions" aria-labelledby="q-h">
+    <div class="shead">
+      <h2 id="q-h">Questions for you</h2>
+      <p>Points the design leaves open for you, the two optional tasks, and how the plans should be run.</p>
+    </div>
+    <div id="qlist" class="group"></div>
+    <div class="info" aria-labelledby="samples-h">
+      <h3 id="samples-h">Open points that wait for a sample (for information)</h3>
+      <p class="src" style="font-family: var(--font); font-size: 13.5px">Design §16 lists these too. Each waits for evidence, most of them for a sample file, so there is nothing to answer here; send a file when you have one.</p>
+      <ul id="samples"></ul>
+    </div>
+  </section>
+
+  <section class="block" id="calls" aria-labelledby="c-h">
+    <div class="shead">
+      <h2 id="c-h">Calls to check</h2>
+      <p id="c-sub"></p>
+    </div>
+    <div class="legend">
+      <span class="item"><span class="lbl c">may be controversial</span> look at these first; they come first in each group</span>
+      <span class="item"><span class="lbl s">sensible</span> a plain call</span>
+      <span class="item"><span class="lbl qa">Q&amp;A round 9</span> shown to you in the Q&amp;A; you did not veto it</span>
+    </div>
+    <p class="src" style="font-family: var(--font); font-size: 13px">Sources: “design §8.2” is a section of the design; “mockup 7” is call 7 on the mockup's last board, “UI calls”; “plan E23” and “plan P5” are calls listed at the end of the engine plan and of the page plan (P numbers here are calls, not page-plan tasks).</p>
+    <div id="groups" style="display: grid; gap: 22px"></div>
+  </section>
+
+  <details class="eng" id="eng">
+    <summary>
+      <h2>Engineering and layout calls (for information)</h2>
+      <p id="eng-sub"></p>
+    </summary>
+    <div class="englist" id="englist"></div>
+  </details>
+</div>
+
+<script>
+/*DATA*/
+const DSEC = { D1: "8.1", D2: "8.2", D3: "8.3", D4: "9.2", D5: "8.4", D6: "7.1", D7: "8.5", D8: "11.2", D9: "11.3", D10: "11.2", D11: "11.2", D12: "11.1", D13: "11.1", D14: "11.4", D15: "10", D16: "11.1", D17: "10", D18: "11.1", D19: "11.1", D20: "9.3", D21: "7.1", D22: "6.5", D23: "6.3", D24: "6.4", D25: "7.2", D26: "9.5", D27: "9.5", D28: "9.4", D29: "12", D30: "9.2", D31: "9.6", D32: "13" };
+
+const QUESTIONS = [
+  { id: "q-opening-money", ids: ["D11"], label: "c", title: "Opening money counted twice",
+    body: [
+      "When you start using an account in the app, it starts at zero and the money already on it is entered as one income (REQUIREMENTS). If you later import statement history from before that income row, the starting money is counted twice: once through the imported lines that brought it to the account, and once in the income row. How should the app deal with it?"
+    ],
+    provisional: "After Import, the balance check shows the difference and names the probable cause, an income row in the imported period that equals the difference, with a link that opens that row; you fix it by hand. The automatic fix (an opening row in a category that reports leave out) comes with the TASKS item “Check a balance against the bank, and correct it”.",
+    src: "design §11.2, §16, §17 · mockup board 7",
+    picks: [{ v: "provisional", label: "Provisional is fine for now" }, { v: "automatic-now", label: "Build the automatic fix now" }] },
+  { id: "q-undo-import", ids: ["D31", "M22", "M28"], label: "c", optional: "optional task P11", title: "“Undo this import”",
+    body: [
+      "The mockup adds “Undo this import” to the summary shown after Import. It would take back exactly what that one import did: delete the transactions it created, take off what it added to rows you typed, put back the pending rows it replaced, forget its lines in the record of imported lines and put them back into the review.",
+      "It is offered only while nothing has changed those rows since; once you edit one of them, or a sync brings changes, the button is gone and a line says why. You did not ask for it, so it is new scope; if you accept it, it is built last, as task P11 of the page plan."
+    ],
+    src: "design §9.6, §17 · mockup 22, 28 · page plan task P11",
+    picks: [{ v: "build", label: "Build it (task P11)" }, { v: "leave-out", label: "Leave it out" }] },
+  { id: "q-validate-public", ids: ["D32", "M24", "M28"], label: "c", optional: "optional task P12", title: "Validate warns when the GitHub repository is public",
+    body: [
+      "The note you asked for, that the sync repository should be private because it holds the bank lines unmasked, shows under the GitHub provider's Repository field in Settings either way.",
+      "Task P12 would add one thing: Validate, which already asks GitHub about the repository, would also read whether GitHub says it is public and then warn next to “Connected.”: “This repository is public: anyone can read your data, the imported bank lines included. Make it private on GitHub.” You did not ask for the warning, so it is new scope; if you accept it, it is built last, as task P12."
+    ],
+    src: "design §13, §17 · mockup 24, 28 · page plan task P12",
+    picks: [{ v: "build", label: "Build it (task P12)" }, { v: "leave-out", label: "Leave it out" }] },
+  { id: "q-run-plans", ids: [], label: null, title: "How should the two plans be carried out?",
+    body: [
+      "The work is 28 tasks: 16 in the engine plan (reading the files, the record of imported lines, matching, the memory, committing an import, the store) and 12 in the page plan, two of them optional (P11 and P12). Tasks run in waves; the tasks of one wave touch separate files and share exact interfaces written down in the plans."
+    ],
+    src: "engine plan and page plan, “How this plan runs”",
+    wide: true,
+    picks: [
+      { v: "subagent", label: "Subagent-driven (recommended)", desc: "A fresh subagent per task and a fresh reviewer after each, then a whole-branch review. 28 tasks in waves sharing exact interfaces, and a mistake here can lose or double real money rows." },
+      { v: "native", label: "Native", desc: "Claude implements every task in the session, with one reviewer at the end. Cheaper, but nothing is reviewed until the end." }
+    ] },
+  { id: "q-anything-else", ids: [], label: null, textOnly: true, title: "Anything else",
+    body: ["Anything about the design, the mockup or the plans that no card here covers. If every call you leave unanswered is fine as it is, you can say so here."],
+    src: "",
+    picks: [] }
+];
+
+const SAMPLES = [
+  { t: "Whether a Revolut line keeps its start time, amount and text from pending to completed; no sample had a line in both states.", s: "Sample: the joint account's CSV exported again a few days after a payment was pending." },
+  { t: "What a currency exchange between Revolut currency accounts looks like in the CSV and the PDF; there was none in a year of samples.", s: "Sample: an export that covers an exchange." },
+  { t: "Whether Revolut's dates, numbers and line types change with other app languages.", s: "Sample: an export made in another app language." },
+  { t: "Which zone the Revolut CSV writes its times in: the account's, or the phone's at export time. Until it is known, a file's zone defaults to Europe/Berlin and is confirmed by lines already imported.", s: "Sample: one month exported with the phone set to another zone." },
+  { t: "Whether the 9-digit number in a pocket's savings-statement file name identifies the pocket, for reading those statements later; unknown so far.", s: "" },
+  { t: "For the idbank and bcc.kz design that comes later: pairing the legs of a currency sale, the statement template, and the current bcc.kz layout.", s: "Samples: an idbank statement of the EUR or USD account for the same month, the English or Armenian template, and a recent bcc.kz statement (the sample is from 2022)." },
+  { t: "Settled since: a transfer in one currency with a fee. The app already allows two different amounts in one currency on one transfer, so a card top-up with a fee needs nothing new.", s: "" }
+];
+
+const GROUPS = [
+  { id: "files", title: "Reading files and the start page", intro: "What happens when files are dropped, and what the Import page shows before a review starts." },
+  { id: "accounts", title: "Accounts and pockets", intro: "Which app account each part of a Revolut file goes to, savings pockets included." },
+  { id: "matching", title: "Matching and duplicates", intro: "When a bank line is the same payment as a row already in the app, and how duplicates are kept out." },
+  { id: "joining", title: "Joining a row you typed", intro: "What a bank line changes in a row you typed when it joins it." },
+  { id: "pending", title: "Pending, reverted and changed lines", intro: "Lines that were pending, were reverted, or changed between two exports." },
+  { id: "transfers", title: "Transfers", intro: "Moves between your own accounts, card top-ups and ATM withdrawals." },
+  { id: "zones", title: "Time zones", intro: "How the bank's times are read, and which zone a new transaction gets." },
+  { id: "categories", title: "Categories, merchants and fees", intro: "Merchants, the fallback category, fees, withheld tax and refunds." },
+  { id: "memory", title: "The memory and rules", intro: "How the app guesses what a line is from earlier imports, and the rules you set by hand." },
+  { id: "review", title: "The review page", intro: "The review table: its groups, boxes, waiting lines and actions." },
+  { id: "editing", title: "Editing a line", intro: "Editing one imported line in the transaction dialog before Import." },
+  { id: "after", title: "After Import", intro: "The summary and the balance check after Import." },
+  { id: "storage", title: "Storage and sync", intro: "What is kept where, the ids of imported rows, and writing a big import." },
+  { id: "settings", title: "Settings", intro: "The note about the private GitHub repository." }
+];
+
+const CALLS = [
+  // Reading files and the start page
+  { id: "call-pdf-date-layout", g: "files", label: "c", ids: ["E11"],
+    text: "A Revolut PDF whose dates are not written like “Nov 3, 2026”, the only layout in your samples, is listed as not recognised instead of being read with a guessed date format; whether other app languages write dates differently is still an open point." },
+  { id: "call-pdf-needs-csv", g: "files", label: "s", ids: ["D25"],
+    text: "In this first version a Revolut PDF statement is read only together with the Revolut CSV of the same period; a PDF dropped on its own is listed with the note “Add the CSV of the same period too”." },
+  { id: "call-savings-statement-listed", g: "files", label: "s", ids: ["E12"],
+    text: "A pocket's savings statement (the per-pocket PDF with its deposits, withdrawals and daily interest) is recognised when dropped and listed as “not read yet”; reading it to check each pocket's balance comes later." },
+  { id: "call-remove-file", g: "files", label: "s", ids: ["M3"],
+    text: "Removing a file from the file list before Import takes all its lines out of the review at once, without asking, since nothing from it has been written to the database yet." },
+  { id: "call-imported-so-far", g: "files", label: "s", ids: ["M1", "E1", "P2"],
+    text: "Before any file is dropped, the Import page lists every account that is not a cash account with the newest statement line already imported into it (“up to 31 Oct, 21:14”) or “never imported”, so you know from which date to export the next statement; for this, the app's record of imported bank lines also keeps each line's date and time from the bank." },
+  { id: "call-continue-review", g: "files", label: "s", ids: ["M2", "P1"],
+    text: "When lines from an unfinished import are still kept on this device, the Import page opens on its start view with “Continue the review” first and the number of lines still waiting, so you can drop more files before going on." },
+
+  // Accounts and pockets
+  { id: "call-skip-file-part", g: "accounts", label: "c", ids: ["M5", "E6"],
+    text: "The account question (which app account each part of a Revolut file belongs to) also offers “Skip these lines” for a whole part, such as a test pocket opened and closed within a minute; the answer is kept as a rule, the skipped lines are not recorded as imported lines because they belong to no account, and the same part in a later file is skipped by the rule and shown under “Seen before”." },
+  { id: "call-savings-product-pockets", g: "accounts", label: "c", ids: ["E14"],
+    text: "Lines of Revolut's Savings product (“Personal and Group Pockets”) are taken to name their pocket in the text the way Deposit lines do (“To EUR <pocket>”, “From EUR <pocket>”); your samples held only three such lines, so this is a reading of the evidence, not a checked fact." },
+  { id: "call-account-question-rules", g: "accounts", label: "s", ids: ["D8", "E47"],
+    text: "The first import of a Revolut file asks which app account each part of it is (Current, each savings pocket, Savings) and keeps the answers as rules; later, a part is answered without asking when lines already imported or a running balance that continues the app's balance confirm an account, or when exactly one rule names it, and otherwise it is asked with the best suggestion already picked." },
+  { id: "call-account-question-shows-why", g: "accounts", label: "s", ids: ["M4"],
+    text: "The account question shows each part of the file with its number of lines and the reason an account is suggested (“the file's first balance continues this account's balance of 31 Oct”), and “New account” opens the app's usual account dialog with the pocket's name and currency filled in." },
+  { id: "call-account-question-cancel", g: "accounts", label: "s", ids: ["P3"],
+    text: "Cancel in the account question removes only the files that still have a part without an account, and keeps the rest of the review." },
+  { id: "call-account-question-refuses", g: "accounts", label: "s", ids: ["P4"],
+    text: "The account question's “Review” button stays pressable while a part has no account yet; pressing it then says which part still needs one, as the app's other refused saves do, instead of the button being greyed out." },
+  { id: "call-pocket-from-text", g: "accounts", label: "s", ids: ["D9"],
+    text: "A Revolut Deposit line is assigned to a pocket's account by the pocket name written in its text, since Revolut keeps one running balance for all pockets; a line that names no known pocket (a pocket's first deposit under its old name, or a Revolut Pay purchase paid from a pocket) waits for you, and your choice can become a rule." },
+  { id: "call-no-pocket-seen-before", g: "accounts", label: "s", ids: ["E22"],
+    text: "A Deposit line that names no pocket but was already imported under one of the file's pockets in an earlier import is recognised as seen before, without asking for its pocket again." },
+
+  // Matching and duplicates
+  { id: "call-date-only-plus-minus-day", g: "matching", label: "c", ids: ["D2"], qa: "Q&A round 9: shown, not vetoed",
+    text: "Your rule for statements with dates only is to match on the exact date and look at the day before and after only when that date has no candidate; on top of it, a match found only on the day before or after waits for you even when it is the only candidate, and only an exact-date match goes in by itself." },
+  { id: "call-same-minute-60s", g: "matching", label: "s", ids: ["D1"],
+    text: "Your rule “the same minute, seconds may be any” is applied as the bank's time and your row's time, both converted to UTC, being at most 60 seconds apart, so a receipt printed at 12:30:58 still pairs with a bank entry at 12:31:03 and two payments whole hours apart never pair." },
+  { id: "call-match-scores", g: "matching", label: "s", ids: ["E23"],
+    text: "When several of your rows could be the same payment as a bank line, each scores 100 for the exact amount (50 within one minor unit, such as one cent), up to 10 for being close in time, 20 for the same merchant, 10 for a city that agrees with its place and −20 for one that contradicts it; the line joins its best row only when that row leads the next one by at least 20 points, and otherwise waits for you." },
+  { id: "call-few-percent-five-days", g: "matching", label: "s", ids: ["E25"],
+    text: "Where the design says “within a few percent” (a foreign payment typed at the till against the bank's euro amount, and the two sides of a transfer between banks) the plan uses 3 %, and “about five days” between the two sides of a transfer between banks is 5 days." },
+  { id: "call-foreign-row-csv-only", g: "matching", label: "s", ids: ["D3"],
+    text: "When only the Revolut CSV is imported, so a foreign card payment's line has only its euro amount, a two-currency row you typed at the same moment whose euro amount is within a few percent of the line's waits for you as a likely match, so a payment typed at the till is not duplicated." },
+  { id: "call-same-day-far-time", g: "matching", label: "s", ids: ["D4"],
+    text: "A row with the same account and amount on the same day but more than 60 seconds from the bank's time waits for you with “import as new” proposed: your rule says it is a different payment, but it may be the same one typed later with “now” as its time." },
+  { id: "call-place-weight", g: "matching", label: "s", ids: ["D5"],
+    text: "A city named in the bank's line (the Revolut PDF gives the acceptor's city) that agrees with your row's location tag adds weight to the pair, and one that contradicts it removes weight; none of the statement files has coordinates." },
+  { id: "call-twins-in-order", g: "matching", label: "s", ids: ["E24"],
+    text: "Equal bank lines and equal rows of one account, such as two equal small payments seconds apart that you typed both of, are paired one to one in time order, so neither line is dropped and no row is joined twice." },
+  { id: "call-one-statement-family", g: "matching", label: "s", ids: ["E26"],
+    text: "All bank-statement lines form one family: a row already joined by a statement line of an account cannot be claimed by another statement line of that account, while a receipt line (a later import mode) belongs to another family and can still join the same row." },
+  { id: "call-twin-counting", g: "matching", label: "s", ids: ["E15"],
+    text: "Bank lines that are identical in every field the line key uses (true twins) are numbered by their running balance, then by their place in the file, and only as many of them as are already recorded count as seen before, so a line is never dropped just because an identical one was imported." },
+  { id: "call-same-line-two-files", g: "matching", label: "s", ids: ["E16"],
+    text: "When two files of the same account in one review hold the same line, as two overlapping exports dropped together do, the line is shown and imported once." },
+  { id: "call-deleted-transaction-line", g: "matching", label: "s", ids: ["D27", "E43"],
+    text: "A line whose transaction you deleted after importing it is not offered again; it shows under “Seen before” with “its transaction was deleted”, and importing it again by hand brings that same transaction back, since its id is computed from the line." },
+
+  // Joining a row you typed
+  { id: "call-join-fills-only-gaps", g: "joining", label: "s", ids: ["D20"],
+    text: "A bank line that joins a row you typed only fills what the row lacks (the merchant, the foreign amount paid from the PDF, the import's summary of the bank line) and never changes its amounts, time, categories, account, place or note; a difference that matters waits for you instead." },
+  { id: "call-bank-amount-split-row", g: "joining", label: "s", ids: ["E37"],
+    text: "When you pick “Join, use the bank's amount” for a row that is split into several categories, the difference between your amount and the bank's goes into the row's largest part." },
+  { id: "call-foreign-side-proportional", g: "joining", label: "s", ids: ["E38"],
+    text: "When a joined row gets the foreign amount actually paid from the PDF, that foreign amount is divided among the row's category parts in proportion to their euro amounts, with any rounding remainder on the largest part." },
+
+  // Pending, reverted and changed lines
+  { id: "call-dropped-reverted-zero", g: "pending", label: "s", ids: ["D6"],
+    text: "Reverted lines (payments Revolut cancelled before they completed) and 0.00 lines (the line Revolut writes when a pocket is closed) are dropped: they show folded under “Dropped” for reference and are never imported or matched." },
+  { id: "call-pending-completed", g: "pending", label: "s", ids: ["D28", "E18"],
+    text: "A completed bank line is always recorded under its own key, and it completes an earlier pending line of the same account and product that started at the same second with an amount of the same sign within 10 %, whatever else changed; the pending line is then marked as replaced, and the transaction it created is updated only while it still holds what the import wrote, otherwise the update waits for you." },
+  { id: "call-pending-joined-or-skipped", g: "pending", label: "s", ids: ["E19"],
+    text: "A completed line also completes a pending line that had joined a row you typed (it joins the same row), and the completed version of a pending line you skipped is skipped too." },
+  { id: "call-edited-since", g: "pending", label: "s", ids: ["E45"],
+    text: "A transaction counts as edited by you since its import when any field the import wrote into it no longer holds what the import wrote; only then does an update from the bank wait for you instead of going in." },
+  { id: "call-reverted-pending-delete", g: "pending", label: "s", ids: ["E44"],
+    text: "When a pending line you imported shows as reverted in a later export, deleting its transaction is proposed and waits for you; accepting it deletes the transaction, and the pending line stays in the record of imported lines as pending." },
+  { id: "call-changed-seen-line", g: "pending", label: "s", ids: ["E20"],
+    text: "A line seen in an earlier import counts as changed only when its fee or running balance differs from what was recorded; a different text or line type is not a change, since Revolut words them by the app's language." },
+  { id: "call-changed-line-ticked", g: "pending", label: "s", ids: ["E21"],
+    text: "Ticking a changed line records the bank's new version of it and, while its transaction still holds what the import wrote, puts the new fee into the transaction's fee part; otherwise the transaction stays as it is." },
+
+  // Transfers
+  { id: "call-own-transfers-paired", g: "transfers", label: "s", ids: ["D7"], qa: "Q&A round 9: shown, not vetoed",
+    text: "Moves between your own Revolut accounts are paired into one transfer automatically when the two lines are at the same second with opposite amounts (a pocket and Current in one file; the personal and the joint account across two files), and a payment made from a pocket, which shows as three lines at the same second, becomes one transfer from the pocket to Current plus one payment." },
+  { id: "call-typed-transfer-suggested", g: "transfers", label: "s", ids: ["E27"],
+    text: "A transfer you typed between two of your accounts at different banks (Revolut EUR to an idbank AMD card a day later) is suggested for a bank's transfer line, always waiting for you, only when no rule and no earlier imported line points that bank line to a different account." },
+  { id: "call-first-leg-alone", g: "transfers", label: "s", ids: ["E28"],
+    text: "When one side of a move between your own accounts was imported alone as an expense or an income, because the other account's file was not imported yet, the other account's line arriving later is not turned into a transfer with it; it is reviewed like any other line." },
+  { id: "call-card-topup-fee", g: "transfers", label: "s", ids: ["D12"],
+    text: "A top-up from an external card that carries a fee becomes one transfer whose two sides differ in the same currency (the card paid the full amount, Revolut received the amount minus the fee), split into the top-up's part and a fee part that has nothing on the receiving side." },
+  { id: "call-atm-cash-account", g: "transfers", label: "s", ids: ["D13"], qa: "Q&A round 9: shown, not vetoed",
+    text: "An ATM withdrawal becomes a transfer from the bank account into a cash account; the first withdrawal in a currency asks which cash account, and the answer is kept as a rule for later imports." },
+  { id: "call-atm-fee", g: "transfers", label: "s", ids: ["E36"],
+    text: "An ATM withdrawal with a fee keeps the fee as a split part of the same transfer, with nothing on the cash side, the same way a card top-up's fee is recorded." },
+
+  // Time zones
+  { id: "call-file-zone", g: "zones", label: "s", ids: ["D21", "E17"],
+    text: "A Revolut CSV writes its times without a zone, so each file gets one: the zone, among Europe/Berlin, this device's zone and the zones of the account's rows in the file's period, under which most of its lines (at least three) are already recorded, else Europe/Berlin; a file with no lines in common, imported on a device outside Berlin's zone, shows the zone it assumed and lets you change it before Import." },
+  { id: "call-zone-change-no-reread", g: "zones", label: "s", ids: ["E10"],
+    text: "Each line keeps the bank's wall-clock time as written, and its exact moment is worked out from the file's zone whenever the review is built, so changing a file's zone in the review takes effect without dropping the file again." },
+  { id: "call-new-transaction-zone", g: "zones", label: "s", ids: ["D14", "E34"], qa: "Q&A round 7: stated, not answered",
+    text: "A new transaction from a Revolut line keeps the bank's moment and takes the time zone of the nearest row you typed within 12 hours of it (Yerevan time during a trip, say), else the statement's zone; the review shows that zone as derived and names where it came from." },
+
+  // Categories, merchants and fees
+  { id: "call-no-auto-merchant", g: "categories", label: "c", ids: ["D15"], qa: "Q&A round 9: shown, not vetoed",
+    text: "The import never creates a merchant by itself: a bank text with no known merchant comes in without one, and the review offers “Create merchant “nahkauf””, created on Import only if you tick it; an “Import all as is” of years of history therefore leaves unknown shops without a merchant." },
+  { id: "call-interest-negative-part", g: "categories", label: "c", ids: ["D16"], qa: "Q&A round 9: shown, not vetoed",
+    text: "Following your rule that one Revolut line with a fee is one transaction in two categories, a Revolut interest line (gross interest, with the withheld tax in its fee column) becomes one income split into Interest for the gross amount and the tax category for the withheld tax as a negative part, which shows the transaction dialog's existing warning for negative parts." },
+  { id: "call-no-merchant-offer-if-exists", g: "categories", label: "s", ids: ["E35"],
+    text: "The review never offers to create a merchant when a merchant of that name already exists, even one set not to be matched automatically." },
+  { id: "call-to-sort", g: "categories", label: "s", ids: ["D17"], qa: "Q&A round 9: shown, not vetoed",
+    text: "A line that no rule, no earlier import and no merchant name covers gets the fallback category “To sort”, created the first time it is needed, so “Import all as is” never stops for a missing category." },
+  { id: "call-fee-tax-categories", g: "categories", label: "s", ids: ["D18"],
+    text: "Fee parts and withheld-tax parts go to categories you pick the first time each is needed, and the picks are kept as rules." },
+  { id: "call-first-time-answer-locks", g: "categories", label: "s", ids: ["E46"],
+    text: "A line that needs a first-time answer (which cash account ATM withdrawals in its currency go to, or which category fees or withheld tax go to) waits with its box locked until that question, shown above the review, is answered." },
+  { id: "call-refund-category", g: "categories", label: "s", ids: ["D19", "E33"], qa: "Q&A round 9: shown, not vetoed",
+    text: "A card refund takes the category of the newest earlier payment on the same account with the same merchant or bank text for at least the refunded amount; without one, the usual guesses decide (a rule, earlier imports, the merchant's default category, then the fallback)." },
+
+  // The memory and rules
+  { id: "call-newest-decides", g: "memory", label: "c", ids: ["E30"],
+    text: "Among equally specific earlier imported lines with the same bank text, the newest one decides the guess, and how many of them agree only breaks ties and shows in the hint, so correcting a guess once changes the next guess; the design ranks the count before recency but also says a correction outweighs older examples, and both cannot hold." },
+  { id: "call-specificity", g: "memory", label: "s", ids: ["E31"],
+    text: "Earlier imported lines with the same bank text weigh in a guess by how closely their context fits, in this order: the same account most, then the same source, the same line type, the same sign, and an amount within 20 %." },
+  { id: "call-text-normalised", g: "memory", label: "s", ids: ["E32"],
+    text: "Bank texts are compared ignoring accents, case, punctuation, month names and words that contain digits, so the British-English and the American-English wording of the same interest line count as one text." },
+  { id: "call-rule-once", g: "memory", label: "s", ids: ["E3"],
+    text: "A rule stated twice, on one device or on two, is one rule whose outcome the newer statement replaces; only a file part's account can have several rules, so your personal and your joint Revolut account can both be “Current”." },
+  { id: "call-rule-follows-merge", g: "memory", label: "s", ids: ["E4"],
+    text: "A rule follows a merged merchant or category to the tag it was merged into, and a rule naming a deleted tag or account is ignored." },
+  { id: "call-answers-written-on-import", g: "memory", label: "s", ids: ["E5"],
+    text: "Answers given during a review (which account a part of a file is, the cash account, the fee and tax categories, “Always use this”) stay on the device until Import, which writes them as rules; Discard forgets them." },
+  { id: "call-rules-list", g: "memory", label: "s", ids: ["P9"],
+    text: "The rules are listed on the Import page under “Imported so far”, folded, each written in words (“ATM withdrawals in EUR → Cash EUR”), with Edit and Delete, and a deleted rule can be brought back with Undo." },
+
+  // The review page
+  { id: "call-joins-folded", g: "review", label: "c", ids: ["M7"],
+    text: "The “Joins your row” group is folded by default although its lines are ticked, because each of them only adds the bank's text to a row you typed and changes nothing of yours; unfolding shows them." },
+  { id: "call-phone-long-press", g: "review", label: "c", ids: ["M18"],
+    text: "On a phone, where there is no Shift key, a range of lines is selected by long-pressing one line and then another; a group's box still selects the whole group." },
+  { id: "call-group-order", g: "review", label: "s", ids: ["M6"],
+    text: "The review's groups come in this order: Wait for you, New, Transfer pairs, Completes a pending one, Joins your row, Seen before, Dropped; the first four are open and the last three folded." },
+  { id: "call-decide-in-place", g: "review", label: "s", ids: ["D30", "M8", "M26"],
+    text: "A line that waits for you shows its reason and, in one short line, what ticking it would do (“If ticked: joins the nearer one, 18:30”), and “Decide” opens it in place with one button per choice (join this row, use the bank's amount, import as new, skip) instead of a menu." },
+  { id: "call-locked-waiting-line", g: "review", label: "s", ids: ["M9"],
+    text: "A waiting line that cannot propose anything, such as a savings line that names no pocket, has its box locked until you pick one of the offered choices, and neither a range, a group's box nor “Import all as is” ticks it." },
+  { id: "call-guesses-faint", g: "review", label: "s", ids: ["M10"],
+    text: "Guesses (merchant, categories, the other account) are drawn in the fainter colour with their source on hover (“from 12 earlier REWE.de lines”, “rule: ATM → Cash EUR”, “fallback”), while what the bank states (amount, time, the account from your account rule) is drawn in normal text." },
+  { id: "call-import-all-confirm", g: "review", label: "s", ids: ["M12"],
+    text: "“Import all as is” imports every line that does not wait, as you decided, and first asks for confirmation with the counts (“Import 4 lines as they are? 3 lines that wait stay here unless ticked.”); the text next to the button says the same before you press it." },
+  { id: "call-skip-and-discard", g: "review", label: "s", ids: ["M13"],
+    text: "“Skip selected” sits next to the Import buttons and records the lines as skipped, as you decided; “Discard” in the review's header is different: it drops the staged lines from this device without recording anything, so a later import offers them again." },
+  { id: "call-untick-not-skip", g: "review", label: "s", ids: ["D26"],
+    text: "Unticking a line does not skip it: unticked lines stay staged on the device for a later Import, and only the explicit Skip is remembered, so that an overlapping statement does not offer the line again." },
+  { id: "call-range-shown-only", g: "review", label: "s", ids: ["P6"],
+    text: "A Shift-click range on a PC and a long-press range on a phone tick only the lines shown between the two, never lines in a folded group or hidden by the group filter, and never a locked line." },
+  { id: "call-not-offered-leave", g: "review", label: "s", ids: ["E9"],
+    text: "Lines that are not offered for import (seen before and not ticked, dropped, the second copy of a line in another file) leave the review with the next Import or Skip, and a PDF's lines leave together with its CSV's." },
+
+  // Editing a line
+  { id: "call-dialog-for-line", g: "editing", label: "c", ids: ["D29", "M14", "M25"],
+    text: "Clicking a review line opens the app's transaction dialog itself, pre-filled and titled “Edit imported line”, with “Keep for import” in place of Save because nothing is written until Import, instead of separate pickers on the review row as the design first said." },
+  { id: "call-category-chip-opens-dialog", g: "editing", label: "c", ids: ["M11", "P5"],
+    text: "The category chip of a review line is a button that opens the line in the transaction dialog with its category picker focused, for a one-click fix, rather than a picker of its own on the row." },
+  { id: "call-apply-to-others", g: "editing", label: "c", ids: ["M16"],
+    text: "When you change a line's merchant or category in the dialog, a box offers to apply the change to the other lines with the same bank text in this import (“Apply to the 3 other REWE.de lines”), and it is ticked by default." },
+  { id: "call-always-use-this", g: "editing", label: "c", ids: ["M17"],
+    text: "A second box in the dialog, unticked by default, “Always use this for “REWE.de” on Revolut EUR”, turns your choice into a rule that ranks above every guess; without it, an edit only teaches the memory through the imported line." },
+  { id: "call-raw-line-in-dialog", g: "editing", label: "s", ids: ["M15"],
+    text: "The dialog for an imported line shows the bank's raw line at the bottom, read-only, so you can see what the guesses were made from." },
+  { id: "call-edit-keeps-summary", g: "editing", label: "s", ids: ["E40"],
+    text: "A line edited in the dialog keeps the import's summary of the bank line and its time to the second, unless you changed its date, time or zone there." },
+
+  // After Import
+  { id: "call-balances-twice", g: "after", label: "s", ids: ["D10", "M21", "M27", "P7"],
+    text: "Balances are compared twice: before Import, in the review's header, the file's running balance against the app's balance at the same moment; after Import, in the result, each account's balance in the app next to the last balance the statement printed, with the lines still waiting on that account explaining a difference. A difference never blocks the import." },
+  { id: "call-balance-after-detail", g: "after", label: "s", ids: ["E49"],
+    text: "After Import, the app's balance up to the start of the statement's last completed line is put next to that line's balance, and savings pockets that share one Revolut product are compared as one sum, since Revolut keeps one balance for them." },
+  { id: "call-probable-opening", g: "after", label: "s", ids: ["E48"],
+    text: "The likely cause named for a balance difference is an income on the account that no import line made, dated within the file's period and equal to the difference, such as the income row that entered an account's starting money when you began using the app." },
+  { id: "call-result-summary", g: "after", label: "s", ids: ["M20", "E2", "P8"],
+    text: "After Import, a summary says what happened (new transactions, transfer pairs, joined rows, completed pending rows, lines not imported again, lines still waiting) and offers “Show these in Transactions”, which opens the Transactions list with a filter chip “From the import of <day, time>” that clears like the other chips; every row one Import writes carries one stamp, taken when Import is pressed, so the filter can find them." },
+
+  // Storage and sync
+  { id: "call-two-devices-transfer-twice", g: "storage", label: "c", ids: ["E29"],
+    text: "If two devices import a move between your own accounts before syncing, one with both accounts' files and one with a single file, they give it two different ids, so after sync the transfer is there twice; it is a known limit, since you said two devices importing the same file “will almost never happen”." },
+  { id: "call-id-from-line", g: "storage", label: "s", ids: ["D22"],
+    text: "A transaction created by an import takes an id computed from its bank line, so two devices that import the same file before syncing end up with one row; as a side effect, imported rows sort at an arbitrary place among rows at exactly the same moment." },
+  { id: "call-review-on-device", g: "storage", label: "s", ids: ["D23", "E7"],
+    text: "The review in progress is kept on the importing device only: it survives a reload, is never synced, and only rides along unread when the whole database is uploaded as one SQLite file (Supabase or S3), as the device's settings do." },
+  { id: "call-auto-summary", g: "storage", label: "s", ids: ["D24", "E39"],
+    text: "A transaction's read-only Auto note holds a short readable summary of its bank line (the bank's text, the source, the line type, both times, the fee, the amount paid abroad and the rate, the acceptor, the card and the reference), which the Transactions search finds, while the full raw line is kept in the record of imported lines." },
+  { id: "call-batches", g: "storage", label: "s", ids: ["E41", "E42"],
+    text: "A long import is written 300 lines at a time, each batch in one database transaction that records its lines, removes them from the review, rebuilds the touched accounts' balances and stores each row's budget counts; a batch that fails leaves the earlier batches written and the rest of the lines in the review." },
+
+  // Settings
+  { id: "call-private-note-always", g: "settings", label: "s", ids: ["M23"],
+    text: "The note that the GitHub repository should be private, because it holds the bank lines as they came (names, IBANs, card and ID numbers), always shows under the Repository field in Settings without asking GitHub, since Settings opens with no network call." }
+];
+
+const ENG = [
+  { ids: ["E8"], text: "“To sort” and every merchant the review offers to create get their ids once per review and keep them through reloads, so an edit made in the dialog still names them after a reload." },
+  { ids: ["E13"], text: "pdf.js is the package pdfjs-dist 6.5.438, pinned exactly, loaded only when a PDF is read, with its worker kept for offline use." },
+  { ids: ["P10"], text: "The browser pass and the timing of a big import use made-up statement files only, never your real statements." },
+  { ids: ["M19"], text: "The phone's bottom bar shows how many lines are selected and “Import 92”; “Import all as is”, “Skip selected” and “Discard” sit behind the ⋯ button." }
+];
+/*END DATA*/
+
+const KIND = { D: "design", M: "mockup", E: "plan", P: "plan" };
+function srcText(ids) {
+  const d = ids.filter(i => i[0] === "D").map(i => "§" + DSEC[i]);
+  const m = ids.filter(i => i[0] === "M").map(i => i.slice(1));
+  const e = ids.filter(i => i[0] === "E" || i[0] === "P");
+  const parts = [];
+  if (d.length) parts.push("design " + d.join(", ") + ", §17");
+  if (m.length) parts.push("mockup " + m.join(", "));
+  e.forEach(i => parts.push("plan " + i));
+  return parts.join(" · ");
+}
+
+const el = (tag, cls, text) => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+};
+
+const LABEL = { s: "sensible", c: "may be controversial" };
+const COUNTED_Q = QUESTIONS.filter(q => !q.textOnly);
+
+// ---------- state ----------
+const state = {};    // doc id -> { pick, text }
+const ui = {};       // doc id -> { card, btns, ta, st, kind, risk, group }
+let col = null;
+const chains = {};   // doc id -> promise (one write at a time per document)
+const timers = {};   // doc id -> debounce timer
+const dirty = {};    // doc id -> text typed and not yet sent
+const inflight = {}; // doc id -> writes not yet confirmed
+const touched = new Set(); // ids answered in this page load: "Unanswered only" keeps them in view until a filter is toggled
+let failed = 0;
+
+function isAnswered(id) {
+  const s = state[id];
+  return !!s && (!!s.pick || (s.text || "").trim() !== "");
+}
+
+// ---------- rendering ----------
+function answerBlock(id, picks, opts) {
+  const ans = el("div", "answer");
+  const btns = {};
+  if (picks.length) {
+    const ch = el("div", "picks" + (opts.wide ? " wide" : ""));
+    ch.setAttribute("role", "group");
+    ch.setAttribute("aria-label", opts.groupLabel);
+    if (!opts.wide) ch.append(el("span", "plabel", opts.pickLabel));
+    picks.forEach(p => {
+      const b = el("button", "pbtn");
+      b.type = "button"; b.dataset.v = p.v; b.disabled = true;
+      b.id = id + "--" + p.v;
+      b.setAttribute("aria-pressed", "false");
+      if (opts.wide) {
+        b.append(el("span", "pt", p.label));
+        if (p.desc) b.append(el("span", "pd", p.desc));
+      } else {
+        b.textContent = p.label;
+      }
+      b.addEventListener("click", () => onPick(id, p.v));
+      btns[p.v] = b; ch.append(b);
+    });
+    ans.append(ch);
+  }
+  const ta = el("textarea", "note");
+  ta.id = id + "--text"; ta.rows = 2; ta.disabled = true;
+  ta.placeholder = opts.placeholder;
+  ta.setAttribute("aria-label", opts.taLabel);
+  ta.addEventListener("input", () => onInput(id));
+  ta.addEventListener("blur", () => flush(id));
+  ans.append(ta);
+  const st = el("div", "status"); st.setAttribute("aria-live", "polite");
+  ans.append(st);
+  return { ans, btns, ta, st };
+}
+
+function renderQuestions() {
+  const list = document.getElementById("qlist");
+  QUESTIONS.forEach((q, i) => {
+    const card = el("article", "card");
+    card.id = q.id;
+    const head = el("div", "chead");
+    head.append(el("span", "qnum", "Question " + (i + 1)));
+    if (q.label) head.append(el("span", "lbl " + q.label, LABEL[q.label]));
+    if (q.optional) head.append(el("span", "lbl opt", q.optional));
+    card.append(head);
+    card.append(el("h3", null, q.title));
+    const body = el("div", "qbody");
+    q.body.forEach(t => body.append(el("p", null, t)));
+    card.append(body);
+    if (q.provisional) {
+      const pv = el("div", "prov");
+      pv.append(el("b", null, "Provisional call"));
+      pv.append(el("p", null, q.provisional));
+      card.append(pv);
+    }
+    if (q.src) card.append(el("p", "src", q.src));
+    const a = answerBlock(q.id, q.picks, {
+      wide: !!q.wide, pickLabel: "Your answer", groupLabel: "Answer to question " + (i + 1),
+      placeholder: q.textOnly ? "Type here" : "Anything to add (optional)",
+      taLabel: (q.textOnly ? "Answer to question " : "Comment on question ") + (i + 1) + ": " + q.title
+    });
+    card.append(a.ans);
+    list.append(card);
+    ui[q.id] = { card, btns: a.btns, ta: a.ta, st: a.st, kind: q.textOnly ? "free" : "q", risk: false, group: "questions" };
+  });
+  const ul = document.getElementById("samples");
+  SAMPLES.forEach(s => {
+    const li = el("li", null, s.t);
+    if (s.s) li.append(el("span", "sample", s.s));
+    ul.append(li);
+  });
+}
+
+function renderCalls() {
+  const root = document.getElementById("groups");
+  GROUPS.forEach(g => {
+    const calls = CALLS.filter(c => c.g === g.id);
+    const ordered = calls.filter(c => c.label === "c").concat(calls.filter(c => c.label !== "c"));
+    const sec = el("section", "group");
+    sec.id = "g-" + g.id;
+    sec.setAttribute("aria-labelledby", "gh-" + g.id);
+    const head = el("div", "ghead");
+    const h = el("h3", null, g.title); h.id = "gh-" + g.id;
+    head.append(h);
+    const cnt = el("span", "gcount"); cnt.id = "gc-" + g.id;
+    head.append(cnt);
+    head.append(el("p", "gintro", g.intro));
+    sec.append(head);
+    ordered.forEach(c => {
+      const card = el("article", "card");
+      card.id = c.id;
+      const ch = el("div", "chead");
+      ch.append(el("span", "lbl " + c.label, LABEL[c.label]));
+      if (c.qa) ch.append(el("span", "lbl qa", c.qa));
+      card.append(ch);
+      card.append(el("p", "ctext", c.text));
+      card.append(el("p", "src", srcText(c.ids)));
+      const a = answerBlock(c.id, [{ v: "ok", label: "OK" }, { v: "change", label: "Change" }], {
+        wide: false, pickLabel: "Your call", groupLabel: "Your call on this",
+        placeholder: "What should change, or a comment (optional)",
+        taLabel: "Comment on the call: " + c.text.slice(0, 80)
+      });
+      card.append(a.ans);
+      sec.append(card);
+      ui[c.id] = { card, btns: a.btns, ta: a.ta, st: a.st, kind: "call", risk: c.label === "c", group: g.id };
+    });
+    root.append(sec);
+  });
+  const risky = CALLS.filter(c => c.label === "c").length;
+  document.getElementById("c-sub").textContent =
+    CALLS.length + " calls Claude made on your behalf while writing the design, the mockup and the two plans, " + risky +
+    " of them labelled “may be controversial”. A call stated in several documents is shown once with all its sources. Business logic and behaviour only; the opening money, “Undo this import” and the public-repository warning are the questions above, not repeated here.";
+
+  const eng = document.getElementById("englist");
+  ENG.forEach(e => {
+    const it = el("div", "eitem");
+    it.append(el("p", null, e.text));
+    it.append(el("p", "src", srcText(e.ids)));
+    eng.append(it);
+  });
+  document.getElementById("eng-sub").textContent =
+    ENG.length + " calls about packages, test data, ids and screen layout. Nothing here changes what the import does with your money, so there are no answer boxes.";
+}
+
+function renderToc() {
+  const ul = document.getElementById("toc");
+  const add = (href, text, id) => {
+    const li = el("li");
+    const a = el("a"); a.href = "#" + href;
+    a.append(el("span", null, text));
+    const n = el("span", "n"); n.id = "toc-" + id;
+    a.append(n);
+    li.append(a); ul.append(li);
+  };
+  add("questions", "Questions", "questions");
+  GROUPS.forEach(g => add("g-" + g.id, g.title, g.id));
+}
+
+// ---------- refresh ----------
+function refreshCard(id) {
+  const u = ui[id]; const s = state[id] || {};
+  Object.keys(u.btns).forEach(v => u.btns[v].setAttribute("aria-pressed", s.pick === v ? "true" : "false"));
+  u.card.classList.toggle("answered", isAnswered(id));
+}
+
+function refreshCounts() {
+  const qDone = COUNTED_Q.filter(q => isAnswered(q.id)).length;
+  const cDone = CALLS.filter(c => isAnswered(c.id)).length;
+  const counts = document.getElementById("counts");
+  counts.textContent = "";
+  const a = el("span"); a.append(el("b", null, qDone + " / " + COUNTED_Q.length)); a.append(document.createTextNode(" questions"));
+  const b = el("span"); b.append(el("b", null, cDone + " / " + CALLS.length)); b.append(document.createTextNode(" calls answered"));
+  counts.append(a, b);
+  const total = COUNTED_Q.length + CALLS.length;
+  document.getElementById("meter").style.width = (100 * (qDone + cDone) / total) + "%";
+
+  const tq = document.getElementById("toc-questions");
+  tq.textContent = qDone + "/" + COUNTED_Q.length;
+  tq.parentElement.classList.toggle("done", qDone === COUNTED_Q.length);
+  GROUPS.forEach(g => {
+    const calls = CALLS.filter(c => c.g === g.id);
+    const done = calls.filter(c => isAnswered(c.id)).length;
+    const risky = calls.filter(c => c.label === "c").length;
+    const t = document.getElementById("toc-" + g.id);
+    t.textContent = done + "/" + calls.length;
+    t.parentElement.classList.toggle("done", done === calls.length);
+    document.getElementById("gc-" + g.id).textContent =
+      calls.length + (calls.length === 1 ? " call" : " calls") +
+      (risky ? " · " + risky + " may be controversial" : "") + " · " + done + " answered";
+  });
+}
+
+function refreshSaveState() {
+  const box = document.getElementById("savestate");
+  if (!col) { box.textContent = ""; return; }
+  const busy = Object.keys(inflight).some(k => inflight[k] > 0) || Object.keys(dirty).some(k => dirty[k]);
+  box.classList.toggle("err", failed > 0 && !busy);
+  box.textContent = busy ? "Saving…" : failed > 0 ? "Some answers were not saved" : "All answers saved";
+}
+
+// ---------- filters (a per-viewer convenience) ----------
+const fOpen = document.getElementById("f-open");
+const fRisk = document.getElementById("f-risk");
+function applyFilters() {
+  const onlyOpen = fOpen.getAttribute("aria-pressed") === "true";
+  const onlyRisk = fRisk.getAttribute("aria-pressed") === "true";
+  Object.keys(ui).forEach(id => {
+    const u = ui[id];
+    let hide = false;
+    if (onlyOpen && u.kind !== "free" && isAnswered(id) && !touched.has(id) && document.activeElement !== u.ta) hide = true;
+    if (onlyRisk && u.kind === "call" && !u.risk) hide = true;
+    u.card.hidden = hide;
+  });
+  GROUPS.forEach(g => {
+    const any = CALLS.some(c => c.g === g.id && !ui[c.id].card.hidden);
+    document.getElementById("g-" + g.id).hidden = !any;
+  });
+}
+[fOpen, fRisk].forEach(b => b.addEventListener("click", () => {
+  b.setAttribute("aria-pressed", b.getAttribute("aria-pressed") === "true" ? "false" : "true");
+  try { localStorage.setItem("import-review." + b.id, b.getAttribute("aria-pressed")); } catch (e) {}
+  touched.clear();
+  applyFilters();
+}));
+try {
+  [fOpen, fRisk].forEach(b => { if (localStorage.getItem("import-review." + b.id) === "true") b.setAttribute("aria-pressed", "true"); });
+} catch (e) {}
+
+// ---------- saving ----------
+function setStatus(id, text, err) {
+  const st = ui[id].st;
+  st.textContent = text; st.classList.toggle("err", !!err);
+}
+function clock() {
+  const d = new Date();
+  return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+function write(id) {
+  if (!col) return;
+  const s = state[id] || {};
+  const body = { pick: s.pick || null, text: s.text || "", updatedAt: new Date().toISOString() };
+  inflight[id] = (inflight[id] || 0) + 1;
+  setStatus(id, "Saving…");
+  refreshSaveState();
+  const doSet = () => col.doc(id).set(body);
+  const prev = chains[id] || Promise.resolve();
+  chains[id] = prev.then(() => doSet().catch(e => {
+    if (e && e.code === "unavailable") return sleep(400 + Math.random() * 800).then(doSet);
+    throw e;
+  })).then(
+    () => {
+      inflight[id]--;
+      if (ui[id].failed) { ui[id].failed = false; failed = Math.max(0, failed - 1); }
+      setStatus(id, "Saved " + clock());
+      refreshSaveState();
+    },
+    e => {
+      inflight[id]--;
+      if (!ui[id].failed) { ui[id].failed = true; failed++; }
+      const code = e && e.code;
+      const why = code === "invalid_argument" ? "this view may not write answers"
+        : code === "quota_exceeded" ? "the page's storage is full"
+        : code === "resource_exhausted" ? "too many saves at once; pick or type again in a moment"
+        : code === "revoked" || code === "not_granted" ? "saving was turned off for this view; reload the page"
+        : "the connection failed; pick or type again to retry";
+      setStatus(id, "Not saved: " + why + ".", true);
+      refreshSaveState();
+    }
+  );
+}
+
+function onPick(id, v) {
+  const s = state[id] || (state[id] = { pick: null, text: "" });
+  touched.add(id);
+  s.pick = s.pick === v ? null : v;
+  if (dirty[id]) { s.text = ui[id].ta.value; dirty[id] = false; clearTimeout(timers[id]); timers[id] = null; }
+  refreshCard(id); refreshCounts();
+  write(id);
+}
+function onInput(id) {
+  const s = state[id] || (state[id] = { pick: null, text: "" });
+  s.text = ui[id].ta.value;
+  touched.add(id);
+  dirty[id] = true;
+  setStatus(id, "Typing…");
+  refreshSaveState();
+  clearTimeout(timers[id]);
+  timers[id] = setTimeout(() => flush(id), 900);
+  refreshCard(id); refreshCounts();
+}
+function flush(id) {
+  clearTimeout(timers[id]); timers[id] = null;
+  if (!dirty[id]) return;
+  dirty[id] = false;
+  write(id);
+}
+function flushAll() { Object.keys(dirty).forEach(id => { if (dirty[id]) flush(id); }); }
+window.addEventListener("pagehide", flushAll);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flushAll(); });
+
+function applySnapshot(snap) {
+  snap.docs.forEach(d => {
+    const id = d.id;
+    if (!ui[id]) return;
+    if ((inflight[id] || 0) > 0 || dirty[id]) return;
+    const data = d.data() || {};
+    const s = state[id] || (state[id] = { pick: null, text: "" });
+    s.pick = typeof data.pick === "string" ? data.pick : null;
+    s.text = typeof data.text === "string" ? data.text : "";
+    if (document.activeElement !== ui[id].ta) ui[id].ta.value = s.text;
+    refreshCard(id);
+  });
+  refreshCounts();
+  applyFilters();
+}
+
+function enable(on) {
+  Object.keys(ui).forEach(id => {
+    const u = ui[id];
+    Object.keys(u.btns).forEach(v => { u.btns[v].disabled = !on; });
+    u.ta.disabled = !on;
+  });
+}
+
+async function start() {
+  const note = document.getElementById("dbnote");
+  let db = null;
+  try { db = window.claude && window.claude.use ? await window.claude.use("db") : null; } catch (e) { db = null; }
+  if (!db) {
+    note.textContent = "Answers cannot be saved in this view, so the buttons and boxes are off. Open the page on claude.ai, signed in, to answer.";
+    note.classList.add("err");
+    return;
+  }
+  col = db.collection("answers");
+  let first = true;
+  col.onSnapshot(snap => {
+    applySnapshot(snap);
+    if (first) {
+      first = false;
+      enable(true);
+      note.textContent = "Answers save themselves as you pick or type, and are kept with this page.";
+      refreshSaveState();
+    }
+  }, err => {
+    const code = err && err.code;
+    if (code === "revoked") {
+      enable(false);
+      note.textContent = "Saving stopped for this view. Reload the page to go on answering.";
+    } else {
+      note.textContent = "Live updates stopped; your answers still save. Reload the page to see answers given elsewhere.";
+    }
+    note.classList.add("err");
+    if (first) { first = false; enable(code !== "revoked"); }
+  });
+}
+
+renderToc();
+renderQuestions();
+renderCalls();
+refreshCounts();
+applyFilters();
+start();
+</script>
