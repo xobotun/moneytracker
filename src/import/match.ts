@@ -809,10 +809,12 @@ interface AssignContext {
 
 /**
  * Assigns rows to the lines, one to one. Lines and rows that share candidates form groups.
- * - Twins: a group of k equal lines and k equal rows that pair in time order (two equal small
+ * - Twins: a group of k ≥ 2 equal lines and k equal rows that pair in time order (two equal small
  *   payments seconds apart, both typed) is paired in that order (design §8.1), unless a line has
- *   another row of the group that leads its own by `score.lead` (a merchant that agrees). Groups
- *   of exact amounts are paired first, so a line a cent off does not break twins.
+ *   another free row, in the group or not, that leads its own by `score.lead` (a merchant that
+ *   agrees, a foreign row with the same paid amount). Groups of exact amounts are paired first,
+ *   so a line a cent off does not break twins; a lone line is never a twin, so it always goes
+ *   through the lead check below.
  * - Otherwise each line, best score first, takes its best free row when it leads the next by
  *   `score.lead`; a row taken frees the choice of the lines that wanted it too, so this repeats
  *   until nothing more is taken, and the lines left wait.
@@ -836,7 +838,7 @@ function assign(
     const targets = lines.filter((line) => !out.has(line.ref) && edgesFor(line).length > 0)
     for (const group of groups(targets, edgesFor)) {
       if (group.rows.some((row) => contested.has(row.id))) continue
-      const pairs = twins(group.lines, group.rows, edgesFor, rank, leadOf)
+      const pairs = twins(group.lines, group.rows, edgesFor, freeEdges, rank, leadOf)
       if (!pairs) continue
       const before = new Map(group.lines.map((line) => [line.ref, freeEdges(line)]))
       for (const [line, took] of pairs) {
@@ -927,20 +929,22 @@ function groups(
 }
 
 /**
- * Twins: as many lines as rows, the lines' amounts equal, the rows' legs equal, and the i-th line
- * in time order a candidate of the i-th row in time order (rows at one instant, typed to the
- * minute, in the order they were typed: UUIDv7 ids sort so). Not when a line has another row of
- * the group leading its own by `score.lead` (Netflix's line and Netflix's row). The pairs, or null.
+ * Twins: two or more lines and as many rows, the lines' amounts equal, the rows' legs equal, and
+ * the i-th line in time order a candidate (`edgesOf`) of the i-th row in time order (rows at one
+ * instant, typed to the minute, in the order they were typed: UUIDv7 ids sort so). Not when a line
+ * has any other free row (`allEdgesOf`, not only this pass's) leading its own by `score.lead`
+ * (Netflix's line and Netflix's row; a foreign row with the same paid amount). The pairs, or null.
  */
 function twins(
   lines: readonly MatchLine[],
   rows: readonly Transaction[],
   edgesOf: (line: MatchLine) => Edge[],
+  allEdgesOf: (line: MatchLine) => Edge[],
   rank: ReadonlyMap<string, number>,
   leadOf: (line: MatchLine) => number,
 ): [MatchLine, Edge][] | null {
   const [first] = lines
-  if (!first || lines.length !== rows.length) return null
+  if (!first || lines.length < 2 || lines.length !== rows.length) return null
   const equalLines = lines.every(
     (line) => sameNumber(line.amount, first.amount) && sameNumber(line.fee, first.fee),
   )
@@ -953,11 +957,11 @@ function twins(
   const rowsInOrder = [...rows].sort(byTime)
   const pairs: [MatchLine, Edge][] = []
   for (const [i, line] of inOrder.entries()) {
-    const edges = edgesOf(line)
-    const e = edges.find((candidate) => candidate.row.id === rowsInOrder[i]!.id)
+    const e = edgesOf(line).find((candidate) => candidate.row.id === rowsInOrder[i]!.id)
     if (!e) return null
     const lead = leadOf(line)
-    if (edges.some((other) => other.candidate.score - e.candidate.score >= lead - EPSILON)) {
+    const others = allEdgesOf(line)
+    if (others.some((other) => other.candidate.score - e.candidate.score >= lead - EPSILON)) {
       return null
     }
     pairs.push([line, e])

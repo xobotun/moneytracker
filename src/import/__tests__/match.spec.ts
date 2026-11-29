@@ -600,6 +600,113 @@ describe('matchLines: lines with a time of day', () => {
     expect(only(results, 'L3').kind).toBe('none')
   })
 
+  it('a lone line with one exact row still needs a lead over its other rows', () => {
+    // A foreign payment typed twice: in AMD at the till (the euros estimated) and in EUR.
+    const paid = amd(1_000_000)
+    const foreign = (id: string, at: string) =>
+      expense(id, 2290, at, {
+        transaction_at_source: 'receipt',
+        merchant_id: UBER,
+        amount__to: paid,
+        categories: [{ category_id: FOOD, amount__from: eur(2290), amount__to: paid }],
+      })
+    const l = line({
+      at: berlin('2026-11-07 10:00:30'),
+      amount: eur(-2340),
+      purchase: paid,
+      merchant: UBER,
+    })
+    const inEuros = expense('e-exact', 2340, '2026-11-07 10:01:25', {
+      transaction_at_source: 'receipt',
+    })
+    // The AMD row leads (same paid amount, minute and merchant): it is proposed, nothing is added.
+    const leading = waiting(
+      only(match([l], [inEuros, foreign('f-foreign', '2026-11-07 10:00:30')])),
+    )
+    expect(leading.reason).toBe('foreign_amount_differs')
+    expect(leading.preselected).toEqual({
+      kind: 'add',
+      transaction_id: 'f-foreign',
+      use_bank_amount: false,
+    })
+  })
+
+  it('an exact row is not taken over a nearer row one cent off with the merchant and city', () => {
+    const shop = line({
+      at: berlin('2026-11-07 10:00:30'),
+      amount: eur(-250),
+      merchant: UBER,
+      city: 'Berlin',
+    })
+    const exact = expense('e-exact', 250, '2026-11-07 10:01:25', {
+      transaction_at_source: 'receipt',
+    })
+    const cent = expense('m-cent', 251, '2026-11-07 10:00:30', {
+      transaction_at_source: 'receipt',
+      merchant_id: UBER,
+      location_id: BERLIN,
+    })
+    expect(waiting(only(match([shop], [exact, cent]))).reason).toBe('ambiguous')
+  })
+
+  describe('a dated line with a purchase and both rows on its date', () => {
+    const paid = amd(1_000_000)
+    const pdf = dated('2026-11-07', { amount: eur(-2340), purchase: paid })
+    const morning = expense('e-exact', 2340, '2026-11-07 08:00:00')
+    const evening = (merchant: ShortId | null) =>
+      expense('f-foreign', 2290, '2026-11-07 19:00:00', {
+        merchant_id: merchant,
+        amount__to: paid,
+        categories: [{ category_id: FOOD, amount__from: eur(2290), amount__to: paid }],
+      })
+
+    it('waits when neither row leads', () => {
+      const tied = waiting(only(match([pdf], [morning, evening(null)])))
+      expect(tied.reason).toBe('ambiguous')
+      expect(tied.candidates.map((c) => c.transaction.id).sort()).toEqual(['e-exact', 'f-foreign'])
+    })
+
+    it('proposes the foreign row when it leads', () => {
+      const ahead = waiting(only(match([{ ...pdf, merchant: UBER }], [morning, evening(UBER)])))
+      expect(ahead.reason).toBe('foreign_amount_differs')
+      expect(ahead.preselected).toEqual({
+        kind: 'add',
+        transaction_id: 'f-foreign',
+        use_bank_amount: false,
+      })
+    })
+  })
+
+  it('twins are not paired over a row that leads for one of them', () => {
+    const paid = amd(1_000_000)
+    const l1 = line({
+      ref: 'L1',
+      at: berlin('2026-11-07 10:00:10'),
+      amount: eur(-2340),
+      purchase: paid,
+      merchant: UBER,
+    })
+    const l2 = line({ ref: 'L2', at: berlin('2026-11-07 10:00:40'), amount: eur(-2340) })
+    const receipt = { transaction_at_source: 'receipt' as TimeSource }
+    const e1 = expense('e1', 2340, '2026-11-07 10:00:30', receipt)
+    const e2 = expense('e2', 2340, '2026-11-07 10:00:50', receipt)
+    const f = expense('f-foreign', 2290, '2026-11-07 10:00:10', {
+      ...receipt,
+      merchant_id: UBER,
+      amount__to: paid,
+      categories: [{ category_id: FOOD, amount__from: eur(2290), amount__to: paid }],
+    })
+    const results = match([l1, l2], [e1, e2, f])
+    const first = waiting(only(results, 'L1'))
+    expect(first.reason).toBe('foreign_amount_differs')
+    expect(first.preselected).toEqual({
+      kind: 'add',
+      transaction_id: 'f-foreign',
+      use_bank_amount: false,
+    })
+    expect(only(results, 'L2').kind).not.toBe('add')
+  })
+
   it('twins typed as now get their rows as defaults in time order', () => {
     const l1 = line({ ref: 'L1', at: berlin('2026-11-07 10:00:01'), amount: eur(-250) })
     const l2 = line({ ref: 'L2', at: berlin('2026-11-07 10:00:14'), amount: eur(-250) })
