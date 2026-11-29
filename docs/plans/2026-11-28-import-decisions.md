@@ -27,7 +27,7 @@ What the check of TASKS, REQUIREMENTS and the code found:
 
 - REQUIREMENTS had two lines under Import: "Import bank statements (format TBD)" and "Import push notifications (format TBD)". Its transaction model already names "what an import read (OCR, bank API, bank statement, …), kept as JSON".
 - TASKS (Import) planned: bank statement import, push notification import, mapping rules from raw entries to transactions, accounts and tags, honouring `merchant_details.auto_match`, and "a statement line that matches a hand-entered transaction fills that transaction's `description__auto` instead of adding a second one". Receipt scanning with items sorted into categories and open banking were listed as later.
-- The `transactions.description__auto` column exists since migration 002 (a JSON object, NULL for rows typed by hand). The dialog shows it read-only through `src/transactions/autoNote.ts`, which says its format is provisional until the importers exist.
+- The `transactions.description__auto` column exists since migration 002 (a JSON object, NULL for rows typed by hand). The dialog shows it read-only through `src/transactions/autoNote.ts`, which says its format is provisional until the importers exist. (Note 2026-11-29: Task 16 fixed it: `autoSummary` writes the keys, `autoNoteText` words them.)
 - The ideas doc (2026-10-28, item 11) proposed account identifiers (IBAN, a card's last four digits) for import. Not built.
 - TASKS (Performance) notes that a bulk insert into the persisted database got about 6× slower with the wider indexes (60k rows: 2.5 s → about 16 s), which "matters only for a future big import".
 - The app has no server: a static PWA, offline-first. PapaParse is a dependency already; no PDF library is installed.

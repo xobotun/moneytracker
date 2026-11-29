@@ -567,7 +567,7 @@ describe('TransactionDialog on the phone', () => {
 
     const note = document.getElementById('transaction-auto-note') as HTMLTextAreaElement
     expect(note.readOnly).toBe(true)
-    expect(note.value).toBe('POS 4021 REWE MARKT GMBH BERLIN\nsource: bank statement')
+    expect(note.value).toBe('POS 4021 REWE MARKT GMBH BERLIN\nStatement: bank statement')
     expect(document.querySelector('label[for="transaction-auto-note"]')?.textContent?.trim()).toBe(
       'Auto note',
     )
