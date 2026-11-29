@@ -29,7 +29,7 @@ import { insertTag, type TagCreateInput } from './TagsRepository'
 import { arrayHas, PART_CATEGORY_ID } from '../tagReferences'
 import { EMPTY_COUNTS, writeCountsIn } from './budgets/counts'
 
-type TransactionRow = {
+export type TransactionRow = {
   id: string
   account_id__from: string | null
   account_id__to: string | null
@@ -112,7 +112,7 @@ async function insertNewTags(
   }
 }
 
-function rowToTransaction(row: TransactionRow): Transaction {
+export function rowToTransaction(row: TransactionRow): Transaction {
   return {
     id: uuidFromColumn(row.id),
     account_id__from: shortIdFromNullableColumn(row.account_id__from),

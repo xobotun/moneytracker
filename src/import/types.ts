@@ -80,6 +80,16 @@ export interface ParsedLine {
   raw: Record<string, string>
 }
 
+/** A run of text on a PDF page, as pdf.js places it: what the PDF parsers read (§7.2, §7.3). */
+export interface TextRun {
+  page: number
+  x: number
+  y: number
+  size: number
+  width: number
+  text: string
+} // PDF units, y up
+
 export interface ParsedFile {
   format: FileFormat
   lines: ParsedLine[]
@@ -182,7 +192,7 @@ export type Missing = 'category' | 'fee_category' | 'tax_category' | 'cash_accou
 
 export type GuessSource =
   | { kind: 'rule'; rule_id: UUID }
-  | { kind: 'examples'; count: number; agreeing: number; streak: boolean } // streak: "the last 3 in a row"
+  | { kind: 'examples'; count: number; agreeing: number; streak: boolean; line_ids: UUID[] } // streak: "the last 3 in a row"; line_ids: the import lines whose examples backed the guess (design §6.1)
   | { kind: 'merchant_name'; merchant_id: ShortId }
   | { kind: 'merchant_default'; merchant_id: ShortId }
   | { kind: 'refunded'; transaction_id: UUID }
