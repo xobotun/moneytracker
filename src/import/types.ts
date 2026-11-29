@@ -70,6 +70,10 @@ export interface ParsedLine {
   completed: string | null // 'YYYY-MM-DD HH:MM:SS' as written (CSV); null otherwise
   date: string | null // a PDF line's 'YYYY-MM-DD': the booking date, or the start date in Pending and Reverted
   amount: MoneyAmount // CSV: Amount, signed; PDF: the account side, signed by its column
+  /**
+   * CSV: Fee, charged on top of Amount. A PDF or savings line's is 0: its amount already is the
+   * account side, and a PDF line's fee is in `pdf.fee` (`feeOf`, revolutPlan.ts, reads either).
+   */
   fee: MoneyAmount
   balance: MoneyAmount | null
   kind: LineKind
@@ -125,8 +129,11 @@ export type Decision =
   | { kind: 'account'; account_id: ShortId }
   | { kind: 'link_transfer'; transaction_id: UUID } // a transfer between banks, or a lone first leg
   | { kind: 'pick'; transaction_id: UUID } // "Pick one of my rows…": adds to that row and corrects its amount and time (design §9.3)
-  | { kind: 'update_pending'; overwrite: boolean }
-  | { kind: 'delete_pending' }
+  // A pending row's completion: `overwrite` writes the bank's amount over fields Pavel edited, else
+  // they stay his. `transaction_id` names the pending row's transaction when the line has several
+  // to choose among (`ambiguous`); without it, the one the review found.
+  | { kind: 'update_pending'; overwrite: boolean; transaction_id?: UUID }
+  | { kind: 'delete_pending'; transaction_id?: UUID } // a reverted line: deletes its pending row's transaction
   | { kind: 'import_again' }
 
 export interface KeptEdit {
@@ -188,6 +195,7 @@ export type WaitReason =
   | 'no_pocket'
   | 'no_account'
   | 'incomplete'
+  | 'no_rate' // a transfer between currencies with no rate for its day: the far amount is Pavel's to type
 export type Missing =
   | 'category'
   | 'fee_category'
@@ -207,6 +215,7 @@ export type GuessSource =
   | { kind: 'typed_row'; transaction_id: UUID }
   | { kind: 'coordinates'; transaction_id: UUID }
   | { kind: 'statement' }
+  | { kind: 'transfer_default' } // a move between two of Pavel's accounts that nothing else names a category for: "Transfers"
 export interface Guessed<T> {
   value: T
   source: GuessSource
@@ -274,6 +283,12 @@ export interface DecisionLog {
 export interface ReviewLine {
   ref: string
   refs: string[]
+  /**
+   * The staged lines shown as this one and leaving staging with it, never recorded themselves: a
+   * PDF or savings line of the same bank line in another source of the account (design §7.2), and
+   * the copy of a line in a second file of the same source and account.
+   */
+  merged: string[]
   group: ReviewGroup
   reason: WaitReason | null
   missing: Missing[]
@@ -320,15 +335,35 @@ export interface BalanceCheck {
   app: MoneyAmount
   statement: MoneyAmount
   waiting: string[] // refs of the lines still staged on these accounts
-  ignored: UUID[] // import_lines ids ignored in the statement's period
+  ignored: { id: UUID; text: string; day: string; amount: MoneyAmount }[] // the lines ignored in the statement's period (import_lines ids), as the bank wrote them
   unmatched_rows: UUID[] // Pavel's rows in the period that no bank line was matched to or added to (design §11.2)
-  probable_opening: UUID | null
+  probable_opening: UUID | null // an income no import line made, equal to the difference: named, never called wrong
 }
 export interface Review {
   lines: ReviewLine[]
   counts: Record<ReviewGroup, number>
   prompts: PromptKey[]
   before: BalanceCheck[]
+  /**
+   * The tags the proposals name that neither the tags table nor the staged `new_tags` hold yet
+   * ("To sort", "Transfers", a new merchant Pavel ticked): the store stages them, and their ids
+   * stay the same in every rebuild of the review until it does.
+   */
+  new_tags: StagedTag[]
+}
+
+/**
+ * What a recorded line wrote into its transaction (`import_lines.written`, design §6.1, §9.7): the
+ * transaction's columns it set or filled, with the values it wrote, and `fee_part`, the fee
+ * category's part it wrote. "Edited since" compares only these (`writtenOf`, review.ts, reads it).
+ */
+export interface WrittenFields {
+  amount__from?: MoneyAmount
+  amount__to?: MoneyAmount
+  transaction_at?: { local: string; zone: string }
+  merchant_id?: ShortId | null
+  description__auto?: Record<string, unknown> | null
+  fee_part?: { category_id: ShortId; amount__from: MoneyAmount; amount__to: MoneyAmount }
 }
 export interface CommitResult {
   stamp: string

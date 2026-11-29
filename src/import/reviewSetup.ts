@@ -1,0 +1,522 @@
+// What the review and its balance checks share (design §5 steps 5–7, §11.2): the snapshot the
+// store reads, tag ids followed through merges, each file part's answer, each staged line's
+// account, the lines' keys, and the lines of one review that are one bank line. Pure.
+
+import type { MoneyAmount } from '../db/MoneyAmount'
+import { mergeChainEnd } from '../db/mergeChain'
+import type { ShortId } from '../db/shortId'
+import type { UUID } from '../db/uuid'
+import type {
+  Account,
+  ImportLine,
+  ImportRule,
+  Tag,
+  TagDetailValues,
+  Transaction,
+} from '../db/types'
+import type { ImportExample } from '../db/repositories/ImportLinesRepository'
+import type { JourneyDates } from '../db/repositories/TagDetailsRepository'
+import { answerPart, openingBalance, rankAccounts } from './accounts'
+import { bridgeInReview, bridgesOf, compareText } from './bridges'
+import { readerOf } from './detect'
+import { assignOccurrences, lineAt, lineKeyOf, pocketAccountsOf, type KeyInput } from './keys'
+import type { LoneLeg } from './pairs'
+import { isLineByLine, partKeyOf, partsOf, type PartShape } from './parts'
+import { accountSide, feeOf } from './revolutPlan'
+import type {
+  KeyedLine,
+  LineChoice,
+  ParsedLine,
+  PartAnswer,
+  PartKey,
+  PartView,
+  StagedAnswers,
+  StagedFile,
+  StagedLine,
+  StagedTag,
+} from './types'
+
+/**
+ * Everything the review is built from, read by the store (Task 19) outside any database
+ * transaction: staging's files, lines and answers, and the app's rows around the files' period.
+ */
+export interface ReviewSnapshot {
+  files: readonly StagedFile[]
+  lines: readonly StagedLine[]
+  answers: StagedAnswers
+  newTags: readonly StagedTag[]
+  /**
+   * `forKeys` of the staged keys, plus `inPeriod` of the involved accounts from the files' first
+   * day − `pendingDays` (a booking-dated line completes a hold started up to that many days before
+   * it) to their last day.
+   */
+  recorded: readonly ImportLine[]
+  /** `claimedTransactionIds`: per account, the rows its statement lines claimed. */
+  claimed: ReadonlyMap<ShortId, ReadonlySet<UUID>>
+  rules: readonly ImportRule[]
+  examples: readonly ImportExample[]
+  /** `listForImport` from the files' first day − `transferDays`. */
+  transactions: readonly Transaction[]
+  /** `listForImport` from the files' first day − `refundDays`: the payments a refund may name. */
+  refundable: readonly Transaction[]
+  /** `rowsAround` the files' period ± `typedZoneHours`. */
+  around: readonly Transaction[]
+  loneLegs: readonly LoneLeg[]
+  /**
+   * The live transactions the `recorded` lines point to (`transaction_id`), wherever they are
+   * dated. A recorded line whose transaction is not here has a deleted one: `lookUp` cannot see a
+   * transaction's liveness, and the period's lists cannot prove a deletion (a row moved or picked
+   * days away is still live).
+   */
+  linked: ReadonlyMap<UUID, Transaction>
+  accounts: readonly Account[]
+  tags: readonly Tag[]
+  details: ReadonlyMap<ShortId, TagDetailValues>
+  /** The tags store's `journeyDatesById`. */
+  journeys: ReadonlyMap<ShortId, Pick<JourneyDates, 'start' | 'end'>>
+  zoneAt: ((lat: number, lon: number) => string) | null
+  rateOn(day: string, from: string, to: string): number | null
+  /** `${account_id}|${ISO}` → `balanceBefore`, for the instants `balanceInstants` names (`balanceKey`). */
+  balances: ReadonlyMap<string, MoneyAmount>
+  /** ref → Pavel's rows of its account within `PICK_DAYS` of its day, for "Pick one of my rows…". */
+  pickable: ReadonlyMap<string, readonly Transaction[]>
+}
+
+/** The key of `ReviewSnapshot.balances`: an account's balance just before an instant. */
+export function balanceKey(account: ShortId, at: Date): string {
+  return `${account}|${at.toISOString()}`
+}
+
+// ---------- tag ids through merges ----------
+
+/**
+ * Where a tag id leads now: through the merge chain (`mergeChainEnd`) to a live tag; null when
+ * that tag is deleted or the chain goes round; the id itself when the tags table does not hold
+ * it (a tag still to be created). Staging is another database, so a tag merge does not rewrite
+ * the ids it holds (kept edits, staged rules and tags, the stored answers).
+ */
+export function tagResolver(tags: readonly Tag[]): (id: ShortId) => ShortId | null {
+  const byId = new Map(tags.map((t) => [t.id as string, t]))
+  return (id) => {
+    if (!byId.has(id)) return id
+    const end = mergeChainEnd(id, (x) => byId.get(x)?.merged_into_id ?? null)
+    const tag = end === null ? undefined : byId.get(end)
+    return tag && tag.deleted_at_utc === null ? tag.id : null
+  }
+}
+
+/** The rules with their merchant and category followed through merges (a deleted one stays, so the memory skips the rule). */
+export function resolvedRules(
+  rules: readonly ImportRule[],
+  resolve: (id: ShortId) => ShortId | null,
+): ImportRule[] {
+  return rules.map((rule) => {
+    const o = rule.outcome
+    const merchant = o.merchant_id ? (resolve(o.merchant_id) ?? o.merchant_id) : o.merchant_id
+    const category = o.category_id ? (resolve(o.category_id) ?? o.category_id) : o.category_id
+    if (merchant === o.merchant_id && category === o.category_id) return rule
+    return {
+      ...rule,
+      outcome: {
+        ...o,
+        ...(o.merchant_id !== undefined ? { merchant_id: merchant } : {}),
+        ...(o.category_id !== undefined ? { category_id: category! } : {}),
+      },
+    }
+  })
+}
+
+/** The answers with the fee and tax categories followed through merges; a deleted one is asked again. */
+export function resolvedAnswers(
+  answers: StagedAnswers,
+  resolve: (id: ShortId) => ShortId | null,
+): StagedAnswers {
+  return {
+    cash: answers.cash,
+    fee: answers.fee === null ? null : resolve(answers.fee),
+    tax: answers.tax === null ? null : resolve(answers.tax),
+  }
+}
+
+// ---------- each line, and its file part's answer ----------
+
+export interface Staged {
+  ref: string
+  file: StagedFile
+  line: ParsedLine
+  choice: LineChoice | null
+  order: number
+}
+
+/** The staged lines of the files in review, in staging's order. */
+export function stagedOf(s: ReviewSnapshot): Staged[] {
+  const files = new Map(s.files.map((f) => [f.id as string, f]))
+  const out: Staged[] = []
+  s.lines.forEach((l, order) => {
+    const file = files.get(l.file_id)
+    if (file) out.push({ ref: l.ref, file, line: l.line, choice: l.choice, order })
+  })
+  return out
+}
+
+/** A 0.00 line (`Closing transaction`): nothing moved, no fee. A charge (Amount 0.00, the charge in Fee) is not one. */
+export function isZeroLine(line: ParsedLine): boolean {
+  return accountSide(line).value === 0 && feeOf(line).value === 0
+}
+
+/** A file's lines and parts, with each part's answer: Pavel's, else the ranking's (`answerPart`). */
+export interface FileParts {
+  shapes: PartShape[]
+  views: PartView[]
+  answers: Record<PartKey, PartAnswer>
+}
+
+function keyOrNull(line: ParsedLine, zone: string): string | null {
+  try {
+    return lineKeyOf(line, zone)
+  } catch {
+    return null
+  }
+}
+
+function atOrNull(line: ParsedLine, zone: string): Date | null {
+  try {
+    return lineAt(line, zone)
+  } catch {
+    return null
+  }
+}
+
+/** The line of a file's per-line product whose balance the file's `first_balance` hint is. */
+export function firstBalanceLine(file: StagedFile, lines: readonly ParsedLine[]): ParsedLine | null {
+  const after = file.hints.first_balance
+  const models = readerOf(file.format)?.balance_models ?? {}
+  if (!after) return null
+  return (
+    lines.find(
+      (l) =>
+        models[l.product] === 'per_line' &&
+        l.balance !== null &&
+        l.balance.currency === after.currency &&
+        l.balance.value * 10 ** after.scale === after.value * 10 ** l.balance.scale,
+    ) ?? null
+  )
+}
+
+/** The accounts the per-line part's opening may continue: those of its currency whose balance is known then. */
+function liveAccountsIn(s: ReviewSnapshot, currency: string): Account[] {
+  return s.accounts.filter(
+    (a) => a.deleted_at_utc === null && a.archived_at_utc === null && a.balance.currency === currency,
+  )
+}
+
+/**
+ * Each file's parts and their answers (design §11.2): Pavel's answer in the file when he gave
+ * one ("asked"), else `answerPart`, which answers a pocket product's lines naming no pocket
+ * `line_by_line` and the rest from the ranking (lines recorded under an account, an identifier,
+ * a balance that continues, a part rule).
+ */
+export function fileParts(
+  s: ReviewSnapshot,
+  staged: readonly Staged[],
+  rules: readonly ImportRule[],
+): Map<string, FileParts> {
+  const out = new Map<string, FileParts>()
+  for (const file of s.files) {
+    const lines = staged.filter((x) => x.file.id === file.id).map((x) => x.line)
+    const shapes = partsOf(file.id, lines)
+    const first = firstBalanceLine(file, lines)
+    const reader = readerOf(file.format)
+    const views: PartView[] = []
+    const answers: Record<PartKey, PartAnswer> = {}
+    for (const part of shapes) {
+      const partLines = lines.filter((l) => partKeyOf(l) === part.key)
+      const keys = new Set(
+        partLines.map((l) => keyOrNull(l, file.zone)).filter((k): k is string => k !== null),
+      )
+      const recorded = [
+        ...new Set(
+          s.recorded
+            .filter(
+              (r) =>
+                r.deleted_at_utc === null &&
+                r.source === partLines[0]?.source &&
+                keys.has(r.line_key),
+            )
+            .map((r) => r.account_id),
+        ),
+      ]
+      const continues: ShortId[] = []
+      if (first && partLines.includes(first) && reader) {
+        const opening = openingBalance(file.hints, [first], { feeOnTop: reader.fee_on_top })
+        const at = atOrNull(first, file.zone)
+        if (opening && at) {
+          for (const a of liveAccountsIn(s, part.currency)) {
+            const b = s.balances.get(balanceKey(a.id, at))
+            if (
+              b &&
+              b.currency === opening.currency &&
+              b.value * 10 ** opening.scale === opening.value * 10 ** b.scale
+            ) {
+              continues.push(a.id)
+            }
+          }
+        }
+      }
+      const ranked = rankAccounts({
+        hints: file.hints,
+        part,
+        recorded,
+        continues,
+        rules,
+        accounts: s.accounts,
+      })
+      const given = file.answers[part.key]
+      const answered = given
+        ? { answer: given, answer_source: 'asked' as const }
+        : answerPart(part, shapes, ranked, rules)
+      if (answered.answer) answers[part.key] = answered.answer
+      views.push({ ...part, ...answered, ranked })
+    }
+    out.set(file.id, { shapes, views, answers })
+  }
+  return out
+}
+
+// ---------- each line's account ----------
+
+/** What a staged line's account is, before it is keyed. */
+export type Fate =
+  | { kind: 'zero' }
+  | { kind: 'ignored_part' }
+  | { kind: 'account'; account: ShortId; by: 'part' | 'savings' | 'decision' }
+  /**
+   * A pocket product's line naming no pocket that nothing assigns yet. `provisional`: the first
+   * account by id its file answered for a pocket of the line's product and currency, which it is
+   * keyed and looked up under (where an Ignore records it, Task 18); null when there is none.
+   */
+  | { kind: 'no_pocket'; provisional: ShortId | null; pockets: ShortId[] }
+  | { kind: 'no_account' }
+
+function decidedAccount(choice: LineChoice | null): ShortId | null {
+  const d = choice?.decision
+  return d && (d.kind === 'pocket' || d.kind === 'account') ? d.account_id : null
+}
+
+/**
+ * Each staged line's account (design §11.2, §11.3): a 0.00 line has none; a part answered
+ * "ignore" leaves its lines out; a part answered with an account gives it. A pocket product's
+ * line naming no pocket takes Pavel's pocket or account decision, else the pocket whose savings
+ * statement in the review holds it (the one pocket account whose savings line `bridgeInReview`
+ * pairs with it, tried under each), else it waits. A line of a part not answered yet takes Pavel's
+ * account decision, else it waits.
+ */
+export function fatesOf(
+  s: ReviewSnapshot,
+  staged: readonly Staged[],
+  parts: ReadonlyMap<string, FileParts>,
+): Map<string, Fate> {
+  const fates = new Map<string, Fate>()
+  const unassigned: Staged[] = []
+  for (const x of staged) {
+    if (isZeroLine(x.line)) {
+      fates.set(x.ref, { kind: 'zero' })
+      continue
+    }
+    const answers = parts.get(x.file.id)?.answers ?? {}
+    const answer = answers[partKeyOf(x.line)]
+    const decided = decidedAccount(x.choice)
+    if (answer && 'ignore' in answer) fates.set(x.ref, { kind: 'ignored_part' })
+    else if (answer && 'account_id' in answer) {
+      fates.set(x.ref, { kind: 'account', account: answer.account_id, by: 'part' })
+    } else if (decided) fates.set(x.ref, { kind: 'account', account: decided, by: 'decision' })
+    else if (answer && 'line_by_line' in answer) unassigned.push(x)
+    else fates.set(x.ref, { kind: 'no_account' })
+  }
+  if (unassigned.length === 0) return fates
+
+  // A savings statement in the review names the pocket: try the line under each pocket account a
+  // savings line is keyed under, and keep the one whose savings line pairs with it.
+  const known = staged.filter((x) => fates.get(x.ref)?.kind === 'account')
+  const { keyed } = assignOccurrences(known.map((x) => keyInput(x, fates)))
+  const lines = new Map<string, ParsedLine>(staged.map((x) => [x.ref, x.line]))
+  const savingsAccounts = [
+    ...new Set(keyed.filter((k) => k.source === 'revolut-savings-pdf').map((k) => k.account_id)),
+  ]
+  const currencyOf = new Map(s.accounts.map((a) => [a.id as string, a.balance.currency]))
+  for (const x of unassigned) {
+    const at = atOrNull(x.line, x.file.zone)
+    const claims: ShortId[] = []
+    if (at) {
+      for (const account of savingsAccounts) {
+        if (currencyOf.get(account) !== x.line.currency) continue
+        const trial: KeyedLine = {
+          ref: x.ref,
+          account_id: account,
+          source: x.line.source,
+          line_key: '',
+          occurrence: 1,
+          id: '' as UUID,
+          line_at: at,
+          text_match: '',
+          bridges: bridgesOf(x.line, x.file.zone),
+        }
+        const same = bridgeInReview([...keyed, trial], lines)
+        for (const [ref, to] of same) {
+          if (to === x.ref && lines.get(ref)?.source === 'revolut-savings-pdf') {
+            claims.push(account)
+            break
+          }
+        }
+      }
+    }
+    const pockets = pocketAccountsOf(parts.get(x.file.id)?.answers ?? {}, x.line)
+    fates.set(
+      x.ref,
+      claims.length === 1
+        ? { kind: 'account', account: claims[0]!, by: 'savings' }
+        : { kind: 'no_pocket', provisional: pockets[0] ?? null, pockets },
+    )
+  }
+  return fates
+}
+
+/** The account a line is keyed under: its own, or a no-pocket line's provisional one; null when none. */
+export function keyAccountOf(fate: Fate | undefined): ShortId | null {
+  if (fate?.kind === 'account') return fate.account
+  if (fate?.kind === 'no_pocket') return fate.provisional
+  return null
+}
+
+function keyInput(x: Staged, fates: ReadonlyMap<string, Fate>): KeyInput {
+  return {
+    ref: x.ref,
+    file_id: x.file.id,
+    account_id: keyAccountOf(fates.get(x.ref))!,
+    line: x.line,
+    zone: x.file.zone,
+  }
+}
+
+// ---------- keys, copies and the lines of one review that are one bank line ----------
+
+export interface ReviewKeys {
+  staged: Staged[]
+  parts: Map<string, FileParts>
+  fates: Map<string, Fate>
+  /** Every line with an account (or a provisional one), keyed (Task 11), copies left out. */
+  keyed: Map<string, KeyedLine>
+  /**
+   * The lines shown as another one (ref → the ref shown): a copy of a line in a second file of
+   * the same account and source, and the lesser line of a bridge within the review (a PDF or
+   * savings line → its CSV line, `bridgeInReview`).
+   */
+  shownAs: Map<string, string>
+  /** Each shown line as the review reads it: a CSV line with its PDF line's extras and both raws. */
+  lines: Map<string, ParsedLine>
+}
+
+/** The raw fields of a line shown as another one, under its source's name, beside the shown line's own. */
+function withRawOf(line: ParsedLine, lesser: ParsedLine): ParsedLine {
+  const prefix = lesser.source === 'revolut-pdf' ? 'PDF' : 'Savings statement'
+  const raw = { ...line.raw }
+  for (const [key, value] of Object.entries(lesser.raw)) raw[`${prefix} ${key}`] = value
+  return { ...line, raw }
+}
+
+/**
+ * Keys every line that has an account (design §7), within the review merges the lines that are
+ * one bank line (design §7.2: the CSV's key and time, with the PDF's extras), and finds which
+ * copy of a line in a second file of the same source is which.
+ */
+export function reviewKeys(s: ReviewSnapshot, rules: readonly ImportRule[]): ReviewKeys {
+  const staged = stagedOf(s)
+  const parts = fileParts(s, staged, rules)
+  const fates = fatesOf(s, staged, parts)
+  const keyable = staged.filter((x) => keyAccountOf(fates.get(x.ref)) !== null)
+  const inputs = keyable.map((x) => keyInput(x, fates))
+  const { keyed, copies } = assignOccurrences(inputs)
+  const byRef = new Map(keyed.map((k) => [k.ref, k]))
+  const original = new Map<string, ParsedLine>(staged.map((x) => [x.ref, x.line]))
+
+  const shownAs = new Map<string, string>()
+  // A copy is the line of the same account, source and key with the same number in its own file.
+  if (copies.length > 0) {
+    const copySet = new Set(copies)
+    const groups = new Map<string, KeyInput[]>()
+    for (const input of inputs) {
+      const id = JSON.stringify([input.account_id, input.line.source, lineKeyOf(input.line, input.zone)])
+      groups.set(id, [...(groups.get(id) ?? []), input])
+    }
+    for (const items of groups.values()) {
+      if (!items.some((i) => copySet.has(i.ref))) continue
+      const numbered = new Map<string, number>()
+      const perFile = new Map<string, KeyInput[]>()
+      for (const i of items) perFile.set(i.file_id, [...(perFile.get(i.file_id) ?? []), i])
+      for (const fileItems of perFile.values()) {
+        fileItems
+          .sort(
+            (a, b) =>
+              compareBalance(a.line.balance, b.line.balance) || a.line.position - b.line.position,
+          )
+          .forEach((i, n) => numbered.set(i.ref, n + 1))
+      }
+      for (const i of items) {
+        if (!copySet.has(i.ref)) continue
+        const keeper = items.find(
+          (k) => !copySet.has(k.ref) && byRef.get(k.ref)?.occurrence === numbered.get(i.ref),
+        )
+        if (keeper) shownAs.set(i.ref, keeper.ref)
+      }
+    }
+  }
+
+  const lines = new Map<string, ParsedLine>(keyed.map((k) => [k.ref, original.get(k.ref)!]))
+  for (const [lesser, primary] of bridgeInReview(keyed, original)) {
+    shownAs.set(lesser, primary)
+    const from = original.get(lesser)!
+    let line = lines.get(primary)!
+    if (from.pdf && line.pdf === null) line = { ...line, pdf: from.pdf }
+    lines.set(primary, withRawOf(line, from))
+  }
+  for (const ref of shownAs.keys()) {
+    byRef.delete(ref)
+    lines.delete(ref)
+  }
+  return { staged, parts, fates, keyed: byRef, shownAs, lines }
+}
+
+function compareBalance(a: MoneyAmount | null, b: MoneyAmount | null): number {
+  if (a === null || b === null) return a === b ? 0 : a === null ? 1 : -1
+  const scale = Math.max(a.scale, b.scale)
+  const x = BigInt(a.value) * 10n ** BigInt(scale - a.scale)
+  const y = BigInt(b.value) * 10n ** BigInt(scale - b.scale)
+  return x < y ? -1 : x > y ? 1 : 0
+}
+
+/** The view of each file's parts and answers, for the account question (`StagedFileView.parts`). */
+export function partViews(s: ReviewSnapshot, rules: readonly ImportRule[]): Map<UUID, PartView[]> {
+  const parts = fileParts(s, stagedOf(s), rules)
+  return new Map([...parts].map(([id, p]) => [id as UUID, p.views]))
+}
+
+/** Whether a part of a file is decided line by line (`isLineByLine`). */
+export function lineByLine(parts: FileParts, key: PartKey): boolean {
+  const part = parts.shapes.find((p) => p.key === key)
+  return part !== undefined && isLineByLine(part, parts.shapes)
+}
+
+export { compareText }
+
+/** The review's start: tag ids through merges, the rules so resolved, and every line's account and key. */
+export interface Setup {
+  resolve: (id: ShortId) => ShortId | null
+  rules: ImportRule[]
+  keys: ReviewKeys
+}
+
+export function setupOf(s: ReviewSnapshot): Setup {
+  const resolve = tagResolver(s.tags)
+  const rules = resolvedRules(s.rules, resolve)
+  return { resolve, rules, keys: reviewKeys(s, rules) }
+}

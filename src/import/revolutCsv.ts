@@ -125,6 +125,8 @@ function headerOf(text: string): string {
 export const revolutCsv: FormatReader = {
   format: 'revolut-csv',
   balance_models: REVOLUT_BALANCE_MODELS,
+  // Revolut charges the fee on top of Amount: the balance moves by Amount − Fee (design §11.1).
+  fee_on_top: true,
   recognises(_file, text) {
     return text !== null && headerOf(text) === REVOLUT_CSV_HEADER
   },
