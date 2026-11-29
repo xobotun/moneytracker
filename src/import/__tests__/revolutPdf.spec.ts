@@ -186,10 +186,28 @@ describe('revolutPdf', () => {
   })
 
   it('names the currencies of the symbols en-US formatting writes', () => {
-    for (const [symbol, code] of Object.entries(CURRENCY_SYMBOLS)) {
-      const parts = new Intl.NumberFormat('en-US', { style: 'currency', currency: code })
-      expect(parts.formatToParts(1).find((p) => p.type === 'currency')?.value).toBe(symbol)
-    }
+    // What Intl.NumberFormat('en-US', { style: 'currency' }) wrote for these codes
+    // on Node 26 (ICU), frozen here so another runner's ICU cannot change the test.
+    expect(CURRENCY_SYMBOLS).toEqual({
+      '€': 'EUR',
+      $: 'USD',
+      '£': 'GBP',
+      '¥': 'JPY',
+      '₹': 'INR',
+      '₩': 'KRW',
+      '₪': 'ILS',
+      '₫': 'VND',
+      '₱': 'PHP',
+      A$: 'AUD',
+      CA$: 'CAD',
+      'CN¥': 'CNY',
+      EC$: 'XCD',
+      HK$: 'HKD',
+      MX$: 'MXN',
+      NT$: 'TWD',
+      NZ$: 'NZD',
+      R$: 'BRL',
+    })
   })
 
   it("reads the payee's IBAN on a transfer", async () => {
@@ -351,6 +369,16 @@ describe('revolutPdf', () => {
             sub: ['Reference: Lunch', 'From: A Person'],
           }),
           row('Jan 5, 2026', 'To EUR Holiday', { out: '€14.00', balance: '€500.00' }),
+          row('Jan 6, 2026', 'Example charge', {
+            out: '€1.00',
+            balance: '€499.00',
+            sub: ['Fee: €1.00', 'Card: ******1234'],
+          }),
+          row('Jan 6, 2026', 'Grocer', {
+            out: '€1.01',
+            balance: '€497.99',
+            sub: ['Fee: €0.01', 'Card: ******1234'],
+          }),
         ],
         { heading: ACCOUNT },
       ),
@@ -362,6 +390,9 @@ describe('revolutPdf', () => {
       'card_refund',
       'top_up',
       'transfer',
+      // The whole amount is the fee: a charge, not a card payment.
+      'charge',
+      'card_payment',
     ])
     expect(lines[1]!.pdf!.fee).toEqual(eur(100))
     expect(lines[1]!.amount).toEqual(eur(9900))
@@ -504,7 +535,7 @@ describe('revolutPdf', () => {
     expect(lines[16]!.pdf!.area!.page).toBe(2)
   })
 
-  it('lists a file whose dates the module cannot read as not recognised, with the reason', async () => {
+  it('refuses a file whose dates the module cannot read, with the reason', async () => {
     const runs = revolutPage(
       1,
       [

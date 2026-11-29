@@ -22,7 +22,7 @@ import type { FormatReader, ReadFile } from './detect'
 import { compareRuns } from './pdfText'
 import { inferDateStyle, parseDate, type DateStyle } from './parse/dates'
 import { inferNumberStyle, parseAmount, type NumberStyle } from './parse/numbers'
-import { REVOLUT_BALANCE_MODELS, pocketOf } from './revolutCsv'
+import { POCKET_PRODUCTS, REVOLUT_BALANCE_MODELS, pocketOf } from './revolutCsv'
 import type { BankState, LineKind, ParsedFile, ParsedLine, PdfExtras, TextRun } from './types'
 
 /**
@@ -405,6 +405,7 @@ function kindOf(
   product: string,
   currency: string,
   card: boolean,
+  charge: boolean,
 ): LineKind {
   if (/^net interest/i.test(text)) return 'interest'
   // Before the card: an ATM line carries a `Card:` sub-line too [checked].
@@ -412,14 +413,20 @@ function kindOf(
   if (text.startsWith(`To ${currency} `) || text.startsWith(`From ${currency} `)) return 'transfer'
   if (text.startsWith('Top-up by *')) return 'card_top_up'
   if (text.startsWith('Payment from')) return 'top_up'
+  // Before the card too: a charge is the fee alone, the CSV's 0.00 Amount with the whole
+  // charge in Fee (design §11.1).
+  if (charge) return 'charge'
   if (card) return out ? 'card_payment' : 'card_refund'
   // A pocket product's lines are interest or moves, all `Transfer` in the CSV [checked].
-  if (isPocketProduct(product)) return 'transfer'
+  if (POCKET_PRODUCTS.includes(product)) return 'transfer'
   return out ? 'transfer' : 'top_up'
 }
 
-/** The products whose pockets share one balance hold the pockets' lines (design §11.3). */
-const isPocketProduct = (product: string) => REVOLUT_BALANCE_MODELS[product] === 'shared_by_pockets'
+/** Whether two amounts are the same size, whatever their signs and scales. */
+function sameSize(a: MoneyAmount, b: MoneyAmount): boolean {
+  const scale = Math.max(a.scale, b.scale)
+  return Math.abs(a.value) * 10 ** (scale - a.scale) === Math.abs(b.value) * 10 ** (scale - b.scale)
+}
 
 /** Reads every row into a line, once the file's date and number styles are known. */
 function toLines(
@@ -508,7 +515,7 @@ function toLines(
       position,
       product,
       currency,
-      pocket: isPocketProduct(product) ? pocketOf(text) : null,
+      pocket: POCKET_PRODUCTS.includes(product) ? pocketOf(text) : null,
       started: null,
       completed: null,
       date: parseDate(row.date, dates),
@@ -517,7 +524,14 @@ function toLines(
       // the account side for every source, as for the CSV. The fee is in `pdf.fee`.
       fee: moneyAmount(0, amount.scale, currency),
       balance: balanceText === undefined ? null : accountMoney(balanceText),
-      kind: kindOf(text, out, product, currency, sub('Card') !== undefined),
+      kind: kindOf(
+        text,
+        out,
+        product,
+        currency,
+        sub('Card') !== undefined,
+        out && amount.value !== 0 && pdf.fee !== null && sameSize(pdf.fee, amount),
+      ),
       type: '',
       state,
       text,
