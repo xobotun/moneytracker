@@ -11,6 +11,7 @@ import type { Database } from '@/db/Database'
 import { localMoment } from '@/db/LocalMoment'
 import { moneyAmount, zeroMoney } from '@/db/MoneyAmount'
 import { AccountsRepository } from '@/db/repositories/AccountsRepository'
+import { BalanceCorrectionsRepository } from '@/db/repositories/BalanceCorrectionsRepository'
 import { AccountGroupingsRepository } from '@/db/repositories/AccountGroupingsRepository'
 import { AppliedRatesRepository } from '@/db/repositories/AppliedRatesRepository'
 import { SettingsRepository } from '@/db/repositories/SettingsRepository'
@@ -40,7 +41,9 @@ let detailsRepo: TagDetailsRepository
 let settingsRepo: SettingsRepository
 let appliedRepo: AppliedRatesRepository
 const rateService = { ensure: vi.fn(() => new Promise<number>(() => {})) }
+let correctionsRepo: BalanceCorrectionsRepository
 vi.mock('@/db/init', () => ({
+  getBalanceCorrectionsRepository: () => correctionsRepo,
   getTransactionsRepository: () => transactionsRepo,
   getAccountsRepository: () => accountsRepo,
   getAccountGroupingsRepository: () => groupingsRepo,
@@ -88,6 +91,7 @@ describe('TransactionsView: the dialog in the URL', () => {
     setActivePinia(pinia)
     db = await newMigratedDb()
     transactionsRepo = new TransactionsRepository(db)
+    correctionsRepo = new BalanceCorrectionsRepository(db)
     accountsRepo = new AccountsRepository(db)
     groupingsRepo = new AccountGroupingsRepository(db)
     tagsRepo = new TagsRepository(db)

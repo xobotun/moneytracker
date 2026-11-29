@@ -11,6 +11,7 @@ export interface SyncTable {
  *   - the side tables (`*_details`) reference tags
  *   - accounts reference account_groupings
  *   - transactions reference accounts and tags (merchant, location, journey)
+ *   - balance corrections (migration 009) reference accounts
  *   - the budget tables (migration 008) come after transactions: budget moves
  *     (a spread's `spread_of`), overrides and counts reference transactions,
  *     and moves and overrides reference budgets. Periods and groups come
@@ -41,6 +42,7 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   { name: 'account_groupings', pk: 'id' },
   { name: 'accounts', pk: 'id' },
   { name: 'transactions', pk: 'id' },
+  { name: 'balance_corrections', pk: 'id' },
   { name: 'budget_periods', pk: 'id' },
   { name: 'budget_groups', pk: 'id' },
   { name: 'budgets', pk: 'id' },

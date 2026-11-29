@@ -3,6 +3,7 @@ import { defineStore } from 'pinia'
 import {
   getAccountGroupingsRepository,
   getAccountsRepository,
+  getBalanceCorrectionsRepository,
   getTransactionsRepository,
 } from '@/db/init'
 import type { Account, AccountGrouping } from '@/db/types'
@@ -28,7 +29,7 @@ export interface AccountSection {
  * Write-through, like all financial data: every change is persisted first and
  * the lists are then re-read from SQLite, so the state never shows something
  * the database does not hold. A failed write rethrows and leaves the state as
- * it was. Re-reading the accounts is cheap (a handful of rows), and so is the `sumsAfter` in each `load()`: it is an index range seek over only the rows dated after today (idx_transactions_list_at), however many transactions there are (measured: flat, 0.4 ms at 15,000 to 60,000 rows).
+ * it was. Re-reading the accounts is cheap (a handful of rows), and so is the `sumsAfter` in each `load()`: it is an index range seek over only the rows dated after today (idx_transactions_list_at), however many transactions there are (measured: flat, 0.4 ms at 15,000 to 60,000 rows), plus a look at the few balance corrections; only an account with a correction dated after today has its balance up to today rebuilt.
  */
 export const useAccountsStore = defineStore('accounts', () => {
   const accounts = ref<Account[]>([])
@@ -39,7 +40,7 @@ export const useAccountsStore = defineStore('accounts', () => {
   // The device's date and moment, kept current (midnight, the page shown again): what
   // "after today" means, and when to try a failed re-read again.
   const { today, now } = useToday()
-  /** Per account, the sum of its live rows dated after `laterSumsDay` (see `shownBalance`); none: no entry. */
+  /** Per account, what its live rows dated after `laterSumsDay` change in its balance (see `shownBalance`); none: no entry. */
   const laterSums = shallowRef<ReadonlyMap<ShortId, MoneyAmount>>(new Map())
   /** The day `laterSums` count the rows after; null before the first read. */
   let laterSumsDay: string | null = null
@@ -150,8 +151,9 @@ export const useAccountsStore = defineStore('accounts', () => {
    * The balance to show for `account`, the one rule every page that shows an
    * account's balance reads (each account and the totals on the Accounts page,
    * "balance now" with every row counted). By the device's Balances setting:
-   * up to today (the default), the cached balance minus its rows dated after
-   * today; or including the later rows, the cached balance itself. Exact.
+   * up to today (the default), the cached balance minus what its rows dated
+   * after today change (a balance correction among them included); or
+   * including the later rows, the cached balance itself. Exact.
    * The cache always counts every row (see `recalculateBalances`), and what an
    * account holds for archiving or recalculating is the cache.
    */
@@ -197,7 +199,7 @@ export const useAccountsStore = defineStore('accounts', () => {
     await load()
   }
 
-  /** Rebuilds every cached balance from the transactions; returns how many changed. */
+  /** Rebuilds every cached balance from the transactions and balance corrections; returns how many changed. */
   async function recalculateBalances(): Promise<number> {
     const changed = await getAccountsRepository().recalculateBalances()
     await load()
@@ -209,6 +211,11 @@ export const useAccountsStore = defineStore('accounts', () => {
     return getTransactionsRepository().countByAccountId(id)
   }
 
+  /** How many live balance corrections the account has. */
+  function correctionCount(id: ShortId): Promise<number> {
+    return getBalanceCorrectionsRepository().countByAccountId(id)
+  }
+
   /** Rebuilds one account's cached balance; returns whether it changed. */
   async function recalculateBalance(id: ShortId): Promise<boolean> {
     const changed = await getAccountsRepository().recalculateBalances([id])
@@ -217,14 +224,18 @@ export const useAccountsStore = defineStore('accounts', () => {
   }
 
   /**
-   * Soft-deletes the account. Refused while live transactions use it: a soft
-   * delete skips the foreign-key check, so they would silently point at a
-   * deleted account.
+   * Soft-deletes the account. Refused while live transactions or balance
+   * corrections use it: a soft delete skips the foreign-key check, so they
+   * would silently point at a deleted account.
    */
   async function remove(id: ShortId): Promise<void> {
-    const used = await getTransactionsRepository().countByAccountId(id)
-    if (used > 0) {
-      throw new Error(`It is still used by ${used} transaction${used === 1 ? '' : 's'}.`)
+    const [used, corrected] = await Promise.all([transactionCount(id), correctionCount(id)])
+    if (used > 0 || corrected > 0) {
+      const parts = [
+        ...(used > 0 ? [`${used} transaction${used === 1 ? '' : 's'}`] : []),
+        ...(corrected > 0 ? [`${corrected} balance correction${corrected === 1 ? '' : 's'}`] : []),
+      ]
+      throw new Error(`It is still used by ${parts.join(' and ')}.`)
     }
     await getAccountsRepository().softDelete(id)
     await load()
@@ -338,6 +349,7 @@ export const useAccountsStore = defineStore('accounts', () => {
     recalculateBalances,
     recalculateBalance,
     transactionCount,
+    correctionCount,
     remove,
     archive,
     unarchive,

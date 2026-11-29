@@ -236,6 +236,23 @@ export interface Transaction {
   deleted_at_utc: Date | null
 }
 
+/**
+ * A balance correction (migration 009; docs/plans/2026-11-29-balance-corrections-design.md): at
+ * `corrected_at`, account `account_id` holds exactly `balance`, in its own currency. Not a
+ * transaction: it sets the balance instead of adding to it, and nothing that counts spending,
+ * income or savings reads it. The difference it makes is derived, never stored.
+ */
+export interface BalanceCorrection {
+  id: UUID
+  account_id: ShortId
+  balance: MoneyAmount
+  corrected_at: LocalMoment
+  note: string | null // the user's note
+  created_at_utc: Date
+  updated_at_utc: Date
+  deleted_at_utc: Date | null
+}
+
 // Budgets: the rows of the budget tables (migration 008). § numbers refer to
 // docs/plans/2026-11-10-budgets-design.md. The settings, period definitions
 // and page orders kept per period are the expanded version types of

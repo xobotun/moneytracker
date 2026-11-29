@@ -8,6 +8,7 @@ import Dialog from 'primevue/dialog'
 import { Database } from '@/db/Database'
 import { ALL_MIGRATIONS, runMigrations } from '@/db/migrations'
 import { AccountsRepository } from '@/db/repositories/AccountsRepository'
+import { BalanceCorrectionsRepository } from '@/db/repositories/BalanceCorrectionsRepository'
 import { AccountGroupingsRepository } from '@/db/repositories/AccountGroupingsRepository'
 import { TagsRepository } from '@/db/repositories/TagsRepository'
 import { TagDetailsRepository } from '@/db/repositories/TagDetailsRepository'
@@ -41,7 +42,9 @@ let sourceAnswers: ExchangeRateInput[] | (() => ExchangeRateInput[]) = []
 let transactionsRepo: TransactionsRepository
 let tagsRepo: TagsRepository
 let detailsRepo: TagDetailsRepository
+let correctionsRepo: BalanceCorrectionsRepository
 vi.mock('@/db/init', () => ({
+  getBalanceCorrectionsRepository: () => correctionsRepo,
   getAccountsRepository: () => accountsRepo,
   getAppliedRatesRepository: () => appliedRepo,
   getRateService: () => rateService,
@@ -104,6 +107,7 @@ describe('AccountsView', () => {
     accountsRepo = new AccountsRepository(db)
     groupingsRepo = new AccountGroupingsRepository(db)
     transactionsRepo = new TransactionsRepository(db)
+    correctionsRepo = new BalanceCorrectionsRepository(db)
     tagsRepo = new TagsRepository(db)
     detailsRepo = new TagDetailsRepository(db)
     appliedRepo = new AppliedRatesRepository(db)
@@ -1011,6 +1015,52 @@ describe('AccountsView', () => {
       expect(shown).toContain('Euro')
       expect(shown).toContain('(2 transactions)')
       expect(document.body.textContent).not.toContain('Locked')
+    })
+
+    it('locks the currency of an account a balance correction uses', async () => {
+      const cash = await accountIn('Cash', 'EUR')
+      await correctionsRepo.create({
+        account_id: cash.id,
+        balance: moneyAmount(12379, 2, 'EUR'),
+        corrected_at: localMoment('2026-11-29T11:00:00.000+01:00', 'Europe/Berlin'),
+      })
+      const w = await mountView()
+      await w.find('button[aria-label="Edit Cash"]').trigger('click')
+      await settle()
+
+      expect(document.getElementById('account-currency')).toBeNull()
+      expect(document.getElementById('account-currency-value')!.textContent).toContain(
+        '(1 correction)',
+      )
+    })
+
+    it('"Correct" sets what an account holds: 150 € in the app, 123.79 € found', async () => {
+      const cash = await accountIn('Cash', 'EUR')
+      await income(cash.id, 15000, 'EUR')
+      const w = await mountView()
+      const correct = w.find('button[aria-label="Correct the balance of Cash"]')
+      // The bullseye, not the "=" that looked like the reorder handle's bars.
+      expect(correct.find('.pi-bullseye').exists()).toBe(true)
+      await correct.trigger('click')
+      await settle()
+      const dialog = document.querySelector('[role=dialog]')!
+      expect(dialog.textContent).toContain('Correct the balance')
+      expect(dialog.textContent).toContain(formatMoney(moneyAmount(15000, 2, 'EUR')))
+
+      const amount = document.getElementById('correction-amount') as HTMLInputElement
+      amount.value = '123.79'
+      amount.dispatchEvent(new Event('input', { bubbles: true }))
+      await settle()
+      const save = [...dialog.querySelectorAll('button')].find(
+        (b) => b.textContent?.trim() === 'Correct',
+      )!
+      save.click()
+      await settle()
+      await settle()
+
+      expect(document.querySelector('[role=dialog]')).toBeNull()
+      expect((await accountsRepo.findById(cash.id))!.balance).toEqual(moneyAmount(12379, 2, 'EUR'))
+      expect(w.text()).toContain(formatMoney(moneyAmount(12379, 2, 'EUR')))
     })
 
     it('offers the currency picker on an account without transactions', async () => {

@@ -6,6 +6,7 @@ import { ALL_MIGRATIONS, runMigrations } from '@/db/migrations'
 import { AccountsRepository } from '@/db/repositories/AccountsRepository'
 import { AccountGroupingsRepository } from '@/db/repositories/AccountGroupingsRepository'
 import { TransactionsRepository } from '@/db/repositories/TransactionsRepository'
+import { BalanceCorrectionsRepository } from '@/db/repositories/BalanceCorrectionsRepository'
 import { TagsRepository } from '@/db/repositories/TagsRepository'
 import { moneyAmount, zeroMoney } from '@/db/MoneyAmount'
 import { localMoment } from '@/db/LocalMoment'
@@ -19,7 +20,9 @@ import { useLayoutStore } from '../layout'
 let accountsRepo: AccountsRepository
 let groupingsRepo: AccountGroupingsRepository
 let transactionsRepo: TransactionsRepository
+let correctionsRepo: BalanceCorrectionsRepository
 vi.mock('@/db/init', () => ({
+  getBalanceCorrectionsRepository: () => correctionsRepo,
   getAccountsRepository: () => accountsRepo,
   getAccountGroupingsRepository: () => groupingsRepo,
   getTransactionsRepository: () => transactionsRepo,
@@ -48,6 +51,7 @@ describe('useAccountsStore', () => {
     accountsRepo = new AccountsRepository(db)
     groupingsRepo = new AccountGroupingsRepository(db)
     transactionsRepo = new TransactionsRepository(db)
+    correctionsRepo = new BalanceCorrectionsRepository(db)
     categoryId = (await new TagsRepository(db).create({ kind: 'category', name: 'Misc' })).id
   })
 
@@ -280,6 +284,22 @@ describe('useAccountsStore', () => {
     await expect(store.remove(cash.id)).rejects.toThrow(/1 transaction/)
     expect(names()).toEqual(['Cash'])
     expect(await accountsRepo.findById(cash.id)).not.toBeNull()
+  })
+
+  it('remove() refuses an account that a live balance correction still uses', async () => {
+    const store = useAccountsStore()
+    const cash = await store.create(input('Cash'))
+    const c = await correctionsRepo.create({
+      account_id: cash.id,
+      balance: moneyAmount(12379, 2, 'EUR'),
+      corrected_at: localMoment('2026-11-29T11:00:00.000+01:00', 'Europe/Berlin'),
+    })
+    expect(await store.correctionCount(cash.id)).toBe(1)
+    await expect(store.remove(cash.id)).rejects.toThrow('It is still used by 1 balance correction.')
+    expect(await accountsRepo.findById(cash.id)).not.toBeNull()
+    await correctionsRepo.softDelete(c.id)
+    await store.remove(cash.id)
+    expect(await accountsRepo.findById(cash.id)).toBeNull()
   })
 
   describe('balances', () => {

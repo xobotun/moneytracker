@@ -10,6 +10,7 @@ import {
   type TransactionListRow,
 } from '../TransactionsRepository'
 import { AccountsRepository } from '../AccountsRepository'
+import { BalanceCorrectionsRepository } from '../BalanceCorrectionsRepository'
 import { TagsRepository } from '../TagsRepository'
 import { primeIcon } from '@/icons/sets'
 import { moneyAmount } from '../../MoneyAmount'
@@ -542,10 +543,48 @@ describe('TransactionsRepository.listPage', () => {
     await repo.softDelete(gone.id)
 
     expect(await repo.accountLegs(usd)).toEqual([
-      { id: income.id, day: '2026-10-20', value: 2500, scale: 2, currency: 'USD' },
-      { id: later.id, day: '2026-10-28', value: -700, scale: 2, currency: 'USD' },
+      {
+        id: income.id,
+        day: '2026-10-20',
+        at: '2026-10-20T10:00:00.000+00:00',
+        value: 2500,
+        scale: 2,
+        currency: 'USD',
+        correction: false,
+      },
+      {
+        id: later.id,
+        day: '2026-10-28',
+        at: '2026-10-28T10:00:00.000+00:00',
+        value: -700,
+        scale: 2,
+        currency: 'USD',
+        correction: false,
+      },
     ])
     expect(await repo.accountLegs(eur)).toEqual([])
+  })
+
+  it('accountLegs place live corrections after the legs at the same moment', async () => {
+    const corrections = new BalanceCorrectionsRepository(db)
+    const correct = (local: string, cents: number) =>
+      corrections.create({
+        account_id: usd,
+        balance: moneyAmount(cents, 2, 'USD'),
+        corrected_at: localMoment(local, 'UTC'),
+      })
+    const counted = await correct('2026-10-28T10:00:00.000+00:00', 12379)
+    const paid = await add('2026-10-28T10:00:00.000+00:00', 'UTC', { cents: 700 })
+    const earlier = await correct('2026-10-27T10:00:00.000+00:00', 100)
+    const gone = await correct('2026-10-29T10:00:00.000+00:00', 1)
+    await corrections.softDelete(gone.id)
+
+    const legs = await repo.accountLegs(usd)
+    expect(legs.map((l) => [l.id, l.correction, l.value])).toEqual([
+      [earlier.id, true, 100],
+      [paid.id, false, -700],
+      [counted.id, true, 12379],
+    ])
   })
 
   it('accountLegs carry the day at the place, overrides ignored', async () => {

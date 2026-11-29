@@ -23,7 +23,7 @@ export interface ColumnDescriptor {
 
 /**
  * Columns that cache something computed from other rows on each device (the
- * account balance, from the transactions). The merge and the database hash
+ * account balance, from the transactions and balance corrections). The merge and the database hash
  * ignore them — two devices may hold different values mid-flight, and that
  * must not count as a conflict or a difference — and the merge rebuilds them
  * afterwards (`recalculateBalances`). They still travel in the CSV / blob,
@@ -228,6 +228,20 @@ export const SYNC_COLUMNS: Record<string, ColumnDescriptor[]> = {
     { name: 'journey_id', sqlType: 'TEXT', nullable: true },
     { name: 'description__user', sqlType: 'TEXT', nullable: true },
     { name: 'description__auto', sqlType: 'TEXT', nullable: true },
+    { name: 'created_at_utc', sqlType: 'TEXT', nullable: false },
+    { name: 'updated_at_utc', sqlType: 'TEXT', nullable: false },
+    { name: 'deleted_at_utc', sqlType: 'TEXT', nullable: true },
+  ],
+
+  balance_corrections: [
+    { name: 'id', sqlType: 'TEXT', nullable: true },
+    { name: 'account_id', sqlType: 'TEXT', nullable: false },
+    { name: 'balance_value', sqlType: 'INTEGER', nullable: false },
+    { name: 'balance_scale', sqlType: 'INTEGER', nullable: false },
+    { name: 'balance_currency', sqlType: 'TEXT', nullable: false },
+    { name: 'corrected_at_local', sqlType: 'TEXT', nullable: false },
+    { name: 'corrected_at_zone', sqlType: 'TEXT', nullable: false },
+    { name: 'note', sqlType: 'TEXT', nullable: true },
     { name: 'created_at_utc', sqlType: 'TEXT', nullable: false },
     { name: 'updated_at_utc', sqlType: 'TEXT', nullable: false },
     { name: 'deleted_at_utc', sqlType: 'TEXT', nullable: true },

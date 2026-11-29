@@ -1,6 +1,8 @@
 import type { Database, SqlExecutor } from '../Database'
 import { recalculateBalances } from '../balances'
-import type { BudgetCountValues, TagKind, Transaction } from '../types'
+import type { BalanceCorrection, BudgetCountValues, TagKind, Transaction } from '../types'
+import type { MoneyAmount } from '../MoneyAmount'
+import { BalanceCorrectionsRepository, insertCorrection } from './BalanceCorrectionsRepository'
 import {
   categoryPartsFromColumn,
   categoryPartsToColumn,
@@ -213,14 +215,23 @@ export interface TransactionListRow {
   cursor: TransactionListCursor
 }
 
-/** One side of a transaction as it moves an account: + into, - out of it, in the leg's own currency. */
+/**
+ * One entry of an account's history: a side of a transaction as it moves the account (+ into,
+ * - out of it, in the leg's own currency), or a balance correction (`correction`), whose amount
+ * is the balance it sets, not an amount it adds.
+ */
 export interface AccountLeg {
+  /** The transaction's id, or the correction's. */
   id: UUID
   /** 'YYYY-MM-DD': transaction_at's local date (the day the list groups by in transaction_at order), overrides ignored. */
   day: string
+  /** The local moment (offset-bearing ISO 8601), for placing a correction among the legs. */
+  at: string
   value: number
   scale: number
   currency: string
+  /** A balance correction: the account holds `value` at `scale` from here on. */
+  correction: boolean
 }
 
 /**
@@ -487,33 +498,53 @@ export class TransactionsRepository {
 
   /**
    * Every live leg on `accountId`, each in its own currency (the caller filters
-   * by currency), oldest first: the list's `transaction_at` order turned round
-   * (day at the place, moment, id). Day first, like the list, so each running
-   * balance steps by its own row even where a later moment sits on an earlier
-   * day (Berlin 23:00 on the 26th, below Tbilisi 01:00 on the 27th).
+   * by currency), and its live balance corrections, oldest first: the list's
+   * `transaction_at` order turned round (day at the place, moment, id). Day
+   * first, like the list, so each running balance steps by its own row even
+   * where a later moment sits on an earlier day (Berlin 23:00 on the 26th,
+   * below Tbilisi 01:00 on the 27th). At the same day and moment the legs come
+   * before a correction, as in `recalculateBalances`: the amount counted
+   * includes everything at that moment.
    */
   async accountLegs(accountId: ShortId): Promise<AccountLeg[]> {
     return this.db
-      .exec<AccountLeg & Record<string, unknown>>(
-        `SELECT id, value, scale, currency, day FROM (
+      .exec<{
+        id: string
+        value: number
+        scale: number
+        currency: string
+        day: string
+        at: string
+        correction: number
+      }>(
+        `SELECT id, value, scale, currency, day, at, correction FROM (
          SELECT id, -amount_value__from AS value, amount_scale__from AS scale,
                 amount_currency__from AS currency,
-                substr(transaction_at_local, 1, 10) AS day, julianday(transaction_at_local) AS jd
+                substr(transaction_at_local, 1, 10) AS day, julianday(transaction_at_local) AS jd,
+                transaction_at_local AS at, 0 AS correction
          FROM transactions WHERE deleted_at_utc IS NULL AND account_id__from = ?
          UNION ALL
          SELECT id, amount_value__to, amount_scale__to, amount_currency__to,
-                substr(transaction_at_local, 1, 10), julianday(transaction_at_local)
+                substr(transaction_at_local, 1, 10), julianday(transaction_at_local),
+                transaction_at_local, 0
          FROM transactions WHERE deleted_at_utc IS NULL AND account_id__to = ?
-       ) ORDER BY day, jd, id`,
-        [accountId, accountId],
+         UNION ALL
+         SELECT id, balance_value, balance_scale, balance_currency,
+                substr(corrected_at_local, 1, 10), julianday(corrected_at_local),
+                corrected_at_local, 1
+         FROM balance_corrections WHERE deleted_at_utc IS NULL AND account_id = ?
+       ) ORDER BY day, jd, correction, id`,
+        [accountId, accountId, accountId],
       )
       .then((rows) =>
-        rows.map(({ id, value, scale, currency, day }) => ({
+        rows.map(({ id, value, scale, currency, day, at, correction }) => ({
           id: uuidFromColumn(id),
           day,
+          at,
           value,
           scale,
           currency,
+          correction: correction === 1,
         })),
       )
   }
@@ -682,6 +713,51 @@ export class TransactionsRepository {
         id,
       ]),
     )
+  }
+
+  /**
+   * Turns the live income `id` into a balance correction at its moment, for the
+   * import's opening money (docs/plans/2026-11-29-balance-corrections-design.md
+   * §8), in one database transaction: the income is soft-deleted (its
+   * `budget_counts` row emptied, as on any delete) and a correction of its
+   * account takes its place, holding `balance`, else the income's own amount
+   * on the account, with the income's note. Its own amount, not the balance
+   * after it: history imported from before the income would otherwise count
+   * into the opening money. Refused for anything but a live income, and for an
+   * amount in another currency than the account's; nothing changes then.
+   */
+  async convertIncomeToCorrection(id: UUID, balance?: MoneyAmount): Promise<BalanceCorrection> {
+    const correctionId = newId()
+    const now = instantToColumn(new Date())
+    await this.writeRefreshingCaches(id, now, async (tx) => {
+      const rows = await tx.exec<TransactionRow>(
+        'SELECT * FROM transactions WHERE id = ? AND deleted_at_utc IS NULL',
+        [id],
+      )
+      if (rows.length === 0) throw new Error(`Transaction ${id} not found`)
+      const income = rowToTransaction(rows[0]!)
+      const accountId = income.account_id__to
+      if (income.account_id__from !== null || accountId === null) {
+        throw new Error('Only an income can become a balance correction')
+      }
+      await tx.run('UPDATE transactions SET deleted_at_utc = ?, updated_at_utc = ? WHERE id = ?', [
+        now,
+        now,
+        id,
+      ])
+      await insertCorrection(
+        tx,
+        correctionId,
+        {
+          account_id: accountId,
+          balance: balance ?? income.amount__to,
+          corrected_at: income.transaction_at,
+          note: income.description__user,
+        },
+        now,
+      )
+    })
+    return (await new BalanceCorrectionsRepository(this.db).findById(correctionId))!
   }
 
   /**

@@ -25,6 +25,7 @@ import { useAccountsStore } from '@/stores/accounts'
 import type { TransactionRowStyle } from '@/stores/layout'
 import { activeFilterCount, statementAccountId, type ListFilterState } from '@/transactions/filter'
 import TransactionFilterChips from './TransactionFilterChips.vue'
+import { CORRECTION_ICON_CLASS } from './correctionLook'
 import TransactionFilterPanel from './TransactionFilterPanel.vue'
 
 /**
@@ -61,6 +62,8 @@ const emit = defineEmits<{
   panel: [open: boolean]
   /** The Add button: a new transaction; the button, for the focus to come back to. */
   add: [opener: HTMLElement]
+  /** "Correct balance" beside the one account's balance on a phone: a balance correction of it. */
+  correct: []
 }>()
 
 const bar = usePageBar()
@@ -416,10 +419,23 @@ function pickDensity(style: TransactionRowStyle | null) {
       <span
         v-if="selectedAccount && balanceNow"
         data-account-balance
-        class="flex shrink-0 items-baseline gap-1 text-sm md:hidden"
+        class="flex shrink-0 items-center gap-1 text-sm md:hidden"
       >
         <span class="text-muted-color">balance now</span>
         <MoneyText :amount="balanceNow" signed />
+        <!-- The statement header's "Correct balance", outlined: beside a figure, a bare icon
+             would read as part of it. -->
+        <Button
+          label="Correct"
+          :icon="CORRECTION_ICON_CLASS"
+          severity="secondary"
+          outlined
+          size="small"
+          class="ml-1"
+          :aria-label="`Correct the balance of ${selectedAccount.name}`"
+          data-correct-balance
+          @click="emit('correct')"
+        />
       </span>
     </div>
   </div>

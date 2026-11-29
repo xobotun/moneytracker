@@ -44,6 +44,18 @@ describe('parseAmountInput', () => {
     expect(parse(',')).toEqual({ error: 'Not an amount' })
   })
 
+  it('reads a leading sign when the field takes one (a balance below zero: an overdraft)', () => {
+    const signed = (t: string) => parseAmountInput(t, 'EUR', { signed: true })
+    expect(signed('-250')).toEqual({ amount: moneyAmount(-250, 0, 'EUR') })
+    expect(signed('−250,50')).toEqual({ amount: moneyAmount(-25050, 2, 'EUR') })
+    expect(signed('- 1 234.5')).toEqual({ amount: moneyAmount(-12345, 1, 'EUR') })
+    expect(signed('+12')).toEqual({ amount: moneyAmount(12, 0, 'EUR') })
+    expect(signed('12')).toEqual({ amount: moneyAmount(12, 0, 'EUR') })
+    expect(signed('-0')).toEqual({ amount: moneyAmount(0, 0, 'EUR') })
+    expect(signed('-')).toEqual({ error: 'Not an amount' })
+    expect(signed('--5')).toEqual({ error: 'Not an amount' })
+  })
+
   it('takes 8 decimals for any currency', () => {
     expect(parseAmountInput('0.12345678', 'JPY')).toEqual({
       amount: moneyAmount(12345678, 8, 'JPY'),

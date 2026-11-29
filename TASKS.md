@@ -497,6 +497,18 @@ Per [docs/plans/2026-10-25-exchange-rates-decisions.md](docs/plans/2026-10-25-ex
 - **Tab order** (fixed after the browser check): the pickers' dropdown Buttons left the PC's tab order where the focus already lists the options, and the currency's got a name
 - **Format guide** (Pavel, 2026-11-02): every money field shows a faint `000.00€` / `$000.00` from its currency's row in place of a placeholder, completed as digits are typed (`50` → `.00€`, `123.4` → `0€`); `formatGuide` in `src/transactions/amountGuide.ts`
 
+### Balance corrections (Pavel, 2026-11-29; ideas, must-have 4)
+
+- Design: [docs/plans/2026-11-29-balance-corrections-design.md](docs/plans/2026-11-29-balance-corrections-design.md), built on branch `corrections`. Pavel: "I want to type in how much I have." A correction sets an account's balance to a typed amount at a moment; the difference from the app's balance just before it is derived, never stored
+- **Data**: synced `balance_corrections` (migration 009; account, amount in the account's currency, a civil moment, a note), after `accounts` in `SYNC_TABLES`. `BalanceCorrectionsRepository` (create, update, delete, restore, list, count), each write rebuilding the account's balance in the same database transaction
+- **Balances**: the cache is the last live correction's amount plus the legs after it, in the statement's order (the day at the place, the instant; at the same moment the transactions come first, corrections go by id). `sumsAfter` counts a correction dated after the day ("Up to today" leaves it out until its day). The statement's running balance and `end` follow it (`accountLegs` lists corrections; `walkBalances`, `balanceBefore`); a parity test holds the cache to the walk
+- **Not spending, income or savings**: budgets, their counts, the aggregation rules and the day header's spent and earned never read the table; a statement's out and in leave it out
+- **Transactions list**: a row of its own among the transactions, never under a category or tag filter, and under a search when its note matches: "Balance correction", the difference faint in the amount column, the amount typed in a statement's Balance column or as "set to …" on its line; a click edits it
+- **Entering**: "Correct" on each account row of the Accounts page (archived ones too), "Correct balance" beside a statement's balance now (the phone: "Correct" beside the account chip's balance). The dialog takes "I have" (below zero too, for an overdraft: a minus, or "±" beside the field), the day and time (now, faint, until typed) and a note, and shows the app's balance then and the difference; an edit keeps its zone and offers Delete, then Undo in the page's toast
+- **Accounts**: one a live correction uses cannot be deleted, and its currency is locked, as with transactions
+- **For the import**: `TransactionsRepository.convertIncomeToCorrection(id, balance?)` turns a starting income into a correction of its own amount (or `balance`) at its moment, in one database transaction
+- Not built: a "checked on" marker, a warning for two corrections close together, a report line for corrections, the import's side of the conversion
+
 ## To Do
 
 ### Settings refactor (next)

@@ -5,31 +5,134 @@ import type { ShortId } from './shortId'
 
 // accounts.balance_value / balance_scale cache each account's balance, so the
 // accounts page need not sum every transaction to show it. The transactions
-// are the truth: the cache is for display and for adding up totals, never for
-// deciding anything about money. It is rebuilt from the transactions here —
-// on every transaction write, after every sync merge, and on demand.
+// and the balance corrections are the truth: the cache is for display and for
+// adding up totals, never for deciding anything about money. It is rebuilt
+// here — on every transaction or correction write, after every sync merge, and
+// on demand.
+//
+// A balance correction (docs/plans/2026-11-29-balance-corrections-design.md)
+// sets the balance at its moment instead of adding to it. An account's history
+// runs in the statement's order (`accountLegs`): the day at the place, then the
+// instant; at the same day and instant the transactions come before a
+// correction, and corrections go by id. So an account's balance is its last
+// live correction's amount plus its legs after that correction, or, with no
+// correction, the sum of all its legs.
 
 /**
  * Every live leg of every transaction: what it brought to an account (+) or
  * took from one (−), in the leg's currency and scale, on the day it happened
- * there (the date of `transaction_at_local`, as `accountLegs` takes it).
+ * there (the date of `transaction_at_local`, as `accountLegs` takes it), at its
+ * instant (`jd`, for placing it against a correction).
  */
 const LIVE_LEGS = `
   SELECT account_id__to AS account_id, amount_currency__to AS currency,
          amount_scale__to AS scale, amount_value__to AS value,
-         substr(transaction_at_local, 1, 10) AS day
+         substr(transaction_at_local, 1, 10) AS day, julianday(transaction_at_local) AS jd
   FROM transactions WHERE deleted_at_utc IS NULL AND account_id__to IS NOT NULL
   UNION ALL
   SELECT account_id__from, amount_currency__from,
          amount_scale__from, -amount_value__from,
-         substr(transaction_at_local, 1, 10)
+         substr(transaction_at_local, 1, 10), julianday(transaction_at_local)
   FROM transactions WHERE deleted_at_utc IS NULL AND account_id__from IS NOT NULL`
 
 /**
+ * Every live correction in its account's currency (one in another currency is
+ * left out, like a leg in another currency), with its day at the place and its
+ * instant.
+ */
+const LIVE_CORRECTIONS = `
+  SELECT c.id AS id, c.account_id AS account_id, c.balance_value AS value,
+         c.balance_scale AS scale, substr(c.corrected_at_local, 1, 10) AS day,
+         julianday(c.corrected_at_local) AS jd
+  FROM balance_corrections c
+  JOIN accounts a ON a.id = c.account_id AND a.currency = c.balance_currency
+  WHERE c.deleted_at_utc IS NULL`
+
+/** An amount of one account's balance at one scale: its parts add up to the balance. */
+type Part = {
+  account_id: string
+  scale: number
+  value: number
+}
+
+/**
+ * The parts of each account's balance (of `accountIds`, all when omitted),
+ * counting only rows on or before `upToDay` when given: its last correction's
+ * amount, and its legs after it, summed per scale. An account with nothing to
+ * count has no part.
+ */
+async function balanceParts(
+  db: SqlExecutor,
+  accountIds: readonly ShortId[] | undefined,
+  upToDay?: string,
+): Promise<Part[]> {
+  const ids = accountIds ? [...accountIds] : []
+  const inIds = `IN (${ids.map(() => '?').join(', ')})`
+  const correctionsWhere = [
+    ...(accountIds ? [`account_id ${inIds}`] : []),
+    ...(upToDay !== undefined ? ['day <= ?'] : []),
+  ]
+  const legsWhere = [
+    '(c.account_id IS NULL OR (l.day, l.jd) > (c.day, c.jd))',
+    ...(accountIds ? [`a.id ${inIds}`] : []),
+    ...(upToDay !== undefined ? ['l.day <= ?'] : []),
+  ]
+  const day = upToDay !== undefined ? [upToDay] : []
+  // The legs come first in the text and in the parameters: the covering-index
+  // spec reads the plan of this query.
+  return db.exec<Part>(
+    `WITH last AS (
+       SELECT account_id, day, jd, value, scale FROM (
+         SELECT account_id, day, jd, value, scale,
+                ROW_NUMBER() OVER (PARTITION BY account_id ORDER BY day DESC, jd DESC, id DESC) AS n
+         FROM (${LIVE_CORRECTIONS})
+         ${correctionsWhere.length > 0 ? `WHERE ${correctionsWhere.join(' AND ')}` : ''}
+       ) WHERE n = 1
+     )
+     SELECT account_id, scale, SUM(value) AS value FROM (
+       SELECT a.id AS account_id, l.scale AS scale, l.value AS value
+       FROM accounts a
+       JOIN (${LIVE_LEGS}) l ON l.account_id = a.id AND l.currency = a.currency
+       LEFT JOIN last c ON c.account_id = a.id
+       WHERE ${legsWhere.join(' AND ')}
+       UNION ALL
+       SELECT account_id, scale, value FROM last
+     )
+     GROUP BY account_id, scale`,
+    [...ids, ...day, ...ids, ...day],
+  )
+}
+
+/** The exact sum of `parts`, at the largest scale among them; null with none. */
+function sumParts(parts: readonly Part[]): { value: bigint; scale: number } | null {
+  if (parts.length === 0) return null
+  const scale = Math.max(...parts.map((p) => p.scale))
+  const value = parts.reduce(
+    (sum, p) => sum + BigInt(p.value) * 10n ** BigInt(scale - p.scale),
+    0n,
+  )
+  return { value, scale }
+}
+
+function byAccount(parts: readonly Part[]): Map<string, Part[]> {
+  const result = new Map<string, Part[]>()
+  for (const p of parts) result.set(p.account_id, [...(result.get(p.account_id) ?? []), p])
+  return result
+}
+
+function safe(total: bigint, what: string): number {
+  if (total > BigInt(Number.MAX_SAFE_INTEGER) || total < BigInt(Number.MIN_SAFE_INTEGER)) {
+    throw new Error(`${what} is beyond the safe-integer range`)
+  }
+  return Number(total)
+}
+
+/**
  * Rebuilds the cached balance of `accountIds` (all accounts when omitted)
- * from their live transactions: what arrived minus what left, in the
- * account's own currency (legs in another currency are not its money and are
- * left out). Exact: amounts of different scales are brought to the largest.
+ * from their live transactions and corrections: the last correction's amount
+ * plus what arrived minus what left after it, in the account's own currency
+ * (legs and corrections in another currency are not its money and are left
+ * out). Exact: amounts of different scales are brought to the largest.
  *
  * Writes only balances that changed, and never touches `updated_at_utc` — a
  * refreshed cache is not an edit, and must not win a sync merge against one.
@@ -39,45 +142,27 @@ export async function recalculateBalances(
   db: SqlExecutor,
   accountIds?: readonly ShortId[],
 ): Promise<number> {
-  const only = accountIds ? `WHERE a.id IN (${accountIds.map(() => '?').join(', ')})` : ''
   if (accountIds?.length === 0) return 0
+  const only = accountIds ? `WHERE a.id IN (${accountIds.map(() => '?').join(', ')})` : ''
 
   const accounts = await db.exec<{ id: string; balance_value: number; balance_scale: number }>(
     `SELECT a.id, a.balance_value, a.balance_scale FROM accounts a ${only}`,
     accountIds ? [...accountIds] : [],
   )
-  const sums = await db.exec<{ account_id: string; scale: number; value: number }>(
-    `SELECT a.id AS account_id, l.scale AS scale, SUM(l.value) AS value
-     FROM accounts a
-     JOIN (${LIVE_LEGS}) l ON l.account_id = a.id AND l.currency = a.currency
-     ${only}
-     GROUP BY a.id, l.scale`,
-    accountIds ? [...accountIds] : [],
-  )
-
-  const byAccount = new Map<string, { scale: number; value: number }[]>()
-  for (const s of sums) {
-    byAccount.set(s.account_id, [...(byAccount.get(s.account_id) ?? []), s])
-  }
+  const parts = byAccount(await balanceParts(db, accountIds))
 
   let changed = 0
   for (const account of accounts) {
-    const parts = byAccount.get(account.id) ?? []
-    // No transactions: zero, at the scale the cache already has.
-    const scale =
-      parts.length === 0 ? account.balance_scale : Math.max(...parts.map((p) => p.scale))
-    const total = parts.reduce(
-      (sum, p) => sum + BigInt(p.value) * 10n ** BigInt(scale - p.scale),
-      0n,
-    )
-    if (total > BigInt(Number.MAX_SAFE_INTEGER) || total < BigInt(Number.MIN_SAFE_INTEGER)) {
-      throw new Error(`Balance of account ${account.id} is beyond the safe-integer range`)
+    // Nothing to count: zero, at the scale the cache already has.
+    const sum = sumParts(parts.get(account.id) ?? []) ?? {
+      value: 0n,
+      scale: account.balance_scale,
     }
-    const value = Number(total)
-    if (value === account.balance_value && scale === account.balance_scale) continue
+    const value = safe(sum.value, `Balance of account ${account.id}`)
+    if (value === account.balance_value && sum.scale === account.balance_scale) continue
     await db.run('UPDATE accounts SET balance_value = ?, balance_scale = ? WHERE id = ?', [
       value,
-      scale,
+      sum.scale,
       account.id,
     ])
     changed++
@@ -86,12 +171,16 @@ export async function recalculateBalances(
 }
 
 /**
- * Each account's sum of the live legs dated after `day` ('YYYY-MM-DD', by the
- * day each leg happened where it happened), over the same legs as the cache:
- * in the account's own currency, transfers on both sides. Exact. Accounts with
- * no such leg are left out. A balance shown "up to today" is the cached one
- * minus this (see the accounts store's `shownBalance`); the cache itself keeps
- * counting every row.
+ * What the rows dated after `day` ('YYYY-MM-DD', by the day each row happened
+ * where it happened) change in each account's balance, in its own currency,
+ * over the same rows as the cache. Exact. An account with no such row is left
+ * out. A balance shown "up to today" is the cached one minus this (see the
+ * accounts store's `shownBalance`); the cache itself keeps counting every row.
+ *
+ * With no correction after the day, that is the sum of the later legs (a day
+ * comes before every later day, so they all lie after the last correction):
+ * one range seek on the list index. An account with a correction after the
+ * day gets its whole balance minus its balance up to the day instead.
  */
 export async function sumsAfter(db: SqlExecutor, day: string): Promise<Map<ShortId, MoneyAmount>> {
   const rows = await db.exec<{
@@ -112,7 +201,32 @@ export async function sumsAfter(db: SqlExecutor, day: string): Promise<Map<Short
     const id = shortIdFromColumn(row.account_id)
     parts.set(id, [...(parts.get(id) ?? []), moneyAmount(row.value, row.scale, row.currency)])
   }
-  return new Map(
+  const result = new Map(
     [...parts].map(([id, amounts]) => [id, sumMoney(amounts, amounts[0]!.currency)] as const),
   )
+
+  const corrected = await db.exec<{ account_id: string; currency: string }>(
+    `SELECT DISTINCT c.account_id AS account_id, a.currency AS currency
+     FROM (${LIVE_CORRECTIONS}) c JOIN accounts a ON a.id = c.account_id
+     WHERE c.day > ?`,
+    [day],
+  )
+  if (corrected.length === 0) return result
+  const ids = corrected.map((c) => shortIdFromColumn(c.account_id))
+  const [whole, upTo] = await Promise.all([
+    balanceParts(db, ids).then(byAccount),
+    balanceParts(db, ids, day).then(byAccount),
+  ])
+  for (const { account_id, currency } of corrected) {
+    const a = sumParts(whole.get(account_id) ?? []) ?? { value: 0n, scale: 0 }
+    const b = sumParts(upTo.get(account_id) ?? []) ?? { value: 0n, scale: 0 }
+    const scale = Math.max(a.scale, b.scale)
+    const change =
+      a.value * 10n ** BigInt(scale - a.scale) - b.value * 10n ** BigInt(scale - b.scale)
+    result.set(
+      shortIdFromColumn(account_id),
+      moneyAmount(safe(change, `The later rows of account ${account_id}`), scale, currency),
+    )
+  }
+  return result
 }

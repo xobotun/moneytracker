@@ -43,7 +43,7 @@ The app can show transactions but not record them; the only rows so far are demo
 | Another currency: a EUR card paying 800 AMD; a KZT card paying GEL | The price is typed; the account amount comes from the day's rate (faint) until the bank's real charge is typed over it. |
 | Split: Amazon €140 = Clothing €60 + Office €80 | Several categories, each with its own amount; in two currencies each part has both. A negative part (trade-in) warns. |
 | Refund: Amazon returns €60 | An income from a merchant into its category (Clothing). |
-| Salary; the opening balance of a new account | An income (REQUIREMENTS: an account starts at zero; money already on it is an income). |
+| Salary; the opening balance of a new account | An income (REQUIREMENTS: an account starts at zero; money already on it is an income). Note, 2026-11-29: the opening balance is now a balance correction, entered in a dialog of its own, not in this one ([balance corrections design](2026-11-29-balance-corrections-design.md)). |
 | Transfer: checking → savings; EUR → GEL travel card; ATM → cash | Two accounts; two currencies means two amounts, both usually typed. A transfer has a category too (Savings, Cash withdrawal). |
 | BTC; a custom currency with no rates (DEMO) | Up to 8 decimals; with no rate the second amount stays empty and is typed. |
 | Rent paid on 28 Oct, counted for 1 Nov | Date override ("accounted for"). |

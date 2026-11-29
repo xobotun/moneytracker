@@ -20,6 +20,7 @@ async function migratedDb(): Promise<Database> {
 }
 
 const CUTOFF = '2026-05-01T00:00:00.000Z'
+const LATER = '2026-11-29T10:00:00.000Z'
 // The schema the databases here are migrated to: a download rebuilds the snapshot at this version.
 const CURRENT_SCHEMA = Math.max(...ALL_MIGRATIONS.map((m) => m.version))
 const META = (over: Partial<SyncMetadata> = {}): SyncMetadata => ({
@@ -460,7 +461,10 @@ describe('GitHubCsvBackend', () => {
        VALUES (?, 'category', 'Food', '[]', ?, ?, ?)`,
       [tagId, CUTOFF, CUTOFF, CUTOFF],
     )
-    const older = SYNC_TABLES.filter((t) => !t.name.startsWith('budget'))
+    // Nor the balance corrections, which came later still (009).
+    const older = SYNC_TABLES.filter(
+      (t) => !t.name.startsWith('budget') && t.name !== 'balance_corrections',
+    )
     expect(older).toHaveLength(10)
     remote.injectForeignCommit([
       {
@@ -490,5 +494,58 @@ describe('GitHubCsvBackend', () => {
     await mergeDatabases(local, downloaded, cutoffDetector(CUTOFF))
     const merged = await readRows(local, 'tags')
     expect(merged.map((r) => [r.id, r.name])).toEqual([[tagId, 'Food']])
+  })
+
+  it('downloads a remote written before migration 009, and merges a local correction', async () => {
+    // A remote from the app before balance corrections: schema 8, no corrections file.
+    const { backend, remote } = setup()
+    const src = await migratedDb()
+    dbs.push(src)
+    const older = SYNC_TABLES.filter((t) => t.name !== 'balance_corrections')
+    remote.injectForeignCommit([
+      {
+        path: 'metadata.json',
+        content: JSON.stringify(META({ migrationVersion: 8, hash: 'sha256:x' })) + '\n',
+      },
+      ...(await Promise.all(
+        older.map(async (t) => ({
+          path: `data/${t.name}-0001.csv`,
+          content: (await exportTableToCsvFiles(src, t))[0]!,
+        })),
+      )),
+    ])
+
+    await backend.getMetadata()
+    const downloaded = await backend.downloadDatabase()
+    dbs.push(downloaded)
+    expect(
+      await downloaded.exec(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'balance_corrections'",
+      ),
+    ).toEqual([])
+
+    await runMigrations(downloaded, ALL_MIGRATIONS)
+    const local = await migratedDb()
+    dbs.push(local)
+    await local.run(
+      `INSERT INTO accounts (id, name, currency, balance_value, balance_scale, tags, colour, icon,
+         created_at_utc, updated_at_utc)
+       VALUES ('cash00000001', 'Cash', 'EUR', 0, 2, '[]', '#000000',
+         '{"kind":"set","set":"pi","name":"wallet"}', ?, ?)`,
+      [LATER, LATER],
+    )
+    await local.run(
+      `INSERT INTO balance_corrections (id, account_id, balance_value, balance_scale,
+         balance_currency, corrected_at_local, corrected_at_zone, created_at_utc, updated_at_utc)
+       VALUES (?, 'cash00000001', 12379, 2, 'EUR', '2026-11-29T11:00:00.000+01:00',
+         'Europe/Berlin', ?, ?)`,
+      [newId(), LATER, LATER],
+    )
+    await mergeDatabases(local, downloaded, cutoffDetector(CUTOFF))
+    // The local correction stays, and the merge's rebuild sets the balance to it.
+    expect((await readRows(local, 'balance_corrections')).map((r) => r.balance_value)).toEqual([
+      12379,
+    ])
+    expect((await readRows(local, 'accounts')).map((r) => r.balance_value)).toEqual([12379])
   })
 })

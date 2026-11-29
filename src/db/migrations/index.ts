@@ -7,6 +7,7 @@ import { migration as currencyFormatsMigration } from './005_currency_formats'
 import { migration as balanceIndexesMigration } from './006_balance_indexes'
 import { migration as incomeCategoriesMigration } from './007_income_categories'
 import { migration as budgetsMigration } from './008_budgets'
+import { migration as balanceCorrectionsMigration } from './009_balance_corrections'
 
 export interface Migration {
   version: number
@@ -29,6 +30,7 @@ export const ALL_MIGRATIONS: Migration[] = [
   balanceIndexesMigration,
   incomeCategoriesMigration,
   budgetsMigration,
+  balanceCorrectionsMigration,
 ]
 
 export async function runMigrations(db: Database, migrations: Migration[]): Promise<void> {

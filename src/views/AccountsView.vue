@@ -7,6 +7,8 @@ import Message from 'primevue/message'
 import Tag from 'primevue/tag'
 import IconBadge from '@/components/icons/IconBadge.vue'
 import AccountEditDialog from '@/components/accounts/AccountEditDialog.vue'
+import CorrectionDialog from '@/components/transactions/CorrectionDialog.vue'
+import { CORRECTION_ICON_CLASS } from '@/components/transactions/correctionLook'
 import AccountsByCurrency from '@/components/accounts/AccountsByCurrency.vue'
 import AccountTagChips from '@/components/accounts/AccountTagChips.vue'
 import BalanceDisplay from '@/components/accounts/BalanceDisplay.vue'
@@ -135,6 +137,15 @@ const editingGrouping = ref<AccountGrouping | null>(null)
 function openAccount(account: Account | null) {
   editingAccount.value = account
   accountDialogVisible.value = true
+}
+
+// "Correct": type what an account holds; a balance correction sets it (corrections design §5).
+const correctionDialogVisible = ref(false)
+const correctedAccountId = ref<ShortId | null>(null)
+
+function openCorrection(account: Account) {
+  correctedAccountId.value = account.id
+  correctionDialogVisible.value = true
 }
 
 function openGrouping(grouping: AccountGrouping | null) {
@@ -568,6 +579,17 @@ function tintStyle(grouping: AccountGrouping) {
                   />
                   <Button
                     v-if="!reordering"
+                    label="Correct"
+                    :icon="CORRECTION_ICON_CLASS"
+                    severity="secondary"
+                    text
+                    :aria-label="`Correct the balance of ${account.name}`"
+                    :pt="{ label: { class: 'hidden md:inline' } }"
+                    data-correct-balance
+                    @click="openCorrection(account)"
+                  />
+                  <Button
+                    v-if="!reordering"
                     label="Edit"
                     icon="pi pi-pencil"
                     severity="secondary"
@@ -666,6 +688,16 @@ function tintStyle(grouping: AccountGrouping) {
                 </span>
                 <BalanceDisplay :view="shown(account)" :base-currency="baseCurrency" />
                 <Button
+                  label="Correct"
+                  :icon="CORRECTION_ICON_CLASS"
+                  severity="secondary"
+                  text
+                  :aria-label="`Correct the balance of ${account.name}`"
+                  :pt="{ label: { class: 'hidden md:inline' } }"
+                  data-correct-balance
+                  @click="openCorrection(account)"
+                />
+                <Button
                   label="Edit"
                   icon="pi pi-pencil"
                   severity="secondary"
@@ -679,7 +711,7 @@ function tintStyle(grouping: AccountGrouping) {
           </ul>
         </section>
 
-        <!-- Balances are a cache of the transactions, kept on every write;
+        <!-- Balances are a cache of the transactions and corrections, kept on every write;
              "Recalculate" rebuilds them all, should one ever be off. "Refresh
              rates" fetches the newest exchange rates now. -->
         <div v-if="!reordering" class="mt-6 flex flex-col items-center gap-2">
@@ -719,6 +751,11 @@ function tintStyle(grouping: AccountGrouping) {
       </div>
 
       <AccountEditDialog v-model:visible="accountDialogVisible" :account="editingAccount" />
+      <CorrectionDialog
+        v-model:visible="correctionDialogVisible"
+        :account-id="correctedAccountId"
+        :correction="null"
+      />
       <GroupingEditDialog v-model:visible="groupingDialogVisible" :grouping="editingGrouping" />
     </template>
   </Card>

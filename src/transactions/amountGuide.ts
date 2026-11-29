@@ -20,15 +20,21 @@ const WHOLE_DIGITS = '000'
  * the guide adds the decimals still missing (`50` → `.00€`, `123.4` → `0€`), with the separator
  * typed if there is one, else the locale's; past the row's decimals only the symbol. A row
  * without decimals adds no separator and no zeros, though fractions may still be typed. Text that
- * does not parse ("12a") gets no suffix; the prefix stays, so the digits never move.
+ * does not parse ("12a") gets no suffix; the prefix stays, so the digits never move. A `signed`
+ * field (a balance correction's) reads a leading sign as `parseAmountInput` does.
  */
-export function formatGuide(row: CurrencyFormatSpec, typed: string, locale?: string): AmountGuide {
+export function formatGuide(
+  row: CurrencyFormatSpec,
+  typed: string,
+  locale?: string,
+  opts: { signed?: boolean } = {},
+): AmountGuide {
   const gap = row.space ? ' ' : ''
   const before = row.position === 'before' ? `${row.symbol}${gap}` : ''
   const symbolAfter = row.position === 'after' ? `${gap}${row.symbol}` : ''
   const decimals = rowDecimals(row)
   const zeros = (n: number) => '0'.repeat(Math.max(0, n))
-  const parsed = parseAmountInput(typed, row.currency)
+  const parsed = parseAmountInput(typed, row.currency, opts)
 
   if ('error' in parsed) return { before, after: '' }
   const allDecimals = decimals > 0 ? `${decimalSeparator(locale)}${zeros(decimals)}` : ''

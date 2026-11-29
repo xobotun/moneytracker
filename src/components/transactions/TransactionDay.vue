@@ -13,8 +13,10 @@ import type { RateTable } from '@/money/rates'
 import type { BalanceView, Converted, Relation } from '@/money/totals'
 import { useAccountsStore } from '@/stores/accounts'
 import { useMoneySettingsStore } from '@/stores/moneySettings'
+import type { CorrectionListRow, DayRow } from '@/transactions/correctionRows'
 import { accountDayFlow, dayTotals } from '@/transactions/dayTotals'
-import { continuationLooks } from '@/transactions/rowModel'
+import { continuationLooks, type ContinuationLook } from '@/transactions/rowModel'
+import CorrectionRow from './CorrectionRow.vue'
 import TransactionItem from './TransactionItem.vue'
 import { GRID_CLASS, columnLayout, headerPlacement } from './columns'
 import { FUTURE_HEADER_BG, KIND_COLOUR, MUTED, useRowContext } from './rowShared'
@@ -26,7 +28,9 @@ import { FUTURE_HEADER_BG, KIND_COLOUR, MUTED, useRowContext } from './rowShared
  * in the base currency (earned only when there was income; transfers count for
  * neither), then its rows. With one account the header shows that account's
  * money out and in over the shown rows, exact, and `end`: its true balance at
- * the end of the day, whatever the filters hide.
+ * the end of the day, whatever the filters hide. A balance correction among the
+ * rows (`CorrectionRow`) is neither spent nor earned nor money out or in: only
+ * `end` counts it, and it breaks the neighbour rule's runs of rows.
  * A total that could only partly be converted is a bound naming the
  * currencies without a rate; one with no rate at all shows its own amount and
  * names its currency (like the Accounts page's BalanceDisplay).
@@ -35,7 +39,7 @@ const props = defineProps<{
   /** 'YYYY-MM-DD' */
   day: string
   today: string
-  rows: readonly { transaction: Transaction; balance: MoneyAmount | null }[]
+  rows: readonly DayRow[]
   mode: 'full' | 'compact'
   order: TransactionListOrder
   viewAccountId: ShortId | null
@@ -48,8 +52,13 @@ const props = defineProps<{
   /** The account's balance at the end of this day; null in the all-accounts list. */
   end: MoneyAmount | null
 }>()
-/** A row was clicked or pressed: open it. */
-const emit = defineEmits<{ open: [id: UUID] }>()
+/** A row was clicked or pressed: open it (a transaction by its id, a correction as listed). */
+const emit = defineEmits<{ open: [id: UUID]; correction: [row: CorrectionListRow] }>()
+
+/** The day's transactions, in order: what its totals, flow and neighbour rule read. */
+const transactions = computed<Transaction[]>(() =>
+  props.rows.flatMap((r) => ('transaction' in r ? [r.transaction] : [])),
+)
 
 const settings = useMoneySettingsStore()
 const accounts = useAccountsStore()
@@ -99,7 +108,7 @@ const totals = computed<Total[]>(() => {
   const base = settings.baseCurrency
   // Called in the computed, so the totals follow tables that fill in later.
   const { spent, earned } = dayTotals(
-    props.rows.map((r) => r.transaction),
+    transactions.value,
     base,
     props.tableFor,
     props.focus,
@@ -111,15 +120,36 @@ const totals = computed<Total[]>(() => {
 })
 
 const ctx = useRowContext(() => props.viewAccountId)
-/** How each full row that continues the one above shows, by its group (the neighbour rule); compact rows read their own. */
-const looks = computed(() =>
-  props.mode === 'full'
-    ? continuationLooks(
-        props.rows.map((r) => r.transaction),
-        ctx.value,
-      )
-    : [],
-)
+/**
+ * How each full row that continues the one above shows, by its group (the neighbour rule), row by
+ * row; compact rows read their own. A correction is in no group: the runs of transactions between
+ * corrections are grouped each on their own.
+ */
+const looks = computed<(ContinuationLook | null)[]>(() => {
+  if (props.mode !== 'full') return []
+  const result: (ContinuationLook | null)[] = []
+  let run: Transaction[] = []
+  const flush = () => {
+    result.push(...continuationLooks(run, ctx.value))
+    run = []
+  }
+  for (const r of props.rows) {
+    if ('transaction' in r) {
+      run.push(r.transaction)
+    } else {
+      flush()
+      result.push(null)
+    }
+  }
+  flush()
+  return result
+})
+
+/** The transaction directly above `i` in the same day: none at the top, or under a correction. */
+function above(i: number): Transaction | null {
+  const r = props.rows[i - 1]
+  return r && 'transaction' in r ? r.transaction : null
+}
 
 /** One account's money out and in over the shown rows, in its own currency. */
 const flow = computed(() => {
@@ -127,7 +157,7 @@ const flow = computed(() => {
   const currency = accountId ? accounts.byId.get(accountId)?.balance.currency : undefined
   if (!accountId || !currency) return null
   return accountDayFlow(
-    props.rows.map((r) => r.transaction),
+    transactions.value,
     accountId,
     currency,
     props.focus,
@@ -214,12 +244,26 @@ const flow = computed(() => {
     </div>
     <!-- A row draws its own top border, so none cuts a run of continuations. -->
     <ul>
-      <template v-for="(row, i) in rows" :key="row.transaction.id">
+      <template
+        v-for="(row, i) in rows"
+        :key="'transaction' in row ? row.transaction.id : row.correction.correction.id"
+      >
+        <CorrectionRow
+          v-if="'correction' in row"
+          :row="row.correction"
+          :mode="mode"
+          :view-account-id="viewAccountId"
+          :first="i === 0"
+          :rule-below="i < rows.length - 1 && 'transaction' in rows[i + 1]!"
+          :device-zone="deviceZone"
+          @open="emit('correction', $event)"
+        />
         <TransactionItem
+          v-else
           :mode="mode"
           :transaction="row.transaction"
           :balance="row.balance"
-          :above="rows[i - 1]?.transaction ?? null"
+          :above="above(i)"
           :continues="looks[i] ?? null"
           :today="today"
           :order="order"
