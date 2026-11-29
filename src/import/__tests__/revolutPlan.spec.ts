@@ -1,0 +1,364 @@
+import { describe, expect, it } from 'vitest'
+import { moneyAmount, sumMoney, type MoneyAmount } from '@/db/MoneyAmount'
+import { asShortId } from '@/db/shortId'
+import type { TransactionCreateInput } from '@/db/repositories/TransactionsRepository'
+import {
+  accountSide,
+  planTransaction,
+  withToSort,
+  type PlanContext,
+  type PlanUnit,
+} from '../revolutPlan'
+import type { Guess, ParsedLine } from '../types'
+import { eur, line } from './fixtures'
+
+const id = (s: string) => asShortId(s.padEnd(12, 'x'))
+const ACCOUNT = id('account')
+const OTHER = id('other')
+const CASH = id('cash')
+const FOOD = id('food')
+const FEE = id('feecat')
+const TAX = id('taxcat')
+const SORT = id('tosort')
+const amd = (cents: number) => moneyAmount(cents, 2, 'AMD')
+
+const ctx: PlanContext = {
+  fee: FEE,
+  tax: TAX,
+  cash: { EUR: CASH },
+  zone: 'Europe/Berlin',
+  rateOn: (_day, from, to) => (from === 'EUR' && to === 'AMD' ? 390 : null),
+  currencyOf: (account) => (account === OTHER ? 'AMD' : 'EUR'),
+}
+
+function guess(over: Partial<Omit<Guess, 'zone'>> = {}): Omit<Guess, 'zone'> {
+  return {
+    merchant: { value: null, source: { kind: 'statement' } },
+    category: { value: FOOD, source: { kind: 'statement' } },
+    other_account: { value: null, source: { kind: 'statement' } },
+    new_merchant: null,
+    ...over,
+  }
+}
+
+const AT = new Date('2026-01-03T10:20:45.000Z')
+const single = (l: ParsedLine, timed = true): PlanUnit => ({
+  kind: 'single',
+  line: l,
+  account_id: ACCOUNT,
+  at: AT,
+  timed,
+})
+
+/** Each side's parts add up to that side's amount. */
+function expectPartsAdd(input: TransactionCreateInput) {
+  for (const side of ['amount__from', 'amount__to'] as const) {
+    const total = input[side]
+    const sum = sumMoney(
+      input.categories.map((c) => c[side]),
+      total.currency,
+    )
+    expect(sum.value * 10 ** (total.scale - sum.scale)).toBe(total.value)
+  }
+}
+const parts = (input: TransactionCreateInput, side: 'amount__from' | 'amount__to') =>
+  input.categories.map((c) => [c.category_id, c[side].value, c[side].currency])
+const num = (m: MoneyAmount) => m.value
+
+describe('accountSide', () => {
+  it('is Amount − Fee for a CSV line and the amount for a PDF or savings line', () => {
+    expect(accountSide(line({ amount: eur(-1478), fee: eur(15) }))).toEqual(eur(-1493))
+    expect(accountSide(line({ source: 'revolut-pdf', amount: eur(-1493) }))).toEqual(eur(-1493))
+    expect(accountSide(line({ source: 'revolut-savings-pdf', amount: eur(10) }))).toEqual(eur(10))
+  })
+})
+
+describe('planTransaction', () => {
+  it('a card payment is an expense in the guessed category', () => {
+    const p = planTransaction(single(line()), guess(), ctx)
+    expect(p.missing).toEqual([])
+    const i = p.input!
+    expect(i.account_id__from).toBe(ACCOUNT)
+    expect(i.account_id__to).toBeNull()
+    expect(i.amount__from).toEqual(eur(1234))
+    expect(i.amount__to).toEqual(eur(1234))
+    expect(i.categories).toEqual([
+      { category_id: FOOD, amount__from: eur(1234), amount__to: eur(1234) },
+    ])
+    expect(i.transaction_at_source).toBe('bank')
+    expect(i.transaction_at.local).toBe('2026-01-03T11:20:45.000+01:00')
+    expect(i.description__auto).toMatchObject({ source: 'Revolut CSV', text: 'Lidl' })
+  })
+
+  it('a weekend fee is a part of its own', () => {
+    const i = planTransaction(
+      single(line({ amount: eur(-1478), fee: eur(15) })),
+      guess(),
+      ctx,
+    ).input!
+    expect(i.amount__from).toEqual(eur(1493))
+    expect(parts(i, 'amount__from')).toEqual([
+      [FOOD, 1478, 'EUR'],
+      [FEE, 15, 'EUR'],
+    ])
+    expectPartsAdd(i)
+  })
+
+  it('with the PDF the purchase side is the paid amount', () => {
+    const l = line({
+      source: 'revolut-pdf',
+      started: null,
+      completed: null,
+      date: '2026-01-04',
+      amount: eur(-1493),
+      fee: eur(15),
+      pdf: {
+        purchase: amd(-580000),
+        rate: null,
+        to: null,
+        city: null,
+        card: null,
+        reference: null,
+        iban: null,
+        fee: null,
+        area: null,
+      },
+    })
+    const i = planTransaction(single(l, false), guess(), ctx).input!
+    expect(i.amount__from).toEqual(eur(1493))
+    expect(i.amount__to).toEqual(amd(580000))
+    expect(i.categories[0]!.amount__to).toEqual(amd(580000))
+    expect(i.categories[1]).toEqual({
+      category_id: FEE,
+      amount__from: eur(15),
+      amount__to: amd(0),
+    })
+    expectPartsAdd(i)
+  })
+
+  it('a PDF line alone is dated at noon of its booking date, source bank', () => {
+    const l = line({
+      source: 'revolut-pdf',
+      started: null,
+      completed: null,
+      date: '2026-01-04',
+      amount: eur(-500),
+    })
+    const i = planTransaction(single(l, false), guess(), ctx).input!
+    expect(i.transaction_at.local).toBe('2026-01-04T12:00:00.000+01:00')
+    expect(i.transaction_at.zone).toBe('Europe/Berlin')
+    expect(i.transaction_at_source).toBe('bank')
+  })
+
+  it('a refund is an income', () => {
+    const i = planTransaction(
+      single(line({ kind: 'card_refund', type: 'Card Refund', amount: eur(1234) })),
+      guess(),
+      ctx,
+    ).input!
+    expect(i.account_id__from).toBeNull()
+    expect(i.account_id__to).toBe(ACCOUNT)
+    expect(i.amount__to).toEqual(eur(1234))
+    expectPartsAdd(i)
+  })
+
+  it('a payment from one of your accounts is a transfer', () => {
+    const l = line({
+      kind: 'top_up',
+      type: 'Topup',
+      amount: eur(5000),
+      text: 'Payment from Someone',
+    })
+    const i = planTransaction(
+      single(l),
+      guess({
+        other_account: { value: ACCOUNT === OTHER ? FOOD : OTHER, source: { kind: 'statement' } },
+      }),
+      { ...ctx, currencyOf: () => 'EUR' },
+    ).input!
+    expect(i.account_id__from).toBe(OTHER)
+    expect(i.account_id__to).toBe(ACCOUNT)
+    expectPartsAdd(i)
+  })
+
+  it('a payment from nobody known is an income', () => {
+    const i = planTransaction(
+      single(line({ kind: 'top_up', type: 'Topup', amount: eur(5000), text: 'Payment from X' })),
+      guess(),
+      ctx,
+    ).input!
+    expect(i.account_id__from).toBeNull()
+    expect(i.account_id__to).toBe(ACCOUNT)
+  })
+
+  it('a card top-up with a fee has unequal sides in one currency', () => {
+    const l = line({ kind: 'card_top_up', type: 'Topup', amount: eur(10000), fee: eur(100) })
+    const i = planTransaction(single(l), guess(), ctx).input!
+    expect(i.amount__from).toEqual(eur(10000))
+    expect(i.amount__to).toEqual(eur(9900))
+    expect(parts(i, 'amount__from')).toEqual([
+      [FOOD, 9900, 'EUR'],
+      [FEE, 100, 'EUR'],
+    ])
+    expect(parts(i, 'amount__to')).toEqual([
+      [FOOD, 9900, 'EUR'],
+      [FEE, 0, 'EUR'],
+    ])
+    expectPartsAdd(i)
+  })
+
+  it('an ATM withdrawal moves money into the cash account', () => {
+    const l = line({ kind: 'atm', type: 'ATM', amount: eur(-5000), fee: eur(200) })
+    const i = planTransaction(single(l), guess(), ctx).input!
+    expect(i.account_id__from).toBe(ACCOUNT)
+    expect(i.account_id__to).toBe(CASH)
+    expect(i.amount__from).toEqual(eur(5200))
+    expect(i.amount__to).toEqual(eur(5000))
+    expect(parts(i, 'amount__to')).toEqual([
+      [FOOD, 5000, 'EUR'],
+      [FEE, 0, 'EUR'],
+    ])
+    expectPartsAdd(i)
+  })
+
+  it('a missing cash account locks the line', () => {
+    const l = line({ kind: 'atm', type: 'ATM', amount: eur(-5000) })
+    const p = planTransaction(single(l), guess(), { ...ctx, cash: {} })
+    expect(p.missing).toEqual(['cash_account'])
+    expect(p.input).toBeNull()
+    expect(withToSort(p.input, p.missing, SORT)).toBeNull()
+  })
+
+  it('interest is one income with a negative tax part', () => {
+    const l = line({
+      kind: 'interest',
+      type: 'Interest',
+      product: 'Deposit',
+      amount: eur(14),
+      fee: eur(4),
+    })
+    const i = planTransaction(single(l), guess(), ctx).input!
+    expect(i.account_id__from).toBeNull()
+    expect(i.amount__to).toEqual(eur(10))
+    expect(parts(i, 'amount__to')).toEqual([
+      [FOOD, 14, 'EUR'],
+      [TAX, -4, 'EUR'],
+    ])
+    expectPartsAdd(i)
+  })
+
+  it('a charge is the fee alone', () => {
+    const l = line({ kind: 'charge', type: 'Charge', amount: eur(0), fee: eur(500) })
+    const p = planTransaction(single(l), guess({ category: null }), ctx)
+    expect(p.missing).toEqual([])
+    expect(p.input!.amount__from).toEqual(eur(500))
+    expect(p.input!.categories).toEqual([
+      { category_id: FEE, amount__from: eur(500), amount__to: eur(500) },
+    ])
+  })
+
+  it('a pair is one transfer', () => {
+    const out = line({ kind: 'transfer', type: 'Transfer', amount: eur(-3000) })
+    const into = line({ kind: 'transfer', type: 'Transfer', product: 'Deposit', amount: eur(3000) })
+    const p = planTransaction(
+      { kind: 'pair', out, in: into, from: ACCOUNT, to: OTHER, at: AT, timed: true },
+      guess(),
+      {
+        ...ctx,
+      },
+    )
+    const i = p.input!
+    expect(p.missing).toEqual([])
+    expect(i.account_id__from).toBe(ACCOUNT)
+    expect(i.account_id__to).toBe(OTHER)
+    expect(i.amount__from).toEqual(eur(3000))
+    expect(i.amount__to).toEqual(eur(3000))
+    expectPartsAdd(i)
+  })
+
+  it("a line with evidence and no leg is a transfer at the day's rate", () => {
+    const l = line({ kind: 'transfer', type: 'Transfer', amount: eur(-20000) })
+    const i = planTransaction(
+      single(l),
+      guess({ other_account: { value: OTHER, source: { kind: 'statement' } } }),
+      ctx,
+    ).input!
+    expect(i.account_id__to).toBe(OTHER)
+    expect(i.amount__from).toEqual(eur(20000))
+    expect(i.amount__to).toEqual(amd(7800000))
+    expectPartsAdd(i)
+  })
+
+  it('a transfer with no rate known locks the line', () => {
+    const l = line({ kind: 'transfer', type: 'Transfer', amount: eur(-20000) })
+    const p = planTransaction(
+      single(l),
+      guess({ other_account: { value: OTHER, source: { kind: 'statement' } } }),
+      { ...ctx, rateOn: () => null },
+    )
+    expect(p.input).toBeNull()
+    expect(p.missing).toEqual(['account'])
+  })
+
+  it('a line nothing covers is incomplete', () => {
+    const p = planTransaction(single(line()), guess({ category: null }), ctx)
+    expect(p.missing).toEqual(['category'])
+    expect(p.input!.categories).toEqual([])
+  })
+
+  it('asks for the fee category when a fee needs one', () => {
+    const p = planTransaction(single(line({ amount: eur(-1478), fee: eur(15) })), guess(), {
+      ...ctx,
+      fee: null,
+    })
+    expect(p.missing).toEqual(['fee_category'])
+    expect(p.input!.categories).toHaveLength(1)
+  })
+
+  it('asks for the tax category on interest', () => {
+    const l = line({ kind: 'interest', type: 'Interest', amount: eur(14), fee: eur(4) })
+    expect(planTransaction(single(l), guess(), { ...ctx, tax: null }).missing).toEqual([
+      'tax_category',
+    ])
+  })
+})
+
+describe('withToSort', () => {
+  it('fills the missing categories', () => {
+    const p = planTransaction(
+      single(line({ amount: eur(-1478), fee: eur(15) })),
+      guess({ category: null }),
+      { ...ctx, fee: null },
+    )
+    expect([...p.missing].sort()).toEqual(['category', 'fee_category'])
+    const i = withToSort(p.input, p.missing, SORT)!
+    expect(parts(i, 'amount__from')).toEqual([[SORT, 1493, 'EUR']])
+    expectPartsAdd(i)
+  })
+
+  it('gives each waiting part its own amounts when the other answers exist', () => {
+    const p = planTransaction(
+      single(line({ amount: eur(-1478), fee: eur(15) })),
+      guess({ category: null }),
+      ctx,
+    )
+    const i = withToSort(p.input, p.missing, SORT)!
+    expect(parts(i, 'amount__from')).toEqual([
+      [FEE, 15, 'EUR'],
+      [SORT, 1478, 'EUR'],
+    ])
+    expectPartsAdd(i)
+  })
+
+  it('leaves a complete input as it is', () => {
+    const p = planTransaction(single(line()), guess(), ctx)
+    expect(withToSort(p.input, p.missing, SORT)).toBe(p.input)
+  })
+
+  it('fills what an edited input leaves over', () => {
+    const p = planTransaction(single(line()), guess({ category: null }), ctx)
+    const edited = { ...p.input!, amount__from: eur(2000), amount__to: eur(2000) }
+    const i = withToSort(edited, ['category'], SORT)!
+    expect(i.categories.map((c) => num(c.amount__from))).toEqual([2000])
+  })
+})
