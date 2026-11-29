@@ -465,3 +465,85 @@ This way, we'll be able to not count starting money twice, and to simplify cash 
 **C3 Geolocation.** **Pavel:** "Can we use geolocation in PWA? This way we'll likely know where we paid, if I entered this transaction after I paid." Claude answered that the transaction dialog already asks for the device's position and saves its coordinates on the row, and that a PWA cannot record positions in the background, only while the app is open; and proposed (**Claude's call**, provisional) that rows with coordinates give the zone through an offline time-zone lookup when a new transaction's zone is derived. *Folded in:* design §11.4.
 
 **C4 Corrections before or after the import.** **Pavel:** "spawn a new agent right away. I think that's a quick thing, and we can keep designing the imports while it works." A separate agent designs and builds the "correction" transaction on branch `corrections`. *Folded in:* design §11.2, §16; TASKS.
+
+*Note, 2026-11-29, after round 2:* the `corrections` branch was merged into main the same day (merge 28824ca; migration `009_balance_corrections.ts`), after Pavel: "looked at the new branch, it looks great! Please commit it." (round 2, R2.18).
+
+*Note, 2026-11-29, after round 2:* when round 1 was folded into the design, Claude added a rule of its own: the import adds only new migrations (`ALTER TABLE … ADD COLUMN`) and never edits an applied one, because Pavel was taken to keep real data in the app already. That inference was wrong. Pavel corrected it in chat: "A correction on DB migrations: since there is nothing live yet, we can change the existing migrations, that's not a problem yet." (round 2, C10).
+
+---
+
+## Context page, round 2 (2026-11-29)
+
+Round 1 left 18 points where Pavel asked for an example or more context. A second page ([2026-11-29-import-context.html](2026-11-29-import-context.html)) explained each with examples that match and that don't, a proposal, and the picks OK, Change or Need more context. Pavel answered all 18: 16 OK, 2 Change. They are below in the page's order: the proposal (short), his pick and his words; "no comment" where he left the box empty.
+
+**R2.1 `ctx-savings-statement` — a pocket's savings statement.** *Proposal:* read the savings statement in the first version; its lines place the Deposit lines in the right pocket, each pocket's balance is checked line by line, and a statement dropped alone imports that pocket's lines with dates only. **Pick:** OK. **Pavel:** "Yup, looks good, thanks!
+
+I think we need to add this on UI – if we detect that the user dropped a revolut-shaped statement, ask him to also supply pdfs and csv's from pockets." (C5)
+
+**R2.2 `ctx-account-suggestions` — how the app suggests an account.** *Proposal:* for each part of a file, rank the accounts in its currency by lines already imported, a balance that continues, earlier answers and the same name; one shared ranking for every bank format, no learning. **Pick:** OK. **Pavel:** "Yup, looks good. Thanks!"
+
+**R2.3 `ctx-pdf-booking-dates` — a Revolut PDF on its own.** *Proposal:* for lines dated by their booking day, look for rows from the booking date back 5 days; a row found there waits, and never goes in by itself unless the CSV of the same period gives the exact minute. **Pick:** OK. **Pavel:** "Looks reasonable, yeah. Let's go with it, and adjust if needed."
+
+**R2.4 `ctx-twins-in-order` — two equal payments seconds apart.** *Proposal:* pair equal bank lines and equal rows of one account one to one, in time order. **Pick:** OK. **Pavel:** "Huh, I hope I won't write it down that way.
+
+...though yandex.taxi usually may split one 3700 AMD ride into 2000 and 1500 and 2000 AMD transactions sometimes, and I'd like to keep them to stay as one 3700 AMD record in my app...
+
+Maybe I'll just skip/ignore these statements and write a comment why I did so. Or maybe add a mode to group several bank payments into one row, after all? Hmm." (C8)
+
+**R2.5 `ctx-one-statement-family` — a bank line and a receipt can both add to one row; two bank lines can't.** *Proposal:* a row takes at most one bank-statement line; receipts are a separate kind of evidence and can add to the same row. **Pick:** OK, no comment.
+
+**R2.6 `ctx-online-merchants` — the shop's city, and online merchants.** *Proposal:* a city that agrees with the row's place adds weight, one that disagrees adds nothing; a new "Online" flag on merchants, off by default: their lines ignore cities and never get a place filled in. **Pick:** OK, no comment.
+
+**R2.7 `ctx-time-source` — where a transaction's time came from.** *Proposal:* add it to transactions (typed, now, bank, receipt; unknown for older rows), set by the dialog and by imports. **Pick:** OK. **Pavel:** "Cool, thanks!"
+
+**R2.8 `ctx-tolerances-per-currency` — which numbers can differ per currency.** *Proposal:* one place in the code for every matching number, each with a note why; the percentage can be overridden per currency pair; payments in one currency keep exact amounts. **Pick:** OK, no comment.
+
+**R2.9 `ctx-decision-log` — a record of each decision, for tuning later.** *Proposal:* keep the record with every line from the first version on, synced; no screen for it yet. **Pick:** OK. **Pavel:** "Great, thanks!
+
+Also, am I able to manually pick a record that I entered, but that was not suggested as a pair? E.g. if there was a 15% difference in conversion rate, and the time differed by 3 hours? I'd like to – and then to have my entry corrected." (C3)
+
+**R2.10 `ctx-merchant-exists` — a merchant that already exists.** *Proposal:* offer "new merchant" only when no merchant of that name exists; recognise merchants by an equal name or other name, not by a text that starts the same. **Pick:** OK, no comment.
+
+**R2.11 `ctx-newest-decides` — when earlier lines disagree, the newest wins.** *Proposal:* among equally alike earlier lines the newest decides; how many agree breaks ties and shows in the hint. **Pick:** Change. **Pavel:** "I'd say that majority should decide – but if I used to go there daily in the last year to buy coffee every day and marked it as Food, and this year I started to visit it rarely once a week, I'll have to make the same correction more than 365 times to win over the last year.
+
+Can we make a sample of the past ~10 visits to the merchant – and rank them with decreasing weights? Like the last visit was a Household, and we assign "10" to it, but the other 9 visits were Food, so we assign "9 + 8 + 7 + 6 + 5 + 4 + 3 + 1" to the Food category. Food wins. – or something similar? I think that three main categories in a row should trigger the new autodecision." (C4)
+
+**R2.12 `ctx-context-weighs` — which earlier lines count most.** *Proposal:* weigh earlier lines by how alike they are (the same account most, then the kind of file, the line type, the direction, an amount within 20 %) and take the guess from the most alike. **Pick:** OK. **Pavel:** "Ah, I see. In case there are many transactions in a bank statement that just say "PayPal", without any explanation, it really may make sense to infer which subscription it was, judging by the amount. Like, if the sum was "24.91 EUR" and last time I marked it as a "Mobile phone", suggest the same row now. If I had "21.39 EUR" for "Claude Code", suggest it again.
+
+Is that what you mean here? If so, a good idea, thanks!" (C2)
+
+**R2.13 `ctx-refunds` — which category a refund gets.** *Proposal:* an earlier payment on the same account, to the same merchant or with the same bank text, for exactly the refunded amount within 90 days gives its category (the newest such); otherwise the usual guesses. **Pick:** OK, no comment.
+
+**R2.14 `ctx-rule-said-twice` — answering the same question twice.** *Proposal:* one rule per question, a newer answer replacing the older; only "which account is this part of a Revolut file" keeps one answer per account. **Pick:** OK. **Pavel:** "Got it, make sense!"
+
+**R2.15 `ctx-incomplete-lines` — lines with no category, and the first big import.** *Proposal:* lines missing a category wait and "Import all as is" leaves them; lines ticked anyway come in with the category "To sort". **Pick:** OK. **Pavel:** "Yup, thanks!"
+
+**R2.16 `ctx-statement-then-receipt` — a bank line first and a receipt later, or the reverse.** *Proposal:* a later bank update checks only the fields that bank line wrote; a receipt's item split does not block it, and the update rescales the item parts in proportion. **Pick:** OK, no comment.
+
+**R2.17 `ctx-changed-line-fee` — a line that comes back with a different fee.** *Proposal:* ticking a changed line records the bank's new version; while the transaction still holds what the import wrote, its fee part and total are updated; otherwise it stays as Pavel left it. **Pick:** Change. **Pavel:** "If I changed the amount to reflect the fee, still please sort the fee into a secondary category.
+If I changed the amount to something that has 0.07 difference, highlight it, and wait for the user's decision." (C1)
+
+**R2.18 `ctx-starting-money` — starting money counted twice, and the correction.** *Proposal:* after Import, when balances differ, name as the probable cause an income in the file's period that no bank line made and that equals the difference, with a link to it; once corrections exist, offer to turn that income into a correction. **Pick:** OK. **Pavel:** "On the balance check after the import in general: thanks for that idea. I'd like to see if there were any transactions that didn't match the bank statement, and which ones were they, yeah.
+
+On this question: looked at the new branch, it looks great! Please commit it." (C7; the `corrections` branch was merged the same day, merge 28824ca.)
+
+### Pavel's chat messages, 2026-11-29
+
+- "can you please rename 'If ticked:' into 'Default:'?" (C6)
+- "There were some unclearness in there, but I think you'll figure out what I meant. If not, please ask me."
+- "A correction on DB migrations: since there is nothing live yet, we can change the existing migrations, that's not a problem yet." (C10)
+
+### Claude's readings, confirmed in chat
+
+Four answers were open to more than one reading (C1, C2, C4, C8); Claude wrote down how it read them, together with how the other requests would be built, and listed all eight to Pavel.
+
+- **C1 (R2.17), Claude's reading.** If Pavel's row already holds the bank's amount plus the fee (he typed what left the account), the import still puts the fee into a fee part of its own; that is not a conflict. If his amount differs from the bank's by anything the fee does not explain (0.07 €, say), the line is highlighted and waits for his decision.
+- **C2 (R2.12), Claude's reading.** Partly what the proposal meant: it gave an amount within 20 % only a little weight. Pavel's idea makes the exact amount the strongest context: among earlier lines with the same bank text, those with exactly the same amount are the most alike, above the same account; then an amount within 20 %. So "PayPal −24.91" is guessed like the last "PayPal −24.91", whatever other PayPal lines say.
+- **C3 (R2.9).** A line in the review offers "Pick one of my rows…": a picker of Pavel's rows of that account around that day, wider than any automatic window. Picking one adds the bank's data to that row and corrects it with the bank's amount and time, the change shown before Import. The decision log records it as chosen by Pavel.
+- **C4 (R2.11), Claude's reading.** Take the last 10 equally alike earlier lines (the same bank text, or the same merchant). If the 3 newest agree, they decide. Otherwise each outcome scores the sum of its lines' weights, 10 for the newest down to 1, and the highest wins; a tie goes to the newer. The hint says "Food: 7 of the last 10" or "Household: the last 3 in a row". This replaces "the newest decides".
+- **C5 (R2.1).** When the dropped files include a Revolut statement whose lines name pockets with no pocket statement among the files, the files step says so and offers to add files; it does not block Review.
+- **C6 (chat).** A waiting line shows "Default: …" (what happens if it is imported without deciding) in place of "If ticked: …".
+- **C7 (R2.18).** After Import, the balance check lists, per account and the statement's period, Pavel's rows that no bank line was matched to or added to, and bank lines that were ignored or still wait; each opens in the dialog. The difference against the bank's balance shows next to them.
+- **C8 (R2.4), Claude's reading and call.** The review lets Pavel select several lines of one account and "Combine into one" (one new transaction of their sum), or add them all to one of his rows through "Pick one of my rows…". Nothing combines lines by itself.
+
+**Pavel:** "All's good, thanks."
