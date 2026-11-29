@@ -10,6 +10,7 @@ import { AppliedRatesRepository } from './repositories/AppliedRatesRepository'
 import { CurrencyFormatsRepository } from './repositories/CurrencyFormatsRepository'
 import { AccountGroupingsRepository } from './repositories/AccountGroupingsRepository'
 import { TransactionsRepository } from './repositories/TransactionsRepository'
+import { BalanceCorrectionsRepository } from './repositories/BalanceCorrectionsRepository'
 import { ImagesRepository } from './repositories/ImagesRepository'
 import { RateService } from '../money/rateService'
 import { PROVIDERS } from '../money/providers'
@@ -32,6 +33,7 @@ let appliedRatesRepository: AppliedRatesRepository | null = null
 let currencyFormatsRepository: CurrencyFormatsRepository | null = null
 let accountGroupingsRepository: AccountGroupingsRepository | null = null
 let transactionsRepository: TransactionsRepository | null = null
+let balanceCorrectionsRepository: BalanceCorrectionsRepository | null = null
 let imagesRepository: ImagesRepository | null = null
 let rateService: RateService | null = null
 
@@ -48,6 +50,7 @@ export async function initDatabase(): Promise<void> {
   currencyFormatsRepository = new CurrencyFormatsRepository(database)
   accountGroupingsRepository = new AccountGroupingsRepository(database)
   transactionsRepository = new TransactionsRepository(database)
+  balanceCorrectionsRepository = new BalanceCorrectionsRepository(database)
   imagesRepository = new ImagesRepository(database)
   rateService = new RateService({
     exchangeRates: exchangeRatesRepository,
@@ -159,6 +162,12 @@ export function getTransactionsRepository(): TransactionsRepository {
   return transactionsRepository
 }
 
+export function getBalanceCorrectionsRepository(): BalanceCorrectionsRepository {
+  if (!balanceCorrectionsRepository)
+    throw new Error('Database not initialized. Call initDatabase() first.')
+  return balanceCorrectionsRepository
+}
+
 export function getImagesRepository(): ImagesRepository {
   if (!imagesRepository) throw new Error('Database not initialized. Call initDatabase() first.')
   return imagesRepository
@@ -186,6 +195,7 @@ export async function closeDatabase(): Promise<void> {
   currencyFormatsRepository = null
   accountGroupingsRepository = null
   transactionsRepository = null
+  balanceCorrectionsRepository = null
   imagesRepository = null
   rateService = null
 }
