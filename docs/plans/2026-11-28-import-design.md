@@ -199,7 +199,7 @@ The per-pocket savings statement is read in the first version (Claude's call, co
 - **What it has** [checked]: one pocket's deposits, withdrawals and daily net interest, dates only, with that pocket's own running balance on every line; the pocket is named only in the line texts (`Deposit to "<pocket>"`, `Withdrawal from "<pocket>"`, `Net interest paid to "<pocket>" for …`); the header has no IBAN or pocket number; its "Gross interest" column holds the rate, not an amount.
 - **With the CSV or the account PDF:** its lines name the pocket exactly. They assign the Deposit lines of the CSV or PDF to pockets (also the lines whose own text names no known pocket, §11.3) and check each pocket's balance line by line. On Pavel's sample, the pocket's balance run from the CSV matched the statement on all 98 lines [checked].
 - **Alone,** it imports that pocket's lines (dates only).
-- **Key:** the pocket's account + date + amount + balance, plus the occurrence. It bridges to the CSV's Deposit lines by date (the CSV's Started date for interest [checked]), the credited amount (`Amount − Fee`) and the pocket's running balance.
+- **Key:** the pocket's account + date + amount + balance, plus the occurrence. It bridges to the Deposit lines of the CSV and of the account PDF by date (the CSV's Started date for interest [checked]) and the credited amount (`Amount − Fee`) only, with no balance. (2026-11-29: Pavel confirmed call 7; the CSV and the account PDF hold only the pockets' combined balance.)
 
 ### 7.4 One date and number module for every PDF parser
 
