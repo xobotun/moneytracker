@@ -161,14 +161,14 @@ describe('revolutCsv', () => {
 
   it('names which row failed and refuses bad data', async () => {
     await expect(read(csv(row(), row({ State: 'WEIRD' })))).rejects.toThrow(
-      /row 2: unknown state "WEIRD"/,
+      /row 3: unknown state "WEIRD"/,
     )
-    await expect(read(csv(row({ Amount: '12,34' })))).rejects.toThrow(/row 1: Amount "12,34"/)
-    await expect(read(csv(row(), row({ Fee: 'abc' })))).rejects.toThrow(/row 2: Fee "abc"/)
-    await expect(read(csv(row({ Balance: '1e3' })))).rejects.toThrow(/row 1: Balance "1e3"/)
+    await expect(read(csv(row({ Amount: '12,34' })))).rejects.toThrow(/row 2: Amount "12,34"/)
+    await expect(read(csv(row(), row({ Fee: 'abc' })))).rejects.toThrow(/row 3: Fee "abc"/)
+    await expect(read(csv(row({ Balance: '1e3' })))).rejects.toThrow(/row 2: Balance "1e3"/)
     // a row with too few fields is a Papa error
     await expect(read(csv(row(), 'Card Payment,Current,2026-01-02 18:41:07'))).rejects.toThrow(
-      /row 2: Too few fields/,
+      /row 3: Too few fields/,
     )
   })
 

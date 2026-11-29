@@ -81,7 +81,9 @@ const STATES: Record<string, BankState> = {
 
 function rowToLine(row: Record<string, string>, position: number): ParsedLine {
   const f = (name: string) => (row[name] ?? '').trim()
-  const rowNumber = position + 1 // the data row's number, the header not counted
+  // The row as a spreadsheet or editor numbers it: the header is row 1. Revolut's exports
+  // have no blank lines or multi-line cells, so the offset holds.
+  const rowNumber = position + 2
   const state = STATES[f('State')]
   if (!state) throw new Error(`Revolut CSV: row ${rowNumber}: unknown state "${f('State')}"`)
   const type = f('Type')
@@ -138,7 +140,7 @@ export const revolutCsv: FormatReader = {
     if (parsed.errors.length > 0) {
       const e = parsed.errors[0]!
       throw new Error(
-        `Revolut CSV: ${e.row === undefined ? '' : `row ${e.row + 1}: `}${e.message}`,
+        `Revolut CSV: ${e.row === undefined ? '' : `row ${e.row + 2}: `}${e.message}`,
       )
     }
     const lines = parsed.data.map((row, i) => rowToLine(row, i))

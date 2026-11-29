@@ -62,7 +62,7 @@ describe('readStatement', () => {
     expect(b.format).toBe('unknown')
     expect(b.lines).toEqual([])
     expect(b.note).toBe('Not readable')
-    expect(b.error).toMatch(/row 2.*unknown state "WEIRD"/)
+    expect(b.error).toMatch(/row 3.*unknown state "WEIRD"/)
     expect(b.hints.file_name).toBe('bad.csv')
     expect(b.content_hash).toHaveLength(64)
   })
