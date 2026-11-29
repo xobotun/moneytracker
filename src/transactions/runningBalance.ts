@@ -77,9 +77,8 @@ export interface CorrectionPlace {
   id: UUID | null
 }
 
-/** Whether `leg` comes before a correction at `place`, in `accountLegs`' order. */
+/** Whether `leg` (not the correction itself) comes before a correction at `place`, in `accountLegs`' order. */
 function comesBefore(leg: AccountLeg, place: CorrectionPlace): boolean {
-  if (leg.id === place.id) return false
   const day = place.at.slice(0, 10)
   if (leg.day !== day) return leg.day < day
   // Never compare offset-bearing local text: the instants decide.
@@ -95,7 +94,8 @@ function comesBefore(leg: AccountLeg, place: CorrectionPlace): boolean {
 /**
  * The account's balance just before a correction at `place`: what the correction's difference
  * is worked out from, and what the correction dialog shows as "the app has". `legs` are the
- * account's history, oldest first (`accountLegs`).
+ * account's history, oldest first (`accountLegs`). A saved correction is left out wherever it
+ * stands now: the dialog may be moving it to another moment.
  */
 export function balanceBefore(
   legs: readonly AccountLeg[],
@@ -104,6 +104,7 @@ export function balanceBefore(
 ): MoneyAmount {
   const walk = new Walk(currency)
   for (const leg of legs) {
+    if (leg.id === place.id) continue
     if (!comesBefore(leg, place)) break
     walk.step(leg)
   }

@@ -223,6 +223,13 @@ describe('balanceBefore', () => {
     ).toBe(12000)
   })
 
+  it('leaves a saved correction out when the dialog moves it to a later moment', () => {
+    // Moved from 12:00 on the 2nd to the 4th: the leg on the 3rd counts, the correction itself not.
+    expect(
+      balanceBefore(legs, 'EUR', { at: at('2026-10-04', '12:00'), id: '0193c' as UUID }).value,
+    ).toBe(13500)
+  })
+
   it('compares instants, never offset-bearing text', () => {
     // 12:00+01:00 is 15:00+04:00: the same moment, so the leg there counts.
     expect(
