@@ -1,43 +1,23 @@
 import { describe, expect, it } from 'vitest'
-import { extractRuns, type PdfjsLike, type PdfTextItemLike } from '../pdfText'
-import { ACCOUNT_COLUMNS, BODY_BOTTOM, HEADER_Y, page, row } from './runFixtures'
+import { extractRuns, type PdfTextItemLike } from '../pdfText'
+import {
+  ACCOUNT_COLUMNS,
+  BODY_BOTTOM,
+  HEADER_Y,
+  fakePdfjs,
+  fakePdfjsOfItems,
+  page,
+  row,
+} from './runFixtures'
 
 /** A pdf.js text item at (x, y) in a font of `size`, as `getTextContent` gives it. */
 function item(str: string, x: number, y: number, size = 9): PdfTextItemLike {
   return { str, transform: [size, 0, 0, size, x, y], width: str.length * size * 0.5 }
 }
 
-/** A fake pdf.js holding `pages`, each a list of text items in the order pdf.js gives them. */
-function fakePdfjs(
-  pages: PdfTextItemLike[][] | Error,
-): PdfjsLike & { received: Uint8Array[]; destroyed: number } {
-  const fake = {
-    received: [] as Uint8Array[],
-    destroyed: 0,
-    getDocument({ data }: { data: Uint8Array }) {
-      fake.received.push(data)
-      return {
-        promise:
-          pages instanceof Error
-            ? Promise.reject(pages)
-            : Promise.resolve({
-                numPages: pages.length,
-                getPage: async (n: number) => ({
-                  getTextContent: async () => ({ items: pages[n - 1] ?? [] }),
-                }),
-              }),
-        destroy: async () => {
-          fake.destroyed++
-        },
-      }
-    },
-  }
-  return fake
-}
-
 describe('extractRuns', () => {
   it('maps pdf.js items to runs, top to bottom', async () => {
-    const pdfjs = fakePdfjs([
+    const pdfjs = fakePdfjsOfItems([
       [
         item('€12.34', 380, 688),
         { type: 'beginMarkedContent', id: 'mc0' },
@@ -67,7 +47,9 @@ describe('extractRuns', () => {
   })
 
   it('drops runs that hold only spaces', async () => {
-    const pdfjs = fakePdfjs([[item('Lidl', 120, 688), item(' ', 140, 688), item('  ', 160, 688)]])
+    const pdfjs = fakePdfjsOfItems([
+      [item('Lidl', 120, 688), item(' ', 140, 688), item('  ', 160, 688)],
+    ])
 
     const runs = await extractRuns(new ArrayBuffer(4), pdfjs)
 
@@ -75,7 +57,9 @@ describe('extractRuns', () => {
   })
 
   it('reads the size of a rotated or skewed font from its vertical axis', async () => {
-    const pdfjs = fakePdfjs([[{ str: 'Lidl', transform: [0, 0, 6, 8, 120, 688], width: 18 }]])
+    const pdfjs = fakePdfjsOfItems([
+      [{ str: 'Lidl', transform: [0, 0, 6, 8, 120, 688], width: 18 }],
+    ])
 
     const runs = await extractRuns(new ArrayBuffer(4), pdfjs)
 
@@ -83,9 +67,9 @@ describe('extractRuns', () => {
   })
 
   it('ends the pdf.js worker after reading, and when the PDF fails to open', async () => {
-    const read = fakePdfjs([[item('Lidl', 120, 688)]])
+    const read = fakePdfjs([page(1, [])])
     await extractRuns(new ArrayBuffer(4), read)
-    const broken = fakePdfjs(new Error('Invalid PDF structure'))
+    const broken = fakePdfjsOfItems(new Error('Invalid PDF structure'))
 
     await expect(extractRuns(new ArrayBuffer(4), broken)).rejects.toThrow('Invalid PDF structure')
     expect([read.destroyed, broken.destroyed]).toEqual([1, 1])
@@ -155,6 +139,21 @@ describe('runFixtures', () => {
 
     expect(date.map((r) => r.text)).toEqual(['Aug 10,', '2026'])
     expect(runs.find((r) => r.text === '"Holiday"')?.y).toBe(date[1]?.y)
+  })
+
+  it('fakes a pdf.js from which extractRuns reads the same pages back', async () => {
+    const first = page(1, [
+      row('Jan 3, 2026', 'Lidl', { out: '€12.34', balance: '€456.78', sub: ['Card: ******1234'] }),
+    ])
+    const second = page(2, [row('Jan 4, 2026', 'Transfer from A Person', { in: '€50.00' })])
+    const pdfjs = fakePdfjs([first, second])
+
+    expect(await extractRuns(new ArrayBuffer(4), pdfjs)).toEqual([...first, ...second])
+    expect(pdfjs.destroyed).toBe(1)
+  })
+
+  it('refuses to fake a PDF with a page in the wrong place', () => {
+    expect(() => fakePdfjs([page(2, [])])).toThrow("A run of page 2 is in the PDF's page 1")
   })
 
   it('refuses a value under a column the header lacks', () => {

@@ -1,9 +1,10 @@
 // The precache check (import design §12), run after every `npm run build`
 // (`postbuild`). A built file the service worker's precache leaves out loads
-// only online: one over `maximumFileSizeToCacheInBytes` (vite-plugin-pwa fails
-// the build on it only if its `globPatterns` take it), or one no pattern takes
-// (left out silently). This check fails the build on both:
-// - any built file over the limit fails, named;
+// only online. vite-plugin-pwa already fails the build on a file its
+// `globPatterns` take that is over `maximumFileSizeToCacheInBytes`; a file no
+// pattern takes is left out silently, whatever its size. This check adds:
+// - any built file over the limit fails, named (in a real build only a file no
+//   pattern takes gets this far, so the message says what to do with one);
 // - a `mustList` pattern that matches no entry of the built `sw.js`'s precache
 //   manifest fails, named. A pattern is matched against the whole entry (a URL
 //   relative to the app, such as `assets/pdfjs-AbC123.js`); its `*` stands for
@@ -65,8 +66,10 @@ export function checkPrecache(distDir, config) {
     if (size > limit) {
       problems.push(
         `${path} is ${size} bytes, over the precache limit of ${limit} ` +
-          '(maximumFileSizeToCacheInBytes in precache.config.json): Workbox leaves it out, ' +
-          'so it would not load offline. Raise the limit there, with the reason.',
+          '(maximumFileSizeToCacheInBytes in precache.config.json), and no globPatterns ' +
+          'entry in vite.config.ts takes it, so it would not load offline. If it must work ' +
+          'offline, add its type to globPatterns (and it to mustList) and raise the limit in ' +
+          'precache.config.json, with the reason; otherwise keep it out of dist.',
       )
     }
   }

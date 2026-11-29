@@ -1,10 +1,69 @@
-import { compareRuns } from '../pdfText'
+import { compareRuns, type PdfjsLike, type PdfTextItemLike } from '../pdfText'
 import type { TextRun } from '../types'
 
 // Text runs of statement pages, as `extractRuns` gives them, for the PDF
-// parsers' tests. The layout follows the analysis report's (a header row of
-// columns, rows of normal-size lines, small sub-lines under a row, page
-// furniture above and below the table); every value is made up.
+// parsers' tests, and a fake pdf.js that holds such pages. The layout follows
+// the analysis report's (a header row of columns, rows of normal-size lines,
+// small sub-lines under a row, page furniture above and below the table);
+// every value is made up.
+
+/** A fake pdf.js: what each `getDocument` was handed, and how many loading tasks were destroyed. */
+export interface FakePdfjs extends PdfjsLike {
+  received: Uint8Array[]
+  destroyed: number
+}
+
+/**
+ * A fake pdf.js whose PDF holds `pages` (page n at `pages[n - 1]`) of text items,
+ * in the order `getTextContent` gives them, or fails to open with `pages` when
+ * that is an Error.
+ */
+export function fakePdfjsOfItems(pages: PdfTextItemLike[][] | Error): FakePdfjs {
+  const fake: FakePdfjs = {
+    received: [],
+    destroyed: 0,
+    getDocument({ data }) {
+      fake.received.push(data)
+      return {
+        promise:
+          pages instanceof Error
+            ? Promise.reject(pages)
+            : Promise.resolve({
+                numPages: pages.length,
+                getPage: async (n: number) => ({
+                  getTextContent: async () => ({ items: pages[n - 1] ?? [] }),
+                }),
+              }),
+        destroy: async () => {
+          fake.destroyed++
+        },
+      }
+    },
+  }
+  return fake
+}
+
+/**
+ * A fake pdf.js whose PDF holds `pages` of runs (page n's at `pages[n - 1]`,
+ * as `page(n, …)` makes them), turned back into pdf.js text items with
+ * `transform` [size, 0, 0, size, x, y], so `extractRuns` gives the same runs.
+ */
+export function fakePdfjs(pages: TextRun[][]): FakePdfjs {
+  return fakePdfjsOfItems(
+    pages.map((runs, i) =>
+      runs.map((run) => {
+        if (run.page !== i + 1) {
+          throw new Error(`A run of page ${run.page} is in the PDF's page ${i + 1}`)
+        }
+        return {
+          str: run.text,
+          transform: [run.size, 0, 0, run.size, run.x, run.y],
+          width: run.width,
+        }
+      }),
+    ),
+  )
+}
 
 /** A column of a statement's table: its header text and the x where it and its values start. */
 export interface Column {

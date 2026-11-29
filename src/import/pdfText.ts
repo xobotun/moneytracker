@@ -2,6 +2,12 @@
 // runs it places on each page. The pdf.js chunk and its worker are in the
 // service worker's precache, so a PDF reads offline from the first visit;
 // loading them only when a PDF is read keeps them out of startup.
+//
+// The legacy build, not the modern one: the modern build calls `URL.parse`,
+// `Map.prototype.getOrInsertComputed` and `Math.sumPrecise` unshimmed, which
+// only the newest browsers have; the legacy build bundles shims for them. It
+// still needs `Promise.withResolvers` (Chrome and Edge 119, Firefox 121,
+// Safari 17.4).
 
 import type { TextRun } from './types'
 
@@ -30,24 +36,24 @@ export interface PdfjsLike {
 
 let loading: Promise<PdfjsLike> | null = null
 
+async function load(): Promise<PdfjsLike> {
+  const [pdfjs, worker] = await Promise.all([
+    import('pdfjs-dist/legacy/build/pdf.mjs'),
+    import('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'),
+  ])
+  pdfjs.GlobalWorkerOptions.workerSrc = worker.default
+  return pdfjs
+}
+
 /**
  * pdf.js and its worker, loaded once. A failed load is forgotten, so the next
  * PDF tries again.
  */
 export function loadPdfjs(): Promise<PdfjsLike> {
-  loading ??= Promise.all([
-    import('pdfjs-dist'),
-    import('pdfjs-dist/build/pdf.worker.min.mjs?url'),
-  ]).then(
-    ([pdfjs, worker]) => {
-      pdfjs.GlobalWorkerOptions.workerSrc = worker.default
-      return pdfjs
-    },
-    (error: unknown) => {
-      loading = null
-      throw error
-    },
-  )
+  loading ??= load().catch((error: unknown) => {
+    loading = null
+    throw error
+  })
   return loading
 }
 

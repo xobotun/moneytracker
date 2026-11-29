@@ -52,11 +52,12 @@ describe('checkPrecache', () => {
   })
 
   it('fails on a file over the limit, naming it', () => {
-    // A file over the limit is not in the manifest: Workbox leaves it out.
-    const dir = dist({ 'index.html': 120, 'assets/pdfjs-AbC123.js': 1001 }, ['index.html'])
+    // A file no glob pattern takes: vite-plugin-pwa fails the build itself on
+    // an oversized file a pattern takes, so only such a file reaches the check.
+    const dir = dist({ 'index.html': 120, 'assets/scan-AbC123.png': 1001 }, ['index.html'])
 
     expect(checkPrecache(dir, { maximumFileSizeToCacheInBytes: LIMIT, mustList: [] })).toEqual([
-      expect.stringContaining('assets/pdfjs-AbC123.js is 1001 bytes'),
+      expect.stringContaining('assets/scan-AbC123.png is 1001 bytes'),
     ])
   })
 
