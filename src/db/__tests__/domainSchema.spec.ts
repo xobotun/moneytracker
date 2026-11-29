@@ -266,6 +266,68 @@ describe('domain schema migration', () => {
     })
   })
 
+  it('creates the time source and online columns', async () => {
+    const columns = async (table: string) =>
+      (await db.exec<{ name: string }>(`PRAGMA table_info(${table})`)).map((c) => c.name)
+    const transactions = await columns('transactions')
+    expect(transactions.indexOf('transaction_at_source')).toBe(
+      transactions.indexOf('transaction_at_zone') + 1,
+    )
+    const merchants = await columns('merchant_details')
+    expect(merchants.indexOf('is_online')).toBe(merchants.indexOf('auto_match') + 1)
+
+    await db.run(
+      `INSERT INTO tags (id, kind, name, moved_at_utc, created_at_utc, updated_at_utc)
+       VALUES ('shop', 'merchant', 'Shop', ?, ?, ?)`,
+      [AT, AT, AT],
+    )
+    await db.run(
+      `INSERT INTO merchant_details (tag_id, created_at_utc, updated_at_utc) VALUES ('shop', ?, ?)`,
+      [AT, AT],
+    )
+    expect(await db.exec('SELECT is_online FROM merchant_details')).toEqual([{ is_online: 0 }])
+  })
+
+  describe('transactions.transaction_at_source', () => {
+    const insert = (id: string, source: string | null) =>
+      db.run(
+        `INSERT INTO transactions (id,
+                                   amount_value__from, amount_scale__from, amount_currency__from,
+                                   amount_value__to, amount_scale__to, amount_currency__to,
+                                   transaction_at_local, transaction_at_zone, transaction_at_source,
+                                   created_at_utc, updated_at_utc)
+         VALUES (?, 100, 2, 'USD', 100, 2, 'USD',
+                 '2026-05-20T12:00:00.000+02:00', 'Europe/Berlin', ?, ?, ?)`,
+        [id, source, AT, AT],
+      )
+
+    it('accepts typed, now, bank, receipt and NULL (unknown)', async () => {
+      for (const source of ['typed', 'now', 'bank', 'receipt', null]) {
+        await insert(`t-${source}`, source)
+      }
+      expect(await db.exec('SELECT id FROM transactions')).toHaveLength(5)
+    })
+
+    it("refuses any other source (transaction_at_source = 'guessed')", async () => {
+      await expect(insert('t1', 'guessed')).rejects.toThrow(/CHECK constraint failed/)
+    })
+  })
+
+  it('refuses merchant_details.is_online other than 0 and 1', async () => {
+    await db.run(
+      `INSERT INTO tags (id, kind, name, moved_at_utc, created_at_utc, updated_at_utc)
+       VALUES ('shop', 'merchant', 'Shop', ?, ?, ?)`,
+      [AT, AT, AT],
+    )
+    await expect(
+      db.run(
+        `INSERT INTO merchant_details (tag_id, is_online, created_at_utc, updated_at_utc)
+         VALUES ('shop', 2, ?, ?)`,
+        [AT, AT],
+      ),
+    ).rejects.toThrow(/CHECK constraint failed/)
+  })
+
   describe('accounts.is_cash', () => {
     const insert = (isCash?: number) =>
       db.run(

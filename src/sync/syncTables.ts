@@ -12,11 +12,14 @@ export interface SyncTable {
  *   - accounts reference account_groupings
  *   - transactions reference accounts and tags (merchant, location, journey)
  *   - balance corrections (migration 009) reference accounts
+ *   - the import's lines (migration 010) reference accounts and transactions,
+ *     its rules accounts
  *   - the budget tables (migration 008) come after transactions: budget moves
  *     (a spread's `spread_of`), overrides and counts reference transactions,
  *     and moves and overrides reference budgets. Periods and groups come
  *     before budgets, whose histories name them by JSON.
- * `tags` also references itself (parent_id, merged_into_id), which no table
+ * `tags` also references itself (parent_id, merged_into_id), and so does
+ * `import_lines` (a replaced pending line's `replaced_by`), which no table
  * order can settle: `mergeDatabases` and `importAllTables` check foreign keys
  * at COMMIT. `applied_rates` and `currency_formats` have no foreign keys and
  * sit with the other parent-free tables. `images` has none either; it comes first, as icons in
@@ -29,7 +32,9 @@ export interface SyncTable {
  * `exchange_rates`, the device-local rate library: it can always be downloaded
  * again (it still rides along inside an uploaded blob, never merged).
  * `sync_base` and `sync_base_info` (the per-row hashes of the last agreed
- * state, see syncBase.ts) are device-local in the same way.
+ * state, see syncBase.ts) are device-local in the same way, and so are the
+ * import's review in progress, `import_staged_files`, `import_staged_lines`
+ * and `import_staged_values` (migration 010).
  */
 export const SYNC_TABLES: readonly SyncTable[] = [
   { name: 'images', pk: 'id' },
@@ -43,6 +48,8 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   { name: 'accounts', pk: 'id' },
   { name: 'transactions', pk: 'id' },
   { name: 'balance_corrections', pk: 'id' },
+  { name: 'import_lines', pk: 'id' },
+  { name: 'import_rules', pk: 'id' },
   { name: 'budget_periods', pk: 'id' },
   { name: 'budget_groups', pk: 'id' },
   { name: 'budgets', pk: 'id' },

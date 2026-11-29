@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
-import type { Database } from '../../db/Database'
+import type { Database, SqlExecutor } from '../../db/Database'
 import { cutoffDetector } from '../changeDetection'
 import { mergeDatabases } from '../mergeEngine'
 import { readRows } from '../rows'
@@ -73,6 +73,44 @@ describe('mergeDatabases', () => {
 
     expect(conflicts).toHaveLength(0)
     expect(await readRows(local, 'transactions')).toHaveLength(1)
+  })
+
+  it('merges a replaced pending line whose replacement comes later in the table', async () => {
+    local = await newMigratedDb()
+    remote = await newMigratedDb()
+    await seedAccount(remote, { id: 'acc-1', name: 'Revolut', created: CUTOFF, updated: CUTOFF })
+    await seedTransaction(remote, {
+      id: 'txn-1',
+      accountFrom: 'acc-1',
+      created: CUTOFF,
+      updated: CUTOFF,
+    })
+    // The pending line's row sorts before the completed line that replaced it,
+    // so the merge meets it before the row its replaced_by names.
+    const line = (tx: SqlExecutor, id: string, state: string, replacedBy: string | null) =>
+      tx.run(
+        `INSERT INTO import_lines (id, source, account_id, line_key, occurrence, line_at_utc,
+           state, replaced_by, transaction_id, text__match, kind, raw,
+           created_at_utc, updated_at_utc)
+         VALUES (?, 'revolut-csv', 'acc-1', ?, 1, ?, ?, ?, 'txn-1', 'lidl', 'card_payment',
+           '{}', ?, ?)`,
+        [id, `key-${id}`, CUTOFF, state, replacedBy, CUTOFF, CUTOFF],
+      )
+    await remote.transaction(async (tx) => {
+      await tx.run('PRAGMA defer_foreign_keys = ON')
+      await line(tx, 'a-pending', 'replaced', 'b-completed')
+      await line(tx, 'b-completed', 'imported', null)
+    })
+
+    const conflicts = await mergeDatabases(local, remote, cutoffDetector(CUTOFF))
+
+    expect(conflicts).toEqual([])
+    expect(await local.exec('SELECT id, state, replaced_by FROM import_lines ORDER BY id')).toEqual(
+      [
+        { id: 'a-pending', state: 'replaced', replaced_by: 'b-completed' },
+        { id: 'b-completed', state: 'imported', replaced_by: null },
+      ],
+    )
   })
 
   it('aggregates conflicts across multiple tables', async () => {

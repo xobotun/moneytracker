@@ -181,7 +181,8 @@ export async function exportAllTables(
  * children, per SYNC_TABLES). Wrapped in a single BEGIN/COMMIT so a mid-
  * import failure (FK violation, malformed CSV, missing entry) rolls back
  * cleanly rather than leaving a partially-populated DB. Foreign keys are
- * checked at COMMIT: a tag's parent can sort after it, into a later file.
+ * checked at COMMIT: a tag's parent, or the line that replaced a pending
+ * import line, can sort after it, into a later file.
  *
  * The target must be a freshly migrated database: its only rows are the ones a
  * migration seeds (currency_formats), which no row references. Each table is

@@ -161,4 +161,39 @@ describe('hashDatabase', () => {
     expect(await hashDatabase(a)).toBe(await hashDatabase(b))
     expect(await hashDatabase(a)).not.toBe(await hashDatabase(c))
   })
+
+  it('hashes import lines and rules', async () => {
+    const a = await migratedDb()
+    const b = await migratedDb()
+    dbs.push(a, b)
+    const AT = '2026-05-01T00:00:00.000Z'
+    const line = (db: Database, raw: string) =>
+      db.run(
+        `INSERT INTO import_lines (id, source, account_id, line_key, occurrence, line_at_utc, state,
+           transaction_id, text__match, kind, raw, created_at_utc, updated_at_utc)
+         VALUES ('line', 'revolut-csv', 'acc', 'key', 1, ?, 'imported', 'tx', 'lidl',
+           'card_payment', ?, ?, ?)`,
+        [AT, raw, AT, AT],
+      )
+    const rule = (db: Database, outcome: string) =>
+      db.run(
+        `INSERT INTO import_rules (id, pattern, outcome, created_at_utc, updated_at_utc)
+         VALUES ('rule', '{"type":"fee"}', ?, ?, ?)`,
+        [outcome, AT, AT],
+      )
+    for (const db of [a, b]) {
+      await seedAccount(db, { id: 'acc', name: 'Cash', created: AT, updated: AT })
+      await seedTransaction(db, { id: 'tx', accountFrom: 'acc', created: AT, updated: AT })
+    }
+
+    await line(a, '{"Description":"Lidl"}')
+    expect(await hashDatabase(a)).not.toBe(await hashDatabase(b))
+    await line(b, '{"Description":"Lidl"}')
+    expect(await hashDatabase(a)).toBe(await hashDatabase(b))
+
+    await rule(a, '{"category_id":"fees"}')
+    expect(await hashDatabase(a)).not.toBe(await hashDatabase(b))
+    await rule(b, '{"category_id":"fees"}')
+    expect(await hashDatabase(a)).toBe(await hashDatabase(b))
+  })
 })

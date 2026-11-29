@@ -3,6 +3,7 @@ import type { LocalMoment } from './LocalMoment'
 import type { UUID } from './uuid'
 import type { ShortId } from './shortId'
 import type { Icon } from '../icons/types'
+import type { DecisionLog } from '../import/types'
 
 // Domain entity types — these are what the rest of the app sees.
 //
@@ -346,4 +347,62 @@ export interface BudgetCounts extends BudgetCountValues {
   created_at_utc: Date
   updated_at_utc: Date
   deleted_at_utc: Date | null // never set
+}
+
+// Import: the rows of the synced import tables (migration 010). § numbers refer
+// to docs/plans/2026-11-28-import-design.md; the rest of the import's contract
+// is in src/import/types.ts.
+
+export type ImportLineState = 'imported' | 'joined' | 'skipped' | 'pending' | 'replaced' // internal; the screen says "Adds to your row", "Ignored"
+
+/** A statement line seen and decided on (§6.1): what became of it, and why. */
+export interface ImportLine {
+  id: UUID // nameBasedId('import_line', source, account_id, line_key, occurrence)
+  source: string
+  account_id: ShortId
+  line_key: string
+  occurrence: number // 1, 2, … among the account's lines with the same key
+  line_at_utc: Date // the line's bank moment
+  state: ImportLineState
+  replaced_by: UUID | null // a replaced pending line: the completed line's row; null otherwise
+  transaction_id: UUID | null // null = ignored ('skipped')
+  text__match: string
+  kind: string
+  raw: Record<string, unknown>
+  written: Record<string, unknown> | null // the transactions columns this line wrote, and their values
+  decision: DecisionLog | null
+  created_at_utc: Date
+  updated_at_utc: Date
+  deleted_at_utc: Date | null
+}
+
+/** What a rule matches (§6.2). */
+export type ImportRulePattern =
+  | { type: 'part'; part: string } // a part of a file (`PartKey`) → an account, or ignore
+  | { type: 'text'; text: string; prefix: boolean; kind: string | null; sign: 1 | -1 | null }
+  | { type: 'identifier'; identifier: string } // a masked card (`****7316`) or an IBAN → one of Pavel's accounts (Claude's call: identifiers kept as rules, design §6.2)
+  | { type: 'cash'; currency: string }
+  | { type: 'fee' }
+  | { type: 'tax' }
+  | { type: 'card'; card: string } // a top-up from an external card → the paying account
+
+/** What a rule gives (§6.2). */
+export interface ImportRuleOutcome {
+  account_id?: ShortId
+  ignore?: true
+  merchant_id?: ShortId | null
+  category_id?: ShortId
+  other_account_id?: ShortId
+}
+
+/** A rule stated once (§6.2): one per question, the newer answer replacing the older. */
+export interface ImportRule {
+  id: UUID
+  source: string | null // null = any
+  account_id: ShortId | null // null = any
+  pattern: ImportRulePattern
+  outcome: ImportRuleOutcome
+  created_at_utc: Date
+  updated_at_utc: Date
+  deleted_at_utc: Date | null
 }

@@ -17,6 +17,8 @@ describe('SYNC_TABLES', () => {
         'accounts',
         'transactions',
         'balance_corrections',
+        'import_lines',
+        'import_rules',
         'budget_periods',
         'budget_groups',
         'budgets',
@@ -25,7 +27,7 @@ describe('SYNC_TABLES', () => {
         'budget_counts',
       ]),
     )
-    expect(names).toHaveLength(17)
+    expect(names).toHaveLength(19)
   })
 
   it('orders foreign-key parents before their children', () => {
@@ -42,6 +44,11 @@ describe('SYNC_TABLES', () => {
     // Balance corrections reference accounts.
     expect(order.indexOf('accounts')).toBeLessThan(order.indexOf('balance_corrections'))
     expect(order.indexOf('tags')).toBeLessThan(order.indexOf('transactions'))
+    // Import lines reference accounts and transactions (and each other: replaced_by,
+    // checked at COMMIT); import rules reference accounts.
+    expect(order.indexOf('accounts')).toBeLessThan(order.indexOf('import_lines'))
+    expect(order.indexOf('transactions')).toBeLessThan(order.indexOf('import_lines'))
+    expect(order.indexOf('accounts')).toBeLessThan(order.indexOf('import_rules'))
     // Moves (a spread's `spread_of`), overrides and counts reference transactions;
     // moves and overrides reference budgets, whose histories name periods and
     // groups by JSON.
@@ -68,6 +75,8 @@ describe('SYNC_TABLES', () => {
       accounts: 'id',
       transactions: 'id',
       balance_corrections: 'id',
+      import_lines: 'id',
+      import_rules: 'id',
       budget_periods: 'id',
       budget_groups: 'id',
       budgets: 'id',
