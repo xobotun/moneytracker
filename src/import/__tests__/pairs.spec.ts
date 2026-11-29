@@ -87,6 +87,14 @@ describe('pairTransfers', () => {
     expect(pairs).toEqual([{ out: 'p1', in: 'c1', evidence: 'same_second' }])
   })
 
+  it('does not pair a line that is not a transfer', () => {
+    const lines = [
+      pl({ ref: 'a', account_id: PERSONAL, amount: money(-900) }),
+      pl({ ref: 'b', account_id: JOINT, amount: money(900), kind: 'card_refund' }),
+    ]
+    expect(pairTransfers(lines, [], noRate, tols)).toEqual([])
+  })
+
   it('pairs the personal and the joint account across files', () => {
     const lines = [
       pl({ ref: 'x', file_id: FILE_A, account_id: PERSONAL, amount: money(-5000) }),
