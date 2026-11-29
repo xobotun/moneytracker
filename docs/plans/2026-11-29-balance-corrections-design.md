@@ -24,7 +24,7 @@ The **difference** it makes is derived and never stored. It is the typed amount 
 | `account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT` | short id |
 | `balance_value INTEGER`, `balance_scale INTEGER`, `balance_currency TEXT` | the amount typed, in the account's currency (repository-checked) |
 | `corrected_at_local TEXT`, `corrected_at_zone TEXT` | the civil moment |
-| `description TEXT` | the note; NULL = none |
+| `note TEXT` | the note; NULL = none (named like `budget_moves.note`) |
 | `created_at_utc`, `updated_at_utc`, `deleted_at_utc` | the sync columns |
 
 It also gets an index on `(account_id, day, julianday, id)` for the live rows.
@@ -44,9 +44,9 @@ It also gets an index on `(account_id, day, julianday, id)` for the live rows.
 
 **"Up to today"** (`shownBalance`) stays the cache minus `sumsAfter(today)`. `sumsAfter(day)` now returns what the rows after the day change. If no correction lies after the day, that is the plain sum of the later legs, read by the same cheap index seek. If a correction lies after the day, it is the account's whole balance minus its balance up to the day. A correction dated in the future therefore stays out of "Up to today" until its day, and "Including later rows" shows it.
 
-**The statement's running balance** (`accountLegs`, `runningBalances`): a correction is an entry of the account's legs that sets the running balance to its amount instead of adding to it. The day's `end` follows. A parity test holds the cache equal to the running balance after the newest entry.
+**The statement's running balance** (`accountLegs`, `walkBalances` in `src/transactions/runningBalance.ts`): a correction is an entry of the account's legs that sets the running balance to its amount instead of adding to it, and the walk keeps the balance just before each correction, which its row's difference comes from. The day's `end` follows. A parity test holds the cache equal to the running balance after the newest entry.
 
-**The balance just before a moment** (`balanceBefore`) is read by the correction dialog and gives each correction row its difference.
+**The balance just before a moment** (`balanceBefore`, from the same legs) is what the correction dialog shows for a moment typed before Save; a parity test holds it equal to the walk's for every saved correction.
 
 ## 4. In the Transactions list
 
@@ -57,15 +57,15 @@ It also gets an index on `(account_id, day, julianday, id)` for the live rows.
 
 ## 5. Entering one
 
-- **Accounts page:** each account row has a "Correct" button next to Edit, which opens the correction dialog for that account. Archived accounts have it too.
-- **Transactions page, one account's statement:** a "Correct balance" button next to "balance now". On the PC it sits in the statement header; on a phone it sits beside the account chip's balance.
+- **Accounts page:** each account row has a "Correct" button next to Edit, which opens the correction dialog for that account. Archived accounts have it too; the temporary "Show by currency" view does not.
+- **Transactions page, one account's statement:** a "Correct balance" button next to "balance now". On the PC it sits in the statement header; on a phone an outlined "Correct" sits beside the account chip's balance.
 - **Not in the transaction dialog.** The transaction dialog's kinds stay expense, income and transfer. A correction has no categories, sides or currencies to pick, so it gets a small dialog of its own.
 - **The dialog** names the account and has these fields:
   - **I have:** the amount, in the account's currency. It must be typed; Save is refused while it is empty.
   - **Date and time:** "now" by default, shown faint as derived. Typing either one makes the moment typed.
   - **Note.**
   - **Before the save:** under the amount, the app's balance at that moment is shown faint ("The app has 150.00 € then"), followed by the difference once an amount is typed. Both follow the date and time.
-  - **Editing** an existing correction adds Delete, with a confirmation inside the dialog. The account of a saved correction cannot be changed.
+  - **Editing** an existing correction adds Delete, with a confirmation inside the dialog; the page then offers Undo in its toast, as for a transaction. The account of a saved correction cannot be changed.
 
 ## 6. Conflicts and edge cases
 
@@ -83,7 +83,7 @@ A correction is not a transaction. Budgets, their gauges, `budget_counts`, the a
 
 ## 8. For the import
 
-- **Create:** `BalanceCorrectionsRepository.create({ account_id, balance, corrected_at, description })`.
+- **Create:** `BalanceCorrectionsRepository.create({ account_id, balance, corrected_at, note })`.
 - **Convert:** `TransactionsRepository.convertIncomeToCorrection(id, balance?)` turns a starting income into a correction, in one database transaction. It refuses anything but a live income into one account, in that account's currency. It soft-deletes the income, which empties the income's `budget_counts` row as any delete does. It then inserts a correction at the income's moment with the income's note, whose amount is the income's own account-side amount unless `balance` is given, and rebuilds the account's balance. It returns the correction.
   - The default is the income's own amount, not the running balance after it. The import may already have inserted older history below it, and that history would then be counted into the opening amount.
 

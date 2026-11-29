@@ -235,15 +235,16 @@ export class AccountsRepository {
 
   /**
    * Rebuilds the cached balance of `ids` (all accounts when omitted) from the
-   * transactions; returns how many changed. See `recalculateBalances`.
+   * transactions and balance corrections; returns how many changed. See
+   * `recalculateBalances`.
    */
   async recalculateBalances(ids?: readonly ShortId[]): Promise<number> {
     return this.db.transaction((tx) => recalculateBalances(tx, ids))
   }
 
   /**
-   * Each account's sum of its live rows dated after `day` ('YYYY-MM-DD'), in its own currency;
-   * none for an account without any. See `sumsAfter`.
+   * What each account's live rows dated after `day` ('YYYY-MM-DD') change in its balance, in its
+   * own currency (balance corrections included); none for an account without any. See `sumsAfter`.
    */
   async sumsAfter(day: string): Promise<Map<ShortId, MoneyAmount>> {
     return sumsAfter(this.db, day)

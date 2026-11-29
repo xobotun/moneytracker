@@ -4,11 +4,12 @@
 
 ### Accounts
 - Track multiple accounts across different banks/ecosystems.
-- A new account starts at a zero balance; money already on it is entered as an **income** transaction (there is no separate starting-balance field).
+- A new account starts at a zero balance (there is no separate starting-balance field). Money already on it is entered as a **balance correction** (see Transactions), so it never counts as income and history imported from before it does not count it twice; the import is to offer turning an opening income entered earlier into one.
 - An account is either **cash** (money in hand, like a wallet) or not; this is what reports split cash from non-cash by. An ATM withdrawal is a transfer into a cash account.
 
 ### Transactions
 - Three kinds of transaction: **expense** (account → world), **income** (world → account), **transfer** (between accounts). There is no type field: the kind follows from which sides are accounts.
+- Beside them, a **balance correction** sets an account's balance at a moment: the user types what the account holds (cash counted, the bank's figure), and the difference from the app's balance just before it is derived, never stored. It is not spending, income or savings, so budgets and reports never count it, and rows dated before it no longer change the balance after it.
 - Each transaction has:
   - **Account currency amount** — what was debited/credited on the account.
   - **Purchase currency amount** — the actual currency of the purchase (e.g., spent 1200 KZT but it was really 900 AMD).

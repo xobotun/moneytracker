@@ -218,7 +218,7 @@ async function save() {
   }
 }
 
-// The balance is a cache of the transactions; this rebuilds it for this account.
+// The balance is a cache of the transactions and balance corrections; this rebuilds it for this account.
 async function recalculate() {
   if (!props.account) return
   const id = props.account.id

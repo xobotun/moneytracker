@@ -23,7 +23,7 @@ export interface ColumnDescriptor {
 
 /**
  * Columns that cache something computed from other rows on each device (the
- * account balance, from the transactions). The merge and the database hash
+ * account balance, from the transactions and balance corrections). The merge and the database hash
  * ignore them — two devices may hold different values mid-flight, and that
  * must not count as a conflict or a difference — and the merge rebuilds them
  * afterwards (`recalculateBalances`). They still travel in the CSV / blob,

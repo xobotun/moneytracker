@@ -710,7 +710,7 @@ function tintStyle(grouping: AccountGrouping) {
           </ul>
         </section>
 
-        <!-- Balances are a cache of the transactions, kept on every write;
+        <!-- Balances are a cache of the transactions and corrections, kept on every write;
              "Recalculate" rebuilds them all, should one ever be off. "Refresh
              rates" fetches the newest exchange rates now. -->
         <div v-if="!reordering" class="mt-6 flex flex-col items-center gap-2">
