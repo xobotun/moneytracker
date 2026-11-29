@@ -27,7 +27,7 @@ import TransactionLaterBar, {
 import { FUTURE_BG, useRowSupport } from '@/components/transactions/rowShared'
 import { groupByDay } from '@/transactions/groupByDay'
 import { focusScrollerOf } from '@/components/focusScroller'
-import { getTransactionsRepository } from '@/db/init'
+import { getBalanceCorrectionsRepository, getTransactionsRepository } from '@/db/init'
 import { zeroMoney, type MoneyAmount } from '@/db/MoneyAmount'
 import type { TransactionListOrder } from '@/db/repositories/TransactionsRepository'
 import type { BalanceCorrection } from '@/db/types'
@@ -126,17 +126,20 @@ function clearFilters(event: Event) {
   return changeFilter(EMPTY_FILTER)
 }
 
-// The descriptions, for the search: read when first searched, and again after a write while
+// The descriptions, for the search (the transactions' own and the balance corrections' notes):
+// read when first searched, and again after a write while
 // searching (`refreshInPlace`; a write while not searching forgets them instead). Until they
 // arrive the search covers tag names only; their arrival changes the list's params, which
 // reloads it (an overtaken load is dropped).
 const descriptions = shallowRef<{ id: UUID; description: string }[] | null>(null)
 let descriptionsRead: Promise<void> | null = null
 function readDescriptions(): Promise<void> {
-  descriptionsRead ??= getTransactionsRepository()
-    .descriptions()
-    .then((rows) => {
-      descriptions.value = rows
+  descriptionsRead ??= Promise.all([
+    getTransactionsRepository().descriptions(),
+    getBalanceCorrectionsRepository().notes(),
+  ])
+    .then(([rows, notes]) => {
+      descriptions.value = [...rows, ...notes]
     })
     .catch((e: unknown) => {
       descriptionsRead = null
@@ -289,14 +292,16 @@ const futureEntries = computed<ListEntry[]>(() =>
 /**
  * Today and the older days loaded, with the corrections among them: those on the days the pages
  * span, from the newest loaded (today, once the list reaches it) down to the oldest loaded day —
- * every older one once the list is read to its end. A correction on a day not loaded yet comes
- * with the page that reaches it.
+ * every older one once the list is read to its end (not when a page failed). A correction on a
+ * day not loaded yet comes with the page that reaches it.
  */
 const pastEntries = computed<ListEntry[]>(() => {
   const rows = past.value
-  if (rows.length === 0 && !done.value) return rows
+  // `done` also stops the paging after a failed page: only a list read to its end has no older rows.
+  const end = done.value && list.error.value === null
+  if (rows.length === 0 && !end) return rows
   const to = atTop.value ? today.value : (rows[0]?.day ?? today.value)
-  const from = done.value ? null : (rows[rows.length - 1]?.day ?? null)
+  const from = end ? null : (rows[rows.length - 1]?.day ?? null)
   return withCorrections(rows, corrections.value, { from, to }, order.value)
 })
 /** Rows after today, above the list: only once it reaches today (after a jump, not until then). */
@@ -1140,7 +1145,9 @@ const isDev = import.meta.env.DEV
         <UndoToast
           v-if="undoable"
           :key="undoable"
-          :text="undoError ?? (undoKind === 'correction' ? 'Correction deleted' : 'Transaction deleted')"
+          :text="
+            undoError ?? (undoKind === 'correction' ? 'Correction deleted' : 'Transaction deleted')
+          "
           :seconds="UNDO_SECONDS"
           :attempt="undoAttempts"
           @undo="undoDelete"

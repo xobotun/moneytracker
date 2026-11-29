@@ -15,7 +15,7 @@ import type { ShortId } from '@/db/shortId'
 import type { UUID } from '@/db/uuid'
 import { addDays } from '@/money/dates'
 import { jumpTarget } from '@/transactions/filter'
-import { showsCorrections, type CorrectionListRow } from '@/transactions/correctionRows'
+import { showsCorrection, type CorrectionListRow } from '@/transactions/correctionRows'
 import { endOfDayBalances, walkBalances } from '@/transactions/runningBalance'
 
 /** Rows per page, down or up (a page then runs on to the end of its last day, or the start of its first). */
@@ -61,8 +61,9 @@ export interface TransactionListParams {
  * (design §6); `dayEnds` the balance at the end of each of its days, from the
  * same legs.
  *
- * `corrections` holds every live balance correction the filter shows (only
- * while it filters by nothing but accounts: `showsCorrections`), each with the
+ * `corrections` holds every live balance correction the filter shows (none
+ * under a category or tag filter; under a search, those whose note matched:
+ * `showsCorrection`), each with the
  * balance just before it; the page merges in those that fall among the rows
  * loaded (`withCorrections`). They are few, so they are read whole, with each
  * reload and refresh.
@@ -283,8 +284,10 @@ export function useTransactionList(params: Ref<TransactionListParams>): {
    * of its account's history (one read of the legs per account that has any).
    */
   async function correctionsOf(p: TransactionListParams): Promise<CorrectionListRow[]> {
-    if (!showsCorrections(p.filter)) return []
-    const found = await getBalanceCorrectionsRepository().list(p.filter.accountIds)
+    if (p.filter.tags !== undefined) return []
+    const found = (await getBalanceCorrectionsRepository().list(p.filter.accountIds)).filter((c) =>
+      showsCorrection(p.filter, c),
+    )
     const before = new Map<UUID, MoneyAmount>()
     await Promise.all(
       [...new Set(found.map((c) => c.account_id))].map(async (accountId) => {

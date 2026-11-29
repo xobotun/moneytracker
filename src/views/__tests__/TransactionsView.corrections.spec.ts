@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, beforeAll, afterAll, vi } from 'vitest'
-import { mount, type VueWrapper } from '@vue/test-utils'
+import { config, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import { createMemoryHistory, createRouter, type Router } from 'vue-router'
 import PrimeVue from 'primevue/config'
@@ -238,6 +238,58 @@ describe('TransactionsView: balance corrections', () => {
     wrapper = null
     await mountView(`?category=${food}`)
     expect(correctionRows()).toEqual([])
+  })
+
+  describe('with real transitions (a Dialog listens for Escape once it has entered)', () => {
+    const stubs = config.global.stubs
+    beforeEach(() => {
+      config.global.stubs = { ...stubs, transition: false }
+    })
+    afterEach(() => {
+      config.global.stubs = stubs
+    })
+
+    it("Escape in the date's calendar closes the calendar, not the dialog", async () => {
+      await add(yesterday, '09:00', 15000, true)
+      await mountView(`?account=${cash}`)
+      document
+        .querySelector<HTMLButtonElement>('[data-statement-header] [data-correct-balance]')!
+        .click()
+      await settle()
+      const pick = button('Pick a date')
+      pick.click()
+      await settle()
+      expect(pick.getAttribute('aria-expanded')).toBe('true')
+      // As a browser sends it: the popover's own handler first, then every listener on the document.
+      const key = { code: 'Escape', key: 'Escape' }
+      document.querySelector('.p-popover-content')!.dispatchEvent(new KeyboardEvent('keydown', key))
+      for (let i = 0; i < 5; i++) await Promise.resolve()
+      document.dispatchEvent(new KeyboardEvent('keydown', key))
+      await settle()
+      expect(pick.getAttribute('aria-expanded')).toBe('false')
+      // With real transitions a closed Dialog stays in the page, leaving (jsdom ends no transition).
+      const leaving = () => dialog()?.classList.contains('p-dialog-leave-active') ?? true
+      expect(dialog()?.textContent).toContain('Correct the balance')
+      expect(leaving()).toBe(false)
+      // With the calendar closed, Escape closes the dialog (nothing was typed).
+      document.dispatchEvent(new KeyboardEvent('keydown', key))
+      await settle()
+      expect(leaving()).toBe(true)
+    })
+  })
+
+  it('finds a correction by its note', async () => {
+    await add(yesterday, '09:00', 15000, true)
+    const c = await correctionsRepo.create({
+      account_id: cash,
+      balance: eur(12379),
+      corrected_at: localMoment(`${today}T09:00:00.000+01:00`, 'Europe/Berlin'),
+      note: 'Counted my pockets',
+    })
+    await correct(today, '10:00', 12000) // no note: not found
+    await mountView('?q=pockets')
+    await settle()
+    expect(correctionRows().map((r) => r.dataset.id)).toEqual([c.id])
   })
 
   it('edits a correction from its row, and deletes it with Undo', async () => {

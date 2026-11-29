@@ -13,6 +13,7 @@ import IconBadge from '@/components/icons/IconBadge.vue'
 import { DERIVED_CLASS } from '@/components/derived'
 import { STICKY_FOOTER } from '@/components/refusedSave'
 import { useDiscardGuard } from '@/components/useDiscardGuard'
+import { useCloseOnEscape } from '@/components/budgets/closeOnEscape'
 import { ACCOUNT_ICON } from '@/components/accounts/accountForm'
 import AmountInput from '@/components/transactions/dialog/AmountInput.vue'
 import { getTransactionsRepository } from '@/db/init'
@@ -70,6 +71,9 @@ const confirmingDelete = ref(false)
 const error = ref<string | null>(null)
 /** Why the amount, date or time text is no value, by input id (each field says it). */
 const unparsed = ref(new Map<string, string>())
+/** The date's calendar is open: Escape closes it, not the dialog (every open dialog hears it). */
+const calendarOpen = ref(false)
+const closeOnEscape = useCloseOnEscape(() => calendarOpen.value)
 const amountField = ref<{ commit(): void } | null>(null)
 const dateField = ref<{ commit(): void } | null>(null)
 const timeField = ref<{ commit(): void } | null>(null)
@@ -220,6 +224,7 @@ const NOTE = 'text-sm text-gray-500 dark:text-gray-400'
     modal
     :header="correction ? 'Edit balance correction' : 'Correct the balance'"
     :draggable="false"
+    :close-on-escape="closeOnEscape"
     class="w-[30rem] max-w-[calc(100vw-2rem)]"
     @update:visible="(open: boolean) => (open ? (visible = true) : discardGuard.requestClose())"
   >
@@ -255,9 +260,8 @@ const NOTE = 'text-sm text-gray-500 dark:text-gray-400'
           <span title="The balance of the account's rows and corrections up to that moment"
             >The app has <MoneyText :amount="before" signed /> then</span
           ><template v-if="difference"
-            >{{ ' · ' }}<span
-              title="Worked out: the amount typed minus what the app has then"
-              data-difference
+            >{{ ' · '
+            }}<span title="Worked out: the amount typed minus what the app has then" data-difference
               >difference <MoneyText :amount="difference" plus /></span
           ></template>
         </p>
@@ -268,6 +272,7 @@ const NOTE = 'text-sm text-gray-500 dark:text-gray-400'
         <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
           <DateInput
             ref="dateField"
+            v-model:open="calendarOpen"
             required
             :input-id="IDS.date"
             :model-value="shown.day"

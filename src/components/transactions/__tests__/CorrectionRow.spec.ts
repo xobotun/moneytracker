@@ -1,0 +1,111 @@
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import type { VueWrapper } from '@vue/test-utils'
+import { createPinia, setActivePinia, type Pinia } from 'pinia'
+import { localMoment } from '@/db/LocalMoment'
+import { moneyAmount, type MoneyAmount } from '@/db/MoneyAmount'
+import type { ShortId } from '@/db/shortId'
+import { asUuid } from '@/db/uuid'
+import { DERIVED_CLASS } from '@/components/derived'
+import { formatMoney } from '@/format/currency'
+import { useLayoutStore } from '@/stores/layout'
+import type { TransactionRowStyle } from '@/stores/layout-types'
+import type { CorrectionListRow } from '@/transactions/correctionRows'
+import CorrectionRow from '../CorrectionRow.vue'
+import { DEVICE_ZONE, id, mountWith, seedStores } from './fixtures'
+
+const eur = (cents: number) => moneyAmount(cents, 2, 'EUR')
+const AT = new Date('2026-10-28T10:00:00.000Z')
+
+function correctionRow(note: string | null, before: MoneyAmount | null = eur(15000)) {
+  return {
+    correction: {
+      id: asUuid('0193aaaa-0000-7000-8000-000000000001'),
+      account_id: id('Cash'),
+      balance: eur(12379),
+      corrected_at: localMoment('2026-10-28T11:00:00.000+01:00', 'Europe/Berlin'),
+      note,
+      created_at_utc: AT,
+      updated_at_utc: AT,
+      deleted_at_utc: null,
+    },
+    day: '2026-10-28',
+    before,
+  } satisfies CorrectionListRow
+}
+
+describe('CorrectionRow', () => {
+  let pinia: Pinia
+  let wrapper: VueWrapper | null = null
+
+  beforeEach(() => {
+    pinia = createPinia()
+    setActivePinia(pinia)
+    seedStores(pinia)
+  })
+  afterEach(() => {
+    wrapper?.unmount()
+    wrapper = null
+  })
+
+  function mountRow(
+    mode: TransactionRowStyle,
+    viewAccountId: ShortId | null,
+    row = correctionRow('Pockets'),
+  ) {
+    wrapper = mountWith(
+      CorrectionRow,
+      { row, mode, viewAccountId, first: true, ruleBelow: false, deviceZone: DEVICE_ZONE },
+      pinia,
+    )
+    return wrapper
+  }
+
+  it('shows the difference faint, its source in its title, and the account and amount set on its line', () => {
+    const w = mountRow('full', null)
+    expect(w.find('[data-title]').text()).toBe('Balance correction')
+    expect(w.find('[data-line2]').text()).toContain(`Cash · set to ${formatMoney(eur(12379))}`)
+    expect(w.find('[data-line2]').text()).toContain('Pockets')
+    const cell = w.find('[data-difference] span')
+    expect(cell.classes()).toContain(DERIVED_CLASS)
+    expect(cell.text()).toContain(formatMoney(eur(2621)))
+    expect(cell.attributes('title')).toBe(
+      `Worked out: ${formatMoney(eur(12379))} counted, minus ${formatMoney(eur(15000))} in the app just before it`,
+    )
+    expect(w.find('[data-balance]').exists()).toBe(false)
+  })
+
+  it("puts the amount typed in a statement's Balance column, without the account or set to", () => {
+    const w = mountRow('full', id('Cash'))
+    expect(w.find('[data-balance]').text()).toContain(formatMoney(eur(12379)))
+    expect(w.find('[data-line2]').text()).not.toContain('set to')
+    expect(w.find('[data-line2]').text()).not.toContain('Cash')
+  })
+
+  it('names the account on a compact line only on a phone, where the Account column is hidden', () => {
+    const w = mountRow('compact', null)
+    const onLine = w.findAll('[data-title] span span').find((s) => s.text().includes('Cash'))!
+    expect(onLine.classes()).toContain('md:hidden')
+    expect(w.find('[data-account]').text()).toBe('Cash')
+    expect(w.find('[data-title]').text()).toContain(`set to ${formatMoney(eur(12379))}`)
+  })
+
+  it('names no figure in the title while amounts are hidden, and shows no difference without a balance before it', async () => {
+    useLayoutStore(pinia).hideAmounts = true
+    const w = mountRow('full', null)
+    expect(w.find('[data-difference] span').attributes('title')).toBe(
+      'Worked out: the amount counted minus the balance in the app just before it',
+    )
+    wrapper!.unmount()
+    const none = mountRow('full', null, correctionRow(null, null))
+    expect(none.find('[data-difference]').text()).toBe('')
+  })
+
+  it('opens on a click, named after its account and time', async () => {
+    const w = mountRow('full', null)
+    expect(w.find('[data-row-button]').attributes('aria-label')).toMatch(
+      /^Edit the balance correction of Cash, /,
+    )
+    await w.find('li').trigger('click')
+    expect(w.emitted('open')).toHaveLength(1)
+  })
+})

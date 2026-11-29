@@ -212,6 +212,14 @@ export class BalanceCorrectionsRepository {
     return rows.map(rowToCorrection)
   }
 
+  /** Every live correction with a note, for the Transactions list's text search. */
+  async notes(): Promise<{ id: UUID; description: string }[]> {
+    const rows = await this.db.exec<{ id: string; note: string }>(
+      `SELECT id, note FROM balance_corrections WHERE deleted_at_utc IS NULL AND note IS NOT NULL`,
+    )
+    return rows.map((row) => ({ id: uuidFromColumn(row.id), description: row.note }))
+  }
+
   /** How many live corrections `accountId` has. */
   async countByAccountId(accountId: ShortId): Promise<number> {
     const rows = await this.db.exec<{ n: number }>(

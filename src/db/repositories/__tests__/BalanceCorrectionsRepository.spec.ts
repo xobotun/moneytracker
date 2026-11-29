@@ -183,4 +183,26 @@ describe('BalanceCorrectionsRepository', () => {
     expect(await repo.countByAccountId(cash)).toBe(2)
     expect(await repo.countByAccountId(bank)).toBe(1)
   })
+
+  it('lists the notes of live corrections, for the search', async () => {
+    const noted = await repo.create({
+      account_id: cash,
+      balance: eur(1),
+      corrected_at: at('2026-11-01T11:00:00.000+01:00'),
+      note: 'Counted my pockets',
+    })
+    await repo.create({
+      account_id: cash,
+      balance: eur(2),
+      corrected_at: at('2026-11-02T11:00:00.000+01:00'),
+    })
+    const gone = await repo.create({
+      account_id: cash,
+      balance: eur(3),
+      corrected_at: at('2026-11-03T11:00:00.000+01:00'),
+      note: 'Old',
+    })
+    await repo.softDelete(gone.id)
+    expect(await repo.notes()).toEqual([{ id: noted.id, description: 'Counted my pockets' }])
+  })
 })

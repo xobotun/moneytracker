@@ -50,7 +50,7 @@ It also gets an index on `(account_id, day, julianday, id)` for the live rows.
 
 ## 4. In the Transactions list
 
-- A correction is a row of the list, in the list's order, among the transactions. It shows only while no tag filter and no search is active, since it carries no tags and no text to match. An account filter shows the corrections of the accounts picked.
+- A correction is a row of the list, in the list's order, among the transactions. It never shows under a category or tag filter, since it carries none. Under a search it shows when its note matches, as a transaction does by its description. An account filter shows the corrections of the accounts picked.
 - **The row.** Its badge is a correction icon, and its title is "Balance correction", followed by the account and the note. The amount column shows the difference, faint and signed, with its source as the title. In a statement the Balance column shows the amount typed, in plain text, because Pavel typed it. In the all-accounts list, line 2 says "set to 123.79 €".
 - **The day header.** Spent and earned never count a correction, since it is neither. The statement's "out" and "in" count only transactions, and its `end` is the true balance, the correction included.
 - **Clicking the row** opens the correction dialog to edit it.
@@ -104,7 +104,7 @@ The import side (offering the conversion, comparing a statement's closing balanc
 - When two corrections of one account were made offline on two devices, both are kept. Each sets the balance at its own moment, and the later one decides from then on. No warning is shown. **May be controversial** (the earlier idea suggested warning when two corrections land within a day).
 
 ### The Transactions list
-- A correction shows in the Transactions list only while no category, tag or search filter is active. An account filter shows the corrections of the accounts picked. **Sensible.**
+- A correction never shows in the Transactions list under a category or tag filter, and shows under a search only when its note matches. An account filter shows the corrections of the accounts picked. **Sensible.**
 - A correction's difference shows faint in the amount column, signed like other rows, and in a statement the Balance column shows the amount typed. **Sensible.**
 - A day header's "spent" and "earned" never count a correction. A statement's "out" and "in" count only transactions, while its "end" balance includes the correction. **May be controversial** (out and in no longer explain the change of "end" on a day with a correction).
 
@@ -115,10 +115,12 @@ The import side (offering the conversion, comparing a statement's closing balanc
 - The moment defaults to now, and the dialog shows the app's balance at that moment and the difference before Save. **Sensible.**
 - A saved correction's account cannot be changed; delete it and add another. **Sensible.**
 - An archived account can be corrected; a deleted one cannot. An account with live corrections cannot be deleted. **Sensible.**
+- The correction dialog is not kept in the page's address, unlike the transaction dialog: the phone's Back does not close it, and a reload does not reopen it. **May be controversial.**
 
 ### For the import
 - Turning an income into a correction sets the balance to the income's own amount, unless the caller gives another amount, rather than to the running balance after the income. **May be controversial.**
 - Turning an income into a correction deletes the income, rather than keeping it next to the correction. **Sensible.**
+- Turning an income into a correction keeps the income's moment and note and drops its category, merchant, tags and date override: a correction has none of them. **Sensible.**
 
 ### Not built
 - A "checked on 12 Oct" marker on the Accounts page, and a warning when two corrections of one account land close together, are not built.

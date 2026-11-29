@@ -53,9 +53,11 @@ const column = (key: ColumnKey) =>
   COLUMNS[columns.value].includes(key) ? gridColumn(columns.value, key) : undefined
 
 const accountName = computed(() => accounts.byId.get(correction.value.account_id)?.name ?? '')
-/** The account on the row's line: in the all-accounts list, where no column names it. */
-const lineAccount = computed(() =>
-  statement.value || (!full.value && column('account')) ? null : accountName.value || null,
+/** The account on the row's line: in the all-accounts list (none in a statement). */
+const lineAccount = computed(() => (statement.value ? null : accountName.value || null))
+/** A compact row's Account column names it from `md` up: on the line only on a phone then. */
+const lineAccountClass = computed(() =>
+  !full.value && column('account') ? 'md:hidden' : undefined,
 )
 const time = computed(() => formatTimeOfDay(correction.value.corrected_at.local))
 const zone = computed(() => {
@@ -112,14 +114,19 @@ function onClick(event: MouseEvent) {
         :title="zone"
         >{{ time }}</time
       >
-      <div v-if="full" class="flex w-8 shrink-0 justify-center" :style="{ gridColumn: column('icon') }">
+      <div
+        v-if="full"
+        class="flex w-8 shrink-0 justify-center"
+        :style="{ gridColumn: column('icon') }"
+      >
         <IconBadge v-bind="LOOK" small data-icon />
       </div>
       <div class="min-w-0 flex-1" :style="{ gridColumn: column('main') }">
         <p class="truncate" :class="full ? 'font-medium' : undefined" data-title>
           Balance correction<span v-if="!full" :class="MUTED"
-            ><template v-if="lineAccount">{{ ` · ${lineAccount}` }}</template
-            ><template v-if="!statement">{{ ' · set to ' }}<MoneyText :amount="correction.balance" /></template
+            ><span v-if="lineAccount" :class="lineAccountClass">{{ ` · ${lineAccount}` }}</span
+            ><template v-if="!statement"
+              >{{ ' · set to ' }}<MoneyText :amount="correction.balance" /></template
             ><template v-if="correction.note">{{ ` · ${correction.note}` }}</template></span
           >
         </p>
@@ -130,14 +137,18 @@ function onClick(event: MouseEvent) {
             :title="zone"
             >{{ time }}</time
           ><template v-if="lineAccount"
-            ><span class="md:hidden" aria-hidden="true">{{ ' · ' }}</span>{{ lineAccount }}</template
+            ><span class="md:hidden" aria-hidden="true">{{ ' · ' }}</span
+            >{{ lineAccount }}</template
           ><template v-if="!statement"
-            ><span :class="lineAccount ? undefined : 'md:hidden'" aria-hidden="true">{{ ' · ' }}</span
-            >set to <MoneyText :amount="correction.balance" data-set-to /></template
-          ><template v-if="correction.note"
-            ><span :class="lineAccount || !statement ? undefined : 'md:hidden'" aria-hidden="true">{{
+            ><span :class="lineAccount ? undefined : 'md:hidden'" aria-hidden="true">{{
               ' · '
             }}</span
+            >set to <MoneyText :amount="correction.balance" data-set-to /></template
+          ><template v-if="correction.note"
+            ><span
+              :class="lineAccount || !statement ? undefined : 'md:hidden'"
+              aria-hidden="true"
+              >{{ ' · ' }}</span
             >{{ correction.note }}</template
           >
         </p>

@@ -13,7 +13,7 @@ import { newMigratedDb } from '@/sync/__tests__/helpers'
 import {
   correctionDifference,
   isCorrectionRow,
-  showsCorrections,
+  showsCorrection,
   withCorrections,
   type CorrectionListRow,
   type ListEntry,
@@ -124,11 +124,16 @@ describe('correction rows in the Transactions list', () => {
     expect(span('2026-11-06', '2026-11-08')).toEqual([])
   })
 
-  it('shows corrections only while the list filters by nothing but accounts', () => {
-    expect(showsCorrections({})).toBe(true)
-    expect(showsCorrections({ accountIds: [cash] })).toBe(true)
-    expect(showsCorrections({ tags: { category: [misc] } })).toBe(false)
-    expect(showsCorrections({ search: { ids: [], tags: [] } })).toBe(false)
+  it('shows a correction under no category or tag filter, and under a search its note matched', async () => {
+    const c = await correct('2026-11-10T12:00:00.000+01:00')
+    expect(showsCorrection({}, c)).toBe(true)
+    expect(showsCorrection({ accountIds: [cash] }, c)).toBe(true)
+    expect(showsCorrection({ tags: { category: [misc] } }, c)).toBe(false)
+    expect(showsCorrection({ search: { ids: [], tags: [] } }, c)).toBe(false)
+    expect(showsCorrection({ search: { ids: [c.id], tags: [] } }, c)).toBe(true)
+    expect(
+      showsCorrection({ tags: { category: [misc] }, search: { ids: [c.id], tags: [] } }, c),
+    ).toBe(false)
   })
 
   it('works out the difference from the balance before it', async () => {
