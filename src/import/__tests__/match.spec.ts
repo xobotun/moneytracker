@@ -365,6 +365,15 @@ describe('matchLines: lines with a time of day', () => {
       account_id__to: REV,
     })
     expect(added(only(match([interest], [gross])))).toBe('r2')
+    // A fee of one cent is still the fee, not a rounding.
+    const cent = line({ amount: eur(-1479), fee: eur(1) })
+    const fit = chosen(only(match([cent], [expense('r3', 1478, '2026-11-07 09:12:10')])))
+    expect(fit.exact_amount).toBe(true)
+    expect(fit.reasons).toContain('the fee explains 0.01')
+    // A charge (Amount 0.00, the whole charge in Fee) has no price: a row of 0.00 is not it.
+    const charge = line({ amount: eur(-50), fee: eur(50), kind: 'charge' })
+    expect(only(match([charge], [expense('r4', 0, '2026-11-07 09:12:10')])).kind).toBe('none')
+    expect(added(only(match([charge], [expense('r5', 50, '2026-11-07 09:12:10')])))).toBe('r5')
   })
 
   it('adds a foreign payment by its purchase side, and waits when the euros differ', () => {
@@ -454,6 +463,52 @@ describe('matchLines: lines with a time of day', () => {
     const results = match([l1, l2], [expense('r1', 1240, '2026-11-07 09:12:00')])
     expect(added(only(results, 'L1'))).toBe('r1')
     expect(only(results, 'L2').kind).toBe('none')
+  })
+
+  it('a line with a time of day comes before a dated line for the same row', () => {
+    const debit = dated('2026-11-07', { ref: 'debit', amount: eur(-4500), kind: 'transfer' })
+    const card = line({ ref: 'card', at: berlin('2026-11-07 09:12:30'), amount: eur(-4500) })
+    const results = match([debit, card], [expense('r1', 4500, '2026-11-07 09:12:10')])
+    expect(added(only(results, 'card'))).toBe('r1')
+    expect(only(results, 'debit').kind).not.toBe('add')
+  })
+
+  it('a row another line is still choosing among is not added to on evidence', () => {
+    const x = transfer('x', [REV, eur(20000)], [IDBANK, amd(7_800_000)], '2026-11-07 09:12:10')
+    const y = transfer('y', [REV, eur(20000)], [JOINT, eur(20000)], '2026-11-07 09:12:50')
+    const torn = line({ ref: 'torn', amount: eur(-20000), kind: 'transfer' })
+    const named = line({
+      ref: 'named',
+      at: berlin('2026-11-05 10:00:00'),
+      day: '2026-11-05',
+      amount: eur(-20000),
+      kind: 'transfer',
+      other_account: IDBANK,
+    })
+    const results = match([torn, named], [x, y])
+    const first = waiting(only(results, 'torn'))
+    expect(first.reason).toBe('ambiguous')
+    expect(first.candidates.map((c) => c.transaction.id)).toEqual(['x', 'y'])
+    // It waits too, listing the row without taking it.
+    const second = waiting(only(results, 'named'))
+    expect(second.reason).toBe('ambiguous')
+    expect(second.preselected).toBeNull()
+    expect(second.candidates.map((c) => c.transaction.id)).toEqual(['x'])
+  })
+
+  it('a waiting line does not list a row another line got as its default', () => {
+    const m = dated('2026-11-03', { ref: 'M', merchant: UBER })
+    const y = expense('y', 1240, '2026-11-02 12:00:00', { merchant_id: UBER })
+    const z = expense('z', 1240, '2026-11-04 12:00:00')
+    const n = line({ ref: 'N', at: berlin('2026-11-04 13:00:10'), day: '2026-11-04' })
+    const results = match([m, n], [y, z])
+    const near = waiting(only(results, 'M'))
+    expect(near.reason).toBe('near_day')
+    expect(near.preselected).toEqual({ kind: 'add', transaction_id: 'y', use_bank_amount: false })
+    expect(near.candidates.map((c) => c.transaction.id)).toEqual(['y'])
+    const hour = waiting(only(results, 'N'))
+    expect(hour.reason).toBe('hour_off')
+    expect(hour.preselected).toEqual({ kind: 'add', transaction_id: 'z', use_bank_amount: false })
   })
 
   it('a row proposed to one line is not proposed to another', () => {

@@ -16,7 +16,7 @@ import type { Candidate, Decision, LineKind, WaitReason } from './types'
 // The order, per account (claims are per account: a transfer row between two of Pavel's accounts
 // takes one line of each, design §7):
 // 1. Confident candidates: a timed line's rows within `sameMomentSeconds` (±60 s, not "the same
-//    clock minute": see `Tolerances.sameMomentSeconds`), a dated line's rows on its own date.
+//    clock minute": see `Tolerances.sameMomentSeconds`), then a dated line's rows on its own date.
 //    Twins pair in time order; otherwise a line takes its best free row only when it leads.
 // 2. Evidence of another of Pavel's accounts: the transfer row between the two, within
 //    `transferDays`, is added to without asking (§8.5).
@@ -26,7 +26,8 @@ import type { Candidate, Decision, LineKind, WaitReason } from './types'
 //    exactly an hour off (`hour_off`), a row typed as "now" that day (`now_time`), a transfer row
 //    within `transferDays` (`transfer_suggested`), a row the same day far apart (`same_day_far`).
 // A row given to one line (added to, or proposed as its default) is offered to no other line of
-// that account.
+// that account. A row a waiting line is still choosing among (a wait with no default) is never
+// given to another line by a later step: that line waits too, listing it.
 
 /** A statement line to match, as the review hands it over. */
 export interface MatchLine {
@@ -169,20 +170,40 @@ function matchAccount(
       (row) =>
         !taken.has(row.id) && !ctx.claimed(line.account_id, row.id) && ownLeg(line, row) !== null,
     )
+  // Rows a waiting line is still choosing among (it waits with no default): listed to other lines,
+  // never given to one, so nothing decides by itself what Pavel is asked to decide.
+  const contested = new Set<UUID>()
+  const settle = (ref: string, result: MatchResult) => {
+    results.set(ref, result)
+    if (result.kind === 'wait' && result.preselected === null) {
+      for (const c of result.candidates) contested.add(c.transaction.id)
+    }
+  }
   const open = () => sorted.filter((line) => !results.has(line.ref) && line.amount.value !== 0)
   const assignAll = (edgesOf: (line: MatchLine) => Edge[], targets: readonly MatchLine[]) =>
-    assign(targets, new Map(targets.map((line) => [line.ref, edgesOf(line)])), taken, rank, ctx)
+    assign(
+      targets,
+      new Map(targets.map((line) => [line.ref, edgesOf(line)])),
+      taken,
+      contested,
+      rank,
+      ctx,
+    )
 
-  // 1. Confident candidates.
-  for (const [ref, assigned] of assignAll(
-    (line) => confidentEdges(line, free(line), ctx),
-    open(),
-  )) {
-    if (!assigned) continue
-    if ('ambiguous' in assigned) results.set(ref, waitAmbiguous(assigned.ambiguous))
-    else if (assigned.took.foreign) {
-      results.set(ref, waitFor('foreign_amount_differs', assigned.edges, add(assigned.took, true)))
-    } else results.set(ref, added(assigned.took, assigned.edges))
+  // 1. Confident candidates: the lines with a time of day first, since a row within a minute of
+  // the line is stronger evidence than a row somewhere on its date.
+  for (const timed of [true, false]) {
+    const targets = open().filter((line) => line.timed === timed)
+    for (const [ref, assigned] of assignAll(
+      (line) => confidentEdges(line, free(line), ctx),
+      targets,
+    )) {
+      if (!assigned) continue
+      if ('ambiguous' in assigned) settle(ref, waitAmbiguous(assigned.ambiguous))
+      else if (assigned.took.foreign) {
+        settle(ref, waitFor('foreign_amount_differs', assigned.edges, add(assigned.took, true)))
+      } else settle(ref, added(assigned.took, assigned.edges))
+    }
   }
 
   // 2. Evidence of another of Pavel's accounts.
@@ -192,8 +213,8 @@ function matchAccount(
     withEvidence,
   )) {
     if (!assigned) continue
-    if ('ambiguous' in assigned) results.set(ref, waitAmbiguous(assigned.ambiguous))
-    else results.set(ref, added(assigned.took, assigned.edges))
+    if ('ambiguous' in assigned) settle(ref, waitAmbiguous(assigned.ambiguous))
+    else settle(ref, added(assigned.took, assigned.edges))
   }
 
   // 3. A dated line a day away, or before its booking date.
@@ -201,21 +222,50 @@ function matchAccount(
   const bookingDated = new Set(dated.filter((line) => line.booking_dated).map((line) => line.ref))
   for (const [ref, assigned] of assignAll((line) => laterEdges(line, free(line), ctx), dated)) {
     if (!assigned) continue
-    if ('ambiguous' in assigned) results.set(ref, waitAmbiguous(assigned.ambiguous))
+    if ('ambiguous' in assigned) settle(ref, waitAmbiguous(assigned.ambiguous))
     else {
       const reason = bookingDated.has(ref) ? 'booking_date' : 'near_day'
-      results.set(ref, waitFor(reason, assigned.edges, add(assigned.took, assigned.took.foreign)))
+      settle(ref, waitFor(reason, assigned.edges, add(assigned.took, assigned.took.foreign)))
     }
   }
 
   // 4. Lines still without a row, one after another in time order.
   for (const line of sorted) {
     if (results.has(line.ref)) continue
-    results.set(
+    settle(
       line.ref,
-      line.amount.value === 0 ? { kind: 'none' } : fallback(line, free(line), ctx, taken),
+      line.amount.value === 0
+        ? { kind: 'none' }
+        : fallback(line, free(line), ctx, taken, contested),
     )
   }
+
+  // A waiting line lists no row another line of the account was added to or got as its default
+  // (a later stage may have given away a row an earlier wait listed beside its own). A wait left
+  // with no row is a payment of its own.
+  const holder = new Map<UUID, string>()
+  for (const line of sorted) {
+    const id = givenRow(results.get(line.ref))
+    if (id !== null) holder.set(id, line.ref)
+  }
+  for (const line of sorted) {
+    const result = results.get(line.ref)
+    if (result?.kind !== 'wait') continue
+    const kept = result.candidates.filter(
+      (c) => (holder.get(c.transaction.id) ?? line.ref) === line.ref,
+    )
+    if (kept.length === result.candidates.length) continue
+    results.set(line.ref, kept.length > 0 ? { ...result, candidates: kept } : { kind: 'none' })
+  }
+}
+
+/** The row a result adds the line to, or proposes as its default. */
+function givenRow(result: MatchResult | undefined): UUID | null {
+  if (result?.kind === 'add') return result.candidate.transaction.id
+  if (result?.kind === 'wait' && result.preselected?.kind === 'add') {
+    return result.preselected.transaction_id
+  }
+  return null
 }
 
 // ---------- candidates ----------
@@ -295,7 +345,8 @@ function fitAmount(line: MatchLine, leg: MoneyAmount, t: Tolerances): AmountFit 
   if (line.fee.value !== 0 && line.fee.currency === bank.currency) {
     const price = abs(sumMoney([line.amount, line.fee], bank.currency))
     const fee = abs(line.fee)
-    if (sameNumber(leg, price)) {
+    // A charge (Amount 0.00, the whole charge in Fee) has no price to find.
+    if (price.value !== 0 && sameNumber(leg, price)) {
       return { exact: true, text: `the fee explains ${decimalString(fee.value, fee.scale)}` }
     }
   }
@@ -547,12 +598,15 @@ const EPSILON = 1e-9
  * seconds apart, both typed) is paired in that order (design §8.1). Otherwise each line, best
  * score first, takes its best free row when it leads the next by `score.lead`; a row taken frees
  * the choice of the lines that wanted it too, so this repeats until nothing more is taken, and
- * the lines left wait `ambiguous`. A line all of whose rows went to others gets null.
+ * the lines left wait `ambiguous`. A line all of whose rows went to others gets null. A row in
+ * `contested` (another line still chooses among it) is never taken: twins holding one are not
+ * paired, and a line whose best row is one waits.
  */
 function assign(
   lines: readonly MatchLine[],
   edgesOf: ReadonlyMap<string, Edge[]>,
   taken: Set<UUID>,
+  contested: ReadonlySet<UUID>,
   rank: ReadonlyMap<string, number>,
   ctx: MatchContext,
 ): Map<string, Assigned> {
@@ -565,7 +619,9 @@ function assign(
     lines.filter((line) => freeEdges(line).length > 0),
     freeEdges,
   )) {
-    const pairs = twins(group.lines, group.rows, freeEdges, rank)
+    const pairs = group.rows.some((row) => contested.has(row.id))
+      ? null
+      : twins(group.lines, group.rows, freeEdges, rank)
     if (!pairs) {
       pending.push(...group.lines)
       continue
@@ -592,7 +648,8 @@ function assign(
         continue
       }
       const lead = tolerancesOf(line, ctx).score.lead
-      if (!second || first.candidate.score - second.candidate.score >= lead - EPSILON) {
+      const leads = !second || first.candidate.score - second.candidate.score >= lead - EPSILON
+      if (leads && !contested.has(first.row.id)) {
         taken.add(first.row.id)
         out.set(line.ref, { took: first, edges })
       } else still.push(line)
@@ -708,18 +765,20 @@ const waitAmbiguous = (edges: readonly Edge[]) => waitFor('ambiguous', edges, nu
  * the same moment, near in the account's currency (a CSV line, no purchase side); a row exactly an
  * hour off; a row typed as "now" the same day; a transfer row within `transferDays` (no evidence);
  * any other row the same day. Each waits; one row is proposed as the default where the rule
- * proposes adding (and is then given to this line), several are listed with none proposed.
+ * proposes adding (and is then given to this line); several, or one in `contested`, are listed
+ * with none proposed.
  */
 function fallback(
   line: MatchLine,
   rows: readonly Transaction[],
   ctx: MatchContext,
   taken: Set<UUID>,
+  contested: ReadonlySet<UUID>,
 ): MatchResult {
   const t = tolerancesOf(line, ctx)
   const S = t.sameMomentSeconds
   const proposing = (reason: WaitResult['reason'], edges: Edge[], useBankAmount: boolean) => {
-    const only = edges.length === 1 ? edges[0]! : null
+    const only = edges.length === 1 && !contested.has(edges[0]!.row.id) ? edges[0]! : null
     if (only) taken.add(only.row.id)
     return waitFor(reason, edges, only ? add(only, useBankAmount) : null)
   }
