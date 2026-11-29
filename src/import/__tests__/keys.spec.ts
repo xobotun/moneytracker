@@ -769,6 +769,9 @@ describe('a pending line completed in another source', () => {
     const sameRow = recordOne(same, { transaction_id: csvRow.transaction_id })
     const pdfReplaced = { ...pdfRow, state: 'replaced' as const, replaced_by: sameRow.id }
     expect(lookOne(another, [csvRow, pdfReplaced, sameRow])).toEqual({ kind: 'new' })
+    // The same hold's completed line recorded on the transaction, its pending rows not (yet)
+    // marked replaced (as a sync may bring them): the hold has ended all the same.
+    expect(lookOne(another, [csvRow, pdfRow, doneRow])).toEqual({ kind: 'new' })
   })
 
   it('a reverted hold does not undo a completed transaction', () => {
@@ -790,14 +793,19 @@ describe('a pending line completed in another source', () => {
       { file_id: PDF_FILE_2 },
     )
     expect(lookOne(reverted, [csvReplaced, pdfRow, doneRow])).toEqual({ kind: 'new' })
-    // A completed line of another account on the same transaction (an own transfer's other
-    // leg) does not count: the pending row is still this account's to complete.
+    // The same hold completed on another account of the transaction (an own transfer's other
+    // leg) does not count: the pending row is still this account's to complete or undo.
     const otherLeg = {
-      ...doneRow,
+      ...csvReplaced,
       id: asUuid('0194c000-0000-7000-8000-000000000001'),
       account_id: HOLIDAY,
     }
-    expect(lookOne(reverted, [csvReplaced, pdfRow, otherLeg])).toEqual({
+    const otherDone = {
+      ...doneRow,
+      id: asUuid('0194c000-0000-7000-8000-000000000002'),
+      account_id: HOLIDAY,
+    }
+    expect(lookOne(reverted, [otherLeg, pdfRow, otherDone])).toEqual({
       kind: 'pending_reverted',
       pending: pdfRow,
     })
@@ -826,5 +834,59 @@ describe('a pending line completed in another source', () => {
       reason: 'text',
     })
     expect(found.get(done.ref)).toEqual({ kind: 'completes', pending: row })
+  })
+
+  it('a pending tip combined with its completed ride still completes', () => {
+    // Pavel combined the Uber ride (completed) and its tip (still pending) into one transaction.
+    const ride = csvDone({
+      position: 0,
+      started: '2026-01-28 08:00:00',
+      completed: '2026-01-28 08:05:00',
+      amount: eur(-1200),
+      text: 'Uber',
+    })
+    const rideRow = recordOne(ride)
+    const tip = csvPending({
+      position: 1,
+      started: '2026-01-28 08:30:00',
+      amount: eur(-200),
+      text: 'Uber',
+    })
+    const tipRow = recordOne(tip, { transaction_id: rideRow.transaction_id, state: 'joined' })
+    // Its completed line by the second, from the CSV …
+    const tipDone = csvDone({
+      position: 2,
+      started: '2026-01-28 08:30:00',
+      completed: '2026-01-29 10:00:00',
+      amount: eur(-200),
+      balance: eur(39800),
+      text: 'Uber',
+    })
+    expect(lookOne(tipDone, [rideRow, tipRow])).toEqual({ kind: 'completes', pending: tipRow })
+    // … and by the day, from the PDF.
+    const tipPdf = pdfDone({ amount: eur(-200), balance: eur(39800), text: 'Uber' })
+    expect(lookOne(tipPdf, [rideRow, tipRow])).toEqual({ kind: 'completes', pending: tipRow })
+  })
+
+  it('a pending row whose hold was reverted is not completed by another payment', () => {
+    // Jan 28: the hold, imported pending. Jan 30: the CSV shows it reverted; Pavel accepts, its
+    // transaction is deleted and the reverted line recorded as ignored.
+    const pendingRow = recordOne(csvPending())
+    const reverted = input(pendingLine({ state: 'reverted' }), { file_id: CSV_FILE_2 })
+    expect(lookOne(reverted, [pendingRow])).toEqual({
+      kind: 'pending_reverted',
+      pending: pendingRow,
+    })
+    const revertedRow = recordOne(reverted, { state: 'skipped', transaction_id: null })
+    // Feb 5: the PDF of Jan 29 – Feb 4 holds another visit, booked Feb 2.
+    const another = pdfDone({ date: '2026-02-02', amount: eur(-820), balance: eur(39180) })
+    expect(lookOne(another, [pendingRow, revertedRow])).toEqual({ kind: 'new' })
+    // A second hold of the same amount that day, its own second: still completed by its line.
+    const twin = recordOne(csvPending({ position: 1, started: '2026-01-28 08:04:10' }))
+    const twinDone = csvDone({ started: '2026-01-28 08:04:10' })
+    expect(lookOne(twinDone, [pendingRow, revertedRow, twin])).toEqual({
+      kind: 'completes',
+      pending: twin,
+    })
   })
 })

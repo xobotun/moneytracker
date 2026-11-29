@@ -339,11 +339,17 @@ function addDays(day: string, days: number): string {
  *    counted one by one, lines and rows taken in `compareBankOrder`. A `pocket` bridge is
  *    looked up only under the account the line is keyed under, never under other pockets'.
  * 3. A completed line that is neither (`completes`) or a reverted one (`pending_reverted`), and
- *    a live pending-key row (any state but `replaced`) of an account it is looked up under, whose
- *    transaction holds no other statement line of that account (a leftover pending row of a
- *    transaction already completed is never completed or undone again): the same product (the
- *    PDF's Pending and Reverted lines are Current's), the same sign and its account side within
- *    `pendingPercent` of the row's, and
+ *    a live pending-key row (any state but `replaced`) of an account it is looked up under whose
+ *    hold has not ended. A hold is the account, the start (the Started second when the row has
+ *    one, else the start day) and the account side's amount; two holds are the same when all
+ *    three agree, the start compared by the second when both have one, else by the day. A hold
+ *    has ended when a live statement row records the same hold reverted (in any state, on any
+ *    transaction), or, on the row's own transaction, records the same hold as a pending row
+ *    in state `replaced` (the hold seen by another source, completed) or as a completed line
+ *    with a Started time. Another line on the transaction (a payment Pavel combined with it or
+ *    picked it onto) does not end it. Then: the same product (the PDF's Pending and Reverted
+ *    lines are Current's), the same sign and the account side within `pendingPercent` of the
+ *    row's, and
  *    - both with a Started time: the same second; these pair first, the closest amounts first;
  *    - else by day: a line with a Started time against a PDF pending row, its Started day is
  *      the row's date; a booking-dated line (a completed PDF line) is booked from the row's start
@@ -492,28 +498,67 @@ export function lookUp(
     net: Decimal
     group: string // its transaction: rows of one transaction are one candidate
   }
-  // A transaction that already holds a statement line of the account that is no pending one
-  // (its completed line, or a line added to it) is done: its pending rows left over are never
-  // completed or undone by another line. Rows that arrive by a sync count alike.
-  const done = new Set(
-    live
-      .filter(
-        (r) =>
-          r.transaction_id !== null &&
-          STATEMENT_SOURCES.includes(r.source as ImportSource) &&
-          !isPendingKey(r.line_key),
-      )
-      .map((r) => JSON.stringify([r.account_id, r.transaction_id])),
-  )
+  // A hold: the account, its start (the second when the line has a Started time, else the day)
+  // and the amount the account moves by. A line or row without one is no hold.
+  interface Hold {
+    account: string
+    instant: number | null
+    day: string
+    net: Decimal
+  }
+  const holdOf = (row: ImportLine, fields: LineFields): Hold | null => {
+    const day = fields.started !== null ? dayOf(fields.started) : fields.date
+    const net = netOf(row.source, fields)
+    if (day === null || !DAY.test(day) || net === null) return null
+    const instant = fields.started !== null ? row.line_at_utc.getTime() : null
+    return { account: row.account_id, instant, day, net }
+  }
+  const sameHold = (a: Hold, b: Hold): boolean =>
+    a.account === b.account &&
+    compareDecimals(a.net, b.net) === 0 &&
+    (a.instant !== null && b.instant !== null ? a.instant === b.instant : a.day === b.day)
+
+  // A pending row is done, and never completed or undone by another line, when its own hold
+  // has ended: a recorded reverted line of the same hold (any state, any transaction), or, on
+  // the same transaction, the same hold's pending row seen by another source in state
+  // `replaced`, or the same hold's completed line with a Started time. Another line on the
+  // transaction (a payment Pavel combined with it or picked it onto) does not end it. Rows from
+  // a sync count alike.
+  const statementRows = live.filter((r) => STATEMENT_SOURCES.includes(r.source as ImportSource))
+  const ended: { hold: Hold; transaction: UUID | null }[] = []
+  for (const r of statementRows) {
+    const fields = fieldsOfRow.get(r.id)
+    if (!fields) continue
+    const pending = isPendingKey(r.line_key)
+    const counts =
+      fields.state === 'reverted' ||
+      (pending && r.state === 'replaced' && r.transaction_id !== null) ||
+      (!pending &&
+        fields.state === 'completed' &&
+        fields.started !== null &&
+        r.transaction_id !== null)
+    const hold = counts ? holdOf(r, fields) : null
+    if (hold)
+      ended.push({ hold, transaction: fields.state === 'reverted' ? null : r.transaction_id })
+  }
   const pendingRows: Pending[] = []
   for (const row of live) {
     const fields = fieldsOfRow.get(row.id)
     if (row.state === 'replaced' || !isPendingKey(row.line_key) || !fields) continue
-    if (done.has(JSON.stringify([row.account_id, row.transaction_id]))) continue
-    const startDay = fields.started !== null ? dayOf(fields.started) : fields.date
-    const net = netOf(row.source, fields)
-    if (startDay === null || !DAY.test(startDay) || net === null) continue
-    pendingRows.push({ row, fields, startDay, net, group: row.transaction_id ?? row.id })
+    const hold = holdOf(row, fields)
+    if (hold === null) continue
+    const isEnded = ended.some(
+      (e) =>
+        (e.transaction === null || e.transaction === row.transaction_id) && sameHold(e.hold, hold),
+    )
+    if (isEnded) continue
+    pendingRows.push({
+      row,
+      fields,
+      startDay: hold.day,
+      net: hold.net,
+      group: row.transaction_id ?? row.id,
+    })
   }
   pendingRows.sort(
     (a, b) =>
