@@ -6,7 +6,7 @@ import { AccountsRepository } from '../repositories/AccountsRepository'
 import { moneyAmount, zeroMoney, type MoneyAmount } from '../MoneyAmount'
 import { newId } from '../uuid'
 import type { ShortId } from '../shortId'
-import { recalculateBalances, sumsAfter } from '../balances'
+import { balanceBefore, recalculateBalances, sumsAfter } from '../balances'
 
 describe('recalculateBalances', () => {
   let db: Database
@@ -275,7 +275,7 @@ describe('recalculateBalances', () => {
       expect(await balanceOf(cash.id)).toEqual(eur(5000))
     })
 
-    it("goes by the day at the place first, as the statement does", async () => {
+    it('goes by the day at the place first, as the statement does', async () => {
       const cash = await account('Cash')
       // 01:00 on the 27th in Tbilisi is 22:00 on the 26th in Berlin: an earlier
       // instant, but a later day, so it comes after a correction on the 26th.
@@ -328,5 +328,78 @@ describe('recalculateBalances', () => {
       expect(await balanceOf(cash.id)).toEqual(eur(100))
       expect((await balanceOf(bank.id)).value).toBe(0)
     })
+  })
+})
+
+describe('balanceBefore', () => {
+  let db: Database
+  let accounts: AccountsRepository
+  const eur = (cents: number) => moneyAmount(cents, 2, 'EUR')
+
+  beforeEach(async () => {
+    db = new Database()
+    await db.init()
+    await runMigrations(db, ALL_MIGRATIONS)
+    accounts = new AccountsRepository(db)
+  })
+
+  afterEach(async () => {
+    await db.close()
+  })
+
+  async function cash() {
+    return (
+      await accounts.create({
+        name: 'Cash',
+        balance: zeroMoney('EUR'),
+        tags: [],
+        grouping_id: null,
+        colour: '#000000',
+        icon: primeIcon('wallet'),
+      })
+    ).id
+  }
+
+  async function leg(id: ShortId, signedCents: number, at: string) {
+    const now = '2026-10-25T10:00:00.000Z'
+    const income = signedCents > 0
+    const amount = Math.abs(signedCents)
+    await db.run(
+      `INSERT INTO transactions (id, account_id__from, account_id__to,
+         amount_value__from, amount_scale__from, amount_currency__from,
+         amount_value__to, amount_scale__to, amount_currency__to,
+         transaction_at_local, transaction_at_zone, created_at_utc, updated_at_utc)
+       VALUES (?, ?, ?, ?, 2, 'EUR', ?, 2, 'EUR', ?, 'Europe/Berlin', ?, ?)`,
+      [newId(), income ? null : id, income ? id : null, amount, amount, at, now, now],
+    )
+  }
+
+  async function correction(id: ShortId, cents: number, at: string) {
+    const now = '2026-10-25T10:00:00.000Z'
+    await db.run(
+      `INSERT INTO balance_corrections (id, account_id, balance_value, balance_scale,
+         balance_currency, corrected_at_local, corrected_at_zone, created_at_utc, updated_at_utc)
+       VALUES (?, ?, ?, 2, 'EUR', ?, 'Europe/Berlin', ?, ?)`,
+      [newId(), id, cents, at, now, now],
+    )
+  }
+
+  it('gives the balance before an instant', async () => {
+    const id = await cash()
+    await leg(id, 10000, '2026-11-01T09:00:00.000+01:00')
+    await leg(id, -2500, '2026-11-02T09:00:00.000+01:00')
+    await leg(id, 999, '2026-11-03T09:00:00.000+01:00')
+    expect(await balanceBefore(db, id, new Date('2026-11-02T12:00:00.000Z'))).toEqual(eur(7500))
+    expect(await balanceBefore(db, id, new Date('2026-10-01T00:00:00.000Z'))).toEqual(eur(0))
+  })
+
+  it('starts from the last correction before the instant', async () => {
+    const id = await cash()
+    await leg(id, 99900, '2026-10-01T09:00:00.000+02:00')
+    await correction(id, 5000, '2026-11-01T09:00:00.000+01:00')
+    await leg(id, -1000, '2026-11-02T09:00:00.000+01:00')
+    await correction(id, 100, '2026-11-05T09:00:00.000+01:00')
+    expect(await balanceBefore(db, id, new Date('2026-11-03T00:00:00.000Z'))).toEqual(eur(4000))
+    expect(await balanceBefore(db, id, new Date('2026-11-06T00:00:00.000Z'))).toEqual(eur(100))
   })
 })

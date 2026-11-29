@@ -107,10 +107,7 @@ async function balanceParts(
 function sumParts(parts: readonly Part[]): { value: bigint; scale: number } | null {
   if (parts.length === 0) return null
   const scale = Math.max(...parts.map((p) => p.scale))
-  const value = parts.reduce(
-    (sum, p) => sum + BigInt(p.value) * 10n ** BigInt(scale - p.scale),
-    0n,
-  )
+  const value = parts.reduce((sum, p) => sum + BigInt(p.value) * 10n ** BigInt(scale - p.scale), 0n)
   return { value, scale }
 }
 
@@ -229,4 +226,44 @@ export async function sumsAfter(db: SqlExecutor, day: string): Promise<Map<Short
     )
   }
   return result
+}
+
+/**
+ * An account's balance, in its own currency, just before the instant `at`: the
+ * rule of `recalculateBalances` over the rows that happened before it, the
+ * last live correction before it plus the legs after that correction (all
+ * legs with none).
+ */
+export async function balanceBefore(
+  db: SqlExecutor,
+  accountId: ShortId,
+  at: Date,
+): Promise<MoneyAmount> {
+  const accounts = await db.exec<{ currency: string; balance_scale: number }>(
+    'SELECT currency, balance_scale FROM accounts WHERE id = ?',
+    [accountId],
+  )
+  if (accounts.length === 0) throw new Error(`Account ${accountId} not found`)
+  const { currency, balance_scale } = accounts[0]!
+  const instant = at.toISOString()
+  const parts = await db.exec<Part>(
+    `WITH last AS (
+       SELECT day, jd, value, scale FROM (${LIVE_CORRECTIONS})
+       WHERE account_id = ? AND jd < julianday(?)
+       ORDER BY day DESC, jd DESC, id DESC LIMIT 1
+     )
+     SELECT ? AS account_id, scale, SUM(value) AS value FROM (
+       SELECT l.scale AS scale, l.value AS value
+       FROM (${LIVE_LEGS}) l
+       LEFT JOIN last c ON 1 = 1
+       WHERE l.account_id = ? AND l.currency = ? AND l.jd < julianday(?)
+         AND (c.jd IS NULL OR (l.day, l.jd) > (c.day, c.jd))
+       UNION ALL
+       SELECT scale, value FROM last
+     )
+     GROUP BY scale`,
+    [accountId, instant, accountId, accountId, currency, instant],
+  )
+  const sum = sumParts(parts) ?? { value: 0n, scale: balance_scale }
+  return moneyAmount(safe(sum.value, `Balance of account ${accountId}`), sum.scale, currency)
 }

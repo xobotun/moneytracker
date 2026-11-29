@@ -54,6 +54,9 @@ export const useTransactionsStore = defineStore('transactions', () => {
     revision.value++
   }
 
+  /** Re-reads what a bulk write (the import's) changed and tells the list; `madeTags` when it made new tags. */
+  const wroteMany = written
+
   async function create(
     input: TransactionCreateInput,
     newTags: readonly NewTagInput[] = [],
@@ -114,6 +117,7 @@ export const useTransactionsStore = defineStore('transactions', () => {
 
   return {
     revision,
+    wroteMany,
     find,
     create,
     update,

@@ -85,6 +85,21 @@ describe('useTransactionsStore', () => {
     location_id: null,
   })
 
+  it('wroteMany re-reads the accounts and bumps the revision', async () => {
+    const store = useTransactionsStore()
+    const accounts = useAccountsStore()
+    await accounts.load()
+    await transactionsRepo.writeBatch(
+      [{ op: 'create', id: newId(), input: input(1000) }],
+      [],
+      '2026-11-20T08:00:00.000Z',
+    )
+    expect(accounts.accounts.find((a) => a.id === wallet)?.balance).toEqual(eur(0))
+    await store.wroteMany(false)
+    expect(accounts.accounts.find((a) => a.id === wallet)?.balance).toEqual(eur(-1000))
+    expect(store.revision).toBe(1)
+  })
+
   it('bumps the revision after each write, not after a failure', async () => {
     const store = useTransactionsStore()
     expect(store.revision).toBe(0)
@@ -180,7 +195,11 @@ describe('useTransactionsStore', () => {
     const before = store.revision
     const at = localMoment('2026-11-29T11:00:00.000+01:00', 'Europe/Berlin')
 
-    const c = await store.createCorrection({ account_id: wallet, balance: eur(12379), corrected_at: at })
+    const c = await store.createCorrection({
+      account_id: wallet,
+      balance: eur(12379),
+      corrected_at: at,
+    })
     expect(accounts.byId.get(wallet)?.balance).toEqual(eur(12379))
     expect(store.revision).toBe(before + 1)
     expect(await store.findCorrection(c.id)).toEqual(c)
