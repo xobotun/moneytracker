@@ -1,6 +1,6 @@
 import type { Database, SqlExecutor } from '../Database'
 import { recalculateBalances } from '../balances'
-import type { BalanceCorrection, BudgetCountValues, TagKind, Transaction } from '../types'
+import type { BalanceCorrection, BudgetCountValues, TagKind, TimeSource, Transaction } from '../types'
 import type { MoneyAmount } from '../MoneyAmount'
 import { BalanceCorrectionsRepository, insertCorrection } from './BalanceCorrectionsRepository'
 import {
@@ -41,6 +41,7 @@ export type TransactionRow = {
   amount_currency__to: string
   transaction_at_local: string
   transaction_at_zone: string
+  transaction_at_source: string | null
   date_override_local: string | null
   date_override_zone: string | null
   tags: string
@@ -65,12 +66,20 @@ export type TransactionCreateInput = Omit<
   | 'journey_id'
   | 'description__user'
   | 'description__auto'
+  | 'transaction_at_source'
   | 'created_at_utc'
   | 'updated_at_utc'
   | 'deleted_at_utc'
 > &
   Partial<
-    Pick<Transaction, 'merchant_id' | 'journey_id' | 'description__user' | 'description__auto'>
+    Pick<
+      Transaction,
+      | 'merchant_id'
+      | 'journey_id'
+      | 'description__user'
+      | 'description__auto'
+      | 'transaction_at_source'
+    >
   >
 
 export type TransactionUpdateInput = Partial<
@@ -131,6 +140,7 @@ export function rowToTransaction(row: TransactionRow): Transaction {
       transaction_at_local: row.transaction_at_local,
       transaction_at_zone: row.transaction_at_zone,
     })!,
+    transaction_at_source: row.transaction_at_source as TimeSource | null,
     date_override: localMomentFromRow('date_override', {
       date_override_local: row.date_override_local,
       date_override_zone: row.date_override_zone,
@@ -308,13 +318,13 @@ export class TransactionsRepository {
         account_id__from, account_id__to,
         amount_value__from, amount_scale__from, amount_currency__from,
         amount_value__to, amount_scale__to, amount_currency__to,
-        transaction_at_local, transaction_at_zone,
+        transaction_at_local, transaction_at_zone, transaction_at_source,
         date_override_local, date_override_zone,
         tags, categories, merchant_id,
         location_lat, location_lon, location_id, journey_id,
         description__user, description__auto,
         created_at_utc, updated_at_utc
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           id,
           input.account_id__from,
@@ -327,6 +337,7 @@ export class TransactionsRepository {
           amountToColumns.amount_currency__to,
           transactionAtColumns.transaction_at_local,
           transactionAtColumns.transaction_at_zone,
+          input.transaction_at_source ?? null,
           dateOverrideColumns.date_override_local,
           dateOverrideColumns.date_override_zone,
           tagsJson,
@@ -632,6 +643,11 @@ export class TransactionsRepository {
       params.push(localMomentColumns.transaction_at_local)
       sets.push('transaction_at_zone = ?')
       params.push(localMomentColumns.transaction_at_zone)
+    }
+
+    if (patch.transaction_at_source !== undefined) {
+      sets.push('transaction_at_source = ?')
+      params.push(patch.transaction_at_source)
     }
 
     if (patch.date_override !== undefined) {

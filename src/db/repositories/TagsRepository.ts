@@ -228,7 +228,7 @@ function sameDetail(a: TagDetailValues[TagDetailField], b: TagDetailValues[TagDe
 
 /**
  * The fields of `kind` from `values`, the others empty; empty text is none,
- * and an empty radius or matching flag the default. A currency is stored
+ * and an empty radius, matching flag or online flag the default. A currency is stored
  * trimmed and upper-cased.
  */
 function detailsOfKind(kind: TagKind, values: TagDetailValues): TagDetailValues {
@@ -242,6 +242,7 @@ function detailsOfKind(kind: TagKind, values: TagDetailValues): TagDetailValues 
   next.currency = journeyCurrencyToColumn(next.currency)
   if (kind === 'location') next.radius_metres ??= DEFAULT_LOCATION_RADIUS_METRES
   if (kind === 'location' || kind === 'merchant') next.auto_match ??= true
+  if (kind === 'merchant') next.is_online ??= false
   return next
 }
 

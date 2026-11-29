@@ -56,6 +56,7 @@ function txn(over: Partial<Transaction> = {}): Transaction {
     amount__from: moneyAmount(1250000, 2, 'KZT'),
     amount__to: moneyAmount(6500, 2, 'GEL'),
     transaction_at: localMoment('2026-10-28T14:30:00.000+04:00', 'Asia/Tbilisi'),
+    transaction_at_source: null,
     date_override: null,
     tags: [],
     categories: [part('Groceries', 1250000, 6500, 'KZT')],

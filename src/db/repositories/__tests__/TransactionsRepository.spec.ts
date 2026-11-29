@@ -553,6 +553,23 @@ describe('TransactionsRepository', () => {
       expect(found?.description__auto).toEqual(auto)
     })
 
+    it('stores where a time came from', async () => {
+      const bank = await repo.create({ ...input(), transaction_at_source: 'bank' })
+      expect((await repo.findById(bank.id))?.transaction_at_source).toBe('bank')
+      const unknown = await repo.create(input())
+      expect(unknown.transaction_at_source).toBeNull()
+      expect(
+        (await db.exec<{ transaction_at_source: string | null }>(
+          'SELECT transaction_at_source FROM transactions WHERE id = ?',
+          [unknown.id],
+        ))[0]!.transaction_at_source,
+      ).toBeNull()
+      await repo.update(unknown.id, { transaction_at_source: 'typed' })
+      expect((await repo.findById(unknown.id))?.transaction_at_source).toBe('typed')
+      await repo.update(unknown.id, { description__user: 'note' })
+      expect((await repo.findById(unknown.id))?.transaction_at_source).toBe('typed')
+    })
+
     it('store an empty user note as null', async () => {
       const created = await repo.create({
         ...input(),

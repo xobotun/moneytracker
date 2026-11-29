@@ -65,6 +65,7 @@ export interface MerchantDetails {
   tag_id: ShortId
   default_category_id: ShortId | null // a `category` tag suggested for its transactions; null = none
   auto_match: boolean // an imported line (statement, receipt) naming it gets this merchant by itself (on by default)
+  is_online: boolean // an online shop with no physical place: its imported lines ignore city signals and never get a place derived (off by default)
 }
 
 /** Side data of a `journey` tag: dates the user typed over the derived ones, and its currency. */
@@ -82,6 +83,7 @@ export interface TagDetailValues {
   merchant_id: ShortId | null
   radius_metres: number | null // a location's radius (its default when unset); null for other kinds
   auto_match: boolean | null // a location's or merchant's automatic matching (on when unset); null for other kinds
+  is_online: boolean | null // a merchant's online flag (off when unset); null for other kinds
   default_category_id: ShortId | null
   start_date: string | null
   end_date: string | null
@@ -215,6 +217,9 @@ export interface CategoryPart {
   amount__to: MoneyAmount
 }
 
+/** Where a transaction's time came from: typed by the user, left to "now", read from a bank line, or from a receipt. */
+export type TimeSource = 'typed' | 'now' | 'bank' | 'receipt'
+
 export interface Transaction {
   id: UUID
   account_id__from: ShortId | null
@@ -222,6 +227,7 @@ export interface Transaction {
   amount__from: MoneyAmount
   amount__to: MoneyAmount
   transaction_at: LocalMoment
+  transaction_at_source: TimeSource | null // where `transaction_at` came from; null = unknown (rows saved before it)
   date_override: LocalMoment | null
   tags: ShortId[] // plain tags (kind `tag`)
   categories: CategoryPart[] // at least one, each category once; each side adds up exactly to the transaction's amount
