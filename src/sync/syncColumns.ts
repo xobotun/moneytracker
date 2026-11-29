@@ -233,6 +233,20 @@ export const SYNC_COLUMNS: Record<string, ColumnDescriptor[]> = {
     { name: 'deleted_at_utc', sqlType: 'TEXT', nullable: true },
   ],
 
+  balance_corrections: [
+    { name: 'id', sqlType: 'TEXT', nullable: true },
+    { name: 'account_id', sqlType: 'TEXT', nullable: false },
+    { name: 'balance_value', sqlType: 'INTEGER', nullable: false },
+    { name: 'balance_scale', sqlType: 'INTEGER', nullable: false },
+    { name: 'balance_currency', sqlType: 'TEXT', nullable: false },
+    { name: 'corrected_at_local', sqlType: 'TEXT', nullable: false },
+    { name: 'corrected_at_zone', sqlType: 'TEXT', nullable: false },
+    { name: 'note', sqlType: 'TEXT', nullable: true },
+    { name: 'created_at_utc', sqlType: 'TEXT', nullable: false },
+    { name: 'updated_at_utc', sqlType: 'TEXT', nullable: false },
+    { name: 'deleted_at_utc', sqlType: 'TEXT', nullable: true },
+  ],
+
   budget_periods: [
     { name: 'id', sqlType: 'TEXT', nullable: true },
     { name: 'name', sqlType: 'TEXT', nullable: false },

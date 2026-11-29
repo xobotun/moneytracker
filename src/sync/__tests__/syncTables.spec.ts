@@ -16,6 +16,7 @@ describe('SYNC_TABLES', () => {
         'account_groupings',
         'accounts',
         'transactions',
+        'balance_corrections',
         'budget_periods',
         'budget_groups',
         'budgets',
@@ -24,7 +25,7 @@ describe('SYNC_TABLES', () => {
         'budget_counts',
       ]),
     )
-    expect(names).toHaveLength(16)
+    expect(names).toHaveLength(17)
   })
 
   it('orders foreign-key parents before their children', () => {
@@ -38,6 +39,8 @@ describe('SYNC_TABLES', () => {
     expect(order.indexOf('tags')).toBeLessThan(order.indexOf('accounts'))
     expect(order.indexOf('account_groupings')).toBeLessThan(order.indexOf('accounts'))
     expect(order.indexOf('accounts')).toBeLessThan(order.indexOf('transactions'))
+    // Balance corrections reference accounts.
+    expect(order.indexOf('accounts')).toBeLessThan(order.indexOf('balance_corrections'))
     expect(order.indexOf('tags')).toBeLessThan(order.indexOf('transactions'))
     // Moves (a spread's `spread_of`), overrides and counts reference transactions;
     // moves and overrides reference budgets, whose histories name periods and
@@ -64,6 +67,7 @@ describe('SYNC_TABLES', () => {
       account_groupings: 'id',
       accounts: 'id',
       transactions: 'id',
+      balance_corrections: 'id',
       budget_periods: 'id',
       budget_groups: 'id',
       budgets: 'id',

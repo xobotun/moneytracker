@@ -22,14 +22,15 @@ async function migratedDb(): Promise<Database> {
 }
 
 const CUTOFF = '2026-05-01T00:00:00.000Z'
-// The tables migration 008 adds.
-const BUDGET_TABLES = [
+// The tables migrations 008 (budgets) and 009 (balance corrections) add.
+const TABLES_AFTER_007 = [
   'budget_periods',
   'budget_groups',
   'budgets',
   'budget_moves',
   'budget_overrides',
   'budget_counts',
+  'balance_corrections',
 ]
 
 describe('csvCodec', () => {
@@ -488,8 +489,8 @@ describe('csvCodec', () => {
     })
 
     it('importAllTables skips a table the database lacks when the bundle has none', async () => {
-      // A remote written before migration 008: no budget tables in the database
-      // built at its version, and no budget files in its bundle.
+      // A remote written before migration 008: no budget or correction tables in
+      // the database built at its version, and no files for them in its bundle.
       const src = await migratedDb()
       const dst = new Database()
       await dst.init()
@@ -503,7 +504,7 @@ describe('csvCodec', () => {
         updated: CUTOFF,
       })
       const bundle = await exportAllTables(src)
-      for (const name of BUDGET_TABLES) bundle.delete(name)
+      for (const name of TABLES_AFTER_007) bundle.delete(name)
       expect(bundle.size).toBe(10)
 
       await importAllTables(dst, bundle)

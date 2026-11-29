@@ -69,6 +69,28 @@ describe('recalculateBalances', () => {
     )
   }
 
+  /** A raw balance correction: at `at`, the account holds exactly `balance`. */
+  async function correction(accountId: ShortId, balance: MoneyAmount, at: string, deleted = false) {
+    const now = '2026-10-25T10:00:00.000Z'
+    await db.run(
+      `INSERT INTO balance_corrections (id, account_id, balance_value, balance_scale,
+         balance_currency, corrected_at_local, corrected_at_zone, created_at_utc, updated_at_utc,
+         deleted_at_utc)
+       VALUES (?, ?, ?, ?, ?, ?, 'Europe/Berlin', ?, ?, ?)`,
+      [
+        newId(),
+        accountId,
+        balance.value,
+        balance.scale,
+        balance.currency,
+        at,
+        now,
+        now,
+        deleted ? now : null,
+      ],
+    )
+  }
+
   const balanceOf = async (id: ShortId) => (await accounts.findById(id))!.balance
 
   it('sums income, spending and transfers in the account currency', async () => {
@@ -179,6 +201,132 @@ describe('recalculateBalances', () => {
       // 04:00 UTC on the 31st, but still the 30th in New York: today.
       await tx(cash.id, null, eur(200), eur(200), false, '2026-10-30T23:00:00.000-05:00')
       expect(await sumsAfter(db, today)).toEqual(new Map([[cash.id, eur(-100)]]))
+    })
+
+    it('counts a correction dated after the day: what the later rows change from the balance up to it', async () => {
+      const cash = await account('Cash')
+      await tx(null, cash.id, eur(15000), eur(15000), false, on('2026-10-01')) // 150 by today
+      await tx(cash.id, null, eur(1000), eur(1000), false, on('2026-10-31')) // −10 tomorrow
+      await correction(cash.id, eur(12379), on('2026-11-02')) // set to 123.79
+      await tx(cash.id, null, eur(500), eur(500), false, on('2026-11-03')) // −5 after it
+      await recalculateBalances(db)
+      expect(await balanceOf(cash.id)).toEqual(eur(11879))
+      // Up to today it held 150: the later rows take it to 118.79.
+      expect(await sumsAfter(db, today)).toEqual(new Map([[cash.id, eur(11879 - 15000)]]))
+    })
+
+    it('keeps to the later legs when the corrections lie on or before the day', async () => {
+      const cash = await account('Cash')
+      await tx(null, cash.id, eur(15000), eur(15000), false, on('2026-10-01'))
+      await correction(cash.id, eur(12379), on(today))
+      await tx(cash.id, null, eur(1000), eur(1000), false, on('2026-10-31'))
+      expect(await sumsAfter(db, today)).toEqual(new Map([[cash.id, eur(-1000)]]))
+    })
+
+    it('lists an account whose only later row is a correction', async () => {
+      const cash = await account('Cash')
+      await tx(null, cash.id, eur(15000), eur(15000), false, on('2026-10-01'))
+      await correction(cash.id, eur(15000), on('2026-11-02')) // the same amount: changes nothing
+      expect(await sumsAfter(db, today)).toEqual(new Map([[cash.id, eur(0)]]))
+    })
+  })
+
+  // A correction sets the balance at its moment (docs/plans/2026-11-29-balance-corrections-design.md §3).
+  describe('with corrections', () => {
+    const eur = (cents: number) => moneyAmount(cents, 2, 'EUR')
+
+    it("sets the balance to the last correction's amount plus the legs after it", async () => {
+      const cash = await account('Cash')
+      await tx(null, cash.id, eur(15000), eur(15000), false, '2026-11-01T09:00:00.000+01:00')
+      await correction(cash.id, eur(12379), '2026-11-10T20:00:00.000+01:00')
+      await tx(cash.id, null, eur(379), eur(379), false, '2026-11-11T09:00:00.000+01:00')
+      await recalculateBalances(db)
+      expect(await balanceOf(cash.id)).toEqual(eur(12000))
+    })
+
+    it('leaves out history inserted before the correction', async () => {
+      const cash = await account('Cash')
+      await correction(cash.id, eur(10000), '2026-11-10T20:00:00.000+01:00')
+      await recalculateBalances(db)
+      expect(await balanceOf(cash.id)).toEqual(eur(10000))
+      await tx(null, cash.id, eur(99900), eur(99900), false, '2025-01-01T09:00:00.000+01:00')
+      await tx(cash.id, null, eur(500), eur(500), false, '2026-11-10T19:59:00.000+01:00')
+      await recalculateBalances(db)
+      expect(await balanceOf(cash.id)).toEqual(eur(10000))
+    })
+
+    it('goes by the later of two corrections', async () => {
+      const cash = await account('Cash')
+      await correction(cash.id, eur(5000), '2026-11-12T08:00:00.000+01:00')
+      await correction(cash.id, eur(7000), '2026-11-10T08:00:00.000+01:00')
+      await tx(null, cash.id, eur(100), eur(100), false, '2026-11-11T08:00:00.000+01:00')
+      await recalculateBalances(db)
+      expect(await balanceOf(cash.id)).toEqual(eur(5000))
+    })
+
+    it('counts a leg at the same moment before the correction', async () => {
+      const cash = await account('Cash')
+      const at = '2026-11-10T20:00:00.000+01:00'
+      await correction(cash.id, eur(5000), at)
+      await tx(cash.id, null, eur(100), eur(100), false, at)
+      // The same instant written at another offset is the same moment.
+      await tx(cash.id, null, eur(200), eur(200), false, '2026-11-10T23:00:00.000+04:00')
+      await recalculateBalances(db)
+      expect(await balanceOf(cash.id)).toEqual(eur(5000))
+    })
+
+    it("goes by the day at the place first, as the statement does", async () => {
+      const cash = await account('Cash')
+      // 01:00 on the 27th in Tbilisi is 22:00 on the 26th in Berlin: an earlier
+      // instant, but a later day, so it comes after a correction on the 26th.
+      await correction(cash.id, eur(5000), '2026-11-26T23:00:00.000+01:00')
+      await tx(cash.id, null, eur(100), eur(100), false, '2026-11-27T01:00:00.000+04:00')
+      await recalculateBalances(db)
+      expect(await balanceOf(cash.id)).toEqual(eur(4900))
+    })
+
+    it('ignores a deleted correction and one in another currency', async () => {
+      const cash = await account('Cash')
+      await tx(null, cash.id, eur(15000), eur(15000), false, '2026-11-01T09:00:00.000+01:00')
+      await correction(cash.id, eur(100), '2026-11-02T09:00:00.000+01:00', true)
+      await correction(cash.id, moneyAmount(100, 2, 'USD'), '2026-11-03T09:00:00.000+01:00')
+      await recalculateBalances(db)
+      expect(await balanceOf(cash.id)).toEqual(eur(15000))
+    })
+
+    it('adds the legs after it at the largest scale among them and the correction', async () => {
+      const btc = await account('Cold wallet', 'BTC')
+      await tx(
+        null,
+        btc.id,
+        moneyAmount(1, 8, 'BTC'),
+        moneyAmount(1, 8, 'BTC'),
+        false,
+        '2026-11-01T09:00:00.000+01:00',
+      )
+      await correction(btc.id, moneyAmount(15, 1, 'BTC'), '2026-11-02T09:00:00.000+01:00')
+      await recalculateBalances(db)
+      expect(await balanceOf(btc.id)).toEqual(moneyAmount(15, 1, 'BTC'))
+      await tx(
+        null,
+        btc.id,
+        moneyAmount(1, 3, 'BTC'),
+        moneyAmount(1, 3, 'BTC'),
+        false,
+        '2026-11-03T09:00:00.000+01:00',
+      )
+      await recalculateBalances(db)
+      expect(await balanceOf(btc.id)).toEqual(moneyAmount(1501, 3, 'BTC'))
+    })
+
+    it('refreshes only the given accounts', async () => {
+      const cash = await account('Cash')
+      const bank = await account('Bank')
+      await correction(cash.id, eur(100), '2026-11-02T09:00:00.000+01:00')
+      await correction(bank.id, eur(200), '2026-11-02T09:00:00.000+01:00')
+      expect(await recalculateBalances(db, [cash.id])).toBe(1)
+      expect(await balanceOf(cash.id)).toEqual(eur(100))
+      expect((await balanceOf(bank.id)).value).toBe(0)
     })
   })
 })

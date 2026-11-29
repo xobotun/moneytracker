@@ -77,8 +77,10 @@ describe('migration 008: the budget tables', () => {
       'budget_periods',
       'budgets',
     ])
-    const [version] = await db.exec<{ v: number }>('SELECT MAX(version) AS v FROM migrations')
-    expect(version!.v).toBe(8)
+    const versions = await db.exec<{ version: number }>(
+      'SELECT version FROM migrations WHERE version = 8',
+    )
+    expect(versions).toEqual([{ version: 8 }])
   })
 
   it('refuses a history that is not JSON', async () => {
