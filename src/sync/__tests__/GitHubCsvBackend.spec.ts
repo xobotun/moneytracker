@@ -461,9 +461,12 @@ describe('GitHubCsvBackend', () => {
        VALUES (?, 'category', 'Food', '[]', ?, ?, ?)`,
       [tagId, CUTOFF, CUTOFF, CUTOFF],
     )
-    // Nor the balance corrections, which came later still (009).
+    // Nor the balance corrections and the import's tables, which came later still (009, 010).
     const older = SYNC_TABLES.filter(
-      (t) => !t.name.startsWith('budget') && t.name !== 'balance_corrections',
+      (t) =>
+        !t.name.startsWith('budget') &&
+        t.name !== 'balance_corrections' &&
+        !t.name.startsWith('import_'),
     )
     expect(older).toHaveLength(10)
     remote.injectForeignCommit([
@@ -497,11 +500,14 @@ describe('GitHubCsvBackend', () => {
   })
 
   it('downloads a remote written before migration 009, and merges a local correction', async () => {
-    // A remote from the app before balance corrections: schema 8, no corrections file.
+    // A remote from the app before balance corrections: schema 8, no corrections file
+    // (nor files for the import's tables, migration 010).
     const { backend, remote } = setup()
     const src = await migratedDb()
     dbs.push(src)
-    const older = SYNC_TABLES.filter((t) => t.name !== 'balance_corrections')
+    const older = SYNC_TABLES.filter(
+      (t) => t.name !== 'balance_corrections' && !t.name.startsWith('import_'),
+    )
     remote.injectForeignCommit([
       {
         path: 'metadata.json',
@@ -547,5 +553,55 @@ describe('GitHubCsvBackend', () => {
       12379,
     ])
     expect((await readRows(local, 'accounts')).map((r) => r.balance_value)).toEqual([12379])
+  })
+
+  it('downloads a remote written before migration 010', async () => {
+    // A remote from the app before the import: schema 9, no file for import lines or rules.
+    // Its files come from this code, so they have the two columns 002 gained in place: a
+    // remote written before that edit is reset, not read.
+    const { backend, remote } = setup()
+    const src = await migratedDb()
+    dbs.push(src)
+    const tagId = newId()
+    await src.run(
+      `INSERT INTO tags (id, kind, name, synonyms, moved_at_utc, created_at_utc, updated_at_utc)
+       VALUES (?, 'category', 'Food', '[]', ?, ?, ?)`,
+      [tagId, CUTOFF, CUTOFF, CUTOFF],
+    )
+    const older = SYNC_TABLES.filter((t) => !t.name.startsWith('import_'))
+    expect(older).toHaveLength(17)
+    remote.injectForeignCommit([
+      {
+        path: 'metadata.json',
+        content: JSON.stringify(META({ migrationVersion: 9, hash: 'sha256:x' })) + '\n',
+      },
+      ...(await Promise.all(
+        older.map(async (t) => ({
+          path: `data/${t.name}-0001.csv`,
+          content: (await exportTableToCsvFiles(src, t))[0]!,
+        })),
+      )),
+    ])
+
+    await backend.getMetadata()
+    const downloaded = await backend.downloadDatabase()
+    dbs.push(downloaded)
+    expect(
+      await downloaded.exec(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'import%'",
+      ),
+    ).toEqual([])
+
+    await runMigrations(downloaded, ALL_MIGRATIONS)
+    expect(
+      await downloaded.exec(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'import_lines'",
+      ),
+    ).toEqual([{ name: 'import_lines' }])
+    const local = await migratedDb()
+    dbs.push(local)
+    await mergeDatabases(local, downloaded, cutoffDetector(CUTOFF))
+    const merged = await readRows(local, 'tags')
+    expect(merged.map((r) => [r.id, r.name])).toEqual([[tagId, 'Food']])
   })
 })

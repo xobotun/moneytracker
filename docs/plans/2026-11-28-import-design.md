@@ -107,18 +107,19 @@ One row per statement line ever seen and decided on. It is bookkeeping: the Impo
 | `source TEXT NOT NULL` | The format: `revolut-csv`, `revolut-pdf`, `revolut-savings-pdf`; later `idbank-pdf`, `bcc-pdf`, an open-banking source, … |
 | `account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT` | The app account the line belongs to (for a Revolut pocket line, that pocket's account). |
 | `line_key TEXT NOT NULL` | The format's key (§7), as canonical text. |
-| `occurrence INTEGER NOT NULL` | 1, 2, … among lines with the same key (identical twins). |
-| `state TEXT NOT NULL CHECK (state IN ('imported','joined','skipped','pending','replaced'))` | Internal names; the screen uses other words (§9.1). `imported`: created a transaction. `joined`: added to a transaction that was already there. `skipped`: Pavel ignored it. `pending`: created a transaction from a pending line, to be updated by its completed line. `replaced`: a pending line whose completed line has arrived and is recorded as a row of its own (§9.4). |
+| `occurrence INTEGER NOT NULL CHECK (occurrence >= 1)` | 1, 2, … among lines with the same key (identical twins). |
+| `line_at_utc TEXT NOT NULL` | The line's bank moment, an ISO 8601 UTC instant. |
+| `state TEXT NOT NULL CHECK (state IN ('imported','joined','skipped','pending','replaced'))` | Internal names; the screen uses other words (§9.1). `imported`: created a transaction. `joined`: added to a transaction that was already there. `skipped`: Pavel ignored it. `pending`: created a transaction from a pending line, to be updated by its completed line. `replaced`: a pending line whose completed line has arrived and is recorded as a row of its own (§9.4). Two table checks hold the states to their columns: a line is `skipped` exactly when it has no `transaction_id`, and `replaced` exactly when it has a `replaced_by`. |
 | `replaced_by TEXT REFERENCES import_lines(id) ON DELETE RESTRICT` | For a `replaced` row, the row of the completed line that replaced it; NULL otherwise. The table references itself, like `tags`; the builder checks that the sync merge's deferred foreign-key checks (added for `tags`) cover it. |
 | `transaction_id TEXT REFERENCES transactions(id) ON DELETE RESTRICT` | The transaction it created or added to; NULL when ignored. Several lines may point to one transaction (a typed row, its receipt and its statement line; a CSV line and its PDF line; the two legs of an own transfer). |
-| `text__match TEXT NOT NULL` | The bank's text, normalized for the memory (§10). |
-| `kind TEXT NOT NULL` | The line type, normalized across languages (`card_payment`, `refund`, `transfer`, `top_up`, `interest`, `atm`, `charge`, …), for the memory's context. |
+| `text_match TEXT NOT NULL` | The bank's text, normalized for the memory (§10). |
+| `kind TEXT NOT NULL` | The line type, normalized across languages (`card_payment`, `card_refund`, `transfer`, `top_up`, `interest`, `atm`, `charge`, …), for the memory's context. |
 | `raw TEXT NOT NULL CHECK (json_valid(raw))` | The line as the file gave it, every field, unmasked (Pavel: "do not mask data"). |
 | `written TEXT CHECK (json_valid(written))` | The fields of its transaction this line wrote, and their values. "Edited since" compares only these fields (§9.4, §9.7). |
 | `decision TEXT CHECK (json_valid(decision))` | The decision log (Pavel, 2026-11-29): what the app proposed (the outcome, each candidate row with its score and reasons, the rule or memory examples behind each guess), what was chosen, by the app or by Pavel, and when. |
 | sync columns | `created_at_utc`, `updated_at_utc`, `deleted_at_utc`. |
 
-Indexes: `(source, account_id, line_key)` for the lookup; `(text__match)` for the memory; `(transaction_id)`.
+Indexes: `(source, account_id, line_key)` for the lookup; `(text_match)` for the memory; `(transaction_id)`; `(account_id, line_at_utc)` for an account's lines in a statement's period.
 
 It goes into `SYNC_TABLES` after `transactions`, which it references, and into `SYNC_COLUMNS`. `syncColumns.spec.ts` checks the descriptors against the schema.
 
@@ -135,11 +136,11 @@ Rules Pavel states once, as opposed to examples the memory learns from. They ran
 - Which category fee parts and withheld-tax parts go to.
 - A file part to leave out ("Ignore these lines" on the account question).
 
-Proposed shape: `id`, `source` (NULL = any), `account_id` (NULL = any), `match TEXT CHECK (json_valid(match))` (kind, normalized text or text prefix, product, pocket text, identifier, sign), `action TEXT CHECK (json_valid(action))` (account, merchant, categories, other account, ignore), sync columns. Rules are created by the account question on a first import, the cash-account and fee-category questions, and "Always use this for …" in the dialog; editing and deleting them needs a small list on the Import page. A rule stated twice is one rule: one rule per question, the newer answer replacing the older; only the account of a part of a Revolut file keeps one answer per account, so the personal and the joint account can both have a `Current` (confirmed in round 2).
+Shape (migration 010): `id` (name-based: one rule per question), `source` (NULL = any), `account_id REFERENCES accounts(id) ON DELETE RESTRICT` (NULL = any), `pattern TEXT NOT NULL CHECK (json_valid(pattern))` (a file part: source, product, currency and pocket; a normalized text or text prefix, with the line's kind and sign; an identifier; cash in a currency; fees; withheld tax; an external card), `outcome TEXT NOT NULL CHECK (json_valid(outcome))` (an account, ignore, a merchant, a category, the other account), sync columns. Rules are created by the account question on a first import, the cash-account and fee-category questions, and "Always use this for …" in the dialog; editing and deleting them needs a small list on the Import page. A rule stated twice is one rule: one rule per question, the newer answer replacing the older; only the account of a part of a Revolut file keeps one answer per account, so the personal and the joint account can both have a `Current` (confirmed in round 2).
 
 ### 6.3 Staging (device-local)
 
-The review in progress: the files' parsed lines, their classification, Pavel's ticks and edits. It lives on this device only, in a device-local SQLite table like `settings` (not in `SYNC_TABLES`, so it is never synced or hashed). It survives a reload. Dropping more files adds their lines to the same review. A line leaves staging when it is imported or ignored; "Discard" clears the rest. Only the parsed lines are kept; if the PDF crop in the dialog is built (§12), a staged PDF is kept with its lines until they leave staging.
+The review in progress: the files' parsed lines, their classification, Pavel's ticks and edits. It lives on this device only, in three device-local SQLite tables like `settings` (migration 010; not in `SYNC_TABLES`, so they are never synced or hashed): `import_staged_files` (each dropped file: its name, format, content hash, the zone its times are read in and where that zone came from, the account question's answers, the account hints, and a PDF's bytes for the dialog's crop), `import_staged_lines` (each parsed line, keyed `<file id>:<position>`, with Pavel's choice for it) and `import_staged_values` (the review's other answers, the rules and tags to make on Import, and the last Import). It survives a reload. Dropping more files adds their lines to the same review. A line leaves staging when it is imported or ignored; "Discard" clears the rest. Only the parsed lines are kept; if the PDF crop in the dialog is built (§12), a staged PDF is kept with its lines until they leave staging.
 
 ### 6.4 `transactions.description__auto`
 
@@ -363,7 +364,7 @@ Pavel asked whether "some kind of a scoring engine. Possibly with dynamic rules,
 **Order of guesses** for each line that will create or change a transaction:
 
 1. **Rules set by hand** (`import_rules`), the most specific first.
-2. **Examples:** earlier imported or added lines with the same `text__match` in a similar context. The import reads what their transactions say *now* (merchant, categories, the other account of a transfer). So a category Pavel changes later in the Transactions list teaches the memory too (Pavel: "Yeah, that may be even better, I suppose."). Lines whose transaction is deleted do not count.
+2. **Examples:** earlier imported or added lines with the same `text_match` in a similar context. The import reads what their transactions say *now* (merchant, categories, the other account of a transfer). So a category Pavel changes later in the Transactions list teaches the memory too (Pavel: "Yeah, that may be even better, I suppose."). Lines whose transaction is deleted do not count.
    - **How alike** (confirmed in round 2, with Pavel's addition): exactly the same amount weighs most, above the same account; then the same account, the same source, the same `kind`, the same sign, and an amount within 20 %. So "PayPal −24.91" is guessed like the last "PayPal −24.91", whatever other PayPal lines say. Pavel: "In case there are many transactions in a bank statement that just say "PayPal", without any explanation, it really may make sense to infer which subscription it was, judging by the amount. Like, if the sum was "24.91 EUR" and last time I marked it as a "Mobile phone", suggest the same row now." (Claude's reading, confirmed in chat.)
    - **Which earlier lines decide** (Pavel, round 2: "I'd say that majority should decide – but if I used to go there daily in the last year to buy coffee every day and marked it as Food, and this year I started to visit it rarely once a week, I'll have to make the same correction more than 365 times to win over the last year. … I think that three main categories in a row should trigger the new autodecision."). Take the last 10 earlier lines of the most alike group (the same bank text, or the same merchant). If the 3 newest agree, they decide. Otherwise each outcome scores the sum of its lines' weights, 10 for the newest down to 1 for the tenth, and the highest score wins; a tie goes to the newer outcome. The hint says "Food: 7 of the last 10" or "Household: the last 3 in a row". This replaces the first draft's "the newest decides" (Claude's reading, confirmed in chat).
    - Nothing to store or sync besides the lines and the transactions, and nothing can lose an increment when two devices import at once.
@@ -574,7 +575,7 @@ Decisions Pavel did not state, for him to check. Each is labelled **sensible** o
 - The common line shape and the parser interface, and how formats are detected.
 - The shared date and number module's interface, and the list of formats it covers (from the Wikipedia article, §7.4).
 - The shared account ranking's scores (§11.2).
-- The normalization of bank text for `text__match` and for merchant-name matching.
+- The normalization of bank text for `text_match` and for merchant-name matching.
 - The default values in the tolerance module, within the order given in §8 and §10 (§8.6).
 - The one-to-one assignment algorithm.
 - The shape of a `decision` record (§6.1).

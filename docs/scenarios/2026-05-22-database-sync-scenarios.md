@@ -98,7 +98,10 @@ User may interrupt the sync at any time, the app will have to use the local data
       (applied rates, account groups); tags also reference each other, so foreign keys are checked at COMMIT
    2. accounts
    3. transactions
-   4. the budget tables: named periods and groups, then budgets, then moves, overrides and counts, which
+   4. balance corrections, which reference accounts; then the import's lines, which reference accounts and
+      transactions, and its rules, which reference accounts; an import line also references another (a
+      replaced pending line's `replaced_by`), checked at COMMIT like the tags
+   5. the budget tables: named periods and groups, then budgets, then moves, overrides and counts, which
       reference transactions (`SYNC_TABLES`)
    For each row that differs between the two sides:
    - Changed on only one side → upsert it into the other side.

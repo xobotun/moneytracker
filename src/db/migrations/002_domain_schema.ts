@@ -69,6 +69,7 @@ export const migration: Migration = {
       tag_id              TEXT PRIMARY KEY REFERENCES tags(id) ON DELETE RESTRICT, -- short id of a merchant tag
       default_category_id TEXT REFERENCES tags(id) ON DELETE RESTRICT,   -- short id of a category tag (repository-checked); NULL = none
       auto_match          INTEGER NOT NULL DEFAULT 1 CHECK (auto_match IN (0, 1)), -- boolean: an imported line (statement, receipt) naming it gets this merchant by itself
+      is_online           INTEGER NOT NULL DEFAULT 0 CHECK (is_online IN (0, 1)), -- boolean: an online shop, with no physical place: its lines ignore city signals and never get a place derived
       created_at_utc      TEXT NOT NULL,                                 -- ISO 8601 UTC instant
       updated_at_utc      TEXT NOT NULL,                                 -- ISO 8601 UTC instant
       deleted_at_utc      TEXT                                           -- ISO 8601 UTC instant; NULL = live
@@ -157,6 +158,10 @@ export const migration: Migration = {
       amount_currency__to      TEXT NOT NULL,                            -- money: currency
       transaction_at_local     TEXT NOT NULL,                            -- civil moment: offset-bearing ISO 8601
       transaction_at_zone      TEXT NOT NULL,                            -- civil moment: IANA zone name
+      -- Where the time came from: 'typed' by the user, 'now' (left as the dialog's derived
+      -- now), 'bank' (an imported statement line), 'receipt'; NULL = unknown (a row saved
+      -- before the dialog set it, or demo data).
+      transaction_at_source    TEXT CHECK (transaction_at_source IS NULL OR transaction_at_source IN ('typed', 'now', 'bank', 'receipt')),
       date_override_local      TEXT,                                     -- civil moment: offset-bearing ISO 8601
       date_override_zone       TEXT,                                     -- civil moment: IANA zone name
       tags                     TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(tags)), -- JSON array of plain-tag ids (short ids of tags with kind 'tag'; repository-checked)

@@ -22,7 +22,7 @@ async function migratedDb(): Promise<Database> {
 }
 
 const CUTOFF = '2026-05-01T00:00:00.000Z'
-// The tables migrations 008 (budgets) and 009 (balance corrections) add.
+// The tables migrations 008 (budgets), 009 (balance corrections) and 010 (import) add.
 const TABLES_AFTER_007 = [
   'budget_periods',
   'budget_groups',
@@ -31,6 +31,8 @@ const TABLES_AFTER_007 = [
   'budget_overrides',
   'budget_counts',
   'balance_corrections',
+  'import_lines',
+  'import_rules',
 ]
 
 describe('csvCodec', () => {
@@ -376,6 +378,22 @@ describe('csvCodec', () => {
          VALUES (?, '[]', '[{"budget_id":"budget000001","why":"left_out"}]', ?, ?)`,
         [txId, CUTOFF, CUTOFF],
       )
+      await src.run(
+        `INSERT INTO import_lines (id, source, account_id, line_key, occurrence, line_at_utc,
+           state, replaced_by, transaction_id, text_match, kind, raw, written, decision,
+           created_at_utc, updated_at_utc)
+         VALUES ('line-1', 'revolut-csv', ?, 'key-1', 2, '2026-05-01T07:00:00.000Z', 'joined',
+           NULL, ?, 'menu', 'card_payment', '{"Description":"MENU 1,00"}',
+           '{"description__auto":{"text":"MENU"}}', '{"records":[]}', ?, ?)`,
+        [accId, txId, CUTOFF, CUTOFF],
+      )
+      await src.run(
+        `INSERT INTO import_rules (id, source, account_id, pattern, outcome,
+           created_at_utc, updated_at_utc)
+         VALUES ('rule-1', 'revolut-csv', ?, '{"type":"part","part":"revolut-csv|Current|USD|"}',
+           ?, ?, ?)`,
+        [accId, JSON.stringify({ account_id: accId }), CUTOFF, CUTOFF],
+      )
       const bundle = await exportAllTables(src)
       for (const t of SYNC_TABLES) {
         expect(bundle.has(t.name), `bundle missing ${t.name}`).toBe(true)
@@ -393,6 +411,58 @@ describe('csvCodec', () => {
           expect(rowsEqual(srcRows[i]!, dstRows[i]!), `row mismatch on ${t.name}[${i}]`).toBe(true)
         }
       }
+    })
+
+    it("round-trips an import line's raw and decision JSON with commas, quotes and a newline", async () => {
+      const src = await migratedDb()
+      const dst = await migratedDb()
+      dbs.push(src, dst)
+      await src.run(
+        `INSERT INTO accounts (id, name, currency, balance_value, balance_scale, colour, icon,
+                               created_at_utc, updated_at_utc)
+         VALUES ('acc', 'Revolut', 'EUR', 0, 2, '#000000', '{"kind":"set","set":"pi","name":"wallet"}', ?, ?)`,
+        [CUTOFF, CUTOFF],
+      )
+      await src.run(
+        `INSERT INTO transactions
+           (id, account_id__from, amount_value__from, amount_scale__from, amount_currency__from,
+            amount_value__to, amount_scale__to, amount_currency__to,
+            transaction_at_local, transaction_at_zone, created_at_utc, updated_at_utc)
+         VALUES ('tx', 'acc', 1234, 2, 'EUR', 1234, 2, 'EUR',
+                 '2026-01-02T18:41:07.000+01:00', 'Europe/Berlin', ?, ?)`,
+        [CUTOFF, CUTOFF],
+      )
+      const raw = { Description: 'Smith, "Jr."\nNYC', Amount: '-12.34', Fee: '0.00' }
+      const decision = {
+        records: [
+          {
+            at: '2026-01-05T10:00:00.000Z',
+            proposed: { outcome: 'create', reason: null, candidates: [], guesses: [] },
+            chosen: { outcome: 'create', transaction_id: 'tx', by: 'pavel' },
+          },
+        ],
+        note: 'a, "quoted"\nline',
+      }
+      await src.run(
+        `INSERT INTO import_lines (id, source, account_id, line_key, occurrence, line_at_utc,
+           state, transaction_id, text_match, kind, raw, decision, created_at_utc, updated_at_utc)
+         VALUES ('line', 'revolut-csv', 'acc', 'key', 1, '2026-01-02T17:41:07.000Z', 'imported',
+           'tx', 'smith jr nyc', 'transfer', ?, ?, ?, ?)`,
+        // The decision indented, so its cell holds real line breaks too.
+        [JSON.stringify(raw), JSON.stringify(decision, null, 2), CUTOFF, CUTOFF],
+      )
+
+      const csv = (await exportTableToCsvFiles(src, { name: 'import_lines', pk: 'id' }))[0]!
+      expect(csv).toContain('Smith, \\""Jr.\\""\\nNYC')
+      expect(csv).toContain('"{\n  ""records"": [')
+      await importAllTables(dst, await exportAllTables(src))
+
+      const all = 'SELECT * FROM import_lines ORDER BY id'
+      expect(await dst.exec(all)).toEqual(await src.exec(all))
+      const [row] = await dst.exec<{ raw: string; decision: string; written: unknown }>(all)
+      expect(JSON.parse(row!.raw)).toEqual(raw)
+      expect(JSON.parse(row!.decision)).toEqual(decision)
+      expect(row!.written).toBeNull()
     })
 
     it('imports a child tag from an earlier CSV file than its parent', async () => {

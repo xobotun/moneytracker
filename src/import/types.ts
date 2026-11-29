@@ -1,0 +1,339 @@
+// The import's contract (docs/plans/2026-11-28-import-design.md; § numbers refer
+// to it): the parsed line every parser produces, the review's staged state on
+// this device, what the review shows, what an Import proposes and records, and
+// the decision log kept on every recorded line. The rows of the synced import
+// tables (`ImportLine`, `ImportRule`) are in src/db/types.ts.
+
+import type { MoneyAmount } from '../db/MoneyAmount'
+import type { UUID } from '../db/uuid'
+import type { ShortId } from '../db/shortId'
+import type { ImportLine, Transaction } from '../db/types'
+import type {
+  NewTagInput,
+  TransactionCreateInput,
+  TransactionUpdateInput,
+} from '../db/repositories/TransactionsRepository'
+
+export type ImportSource = 'revolut-csv' | 'revolut-pdf' | 'revolut-savings-pdf'
+export type FileFormat = ImportSource | 'unknown'
+/** The bank-statement sources: one statement family per account (§7). */
+export const STATEMENT_SOURCES: readonly ImportSource[] = [
+  'revolut-csv',
+  'revolut-pdf',
+  'revolut-savings-pdf',
+]
+export type LineKind =
+  | 'card_payment'
+  | 'card_refund'
+  | 'rev_payment'
+  | 'transfer'
+  | 'top_up'
+  | 'card_top_up'
+  | 'interest'
+  | 'atm'
+  | 'charge'
+  | 'other'
+export type BankState = 'completed' | 'pending' | 'reverted'
+export type BalanceModel = 'per_line' | 'shared_by_pockets' | 'per_pocket' | 'none' // declared by each format per product (design §11.2)
+
+/** What a parser knows about its file's account, for the shared account ranking (§11.2). */
+export interface AccountHints {
+  iban: string | null
+  card: string | null
+  currency: string | null
+  file_name: string
+  pockets: string[]
+  first_balance: MoneyAmount | null
+}
+
+/** What only a PDF line has (§7.2). */
+export interface PdfExtras {
+  purchase: MoneyAmount | null
+  rate: string | null
+  to: string | null
+  city: string | null
+  card: string | null
+  reference: string | null
+  iban: string | null
+  fee: MoneyAmount | null
+  area: { page: number; top: number; bottom: number } | null // where the row sits, for the dialog's crop
+}
+
+/** One statement line, in the shape every parser produces (§5 step 3). */
+export interface ParsedLine {
+  source: ImportSource
+  position: number
+  product: string
+  currency: string
+  pocket: string | null // the pocket a Deposit or Savings line names in its text; a savings statement line: its pocket
+  started: string | null // 'YYYY-MM-DD HH:MM:SS' as written (CSV); null otherwise
+  completed: string | null // 'YYYY-MM-DD HH:MM:SS' as written (CSV); null otherwise
+  date: string | null // a PDF line's 'YYYY-MM-DD': the booking date, or the start date in Pending and Reverted
+  amount: MoneyAmount // CSV: Amount, signed; PDF: the account side, signed by its column
+  fee: MoneyAmount
+  balance: MoneyAmount | null
+  kind: LineKind
+  type: string
+  state: BankState
+  text: string
+  pdf: PdfExtras | null
+  raw: Record<string, string>
+}
+
+/** A run of text on a PDF page, as pdf.js places it: what the PDF parsers read (§7.2, §7.3). */
+export interface TextRun {
+  page: number
+  x: number
+  y: number
+  size: number
+  width: number
+  text: string
+} // PDF units, y up
+
+export interface ParsedFile {
+  format: FileFormat
+  lines: ParsedLine[]
+  note: string | null
+  period: { from: string; to: string } | null
+  hints: AccountHints
+  balance_models: Record<string, BalanceModel>
+}
+
+export type PartKey = string // `${source}|${product}|${currency}|${pocket ?? ''}`
+export type PartAnswer = { account_id: ShortId } | { ignore: true } | { line_by_line: true }
+
+/** A file staged for review on this device (`import_staged_files`, §6.3). */
+export interface StagedFile {
+  id: UUID
+  name: string
+  format: FileFormat
+  content_hash: string
+  added_at: Date
+  zone: string
+  zone_source: 'default' | 'overlap' | 'typed'
+  answers: Record<PartKey, PartAnswer>
+  hints: AccountHints
+  linked_to: UUID | null
+  note: string | null
+}
+
+export type Decision =
+  | { kind: 'add'; transaction_id: UUID; use_bank_amount: boolean } // "Add to this row", "Use the bank's amount"
+  | { kind: 'separate' } // "Two separate transactions"
+  | { kind: 'ignore' }
+  | { kind: 'pocket'; account_id: ShortId }
+  | { kind: 'account'; account_id: ShortId }
+  | { kind: 'link_transfer'; transaction_id: UUID } // a transfer between banks, or a lone first leg
+  | { kind: 'pick'; transaction_id: UUID } // "Pick one of my rows…": adds to that row and corrects its amount and time (design §9.3)
+  | { kind: 'update_pending'; overwrite: boolean }
+  | { kind: 'delete_pending' }
+  | { kind: 'import_again' }
+
+export interface KeptEdit {
+  input: TransactionCreateInput
+  newTags: NewTagInput[]
+}
+export interface LineChoice {
+  ticked?: boolean
+  decision?: Decision
+  edit?: KeptEdit
+  create_merchant?: boolean
+  combine?: string // the ref of the first line of a "Combine into one" group (design §9.8)
+}
+
+/** A parsed line staged for review, with the user's choice (`import_staged_lines`, §6.3). */
+export interface StagedLine {
+  ref: string
+  file_id: UUID
+  line: ParsedLine
+  choice: LineChoice | null
+}
+export type StagedValueKey = 'answers' | 'rules' | 'new_tags' | 'last_commit'
+export interface StagedAnswers {
+  cash: Record<string, ShortId>
+  fee: ShortId | null
+  tax: ShortId | null
+}
+export interface StagedTag {
+  id: ShortId
+  kind: 'category' | 'merchant'
+  name: string
+}
+
+export type ReviewGroup = 'waits' | 'new' | 'pair' | 'completes' | 'adds' | 'seen' | 'dropped'
+export const GROUP_ORDER: readonly ReviewGroup[] = [
+  'waits',
+  'new',
+  'pair',
+  'completes',
+  'adds',
+  'seen',
+  'dropped',
+]
+export type WaitReason =
+  | 'ambiguous'
+  | 'near_day'
+  | 'booking_date'
+  | 'foreign_amount_differs'
+  | 'foreign_likely'
+  | 'same_day_far'
+  | 'now_time'
+  | 'hour_off'
+  | 'transfer_suggested'
+  | 'lone_leg'
+  | 'changed'
+  | 'pending_edited'
+  | 'pending_reverted'
+  | 'amount_differs'
+  | 'no_pocket'
+  | 'no_account'
+  | 'incomplete'
+export type Missing = 'category' | 'fee_category' | 'tax_category' | 'cash_account' | 'account'
+
+export type GuessSource =
+  | { kind: 'rule'; rule_id: UUID }
+  | { kind: 'examples'; count: number; agreeing: number; streak: boolean; line_ids: UUID[] } // streak: "the last 3 in a row"; line_ids: the import lines whose examples backed the guess (design §6.1)
+  | { kind: 'merchant_name'; merchant_id: ShortId }
+  | { kind: 'merchant_default'; merchant_id: ShortId }
+  | { kind: 'refunded'; transaction_id: UUID }
+  | { kind: 'identifier'; rule_id: UUID }
+  | { kind: 'journey'; journey_id: ShortId }
+  | { kind: 'typed_row'; transaction_id: UUID }
+  | { kind: 'coordinates'; transaction_id: UUID }
+  | { kind: 'statement' }
+export interface Guessed<T> {
+  value: T
+  source: GuessSource
+}
+export interface Guess {
+  merchant: Guessed<ShortId | null>
+  category: Guessed<ShortId> | null
+  other_account: Guessed<ShortId | null>
+  new_merchant: string | null
+  zone: Guessed<string>
+}
+
+/** A staged line with its account and key worked out (§7). */
+export interface KeyedLine {
+  ref: string
+  account_id: ShortId
+  source: ImportSource
+  line_key: string
+  occurrence: number
+  id: UUID
+  line_at: Date
+  text_match: string
+  bridges: string[]
+}
+/** A row of the app a line may belong to (§8). */
+export interface Candidate {
+  transaction: Transaction
+  score: number
+  gap_seconds: number | null
+  day_offset: number
+  exact_amount: boolean
+  reasons: string[]
+}
+
+export type Proposal =
+  | { action: 'create'; id: UUID; input: TransactionCreateInput }
+  | { action: 'revive'; id: UUID; input: TransactionCreateInput }
+  | { action: 'add'; transaction_id: UUID; patch: TransactionUpdateInput } // adds to a row, a bridged source, a lone leg made a transfer
+  | { action: 'complete'; transaction_id: UUID; patch: TransactionUpdateInput | null }
+  | { action: 'record'; transaction_id: UUID | null; patch: TransactionUpdateInput | null }
+  | { action: 'ignore' }
+  | { action: 'delete'; transaction_id: UUID }
+
+/** One decision on a line (§6.1): what the app proposed, and what was chosen, by whom. */
+export interface DecisionRecord {
+  at: string // ISO instant of the Import
+  proposed: {
+    outcome: Proposal['action'] | 'wait'
+    reason: WaitReason | null
+    candidates: { transaction_id: UUID; score: number; reasons: string[] }[]
+    guesses: {
+      field: 'merchant' | 'category' | 'other_account' | 'zone'
+      value: string | null
+      source: GuessSource
+    }[]
+  }
+  chosen: { outcome: Proposal['action']; transaction_id: UUID | null; by: 'app' | 'pavel' }
+  undone_at?: string
+}
+export interface DecisionLog {
+  records: DecisionRecord[] // every record kept, newest last
+}
+
+/** A line as the review shows it (§9, §12). */
+export interface ReviewLine {
+  ref: string
+  refs: string[]
+  group: ReviewGroup
+  reason: WaitReason | null
+  missing: Missing[]
+  highlight: boolean // highlight: Pavel's amount differs by more than the fee explains (design §9.3)
+  why: string
+  default_text: string | null // default_text: "Default: …", what importing it without deciding does
+  choices: Decision[]
+  preselected: Decision | null
+  candidates: Candidate[]
+  locked: boolean
+  ticked: boolean
+  bridged: boolean
+  account_id: ShortId | null
+  key: KeyedLine | null
+  proposal: Proposal | null
+  preview: Transaction | null
+  guess: Guess | null
+  recorded: ImportLine | null
+  transaction_deleted: boolean
+}
+/** A part of a file and the account question's answer for it (§11.2). */
+export interface PartView {
+  file_id: UUID
+  key: PartKey
+  product: string
+  currency: string
+  pocket: string | null
+  lines: number
+  answer: PartAnswer | null
+  answer_source: 'asked' | 'recorded' | 'balance' | 'identifier' | 'rule' | null
+  ranked: RankedAccount[]
+}
+export interface RankedAccount {
+  account_id: ShortId
+  score: number
+  reasons: string[]
+}
+export type PromptKey = { kind: 'cash'; currency: string } | { kind: 'fee' } | { kind: 'tax' }
+
+/** A balance compared before or after Import (§11.2). */
+export interface BalanceCheck {
+  model: BalanceModel
+  account_ids: ShortId[]
+  app: MoneyAmount
+  statement: MoneyAmount
+  waiting: string[] // refs of the lines still staged on these accounts
+  ignored: UUID[] // import_lines ids ignored in the statement's period
+  unmatched_rows: UUID[] // Pavel's rows in the period that no bank line was matched to or added to (design §11.2)
+  probable_opening: UUID | null
+}
+export interface Review {
+  lines: ReviewLine[]
+  counts: Record<ReviewGroup, number>
+  prompts: PromptKey[]
+  before: BalanceCheck[]
+}
+export interface CommitResult {
+  stamp: string
+  lines: number
+  files: number
+  created: number
+  pairs: number
+  added: number
+  completed: number
+  ignored: number
+  not_again: number
+  still_waiting: number
+  after: BalanceCheck[]
+}
