@@ -4,7 +4,7 @@
 //
 // In order: 0.00 lines are dropped; a part answered "ignore" leaves its lines out; every other
 // line gets its account (reviewSetup.ts), is keyed, and the lines of one review that are one bank
-// line become one; each is looked up in the table of lines (seen, bridged, changed, the completed
+// line become one, as do a hold's pending lines and its completed line; each is looked up in the table of lines (seen, bridged, changed, the completed
 // or reverted version of a pending row); the rest pair into own transfers, are guessed, matched to
 // Pavel's rows, or else become new transactions (`planTransaction`). Pavel's decisions and kept
 // edits come on top, and a row is given to at most one line.
@@ -26,7 +26,7 @@ import { currencySymbol, decimalString } from '../format/currency'
 import { autoSummary } from './autoSummary'
 import { balancesAfter, balancesBefore, balancesBeforeWith, checkInstants } from './balanceCheck'
 import { compareText } from './bridges'
-import { importTransactionId, isSyntheticTime, lookUp, pocketAccountsOf, type Recorded } from './keys'
+import { holdRowsOf, importTransactionId, isSyntheticTime, lookUp, pocketAccountsOf, type Recorded } from './keys'
 import { matchLines, type MatchContext, type MatchLine, type MatchResult } from './match'
 import { guessLine, type MemoryContext } from './memory'
 import { identifierIn, loneLegFor, pairTransfers, type LoneLeg, type PairLine } from './pairs'
@@ -568,24 +568,60 @@ export function buildReview(s: ReviewSnapshot): Review {
         ]),
     ),
   )
+  // Staged lines of one hold are one payment (design §9.4, 2026-12-01): a pending line shows as
+  // the completed line of its hold, which carries the proposal, and leaves with it. That holds
+  // while the table of lines agrees: the pending line is not recorded, or it is recorded in the
+  // hold the completed line completes, or on the transaction the completed line was recorded to.
+  const rowOf = (r: Recorded | undefined) =>
+    r?.kind === 'seen' || r?.kind === 'changed' || r?.kind === 'bridged' ? r.row : null
+  const heldBy = new Map<string, string>()
+  for (const [pending, done] of keys.held) {
+    const own = lookedUp.get(pending)
+    const theirs = lookedUp.get(done)
+    if (own === undefined || theirs === undefined) continue
+    const row = rowOf(own)
+    const agrees =
+      row === null
+        ? own.kind === 'new'
+        : theirs.kind === 'completes'
+          ? holdRowsOf(theirs.pending, s.recorded).some((r) => r.id === row.id)
+          : row.transaction_id !== null && row.transaction_id === rowOf(theirs)?.transaction_id
+    if (agrees) heldBy.set(pending, done)
+  }
   // The lines of one review that are one bank line (a CSV line and its PDF line) show as one,
   // the CSV's key and time with the PDF's extras, unless the CSV line was recorded already: the
   // PDF line then shows on its own and adds what it has to that row (design §7.2). A copy of a
-  // line in a second file of the same source shows as that line.
-  const shownAs = new Map(keys.copies)
+  // line in a second file of the same source shows as that line. The lesser of a pending line
+  // that shows as its completed line follows it there.
+  const shownAs = new Map<string, string>([...keys.copies, ...heldBy])
   for (const [lesser, primary] of keys.bridged) {
     const r = lookedUp.get(primary)
-    if (r?.kind === 'seen' || r?.kind === 'changed' || r?.kind === 'bridged') {
+    if (heldBy.has(primary)) shownAs.set(lesser, primary)
+    else if (r?.kind === 'seen' || r?.kind === 'changed' || r?.kind === 'bridged') {
       const own = lookedUp.get(lesser)
       if (own === undefined || own.kind === 'new') lookedUp.set(lesser, { kind: 'bridged', row: r.row })
     } else shownAs.set(lesser, primary)
   }
+  /** The line a staged line shows as, through a chain (a PDF pending line → its CSV pending line → the completed one). */
+  const shownLine = (ref: string): string => {
+    const seen = new Set<string>()
+    let at = ref
+    while (shownAs.has(at) && !seen.has(at)) {
+      seen.add(at)
+      at = shownAs.get(at)!
+    }
+    return at
+  }
   const shownHere = new Map<string, string[]>()
-  for (const [from, to] of shownAs) shownHere.set(to, [...(shownHere.get(to) ?? []), from])
+  for (const from of shownAs.keys()) {
+    const to = shownLine(from)
+    shownHere.set(to, [...(shownHere.get(to) ?? []), from])
+  }
   const lines = new Map<string, ParsedLine>()
   for (const ref of keys.keyed.keys()) {
     if (shownAs.has(ref)) continue
-    const lessers = (shownHere.get(ref) ?? []).filter((r) => keys.bridged.has(r))
+    // Only the line's own bridged lessers add to it; a pending line of its hold adds nothing.
+    const lessers = (shownHere.get(ref) ?? []).filter((r) => keys.bridged.get(r) === ref)
     lines.set(ref, mergedLine(stagedByRef.get(ref)!.line, lessers.map((r) => stagedByRef.get(r)!.line)))
   }
 

@@ -735,6 +735,54 @@ export function lookUp(
   return result
 }
 
+// ---------- one hold, staged twice ----------
+
+/**
+ * The staged lines of one hold in one review (design §9.4, 2026-12-01): pending ref → the ref of
+ * the completed line of its hold. They are found as `lookUp` finds a recorded pending row for a
+ * completed line (its step 3; sure pairings only, never an ambiguous one), each staged pending
+ * line that is not the lesser of an in-review bridge (`lessers`) standing in for a recorded row;
+ * the lesser follows its pending line. Staged lines of one hold are one payment: the review shows
+ * the pending lines as the completed line's, and the commit records them replaced by it.
+ */
+export function holdsInReview(
+  keyed: readonly KeyedLine[],
+  lines: ReadonlyMap<string, ParsedLine>,
+  lessers: ReadonlySet<string>,
+  tolerances: Tolerances,
+): Map<string, string> {
+  const state = (k: KeyedLine) => lines.get(k.ref)?.state
+  const pending = keyed.filter((k) => state(k) === 'pending' && !lessers.has(k.ref))
+  const completed = keyed.filter((k) => state(k) === 'completed')
+  const held = new Map<string, string>()
+  if (pending.length === 0 || completed.length === 0) return held
+  const epoch = new Date(0)
+  const rows: ImportLine[] = pending.map((k) => ({
+    id: k.id,
+    source: k.source,
+    account_id: k.account_id,
+    line_key: k.line_key,
+    occurrence: k.occurrence,
+    line_at_utc: k.line_at,
+    state: 'pending',
+    replaced_by: null,
+    transaction_id: null,
+    text_match: k.text_match,
+    kind: lines.get(k.ref)!.kind,
+    raw: rawOf(lines.get(k.ref)!),
+    written: null,
+    decision: null,
+    created_at_utc: epoch,
+    updated_at_utc: epoch,
+    deleted_at_utc: null,
+  }))
+  const refOfRow = new Map(pending.map((k) => [k.id as string, k.ref]))
+  for (const [ref, found] of lookUp(completed, lines, rows, tolerances, new Map())) {
+    if (found.kind === 'completes') held.set(refOfRow.get(found.pending.id)!, ref)
+  }
+  return held
+}
+
 // ---------- the file's zone ----------
 
 /**

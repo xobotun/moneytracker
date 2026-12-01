@@ -180,10 +180,7 @@ describe('writeCommit', () => {
     await stage(w, pdfFile(), [held])
     const next = await importNow(w)
     expect(next.error).toBeNull()
-    expect(next.review.lines.map((l) => [l.group, l.bridged]).sort()).toEqual([
-      ['completes', false],
-      ['seen', true],
-    ])
+    expect(next.review.lines.map((l) => [l.group, l.merged.length])).toEqual([['completes', 1]])
     expect(await w.transactions.findById(id)).toMatchObject({ amount__from: eur(810) })
     const lines = await allLines(w)
     const completed = lines.find((l) => l.source === 'revolut-csv' && l.state !== 'replaced')!
@@ -194,6 +191,31 @@ describe('writeCommit', () => {
       ['revolut-pdf', id, completed.id],
     ])
     expect(await stagedRefs()).toEqual([])
+  })
+
+  it('two CSV exports staged together, one pending and one completed, make one transaction', async () => {
+    const started = '2026-11-07 18:30:20'
+    const held = csv(0, started, -790, 'Corner Shop', { state: 'pending' })
+    const done = csv(0, started, -810, 'Corner Shop')
+    await stage(w, csvFile(), [held])
+    await stage(w, csvFile({ id: CSV_FILE_2, name: 'later.csv', content_hash: 'hash-later' }), [done])
+    const { error } = await importNow(w)
+    expect(error).toBeNull()
+    expect(await count('transactions')).toBe(1)
+    const lines = await allLines(w)
+    const completed = lines.find((l) => l.state === 'imported')!
+    expect(await w.transactions.findById(completed.transaction_id!)).toMatchObject({ amount__from: eur(810) })
+    expect(lines.filter((l) => l.id !== completed.id).map((l) => [l.state, l.transaction_id, l.replaced_by])).toEqual([
+      ['replaced', completed.transaction_id, completed.id],
+    ])
+    expect(await stagedRefs()).toEqual([])
+
+    // The pending export dropped once more finds its line recorded, and adds nothing.
+    await stage(w, csvFile(), [held])
+    const again = await importNow(w)
+    expect(again.review.lines.map((l) => l.group)).toEqual(['seen'])
+    expect(again.units).toEqual([])
+    expect(await count('transactions')).toBe(1)
   })
 
   it('a ticked changed line and its bridged PDF line go in together', async () => {

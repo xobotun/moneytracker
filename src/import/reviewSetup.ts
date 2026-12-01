@@ -19,9 +19,10 @@ import type { JourneyDates } from '../db/repositories/TagDetailsRepository'
 import { answerPart, openingBalance, rankAccounts } from './accounts'
 import { bridgeInReview, bridgesOf, compareText } from './bridges'
 import { readerOf } from './detect'
-import { assignOccurrences, lineAt, lineKeyOf, pocketAccountsOf, type KeyInput } from './keys'
+import { assignOccurrences, holdsInReview, lineAt, lineKeyOf, pocketAccountsOf, type KeyInput } from './keys'
 import type { LoneLeg } from './pairs'
 import { isLineByLine, partKeyOf, partsOf, type PartShape } from './parts'
+import { DEFAULT_TOLERANCES } from './tolerances'
 import { accountSide, feeOf } from './revolutPlan'
 import type {
   KeyedLine,
@@ -424,6 +425,11 @@ export interface ReviewKeys {
    * that line was recorded already (`mergedLine`).
    */
   bridged: Map<string, string>
+  /**
+   * A staged pending line → the staged completed line of its hold (`holdsInReview`): one payment,
+   * which the review shows as the completed line, when the table of lines agrees.
+   */
+  held: Map<string, string>
 }
 
 /**
@@ -491,7 +497,8 @@ export function reviewKeys(s: ReviewSnapshot, rules: readonly ImportRule[]): Rev
   }
 
   const bridged = bridgeInReview(keyed, original)
-  return { staged, parts, fates, keyed: byRef, copies: copyOf, bridged }
+  const held = holdsInReview(keyed, original, new Set(bridged.keys()), DEFAULT_TOLERANCES)
+  return { staged, parts, fates, keyed: byRef, copies: copyOf, bridged, held }
 }
 
 function compareBalance(a: MoneyAmount | null, b: MoneyAmount | null): number {

@@ -298,9 +298,10 @@ export interface ReviewLine {
   ref: string
   refs: string[]
   /**
-   * The staged lines shown as this one and leaving staging with it, never recorded themselves: a
-   * PDF or savings line of the same bank line in another source of the account (design §7.2), and
-   * the copy of a line in a second file of the same source and account.
+   * The staged lines shown as this one and leaving staging with it: a PDF or savings line of the
+   * same bank line in another source of the account (design §7.2), and the copy of a line in a
+   * second file of the same source and account, never recorded themselves; and the pending lines
+   * of the hold this completed line is (design §9.4, 2026-12-01), recorded `replaced` by it.
    */
   merged: string[]
   group: ReviewGroup

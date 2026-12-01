@@ -764,6 +764,172 @@ describe('planCommit: what is never written', () => {
 })
 
 describe('planCommit: lines the app gives one row', () => {
+  it('two CSV exports, one with the payment pending and one completed, make one transaction', () => {
+    // Neither export was imported before: the pending line is the completed line's, recorded replaced by it.
+    const started = '2026-11-07 18:30:20'
+    const held = csv(0, started, -790, 'Uber', { state: 'pending' })
+    const done = csv(0, started, -810, 'Uber')
+    const { s, review, units } = commit({
+      files: [csvFile(), csvFile({ id: CSV_FILE_2, name: 'later.csv', content_hash: 'hash-later' })],
+      lines: [staged(CSV_FILE, held), staged(CSV_FILE_2, done)],
+      rules: [textRule('1', 'Uber', HOUSEHOLD)],
+    })
+    expect(review.lines).toHaveLength(1)
+    expect(review.lines[0]).toMatchObject({ ref: refOf(CSV_FILE_2, done), group: 'new', merged: [refOf(CSV_FILE, held)] })
+    const unit = only(units)
+    const id = (unit.writes[0] as { id: string }).id
+    expect(unit).toMatchObject({ outcome: 'created', writes: [{ op: 'create', input: { amount__from: eur(810) } }] })
+    expect([...unit.refs].sort()).toEqual([refOf(CSV_FILE, held), refOf(CSV_FILE_2, done)].sort())
+    const completed = keyOf(s, refOf(CSV_FILE_2, done))
+    expect(unit.records.map((r) => [r.id, r.state, r.transaction_id, r.replaced_by])).toEqual([
+      [completed.id, 'imported', id, null],
+      [keyOf(s, refOf(CSV_FILE, held)).id, 'replaced', id, completed.id],
+    ])
+    expect(unit.records[1]).toMatchObject({ raw: rawOf(held), written: null })
+  })
+
+  it('a pending line the table of lines keeps apart from the completed line stays apart', () => {
+    // Its row was recorded with a transaction of its own, and a reverted line ended that hold.
+    const started = '2026-11-07 18:30:20'
+    const held = csv(0, started, -790, 'Uber', { state: 'pending' })
+    const undone = csv(1, started, -790, 'Uber', { state: 'reverted' })
+    const rows = recorded([
+      { line: held, account: REVOLUT },
+      { line: undone, account: REVOLUT, over: { state: 'skipped', transaction_id: null } },
+    ])
+    const t = expense(-790, started, { id: rows[0]!.transaction_id!, transaction_at_source: 'bank' })
+    const done = csv(0, started, -810, 'Uber')
+    const { review, units } = commit({
+      files: [csvFile(), csvFile({ id: CSV_FILE_2, name: 'later.csv', content_hash: 'hash-later' })],
+      lines: [staged(CSV_FILE, held), staged(CSV_FILE_2, done)],
+      recorded: rows,
+      linked: linked(t),
+      rules: [textRule('1', 'Uber', HOUSEHOLD)],
+    })
+    expect(review.lines.map((l) => [l.ref, l.group, l.merged])).toEqual([
+      [refOf(CSV_FILE_2, done), 'new', []],
+      [refOf(CSV_FILE, held), 'seen', []],
+    ])
+    // Its row keeps its own transaction: nothing records it again.
+    expect(units.flatMap((u) => u.records).map((r) => r.id)).not.toContain(rows[0]!.id)
+  })
+
+  it('a CSV pending line and the PDF’s completed line of its hold make one transaction', () => {
+    const held = csv(0, '2026-11-07 18:30:20', -790, 'Uber', { state: 'pending' })
+    const booked = pdf(0, '2026-11-09', -790, 'Uber', { balance: eur(40000) })
+    const { s, review, units } = commit({
+      files: [csvFile(), pdfFile()],
+      lines: [staged(CSV_FILE, held), staged(PDF_FILE, booked)],
+      rules: [textRule('1', 'Uber', HOUSEHOLD)],
+    })
+    expect(review.lines.map((l) => [l.ref, l.merged])).toEqual([[refOf(PDF_FILE, booked), [refOf(CSV_FILE, held)]]])
+    const unit = only(units)
+    const completed = keyOf(s, refOf(PDF_FILE, booked))
+    expect(unit.writes.map((w) => w.op)).toEqual(['create'])
+    expect(unit.records.map((r) => [r.source, r.state, r.replaced_by])).toEqual([
+      ['revolut-pdf', 'imported', null],
+      ['revolut-csv', 'replaced', completed.id],
+    ])
+  })
+
+  it('a hold recorded pending and staged again in two sources follows its completed line', () => {
+    // The CSV pending row was imported; the same CSV export, the account PDF still listing the
+    // hold, and the export with it completed are dropped together.
+    const started = '2026-11-07 18:30:20'
+    const held = csv(0, started, -790, 'Uber', { state: 'pending' })
+    const [row] = recorded([
+      { line: held, account: REVOLUT, over: { state: 'pending', written: { amount__from: eur(790), amount__to: eur(790), transaction_at: moment(started) } } },
+    ])
+    const t = expense(-790, started, { id: row!.transaction_id!, transaction_at_source: 'bank' })
+    const listed = pdf(0, '2026-11-07', -790, 'Uber', { state: 'pending', balance: null })
+    const done = csv(0, started, -810, 'Uber')
+    const { s, review, units } = commit({
+      files: [csvFile(), pdfFile(), csvFile({ id: CSV_FILE_2, name: 'later.csv', content_hash: 'hash-later' })],
+      lines: [staged(CSV_FILE, held), staged(PDF_FILE, listed), staged(CSV_FILE_2, done)],
+      recorded: [row!],
+      linked: linked(t),
+    })
+    expect(review.lines.map((l) => [l.ref, l.group, [...l.merged].sort()])).toEqual([
+      [refOf(CSV_FILE_2, done), 'completes', [refOf(CSV_FILE, held), refOf(PDF_FILE, listed)].sort()],
+    ])
+    const completed = keyOf(s, refOf(CSV_FILE_2, done))
+    // The pending row is replaced once; the PDF's line goes into its raw, as a bridged lesser does.
+    const unit = only(units)
+    expect(unit.records.map((r) => [r.id, r.state, r.replaced_by])).toEqual([
+      [completed.id, 'imported', null],
+      [row!.id, 'replaced', completed.id],
+    ])
+    // The completed line's own fields: the pending lines add nothing to it, nor to its summary.
+    expect(unit.records[0]!.raw).toEqual(rawOf(done))
+    expect(unit.writes[0]).toMatchObject({ op: 'update', patch: { description__auto: autoSummary(done) } })
+  })
+
+  it('a pending line of one leg of a pair is replaced by that leg', () => {
+    // A move into the Rainy day pocket, listed pending in an earlier export.
+    const at = '2026-11-07 13:00:00'
+    const out = csv(0, at, -10000, 'To EUR Rainy day', { kind: 'transfer', type: 'Transfer', completed: at })
+    const into = csv(1, at, 10000, 'To EUR Rainy day', { kind: 'transfer', type: 'Transfer', product: 'Deposit', pocket: 'Rainy day', completed: at })
+    const earlier = csv(0, at, -10000, 'To EUR Rainy day', { kind: 'transfer', type: 'Transfer', state: 'pending' })
+    const { s, review, units } = commit({
+      files: [csvFile(), csvFile({ id: CSV_FILE_2, name: 'earlier.csv', content_hash: 'hash-earlier' })],
+      lines: [staged(CSV_FILE, out), staged(CSV_FILE, into), staged(CSV_FILE_2, earlier)],
+      answers: ANSWERED_MOVES,
+    })
+    expect(review.lines.map((l) => [l.group, l.refs.length, l.merged])).toEqual([['pair', 2, [refOf(CSV_FILE_2, earlier)]]])
+    const unit = only(units)
+    const leg = keyOf(s, refOf(CSV_FILE, out))
+    expect(unit.records.map((r) => [r.account_id, r.state, r.replaced_by])).toEqual([
+      [REVOLUT, 'imported', null],
+      [RAINY, 'imported', null],
+      [REVOLUT, 'replaced', leg.id],
+    ])
+  })
+
+  it('a pending line of one of a combined group’s lines is replaced by that line', () => {
+    const answers = { 'revolut-csv|Current|AMD|': { account_id: IDBANK } }
+    const rides = [200000, 150000, 200000].map((luma, i) =>
+      csv(i, `2026-11-07 2${i}:00:00`, -luma, 'Yandex Go', { currency: 'AMD', amount: amd(-luma), fee: amd(0), balance: amd(1000000 - i) }),
+    )
+    const head = refOf(CSV_FILE, rides[0]!)
+    const earlier = csv(0, '2026-11-07 21:00:00', -150000, 'Yandex Go', { currency: 'AMD', amount: amd(-150000), fee: amd(0), state: 'pending' })
+    const { s, review, units } = commit({
+      files: [csvFile({ answers }), csvFile({ id: CSV_FILE_2, name: 'earlier.csv', content_hash: 'hash-earlier', answers })],
+      lines: [...rides.map((l) => staged(CSV_FILE, l, { combine: head })), staged(CSV_FILE_2, earlier)],
+      rules: [textRule('1', 'Yandex Go', HOUSEHOLD)],
+    })
+    expect(review.lines.map((l) => [l.refs.length, l.merged])).toEqual([[3, [refOf(CSV_FILE_2, earlier)]]])
+    const unit = only(units)
+    const second = keyOf(s, refOf(CSV_FILE, rides[1]!))
+    const id = (unit.writes[0] as { id: string }).id
+    expect(unit.records.map((r) => [r.state, r.transaction_id, r.replaced_by])).toEqual([
+      ['imported', id, null],
+      ['imported', id, null],
+      ['imported', id, null],
+      ['replaced', id, second.id],
+    ])
+  })
+
+  it('the pending line follows its completed line: unticked it stays, ignored it is ignored', () => {
+    const started = '2026-11-07 18:30:20'
+    const held = csv(0, started, -790, 'Uber', { state: 'pending' })
+    const done = csv(0, started, -810, 'Uber')
+    const files = [csvFile(), csvFile({ id: CSV_FILE_2, name: 'later.csv', content_hash: 'hash-later' })]
+    const rules = [textRule('1', 'Uber', HOUSEHOLD)]
+    const unticked = commit({ files, rules, lines: [staged(CSV_FILE, held), staged(CSV_FILE_2, done, { ticked: false })] })
+    expect(unticked.units).toEqual([])
+    expect(leavingRefs(unticked.review, unticked.s, [])).toEqual([])
+    const ignored = commit({ files, rules, lines: [staged(CSV_FILE, held), staged(CSV_FILE_2, done, decide({ kind: 'ignore' }))] })
+    const unit = only(ignored.units)
+    expect(unit.records.map((r) => [r.source, r.state, r.transaction_id])).toEqual([
+      ['revolut-csv', 'skipped', null],
+      ['revolut-csv', 'skipped', null],
+    ])
+    expect(unit.records.map((r) => r.id)).toEqual([
+      keyOf(ignored.s, refOf(CSV_FILE_2, done)).id,
+      keyOf(ignored.s, refOf(CSV_FILE, held)).id,
+    ])
+  })
+
   it('a pending line of a hold another line completes is recorded replaced, with no patch of its own', () => {
     // A CSV pending row recorded earlier; now its completed line and the account PDF that still
     // lists the hold as pending are dropped together.
@@ -781,7 +947,10 @@ describe('planCommit: lines the app gives one row', () => {
       recorded: [row!],
       linked: linked(t),
     })
-    expect(lineOf(review, refOf(PDF_FILE, held))).toMatchObject({ group: 'seen', bridged: true })
+    // The review shows it as the completed line's (one payment), no longer on its own as seen before.
+    expect(review.lines.map((l) => [l.ref, l.group, l.merged])).toEqual([
+      [refOf(CSV_FILE, done), 'completes', [refOf(PDF_FILE, held)]],
+    ])
     const completed = keyOf(s, refOf(CSV_FILE, done))
     const pdfKey = keyOf(s, refOf(PDF_FILE, held))
     const unit = only(units)

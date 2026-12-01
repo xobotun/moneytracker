@@ -561,12 +561,41 @@ export function planCommit(
     unit: CommitUnit
     by: Chosen['by']
   }
+  /**
+   * The pending lines of a hold staged beside its completed line, shown as that line
+   * (`ReviewLine.merged`, `ReviewKeys.held`), recorded as one payment with it (design §9.4,
+   * 2026-12-01): `replaced` by the completed line's record, on its transaction, with no write of
+   * their own; `skipped` with it when it is ignored. A pending line's own bridged lesser goes into
+   * its raw (`parsedOf`), as any bridged lesser does; one recorded already is not recorded twice.
+   */
+  const withHeld = (u: CommitUnit, l: ReviewLine, by: Chosen['by']): CommitUnit => {
+    for (const ref of l.merged) {
+      const done = keys.held.get(ref)
+      const k = keys.keyed.get(ref)
+      if (done === undefined || !l.refs.includes(done) || k === undefined || keys.bridged.has(ref)) continue
+      const member = u.records.find((r) => r.id === keys.keyed.get(done)?.id)
+      if (member === undefined || u.records.some((r) => r.id === k.id)) continue
+      const tx = member.transaction_id
+      const outcome = member.decision[0]?.chosen.outcome ?? (tx === null ? 'ignore' : 'create')
+      u.records.push({
+        ...record(l, ref, k, {
+          state: tx === null ? 'skipped' : 'replaced',
+          transaction_id: tx,
+          written: null,
+          chosen: { outcome, transaction_id: tx, by },
+        }),
+        replaced_by: tx === null ? null : member.id,
+      })
+    }
+    return u
+  }
+
   const planned: Planned[] = []
   for (const l of lines) {
     const by: Chosen['by'] =
       mode === 'ignore' || byPavel(l) || ((l.group === 'waits' || l.group === 'seen') && !l.bridged) ? 'pavel' : 'app'
     const u = mode === 'ignore' ? ignoreUnit(l, by) : importUnit(l, by)
-    if (u !== null) planned.push({ l, unit: u, by })
+    if (u !== null) planned.push({ l, unit: withHeld(u, l, by), by })
   }
 
   // ---- one row, one unit: two units writing to one transaction would undo each other's patch ----
