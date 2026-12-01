@@ -946,6 +946,9 @@ export const useImportStore = defineStore('import', () => {
         takenTwice.value = { transaction_id: e.transactionId, refs: e.refs }
       throw e
     }
+    // Ignore selected or Save now with nothing to write writes nothing: a commit would save the
+    // staged rules and mark the files with no line imported.
+    if (units.length === 0 && !o.sweep) return null
     const committed = units.flatMap((u) => u.refs)
     const done = new Set(committed)
     let leaving = leavingRefs(r, s, committed)
@@ -1156,6 +1159,8 @@ export const useImportStore = defineStore('import', () => {
         await initStagingDatabase()
         await Promise.all([tagsStore.load(), accountsStore.load()])
         rateHistory = null
+        // A rate missed while offline is asked again after a load, as the budgets ask theirs.
+        askedRates.clear()
         await refreshAll()
         error.value = null
         loaded.value = true
