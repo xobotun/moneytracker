@@ -109,6 +109,7 @@ Pavel (29 Nov 2026): "Subagent driven – and multilayered. `budget-import-brain
 - [ ] **Step 3: Implement** the route, the nav item, the view, the harness, the two seams and the shells with empty bodies.
 - [ ] **Step 4: Run** the same: PASS; then the gate: its `npm run build` passes only when `dist/sw.js` lists all three `mustList` patterns. See it catch the bug once: with the `/import` route left out, the build fails naming the worker's pattern; restore the route.
 - [ ] **Step 5: Commit** `git add src precache.config.json && git commit -m "feat(import): the Import page's route, nav item and shells"`
+- Route (2026-12-01, after wave 6): the harness opens and closes the staging database itself: the engine plan's Task 19 specs do (`held.stagingDb`, `held.staging`), and the budgets harness's teardown nulls every `held` key but closes only `held.db`. The shells' final props and emits must carry what the store now gives; read the names from `src/stores/importReview.ts` and `src/import/types.ts`: the wait reason `pending_completed` with the choice `completed_by` (`{ ref }` for a staged line, `{ line_id }` for a recorded one); the `replace` proposal (under Seen before, it goes in without a tick and also offers "Two separate transactions" and Ignore); the store's `changedSince` list ("changed since you looked") and `refused` list; and `RowTakenTwiceError`'s named lines (`takenTwice`).
 
 ### Task P2: Dropping files, the file list, what was imported so far (boards 1, 2)
 
@@ -166,6 +167,7 @@ Pavel (29 Nov 2026): "Subagent driven – and multilayered. `budget-import-brain
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run** the same: PASS; then the gate and the UI check (boards 3 and 6; 1,600 made-up lines: scrolling, a Shift range and Unfold stay quick).
 - [ ] **Step 5: Commit** `git add src/components && git commit -m "feat(import): the review"`
+- Route (2026-12-01, after wave 6): words and labels for the items P1's route lists (`pending_completed`, `completed_by`, `replace`, `changedSince`, `refused`, `takenTwice`): Pavel's words where the design gives them; new words are calls. Block Import while a needed first-time prompt is unanswered. A guess is `value !== null`. Optional: mark a far line when the joined write's far side differs from its own amount (the engine plan's call 358).
 
 ### Task P5: A waiting line, decided in place (board 4, design §9.2)
 
@@ -181,6 +183,7 @@ Pavel (29 Nov 2026): "Subagent driven – and multilayered. `budget-import-brain
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run** the same: PASS; then the gate and the UI check (board 4; the phone's "Tap to decide").
 - [ ] **Step 5: Commit** `git add src/components/import && git commit -m "feat(import): decide a waiting line in place; pick one of my rows"`
+- Route (2026-12-01, after wave 6): the words and choices for `pending_completed` (the candidates as choices, then Ignore) and `completed_by`, and for the `replace` line ("Two separate transactions" and Ignore); "Use the bank's amount" is not offered on a transfer candidate today (the engine plan's call 344): decide whether P5 offers it, a call to list.
 
 ### Task P6: The transaction dialog for an imported line (board 5, design §12)
 
@@ -227,6 +230,7 @@ Starts once the engine plan's Task 20 is merged (as P6 does).
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run** the same: PASS; then the gate and the UI check (board 7, the Transactions chip).
 - [ ] **Step 5: Commit** `git add src && git commit -m "feat(import): the result of an import, its Undo, and the Transactions filter"`
+- Route (2026-12-01, after wave 6): words for a replaced line whose completed line's transaction was deleted. "Two separate transactions" on a `replace` line leaves a pending transaction that nothing will complete; the words may say so.
 
 ### Task P8: The rules list (design §6.2)
 
@@ -280,6 +284,7 @@ Starts once the engine plan's Task 20 is merged (as P6 does).
 - [ ] **Step 2:** Walk boards 1–8 on a PC (1280 px) and a phone (390 px), light and dark: drop each source alone and together, the account question (with New account), the review (groups, boxes, Shift and long-press ranges, Decide with each choice, the dialog with Keep for import, Save now and Apply to others), Import selected, Import all as is (incomplete lines stay), the result, Undo, Show these in Transactions, a reload mid-review, the second export and the PDF after its CSV (nothing doubled), Discard, "Files on this device" after the Import (Download gives back the dropped bytes under the file's name; Remove), a share posted to the built app's service worker (P14's check, on `vite preview` of the build), the Settings note, a merchant's Online checkbox. Offline: with the network off after the first visit, a PDF still reads and a share still lands on the Import page. Each finding is fixed here, with a test that catches it, or reported with its file:line and trigger.
 - [ ] **Step 3: Measure** Import all as is of a made-up year (about 1,600 lines) and three years (about 5,000) into the persisted database on a desktop browser: the time from the click to the result, and the longest gap of a 100 ms timer meanwhile (design §14).
 - [ ] **Step 4:** Restart the review server for Pavel (`npm run dev -- --port <port> --strictPort --force`, CLAUDE.md "Commands"); the gate; commit the fixes `git add src && git commit -m "fix(import): browser pass"`.
+- Route (2026-12-01, after wave 6): measure the review builds per Import in the browser on the persisted database. In Node one build took about 105 ms at 1,600 lines and about 350 ms at 5,000; an Import does up to 4 builds and 3 snapshot reads (the engine plan's Task 19 measurement), so the persisted database may make it slower, and the measurement decides whether a patch path beyond ticks is needed.
 
 ---
 

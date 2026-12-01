@@ -38,6 +38,10 @@ export function nameBasedId(...keyParts: string[]): UUID {
  * among {@link newId}'s. A transaction an import creates takes it, at its
  * line's moment (`importTransactionId`, src/import/keys.ts), so the GitHub CSV
  * files, sliced by id order, place imported rows by time as they do typed ones.
+ * Both halves are Pavel's (2026-12-01): imported history gets older ids, the
+ * line's own moment, the same on every device; and no existing id is ever
+ * rewritten, since an id is a primary key. A row's id is made once, when the
+ * row is created, and kept for good.
  */
 export function timedNameBasedId(at: Date, ...keyParts: string[]): UUID {
   const ms = at.getTime()
