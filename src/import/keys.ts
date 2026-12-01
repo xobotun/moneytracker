@@ -2,7 +2,7 @@ import { momentFromWallSeconds } from '../db/LocalMoment'
 import type { MoneyAmount } from '../db/MoneyAmount'
 import type { ShortId } from '../db/shortId'
 import type { ImportLine } from '../db/types'
-import { nameBasedId, type UUID } from '../db/uuid'
+import { nameBasedId, timedNameBasedId, type UUID } from '../db/uuid'
 import {
   BRIDGE_KINDS,
   bridgeInReview,
@@ -146,13 +146,15 @@ export function importLineId(
 }
 
 /**
- * The id of the transaction lines create (design §6.5): from the smallest of their line ids, so
- * the two legs of an own transfer give the same id on every device.
+ * The id of the transaction lines create (design §6.5): `timedNameBasedId` of the line with the
+ * smallest id, at that line's moment, so the two legs of an own transfer or the lines Pavel
+ * combined give the same id on every device, whichever line heads them, and the id sorts by time.
+ * Twins of one key at one moment differ by their occurrence, which their line ids hold.
  */
-export function importTransactionId(lineIds: readonly UUID[]): UUID {
-  if (lineIds.length === 0) throw new Error('A transaction from an import needs at least one line')
-  const smallest = lineIds.reduce((a, b) => (compareText(b, a) < 0 ? b : a))
-  return nameBasedId('import_transaction', smallest)
+export function importTransactionId(lines: readonly Pick<KeyedLine, 'id' | 'line_at'>[]): UUID {
+  if (lines.length === 0) throw new Error('A transaction from an import needs at least one line')
+  const first = lines.reduce((a, b) => (compareText(b.id, a.id) < 0 ? b : a))
+  return timedNameBasedId(first.line_at, 'import_transaction', first.id)
 }
 
 /**
@@ -251,6 +253,55 @@ export function assignOccurrences(lines: readonly KeyInput[]): {
     })
   })
   return { keyed, copies }
+}
+
+// ---------- holds: a pending payment as its rows record it ----------
+
+/**
+ * A hold: the account, its start (the second when the line has a Started time, else the day) and
+ * the amount the account moves by. A line or row without one is no hold.
+ */
+interface Hold {
+  account: string
+  instant: number | null
+  day: string
+  net: Decimal
+}
+
+function holdOf(row: ImportLine, fields: LineFields): Hold | null {
+  const day = fields.started !== null ? dayOf(fields.started) : fields.date
+  const net = netOf(row.source, fields)
+  if (day === null || !DAY.test(day) || net === null) return null
+  const instant = fields.started !== null ? row.line_at_utc.getTime() : null
+  return { account: row.account_id, instant, day, net }
+}
+
+function sameHold(a: Hold, b: Hold): boolean {
+  return (
+    a.account === b.account &&
+    compareDecimals(a.net, b.net) === 0 &&
+    (a.instant !== null && b.instant !== null ? a.instant === b.instant : a.day === b.day)
+  )
+}
+
+/**
+ * The live pending rows of `pending`'s hold on its transaction (`pending` among them, first): the
+ * rows one completion or one accepted revert ends (design §9.4). A CSV and a PDF pending row of
+ * one hold share a transaction; another hold on it (a pending line Pavel combined with it or
+ * picked onto it) is left open, as `lookUp` leaves it.
+ */
+export function holdRowsOf(pending: ImportLine, recorded: readonly ImportLine[]): ImportLine[] {
+  const fields = recordedFieldsOf(pending)
+  const hold = fields === null ? null : holdOf(pending, fields)
+  const others = recorded.filter((row) => {
+    if (row.id === pending.id || row.deleted_at_utc !== null || row.state === 'replaced') return false
+    if (row.transaction_id === null || row.transaction_id !== pending.transaction_id) return false
+    if (!isPendingKey(row.line_key) || hold === null) return false
+    const rowFields = recordedFieldsOf(row)
+    const rowHold = rowFields === null ? null : holdOf(row, rowFields)
+    return rowHold !== null && sameHold(rowHold, hold)
+  })
+  return [pending, ...others.sort((a, b) => compareText(a.id, b.id))]
 }
 
 // ---------- lookups in the table of lines ----------
@@ -506,26 +557,6 @@ export function lookUp(
      */
     dayBlocked: boolean
   }
-  // A hold: the account, its start (the second when the line has a Started time, else the day)
-  // and the amount the account moves by. A line or row without one is no hold.
-  interface Hold {
-    account: string
-    instant: number | null
-    day: string
-    net: Decimal
-  }
-  const holdOf = (row: ImportLine, fields: LineFields): Hold | null => {
-    const day = fields.started !== null ? dayOf(fields.started) : fields.date
-    const net = netOf(row.source, fields)
-    if (day === null || !DAY.test(day) || net === null) return null
-    const instant = fields.started !== null ? row.line_at_utc.getTime() : null
-    return { account: row.account_id, instant, day, net }
-  }
-  const sameHold = (a: Hold, b: Hold): boolean =>
-    a.account === b.account &&
-    compareDecimals(a.net, b.net) === 0 &&
-    (a.instant !== null && b.instant !== null ? a.instant === b.instant : a.day === b.day)
-
   // A pending row is done, and never completed or undone by another line, when its own hold
   // has ended: a recorded reverted line of the same hold with a Started time (any state, any
   // transaction), or, on the same transaction, the same hold's pending row seen by another

@@ -522,6 +522,21 @@ export class ImportStagingRepository {
   }
 
   /**
+   * The files in the review with no staged line, read in `tx` (a commit's
+   * last step, which marks them imported so they leave the review): never
+   * imported, and no line left, or none ever (a file not recognised).
+   */
+  async emptyFilesIn(tx: SqlExecutor): Promise<UUID[]> {
+    const rows = await tx.exec<{ id: string }>(
+      `SELECT f.id FROM import_staged_files f
+       WHERE f.imported_at_utc IS NULL
+         AND NOT EXISTS (SELECT 1 FROM import_staged_lines l WHERE l.file_id = f.id)
+       ORDER BY f.id`,
+    )
+    return rows.map((r) => uuidFromColumn(r.id))
+  }
+
+  /**
    * Puts lines back into staging, for Undo, in `tx`: the files still on the
    * device get back their imported marker as it was (`setImportedIn`'s
    * result); nothing else of a file changes, so what the user changed in the

@@ -136,9 +136,10 @@ export function missingPocketStatements(
 /**
  * A line Import can write: something to do, not locked, and nothing missing but categories, which
  * "To sort" fills on a new transaction. On a row that exists, "To sort" never stands in for the
- * fee: a missing fee category blocks it until it is answered.
+ * fee: a missing fee category blocks it until it is answered. A line missing its rate, an account
+ * or a cash account never is (the commit, `planCommit`, asks the same).
  */
-function importable(l: ReviewLine): boolean {
+export function importable(l: ReviewLine): boolean {
   if (l.proposal === null || l.locked) return false
   const creates = l.proposal.action === 'create' || l.proposal.action === 'revive'
   return l.missing.every((m) => CATEGORY_MISSING.has(m) && (creates || m !== 'fee_category'))
@@ -654,7 +655,7 @@ export function buildReview(s: ReviewSnapshot): Review {
     // The row's own deleted transaction comes back (revive); a completion of a deleted pending
     // row is a transaction of its own.
     const revive = o.deleted && o.revive !== false && row.transaction_id !== null
-    const id = revive ? row.transaction_id! : importTransactionId([keyOf(ref).id])
+    const id = revive ? row.transaction_id! : importTransactionId([keyOf(ref)])
     const made = createFrom(id, planned, guess, choice, { revive })
     const again: Decision[] = [{ kind: 'import_again' }]
     if (decided) {
@@ -998,7 +999,7 @@ export function buildReview(s: ReviewSnapshot): Review {
     if (decision?.kind === 'import_again' && !found.reverted) {
       // Imported again by Pavel, as a line seen before is: what it was found as stays on it.
       const { planned, guess } = planOne(ref)
-      const made = createFrom(importTransactionId([keyOf(ref).id]), planned, guess, choice)
+      const made = createFrom(importTransactionId([keyOf(ref)]), planned, guess, choice)
       const deleted = found.pending.every((p) => !live(p.transaction_id))
       pushCreate(ref, made, guess, 'Imported again, as you chose.', {
         decided: true,
@@ -1287,7 +1288,7 @@ export function buildReview(s: ReviewSnapshot): Review {
     o: { decided?: boolean; candidates?: Candidate[]; note?: string } = {},
   ) => {
     const { planned, guess } = planOne(ref)
-    const made = createFrom(importTransactionId([keyOf(ref).id]), planned, guess, choiceOf(ref))
+    const made = createFrom(importTransactionId([keyOf(ref)]), planned, guess, choiceOf(ref))
     pushCreate(ref, made, guess, why, o)
   }
 
@@ -1463,7 +1464,7 @@ export function buildReview(s: ReviewSnapshot): Review {
       continue
     }
     const { planned, guess } = planOne(head, line)
-    const made = createFrom(importTransactionId(members.map((r) => keyOf(r).id)), planned, guess, choiceOf(head))
+    const made = createFrom(importTransactionId(members.map(keyOf)), planned, guess, choiceOf(head))
     if (made.input && made.proposal && 'input' in made.proposal && !made.edited) {
       const summary = { ...autoSummary(line), text: members.map((r) => lineOf(r).text).join('\n') }
       made.proposal.input = { ...made.proposal.input, description__auto: summary }
@@ -1507,7 +1508,7 @@ export function buildReview(s: ReviewSnapshot): Review {
       planContext(guess),
     )
     const made = createFrom(
-      importTransactionId([keyOf(out).id, keyOf(into).id]),
+      importTransactionId([keyOf(out), keyOf(into)]),
       planned,
       guess,
       choiceOf(out),
@@ -1718,7 +1719,7 @@ export function buildReview(s: ReviewSnapshot): Review {
     if (preselected?.kind === 'separate') {
       // "Two separate transactions" is a new transaction of its own, which may itself lack something.
       const { planned, guess } = planOne(ref)
-      const made = createFrom(importTransactionId([keyOf(ref).id]), planned, guess, choiceOf(ref))
+      const made = createFrom(importTransactionId([keyOf(ref)]), planned, guess, choiceOf(ref))
       const blocked = made.missing.some((m) => !CATEGORY_MISSING.has(m))
       push(
         make(ref, {

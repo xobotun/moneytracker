@@ -95,7 +95,9 @@ export function balanceKey(account: ShortId, at: Date): string {
  * it (a tag still to be created). Staging is another database, so a tag merge does not rewrite
  * the ids it holds (kept edits, staged rules and tags, the stored answers).
  */
-export function tagResolver(tags: readonly Tag[]): (id: ShortId) => ShortId | null {
+export function tagResolver(
+  tags: readonly Pick<Tag, 'id' | 'merged_into_id' | 'deleted_at_utc'>[],
+): (id: ShortId) => ShortId | null {
   const byId = new Map(tags.map((t) => [t.id as string, t]))
   return (id) => {
     if (!byId.has(id)) return id
@@ -106,10 +108,10 @@ export function tagResolver(tags: readonly Tag[]): (id: ShortId) => ShortId | nu
 }
 
 /** The rules with their merchant and category followed through merges (a deleted one stays, so the memory skips the rule). */
-export function resolvedRules(
-  rules: readonly ImportRule[],
+export function resolvedRules<R extends Pick<ImportRule, 'outcome'>>(
+  rules: readonly R[],
   resolve: (id: ShortId) => ShortId | null,
-): ImportRule[] {
+): R[] {
   return rules.map((rule) => {
     const o = rule.outcome
     const merchant = o.merchant_id ? (resolve(o.merchant_id) ?? o.merchant_id) : o.merchant_id
