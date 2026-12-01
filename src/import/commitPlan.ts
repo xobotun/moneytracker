@@ -761,6 +761,8 @@ export function planCommit(
       feeCategory: answers.fee,
       ...bankOptionsOf(d !== undefined && 'transaction_id' in d && d.transaction_id === id ? d : null),
       note: choice?.edit?.input.description__user ?? null,
+      // The base unit's line is the far account's own: it bounds that side.
+      farBound: true,
     })
     const joined = inTurn(row, write.patch, [(r) => addPatch(line, r, options)])
     const { patch, before } = joined.each[0]!

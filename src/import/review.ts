@@ -443,6 +443,30 @@ export function buildReview(s: ReviewSnapshot): Review {
   }
   const claimedBy = (account: ShortId, id: string) => s.claimed.get(account)?.has(id as UUID) ?? false
   const takenPending = new Map<string, string>() // a pending row's transaction → the ref that takes it
+  /**
+   * A pending row's transaction taken by its completing (or reverted) line holds it only on that
+   * line's account: on a transfer the other account's own line may still add to its side
+   * (2026-12-01, R1 fix round 1).
+   */
+  const pendingTakenOn = (account: ShortId, id: string) => {
+    const ref = takenPending.get(id)
+    return ref !== undefined && keyOf(ref).account_id === account
+  }
+  /**
+   * A line of the far account recorded on the transaction (live, on the side opposite `account`):
+   * it holds its own bank line, so it bounds that side (2026-12-01, R1 fix round 1).
+   */
+  const farLineOn = (t: Transaction, account: ShortId): boolean => {
+    if (!isTransfer(t)) return false
+    const far = t.account_id__from === account ? t.account_id__to : t.account_id__from
+    return s.recorded.some((r) => r.deleted_at_utc === null && r.transaction_id === t.id && r.account_id === far)
+  }
+  /**
+   * A transfer patch made as if no line of the far account were in this Import, and the one made
+   * as if one were (`farBound`): when a line of the far account the Import takes writes that
+   * transfer too, the bounded one is the line's (`boundByFar`, below).
+   */
+  const bounded = new Map<string, TransactionUpdateInput | null>()
 
   const out: { order: number; line: ReviewLine }[] = []
   const orderOf = (ref: string) => stagedByRef.get(ref)?.order ?? Number.MAX_SAFE_INTEGER
@@ -747,10 +771,13 @@ export function buildReview(s: ReviewSnapshot): Review {
         const t = s.linked.get(row.transaction_id)!
         const written = writtenOf(row)
         const keep = choice?.decision?.kind === 'update_pending' && !choice.decision.overwrite
+        const changedFee = (farBound: boolean) =>
+          withFeePart((fee) => feeChangePatch(line, t, written, fee, resolve, farBound), line, t)
         const { patch, missing } =
           found.fields.includes('fee') && !keep
-            ? withFeePart((fee) => feeChangePatch(line, t, written, fee, resolve), line, t)
+            ? changedFee(farLineOn(t, k.account_id))
             : { patch: null, missing: [] as Missing[] }
+        if (found.fields.includes('fee') && !keep) bounded.set(ref, changedFee(true).patch)
         const off = editedSince({ amount__from: written.amount__from, amount__to: written.amount__to }, t, line, resolve).amount
         const what = found.fields.map((f) => (f === 'fee' ? 'fee' : 'balance')).join(' and ')
         push(
@@ -948,9 +975,12 @@ export function buildReview(s: ReviewSnapshot): Review {
     const feeMoved = writtenOf(pending).fee_part !== undefined && writtenFeeOf(pending, t, line) === null
     const keepAmount = feeMoved || (decided && !decision.overwrite && e.amount)
     const writtenFee = writtenFeeOf(pending, t, line)
+    const completed = (farBound: boolean) =>
+      withFeePart((fee) => completePatch(line, t, fee, keepAmount, writtenFee, writtenOf(pending), farBound), line, t)
     const { patch, missing } = feeMoved
       ? { patch: completePatch(line, t, null, true), missing: [] as Missing[] }
-      : withFeePart((fee) => completePatch(line, t, fee, keepAmount, writtenFee, writtenOf(pending)), line, t)
+      : completed(farLineOn(t, keyOf(ref).account_id))
+    if (!feeMoved) bounded.set(ref, completed(true).patch)
     const update: Decision = { kind: 'update_pending', overwrite: true, ...(candidates.length > 1 ? { transaction_id: t.id } : {}) }
     const keep: Decision = { kind: 'update_pending', overwrite: false, ...(candidates.length > 1 ? { transaction_id: t.id } : {}) }
     const edited = (e.edited || feeMoved) && !decided
@@ -1157,8 +1187,15 @@ export function buildReview(s: ReviewSnapshot): Review {
       t && !found.reverted
         ? feeMovedOn(one!, t, line)
           ? { patch: completePatch(line, t, null, true), missing: [] as Missing[] }
-          : withFeePart((fee) => completePatch(line, t, fee, false, writtenFeeOf(one!, t, line), writtenOf(one!)), line, t)
+          : withFeePart(
+              (fee) => completePatch(line, t, fee, false, writtenFeeOf(one!, t, line), writtenOf(one!), farLineOn(t, keyOf(ref).account_id)),
+              line,
+              t,
+            )
         : null
+    if (t && !found.reverted && !feeMovedOn(one!, t, line)) {
+      bounded.set(ref, withFeePart((fee) => completePatch(line, t, fee, false, writtenFeeOf(one!, t, line), writtenOf(one!), true), line, t).patch)
+    }
     const patch = completed?.patch ?? null
     const contested = options.length === 1 && !sole
     push(
@@ -1245,7 +1282,7 @@ export function buildReview(s: ReviewSnapshot): Review {
           onLineSide(row, lineOf(ref), account) &&
           holderOf(account, row.id) === null &&
           !claimedBy(account, row.id) &&
-          !takenPending.has(row.id)
+          !pendingTakenOn(account, row.id)
     if (!ok) {
       refused.add(ref)
       continue
@@ -1309,7 +1346,7 @@ export function buildReview(s: ReviewSnapshot): Review {
     claimed: (account, id) =>
       claimedBy(account, id) ||
       (extraClaims && (holderOf(account, id) !== null || pairListed.has(id))) ||
-      takenPending.has(id),
+      pendingTakenOn(account, id),
     placeNames,
     isOnline: (id) => s.details.get(id)?.is_online === true,
     tolerances: tolerancesFor,
@@ -1334,7 +1371,7 @@ export function buildReview(s: ReviewSnapshot): Review {
   const pairContext = (pair: Pair): MatchContext => ({
     ...context(false),
     claimed: (account, id) =>
-      claimedBy(account, id) || (holderOf(account, id) ?? pair.out) !== pair.out || takenPending.has(id),
+      claimedBy(account, id) || (holderOf(account, id) ?? pair.out) !== pair.out || pendingTakenOn(account, id),
   })
   const pairMatchOf = (pair: Pair): MatchResult =>
     matchPair(matchLineOf(pair.out), matchLineOf(pair.in), s.transactions, pairContext(pair))
@@ -1541,7 +1578,7 @@ export function buildReview(s: ReviewSnapshot): Review {
   const addTo = (
     ref: string,
     t: Transaction,
-    o: { bankAmount: boolean; bankTime: boolean; line?: ParsedLine },
+    o: { bankAmount: boolean; bankTime: boolean; line?: ParsedLine; farBound?: boolean },
   ) => {
     const line = o.line ?? lineOf(ref)
     return withFeePart((fee) =>
@@ -1554,6 +1591,7 @@ export function buildReview(s: ReviewSnapshot): Review {
           bankAmount: o.bankAmount,
           bankTime: o.bankTime,
           note: choiceOf(ref)?.edit?.input.description__user ?? null,
+          farBound: o.farBound ?? farLineOn(t, keyOf(ref).account_id),
         }),
       ),
       line,
@@ -1580,7 +1618,9 @@ export function buildReview(s: ReviewSnapshot): Review {
   ) => {
     const guess = guessOf(ref)
     const { patch, missing } = addTo(ref, t, o)
-    if (o.refs === undefined) readd.set(ref, (row) => addTo(ref, row, o).patch)
+    // Joined with the far account's own line, that line bounds its side.
+    if (o.refs === undefined) readd.set(ref, (row) => addTo(ref, row, { ...o, farBound: true }).patch)
+    if (o.bankAmount) bounded.set(ref, addTo(ref, t, { ...o, farBound: true }).patch)
     const after = patched(t, patch)
     const highlight =
       o.highlightChange === true &&
@@ -2055,7 +2095,7 @@ export function buildReview(s: ReviewSnapshot): Review {
         : null
     const guess = guessOf(ref)
     const added = target ? addTo(ref, target, { bankAmount: false, bankTime: false }) : null
-    if (target) readd.set(ref, (row) => addTo(ref, row, { bankAmount: false, bankTime: false }).patch)
+    if (target) readd.set(ref, (row) => addTo(ref, row, { bankAmount: false, bankTime: false, farBound: true }).patch)
     const patch = added?.patch ?? null
     const lacking = (added?.missing.length ?? 0) > 0
     push(
@@ -2108,10 +2148,37 @@ export function buildReview(s: ReviewSnapshot): Review {
     return previews
   }
 
+  /**
+   * A line whose patch moves a transfer's far side (a completion or a changed fee that the far
+   * side follows, "Use the bank's amount") takes the patch made as if that side were bounded when
+   * a line of the far account in this review writes the same transfer, ticked or not: that line
+   * holds its own side, from its own bank line (2026-12-01, R1 fix round 1).
+   */
+  function boundByFar(shown: ReviewLine[]): ReviewLine[] {
+    const writes = (l: ReviewLine, id: string) => {
+      const p = l.proposal
+      return p !== null && 'transaction_id' in p && p.transaction_id === id
+    }
+    return shown.map((l) => {
+      const alt = bounded.get(l.ref)
+      const p = l.proposal
+      if (alt === undefined || alt === null || p === null) return l
+      if (p.action !== 'add' && p.action !== 'complete' && p.action !== 'record') return l
+      const t = p.transaction_id === null ? undefined : rows.get(p.transaction_id)
+      if (t === undefined || !isTransfer(t)) return l
+      const account = keyOf(l.ref).account_id
+      const far = t.account_id__from === account ? t.account_id__to : t.account_id__from
+      const farLine = shown.some((o) => o !== l && o.account_id === far && writes(o, t.id))
+      return farLine ? { ...l, proposal: { ...p, patch: alt }, preview: patched(t, alt) } : l
+    })
+  }
+
   // ---------- the review ----------
-  const sorted = out
-    .sort((a, b) => GROUP_ORDER.indexOf(a.line.group) - GROUP_ORDER.indexOf(b.line.group) || a.order - b.order)
-    .map((x) => x.line)
+  const sorted = boundByFar(
+    out
+      .sort((a, b) => GROUP_ORDER.indexOf(a.line.group) - GROUP_ORDER.indexOf(b.line.group) || a.order - b.order)
+      .map((x) => x.line),
+  )
   const joined = joinedPreviews(sorted)
   const reviewLines = sorted.map((l) => (joined.has(l.ref) ? { ...l, preview: joined.get(l.ref)! } : l))
   const counts = Object.fromEntries(GROUP_ORDER.map((g) => [g, 0])) as Record<ReviewGroup, number>

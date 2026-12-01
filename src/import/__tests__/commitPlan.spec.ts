@@ -23,6 +23,7 @@ import type { Decision, LineChoice, ParsedLine, Review, ReviewLine } from '../ty
 import {
   amd,
   ANSWERED_MOVES,
+  CASH,
   CSV_FILE,
   CSV_FILE_2,
   csv,
@@ -1897,5 +1898,153 @@ describe('planCommit: a far side the line itself wrote follows it (R1 fix round 
     expect(o!.written).not.toHaveProperty('amount__to')
     expect(i!.written).toMatchObject({ amount__to: eur(10000) })
     expect(i!.written).not.toHaveProperty('amount__from')
+  })
+})
+
+describe('planCommit: R1 fix round 1', () => {
+  const patchOf = (unit: CommitUnit) => (unit.writes[0] as { patch: TransactionUpdateInput }).patch
+  const jointFile = csvFile({ id: JOINT_FILE, name: 'joint.csv', content_hash: 'hash-joint', answers: { 'revolut-csv|Current|EUR|': { account_id: JOINT } } })
+  /** Pavel's transfer of 50.00 from Revolut EUR to Joint EUR, typed at 15:00, in Own moves. */
+  const typedTransfer = () =>
+    expense(-5000, '2026-11-07 15:00:00', {
+      account_id__to: JOINT,
+      categories: [{ category_id: OWN_MOVES, amount__from: eur(5000), amount__to: eur(5000) }],
+    })
+
+  describe("\"Use the bank's amount\" on a cash withdrawal he typed", () => {
+    /** Pavel's withdrawal of 100.00 from Revolut EUR into Cash EUR, typed at 10:00. */
+    const withdrawal = () =>
+      expense(-10000, '2026-11-07 10:00:00', {
+        account_id__to: CASH,
+        categories: [{ category_id: HOUSEHOLD, amount__from: eur(10000), amount__to: eur(10000) }],
+      })
+    const atm = (cents: number, fee: number) =>
+      csv(0, '2026-11-07 10:00:20', cents, 'Cash at Sparkasse', { kind: 'atm', type: 'ATM', fee: eur(fee) })
+    const bankAmount = (row: Transaction, line: ParsedLine, recordedRows: ImportLine[] = []) => {
+      const { units } = commit({
+        lines: [staged(CSV_FILE, line, decide({ kind: 'add', transaction_id: row.id, use_bank_amount: true }))],
+        transactions: [row],
+        recorded: recordedRows,
+      })
+      return patched(row, patchOf(only(units)))
+    }
+
+    it('sets the cash side to what came out of the machine', () => {
+      const row = withdrawal()
+      const after = bankAmount(row, atm(-9800, 0))
+      expect(after).toMatchObject({ amount__from: eur(9800), amount__to: eur(9800) })
+      expect(after.categories).toEqual([{ category_id: HOUSEHOLD, amount__from: eur(9800), amount__to: eur(9800) }])
+    })
+
+    it('with a fee, the cash side takes the price without it', () => {
+      const row = withdrawal()
+      const after = bankAmount(row, atm(-10000, 200))
+      expect(after).toMatchObject({ amount__from: eur(10200), amount__to: eur(10000) })
+      expect(after.categories).toEqual([
+        { category_id: HOUSEHOLD, amount__from: eur(10000), amount__to: eur(10000) },
+        { category_id: FEES, amount__from: eur(200), amount__to: eur(0) },
+      ])
+    })
+
+    it('a line of the cash account recorded on it bounds that side', () => {
+      const row = withdrawal()
+      const [cashLine] = recorded([{ line: csv(5, '2026-11-07 10:00:20', 10000, 'Cash in'), account: CASH, over: { state: 'joined' } }])
+      const after = bankAmount(row, atm(-9800, 0), [{ ...cashLine!, transaction_id: row.id }])
+      expect(after).toMatchObject({ amount__from: eur(9800), amount__to: eur(10000) })
+      expect(after.categories).toEqual([{ category_id: HOUSEHOLD, amount__from: eur(9800), amount__to: eur(10000) }])
+    })
+  })
+
+  it("\"Use the bank's amount\" on Joint's line leaves Revolut's side to Revolut's own line staged beside it, ticked or not", () => {
+    const row = typedTransfer()
+    const out = csv(0, '2026-11-07 15:00:20', -5000, 'To Pavel Joint', { kind: 'transfer', type: 'Transfer' })
+    const into = csv(0, '2026-11-07 15:00:30', 4999, 'From Pavel', { kind: 'transfer', type: 'Transfer' })
+    for (const outChoice of [null, { ticked: false }]) {
+      const { review, units } = commit({
+        files: [csvFile(), jointFile],
+        lines: [
+          staged(CSV_FILE, out, outChoice),
+          staged(JOINT_FILE, into, decide({ kind: 'add', transaction_id: row.id, use_bank_amount: true })),
+        ],
+        transactions: [row],
+        answers: ANSWERED_MOVES,
+      })
+      const write = patched(row, patchOf(units.find((u) => u.refs.includes(refOf(JOINT_FILE, into)))!))
+      expect(write).toMatchObject({ amount__from: eur(5000), amount__to: eur(4999) })
+      expect(lineOf(review, refOf(JOINT_FILE, into)).preview).toMatchObject({ amount__from: eur(5000), amount__to: eur(4999) })
+    }
+  })
+
+  describe('mutants the earlier tests let live', () => {
+    const legs = () => ({
+      out: csv(0, '2026-11-07 15:00:20', -5000, 'To Pavel Joint', { kind: 'transfer', type: 'Transfer' }),
+      into: csv(0, '2026-11-07 15:00:20', 5000, 'From Pavel', { kind: 'transfer', type: 'Transfer' }),
+    })
+    const OUT = refOf(CSV_FILE, legs().out)
+    const IN = refOf(JOINT_FILE, legs().into)
+    const pairOver = (row: Transaction, outChoice: LineChoice | null = null) => ({
+      files: [csvFile(), jointFile],
+      lines: [staged(CSV_FILE, legs().out, outChoice), staged(JOINT_FILE, legs().into)],
+      transactions: [row],
+      answers: ANSWERED_MOVES,
+      // A line of Joint's statement is recorded on his transfer already.
+      claimed: new Map([[JOINT, new Set([row.id])]]),
+    })
+
+    it('M1: a pair never takes a transfer of his that Joint’s statement claims already', () => {
+      const row = typedTransfer()
+      const { review, units } = commit(pairOver(row))
+      expect(lineOf(review, OUT)).toMatchObject({ refs: [OUT, IN], proposal: { action: 'create' } })
+      expect(only(units).writes).toEqual([expect.objectContaining({ op: 'create' })])
+    })
+
+    it('M2: Pavel’s choice of a transfer Joint’s statement claims takes no second Joint line', () => {
+      const row = typedTransfer()
+      const { units } = commit(pairOver(row, decide({ kind: 'link_transfer', transaction_id: row.id })))
+      const onRow = units.filter((u) => u.writes.some((w) => w.id === row.id)).flatMap((u) => u.records.map((r) => r.account_id))
+      expect(onRow).toEqual([REVOLUT])
+    })
+
+    it('M4: a one-line transfer into another currency keeps its far side when the line completes', () => {
+      const started = '2026-11-07 15:00:20'
+      const toIdbank = (cents: number, over: Partial<ParsedLine> = {}) =>
+        csv(0, started, cents, 'Transfer to ****5678', { kind: 'transfer', type: 'Transfer', ...over })
+      const [row] = recorded([
+        {
+          line: toIdbank(-5000, { state: 'pending' }),
+          account: REVOLUT,
+          over: { written: { amount__from: eur(5000), amount__to: amd(2000000), transaction_at: moment(started) } },
+        },
+      ])
+      const t = expense(-5000, started, {
+        id: row!.transaction_id!,
+        account_id__to: IDBANK,
+        amount__to: amd(2000000),
+        categories: [{ category_id: OWN_MOVES, amount__from: eur(5000), amount__to: amd(2000000) }],
+        transaction_at_source: 'bank',
+      })
+      const { units } = commit({ lines: [staged(CSV_FILE, toIdbank(-5200))], recorded: [row!], linked: linked(t) })
+      const patch = patchOf(only(units))
+      expect(patch).not.toHaveProperty('amount__to')
+      expect(patched(t, patch).categories).toEqual([{ category_id: OWN_MOVES, amount__from: eur(5200), amount__to: amd(2000000) }])
+    })
+
+    it('M15: a ticked in leg arriving later previews the write it joins with the out leg', () => {
+      const out = pdf(0, '2026-11-07', -5000, 'To Pavel Joint', { kind: 'transfer', balance: eur(40000) }, { card: null })
+      for (const at of ['2026-11-07 15:40:00', '2026-11-07 18:00:00', '2026-11-08 15:00:00']) {
+        const row = typedTransfer()
+        const into = csv(0, at, 4999, 'From Pavel', { kind: 'transfer', type: 'Transfer' })
+        const { review, units } = commit({
+          files: [pdfFile(), jointFile],
+          lines: [staged(PDF_FILE, out), staged(JOINT_FILE, into, { ticked: true })],
+          transactions: [row],
+          answers: ANSWERED_MOVES,
+        })
+        expect(lineOf(review, refOf(JOINT_FILE, into))).toMatchObject({ group: 'waits', ticked: true })
+        const joined = patched(row, patchOf(only(units)))
+        expect(lineOf(review, refOf(PDF_FILE, out)).preview).toEqual(joined)
+        expect(lineOf(review, refOf(JOINT_FILE, into)).preview).toEqual(joined)
+      }
+    })
   })
 })

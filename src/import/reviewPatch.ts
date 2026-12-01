@@ -227,6 +227,11 @@ export interface AddOptions {
    * not written over the row's own, it goes into the import's summary (`note`).
    */
   note?: string | null
+  /**
+   * A line of the far account bounds the transfer's other side: recorded on the row, or adding to
+   * it in the same Import. "Use the bank's amount" then changes only the line's own side.
+   */
+  farBound?: boolean
 }
 
 /**
@@ -242,6 +247,7 @@ export function addOptionsFor(
     bankAmount: boolean
     bankTime: boolean
     note: string | null
+    farBound?: boolean
   },
 ): AddOptions {
   const timed = line.started !== null && !isSyntheticTime(at)
@@ -253,6 +259,7 @@ export function addOptionsFor(
     bankTime: o.bankTime && timed,
     typedMinuteReach: typedMinuteReach(tolerancesFor(line.currency, line.currency)),
     note: o.note,
+    farBound: o.farBound === true,
   }
 }
 
@@ -271,7 +278,11 @@ export function bankOptionsOf(d: Decision | null | undefined): { bankAmount: boo
  * "now" takes the bank's moment, a typed minute the bank's seconds), and the fee in a part of its
  * own when the row holds what left the account or the price without the fee (call 5). With
  * `bankAmount` the amount becomes the bank's, the parts in proportion; with `bankTime` the time too.
- * On a transfer every change of amounts is on the line's own side (`withSideAmount`).
+ * On a transfer every change of amounts is on the line's own side (`withSideAmount`), except that
+ * "Use the bank's amount" on a transfer in one currency also sets the far side to the line's
+ * price (the amount without the fee), unless a line of the far account bounds it (`farBound`):
+ * Pavel's explicit override, for a far account that has no line of its own to correct it (a cash
+ * withdrawal he typed; 2026-12-01, R1 fix round 1).
  */
 export function addPatch(line: ParsedLine, row: Transaction, o: AddOptions): TransactionUpdateInput {
   const patch: TransactionUpdateInput = {}
@@ -280,10 +291,14 @@ export function addPatch(line: ParsedLine, row: Transaction, o: AddOptions): Tra
   const fee = feeOf(line)
   const out = side === 'from'
   let amounts: Amounts = row
+  let follows = false
   const sameCurrency = leg.currency === line.currency
   if (sameCurrency && o.bankAmount) {
+    const follow =
+      twoAccounts(row) && o.farBound !== true && row[KEY[other(side)]].currency === line.currency ? priceOf(line) : null
+    follows = follow !== null
     // A fee of 0 never folds a part of Pavel's away: only a fee there is goes into its part.
-    amounts = withSideAmount(row, side, movedOf(line), out && fee.value !== 0 ? fee : null, o.feeCategory)
+    amounts = withSideAmount(row, side, movedOf(line), out && fee.value !== 0 ? fee : null, o.feeCategory, follow)
   } else if (
     o.splitFee !== false &&
     sameCurrency &&
@@ -321,7 +336,7 @@ export function addPatch(line: ParsedLine, row: Transaction, o: AddOptions): Tra
     )
     amounts = { ...amounts, [KEY[world]]: paid, categories }
   }
-  if (amounts !== row) Object.assign(patch, amountsPatch(row, side, amounts))
+  if (amounts !== row) Object.assign(patch, amountsPatch(row, side, amounts, follows))
 
   if (row.merchant_id === null && o.merchant !== null) patch.merchant_id = o.merchant
   if (row.description__auto === null) patch.description__auto = autoSummary(line)
@@ -349,7 +364,8 @@ export function addPatch(line: ParsedLine, row: Transaction, o: AddOptions): Tra
 /**
  * The two legs of an own transfer the import paired, added to Pavel's transfer row as one
  * (design §8.5, 2026-12-01, R1): the out leg first, then the in leg over the row as the out leg
- * leaves it (`inTurn`), each changing only its own side (`addPatch`). Both take the pair's
+ * leaves it (`inTurn`), each changing only its own side (`addPatch`; each leg's far side is the
+ * other leg's own, `farBound`). Both take the pair's
  * merchant guess and the bank options; only the out leg carries the note. `each[i]`: what
  * `legs[i]` wrote, and the row it was worked out over; `patch`: the one write. The review and the
  * commit both work it out here.
@@ -370,7 +386,7 @@ export function pairOnto(
     {},
     legs.map(
       (leg, i) => (r: Transaction) =>
-        addPatch(leg.line, r, addOptionsFor(leg.line, leg.at, { ...o, note: i === 0 ? o.note : null })),
+        addPatch(leg.line, r, addOptionsFor(leg.line, leg.at, { ...o, note: i === 0 ? o.note : null, farBound: true })),
     ),
   )
 }
@@ -585,7 +601,8 @@ export function editedSince(
  * A pending row completed by its completed line (design §9.4): what moved and the fee part, the
  * other parts in proportion (a receipt's item parts too, §9.7), and the import's summary. With
  * `keepAmount` (Pavel's edited amount stays) only the summary. On a transfer the far side follows
- * only when the pending line wrote it (`written`, `followingSide`).
+ * only when the pending line wrote it and no line of the far account bounds it (`written`,
+ * `farBound`, `followingSide`).
  */
 export function completePatch(
   line: ParsedLine,
@@ -594,6 +611,7 @@ export function completePatch(
   keepAmount: boolean,
   writtenFee: ShortId | null = null,
   written: WrittenFields = {},
+  farBound = false,
 ): TransactionUpdateInput {
   const patch: TransactionUpdateInput = { description__auto: autoSummary(line) }
   if (keepAmount) return patch
@@ -604,7 +622,7 @@ export function completePatch(
   // its own category (one put in "To sort" stays there); else the fee category's part. A fee of 0
   // folds back only the part the line wrote, never one of Pavel's own.
   const feeId = fee.value === 0 ? writtenFee : (writtenFee ?? feeCategory)
-  const follow = followingSide(row, side, line, written)
+  const follow = followingSide(row, side, line, written, farBound)
   const amounts = withSideAmount(row, side, movedOf(line), side === 'from' ? fee : null, feeId, follow)
   return { ...patch, ...amountsPatch(row, side, amounts, follow !== null) }
 }
@@ -614,13 +632,21 @@ export function completePatch(
  * fix round 0): its record's `written` holds it, the row still holds it as written, in the line's
  * currency. It was derived from the line (what was sent, the price without the fee), and a derived
  * value follows its source. Null when it does not: a far side Pavel typed, or another line wrote,
- * stays as it is.
+ * stays as it is; so does one a line of the far account bounds (`farBound`: recorded on the row,
+ * or adding to it in the same Import; 2026-12-01, R1 fix round 1), as it holds its own bank line.
  */
-function followingSide(row: Transaction, side: Side, line: ParsedLine, written: WrittenFields): MoneyAmount | null {
+function followingSide(
+  row: Transaction,
+  side: Side,
+  line: ParsedLine,
+  written: WrittenFields,
+  farBound: boolean,
+): MoneyAmount | null {
   const otherKey = KEY[other(side)]
   const was = written[otherKey]
   const now = row[otherKey]
-  if (!twoAccounts(row) || was === undefined || now.currency !== line.currency || !sameMoney(was, now)) return null
+  if (farBound || !twoAccounts(row) || was === undefined) return null
+  if (now.currency !== line.currency || !sameMoney(was, now)) return null
   return priceOf(line)
 }
 
@@ -636,6 +662,7 @@ export function feeChangePatch(
   written: WrittenFields,
   feeCategory: ShortId | null,
   resolve: (id: ShortId) => ShortId | null,
+  farBound = false,
 ): TransactionUpdateInput | null {
   const side = sideOf(line)
   if (side !== 'from' || row[KEY[side]].currency !== line.currency) return null
@@ -649,7 +676,7 @@ export function feeChangePatch(
     if (feeId !== null && row.categories.some((c) => c.category_id === feeId)) feeId = null
   }
   if (feeId === null) return null
-  const follow = followingSide(row, side, line, written)
+  const follow = followingSide(row, side, line, written, farBound)
   return amountsPatch(row, side, withSideAmount(row, side, movedOf(line), feeOf(line), feeId, follow), follow !== null)
 }
 
