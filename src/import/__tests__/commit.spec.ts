@@ -704,6 +704,25 @@ describe('writeCommit: the legs of a transfer Pavel typed, each on its own side'
     expect(await balance(JOINT)).toBe(5000)
   })
 
+  it("a far line that only waits as a suggested transfer does not bound: the completion's far side follows", async () => {
+    const id = await transferFromOneLine()
+    // Joint's line three days later: it only waits, proposing this transfer, and may be unrelated.
+    const later = csv(0, '2026-11-10 15:00:20', 5000, 'From Pavel', { kind: 'transfer', type: 'Transfer' })
+    await stage(w, JOINT_CSV, [later])
+    await stage(w, NEXT, [viaCard(-5200, { fee: eur(30) })])
+    const { error, review } = await importNow(w)
+    expect(error).toBeNull()
+    expect(review.lines.find((l) => l.ref === refOf(JOINT_FILE, later))).toMatchObject({
+      group: 'waits',
+      reason: 'transfer_suggested',
+      ticked: false,
+      proposal: { action: 'add', transaction_id: id },
+    })
+    expect(await w.transactions.findById(id)).toMatchObject({ amount__from: eur(5230), amount__to: eur(5200) })
+    expect(await balance(REVOLUT)).toBe(-5230)
+    expect(await balance(JOINT)).toBe(5200)
+  })
+
   it("C4: a lone leg's line made the expense a transfer and bounds its side when the first line completes", async () => {
     // The pending out line alone: an expense.
     const pending = csv(0, STARTED, -5000, 'To Pavel Joint', { kind: 'transfer', type: 'Transfer', state: 'pending' })

@@ -1873,6 +1873,20 @@ describe('planCommit: a far side the line itself wrote follows it (R1 fix round 
     expect(only(units).records[0]!.written).toMatchObject({ amount__from: eur(5230), amount__to: eur(5200) })
   })
 
+  it('a deleted line of the far account no longer bounds: both sides follow (F1b)', () => {
+    const { row, t } = madeFromOneLine()
+    const [gone] = recorded([
+      {
+        line: csv(3, started, 5000, 'From Pavel', { kind: 'transfer', type: 'Transfer' }),
+        account: JOINT,
+        over: { state: 'joined', deleted_at_utc: new Date('2026-11-15T09:00:00.000Z') },
+      },
+    ])
+    const done = toJoint(-5200, { fee: eur(30) })
+    const { units } = commit({ lines: [staged(CSV_FILE, done)], recorded: [row, { ...gone!, transaction_id: t.id }], linked: linked(t) })
+    expect(patchOf(units)).toMatchObject({ amount__from: eur(5230), amount__to: eur(5200) })
+  })
+
   it('after Pavel typed the far side, it stays as he typed it', () => {
     const { row, t } = madeFromOneLine(eur(5100))
     const done = toJoint(-5200)
@@ -1973,6 +1987,23 @@ describe('planCommit: R1 fix round 1', () => {
       expect(write).toMatchObject({ amount__from: eur(5000), amount__to: eur(4999) })
       expect(lineOf(review, refOf(JOINT_FILE, into)).preview).toMatchObject({ amount__from: eur(5000), amount__to: eur(4999) })
     }
+  })
+
+  it("\"Use the bank's amount\" on a transfer into another currency keeps the far side as it is (F2b)", () => {
+    const row = expense(-5000, '2026-11-07 15:00:00', {
+      account_id__to: IDBANK,
+      amount__to: amd(2000000),
+      categories: [{ category_id: OWN_MOVES, amount__from: eur(5000), amount__to: amd(2000000) }],
+    })
+    const line = csv(0, '2026-11-07 15:00:20', -4999, 'Transfer to idbank', { kind: 'transfer', type: 'Transfer' })
+    const { units } = commit({
+      lines: [staged(CSV_FILE, line, decide({ kind: 'add', transaction_id: row.id, use_bank_amount: true }))],
+      transactions: [row],
+    })
+    const patch = patchOf(only(units))
+    expect(patch).not.toHaveProperty('amount__to')
+    expect(patched(row, patch)).toMatchObject({ amount__from: eur(4999), amount__to: amd(2000000) })
+    expect(patched(row, patch).categories).toEqual([{ category_id: OWN_MOVES, amount__from: eur(4999), amount__to: amd(2000000) }])
   })
 
   describe('mutants the earlier tests let live', () => {

@@ -2151,8 +2151,10 @@ export function buildReview(s: ReviewSnapshot): Review {
   /**
    * A line whose patch moves a transfer's far side (a completion or a changed fee that the far
    * side follows, "Use the bank's amount") takes the patch made as if that side were bounded when
-   * a line of the far account in this review writes the same transfer, ticked or not: that line
-   * holds its own side, from its own bank line (2026-12-01, R1 fix round 1).
+   * a line of the far account in this review adds to the same transfer without waiting (Transfer
+   * pair, Adds to your row), ticked or not: that line holds its own side, from its own bank line
+   * (2026-12-01, R1 fix round 1). A far line that only waits (a suggested transfer, which may be
+   * unrelated, design §8.5) bounds nothing (R1 fix round 2).
    */
   function boundByFar(shown: ReviewLine[]): ReviewLine[] {
     const writes = (l: ReviewLine, id: string) => {
@@ -2168,7 +2170,7 @@ export function buildReview(s: ReviewSnapshot): Review {
       if (t === undefined || !isTransfer(t)) return l
       const account = keyOf(l.ref).account_id
       const far = t.account_id__from === account ? t.account_id__to : t.account_id__from
-      const farLine = shown.some((o) => o !== l && o.account_id === far && writes(o, t.id))
+      const farLine = shown.some((o) => o !== l && o.account_id === far && o.group !== 'waits' && writes(o, t.id))
       return farLine ? { ...l, proposal: { ...p, patch: alt }, preview: patched(t, alt) } : l
     })
   }
