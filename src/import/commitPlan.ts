@@ -4,8 +4,11 @@
 // recorded, and the even batches the units go in. Pure; `writeCommit` (commit.ts) writes them.
 //
 // The units execute the review's proposals as `review.ts` and `reviewPatch.ts` worked them out
-// (the fee in its own part, the parts in proportion, the time made more precise): nothing here
-// works a patch out again.
+// (the fee in its own part, the parts in proportion, the time made more precise). A patch is
+// worked out again here only with the review's own functions, where one Import joins lines on one
+// row (`bridgePatch`, `inTurn`: each over the row as the lines before leave it), and for what each
+// leg of a pair added to a transfer of Pavel's wrote (`pairOnto`, the same computation as the
+// review's write).
 
 import type { MoneyAmount } from '../db/MoneyAmount'
 import type { ShortId } from '../db/shortId'
@@ -22,7 +25,7 @@ import { sameNumber } from '../db/repositories/transactionRules'
 import { decisionFor } from './decisionLog'
 import { holdRowsOf, rawOf } from './keys'
 import { buildReview, importable, toSortIdsOf, type ReviewSnapshot } from './review'
-import { addOptionsFor, addPatch, bankOptionsOf, bridgePatch, inTurn, isTransfer, patched, sideOf, writtenOf } from './reviewPatch'
+import { addOptionsFor, addPatch, bankOptionsOf, bridgePatch, inTurn, isTransfer, pairOnto, patched, sideOf, writtenOf } from './reviewPatch'
 import { compareText, mergedLine, resolvedAnswers, setupOf } from './reviewSetup'
 import { feeOf } from './revolutPlan'
 import type {
@@ -321,7 +324,9 @@ function rowWrite(row: ImportLine, over: Partial<ImportLineWrite>): ImportLineWr
  * `record`, `ignore`, `delete`), recorded with `rawOf` its line (with what the lines shown as it
  * add, `mergedLine`), what it wrote (`written`) and its decision (`decisionFor`) at `stamp`. A
  * line Import cannot write (`importable`: one missing its rate, an account or a cash account, or
- * locked) makes none. Ignore never records a line again that is recorded already.
+ * locked) makes none. Ignore never records a line again that is recorded already. A pair added
+ * to a transfer of Pavel's (one line of two legs, design §8.5) records each leg with what it
+ * wrote on its own side (`pairOnto`), never the other leg's fields.
  *
  * One row, one unit: a line seen through a bridge (`ReviewLine.bridged`) that writes a row another
  * line of the Import writes joins that line's unit. A pending line whose hold the other line
@@ -330,7 +335,7 @@ function rowWrite(row: ImportLine, over: Partial<ImportLineWrite>): ImportLineWr
  * (`bridgePatch`), so no field either sets is lost; over a row the other line deletes it stays
  * staged. Lines adding to other sides of one transfer (the two legs of one Pavel typed, which did
  * not pair) are one unit too, the side money leaves first, each later side's add worked out
- * again over the row as the sides before leave it (`addPatch`, `addOptionsFor`). Throws
+ * again over the row as the sides before leave it (`inTurn`, `addPatch`, `addOptionsFor`). Throws
  * `RowTakenTwiceError` when two lines write one side of one row: only Pavel's own choices do that.
  */
 export function planCommit(
@@ -495,9 +500,30 @@ export function planCommit(
       case 'add': {
         const row = rows.get(p.transaction_id)
         const ids = feeIds([])
-        const records = members.map((m) => {
-          const fee = p.patch.categories ? feePartPut(p.patch.categories, row?.categories ?? [], m.line, ids) : undefined
-          const written = writtenByPatch(p.patch)
+        // The two legs of a pair added to a transfer of Pavel's: each records what it wrote on its
+        // own side, worked out as the review worked out the write (`pairOnto`).
+        const d = choiceOf(l.ref)?.decision
+        const legs =
+          row !== undefined && isTransfer(row) && members.length === 2 && members[0]!.k.account_id !== members[1]!.k.account_id
+            ? pairOnto(
+                row,
+                [
+                  { line: members[0]!.line, at: members[0]!.k.line_at },
+                  { line: members[1]!.line, at: members[1]!.k.line_at },
+                ],
+                {
+                  merchant: l.guess?.merchant.value ?? null,
+                  feeCategory: answers.fee,
+                  ...bankOptionsOf(d !== undefined && 'transaction_id' in d && d.transaction_id === p.transaction_id ? d : null),
+                  note: choiceOf(l.ref)?.edit?.input.description__user ?? null,
+                },
+              ).each
+            : null
+        const records = members.map((m, i) => {
+          const own = legs?.[i]?.patch ?? p.patch
+          const before = legs?.[i]?.before ?? row
+          const fee = own.categories ? feePartPut(own.categories, before?.categories ?? [], m.line, ids) : undefined
+          const written = writtenByPatch(own)
           if (fee) written.fee_part = fee
           return record(l, m.ref, m.k, {
             state: 'joined',

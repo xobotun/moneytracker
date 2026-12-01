@@ -597,6 +597,35 @@ describe('writeCommit: the legs of a transfer Pavel typed, each on its own side'
     csv(0, '2026-11-07 15:00:20', cents, 'To Pavel Joint', { kind: 'transfer', type: 'Transfer', fee: eur(fee) })
   const inLeg = (cents: number) => csv(0, '2026-11-07 15:00:20', cents, 'From Pavel', { kind: 'transfer', type: 'Transfer' })
 
+  it('the two legs of one move, paired, add to his typed transfer: one transaction afterwards', async () => {
+    const id = await typedTransfer()
+    // Out −50.00 and in +50.00 at the same second: the import pairs them.
+    const out = csv(0, '2026-11-07 15:00:20', -5000, 'To Pavel Joint', { kind: 'transfer', type: 'Transfer' })
+    await stage(w, csvFile(), [out])
+    await stage(w, JOINT_CSV, [inLeg(5000)])
+    const { error, units, review } = await importNow(w)
+    expect(error).toBeNull()
+    expect(review.lines.map((l) => [l.group, l.refs.length, l.proposal?.action])).toEqual([['adds', 2, 'add']])
+    expect(units.map((u) => u.outcome)).toEqual(['pair'])
+    expect(await count('transactions')).toBe(1)
+    const t = await w.transactions.findById(id)
+    expect(t).toMatchObject({ transaction_at: wall('2026-11-07 15:00:20'), amount__from: eur(5000), amount__to: eur(5000) })
+    expect(t!.description__auto).toMatchObject({ text: 'To Pavel Joint' })
+    expect((await allLines(w)).map((l) => [l.account_id, l.state, l.transaction_id]).sort()).toEqual([
+      [JOINT, 'joined', id],
+      [REVOLUT, 'joined', id],
+    ])
+    expect(await balance(REVOLUT)).toBe(-5000)
+    expect(await balance(JOINT)).toBe(5000)
+    // Both files dropped again: seen before, nothing more.
+    await stage(w, csvFile(), [out])
+    await stage(w, JOINT_CSV, [inLeg(5000)])
+    const again = await importNow(w)
+    expect(again.review.lines.map((l) => l.group)).toEqual(['seen', 'seen'])
+    expect(again.units).toEqual([])
+    expect(await count('transactions')).toBe(1)
+  })
+
   it('a fee on the out leg stays on the side money leaves: each account moves by its own bank line', async () => {
     const id = await typedTransfer()
     // Out −50.30 (50.00 and a 0.30 fee), in +50.00: they do not pair, and each adds to his row.

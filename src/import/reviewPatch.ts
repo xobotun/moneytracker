@@ -336,6 +336,35 @@ export function addPatch(line: ParsedLine, row: Transaction, o: AddOptions): Tra
 }
 
 /**
+ * The two legs of an own transfer the import paired, added to Pavel's transfer row as one
+ * (design §8.5, 2026-12-01, R1): the out leg first, then the in leg over the row as the out leg
+ * leaves it (`inTurn`), each changing only its own side (`addPatch`). Both take the pair's
+ * merchant guess and the bank options; only the out leg carries the note. `each[i]`: what
+ * `legs[i]` wrote, and the row it was worked out over; `patch`: the one write. The review and the
+ * commit both work it out here.
+ */
+export function pairOnto(
+  row: Transaction,
+  legs: readonly [{ line: ParsedLine; at: Date }, { line: ParsedLine; at: Date }],
+  o: {
+    merchant: ShortId | null
+    feeCategory: ShortId | null
+    bankAmount: boolean
+    bankTime: boolean
+    note: string | null
+  },
+): ReturnType<typeof inTurn> {
+  return inTurn(
+    row,
+    {},
+    legs.map(
+      (leg, i) => (r: Transaction) =>
+        addPatch(leg.line, r, addOptionsFor(leg.line, leg.at, { ...o, note: i === 0 ? o.note : null })),
+    ),
+  )
+}
+
+/**
  * What a line seen through a bridge brings to its row (design §7.2): what `addPatch` fills (a
  * foreign purchase side, the summary when there is none) without splitting the fee or taking a
  * merchant; a CSV line after its PDF brings its Started moment (`at`), while the time the PDF line
