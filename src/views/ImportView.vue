@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, shallowRef, useTemplateRef } from 'vue'
+import { computed, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Card from 'primevue/card'
 import Message from 'primevue/message'
@@ -57,7 +57,7 @@ const sharedError = ref<string | null>(null)
  * them under itself; where no zone shows (the review, the result), the page names them above.
  */
 const alreadyDropped = ref<string[]>([])
-/** Why the last drop, kept edit or Save now failed. */
+/** Why the last drop or Add files failed. */
 const actionError = ref<string | null>(null)
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e))
@@ -87,6 +87,22 @@ function clearNotes(): void {
   alreadyDropped.value = []
   actionError.value = null
 }
+
+/**
+ * The notes speak of the review as it was. Whatever moves it on takes them: a phase that changes
+ * (the account question answered or cancelled, an Import, a Discard from any part of the page), a
+ * result shown or dismissed, the last file removed. Synchronous: what the page's own drop changes
+ * is seen while the drop runs, before the drop writes its own notes.
+ */
+watch(() => store.phase, clearNotes, { flush: 'sync' })
+watch(() => store.result, clearNotes, { flush: 'sync' })
+watch(
+  () => store.files.length === 0,
+  (empty) => {
+    if (empty) clearNotes()
+  },
+  { flush: 'sync' },
+)
 
 // --- Entering: the store read again, the shared files staged ----------------------------------
 
@@ -150,7 +166,7 @@ async function stage(files: File[]): Promise<void> {
   }
 }
 
-/** The review's Add files: the page's own file picker, several files at once. */
+/** Add files (the review header's, the file list's): the page's own picker, several files at once. */
 const picker = useTemplateRef<HTMLInputElement>('picker')
 function chooseFiles(): void {
   picker.value?.click()
@@ -186,39 +202,46 @@ function importMore(): void {
 // --- The dialog seam (page plan Task P6) ----------------------------------------------------------
 
 const dialogTarget = shallowRef<DialogTarget | null>(null)
+/**
+ * Why the store refused the last Keep for import or Save now: the dialog stays open, with what was
+ * typed, and says it (P6 draws it with `FormRefusal`). Cleared by the next try and on closing.
+ */
+const dialogRefusal = ref<string | null>(null)
 
 /** A line of the review or of the result, in the transaction dialog; nothing when it left the review. */
 function openLine(ref: string): void {
   const line = dialogLineOf(ref)
+  dialogRefusal.value = null
   dialogTarget.value = line === null ? null : { mode: 'import', line }
 }
 
 function closeDialog(): void {
   dialogTarget.value = null
+  dialogRefusal.value = null
 }
 
 async function kept(ref: string, edit: KeptEdit, also: KeepAlso): Promise<void> {
-  actionError.value = null
+  dialogRefusal.value = null
   try {
     await store.keep(ref, edit, also)
   } catch (e) {
-    actionError.value = `Could not keep the edit (${messageOf(e)}).`
-  } finally {
-    closeDialog()
+    dialogRefusal.value = `Could not keep the edit (${messageOf(e)}).`
+    return
   }
+  closeDialog()
 }
 
 async function savedNow(ref: string, edit: KeptEdit, also: KeepAlso): Promise<void> {
-  actionError.value = null
+  dialogRefusal.value = null
   try {
     await store.saveNow(ref, edit, also)
   } catch (e) {
-    // The store keeps the edit before it imports, and words why a line could not go in yet; a
-    // failed write leaves its own words in `error`.
-    actionError.value = store.error ?? messageOf(e)
-  } finally {
-    closeDialog()
+    // The store keeps the edit before it imports, and words why a line could not go in yet
+    // ("Kept for import, but not saved: …"); a failed write leaves its own words in `error`.
+    dialogRefusal.value = store.error ?? messageOf(e)
+    return
   }
+  closeDialog()
 }
 </script>
 
@@ -252,7 +275,7 @@ async function savedNow(ref: string, edit: KeptEdit, also: KeepAlso): Promise<vo
             <ImportRulesList />
           </template>
           <template v-else-if="section === 'accounts'">
-            <ImportFileList :files="store.files" />
+            <ImportFileList :files="store.files" @add-files="chooseFiles" />
             <ImportDropZone compact :already="alreadyDropped" @dropped="stage" />
             <PartQuestions :files="store.files" />
           </template>
@@ -291,6 +314,7 @@ async function savedNow(ref: string, edit: KeptEdit, also: KeepAlso): Promise<vo
       <TransactionDialog
         :target="dialogTarget"
         :list-account-id="null"
+        :refusal="dialogRefusal"
         @close="closeDialog"
         @kept="kept"
         @saved-now="savedNow"

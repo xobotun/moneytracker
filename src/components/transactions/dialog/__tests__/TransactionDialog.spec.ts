@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, onTestFinished, vi } from 'vitest'
 import { defineComponent, h, nextTick, ref } from 'vue'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
@@ -204,6 +204,7 @@ describe('TransactionDialog on the PC', () => {
     await openNew()
     expect(document.querySelector('[role=dialog]')).not.toBeNull()
     const warn = vi.spyOn(console, 'warn')
+    onTestFinished(() => warn.mockRestore())
     const amount = eur(1199)
     target.value = {
       mode: 'import',

@@ -21,6 +21,8 @@ import ReviewHeader from '@/components/import/ReviewHeader.vue'
 import ReviewList from '@/components/import/ReviewList.vue'
 import { dialogLineOf } from '@/components/import/dialogLine'
 import TransactionDialog from '@/components/transactions/dialog/TransactionDialog.vue'
+import { held } from '@/components/budgets/__tests__/dbInitMock'
+import type { UUID } from '@/db/uuid'
 import { csv } from '@/import/__tests__/csvFixtures'
 import type { ImportDialogLine } from '@/views/useTransactionDialog'
 import ImportView from '../ImportView.vue'
@@ -29,6 +31,7 @@ vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/d
 
 const mocks = vi.hoisted(() => ({
   inbox: { files: [] as File[], clear: null as null | (() => Promise<void>) },
+  realDialogLineOf: null as null | ((ref: string) => ImportDialogLine | null),
 }))
 // The shared-files inbox (P14 fills it): what the service worker kept, here made up per test.
 vi.mock('@/pwa/shareInbox', () => ({
@@ -40,6 +43,7 @@ vi.mock('@/pwa/shareInbox', () => ({
 // The dialog's line (P6 fills it): the real one, which a test may answer for once.
 vi.mock('@/components/import/dialogLine', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/components/import/dialogLine')>()
+  mocks.realDialogLineOf = actual.dialogLineOf
   return { ...actual, dialogLineOf: vi.fn(actual.dialogLineOf) }
 })
 
@@ -47,6 +51,8 @@ let h: ImportHarness
 beforeEach(async () => {
   mocks.inbox.files = []
   mocks.inbox.clear = null
+  // A test's answers for a line it did not open must not reach the next test.
+  vi.mocked(dialogLineOf).mockReset().mockImplementation(mocks.realDialogLineOf!)
   h = await setupImportHarness()
 })
 afterEach(() => teardownImportHarness(h))
@@ -105,6 +111,13 @@ const REVIEW = {
   deviceFiles: true,
 }
 
+/** The bytes of the file in review `id`, as staging keeps them. */
+async function keptBytes(id: UUID): Promise<ArrayBuffer> {
+  const kept = await held.staging!.download(id)
+  if (kept === null) throw new Error('no such file')
+  return kept.bytes.slice().buffer
+}
+
 /** The page mounted on a review in progress, past the start screen. */
 async function inReview(): Promise<VueWrapper> {
   const w = await h.mount(ImportView, { stubs: STUBS })
@@ -113,9 +126,9 @@ async function inReview(): Promise<VueWrapper> {
   return w
 }
 
-/** A made-up dialog line for `ref`, from the line's own proposal. */
-function dialogLine(ref: string): ImportDialogLine {
-  const p = h.lineOf(ref).proposal
+/** A made-up dialog line for `ref`, with the transaction `from`'s line proposes (by default its own). */
+function dialogLine(ref: string, from = ref): ImportDialogLine {
+  const p = h.lineOf(from).proposal
   if (p?.action !== 'create') throw new Error('no create proposal')
   return {
     ref,
@@ -213,11 +226,23 @@ describe('ImportView', () => {
     expect(click).toHaveBeenCalledOnce()
     Object.defineProperty(picker.element, 'files', {
       value: [csvFile('dollars.csv', aDollarCsv())],
+      configurable: true,
     })
     await picker.trigger('change')
     await settle()
     expect(h.store.files.map((f) => f.name)).toContain('dollars.csv')
     expect(shown(w)).toMatchObject({ questions: true })
+
+    // The file list's own Add files (the pocket statements it lacks) takes the same way.
+    w.findComponent(ImportFileList).vm.$emit('addFiles')
+    expect(click).toHaveBeenCalledTimes(2)
+    Object.defineProperty(picker.element, 'files', {
+      value: [new File(['not a statement'], 'pockets.txt', { type: 'text/plain' })],
+      configurable: true,
+    })
+    await picker.trigger('change')
+    await settle()
+    expect(h.store.files.map((f) => f.name)).toContain('pockets.txt')
   })
 
   it('shows the result after Import', async () => {
@@ -315,21 +340,54 @@ describe('ImportView', () => {
     expect(dialog.props('target')).toBeNull()
   })
 
-  it('says why Save now did not import the line, and closes the dialog', async () => {
+  it('a refused Save now keeps the dialog open and hands it the reason', async () => {
     const m = await h.month()
     const w = await inReview()
-    vi.spyOn(h.store, 'saveNow').mockRejectedValue(
-      new Error('Kept for import, but not saved: pick one of its choices first.'),
-    )
     const dialog = w.findComponent(TransactionDialog)
-    vi.mocked(dialogLineOf).mockImplementationOnce(() => dialogLine(m.refs.nahkauf))
-    w.findComponent(ReviewList).vm.$emit('open', m.refs.nahkauf)
+    // The locked Uber line (two rows fit, none is the default), saved with an edit of its own.
+    const line = dialogLine(m.refs.uber, m.refs.nahkauf)
+    vi.mocked(dialogLineOf).mockImplementationOnce(() => line)
+    w.findComponent(ReviewList).vm.$emit('open', m.refs.uber)
     await settle()
     const edit = h.editOf(h.lineOf(m.refs.nahkauf), h.ids.household)
-    dialog.vm.$emit('savedNow', m.refs.nahkauf, edit, { applyToOthers: false, always: false })
+    const also = { applyToOthers: false, always: false }
+    dialog.vm.$emit('savedNow', m.refs.uber, edit, also)
     await settle()
-    expect(pageText()).toContain('Kept for import, but not saved: pick one of its choices first.')
-    expect(dialog.props('target')).toBeNull()
+    const reason = 'Kept for import, but not saved: pick one of its choices first.'
+    expect(dialog.props()).toMatchObject({ target: { mode: 'import', line }, refusal: reason })
+    // Said in the dialog, not on the page behind it; the store kept the edit.
+    expect(pageText()).not.toContain(reason)
+    expect(h.store.staged.find((l) => l.ref === m.refs.uber)?.choice?.edit).toEqual(edit)
+    // Closing takes the reason with it.
+    dialog.vm.$emit('close')
+    await settle()
+    expect(dialog.props()).toMatchObject({ target: null, refusal: null })
+  })
+
+  it('a failed Keep for import keeps the dialog open with its edit, and the next try clears the reason', async () => {
+    const m = await h.month()
+    const w = await inReview()
+    const dialog = w.findComponent(TransactionDialog)
+    const line = dialogLine(m.refs.nahkauf)
+    vi.mocked(dialogLineOf).mockImplementationOnce(() => line)
+    w.findComponent(ReviewList).vm.$emit('open', m.refs.nahkauf)
+    await settle()
+    const keep = vi.spyOn(h.store, 'keep').mockRejectedValueOnce(new Error('the disk is full'))
+    const edit = h.editOf(h.lineOf(m.refs.nahkauf), h.ids.household)
+    const also = { applyToOthers: false, always: false }
+    dialog.vm.$emit('kept', m.refs.nahkauf, edit, also)
+    await settle()
+    // The same opening stays, so the dialog keeps what was typed.
+    expect(dialog.props('target')).toEqual({ mode: 'import', line })
+    expect((dialog.props('target') as { line: ImportDialogLine }).line).toBe(line)
+    expect(dialog.props('refusal')).toBe('Could not keep the edit (the disk is full).')
+    expect(h.store.staged.find((l) => l.ref === m.refs.nahkauf)?.choice?.edit).toBeUndefined()
+
+    dialog.vm.$emit('kept', m.refs.nahkauf, edit, also)
+    await settle()
+    expect(keep).toHaveBeenCalledTimes(2)
+    expect(dialog.props()).toMatchObject({ target: null, refusal: null })
+    expect(h.store.staged.find((l) => l.ref === m.refs.nahkauf)?.choice?.edit).toEqual(edit)
   })
 
   it('names a file chosen again in the review above it, and Discard clears that', async () => {
@@ -337,15 +395,54 @@ describe('ImportView', () => {
     const w = await inReview()
     const picker = w.find<HTMLInputElement>('input[type=file]')
     // The bytes of a file in review again, under another name.
-    const again = await h.store.downloadFile(h.store.files[0]!.id)
+    const bytes = await keptBytes(h.store.files[0]!.id)
     Object.defineProperty(picker.element, 'files', {
-      value: [new File([await again.arrayBuffer()], 'copy.csv', { type: 'text/csv' })],
+      value: [new File([bytes], 'copy.csv', { type: 'text/csv' })],
     })
     await picker.trigger('change')
     await settle()
     expect(pageText()).toContain('copy.csv is already in this review')
     w.findComponent(ReviewHeader).vm.$emit('discarded')
     await settle()
+    expect(pageText()).not.toContain('copy.csv is already in this review')
+  })
+
+  /** The page on the month's review, the pocket move left unticked, and a way to choose a file there. */
+  async function reviewToChooseIn() {
+    const m = await h.month()
+    // The pocket move stays, so after an Import the review comes back as a review (not the account question).
+    await h.store.setTicked([m.refs.pocketOut, m.refs.pocketIn], false)
+    const w = await inReview()
+    const picker = w.find<HTMLInputElement>('input[type=file]')
+    const choose = async (file: File) => {
+      Object.defineProperty(picker.element, 'files', { value: [file], configurable: true })
+      await picker.trigger('change')
+      await settle()
+    }
+    return { w, choose }
+  }
+
+  it("a note of the page goes with an Import made elsewhere (the action bar's)", async () => {
+    const { w, choose } = await reviewToChooseIn()
+    vi.spyOn(h.store, 'addFiles').mockRejectedValueOnce(new Error('the disk is full'))
+    await choose(csvFile('dollars.csv', aDollarCsv()))
+    expect(pageText()).toContain('Could not add the files (the disk is full).')
+    await h.store.importSelected()
+    await settle()
+    expect(shown(w)).toMatchObject({ result: true })
+    expect(pageText()).not.toContain('Could not add the files')
+  })
+
+  it("a note of the page goes with a Discard that is not the header's (the phone's ⋯ menu)", async () => {
+    const { w, choose } = await reviewToChooseIn()
+    const bytes = await keptBytes(h.store.files[0]!.id)
+    await choose(new File([bytes], 'copy.csv', { type: 'text/csv' }))
+    expect(pageText()).toContain('copy.csv is already in this review')
+    await h.store.discard()
+    await settle()
+    // The start screen: neither the page nor its drop zone names copy.csv any more.
+    expect(shown(w)).toMatchObject({ dropZone: true, list: false })
+    expect(w.findComponent(ImportDropZone).props('already')).toEqual([])
     expect(pageText()).not.toContain('copy.csv is already in this review')
   })
 

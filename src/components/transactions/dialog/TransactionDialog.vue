@@ -64,9 +64,16 @@ import type { DialogFields, FieldsPosition } from './useDialogFields'
  * A line of the import's review (`{ mode: 'import' }`, page plan Task P6) is kept for import
  * (`kept`) or saved at once (`savedNow`), each with the line's ref, the edit and what to do
  * besides: the arguments of the import store's `keep` and `saveNow`, which the Import page calls.
- * Until P6 builds that draft, an import target opens nothing.
+ * When the store refuses one, the page leaves the dialog open and hands the reason back as
+ * `refusal` (cleared by the next try and on closing), for the dialog to say with `FormRefusal`
+ * beside its buttons. Until P6 builds that draft, an import target opens nothing.
  */
-const props = defineProps<{ target: DialogTarget | null; listAccountId: ShortId | null }>()
+const props = defineProps<{
+  target: DialogTarget | null
+  listAccountId: ShortId | null
+  /** Why the page refused the last Keep for import or Save now of an imported line; null when it did not. */
+  refusal?: string | null
+}>()
 const emit = defineEmits<{
   close: []
   deleted: [id: UUID]
