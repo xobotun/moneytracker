@@ -110,7 +110,7 @@ export function batchesOf(units: readonly CommitUnit[], maxBatch = MAX_BATCH): C
 /**
  * The staged lines that leave staging at Import without being recorded (they count in
  * `not_again`): the lines seen before that are not ticked (never a bridged one: it goes in with
- * Import), the dropped ones, and the lines shown as them (copies, and the PDF and savings lines of
+ * Import; nor one Pavel chose to ignore and then unticked, design §9.5), the dropped ones, and the lines shown as them (copies, and the PDF and savings lines of
  * a CSV line that leaves); and the lines shown as a committed line, should `committed` lack them.
  */
 export function leavingRefs(
@@ -122,7 +122,10 @@ export function leavingRefs(
   const staged = new Set(snapshot.lines.map((l) => l.ref))
   const out = new Set<string>()
   for (const l of review.lines) {
-    const leaves = l.group === 'dropped' || (l.group === 'seen' && !l.bridged && !l.ticked)
+    // A line Pavel chose to ignore and then unticked is neither imported nor ignored: it stays.
+    const leaves =
+      l.group === 'dropped' ||
+      (l.group === 'seen' && !l.bridged && !l.ticked && l.proposal?.action !== 'ignore')
     if (leaves) for (const r of [...l.refs, ...l.merged]) out.add(r)
     else if (l.refs.some((r) => done.has(r))) for (const r of l.merged) out.add(r)
   }
@@ -348,14 +351,18 @@ export function planCommit(
   const newTagsOf = (l: ReviewLine, writes: readonly BulkWrite[]): NewTagInput[] => {
     const pool = new Map(tagPool)
     for (const r of l.refs) for (const t of choiceOf(r)?.edit?.newTags ?? []) pool.set(t.id, keptTag(t))
+    // Each tag after the tags it names (its parent, its default category), which must exist first.
     const out = new Map<string, NewTagInput>()
-    const queue = writes.flatMap((w) => (w.op === 'create' ? namedIds(w.input) : w.op === 'update' ? namedIds(w.patch) : []))
-    while (queue.length > 0) {
-      const id = queue.shift()!
+    const seen = new Set<string>()
+    const visit = (id: string) => {
       const t = pool.get(id)
-      if (t === undefined || out.has(id)) continue
+      if (t === undefined || seen.has(id)) return
+      seen.add(id)
+      for (const ref of tagRefs(t)) visit(ref)
       out.set(id, t)
-      queue.push(...tagRefs(t))
+    }
+    for (const w of writes) {
+      for (const id of w.op === 'create' ? namedIds(w.input) : w.op === 'update' ? namedIds(w.patch) : []) visit(id)
     }
     return [...out.values()]
   }

@@ -4,6 +4,7 @@ import { asShortId } from '@/db/shortId'
 import { timedNameBasedId } from '@/db/uuid'
 import type { ImportLine, Transaction } from '@/db/types'
 import type { ImportLineWrite } from '@/db/repositories/ImportLinesRepository'
+import type { NewTagInput, TransactionCreateInput } from '@/db/repositories/TransactionsRepository'
 import { autoSummary } from '../autoSummary'
 import {
   MAX_BATCH,
@@ -53,6 +54,18 @@ import {
 // Every value is made up, in the layouts of the formats (never copied from a real statement).
 
 const STAMP = '2026-11-20T10:00:00.000Z'
+const NO_DETAILS = {
+  address: null,
+  position: null,
+  merchant_id: null,
+  radius_metres: null,
+  auto_match: null,
+  is_online: null,
+  default_category_id: null,
+  start_date: null,
+  end_date: null,
+  currency: null,
+}
 const usd = (cents: number) => moneyAmount(cents, 2, 'USD')
 const decide = (decision: Decision, more: LineChoice = {}): LineChoice => ({ decision, ...more })
 
@@ -744,6 +757,33 @@ describe('planCommit: what is never written', () => {
   })
 })
 
+describe('planCommit: new tags', () => {
+  it('a kept edit’s new tags are made with the transaction, the ones they name first', () => {
+    const line = csv(0, '2026-11-07 18:30:20', -1478, 'Corner Shop')
+    const ref = refOf(CSV_FILE, line)
+    const plan = buildReview(snapshot({ lines: [staged(CSV_FILE, line)], rules: [textRule('1', 'Corner Shop', GROCERIES)] }))
+    const input = (lineOf(plan, ref).proposal as { input: TransactionCreateInput }).input
+    // Pavel typed a new category under a new parent, and a new merchant whose default it is.
+    const parent: NewTagInput = { id: asShortId('newParent001'), input: { kind: 'category', name: 'Hobbies' } }
+    const child: NewTagInput = { id: asShortId('newChild0001'), input: { kind: 'category', name: 'Paint', parent_id: parent.id } }
+    const shop: NewTagInput = {
+      id: asShortId('newShop00001'),
+      input: { kind: 'merchant', name: 'Art Shop', details: { ...NO_DETAILS, default_category_id: child.id } },
+    }
+    const edit = {
+      input: { ...input, merchant_id: shop.id, categories: parts([child.id, 1478]) },
+      newTags: [shop, child, parent],
+    }
+    const { units } = commit({ lines: [staged(CSV_FILE, line, { edit })], rules: [textRule('1', 'Corner Shop', GROCERIES)] })
+    const unit = only(units)
+    expect(unit.writes[0]).toMatchObject({ op: 'create', input: { merchant_id: shop.id, categories: [{ category_id: child.id }] } })
+    const order = unit.newTags.map((t) => t.id)
+    expect([...order].sort()).toEqual([parent.id, child.id, shop.id].sort())
+    expect(order.indexOf(parent.id)).toBeLessThan(order.indexOf(child.id))
+    expect(order.indexOf(child.id)).toBeLessThan(order.indexOf(shop.id))
+  })
+})
+
 describe('leavingRefs', () => {
   it('leavingRefs takes the unticked seen lines but never a bridged one', () => {
     const seenLine = csv(0, '2026-11-07 10:00:00', -1000, 'Bakery')
@@ -779,5 +819,16 @@ describe('leavingRefs', () => {
     expect(leavingRefs(review, s, committed).sort()).toEqual(
       [refOf(CSV_FILE, seenLine), refOf(CSV_FILE, zero), refOf(CSV_FILE_2, copy)].sort(),
     )
+  })
+
+  it('a line Pavel chose to ignore and then unticked stays staged', () => {
+    const line = csv(0, '2026-11-07 12:00:00', -500, 'Corner Shop')
+    const ref = refOf(CSV_FILE, line)
+    const s = snapshot({ lines: [staged(CSV_FILE, line, decide({ kind: 'ignore' }, { ticked: false }))] })
+    const review = buildReview(s)
+    expect(lineOf(review, ref)).toMatchObject({ group: 'seen', ticked: false, proposal: { action: 'ignore' } })
+    // Neither imported nor ignored: unticking a line is not ignoring it (design §9.5).
+    expect(planCommit(review, tickedRefs(review), 'import', s, STAMP)).toEqual([])
+    expect(leavingRefs(review, s, [])).toEqual([])
   })
 })

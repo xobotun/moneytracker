@@ -246,6 +246,25 @@ describe('writeCommit', () => {
     expect(next.units[0]!.writes[0]).toMatchObject({ input: { categories: [{ category_id: toSort.id }] } })
   })
 
+  it('makes a kept edit’s new category under its new parent', async () => {
+    const line = csv(0, '2026-11-07 10:00:00', -1000, 'Corner Shop')
+    await stage(w, csvFile(), [line])
+    const ref = refOf(CSV_FILE, line)
+    const planned0 = buildReview(await snapshotOf(w)).lines[0]!.proposal as { input: TransactionCreateInput }
+    const parent = { id: asShortId('newParent001'), input: { kind: 'category' as const, name: 'Hobbies' } }
+    const child = { id: asShortId('newChild0001'), input: { kind: 'category' as const, name: 'Paint', parent_id: parent.id } }
+    const amount = eur(1000)
+    const edit = {
+      input: { ...planned0.input, categories: [{ category_id: child.id, amount__from: amount, amount__to: amount }] },
+      newTags: [child, parent],
+    }
+    await w.staging.setChoices([{ ref, choice: { edit } }])
+    const { error, units } = await importNow(w)
+    expect(error).toBeNull()
+    expect((await w.tags.findById(child.id))?.parent_id).toBe(parent.id)
+    expect((await w.transactions.findById(units[0]!.writes[0]!.id))?.categories[0]?.category_id).toBe(child.id)
+  })
+
   it('stamps every row of one import alike', async () => {
     const lines = [
       csv(0, '2026-11-07 10:00:00', -1000, 'Corner Shop'),
