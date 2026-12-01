@@ -30,7 +30,7 @@ import { importTransactionId, isSyntheticTime, lookUp, pocketAccountsOf, type Re
 import { matchLines, type MatchContext, type MatchLine, type MatchResult } from './match'
 import { guessLine, type MemoryContext } from './memory'
 import { identifierIn, loneLegFor, pairTransfers, type LoneLeg, type PairLine } from './pairs'
-import { inProportion, isTransfer, onLineSide, withNote, heldFeePart, addPatch, completePatch, created, editedSince, feeChangePatch, loneLegPatch, patched, writtenOf } from './reviewPatch'
+import { inProportion, isTransfer, onLineSide, withNote, heldFeePart, sideOf, movedOf, addPatch, completePatch, created, editedSince, feeChangePatch, loneLegPatch, patched, writtenOf } from './reviewPatch'
 import {
   accountSide,
   feeOf,
@@ -133,9 +133,15 @@ export function missingPocketStatements(
 
 // ---------- what Import selected and Import all as is take ----------
 
-/** A line Import can write: something to do, not locked, and nothing missing but categories ("To sort" fills them). */
+/**
+ * A line Import can write: something to do, not locked, and nothing missing but categories, which
+ * "To sort" fills on a new transaction. On a row that exists, "To sort" never stands in for the
+ * fee: a missing fee category blocks it until it is answered.
+ */
 function importable(l: ReviewLine): boolean {
-  return l.proposal !== null && !l.locked && l.missing.every((m) => CATEGORY_MISSING.has(m))
+  if (l.proposal === null || l.locked) return false
+  const creates = l.proposal.action === 'create' || l.proposal.action === 'revive'
+  return l.missing.every((m) => CATEGORY_MISSING.has(m) && (creates || m !== 'fee_category'))
 }
 
 /**
@@ -376,21 +382,28 @@ export function buildReview(s: ReviewSnapshot): Review {
   /** The fee part a recorded line wrote, while the row still holds it as written (`heldFeePart`). */
   const writtenFeeOf = (row: ImportLine, t: Transaction, line: ParsedLine): ShortId | null =>
     heldFeePart(writtenOf(row), t, line, resolve)
+  /** A fee part the recorded line wrote that the row no longer holds as written: Pavel's now. */
+  const feeMovedOn = (row: ImportLine, t: Transaction, line: ParsedLine): boolean =>
+    writtenOf(row).fee_part !== undefined && writtenFeeOf(row, t, line) === null
   /**
-   * A patch onto a row of Pavel's that may put the line's fee into a part of its own. With the fee
-   * category not answered yet, a patch that needs it lacks `fee_category` and puts the fee into
-   * "To sort", as a new transaction's does: the fee is never dropped.
+   * A patch onto a row of Pavel's (`row`) that may put the line's fee into a part of its own. On a
+   * row that exists, "To sort" never stands in for the fee: with the fee category not answered, a
+   * line whose fee needs a part of its own and that the row does not already hold (its amount is
+   * not what moved) lacks `fee_category`, and the line is locked until it is answered, so neither
+   * a tick nor Import all as is takes it (`importable`). The fee is never dropped silently.
    */
   const withFeePart = <T extends TransactionUpdateInput | null>(
     make: (fee: ShortId | null) => T,
+    line: ParsedLine,
+    row: Transaction,
   ): { patch: T; missing: Missing[] } => {
     if (feeCategory !== null) return { patch: make(feeCategory), missing: [] }
-    const places = (patch: T, id: ShortId) => patch?.categories?.some((c) => c.category_id === id) ?? false
-    if (!places(make(FEE_PROBE), FEE_PROBE)) return { patch: make(null), missing: [] }
-    // A row whose own part is in "To sort" keeps the fee inside it: nothing to ask then.
-    const sorted = make(toSort())
-    if (!places(sorted, toSort())) return { patch: make(null), missing: [] }
-    return { patch: sorted, missing: ['fee_category'] }
+    const patch = make(null)
+    const probe = make(FEE_PROBE)
+    if (!(probe?.categories?.some((c) => c.category_id === FEE_PROBE) ?? false)) return { patch, missing: [] }
+    const leg = sideOf(line) === 'from' ? row.amount__from : row.amount__to
+    const holds = leg.currency === line.currency && sameNumber(leg, movedOf(line))
+    return { patch, missing: holds ? [] : ['fee_category'] }
   }
 
   // ---- rows given to a line, one line per row ----
@@ -686,7 +699,7 @@ export function buildReview(s: ReviewSnapshot): Review {
         const keep = choice?.decision?.kind === 'update_pending' && !choice.decision.overwrite
         const { patch, missing } =
           found.fields.includes('fee') && !keep
-            ? withFeePart((fee) => feeChangePatch(line, t, written, fee, resolve))
+            ? withFeePart((fee) => feeChangePatch(line, t, written, fee, resolve), line, t)
             : { patch: null, missing: [] as Missing[] }
         const off = editedSince({ amount__from: written.amount__from, amount__to: written.amount__to }, t, line, resolve).amount
         const what = found.fields.map((f) => (f === 'fee' ? 'fee' : 'balance')).join(' and ')
@@ -696,15 +709,18 @@ export function buildReview(s: ReviewSnapshot): Review {
             reason: off ? 'amount_differs' : 'changed',
             highlight: off,
             missing,
+            locked: missing.length > 0,
             recorded: row,
-            why: off
-              ? `Seen before; your row holds ${money(legOn(t, k.account_id))}, the bank's ${money(accountSide(line))}: more than the fee explains.`
-              : `Seen before; the bank changed its ${what}.`,
+            why:
+              (off
+                ? `Seen before; your row holds ${money(legOn(t, k.account_id))}, the bank's ${money(accountSide(line))}: more than the fee explains.`
+                : `Seen before; the bank changed its ${what}.`) +
+              (missing.length > 0 ? ' Which category do fees go to?' : ''),
             default_text:
-              patch === null
-                ? 'Default: records the line again; your row stays'
-                : missing.length > 0
-                  ? `Default: records the bank's new fee, in ${TO_SORT}`
+              missing.length > 0
+                ? null
+                : patch === null
+                  ? 'Default: records the line again; your row stays'
                   : "Default: records the bank's new fee",
             choices: [
               { kind: 'update_pending', overwrite: true },
@@ -803,34 +819,43 @@ export function buildReview(s: ReviewSnapshot): Review {
     const decision = choice?.decision
     const e = editedSince(writtenOf(pending), t, line, resolve)
     const decided = decision?.kind === 'update_pending'
-    const keepAmount = decided && !decision.overwrite && e.amount
+    // A fee part the pending line wrote that the row no longer holds as written: Pavel moved or
+    // resized it, and which of his parts holds the fee now the app cannot tell. His row stays, the
+    // bank's own fields filled; no update that would split the fee again is offered.
+    const feeMoved = writtenOf(pending).fee_part !== undefined && writtenFeeOf(pending, t, line) === null
+    const keepAmount = feeMoved || (decided && !decision.overwrite && e.amount)
     const writtenFee = writtenFeeOf(pending, t, line)
-    const { patch, missing } = withFeePart((fee) =>
-      completePatch(line, t, fee, keepAmount, writtenFee),
-    )
+    const { patch, missing } = feeMoved
+      ? { patch: completePatch(line, t, null, true), missing: [] as Missing[] }
+      : withFeePart((fee) => completePatch(line, t, fee, keepAmount, writtenFee), line, t)
     const update: Decision = { kind: 'update_pending', overwrite: true, ...(candidates.length > 1 ? { transaction_id: t.id } : {}) }
     const keep: Decision = { kind: 'update_pending', overwrite: false, ...(candidates.length > 1 ? { transaction_id: t.id } : {}) }
-    const edited = e.edited && !decided
+    const edited = (e.edited || feeMoved) && !decided
     const lacking = missing.length > 0
-    const fee = lacking ? ' Which category do fees go to?' : ''
-    const inToSort = lacking ? `, the fee in ${TO_SORT}` : ''
     push(
       make(ref, {
         group: edited || lacking ? 'waits' : 'completes',
         reason: edited ? 'pending_edited' : lacking ? 'incomplete' : null,
         missing,
+        locked: lacking,
         highlight: e.amount,
         recorded: pending,
         why:
-          (edited
-            ? `Completed now at ${money(accountSide(line))}; you edited your row since${e.amount ? ` (it holds ${money(legOn(t, keyOf(ref).account_id))})` : ''}.`
-            : `Completes your pending row of ${dayText(rowDay(t))}.`) + fee,
-        default_text:
-          (edited
-            ? "Default: updates your row with the bank's amount"
-            : "Default: completes your pending row with the bank's amount") + inToSort,
-        preselected: edited ? update : null,
-        choices: choicesOf(ref, keyOf(ref).account_id, { separate: true, keep: [update, keep] }),
+          (feeMoved
+            ? `Completed now at ${money(accountSide(line))}; you moved or changed the fee part, so your row stays as you have it.`
+            : edited
+              ? `Completed now at ${money(accountSide(line))}; you edited your row since${e.amount ? ` (it holds ${money(legOn(t, keyOf(ref).account_id))})` : ''}.`
+              : `Completes your pending row of ${dayText(rowDay(t))}.`) +
+          (lacking ? ' Which category do fees go to?' : ''),
+        default_text: lacking
+          ? null
+          : feeMoved
+            ? "Default: keeps your row as you have it, with the bank's details"
+            : edited
+              ? "Default: updates your row with the bank's amount"
+              : "Default: completes your pending row with the bank's amount",
+        preselected: edited ? (feeMoved ? keep : update) : null,
+        choices: choicesOf(ref, keyOf(ref).account_id, { separate: true, keep: feeMoved ? [keep] : [update, keep] }),
         candidates: [pendingCandidate(t, line)],
         guess: guessOf(ref),
         proposal: { action: 'complete', transaction_id: t.id, patch },
@@ -1029,14 +1054,21 @@ export function buildReview(s: ReviewSnapshot): Review {
     const one = sole ? options[0]! : null
     if (one) takenPending.set(one.transaction_id!, ref)
     const t = one ? s.linked.get(one.transaction_id!)! : null
+    // A pending row whose fee part Pavel moved is completed keeping his row (`completion`).
     const pendingChoices: Decision[] = options.map((p) =>
       found.reverted
         ? { kind: 'delete_pending', transaction_id: p.transaction_id! }
-        : { kind: 'update_pending', overwrite: true, transaction_id: p.transaction_id! },
+        : {
+            kind: 'update_pending',
+            overwrite: !feeMovedOn(p, s.linked.get(p.transaction_id!)!, line),
+            transaction_id: p.transaction_id!,
+          },
     )
     const completed =
       t && !found.reverted
-        ? withFeePart((fee) => completePatch(line, t, fee, false, writtenFeeOf(one!, t, line)))
+        ? feeMovedOn(one!, t, line)
+          ? { patch: completePatch(line, t, null, true), missing: [] as Missing[] }
+          : withFeePart((fee) => completePatch(line, t, fee, false, writtenFeeOf(one!, t, line)), line, t)
         : null
     const patch = completed?.patch ?? null
     const contested = options.length === 1 && !sole
@@ -1046,15 +1078,18 @@ export function buildReview(s: ReviewSnapshot): Review {
         reason: 'ambiguous',
         missing: completed?.missing ?? [],
         recorded: one,
-        locked: one === null,
+        locked: one === null || (completed?.missing.length ?? 0) > 0,
         why: found.reverted
           ? `Reverted at the bank; ${options.length === 1 ? `your pending row of that day may be it${contested ? ', and another line may be it too' : ''}` : `${options.length} of your pending rows may be it`}.`
           : `${options.length === 1 ? `Your pending row of that day may be it${contested ? ', and another line may be it too' : ', but its text differs'}` : `${options.length} of your pending rows may be it`}.`,
         default_text: t
           ? found.reverted
             ? 'Default: deletes your pending row'
-            : "Default: completes your pending row with the bank's amount" +
-              ((completed?.missing.length ?? 0) > 0 ? `, the fee in ${TO_SORT}` : '')
+            : (completed?.missing.length ?? 0) > 0
+              ? null
+              : feeMovedOn(one!, t, line)
+                ? "Default: keeps your row as you have it, with the bank's details"
+                : "Default: completes your pending row with the bank's amount"
           : null,
         candidates: options.map((p) => pendingCandidate(s.linked.get(p.transaction_id!)!, line)),
         preselected: one ? pendingChoices[0]! : null,
@@ -1329,6 +1364,8 @@ export function buildReview(s: ReviewSnapshot): Review {
         typedMinuteReach: typedMinuteReach(tolerancesFor(line.currency, line.currency)),
         note: choiceOf(ref)?.edit?.input.description__user ?? null,
       }),
+      line,
+      t,
     )
   }
   const pushAdd = (
@@ -1365,10 +1402,10 @@ export function buildReview(s: ReviewSnapshot): Review {
         group: lacking ? 'waits' : (o.group ?? (isTransfer(t) ? 'pair' : 'adds')),
         reason: lacking ? (o.reason ?? 'incomplete') : (o.reason ?? null),
         missing,
+        locked: lacking,
         highlight,
         why: o.why + (lacking ? ' Which category do fees go to?' : ''),
-        default_text:
-          o.defaultText === null ? null : o.defaultText + (lacking ? `, the fee in ${TO_SORT}` : ''),
+        default_text: lacking ? null : o.defaultText,
         candidates: o.candidates,
         preselected: o.preselected ?? null,
         choices: choicesOf(ref, keyOf(ref).account_id, { candidates: o.candidates, separate: true }),
@@ -1697,10 +1734,9 @@ export function buildReview(s: ReviewSnapshot): Review {
         group: 'waits',
         reason: match.reason,
         missing: added?.missing ?? [],
-        locked: target === null,
+        locked: target === null || lacking,
         why: why + note + (lacking ? ' Which category do fees go to?' : ''),
-        default_text:
-          defaultText === null ? null : defaultText + (lacking ? `, the fee in ${TO_SORT}` : ''),
+        default_text: lacking ? null : defaultText,
         candidates: match.candidates,
         preselected,
         choices: choicesOf(ref, account, { candidates: match.candidates, separate: true }),

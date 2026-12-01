@@ -403,8 +403,7 @@ export function editedSince(
       !sameMoney(now.amount__from, written.fee_part.amount__from) ||
       !sameMoney(now.amount__to, written.fee_part.amount__to)
     ) {
-      // A fee part Pavel folded into the amount he typed is the bank's amount all the same.
-      if (!(now === undefined && heldByBank(t[KEY[sideOf(line)]], line))) edited = true
+      edited = true // Pavel moved, resized or removed the fee part: the fee is his now
     }
   }
   if (

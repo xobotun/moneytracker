@@ -1586,26 +1586,130 @@ describe('buildReview: fix round 3, the fee part a line wrote', () => {
     return { review, line: lineOf(review, refOf(CSV_FILE, done)) }
   }
   const categoriesOf = (l: ReviewLine) => (l.proposal && 'patch' in l.proposal ? l.proposal.patch?.categories : undefined)
+  const patchOf = (l: ReviewLine) => (l.proposal && 'patch' in l.proposal ? l.proposal.patch : undefined)
 
-  it('a fee part Pavel moved out of To sort is not written again: the fee category takes the fee', () => {
-    const moved = pendingWith(TO_SORT_TAG, [part(GROCERIES, 1478), part(FEES, 10)])
-    for (const cents of [10, 15]) {
-      const { line } = completeWith(cents, FEES, moved, decide({ kind: 'update_pending', overwrite: true }))
-      expect({ cents, parts: categoriesOf(line) }).toEqual({ cents, parts: [part(GROCERIES, 1478), part(FEES, cents)] })
+  it('a fee part Pavel moved or resized is his: the completion keeps his row and waits', () => {
+    // Written into To sort (or Bank fees); Pavel moved it to Bank fees, to Household, or into the price.
+    const cases: [ShortId, ReturnType<typeof part>[]][] = [
+      [TO_SORT_TAG, [part(GROCERIES, 1478), part(FEES, 10)]],
+      [TO_SORT_TAG, [part(TO_SORT_TAG, 1478), part(FEES, 10)]],
+      [FEES, [part(GROCERIES, 1478), part(HOUSEHOLD, 10)]],
+      [TO_SORT_TAG, [part(GROCERIES, 1476), part(TO_SORT_TAG, 12)]],
+    ]
+    for (const [writtenIn, parts] of cases) {
+      const p = pendingWith(writtenIn, parts)
+      for (const cents of [10, 15]) {
+        for (const fee of [null, FEES]) {
+          const { review, line } = completeWith(cents, fee, p)
+          const at = { writtenIn, parts: parts.map((c) => c.category_id), cents, fee }
+          expect({ at, group: line.group, reason: line.reason, missing: line.missing }).toEqual({
+            at,
+            group: 'waits',
+            reason: 'pending_edited',
+            missing: [],
+          })
+          expect({ at, pre: line.preselected }).toEqual({ at, pre: { kind: 'update_pending', overwrite: false } })
+          // Only the bank's own fields: never a second fee part.
+          expect({ at, patch: Object.keys(patchOf(line) ?? {}) }).toEqual({ at, patch: ['description__auto'] })
+          expect(line.choices.some((c) => c.kind === 'update_pending' && c.overwrite)).toBe(false)
+          expect(has(line.choices, { kind: 'separate' })).toBe(true)
+          expect(has(line.choices, { kind: 'ignore' })).toBe(true)
+          expect(allAsIsRefs(review)).toEqual([])
+        }
+      }
+      // An update decided anyway still keeps his row, and says so.
+      const { line } = completeWith(15, FEES, p, decide({ kind: 'update_pending', overwrite: true }))
+      expect(Object.keys(patchOf(line) ?? {})).toEqual(['description__auto'])
+      expect(line.default_text).toBe("Default: keeps your row as you have it, with the bank's details")
     }
-    // With no fee category answered it waits for one, as any fee does.
-    const { review, line } = completeWith(15, null, moved)
-    expect(line.missing).toContain('fee_category')
-    expect(review.prompts).toContainEqual({ kind: 'fee' })
   })
 
-  it('a purchase Pavel left in To sort is never taken for the fee part', () => {
-    // Both parts went to To sort; Pavel sorted the fee part into Bank fees and left the price.
-    const sorted = pendingWith(TO_SORT_TAG, [part(TO_SORT_TAG, 1478), part(FEES, 10)])
-    for (const cents of [10, 15]) {
-      const { line } = completeWith(cents, FEES, sorted, decide({ kind: 'update_pending', overwrite: true }))
-      expect({ cents, parts: categoriesOf(line) }).toEqual({ cents, parts: [part(TO_SORT_TAG, 1478), part(FEES, cents)] })
+  it('an ambiguous line’s default keeps a row whose fee part Pavel moved', () => {
+    const hold = csv(0, '2026-11-07 12:00:00', -1478, 'Corner Bakery', { state: 'pending', fee: eur(10) })
+    const written = { amount__from: eur(1488), amount__to: eur(1488), fee_part: part(FEES, 10) }
+    const [row] = recorded([{ line: hold, account: REVOLUT, over: { written } }])
+    const t = expense(-1488, '2026-11-07 12:00:00', {
+      id: row!.transaction_id!,
+      transaction_at_source: 'bank',
+      categories: [part(GROCERIES, 1478), part(HOUSEHOLD, 10)],
+    })
+    const bakery = pdf(0, '2026-11-09', -1493, 'Bakery Corner GmbH', { balance: eur(40000) }, { fee: eur(15) })
+    const review = build({ tags, files: [pdfFile()], lines: [staged(PDF_FILE, bakery)], recorded: [row!], linked: linked(t), answers: answered(FEES) })
+    const line = lineOf(review, refOf(PDF_FILE, bakery))
+    expect(line.preselected).toEqual({ kind: 'update_pending', overwrite: false, transaction_id: t.id })
+    expect(Object.keys(patchOf(line) ?? {})).toEqual(['description__auto'])
+  })
+
+  it('on a row of Pavel’s, To sort never stands in for the fee: the line waits for the fee category, ticked or not', () => {
+    const shop = csv(0, '2026-11-07 18:30:20', -1478, 'Corner Shop', { fee: eur(15) })
+    const shopRef = refOf(CSV_FILE, shop)
+    for (const ticked of [false, true]) {
+      const choice: LineChoice | null = ticked ? { ticked: true } : null
+      // An add onto a row typed at the till's price, with or without a To sort part.
+      for (const parts of [[part(TO_SORT_TAG, 1478)], [part(GROCERIES, 1000), part(TO_SORT_TAG, 478)], [part(GROCERIES, 1478)]]) {
+        const row = expense(-1478, '2026-11-07 18:30:00', { categories: parts })
+        const review = build({ tags, lines: [staged(CSV_FILE, shop, choice)], transactions: [row], answers: answered(null) })
+        const line = lineOf(review, shopRef)
+        const at = { ticked, parts: parts.map((c) => c.category_id) }
+        expect({ at, group: line.group, missing: line.missing, locked: line.locked }).toEqual({ at, group: 'waits', missing: ['fee_category'], locked: true })
+        expect({ at, taken: [...allAsIsRefs(review), ...tickedRefs(review)] }).toEqual({ at, taken: [] })
+        expect(review.prompts).toContainEqual({ kind: 'fee' })
+        expect(review.new_tags).toEqual([])
+      }
+      // A seen line whose fee appeared, its row all in To sort or split.
+      for (const parts of [[part(TO_SORT_TAG, 1478)], [part(GROCERIES, 1000), part(TO_SORT_TAG, 478)]]) {
+        const first = csv(0, '2026-11-07 18:30:20', -1478, 'Bakery', { fee: eur(0) })
+        const changed = csv(0, '2026-11-07 18:30:20', -1478, 'Bakery', { fee: eur(15) })
+        const [rec] = recorded([{ line: first, account: REVOLUT, over: { written: { amount__from: eur(1478), amount__to: eur(1478) } } }])
+        const t = expense(-1478, '2026-11-07 18:30:20', { id: rec!.transaction_id!, categories: parts })
+        const review = build({ tags, lines: [staged(CSV_FILE, changed, choice)], recorded: [rec!], linked: linked(t), answers: answered(null) })
+        const line = lineOf(review, refOf(CSV_FILE, changed))
+        expect({ ticked, missing: line.missing, locked: line.locked }).toEqual({ ticked, missing: ['fee_category'], locked: true })
+        expect({ ticked, taken: [...allAsIsRefs(review), ...tickedRefs(review)] }).toEqual({ ticked, taken: [] })
+      }
+      // A completion of a row Pavel split with a To sort price part, no fee written.
+      const pending = csv(0, '2026-11-07 18:30:20', -1478, 'Bakery', { state: 'pending' })
+      const [prow] = recorded([{ line: pending, account: REVOLUT, over: { written: { amount__from: eur(1478), amount__to: eur(1478) } } }])
+      const p = expense(-1478, '2026-11-07 18:30:20', { id: prow!.transaction_id!, transaction_at_source: 'bank', categories: [part(GROCERIES, 1000), part(TO_SORT_TAG, 478)] })
+      const done = csv(0, '2026-11-07 18:30:20', -1478, 'Bakery', { fee: eur(15) })
+      const review = build({ tags, lines: [staged(CSV_FILE, done, choice)], recorded: [prow!], linked: linked(p), answers: answered(null) })
+      const line = lineOf(review, refOf(CSV_FILE, done))
+      expect({ ticked, missing: line.missing, locked: line.locked }).toEqual({ ticked, missing: ['fee_category'], locked: true })
+      expect({ ticked, taken: [...allAsIsRefs(review), ...tickedRefs(review)] }).toEqual({ ticked, taken: [] })
     }
+    // A new transaction ticked on purpose still puts its fee into a To sort part of its own.
+    const fresh = csv(1, '2026-11-08 18:30:20', -1478, 'Lidl', { fee: eur(15) })
+    const created = build({ tags, lines: [staged(CSV_FILE, fresh, { ticked: true })], rules: [textRule('1', 'Lidl', GROCERIES)], answers: answered(null) })
+    const made = lineOf(created, refOf(CSV_FILE, fresh))
+    expect(made).toMatchObject({ missing: ['fee_category'], locked: false, ticked: true })
+    expect(tickedRefs(created)).toEqual([refOf(CSV_FILE, fresh)])
+  })
+
+  it('a missing fee category blocks an add onto a row even unlocked', () => {
+    const shop = csv(0, '2026-11-07 18:30:20', -1478, 'Corner Shop', { fee: eur(15) })
+    const row = expense(-1478, '2026-11-07 18:30:00')
+    const review = build({ tags, lines: [staged(CSV_FILE, shop)], transactions: [row], answers: answered(null) })
+    const line = lineOf(review, refOf(CSV_FILE, shop))
+    // As a page that patches a tick could leave it: ticked, not locked.
+    const odd = { ...review, lines: [{ ...line, ticked: true, locked: false }] }
+    expect(odd.lines[0]!.proposal?.action).toBe('add')
+    expect([...allAsIsRefs(odd), ...tickedRefs(odd)]).toEqual([])
+  })
+
+  it('a fee of 0 on an add with the bank’s amount, or on a changed line, never folds a fee part of Pavel’s', () => {
+    // An add with the bank's amount, the line with no fee: Pavel's own Bank fees part stays.
+    const uber = csv(0, '2026-11-07 18:30:20', -800, 'Uber')
+    const row = expense(-790, '2026-11-07 18:30:00', { categories: [part(HOUSEHOLD, 700), part(FEES, 90)] })
+    const add: Decision = { kind: 'add', transaction_id: row.id, use_bank_amount: true }
+    const added = lineOf(build({ tags, lines: [staged(CSV_FILE, uber, decide(add))], transactions: [row], answers: answered(FEES) }), refOf(CSV_FILE, uber))
+    expect(categoriesOf(added)).toEqual([part(HOUSEHOLD, 709), part(FEES, 91)])
+    // A seen line whose fee went, no fee part written, Pavel's own Bank fees part: his row stays.
+    const first = csv(0, '2026-11-07 18:30:20', -1478, 'Bakery', { fee: eur(15) })
+    const gone = csv(0, '2026-11-07 18:30:20', -1478, 'Bakery', { fee: eur(0) })
+    const [rec] = recorded([{ line: first, account: REVOLUT, over: { written: { amount__from: eur(1493), amount__to: eur(1493) } } }])
+    const t = expense(-1493, '2026-11-07 18:30:20', { id: rec!.transaction_id!, categories: [part(GROCERIES, 1478), part(FEES, 15)] })
+    const seen = lineOf(build({ tags, lines: [staged(CSV_FILE, gone)], recorded: [rec!], linked: linked(t), answers: answered(FEES) }), refOf(CSV_FILE, gone))
+    expect(seen.proposal).toMatchObject({ action: 'record', patch: null })
   })
 
   it('a fee part written under a category since merged is still the one written', () => {
