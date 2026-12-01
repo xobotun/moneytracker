@@ -91,11 +91,12 @@ import { useTransactionsStore } from './transactions'
 // lazy load (pdf.js, the zone lookup) happens outside any database transaction, and no read
 // spans the two databases.
 //
-// Undo of the last Import (design §9.6, `undo.ts`): `canUndo` and `undoBlocked` say whether the
-// record the last Import kept (`last_commit`, in staging) can still be undone, read again with
-// every refresh and after every transaction write the transactions store hears of; `undoLast`
-// reads it once more inside its own write, so a change the store was not told of (a sync) still
-// refuses it.
+// Undo of the last Import (design §9.6, `undo.ts`): `undoStamp` names the Import whose record
+// staging keeps (`last_commit`; Import selected, Import all as is, Save now and Ignore selected
+// each replace it), and `canUndo` and `undoBlocked` say whether it can still be undone, read again
+// (its summary only) with every refresh and after every transaction write the transactions store
+// hears of. `undoLast(stamp)` undoes that Import only, and reads it once more inside its own
+// write, so a change the store was not told of (a sync) still refuses it.
 
 export type ImportPhase = 'empty' | 'accounts' | 'review' | 'result'
 
@@ -772,12 +773,12 @@ export const useImportStore = defineStore('import', () => {
   }
 
   /**
-   * Reads the last Import's record and whether it can still be undone (design §9.6): a row or line
-   * it names that the app's database does not hold (that database replaced since) is no longer
-   * there to take back, so Undo is not offered for it.
+   * Reads the last Import's record (its summary) and whether it can still be undone (design §9.6):
+   * a row or line it names that the app's database does not hold (that database replaced since)
+   * is no longer there to take back, so Undo is not offered for it.
    */
   async function checkUndo(): Promise<void> {
-    const last = await staging().lastCommit()
+    const last = await staging().lastCommitSummary()
     lastImport.value =
       last === null
         ? null
@@ -864,6 +865,8 @@ export const useImportStore = defineStore('import', () => {
 
   const prompts = computed<readonly PromptKey[]>(() => review.value?.prompts ?? [])
 
+  /** The stamp of the Import whose record staging keeps, the one `undoLast` takes; null when none. */
+  const undoStamp = computed(() => lastImport.value?.stamp ?? null)
   /** The last Import can be undone: nothing changed the rows it wrote since (design §9.6). */
   const canUndo = computed(() => lastImport.value !== null && lastImport.value.blocked === null)
   /** Why the last Import can no longer be undone; null when it can, or when there is none. */
@@ -1663,13 +1666,15 @@ export const useImportStore = defineStore('import', () => {
   }
 
   /**
-   * "Undo this import" (design §9.6): takes back what the last Import (Import selected, Import all
-   * as is, Save now, Ignore selected) did, while nothing has changed those rows since (`undoImport`),
-   * and puts its lines back into the review; the page returns to the review (`result` null). A
-   * refused or failed Undo changes nothing, says why in `error` and rethrows. Should only putting
-   * the lines back fail, the import is undone all the same, and `error` says to drop its files again.
+   * "Undo this import" (design §9.6): takes back what the Import stamped `stamp` (Import selected,
+   * Import all as is, Save now, Ignore selected; `CommitResult.stamp`, `undoStamp`) did, while it
+   * is the last one and nothing has changed those rows since (`undoImport`), and puts its lines
+   * back into the review; the page returns to the review (`result` null). A refused or failed Undo
+   * (another Import since, a row changed, an incomplete record) changes nothing, says why in
+   * `error` and rethrows. Should only putting the lines back fail, the import is undone all the
+   * same, and `error` says to drop its files again.
    */
-  function undoLast(): Promise<void> {
+  function undoLast(stamp: string): Promise<void> {
     return exclusive(async () => {
       error.value = null
       let outcome: Awaited<ReturnType<typeof undoImport>>
@@ -1680,6 +1685,7 @@ export const useImportStore = defineStore('import', () => {
             lines: getImportLinesRepository(),
             staging: staging(),
           },
+          stamp,
           new Date().toISOString(),
         )
       } catch (e) {
@@ -1745,6 +1751,7 @@ export const useImportStore = defineStore('import', () => {
     changedSince,
     takenTwice,
     allAsIsCounts,
+    undoStamp,
     canUndo,
     undoBlocked,
     load,

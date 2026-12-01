@@ -36,6 +36,7 @@ import { planCommit, RowTakenTwiceError } from '@/import/commitPlan'
 import { fakePdfjs, page, row as pdfRow } from '@/import/__tests__/runFixtures'
 import { compareRuns, type PdfjsLike } from '@/import/pdfText'
 import type { KeptEdit, ReviewLine, TextRun } from '@/import/types'
+import { UNDO_BLOCKED, UNDO_INCOMPLETE, UNDO_SUPERSEDED } from '@/import/undo'
 import { useAccountsStore } from '../accounts'
 import { useImportStore } from '../importReview'
 import { useTagsStore } from '../tags'
@@ -1518,11 +1519,19 @@ describe('useImportStore', () => {
       pay('Lidl', '2026-01-02 10:00:00', '-12.34'),
       pay('Lidl', '2026-01-03 10:00:00', '-5.00'),
     )
-    vi.spyOn(w.staging, 'transaction').mockRejectedValueOnce(new Error('quota exceeded'))
+    // The commit's first staging transaction forgets the record of the Import before; the batch's
+    // own staging step, the second, fails.
+    const real = w.staging.transaction.bind(w.staging)
+    vi.spyOn(w.staging, 'transaction')
+      .mockImplementationOnce(real as typeof w.staging.transaction)
+      .mockRejectedValueOnce(new Error('quota exceeded'))
     await expect(store.importSelected()).rejects.toThrow('quota exceeded')
     expect(store.error).toBe(
       'All 2 lines were imported; they could not be taken out of the review, where they show as seen before until the next Import: quota exceeded',
     )
+    // The batch is written but missing from the record: Undo is not offered for part of it.
+    expect(store.canUndo).toBe(false)
+    expect(store.undoBlocked).toBe(UNDO_INCOMPLETE)
     expect(await allTransactions()).toHaveLength(2)
     expect([0, 1].map((i) => lineOf(refOf(file, i)).group)).toEqual(['seen', 'seen'])
     // The next Import takes them out and writes nothing again.
@@ -1818,12 +1827,13 @@ describe('useImportStore: Undo of the last Import', () => {
       pay('Lidl', '2026-01-03 10:00:00', '-5.00'),
     )
     expect(store.canUndo).toBe(false)
-    await store.importSelected()
+    const imported = await store.importSelected()
     expect(store.phase).toBe('result')
+    expect(store.undoStamp).toBe(imported.stamp)
     expect(store.canUndo).toBe(true)
     expect(store.undoBlocked).toBeNull()
 
-    await store.undoLast()
+    await store.undoLast(imported.stamp)
 
     expect(store.result).toBeNull()
     expect(store.phase).toBe('review')
@@ -1834,8 +1844,8 @@ describe('useImportStore: Undo of the last Import', () => {
     expect(store.deviceFiles.map((f) => [f.imported_at, f.waiting])).toEqual([[null, 2]])
     expect(store.error).toBeNull()
     // Nothing is left to undo.
-    expect([store.canUndo, store.undoBlocked]).toEqual([false, null])
-    await expect(store.undoLast()).rejects.toThrow('There is no import to undo.')
+    expect([store.undoStamp, store.canUndo, store.undoBlocked]).toEqual([null, false, null])
+    await expect(store.undoLast(imported.stamp)).rejects.toThrow('There is no import to undo.')
   })
 
   it('Undo goes once Pavel edits a row the Import created, and says why', async () => {
@@ -1864,7 +1874,7 @@ describe('useImportStore: Undo of the last Import', () => {
     await w.db.run('UPDATE transactions SET updated_at_utc = ? WHERE id = ?', ['2030-01-01T00:00:00.000Z', created!.id])
     expect(store.canUndo).toBe(true)
 
-    await expect(store.undoLast()).rejects.toThrow('nothing has changed those rows since')
+    await expect(store.undoLast(result.stamp)).rejects.toThrow('nothing has changed those rows since')
 
     expect(store.error).toBe(
       'Nothing was undone: Undo takes back exactly what this import did, while nothing has changed those rows since; it goes once you edit one of them or a sync brings changes.',
@@ -1887,7 +1897,7 @@ describe('useImportStore: Undo of the last Import', () => {
     expect(await allTransactions()).toHaveLength(1)
     expect(store.canUndo).toBe(true)
 
-    await store.undoLast()
+    await store.undoLast(store.undoStamp!)
 
     expect(await allTransactions()).toEqual([])
     expect(store.staged.map((l) => l.ref)).toEqual([refOf(file, 0), refOf(file, 1)])
@@ -1902,7 +1912,7 @@ describe('useImportStore: Undo of the last Import', () => {
     await store.importSelected()
     vi.spyOn(w.staging, 'transaction').mockRejectedValueOnce(new Error('quota exceeded'))
 
-    await store.undoLast()
+    await store.undoLast(store.undoStamp!)
 
     expect(await allTransactions()).toEqual([])
     expect(store.result).toBeNull()
@@ -1921,7 +1931,7 @@ describe('useImportStore: Undo of the last Import', () => {
 
     store = await reloaded()
     expect(store.canUndo).toBe(true)
-    await store.undoLast()
+    await store.undoLast(store.undoStamp!)
     expect(store.staged.map((l) => l.ref)).toEqual([refOf(file, 0)])
     expect(await allTransactions()).toEqual([])
   })
@@ -1948,10 +1958,166 @@ describe('useImportStore: Undo of a record this database does not hold', () => {
     expect(store.undoBlocked).toBe(
       'Undo takes back exactly what this import did, while nothing has changed those rows since; it goes once you edit one of them or a sync brings changes.',
     )
-    await expect(store.undoLast()).rejects.toThrow(`Transaction ${stranger} not found`)
+    await expect(store.undoLast(store.undoStamp!)).rejects.toThrow(`Transaction ${stranger} not found`)
     expect(store.error).toBe(`Nothing was undone: Transaction ${stranger} not found`)
     expect(await allTransactions()).toEqual(before)
     expect(store.staged).toEqual([])
     expect(store.canUndo).toBe(false)
+  })
+})
+
+describe('useImportStore: Undo, fix round 1', () => {
+  it('a Save now made from the summary replaces its Import: the summary\'s Undo is refused and writes nothing', async () => {
+    await textRule('Lidl', GROCERIES)
+    await store.load()
+    const file = await dropAnswered(
+      'jan.csv',
+      pay('Lidl', '2026-01-02 18:41:07', '-12.34'),
+      pay('Lidl', '2026-01-03 10:00:00', '-5.00'),
+      pay('nahkauf', '2026-01-04 12:00:00', '-11.99'),
+    )
+    const waiting = refOf(file, 2)
+    expect(lineOf(waiting)).toMatchObject({ group: 'waits', missing: ['category'] })
+    const imported = await store.importSelected()
+    expect(imported.created).toBe(2)
+    // From the summary Pavel opens the waiting line and presses Save now.
+    await store.saveNow(waiting, editOf(lineOf(waiting), HOUSEHOLD), { applyToOthers: false, always: false })
+    expect(store.result).toEqual(imported)
+    expect(store.undoStamp).not.toBe(imported.stamp)
+    const before = await allTransactions()
+    expect(before).toHaveLength(3)
+
+    await expect(store.undoLast(imported.stamp)).rejects.toThrow(UNDO_SUPERSEDED)
+
+    expect(store.error).toBe(`Nothing was undone: ${UNDO_SUPERSEDED}`)
+    expect(await allTransactions()).toEqual(before)
+    expect(store.staged).toEqual([])
+    expect(store.result).toEqual(imported)
+    // The Save now itself can still be undone.
+    expect(store.canUndo).toBe(true)
+  })
+
+  it('an Import whose later batch fails in staging is never offered for Undo', async () => {
+    await textRule('Lidl', GROCERIES)
+    await store.load()
+    const start = new Date('2026-01-01T08:00:00.000Z').getTime()
+    const wall = (ms: number) => new Date(ms).toISOString().replace('T', ' ').slice(0, 19)
+    await dropAnswered(
+      'big.csv',
+      ...Array.from({ length: 302 }, (_, i) => pay('Lidl', wall(start + i * 7 * 60_000), `-${i + 1}.00`)),
+    )
+    // The clear, then the first batch's staging step go through; the second batch's fails.
+    const real = w.staging.transaction.bind(w.staging) as typeof w.staging.transaction
+    vi.spyOn(w.staging, 'transaction')
+      .mockImplementationOnce(real)
+      .mockImplementationOnce(real)
+      .mockRejectedValueOnce(new Error('quota exceeded'))
+    await expect(store.importSelected()).rejects.toThrow('quota exceeded')
+    expect(await allTransactions()).toHaveLength(302)
+
+    expect(store.canUndo).toBe(false)
+    expect(store.undoBlocked).toBe(UNDO_INCOMPLETE)
+    await expect(store.undoLast(store.undoStamp!)).rejects.toThrow(UNDO_INCOMPLETE)
+    expect(await allTransactions()).toHaveLength(302)
+  })
+
+  it('Undo gives the accounts their balances back', async () => {
+    await textRule('Lidl', GROCERIES)
+    await store.load()
+    await dropAnswered('jan.csv', pay('Lidl', '2026-01-02 18:41:07', '-12.34'))
+    const accounts = useAccountsStore()
+    const balance = () => accounts.accounts.find((a) => a.id === REVOLUT)!.balance
+    expect(balance()).toMatchObject({ value: 0 })
+    const imported = await store.importSelected()
+    expect(balance()).toMatchObject({ value: -1234, scale: 2 })
+
+    await store.undoLast(imported.stamp)
+
+    expect(balance()).toMatchObject({ value: 0 })
+  })
+
+  it('Undo clears the lines the Import refused', async () => {
+    await textRule('Lidl', GROCERIES)
+    const mine = await myRow(-1250, '2026-01-05 15:30:00')
+    await store.load()
+    const file = await dropAnswered(
+      'jan.csv',
+      pay('Lidl', '2026-01-02 18:41:07', '-12.34'),
+      pay('Lidl', '2026-01-03 10:00:00', '-5.00'),
+    )
+    const ref = refOf(file, 0)
+    await store.decide(ref, { kind: 'pick', transaction_id: mine.id })
+    const real = w.transactions.writePlannedBatch.bind(w.transactions)
+    vi.spyOn(w.transactions, 'writePlannedBatch').mockImplementationOnce(async (...args) => {
+      await w.transactions.softDelete(mine.id)
+      return real(...args)
+    })
+    const imported = await store.importSelected()
+    expect(store.refused).toEqual([ref])
+
+    await store.undoLast(imported.stamp)
+
+    expect(store.refused).toEqual([])
+  })
+
+  it('Undo clears the lines named as changed since Pavel looked', async () => {
+    await textRule('Lidl', GROCERIES)
+    const mine = await myRow(-1250, '2026-01-05 15:30:00')
+    await store.load()
+    const file = await dropAnswered(
+      'jan.csv',
+      pay('Lidl', '2026-01-02 18:41:07', '-12.34'),
+      pay('Lidl', '2026-01-03 10:00:00', '-5.00'),
+    )
+    const picked = refOf(file, 0)
+    await store.decide(picked, { kind: 'pick', transaction_id: mine.id })
+    await w.transactions.softDelete(mine.id)
+    const imported = await store.importSelected()
+    expect(store.changedSince).toEqual([picked])
+
+    await store.undoLast(imported.stamp)
+
+    expect(store.changedSince).toEqual([])
+  })
+
+  it('Undo clears the lines a later Import refused for taking one row twice', async () => {
+    await textRule('Lidl', GROCERIES)
+    const mine = await myRow(-1500, '2026-01-02 08:00:00')
+    await store.load()
+    const file = await dropAnswered(
+      'jan.csv',
+      pay('Lidl', '2026-01-02 10:00:00', '-10.00'),
+      pay('Lidl', '2026-01-02 11:00:00', '-20.00'),
+      pay('Lidl', '2026-01-02 12:00:00', '-30.00'),
+    )
+    const [a, b, c] = [refOf(file, 0), refOf(file, 1), refOf(file, 2)]
+    await store.setTicked([b, c], false)
+    const imported = await store.importSelected()
+    store.dismissResult()
+    vi.mocked(planCommit).mockImplementationOnce(() => {
+      throw new RowTakenTwiceError(mine.id, [b, c])
+    })
+    await store.setTicked([b, c], true)
+    await expect(store.importSelected()).rejects.toThrow(RowTakenTwiceError)
+    expect(store.takenTwice).toEqual({ transaction_id: mine.id, refs: [b, c] })
+    // The refused Import wrote nothing: the first one is still the last.
+    expect(store.undoStamp).toBe(imported.stamp)
+
+    await store.undoLast(imported.stamp)
+
+    expect(store.takenTwice).toBeNull()
+    expect(store.staged.map((l) => l.ref)).toEqual([a, b, c])
+  })
+
+  it('canUndo and undoBlocked read the record\'s summary, never its staged lines', async () => {
+    await textRule('Lidl', GROCERIES)
+    await store.load()
+    await dropAnswered('jan.csv', pay('Lidl', '2026-01-02 18:41:07', '-12.34'))
+    const whole = vi.spyOn(w.staging, 'lastCommit')
+    await store.importSelected()
+    await store.load()
+    expect(store.canUndo).toBe(true)
+    expect(whole).not.toHaveBeenCalled()
+    expect(UNDO_BLOCKED).toMatch(/nothing has changed those rows since/)
   })
 })

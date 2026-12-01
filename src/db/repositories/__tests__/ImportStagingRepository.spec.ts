@@ -10,6 +10,7 @@ import { asShortId } from '../../shortId'
 import { asUuid } from '../../uuid'
 import {
   ImportStagingRepository,
+  summaryOf,
   type FileMarker,
   type LastCommit,
 } from '../ImportStagingRepository'
@@ -643,9 +644,12 @@ describe('ImportStagingRepository', () => {
     await repo.transaction((tx) => repo.addToLastCommitIn(tx, first))
     await repo.transaction((tx) => repo.addToLastCommitIn(tx, second))
 
+    // Each part with its summary beside it.
     expect((await db.exec<{ key: string }>('SELECT key FROM import_staged_values ORDER BY key')).map((r) => r.key)).toEqual([
       'last_commit',
       'last_commit#2',
+      'last_commit~1',
+      'last_commit~2',
     ])
     expect(await repo.lastCommit()).toEqual(
       record({
@@ -657,9 +661,24 @@ describe('ImportStagingRepository', () => {
         left: [{ file_id: FILE, ids: [l1, l2] }],
       }),
     )
+    // Its summary, read in SQL, names what the whole record names; an incomplete part marks it all.
+    expect(await repo.lastCommitSummary()).toEqual(summaryOf((await repo.lastCommit())!))
+    expect((await repo.lastCommitSummary())!.incomplete).toBe(false)
+    await repo.transaction((tx) => repo.addToLastCommitIn(tx, record({ incomplete: true })))
+    expect((await repo.lastCommit())!.incomplete).toBe(true)
+    expect(await repo.lastCommitSummary()).toEqual({
+      stamp: STAMP,
+      incomplete: true,
+      created: [a],
+      added: [b],
+      deleted: [],
+      recorded: [l1, l2],
+      rewritten: [],
+    })
     // Discard keeps every part; forgetting the record takes them all.
     await repo.clear()
     expect((await repo.lastCommit())!.recorded).toEqual([l1, l2])
+    expect((await repo.lastCommitSummary())!.recorded).toEqual([l1, l2])
     await repo.transaction((tx) => repo.setLastCommitIn(tx, null))
     expect(await db.exec('SELECT key FROM import_staged_values')).toEqual([])
     expect(await repo.lastCommit()).toBeNull()

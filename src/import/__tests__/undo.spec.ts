@@ -3,13 +3,14 @@ import { localMoment } from '@/db/LocalMoment'
 import { asUuid, newId, type UUID } from '@/db/uuid'
 import { redirectTagReferences } from '@/db/tagReferences'
 import type { ImportRuleInput } from '@/db/repositories/ImportRulesRepository'
+import { summaryOf } from '@/db/repositories/ImportStagingRepository'
 import type { TransactionCreateInput } from '@/db/repositories/TransactionsRepository'
 import type { ShortId } from '@/db/shortId'
 import { writeCommit, type CommitScope } from '../commit'
 import { leavingRefs, leftAs, planCommit } from '../commitPlan'
 import { buildReview, tickedRefs } from '../review'
 import type { DecisionLog, Review } from '../types'
-import { undoBlockedIn, undoImport, UNDO_BLOCKED } from '../undo'
+import { undoBlockedIn, undoImport, UNDO_BLOCKED, UNDO_INCOMPLETE, UNDO_SUPERSEDED } from '../undo'
 import { allLines, closeWorld, newWorld, snapshotOf, stage, type World } from './commitWorld'
 import {
   BERLIN,
@@ -55,7 +56,13 @@ afterEach(async () => {
 /** Plans what `refsOf` takes over the review as it is now and writes it, stamped `stamp`. */
 async function importAt(
   stamp: string,
-  o: { refsOf?: (r: Review) => string[]; scope?: CommitScope; maxBatch?: number; between?: () => Promise<void> } = {},
+  o: {
+    refsOf?: (r: Review) => string[]
+    scope?: CommitScope
+    maxBatch?: number
+    between?: () => Promise<void>
+    staging?: World['staging']
+  } = {},
 ) {
   const s = await snapshotOf(w)
   const review = buildReview(s)
@@ -65,7 +72,8 @@ async function importAt(
   const rules = (await w.staging.value<ImportRuleInput[]>('rules')) ?? []
   const left = leftAs(s, [...units.flatMap((u) => u.refs), ...leaving])
   await o.between?.()
-  const out = await writeCommit(w.deps, units, { rules, leaving, left }, stamp, scope, { maxBatch: o.maxBatch })
+  const deps = { ...w.deps, staging: o.staging ?? w.staging }
+  const out = await writeCommit(deps, units, { rules, leaving, left }, stamp, scope, { maxBatch: o.maxBatch })
   return { review, units, ...out }
 }
 
@@ -117,7 +125,7 @@ describe('undoImport', () => {
     const [created] = createdBy(first.units)
     expect((await w.transactions.findById(rewe))!.description__auto).not.toBeNull()
 
-    const { stagingError } = await undoImport(w.deps, UNDONE)
+    const { stagingError } = await undoImport(w.deps, IMPORTED, UNDONE)
 
     expect(stagingError).toBeNull()
     expect(await w.transactions.findById(created!)).toBeNull()
@@ -148,7 +156,7 @@ describe('undoImport', () => {
     expect(await lineRow(pendingLine!.id)).toMatchObject({ state: 'replaced' })
     expect(await w.transactions.findById(id!)).toMatchObject({ amount__from: eur(1515) })
 
-    await undoImport(w.deps, UNDONE)
+    await undoImport(w.deps, IMPORTED, UNDONE)
 
     // The transaction has its pending fields again; the pending row is pending, replaced by nothing.
     expect(await row(id!)).toEqual({ ...heldRow, updated_at_utc: UNDONE })
@@ -170,7 +178,7 @@ describe('undoImport', () => {
     expect(first.error).toBeNull()
     expect((await allLines(w)).map((l) => l.state).sort()).toEqual(['imported', 'replaced'])
 
-    await undoImport(w.deps, UNDONE)
+    await undoImport(w.deps, IMPORTED, UNDONE)
 
     expect(await count('transactions')).toBe(0)
     expect(await count('import_lines')).toBe(0)
@@ -194,7 +202,7 @@ describe('undoImport', () => {
     expect(await stagedRefs()).toEqual([refOf(CSV_FILE, lines[2]!)])
     expect((await w.staging.keptFiles())[0]!.imported_at).toEqual(new Date(IMPORTED))
 
-    await undoImport(w.deps, UNDONE)
+    await undoImport(w.deps, IMPORTED, UNDONE)
 
     // The same refs, with the choices they had; the file is only in review again.
     expect(await w.staging.lines()).toEqual(before)
@@ -213,7 +221,7 @@ describe('undoImport', () => {
     expect(out.review.lines.map((l) => l.group)).toEqual(['new', 'seen'])
     expect(await stagedRefs()).toEqual([])
 
-    await undoImport(w.deps, UNDONE)
+    await undoImport(w.deps, IMPORTED, UNDONE)
 
     // Both lines are back, and the file is only in review again, as before the Import.
     expect(await stagedRefs()).toEqual([`${CSV_FILE}:0`, `${CSV_FILE}:1`])
@@ -230,7 +238,7 @@ describe('undoImport', () => {
     const [recorded] = await allLines(w)
     expect((await w.staging.files())[0]!.left_lines).toEqual([recorded!.id])
 
-    await undoImport(w.deps, UNDONE)
+    await undoImport(w.deps, IMPORTED, UNDONE)
 
     expect((await w.staging.files())[0]!.left_lines).toEqual([])
   })
@@ -244,7 +252,7 @@ describe('undoImport', () => {
     expect(createdBy(first.units)).toHaveLength(2)
     await w.staging.removeFile(CSV_FILE)
 
-    const { stagingError } = await undoImport(w.deps, UNDONE)
+    const { stagingError } = await undoImport(w.deps, IMPORTED, UNDONE)
 
     expect(stagingError).toBeNull()
     expect(await count('transactions')).toBe(0)
@@ -260,7 +268,7 @@ describe('undoImport', () => {
     await importAt(IMPORTED)
     const [recorded] = await allLines(w)
 
-    await undoImport(w.deps, UNDONE)
+    await undoImport(w.deps, IMPORTED, UNDONE)
 
     expect(await lineRow(recorded!.id)).toMatchObject({ deleted_at_utc: UNDONE, updated_at_utc: UNDONE })
     const log = await logOf(recorded!.id)
@@ -273,13 +281,13 @@ describe('undoImport', () => {
     const first = await importAt(IMPORTED)
     const [one, two] = createdBy(first.units)
     const last = (await w.staging.lastCommit())!
-    expect(await undoBlockedIn(w.db, last)).toBeNull()
+    expect(await undoBlockedIn(w.db, summaryOf(last))).toBeNull()
 
     // Pavel edits one of the rows it created.
     await w.transactions.update(one!, { description__user: 'mine' })
 
-    expect(await undoBlockedIn(w.db, last)).toBe(UNDO_BLOCKED)
-    await expect(undoImport(w.deps, UNDONE)).rejects.toThrow(UNDO_BLOCKED)
+    expect(await undoBlockedIn(w.db, summaryOf(last))).toBe(UNDO_BLOCKED)
+    await expect(undoImport(w.deps, IMPORTED, UNDONE)).rejects.toThrow(UNDO_BLOCKED)
     expect(await w.transactions.findById(two!)).not.toBeNull()
     expect(await count('import_lines')).toBe(2)
     expect(await stagedRefs()).toEqual([])
@@ -293,11 +301,11 @@ describe('undoImport', () => {
     const [id] = createdBy(first.units)
     const last = (await w.staging.lastCommit())!
     await w.transactions.softDelete(id!)
-    expect(await undoBlockedIn(w.db, last)).toBe(UNDO_BLOCKED)
+    expect(await undoBlockedIn(w.db, summaryOf(last))).toBe(UNDO_BLOCKED)
     await w.transactions.restore(id!)
     // Restored, it carries the restore's stamp: still not as the Import left it.
-    expect(await undoBlockedIn(w.db, last)).toBe(UNDO_BLOCKED)
-    await expect(undoImport(w.deps, UNDONE)).rejects.toThrow(UNDO_BLOCKED)
+    expect(await undoBlockedIn(w.db, summaryOf(last))).toBe(UNDO_BLOCKED)
+    await expect(undoImport(w.deps, IMPORTED, UNDONE)).rejects.toThrow(UNDO_BLOCKED)
   })
 
   it('no undo once a sync changed one of its lines, or a row it added to', async () => {
@@ -310,11 +318,11 @@ describe('undoImport', () => {
     expect(last.added.map((a) => a.transaction_id)).toEqual([rewe])
     // Another device's write of the same line wins a sync.
     await w.db.run('UPDATE import_lines SET updated_at_utc = ? WHERE id = ?', ['2026-11-20T10:01:00.000Z', recorded!.id])
-    expect(await undoBlockedIn(w.db, last)).toBe(UNDO_BLOCKED)
+    expect(await undoBlockedIn(w.db, summaryOf(last))).toBe(UNDO_BLOCKED)
     await w.db.run('UPDATE import_lines SET updated_at_utc = ? WHERE id = ?', [IMPORTED, recorded!.id])
-    expect(await undoBlockedIn(w.db, last)).toBeNull()
+    expect(await undoBlockedIn(w.db, summaryOf(last))).toBeNull()
     await w.db.run('UPDATE transactions SET updated_at_utc = ? WHERE id = ?', ['2026-11-20T10:01:00.000Z', rewe])
-    expect(await undoBlockedIn(w.db, last)).toBe(UNDO_BLOCKED)
+    expect(await undoBlockedIn(w.db, summaryOf(last))).toBe(UNDO_BLOCKED)
   })
 
   it('importing again after undo revives the same ids', async () => {
@@ -323,7 +331,7 @@ describe('undoImport', () => {
     const first = await importAt(IMPORTED)
     const ids = createdBy(first.units).sort()
     const lineIds = (await allLines(w)).map((l) => l.id).sort()
-    await undoImport(w.deps, UNDONE)
+    await undoImport(w.deps, IMPORTED, UNDONE)
 
     const again = await importAt('2026-11-20T10:10:00.000Z')
 
@@ -346,7 +354,7 @@ describe('undoImport', () => {
     const tampered = { ...last, created: [...last.created, stranger] }
     await w.staging.transaction((tx) => w.staging.setLastCommitIn(tx, tampered))
 
-    await expect(undoImport(w.deps, UNDONE)).rejects.toThrow(`Transaction ${stranger} not found`)
+    await expect(undoImport(w.deps, IMPORTED, UNDONE)).rejects.toThrow(`Transaction ${stranger} not found`)
 
     for (const id of ids) expect(await row(id)).toMatchObject({ deleted_at_utc: null, updated_at_utc: IMPORTED })
     expect(await count('import_lines')).toBe(2)
@@ -367,11 +375,11 @@ describe('undoImport', () => {
       w.staging.setLastCommitIn(tx, { ...last, deleted: [{ transaction_id: stranger, input: fields }] }),
     )
     // Brought back, it would be a row made up from the record: it is refused instead.
-    await expect(undoImport(w.deps, UNDONE)).rejects.toThrow(`Transaction ${stranger} not found`)
+    await expect(undoImport(w.deps, IMPORTED, UNDONE)).rejects.toThrow(`Transaction ${stranger} not found`)
     expect(await row(stranger)).toBeUndefined()
 
     await w.staging.transaction((tx) => w.staging.setLastCommitIn(tx, { ...last, recorded: [...last.recorded, stranger] }))
-    await expect(undoImport(w.deps, UNDONE)).rejects.toThrow(`Import line ${stranger} not found`)
+    await expect(undoImport(w.deps, IMPORTED, UNDONE)).rejects.toThrow(`Import line ${stranger} not found`)
     expect(await row(id!)).toMatchObject({ deleted_at_utc: null, updated_at_utc: IMPORTED })
   })
 
@@ -394,7 +402,7 @@ describe('undoImport', () => {
     expect(out.written).toHaveLength(1)
     const [firstId] = createdBy(out.written)
 
-    await undoImport(w.deps, UNDONE)
+    await undoImport(w.deps, IMPORTED, UNDONE)
 
     expect(await w.transactions.findById(firstId!)).toBeNull()
     expect(await w.transactions.findById(keptId!)).not.toBeNull()
@@ -415,15 +423,18 @@ describe('undoImport', () => {
     await stage(w, csvFile(), lines)
     const out = await importAt(IMPORTED, { maxBatch: 1 })
     expect(out.error).toBeNull()
-    // Each batch added its own part of the record.
+    // Each batch added its own part of the record, and its summary.
     expect((await w.stagingDb.exec<{ key: string }>('SELECT key FROM import_staged_values ORDER BY key')).map((r) => r.key)).toEqual([
       'last_commit',
       'last_commit#2',
       'last_commit#3',
+      'last_commit~1',
+      'last_commit~2',
+      'last_commit~3',
     ])
     expect((await w.staging.lastCommit())!.files).toEqual([{ id: CSV_FILE, imported_at: null }])
 
-    await undoImport(w.deps, UNDONE)
+    await undoImport(w.deps, IMPORTED, UNDONE)
 
     expect(await count('transactions')).toBe(0)
     expect(await count('import_lines')).toBe(0)
@@ -440,7 +451,7 @@ describe('undoImport', () => {
     expect(saved.error).toBeNull()
     expect(await stagedRefs()).toEqual([refOf(CSV_FILE, lines[1]!)])
 
-    await undoImport(w.deps, UNDONE)
+    await undoImport(w.deps, IMPORTED, UNDONE)
 
     expect(await count('transactions')).toBe(0)
     expect(await count('import_lines')).toBe(0)
@@ -452,10 +463,10 @@ describe('undoImport', () => {
     const line = csv(0, '2026-11-07 10:00:00', -1000, 'Corner Shop')
     await stage(w, csvFile(), [line])
     await importAt(IMPORTED)
-    await undoImport(w.deps, UNDONE)
+    await undoImport(w.deps, IMPORTED, UNDONE)
     const before = await w.db.exec('SELECT * FROM transactions')
 
-    await expect(undoImport(w.deps, '2026-11-20T10:06:00.000Z')).rejects.toThrow('There is no import to undo.')
+    await expect(undoImport(w.deps, IMPORTED, '2026-11-20T10:06:00.000Z')).rejects.toThrow('There is no import to undo.')
 
     expect(await w.db.exec('SELECT * FROM transactions')).toEqual(before)
     expect(await stagedRefs()).toEqual([refOf(CSV_FILE, line)])
@@ -482,7 +493,7 @@ describe('undoImport', () => {
     // A sync brings another device's merge of Household into Groceries: references follow, unstamped.
     await mergedBySync(HOUSEHOLD, GROCERIES)
 
-    const { stagingError } = await undoImport(w.deps, UNDONE)
+    const { stagingError } = await undoImport(w.deps, IMPORTED, UNDONE)
 
     expect(stagingError).toBeNull()
     const back = await w.transactions.findById(id!)
@@ -503,13 +514,13 @@ describe('undoImport', () => {
     await w.staging.setChoices([{ ref: refOf(CSV_FILE_2, reverted), choice: { ticked: true, decision: { kind: 'delete_pending' } } }])
     await importAt(IMPORTED)
     const last = (await w.staging.lastCommit())!
-    expect(await undoBlockedIn(w.db, last)).toBeNull()
+    expect(await undoBlockedIn(w.db, summaryOf(last))).toBeNull()
 
     // Pavel brings the deleted row back himself.
     await w.transactions.restore(id!)
 
-    expect(await undoBlockedIn(w.db, last)).toBe(UNDO_BLOCKED)
-    await expect(undoImport(w.deps, UNDONE)).rejects.toThrow(UNDO_BLOCKED)
+    expect(await undoBlockedIn(w.db, summaryOf(last))).toBe(UNDO_BLOCKED)
+    await expect(undoImport(w.deps, IMPORTED, UNDONE)).rejects.toThrow(UNDO_BLOCKED)
   })
 
   it("a restored line's kept edit names its tags through merges made since", async () => {
@@ -529,7 +540,7 @@ describe('undoImport', () => {
     expect((await w.transactions.findById(id!))!.categories.map((c) => c.category_id)).toEqual([HOUSEHOLD])
 
     await mergedBySync(HOUSEHOLD, GROCERIES)
-    await undoImport(w.deps, UNDONE)
+    await undoImport(w.deps, IMPORTED, UNDONE)
 
     const [restored] = await w.staging.lines()
     expect(restored!.choice!.edit!.input.categories).toEqual([
@@ -551,3 +562,108 @@ async function mergedBySync(from: ShortId, to: ShortId): Promise<void> {
   })
 }
 
+
+describe('undoImport: one Import, by its stamp', () => {
+  const EARLIER = '2026-11-19T10:00:00.000Z'
+  /** The staging repository with its `n`th call of `method` throwing (1 = the first). */
+  function failing<K extends 'removeLinesIn' | 'setLastCommitIn'>(method: K, n: number): World['staging'] {
+    const flaky = Object.create(w.staging) as World['staging']
+    let calls = 0
+    const real = w.staging[method].bind(w.staging) as (...args: unknown[]) => Promise<unknown>
+    ;(flaky as unknown as Record<string, unknown>)[method] = async (...args: unknown[]) => {
+      calls += 1
+      if (calls === n) throw new Error('quota exceeded')
+      return real(...args)
+    }
+    return flaky
+  }
+
+  it('an Import whose first staging step fails ends the Undo of the one before, and is not undone itself', async () => {
+    const a = csv(0, '2026-11-06 10:00:00', -500, 'Corner Shop')
+    await stage(w, csvFile({ id: CSV_FILE_2, name: 'earlier.csv', content_hash: 'hash-earlier' }), [a])
+    const [aId] = createdBy((await importAt(EARLIER)).units)
+    const b = csv(0, '2026-11-07 10:00:00', -1000, 'Corner Shop')
+    await stage(w, csvFile(), [b])
+
+    const out = await importAt(IMPORTED, { staging: failing('removeLinesIn', 1) })
+    expect(out.error?.message).toBe('quota exceeded')
+    const [bId] = createdBy(out.written)
+
+    // The record is B's, marked incomplete: A's is gone, and B is never undone in part.
+    const last = (await w.staging.lastCommit())!
+    expect([last.stamp, last.incomplete]).toEqual([IMPORTED, true])
+    expect(await undoBlockedIn(w.db, summaryOf(last))).toBe(UNDO_INCOMPLETE)
+    await expect(undoImport(w.deps, EARLIER, UNDONE)).rejects.toThrow(UNDO_SUPERSEDED)
+    await expect(undoImport(w.deps, IMPORTED, UNDONE)).rejects.toThrow(UNDO_INCOMPLETE)
+    // Nothing of A, nor of B, was taken back.
+    expect(await row(aId!)).toMatchObject({ deleted_at_utc: null, updated_at_utc: EARLIER })
+    expect(await row(bId!)).toMatchObject({ deleted_at_utc: null, updated_at_utc: IMPORTED })
+    expect(await count('import_lines')).toBe(2)
+  })
+
+  it("a later batch's failed staging step marks the record incomplete", async () => {
+    const lines = [csv(0, '2026-11-07 10:00:00', -1000, 'Corner Shop'), csv(1, '2026-11-07 11:00:00', -2000, 'Hardware')]
+    await stage(w, csvFile(), lines)
+    const out = await importAt(IMPORTED, { maxBatch: 1, staging: failing('removeLinesIn', 2) })
+    expect(out.error?.message).toBe('quota exceeded')
+    expect(out.written).toHaveLength(2)
+    const last = (await w.staging.lastCommit())!
+    expect(last.created).toHaveLength(1)
+    expect(last.incomplete).toBe(true)
+    expect(await undoBlockedIn(w.db, summaryOf(last))).toBe(UNDO_INCOMPLETE)
+    expect((await w.staging.lastCommitSummary())!.incomplete).toBe(true)
+    await expect(undoImport(w.deps, IMPORTED, UNDONE)).rejects.toThrow(UNDO_INCOMPLETE)
+    expect(await count('transactions')).toBe(2)
+  })
+
+  it('a commit that cannot forget the record before writes nothing', async () => {
+    const a = csv(0, '2026-11-06 10:00:00', -500, 'Corner Shop')
+    await stage(w, csvFile({ id: CSV_FILE_2, name: 'earlier.csv', content_hash: 'hash-earlier' }), [a])
+    await importAt(EARLIER)
+    const before = await w.staging.lastCommit()
+    await stage(w, csvFile(), [csv(0, '2026-11-07 10:00:00', -1000, 'Corner Shop')])
+
+    const out = await importAt(IMPORTED, { staging: failing('setLastCommitIn', 1) })
+
+    expect(out.error?.message).toBe('quota exceeded')
+    expect(out.written).toEqual([])
+    expect(await count('transactions')).toBe(1)
+    expect(await w.staging.lastCommit()).toEqual(before)
+  })
+
+  it('an Import another went in after is refused, and nothing is written', async () => {
+    await stage(w, csvFile({ id: CSV_FILE_2, name: 'earlier.csv', content_hash: 'hash-earlier' }), [
+      csv(0, '2026-11-06 10:00:00', -500, 'Corner Shop'),
+    ])
+    const [aId] = createdBy((await importAt(EARLIER)).units)
+    await stage(w, csvFile(), [csv(0, '2026-11-07 10:00:00', -1000, 'Corner Shop')])
+    await importAt(IMPORTED)
+    const before = await w.db.exec('SELECT * FROM transactions ORDER BY id')
+
+    await expect(undoImport(w.deps, EARLIER, UNDONE)).rejects.toThrow(UNDO_SUPERSEDED)
+
+    expect(await w.db.exec('SELECT * FROM transactions ORDER BY id')).toEqual(before)
+    expect(await row(aId!)).toMatchObject({ deleted_at_utc: null })
+    expect((await w.staging.lastCommit())!.stamp).toBe(IMPORTED)
+  })
+
+  it("Undo's staging step leaves a record written since by another tab alone", async () => {
+    const line = csv(0, '2026-11-07 10:00:00', -1000, 'Corner Shop')
+    await stage(w, csvFile(), [line])
+    await importAt(IMPORTED)
+    const other = { ...(await w.staging.lastCommit())!, stamp: '2026-11-20T10:03:00.000Z', lines: [], files: [] }
+    // Between Undo's write to the app's database and its staging step, another tab's Import keeps its record.
+    const racing = Object.create(w.staging) as World['staging']
+    racing.transaction = async (fn) => {
+      await w.staging.transaction((tx) => w.staging.setLastCommitIn(tx, other))
+      return w.staging.transaction(fn)
+    }
+
+    const { stagingError } = await undoImport({ ...w.deps, staging: racing }, IMPORTED, UNDONE)
+
+    expect(stagingError).toBeNull()
+    expect(await count('transactions')).toBe(0)
+    expect(await w.staging.lastCommit()).toEqual(other)
+    expect(await stagedRefs()).toEqual([])
+  })
+})

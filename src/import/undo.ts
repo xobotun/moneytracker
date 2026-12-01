@@ -14,7 +14,12 @@ import { redirectIds, redirectParts, type TagRedirects } from '../db/tagReferenc
 import type { ShortId } from '../db/shortId'
 import type { UUID } from '../db/uuid'
 import type { ImportLinesRepository } from '../db/repositories/ImportLinesRepository'
-import type { ImportStagingRepository, LastCommit } from '../db/repositories/ImportStagingRepository'
+import {
+  summaryOf,
+  type ImportStagingRepository,
+  type LastCommit,
+  type LastCommitSummary,
+} from '../db/repositories/ImportStagingRepository'
 import { tagLinksIn, type TagLink } from '../db/repositories/TagsRepository'
 import type {
   BulkWrite,
@@ -28,11 +33,27 @@ import type { StagedLine } from './types'
 export const UNDO_BLOCKED =
   'Undo takes back exactly what this import did, while nothing has changed those rows since; it goes once you edit one of them or a sync brings changes.'
 
-/** A row the last Import wrote changed since: nothing is undone. */
+/** Why an Import whose record is incomplete (a batch written, its staging step failed) is never undone. */
+export const UNDO_INCOMPLETE =
+  'This import cannot be undone: part of what it did could not be kept for Undo.'
+
+/** Why Undo of an Import another has gone in after is refused: only the last one can be undone. */
+export const UNDO_SUPERSEDED =
+  'This import can no longer be undone: only the last import can, and another went in after it.'
+
+/** The last Import cannot be undone (a row it wrote changed since, or its record is incomplete): nothing is undone. */
 export class UndoBlockedError extends Error {
-  constructor() {
-    super(UNDO_BLOCKED)
+  constructor(reason: string = UNDO_BLOCKED) {
+    super(reason)
     this.name = 'UndoBlockedError'
+  }
+}
+
+/** The Import asked for is not the last one: nothing is undone. */
+export class UndoSupersededError extends Error {
+  constructor() {
+    super(UNDO_SUPERSEDED)
+    this.name = 'UndoSupersededError'
   }
 }
 
@@ -69,9 +90,11 @@ async function stampsIn(ex: SqlExecutor, table: string, ids: readonly string[]):
 
 /**
  * Why the last Import cannot be undone, read in `ex` (the app's database, or a transaction of it);
- * null when it can: every row it created or changed is live and still carries its stamp, every row
- * it deleted is still deleted at its stamp, and every import line it recorded or wrote over is
- * live and still carries its stamp. Nothing has edited them since, by Pavel or a sync.
+ * null when it can. Its record must be complete (`UNDO_INCOMPLETE` otherwise), and every row it
+ * created or changed is live and still carries its stamp, every row it deleted is still deleted at
+ * its stamp, and every import line it recorded or wrote over is live and still carries its stamp
+ * (`UNDO_BLOCKED` otherwise): nothing has edited them since, by Pavel or a sync. It reads the
+ * record's summary only (`LastCommitSummary`, `summaryOf` for a whole record).
  *
  * A row or line this database does not hold (its database replaced since, say) blocks Undo with
  * `missingBlocks`, as the store offers it; without, it is not judged here, and Undo's batch refuses
@@ -79,28 +102,25 @@ async function stampsIn(ex: SqlExecutor, table: string, ids: readonly string[]):
  */
 export async function undoBlockedIn(
   ex: SqlExecutor,
-  last: LastCommit,
+  last: LastCommitSummary,
   opts: { missingBlocks?: boolean } = {},
 ): Promise<string | null> {
+  if (last.incomplete) return UNDO_INCOMPLETE
   const missing = opts.missingBlocks === true
   const asLeft = (r: Stamps | undefined) =>
     r === undefined ? !missing : r.deleted_at_utc === null && r.updated_at_utc === last.stamp
-  const transactions = await stampsIn(ex, 'transactions', [
-    ...last.created,
-    ...last.added.map((a) => a.transaction_id),
-    ...last.deleted.map((d) => d.transaction_id),
-  ])
-  for (const id of [...last.created, ...last.added.map((a) => a.transaction_id)]) {
+  const transactions = await stampsIn(ex, 'transactions', [...last.created, ...last.added, ...last.deleted])
+  for (const id of [...last.created, ...last.added]) {
     if (!asLeft(transactions.get(id))) return UNDO_BLOCKED
   }
-  for (const { transaction_id } of last.deleted) {
-    const r = transactions.get(transaction_id)
+  for (const id of last.deleted) {
+    const r = transactions.get(id)
     if (r === undefined ? missing : r.deleted_at_utc !== last.stamp || r.updated_at_utc !== last.stamp) {
       return UNDO_BLOCKED
     }
   }
-  const lines = await stampsIn(ex, 'import_lines', [...last.recorded, ...last.rewritten.map((l) => l.id)])
-  for (const id of [...last.recorded, ...last.rewritten.map((l) => l.id)]) {
+  const lines = await stampsIn(ex, 'import_lines', [...last.recorded, ...last.rewritten])
+  for (const id of [...last.recorded, ...last.rewritten]) {
     if (!asLeft(lines.get(id))) return UNDO_BLOCKED
   }
   return null
@@ -153,8 +173,10 @@ async function assertHeldIn(tx: SqlExecutor, last: LastCommit): Promise<void> {
 }
 
 /**
- * Undoes the last Import, stamped `stamp`. In one batch of the app's database, which first reads
- * again that nothing changed since (`undoBlockedIn`; else `UndoBlockedError`): the transactions it
+ * Undoes the Import stamped `importStamp`, itself stamped `stamp`. Only the last Import can be:
+ * with another record kept, `UndoSupersededError`, and nothing is written. In one batch of the
+ * app's database, which first reads again that nothing changed since and the record is complete
+ * (`undoBlockedIn`; else `UndoBlockedError` with its reason): the transactions it
  * created are deleted (one already deleted stays as it is; one this database never held is a hard
  * error, as `writeBatch` gives it), the fields it changed get back their values, the rows it
  * deleted come back, its new import lines are forgotten (`forgetIn`: the decision log stays, its
@@ -169,14 +191,17 @@ async function assertHeldIn(tx: SqlExecutor, last: LastCommit): Promise<void> {
  */
 export async function undoImport(
   deps: UndoDeps,
+  importStamp: string,
   stamp: string,
 ): Promise<{ undone: LastCommit; stagingError: Error | null }> {
   const last = await deps.staging.lastCommit()
   if (last === null) throw new NothingToUndoError()
+  if (last.stamp !== importStamp) throw new UndoSupersededError()
   let redirects: TagRedirects = new Map()
   await deps.transactions.writePlannedBatch(
     async (tx) => {
-      if ((await undoBlockedIn(tx, last)) !== null) throw new UndoBlockedError()
+      const why = await undoBlockedIn(tx, summaryOf(last))
+      if (why !== null) throw new UndoBlockedError(why)
       await assertHeldIn(tx, last)
       redirects = redirectsOf(await tagLinksIn(tx))
       // Never filtered by liveness: a row already deleted is a no-op of the batch, and one this

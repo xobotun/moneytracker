@@ -225,8 +225,11 @@ export type CommitScope = 'review' | 'lines'
  * what it changes (the rows it creates, the fields it changes as they are, a row it deletes, the
  * import lines it records new or writes over, the staged lines it takes out with their choices,
  * the files' markers, the ids it adds to their `left_lines`), and its staging step adds that as
- * its part of `last_commit` (`addToLastCommitIn`), for either scope: the first batch's part
- * replaces the record of the Import before.
+ * its part of `last_commit` (`addToLastCommitIn`), for either scope. Before the first batch writes
+ * anything, one staging transaction forgets the record of the Import before (a failure there
+ * refuses the commit with nothing written): a new Import ends the Undo of the one before. A batch
+ * whose staging step fails is written but missing from the record, which is then marked
+ * `incomplete` (best effort), so that Import is never undone in part.
  *
  * A line among the units' refs or `extras.leaving` with no entry in `extras.left` (an empty list
  * is an entry) refuses the whole commit before anything is written: the error
@@ -237,9 +240,9 @@ export type CommitScope = 'review' | 'lines'
  * `lines` commit given leaving lines is refused before anything is written.
  *
  * A batch that throws, in either step, stops the commit: the batches before it stay written, its
- * lines and the later ones stay staged (a staging step that throws leaves its batch written, and
- * out of `last_commit`), and the error comes back with the units written; the caller still takes
- * in what they wrote.
+ * lines and the later ones stay staged (a staging step that throws leaves its batch written, out
+ * of `last_commit`, and the record incomplete), and the error comes back with the units written;
+ * the caller still takes in what they wrote.
  */
 export async function writeCommit(
   deps: CommitDeps,
@@ -262,6 +265,13 @@ export async function writeCommit(
   // What the batches written so far did, as each read it in its own transactions: kept in
   // staging as `last_commit` by each batch's staging step, for Undo (design §9.6).
   let record = emptyRecord(stamp)
+  // A new Import ends the Undo of the one before, before it writes anything: no record of an
+  // earlier Import outlives a batch of this one, whatever fails later.
+  try {
+    await deps.staging.transaction((tx) => deps.staging.setLastCommitIn(tx, null))
+  } catch (e) {
+    return { written: [], error: asError(e) }
+  }
 
   for (const [i, batch] of batches.entries()) {
     const first = i === 0
@@ -312,12 +322,21 @@ export async function writeCommit(
           await deps.staging.valueIn(tx, 'rules', null)
         }
         // This batch's step adds its part to the record: a later batch refused leaves the record
-        // of the batches written, and the first replaces the record of the Import before.
+        // of the batches written.
         const part = batchPart(stamp, app!, { lines, left, files: markers })
         await deps.staging.addToLastCommitIn(tx, part)
         return joinCommits(record, part)
       })
     } catch (e) {
+      // This batch is written but not in the record: it is marked incomplete, so Undo is never
+      // offered for part of the Import. Best effort: staging may be failing still.
+      try {
+        await deps.staging.transaction((tx) =>
+          deps.staging.addToLastCommitIn(tx, { ...emptyRecord(stamp), incomplete: true }),
+        )
+      } catch {
+        // The step's own error is the one to give.
+      }
       return { written, error: asError(e) }
     }
   }
