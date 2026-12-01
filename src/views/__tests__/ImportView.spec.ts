@@ -1,0 +1,419 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { VueWrapper } from '@vue/test-utils'
+import { pageText, settle } from '@/components/tags/__tests__/dom'
+import {
+  cardPayment,
+  setupImportHarness,
+  teardownImportHarness,
+  type ImportHarness,
+} from '@/components/import/__tests__/harness'
+import ImportActionBar from '@/components/import/ImportActionBar.vue'
+import ImportDeviceFiles from '@/components/import/ImportDeviceFiles.vue'
+import ImportDropZone from '@/components/import/ImportDropZone.vue'
+import ImportedSoFar from '@/components/import/ImportedSoFar.vue'
+import ImportFileList from '@/components/import/ImportFileList.vue'
+import ImportPrompts from '@/components/import/ImportPrompts.vue'
+import ImportResult from '@/components/import/ImportResult.vue'
+import ImportResume from '@/components/import/ImportResume.vue'
+import ImportRulesList from '@/components/import/ImportRulesList.vue'
+import PartQuestions from '@/components/import/PartQuestions.vue'
+import ReviewHeader from '@/components/import/ReviewHeader.vue'
+import ReviewList from '@/components/import/ReviewList.vue'
+import { dialogLineOf } from '@/components/import/dialogLine'
+import TransactionDialog from '@/components/transactions/dialog/TransactionDialog.vue'
+import { csv } from '@/import/__tests__/csvFixtures'
+import type { ImportDialogLine } from '@/views/useTransactionDialog'
+import ImportView from '../ImportView.vue'
+
+vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/dbInitMock')).dbInit)
+
+const mocks = vi.hoisted(() => ({
+  inbox: { files: [] as File[], clear: null as null | (() => Promise<void>) },
+}))
+// The shared-files inbox (P14 fills it): what the service worker kept, here made up per test.
+vi.mock('@/pwa/shareInbox', () => ({
+  readSharedInbox: async () => ({
+    files: mocks.inbox.files,
+    clear: mocks.inbox.clear ?? (async () => {}),
+  }),
+}))
+// The dialog's line (P6 fills it): the real one, which a test may answer for once.
+vi.mock('@/components/import/dialogLine', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/components/import/dialogLine')>()
+  return { ...actual, dialogLineOf: vi.fn(actual.dialogLineOf) }
+})
+
+let h: ImportHarness
+beforeEach(async () => {
+  mocks.inbox.files = []
+  mocks.inbox.clear = null
+  h = await setupImportHarness()
+})
+afterEach(() => teardownImportHarness(h))
+
+const STUBS = { TransactionDialog: true }
+const csvFile = (name: string, text: string) => new File([text], name, { type: 'text/csv' })
+const aLidlCsv = (name = 'account-statement.csv') =>
+  csvFile(name, csv(cardPayment('Lidl', '2026-11-03 18:41:07', '-12.34')))
+/** A statement of a part no answer covers yet (Current in dollars): it asks for its account. */
+const aDollarCsv = () =>
+  csv(cardPayment('Lidl', '2026-11-20 10:00:00', '-3.00', { Currency: 'USD' }))
+
+/** The page's shells and what each shows, by name. */
+function shown(w: VueWrapper) {
+  return {
+    resume: w.findComponent(ImportResume).exists(),
+    dropZone: w.findComponent(ImportDropZone).exists(),
+    soFar: w.findComponent(ImportedSoFar).exists(),
+    rules: w.findComponent(ImportRulesList).exists(),
+    fileList: w.findComponent(ImportFileList).exists(),
+    questions: w.findComponent(PartQuestions).exists(),
+    header: w.findComponent(ReviewHeader).exists(),
+    prompts: w.findComponent(ImportPrompts).exists(),
+    list: w.findComponent(ReviewList).exists(),
+    bar: w.findComponent(ImportActionBar).exists(),
+    result: w.findComponent(ImportResult).exists(),
+    deviceFiles: w.findComponent(ImportDeviceFiles).exists(),
+  }
+}
+
+const START = {
+  dropZone: true,
+  soFar: true,
+  rules: true,
+  fileList: false,
+  questions: false,
+  header: false,
+  prompts: false,
+  list: false,
+  bar: false,
+  result: false,
+  deviceFiles: true,
+}
+const REVIEW = {
+  resume: false,
+  dropZone: false,
+  soFar: false,
+  rules: false,
+  fileList: false,
+  questions: false,
+  header: true,
+  prompts: true,
+  list: true,
+  bar: true,
+  result: false,
+  deviceFiles: true,
+}
+
+/** The page mounted on a review in progress, past the start screen. */
+async function inReview(): Promise<VueWrapper> {
+  const w = await h.mount(ImportView, { stubs: STUBS })
+  w.findComponent(ImportResume).vm.$emit('continue')
+  await settle()
+  return w
+}
+
+/** A made-up dialog line for `ref`, from the line's own proposal. */
+function dialogLine(ref: string): ImportDialogLine {
+  const p = h.lineOf(ref).proposal
+  if (p?.action !== 'create') throw new Error('no create proposal')
+  return {
+    ref,
+    input: p.input,
+    newTags: [],
+    hints: {},
+    raw: 'nahkauf',
+    sameText: 0,
+    textLabel: 'nahkauf',
+    accountLabel: 'Revolut EUR',
+    newMerchant: null,
+  }
+}
+
+describe('ImportView', () => {
+  it('shows the drop zone with nothing staged', async () => {
+    const w = await h.mount(ImportView, { stubs: STUBS })
+    expect(w.find('h1').text()).toBe('Import')
+    expect(shown(w)).toEqual({ ...START, resume: false })
+    expect(w.findComponent(ImportDropZone).props('compact')).toBeFalsy()
+  })
+
+  it('asks for the accounts after a drop', async () => {
+    const w = await h.mount(ImportView, { stubs: STUBS })
+    w.findComponent(ImportDropZone).vm.$emit('dropped', [aLidlCsv()])
+    await settle()
+    expect(h.store.phase).toBe('accounts')
+    expect(shown(w)).toMatchObject({
+      dropZone: true,
+      fileList: true,
+      questions: true,
+      soFar: false,
+      list: false,
+    })
+    expect(w.findComponent(ImportDropZone).props('compact')).toBe(true)
+    const files = w.findComponent(PartQuestions).props('files') as readonly { name: string }[]
+    expect(files.map((f) => f.name)).toEqual(['account-statement.csv'])
+    expect(w.findComponent(ImportFileList).props('files')).toEqual(files)
+  })
+
+  it('names a file dropped again under the drop zone', async () => {
+    const w = await h.mount(ImportView, { stubs: STUBS })
+    w.findComponent(ImportDropZone).vm.$emit('dropped', [aLidlCsv()])
+    await settle()
+    w.findComponent(ImportDropZone).vm.$emit('dropped', [aLidlCsv('again.csv')])
+    await settle()
+    expect(pageText()).toContain('again.csv is already in this review')
+    expect(h.store.files).toHaveLength(1)
+  })
+
+  it('offers to continue an unfinished review', async () => {
+    await h.month()
+    const w = await h.mount(ImportView, { stubs: STUBS })
+    expect(shown(w)).toEqual({ ...START, resume: true })
+    // Every statement line still staged, from the first day of theirs to the last.
+    expect(w.findComponent(ImportResume).props()).toEqual({ waiting: 10, period: '1 Nov – 11 Nov' })
+    w.findComponent(ImportResume).vm.$emit('continue')
+    await settle()
+    expect(shown(w)).toEqual(REVIEW)
+    expect(w.findComponent(ReviewList).props('review')).toBe(h.store.review)
+    expect(w.findComponent(ReviewHeader).props()).toEqual({
+      review: h.store.review,
+      files: h.store.files,
+    })
+    expect(w.findComponent(ImportActionBar).props('review')).toBe(h.store.review)
+    expect(w.findComponent(ImportPrompts).props('prompts')).toEqual([])
+  })
+
+  it("lists an unrecognised file in the review's file list", async () => {
+    const w = await h.mount(ImportView, { stubs: STUBS })
+    w.findComponent(ImportDropZone).vm.$emit('dropped', [
+      new File(['a shopping list, not a statement'], 'notes.txt', { type: 'text/plain' }),
+    ])
+    await settle()
+    expect(h.store.phase).toBe('review')
+    expect(shown(w)).toEqual(REVIEW)
+    const files = w.findComponent(ReviewHeader).props('files') as readonly {
+      name: string
+      format: string
+    }[]
+    expect(files.map((f) => [f.name, f.format])).toEqual([['notes.txt', 'unknown']])
+    expect(w.findComponent(ReviewList).props('review')).toMatchObject({ lines: [] })
+  })
+
+  it('Add files in the review opens the file picker and stages what is chosen', async () => {
+    await h.month()
+    const w = await inReview()
+    const picker = w.find<HTMLInputElement>('input[type=file]')
+    expect(picker.attributes('multiple')).toBeDefined()
+    const click = vi.spyOn(picker.element, 'click').mockImplementation(() => {})
+    w.findComponent(ReviewHeader).vm.$emit('addFiles')
+    expect(click).toHaveBeenCalledOnce()
+    Object.defineProperty(picker.element, 'files', {
+      value: [csvFile('dollars.csv', aDollarCsv())],
+    })
+    await picker.trigger('change')
+    await settle()
+    expect(h.store.files.map((f) => f.name)).toContain('dollars.csv')
+    expect(shown(w)).toMatchObject({ questions: true })
+  })
+
+  it('shows the result after Import', async () => {
+    await h.month()
+    const w = await inReview()
+    await h.store.importSelected()
+    await settle()
+    expect(shown(w)).toMatchObject({ result: true, list: false, header: false, dropZone: false })
+    expect(w.findComponent(ImportResult).props('result')).toBe(h.store.result)
+    expect(w.findComponent(ImportDeviceFiles).props('open')).toBe(false)
+  })
+
+  it('from the result, Review the lines that wait goes back to the review, Import more to the start', async () => {
+    const m = await h.month()
+    // The pocket move stays: with it gone, the line naming no pocket would ask for its account.
+    await h.store.setTicked([m.refs.pocketOut, m.refs.pocketIn], false)
+    await h.store.importSelected()
+    const w = await h.mount(ImportView, { stubs: STUBS })
+    // A result shows: no start screen on entry.
+    expect(shown(w)).toMatchObject({ result: true, resume: false })
+    w.findComponent(ImportResult).vm.$emit('review')
+    await settle()
+    expect(h.store.result).toBeNull()
+    expect(shown(w)).toEqual(REVIEW)
+
+    await h.store.importSelected()
+    await settle()
+    expect(shown(w)).toMatchObject({ result: true })
+    w.findComponent(ImportResult).vm.$emit('more')
+    await settle()
+    expect(h.store.result).toBeNull()
+    expect(shown(w)).toEqual({ ...START, resume: true })
+  })
+
+  it('routes a waiting line of the result into the dialog', async () => {
+    const m = await h.month()
+    await h.store.importSelected()
+    const w = await h.mount(ImportView, { stubs: STUBS })
+    const line = dialogLine(m.refs.nahkauf)
+    vi.mocked(dialogLineOf).mockImplementationOnce((ref) => (ref === line.ref ? line : null))
+    const dialog = w.findComponent(TransactionDialog)
+    expect(dialog.props('target')).toBeNull()
+    w.findComponent(ImportResult).vm.$emit('open', m.refs.nahkauf)
+    await settle()
+    expect(dialogLineOf).toHaveBeenLastCalledWith(m.refs.nahkauf)
+    expect(dialog.props('target')).toEqual({ mode: 'import', line })
+    dialog.vm.$emit('close')
+    await settle()
+    expect(dialog.props('target')).toBeNull()
+  })
+
+  it('routes a review line into the dialog, and opens nothing for a line that left the review', async () => {
+    const m = await h.month()
+    const w = await inReview()
+    const line = dialogLine(m.refs.nahkauf)
+    vi.mocked(dialogLineOf).mockImplementationOnce((ref) => (ref === line.ref ? line : null))
+    const dialog = w.findComponent(TransactionDialog)
+    w.findComponent(ReviewList).vm.$emit('open', m.refs.nahkauf)
+    await settle()
+    expect(dialog.props('target')).toEqual({ mode: 'import', line })
+    dialog.vm.$emit('close')
+    vi.mocked(dialogLineOf).mockImplementationOnce(() => null)
+    w.findComponent(ReviewList).vm.$emit('open', 'gone:0')
+    await settle()
+    expect(dialog.props('target')).toBeNull()
+  })
+
+  it('a kept edit and a Save now reach the store', async () => {
+    const m = await h.month()
+    const w = await inReview()
+    const keep = vi.spyOn(h.store, 'keep')
+    const saveNow = vi.spyOn(h.store, 'saveNow')
+    const dialog = w.findComponent(TransactionDialog)
+    const also = { applyToOthers: true, always: false }
+
+    const kept = h.editOf(h.lineOf(m.refs.nahkauf), h.ids.household)
+    vi.mocked(dialogLineOf).mockImplementationOnce(() => dialogLine(m.refs.nahkauf))
+    w.findComponent(ReviewList).vm.$emit('open', m.refs.nahkauf)
+    await settle()
+    dialog.vm.$emit('kept', m.refs.nahkauf, kept, also)
+    await settle()
+    expect(keep).toHaveBeenCalledWith(m.refs.nahkauf, kept, also)
+    expect(h.store.staged.find((l) => l.ref === m.refs.nahkauf)?.choice?.edit).toEqual(kept)
+    expect(dialog.props('target')).toBeNull()
+
+    const saved = h.editOf(h.lineOf(m.refs.lidl), h.ids.groceries)
+    vi.mocked(dialogLineOf).mockImplementationOnce(() => dialogLine(m.refs.lidl))
+    w.findComponent(ReviewList).vm.$emit('open', m.refs.lidl)
+    await settle()
+    expect(dialog.props('target')).toMatchObject({ mode: 'import', line: { ref: m.refs.lidl } })
+    dialog.vm.$emit('savedNow', m.refs.lidl, saved, also)
+    await settle()
+    expect(saveNow).toHaveBeenCalledWith(m.refs.lidl, saved, also)
+    expect(h.store.staged.some((l) => l.ref === m.refs.lidl)).toBe(false)
+    expect(dialog.props('target')).toBeNull()
+  })
+
+  it('says why Save now did not import the line, and closes the dialog', async () => {
+    const m = await h.month()
+    const w = await inReview()
+    vi.spyOn(h.store, 'saveNow').mockRejectedValue(
+      new Error('Kept for import, but not saved: pick one of its choices first.'),
+    )
+    const dialog = w.findComponent(TransactionDialog)
+    vi.mocked(dialogLineOf).mockImplementationOnce(() => dialogLine(m.refs.nahkauf))
+    w.findComponent(ReviewList).vm.$emit('open', m.refs.nahkauf)
+    await settle()
+    const edit = h.editOf(h.lineOf(m.refs.nahkauf), h.ids.household)
+    dialog.vm.$emit('savedNow', m.refs.nahkauf, edit, { applyToOthers: false, always: false })
+    await settle()
+    expect(pageText()).toContain('Kept for import, but not saved: pick one of its choices first.')
+    expect(dialog.props('target')).toBeNull()
+  })
+
+  it('Discard clears what the page said of the last drop', async () => {
+    await h.month()
+    const w = await inReview()
+    const picker = w.find<HTMLInputElement>('input[type=file]')
+    // The bytes of a file in review again, under another name.
+    const again = await h.store.downloadFile(h.store.files[0]!.id)
+    Object.defineProperty(picker.element, 'files', {
+      value: [new File([await again.arrayBuffer()], 'copy.csv', { type: 'text/csv' })],
+    })
+    await picker.trigger('change')
+    await settle()
+    expect(pageText()).toContain('copy.csv is already in this review')
+    w.findComponent(ReviewHeader).vm.$emit('discarded')
+    await settle()
+    expect(pageText()).not.toContain('copy.csv is already in this review')
+  })
+
+  it('stages the files another app shared, then empties the inbox', async () => {
+    const shared = aLidlCsv('shared.csv')
+    const stagedWhenCleared: number[] = []
+    const clear = vi.fn(async () => {
+      stagedWhenCleared.push(h.store.files.length)
+    })
+    mocks.inbox.files = [shared]
+    mocks.inbox.clear = clear
+    const w = await h.mount(ImportView, { stubs: STUBS, path: '/import?shared=1' })
+    expect(shown(w)).toMatchObject({ questions: true, dropZone: true, resume: false })
+    expect(pageText()).toContain('Received from another app: shared.csv')
+    expect(clear).toHaveBeenCalledOnce()
+    expect(stagedWhenCleared).toEqual([1])
+    expect(h.router!.currentRoute.value.query).toEqual({})
+  })
+
+  it('names the shared files already in this review', async () => {
+    await h.drop(csv(cardPayment('Lidl', '2026-11-03 18:41:07', '-12.34')), 'first.csv')
+    mocks.inbox.files = [aLidlCsv('again.csv'), aLidlCsv('other.csv')]
+    // other.csv holds the same bytes as first.csv: both are already here.
+    await h.mount(ImportView, { stubs: STUBS, path: '/import?shared=1' })
+    expect(pageText()).toContain('again.csv is already in this review')
+    expect(pageText()).toContain('other.csv is already in this review')
+    expect(pageText()).not.toContain('Received from another app:')
+  })
+
+  it('keeps the inbox when staging the shared files fails', async () => {
+    const clear = vi.fn(async () => {})
+    mocks.inbox.files = [aLidlCsv('shared.csv')]
+    mocks.inbox.clear = clear
+    vi.spyOn(h.store, 'receiveShared').mockRejectedValue(new Error('the disk is full'))
+    const w = await h.mount(ImportView, { stubs: STUBS, path: '/import?shared=1' })
+    expect(clear).not.toHaveBeenCalled()
+    expect(pageText()).toContain(
+      'Could not add the files shared from another app (the disk is full). They are kept for your next visit to this page.',
+    )
+    expect(h.store.files).toEqual([])
+    expect(shown(w)).toMatchObject({ dropZone: true, questions: false })
+    expect(h.router!.currentRoute.value.query).toEqual({})
+  })
+
+  it('says when shared files could not be received', async () => {
+    await h.mount(ImportView, { stubs: STUBS, path: '/import?shared=error' })
+    expect(pageText()).toContain(
+      'The shared files could not be received. Save them on the phone, then drop them here or choose them.',
+    )
+    expect(h.router!.currentRoute.value.query).toEqual({})
+  })
+
+  it('shows the files on this device in every phase', async () => {
+    const empty = await h.mount(ImportView, { stubs: STUBS })
+    // The start screen: open.
+    expect(empty.findComponent(ImportDeviceFiles).props('open')).toBe(true)
+    empty.unmount()
+
+    await h.month()
+    const w = await h.mount(ImportView, { stubs: STUBS })
+    const deviceFiles = () => w.findComponent(ImportDeviceFiles)
+    // The start screen of a review in progress: open.
+    expect(deviceFiles().props('open')).toBe(true)
+    w.findComponent(ImportResume).vm.$emit('continue')
+    await settle()
+    expect(h.store.phase).toBe('review')
+    expect(deviceFiles().props('open')).toBe(false)
+    await h.drop(aDollarCsv(), 'dollars.csv')
+    await settle()
+    expect(h.store.phase).toBe('accounts')
+    expect(deviceFiles().exists()).toBe(true)
+    expect(deviceFiles().props('open')).toBe(false)
+  })
+})

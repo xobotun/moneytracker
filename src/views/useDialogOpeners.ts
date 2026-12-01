@@ -8,9 +8,13 @@ import {
 } from 'vue-router'
 import { dialogOpen, isLetterKey, isTyping } from '@/components/shortcuts'
 import type { UUID } from '@/db/uuid'
-import { DIALOG_PARAMS, dialogQuery, dialogTargetFromQuery } from '@/transactions/dialogUrl'
+import {
+  DIALOG_PARAMS,
+  dialogQuery,
+  dialogTargetFromQuery,
+  type UrlDialogTarget,
+} from '@/transactions/dialogUrl'
 import type { TransactionKind } from '@/transactions/rowModel'
-import type { DialogTarget } from './useTransactionDialog'
 
 /** What the page's dialog component exposes to its route guards. */
 export interface GuardedDialog {
@@ -25,7 +29,7 @@ export interface GuardedDialog {
  */
 export type Opener = HTMLElement | { row: UUID }
 
-const NEW_EXPENSE: DialogTarget = { mode: 'new', kind: 'expense' }
+const NEW_EXPENSE: UrlDialogTarget = { mode: 'new', kind: 'expense' }
 
 /**
  * The transaction dialog on the Transactions page, kept in the URL (design §4): its openers
@@ -48,8 +52,8 @@ export function useDialogOpeners(page: {
   /** The re-read after the latest write: a row's focus waits for it. */
   rewritten: () => Promise<void>
 }): {
-  dialogTarget: ComputedRef<DialogTarget | null>
-  openDialog(target: DialogTarget, from?: Opener | null): Promise<void>
+  dialogTarget: ComputedRef<UrlDialogTarget | null>
+  openDialog(target: UrlDialogTarget, from?: Opener | null): Promise<void>
   /** Add, the floating button: a new expense; the focus comes back to `from`. */
   openNew(from: EventTarget | null): Promise<void>
   /** A row, clicked or pressed: edit it; the focus comes back to the row. */
@@ -96,7 +100,7 @@ export function useDialogOpeners(page: {
    * had it when it opened, without `preventScroll`, and focusing a row the save moved, or one the
    * list scrolled away from, would scroll the list to it. The scroller itself never scrolls for it.
    */
-  async function openDialog(target: DialogTarget, from: Opener | null = null) {
+  async function openDialog(target: UrlDialogTarget, from: Opener | null = null) {
     opener = from
     page.scroller()?.focus({ preventScroll: true })
     pushedDialogEntry = true

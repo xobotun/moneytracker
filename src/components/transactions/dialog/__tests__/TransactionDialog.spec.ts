@@ -200,6 +200,44 @@ describe('TransactionDialog on the PC', () => {
   const dialogEl = () => document.querySelector<HTMLElement>('[role=dialog]')!
   const activeId = () => document.activeElement?.id
 
+  it('an imported line opens nothing until its draft is built (page Task P6)', async () => {
+    await openNew()
+    expect(document.querySelector('[role=dialog]')).not.toBeNull()
+    const warn = vi.spyOn(console, 'warn')
+    const amount = eur(1199)
+    target.value = {
+      mode: 'import',
+      line: {
+        ref: 'file:3',
+        input: {
+          account_id__from: revolut,
+          account_id__to: null,
+          amount__from: amount,
+          amount__to: amount,
+          transaction_at: localMoment('2026-11-05T12:00:00.000+01:00', 'Europe/Berlin'),
+          date_override: null,
+          tags: [],
+          categories: [{ category_id: groceries, amount__from: amount, amount__to: amount }],
+          location_lat: null,
+          location_lon: null,
+          location_id: null,
+        },
+        newTags: [],
+        hints: {},
+        raw: 'nahkauf',
+        sameText: 0,
+        textLabel: 'nahkauf',
+        accountLabel: 'Revolut',
+        newMerchant: null,
+      },
+    }
+    await settle()
+    expect(document.querySelector('[role=dialog]')).toBeNull()
+    // No draft is made of it: drawing one with no kind would fail.
+    expect(warn).not.toHaveBeenCalled()
+    await expect(rows()).resolves.toEqual([])
+  })
+
   it('adds an expense with the keyboard alone', async () => {
     await openNew()
     expect(activeId()).toBe('transaction-amount')

@@ -14,6 +14,8 @@ import type { ShortId } from '@/db/shortId'
 import type { Tag } from '@/db/types'
 import type { UUID } from '@/db/uuid'
 import { formatDayHeader } from '@/format/date'
+import type { KeptEdit } from '@/import/types'
+import type { KeepAlso } from '@/stores/importReview'
 import { useLayoutStore } from '@/stores/layout'
 import { switchKind } from '@/transactions/draft'
 import { timeInputText } from '@/transactions/entryInput'
@@ -58,12 +60,19 @@ import type { DialogFields, FieldsPosition } from './useDialogFields'
  * follow the visual viewport, so the footer, Save full width (an edit's Delete icon beside it),
  * sits on the keyboard; ✕ is at the top left and the kind switch stands in for a new
  * transaction's title; the fields are the phone's (`DialogFieldsPhone`), with the same input ids.
+ *
+ * A line of the import's review (`{ mode: 'import' }`, page plan Task P6) is kept for import
+ * (`kept`) or saved at once (`savedNow`), each with the line's ref, the edit and what to do
+ * besides: the arguments of the import store's `keep` and `saveNow`, which the Import page calls.
+ * Until P6 builds that draft, an import target opens nothing.
  */
 const props = defineProps<{ target: DialogTarget | null; listAccountId: ShortId | null }>()
 const emit = defineEmits<{
   close: []
   deleted: [id: UUID]
   kind: [kind: TransactionKind]
+  kept: [ref: string, edit: KeptEdit, also: KeepAlso]
+  savedNow: [ref: string, edit: KeptEdit, also: KeepAlso]
 }>()
 
 const dialog = useTransactionDialog(toRef(props, 'target'), toRef(props, 'listAccountId'))

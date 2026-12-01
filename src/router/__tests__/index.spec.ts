@@ -8,6 +8,7 @@ import { routes } from '../index'
 vi.mock('../../views/TransactionsView.vue', () => ({ default: {} }))
 vi.mock('../../views/BudgetsView.vue', () => ({ default: {} }))
 vi.mock('../../views/BudgetView.vue', () => ({ default: {} }))
+vi.mock('../../views/ImportView.vue', () => ({ default: {} }))
 vi.mock('../../views/AccountsView.vue', () => ({ default: {} }))
 vi.mock('../../views/TagsView.vue', () => ({ default: {} }))
 vi.mock('../../views/PageTwo.vue', () => ({ default: {} }))
@@ -31,6 +32,13 @@ describe('router', () => {
     expect(router.currentRoute.value.name).toBe('budget')
     expect(router.currentRoute.value.params.id).toBe('abc')
     expect(router.currentRoute.value.meta.title).toBe('Budget')
+  })
+
+  it('has the Import page', async () => {
+    const router = createRouter({ history: createMemoryHistory(), routes })
+    await router.push('/import')
+    expect(router.currentRoute.value.name).toBe('import')
+    expect(router.currentRoute.value.meta.title).toBe('Import')
   })
 
   it('has no Home page any more', () => {
