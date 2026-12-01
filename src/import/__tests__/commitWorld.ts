@@ -125,6 +125,6 @@ export async function planned(w: World, refsOf: (review: Review) => string[] = t
 /** Plans and writes an Import. */
 export async function importNow(w: World, opts?: { maxBatch?: number }) {
   const p = await planned(w)
-  const result = await writeCommit(w.deps, p.units, p.extras, p.stamp, opts)
+  const result = await writeCommit(w.deps, p.units, p.extras, p.stamp, 'review', opts)
   return { ...p, ...result }
 }

@@ -2,18 +2,22 @@ import type { Database } from '@/db/Database'
 import type { AccountGroupingsRepository } from '@/db/repositories/AccountGroupingsRepository'
 import type { AccountsRepository } from '@/db/repositories/AccountsRepository'
 import type { AppliedRatesRepository } from '@/db/repositories/AppliedRatesRepository'
+import type { BalanceCorrectionsRepository } from '@/db/repositories/BalanceCorrectionsRepository'
 import type { CurrencyFormatsRepository } from '@/db/repositories/CurrencyFormatsRepository'
 import type { ExchangeRatesRepository } from '@/db/repositories/ExchangeRatesRepository'
 import type { ImagesRepository } from '@/db/repositories/ImagesRepository'
+import type { ImportLinesRepository } from '@/db/repositories/ImportLinesRepository'
+import type { ImportRulesRepository } from '@/db/repositories/ImportRulesRepository'
+import type { ImportStagingRepository } from '@/db/repositories/ImportStagingRepository'
 import type { SettingsRepository } from '@/db/repositories/SettingsRepository'
 import type { TagDetailsRepository } from '@/db/repositories/TagDetailsRepository'
 import type { TagsRepository } from '@/db/repositories/TagsRepository'
 import type { TransactionsRepository } from '@/db/repositories/TransactionsRepository'
 
-// The `@/db/init` stand-in for the budget pages' component tests: getters
-// over `held`, which the harness (./harness.ts) fills for each test. It
-// imports nothing at runtime, so a spec's hoisted `vi.mock` can load it
-// before anything else:
+// The `@/db/init` stand-in for the budget pages' component tests, and for the
+// import's store and pages: getters over `held`, which the harness
+// (./harness.ts) or the spec fills for each test. It imports nothing at
+// runtime, so a spec's hoisted `vi.mock` can load it before anything else:
 //
 //   vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/dbInitMock')).dbInit)
 
@@ -32,6 +36,16 @@ export const held: {
   accounts: AccountsRepository | null
   accountGroupings: AccountGroupingsRepository | null
   transactions: TransactionsRepository | null
+  balanceCorrections: BalanceCorrectionsRepository | null
+  importLines: ImportLinesRepository | null
+  importRules: ImportRulesRepository | null
+  /**
+   * The import's staging database (a second in-memory database migrated with
+   * `STAGING_MIGRATIONS`, which the spec opens) and its repository: what
+   * `initStagingDatabase` hands out once the spec has filled them.
+   */
+  stagingDb: Database | null
+  staging: ImportStagingRepository | null
   appliedRates: AppliedRatesRepository | null
   exchangeRates: ExchangeRatesRepository | null
   currencyFormats: CurrencyFormatsRepository | null
@@ -45,6 +59,11 @@ export const held: {
   accounts: null,
   accountGroupings: null,
   transactions: null,
+  balanceCorrections: null,
+  importLines: null,
+  importRules: null,
+  stagingDb: null,
+  staging: null,
   appliedRates: null,
   exchangeRates: null,
   currencyFormats: null,
@@ -66,6 +85,17 @@ export const dbInit = {
   getAccountsRepository: () => need(held.accounts, 'getAccountsRepository'),
   getAccountGroupingsRepository: () => need(held.accountGroupings, 'getAccountGroupingsRepository'),
   getTransactionsRepository: () => need(held.transactions, 'getTransactionsRepository'),
+  getBalanceCorrectionsRepository: () =>
+    need(held.balanceCorrections, 'getBalanceCorrectionsRepository'),
+  getImportLinesRepository: () => need(held.importLines, 'getImportLinesRepository'),
+  getImportRulesRepository: () => need(held.importRules, 'getImportRulesRepository'),
+  // The staging database is opened by the spec (`held.stagingDb`, `held.staging`): opening it
+  // here only checks it is there, as the app's `initStagingDatabase` resolves once it is open.
+  initStagingDatabase: async (): Promise<void> => {
+    need(held.staging, 'initStagingDatabase')
+  },
+  getStagingDatabase: () => need(held.stagingDb, 'getStagingDatabase'),
+  getImportStagingRepository: () => need(held.staging, 'getImportStagingRepository'),
   getAppliedRatesRepository: () => need(held.appliedRates, 'getAppliedRatesRepository'),
   getExchangeRatesRepository: () => need(held.exchangeRates, 'getExchangeRatesRepository'),
   getCurrencyFormatsRepository: () => need(held.currencyFormats, 'getCurrencyFormatsRepository'),

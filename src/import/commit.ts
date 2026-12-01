@@ -63,6 +63,16 @@ export class LeftLinesMissingError extends Error {
 }
 
 /**
+ * What a commit may take out of the review besides the lines it commits (design §9.5):
+ * - `review`: Import selected and Import all as is, which read the whole review: the lines not
+ *   offered (`extras.leaving`) leave staging too, and every file in review left with no line,
+ *   one not recognised or not readable included, is marked imported.
+ * - `lines`: Save now and Ignore selected, which read only their own lines: no other line leaves
+ *   staging and no other file is marked, so `extras.leaving` must be empty.
+ */
+export type CommitScope = 'review' | 'lines'
+
+/**
  * Writes the units in batches (`batchesOf`, `opts.maxBatch`), every row stamped `stamp`, minted
  * when Import was pressed. Per batch, in one transaction of the app's database: a unit whose row
  * was deleted since the review (by Pavel or a sync) is refused, read again there before anything
@@ -82,6 +92,10 @@ export class LeftLinesMissingError extends Error {
  * is an entry) refuses the whole commit before anything is written: the error
  * (`LeftLinesMissingError`) names the first such line, and `written` is empty.
  *
+ * `scope` (required, so no caller falls into either by default) says which files the last step
+ * marks: with `lines` only those of the committed lines, never another file left with no line; a
+ * `lines` commit given leaving lines is refused before anything is written.
+ *
  * A batch that throws, in either step, stops the commit: the batches before it stay written, its
  * lines and the later ones stay staged (a staging step that throws leaves its batch written), and
  * the error comes back with the units written; the caller still takes in what they wrote.
@@ -91,8 +105,12 @@ export async function writeCommit(
   units: readonly CommitUnit[],
   extras: { rules: ImportRuleInput[]; leaving: string[]; left: Readonly<Record<string, readonly UUID[]>> },
   stamp: string,
+  scope: CommitScope,
   opts: { maxBatch?: number } = {},
 ): Promise<{ written: CommitUnit[]; error: Error | null }> {
+  if (scope === 'lines' && extras.leaving.length > 0) {
+    return { written: [], error: new Error('A commit of its own lines takes no other line out of the review.') }
+  }
   const forgotten = [...units.flatMap((u) => u.refs), ...extras.leaving].find((ref) => !Object.prototype.hasOwnProperty.call(extras.left, ref))
   if (forgotten !== undefined) return { written: [], error: new LeftLinesMissingError(forgotten) }
   const at = new Date(stamp)
@@ -144,7 +162,9 @@ export async function writeCommit(
         if (!last) return
         await deps.staging.removeLinesIn(tx, extras.leaving)
         await deps.staging.rememberLeftIn(tx, leftByFile(extras.leaving, extras.left))
-        const files = [...new Set([...filesOf(extras.leaving), ...(await deps.staging.emptyFilesIn(tx))])]
+        // Only a commit of the whole review marks the files it leaves with no line.
+        const empty = scope === 'review' ? await deps.staging.emptyFilesIn(tx) : []
+        const files = [...new Set([...filesOf(extras.leaving), ...empty])]
         markers.push(...(await deps.staging.setImportedIn(tx, files, at)))
         await deps.staging.valueIn(tx, 'rules', null)
         // Undo (Task 20) keeps what this Import did here, in this last step: `setLastCommitIn`
