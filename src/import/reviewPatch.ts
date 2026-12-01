@@ -92,6 +92,13 @@ export function withSideAmount(
   const both = mirrored(row) && row.amount__from.currency === total.currency
   const key = KEY[side]
   const otherKey = KEY[other(side)]
+  // A fee that fell to 0 folds the fee category's part back into the price: the part goes.
+  if (fee !== null && fee.value === 0 && feeCategory !== null) {
+    const rest = row.categories.filter((c) => c.category_id !== feeCategory)
+    if (rest.length > 0 && rest.length < row.categories.length) {
+      return withSideAmount({ ...row, categories: rest }, side, total, null, null)
+    }
+  }
   const splitFee = fee !== null && fee.value !== 0 && feeCategory !== null
   const feeIndex = splitFee ? row.categories.findIndex((c) => c.category_id === feeCategory) : -1
   const rest = row.categories.filter((_, i) => i !== feeIndex)
@@ -202,7 +209,8 @@ export function addPatch(line: ParsedLine, row: Transaction, o: AddOptions): Tra
   let amounts: Amounts = row
   const sameCurrency = leg.currency === line.currency
   if (sameCurrency && o.bankAmount) {
-    amounts = withSideAmount(row, side, movedOf(line), out ? fee : null, o.feeCategory)
+    // A fee of 0 never folds a part of Pavel's away: only a fee there is goes into its part.
+    amounts = withSideAmount(row, side, movedOf(line), out && fee.value !== 0 ? fee : null, o.feeCategory)
   } else if (
     o.splitFee !== false &&
     sameCurrency &&
@@ -426,8 +434,10 @@ export function completePatch(
   const side = sideOf(line)
   if (row[KEY[side]].currency !== line.currency) return patch
   const fee = feeOf(line)
-  // The fee part the pending line wrote keeps its own category (one put in "To sort" stays there).
-  const feeId = writtenFee ?? feeCategory
+  // The fee part the pending line wrote, while the row holds it as written (`heldFeePart`), keeps
+  // its own category (one put in "To sort" stays there); else the fee category's part. A fee of 0
+  // folds back only the part the line wrote, never one of Pavel's own.
+  const feeId = fee.value === 0 ? writtenFee : (writtenFee ?? feeCategory)
   const amounts = withSideAmount(row, side, movedOf(line), side === 'from' ? fee : null, feeId)
   return { ...patch, ...amounts }
 }
@@ -445,19 +455,39 @@ export function feeChangePatch(
   feeCategory: ShortId | null,
   resolve: (id: ShortId) => ShortId | null,
 ): TransactionUpdateInput | null {
-  // The fee part the line wrote keeps its own category (one put in "To sort" stays there); with
-  // none written, the fee category, and nothing while it is not answered.
-  const writtenId = written.fee_part ? resolve(written.fee_part.category_id) : null
-  const feeId = writtenId ?? feeCategory
-  if (feeId === null) return null
   const side = sideOf(line)
   if (side !== 'from' || row[KEY[side]].currency !== line.currency) return null
-  const now = row.categories.find((c) => c.category_id === feeId)
-  const holds = written.fee_part
-    ? now !== undefined && sameMoney(now[KEY[side]], written.fee_part[KEY[side]])
-    : now === undefined
-  if (!holds) return null
+  // The fee part the line wrote, in its own category (one put in "To sort" stays there), while
+  // the row holds it as written; with none written, a new part in the fee category, while the
+  // row has none of it and the category is answered.
+  let feeId: ShortId | null
+  if (written.fee_part) feeId = heldFeePart(written, row, line, resolve)
+  else {
+    feeId = feeCategory
+    if (feeId !== null && row.categories.some((c) => c.category_id === feeId)) feeId = null
+  }
+  if (feeId === null) return null
   return withSideAmount(row, side, movedOf(line), feeOf(line), feeId)
+}
+
+/**
+ * The category of the fee part a recorded line wrote, while the row still holds it as written:
+ * a part of that category (followed through merges) with the amount written on the line's side.
+ * Null when it wrote none, or when Pavel moved or changed it: the part is his then.
+ */
+export function heldFeePart(
+  written: WrittenFields,
+  row: Transaction,
+  line: ParsedLine,
+  resolve: (id: ShortId) => ShortId | null,
+): ShortId | null {
+  const part = written.fee_part
+  if (!part) return null
+  const id = resolve(part.category_id)
+  if (id === null) return null
+  const key = KEY[sideOf(line)]
+  const now = row.categories.find((c) => c.category_id === id)
+  return now !== undefined && sameMoney(now[key], part[key]) ? id : null
 }
 
 /**

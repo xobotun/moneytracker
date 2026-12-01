@@ -30,7 +30,7 @@ import { importTransactionId, isSyntheticTime, lookUp, pocketAccountsOf, type Re
 import { matchLines, type MatchContext, type MatchLine, type MatchResult } from './match'
 import { guessLine, type MemoryContext } from './memory'
 import { identifierIn, loneLegFor, pairTransfers, type LoneLeg, type PairLine } from './pairs'
-import { inProportion, isTransfer, onLineSide, withNote, addPatch, completePatch, created, editedSince, feeChangePatch, loneLegPatch, patched, writtenOf } from './reviewPatch'
+import { inProportion, isTransfer, onLineSide, withNote, heldFeePart, addPatch, completePatch, created, editedSince, feeChangePatch, loneLegPatch, patched, writtenOf } from './reviewPatch'
 import {
   accountSide,
   feeOf,
@@ -373,11 +373,9 @@ export function buildReview(s: ReviewSnapshot): Review {
   }
 
   // ---- the fee in a part of its own, on a row of Pavel's (design §9.3) ----
-  /** The category of the fee part a recorded line wrote, through merges; null when it wrote none. */
-  const writtenFeeOf = (row: ImportLine): ShortId | null => {
-    const part = writtenOf(row).fee_part
-    return part ? resolve(part.category_id) : null
-  }
+  /** The fee part a recorded line wrote, while the row still holds it as written (`heldFeePart`). */
+  const writtenFeeOf = (row: ImportLine, t: Transaction, line: ParsedLine): ShortId | null =>
+    heldFeePart(writtenOf(row), t, line, resolve)
   /**
    * A patch onto a row of Pavel's that may put the line's fee into a part of its own. With the fee
    * category not answered yet, a patch that needs it lacks `fee_category` and puts the fee into
@@ -387,11 +385,12 @@ export function buildReview(s: ReviewSnapshot): Review {
     make: (fee: ShortId | null) => T,
   ): { patch: T; missing: Missing[] } => {
     if (feeCategory !== null) return { patch: make(feeCategory), missing: [] }
-    const probe = make(FEE_PROBE)
-    if (!probe?.categories?.some((c) => c.category_id === FEE_PROBE)) {
-      return { patch: make(null), missing: [] }
-    }
-    return { patch: make(toSort()), missing: ['fee_category'] }
+    const places = (patch: T, id: ShortId) => patch?.categories?.some((c) => c.category_id === id) ?? false
+    if (!places(make(FEE_PROBE), FEE_PROBE)) return { patch: make(null), missing: [] }
+    // A row whose own part is in "To sort" keeps the fee inside it: nothing to ask then.
+    const sorted = make(toSort())
+    if (!places(sorted, toSort())) return { patch: make(null), missing: [] }
+    return { patch: sorted, missing: ['fee_category'] }
   }
 
   // ---- rows given to a line, one line per row ----
@@ -805,7 +804,7 @@ export function buildReview(s: ReviewSnapshot): Review {
     const e = editedSince(writtenOf(pending), t, line, resolve)
     const decided = decision?.kind === 'update_pending'
     const keepAmount = decided && !decision.overwrite && e.amount
-    const writtenFee = writtenFeeOf(pending)
+    const writtenFee = writtenFeeOf(pending, t, line)
     const { patch, missing } = withFeePart((fee) =>
       completePatch(line, t, fee, keepAmount, writtenFee),
     )
@@ -1037,7 +1036,7 @@ export function buildReview(s: ReviewSnapshot): Review {
     )
     const completed =
       t && !found.reverted
-        ? withFeePart((fee) => completePatch(line, t, fee, false, writtenFeeOf(one!)))
+        ? withFeePart((fee) => completePatch(line, t, fee, false, writtenFeeOf(one!, t, line)))
         : null
     const patch = completed?.patch ?? null
     const contested = options.length === 1 && !sole
