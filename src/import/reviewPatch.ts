@@ -248,7 +248,9 @@ export function addPatch(line: ParsedLine, row: Transaction, o: AddOptions): Tra
 
   if (row.merchant_id === null && o.merchant !== null) patch.merchant_id = o.merchant
   if (row.description__auto === null) patch.description__auto = autoSummary(line)
-  if (o.note) patch.description__auto = { ...(patch.description__auto ?? row.description__auto), note: o.note }
+  if (o.note) {
+    patch.description__auto = withNote(patch.description__auto ?? row.description__auto, o.note)
+  }
 
   if (o.at !== null) {
     const bank = momentAt(o.at, row.transaction_at.zone)
@@ -417,20 +419,24 @@ export function completePatch(
   row: Transaction,
   feeCategory: ShortId | null,
   keepAmount: boolean,
+  writtenFee: ShortId | null = null,
 ): TransactionUpdateInput {
   const patch: TransactionUpdateInput = { description__auto: autoSummary(line) }
   if (keepAmount) return patch
   const side = sideOf(line)
   if (row[KEY[side]].currency !== line.currency) return patch
   const fee = feeOf(line)
-  const amounts = withSideAmount(row, side, movedOf(line), side === 'from' ? fee : null, feeCategory)
+  // The fee part the pending line wrote keeps its own category (one put in "To sort" stays there).
+  const feeId = writtenFee ?? feeCategory
+  const amounts = withSideAmount(row, side, movedOf(line), side === 'from' ? fee : null, feeId)
   return { ...patch, ...amounts }
 }
 
 /**
  * A seen line whose fee changed (design §9.3): the new fee in the fee part, and the amount what
  * moved now, while the fee part still holds what the line wrote (none written and none there
- * counts as holding); otherwise nothing.
+ * counts as holding); otherwise nothing. The part is the one the line wrote, in its own category;
+ * with none written, a part in `feeCategory`.
  */
 export function feeChangePatch(
   line: ParsedLine,
@@ -439,14 +445,31 @@ export function feeChangePatch(
   feeCategory: ShortId | null,
   resolve: (id: ShortId) => ShortId | null,
 ): TransactionUpdateInput | null {
-  if (feeCategory === null) return null
+  // The fee part the line wrote keeps its own category (one put in "To sort" stays there); with
+  // none written, the fee category, and nothing while it is not answered.
+  const writtenId = written.fee_part ? resolve(written.fee_part.category_id) : null
+  const feeId = writtenId ?? feeCategory
+  if (feeId === null) return null
   const side = sideOf(line)
   if (side !== 'from' || row[KEY[side]].currency !== line.currency) return null
-  const writtenId = written.fee_part ? resolve(written.fee_part.category_id) : null
-  const now = row.categories.find((c) => c.category_id === (writtenId ?? feeCategory))
+  const now = row.categories.find((c) => c.category_id === feeId)
   const holds = written.fee_part
     ? now !== undefined && sameMoney(now[KEY[side]], written.fee_part[KEY[side]])
     : now === undefined
   if (!holds) return null
-  return withSideAmount(row, side, movedOf(line), feeOf(line), writtenId ?? feeCategory)
+  return withSideAmount(row, side, movedOf(line), feeOf(line), feeId)
+}
+
+/**
+ * The import's summary with Pavel's note from an edit he kept of the line he then added to his
+ * row: a note the summary has already stays, the new one after it (design §6.4: an existing
+ * summary is not overwritten).
+ */
+export function withNote(
+  summary: Record<string, unknown> | null,
+  note: string,
+): Record<string, unknown> {
+  const had = typeof summary?.note === 'string' && summary.note.trim() !== '' ? summary.note : null
+  if (had === note || (had !== null && had.split('\n').includes(note))) return { ...summary }
+  return { ...summary, note: had === null ? note : `${had}\n${note}` }
 }

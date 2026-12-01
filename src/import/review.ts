@@ -30,7 +30,7 @@ import { importTransactionId, isSyntheticTime, lookUp, pocketAccountsOf, type Re
 import { matchLines, type MatchContext, type MatchLine, type MatchResult } from './match'
 import { guessLine, type MemoryContext } from './memory'
 import { identifierIn, loneLegFor, pairTransfers, type LoneLeg, type PairLine } from './pairs'
-import { inProportion, isTransfer, onLineSide, addPatch, completePatch, created, editedSince, feeChangePatch, loneLegPatch, patched, writtenOf } from './reviewPatch'
+import { inProportion, isTransfer, onLineSide, withNote, addPatch, completePatch, created, editedSince, feeChangePatch, loneLegPatch, patched, writtenOf } from './reviewPatch'
 import {
   accountSide,
   feeOf,
@@ -215,7 +215,7 @@ export function buildReview(s: ReviewSnapshot): Review {
   for (const [id, t] of s.linked) rows.set(id, t)
   const live = (id: UUID | null): id is UUID => id !== null && s.linked.has(id)
 
-  // ---- tags the proposals name: "To sort", "Transfers", a new merchant ----
+  // ---- tags the proposals name: "To sort", a new merchant Pavel ticked ----
   const newTags: StagedTag[] = []
   const seed = [...s.files].map((f) => f.id as string).sort(compareText)[0] ?? ''
   const takenIds = new Set<string>([...s.tags.map((t) => t.id), ...s.newTags.map((t) => t.id)])
@@ -363,13 +363,21 @@ export function buildReview(s: ReviewSnapshot): Review {
     return {
       proposal:
         proposed === null ? null : { action: o.revive ? 'revive' : 'create', id, input: proposed },
-      missing: o.pair ? missing.map((m) => (m === 'category' ? 'transfer_category' : m)) : missing,
+      // A pair's plan lacks its category while the own-moves one is not answered; a part of
+      // Pavel's kept edit whose category was deleted lacks a category of its own.
+      missing:
+        o.pair && !edited ? missing.map((m) => (m === 'category' ? 'transfer_category' : m)) : missing,
       input: proposed ?? input,
       edited,
     }
   }
 
   // ---- the fee in a part of its own, on a row of Pavel's (design §9.3) ----
+  /** The category of the fee part a recorded line wrote, through merges; null when it wrote none. */
+  const writtenFeeOf = (row: ImportLine): ShortId | null => {
+    const part = writtenOf(row).fee_part
+    return part ? resolve(part.category_id) : null
+  }
   /**
    * A patch onto a row of Pavel's that may put the line's fee into a part of its own. With the fee
    * category not answered yet, a patch that needs it lacks `fee_category` and puts the fee into
@@ -797,7 +805,10 @@ export function buildReview(s: ReviewSnapshot): Review {
     const e = editedSince(writtenOf(pending), t, line, resolve)
     const decided = decision?.kind === 'update_pending'
     const keepAmount = decided && !decision.overwrite && e.amount
-    const { patch, missing } = withFeePart((fee) => completePatch(line, t, fee, keepAmount))
+    const writtenFee = writtenFeeOf(pending)
+    const { patch, missing } = withFeePart((fee) =>
+      completePatch(line, t, fee, keepAmount, writtenFee),
+    )
     const update: Decision = { kind: 'update_pending', overwrite: true, ...(candidates.length > 1 ? { transaction_id: t.id } : {}) }
     const keep: Decision = { kind: 'update_pending', overwrite: false, ...(candidates.length > 1 ? { transaction_id: t.id } : {}) }
     const edited = e.edited && !decided
@@ -939,8 +950,20 @@ export function buildReview(s: ReviewSnapshot): Review {
       )
       continue
     }
-    if (elsewhere(choice) || (decision?.kind === 'import_again' && !found.reverted)) {
+    if (elsewhere(choice)) {
       open.push(ref) // a transaction of its own, or a row of Pavel's
+      continue
+    }
+    if (decision?.kind === 'import_again' && !found.reverted) {
+      // Imported again by Pavel, as a line seen before is: what it was found as stays on it.
+      const { planned, guess } = planOne(ref)
+      const made = createFrom(importTransactionId([keyOf(ref).id]), planned, guess, choice)
+      const deleted = found.pending.every((p) => !live(p.transaction_id))
+      pushCreate(ref, made, guess, 'Imported again, as you chose.', {
+        decided: true,
+        choices: [{ kind: 'import_again' }, ...choicesOf(ref, keyOf(ref).account_id, {})],
+        extra: { recorded: found.pending[0] ?? null, transaction_deleted: deleted },
+      })
       continue
     }
     const options = optionsOf(item)
@@ -1012,7 +1035,10 @@ export function buildReview(s: ReviewSnapshot): Review {
         ? { kind: 'delete_pending', transaction_id: p.transaction_id! }
         : { kind: 'update_pending', overwrite: true, transaction_id: p.transaction_id! },
     )
-    const completed = t && !found.reverted ? withFeePart((fee) => completePatch(line, t, fee, false)) : null
+    const completed =
+      t && !found.reverted
+        ? withFeePart((fee) => completePatch(line, t, fee, false, writtenFeeOf(one!)))
+        : null
     const patch = completed?.patch ?? null
     const contested = options.length === 1 && !sole
     push(
@@ -1557,8 +1583,11 @@ export function buildReview(s: ReviewSnapshot): Review {
   function pushLone(ref: string, leg: LoneLeg, decidedByPavel: boolean) {
     const line = lineOf(ref)
     const account = keyOf(ref).account_id
-    const patch = loneLegPatch(line, account, leg.transaction)
     const t = leg.transaction
+    const patch = loneLegPatch(line, account, t)
+    // The note of an edit Pavel kept of the line, when he links it to the leg instead.
+    const note = choiceOf(ref)?.edit?.input.description__user
+    if (note) patch.description__auto = withNote(t.description__auto ?? autoSummary(line), note)
     const what = t.account_id__to === null ? 'expense' : 'income'
     const candidate: Candidate = {
       transaction: t,

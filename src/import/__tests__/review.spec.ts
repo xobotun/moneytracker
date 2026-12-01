@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { asShortId } from '@/db/shortId'
+import { asShortId, type ShortId } from '@/db/shortId'
 import type { Transaction } from '@/db/types'
 import {
   allAsIsRefs,
@@ -1221,6 +1221,14 @@ describe('buildReview: fix round 1', () => {
     expect(allAsIsRefs(review)).toEqual([])
     const again = lineOf(build({ ...base, lines: [staged(PDF_FILE, booked, decide({ kind: 'import_again' }))] }), ref)
     expect(again).toMatchObject({ group: 'new', ticked: true, proposal: { action: 'create' } })
+    // Imported again, it still says what it was found as, and offers the choice made.
+    expect(again).toMatchObject({ transaction_deleted: true, recorded: { id: rows[0]!.id } })
+    expect(has(again.choices, { kind: 'import_again' })).toBe(true)
+    const incomplete = lineOf(
+      build({ ...base, rules: [], lines: [staged(PDF_FILE, booked, decide({ kind: 'import_again' }))] }),
+      ref,
+    )
+    expect(incomplete).toMatchObject({ group: 'waits', reason: 'incomplete', transaction_deleted: true })
   })
 
   it('two lines wanting one hold both wait, whichever is staged first', () => {
@@ -1311,6 +1319,128 @@ describe('buildReview: fix round 1', () => {
     const seenT = expense(-1478, '2026-11-07 18:30:20', { id: seenRow!.transaction_id! })
     const changed = build({ lines: [staged(CSV_FILE, done)], recorded: [seenRow!], linked: linked(seenT), answers: NO_FEE_CATEGORY })
     expect(lineOf(changed, refOf(CSV_FILE, done))).toMatchObject({ group: 'waits', reason: 'changed', missing: ['fee_category'] })
+    expect(changed.prompts).toContainEqual({ kind: 'fee' })
+  })
+
+  it('a fee part the line wrote keeps its own category, whatever the fee category is', () => {
+    // An earlier import put the fee into To sort, ticked on purpose before a fee category existed.
+    const TO_SORT_TAG = asShortId('catToSort001')
+    const tags = [...TAGS, tag(TO_SORT_TAG, 'category', 'To sort')]
+    const feePart = { category_id: TO_SORT_TAG, amount__from: eur(10), amount__to: eur(10) }
+    const written = { amount__from: eur(1488), amount__to: eur(1488), fee_part: feePart }
+    const parts = [{ category_id: GROCERIES, amount__from: eur(1478), amount__to: eur(1478) }, feePart]
+    const expected = {
+      amount__from: eur(1493),
+      categories: [
+        { category_id: GROCERIES, amount__from: eur(1478), amount__to: eur(1478) },
+        { category_id: TO_SORT_TAG, amount__from: eur(15), amount__to: eur(15) },
+      ],
+    }
+    const answered = (fee: ShortId | null) => ({ cash: {}, fee, tax: null, transfer: null })
+    for (const fee of [null, FEES]) {
+      // A seen line whose fee changed.
+      const first = csv(0, '2026-11-07 18:30:20', -1478, 'Bakery', { fee: eur(10) })
+      const changed = csv(0, '2026-11-07 18:30:20', -1478, 'Bakery', { fee: eur(15) })
+      const [row] = recorded([{ line: first, account: REVOLUT, over: { written } }])
+      const t = expense(-1488, '2026-11-07 18:30:20', { id: row!.transaction_id!, categories: parts })
+      const seen = build({ tags, lines: [staged(CSV_FILE, changed)], recorded: [row!], linked: linked(t), answers: answered(fee) })
+      const line = lineOf(seen, refOf(CSV_FILE, changed))
+      expect({ fee, missing: line.missing }).toEqual({ fee, missing: [] })
+      expect(line.proposal).toMatchObject({ action: 'record', patch: expected })
+
+      // A pending row completed.
+      const pending = csv(0, '2026-11-07 18:30:20', -1478, 'Bakery', { state: 'pending', fee: eur(10) })
+      const [pendingRow] = recorded([{ line: pending, account: REVOLUT, over: { written } }])
+      const p = expense(-1488, '2026-11-07 18:30:20', { id: pendingRow!.transaction_id!, transaction_at_source: 'bank', categories: parts })
+      const done = build({ tags, lines: [staged(CSV_FILE, changed)], recorded: [pendingRow!], linked: linked(p), answers: answered(fee) })
+      const completed = lineOf(done, refOf(CSV_FILE, changed))
+      expect({ fee, group: completed.group, missing: completed.missing }).toEqual({ fee, group: 'completes', missing: [] })
+      expect(completed.proposal).toMatchObject({ action: 'complete', patch: expected })
+    }
+  })
+
+  it('a kept edit whose row is a lone first leg: linked, its note goes into the summary', () => {
+    const at = '2026-11-07 15:00:00'
+    const first = csv(0, at, -5000, 'To Pavel Joint', { kind: 'transfer', type: 'Transfer' })
+    const [leg] = recorded([{ line: first, account: REVOLUT }])
+    const expenseRow = expense(-5000, at, { id: leg!.transaction_id!, transaction_at_source: 'bank', description__auto: { text: 'To Pavel Joint' } })
+    const arrives = csv(0, at, 5000, 'From Pavel', { kind: 'transfer', type: 'Transfer' })
+    const ref = refOf(JOINT_FILE, arrives)
+    const base = {
+      files: [csvFile({ id: JOINT_FILE, answers: { 'revolut-csv|Current|EUR|': { account_id: JOINT } } })],
+      loneLegs: [{ transaction: expenseRow, line: leg! }],
+    }
+    const plan = lineOf(build({ ...base, lines: [staged(JOINT_FILE, arrives, { ticked: true })] }), ref).proposal
+    expect(plan?.action).toBe('add')
+    const edit = {
+      input: {
+        account_id__from: null,
+        account_id__to: JOINT,
+        amount__from: eur(5000),
+        amount__to: eur(5000),
+        transaction_at: wall(at),
+        date_override: null,
+        tags: [],
+        categories: [{ category_id: HOUSEHOLD, amount__from: eur(5000), amount__to: eur(5000) }],
+        location_lat: null,
+        location_lon: null,
+        location_id: null,
+        description__user: 'gift',
+      },
+      newTags: [],
+    }
+    const waits = lineOf(build({ ...base, lines: [staged(JOINT_FILE, arrives, { edit })] }), ref)
+    expect(waits).toMatchObject({ reason: 'edit_and_row' })
+    const link: Decision = { kind: 'link_transfer', transaction_id: expenseRow.id }
+    const linkedLeg = lineOf(build({ ...base, lines: [staged(JOINT_FILE, arrives, { edit, decision: link })] }), ref)
+    expect(linkedLeg.proposal).toMatchObject({
+      action: 'add',
+      transaction_id: expenseRow.id,
+      patch: { account_id__to: JOINT, description__auto: { text: 'To Pavel Joint', note: 'gift' } },
+    })
+  })
+
+  it('a note added to a row keeps the note its summary has', () => {
+    const line = csv(0, '2026-11-07 10:05:12', -2450, 'Bistro')
+    const ref = refOf(CSV_FILE, line)
+    const receipt = expense(-2450, '2026-11-07 11:05:00', {
+      transaction_at_source: 'receipt',
+      description__auto: { text: 'from a receipt', note: 'table 4' },
+    })
+    const plan = lineOf(build({ lines: [staged(CSV_FILE, line, { ticked: true })] }), ref).proposal
+    const input = plan && 'input' in plan ? plan.input : null
+    const edit = { input: { ...input!, categories: [{ category_id: HOUSEHOLD, amount__from: eur(2450), amount__to: eur(2450) }], description__user: 'party' }, newTags: [] }
+    const add: Decision = { kind: 'add', transaction_id: receipt.id, use_bank_amount: false }
+    const added = lineOf(build({ lines: [staged(CSV_FILE, line, { edit, decision: add })], transactions: [receipt] }), ref)
+    expect(added.proposal).toMatchObject({
+      patch: { description__auto: { text: 'from a receipt', note: 'table 4\nparty' } },
+    })
+  })
+
+  it('a pair with a kept edit whose category was deleted lacks a category, not the own-moves one', () => {
+    const [out, into] = pocketMove(0, '2026-11-07 13:00:00')
+    const ref = refOf(CSV_FILE, out!)
+    const lines = (choice: LineChoice | null) => [staged(CSV_FILE, out!, choice), staged(CSV_FILE, into!)]
+    const plan = lineOf(build({ answers: ANSWERED_MOVES, lines: lines(null) }), ref).proposal
+    const input = plan && 'input' in plan ? plan.input : null
+    const OLD = asShortId('catOldHouse1')
+    const edit = { input: { ...input!, categories: [{ category_id: OLD, amount__from: eur(10000), amount__to: eur(10000) }] }, newTags: [] }
+    const deleted = tag(OLD, 'category', 'Home', { deleted_at_utc: new Date() })
+    const review = build({ answers: ANSWERED_MOVES, tags: [...TAGS, deleted], lines: lines({ edit }) })
+    expect(lineOf(review, ref)).toMatchObject({ group: 'waits', missing: ['category'] })
+    expect(review.prompts).not.toContainEqual({ kind: 'transfer_category' })
+  })
+
+  it('a typed minute gains the bank’s seconds as far as matching reaches for it', () => {
+    // Typed 18:30 stands for its whole minute; the bank's 18:31:30 is 90 s from 18:30:00.
+    const line = csv(0, '2026-11-07 18:31:30', -1240, 'Lidl')
+    const typed = expense(-1240, '2026-11-07 18:30:00')
+    const added = lineOf(build({ lines: [staged(CSV_FILE, line)], transactions: [typed] }), refOf(CSV_FILE, line))
+    expect(added).toMatchObject({ group: 'adds', proposal: { action: 'add', transaction_id: typed.id } })
+    expect(added.preview).toMatchObject({
+      transaction_at: wall('2026-11-07 18:31:30'),
+      transaction_at_source: 'typed',
+    })
   })
 
   it('a kept edit meeting a row waits for Pavel to compare them', () => {
