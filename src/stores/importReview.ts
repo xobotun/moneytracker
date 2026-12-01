@@ -11,6 +11,7 @@ import {
   initStagingDatabase,
 } from '@/db/init'
 import { balanceBefore } from '@/db/balances'
+import type { SqlExecutor } from '@/db/Database'
 import { wallOf } from '@/db/LocalMoment'
 import { sumMoney } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
@@ -35,6 +36,7 @@ import { guessMerchant } from '@/import/memory'
 import type { LoneLeg } from '@/import/pairs'
 import {
   allAsIsRefs,
+  toSortIdsOf,
   balanceInstants,
   balanceKey,
   balancesAfter,
@@ -294,6 +296,34 @@ const MISSING_WORDS: Record<Missing, string> = {
 function notYet(line: ReviewLine): string {
   if (line.locked || line.proposal === null) return 'pick one of its choices first.'
   return `it still lacks ${line.missing.map((m) => MISSING_WORDS[m]).join(' and ')}.`
+}
+
+const linesWord = (n: number) => (n === 1 ? '1 line' : `${n} lines`)
+
+/**
+ * What a commit that failed did, in words: how many of the `planned` lines were `written`, how
+ * many of those are still in the review (`stuck`: their staging step failed), and what became of
+ * the rest.
+ */
+function failureWords(written: number, planned: number, stuck: number, reason: string): string {
+  if (written === 0) return `Nothing was imported: ${reason}`
+  const parts = [
+    written === planned
+      ? `${written === 1 ? 'The line was' : `All ${written} lines were`} imported`
+      : `${linesWord(written)} of ${planned} ${written === 1 ? 'was' : 'were'} imported`,
+  ]
+  if (stuck > 0) {
+    parts.push(
+      `${stuck === written ? (written === 1 ? 'it' : 'they') : `${stuck} of them`} could not be taken out of the review, where ${stuck === 1 ? 'it shows' : 'they show'} as seen before until the next Import`,
+    )
+  }
+  if (written < planned) {
+    const rest = planned - written
+    parts.push(
+      `the other ${rest === 1 ? 'line was' : `${rest} were`} not imported and ${rest === 1 ? 'stays' : 'stay'} in the review`,
+    )
+  }
+  return `${parts.join('; ')}: ${reason}`
 }
 
 /** A row decision: one that gives the line a row of Pavel's. */
@@ -709,7 +739,7 @@ export const useImportStore = defineStore('import', () => {
 
   /**
    * Asks the RateService for the days the review found no rate of their own on, in the
-   * background, one `ensureMany` per pair, each day once per session; when rows were written,
+   * background, one `ensureMany` per pair, each day once per load; when rows were written,
    * the rates are read again and the review is built again.
    */
   function askForRates(misses: ReadonlyMap<string, RateMiss>): void {
@@ -782,16 +812,26 @@ export const useImportStore = defineStore('import', () => {
 
   // ---------- reading files ----------
 
-  /** Asks the browser once to keep this site's storage: staging may hold a file's only copy. */
-  async function askToPersist(): Promise<void> {
+  /**
+   * Asks the browser once to keep this site's storage: staging may hold a file's only copy. Fired,
+   * never awaited: Firefox asks Pavel first, and the drop must not wait for his answer. A refusal,
+   * a failure or no such API changes nothing: the files stay staged all the same.
+   */
+  function askToPersist(): void {
     if (askedToPersist) return
     askedToPersist = true
-    try {
-      const storage = typeof navigator === 'undefined' ? undefined : navigator.storage
-      if (storage && typeof storage.persist === 'function') await storage.persist()
-    } catch {
-      // A refusal, or no such API: the files stay staged all the same.
-    }
+    const storage = typeof navigator === 'undefined' ? undefined : navigator.storage
+    if (!storage || typeof storage.persist !== 'function') return
+    void Promise.resolve()
+      .then(() => storage.persist())
+      .then((kept) =>
+        console.info(
+          kept
+            ? 'The browser keeps the import files on this device.'
+            : 'The browser may clear the import files on this device when it runs short of space.',
+        ),
+      )
+      .catch((e: unknown) => console.info('Could not ask the browser to keep the import files.', e))
   }
 
   /**
@@ -840,8 +880,9 @@ export const useImportStore = defineStore('import', () => {
   /**
    * Reads each file (`readStatement`, outside any transaction), names in `already` a file whose
    * bytes are in review (or come twice in this drop), and stages the rest with their bytes, the
-   * period of their lines, their zone and their link: a Revolut PDF or savings statement is
-   * linked to the Revolut CSV in review of the same currency whose period overlaps its own.
+   * period of their lines and their zone, every file of the drop in one transaction of the
+   * staging database: a drop is staged whole or not at all. `linked_to` stays empty: no plan or
+   * design text says what a file is linked to.
    */
   async function stageFiles(
     list: readonly File[],
@@ -853,7 +894,6 @@ export const useImportStore = defineStore('import', () => {
       }),
     )
     const repo = staging()
-    const added: string[] = []
     const already: string[] = []
     const fresh: typeof read = []
     const hashes = new Set<string>()
@@ -865,56 +905,42 @@ export const useImportStore = defineStore('import', () => {
       hashes.add(r.result.content_hash)
       fresh.push(r)
     }
-    if (fresh.length === 0) return { added, already }
+    if (fresh.length === 0) return { added: [], already }
 
-    const zones = []
+    const zones: { zone: string; source: 'default' | 'overlap' }[] = []
     for (const r of fresh) zones.push(await zoneOf(r.result))
-    // The CSVs a PDF may be linked to: those in review, then those of this drop.
-    const [inReview, kept] = await Promise.all([repo.files(), repo.keptFiles()])
-    const periodOf = new Map<string, { from: string; to: string } | null>(
-      kept.map((f) => [f.id, f.period]),
-    )
-    const csvs = inReview
-      .filter((f) => f.format === 'revolut-csv')
-      .map((f) => ({ id: f.id, currency: f.hints.currency, period: periodOf.get(f.id) ?? null }))
-    const overlaps = (
-      a: { from: string; to: string } | null,
-      b: { from: string; to: string } | null,
-    ) => a !== null && b !== null && a.from <= b.to && b.from <= a.to
     const now = Date.now()
-    for (const [i, r] of fresh.entries()) {
-      const { result } = r
-      const linked =
-        result.format === 'revolut-pdf' || result.format === 'revolut-savings-pdf'
-          ? (csvs.find(
-              (c) => c.currency === result.hints.currency && overlaps(c.period, result.period),
-            )?.id ?? null)
-          : null
-      const file: StagedFile = {
-        id: newId(),
-        name: r.file.name,
-        format: result.format,
-        content_hash: result.content_hash,
-        // One millisecond apart: the files list in the order they were dropped.
-        added_at: new Date(now + i),
-        zone: zones[i]!.zone,
-        zone_source: zones[i]!.source,
-        answers: {},
-        hints: result.hints,
-        linked_to: linked,
-        note: result.note,
+    const ids = await repo.transaction(async (tx) => {
+      const out: UUID[] = []
+      for (const [i, { file, bytes, result }] of fresh.entries()) {
+        const staged: StagedFile = {
+          id: newId(),
+          name: file.name,
+          format: result.format,
+          content_hash: result.content_hash,
+          // One millisecond apart: the files list in the order they were dropped.
+          added_at: new Date(now + i),
+          zone: zones[i]!.zone,
+          zone_source: zones[i]!.source,
+          answers: {},
+          hints: result.hints,
+          linked_to: null,
+          note: result.note,
+        }
+        out.push(
+          await repo.addFileIn(tx, staged, result.lines, new Uint8Array(bytes), result.period),
+        )
       }
-      const id = await repo.addFile(file, result.lines, new Uint8Array(r.bytes), result.period)
-      if (result.error !== null) readErrors.set(id, result.error)
-      else readErrors.delete(id)
-      if (result.format === 'revolut-csv')
-        csvs.push({ id, currency: result.hints.currency, period: result.period })
-      added.push(r.file.name)
+      return out
+    })
+    for (const [i, { result }] of fresh.entries()) {
+      if (result.error !== null) readErrors.set(ids[i]!, result.error)
+      else readErrors.delete(ids[i]!)
     }
-    await askToPersist()
+    askToPersist()
     await rebuild()
     await readDeviceFiles()
-    return { added, already }
+    return { added: fresh.map((r) => r.file.name), already }
   }
 
   // ---------- committing ----------
@@ -923,9 +949,9 @@ export const useImportStore = defineStore('import', () => {
    * Plans the lines `pick` takes over the held review and its snapshot, writes them
    * (`writeCommit`, one stamp minted now), re-reads what the batches wrote, and builds the review
    * again. `sweep`: the lines not offered (seen before and unticked, dropped) leave staging too, as
-   * Import selected and Import all as is take them; Save now and Ignore selected take only their
-   * own lines and the lines shown as them. `withResult`: works out the summary and its balance
-   * checks over the files and lines that Import read.
+   * Import selected and Import all as is take them; Save now and Ignore selected take out only the
+   * lines they commit. `withResult`: works out the summary and its balance checks over the files
+   * and lines that Import read.
    */
   async function commit(
     mode: 'import' | 'ignore',
@@ -950,14 +976,9 @@ export const useImportStore = defineStore('import', () => {
     // staged rules and mark the files with no line imported.
     if (units.length === 0 && !o.sweep) return null
     const committed = units.flatMap((u) => u.refs)
-    const done = new Set(committed)
-    let leaving = leavingRefs(r, s, committed)
-    if (!o.sweep) {
-      const shown = new Set(
-        r.lines.filter((l) => l.refs.some((ref) => done.has(ref))).flatMap((l) => l.merged),
-      )
-      leaving = leaving.filter((ref) => shown.has(ref))
-    }
+    // Import selected and Import all as is take the lines not offered out too; Save now and
+    // Ignore selected only the lines they commit (a unit's refs hold the lines shown as it).
+    const leaving = o.sweep ? leavingRefs(r, s, committed) : []
     const left = leftAs(s, [...committed, ...leaving])
     // Every commit saves the staged rules: `writeCommit` clears them in its last step.
     const stagedRules = (await staging().value<ImportRuleInput[]>('rules')) ?? []
@@ -979,16 +1000,16 @@ export const useImportStore = defineStore('import', () => {
     if (failed === null) refused.value = units.filter((u) => !wrote.has(u)).flatMap((u) => u.refs)
 
     if (failed !== null) {
-      const lines = written.flatMap((u) => u.refs).length
+      const writtenRefs = written.flatMap((u) => u.refs)
       try {
         await refreshAll()
       } catch {
         // The commit's own error is the one to show.
       }
-      error.value =
-        lines === 0
-          ? `Nothing was imported: ${failed.message}`
-          : `Only ${lines} of the lines were imported; the rest stay in the review: ${failed.message}`
+      // A batch written whose staging step failed keeps its lines staged: they are recorded, so
+      // the review shows them as seen before, and the next Import takes them out.
+      const stuck = writtenRefs.filter((ref) => stagedByRef.has(ref)).length
+      error.value = failureWords(writtenRefs.length, committed.length, stuck, failed.message)
       throw failed
     }
 
@@ -1032,18 +1053,23 @@ export const useImportStore = defineStore('import', () => {
     await staging().setChoices(changes)
   }
 
-  async function stageRules(
+  /** Changes the staged rules in `tx`, a transaction of the staging database. */
+  async function stageRulesIn(
+    tx: SqlExecutor,
     change: (current: ImportRuleInput[]) => ImportRuleInput[],
   ): Promise<void> {
-    const current = (await staging().value<ImportRuleInput[]>('rules')) ?? []
-    await staging().setValue('rules', change(current))
+    const current = (await staging().readValueIn<ImportRuleInput[]>(tx, 'rules')) ?? []
+    await staging().valueIn(tx, 'rules', change(current))
   }
 
-  /** The main category of a kept edit: its largest part that is not the fee's or the tax's category. */
+  /**
+   * The main category of a kept edit: its largest part that is not the fee's or the tax's
+   * category; when every part is (a fee or a tax line kept in that category), its largest part.
+   */
   function mainCategoryOf(input: KeptEdit['input'], skip: ReadonlySet<string>): ShortId | null {
-    const parts = input.categories.filter((c) => !skip.has(c.category_id))
     const size = (c: CategoryPart) => Math.abs(c.amount__from.value / 10 ** c.amount__from.scale)
-    return [...parts].sort((a, b) => size(b) - size(a))[0]?.category_id ?? null
+    const bySize = [...input.categories].sort((a, b) => size(b) - size(a))
+    return (bySize.find((c) => !skip.has(c.category_id)) ?? bySize[0])?.category_id ?? null
   }
 
   /**
@@ -1064,6 +1090,8 @@ export const useImportStore = defineStore('import', () => {
     const follow = (id: ShortId | null | undefined) => (id ? (resolve(id) ?? id) : null)
     const merchant = follow(edit.input.merchant_id)
     const main = category === null ? null : follow(category)
+    // "To sort" as the review proposes it: never copied into a kept edit (it is no answer).
+    const toSort = toSortIdsOf(s.tags, [...s.newTags, ...r.new_tags], resolve)
     const out: { ref: string; choice: LineChoice | null }[] = []
     for (const l of r.lines) {
       if (l.ref === own.ref || l.refs.length !== 1 || l.key?.text_match !== own.key.text_match)
@@ -1075,12 +1103,16 @@ export const useImportStore = defineStore('import', () => {
       if (l.missing.some((m) => m !== 'category')) continue
       const input = p.input
       if (input.account_id__from !== null && input.account_id__to !== null) continue
-      let categories = input.categories
+      // The parts outside the fee and tax categories take the main category; the others stay.
+      const replaced = input.categories.map((c) =>
+        main === null || skip.has(c.category_id) ? c : { ...c, category_id: main },
+      )
+      // A "To sort" part the main category did not replace: nothing to copy for this line.
+      if (replaced.some((c, i) => c === input.categories[i] && toSort.has(c.category_id))) continue
+      let categories = replaced
       if (main !== null) {
         const merged: CategoryPart[] = []
-        for (const c of categories.map((c) =>
-          skip.has(c.category_id) ? c : { ...c, category_id: main },
-        )) {
+        for (const c of replaced) {
           const same = merged.findIndex((m) => m.category_id === c.category_id)
           if (same < 0) merged.push(c)
           else {
@@ -1104,35 +1136,48 @@ export const useImportStore = defineStore('import', () => {
     return out
   }
 
+  /**
+   * Keeps the edit for its line, ticked; with `applyToOthers`, copies it to the lines `copiedTo`
+   * names; with `always`, stages a text rule for the line's text giving the edit's merchant and
+   * main category (none when it would give nothing). One transaction of the staging database.
+   */
   async function keepEdit(ref: string, edit: KeptEdit, also: KeepAlso): Promise<string> {
     const target = lineRef(ref)
     const changes = [{ ref: target, choice: withChoice(choiceOf(target), { edit, ticked: true }) }]
     if (also.applyToOthers) changes.push(...copiedTo(target, edit))
-    await writeChoices(changes)
-    if (also.always) {
-      const s = snapshot.value
-      const line = stagedByRef.get(target)?.line
-      if (s !== null && line !== undefined) {
-        const resolve = tagResolver(s.tags)
-        const a = resolvedAnswers(s.answers, resolve)
-        const skip = new Set<string>([a.fee, a.tax].filter((x): x is ShortId => x !== null))
-        const category = mainCategoryOf(edit.input, skip)
-        const merchant = edit.input.merchant_id ?? null
-        const rule: ImportRuleInput = {
-          source: null,
-          account_id: null,
-          pattern: { type: 'text', text: line.text, prefix: false, kind: null, sign: null },
-          outcome: {
-            ...(merchant !== null ? { merchant_id: resolve(merchant) ?? merchant } : {}),
-            ...(category !== null ? { category_id: resolve(category) ?? category } : {}),
-          },
-        }
+    const rule = also.always ? alwaysRule(target, edit) : null
+    const repo = staging()
+    await repo.transaction(async (tx) => {
+      await repo.setChoicesIn(tx, changes)
+      if (rule !== null) {
         const id = ruleId(rule)
-        await stageRules((current) => [...current.filter((x) => ruleId(x) !== id), rule])
+        await stageRulesIn(tx, (current) => [...current.filter((x) => ruleId(x) !== id), rule])
       }
-    }
+    })
     await rebuild()
     return target
+  }
+
+  /** "Always": the text rule for the line `ref`'s text that the edit gives; null when it gives nothing. */
+  function alwaysRule(ref: string, edit: KeptEdit): ImportRuleInput | null {
+    const s = snapshot.value
+    const line = stagedByRef.get(ref)?.line
+    if (s === null || line === undefined) return null
+    const resolve = tagResolver(s.tags)
+    const a = resolvedAnswers(s.answers, resolve)
+    const skip = new Set<string>([a.fee, a.tax].filter((x): x is ShortId => x !== null))
+    const category = mainCategoryOf(edit.input, skip)
+    const merchant = edit.input.merchant_id ?? null
+    if (category === null && merchant === null) return null
+    return {
+      source: null,
+      account_id: null,
+      pattern: { type: 'text', text: line.text, prefix: false, kind: null, sign: null },
+      outcome: {
+        ...(merchant !== null ? { merchant_id: resolve(merchant) ?? merchant } : {}),
+        ...(category !== null ? { category_id: resolve(category) ?? category } : {}),
+      },
+    }
   }
 
   async function setAccountOf(ref: string, accountId: ShortId | null): Promise<void> {
@@ -1173,8 +1218,9 @@ export const useImportStore = defineStore('import', () => {
 
   function addFiles(list: readonly File[]): Promise<{ added: string[]; already: string[] }> {
     return exclusive(async () => {
+      const names = await stageFiles(list)
       received.value = null
-      return stageFiles(list)
+      return names
     })
   }
 
@@ -1218,20 +1264,24 @@ export const useImportStore = defineStore('import', () => {
     return exclusive(async () => {
       const file = files.value.find((f) => f.id === fileId)
       if (file === undefined) throw new Error('This file is not in the review.')
-      await staging().updateFile(fileId, { answers: { ...file.answers, [part]: answer } })
       const source = part.slice(0, part.indexOf('|')) || null
       const others = (x: ImportRuleInput) => !(x.pattern.type === 'part' && x.pattern.part === part)
-      if ('account_id' in answer || 'ignore' in answer) {
-        const rule: ImportRuleInput = {
-          source,
-          account_id: null,
-          pattern: { type: 'part', part },
-          outcome: 'account_id' in answer ? { account_id: answer.account_id } : { ignore: true },
-        }
-        await stageRules((current) => [...current.filter(others), rule])
-      } else {
-        await stageRules((current) => current.filter(others))
-      }
+      const rule: ImportRuleInput | null =
+        'account_id' in answer || 'ignore' in answer
+          ? {
+              source,
+              account_id: null,
+              pattern: { type: 'part', part },
+              outcome:
+                'account_id' in answer ? { account_id: answer.account_id } : { ignore: true },
+            }
+          : null
+      // The file's answer and its rule in one transaction: a reload never finds one without the other.
+      const repo = staging()
+      await repo.transaction(async (tx) => {
+        await repo.updateFileIn(tx, fileId, { answers: { ...file.answers, [part]: answer } })
+        await stageRulesIn(tx, (current) => [...current.filter(others), ...(rule ? [rule] : [])])
+      })
       received.value = null
       await rebuild()
     })
@@ -1250,7 +1300,10 @@ export const useImportStore = defineStore('import', () => {
     return exclusive(async () => {
       const rule = promptRule(prompt, id)
       const key = ruleId(rule)
-      await stageRules((current) => [...current.filter((x) => ruleId(x) !== key), rule])
+      const repo = staging()
+      await repo.transaction((tx) =>
+        stageRulesIn(tx, (current) => [...current.filter((x) => ruleId(x) !== key), rule]),
+      )
       received.value = null
       await rebuild()
     })
@@ -1417,6 +1470,9 @@ export const useImportStore = defineStore('import', () => {
   function importSelected(): Promise<CommitResult> {
     return exclusive(async () => {
       error.value = null
+      // Planned over the rows as they are now: a row Pavel or a sync changed since the review is
+      // never patched from a stale copy, and a line whose proposal changed follows the new one.
+      await rebuild()
       return (await commit('import', tickedRefs, { sweep: true, withResult: true }))!
     })
   }
@@ -1425,6 +1481,7 @@ export const useImportStore = defineStore('import', () => {
   function importAllAsIs(): Promise<CommitResult> {
     return exclusive(async () => {
       error.value = null
+      await rebuild()
       return (await commit('import', allAsIsRefs, { sweep: true, withResult: true }))!
     })
   }

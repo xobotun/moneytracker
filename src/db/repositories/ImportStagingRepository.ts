@@ -311,7 +311,18 @@ export class ImportStagingRepository {
    * stay. A file still in the review is refused (the hash is unique): check
    * `hasContent` first. A file without its bytes is refused.
    */
-  async addFile(
+  addFile(
+    file: StagedFile,
+    lines: readonly ParsedLine[],
+    content: Uint8Array,
+    period: ParsedFile['period'],
+  ): Promise<UUID> {
+    return this.db.transaction((tx) => this.addFileIn(tx, file, lines, content, period))
+  }
+
+  /** `addFile` in `tx`, a transaction of the staging database: several files staged at once. */
+  async addFileIn(
+    tx: SqlExecutor,
     file: StagedFile,
     lines: readonly ParsedLine[],
     content: Uint8Array,
@@ -320,77 +331,75 @@ export class ImportStagingRepository {
     if (!(content instanceof Uint8Array)) {
       throw new Error(`A staged file keeps its bytes: none given for ${file.name}`)
     }
-    return this.db.transaction(async (tx) => {
-      const [kept] = await tx.exec<{ id: string }>(
-        `SELECT f.id FROM import_staged_files f WHERE f.content_hash = ? AND NOT ${IN_REVIEW}`,
-        [file.content_hash],
+    const [kept] = await tx.exec<{ id: string }>(
+      `SELECT f.id FROM import_staged_files f WHERE f.content_hash = ? AND NOT ${IN_REVIEW}`,
+      [file.content_hash],
+    )
+    let id = file.id
+    if (kept) {
+      id = uuidFromColumn(kept.id)
+      await tx.run(
+        `UPDATE import_staged_files
+         SET zone = ?, zone_source = ?, answers = ?, hints = ?, linked_to = ?, note = ?
+         WHERE id = ?`,
+        [
+          file.zone,
+          file.zone_source,
+          jsonObjectToColumn(file.answers),
+          JSON.stringify(file.hints),
+          file.linked_to,
+          file.note,
+          id,
+        ],
       )
-      let id = file.id
-      if (kept) {
-        id = uuidFromColumn(kept.id)
-        await tx.run(
-          `UPDATE import_staged_files
-           SET zone = ?, zone_source = ?, answers = ?, hints = ?, linked_to = ?, note = ?
-           WHERE id = ?`,
-          [
-            file.zone,
-            file.zone_source,
-            jsonObjectToColumn(file.answers),
-            JSON.stringify(file.hints),
-            file.linked_to,
-            file.note,
-            id,
-          ],
-        )
-      } else {
-        await tx.run(
-          `INSERT INTO import_staged_files (id, name, format, content_hash, added_at_utc, zone,
-             zone_source, answers, hints, linked_to, note, period_from, period_to)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [
-            id,
-            file.name,
-            file.format,
-            file.content_hash,
-            instantToColumn(file.added_at),
-            file.zone,
-            file.zone_source,
-            jsonObjectToColumn(file.answers),
-            JSON.stringify(file.hints),
-            file.linked_to,
-            file.note,
-            period?.from ?? null,
-            period?.to ?? null,
-          ],
-        )
-        // wa-sqlite binds an empty array as NULL: an empty file is written as zeroblob(0).
-        await tx.run(
-          content.byteLength === 0
-            ? 'INSERT INTO import_staged_contents (file_id, content) VALUES (?, zeroblob(0))'
-            : 'INSERT INTO import_staged_contents (file_id, content) VALUES (?, ?)',
-          content.byteLength === 0 ? [id] : [id, content],
-        )
-      }
-      if (lines.length > 0) {
-        await tx.run(
-          `INSERT INTO import_staged_lines (ref, file_id, position, line, choice)
-           SELECT json_extract(l.value, '$.ref'), json_extract(l.value, '$.file_id'),
-                  json_extract(l.value, '$.position'), json_extract(l.value, '$.line'), NULL
-           FROM json_each(?) AS l`,
-          [
-            linesParameter(
-              lines.map((line) => ({
-                ref: `${id}:${line.position}`,
-                file_id: id,
-                line,
-                choice: null,
-              })),
-            ),
-          ],
-        )
-      }
-      return id
-    })
+    } else {
+      await tx.run(
+        `INSERT INTO import_staged_files (id, name, format, content_hash, added_at_utc, zone,
+           zone_source, answers, hints, linked_to, note, period_from, period_to)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          id,
+          file.name,
+          file.format,
+          file.content_hash,
+          instantToColumn(file.added_at),
+          file.zone,
+          file.zone_source,
+          jsonObjectToColumn(file.answers),
+          JSON.stringify(file.hints),
+          file.linked_to,
+          file.note,
+          period?.from ?? null,
+          period?.to ?? null,
+        ],
+      )
+      // wa-sqlite binds an empty array as NULL: an empty file is written as zeroblob(0).
+      await tx.run(
+        content.byteLength === 0
+          ? 'INSERT INTO import_staged_contents (file_id, content) VALUES (?, zeroblob(0))'
+          : 'INSERT INTO import_staged_contents (file_id, content) VALUES (?, ?)',
+        content.byteLength === 0 ? [id] : [id, content],
+      )
+    }
+    if (lines.length > 0) {
+      await tx.run(
+        `INSERT INTO import_staged_lines (ref, file_id, position, line, choice)
+         SELECT json_extract(l.value, '$.ref'), json_extract(l.value, '$.file_id'),
+                json_extract(l.value, '$.position'), json_extract(l.value, '$.line'), NULL
+         FROM json_each(?) AS l`,
+        [
+          linesParameter(
+            lines.map((line) => ({
+              ref: `${id}:${line.position}`,
+              file_id: id,
+              line,
+              choice: null,
+            })),
+          ),
+        ],
+      )
+    }
+    return id
   }
 
   /** Whether a file with these bytes (`content_hash`) is in the review. */
@@ -403,7 +412,16 @@ export class ImportStagingRepository {
   }
 
   /** Writes the fields `patch` names; the others stay. */
-  async updateFile(
+  updateFile(
+    id: UUID,
+    patch: Partial<Pick<StagedFile, 'zone' | 'zone_source' | 'answers' | 'linked_to' | 'note'>>,
+  ): Promise<void> {
+    return this.updateFileIn(this.db, id, patch)
+  }
+
+  /** `updateFile` in `tx`, a transaction of the staging database (`transaction`). */
+  async updateFileIn(
+    tx: SqlExecutor,
     id: UUID,
     patch: Partial<Pick<StagedFile, 'zone' | 'zone_source' | 'answers' | 'linked_to' | 'note'>>,
   ): Promise<void> {
@@ -415,7 +433,7 @@ export class ImportStagingRepository {
     if (patch.note !== undefined) columns.note = patch.note
     const names = Object.keys(columns)
     if (names.length === 0) return
-    await this.db.run(
+    await tx.run(
       `UPDATE import_staged_files SET ${names.map((n) => `${n} = ?`).join(', ')} WHERE id = ?`,
       [...Object.values(columns), id],
     )
@@ -436,10 +454,18 @@ export class ImportStagingRepository {
   }
 
   /** Writes the lines' choices in one statement; a null choice clears it. A ref given twice keeps its last. */
-  async setChoices(changes: readonly { ref: string; choice: LineChoice | null }[]): Promise<void> {
+  setChoices(changes: readonly { ref: string; choice: LineChoice | null }[]): Promise<void> {
+    return this.setChoicesIn(this.db, changes)
+  }
+
+  /** `setChoices` in `tx`, a transaction of the staging database (`transaction`). */
+  async setChoicesIn(
+    tx: SqlExecutor,
+    changes: readonly { ref: string; choice: LineChoice | null }[],
+  ): Promise<void> {
     if (changes.length === 0) return
     const last = new Map(changes.map((c) => [c.ref, c.choice]))
-    await this.db.run(
+    await tx.run(
       `UPDATE import_staged_lines SET choice = json_extract(c.value, '$.choice')
        FROM json_each(?) AS c
        WHERE import_staged_lines.ref = json_extract(c.value, '$.ref')`,
@@ -455,8 +481,13 @@ export class ImportStagingRepository {
   }
 
   /** The review's value under `key`, plain JSON; null when none is kept. */
-  async value<T>(key: PlainValueKey): Promise<T | null> {
-    const rows = await this.db.exec<{ value: string }>(
+  value<T>(key: PlainValueKey): Promise<T | null> {
+    return this.readValueIn<T>(this.db, key)
+  }
+
+  /** `value` read in `tx`, a transaction of the staging database (`transaction`). */
+  async readValueIn<T>(tx: SqlExecutor, key: PlainValueKey): Promise<T | null> {
+    const rows = await tx.exec<{ value: string }>(
       'SELECT value FROM import_staged_values WHERE key = ?',
       [key],
     )
