@@ -26,7 +26,7 @@ import { currencySymbol, decimalString } from '../format/currency'
 import { autoSummary } from './autoSummary'
 import { balancesAfter, balancesBefore, balancesBeforeWith, checkInstants } from './balanceCheck'
 import { compareText } from './bridges'
-import { holdRowsOf, importTransactionId, isSyntheticTime, lookUp, pocketAccountsOf, type Recorded } from './keys'
+import { importTransactionId, isSyntheticTime, type HoldCandidate, type Recorded } from './keys'
 import { matchLines, type MatchContext, type MatchLine, type MatchResult } from './match'
 import { guessLine, type MemoryContext } from './memory'
 import { identifierIn, loneLegFor, pairTransfers, type LoneLeg, type PairLine } from './pairs'
@@ -562,51 +562,26 @@ export function buildReview(s: ReviewSnapshot): Review {
   }
 
   // ---------- 1. lines with no account, and lines left out ----------
-  const lookedUp = lookUp(
-    [...keys.keyed.values()],
-    new Map([...keys.keyed.keys()].map((ref) => [ref, stagedByRef.get(ref)!.line])),
-    s.recorded,
-    DEFAULT_TOLERANCES,
-    new Map(
-      [...keys.keyed.values()]
-        .filter((k) => stagedByRef.get(k.ref)!.line.pocket === null)
-        .map((k) => [
-          k.ref,
-          pocketAccountsOf(keys.parts.get(stagedByRef.get(k.ref)!.file.id)?.answers ?? {}, stagedByRef.get(k.ref)!.line),
-        ]),
-    ),
-  )
+  // What the table of lines holds for each line (`ReviewKeys.found`); a bridged lesser is told below.
+  const lookedUp = new Map(keys.found)
   // Staged lines of one hold are one payment (design §9.4, 2026-12-01): a pending line shows as
-  // the completed line of its hold, which carries the proposal, and leaves with it. That holds
-  // while the table of lines agrees: the pending line is not recorded, or it is recorded in the
-  // hold the completed line completes, or on the transaction the completed line was recorded to.
-  const rowOf = (r: Recorded | undefined) =>
-    r?.kind === 'seen' || r?.kind === 'changed' || r?.kind === 'bridged' ? r.row : null
-  const heldBy = new Map<string, string>()
-  // A pending line only perhaps of a completed line's hold is that line's when Pavel says so.
-  const completedBy = (ref: string): string | null => {
+  // the completed line of its hold not recorded yet (`ReviewKeys.held`), which carries the
+  // proposal, and leaves with it; one whose completed line is recorded is recorded replaced by it
+  // (`ReviewKeys.replacedBy`); one several completed lines may be waits until Pavel says which
+  // (`ReviewKeys.maybeHeld`, `completed_by`).
+  const sameCandidate = (c: HoldCandidate, d: Decision) =>
+    d.kind === 'completed_by' && ('ref' in d ? 'ref' in c && c.ref === d.ref : 'line' in c && c.line.id === d.line_id)
+  const chosenCandidate = (ref: string): HoldCandidate | null => {
     const d = choiceOf(ref)?.decision
-    return d?.kind === 'completed_by' && (keys.maybeHeld.get(ref) ?? []).includes(d.ref) ? d.ref : null
+    return d === undefined ? null : ((keys.maybeHeld.get(ref) ?? []).find((c) => sameCandidate(c, d)) ?? null)
   }
-  const holds = [
-    ...keys.held,
-    ...[...keys.maybeHeld.keys()].flatMap((ref) => {
-      const done = completedBy(ref)
-      return done === null ? [] : [[ref, done] as const]
-    }),
-  ]
-  for (const [pending, done] of holds) {
-    const own = lookedUp.get(pending)
-    const theirs = lookedUp.get(done)
-    if (own === undefined || theirs === undefined) continue
-    const row = rowOf(own)
-    const agrees =
-      row === null
-        ? own.kind === 'new'
-        : theirs.kind === 'completes'
-          ? holdRowsOf(theirs.pending, s.recorded).some((r) => r.id === row.id)
-          : row.transaction_id !== null && row.transaction_id === rowOf(theirs)?.transaction_id
-    if (agrees) heldBy.set(pending, done)
+  const heldBy = new Map<string, string>(keys.held)
+  const replacedBy = new Map<string, ImportLine>(keys.replacedBy)
+  for (const ref of keys.maybeHeld.keys()) {
+    const c = chosenCandidate(ref)
+    if (c === null) continue
+    if ('ref' in c) heldBy.set(ref, c.ref)
+    else replacedBy.set(ref, c.line)
   }
   // The lines of one review that are one bank line (a CSV line and its PDF line) show as one,
   // the CSV's key and time with the PDF's extras, unless the CSV line was recorded already: the
@@ -874,22 +849,31 @@ export function buildReview(s: ReviewSnapshot): Review {
       case 'new':
         if (line.state === 'reverted') {
           push(make(ref, { group: 'dropped', why: 'Reverted at the bank.' }))
-        } else if (keys.maybeHeld.has(ref)) pendingCompleted(ref, keys.maybeHeld.get(ref)!)
+        } else if (replacedBy.has(ref)) replacedLine(ref, replacedBy.get(ref)!)
+        else if (keys.maybeHeld.has(ref)) pendingCompleted(ref, keys.maybeHeld.get(ref)!)
         else open.push(ref)
         break
     }
   }
 
-  /**
-   * A pending line that one of several completed lines of this review may complete (design §9.4,
-   * 2026-12-01): one payment, so it is never imported by itself. It waits, locked, until Pavel
-   * says which completed line it is (it then shows as that line's) or ignores it.
-   */
-  function pendingCompleted(ref: string, candidates: readonly string[]) {
-    const choices: Decision[] = [
-      ...candidates.map((c): Decision => ({ kind: 'completed_by', ref: c })),
+  /** The choices of a pending line several completed lines may be: each of them, and Ignore. */
+  function completedByChoices(candidates: readonly HoldCandidate[]): Decision[] {
+    return [
+      ...candidates.map(
+        (c): Decision => ('ref' in c ? { kind: 'completed_by', ref: c.ref } : { kind: 'completed_by', line_id: c.line.id }),
+      ),
       { kind: 'ignore' },
     ]
+  }
+
+  /**
+   * A pending line that one of several completed lines, staged or recorded, may complete (design
+   * §9.4, 2026-12-01): one payment, so it is never imported by itself. It waits, locked, until
+   * Pavel says which completed line it is (it then shows as that line's, or is recorded replaced
+   * by it) or ignores it.
+   */
+  function pendingCompleted(ref: string, candidates: readonly HoldCandidate[]) {
+    const choices = completedByChoices(candidates)
     if (choiceOf(ref)?.decision?.kind === 'ignore') {
       push(make(ref, { group: 'seen', why: 'Ignored by you.', proposal: { action: 'ignore' }, choices }), true)
       return
@@ -901,10 +885,34 @@ export function buildReview(s: ReviewSnapshot): Review {
         locked: true,
         why:
           candidates.length === 1
-            ? 'Pending at the bank; a completed line of this import may be it, but its text differs.'
-            : `Pending at the bank; ${candidates.length} completed lines of this import may be it.`,
+            ? 'Pending at the bank; a completed line may be it, but its text differs.'
+            : `Pending at the bank; ${candidates.length} completed lines may be it.`,
         choices,
       }),
+    )
+  }
+
+  /**
+   * A pending line whose completed line is recorded (design §9.4, 2026-12-01): seen before through
+   * it, it goes in with Import without a tick and is recorded replaced by it, so it never comes
+   * back; with Pavel's `completed_by`, the line he named.
+   */
+  function replacedLine(ref: string, row: ImportLine) {
+    const candidates = keys.maybeHeld.get(ref)
+    push(
+      make(ref, {
+        group: 'seen',
+        bridged: true,
+        recorded: row,
+        why:
+          row.transaction_id === null
+            ? 'Pending at the bank; its completed line was ignored earlier.'
+            : 'Pending at the bank; its completed line was imported earlier.',
+        default_text: 'Default: records it with its completed line',
+        choices: candidates ? completedByChoices(candidates) : [],
+        proposal: { action: 'replace', transaction_id: row.transaction_id, line_id: row.id },
+      }),
+      candidates !== undefined,
     )
   }
 

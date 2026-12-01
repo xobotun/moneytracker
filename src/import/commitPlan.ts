@@ -539,6 +539,17 @@ export function planCommit(
           p.patch === null || p.transaction_id === null ? [] : [{ op: 'update', id: p.transaction_id, patch: p.patch }]
         return unit(writes, [again], 'recorded')
       }
+      case 'replace': {
+        // A pending line whose completed line is recorded: replaced by that line's row (design §9.4).
+        const tx = p.transaction_id
+        const own = record(l, head.ref, head.k, {
+          state: tx === null ? 'skipped' : 'replaced',
+          transaction_id: tx,
+          written: null,
+          chosen: { outcome: 'replace', transaction_id: tx, by },
+        })
+        return unit([], [{ ...own, replaced_by: tx === null ? null : p.line_id }], 'recorded')
+      }
       case 'delete': {
         const pending = l.recorded!
         const reverted = record(l, head.ref, head.k, {
@@ -569,7 +580,10 @@ export function planCommit(
   const withHeld = (u: CommitUnit, l: ReviewLine, by: Chosen['by']): CommitUnit => {
     for (const ref of l.merged) {
       const d = choiceOf(ref)?.decision
-      const chosen = d?.kind === 'completed_by' && (keys.maybeHeld.get(ref) ?? []).includes(d.ref) ? d.ref : undefined
+      const chosen =
+        d?.kind === 'completed_by' && 'ref' in d && (keys.maybeHeld.get(ref) ?? []).some((c) => 'ref' in c && c.ref === d.ref)
+          ? d.ref
+          : undefined
       const done = keys.held.get(ref) ?? chosen
       const k = keys.keyed.get(ref)
       if (done === undefined || !l.refs.includes(done) || k === undefined || keys.bridged.has(ref)) continue

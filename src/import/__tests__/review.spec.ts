@@ -1082,8 +1082,9 @@ describe('buildReview: every choice offered does what it says', () => {
       case 'account':
         return line.account_id === d.account_id
       case 'completed_by':
-        // The pending line shows as the completed line it is: that line holds it.
-        return line.ref === d.ref
+        // The pending line shows as the staged completed line it is (that line holds it), or is
+        // recorded replaced by the recorded one.
+        return 'ref' in d ? line.ref === d.ref : p?.action === 'replace' && p.line_id === d.line_id
     }
   }
 

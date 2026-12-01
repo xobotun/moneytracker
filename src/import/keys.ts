@@ -1,5 +1,5 @@
 import { momentFromWallSeconds } from '../db/LocalMoment'
-import type { MoneyAmount } from '../db/MoneyAmount'
+import { moneyAmount, type MoneyAmount } from '../db/MoneyAmount'
 import type { ShortId } from '../db/shortId'
 import type { ImportLine } from '../db/types'
 import { nameBasedId, timedNameBasedId, type UUID } from '../db/uuid'
@@ -30,6 +30,7 @@ import type { Tolerances } from './tolerances'
 import {
   STATEMENT_SOURCES,
   type ImportSource,
+  type LineKind,
   type KeyedLine,
   type ParsedLine,
   type PartAnswer,
@@ -741,25 +742,64 @@ export function lookUp(
 
 // ---------- one hold, staged twice ----------
 
-/** The staged lines of one hold in one review (`holdsInReview`). */
+/** A completed line a staged pending line may be: one staged in the review, or one recorded. */
+export type HoldCandidate = { ref: string } | { line: ImportLine }
+
+/** What each staged pending line of the review is, by the completed lines of its hold (`holdsInReview`). */
 export interface StagedHolds {
-  /** A staged pending line → the staged completed line of its hold, surely. */
-  held: Map<string, string>
   /**
-   * A staged pending line → the staged completed lines that may be its hold's, none surely (two
-   * want it, or the one that does has another text): it waits for Pavel (design §9.4, 2026-12-01).
+   * A staged pending line → the staged completed line of its hold, surely: one payment, shown as
+   * that line, which carries the proposal and is not recorded yet; or a pending line the table
+   * holds already, while the table agrees.
    */
-  maybe: Map<string, string[]>
+  held: Map<string, string>
+  /** A staged pending line, not recorded → the recorded completed line of its hold, surely: it is recorded replaced by it. */
+  replacedBy: Map<string, ImportLine>
+  /**
+   * A staged pending line, not recorded → the completed lines, staged or recorded, that may be
+   * its hold's, none surely (several want it, or the one that does has another text): it waits.
+   */
+  maybe: Map<string, HoldCandidate[]>
+}
+
+/** A recorded line's parsed fields as a line `lookUp` can search with: the amounts' digits are all it reads of them. */
+function searchingLineOf(row: ImportLine, f: LineFields): ParsedLine {
+  const money = (text: string) => {
+    const d = parseDecimal(text)!
+    return moneyAmount(Number(d.value), d.scale, 'XXX')
+  }
+  return {
+    source: row.source as ImportSource,
+    position: -1,
+    product: f.product,
+    currency: 'XXX',
+    pocket: f.pocket,
+    started: f.started,
+    completed: f.completed,
+    date: f.date,
+    amount: money(f.amount),
+    fee: money(f.fee),
+    balance: f.balance === null ? null : money(f.balance),
+    kind: row.kind as LineKind,
+    type: '',
+    state: f.state,
+    text: f.text,
+    pdf: null,
+    raw: {},
+  }
 }
 
 /**
- * The staged lines of one hold in one review (design §9.4, 2026-12-01). They are found as
- * `lookUp` finds a recorded pending row for a completed line (its step 3), each staged pending
- * line that is not the lesser of an in-review bridge (`lessers`) standing in for a recorded row;
- * the lesser follows its pending line. A pending line and a completed line of one file are never
- * one hold: a statement lists each payment once, in the state it was in when it was made
- * (`fileOf`). Staged lines of one hold are one payment: the review shows a pending line held
- * surely as its completed line's, and a pending line only perhaps held waits.
+ * What each staged pending line of the review is, by the completed lines of its hold (design §9.4,
+ * 2026-12-01): the staged completed lines, and the recorded ones no staged line stands for, are
+ * paired with the staged pending lines as `lookUp` pairs a completed line with a recorded pending
+ * row (its step 3), each staged pending line that is not the lesser of an in-review bridge
+ * (`lessers`) standing in for a recorded row; the lesser follows its pending line. A pending line
+ * and a completed line of one file are never one hold: a statement lists each payment once, in
+ * the state it was in when it was made (`fileOf`). `found` is `lookUp` of the staged lines over
+ * `recorded`, the table of lines; a staged completed line the table holds (seen, changed, or seen
+ * through a bridge) is the recorded line it holds. A pending line with no completed line, staged
+ * or recorded, is none of these.
  */
 export function holdsInReview(
   keyed: readonly KeyedLine[],
@@ -767,12 +807,52 @@ export function holdsInReview(
   lessers: ReadonlySet<string>,
   tolerances: Tolerances,
   fileOf: (ref: string) => string,
+  found: ReadonlyMap<string, Recorded>,
+  recorded: readonly ImportLine[],
 ): StagedHolds {
+  const out: StagedHolds = { held: new Map(), replacedBy: new Map(), maybe: new Map() }
   const state = (k: KeyedLine) => lines.get(k.ref)?.state
   const pending = keyed.filter((k) => state(k) === 'pending' && !lessers.has(k.ref))
-  const completed = keyed.filter((k) => state(k) === 'completed')
-  const out: StagedHolds = { held: new Map(), maybe: new Map() }
-  if (pending.length === 0 || completed.length === 0) return out
+  if (pending.length === 0) return out
+  const tableRow = (r: Recorded | undefined): ImportLine | null =>
+    r?.kind === 'seen' || r?.kind === 'changed' || r?.kind === 'bridged' ? r.row : null
+
+  // The searching lines: the staged completed lines, and the recorded completed lines no staged
+  // line stands for, under refs of their own.
+  const searching = keyed.filter((k) => state(k) === 'completed')
+  const searchLines = new Map(lines)
+  const fromTable = new Map<string, ImportLine>()
+  const represented = new Set(keyed.flatMap((k) => tableRow(found.get(k.ref))?.id ?? []))
+  for (const row of recorded) {
+    const f = recordedFieldsOf(row)
+    if (
+      row.deleted_at_utc !== null ||
+      represented.has(row.id) ||
+      f === null ||
+      f.state !== 'completed' ||
+      row.source === 'revolut-savings-pdf' || // a pocket's statement lists no pending lines
+      !STATEMENT_SOURCES.includes(row.source as ImportSource)
+    ) {
+      continue
+    }
+    const ref = `recorded:${row.id}`
+    searching.push({
+      ref,
+      account_id: row.account_id,
+      source: row.source as ImportSource,
+      line_key: row.line_key,
+      occurrence: row.occurrence,
+      id: row.id,
+      line_at: row.line_at_utc,
+      text_match: row.text_match,
+      bridges: [],
+    })
+    searchLines.set(ref, searchingLineOf(row, f))
+    fromTable.set(ref, row)
+  }
+  if (searching.length === 0) return out
+
+  // The staged pending lines stand in for recorded pending rows.
   const epoch = new Date(0)
   const rows: ImportLine[] = pending.map((k) => ({
     id: k.id,
@@ -794,16 +874,56 @@ export function holdsInReview(
     deleted_at_utc: null,
   }))
   const refOfRow = new Map(pending.map((k) => [k.id as string, k.ref]))
-  const sameFile = (ref: string, row: ImportLine) => fileOf(ref) === fileOf(refOfRow.get(row.id)!)
-  const found = lookUp(completed, lines, rows, tolerances, new Map(), (ref, row) => !sameFile(ref, row))
-  for (const [ref, r] of found) {
-    if (r.kind === 'completes') out.held.set(refOfRow.get(r.pending.id)!, ref)
+  // A recorded line is of no staged file: its file's lines, staged, would stand for it.
+  const canComplete = (ref: string, row: ImportLine) =>
+    fromTable.has(ref) || fileOf(ref) !== fileOf(refOfRow.get(row.id)!)
+  const sure = new Map<string, string>()
+  const several = new Map<string, string[]>()
+  for (const [ref, r] of lookUp(searching, searchLines, rows, tolerances, new Map(), canComplete)) {
+    if (r.kind === 'completes') sure.set(refOfRow.get(r.pending.id)!, ref)
     else if (r.kind === 'pending_ambiguous') {
       for (const row of r.pending) {
         const p = refOfRow.get(row.id)!
-        out.maybe.set(p, [...(out.maybe.get(p) ?? []), ref])
+        several.set(p, [...(several.get(p) ?? []), ref])
       }
     }
+  }
+
+  /** A searching line as a candidate: the recorded line it is, or the staged line not recorded yet. */
+  const candidateOf = (ref: string): HoldCandidate => {
+    const row = fromTable.get(ref) ?? tableRow(found.get(ref))
+    return row ? { line: row } : { ref }
+  }
+  for (const k of pending) {
+    const own = found.get(k.ref)
+    const done = sure.get(k.ref)
+    if (own?.kind === 'new') {
+      if (done !== undefined) {
+        const c = candidateOf(done)
+        if ('ref' in c) out.held.set(k.ref, c.ref)
+        else out.replacedBy.set(k.ref, c.line)
+      } else if (several.has(k.ref)) {
+        const seen = new Set<string>()
+        const candidates = several.get(k.ref)!.map(candidateOf).filter((c) => {
+          const id = 'ref' in c ? c.ref : c.line.id
+          if (seen.has(id)) return false
+          seen.add(id)
+          return true
+        })
+        out.maybe.set(k.ref, candidates)
+      }
+      continue
+    }
+    // A pending line the table holds shows as a staged completed line of its hold while the table
+    // agrees: its row is in the hold that line completes, or on the transaction that line holds.
+    const row = tableRow(own)
+    if (row === null || done === undefined || fromTable.has(done)) continue
+    const theirs = found.get(done)
+    const agrees =
+      theirs?.kind === 'completes'
+        ? holdRowsOf(theirs.pending, recorded).some((r) => r.id === row.id)
+        : row.transaction_id !== null && row.transaction_id === tableRow(theirs)?.transaction_id
+    if (agrees) out.held.set(k.ref, done)
   }
   return out
 }

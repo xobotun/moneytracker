@@ -7,7 +7,8 @@ import type { TransactionCreateInput } from '@/db/repositories/TransactionsRepos
 import type { ImportRuleInput } from '@/db/repositories/ImportRulesRepository'
 import { seedTag } from '@/sync/__tests__/helpers'
 import { writeCommit } from '../commit'
-import { buildReview } from '../review'
+import { planCommit } from '../commitPlan'
+import { allAsIsRefs, buildReview } from '../review'
 import type { StagedTag } from '../types'
 import { allLines, closeWorld, importNow, newWorld, planned, snapshotOf, stage, type World } from './commitWorld'
 import { BERLIN, CSV_FILE, CSV_FILE_2, csv, csvFile, eur, FEES, GROCERIES, HOUSEHOLD, JOINT, JOINT_FILE, pdf, pdfFile, refOf, REVOLUT, wall } from './reviewFixtures'
@@ -254,6 +255,47 @@ describe('writeCommit', () => {
     expect(await count('transactions')).toBe(2)
     // The pending line waits in the review for Pavel to say which it is.
     expect(await stagedRefs()).toEqual([refOf(EARLIER, held)])
+
+    // Rebuilt after that Import, it still waits: the two coffees are recorded now, both its candidates.
+    const recorded = (await allLines(w)).filter((l) => l.source === 'revolut-pdf').map((l) => l.id).sort()
+    const rebuilt = buildReview(await snapshotOf(w))
+    const waiting = rebuilt.lines.find((l) => l.ref === refOf(EARLIER, held))!
+    expect(waiting).toMatchObject({ group: 'waits', reason: 'pending_completed', locked: true, proposal: null })
+    expect(waiting.choices.filter((c) => c.kind === 'completed_by').map((c) => ('line_id' in c ? c.line_id : c.ref)).sort()).toEqual(recorded)
+    // Neither Import selected nor Import all as is adds anything.
+    const again = await importNow(w)
+    expect(again.units).toEqual([])
+    const s = await snapshotOf(w)
+    expect(planCommit(buildReview(s), allAsIsRefs(buildReview(s)), 'import', s, STAMP)).toEqual([])
+    expect(await count('transactions')).toBe(2)
+    expect(await stagedRefs()).toEqual([refOf(EARLIER, held)])
+  })
+
+  it('an older export’s pending line, dropped after its completed line was imported, is recorded replaced by it', async () => {
+    const started = '2026-11-07 18:30:20'
+    const done = csv(0, started, -810, 'Corner Shop')
+    await stage(w, csvFile({ id: CSV_FILE_2, name: 'later.csv', content_hash: 'hash-later' }), [done])
+    const first = await importNow(w)
+    const id = first.units[0]!.writes[0]!.id
+    const [completed] = await allLines(w)
+    // The older export, made while the payment was pending, is dropped alone.
+    const held = csv(0, started, -790, 'Corner Shop', { state: 'pending' })
+    await stage(w, csvFile(), [held])
+    const next = await importNow(w)
+    expect(next.error).toBeNull()
+    expect(next.review.lines.map((l) => [l.group, l.proposal?.action])).toEqual([['seen', 'replace']])
+    expect(await count('transactions')).toBe(1)
+    const pendingRow = (await allLines(w)).find((l) => l.id !== completed!.id)!
+    expect(pendingRow).toMatchObject({ state: 'replaced', transaction_id: id, replaced_by: completed!.id })
+    expect(pendingRow.decision?.records.map((r) => r.chosen)).toEqual([{ outcome: 'replace', transaction_id: id, by: 'app' }])
+    expect(await stagedRefs()).toEqual([])
+
+    // Dropped once more, it is seen before and adds nothing.
+    await stage(w, csvFile(), [held])
+    const third = await importNow(w)
+    expect(third.review.lines.map((l) => l.group)).toEqual(['seen'])
+    expect(third.units).toEqual([])
+    expect(await count('transactions')).toBe(1)
   })
 
   it('a ticked changed line and its bridged PDF line go in together', async () => {
