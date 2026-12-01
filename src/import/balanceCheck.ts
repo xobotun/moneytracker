@@ -215,9 +215,9 @@ function onAccounts(t: Transaction, accounts: ReadonlySet<string>): boolean {
  * read after the Import, with the files and lines that Import read; `review` is built from it.
  * Each check names the lines still staged on its accounts (`waiting`), the lines ignored in the
  * statement's period (`ignored`, as the bank wrote them), Pavel's rows of the period that no bank
- * line was matched to or added to (`unmatched_rows`), and, when the balances differ, an income no
- * import line made that equals the difference within one minor unit (`probable_opening`: named,
- * never called wrong).
+ * line was matched to or added to (`unmatched_rows`), and, when the app holds more than the
+ * statement, an income no import line made that equals the difference within one minor unit
+ * (`probable_opening`: named, never called wrong).
  */
 export function balancesAfter(s: ReviewSnapshot, review: Review): BalanceCheck[] {
   const keys = setupOf(s).keys
@@ -275,8 +275,10 @@ export function balancesAfter(s: ReviewSnapshot, review: Review): BalanceCheck[]
 
     let probable_opening: UUID | null = null
     const diff = sumMoney([app, moneyAmount(-statement.value, statement.scale, statement.currency)], g.currency)
-    if (diff.value !== 0) {
-      const size = moneyAmount(Math.abs(diff.value), diff.scale, diff.currency)
+    // An opening income counted twice makes the app hold more than the bank: only then can one
+    // explain the difference.
+    if (diff.value > 0) {
+      const size = diff
       const income = rows.find(
         (t) =>
           t.account_id__from === null &&

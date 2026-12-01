@@ -15,6 +15,7 @@ import type {
 import { sameNumber } from '../db/repositories/transactionRules'
 import { autoSummary } from './autoSummary'
 import { accountSide, feeOf } from './revolutPlan'
+import { DEFAULT_TOLERANCES, typedMinuteReach } from './tolerances'
 import type { ParsedLine, WrittenFields } from './types'
 
 export type Side = 'from' | 'to'
@@ -176,6 +177,13 @@ export interface AddOptions {
    * takes 0 of a foreign purchase side).
    */
   splitFee?: boolean
+  /** How far the bank's moment may be from a row typed to the minute to give it its seconds (`typedMinuteReach`). */
+  typedMinuteReach?: number
+  /**
+   * Pavel's note from an edit he kept of the line, when he chose to add it to his row instead:
+   * not written over the row's own, it goes into the import's summary (`note`).
+   */
+  note?: string | null
 }
 
 /**
@@ -240,6 +248,7 @@ export function addPatch(line: ParsedLine, row: Transaction, o: AddOptions): Tra
 
   if (row.merchant_id === null && o.merchant !== null) patch.merchant_id = o.merchant
   if (row.description__auto === null) patch.description__auto = autoSummary(line)
+  if (o.note) patch.description__auto = { ...(patch.description__auto ?? row.description__auto), note: o.note }
 
   if (o.at !== null) {
     const bank = momentAt(o.at, row.transaction_at.zone)
@@ -248,7 +257,8 @@ export function addPatch(line: ParsedLine, row: Transaction, o: AddOptions): Tra
       patch.transaction_at_source = 'bank'
     } else if (
       typedToMinute(row) &&
-      Math.abs(o.at.getTime() - Date.parse(row.transaction_at.local)) <= 120_000 &&
+      Math.abs(o.at.getTime() - Date.parse(row.transaction_at.local)) <=
+        (o.typedMinuteReach ?? typedMinuteReach(DEFAULT_TOLERANCES)) * 1000 &&
       bank.local !== row.transaction_at.local
     ) {
       patch.transaction_at = bank // the typed minute gains the bank's seconds, and stays typed

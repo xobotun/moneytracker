@@ -34,6 +34,7 @@ export const HOUSEHOLD = asShortId('catHousehold')
 export const FEES = asShortId('catBankFees1')
 export const TAXES = asShortId('catTaxes0001')
 export const INTEREST = asShortId('catInterest1')
+export const OWN_MOVES = asShortId('catOwnMoves1')
 export const REWE = asShortId('mrcRewe00001')
 export const ZARA = asShortId('mrcZara00001')
 
@@ -104,6 +105,7 @@ export const TAGS: Tag[] = [
   tag(FEES, 'category', 'Bank fees'),
   tag(TAXES, 'category', 'Taxes'),
   tag(INTEREST, 'category', 'Interest', { is_income: true }),
+  tag(OWN_MOVES, 'category', 'Own moves'),
   tag(REWE, 'merchant', 'Rewe', { synonyms: ['REWE.de'] }),
   tag(ZARA, 'merchant', 'Zara'),
 ]
@@ -394,12 +396,15 @@ export function rateOn(_day: string, from: string, to: string): number | null {
   return null
 }
 
-/** The review's snapshot: the CSV file, no lines, the answers fee → Bank fees, tax → Taxes, cash EUR → Cash EUR. */
+/**
+ * The review's snapshot: the CSV file, no lines, the answers fee → Bank fees, tax → Taxes, cash EUR
+ * → Cash EUR; the category of moves between Pavel's own accounts not asked yet.
+ */
 export function snapshot(over: Partial<ReviewSnapshot> = {}): ReviewSnapshot {
   return {
     files: [csvFile()],
     lines: [],
-    answers: { cash: { EUR: CASH }, fee: FEES, tax: TAXES },
+    answers: { cash: { EUR: CASH }, fee: FEES, tax: TAXES, transfer: null },
     newTags: [] as StagedTag[],
     recorded: [],
     claimed: new Map(),
@@ -424,3 +429,8 @@ export function snapshot(over: Partial<ReviewSnapshot> = {}): ReviewSnapshot {
 
 /** The transactions by id, as `ReviewSnapshot.linked` holds them. */
 export const linked = (...rows: Transaction[]) => new Map(rows.map((t) => [t.id, t]))
+
+/** The answers with the category of moves between Pavel's own accounts answered: Own moves. */
+export const ANSWERED_MOVES = { cash: { EUR: CASH }, fee: FEES, tax: TAXES, transfer: OWN_MOVES }
+/** The answers with no fee category asked yet. */
+export const NO_FEE_CATEGORY = { cash: { EUR: CASH }, fee: null, tax: TAXES, transfer: null }

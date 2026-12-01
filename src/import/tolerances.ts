@@ -105,6 +105,16 @@ export const DEFAULT_TOLERANCES: Tolerances = {
 
 export { PAIR_OVERRIDES }
 
+/**
+ * How far from a row typed to the minute the bank's moment may be and still give the row its
+ * seconds when a line adds to it (design §9.3): as far as matching reaches for such a row, its
+ * whole minute plus `sameMomentSeconds` (60 + 60 = 120 s by default). Further away, the row keeps
+ * its time.
+ */
+export function typedMinuteReach(t: Tolerances): number {
+  return t.typedMinuteSeconds + t.sameMomentSeconds
+}
+
 /** The tolerances for amounts in these two currencies, whichever way round they are given. */
 export function tolerancesFor(currencyA: string, currencyB: string): Tolerances {
   const key = [currencyA, currencyB].sort().join('/')

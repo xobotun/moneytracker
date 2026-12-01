@@ -167,6 +167,12 @@ describe('balancesAfter', () => {
     expect(balancesAfter(s, buildReview(s))[0]).toMatchObject({ app: eur(97067), statement: eur(97067) })
   })
 
+  it('names no starting income when the app holds less than the statement', () => {
+    const income = expense(-500, '2026-11-08 09:00:00', { account_id__from: null, account_id__to: REVOLUT })
+    const s = after({ transactions: [made, typed, income] }, eur(96567))
+    expect(balancesAfter(s, buildReview(s))[0]).toMatchObject({ app: eur(96567), probable_opening: null })
+  })
+
   it('names a possible starting income without calling it wrong', () => {
     const opening = expense(-50000, '2026-11-08 09:00:00', {
       account_id__from: null,

@@ -126,15 +126,21 @@ export function resolvedRules(
   })
 }
 
-/** The answers with the fee and tax categories followed through merges; a deleted one is asked again. */
+/**
+ * The answers with the fee, tax and own-moves categories followed through merges; a deleted one is
+ * asked again. Answers staged before the own-moves question existed lack it: not asked yet.
+ */
 export function resolvedAnswers(
   answers: StagedAnswers,
   resolve: (id: ShortId) => ShortId | null,
 ): StagedAnswers {
+  const category = (id: ShortId | null | undefined) =>
+    id === null || id === undefined ? null : resolve(id)
   return {
     cash: answers.cash,
-    fee: answers.fee === null ? null : resolve(answers.fee),
-    tax: answers.tax === null ? null : resolve(answers.tax),
+    fee: category(answers.fee),
+    tax: category(answers.tax),
+    transfer: category(answers.transfer),
   }
 }
 
@@ -298,7 +304,9 @@ export type Fate =
   | { kind: 'no_pocket'; provisional: ShortId | null; pockets: ShortId[] }
   | { kind: 'no_account' }
 
+/** The account Pavel gave a line with none of its own: `account_id`, or a pocket or account decision written before it existed. */
 function decidedAccount(choice: LineChoice | null): ShortId | null {
+  if (choice?.account_id) return choice.account_id
   const d = choice?.decision
   return d && (d.kind === 'pocket' || d.kind === 'account') ? d.account_id : null
 }
