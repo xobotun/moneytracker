@@ -362,6 +362,22 @@ describe('ImportStagingRepository', () => {
     expect((await repo.lines()).every((l) => l.file_id === FILE)).toBe(true)
   })
 
+  it('a file keeps the import lines its lines left as, read in again or not', async () => {
+    const left = [asUuid('0194b000-0000-7000-8000-000000000001'), asUuid('0194b000-0000-7000-8000-000000000002')]
+    await repo.addFile(stagedFile({ id: FILE }), [line({ position: 0 })], bytes(1, 2, 3), null)
+    await repo.transaction((tx) => repo.rememberLeftIn(tx, new Map([[FILE, [left[0]!]]])))
+    await repo.transaction((tx) => repo.rememberLeftIn(tx, new Map([[FILE, [left[0]!, left[1]!]]])))
+    expect((await repo.files())[0]!.left_lines).toEqual(left)
+    // Imported, it leaves the review; dropped again, it comes back with what it remembers.
+    await repo.transaction(async (tx) => {
+      await repo.removeLinesIn(tx, [`${FILE}:0`])
+      await repo.setImportedIn(tx, [FILE], IMPORTED)
+    })
+    expect(await repo.files()).toEqual([])
+    await repo.addFile(stagedFile({ id: AGAIN }), [line({ position: 0 })], bytes(1, 2, 3), null)
+    expect((await repo.files()).map((f) => [f.id, f.left_lines])).toEqual([[FILE, left]])
+  })
+
   it("removeFile takes the file's staged lines with it", async () => {
     await repo.addFile(stagedFile(), csvLines(), bytes(1, 2, 3), CSV_PERIOD)
     await repo.addFile(

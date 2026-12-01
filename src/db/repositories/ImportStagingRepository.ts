@@ -19,6 +19,7 @@ import {
   instantFromNullableColumn,
   instantToColumn,
   instantToNullableColumn,
+  jsonArrayFromColumn,
   jsonObjectFromColumn,
   jsonObjectToColumn,
   uuidFromColumn,
@@ -53,6 +54,7 @@ type StagedFileRow = {
   hints: string
   linked_to: string | null
   note: string | null
+  left_lines: string
 }
 
 type StagedLineRow = {
@@ -115,7 +117,7 @@ export type PlainValueKey = Exclude<StagedValueKey, 'last_commit'>
 
 /** The columns of a staged file the review reads. */
 const FILE_COLUMNS =
-  'f.id, f.name, f.format, f.content_hash, f.added_at_utc, f.zone, f.zone_source, f.answers, f.hints, f.linked_to, f.note'
+  'f.id, f.name, f.format, f.content_hash, f.added_at_utc, f.zone, f.zone_source, f.answers, f.hints, f.linked_to, f.note, f.left_lines'
 
 /** SQL: the staged file `f` is in the review: it has staged lines, or has never been imported. */
 const IN_REVIEW = `(f.imported_at_utc IS NULL
@@ -199,6 +201,7 @@ function rowToStagedFile(row: StagedFileRow): StagedFile {
     hints: { ...hints, first_balance: nullableMoney(hints.first_balance ?? null) },
     linked_to: uuidFromNullableColumn(row.linked_to),
     note: row.note,
+    left_lines: jsonArrayFromColumn<string>(row.left_lines).map((id) => uuidFromColumn(id)),
   }
 }
 
@@ -519,6 +522,24 @@ export class ImportStagingRepository {
       id: uuidFromColumn(row.id),
       imported_at: instantFromNullableColumn(row.imported_at_utc),
     }))
+  }
+
+  /**
+   * Adds to each file's `left_lines`, in `tx` (a commit's staging step), the import lines its
+   * lines left staging as: recorded by this Import, or seen as recorded. Kept with the file until
+   * it is removed, also when it is read into the review again.
+   */
+  async rememberLeftIn(tx: SqlExecutor, byFile: ReadonlyMap<UUID, readonly UUID[]>): Promise<void> {
+    for (const [fileId, ids] of byFile) {
+      if (ids.length === 0) continue
+      const rows = await tx.exec<{ left_lines: string }>(
+        'SELECT left_lines FROM import_staged_files WHERE id = ?',
+        [fileId],
+      )
+      if (rows[0] === undefined) continue
+      const left = [...new Set([...jsonArrayFromColumn<string>(rows[0].left_lines), ...ids])]
+      await tx.run('UPDATE import_staged_files SET left_lines = ? WHERE id = ?', [JSON.stringify(left), fileId])
+    }
   }
 
   /**

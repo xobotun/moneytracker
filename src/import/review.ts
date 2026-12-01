@@ -849,8 +849,8 @@ export function buildReview(s: ReviewSnapshot): Review {
       case 'new':
         if (line.state === 'reverted') {
           push(make(ref, { group: 'dropped', why: 'Reverted at the bank.' }))
-        } else if (replacedBy.has(ref)) replacedLine(ref, replacedBy.get(ref)!)
-        else if (keys.maybeHeld.has(ref)) pendingCompleted(ref, keys.maybeHeld.get(ref)!)
+        } else if (replacedBy.has(ref) && !notReplaced(ref)) replacedLine(ref, replacedBy.get(ref)!)
+        else if (keys.maybeHeld.has(ref) && !replacedBy.has(ref)) pendingCompleted(ref, keys.maybeHeld.get(ref)!)
         else open.push(ref)
         break
     }
@@ -893,9 +893,20 @@ export function buildReview(s: ReviewSnapshot): Review {
   }
 
   /**
+   * Pavel stopped the pairing of a pending line with its one recorded completed line: "Two
+   * separate transactions" (it is imported as a transaction of its own) or Ignore. Either sends it
+   * on as an open line, decided.
+   */
+  function notReplaced(ref: string): boolean {
+    const d = choiceOf(ref)?.decision
+    return !keys.maybeHeld.has(ref) && (d?.kind === 'separate' || d?.kind === 'ignore')
+  }
+
+  /**
    * A pending line whose completed line is recorded (design §9.4, 2026-12-01): seen before through
    * it, it goes in with Import without a tick and is recorded replaced by it, so it never comes
-   * back; with Pavel's `completed_by`, the line he named.
+   * back; with Pavel's `completed_by`, the line he named. Paired by the app, it offers "Two
+   * separate transactions" and Ignore, so Pavel can stop a wrong pairing.
    */
   function replacedLine(ref: string, row: ImportLine) {
     const candidates = keys.maybeHeld.get(ref)
@@ -909,7 +920,7 @@ export function buildReview(s: ReviewSnapshot): Review {
             ? 'Pending at the bank; its completed line was ignored earlier.'
             : 'Pending at the bank; its completed line was imported earlier.',
         default_text: 'Default: records it with its completed line',
-        choices: candidates ? completedByChoices(candidates) : [],
+        choices: candidates ? completedByChoices(candidates) : [{ kind: 'separate' }, { kind: 'ignore' }],
         proposal: { action: 'replace', transaction_id: row.transaction_id, line_id: row.id },
       }),
       candidates !== undefined,

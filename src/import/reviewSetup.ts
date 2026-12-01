@@ -528,6 +528,8 @@ export function reviewKeys(s: ReviewSnapshot, rules: readonly ImportRule[]): Rev
     ),
   )
   const fileOfRef = new Map(staged.map((x) => [x.ref, x.file.id as string]))
+  const leftLines = new Map(s.files.map((f) => [f.id as string, new Set<string>(f.left_lines ?? [])]))
+  const none = new Set<string>()
   const holds = holdsInReview(
     keyed,
     original,
@@ -536,6 +538,7 @@ export function reviewKeys(s: ReviewSnapshot, rules: readonly ImportRule[]): Rev
     (ref) => fileOfRef.get(ref)!,
     found,
     s.recorded,
+    (ref) => leftLines.get(fileOfRef.get(ref)!) ?? none,
   )
   return {
     staged,

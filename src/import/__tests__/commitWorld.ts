@@ -9,7 +9,7 @@ import { TransactionsRepository } from '@/db/repositories/TransactionsRepository
 import type { ImportLine } from '@/db/types'
 import { newMigratedDb, seedTag } from '@/sync/__tests__/helpers'
 import type { CommitDeps } from '../commit'
-import { leavingRefs, planCommit } from '../commitPlan'
+import { leavingRefs, leftAs, planCommit } from '../commitPlan'
 import { writeCommit } from '../commit'
 import { buildReview, tickedRefs, type ReviewSnapshot } from '../review'
 import type { ParsedLine, Review, StagedFile, StagedTag } from '../types'
@@ -118,7 +118,8 @@ export async function planned(w: World, refsOf: (review: Review) => string[] = t
   const units = planCommit(review, refsOf(review), 'import', s, stamp)
   const leaving = leavingRefs(review, s, units.flatMap((u) => u.refs))
   const rules = (await w.staging.value<ImportRuleInput[]>('rules')) ?? []
-  return { s, review, units, extras: { rules, leaving }, stamp }
+  const left = leftAs(s, [...units.flatMap((u) => u.refs), ...leaving])
+  return { s, review, units, extras: { rules, leaving, left }, stamp }
 }
 
 /** Plans and writes an Import. */

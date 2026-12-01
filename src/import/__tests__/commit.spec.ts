@@ -11,7 +11,7 @@ import { planCommit } from '../commitPlan'
 import { allAsIsRefs, buildReview } from '../review'
 import type { StagedTag } from '../types'
 import { allLines, closeWorld, importNow, newWorld, planned, snapshotOf, stage, type World } from './commitWorld'
-import { BERLIN, CSV_FILE, CSV_FILE_2, csv, csvFile, eur, FEES, GROCERIES, HOUSEHOLD, JOINT, JOINT_FILE, pdf, pdfFile, refOf, REVOLUT, wall } from './reviewFixtures'
+import { BERLIN, CSV_FILE, CSV_FILE_2, csv, csvFile, eur, FEES, GROCERIES, HOUSEHOLD, JOINT, JOINT_FILE, pdf, PDF_FILE, pdfFile, refOf, REVOLUT, wall } from './reviewFixtures'
 
 // Every value is made up, in the layouts of the formats (never copied from a real statement).
 
@@ -296,6 +296,66 @@ describe('writeCommit', () => {
     expect(third.review.lines.map((l) => l.group)).toEqual(['seen'])
     expect(third.units).toEqual([])
     expect(await count('transactions')).toBe(1)
+  })
+
+  it('a file’s completed line imported alone never completes its own pending line', async () => {
+    // One PDF: yesterday's coffee completed and booked today, today's still pending. Pavel unticks today's.
+    const yesterday = pdf(0, '2026-11-07', -350, 'Corner Shop', { balance: eur(40000) })
+    const today = pdf(1, '2026-11-07', -350, 'Corner Shop', { state: 'pending', balance: null })
+    await stage(w, pdfFile(), [yesterday, today])
+    await w.staging.setChoices([{ ref: refOf(PDF_FILE, today), choice: { ticked: false } }])
+    const first = await importNow(w)
+    expect(first.error).toBeNull()
+    expect(await count('transactions')).toBe(1)
+    // Rebuilt, today's line is still a payment of its own; Pavel ticks it this time.
+    await w.staging.setChoices([{ ref: refOf(PDF_FILE, today), choice: { ticked: true } }])
+    const next = await importNow(w)
+    expect(next.review.lines.map((l) => [l.ref, l.group, l.proposal?.action])).toEqual([[refOf(PDF_FILE, today), 'new', 'create']])
+    expect(await count('transactions')).toBe(2)
+    const own = (await allLines(w)).find((l) => l.state !== 'imported')!
+    expect(own).toMatchObject({ state: 'pending', replaced_by: null })
+    expect(own.transaction_id).not.toBe(first.units[0]!.writes[0]!.id)
+  })
+
+  it('a file’s completed line written before a later batch failed never completes its own pending line', async () => {
+    const yesterday = pdf(0, '2026-11-07', -350, 'Corner Shop', { balance: eur(40000) })
+    const tools = pdf(1, '2026-11-07', -2000, 'Hardware', { balance: eur(38000) })
+    const today = pdf(2, '2026-11-07', -350, 'Corner Shop', { state: 'pending', balance: null })
+    await stage(w, pdfFile(), [yesterday, tools, today])
+    const p = await planned(w)
+    expect(p.units.map((u) => u.refs[0])).toEqual([refOf(PDF_FILE, yesterday), refOf(PDF_FILE, tools), refOf(PDF_FILE, today)])
+    // The second batch names a category deleted after the review: it fails, and today's line stays staged.
+    await w.tags.softDelete(HOUSEHOLD)
+    const failed = await writeCommit(w.deps, p.units, p.extras, p.stamp, { maxBatch: 1 })
+    expect(failed.error).not.toBeNull()
+    expect(failed.written).toEqual([p.units[0]])
+    await w.tags.restore(HOUSEHOLD)
+    // The retry makes today's coffee a payment of its own.
+    const retry = await importNow(w)
+    expect(retry.review.lines.find((l) => l.ref === refOf(PDF_FILE, today))).toMatchObject({ group: 'new', proposal: { action: 'create' } })
+    expect(retry.error).toBeNull()
+    expect(await count('transactions')).toBe(3)
+    expect((await allLines(w)).filter((l) => l.state === 'pending').map((l) => l.replaced_by)).toEqual([null])
+  })
+
+  it('a completed line seen again in the pending line’s own file, once it has left, never completes it', async () => {
+    // An earlier PDF had yesterday's coffee; a later one lists it again, and today's still pending.
+    const yesterday = pdf(0, '2026-11-07', -350, 'Corner Shop', { balance: eur(40000) })
+    const today = pdf(1, '2026-11-07', -350, 'Corner Shop', { state: 'pending', balance: null })
+    const EARLY = asUuid('0194a000-0000-7000-8000-0000000000d3')
+    await stage(w, pdfFile({ id: EARLY, name: 'early.pdf', content_hash: 'hash-early' }), [yesterday])
+    await importNow(w)
+    await stage(w, pdfFile(), [yesterday, today])
+    await w.staging.setChoices([{ ref: refOf(PDF_FILE, today), choice: { ticked: false } }])
+    const second = await importNow(w)
+    expect(second.review.lines.map((l) => [l.ref, l.group])).toEqual([
+      [refOf(PDF_FILE, today), 'new'],
+      [refOf(PDF_FILE, yesterday), 'seen'],
+    ])
+    expect(await stagedRefs()).toEqual([refOf(PDF_FILE, today)])
+    // Its file's seen line has left; today's line is still a payment of its own.
+    const rebuilt = buildReview(await snapshotOf(w))
+    expect(rebuilt.lines.map((l) => [l.ref, l.group, l.proposal?.action])).toEqual([[refOf(PDF_FILE, today), 'new', 'create']])
   })
 
   it('a ticked changed line and its bridged PDF line go in together', async () => {

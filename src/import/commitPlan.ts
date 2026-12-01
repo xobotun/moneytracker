@@ -139,6 +139,28 @@ export function leavingRefs(
   return [...out].filter((r) => !done.has(r) && staged.has(r))
 }
 
+/**
+ * The import lines each staged line among `refs` leaves staging as (design §9.4, 2026-12-01): its
+ * own (by its key), the recorded line the table holds for it (seen, changed, or seen through a
+ * bridge), and those of the line it is shown as (a copy's or a bridged lesser's line). The commit
+ * keeps them with each line's file (`StagedFile.left_lines`), so a pending line still staged from
+ * the file never pairs with a completed line of its own file once that line has left.
+ */
+export function leftAs(snapshot: ReviewSnapshot, refs: readonly string[]): Record<string, UUID[]> {
+  const { keys } = setupOf(snapshot)
+  const idsOf = (ref: string): UUID[] => {
+    const found = keys.found.get(ref)
+    const row = found?.kind === 'seen' || found?.kind === 'changed' || found?.kind === 'bridged' ? found.row : null
+    return [keys.keyed.get(ref)?.id, row?.id].filter((id): id is UUID => id !== undefined)
+  }
+  const out: Record<string, UUID[]> = {}
+  for (const ref of refs) {
+    const shownAs = keys.bridged.get(ref) ?? keys.copies.get(ref)
+    out[ref] = [...new Set([...idsOf(ref), ...(shownAs === undefined ? [] : idsOf(shownAs))])]
+  }
+  return out
+}
+
 // ---------- the units ----------
 
 type Chosen = DecisionRecord['chosen']

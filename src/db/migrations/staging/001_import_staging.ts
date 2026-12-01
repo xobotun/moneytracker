@@ -31,7 +31,8 @@ export const migration: Migration = {
       note            TEXT,                                              -- a note on the file (why it was not read, what its parser noticed); NULL = none
       period_from     TEXT,                                              -- 'YYYY-MM-DD' the first day its lines cover (ParsedFile.period), given when staged; NULL = no lines
       period_to       TEXT,                                              -- 'YYYY-MM-DD' the last day its lines cover (ParsedFile.period), given when staged; NULL = no lines
-      imported_at_utc TEXT                                               -- ISO 8601 UTC instant: when its lines were last committed by an Import; NULL = never
+      imported_at_utc TEXT,                                              -- ISO 8601 UTC instant: when its lines were last committed by an Import; NULL = never
+      left_lines      TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(left_lines)) -- JSON array of UUIDs: the import lines its lines left staging as (recorded, or seen as recorded); a pending line of the file never pairs with one of them (design §9.4)
     );
 
     -- A staged file's bytes, in a table of their own: written once when the

@@ -35,6 +35,16 @@ function fileOf(ref: string): UUID {
 }
 const filesOf = (refs: readonly string[]): UUID[] => [...new Set(refs.map(fileOf))]
 
+/** Per file, the import lines its lines among `refs` left staging as (`leftAs`). */
+function leftByFile(refs: readonly string[], left: Readonly<Record<string, readonly UUID[]>>): Map<UUID, UUID[]> {
+  const byFile = new Map<UUID, UUID[]>()
+  for (const ref of refs) {
+    const ids = left[ref] ?? []
+    if (ids.length > 0) byFile.set(fileOf(ref), [...(byFile.get(fileOf(ref)) ?? []), ...ids])
+  }
+  return byFile
+}
+
 /** The rows a unit patches: refused, with the unit, once deleted (a delete of a deleted row is no write). */
 const patchedBy = (u: CommitUnit): UUID[] => u.writes.flatMap((w) => (w.op === 'update' ? [w.id] : []))
 
@@ -49,7 +59,9 @@ const asError = (e: unknown): Error => (e instanceof Error ? e : new Error(Strin
  * staged rules (`extras.rules`) and makes the units' new tags, each once, those the tags table
  * holds left out; the tag ids the rules name are followed through merges first (staging is
  * another database: a merge does not rewrite them). Then, in one transaction of the staging
- * database, the batch's lines leave staging and their files are marked imported at `stamp`; after
+ * database, the batch's lines leave staging, each file keeps the import lines they left as
+ * (`extras.left`, from `leftAs`: a pending line still staged from it never pairs with one of them,
+ * design §9.4), and their files are marked imported at `stamp`; after
  * the last batch, the lines leaving unrecorded (`extras.leaving`) go too, their files and every
  * file in the review left with no line are marked, and the staged rules are cleared. No step
  * deletes a file: it stays on the device with its bytes until Pavel removes it (design §12.1).
@@ -61,7 +73,7 @@ const asError = (e: unknown): Error => (e instanceof Error ? e : new Error(Strin
 export async function writeCommit(
   deps: CommitDeps,
   units: readonly CommitUnit[],
-  extras: { rules: ImportRuleInput[]; leaving: string[] },
+  extras: { rules: ImportRuleInput[]; leaving: string[]; left: Readonly<Record<string, readonly UUID[]>> },
   stamp: string,
   opts: { maxBatch?: number } = {},
 ): Promise<{ written: CommitUnit[]; error: Error | null }> {
@@ -109,9 +121,11 @@ export async function writeCommit(
       await deps.staging.transaction(async (tx) => {
         const refs = kept.flatMap((u) => u.refs)
         await deps.staging.removeLinesIn(tx, refs)
+        await deps.staging.rememberLeftIn(tx, leftByFile(refs, extras.left))
         markers.push(...(await deps.staging.setImportedIn(tx, filesOf(refs), at)))
         if (!last) return
         await deps.staging.removeLinesIn(tx, extras.leaving)
+        await deps.staging.rememberLeftIn(tx, leftByFile(extras.leaving, extras.left))
         const files = [...new Set([...filesOf(extras.leaving), ...(await deps.staging.emptyFilesIn(tx))])]
         markers.push(...(await deps.staging.setImportedIn(tx, files, at)))
         await deps.staging.valueIn(tx, 'rules', null)

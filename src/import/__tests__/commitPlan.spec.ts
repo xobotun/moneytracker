@@ -1173,6 +1173,27 @@ describe('planCommit: fix round 1', () => {
     expect(unit.records[0]!.decision[0]!.chosen).toEqual({ outcome: 'replace', transaction_id: t.id, by: 'app' })
   })
 
+  it('a replace line also offers two separate transactions and Ignore', () => {
+    const started = '2026-11-07 18:30:20'
+    const { row, t } = completedEarlier(started, -810)
+    const held = csv(0, started, -790, 'Uber', { state: 'pending' })
+    const ref = refOf(CSV_FILE, held)
+    const base = { recorded: [row], linked: linked(t), rules: [textRule('1', 'Uber', HOUSEHOLD)] }
+    expect(lineOf(commit({ ...base, lines: [staged(CSV_FILE, held)] }).review, ref).choices).toEqual([
+      { kind: 'separate' },
+      { kind: 'ignore' },
+    ])
+    // Two separate transactions: its own pending transaction.
+    const own = commit({ ...base, lines: [staged(CSV_FILE, held, decide({ kind: 'separate' }))] })
+    expect(lineOf(own.review, ref)).toMatchObject({ group: 'new', proposal: { action: 'create' } })
+    expect(only(own.units)).toMatchObject({ outcome: 'created', writes: [{ op: 'create' }] })
+    expect(only(own.units).records.map((r) => [r.state, r.replaced_by])).toEqual([['pending', null]])
+    // Ignore: recorded skipped.
+    const ignored = commit({ ...base, lines: [staged(CSV_FILE, held, decide({ kind: 'ignore' }))] })
+    expect(lineOf(ignored.review, ref)).toMatchObject({ group: 'seen', proposal: { action: 'ignore' } })
+    expect(only(ignored.units).records.map((r) => [r.state, r.transaction_id])).toEqual([['skipped', null]])
+  })
+
   it('a completed line seen again beside the older pending line: the pending line is recorded replaced by it', () => {
     const started = '2026-11-07 18:30:20'
     const { line: done, row, t } = completedEarlier(started, -810)

@@ -796,7 +796,9 @@ function searchingLineOf(row: ImportLine, f: LineFields): ParsedLine {
  * row (its step 3), each staged pending line that is not the lesser of an in-review bridge
  * (`lessers`) standing in for a recorded row; the lesser follows its pending line. A pending line
  * and a completed line of one file are never one hold: a statement lists each payment once, in
- * the state it was in when it was made (`fileOf`). `found` is `lookUp` of the staged lines over
+ * the state it was in when it was made (`fileOf`); that holds after part of the file was
+ * committed too: a recorded line the file's lines left staging as (`leftOf`, by the pending
+ * line's ref) is never its candidate. `found` is `lookUp` of the staged lines over
  * `recorded`, the table of lines; a staged completed line the table holds (seen, changed, or seen
  * through a bridge) is the recorded line it holds. A pending line with no completed line, staged
  * or recorded, is none of these.
@@ -809,6 +811,7 @@ export function holdsInReview(
   fileOf: (ref: string) => string,
   found: ReadonlyMap<string, Recorded>,
   recorded: readonly ImportLine[],
+  leftOf: (pendingRef: string) => ReadonlySet<string>,
 ): StagedHolds {
   const out: StagedHolds = { held: new Map(), replacedBy: new Map(), maybe: new Map() }
   const state = (k: KeyedLine) => lines.get(k.ref)?.state
@@ -874,9 +877,14 @@ export function holdsInReview(
     deleted_at_utc: null,
   }))
   const refOfRow = new Map(pending.map((k) => [k.id as string, k.ref]))
-  // A recorded line is of no staged file: its file's lines, staged, would stand for it.
-  const canComplete = (ref: string, row: ImportLine) =>
-    fromTable.has(ref) || fileOf(ref) !== fileOf(refOfRow.get(row.id)!)
+  // Never a line of the pending line's own file: one staged from it, or one recorded (or seen as
+  // recorded) when it left the file's staging at an earlier Import.
+  const canComplete = (ref: string, row: ImportLine) => {
+    const pendingRef = refOfRow.get(row.id)!
+    if (!fromTable.has(ref) && fileOf(ref) === fileOf(pendingRef)) return false
+    const id = fromTable.get(ref)?.id ?? tableRow(found.get(ref))?.id
+    return id === undefined || !leftOf(pendingRef).has(id)
+  }
   const sure = new Map<string, string>()
   const several = new Map<string, string[]>()
   for (const [ref, r] of lookUp(searching, searchLines, rows, tolerances, new Map(), canComplete)) {

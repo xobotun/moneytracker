@@ -119,6 +119,12 @@ export interface StagedFile {
   hints: AccountHints
   linked_to: UUID | null
   note: string | null
+  /**
+   * The import lines this file's lines left staging as at an Import (recorded, or seen as
+   * recorded): a pending line still staged from the file is never paired with one of them, since a
+   * statement lists each payment once (design §9.4). Read from staging; absent: none.
+   */
+  left_lines?: UUID[]
 }
 
 export type Decision =

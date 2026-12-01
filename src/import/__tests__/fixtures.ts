@@ -69,6 +69,7 @@ export function stagedFile(over: Partial<StagedFile> = {}): StagedFile {
     },
     linked_to: null,
     note: null,
+    left_lines: [],
     ...over,
   }
 }
