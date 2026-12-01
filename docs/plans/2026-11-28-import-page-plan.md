@@ -19,6 +19,7 @@ Pavel (29 Nov 2026): "Subagent driven – and multilayered. `budget-import-brain
   - Wave 1: P1, once the engine plan's Task 19 is merged into `import`.
   - Wave 2: P2, P3, P4, P5, P8, P9, P10, P14 at once, beside the engine plan's wave 7; P6 and P7 once the engine plan's Task 20 (Undo) is merged, since both offer Undo. P14 runs after P1 (the route, `mustList` and the shared-files seam) and the engine plan's Task 5 (`vite.config.ts`, the precache check), both merged by then.
   - P13 once P7 is merged (it extends P7's result; corrections are merged into `main` already).
+  - (2026-12-01, budget-import-manager-2: P9 and P10 ran in the engine plan's wave 5 beside its Task 18, not in wave 2, since they need neither P1 nor the store, and are merged; the other tasks of wave 2 wait for P1 as planned.)
   - Wave 3: P11, with the engine plan, wave 2 and P13 merged.
   - Wave 4: P12 (optional, built last).
 - **Worktrees:** as in the engine plan (`.claude/worktrees/import-<slug>`, the `node_modules` symlink, never push). Slugs: P1 `page-base`, P2 `page-start`, P3 `page-questions`, P4 `page-review`, P5 `page-wait`, P6 `page-dialog`, P7 `page-result`, P8 `page-rules`, P9 `page-settings`, P10 `page-online`, P11 `page-browser`, P12 `page-crop`, P13 `page-opening`, P14 `page-share`.
@@ -363,3 +364,13 @@ Runs in wave 2, after P1 (the route, `mustList` and the shared-files seam) and t
 ## Calls made while building
 
 (Each implementer lists its calls in its report, one standalone sentence each; the manager adds them here after the merge.)
+
+**P9 (the repository must be private):**
+
+1. P9: A repository that GitHub does not report as `private: true` is treated as public and warned about (sensible).
+2. P9: A failed Validate shows only its error, never the public-repository warning (sensible).
+
+**P10 (a merchant's Online checkbox):**
+
+3. P10: A merchant's "Online shop (no physical place)" checkbox sits under "Match imported lines automatically", with a hint saying imported lines from it ignore the statement's city and never get a place (sensible).
+4. P10: The tag merge dialog shows the flag's values as "on" and "off", like Automatic matching, with no third option, since a flag has no third value (sensible).
