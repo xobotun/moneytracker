@@ -18,6 +18,12 @@ describe('autoNoteText', () => {
     )
   })
 
+  it("words Pavel's note from an edit he kept of an imported line", () => {
+    expect(autoNoteText({ text: 'Bistro', source: 'Revolut CSV', note: 'party' })).toBe(
+      'Bistro\nStatement: Revolut CSV\nNote: party',
+    )
+  })
+
   it('shows a key it has no wording for as "key: value"', () => {
     expect(autoNoteText({ ocr_confidence: 0.9 })).toBe('ocr_confidence: 0.9')
   })

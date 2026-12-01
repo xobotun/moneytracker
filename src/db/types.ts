@@ -390,6 +390,7 @@ export type ImportRulePattern =
   | { type: 'cash'; currency: string }
   | { type: 'fee' }
   | { type: 'tax' }
+  | { type: 'transfer' } // the category of moves between Pavel's own accounts
   | { type: 'card'; card: string } // a top-up from an external card → the paying account
 
 /** What a rule gives (§6.2). */

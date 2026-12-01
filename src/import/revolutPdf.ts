@@ -551,6 +551,9 @@ const DEFAULT_DATES: DateStyle = { order: 'MDY', twoDigitYear: false }
 export const revolutPdf: FormatReader = {
   format: 'revolut-pdf',
   balance_models: REVOLUT_BALANCE_MODELS,
+  // A line's amount already holds the fee and its `fee` is 0, so the rule changes nothing here; it
+  // is Revolut's all the same.
+  fee_on_top: true,
   recognises(_file, _text, runs) {
     if (runs === null) return false
     let bank = false

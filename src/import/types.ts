@@ -70,6 +70,10 @@ export interface ParsedLine {
   completed: string | null // 'YYYY-MM-DD HH:MM:SS' as written (CSV); null otherwise
   date: string | null // a PDF line's 'YYYY-MM-DD': the booking date, or the start date in Pending and Reverted
   amount: MoneyAmount // CSV: Amount, signed; PDF: the account side, signed by its column
+  /**
+   * CSV: Fee, charged on top of Amount. A PDF or savings line's is 0: its amount already is the
+   * account side, and a PDF line's fee is in `pdf.fee` (`feeOf`, revolutPlan.ts, reads either).
+   */
   fee: MoneyAmount
   balance: MoneyAmount | null
   kind: LineKind
@@ -121,12 +125,20 @@ export type Decision =
   | { kind: 'add'; transaction_id: UUID; use_bank_amount: boolean } // "Add to this row", "Use the bank's amount"
   | { kind: 'separate' } // "Two separate transactions"
   | { kind: 'ignore' }
+  // A pocket or an account for a line that has none of its own: what the page offers as a choice.
+  // Deciding one sets `LineChoice.account_id`, never `decision`, so the line keeps it while Pavel
+  // decides what becomes of it.
   | { kind: 'pocket'; account_id: ShortId }
   | { kind: 'account'; account_id: ShortId }
   | { kind: 'link_transfer'; transaction_id: UUID } // a transfer between banks, or a lone first leg
   | { kind: 'pick'; transaction_id: UUID } // "Pick one of my rows…": adds to that row and corrects its amount and time (design §9.3)
-  | { kind: 'update_pending'; overwrite: boolean }
-  | { kind: 'delete_pending' }
+  // "Update" (`overwrite: true`) or "Keep" (`overwrite: false`) a row a line has written before: a
+  // pending row's completion writes the bank's amount over fields Pavel edited, or keeps his; a
+  // seen line whose fee changed puts the new fee into the fee part, or is only recorded again.
+  // `transaction_id` names the pending row's transaction when the line has several to choose among
+  // (`ambiguous`); without it, the one the review found.
+  | { kind: 'update_pending'; overwrite: boolean; transaction_id?: UUID }
+  | { kind: 'delete_pending'; transaction_id?: UUID } // a reverted line: deletes its pending row's transaction
   | { kind: 'import_again' }
 
 export interface KeptEdit {
@@ -139,6 +151,12 @@ export interface LineChoice {
   edit?: KeptEdit
   create_merchant?: boolean
   combine?: string // the ref of the first line of a "Combine into one" group (design §9.8)
+  /**
+   * The account Pavel gave a line that has none of its own (a line naming no pocket, a part not
+   * answered yet), staged like an answer and kept apart from `decision`, so deciding what becomes
+   * of the line keeps it.
+   */
+  account_id?: ShortId
 }
 
 /** A parsed line staged for review, with the user's choice (`import_staged_lines`, §6.3). */
@@ -153,6 +171,7 @@ export interface StagedAnswers {
   cash: Record<string, ShortId>
   fee: ShortId | null
   tax: ShortId | null
+  transfer: ShortId | null // the category of moves between Pavel's own accounts (a `transfer` rule)
 }
 export interface StagedTag {
   id: ShortId
@@ -188,6 +207,8 @@ export type WaitReason =
   | 'no_pocket'
   | 'no_account'
   | 'incomplete'
+  | 'no_rate' // a transfer between currencies with no rate for its day: the far amount is Pavel's to type
+  | 'edit_and_row' // Pavel kept an edit of a line that one of his rows is: which one stands is his to say
 export type Missing =
   | 'category'
   | 'fee_category'
@@ -195,6 +216,7 @@ export type Missing =
   | 'cash_account'
   | 'account'
   | 'rate' // a transfer between currencies whose day has no rate: the far side's amount is left for Pavel
+  | 'transfer_category' // a move between Pavel's own accounts, while the category for them is not answered
 
 export type GuessSource =
   | { kind: 'rule'; rule_id: UUID }
@@ -207,6 +229,7 @@ export type GuessSource =
   | { kind: 'typed_row'; transaction_id: UUID }
   | { kind: 'coordinates'; transaction_id: UUID }
   | { kind: 'statement' }
+  | { kind: 'transfer_category' } // the category Pavel answered for moves between his own accounts
 export interface Guessed<T> {
   value: T
   source: GuessSource
@@ -274,6 +297,12 @@ export interface DecisionLog {
 export interface ReviewLine {
   ref: string
   refs: string[]
+  /**
+   * The staged lines shown as this one and leaving staging with it, never recorded themselves: a
+   * PDF or savings line of the same bank line in another source of the account (design §7.2), and
+   * the copy of a line in a second file of the same source and account.
+   */
+  merged: string[]
   group: ReviewGroup
   reason: WaitReason | null
   missing: Missing[]
@@ -311,7 +340,11 @@ export interface RankedAccount {
   score: number
   reasons: string[]
 }
-export type PromptKey = { kind: 'cash'; currency: string } | { kind: 'fee' } | { kind: 'tax' }
+export type PromptKey =
+  | { kind: 'cash'; currency: string }
+  | { kind: 'fee' }
+  | { kind: 'tax' }
+  | { kind: 'transfer_category' } // "Category for moves between your own accounts", asked once, kept as a `transfer` rule
 
 /** A balance compared before or after Import (§11.2). */
 export interface BalanceCheck {
@@ -320,15 +353,36 @@ export interface BalanceCheck {
   app: MoneyAmount
   statement: MoneyAmount
   waiting: string[] // refs of the lines still staged on these accounts
-  ignored: UUID[] // import_lines ids ignored in the statement's period
+  ignored: { id: UUID; text: string; day: string; amount: MoneyAmount }[] // the lines ignored in the statement's period (import_lines ids), as the bank wrote them
   unmatched_rows: UUID[] // Pavel's rows in the period that no bank line was matched to or added to (design §11.2)
-  probable_opening: UUID | null
+  probable_opening: UUID | null // an income no import line made, equal to the difference: named, never called wrong
 }
 export interface Review {
   lines: ReviewLine[]
   counts: Record<ReviewGroup, number>
   prompts: PromptKey[]
   before: BalanceCheck[]
+  /**
+   * The tags the proposals name that neither the tags table nor the staged `new_tags` hold yet
+   * ("To sort", a new merchant Pavel ticked): the store stages them, and their ids stay the same in
+   * every rebuild of the review until it does. The commit creates one only when a unit it writes
+   * names it.
+   */
+  new_tags: StagedTag[]
+}
+
+/**
+ * What a recorded line wrote into its transaction (`import_lines.written`, design §6.1, §9.7): the
+ * transaction's columns it set or filled, with the values it wrote, and `fee_part`, the fee
+ * category's part it wrote. "Edited since" compares only these (`writtenOf`, reviewPatch.ts, reads it).
+ */
+export interface WrittenFields {
+  amount__from?: MoneyAmount
+  amount__to?: MoneyAmount
+  transaction_at?: { local: string; zone: string }
+  merchant_id?: ShortId | null
+  description__auto?: Record<string, unknown> | null
+  fee_part?: { category_id: ShortId; amount__from: MoneyAmount; amount__to: MoneyAmount }
 }
 export interface CommitResult {
   stamp: string

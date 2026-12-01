@@ -185,6 +185,8 @@ function fail(row: number, what: string): never {
 export const revolutSavings: FormatReader = {
   format: 'revolut-savings-pdf',
   balance_models: SAVINGS_BALANCE_MODELS,
+  // A pocket's lines carry no fee (`fee` 0): the rule changes nothing; it is Revolut's all the same.
+  fee_on_top: true,
   recognises(_file, _text, runs) {
     return recognised(runs)
   },

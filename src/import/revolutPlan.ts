@@ -58,8 +58,12 @@ export function accountSide(line: ParsedLine): MoneyAmount {
   return line.source === 'revolut-csv' ? minus(line.amount, line.fee) : line.amount
 }
 
-/** The fee of a line, as a positive amount in the account's currency (a PDF line may carry it in its extras). */
-function feeOf(line: ParsedLine): MoneyAmount {
+/**
+ * The fee of a line, as a positive amount in the account's currency: a CSV line's Fee, else a PDF
+ * line's `pdf.fee` (its `fee` is 0, the amount being the account side already). Matching and the
+ * review read the fee here, never `ParsedLine.fee` alone.
+ */
+export function feeOf(line: ParsedLine): MoneyAmount {
   if (line.fee.value !== 0) return abs(line.fee)
   const f = line.pdf?.fee
   return f && f.currency === line.currency ? abs(f) : zeroMoney(line.currency, line.fee.scale)

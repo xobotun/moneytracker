@@ -1,0 +1,1937 @@
+// The review (design §5 steps 5–7, §9): every staged line classified, guessed and planned, with
+// what importing it would do. Pure over a snapshot the store reads (Task 19): no database, no
+// network, no lazy load; the store rebuilds it after every change.
+//
+// In order: 0.00 lines are dropped; a part answered "ignore" leaves its lines out; every other
+// line gets its account (reviewSetup.ts), is keyed, and the lines of one review that are one bank
+// line become one; each is looked up in the table of lines (seen, bridged, changed, the completed
+// or reverted version of a pending row); the rest pair into own transfers, are guessed, matched to
+// Pavel's rows, or else become new transactions (`planTransaction`). Pavel's decisions and kept
+// edits come on top, and a row is given to at most one line.
+//
+// Nothing here proposes an incomplete transaction by default: a line that lacks something waits,
+// and "Import all as is" (`allAsIsRefs`) takes a line as complete by `missing.length === 0`.
+
+import { momentAt, wallOf } from '../db/LocalMoment'
+import { sumMoney, type MoneyAmount } from '../db/MoneyAmount'
+import { sameNumber } from '../db/repositories/transactionRules'
+import type { ShortId } from '../db/shortId'
+import { nameBasedId, type UUID } from '../db/uuid'
+import type { CategoryPart, ImportLine, Tag, Transaction } from '../db/types'
+import type {
+  TransactionCreateInput,
+  TransactionUpdateInput,
+} from '../db/repositories/TransactionsRepository'
+import { currencySymbol, decimalString } from '../format/currency'
+import { autoSummary } from './autoSummary'
+import { balancesAfter, balancesBefore, balancesBeforeWith, checkInstants } from './balanceCheck'
+import { compareText } from './bridges'
+import { importTransactionId, isSyntheticTime, lookUp, pocketAccountsOf, type Recorded } from './keys'
+import { matchLines, type MatchContext, type MatchLine, type MatchResult } from './match'
+import { guessLine, type MemoryContext } from './memory'
+import { identifierIn, loneLegFor, pairTransfers, type LoneLeg, type PairLine } from './pairs'
+import { inProportion, isTransfer, onLineSide, withNote, heldFeePart, sideOf, movedOf, addPatch, completePatch, created, editedSince, feeChangePatch, loneLegPatch, patched, writtenOf } from './reviewPatch'
+import {
+  accountSide,
+  feeOf,
+  planTransaction,
+  withToSort,
+  type PlanContext,
+  type Planned,
+  type WaitingPart,
+} from './revolutPlan'
+import {
+  mergedLine,
+  resolvedAnswers,
+  setupOf,
+  type ReviewSnapshot,
+  type Staged,
+} from './reviewSetup'
+import { DEFAULT_TOLERANCES, tolerancesFor, typedMinuteReach } from './tolerances'
+import { zoneFor } from './zones'
+import { SAVINGS_BALANCE_MODELS } from './revolutSavings'
+import {
+  GROUP_ORDER,
+  type Candidate,
+  type Decision,
+  type Guess,
+  type KeyedLine,
+  type LineChoice,
+  type Missing,
+  type ParsedLine,
+  type PromptKey,
+  type Proposal,
+  type Review,
+  type ReviewGroup,
+  type ReviewLine,
+  type StagedFile,
+  type StagedLine,
+  type StagedTag,
+  type WaitReason,
+} from './types'
+
+export type { ReviewSnapshot } from './reviewSetup'
+export { balanceKey, partViews, reviewKeys } from './reviewSetup'
+export { balancesAfter, balancesBefore }
+
+/** How far "Pick one of my rows…" looks around a line's day (design §18 leaves it to the builder). */
+export const PICK_DAYS = 14
+
+/** What "To sort" is called: the category a ticked incomplete line goes into (design §9.5). */
+export const TO_SORT = 'To sort'
+
+/** What a ticked line may lack and still go in: categories, which "To sort" fills (design §9.5). */
+const CATEGORY_MISSING: ReadonlySet<Missing> = new Set([
+  'category',
+  'fee_category',
+  'tax_category',
+  'transfer_category',
+])
+/** The groups "Import all as is" takes whole. */
+const AS_IS: ReadonlySet<ReviewGroup> = new Set(['new', 'pair', 'completes', 'adds'])
+
+// ---------- the instants and the pockets the store asks about ----------
+
+/**
+ * The instants the review reads balances at (`ReviewSnapshot.balances`, `balanceBefore`): for
+ * every file and product, the instant of its first line that prints a balance and the instant just
+ * past its last one, for every account in that currency (the balance checks before and after
+ * Import), and the instant of the file's first balance (the account ranking's continuing balance).
+ */
+export function balanceInstants(
+  s: Omit<ReviewSnapshot, 'balances'>,
+): { account_id: ShortId; at: Date }[] {
+  return checkInstants(s)
+}
+
+/**
+ * The pockets a Revolut statement's lines name with no savings statement of theirs among the
+ * files (design §12): the files step asks for them. Only pockets of a product a savings statement
+ * covers (Deposit) count; in the order the lines first name them.
+ */
+export function missingPocketStatements(
+  files: readonly StagedFile[],
+  lines: readonly StagedLine[],
+): string[] {
+  const formats = new Map(files.map((f) => [f.id as string, f.format]))
+  const covered = new Set<string>()
+  const named: string[] = []
+  for (const l of lines) {
+    const format = formats.get(l.file_id)
+    if (format === undefined || l.line.pocket === null) continue
+    if (format === 'revolut-savings-pdf') covered.add(l.line.pocket)
+    else if (
+      (format === 'revolut-csv' || format === 'revolut-pdf') &&
+      l.line.product in SAVINGS_BALANCE_MODELS &&
+      !named.includes(l.line.pocket)
+    ) {
+      named.push(l.line.pocket)
+    }
+  }
+  return named.filter((p) => !covered.has(p))
+}
+
+// ---------- what Import selected and Import all as is take ----------
+
+/**
+ * A line Import can write: something to do, not locked, and nothing missing but categories, which
+ * "To sort" fills on a new transaction. On a row that exists, "To sort" never stands in for the
+ * fee: a missing fee category blocks it until it is answered.
+ */
+function importable(l: ReviewLine): boolean {
+  if (l.proposal === null || l.locked) return false
+  const creates = l.proposal.action === 'create' || l.proposal.action === 'revive'
+  return l.missing.every((m) => CATEGORY_MISSING.has(m) && (creates || m !== 'fee_category'))
+}
+
+/**
+ * "Import all as is" (design §9.5): every row of New, Transfer pairs, Completes and Adds to your
+ * row, every bridged line, and the ticked rows of Waits and Seen before. A line counts as complete
+ * by `missing.length === 0`, never by having an input: a line missing its rate has one.
+ */
+export function allAsIsRefs(review: Review): string[] {
+  return review.lines
+    .filter(
+      (l) =>
+        (l.bridged && l.proposal !== null) ||
+        (AS_IS.has(l.group) && l.missing.length === 0 && l.proposal !== null) ||
+        ((l.group === 'waits' || l.group === 'seen') && l.ticked && importable(l)),
+    )
+    .flatMap((l) => l.refs)
+}
+
+/** "Import selected": the ticked rows Import can write, and every bridged line, which goes without a tick. */
+export function tickedRefs(review: Review): string[] {
+  return review.lines
+    .filter((l) => (l.bridged && l.proposal !== null) || (l.ticked && importable(l)))
+    .flatMap((l) => l.refs)
+}
+
+// ---------- words ----------
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const dayText = (day: string) => `${Number(day.slice(8, 10))} ${MONTHS[Number(day.slice(5, 7)) - 1]}`
+/** An amount for the screen: its sign, its digits as stored, the currency's symbol. */
+function money(m: MoneyAmount): string {
+  const digits = decimalString(Math.abs(m.value), m.scale)
+  return `${m.value < 0 ? '−' : ''}${digits} ${currencySymbol(m.currency) ?? m.currency}`
+}
+const rowDay = (t: Transaction) => wallOf(t.transaction_at).day
+const rowTime = (t: Transaction) => wallOf(t.transaction_at).time
+/** The row's amount on the account as the account saw it: negative when it left. */
+function legOn(t: Transaction, account: ShortId | null): MoneyAmount {
+  if (account !== null && t.account_id__from === account && t.account_id__to !== account) {
+    return { ...t.amount__from, value: -t.amount__from.value }
+  }
+  if (account !== null && t.account_id__to === account) return t.amount__to
+  return t.account_id__from !== null ? { ...t.amount__from, value: -t.amount__from.value } : t.amount__to
+}
+/** "at 18:30" on the line's own day, else "of 9 Nov". */
+const where = (t: Transaction, day: string) =>
+  rowDay(t) === day ? `at ${rowTime(t)}` : `of ${dayText(rowDay(t))}`
+const DEFAULT_ADD = (t: Transaction, day: string) =>
+  `Default: adds the bank's data to your row ${where(t, day)}`
+const DEFAULT_SEPARATE = 'Default: two separate transactions'
+/** Stands in for the fee category to find out whether a patch puts the fee into a part of its own. */
+const FEE_PROBE = '\u0000fee' as ShortId
+
+// ---------- the review ----------
+
+/** What became of an open line's pending, lone-leg or matching search. */
+interface Settled {
+  match: MatchResult | null
+  lone: LoneLeg | null
+}
+
+export function buildReview(s: ReviewSnapshot): Review {
+  const { resolve, rules, keys } = setupOf(s)
+  const answers = resolvedAnswers(s.answers, resolve)
+  const feeCategory = answers.fee
+  const accountsById = new Map(s.accounts.map((a) => [a.id as string, a]))
+  const currencyOf = (a: ShortId): string | null => accountsById.get(a)?.balance.currency ?? null
+  const accountName = (a: ShortId | null) => (a === null ? '' : (accountsById.get(a)?.name ?? ''))
+  const stagedByRef = new Map<string, Staged>(keys.staged.map((x) => [x.ref, x]))
+  const choiceOf = (ref: string): LineChoice | null => stagedByRef.get(ref)?.choice ?? null
+
+  // Rows of Pavel's by id, and whether a recorded line's transaction is live.
+  const rows = new Map<string, Transaction>()
+  const lists = [s.transactions, s.around, s.refundable, ...s.pickable.values()]
+  for (const list of lists) for (const t of list) if (t.deleted_at_utc === null) rows.set(t.id, t)
+  for (const leg of s.loneLegs) if (leg.transaction.deleted_at_utc === null) rows.set(leg.transaction.id, leg.transaction)
+  for (const [id, t] of s.linked) rows.set(id, t)
+  const live = (id: UUID | null): id is UUID => id !== null && s.linked.has(id)
+
+  // ---- tags the proposals name: "To sort", a new merchant Pavel ticked ----
+  const newTags: StagedTag[] = []
+  const seed = [...s.files].map((f) => f.id as string).sort(compareText)[0] ?? ''
+  const takenIds = new Set<string>([...s.tags.map((t) => t.id), ...s.newTags.map((t) => t.id)])
+  const namedTag = (kind: StagedTag['kind'], name: string): ShortId => {
+    const wanted = name.trim().toLowerCase()
+    const same = (t: { kind: string; name: string }) =>
+      t.kind === kind && t.name.trim().toLowerCase() === wanted
+    const existing = s.tags
+      .filter((t) => same(t) && t.deleted_at_utc === null && t.merged_into_id === null)
+      .sort((a, b) => compareText(a.id, b.id))[0]
+    if (existing) return existing.id
+    for (const t of [...s.newTags, ...newTags]) {
+      if (!same(t)) continue
+      const id = resolve(t.id)
+      if (id !== null) return id
+    }
+    const id = mintShortId(`${kind}|${wanted}|${seed}`, takenIds)
+    takenIds.add(id)
+    newTags.push({ id, kind, name })
+    return id
+  }
+  let toSortId: ShortId | null = null
+  const toSort = () => (toSortId ??= namedTag('category', TO_SORT))
+
+  // ---- guesses and plans ----
+  const memory: MemoryContext = {
+    rules,
+    examples: s.examples,
+    tags: s.tags,
+    details: s.details,
+    accounts: s.accounts,
+    refundable: s.refundable,
+    tolerances: DEFAULT_TOLERANCES,
+  }
+  const lineOf = (ref: string): ParsedLine => lines.get(ref)!
+  const keyOf = (ref: string): KeyedLine => keys.keyed.get(ref)!
+  const evidence = new Map<string, ReturnType<typeof identifierIn>>()
+  const evidenceOf = (ref: string) => {
+    if (!evidence.has(ref)) {
+      const line = lineOf(ref)
+      const found = identifierIn(line.text, line.pdf?.iban ?? null, rules)
+      evidence.set(ref, found && found.account_id !== keyOf(ref).account_id ? found : null)
+    }
+    return evidence.get(ref)!
+  }
+  const guesses = new Map<string, Guess>()
+  const guessOf = (ref: string): Guess => {
+    const known = guesses.get(ref)
+    if (known) return known
+    const k = keyOf(ref)
+    const line = lineOf(ref)
+    const file = stagedByRef.get(ref)!.file
+    const g = guessLine(
+      {
+        ref,
+        source: line.source,
+        account_id: k.account_id,
+        kind: line.kind,
+        amount: accountSide(line),
+        text: line.text,
+        text_match: k.text_match,
+        at: k.line_at,
+        reference: line.pdf?.reference ?? null,
+      },
+      memory,
+    )
+    const ev = evidenceOf(ref)
+    const guess: Guess = {
+      ...g,
+      other_account: ev
+        ? { value: ev.account_id, source: { kind: 'identifier', rule_id: ev.rule_id } }
+        : g.other_account,
+      zone: zoneFor(k.line_at, {
+        rows: s.around,
+        journeys: s.journeys,
+        statementZone: file.zone,
+        zoneAt: s.zoneAt,
+        tolerances: DEFAULT_TOLERANCES,
+      }),
+    }
+    guesses.set(ref, guess)
+    return guess
+  }
+  const planContext = (guess: Guess): PlanContext => ({
+    fee: answers.fee,
+    tax: answers.tax,
+    cash: answers.cash,
+    zone: guess.zone.value,
+    rateOn: s.rateOn,
+    currencyOf,
+  })
+  const planOne = (ref: string, line = lineOf(ref)): { planned: Planned; guess: Guess } => {
+    const guess = guessOf(ref)
+    const unit = {
+      kind: 'single' as const,
+      line,
+      account_id: keyOf(ref).account_id,
+      at: keyOf(ref).line_at,
+      timed: line.started !== null,
+    }
+    return { planned: planTransaction(unit, guess, planContext(guess)), guess }
+  }
+
+  // ---- a create proposal: the plan, Pavel's kept edit, "To sort" when ticked on purpose ----
+  interface Created {
+    proposal: Proposal | null
+    missing: Missing[]
+    input: TransactionCreateInput | null
+    edited: boolean
+  }
+  /**
+   * `revive`: the line's own deleted transaction comes back on its id. `pair`: two lines paired
+   * into a move between Pavel's own accounts, whose category is the one he answered for such
+   * moves; while he has not, it lacks `transfer_category`.
+   */
+  const createFrom = (
+    id: UUID,
+    planned: Planned,
+    guess: Guess,
+    choice: LineChoice | null,
+    o: { revive?: boolean; pair?: boolean } = {},
+  ): Created => {
+    let input = planned.input
+    let missing: Missing[] = [...planned.missing]
+    let waiting = planned.waiting
+    const edited = choice?.edit !== undefined
+    if (choice?.edit) {
+      const kept = applyEdit(planned.input, choice.edit.input, resolve)
+      input = kept.input
+      waiting = kept.waiting
+      missing = missingOf(input, waiting)
+    } else if (
+      input !== null &&
+      choice?.create_merchant &&
+      guess.new_merchant !== null &&
+      (input.merchant_id ?? null) === null
+    ) {
+      input = { ...input, merchant_id: namedTag('merchant', guess.new_merchant) }
+    }
+    const blocked = missing.some((m) => !CATEGORY_MISSING.has(m))
+    let proposed: TransactionCreateInput | null = null
+    if (input !== null && !blocked) {
+      proposed = missing.length === 0 ? input : withToSort(input, missing, toSort(), waiting)
+    }
+    return {
+      proposal:
+        proposed === null ? null : { action: o.revive ? 'revive' : 'create', id, input: proposed },
+      // A pair's plan lacks its category while the own-moves one is not answered; a part of
+      // Pavel's kept edit whose category was deleted lacks a category of its own.
+      missing:
+        o.pair && !edited ? missing.map((m) => (m === 'category' ? 'transfer_category' : m)) : missing,
+      input: proposed ?? input,
+      edited,
+    }
+  }
+
+  // ---- the fee in a part of its own, on a row of Pavel's (design §9.3) ----
+  /** The fee part a recorded line wrote, while the row still holds it as written (`heldFeePart`). */
+  const writtenFeeOf = (row: ImportLine, t: Transaction, line: ParsedLine): ShortId | null =>
+    heldFeePart(writtenOf(row), t, line, resolve)
+  /** A fee part the recorded line wrote that the row no longer holds as written: Pavel's now. */
+  const feeMovedOn = (row: ImportLine, t: Transaction, line: ParsedLine): boolean =>
+    writtenOf(row).fee_part !== undefined && writtenFeeOf(row, t, line) === null
+  /**
+   * A patch onto a row of Pavel's (`row`) that may put the line's fee into a part of its own. On a
+   * row that exists, "To sort" never stands in for the fee: with the fee category not answered, a
+   * line whose fee needs a part of its own lacks `fee_category`, and the line is locked until it
+   * is answered, so neither a tick nor Import all as is takes it (`importable`). Pavel's typing
+   * what left the account into a category still wants the fee sorted out (design §9.3); only a
+   * row all in "To sort" that already holds it keeps the fee inside until he sorts the row.
+   */
+  const withFeePart = <T extends TransactionUpdateInput | null>(
+    make: (fee: ShortId | null) => T,
+    line: ParsedLine,
+    row: Transaction,
+  ): { patch: T; missing: Missing[] } => {
+    if (feeCategory !== null) return { patch: make(feeCategory), missing: [] }
+    const patch = make(null)
+    const probe = make(FEE_PROBE)
+    if (!(probe?.categories?.some((c) => c.category_id === FEE_PROBE) ?? false)) return { patch, missing: [] }
+    // A fee part is placed only on a leg in the line's own currency, so the amounts compare as they are.
+    const leg = sideOf(line) === 'from' ? row.amount__from : row.amount__to
+    const unsorted = row.categories.length > 0 && row.categories.every((c) => toSortIds.has(c.category_id))
+    const holds = unsorted && sameNumber(leg, movedOf(line))
+    return { patch, missing: holds ? [] : ['fee_category'] }
+  }
+  /** The ids of "To sort": a live category of that name, or the one staged to be created. */
+  const toSortIds = new Set<string>([
+    ...s.tags
+      .filter(
+        (t) =>
+          t.kind === 'category' &&
+          t.deleted_at_utc === null &&
+          t.name.trim().toLowerCase() === TO_SORT.toLowerCase(),
+      )
+      .map((t) => t.id),
+    ...s.newTags
+      .filter((t) => t.kind === 'category' && t.name.trim().toLowerCase() === TO_SORT.toLowerCase())
+      .flatMap((t) => resolve(t.id) ?? []),
+  ])
+
+  // ---- rows given to a line, one line per row ----
+  const takenRows = new Map<string, Map<string, string>>() // account → row → the ref it went to
+  const holderOf = (account: ShortId, id: string) => takenRows.get(account)?.get(id) ?? null
+  const take = (account: ShortId, id: string, ref: string) => {
+    const m = takenRows.get(account) ?? new Map<string, string>()
+    m.set(id, ref)
+    takenRows.set(account, m)
+  }
+  const claimedBy = (account: ShortId, id: string) => s.claimed.get(account)?.has(id as UUID) ?? false
+  const takenPending = new Map<string, string>() // a pending row's transaction → the ref that takes it
+
+  const out: { order: number; line: ReviewLine }[] = []
+  const orderOf = (ref: string) => stagedByRef.get(ref)?.order ?? Number.MAX_SAFE_INTEGER
+  const mergedOf = (refs: readonly string[]) => refs.flatMap((r) => shownHere.get(r) ?? [])
+  const make = (
+    ref: string,
+    o: Partial<ReviewLine> & Pick<ReviewLine, 'group'>,
+  ): ReviewLine => {
+    const k = keys.keyed.get(ref) ?? null
+    const refs = o.refs ?? [ref]
+    return {
+      ref,
+      reason: null,
+      missing: [],
+      highlight: false,
+      why: '',
+      default_text: null,
+      choices: [],
+      preselected: null,
+      candidates: [],
+      locked: false,
+      ticked: false,
+      bridged: false,
+      account_id: k?.account_id ?? null,
+      key: k,
+      proposal: null,
+      preview: null,
+      guess: null,
+      recorded: null,
+      transaction_deleted: false,
+      ...o,
+      refs,
+      merged: mergedOf(refs),
+    }
+  }
+  /** Ticks: offered groups and decisions are ticked unless Pavel unticked them; the rest only when he ticked them. */
+  const push = (line: ReviewLine, decided = false) => {
+    const choice = choiceOf(line.ref)
+    let ticked: boolean
+    if (line.locked || line.group === 'dropped') ticked = false
+    else if (choice?.ticked !== undefined) ticked = choice.ticked
+    else ticked = decided || AS_IS.has(line.group)
+    out.push({ order: orderOf(line.ref), line: { ...line, ticked } })
+  }
+
+  // ---- the pick list and the choices every line is offered ----
+  const pickChoices = (ref: string, account: ShortId | null): Decision[] => {
+    if (account === null) return []
+    const line = lines.get(ref)
+    return (s.pickable.get(ref) ?? [])
+      .filter((t) => t.deleted_at_utc === null && !claimedBy(account, t.id))
+      .filter((t) => line === undefined || onLineSide(t, line, account))
+      .filter((t) => (holderOf(account, t.id) ?? ref) === ref)
+      .map((t): Decision => ({ kind: 'pick', transaction_id: t.id }))
+  }
+  const candidateChoices = (ref: string, account: ShortId, candidates: readonly Candidate[]) => {
+    const free = candidates.filter((c) => (holderOf(account, c.transaction.id) ?? ref) === ref)
+    const add: Decision[] = free.map((c) =>
+      isTransfer(c.transaction)
+        ? { kind: 'link_transfer', transaction_id: c.transaction.id }
+        : { kind: 'add', transaction_id: c.transaction.id, use_bank_amount: false },
+    )
+    const bank: Decision[] = free
+      .filter((c) => !c.exact_amount && !isTransfer(c.transaction))
+      .map((c) => ({ kind: 'add', transaction_id: c.transaction.id, use_bank_amount: true }))
+    return { free, add, bank }
+  }
+  /**
+   * Ignore is offered on a line naming no pocket only when its file answered a pocket it is
+   * recorded under (the first by id, Task 18); a line with no account at all cannot be recorded.
+   */
+  const canIgnore = (ref: string) => {
+    const fate = keys.fates.get(ref)
+    if (fate?.kind === 'no_pocket') return fate.pockets.length > 0
+    return fate?.kind !== 'no_account'
+  }
+  const accountChoices = (ref: string): Decision[] => {
+    const x = stagedByRef.get(ref)!
+    const fate = keys.fates.get(ref)
+    const pockets = fate?.kind === 'no_pocket' ? fate.pockets : []
+    const others = s.accounts
+      .filter(
+        (a) =>
+          a.deleted_at_utc === null &&
+          a.archived_at_utc === null &&
+          a.balance.currency === x.line.currency &&
+          !pockets.includes(a.id),
+      )
+      .map((a) => a.id)
+    return [
+      ...pockets.map((id): Decision => ({ kind: 'pocket', account_id: id })),
+      ...others.map((id): Decision => ({ kind: 'account', account_id: id })),
+    ]
+  }
+  const choicesOf = (
+    ref: string,
+    account: ShortId | null,
+    o: {
+      candidates?: readonly Candidate[]
+      separate?: boolean
+      lone?: UUID | null
+      pending?: Decision[]
+      keep?: Decision[]
+      ignore?: boolean
+    },
+  ): Decision[] => {
+    const c = account === null ? null : candidateChoices(ref, account, o.candidates ?? [])
+    return [
+      ...(c?.add ?? []),
+      ...(c?.bank ?? []),
+      ...(o.separate ? [{ kind: 'separate' } as Decision] : []),
+      ...pickChoices(ref, account),
+      ...(o.ignore !== false && canIgnore(ref) ? [{ kind: 'ignore' } as Decision] : []),
+      ...(o.lone ? [{ kind: 'link_transfer', transaction_id: o.lone } as Decision] : []),
+      ...(o.keep ?? []),
+      ...(o.pending ?? []),
+    ]
+  }
+
+  // ---------- 1. lines with no account, and lines left out ----------
+  const lookedUp = lookUp(
+    [...keys.keyed.values()],
+    new Map([...keys.keyed.keys()].map((ref) => [ref, stagedByRef.get(ref)!.line])),
+    s.recorded,
+    DEFAULT_TOLERANCES,
+    new Map(
+      [...keys.keyed.values()]
+        .filter((k) => stagedByRef.get(k.ref)!.line.pocket === null)
+        .map((k) => [
+          k.ref,
+          pocketAccountsOf(keys.parts.get(stagedByRef.get(k.ref)!.file.id)?.answers ?? {}, stagedByRef.get(k.ref)!.line),
+        ]),
+    ),
+  )
+  // The lines of one review that are one bank line (a CSV line and its PDF line) show as one,
+  // the CSV's key and time with the PDF's extras, unless the CSV line was recorded already: the
+  // PDF line then shows on its own and adds what it has to that row (design §7.2). A copy of a
+  // line in a second file of the same source shows as that line.
+  const shownAs = new Map(keys.copies)
+  for (const [lesser, primary] of keys.bridged) {
+    const r = lookedUp.get(primary)
+    if (r?.kind === 'seen' || r?.kind === 'changed' || r?.kind === 'bridged') {
+      const own = lookedUp.get(lesser)
+      if (own === undefined || own.kind === 'new') lookedUp.set(lesser, { kind: 'bridged', row: r.row })
+    } else shownAs.set(lesser, primary)
+  }
+  const shownHere = new Map<string, string[]>()
+  for (const [from, to] of shownAs) shownHere.set(to, [...(shownHere.get(to) ?? []), from])
+  const lines = new Map<string, ParsedLine>()
+  for (const ref of keys.keyed.keys()) {
+    if (shownAs.has(ref)) continue
+    const lessers = (shownHere.get(ref) ?? []).filter((r) => keys.bridged.has(r))
+    lines.set(ref, mergedLine(stagedByRef.get(ref)!.line, lessers.map((r) => stagedByRef.get(r)!.line)))
+  }
+
+  for (const x of keys.staged) {
+    if (shownAs.has(x.ref)) continue
+    const fate = keys.fates.get(x.ref)!
+    const found = lookedUp.get(x.ref)
+    const unassigned =
+      fate.kind === 'no_account' ||
+      (fate.kind === 'no_pocket' &&
+        (found === undefined || !['seen', 'changed', 'bridged'].includes(found.kind)))
+    if (fate.kind === 'zero') {
+      push(make(x.ref, { group: 'dropped', why: '0.00: nothing moved.', account_id: null }))
+    } else if (fate.kind === 'ignored_part') {
+      push(make(x.ref, { group: 'seen', why: 'Ignored by your rule.', account_id: null }))
+    } else if (unassigned && fate.kind === 'no_pocket' && fate.provisional !== null && x.choice?.decision?.kind === 'ignore') {
+      // Ignored by Pavel: recorded under the pocket account it is keyed under.
+      push(
+        make(x.ref, {
+          group: 'seen',
+          why: 'Ignored by you.',
+          proposal: { action: 'ignore' },
+          choices: [{ kind: 'ignore' }, ...accountChoices(x.ref)],
+        }),
+        true,
+      )
+    } else if (unassigned) {
+      const noPocket = fate.kind === 'no_pocket'
+      const names = noPocket ? fate.pockets.map(accountName).filter((n) => n !== '') : []
+      push(
+        make(x.ref, {
+          group: 'waits',
+          reason: noPocket ? 'no_pocket' : 'no_account',
+          missing: ['account'],
+          locked: true,
+          account_id: null,
+          key: null,
+          why: noPocket
+            ? `Names no pocket${names.length > 0 ? `: ${names.join(' or ')}?` : '.'}`
+            : 'Which account is it?',
+          choices: [...pickChoices(x.ref, null), ...(canIgnore(x.ref) ? [{ kind: 'ignore' } as Decision] : []), ...accountChoices(x.ref)],
+        }),
+      )
+    }
+  }
+
+  // ---------- 2. what the table of lines already holds ----------
+  /** A decision that sends a completing line elsewhere: a transaction of its own, a row of Pavel's, or ignored. */
+  const elsewhere = (choice: LineChoice | null) => {
+    const kind = choice?.decision?.kind
+    return (
+      kind === 'separate' || kind === 'ignore' || kind === 'add' || kind === 'pick' || kind === 'link_transfer'
+    )
+  }
+  const open: string[] = [] // lines no row of the table has, to pair, match or create
+  const ambiguous: { ref: string; found: Extract<Recorded, { kind: 'pending_ambiguous' }> }[] = []
+  /** A line seen before whose transaction is gone, or that was ignored: offered again by hand. */
+  const importAgain = (
+    ref: string,
+    row: ImportLine,
+    why: string,
+    o: { bridged?: boolean; deleted: boolean; revive?: boolean },
+  ) => {
+    const choice = choiceOf(ref)
+    const decided = choice?.decision?.kind === 'import_again'
+    const { planned, guess } = planOne(ref)
+    // The row's own deleted transaction comes back (revive); a completion of a deleted pending
+    // row is a transaction of its own.
+    const revive = o.deleted && o.revive !== false && row.transaction_id !== null
+    const id = revive ? row.transaction_id! : importTransactionId([keyOf(ref).id])
+    const made = createFrom(id, planned, guess, choice, { revive })
+    const again: Decision[] = [{ kind: 'import_again' }]
+    if (decided) {
+      // Imported again by Pavel: a new transaction like any, waiting for what it lacks.
+      pushCreate(ref, made, guess, why, {
+        decided: true,
+        choices: again,
+        extra: { recorded: row, transaction_deleted: o.deleted },
+      })
+      return
+    }
+    const asIgnored = o.bridged && !choice?.ticked
+    push(
+      make(ref, {
+        group: 'seen',
+        why,
+        recorded: row,
+        transaction_deleted: o.deleted,
+        bridged: asIgnored === true,
+        choices: again,
+        guess,
+        missing: made.missing,
+        // A line whose earlier source was ignored is recorded ignored too, without a tick, so a
+        // later export sees it; ticked, it is imported.
+        proposal: asIgnored ? { action: 'ignore' } : made.proposal,
+        preview: made.input && made.proposal ? created(id, made.input) : null,
+      }),
+    )
+  }
+
+  for (const [ref, found] of lookedUp) {
+    if (shownAs.has(ref)) continue
+    const fate = keys.fates.get(ref)!
+    if (fate.kind === 'no_pocket' && !['seen', 'changed', 'bridged'].includes(found.kind)) continue
+    const line = lineOf(ref)
+    const choice = choiceOf(ref)
+    const k = keyOf(ref)
+    switch (found.kind) {
+      case 'seen': {
+        const row = found.row
+        if (row.transaction_id === null) importAgain(ref, row, 'Ignored earlier.', { deleted: false })
+        else if (!live(row.transaction_id)) {
+          importAgain(ref, row, 'Seen before; its transaction was deleted.', { deleted: true })
+        } else push(make(ref, { group: 'seen', why: 'Seen before.', recorded: row }))
+        break
+      }
+      case 'changed': {
+        const row = found.row
+        if (row.transaction_id === null) {
+          importAgain(ref, row, 'Ignored earlier.', { deleted: false })
+          break
+        }
+        if (!live(row.transaction_id)) {
+          importAgain(ref, row, 'Seen before; its transaction was deleted.', { deleted: true })
+          break
+        }
+        const t = s.linked.get(row.transaction_id)!
+        const written = writtenOf(row)
+        const keep = choice?.decision?.kind === 'update_pending' && !choice.decision.overwrite
+        const { patch, missing } =
+          found.fields.includes('fee') && !keep
+            ? withFeePart((fee) => feeChangePatch(line, t, written, fee, resolve), line, t)
+            : { patch: null, missing: [] as Missing[] }
+        const off = editedSince({ amount__from: written.amount__from, amount__to: written.amount__to }, t, line, resolve).amount
+        const what = found.fields.map((f) => (f === 'fee' ? 'fee' : 'balance')).join(' and ')
+        push(
+          make(ref, {
+            group: 'waits',
+            reason: off ? 'amount_differs' : 'changed',
+            highlight: off,
+            missing,
+            locked: missing.length > 0,
+            recorded: row,
+            why:
+              (off
+                ? `Seen before; your row holds ${money(legOn(t, k.account_id))}, the bank's ${money(accountSide(line))}: more than the fee explains.`
+                : `Seen before; the bank changed its ${what}.`) +
+              (missing.length > 0 ? ' Which category do fees go to?' : ''),
+            default_text:
+              missing.length > 0
+                ? null
+                : patch === null
+                  ? 'Default: records the line again; your row stays'
+                  : "Default: records the bank's new fee",
+            choices: [
+              { kind: 'update_pending', overwrite: true },
+              { kind: 'update_pending', overwrite: false },
+            ],
+            preselected: { kind: 'update_pending', overwrite: true },
+            proposal: { action: 'record', transaction_id: row.transaction_id, patch },
+            preview: patched(t, patch),
+          }),
+          choice?.decision?.kind === 'update_pending',
+        )
+        break
+      }
+      case 'bridged': {
+        const row = found.row
+        if (row.transaction_id === null) {
+          importAgain(ref, row, 'Ignored earlier, in another statement of this account.', {
+            deleted: false,
+            bridged: true,
+          })
+          break
+        }
+        if (!live(row.transaction_id)) {
+          importAgain(ref, row, 'Seen before in another statement of this account; its transaction was deleted.', { deleted: true })
+          break
+        }
+        const t = s.linked.get(row.transaction_id)!
+        const patch = bridgePatch(line, k, row, t)
+        push(
+          make(ref, {
+            group: 'seen',
+            bridged: true,
+            recorded: row,
+            why: 'Seen before in another statement of this account.',
+            default_text: "Default: adds what this statement has to your row",
+            proposal: { action: 'add', transaction_id: t.id, patch },
+            preview: patched(t, patch),
+          }),
+        )
+        break
+      }
+      case 'completes': {
+        const pending = found.pending
+        const tid = pending.transaction_id
+        if (elsewhere(choice)) {
+          open.push(ref) // Pavel chose another fate for it than completing its pending row.
+          break
+        }
+        if (!live(tid)) {
+          completeDeleted(ref, pending)
+          break
+        }
+        takenPending.set(tid, ref)
+        completion(ref, pending, s.linked.get(tid)!)
+        break
+      }
+      case 'pending_reverted': {
+        const pending = found.pending
+        const tid = pending.transaction_id
+        if (!live(tid)) {
+          push(
+            make(ref, {
+              group: 'dropped',
+              why: "Reverted; your pending row's transaction is already deleted.",
+              recorded: pending,
+            }),
+          )
+          break
+        }
+        takenPending.set(tid, ref)
+        reverted(ref, pending, s.linked.get(tid)!, [tid])
+        break
+      }
+      case 'pending_ambiguous':
+        ambiguous.push({ ref, found })
+        break
+      case 'new':
+        if (line.state === 'reverted') {
+          push(make(ref, { group: 'dropped', why: 'Reverted at the bank.' }))
+        } else open.push(ref)
+        break
+    }
+  }
+
+  function completeDeleted(ref: string, pending: ImportLine) {
+    importAgain(ref, pending, 'Completes a pending row whose transaction was deleted.', {
+      deleted: true,
+      revive: false,
+    })
+  }
+
+  /** A completed line of a pending row (design §9.4): it completes it, or waits when Pavel edited what it wrote. */
+  function completion(ref: string, pending: ImportLine, t: Transaction, candidates: UUID[] = []) {
+    const line = lineOf(ref)
+    const choice = choiceOf(ref)
+    const decision = choice?.decision
+    const e = editedSince(writtenOf(pending), t, line, resolve)
+    const decided = decision?.kind === 'update_pending'
+    // A fee part the pending line wrote that the row no longer holds as written: Pavel moved or
+    // resized it, and which of his parts holds the fee now the app cannot tell. His row stays, the
+    // bank's own fields filled; no update that would split the fee again is offered.
+    const feeMoved = writtenOf(pending).fee_part !== undefined && writtenFeeOf(pending, t, line) === null
+    const keepAmount = feeMoved || (decided && !decision.overwrite && e.amount)
+    const writtenFee = writtenFeeOf(pending, t, line)
+    const { patch, missing } = feeMoved
+      ? { patch: completePatch(line, t, null, true), missing: [] as Missing[] }
+      : withFeePart((fee) => completePatch(line, t, fee, keepAmount, writtenFee), line, t)
+    const update: Decision = { kind: 'update_pending', overwrite: true, ...(candidates.length > 1 ? { transaction_id: t.id } : {}) }
+    const keep: Decision = { kind: 'update_pending', overwrite: false, ...(candidates.length > 1 ? { transaction_id: t.id } : {}) }
+    const edited = (e.edited || feeMoved) && !decided
+    const lacking = missing.length > 0
+    push(
+      make(ref, {
+        group: edited || lacking ? 'waits' : 'completes',
+        reason: edited ? 'pending_edited' : lacking ? 'incomplete' : null,
+        missing,
+        locked: lacking,
+        highlight: e.amount,
+        recorded: pending,
+        why:
+          (feeMoved
+            ? `Completed now at ${money(accountSide(line))}; you moved or changed the fee part, so your row stays as you have it.`
+            : edited
+              ? `Completed now at ${money(accountSide(line))}; you edited your row since${e.amount ? ` (it holds ${money(legOn(t, keyOf(ref).account_id))})` : ''}.`
+              : `Completes your pending row of ${dayText(rowDay(t))}.`) +
+          (lacking ? ' Which category do fees go to?' : ''),
+        default_text: lacking
+          ? null
+          : feeMoved
+            ? "Default: keeps your row as you have it, with the bank's details"
+            : edited
+              ? "Default: updates your row with the bank's amount"
+              : "Default: completes your pending row with the bank's amount",
+        preselected: edited ? (feeMoved ? keep : update) : null,
+        choices: choicesOf(ref, keyOf(ref).account_id, { separate: true, keep: feeMoved ? [keep] : [update, keep] }),
+        candidates: [pendingCandidate(t, line)],
+        guess: guessOf(ref),
+        proposal: { action: 'complete', transaction_id: t.id, patch },
+        preview: patched(t, patch),
+      }),
+      decided,
+    )
+  }
+
+  /** A reverted line of a pending row: it proposes deleting the row's transaction, or "Keep it" (ignore). */
+  function reverted(ref: string, pending: ImportLine, t: Transaction, candidates: UUID[]) {
+    const choice = choiceOf(ref)
+    const decision = choice?.decision
+    const many = candidates.length > 1
+    const del: Decision = { kind: 'delete_pending', ...(many ? { transaction_id: t.id } : {}) }
+    if (decision?.kind === 'ignore') {
+      push(
+        make(ref, {
+          group: 'seen',
+          why: 'Ignored by you: your pending row stays.',
+          recorded: pending,
+          proposal: { action: 'ignore' },
+          choices: [del, { kind: 'ignore' }],
+        }),
+        true,
+      )
+      return
+    }
+    const decided = decision?.kind === 'delete_pending'
+    push(
+      make(ref, {
+        group: decided ? 'completes' : 'waits',
+        reason: decided ? null : 'pending_reverted',
+        recorded: pending,
+        why: `Reverted at the bank: your pending row ${money(legOn(t, keyOf(ref).account_id))} of ${dayText(rowDay(t))} is not a payment.`,
+        default_text: 'Default: deletes your pending row',
+        preselected: decided ? null : del,
+        choices: [del, { kind: 'ignore' }],
+        candidates: [pendingCandidate(t, lineOf(ref))],
+        proposal: { action: 'delete', transaction_id: t.id },
+        preview: t,
+      }),
+      decided,
+    )
+  }
+
+  function pendingCandidate(t: Transaction, line: ParsedLine): Candidate {
+    return {
+      transaction: t,
+      score: 0,
+      gap_seconds: null,
+      day_offset: 0,
+      exact_amount: sameNumber(legOn(t, null), accountSide(line)),
+      reasons: ['pending at an earlier import'],
+    }
+  }
+
+  /** What a line seen through a bridge brings to its row (design §7.2): the times, the purchase side, the summary. */
+  function bridgePatch(line: ParsedLine, k: KeyedLine, row: ImportLine, t: Transaction) {
+    const patch = addPatch(line, t, {
+      merchant: null,
+      feeCategory,
+      at: null,
+      bankAmount: false,
+      bankTime: false,
+      splitFee: false,
+    })
+    // A CSV after its PDF brings the Started moment, while the time the PDF line wrote still holds.
+    const written = writtenOf(row)
+    if (
+      line.started !== null &&
+      row.raw['parsed'] !== undefined &&
+      (row.raw['parsed'] as { started?: unknown }).started === null &&
+      written.transaction_at !== undefined &&
+      written.transaction_at.local === t.transaction_at.local &&
+      written.transaction_at.zone === t.transaction_at.zone &&
+      !isSyntheticTime(k.line_at)
+    ) {
+      patch.transaction_at = momentAt(k.line_at, t.transaction_at.zone)
+      patch.transaction_at_source = 'bank'
+    }
+    // The summary gains what this statement has and the earlier one lacked.
+    const summary = t.description__auto
+    if (summary !== null) {
+      const more = autoSummary(line)
+      const added = Object.fromEntries(Object.entries(more).filter(([key]) => !(key in summary)))
+      if (Object.keys(added).length > 0) patch.description__auto = { ...summary, ...added }
+    }
+    return patch
+  }
+
+  // ---------- 3. lines that may complete one of several pending rows ----------
+  // Such a line is never a new transaction by itself (Task 11): it waits until Pavel says which
+  // pending row it is, or that it is a transaction of its own. His decisions take their rows
+  // first, in staging's order; then a row only one waiting line wants becomes that line's default,
+  // and a row several want is no line's, so the order the lines are staged in changes nothing.
+  type Ambiguous = (typeof ambiguous)[number]
+  const optionsOf = ({ ref, found }: Ambiguous) =>
+    found.pending.filter(
+      (p) => live(p.transaction_id) && (takenPending.get(p.transaction_id) ?? ref) === ref,
+    )
+  const waitingAmbiguous: Ambiguous[] = []
+  for (const item of [...ambiguous].sort((a, b) => orderOf(a.ref) - orderOf(b.ref))) {
+    const { ref, found } = item
+    const choice = choiceOf(ref)
+    const decision = choice?.decision
+    if (decision?.kind === 'ignore') {
+      push(
+        make(ref, {
+          group: 'seen',
+          why: 'Ignored by you.',
+          proposal: { action: 'ignore' },
+          choices: [{ kind: 'ignore' }],
+        }),
+        true,
+      )
+      continue
+    }
+    if (elsewhere(choice)) {
+      open.push(ref) // a transaction of its own, or a row of Pavel's
+      continue
+    }
+    if (decision?.kind === 'import_again' && !found.reverted) {
+      // Imported again by Pavel, as a line seen before is: what it was found as stays on it.
+      const { planned, guess } = planOne(ref)
+      const made = createFrom(importTransactionId([keyOf(ref).id]), planned, guess, choice)
+      const deleted = found.pending.every((p) => !live(p.transaction_id))
+      pushCreate(ref, made, guess, 'Imported again, as you chose.', {
+        decided: true,
+        choices: [{ kind: 'import_again' }, ...choicesOf(ref, keyOf(ref).account_id, {})],
+        extra: { recorded: found.pending[0] ?? null, transaction_deleted: deleted },
+      })
+      continue
+    }
+    const options = optionsOf(item)
+    const named =
+      decision && (decision.kind === 'update_pending' || decision.kind === 'delete_pending')
+        ? options.find(
+            (p) =>
+              p.transaction_id ===
+              (decision.transaction_id ?? (options.length === 1 ? p.transaction_id : null)),
+          )
+        : undefined
+    if (named) {
+      const ids = options.map((p) => p.transaction_id!)
+      takenPending.set(named.transaction_id!, ref)
+      const t = s.linked.get(named.transaction_id!)!
+      if (found.reverted) reverted(ref, named, t, ids)
+      else completion(ref, named, t, ids)
+      continue
+    }
+    waitingAmbiguous.push(item)
+  }
+  const wanted = new Map<string, number>()
+  for (const item of waitingAmbiguous) {
+    for (const p of optionsOf(item)) wanted.set(p.transaction_id!, (wanted.get(p.transaction_id!) ?? 0) + 1)
+  }
+  for (const item of waitingAmbiguous) {
+    const { ref, found } = item
+    const line = lineOf(ref)
+    const options = optionsOf(item)
+    if (options.length === 0) {
+      const deleted = found.pending.every((p) => !live(p.transaction_id))
+      if (found.reverted) {
+        push(
+          make(ref, {
+            group: 'dropped',
+            why: deleted
+              ? "Reverted; your pending row's transaction is already deleted."
+              : 'Reverted at the bank.',
+          }),
+        )
+        continue
+      }
+      // Its pending rows were deleted (Pavel's, or a twin's undo) or went to other lines: it waits.
+      push(
+        make(ref, {
+          group: 'waits',
+          reason: 'ambiguous',
+          locked: true,
+          why: deleted
+            ? 'Completes a pending row whose transaction was deleted.'
+            : 'The pending rows it may complete went to other lines.',
+          choices: deleted
+            ? [{ kind: 'import_again' }, ...choicesOf(ref, keyOf(ref).account_id, {})]
+            : choicesOf(ref, keyOf(ref).account_id, { separate: true }),
+          guess: guessOf(ref),
+          transaction_deleted: deleted,
+          recorded: found.pending[0] ?? null,
+        }),
+      )
+      continue
+    }
+    // A row other waiting lines want too is no line's default.
+    const sole = options.length === 1 && wanted.get(options[0]!.transaction_id!) === 1
+    const one = sole ? options[0]! : null
+    if (one) takenPending.set(one.transaction_id!, ref)
+    const t = one ? s.linked.get(one.transaction_id!)! : null
+    // A pending row whose fee part Pavel moved is completed keeping his row (`completion`).
+    const pendingChoices: Decision[] = options.map((p) =>
+      found.reverted
+        ? { kind: 'delete_pending', transaction_id: p.transaction_id! }
+        : {
+            kind: 'update_pending',
+            overwrite: !feeMovedOn(p, s.linked.get(p.transaction_id!)!, line),
+            transaction_id: p.transaction_id!,
+          },
+    )
+    const completed =
+      t && !found.reverted
+        ? feeMovedOn(one!, t, line)
+          ? { patch: completePatch(line, t, null, true), missing: [] as Missing[] }
+          : withFeePart((fee) => completePatch(line, t, fee, false, writtenFeeOf(one!, t, line)), line, t)
+        : null
+    const patch = completed?.patch ?? null
+    const contested = options.length === 1 && !sole
+    push(
+      make(ref, {
+        group: 'waits',
+        reason: 'ambiguous',
+        missing: completed?.missing ?? [],
+        recorded: one,
+        locked: one === null || (completed?.missing.length ?? 0) > 0,
+        why: found.reverted
+          ? `Reverted at the bank; ${options.length === 1 ? `your pending row of that day may be it${contested ? ', and another line may be it too' : ''}` : `${options.length} of your pending rows may be it`}.`
+          : `${options.length === 1 ? `Your pending row of that day may be it${contested ? ', and another line may be it too' : ', but its text differs'}` : `${options.length} of your pending rows may be it`}.`,
+        default_text: t
+          ? found.reverted
+            ? 'Default: deletes your pending row'
+            : (completed?.missing.length ?? 0) > 0
+              ? null
+              : feeMovedOn(one!, t, line)
+                ? "Default: keeps your row as you have it, with the bank's details"
+                : "Default: completes your pending row with the bank's amount"
+          : null,
+        candidates: options.map((p) => pendingCandidate(s.linked.get(p.transaction_id!)!, line)),
+        preselected: one ? pendingChoices[0]! : null,
+        choices: found.reverted
+          ? [...pendingChoices, { kind: 'ignore' }]
+          : choicesOf(ref, keyOf(ref).account_id, { separate: true, pending: pendingChoices }),
+        guess: found.reverted ? null : guessOf(ref),
+        proposal: t
+          ? found.reverted
+            ? { action: 'delete', transaction_id: t.id }
+            : { action: 'complete', transaction_id: t.id, patch }
+          : null,
+        preview: t ? patched(t, patch) : null,
+      }),
+    )
+  }
+
+  // ---------- 4. new lines: combined, decided, paired, matched, lone legs, created ----------
+  const decisionOf = (ref: string): Decision | null => choiceOf(ref)?.decision ?? null
+
+  // Combined by Pavel (design §9.8): lines of one account sharing a `combine` group.
+  const groups = new Map<string, string[]>()
+  for (const ref of open) {
+    const c = choiceOf(ref)?.combine
+    if (c !== undefined) groups.set(c, [...(groups.get(c) ?? []), ref])
+  }
+  const combined: string[][] = []
+  const inCombined = new Set<string>()
+  for (const [head, members] of groups) {
+    const first = members.includes(head) ? head : members.sort((a, b) => orderOf(a) - orderOf(b))[0]!
+    const account = keyOf(first).account_id
+    const same = members
+      .filter((r) => keyOf(r).account_id === account && lineOf(r).currency === lineOf(first).currency)
+      .sort((a, b) => (a === first ? -1 : b === first ? 1 : orderOf(a) - orderOf(b)))
+    if (same.length < 2) continue
+    combined.push(same)
+    for (const r of same) inCombined.add(r)
+  }
+
+  // Pavel's decisions take their rows first, in staging's order; a second one on a row is refused.
+  const refused = new Set<string>()
+  const decided = new Map<string, Decision>()
+  const rowDecision = (d: Decision | null): d is Extract<Decision, { transaction_id: UUID }> =>
+    d !== null && (d.kind === 'add' || d.kind === 'pick' || d.kind === 'link_transfer')
+  const loneById = new Map(s.loneLegs.map((l) => [l.transaction.id as string, l]))
+  const takenLegs = new Set<string>()
+  const heads = [...open.filter((r) => !inCombined.has(r)), ...combined.map((g) => g[0]!)].sort(
+    (a, b) => orderOf(a) - orderOf(b),
+  )
+  for (const ref of heads) {
+    const d = decisionOf(ref)
+    if (d === null) continue
+    if (!rowDecision(d)) {
+      if (d.kind === 'ignore' || d.kind === 'separate' || d.kind === 'import_again') decided.set(ref, d)
+      continue
+    }
+    const account = keyOf(ref).account_id
+    const lone = loneById.get(d.transaction_id)
+    const row = rows.get(d.transaction_id)
+    const ok =
+      d.kind === 'link_transfer' && lone
+        ? !takenLegs.has(lone.transaction.id) && lone.transaction.deleted_at_utc === null
+        : row !== undefined &&
+          onLineSide(row, lineOf(ref), account) &&
+          holderOf(account, row.id) === null &&
+          !claimedBy(account, row.id) &&
+          !takenPending.has(row.id)
+    if (!ok) {
+      refused.add(ref)
+      continue
+    }
+    decided.set(ref, d)
+    if (d.kind === 'link_transfer' && lone) takenLegs.add(lone.transaction.id)
+    else take(account, d.transaction_id, ref)
+  }
+
+  // Own transfers (Task 13) among the lines nothing else decided.
+  function dayOfLine(ref: string): string {
+    const l = lineOf(ref)
+    return l.started !== null ? l.started.slice(0, 10) : (l.date ?? '')
+  }
+  const pairLineOf = (ref: string): PairLine => {
+    const k = keyOf(ref)
+    const l = lineOf(ref)
+    return {
+      ref,
+      file_id: stagedByRef.get(ref)!.file.id,
+      source: l.source,
+      day: dayOfLine(ref),
+      account_id: k.account_id,
+      product: l.product,
+      at: k.line_at,
+      timed: l.started !== null && !isSyntheticTime(k.line_at),
+      amount: accountSide(l),
+      kind: l.kind,
+      text: l.text,
+      iban: l.pdf?.iban ?? null,
+    }
+  }
+  const pairable = open.filter((r) => {
+    if (inCombined.has(r)) return false
+    const d = decided.get(r)
+    return d === undefined || d.kind === 'ignore'
+  })
+  const pairs = pairTransfers(pairable.map(pairLineOf), rules, s.rateOn, tolerancesFor)
+  const inPair = new Set(pairs.flatMap((p) => [p.out, p.in]))
+
+  // Matching (Task 14) for the lines left, with the rows decisions took held back.
+  const matchLineOf = (ref: string): MatchLine => {
+    const k = keyOf(ref)
+    const l = lineOf(ref)
+    const purchase = l.pdf?.purchase ?? null
+    const timed = l.started !== null && !isSyntheticTime(k.line_at)
+    const bookingDated = l.source === 'revolut-pdf' && l.state === 'completed' && l.pdf?.card !== null && l.pdf?.card !== undefined
+    return {
+      ref,
+      account_id: k.account_id,
+      at: k.line_at,
+      timed,
+      booking_dated: bookingDated,
+      day: dayOfLine(ref),
+      amount: accountSide(l),
+      fee: feeOf(l),
+      purchase,
+      kind: l.kind,
+      merchant: guessOf(ref).merchant.value,
+      city: l.pdf?.city ?? null,
+      other_account: evidenceOf(ref)?.account_id ?? null,
+      counterpart: l.kind === 'atm' ? (answers.cash[purchase?.currency ?? l.currency] ?? null) : null,
+    }
+  }
+  const placeNames = placeNamesOf(s.tags)
+  const context = (extraClaims: boolean): MatchContext => ({
+    claimed: (account, id) =>
+      claimedBy(account, id) || (extraClaims && holderOf(account, id) !== null) || takenPending.has(id),
+    placeNames,
+    isOnline: (id) => s.details.get(id)?.is_online === true,
+    tolerances: tolerancesFor,
+  })
+  const undecided = open.filter(
+    (r) => !inCombined.has(r) && !inPair.has(r) && !decided.has(r),
+  )
+  const matched = matchLines(undecided.map(matchLineOf), s.transactions, context(true))
+  const shown = matchLines(
+    open.filter((r) => !inCombined.has(r) && !inPair.has(r) && decided.has(r)).map(matchLineOf),
+    s.transactions,
+    context(false),
+  )
+  // Rows the matching gave away are held for their lines.
+  for (const ref of undecided) {
+    const m = matched.get(ref)
+    const id =
+      m?.kind === 'add'
+        ? m.candidate.transaction.id
+        : m?.kind === 'wait' && m.preselected?.kind === 'add'
+          ? m.preselected.transaction_id
+          : null
+    if (id !== null) take(keyOf(ref).account_id, id, ref)
+  }
+  // A line with no row of its own may be the other side of a lone first leg (Task 13).
+  const settled = new Map<string, Settled>()
+  for (const ref of undecided) {
+    const m = matched.get(ref) ?? null
+    let lone: LoneLeg | null = null
+    if (m === null || m.kind === 'none') {
+      const l = lineOf(ref)
+      const legs = s.loneLegs.filter((leg) => !takenLegs.has(leg.transaction.id))
+      lone = loneLegFor(pairLineOf(ref), legs, tolerancesFor(l.currency, l.currency), s.rateOn)
+      if (lone) takenLegs.add(lone.transaction.id)
+    }
+    settled.set(ref, { match: m, lone })
+  }
+
+  // ---- building the open lines ----
+  const singleCreate = (
+    ref: string,
+    why: string,
+    o: { decided?: boolean; candidates?: Candidate[]; note?: string } = {},
+  ) => {
+    const { planned, guess } = planOne(ref)
+    const made = createFrom(importTransactionId([keyOf(ref).id]), planned, guess, choiceOf(ref))
+    pushCreate(ref, made, guess, why, o)
+  }
+
+  /** A create proposal's line: New or a Transfer pair when complete, else it waits for what it lacks. */
+  function pushCreate(
+    ref: string,
+    made: Created,
+    guess: Guess,
+    why: string,
+    o: {
+      decided?: boolean
+      candidates?: Candidate[]
+      refs?: string[]
+      pair?: boolean
+      defaultText?: string
+      note?: string
+      choices?: Decision[]
+      extra?: Partial<ReviewLine>
+    },
+  ) {
+    const account = keyOf(ref).account_id
+    const complete = made.missing.length === 0 && made.proposal !== null
+    const rate = made.missing.includes('rate')
+    const blocked = made.missing.some((m) => !CATEGORY_MISSING.has(m))
+    const reason: WaitReason | null = complete ? null : rate ? 'no_rate' : 'incomplete'
+    const l = lineOf(ref)
+    const input = made.input
+    const far =
+      input && input.amount__to.currency !== input.amount__from.currency
+        ? input.amount__to.currency
+        : l.currency
+    const whyIncomplete = rate
+      ? `No rate for ${dayText(dayOfLine(ref))}: type the amount that arrived in ${far}.`
+      : made.missing.includes('cash_account')
+        ? `Which cash account do ${l.pdf?.purchase?.currency ?? l.currency} withdrawals go to?`
+        : made.missing.includes('transfer_category')
+          ? 'Which category do moves between your own accounts go to?'
+          : made.missing.includes('category')
+            ? 'No category yet.'
+            : made.missing.includes('fee_category')
+              ? 'Which category do fees go to?'
+              : 'Which category does withheld tax go to?'
+    const base = o.defaultText ?? 'Default: a new transaction'
+    push(
+      make(ref, {
+        refs: o.refs,
+        group: complete ? (o.pair ? 'pair' : 'new') : 'waits',
+        reason,
+        missing: made.missing,
+        locked: blocked && !rate,
+        why: (complete ? why : whyIncomplete) + (o.note ?? ''),
+        default_text: complete
+          ? base
+          : blocked
+            ? null
+            : o.pair
+              ? `${base}, in ${TO_SORT}`
+              : `Default: a new transaction in ${TO_SORT}`,
+        choices:
+          o.choices ?? choicesOf(ref, account, { candidates: o.candidates, separate: o.pair === true }),
+        candidates: o.candidates ?? [],
+        guess,
+        proposal: made.proposal,
+        preview:
+          made.input && made.proposal
+            ? created((made.proposal as { id: UUID }).id, made.input)
+            : null,
+        ...o.extra,
+      }),
+      o.decided === true || made.edited,
+    )
+  }
+  /**
+   * What a line adds to a row of Pavel's (`addPatch`), the fee in its own part (`withFeePart`), and
+   * the note of an edit Pavel kept of the line when he chose to add it to his row instead.
+   */
+  const addTo = (
+    ref: string,
+    t: Transaction,
+    o: { bankAmount: boolean; bankTime: boolean; line?: ParsedLine },
+  ) => {
+    const line = o.line ?? lineOf(ref)
+    const timed = line.started !== null && !isSyntheticTime(keyOf(ref).line_at)
+    return withFeePart((fee) =>
+      addPatch(line, t, {
+        merchant: guessOf(ref).merchant.value,
+        feeCategory: fee,
+        at: timed ? keyOf(ref).line_at : null,
+        bankAmount: o.bankAmount,
+        bankTime: o.bankTime && timed,
+        typedMinuteReach: typedMinuteReach(tolerancesFor(line.currency, line.currency)),
+        note: choiceOf(ref)?.edit?.input.description__user ?? null,
+      }),
+      line,
+      t,
+    )
+  }
+  const pushAdd = (
+    ref: string,
+    t: Transaction,
+    o: {
+      bankAmount: boolean
+      bankTime: boolean
+      line?: ParsedLine
+      refs?: string[]
+      group?: ReviewGroup
+      reason?: WaitReason | null
+      why: string
+      defaultText: string | null
+      candidates: Candidate[]
+      preselected?: Decision | null
+      decided: boolean
+      highlightChange?: boolean
+    },
+  ) => {
+    const guess = guessOf(ref)
+    const { patch, missing } = addTo(ref, t, o)
+    const after = patched(t, patch)
+    const highlight =
+      o.highlightChange === true &&
+      (after.amount__from.value !== t.amount__from.value ||
+        after.amount__to.value !== t.amount__to.value ||
+        after.amount__from.scale !== t.amount__from.scale)
+    // With the fee category not answered, the add waits like a new transaction lacking it.
+    const lacking = missing.length > 0
+    push(
+      make(ref, {
+        refs: o.refs,
+        group: lacking ? 'waits' : (o.group ?? (isTransfer(t) ? 'pair' : 'adds')),
+        reason: lacking ? (o.reason ?? 'incomplete') : (o.reason ?? null),
+        missing,
+        locked: lacking,
+        highlight,
+        why: o.why + (lacking ? ' Which category do fees go to?' : ''),
+        default_text: lacking ? null : o.defaultText,
+        candidates: o.candidates,
+        preselected: o.preselected ?? null,
+        choices: choicesOf(ref, keyOf(ref).account_id, { candidates: o.candidates, separate: true }),
+        guess,
+        proposal: { action: 'add', transaction_id: t.id, patch },
+        preview: after,
+      }),
+      o.decided,
+    )
+  }
+  const reasonsText = (c: Candidate) => c.reasons.join(', ')
+  const addWhy = (ref: string, t: Transaction, c: Candidate | null) =>
+    `Your row ${money(legOn(t, keyOf(ref).account_id))} ${where(t, dayOfLine(ref))}${c && c.reasons.length > 0 ? `: ${reasonsText(c)}` : ''}.`
+
+  // Combined groups.
+  for (const members of combined) {
+    const head = members[0]!
+    const line = sumLine(members.map(lineOf))
+    const d = decided.get(head) ?? null
+    if (d?.kind === 'ignore') {
+      push(make(head, { refs: members, group: 'seen', why: 'Ignored by you.', proposal: { action: 'ignore' } }), true)
+      continue
+    }
+    if (d?.kind === 'pick' || d?.kind === 'add') {
+      const t = rows.get(d.transaction_id)!
+      pushAdd(head, t, {
+        bankAmount: true,
+        bankTime: true,
+        line,
+        refs: members,
+        group: 'adds',
+        why: `${members.length} lines combined, added to your row ${money(legOn(t, keyOf(head).account_id))} ${where(t, dayOfLine(head))}.`,
+        defaultText: DEFAULT_ADD(t, dayOfLine(head)),
+        candidates: [],
+        decided: true,
+        highlightChange: true,
+      })
+      continue
+    }
+    const { planned, guess } = planOne(head, line)
+    const made = createFrom(importTransactionId(members.map((r) => keyOf(r).id)), planned, guess, choiceOf(head))
+    if (made.input && made.proposal && 'input' in made.proposal && !made.edited) {
+      const summary = { ...autoSummary(line), text: members.map((r) => lineOf(r).text).join('\n') }
+      made.proposal.input = { ...made.proposal.input, description__auto: summary }
+      made.input = made.proposal.input
+    }
+    pushCreate(head, made, guess, `${members.length} lines combined into one.`, { refs: members, decided: true })
+  }
+
+  // Pairs.
+  for (const pair of pairs) {
+    const out = pair.out
+    const into = pair.in
+    const ignoredBy = [out, into].find((r) => decided.get(r)?.kind === 'ignore')
+    if (ignoredBy) {
+      push(make(out, { refs: [out, into], group: 'seen', why: 'Ignored by you.', proposal: { action: 'ignore' } }), true)
+      continue
+    }
+    // Its category: the memory's for either line, else the one Pavel answered for moves between
+    // his own accounts, asked once like the fee category (design §11.1); never one of the review's.
+    let guess = guessOf(out)
+    if (guess.category === null) {
+      const other = guessOf(into).category
+      if (other !== null) guess = { ...guess, category: other }
+      else if (answers.transfer !== null) {
+        guess = { ...guess, category: { value: answers.transfer, source: { kind: 'transfer_category' } } }
+      }
+    }
+    const from = keyOf(out).account_id
+    const to = keyOf(into).account_id
+    const planned = planTransaction(
+      {
+        kind: 'pair',
+        out: lineOf(out),
+        in: lineOf(into),
+        from,
+        to,
+        at: keyOf(out).line_at,
+        timed: lineOf(out).started !== null,
+      },
+      guess,
+      planContext(guess),
+    )
+    const made = createFrom(
+      importTransactionId([keyOf(out).id, keyOf(into).id]),
+      planned,
+      guess,
+      choiceOf(out),
+      { pair: true },
+    )
+    pushCreate(out, made, guess, `A move between your accounts: ${accountName(from)} → ${accountName(to)}.`, {
+      refs: [out, into],
+      pair: true,
+      defaultText: `Default: one transfer from ${accountName(from)} to ${accountName(to)}`,
+    })
+  }
+
+  // Decided and undecided single lines.
+  for (const ref of open) {
+    if (inCombined.has(ref) || inPair.has(ref)) continue
+    const d = decided.get(ref) ?? null
+    const day = dayOfLine(ref)
+    const account = keyOf(ref).account_id
+    if (d !== null) {
+      const listed = shown.get(ref)
+      const candidates = listed && listed.kind !== 'none' ? listed.candidates : []
+      if (d.kind === 'ignore') {
+        push(
+          make(ref, {
+            group: 'seen',
+            why: 'Ignored by you.',
+            proposal: { action: 'ignore' },
+            candidates,
+            choices: choicesOf(ref, account, { candidates, separate: true }),
+          }),
+          true,
+        )
+      } else if (d.kind === 'separate' || d.kind === 'import_again') {
+        singleCreate(
+          ref,
+          d.kind === 'separate'
+            ? 'Two separate transactions, as you chose.'
+            : 'Imported again, as you chose.',
+          { decided: true, candidates },
+        )
+      } else if (d.kind === 'link_transfer' && loneById.has(d.transaction_id)) {
+        pushLone(ref, loneById.get(d.transaction_id)!, true)
+      } else if (rowDecision(d)) {
+        const t = rows.get(d.transaction_id)!
+        const pick = d.kind === 'pick'
+        pushAdd(ref, t, {
+          bankAmount: pick || (d.kind === 'add' && d.use_bank_amount),
+          bankTime: pick,
+          why: pick
+            ? `Your pick: your row ${money(legOn(t, account))} ${where(t, day)} takes the bank's amount and time.`
+            : addWhy(ref, t, candidates.find((c) => c.transaction.id === t.id) ?? null),
+          defaultText: DEFAULT_ADD(t, day),
+          candidates,
+          decided: true,
+          highlightChange: pick,
+        })
+      }
+      continue
+    }
+    const { match, lone } = settled.get(ref) ?? { match: null, lone: null }
+    const note = refused.has(ref) ? ' The row you chose is taken by another line.' : ''
+    const edit = choiceOf(ref)?.edit
+    const rowFound =
+      match?.kind === 'add' ||
+      (match?.kind === 'wait' &&
+        (match.preselected?.kind === 'add' || match.preselected?.kind === 'link_transfer')) ||
+      lone !== null
+    if (edit && rowFound) {
+      // Pavel kept an edit of a line one of his rows is: which stands is his to say, never silently.
+      const candidates =
+        match && match.kind !== 'none'
+          ? match.candidates
+          : [
+              {
+                transaction: lone!.transaction,
+                score: 0,
+                gap_seconds: null,
+                day_offset: 0,
+                exact_amount: true,
+                reasons: ['the other side of a move between your accounts'],
+              },
+            ]
+      const first = candidates[0]!.transaction
+      push(
+        make(ref, {
+          group: 'waits',
+          reason: 'edit_and_row',
+          locked: true,
+          why: `You kept an edit of this line, and your row ${money(legOn(first, account))} ${where(first, day)} is the same payment: add the bank's data to your row, or keep yours as a transaction of its own?${note}`,
+          candidates,
+          choices: choicesOf(ref, account, {
+            candidates: match && match.kind !== 'none' ? candidates : [],
+            separate: true,
+            lone: lone?.transaction.id ?? null,
+          }),
+          guess: guessOf(ref),
+        }),
+      )
+      continue
+    }
+    if (match?.kind === 'add') {
+      const t = match.candidate.transaction
+      pushAdd(ref, t, {
+        bankAmount: false,
+        bankTime: false,
+        why: addWhy(ref, t, match.candidate) + note,
+        defaultText: isTransfer(t) ? `Default: adds the bank's data to your transfer ${where(t, day)}` : DEFAULT_ADD(t, day),
+        candidates: match.candidates,
+        decided: false,
+      })
+    } else if (match?.kind === 'wait') {
+      pushWait(ref, match, note)
+    } else if (lone) {
+      pushLone(ref, lone, false)
+    } else {
+      singleCreate(
+        ref,
+        lineOf(ref).state === 'pending'
+          ? 'Pending at the bank; no row of yours is this payment.'
+          : 'No row of yours is this payment.',
+        { note },
+      )
+    }
+  }
+
+  function pushLone(ref: string, leg: LoneLeg, decidedByPavel: boolean) {
+    const line = lineOf(ref)
+    const account = keyOf(ref).account_id
+    const t = leg.transaction
+    const patch = loneLegPatch(line, account, t)
+    // The note of an edit Pavel kept of the line, when he links it to the leg instead.
+    const note = choiceOf(ref)?.edit?.input.description__user
+    if (note) patch.description__auto = withNote(t.description__auto ?? autoSummary(line), note)
+    const what = t.account_id__to === null ? 'expense' : 'income'
+    const candidate: Candidate = {
+      transaction: t,
+      score: 0,
+      gap_seconds: null,
+      day_offset: 0,
+      exact_amount: true,
+      reasons: ['the other side of a move between your accounts'],
+    }
+    const link: Decision = { kind: 'link_transfer', transaction_id: t.id }
+    push(
+      make(ref, {
+        group: decidedByPavel ? 'pair' : 'waits',
+        reason: decidedByPavel ? null : 'lone_leg',
+        why: `Looks like the other side of your ${what} of ${dayText(rowDay(t))} on ${accountName(t.account_id__from ?? t.account_id__to)}.`,
+        default_text: `Default: turns your ${what} of ${dayText(rowDay(t))} into a transfer`,
+        candidates: [candidate],
+        preselected: decidedByPavel ? null : link,
+        choices: choicesOf(ref, account, { separate: true, lone: t.id }),
+        guess: guessOf(ref),
+        proposal: { action: 'add', transaction_id: t.id, patch },
+        preview: patched(t, patch),
+      }),
+      decidedByPavel,
+    )
+  }
+
+  function pushWait(ref: string, match: Extract<MatchResult, { kind: 'wait' }>, note: string) {
+    const account = keyOf(ref).account_id
+    const day = dayOfLine(ref)
+    const line = lineOf(ref)
+    const first = match.candidates[0]
+    const t = first?.transaction ?? null
+    let preselected = match.preselected
+    if (preselected?.kind === 'add' && match.reason === 'transfer_suggested') {
+      preselected = { kind: 'link_transfer', transaction_id: preselected.transaction_id }
+    }
+    const why = (() => {
+      const yours = t ? money(legOn(t, account)) : ''
+      switch (match.reason) {
+        case 'ambiguous': {
+          const listed = match.candidates
+            .map((c) => `${money(legOn(c.transaction, account))} ${where(c.transaction, day)}`)
+            .join(' and ')
+          return match.candidates.length === 1
+            ? `Your row ${listed} fits, and another line too.`
+            : `${match.candidates.length === 2 ? 'Two' : match.candidates.length} of your rows fit: ${listed}.`
+        }
+        case 'near_day':
+          return `Nothing on ${dayText(day)}; your row ${yours} is on ${dayText(rowDay(t!))}.`
+        case 'booking_date':
+          return `Booked on ${dayText(day)}; your row ${yours} is ${where(t!, day)}${first ? `: ${reasonsText(first)}` : ''}.`
+        case 'foreign_amount_differs':
+          return `Same payment, but the amount on the account differs: yours ${yours}, the bank's ${money(accountSide(line))}.`
+        case 'foreign_likely':
+          return `Your row ${yours} paid in another currency ${where(t!, day)} is near the bank's ${money(accountSide(line))}.`
+        case 'same_day_far':
+          return `Your row ${yours} on this day is ${where(t!, day)}${first ? `, ${reasonsText(first)}` : ''}.`
+        case 'now_time':
+          return `Your row ${yours} took the time it was typed at, ${rowTime(t!)}.`
+        case 'hour_off':
+          return `Probably the same payment, the till's clock is an hour off: your row ${yours} ${where(t!, day)}.`
+        case 'transfer_suggested':
+          return `Looks like your transfer of ${dayText(rowDay(t!))} (${yours}). The same money, or someone else's?`
+      }
+    })()
+    const defaultText =
+      preselected === null
+        ? null
+        : preselected.kind === 'separate'
+          ? DEFAULT_SEPARATE
+          : preselected.kind === 'link_transfer'
+            ? `Default: adds the bank's data to your transfer ${where(rows.get(preselected.transaction_id)!, day)}`
+            : DEFAULT_ADD(rows.get((preselected as { transaction_id: UUID }).transaction_id)!, day)
+    if (preselected?.kind === 'separate') {
+      // "Two separate transactions" is a new transaction of its own, which may itself lack something.
+      const { planned, guess } = planOne(ref)
+      const made = createFrom(importTransactionId([keyOf(ref).id]), planned, guess, choiceOf(ref))
+      const blocked = made.missing.some((m) => !CATEGORY_MISSING.has(m))
+      push(
+        make(ref, {
+          group: 'waits',
+          reason: match.reason,
+          missing: made.missing,
+          locked: blocked && !made.missing.includes('rate'),
+          why: why + note,
+          default_text: made.missing.length === 0 ? defaultText : blocked ? null : `${defaultText}, in ${TO_SORT}`,
+          candidates: match.candidates,
+          preselected,
+          choices: choicesOf(ref, account, { candidates: match.candidates, separate: true }),
+          guess,
+          proposal: made.proposal,
+          preview: made.input && made.proposal ? created((made.proposal as { id: UUID }).id, made.input) : null,
+        }),
+      )
+      return
+    }
+    const target =
+      preselected?.kind === 'add' || preselected?.kind === 'link_transfer'
+        ? (rows.get(preselected.transaction_id) ?? null)
+        : null
+    const guess = guessOf(ref)
+    const added = target ? addTo(ref, target, { bankAmount: false, bankTime: false }) : null
+    const patch = added?.patch ?? null
+    const lacking = (added?.missing.length ?? 0) > 0
+    push(
+      make(ref, {
+        group: 'waits',
+        reason: match.reason,
+        missing: added?.missing ?? [],
+        locked: target === null || lacking,
+        why: why + note + (lacking ? ' Which category do fees go to?' : ''),
+        default_text: lacking ? null : defaultText,
+        candidates: match.candidates,
+        preselected,
+        choices: choicesOf(ref, account, { candidates: match.candidates, separate: true }),
+        guess,
+        proposal: target ? { action: 'add', transaction_id: target.id, patch: patch! } : null,
+        preview: target ? patched(target, patch) : null,
+      }),
+    )
+  }
+
+  // ---------- the review ----------
+  const reviewLines = out
+    .sort((a, b) => GROUP_ORDER.indexOf(a.line.group) - GROUP_ORDER.indexOf(b.line.group) || a.order - b.order)
+    .map((x) => x.line)
+  const counts = Object.fromEntries(GROUP_ORDER.map((g) => [g, 0])) as Record<ReviewGroup, number>
+  for (const l of reviewLines) counts[l.group] += 1
+  const prompts: PromptKey[] = []
+  const prompt = (p: PromptKey) => {
+    if (!prompts.some((q) => JSON.stringify(q) === JSON.stringify(p))) prompts.push(p)
+  }
+  for (const l of reviewLines) {
+    if (l.missing.includes('fee_category')) prompt({ kind: 'fee' })
+    if (l.missing.includes('tax_category')) prompt({ kind: 'tax' })
+    if (l.missing.includes('transfer_category')) prompt({ kind: 'transfer_category' })
+    if (l.missing.includes('cash_account')) {
+      const line = lines.get(l.ref) ?? stagedByRef.get(l.ref)?.line
+      if (line) prompt({ kind: 'cash', currency: line.pdf?.purchase?.currency ?? line.currency })
+    }
+  }
+  return { lines: reviewLines, counts, prompts, before: balancesBeforeWith(s, keys), new_tags: newTags }
+}
+
+// ---------- helpers ----------
+
+const ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'
+
+/**
+ * A short id for a tag the review plans, the same in every rebuild (and on every device for the
+ * same seed), so a tick kept in staging still points at it; one the tags already hold is skipped.
+ */
+function mintShortId(seed: string, taken: ReadonlySet<string>): ShortId {
+  for (let n = 0; ; n++) {
+    let v = BigInt(`0x${nameBasedId('import_new_tag', seed, String(n)).replace(/-/g, '')}`)
+    let id = ''
+    for (let i = 0; i < 12; i++) {
+      id = ALPHABET[Number(v % 62n)]! + id
+      v /= 62n
+    }
+    if (!taken.has(id)) return id as ShortId
+  }
+}
+
+/** Every name a place goes by: its own and other names, and those of the places it lies within. */
+function placeNamesOf(tags: readonly Tag[]): (id: ShortId) => string[] {
+  const byId = new Map(tags.map((t) => [t.id as string, t]))
+  return (id) => {
+    const names: string[] = []
+    const seen = new Set<string>()
+    for (let t = byId.get(id); t && !seen.has(t.id); t = t.parent_id ? byId.get(t.parent_id) : undefined) {
+      seen.add(t.id)
+      names.push(t.name, ...t.synonyms, ...t.retired_names)
+    }
+    return names
+  }
+}
+
+/** Several lines of one account as one: their amounts and fees added up, the first line's other fields. */
+function sumLine(lines: readonly ParsedLine[]): ParsedLine {
+  const first = lines[0]!
+  const cur = first.currency
+  const amount = sumMoney(lines.map((l) => l.amount), cur)
+  const fee = sumMoney(lines.map((l) => l.fee), cur)
+  const pdfFee = lines.some((l) => l.pdf?.fee) ? sumMoney(lines.map((l) => feeOf(l)), cur) : null
+  return {
+    ...first,
+    amount,
+    fee,
+    balance: null,
+    pdf: first.pdf ? { ...first.pdf, fee: pdfFee, purchase: null } : null,
+  }
+}
+
+
+/**
+ * Pavel's kept edit in place of the plan (design §9.5, §12): its fields, except the import's
+ * summary, and a time whose wall clock (to the minute) and zone are unchanged stays the line's own,
+ * with its seconds and source. Tag ids follow merges; a merchant, place or journey that was
+ * deleted goes back to the plan's, and a part whose category was deleted keeps its amounts and
+ * waits for a category (`waiting`, filled by "To sort" when ticked). A typed far amount of a
+ * transfer between currencies spreads over the parts.
+ */
+function applyEdit(
+  planned: TransactionCreateInput | null,
+  e: TransactionCreateInput,
+  resolve: (id: ShortId) => ShortId | null,
+): { input: TransactionCreateInput; waiting: WaitingPart[] } {
+  let parts = e.categories.map((c) => ({ ...c, category_id: resolve(c.category_id) }))
+  const one = (id: ShortId | null | undefined, fallback: ShortId | null | undefined) => {
+    if (id === null || id === undefined) return null
+    return resolve(id) ?? fallback ?? null
+  }
+  const sameMinute =
+    planned !== null &&
+    e.transaction_at.zone === planned.transaction_at.zone &&
+    e.transaction_at.local.slice(0, 16) === planned.transaction_at.local.slice(0, 16)
+  const amountTo = e.amount__to
+  if (
+    e.account_id__from !== null &&
+    e.account_id__to !== null &&
+    e.amount__from.currency !== amountTo.currency &&
+    amountTo.value !== 0 &&
+    parts.length > 0 &&
+    !sameSum(
+      parts.map((c) => c.amount__to),
+      amountTo,
+    )
+  ) {
+    const spread = inProportion(
+      parts.map((c) => c.amount__from),
+      amountTo,
+    )
+    parts = parts.map((c, i) => ({ ...c, amount__to: spread[i]! }))
+  }
+  const waiting: WaitingPart[] = parts
+    .filter((c) => c.category_id === null)
+    .map((c) => ({ slot: 'category', from: c.amount__from, to: c.amount__to }))
+  const live = parts.filter((c): c is CategoryPart => c.category_id !== null)
+  return {
+    input: {
+      ...e,
+      categories: mergeParts(live),
+      merchant_id: one(e.merchant_id, planned?.merchant_id),
+      location_id: one(e.location_id, planned?.location_id),
+      journey_id: one(e.journey_id, planned?.journey_id),
+      tags: [...new Set(e.tags.map((t) => resolve(t)).filter((t): t is ShortId => t !== null))],
+      description__auto: planned?.description__auto ?? e.description__auto ?? null,
+      transaction_at: sameMinute ? planned.transaction_at : e.transaction_at,
+      transaction_at_source: sameMinute ? (planned.transaction_at_source ?? 'bank') : 'typed',
+    },
+    waiting,
+  }
+}
+
+function sameSum(parts: readonly MoneyAmount[], total: MoneyAmount): boolean {
+  if (parts.some((p) => p.currency !== total.currency)) return false
+  const sum = sumMoney(parts, total.currency)
+  const scale = Math.max(sum.scale, total.scale)
+  return BigInt(sum.value) * 10n ** BigInt(scale - sum.scale) === BigInt(total.value) * 10n ** BigInt(scale - total.scale)
+}
+
+function mergeParts(parts: readonly CategoryPart[]): CategoryPart[] {
+  const out: CategoryPart[] = []
+  for (const p of parts) {
+    const i = out.findIndex((o) => o.category_id === p.category_id)
+    if (i < 0) out.push(p)
+    else
+      out[i] = {
+        category_id: p.category_id,
+        amount__from: sumMoney([out[i]!.amount__from, p.amount__from], p.amount__from.currency),
+        amount__to: sumMoney([out[i]!.amount__to, p.amount__to], p.amount__to.currency),
+      }
+  }
+  return out
+}
+
+/** What an edited input still lacks: an account, a category (or a part's), or a far amount between two currencies. */
+function missingOf(input: TransactionCreateInput, waiting: readonly WaitingPart[]): Missing[] {
+  const missing: Missing[] = []
+  if (input.account_id__from === null && input.account_id__to === null) missing.push('account')
+  if (input.categories.length === 0 || waiting.length > 0) missing.push('category')
+  if (
+    input.account_id__from !== null &&
+    input.account_id__to !== null &&
+    input.amount__from.currency !== input.amount__to.currency &&
+    (input.amount__to.value === 0 || input.amount__from.value === 0)
+  ) {
+    missing.push('rate')
+  }
+  return missing
+}
+

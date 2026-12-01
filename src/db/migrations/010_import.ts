@@ -57,7 +57,7 @@ export const migration: Migration = {
       id              TEXT PRIMARY KEY,                                  -- UUIDv5: one rule per question
       source          TEXT,                                              -- the format it applies to; NULL = any
       account_id      TEXT REFERENCES accounts(id) ON DELETE RESTRICT,   -- short id of the account it applies to; NULL = any
-      pattern         TEXT NOT NULL CHECK (json_valid(pattern)),         -- JSON object: what it matches (ImportRulePattern: a part, a text, an identifier, cash, fee, tax, a card)
+      pattern         TEXT NOT NULL CHECK (json_valid(pattern)),         -- JSON object: what it matches (ImportRulePattern: a part, a text, an identifier, cash, fee, tax, moves between own accounts, a card)
       outcome         TEXT NOT NULL CHECK (json_valid(outcome)),         -- JSON object: what it gives (ImportRuleOutcome: an account, ignore, a merchant, a category, the other account)
       created_at_utc  TEXT NOT NULL,                                     -- ISO 8601 UTC instant
       updated_at_utc  TEXT NOT NULL,                                     -- ISO 8601 UTC instant
