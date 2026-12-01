@@ -30,7 +30,7 @@ import { importTransactionId, isSyntheticTime, type HoldCandidate, type Recorded
 import { matchLines, type MatchContext, type MatchLine, type MatchResult } from './match'
 import { guessLine, type MemoryContext } from './memory'
 import { identifierIn, loneLegFor, pairTransfers, type LoneLeg, type PairLine } from './pairs'
-import { inProportion, isTransfer, onLineSide, withNote, heldFeePart, sideOf, movedOf, addOptionsFor, addPatch, bankOptionsOf, bridgePatch, completePatch, created, editedSince, feeChangePatch, loneLegPatch, patched, writtenOf } from './reviewPatch'
+import { inProportion, inTurn, isTransfer, onLineSide, withNote, heldFeePart, sideOf, movedOf, addOptionsFor, addPatch, bankOptionsOf, bridgePatch, completePatch, created, editedSince, feeChangePatch, loneLegPatch, patched, writtenOf } from './reviewPatch'
 import {
   accountSide,
   feeOf,
@@ -182,7 +182,7 @@ export function allAsIsRefs(review: Review): string[] {
 }
 
 /** "Import selected": the ticked rows Import can write, and every bridged line, which goes without a tick. */
-export function tickedRefs(review: Review): string[] {
+export function tickedRefs(review: Pick<Review, 'lines'>): string[] {
   return review.lines
     .filter((l) => (l.bridged && l.proposal !== null) || (l.ticked && importable(l)))
     .flatMap((l) => l.refs)
@@ -1432,6 +1432,11 @@ export function buildReview(s: ReviewSnapshot): Review {
     )
   }
   /**
+   * How each single line that adds to a row of Pavel's would add to that row as other lines leave
+   * it: the sides of one transfer one Import joins preview what they write together (below).
+   */
+  const readd = new Map<string, (row: Transaction) => TransactionUpdateInput>()
+  /**
    * What a line adds to a row of Pavel's (`addPatch`), the fee in its own part (`withFeePart`), and
    * the note of an edit Pavel kept of the line when he chose to add it to his row instead.
    */
@@ -1477,6 +1482,7 @@ export function buildReview(s: ReviewSnapshot): Review {
   ) => {
     const guess = guessOf(ref)
     const { patch, missing } = addTo(ref, t, o)
+    if (o.refs === undefined) readd.set(ref, (row) => addTo(ref, row, o).patch)
     const after = patched(t, patch)
     const highlight =
       o.highlightChange === true &&
@@ -1815,6 +1821,7 @@ export function buildReview(s: ReviewSnapshot): Review {
         : null
     const guess = guessOf(ref)
     const added = target ? addTo(ref, target, { bankAmount: false, bankTime: false }) : null
+    if (target) readd.set(ref, (row) => addTo(ref, row, { bankAmount: false, bankTime: false }).patch)
     const patch = added?.patch ?? null
     const lacking = (added?.missing.length ?? 0) > 0
     push(
@@ -1835,10 +1842,44 @@ export function buildReview(s: ReviewSnapshot): Review {
     )
   }
 
+  /**
+   * Lines Import selected takes together that write the sides of one transfer of Pavel's (his
+   * typed transfer's two legs, which did not pair): one Import joins them into one write, the side
+   * money leaves first, each later side's add worked out over the row as the sides before leave it
+   * (`planCommit`). Each of them previews that joined write (2026-12-01, R1), so a leg never shows
+   * the row as if the other leg's write were not there. Lines taken alone keep their own preview.
+   */
+  function joinedPreviews(shown: readonly ReviewLine[]): Map<string, Transaction> {
+    const going = new Set(tickedRefs({ lines: shown }))
+    const writers = new Map<string, ReviewLine[]>()
+    for (const l of shown) {
+      const p = l.proposal
+      if (p === null || !l.refs.some((r) => going.has(r))) continue
+      if (p.action !== 'add' && p.action !== 'complete' && p.action !== 'record') continue
+      if (p.transaction_id === null || (l.bridged && p.action === 'add')) continue
+      writers.set(p.transaction_id, [...(writers.get(p.transaction_id) ?? []), l])
+    }
+    const previews = new Map<string, Transaction>()
+    const leaves = (l: ReviewLine) => sideOf(lineOf(l.ref)) === 'from'
+    const sideKey = (l: ReviewLine) => `${keyOf(l.ref).account_id}|${sideOf(lineOf(l.ref))}`
+    for (const [id, group] of writers) {
+      const row = rows.get(id)
+      if (row === undefined || group.length < 2 || !isTransfer(row)) continue
+      const [base, ...later] = [...group].sort((a, b) => Number(leaves(b)) - Number(leaves(a)))
+      if (later.some((l) => !readd.has(l.ref)) || new Set(group.map(sideKey)).size !== group.length) continue
+      const basePatch = (base!.proposal as { patch: TransactionUpdateInput | null }).patch ?? {}
+      const preview = patched(row, inTurn(row, basePatch, later.map((l) => readd.get(l.ref)!)).patch)
+      for (const l of group) previews.set(l.ref, preview)
+    }
+    return previews
+  }
+
   // ---------- the review ----------
-  const reviewLines = out
+  const sorted = out
     .sort((a, b) => GROUP_ORDER.indexOf(a.line.group) - GROUP_ORDER.indexOf(b.line.group) || a.order - b.order)
     .map((x) => x.line)
+  const joined = joinedPreviews(sorted)
+  const reviewLines = sorted.map((l) => (joined.has(l.ref) ? { ...l, preview: joined.get(l.ref)! } : l))
   const counts = Object.fromEntries(GROUP_ORDER.map((g) => [g, 0])) as Record<ReviewGroup, number>
   for (const l of reviewLines) counts[l.group] += 1
   const prompts: PromptKey[] = []

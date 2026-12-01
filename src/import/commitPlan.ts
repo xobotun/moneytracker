@@ -22,7 +22,7 @@ import { sameNumber } from '../db/repositories/transactionRules'
 import { decisionFor } from './decisionLog'
 import { holdRowsOf, rawOf } from './keys'
 import { buildReview, importable, toSortIdsOf, type ReviewSnapshot } from './review'
-import { addOptionsFor, addPatch, bankOptionsOf, bridgePatch, isTransfer, patched, sideOf, writtenOf } from './reviewPatch'
+import { addOptionsFor, addPatch, bankOptionsOf, bridgePatch, inTurn, isTransfer, patched, sideOf, writtenOf } from './reviewPatch'
 import { compareText, mergedLine, resolvedAnswers, setupOf } from './reviewSetup'
 import { feeOf } from './revolutPlan'
 import type {
@@ -715,21 +715,18 @@ export function planCommit(
     const write = base.unit.writes[at]
     const row = rows.get(id)
     if (write?.op !== 'update' || row === undefined) return false
-    const before = patched(row, write.patch)
     const line = parsedOf(o.l, o.l.ref)
     const choice = choiceOf(o.l.ref)
     const d = choice?.decision
-    const patch = addPatch(
-      line,
-      before,
-      addOptionsFor(line, keys.keyed.get(o.l.ref)!.line_at, {
-        merchant: o.l.guess?.merchant.value ?? null,
-        feeCategory: answers.fee,
-        ...bankOptionsOf(d !== undefined && 'transaction_id' in d && d.transaction_id === id ? d : null),
-        note: choice?.edit?.input.description__user ?? null,
-      }),
-    )
-    base.unit.writes[at] = { ...write, patch: { ...write.patch, ...patch } }
+    const options = addOptionsFor(line, keys.keyed.get(o.l.ref)!.line_at, {
+      merchant: o.l.guess?.merchant.value ?? null,
+      feeCategory: answers.fee,
+      ...bankOptionsOf(d !== undefined && 'transaction_id' in d && d.transaction_id === id ? d : null),
+      note: choice?.edit?.input.description__user ?? null,
+    })
+    const joined = inTurn(row, write.patch, [(r) => addPatch(line, r, options)])
+    const { patch, before } = joined.each[0]!
+    base.unit.writes[at] = { ...write, patch: joined.patch }
     const written = writtenByPatch(patch)
     const fee = patch.categories ? feePartPut(patch.categories, before.categories, line, feeIds([])) : undefined
     if (fee) written.fee_part = fee

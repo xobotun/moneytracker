@@ -76,31 +76,41 @@ function mirrored(t: Pick<Transaction, 'amount__from' | 'amount__to' | 'categori
 }
 
 type Amounts = Pick<Transaction, 'amount__from' | 'amount__to' | 'categories'>
+/** A row's amounts, with its accounts when known: a transfer's two sides are two accounts'. */
+type RowAmounts = Amounts & Partial<Pick<Transaction, 'account_id__from' | 'account_id__to'>>
+
+/** Both accounts set: each side is one of Pavel's accounts, moved only by its own line or by him. */
+const twoAccounts = (row: RowAmounts) => (row.account_id__from ?? null) !== null && (row.account_id__to ?? null) !== null
 
 /**
  * The row with its amount on `side` set to `total`: the fee, when given with its category, in the
- * fee category's part (added when the row has none), every other part in proportion. A row typed
- * in one currency keeps both sides alike; otherwise the other side stays, a new fee part with 0
- * there.
+ * fee category's part (added when the row has none), every other part in proportion. An expense or
+ * income typed in one currency keeps both sides alike; otherwise the other side stays, a new fee
+ * part with 0 there. A transfer's other side always stays, in one currency too: it is another
+ * account's, which only that account's own line or Pavel changes (2026-12-01, R1); the difference
+ * between the sides is then the transfer's cost, the fee in its own part on the side money leaves.
  */
 export function withSideAmount(
-  row: Amounts,
+  row: RowAmounts,
   side: Side,
   total: MoneyAmount,
   fee: MoneyAmount | null,
   feeCategory: ShortId | null,
 ): Amounts {
-  const both = mirrored(row) && row.amount__from.currency === total.currency
+  const both = !twoAccounts(row) && mirrored(row) && row.amount__from.currency === total.currency
   const key = KEY[side]
   const otherKey = KEY[other(side)]
-  // A fee that fell to 0 folds the fee category's part back into the price: the part goes.
-  if (fee !== null && fee.value === 0 && feeCategory !== null) {
-    const rest = row.categories.filter((c) => c.category_id !== feeCategory)
-    if (rest.length > 0 && rest.length < row.categories.length) {
+  // A fee that fell to 0 folds the fee category's part back into the price: the part goes, unless
+  // it holds something on the other side, which stays (a transfer's other account): it stays then,
+  // at 0 on this side, so each side's parts still add up to that side's amount.
+  const held = feeCategory === null ? undefined : row.categories.find((c) => c.category_id === feeCategory)
+  if (fee !== null && fee.value === 0 && held !== undefined) {
+    const rest = row.categories.filter((c) => c !== held)
+    if (rest.length > 0 && (both || held[otherKey].value === 0)) {
       return withSideAmount({ ...row, categories: rest }, side, total, null, null)
     }
   }
-  const splitFee = fee !== null && fee.value !== 0 && feeCategory !== null
+  const splitFee = fee !== null && feeCategory !== null && (fee.value !== 0 || held !== undefined)
   const feeIndex = splitFee ? row.categories.findIndex((c) => c.category_id === feeCategory) : -1
   const rest = row.categories.filter((_, i) => i !== feeIndex)
   let categories: CategoryPart[]
@@ -130,6 +140,20 @@ export function withSideAmount(
   return side === 'from'
     ? { amount__from: total, amount__to: amount_other, categories }
     : { amount__from: amount_other, amount__to: total, categories }
+}
+
+/**
+ * The amounts a line's patch sets on `row` from `amounts` (`withSideAmount`'s): both sides and the
+ * parts; on a transfer only its own side's amount and the parts, so what the line wrote
+ * (`import_lines.written`) never claims the other account's side.
+ */
+function amountsPatch(row: RowAmounts, side: Side, amounts: Amounts): TransactionUpdateInput {
+  if (!twoAccounts(row)) {
+    return { amount__from: amounts.amount__from, amount__to: amounts.amount__to, categories: amounts.categories }
+  }
+  return side === 'from'
+    ? { amount__from: amounts.amount__from, categories: amounts.categories }
+    : { amount__to: amounts.amount__to, categories: amounts.categories }
 }
 
 /** The side of a row a line's account is on, by the line's sign: out from it, in to it. */
@@ -236,6 +260,7 @@ export function bankOptionsOf(d: Decision | null | undefined): { bankAmount: boo
  * "now" takes the bank's moment, a typed minute the bank's seconds), and the fee in a part of its
  * own when the row holds what left the account or the price without the fee (call 5). With
  * `bankAmount` the amount becomes the bank's, the parts in proportion; with `bankTime` the time too.
+ * On a transfer every change of amounts is on the line's own side (`withSideAmount`).
  */
 export function addPatch(line: ParsedLine, row: Transaction, o: AddOptions): TransactionUpdateInput {
   const patch: TransactionUpdateInput = {}
@@ -285,11 +310,7 @@ export function addPatch(line: ParsedLine, row: Transaction, o: AddOptions): Tra
     )
     amounts = { ...amounts, [KEY[world]]: paid, categories }
   }
-  if (amounts !== row) {
-    patch.amount__from = amounts.amount__from
-    patch.amount__to = amounts.amount__to
-    patch.categories = amounts.categories
-  }
+  if (amounts !== row) Object.assign(patch, amountsPatch(row, side, amounts))
 
   if (row.merchant_id === null && o.merchant !== null) patch.merchant_id = o.merchant
   if (row.description__auto === null) patch.description__auto = autoSummary(line)
@@ -385,6 +406,28 @@ export function loneLegPatch(
 /** The row as it would be with the patch: what the review previews. */
 export function patched(row: Transaction, patch: TransactionUpdateInput | null): Transaction {
   return patch === null ? row : { ...row, ...patch }
+}
+
+/**
+ * Adds to one row worked out one after the other (design §8.5, 2026-12-01): each over the row as
+ * `base` and the adds before it leave it, so none undoes what another set (each patch carries the
+ * whole parts list). `each`: each add's own patch and the row it was worked out over, in the order
+ * given; `patch`: `base` and every add together, what one write puts on the row. The caller
+ * orders them: the side money leaves first, as a pair takes its out line's summary and moment.
+ */
+export function inTurn(
+  row: Transaction,
+  base: TransactionUpdateInput,
+  adds: readonly ((row: Transaction) => TransactionUpdateInput)[],
+): { patch: TransactionUpdateInput; each: { patch: TransactionUpdateInput; before: Transaction }[] } {
+  let patch = base
+  const each = adds.map((add) => {
+    const before = patched(row, patch)
+    const own = add(before)
+    patch = { ...patch, ...own }
+    return { patch: own, before }
+  })
+  return { patch, each }
 }
 
 /** A transaction made from a create proposal, as the review previews it. */
@@ -520,7 +563,7 @@ export function completePatch(
   // folds back only the part the line wrote, never one of Pavel's own.
   const feeId = fee.value === 0 ? writtenFee : (writtenFee ?? feeCategory)
   const amounts = withSideAmount(row, side, movedOf(line), side === 'from' ? fee : null, feeId)
-  return { ...patch, ...amounts }
+  return { ...patch, ...amountsPatch(row, side, amounts) }
 }
 
 /**
@@ -548,7 +591,7 @@ export function feeChangePatch(
     if (feeId !== null && row.categories.some((c) => c.category_id === feeId)) feeId = null
   }
   if (feeId === null) return null
-  return withSideAmount(row, side, movedOf(line), feeOf(line), feeId)
+  return amountsPatch(row, side, withSideAmount(row, side, movedOf(line), feeOf(line), feeId))
 }
 
 /**

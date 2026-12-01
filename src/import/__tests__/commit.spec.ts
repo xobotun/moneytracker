@@ -11,7 +11,7 @@ import { planCommit } from '../commitPlan'
 import { allAsIsRefs, buildReview } from '../review'
 import type { StagedTag } from '../types'
 import { allLines, closeWorld, importNow, newWorld, planned, snapshotOf, stage, type World } from './commitWorld'
-import { BERLIN, CSV_FILE, CSV_FILE_2, csv, csvFile, eur, FEES, GROCERIES, HOUSEHOLD, JOINT, JOINT_FILE, pdf, PDF_FILE, pdfFile, refOf, REVOLUT, wall } from './reviewFixtures'
+import { BERLIN, CSV_FILE, CSV_FILE_2, csv, csvFile, eur, FEES, GROCERIES, HOUSEHOLD, JOINT, JOINT_FILE, OWN_MOVES, pdf, PDF_FILE, pdfFile, refOf, REVOLUT, wall } from './reviewFixtures'
 
 // Every value is made up, in the layouts of the formats (never copied from a real statement).
 
@@ -572,6 +572,88 @@ describe('writeCommit', () => {
     // For the next review its line is new again: the deleted row is no longer there to add to.
     const next = buildReview(await snapshotOf(w))
     expect(next.lines.map((l) => [l.ref, l.group, l.proposal?.action])).toEqual([[refOf(CSV_FILE, adds), 'new', 'create']])
+  })
+})
+
+describe('writeCommit: the legs of a transfer Pavel typed, each on its own side', () => {
+  const JOINT_CSV = csvFile({ id: JOINT_FILE, name: 'joint.csv', content_hash: 'hash-joint', answers: { 'revolut-csv|Current|EUR|': { account_id: JOINT } } })
+  /** Pavel's transfer of 50.00 from Revolut EUR to Joint EUR, typed at 15:00, in Own moves; both accounts start at 0. */
+  async function typedTransfer() {
+    const amount = eur(5000)
+    const id = newId()
+    const input: TransactionCreateInput = {
+      ...localExpense(-5000, '2026-11-07T15:00:00.000+01:00').input,
+      account_id__to: JOINT,
+      categories: [{ category_id: OWN_MOVES, amount__from: amount, amount__to: amount }],
+    }
+    await w.transactions.writeBatch([{ op: 'create', id, input }], [], '2026-11-07T15:01:00.000Z')
+    return id
+  }
+  /** The account's cached balance in cents: what its rows moved it by. */
+  const balance = async (account: string) =>
+    (await w.db.exec<{ v: number; s: number }>('SELECT balance_value AS v, balance_scale AS s FROM accounts WHERE id = ?', [account]))
+      .map((r) => r.v * 10 ** (2 - r.s))[0]
+  const outLeg = (cents: number, fee: number) =>
+    csv(0, '2026-11-07 15:00:20', cents, 'To Pavel Joint', { kind: 'transfer', type: 'Transfer', fee: eur(fee) })
+  const inLeg = (cents: number) => csv(0, '2026-11-07 15:00:20', cents, 'From Pavel', { kind: 'transfer', type: 'Transfer' })
+
+  it('a fee on the out leg stays on the side money leaves: each account moves by its own bank line', async () => {
+    const id = await typedTransfer()
+    // Out −50.30 (50.00 and a 0.30 fee), in +50.00: they do not pair, and each adds to his row.
+    await stage(w, csvFile(), [outLeg(-5000, 30)])
+    await stage(w, JOINT_CSV, [inLeg(5000)])
+    const { error, units } = await importNow(w)
+    expect(error).toBeNull()
+    expect(units).toHaveLength(1)
+    expect(await balance(REVOLUT)).toBe(-5030)
+    expect(await balance(JOINT)).toBe(5000)
+    const t = await w.transactions.findById(id)
+    expect(t).toMatchObject({ amount__from: eur(5030), amount__to: eur(5000) })
+    // The fee part is on the from side only; the difference between the sides is the transfer's cost.
+    expect(t!.categories).toEqual([
+      { category_id: OWN_MOVES, amount__from: eur(5000), amount__to: eur(5000) },
+      { category_id: FEES, amount__from: eur(30), amount__to: eur(0) },
+    ])
+    // Each leg wrote only its own side.
+    const written = new Map((await allLines(w)).map((l) => [l.account_id, l.written]))
+    expect(written.get(REVOLUT)).toMatchObject({ amount__from: eur(5030), fee_part: { category_id: FEES, amount__from: eur(30), amount__to: eur(0) } })
+    expect(written.get(REVOLUT)).not.toHaveProperty('amount__to')
+    expect(written.get(JOINT)).not.toHaveProperty('amount__from')
+    expect(written.get(JOINT)).not.toHaveProperty('amount__to')
+  })
+
+  it('an in leg a cent off keeps Pavel’s amount on its side, never the out leg’s fee', async () => {
+    await typedTransfer()
+    await stage(w, csvFile(), [outLeg(-5000, 30)])
+    await stage(w, JOINT_CSV, [inLeg(4999)])
+    const { error } = await importNow(w)
+    expect(error).toBeNull()
+    expect(await balance(REVOLUT)).toBe(-5030)
+    // His typed 50.00 stays (an add never changes his amount by itself, design §9.3): not 50.30.
+    expect(await balance(JOINT)).toBe(5000)
+  })
+
+  it("the bank's amount on one leg changes its own side only: each account moves by its own bank line", async () => {
+    for (const fee of [30, 0]) {
+      await closeWorld(w)
+      w = await newWorld()
+      const id = await typedTransfer()
+      const into = inLeg(4999)
+      await stage(w, csvFile(), [outLeg(-5000, fee)])
+      await stage(w, JOINT_CSV, [into])
+      await w.staging.setChoices([{ ref: refOf(JOINT_FILE, into), choice: { decision: { kind: 'add', transaction_id: id, use_bank_amount: true } } }])
+      const { error, units } = await importNow(w)
+      expect(error).toBeNull()
+      expect(units).toHaveLength(1)
+      expect(await balance(REVOLUT)).toBe(-5000 - fee)
+      expect(await balance(JOINT)).toBe(4999)
+      const t = await w.transactions.findById(id)
+      expect(t).toMatchObject({ amount__from: eur(5000 + fee), amount__to: eur(4999) })
+      expect(t!.categories).toEqual([
+        { category_id: OWN_MOVES, amount__from: eur(5000), amount__to: eur(4999) },
+        ...(fee === 0 ? [] : [{ category_id: FEES, amount__from: eur(fee), amount__to: eur(0) }]),
+      ])
+    }
   })
 })
 

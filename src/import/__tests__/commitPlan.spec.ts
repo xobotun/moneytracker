@@ -17,8 +17,9 @@ import {
 } from '../commitPlan'
 import { importLineId, importTransactionId, rawOf } from '../keys'
 import { allAsIsRefs, buildReview, tickedRefs, type ReviewSnapshot } from '../review'
+import { patched } from '../reviewPatch'
 import { setupOf } from '../reviewSetup'
-import type { Decision, LineChoice, Review, ReviewLine } from '../types'
+import type { Decision, LineChoice, ParsedLine, Review, ReviewLine } from '../types'
 import {
   amd,
   ANSWERED_MOVES,
@@ -1413,5 +1414,127 @@ describe('leavingRefs', () => {
     // Neither imported nor ignored: unticking a line is not ignoring it (design §9.5).
     expect(planCommit(review, tickedRefs(review), 'import', s, STAMP)).toEqual([])
     expect(leavingRefs(review, s, [])).toEqual([])
+  })
+})
+
+describe('planCommit: each leg of a transfer on its own side (R1)', () => {
+  /** Pavel's transfer of 50.00 from Revolut EUR to Joint EUR, typed at 15:00, in Own moves. */
+  const typedTransfer = (over: Partial<Transaction> = {}) =>
+    expense(-5000, '2026-11-07 15:00:00', {
+      account_id__to: JOINT,
+      categories: [{ category_id: OWN_MOVES, amount__from: eur(5000), amount__to: eur(5000) }],
+      ...over,
+    })
+  const jointFile = csvFile({ id: JOINT_FILE, name: 'joint.csv', content_hash: 'hash-joint', answers: { 'revolut-csv|Current|EUR|': { account_id: JOINT } } })
+  const outLeg = (over: Partial<ParsedLine> = {}) =>
+    csv(0, '2026-11-07 15:00:20', -5000, 'To Pavel Joint', { kind: 'transfer', type: 'Transfer', ...over })
+  const inLeg = (cents: number) => csv(0, '2026-11-07 15:00:20', cents, 'From Pavel', { kind: 'transfer', type: 'Transfer' })
+  const updateOf = (unit: CommitUnit) => unit.writes[0] as Extract<CommitUnit['writes'][number], { op: 'update' }>
+
+  it('a pending out leg on his typed transfer completes its own side only', () => {
+    const row = typedTransfer()
+    const [held] = recorded([{ line: outLeg({ state: 'pending' }), account: REVOLUT, over: { state: 'joined', written: {} } }])
+    const pending = { ...held!, transaction_id: row.id }
+    const done = outLeg({ fee: eur(30) })
+    const { review, units } = commit({ lines: [staged(CSV_FILE, done)], recorded: [pending], linked: linked(row), transactions: [row] })
+    expect(lineOf(review, refOf(CSV_FILE, done))).toMatchObject({ group: 'completes', proposal: { action: 'complete', transaction_id: row.id } })
+    const patch = updateOf(only(units)).patch
+    expect(patch).toMatchObject({
+      amount__from: eur(5030),
+      categories: [
+        { category_id: OWN_MOVES, amount__from: eur(5000), amount__to: eur(5000) },
+        { category_id: FEES, amount__from: eur(30), amount__to: eur(0) },
+      ],
+    })
+    expect(patch).not.toHaveProperty('amount__to')
+  })
+
+  it('a changed fee on an out leg seen before changes its own side only', () => {
+    // His row as the first export left it, the fee part on both sides as he had typed it.
+    const row = typedTransfer({
+      amount__from: eur(5030),
+      amount__to: eur(5030),
+      categories: [
+        { category_id: OWN_MOVES, amount__from: eur(5000), amount__to: eur(5000) },
+        { category_id: FEES, amount__from: eur(30), amount__to: eur(30) },
+      ],
+    })
+    const first = outLeg({ fee: eur(30) })
+    const [seen] = recorded([
+      {
+        line: first,
+        account: REVOLUT,
+        over: { state: 'joined', written: { fee_part: { category_id: FEES, amount__from: eur(30), amount__to: eur(30) } } },
+      },
+    ])
+    const again = outLeg({ fee: eur(40) })
+    const { review, units } = commit({
+      lines: [staged(CSV_FILE, again, { ticked: true })],
+      recorded: [{ ...seen!, transaction_id: row.id }],
+      linked: linked(row),
+    })
+    expect(lineOf(review, refOf(CSV_FILE, again))).toMatchObject({ reason: 'changed', proposal: { action: 'record' } })
+    const patch = updateOf(only(units)).patch
+    expect(patch).toMatchObject({
+      amount__from: eur(5040),
+      categories: [
+        { category_id: OWN_MOVES, amount__from: eur(5000), amount__to: eur(5000) },
+        { category_id: FEES, amount__from: eur(40), amount__to: eur(30) },
+      ],
+    })
+    expect(patch).not.toHaveProperty('amount__to')
+  })
+
+  it('a fee that fell to 0 leaves a fee part the other side still holds, at 0 on its own side', () => {
+    const row = typedTransfer({
+      amount__from: eur(5030),
+      amount__to: eur(5030),
+      categories: [
+        { category_id: OWN_MOVES, amount__from: eur(5000), amount__to: eur(5000) },
+        { category_id: FEES, amount__from: eur(30), amount__to: eur(30) },
+      ],
+    })
+    const [seen] = recorded([
+      {
+        line: outLeg({ fee: eur(30) }),
+        account: REVOLUT,
+        over: { state: 'joined', written: { fee_part: { category_id: FEES, amount__from: eur(30), amount__to: eur(30) } } },
+      },
+    ])
+    const again = outLeg({ fee: eur(0) })
+    const { units } = commit({
+      lines: [staged(CSV_FILE, again, { ticked: true })],
+      recorded: [{ ...seen!, transaction_id: row.id }],
+      linked: linked(row),
+    })
+    const after = patched(row, updateOf(only(units)).patch)
+    expect(after).toMatchObject({ amount__from: eur(5000), amount__to: eur(5030) })
+    // Each side's parts still add up to that side's amount.
+    expect(after.categories).toEqual([
+      { category_id: OWN_MOVES, amount__from: eur(5000), amount__to: eur(5000) },
+      { category_id: FEES, amount__from: eur(0), amount__to: eur(30) },
+    ])
+  })
+
+  it('each leg previews his row as the two legs together leave it', () => {
+    const row = typedTransfer()
+    const out = outLeg({ fee: eur(30) })
+    const into = inLeg(4999)
+    const both = (choice: LineChoice | null) =>
+      commit({
+        files: [csvFile(), jointFile],
+        lines: [staged(CSV_FILE, out), staged(JOINT_FILE, into, choice)],
+        transactions: [row],
+      })
+    // "Use the bank's amount" on the in leg: the joined write keeps the out leg's 50.30.
+    const { review, units } = both(decide({ kind: 'add', transaction_id: row.id, use_bank_amount: true }))
+    const joined = patched(row, updateOf(only(units)).patch)
+    expect(joined).toMatchObject({ amount__from: eur(5030), amount__to: eur(4999) })
+    expect(lineOf(review, refOf(CSV_FILE, out)).preview).toEqual(joined)
+    expect(lineOf(review, refOf(JOINT_FILE, into)).preview).toEqual(joined)
+    // The in leg unticked, Import takes the out leg alone: its preview is its own add.
+    const alone = both({ ticked: false })
+    expect(lineOf(alone.review, refOf(CSV_FILE, out)).preview).toEqual(patched(row, updateOf(only(alone.units)).patch))
+    expect(lineOf(alone.review, refOf(JOINT_FILE, into)).preview).toMatchObject({ amount__from: eur(5000), amount__to: eur(5000) })
   })
 })
