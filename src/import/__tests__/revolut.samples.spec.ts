@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { asShortId, type ShortId } from '@/db/shortId'
-import { asUuid, type UUID } from '@/db/uuid'
+import type { UUID } from '@/db/uuid'
 import type { ImportLine } from '@/db/types'
 import { aligned, compareDecimals, decimalOf, minus, type Decimal } from '../decimals'
 import { readStatement, type ReadResult } from '../detect'
@@ -52,7 +52,8 @@ interface Group {
   samples: Sample[]
 }
 
-const ids = (n: number): UUID => asUuid(`0194a000-0000-7000-8000-${String(n).padStart(12, '0')}`)
+const ids = (n: number): UUID =>
+  `0194a000-0000-7000-8000-${String(n).padStart(12, '0')}` as UUID
 
 function plus(a: Decimal, b: Decimal): Decimal {
   const [x, y, scale] = aligned(a, b)
@@ -96,11 +97,16 @@ describe.skipIf(!present)('the real statements', () => {
         const bytes = readFileSync(join(DIR, name))
         const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
         n += 1
-        samples.push({
-          kind,
-          file_id: ids(n),
-          read: await readStatement({ name, bytes: buffer as ArrayBuffer }, realPdfjs),
-        })
+        let read: ReadResult
+        try {
+          read = await readStatement({ name, bytes: buffer as ArrayBuffer }, realPdfjs)
+        } catch (e) {
+          // Never the error's message or the file's name: either may quote the statement.
+          throw new Error(
+            `reading ${kind} file number ${n} threw a ${e instanceof Error ? e.constructor.name : typeof e}`,
+          )
+        }
+        samples.push({ kind, file_id: ids(n), read })
       }
     }
 
@@ -259,12 +265,14 @@ describe.skipIf(!present)('the real statements', () => {
     it('every line gets a distinct id after occurrences, and none is lost', () => {
       let duplicateIds = 0
       let lost = 0
+      let twins = 0
       const all = new Set<string>()
       for (const g of groups) {
         const inputs = inputsOf(g)
         const { keyed, copies } = assignOccurrences(inputs)
         lost += inputs.length - keyed.length - copies.length
         for (const k of keyed) {
+          if (k.occurrence > 1) twins += 1
           if (all.has(k.id)) duplicateIds += 1
           all.add(k.id)
         }
@@ -272,6 +280,8 @@ describe.skipIf(!present)('the real statements', () => {
         const kept = new Set(keyed.map((k) => k.ref))
         if (copies.some((c) => kept.has(c))) lost += 1
       }
+      // Lines sharing a key exist among the samples, so occurrences are exercised.
+      expect(twins > 0).toBe(true)
       expect(lost).toBe(0)
       expect(duplicateIds).toBe(0)
     })
@@ -279,17 +289,31 @@ describe.skipIf(!present)('the real statements', () => {
     it('importing one export of an account after another adds 0 lines over their overlap', () => {
       // No database commit exists yet, so: the first export alone is keyed and recorded as rows
       // (as a commit would write them), then the second export's lines are looked up in that
-      // table. The overlap is the second export's lines whose import line id the first one
-      // holds; none may come out `new`, and none may be anything but `seen` (an unchanged row).
+      // table. The overlap is by period, not by id: the days both exports cover, without the
+      // first and last of them (where the exports' cutoffs can differ). Every second-export line
+      // inside it must be found in the table: `seen` (an unchanged row), `changed` (the same row
+      // with another Fee or Balance), or the completion of a pending row of the first export
+      // (`completes`, `pending_reverted`). Never `new`, never left waiting, never `bridged` (one
+      // source here), and no row is claimed by two lines.
       let overlapChecked = 0
-      let addedOverNew = 0
-      let notSeen = 0
+      let added = 0
+      let unplaced = 0
       let rowsClaimedTwice = 0
+      const OK = new Set(['seen', 'changed', 'completes', 'pending_reverted'])
+      const dayOfLine = (l: ParsedLine) => dayOf(l.completed ?? l.started ?? '')
+      const nextDay = (d: string, n: number) =>
+        new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10)
       for (const g of groups) {
         const csvs = g.samples.filter((s) => s.read.format === 'revolut-csv')
         for (const a of csvs) {
           for (const b of csvs) {
             if (a === b) continue
+            const days = (s: Sample) => s.read.lines.map(dayOfLine).sort()
+            const da = days(a)
+            const db = days(b)
+            const from = nextDay([da[0]!, db[0]!].sort()[1]!, 1)
+            const to = nextDay([da[da.length - 1]!, db[db.length - 1]!].sort()[0]!, -1)
+            if (from > to) continue
             const mk = (s: Sample) =>
               assignOccurrences(
                 s.read.lines.map((line) => ({
@@ -300,21 +324,20 @@ describe.skipIf(!present)('the real statements', () => {
                   zone,
                 })),
               ).keyed
-            const first = mk(a)
             const byRefA = new Map(a.read.lines.map((l) => [`${a.file_id}:${l.position}`, l]))
             const byRefB = new Map(b.read.lines.map((l) => [`${b.file_id}:${l.position}`, l]))
-            const rows: ImportLine[] = first.map((k) => recordedAs(k, byRefA.get(k.ref)!))
+            const rows: ImportLine[] = mk(a).map((k) => recordedAs(k, byRefA.get(k.ref)!))
             const second = mk(b)
             const found = lookUp(second, byRefB, rows, DEFAULT_TOLERANCES, NO_POCKETS)
-            const held = new Set(first.map((k) => k.id))
             const claimed = new Set<string>()
             for (const k of second) {
-              if (!held.has(k.id)) continue
+              const day = dayOfLine(byRefB.get(k.ref)!)
+              if (day < from || day > to) continue
               overlapChecked += 1
               const r = found.get(k.ref)
-              if (r?.kind === 'new') addedOverNew += 1
-              if (r?.kind !== 'seen') notSeen += 1
-              else {
+              if (r === undefined || r.kind === 'new') added += 1
+              else if (!OK.has(r.kind)) unplaced += 1
+              else if ('row' in r) {
                 if (claimed.has(r.row.id)) rowsClaimedTwice += 1
                 claimed.add(r.row.id)
               }
@@ -322,10 +345,10 @@ describe.skipIf(!present)('the real statements', () => {
           }
         }
       }
-      // Two exports of one account that overlap exist among the samples.
+      // Two exports of one account with days in common exist among the samples.
       expect(overlapChecked > 0).toBe(true)
-      expect(addedOverNew).toBe(0)
-      expect(notSeen).toBe(0)
+      expect(added).toBe(0)
+      expect(unplaced).toBe(0)
       expect(rowsClaimedTwice).toBe(0)
     })
   })
