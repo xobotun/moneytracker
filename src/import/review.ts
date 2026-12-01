@@ -388,9 +388,10 @@ export function buildReview(s: ReviewSnapshot): Review {
   /**
    * A patch onto a row of Pavel's (`row`) that may put the line's fee into a part of its own. On a
    * row that exists, "To sort" never stands in for the fee: with the fee category not answered, a
-   * line whose fee needs a part of its own and that the row does not already hold (its amount is
-   * not what moved) lacks `fee_category`, and the line is locked until it is answered, so neither
-   * a tick nor Import all as is takes it (`importable`). The fee is never dropped silently.
+   * line whose fee needs a part of its own lacks `fee_category`, and the line is locked until it
+   * is answered, so neither a tick nor Import all as is takes it (`importable`). Pavel's typing
+   * what left the account into a category still wants the fee sorted out (design §9.3); only a
+   * row all in "To sort" that already holds it keeps the fee inside until he sorts the row.
    */
   const withFeePart = <T extends TransactionUpdateInput | null>(
     make: (fee: ShortId | null) => T,
@@ -401,10 +402,26 @@ export function buildReview(s: ReviewSnapshot): Review {
     const patch = make(null)
     const probe = make(FEE_PROBE)
     if (!(probe?.categories?.some((c) => c.category_id === FEE_PROBE) ?? false)) return { patch, missing: [] }
+    // A fee part is placed only on a leg in the line's own currency, so the amounts compare as they are.
     const leg = sideOf(line) === 'from' ? row.amount__from : row.amount__to
-    const holds = leg.currency === line.currency && sameNumber(leg, movedOf(line))
+    const unsorted = row.categories.length > 0 && row.categories.every((c) => toSortIds.has(c.category_id))
+    const holds = unsorted && sameNumber(leg, movedOf(line))
     return { patch, missing: holds ? [] : ['fee_category'] }
   }
+  /** The ids of "To sort": a live category of that name, or the one staged to be created. */
+  const toSortIds = new Set<string>([
+    ...s.tags
+      .filter(
+        (t) =>
+          t.kind === 'category' &&
+          t.deleted_at_utc === null &&
+          t.name.trim().toLowerCase() === TO_SORT.toLowerCase(),
+      )
+      .map((t) => t.id),
+    ...s.newTags
+      .filter((t) => t.kind === 'category' && t.name.trim().toLowerCase() === TO_SORT.toLowerCase())
+      .flatMap((t) => resolve(t.id) ?? []),
+  ])
 
   // ---- rows given to a line, one line per row ----
   const takenRows = new Map<string, Map<string, string>>() // account → row → the ref it went to

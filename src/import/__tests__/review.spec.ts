@@ -1774,13 +1774,95 @@ describe('buildReview: fix round 3, the fee part a line wrote', () => {
     expect(categoriesOf(line)).toEqual([part(HOUSEHOLD, 700), part(FEES, 90)])
   })
 
-  it('a line whose fee To sort could not take into a part of its own does not ask for the fee category', () => {
-    // Pavel's row is all in To sort: the fee stays inside it, and nothing asks.
+  it('a row all in To sort that already holds what left the account does not ask for the fee category', () => {
+    // Pavel's row is all in To sort at 14.93: the fee stays inside it until he sorts the row.
     const line = csv(0, '2026-11-07 18:30:20', -1478, 'Corner Shop', { fee: eur(15) })
-    const row = expense(-1493, '2026-11-07 18:30:00', { categories: [part(TO_SORT_TAG, 1493)] })
-    const review = build({ tags, lines: [staged(CSV_FILE, line)], transactions: [row], answers: answered(null) })
-    expect(lineOf(review, refOf(CSV_FILE, line))).toMatchObject({ group: 'adds', missing: [] })
-    expect(review.prompts).not.toContainEqual({ kind: 'fee' })
+    const shapes = [
+      expense(-1493, '2026-11-07 18:30:00', { categories: [part(TO_SORT_TAG, 1493)] }),
+      // In two currencies: what left the account is its side on the account, not the paid one.
+      expense(-1493, '2026-11-07 18:30:00', {
+        amount__to: amd(580000),
+        categories: [{ category_id: TO_SORT_TAG, amount__from: eur(1493), amount__to: amd(580000) }],
+      }),
+    ]
+    for (const row of shapes) {
+      const review = build({ tags, lines: [staged(CSV_FILE, line)], transactions: [row], answers: answered(null) })
+      const l = lineOf(review, refOf(CSV_FILE, line))
+      expect({ to: row.amount__to.currency, group: l.group, missing: l.missing }).toEqual({ to: row.amount__to.currency, group: 'adds', missing: [] })
+      expect(review.prompts).not.toContainEqual({ kind: 'fee' })
+    }
+  })
+
+  it('a categorised row that holds what left the account still asks for the fee category', () => {
+    // Pavel typed −14.93 into Groceries; the bank's −14.78 with a fee of 0.15 (design §9.3:
+    // "If I changed the amount to reflect the fee, still please sort the fee into a secondary category.").
+    const noToSort = (l: ReviewLine) =>
+      (categoriesOf(l) ?? []).every((c) => c.category_id !== TO_SORT_TAG)
+    const shop = csv(0, '2026-11-07 18:30:20', -1478, 'Corner Shop', { fee: eur(15) })
+    const typed = expense(-1493, '2026-11-07 18:30:00', { categories: [part(GROCERIES, 1493)] })
+    const addTo = (fee: ShortId | null) =>
+      build({ tags, lines: [staged(CSV_FILE, shop, { ticked: true })], transactions: [typed], answers: answered(fee) })
+    const asked = addTo(null)
+    const l = lineOf(asked, refOf(CSV_FILE, shop))
+    expect(l).toMatchObject({ group: 'waits', missing: ['fee_category'], locked: true })
+    expect(asked.prompts).toContainEqual({ kind: 'fee' })
+    expect(noToSort(l)).toBe(true)
+    expect([...allAsIsRefs(asked), ...tickedRefs(asked)]).toEqual([])
+    // Answered, the fee splits out of Pavel's Groceries.
+    expect(categoriesOf(lineOf(addTo(FEES), refOf(CSV_FILE, shop)))).toEqual([part(GROCERIES, 1478), part(FEES, 15)])
+    // A completion of a pending row already at what left the account, no fee part written.
+    const pending = csv(0, '2026-11-07 18:30:20', -1493, 'Bakery', { state: 'pending' })
+    const [prow] = recorded([{ line: pending, account: REVOLUT, over: { written: { amount__from: eur(1493), amount__to: eur(1493) } } }])
+    const p = expense(-1493, '2026-11-07 18:30:20', { id: prow!.transaction_id!, transaction_at_source: 'bank', categories: [part(GROCERIES, 1493)] })
+    const done = csv(0, '2026-11-07 18:30:20', -1478, 'Bakery', { fee: eur(15) })
+    const completed = build({ tags, lines: [staged(CSV_FILE, done)], recorded: [prow!], linked: linked(p), answers: answered(null) })
+    const c = lineOf(completed, refOf(CSV_FILE, done))
+    expect(c).toMatchObject({ group: 'waits', missing: ['fee_category'], locked: true })
+    expect(noToSort(c)).toBe(true)
+    expect(completed.prompts).toContainEqual({ kind: 'fee' })
+    // A changed line whose fee appeared, Pavel's row already at what left the account.
+    const first = csv(0, '2026-11-07 18:30:20', -1478, 'Bakery', { fee: eur(0) })
+    const [rec] = recorded([{ line: first, account: REVOLUT, over: { written: { amount__from: eur(1478), amount__to: eur(1478) } } }])
+    const t = expense(-1493, '2026-11-07 18:30:20', { id: rec!.transaction_id!, categories: [part(GROCERIES, 1493)] })
+    const changed = build({ tags, lines: [staged(CSV_FILE, done)], recorded: [rec!], linked: linked(t), answers: answered(null) })
+    const ch = lineOf(changed, refOf(CSV_FILE, done))
+    expect(ch).toMatchObject({ group: 'waits', missing: ['fee_category'], locked: true })
+    expect(noToSort(ch)).toBe(true)
+    expect(changed.prompts).toContainEqual({ kind: 'fee' })
+  })
+
+  it('a waiting line that defaults to a row lacking the fee category is locked', () => {
+    // An hour-off receipt typed at the till's price, no fee category: the default add waits locked.
+    const bistro = csv(0, '2026-11-07 10:05:12', -1478, 'Bistro', { fee: eur(15) })
+    const receipt = expense(-1478, '2026-11-07 11:05:00', { transaction_at_source: 'receipt' })
+    const hour = lineOf(build({ tags, lines: [staged(CSV_FILE, bistro)], transactions: [receipt], answers: answered(null) }), refOf(CSV_FILE, bistro))
+    expect(hour).toMatchObject({ reason: 'hour_off', missing: ['fee_category'], locked: true })
+    // An ambiguous line's default completion of a row lacking it.
+    const hold = csv(0, '2026-11-07 12:00:00', -1478, 'Corner Bakery', { state: 'pending' })
+    const [row] = recorded([{ line: hold, account: REVOLUT, over: { written: { amount__from: eur(1478), amount__to: eur(1478) } } }])
+    const t = expense(-1478, '2026-11-07 12:00:00', { id: row!.transaction_id!, transaction_at_source: 'bank' })
+    const bakery = pdf(0, '2026-11-09', -1493, 'Bakery Corner GmbH', { balance: eur(40000) }, { fee: eur(15) })
+    const ambiguous = lineOf(
+      build({ tags, files: [pdfFile()], lines: [staged(PDF_FILE, bakery)], recorded: [row!], linked: linked(t), answers: answered(null) }),
+      refOf(PDF_FILE, bakery),
+    )
+    expect(ambiguous).toMatchObject({ reason: 'ambiguous', missing: ['fee_category'], locked: true })
+    expect(ambiguous.proposal).toMatchObject({ action: 'complete', transaction_id: t.id })
+  })
+
+  it('a deleted transaction brought back on purpose goes in with its fee in To sort, as a new one does', () => {
+    const seenLine = csv(0, '2026-11-07 10:00:00', -1478, 'Bakery', { fee: eur(15) })
+    const rows = recorded([{ line: seenLine, account: REVOLUT }])
+    const review = build({
+      tags,
+      lines: [staged(CSV_FILE, seenLine, { ticked: true })],
+      recorded: rows,
+      rules: [textRule('1', 'Bakery', GROCERIES)],
+      answers: answered(null),
+    })
+    const line = lineOf(review, refOf(CSV_FILE, seenLine))
+    expect(line).toMatchObject({ transaction_deleted: true, missing: ['fee_category'], proposal: { action: 'revive' } })
+    expect(tickedRefs(review)).toEqual([refOf(CSV_FILE, seenLine)])
   })
 })
 
