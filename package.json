@@ -10,6 +10,7 @@
     "preview": "vite preview",
     "test:unit": "vitest",
     "test:live": "vitest run --config vitest.live.config.ts",
+    "test:samples": "vitest run --config vitest.samples.config.ts",
     "test:e2e": "playwright test",
     "build-only": "vite build",
     "type-check": "vue-tsc --build",
