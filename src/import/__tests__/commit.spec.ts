@@ -511,6 +511,44 @@ describe('writeCommit', () => {
     expect((await w.staging.keptFiles())[0]!.imported_at).toEqual(new Date(STAMP))
   })
 
+  it('a commit missing a line’s import lines in extras.left is refused before anything is written', async () => {
+    // A line imported earlier is seen again (it leaves unrecorded); a new line goes in.
+    const seen = csv(0, '2026-11-07 10:00:00', -1000, 'Corner Shop')
+    const fresh = csv(1, '2026-11-07 11:00:00', -2000, 'Hardware')
+    await stage(w, csvFile(), [seen])
+    await importNow(w)
+    await stage(w, csvFile({ id: CSV_FILE_2, name: 'second.csv', content_hash: 'hash-2' }), [seen, fresh])
+    const p = await planned(w)
+    const freshRef = refOf(CSV_FILE_2, fresh)
+    const seenRef = refOf(CSV_FILE_2, seen)
+    expect(p.units.flatMap((u) => u.refs)).toEqual([freshRef])
+    expect(p.extras.leaving).toEqual([seenRef])
+    const state = async () => ({
+      transactions: await count('transactions'),
+      lines: (await allLines(w)).map((l) => l.id).sort(),
+      staged: await stagedRefs(),
+      files: (await w.staging.files()).map((f) => [f.id, f.left_lines]),
+      kept: (await w.staging.keptFiles()).map((f) => [f.id, f.imported_at]),
+    })
+    const before = await state()
+    // No map at all, and a map that forgets the leaving line: each refused, naming the first line it lacks.
+    for (const [left, missing] of [
+      [{}, freshRef],
+      [{ [freshRef]: p.extras.left[freshRef]! }, seenRef],
+    ] as const) {
+      const refused = await writeCommit(w.deps, p.units, { ...p.extras, left }, p.stamp)
+      expect(refused.written).toEqual([])
+      expect(refused.error?.message).toContain(missing)
+      expect(await state()).toEqual(before)
+    }
+    // The full map from leftAs goes through.
+    const done = await writeCommit(w.deps, p.units, p.extras, p.stamp)
+    expect(done.error).toBeNull()
+    expect(done.written).toEqual(p.units)
+    expect(await count('transactions')).toBe(before.transactions + 1)
+    expect(await stagedRefs()).toEqual([])
+  })
+
   it('an add onto a row deleted after the review is refused and its line stays staged', async () => {
     const row = localExpense(-1478, '2026-11-07T18:30:00.000+01:00')
     await w.transactions.writeBatch([{ op: 'create', id: row.id, input: row.input }], [], '2026-11-07T18:31:00.000Z')

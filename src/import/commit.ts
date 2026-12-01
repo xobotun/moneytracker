@@ -51,6 +51,18 @@ const patchedBy = (u: CommitUnit): UUID[] => u.writes.flatMap((w) => (w.op === '
 const asError = (e: unknown): Error => (e instanceof Error ? e : new Error(String(e)))
 
 /**
+ * A line the commit would write or take out of staging has no entry in `extras.left`: its file
+ * would forget what the line left as, and a pending line of that file could then pair with its
+ * own file's completed line (design §9.4). Nothing is written.
+ */
+export class LeftLinesMissingError extends Error {
+  constructor(readonly ref: string) {
+    super(`Line ${ref} has no entry in extras.left (leftAs over the committed and the leaving lines); nothing was written.`)
+    this.name = 'LeftLinesMissingError'
+  }
+}
+
+/**
  * Writes the units in batches (`batchesOf`, `opts.maxBatch`), every row stamped `stamp`, minted
  * when Import was pressed. Per batch, in one transaction of the app's database: a unit whose row
  * was deleted since the review (by Pavel or a sync) is refused, read again there before anything
@@ -66,6 +78,10 @@ const asError = (e: unknown): Error => (e instanceof Error ? e : new Error(Strin
  * file in the review left with no line are marked, and the staged rules are cleared. No step
  * deletes a file: it stays on the device with its bytes until Pavel removes it (design §12.1).
  *
+ * A line among the units' refs or `extras.leaving` with no entry in `extras.left` (an empty list
+ * is an entry) refuses the whole commit before anything is written: the error
+ * (`LeftLinesMissingError`) names the first such line, and `written` is empty.
+ *
  * A batch that throws, in either step, stops the commit: the batches before it stay written, its
  * lines and the later ones stay staged (a staging step that throws leaves its batch written), and
  * the error comes back with the units written; the caller still takes in what they wrote.
@@ -77,6 +93,8 @@ export async function writeCommit(
   stamp: string,
   opts: { maxBatch?: number } = {},
 ): Promise<{ written: CommitUnit[]; error: Error | null }> {
+  const forgotten = [...units.flatMap((u) => u.refs), ...extras.leaving].find((ref) => !Object.prototype.hasOwnProperty.call(extras.left, ref))
+  if (forgotten !== undefined) return { written: [], error: new LeftLinesMissingError(forgotten) }
   const at = new Date(stamp)
   // With nothing to write, one empty batch still saves the rules and takes the leaving lines out.
   const batches = units.length === 0 ? [[]] : batchesOf(units, opts.maxBatch)
