@@ -43,9 +43,12 @@ export class GitHubTransport {
     return `github:${this.cfg.repo}@${this.cfg.branch}`
   }
 
-  async validate(): Promise<void> {
+  /** Reaches the repository with the token; says whether GitHub lists it as private. */
+  async validate(): Promise<{ private: boolean }> {
     const res = await this.req(`/repos/${this.cfg.repo}`, { method: 'GET' })
     if (!res.ok) throw await asError(res, 'validate')
+    const json = (await res.json()) as { private?: boolean }
+    return { private: json.private === true }
   }
 
   /** Every file (blob) in the tree, recursively. Throws if GitHub truncated the listing. */

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, reactive } from 'vue'
+import { computed, defineAsyncComponent, reactive, ref } from 'vue'
 import Card from 'primevue/card'
 import PageTitle from '@/components/PageTitle.vue'
 import Select from 'primevue/select'
@@ -145,14 +145,19 @@ const canValidateS3 = computed(
     !!sync.providerConfig.value.s3.secretKey,
 )
 
+// Set by a Validate that worked: imports put raw bank lines into this repository.
+const githubPublic = ref(false)
+
 async function onValidateGitHub(): Promise<void> {
   validating.github = true
   try {
     const t = new GitHubTransport(sync.providerConfig.value.github)
-    await t.validate()
+    const { private: isPrivate } = await t.validate()
+    githubPublic.value = !isPrivate
     validateStatus.github = 'ok'
     validateMessage.github = ''
   } catch (e) {
+    githubPublic.value = false
     validateStatus.github = 'fail'
     validateMessage.github = (e as Error).message
   } finally {
@@ -704,6 +709,10 @@ async function onValidateS3(): Promise<void> {
               @blur="sync.saveProviderConfig()"
             />
           </div>
+          <p class="text-sm text-surface-500">
+            Keep this repository private. It holds all your data as plain CSV files, and imports add
+            the bank's lines as they came: names, IBANs, card and ID numbers.
+          </p>
           <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-1">
             <label for="gh-branch">Branch</label>
             <InputText
@@ -733,6 +742,13 @@ async function onValidateS3(): Promise<void> {
             />
             <span v-if="validateStatus.github === 'ok'" class="text-sm text-green-600">
               Connected.
+            </span>
+            <span
+              v-if="validateStatus.github === 'ok' && githubPublic"
+              class="text-sm text-red-600"
+            >
+              This repository is public: anyone can read your data, the imported bank lines
+              included. Make it private on GitHub.
             </span>
             <span v-if="validateStatus.github === 'fail'" class="text-sm text-red-600">
               {{ validateMessage.github }}
