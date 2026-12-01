@@ -669,6 +669,16 @@ describe('TagEditDialog', () => {
     expect((await detailsRepo.getMerchant(shop.id))!.auto_match).toBe(false)
   })
 
+  it('marks a merchant as an online shop', async () => {
+    const shop = await tagsRepo.create({ kind: 'merchant', name: 'Shop' })
+    await open('merchant', shop)
+    expect(input('tag-online').checked).toBe(false)
+    input('tag-online').click()
+    await settle()
+    await save()
+    expect((await detailsRepo.getMerchant(shop.id))!.is_online).toBe(true)
+  })
+
   it("edits a location's radius; empty is the default", async () => {
     const shop = await tagsRepo.create({ kind: 'location', name: 'Shop' })
     await open('location', shop)
