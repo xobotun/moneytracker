@@ -266,6 +266,22 @@ describe('TagMergeDialog', () => {
     })
   })
 
+  it("asks which side's Online shop to keep", async () => {
+    const a = await tagsRepo.create({ kind: 'merchant', name: 'Shop A' })
+    const b = await tagsRepo.create({ kind: 'merchant', name: 'Shop B' })
+    await detailsRepo.setMerchant(a.id, { default_category_id: null, is_online: true })
+    await detailsRepo.setMerchant(b.id, { default_category_id: null, is_online: false })
+    await open(a)
+    await choose('merge-target', 'Shop B')
+    expect(pageText()).toContain('Online shop: the two differ')
+    expect(pageText()).toContain('on (Shop A)')
+    expect(pageText()).toContain('off (Shop B)')
+    await pick('is_online', 'source')
+    button('Merge').click()
+    await settle()
+    expect((await detailsRepo.getMerchant(b.id))!.is_online).toBe(true)
+  })
+
   it('asks about a differing journey currency, another one typed in a currency field', async () => {
     const tbilisi = await tagsRepo.create({ kind: 'journey', name: 'Tbilisi' })
     const georgia = await tagsRepo.create({ kind: 'journey', name: 'Georgia' })

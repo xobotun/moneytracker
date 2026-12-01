@@ -37,7 +37,7 @@ const FIELD_LABELS: Record<TagDetailField, string> = {
   position: 'Position',
   radius_metres: 'Radius',
   auto_match: 'Automatic matching',
-  is_online: 'Online',
+  is_online: 'Online shop',
   merchant_id: 'Merchant',
   default_category_id: 'Default category',
   start_date: 'Start date',
