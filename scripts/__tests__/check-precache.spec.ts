@@ -171,6 +171,7 @@ describe('checkPrecache', () => {
     ])
     expect(checkPrecache(get, config)).toEqual([
       expect.stringContaining('not POST'),
+      expect.stringContaining("'statements'"),
       expect.stringContaining('accepts no .csv'),
       expect.stringContaining('accepts no .pdf'),
     ])
@@ -186,5 +187,21 @@ describe('checkPrecache', () => {
         swImports: ['share-target-sw.js'],
       }),
     ).toEqual([])
+  })
+
+  it('fails when the files param is not the field the handler reads', () => {
+    const dir = dist({ 'index.html': 120 }, undefined, {
+      manifest: {
+        ...SHARE_MANIFEST,
+        share_target: {
+          ...SHARE_MANIFEST.share_target,
+          params: { files: [{ name: 'files', accept: ['.csv', '.pdf'] }] },
+        },
+      },
+    })
+
+    expect(
+      checkPrecache(dir, { maximumFileSizeToCacheInBytes: LIMIT, mustList: [], swImports: [] }),
+    ).toEqual([expect.stringContaining("'statements'")])
   })
 })

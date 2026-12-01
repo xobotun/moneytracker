@@ -49,10 +49,14 @@ function runWorker(storage: CacheStorage) {
   }
 }
 
-function shareRequest(files: File[], url = `${SCOPE}share-target`): Request {
+function shareRequest(
+  files: File[],
+  url = `${SCOPE}share-target`,
+  headers: Record<string, string> = {},
+): Request {
   const form = new FormData()
   for (const file of files) form.append('statements', file)
-  return new Request(url, { method: 'POST', body: form })
+  return new Request(url, { method: 'POST', body: form, headers })
 }
 
 const CSV = new File(['Date,Amount\n2026-11-02,-4.50\n'], 'account-statement.csv', {
@@ -132,5 +136,64 @@ describe('the share target handler', () => {
     expect(await bytes(inbox.files[1]!)).toEqual(await bytes(PDF))
     await inbox.clear()
     expect((await readSharedInbox(storage)).files).toEqual([])
+  })
+
+  it('refuses a form posted by another site, storing nothing', async () => {
+    for (const headers of <Record<string, string>[]>[
+      { 'Sec-Fetch-Site': 'cross-site' },
+      { 'Sec-Fetch-Site': 'same-site' },
+      { Origin: 'https://evil.example' },
+    ]) {
+      const { storage, opened } = fakeCaches()
+      const handle = runWorker(storage)
+
+      const response = await handle(shareRequest([CSV], undefined, headers))
+
+      expect(response?.headers.get('Location')).toBe(`${SCOPE}import?shared=error`)
+      expect(opened).toEqual([])
+    }
+  })
+
+  it("accepts the share sheet: no headers, Sec-Fetch-Site none, or this app's own origin", async () => {
+    for (const headers of <Record<string, string>[]>[
+      {},
+      { 'Sec-Fetch-Site': 'none' },
+      { 'Sec-Fetch-Site': 'same-origin', Origin: 'https://example.test' },
+    ]) {
+      const { storage } = fakeCaches()
+      const handle = runWorker(storage)
+
+      const response = await handle(shareRequest([CSV], undefined, headers))
+
+      expect(response?.headers.get('Location')).toBe(`${SCOPE}import?shared=1`)
+      expect((await readSharedInbox(storage)).files).toHaveLength(1)
+    }
+  })
+
+  it('refuses a share of more than 20 files, or over 50 MB, whole', async () => {
+    const many = Array.from({ length: 21 }, (_, i) => new File(['a'], `s${i}.csv`))
+    const big = new File([new Uint8Array(51 * 1024 * 1024)], 'huge.pdf')
+    for (const files of [many, [big]]) {
+      const { storage, opened } = fakeCaches()
+      const handle = runWorker(storage)
+
+      const response = await handle(shareRequest(files))
+
+      expect(response?.headers.get('Location')).toBe(`${SCOPE}import?shared=error`)
+      expect(opened).toEqual([])
+    }
+    const { storage } = fakeCaches()
+    await runWorker(storage)(shareRequest(many.slice(0, 20)))
+    expect((await readSharedInbox(storage)).files).toHaveLength(20)
+  })
+
+  it('a name with a lone surrogate does not lose the share', async () => {
+    const { storage } = fakeCaches()
+    const handle = runWorker(storage)
+
+    const response = await handle(shareRequest([new File(['a'], 'bad\ud800name.csv')]))
+
+    expect(response?.headers.get('Location')).toBe(`${SCOPE}import?shared=1`)
+    expect((await readSharedInbox(storage)).files).toHaveLength(1)
   })
 })

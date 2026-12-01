@@ -88,9 +88,14 @@ function checkShareTarget(distDir) {
       `share_target.action ${target.action} resolves to ${action.pathname}, outside the manifest's scope ${scope.pathname}`,
     )
   }
-  /** @type {{ accept?: string | string[] }[]} */
+  /** @type {{ name?: string, accept?: string | string[] }[]} */
   const params = Array.isArray(target.params?.files) ? target.params.files : []
   const accepted = params.flatMap((p) => (Array.isArray(p.accept) ? p.accept : [p.accept ?? '']))
+  if (!params.some((p) => p.name === 'statements')) {
+    problems.push(
+      "share_target.params.files has no field named 'statements', the one public/share-target-sw.js reads",
+    )
+  }
   for (const ext of ['.csv', '.pdf']) {
     if (!accepted.includes(ext)) {
       problems.push(`share_target.params.files accepts no ${ext} files`)
@@ -138,7 +143,7 @@ export function checkPrecache(distDir, config) {
   }
   problems.push(...checkShareTarget(distDir))
 
-  const urls = existsSync(sw) ? manifestUrls(readFileSync(sw, 'utf8')) : []
+  const urls = manifestUrls(swSource)
   if (urls.length === 0) {
     problems.push(
       `sw.js in ${distDir} holds no precache manifest (no precacheAndRoute([{ url: … }]) found)`,

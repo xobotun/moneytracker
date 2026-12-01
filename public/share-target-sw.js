@@ -12,6 +12,32 @@
 
 const INBOX_CACHE = 'moneytracker-share-inbox'
 const FIELD = 'statements'
+/** A share over either limit is refused whole: generous for bank statements. */
+const MAX_FILES = 20
+const MAX_TOTAL_BYTES = 50 * 1024 * 1024
+
+/**
+ * Whether the POST may come from the OS share sheet: one sent by another site's form carries
+ * `Sec-Fetch-Site: cross-site` or `same-site`, or an `Origin` that is not this app's.
+ * @param {Request} request
+ * @param {string} scope
+ */
+function fromAllowedSource(request, scope) {
+  const site = request.headers.get('Sec-Fetch-Site')
+  if (site === 'cross-site' || site === 'same-site') return false
+  const origin = request.headers.get('Origin')
+  return origin === null || origin === 'null' || origin === new URL(scope).origin
+}
+
+/**
+ * A name with no lone surrogates, which encodeURIComponent would throw on.
+ * @param {string} name
+ */
+function wellFormed(name) {
+  return typeof name.toWellFormed === 'function'
+    ? name.toWellFormed()
+    : name.replace(/[\ud800-\udfff]/g, '\ufffd')
+}
 
 /**
  * Keeps each file of the form's `statements` field in the inbox.
@@ -19,15 +45,18 @@ const FIELD = 'statements'
  * @param {string} scope
  */
 async function keepFiles(request, scope) {
+  if (!fromAllowedSource(request, scope)) throw new Error('refused')
   const form = await request.formData()
+  const files = form.getAll(FIELD).filter((entry) => typeof entry !== 'string')
+  const total = files.reduce((sum, file) => sum + file.size, 0)
+  if (files.length > MAX_FILES || total > MAX_TOTAL_BYTES) throw new Error('refused')
   const received = Date.now()
   const cache = await caches.open(INBOX_CACHE)
   let index = 0
-  for (const entry of form.getAll(FIELD)) {
-    if (typeof entry === 'string') continue
+  for (const entry of files) {
     const headers = new Headers({
       'Content-Type': entry.type || 'application/octet-stream',
-      'X-File-Name': encodeURIComponent(entry.name),
+      'X-File-Name': encodeURIComponent(wellFormed(entry.name)),
     })
     await cache.put(
       new URL(`share-inbox/${received}-${index}`, scope).href,
