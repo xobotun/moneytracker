@@ -9,15 +9,28 @@
 // for them: their keys find them in the table of lines, so the review shows them as seen before,
 // and they leave staging then.
 
+import type { SqlExecutor } from '../db/Database'
+import type { Transaction } from '../db/types'
 import type { UUID } from '../db/uuid'
 import type { ImportLinesRepository } from '../db/repositories/ImportLinesRepository'
 import type { ImportRuleInput, ImportRulesRepository } from '../db/repositories/ImportRulesRepository'
-import type { FileMarker, ImportStagingRepository } from '../db/repositories/ImportStagingRepository'
+import {
+  joinCommits,
+  type FileMarker,
+  type FormerLine,
+  type ImportStagingRepository,
+  type LastCommit,
+} from '../db/repositories/ImportStagingRepository'
 import { tagLinksIn, type TagLink } from '../db/repositories/TagsRepository'
 import {
   liveTransactionIdsIn,
+  storedTransactionsIn,
+  type BulkWrite,
+  type TransactionCreateInput,
   type TransactionsRepository,
+  type TransactionUpdateInput,
 } from '../db/repositories/TransactionsRepository'
+import type { StagedLine } from './types'
 import { batchesOf, type CommitUnit } from './commitPlan'
 import { resolvedRules, tagResolver } from './reviewSetup'
 
@@ -49,6 +62,126 @@ function leftByFile(refs: readonly string[], left: Readonly<Record<string, reado
 const patchedBy = (u: CommitUnit): UUID[] => u.writes.flatMap((w) => (w.op === 'update' ? [w.id] : []))
 
 const asError = (e: unknown): Error => (e instanceof Error ? e : new Error(String(e)))
+
+// ---------- what the Import did, for its Undo (`last_commit`, design §9.6) ----------
+
+/** A record of nothing done yet, at `stamp`. */
+const emptyRecord = (stamp: string): LastCommit => ({
+  stamp,
+  created: [],
+  added: [],
+  deleted: [],
+  recorded: [],
+  rewritten: [],
+  files: [],
+  lines: [],
+  left: [],
+})
+
+/** The transaction's fields, as a create input (every field it holds). */
+function inputOf(t: Transaction): TransactionCreateInput {
+  const { id: _id, created_at_utc: _c, updated_at_utc: _u, deleted_at_utc: _d, ...input } = t
+  return input
+}
+
+/** The fields `patch` sets, with the values `t` holds in them. */
+function valuesOf(t: Transaction, patch: TransactionUpdateInput): TransactionUpdateInput {
+  const held = t as unknown as Record<string, unknown>
+  const values: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(patch)) if (value !== undefined) values[key] = held[key]
+  return values as TransactionUpdateInput
+}
+
+/**
+ * What a batch's writes change in the app's database, read in its transaction before they are
+ * made (`writes` as `writePlannedBatch` will make them): a create makes or revives a row, an update
+ * changes the fields its patch sets (their values kept as they are now), a delete of a live row
+ * takes the whole row away. A row `done` already holds stays as `done` has it: its first write in
+ * this Import is the one Undo goes back from.
+ */
+async function writesIn(
+  tx: SqlExecutor,
+  writes: readonly BulkWrite[],
+  done: LastCommit,
+): Promise<Pick<LastCommit, 'created' | 'added' | 'deleted'>> {
+  const out: Pick<LastCommit, 'created' | 'added' | 'deleted'> = { created: [], added: [], deleted: [] }
+  const known = new Set<string>([
+    ...done.created,
+    ...done.deleted.map((d) => d.transaction_id),
+  ])
+  // The fields each row changed so far already holds: an earlier write's values stay.
+  const held = new Map<string, Set<string>>()
+  for (const a of done.added) held.set(a.transaction_id, new Set(Object.keys(a.values)))
+  const stored = await storedTransactionsIn(tx, writes.map((w) => w.id))
+  for (const w of writes) {
+    if (known.has(w.id)) continue
+    const t = stored.get(w.id)
+    if (w.op === 'create') {
+      known.add(w.id)
+      out.created.push(w.id)
+    } else if (w.op === 'update' && t !== undefined) {
+      const keys = held.get(w.id) ?? new Set<string>()
+      const values = Object.fromEntries(
+        Object.entries(valuesOf(t, w.patch)).filter(([key]) => !keys.has(key)),
+      ) as TransactionUpdateInput
+      for (const key of Object.keys(values)) keys.add(key)
+      held.set(w.id, keys)
+      if (Object.keys(values).length > 0) out.added.push({ transaction_id: w.id, values })
+    } else if (w.op === 'delete' && t !== undefined && t.deleted_at_utc === null) {
+      known.add(w.id)
+      out.deleted.push({ transaction_id: w.id, input: inputOf(t) })
+    }
+  }
+  return out
+}
+
+/**
+ * The import lines a batch records, read in its transaction before they are written: those the
+ * table does not hold live are new to it (`recorded`: Undo forgets them), the others are written
+ * over (`rewritten`: Undo puts them back as they are now). A line `done` already holds stays.
+ */
+async function linesIn(
+  tx: SqlExecutor,
+  lines: ImportLinesRepository,
+  ids: readonly UUID[],
+  done: LastCommit,
+): Promise<Pick<LastCommit, 'recorded' | 'rewritten'>> {
+  const known = new Set<string>([...done.recorded, ...done.rewritten.map((l) => l.id)])
+  const fresh = [...new Set(ids)].filter((id) => !known.has(id))
+  const stored = new Map((await lines.storedIn(tx, fresh)).map((l) => [l.id as string, l]))
+  const out: Pick<LastCommit, 'recorded' | 'rewritten'> = { recorded: [], rewritten: [] }
+  for (const id of fresh) {
+    const row = stored.get(id)
+    if (row === undefined || row.deleted_at_utc !== null) {
+      out.recorded.push(id)
+      continue
+    }
+    const { decision: _log, created_at_utc: _c, updated_at_utc: _u, deleted_at_utc: _d, ...former } = row
+    out.rewritten.push(former satisfies FormerLine)
+  }
+  return out
+}
+
+/**
+ * What one batch did, as a part of the Import's record: the app's part read in its batch, staging's
+ * in its step. A file it marks twice keeps the marker it had before the first (`joinCommits`:
+ * the earlier wins), since the second gives this Import's own.
+ */
+function batchPart(
+  stamp: string,
+  app: Pick<LastCommit, 'created' | 'added' | 'deleted' | 'recorded' | 'rewritten'>,
+  staged: { lines: StagedLine[]; left: ReadonlyMap<UUID, readonly UUID[]>; files: FileMarker[] },
+): LastCommit {
+  return joinCommits(
+    { ...emptyRecord(stamp), ...app },
+    {
+      ...emptyRecord(stamp),
+      lines: staged.lines,
+      files: staged.files,
+      left: [...staged.left].map(([file_id, ids]) => ({ file_id, ids: [...ids] })),
+    },
+  )
+}
 
 /**
  * A line the commit would write or take out of staging has no entry in `extras.left`: its file
@@ -88,6 +221,13 @@ export type CommitScope = 'review' | 'lines'
  * file in the review left with no line are marked, and the staged rules are cleared. No step
  * deletes a file: it stays on the device with its bytes until Pavel removes it (design §12.1).
  *
+ * For Undo (design §9.6, `undo.ts`), each batch reads, in its own transactions before it writes,
+ * what it changes (the rows it creates, the fields it changes as they are, a row it deletes, the
+ * import lines it records new or writes over, the staged lines it takes out with their choices,
+ * the files' markers, the ids it adds to their `left_lines`), and its staging step adds that as
+ * its part of `last_commit` (`addToLastCommitIn`), for either scope: the first batch's part
+ * replaces the record of the Import before.
+ *
  * A line among the units' refs or `extras.leaving` with no entry in `extras.left` (an empty list
  * is an entry) refuses the whole commit before anything is written: the error
  * (`LeftLinesMissingError`) names the first such line, and `written` is empty.
@@ -97,8 +237,9 @@ export type CommitScope = 'review' | 'lines'
  * `lines` commit given leaving lines is refused before anything is written.
  *
  * A batch that throws, in either step, stops the commit: the batches before it stay written, its
- * lines and the later ones stay staged (a staging step that throws leaves its batch written), and
- * the error comes back with the units written; the caller still takes in what they wrote.
+ * lines and the later ones stay staged (a staging step that throws leaves its batch written, and
+ * out of `last_commit`), and the error comes back with the units written; the caller still takes
+ * in what they wrote.
  */
 export async function writeCommit(
   deps: CommitDeps,
@@ -118,20 +259,23 @@ export async function writeCommit(
   const batches = units.length === 0 ? [[]] : batchesOf(units, opts.maxBatch)
   const newTags = [...new Map(units.flatMap((u) => u.newTags).map((t) => [t.id as string, t])).values()]
   const written: CommitUnit[] = []
-  // Each file's imported marker as it was before this Import: the first batch to mark it tells.
-  const formerMarkers = new Map<string, FileMarker>()
+  // What the batches written so far did, as each read it in its own transactions: kept in
+  // staging as `last_commit` by each batch's staging step, for Undo (design §9.6).
+  let record = emptyRecord(stamp)
 
   for (const [i, batch] of batches.entries()) {
     const first = i === 0
     const last = i === batches.length - 1
     let kept: CommitUnit[] = []
     let links: TagLink[] = []
+    let app: Pick<LastCommit, 'created' | 'added' | 'deleted' | 'recorded' | 'rewritten'> | null = null
     try {
       await deps.transactions.writePlannedBatch(
         async (tx) => {
           const live = await liveTransactionIdsIn(tx, batch.flatMap(patchedBy))
           kept = batch.filter((u) => patchedBy(u).every((id) => live.has(id)))
           const writes = kept.flatMap((u) => u.writes)
+          app = { ...(await writesIn(tx, writes, record)), recorded: [], rewritten: [] }
           if (!first) return { writes, newTags: [] }
           links = await tagLinksIn(tx)
           const held = new Set<string>(links.map((t) => t.id))
@@ -140,11 +284,9 @@ export async function writeCommit(
         stamp,
         async (tx) => {
           if (first) await deps.rules.saveIn(tx, resolvedRules(extras.rules, tagResolver(links)), stamp)
-          await deps.lines.recordIn(
-            tx,
-            kept.flatMap((u) => u.records),
-            stamp,
-          )
+          const records = kept.flatMap((u) => u.records)
+          app = { ...app!, ...(await linesIn(tx, deps.lines, records.map((r) => r.id), record)) }
+          await deps.lines.recordIn(tx, records, stamp)
         },
       )
     } catch (e) {
@@ -153,24 +295,28 @@ export async function writeCommit(
     written.push(...kept)
 
     try {
-      const markers: FileMarker[] = []
-      await deps.staging.transaction(async (tx) => {
+      record = await deps.staging.transaction(async (tx) => {
         const refs = kept.flatMap((u) => u.refs)
-        await deps.staging.removeLinesIn(tx, refs)
-        await deps.staging.rememberLeftIn(tx, leftByFile(refs, extras.left))
-        markers.push(...(await deps.staging.setImportedIn(tx, filesOf(refs), at)))
-        if (!last) return
-        await deps.staging.removeLinesIn(tx, extras.leaving)
-        await deps.staging.rememberLeftIn(tx, leftByFile(extras.leaving, extras.left))
-        // Only a commit of the whole review marks the files it leaves with no line.
-        const empty = scope === 'review' ? await deps.staging.emptyFilesIn(tx) : []
-        const files = [...new Set([...filesOf(extras.leaving), ...empty])]
-        markers.push(...(await deps.staging.setImportedIn(tx, files, at)))
-        await deps.staging.valueIn(tx, 'rules', null)
-        // Undo (Task 20) keeps what this Import did here, in this last step: `setLastCommitIn`
-        // with the files' markers as they were (`formerMarkers`, completed by this step's).
+        const lines = await deps.staging.removeLinesIn(tx, refs)
+        const left = await deps.staging.rememberLeftIn(tx, leftByFile(refs, extras.left))
+        const markers = await deps.staging.setImportedIn(tx, filesOf(refs), at)
+        if (last) {
+          lines.push(...(await deps.staging.removeLinesIn(tx, extras.leaving)))
+          for (const [file, ids] of await deps.staging.rememberLeftIn(tx, leftByFile(extras.leaving, extras.left))) {
+            left.set(file, [...(left.get(file) ?? []), ...ids])
+          }
+          // Only a commit of the whole review marks the files it leaves with no line.
+          const empty = scope === 'review' ? await deps.staging.emptyFilesIn(tx) : []
+          const files = [...new Set([...filesOf(extras.leaving), ...empty])]
+          markers.push(...(await deps.staging.setImportedIn(tx, files, at)))
+          await deps.staging.valueIn(tx, 'rules', null)
+        }
+        // This batch's step adds its part to the record: a later batch refused leaves the record
+        // of the batches written, and the first replaces the record of the Import before.
+        const part = batchPart(stamp, app!, { lines, left, files: markers })
+        await deps.staging.addToLastCommitIn(tx, part)
+        return joinCommits(record, part)
       })
-      for (const m of markers) if (!formerMarkers.has(m.id)) formerMarkers.set(m.id, m)
     } catch (e) {
       return { written, error: asError(e) }
     }

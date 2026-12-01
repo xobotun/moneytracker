@@ -211,6 +211,48 @@ describe('ImportLinesRepository', () => {
     expect(await stored('line-1')).toEqual(row)
   })
 
+  it('storedIn reads the lines live or forgotten, and leaves out ids it does not hold', async () => {
+    await record([write(), write({ id: asUuid('line-2'), line_key: `${KEY}|2` })])
+    await forget([asUuid('line-2')], LATER)
+    const read = await db.transaction((tx) =>
+      repo.storedIn(tx, [asUuid('line-1'), asUuid('line-2'), asUuid('line-9')]),
+    )
+    expect(read.map((l) => [l.id, l.deleted_at_utc])).toEqual([
+      ['line-1', null],
+      ['line-2', new Date(LATER)],
+    ])
+  })
+
+  it('putting lines back writes them as they were and marks only their Import’s records undone', async () => {
+    // A pending line, recorded by an earlier Import, then replaced by a later one with no record of its own.
+    const pending = write({ state: 'pending', written: { amount__from: { value: -1234, scale: 2, currency: 'EUR' } } })
+    await record([pending])
+    const completed = write({ id: asUuid('line-2'), line_key: `${KEY}|completed`, decision: [decided(LATER)] })
+    await record([{ ...pending, state: 'replaced', replaced_by: completed.id, decision: [] }, completed], LATER)
+    // A line recorded again by the later Import, with a record of its own.
+    const again = write({ id: asUuid('line-3'), line_key: `${KEY}|3` })
+    await record([again])
+    await record([{ ...again, transaction_id: TX2, decision: [decided(LATER, 'revive')] }], LATER)
+
+    const { decision: _p, ...pendingBack } = pending
+    const { decision: _a, ...againBack } = again
+    await db.transaction((tx) => repo.putBackIn(tx, [pendingBack, againBack], LATER, LATEST))
+
+    expect(await stored('line-1')).toMatchObject({
+      state: 'pending',
+      replaced_by: null,
+      updated_at_utc: LATEST,
+      deleted_at_utc: null,
+      written: JSON.stringify(pending.written),
+    })
+    expect(JSON.parse((await stored('line-1')).decision as string).records).toEqual([decided(STAMP)])
+    expect(await stored('line-3')).toMatchObject({ transaction_id: TX1, updated_at_utc: LATEST })
+    expect(JSON.parse((await stored('line-3')).decision as string).records).toEqual([
+      decided(STAMP),
+      { ...decided(LATER, 'revive'), undone_at: LATEST },
+    ])
+  })
+
   it('forKeys finds a key under any account', async () => {
     await record([
       write(),

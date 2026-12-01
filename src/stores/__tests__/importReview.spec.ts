@@ -1806,3 +1806,122 @@ describe('useImportStore', () => {
     expect((await reloaded()).files[0]).toMatchObject({ note: 'Not readable', error: null })
   })
 })
+
+describe('useImportStore: Undo of the last Import', () => {
+  it('undo clears the result', async () => {
+    await textRule('Lidl', GROCERIES)
+    await store.load()
+    const file = await dropAnswered(
+      'jan.csv',
+      pay('Lidl', '2026-01-02 18:41:07', '-12.34'),
+      pay('Lidl', '2026-01-03 10:00:00', '-5.00'),
+    )
+    expect(store.canUndo).toBe(false)
+    await store.importSelected()
+    expect(store.phase).toBe('result')
+    expect(store.canUndo).toBe(true)
+    expect(store.undoBlocked).toBeNull()
+
+    await store.undoLast()
+
+    expect(store.result).toBeNull()
+    expect(store.phase).toBe('review')
+    expect(await allTransactions()).toEqual([])
+    expect(await allLines()).toEqual([])
+    expect(store.staged.map((l) => l.ref)).toEqual([refOf(file, 0), refOf(file, 1)])
+    expect(store.importedSoFar).toEqual([])
+    expect(store.deviceFiles.map((f) => [f.imported_at, f.waiting])).toEqual([[null, 2]])
+    expect(store.error).toBeNull()
+    // Nothing is left to undo.
+    expect([store.canUndo, store.undoBlocked]).toEqual([false, null])
+    await expect(store.undoLast()).rejects.toThrow('There is no import to undo.')
+  })
+
+  it('Undo goes once Pavel edits a row the Import created, and says why', async () => {
+    await textRule('Lidl', GROCERIES)
+    await store.load()
+    await dropAnswered('jan.csv', pay('Lidl', '2026-01-02 18:41:07', '-12.34'))
+    await store.importSelected()
+    expect(store.canUndo).toBe(true)
+    const [created] = await allTransactions()
+
+    await useTransactionsStore().update(created!.id, { description__user: 'mine' })
+
+    await vi.waitFor(() => expect(store.canUndo).toBe(false))
+    expect(store.undoBlocked).toBe(
+      'Undo takes back exactly what this import did, while nothing has changed those rows since; it goes once you edit one of them or a sync brings changes.',
+    )
+  })
+
+  it('an Undo refused for a change it was not told of changes nothing and says why', async () => {
+    await textRule('Lidl', GROCERIES)
+    await store.load()
+    await dropAnswered('jan.csv', pay('Lidl', '2026-01-02 18:41:07', '-12.34'))
+    const result = await store.importSelected()
+    const [created] = await allTransactions()
+    // A sync brings another device's edit of the row, past the store.
+    await w.db.run('UPDATE transactions SET updated_at_utc = ? WHERE id = ?', ['2030-01-01T00:00:00.000Z', created!.id])
+    expect(store.canUndo).toBe(true)
+
+    await expect(store.undoLast()).rejects.toThrow('nothing has changed those rows since')
+
+    expect(store.error).toBe(
+      'Nothing was undone: Undo takes back exactly what this import did, while nothing has changed those rows since; it goes once you edit one of them or a sync brings changes.',
+    )
+    expect(store.result).toEqual(result)
+    expect(await allTransactions()).toHaveLength(1)
+    expect(store.staged).toEqual([])
+    expect(store.canUndo).toBe(false)
+  })
+
+  it('Undo after Save now puts the line back into the review with its kept edit', async () => {
+    const file = await dropAnswered(
+      'jan.csv',
+      pay('nahkauf', '2026-01-02 12:00:00', '-11.99'),
+      pay('Lidl', '2026-01-03 12:00:00', '-3.00'),
+    )
+    const ref = refOf(file, 0)
+    const edit = editOf(lineOf(ref), HOUSEHOLD)
+    await store.saveNow(ref, edit, { applyToOthers: false, always: false })
+    expect(await allTransactions()).toHaveLength(1)
+    expect(store.canUndo).toBe(true)
+
+    await store.undoLast()
+
+    expect(await allTransactions()).toEqual([])
+    expect(store.staged.map((l) => l.ref)).toEqual([refOf(file, 0), refOf(file, 1)])
+    expect(store.staged[0]!.choice).toEqual({ edit, ticked: true })
+    expect(lineOf(ref).group).not.toBe('seen')
+  })
+
+  it('an Undo whose staging step fails still takes the import back, and says how to stage its lines', async () => {
+    await textRule('Lidl', GROCERIES)
+    await store.load()
+    await dropAnswered('jan.csv', pay('Lidl', '2026-01-02 18:41:07', '-12.34'))
+    await store.importSelected()
+    vi.spyOn(w.staging, 'transaction').mockRejectedValueOnce(new Error('quota exceeded'))
+
+    await store.undoLast()
+
+    expect(await allTransactions()).toEqual([])
+    expect(store.result).toBeNull()
+    expect(store.staged).toEqual([])
+    expect(store.error).toBe(
+      'The import is undone, but its lines could not be put back into the review (quota exceeded): drop its files again to review them.',
+    )
+  })
+
+  it('the last Import can still be undone after a reload', async () => {
+    await textRule('Lidl', GROCERIES)
+    await store.load()
+    const file = await dropAnswered('jan.csv', pay('Lidl', '2026-01-02 18:41:07', '-12.34'))
+    await store.importSelected()
+    store.$dispose()
+
+    store = await reloaded()
+    expect(store.canUndo).toBe(true)
+    await store.undoLast()
+    expect(store.staged.map((l) => l.ref)).toEqual([refOf(file, 0)])
+    expect(await allTransactions()).toEqual([])
+  })
+})

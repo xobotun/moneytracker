@@ -1,4 +1,4 @@
-import { computed, ref, shallowRef, toRaw } from 'vue'
+import { computed, ref, shallowRef, toRaw, watch } from 'vue'
 import { defineStore } from 'pinia'
 import {
   getAppliedRatesRepository,
@@ -51,6 +51,7 @@ import {
 import { resolvedAnswers, setupOf, tagResolver } from '@/import/reviewSetup'
 import { accountSide } from '@/import/revolutPlan'
 import { saveFile } from '@/import/saveFile'
+import { undoBlockedIn, undoImport } from '@/import/undo'
 import { DEFAULT_TOLERANCES } from '@/import/tolerances'
 import { loadZoneLookup } from '@/import/zones'
 import {
@@ -89,6 +90,12 @@ import { useTransactionsStore } from './transactions'
 // (`exclusive`), so each one reads the choices the one before it wrote. Every read and every
 // lazy load (pdf.js, the zone lookup) happens outside any database transaction, and no read
 // spans the two databases.
+//
+// Undo of the last Import (design §9.6, `undo.ts`): `canUndo` and `undoBlocked` say whether the
+// record the last Import kept (`last_commit`, in staging) can still be undone, read again with
+// every refresh and after every transaction write the transactions store hears of; `undoLast`
+// reads it once more inside its own write, so a change the store was not told of (a sync) still
+// refuses it.
 
 export type ImportPhase = 'empty' | 'accounts' | 'review' | 'result'
 
@@ -428,6 +435,11 @@ export const useImportStore = defineStore('import', () => {
    * since you looked". Cleared like `refused`.
    */
   const changedSince = shallowRef<readonly string[]>([])
+  /**
+   * The last Import's record as last read (`checkUndo`): its stamp, and why it cannot be undone
+   * (`undoBlockedIn`), null when it can; null when there is none.
+   */
+  const lastImport = shallowRef<{ stamp: string; blocked: string | null } | null>(null)
 
   /** Each staged line by ref, and the review line each ref is shown in. */
   let stagedByRef = new Map<string, StagedLine>()
@@ -759,13 +771,36 @@ export const useImportStore = defineStore('import', () => {
     }))
   }
 
-  /** Rebuilds the review and re-reads what sits beside it: the kept files, the rules, what is imported so far. */
+  /** Reads the last Import's record and whether it can still be undone (design §9.6). */
+  async function checkUndo(): Promise<void> {
+    const last = await staging().lastCommit()
+    lastImport.value =
+      last === null ? null : { stamp: last.stamp, blocked: await undoBlockedIn(getDatabase(), last) }
+  }
+
+  /**
+   * Rebuilds the review and re-reads what sits beside it: the kept files, the rules, what is
+   * imported so far, and whether the last Import can be undone.
+   */
   async function refreshAll(): Promise<void> {
     await readRules()
     await rebuild()
     await readDeviceFiles()
     importedSoFar.value = await getImportLinesRepository().newestPerAccount()
+    await checkUndo()
   }
+
+  // A transaction written anywhere in the app may be one the last Import wrote: Undo is checked
+  // again, after the actions queued before it.
+  watch(
+    () => transactionsStore.revision,
+    () => {
+      if (!loaded.value) return
+      exclusive(checkUndo).catch((e: unknown) =>
+        console.warn('Could not check whether the last import can be undone.', e),
+      )
+    },
+  )
 
   // ---------- rates the review lacks, asked in the background ----------
 
@@ -819,6 +854,11 @@ export const useImportStore = defineStore('import', () => {
   })
 
   const prompts = computed<readonly PromptKey[]>(() => review.value?.prompts ?? [])
+
+  /** The last Import can be undone: nothing changed the rows it wrote since (design §9.6). */
+  const canUndo = computed(() => lastImport.value !== null && lastImport.value.blocked === null)
+  /** Why the last Import can no longer be undone; null when it can, or when there is none. */
+  const undoBlocked = computed(() => lastImport.value?.blocked ?? null)
 
   /** The answers in force: the live rules' with the staged ones over them, tag ids followed through merges. */
   const answers = computed<StagedAnswers>(() => {
@@ -1613,6 +1653,47 @@ export const useImportStore = defineStore('import', () => {
     })
   }
 
+  /**
+   * "Undo this import" (design §9.6): takes back what the last Import (Import selected, Import all
+   * as is, Save now, Ignore selected) did, while nothing has changed those rows since (`undoImport`),
+   * and puts its lines back into the review; the page returns to the review (`result` null). A
+   * refused or failed Undo changes nothing, says why in `error` and rethrows. Should only putting
+   * the lines back fail, the import is undone all the same, and `error` says to drop its files again.
+   */
+  function undoLast(): Promise<void> {
+    return exclusive(async () => {
+      error.value = null
+      let outcome: Awaited<ReturnType<typeof undoImport>>
+      try {
+        outcome = await undoImport(
+          {
+            transactions: getTransactionsRepository(),
+            lines: getImportLinesRepository(),
+            staging: staging(),
+          },
+          new Date().toISOString(),
+        )
+      } catch (e) {
+        error.value = `Nothing was undone: ${reasonOf(e)}`
+        try {
+          await checkUndo()
+        } catch {
+          // The Undo's own error is the one to show.
+        }
+        throw e
+      }
+      await transactionsStore.wroteMany(false)
+      result.value = null
+      refused.value = []
+      changedSince.value = []
+      takenTwice.value = null
+      if (outcome.stagingError !== null) {
+        error.value = `The import is undone, but its lines could not be put back into the review (${outcome.stagingError.message}): drop its files again to review them.`
+      }
+      await refreshAll()
+    })
+  }
+
   function dismissResult(): void {
     result.value = null
     refused.value = []
@@ -1655,6 +1736,8 @@ export const useImportStore = defineStore('import', () => {
     changedSince,
     takenTwice,
     allAsIsCounts,
+    canUndo,
+    undoBlocked,
     load,
     addFiles,
     receiveShared,
@@ -1676,6 +1759,7 @@ export const useImportStore = defineStore('import', () => {
     importAllAsIs,
     ignoreSelected,
     discard,
+    undoLast,
     dismissResult,
     saveRule,
     removeRule,
