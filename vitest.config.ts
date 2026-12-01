@@ -9,7 +9,7 @@ export default mergeConfig(
       environment: 'jsdom',
       setupFiles: ['./vitest.setup.ts'],
       // .claude/worktrees: other branches checked out by agents, not this one's tests.
-      exclude: [...configDefaults.exclude, 'e2e/**', '**/*.live.spec.ts', '.claude/worktrees/**'],
+      exclude: [...configDefaults.exclude, 'e2e/**', '**/*.live.spec.ts', '**/*.samples.spec.ts', '.claude/worktrees/**'],
       root: fileURLToPath(new URL('./', import.meta.url)),
       server: {
         deps: {
