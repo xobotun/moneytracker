@@ -225,11 +225,13 @@ export type CommitScope = 'review' | 'lines'
  * what it changes (the rows it creates, the fields it changes as they are, a row it deletes, the
  * import lines it records new or writes over, the staged lines it takes out with their choices,
  * the files' markers, the ids it adds to their `left_lines`), and its staging step adds that as
- * its part of `last_commit` (`addToLastCommitIn`), for either scope. Before the first batch writes
- * anything, one staging transaction forgets the record of the Import before (a failure there
- * refuses the commit with nothing written): a new Import ends the Undo of the one before. A batch
- * whose staging step fails is written but missing from the record, which is then marked
- * `incomplete` (best effort), so that Import is never undone in part.
+ * its part of `last_commit` (`addToLastCommitIn`), for either scope. The first batch's part (or its
+ * incomplete mark) replaces the record of the Import before, which stays until then: an Import
+ * whose first batch is refused in the app's database, writing nothing, leaves the Undo of the one
+ * before as it was. A batch whose staging step fails is written but missing from the record, which
+ * is then marked `incomplete` (best effort), so that Import is never undone in part; should the
+ * mark fail too on the first batch, the record of the Import before stays, and Undo by its stamp
+ * still takes back exactly that Import.
  *
  * A line among the units' refs or `extras.leaving` with no entry in `extras.left` (an empty list
  * is an entry) refuses the whole commit before anything is written: the error
@@ -265,13 +267,6 @@ export async function writeCommit(
   // What the batches written so far did, as each read it in its own transactions: kept in
   // staging as `last_commit` by each batch's staging step, for Undo (design §9.6).
   let record = emptyRecord(stamp)
-  // A new Import ends the Undo of the one before, before it writes anything: no record of an
-  // earlier Import outlives a batch of this one, whatever fails later.
-  try {
-    await deps.staging.transaction((tx) => deps.staging.setLastCommitIn(tx, null))
-  } catch (e) {
-    return { written: [], error: asError(e) }
-  }
 
   for (const [i, batch] of batches.entries()) {
     const first = i === 0

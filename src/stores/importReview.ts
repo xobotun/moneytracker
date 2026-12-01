@@ -1036,13 +1036,14 @@ export const useImportStore = defineStore('import', () => {
    * offered (seen before and unticked, dropped) leave staging too and the files left with no line
    * are marked imported; with `lines` (Save now, Ignore selected) only the committed lines leave,
    * and only their files are marked. `withResult`: works out the summary and its balance checks
-   * over the files and lines that Import read.
+   * over the files and lines that Import read. Gives the summary (null without `withResult`) and
+   * the Import's stamp, the one Undo takes it back by (`undoLast`); null when it wrote no unit.
    */
   async function commit(
     mode: 'import' | 'ignore',
     pick: (r: Review) => string[],
     o: { scope: CommitScope; withResult: boolean },
-  ): Promise<CommitResult | null> {
+  ): Promise<{ summary: CommitResult | null; stamp: string | null }> {
     const stamp = new Date().toISOString()
     const s = snapshot.value
     const r = review.value
@@ -1060,7 +1061,7 @@ export const useImportStore = defineStore('import', () => {
     }
     // Ignore selected or Save now with nothing to write writes nothing: a commit would save the
     // staged rules and mark the files with no line imported.
-    if (units.length === 0 && o.scope === 'lines') return null
+    if (units.length === 0 && o.scope === 'lines') return { summary: null, stamp: null }
     const committed = units.flatMap((u) => u.refs)
     // Import selected and Import all as is take the lines not offered out too; Save now and
     // Ignore selected only the lines they commit (a unit's refs hold the lines shown as it).
@@ -1129,7 +1130,7 @@ export const useImportStore = defineStore('import', () => {
       summary.still_waiting = staged.value.length
       result.value = summary
     }
-    return summary
+    return { summary, stamp: written.length > 0 ? stamp : null }
   }
 
   // ---------- writing choices ----------
@@ -1479,15 +1480,18 @@ export const useImportStore = defineStore('import', () => {
     })
   }
 
-  /** "Save now": keeps the edit, then imports this line at once through the same commit path. */
-  function saveNow(ref: string, edit: KeptEdit, also: KeepAlso): Promise<void> {
+  /**
+   * "Save now": keeps the edit, then imports this line at once through the same commit path. Gives
+   * the commit's stamp, which its Undo takes (`undoLast`); null when nothing was written.
+   */
+  function saveNow(ref: string, edit: KeptEdit, also: KeepAlso): Promise<string | null> {
     return exclusive(async () => {
       error.value = null
       const target = await keepEdit(ref, edit, also)
       const line = lineOfRef.get(target)
       if (line === undefined) throw new Error('This line is no longer in the review.')
       if (!importable(line)) throw new Error(`Kept for import, but not saved: ${notYet(line)}`)
-      await commit('import', () => line.refs, { scope: 'lines', withResult: false })
+      return (await commit('import', () => line.refs, { scope: 'lines', withResult: false })).stamp
     })
   }
 
@@ -1623,7 +1627,7 @@ export const useImportStore = defineStore('import', () => {
       return (await commit('import', asShown(tickedRefs, shown), {
         scope: 'review',
         withResult: true,
-      }))!
+      })).summary!
     })
   }
 
@@ -1636,7 +1640,7 @@ export const useImportStore = defineStore('import', () => {
       return (await commit('import', asShown(allAsIsRefs, shown), {
         scope: 'review',
         withResult: true,
-      }))!
+      })).summary!
     })
   }
 

@@ -616,19 +616,45 @@ describe('undoImport: one Import, by its stamp', () => {
     expect(await count('transactions')).toBe(2)
   })
 
-  it('a commit that cannot forget the record before writes nothing', async () => {
-    const a = csv(0, '2026-11-06 10:00:00', -500, 'Corner Shop')
-    await stage(w, csvFile({ id: CSV_FILE_2, name: 'earlier.csv', content_hash: 'hash-earlier' }), [a])
-    await importAt(EARLIER)
+  it('an Import whose first batch is refused in the app\'s database leaves the Import before undoable', async () => {
+    await stage(w, csvFile({ id: CSV_FILE_2, name: 'earlier.csv', content_hash: 'hash-earlier' }), [
+      csv(0, '2026-11-06 10:00:00', -500, 'Corner Shop'),
+    ])
+    const [aId] = createdBy((await importAt(EARLIER)).units)
     const before = await w.staging.lastCommit()
-    await stage(w, csvFile(), [csv(0, '2026-11-07 10:00:00', -1000, 'Corner Shop')])
-
-    const out = await importAt(IMPORTED, { staging: failing('setLastCommitIn', 1) })
-
-    expect(out.error?.message).toBe('quota exceeded')
+    await stage(w, csvFile(), [csv(0, '2026-11-07 10:00:00', -2000, 'Hardware')])
+    // Its one batch names a category deleted after the review: refused, nothing written.
+    const out = await importAt(IMPORTED, { between: () => w.tags.softDelete(HOUSEHOLD) })
+    expect(out.error).not.toBeNull()
     expect(out.written).toEqual([])
-    expect(await count('transactions')).toBe(1)
+
     expect(await w.staging.lastCommit()).toEqual(before)
+    await undoImport(w.deps, EARLIER, UNDONE)
+    expect(await w.transactions.findById(aId!)).toBeNull()
+  })
+
+  it('when both of a first batch\'s staging writes fail, the record before stays, and Undo by its stamp takes back exactly that Import', async () => {
+    await stage(w, csvFile({ id: CSV_FILE_2, name: 'earlier.csv', content_hash: 'hash-earlier' }), [
+      csv(0, '2026-11-06 10:00:00', -500, 'Corner Shop'),
+    ])
+    const [aId] = createdBy((await importAt(EARLIER)).units)
+    const b = csv(0, '2026-11-07 10:00:00', -1000, 'Corner Shop')
+    await stage(w, csvFile(), [b])
+    const down = Object.create(w.staging) as World['staging']
+    down.transaction = async () => {
+      throw new Error('quota exceeded')
+    }
+
+    const out = await importAt(IMPORTED, { staging: down })
+    expect(out.error?.message).toBe('quota exceeded')
+    const [bId] = createdBy(out.written)
+
+    expect((await w.staging.lastCommit())!.stamp).toBe(EARLIER)
+    await undoImport(w.deps, EARLIER, UNDONE)
+    expect(await w.transactions.findById(aId!)).toBeNull()
+    expect(await row(bId!)).toMatchObject({ deleted_at_utc: null, updated_at_utc: IMPORTED })
+    // B's line is recorded and still staged, as a failed staging step leaves it; A's is staged again.
+    expect(await stagedRefs()).toEqual([refOf(CSV_FILE, b), `${CSV_FILE_2}:0`].sort())
   })
 
   it('an Import another went in after is refused, and nothing is written', async () => {

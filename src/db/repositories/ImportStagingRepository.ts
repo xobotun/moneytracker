@@ -713,7 +713,7 @@ export class ImportStagingRepository {
   /**
    * Adds what one batch of an Import did to its record, in `tx` (the batch's staging step), as a
    * part of its own with its summary: only this batch's are written. A part of another Import
-   * (another stamp) replaces the record kept (`writeCommit` forgets the one before first anyway).
+   * (another stamp) replaces the record kept: an Import's first batch replaces the one before's.
    */
   async addToLastCommitIn(tx: SqlExecutor, part: LastCommit): Promise<void> {
     const rows = await tx.exec<{ key: string; stamp: string | null }>(

@@ -1519,12 +1519,7 @@ describe('useImportStore', () => {
       pay('Lidl', '2026-01-02 10:00:00', '-12.34'),
       pay('Lidl', '2026-01-03 10:00:00', '-5.00'),
     )
-    // The commit's first staging transaction forgets the record of the Import before; the batch's
-    // own staging step, the second, fails.
-    const real = w.staging.transaction.bind(w.staging)
-    vi.spyOn(w.staging, 'transaction')
-      .mockImplementationOnce(real as typeof w.staging.transaction)
-      .mockRejectedValueOnce(new Error('quota exceeded'))
+    vi.spyOn(w.staging, 'transaction').mockRejectedValueOnce(new Error('quota exceeded'))
     await expect(store.importSelected()).rejects.toThrow('quota exceeded')
     expect(store.error).toBe(
       'All 2 lines were imported; they could not be taken out of the review, where they show as seen before until the next Import: quota exceeded',
@@ -2006,10 +2001,9 @@ describe('useImportStore: Undo, fix round 1', () => {
       'big.csv',
       ...Array.from({ length: 302 }, (_, i) => pay('Lidl', wall(start + i * 7 * 60_000), `-${i + 1}.00`)),
     )
-    // The clear, then the first batch's staging step go through; the second batch's fails.
+    // The first batch's staging step goes through; the second batch's fails.
     const real = w.staging.transaction.bind(w.staging) as typeof w.staging.transaction
     vi.spyOn(w.staging, 'transaction')
-      .mockImplementationOnce(real)
       .mockImplementationOnce(real)
       .mockRejectedValueOnce(new Error('quota exceeded'))
     await expect(store.importSelected()).rejects.toThrow('quota exceeded')
@@ -2119,5 +2113,41 @@ describe('useImportStore: Undo, fix round 1', () => {
     expect(store.canUndo).toBe(true)
     expect(whole).not.toHaveBeenCalled()
     expect(UNDO_BLOCKED).toMatch(/nothing has changed those rows since/)
+  })
+})
+
+describe('useImportStore: Undo, fix round 2', () => {
+  it('a Save now refused at its batch keeps the Import before undoable', async () => {
+    await textRule('Lidl', GROCERIES)
+    await store.load()
+    const file = await dropAnswered(
+      'jan.csv',
+      pay('Lidl', '2026-01-02 18:41:07', '-12.34'),
+      pay('nahkauf', '2026-01-04 12:00:00', '-11.99'),
+    )
+    const waiting = refOf(file, 1)
+    const imported = await store.importSelected()
+    vi.spyOn(w.transactions, 'writePlannedBatch').mockRejectedValueOnce(new Error('disk full'))
+
+    await expect(
+      store.saveNow(waiting, editOf(lineOf(waiting), HOUSEHOLD), { applyToOthers: false, always: false }),
+    ).rejects.toThrow('disk full')
+
+    expect(store.undoStamp).toBe(imported.stamp)
+    expect(store.canUndo).toBe(true)
+    await store.undoLast(imported.stamp)
+    expect(await allTransactions()).toEqual([])
+  })
+
+  it('Save now gives the stamp its Undo takes', async () => {
+    const file = await dropAnswered('jan.csv', pay('nahkauf', '2026-01-02 12:00:00', '-11.99'))
+    const ref = refOf(file, 0)
+
+    const stamp = await store.saveNow(ref, editOf(lineOf(ref), HOUSEHOLD), { applyToOthers: false, always: false })
+
+    expect(stamp).not.toBeNull()
+    expect(store.undoStamp).toBe(stamp)
+    await store.undoLast(stamp!)
+    expect(await allTransactions()).toEqual([])
   })
 })
