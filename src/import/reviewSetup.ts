@@ -19,9 +19,20 @@ import type { JourneyDates } from '../db/repositories/TagDetailsRepository'
 import { answerPart, openingBalance, rankAccounts } from './accounts'
 import { bridgeInReview, bridgesOf, compareText } from './bridges'
 import { readerOf } from './detect'
-import { assignOccurrences, lineAt, lineKeyOf, pocketAccountsOf, type KeyInput } from './keys'
+import {
+  assignOccurrences,
+  holdsInReview,
+  lineAt,
+  lineKeyOf,
+  lookUp,
+  pocketAccountsOf,
+  type HoldCandidate,
+  type KeyInput,
+  type Recorded,
+} from './keys'
 import type { LoneLeg } from './pairs'
 import { isLineByLine, partKeyOf, partsOf, type PartShape } from './parts'
+import { DEFAULT_TOLERANCES } from './tolerances'
 import { accountSide, feeOf } from './revolutPlan'
 import type {
   KeyedLine,
@@ -48,7 +59,8 @@ export interface ReviewSnapshot {
   /**
    * `forKeys` of the staged keys, plus `inPeriod` of the involved accounts from the files' first
    * day − `pendingDays` (a booking-dated line completes a hold started up to that many days before
-   * it) to their last day.
+   * it) to their last day + `pendingDays` (a completed line recorded up to that many days after a
+   * staged pending line's start may be its hold's, design §9.4, 2026-12-01).
    */
   recorded: readonly ImportLine[]
   /** `claimedTransactionIds`: per account, the rows its statement lines claimed. */
@@ -95,7 +107,9 @@ export function balanceKey(account: ShortId, at: Date): string {
  * it (a tag still to be created). Staging is another database, so a tag merge does not rewrite
  * the ids it holds (kept edits, staged rules and tags, the stored answers).
  */
-export function tagResolver(tags: readonly Tag[]): (id: ShortId) => ShortId | null {
+export function tagResolver(
+  tags: readonly Pick<Tag, 'id' | 'merged_into_id' | 'deleted_at_utc'>[],
+): (id: ShortId) => ShortId | null {
   const byId = new Map(tags.map((t) => [t.id as string, t]))
   return (id) => {
     if (!byId.has(id)) return id
@@ -106,10 +120,10 @@ export function tagResolver(tags: readonly Tag[]): (id: ShortId) => ShortId | nu
 }
 
 /** The rules with their merchant and category followed through merges (a deleted one stays, so the memory skips the rule). */
-export function resolvedRules(
-  rules: readonly ImportRule[],
+export function resolvedRules<R extends Pick<ImportRule, 'outcome'>>(
+  rules: readonly R[],
   resolve: (id: ShortId) => ShortId | null,
-): ImportRule[] {
+): R[] {
   return rules.map((rule) => {
     const o = rule.outcome
     const merchant = o.merchant_id ? (resolve(o.merchant_id) ?? o.merchant_id) : o.merchant_id
@@ -422,6 +436,17 @@ export interface ReviewKeys {
    * that line was recorded already (`mergedLine`).
    */
   bridged: Map<string, string>
+  /** What the table of lines holds for each keyed line (`lookUp` over `ReviewSnapshot.recorded`). */
+  found: Map<string, Recorded>
+  /**
+   * A staged pending line → the staged completed line of its hold, not recorded yet
+   * (`holdsInReview`): one payment, which the review shows as the completed line.
+   */
+  held: Map<string, string>
+  /** A staged pending line → the recorded completed line of its hold: recorded replaced by it. */
+  replacedBy: Map<string, ImportLine>
+  /** A staged pending line → the completed lines, staged or recorded, that may be its hold's, none surely: it waits. */
+  maybeHeld: Map<string, HoldCandidate[]>
 }
 
 /**
@@ -489,7 +514,44 @@ export function reviewKeys(s: ReviewSnapshot, rules: readonly ImportRule[]): Rev
   }
 
   const bridged = bridgeInReview(keyed, original)
-  return { staged, parts, fates, keyed: byRef, copies: copyOf, bridged }
+  // What the table of lines holds for each line: a line naming no pocket is also looked up under
+  // the pocket accounts its file answered.
+  const found = lookUp(
+    keyed,
+    original,
+    s.recorded,
+    DEFAULT_TOLERANCES,
+    new Map(
+      keyable
+        .filter((x) => x.line.pocket === null)
+        .map((x) => [x.ref, pocketAccountsOf(parts.get(x.file.id)?.answers ?? {}, x.line)]),
+    ),
+  )
+  const fileOfRef = new Map(staged.map((x) => [x.ref, x.file.id as string]))
+  const leftLines = new Map(s.files.map((f) => [f.id as string, new Set<string>(f.left_lines ?? [])]))
+  const none = new Set<string>()
+  const holds = holdsInReview(
+    keyed,
+    original,
+    new Set(bridged.keys()),
+    DEFAULT_TOLERANCES,
+    (ref) => fileOfRef.get(ref)!,
+    found,
+    s.recorded,
+    (ref) => leftLines.get(fileOfRef.get(ref)!) ?? none,
+  )
+  return {
+    staged,
+    parts,
+    fates,
+    keyed: byRef,
+    copies: copyOf,
+    bridged,
+    found,
+    held: holds.held,
+    replacedBy: holds.replacedBy,
+    maybeHeld: holds.maybe,
+  }
 }
 
 function compareBalance(a: MoneyAmount | null, b: MoneyAmount | null): number {

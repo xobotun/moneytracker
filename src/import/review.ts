@@ -4,7 +4,7 @@
 //
 // In order: 0.00 lines are dropped; a part answered "ignore" leaves its lines out; every other
 // line gets its account (reviewSetup.ts), is keyed, and the lines of one review that are one bank
-// line become one; each is looked up in the table of lines (seen, bridged, changed, the completed
+// line become one, as do a hold's pending lines and its completed line; each is looked up in the table of lines (seen, bridged, changed, the completed
 // or reverted version of a pending row); the rest pair into own transfers, are guessed, matched to
 // Pavel's rows, or else become new transactions (`planTransaction`). Pavel's decisions and kept
 // edits come on top, and a row is given to at most one line.
@@ -12,7 +12,7 @@
 // Nothing here proposes an incomplete transaction by default: a line that lacks something waits,
 // and "Import all as is" (`allAsIsRefs`) takes a line as complete by `missing.length === 0`.
 
-import { momentAt, wallOf } from '../db/LocalMoment'
+import { wallOf } from '../db/LocalMoment'
 import { sumMoney, type MoneyAmount } from '../db/MoneyAmount'
 import { sameNumber } from '../db/repositories/transactionRules'
 import type { ShortId } from '../db/shortId'
@@ -26,11 +26,11 @@ import { currencySymbol, decimalString } from '../format/currency'
 import { autoSummary } from './autoSummary'
 import { balancesAfter, balancesBefore, balancesBeforeWith, checkInstants } from './balanceCheck'
 import { compareText } from './bridges'
-import { importTransactionId, isSyntheticTime, lookUp, pocketAccountsOf, type Recorded } from './keys'
+import { importTransactionId, isSyntheticTime, type HoldCandidate, type Recorded } from './keys'
 import { matchLines, type MatchContext, type MatchLine, type MatchResult } from './match'
 import { guessLine, type MemoryContext } from './memory'
 import { identifierIn, loneLegFor, pairTransfers, type LoneLeg, type PairLine } from './pairs'
-import { inProportion, isTransfer, onLineSide, withNote, heldFeePart, sideOf, movedOf, addPatch, completePatch, created, editedSince, feeChangePatch, loneLegPatch, patched, writtenOf } from './reviewPatch'
+import { inProportion, isTransfer, onLineSide, withNote, heldFeePart, sideOf, movedOf, addOptionsFor, addPatch, bankOptionsOf, bridgePatch, completePatch, created, editedSince, feeChangePatch, loneLegPatch, patched, writtenOf } from './reviewPatch'
 import {
   accountSide,
   feeOf,
@@ -47,7 +47,7 @@ import {
   type ReviewSnapshot,
   type Staged,
 } from './reviewSetup'
-import { DEFAULT_TOLERANCES, tolerancesFor, typedMinuteReach } from './tolerances'
+import { DEFAULT_TOLERANCES, tolerancesFor } from './tolerances'
 import { zoneFor } from './zones'
 import { SAVINGS_BALANCE_MODELS } from './revolutSavings'
 import {
@@ -131,14 +131,35 @@ export function missingPocketStatements(
   return named.filter((p) => !covered.has(p))
 }
 
+// ---------- "To sort" ----------
+
+/**
+ * The ids of "To sort" (design §9.5): a live category of that name, and the categories of that
+ * name staged to be made (`newTags`), followed through merges (staging is another database: a
+ * merge does not rewrite their ids). The review and the commit ask it alike.
+ */
+export function toSortIdsOf(
+  tags: readonly Tag[],
+  newTags: readonly StagedTag[],
+  resolve: (id: ShortId) => ShortId | null,
+): Set<string> {
+  const named = (t: { kind: string; name: string }) =>
+    t.kind === 'category' && t.name.trim().toLowerCase() === TO_SORT.toLowerCase()
+  return new Set<string>([
+    ...tags.filter((t) => named(t) && t.deleted_at_utc === null).map((t) => t.id),
+    ...newTags.filter(named).flatMap((t) => resolve(t.id) ?? []),
+  ])
+}
+
 // ---------- what Import selected and Import all as is take ----------
 
 /**
  * A line Import can write: something to do, not locked, and nothing missing but categories, which
  * "To sort" fills on a new transaction. On a row that exists, "To sort" never stands in for the
- * fee: a missing fee category blocks it until it is answered.
+ * fee: a missing fee category blocks it until it is answered. A line missing its rate, an account
+ * or a cash account never is (the commit, `planCommit`, asks the same).
  */
-function importable(l: ReviewLine): boolean {
+export function importable(l: ReviewLine): boolean {
   if (l.proposal === null || l.locked) return false
   const creates = l.proposal.action === 'create' || l.proposal.action === 'revive'
   return l.missing.every((m) => CATEGORY_MISSING.has(m) && (creates || m !== 'fee_category'))
@@ -409,19 +430,7 @@ export function buildReview(s: ReviewSnapshot): Review {
     return { patch, missing: holds ? [] : ['fee_category'] }
   }
   /** The ids of "To sort": a live category of that name, or the one staged to be created. */
-  const toSortIds = new Set<string>([
-    ...s.tags
-      .filter(
-        (t) =>
-          t.kind === 'category' &&
-          t.deleted_at_utc === null &&
-          t.name.trim().toLowerCase() === TO_SORT.toLowerCase(),
-      )
-      .map((t) => t.id),
-    ...s.newTags
-      .filter((t) => t.kind === 'category' && t.name.trim().toLowerCase() === TO_SORT.toLowerCase())
-      .flatMap((t) => resolve(t.id) ?? []),
-  ])
+  const toSortIds = toSortIdsOf(s.tags, s.newTags, resolve)
 
   // ---- rows given to a line, one line per row ----
   const takenRows = new Map<string, Map<string, string>>() // account → row → the ref it went to
@@ -553,38 +562,61 @@ export function buildReview(s: ReviewSnapshot): Review {
   }
 
   // ---------- 1. lines with no account, and lines left out ----------
-  const lookedUp = lookUp(
-    [...keys.keyed.values()],
-    new Map([...keys.keyed.keys()].map((ref) => [ref, stagedByRef.get(ref)!.line])),
-    s.recorded,
-    DEFAULT_TOLERANCES,
-    new Map(
-      [...keys.keyed.values()]
-        .filter((k) => stagedByRef.get(k.ref)!.line.pocket === null)
-        .map((k) => [
-          k.ref,
-          pocketAccountsOf(keys.parts.get(stagedByRef.get(k.ref)!.file.id)?.answers ?? {}, stagedByRef.get(k.ref)!.line),
-        ]),
-    ),
-  )
+  // What the table of lines holds for each line (`ReviewKeys.found`); a bridged lesser is told below.
+  const lookedUp = new Map(keys.found)
+  // Staged lines of one hold are one payment (design §9.4, 2026-12-01): a pending line shows as
+  // the completed line of its hold not recorded yet (`ReviewKeys.held`), which carries the
+  // proposal, and leaves with it; one whose completed line is recorded is recorded replaced by it
+  // (`ReviewKeys.replacedBy`); one several completed lines may be waits until Pavel says which
+  // (`ReviewKeys.maybeHeld`, `completed_by`).
+  const sameCandidate = (c: HoldCandidate, d: Decision) =>
+    d.kind === 'completed_by' && ('ref' in d ? 'ref' in c && c.ref === d.ref : 'line' in c && c.line.id === d.line_id)
+  const chosenCandidate = (ref: string): HoldCandidate | null => {
+    const d = choiceOf(ref)?.decision
+    return d === undefined ? null : ((keys.maybeHeld.get(ref) ?? []).find((c) => sameCandidate(c, d)) ?? null)
+  }
+  const heldBy = new Map<string, string>(keys.held)
+  const replacedBy = new Map<string, ImportLine>(keys.replacedBy)
+  for (const ref of keys.maybeHeld.keys()) {
+    const c = chosenCandidate(ref)
+    if (c === null) continue
+    if ('ref' in c) heldBy.set(ref, c.ref)
+    else replacedBy.set(ref, c.line)
+  }
   // The lines of one review that are one bank line (a CSV line and its PDF line) show as one,
   // the CSV's key and time with the PDF's extras, unless the CSV line was recorded already: the
   // PDF line then shows on its own and adds what it has to that row (design §7.2). A copy of a
-  // line in a second file of the same source shows as that line.
-  const shownAs = new Map(keys.copies)
+  // line in a second file of the same source shows as that line. The lesser of a pending line
+  // that shows as its completed line follows it there.
+  const shownAs = new Map<string, string>([...keys.copies, ...heldBy])
   for (const [lesser, primary] of keys.bridged) {
     const r = lookedUp.get(primary)
-    if (r?.kind === 'seen' || r?.kind === 'changed' || r?.kind === 'bridged') {
+    if (heldBy.has(primary)) shownAs.set(lesser, primary)
+    else if (r?.kind === 'seen' || r?.kind === 'changed' || r?.kind === 'bridged') {
       const own = lookedUp.get(lesser)
       if (own === undefined || own.kind === 'new') lookedUp.set(lesser, { kind: 'bridged', row: r.row })
     } else shownAs.set(lesser, primary)
   }
+  /** The line a staged line shows as, through a chain (a PDF pending line → its CSV pending line → the completed one). */
+  const shownLine = (ref: string): string => {
+    const seen = new Set<string>()
+    let at = ref
+    while (shownAs.has(at) && !seen.has(at)) {
+      seen.add(at)
+      at = shownAs.get(at)!
+    }
+    return at
+  }
   const shownHere = new Map<string, string[]>()
-  for (const [from, to] of shownAs) shownHere.set(to, [...(shownHere.get(to) ?? []), from])
+  for (const from of shownAs.keys()) {
+    const to = shownLine(from)
+    shownHere.set(to, [...(shownHere.get(to) ?? []), from])
+  }
   const lines = new Map<string, ParsedLine>()
   for (const ref of keys.keyed.keys()) {
     if (shownAs.has(ref)) continue
-    const lessers = (shownHere.get(ref) ?? []).filter((r) => keys.bridged.has(r))
+    // Only the line's own bridged lessers add to it; a pending line of its hold adds nothing.
+    const lessers = (shownHere.get(ref) ?? []).filter((r) => keys.bridged.get(r) === ref)
     lines.set(ref, mergedLine(stagedByRef.get(ref)!.line, lessers.map((r) => stagedByRef.get(r)!.line)))
   }
 
@@ -654,7 +686,7 @@ export function buildReview(s: ReviewSnapshot): Review {
     // The row's own deleted transaction comes back (revive); a completion of a deleted pending
     // row is a transaction of its own.
     const revive = o.deleted && o.revive !== false && row.transaction_id !== null
-    const id = revive ? row.transaction_id! : importTransactionId([keyOf(ref).id])
+    const id = revive ? row.transaction_id! : importTransactionId([keyOf(ref)])
     const made = createFrom(id, planned, guess, choice, { revive })
     const again: Decision[] = [{ kind: 'import_again' }]
     if (decided) {
@@ -765,7 +797,7 @@ export function buildReview(s: ReviewSnapshot): Review {
           break
         }
         const t = s.linked.get(row.transaction_id)!
-        const patch = bridgePatch(line, k, row, t)
+        const patch = bridgePatch(line, k.line_at, row, t, feeCategory)
         push(
           make(ref, {
             group: 'seen',
@@ -817,9 +849,82 @@ export function buildReview(s: ReviewSnapshot): Review {
       case 'new':
         if (line.state === 'reverted') {
           push(make(ref, { group: 'dropped', why: 'Reverted at the bank.' }))
-        } else open.push(ref)
+        } else if (replacedBy.has(ref) && !notReplaced(ref)) replacedLine(ref, replacedBy.get(ref)!)
+        else if (keys.maybeHeld.has(ref) && !replacedBy.has(ref)) pendingCompleted(ref, keys.maybeHeld.get(ref)!)
+        else open.push(ref)
         break
     }
+  }
+
+  /** The choices of a pending line several completed lines may be: each of them, and Ignore. */
+  function completedByChoices(candidates: readonly HoldCandidate[]): Decision[] {
+    return [
+      ...candidates.map(
+        (c): Decision => ('ref' in c ? { kind: 'completed_by', ref: c.ref } : { kind: 'completed_by', line_id: c.line.id }),
+      ),
+      { kind: 'ignore' },
+    ]
+  }
+
+  /**
+   * A pending line that one of several completed lines, staged or recorded, may complete (design
+   * §9.4, 2026-12-01): one payment, so it is never imported by itself. It waits, locked, until
+   * Pavel says which completed line it is (it then shows as that line's, or is recorded replaced
+   * by it) or ignores it.
+   */
+  function pendingCompleted(ref: string, candidates: readonly HoldCandidate[]) {
+    const choices = completedByChoices(candidates)
+    if (choiceOf(ref)?.decision?.kind === 'ignore') {
+      push(make(ref, { group: 'seen', why: 'Ignored by you.', proposal: { action: 'ignore' }, choices }), true)
+      return
+    }
+    push(
+      make(ref, {
+        group: 'waits',
+        reason: 'pending_completed',
+        locked: true,
+        why:
+          candidates.length === 1
+            ? 'Pending at the bank; a completed line may be it, but its text differs.'
+            : `Pending at the bank; ${candidates.length} completed lines may be it.`,
+        choices,
+      }),
+    )
+  }
+
+  /**
+   * Pavel stopped the pairing of a pending line with its one recorded completed line: "Two
+   * separate transactions" (it is imported as a transaction of its own) or Ignore. Either sends it
+   * on as an open line, decided.
+   */
+  function notReplaced(ref: string): boolean {
+    const d = choiceOf(ref)?.decision
+    return !keys.maybeHeld.has(ref) && (d?.kind === 'separate' || d?.kind === 'ignore')
+  }
+
+  /**
+   * A pending line whose completed line is recorded (design §9.4, 2026-12-01): seen before through
+   * it, it goes in with Import without a tick and is recorded replaced by it, so it never comes
+   * back; with Pavel's `completed_by`, the line he named. Paired by the app, it offers "Two
+   * separate transactions" and Ignore, so Pavel can stop a wrong pairing.
+   */
+  function replacedLine(ref: string, row: ImportLine) {
+    const candidates = keys.maybeHeld.get(ref)
+    push(
+      make(ref, {
+        group: 'seen',
+        bridged: true,
+        recorded: row,
+        why:
+          row.transaction_id === null
+            ? 'Pending at the bank; its completed line was ignored earlier.'
+            : 'Pending at the bank; its completed line was imported earlier.',
+        default_text: 'Default: records it with its completed line',
+        choices: candidates ? completedByChoices(candidates) : [{ kind: 'separate' }, { kind: 'ignore' }],
+        proposal: { action: 'replace', transaction_id: row.transaction_id, line_id: row.id },
+      }),
+      candidates !== undefined,
+    )
   }
 
   function completeDeleted(ref: string, pending: ImportLine) {
@@ -930,40 +1035,6 @@ export function buildReview(s: ReviewSnapshot): Review {
     }
   }
 
-  /** What a line seen through a bridge brings to its row (design §7.2): the times, the purchase side, the summary. */
-  function bridgePatch(line: ParsedLine, k: KeyedLine, row: ImportLine, t: Transaction) {
-    const patch = addPatch(line, t, {
-      merchant: null,
-      feeCategory,
-      at: null,
-      bankAmount: false,
-      bankTime: false,
-      splitFee: false,
-    })
-    // A CSV after its PDF brings the Started moment, while the time the PDF line wrote still holds.
-    const written = writtenOf(row)
-    if (
-      line.started !== null &&
-      row.raw['parsed'] !== undefined &&
-      (row.raw['parsed'] as { started?: unknown }).started === null &&
-      written.transaction_at !== undefined &&
-      written.transaction_at.local === t.transaction_at.local &&
-      written.transaction_at.zone === t.transaction_at.zone &&
-      !isSyntheticTime(k.line_at)
-    ) {
-      patch.transaction_at = momentAt(k.line_at, t.transaction_at.zone)
-      patch.transaction_at_source = 'bank'
-    }
-    // The summary gains what this statement has and the earlier one lacked.
-    const summary = t.description__auto
-    if (summary !== null) {
-      const more = autoSummary(line)
-      const added = Object.fromEntries(Object.entries(more).filter(([key]) => !(key in summary)))
-      if (Object.keys(added).length > 0) patch.description__auto = { ...summary, ...added }
-    }
-    return patch
-  }
-
   // ---------- 3. lines that may complete one of several pending rows ----------
   // Such a line is never a new transaction by itself (Task 11): it waits until Pavel says which
   // pending row it is, or that it is a transaction of its own. His decisions take their rows
@@ -998,7 +1069,7 @@ export function buildReview(s: ReviewSnapshot): Review {
     if (decision?.kind === 'import_again' && !found.reverted) {
       // Imported again by Pavel, as a line seen before is: what it was found as stays on it.
       const { planned, guess } = planOne(ref)
-      const made = createFrom(importTransactionId([keyOf(ref).id]), planned, guess, choice)
+      const made = createFrom(importTransactionId([keyOf(ref)]), planned, guess, choice)
       const deleted = found.pending.every((p) => !live(p.transaction_id))
       pushCreate(ref, made, guess, 'Imported again, as you chose.', {
         decided: true,
@@ -1287,7 +1358,7 @@ export function buildReview(s: ReviewSnapshot): Review {
     o: { decided?: boolean; candidates?: Candidate[]; note?: string } = {},
   ) => {
     const { planned, guess } = planOne(ref)
-    const made = createFrom(importTransactionId([keyOf(ref).id]), planned, guess, choiceOf(ref))
+    const made = createFrom(importTransactionId([keyOf(ref)]), planned, guess, choiceOf(ref))
     pushCreate(ref, made, guess, why, o)
   }
 
@@ -1370,17 +1441,18 @@ export function buildReview(s: ReviewSnapshot): Review {
     o: { bankAmount: boolean; bankTime: boolean; line?: ParsedLine },
   ) => {
     const line = o.line ?? lineOf(ref)
-    const timed = line.started !== null && !isSyntheticTime(keyOf(ref).line_at)
     return withFeePart((fee) =>
-      addPatch(line, t, {
-        merchant: guessOf(ref).merchant.value,
-        feeCategory: fee,
-        at: timed ? keyOf(ref).line_at : null,
-        bankAmount: o.bankAmount,
-        bankTime: o.bankTime && timed,
-        typedMinuteReach: typedMinuteReach(tolerancesFor(line.currency, line.currency)),
-        note: choiceOf(ref)?.edit?.input.description__user ?? null,
-      }),
+      addPatch(
+        line,
+        t,
+        addOptionsFor(line, keyOf(ref).line_at, {
+          merchant: guessOf(ref).merchant.value,
+          feeCategory: fee,
+          bankAmount: o.bankAmount,
+          bankTime: o.bankTime,
+          note: choiceOf(ref)?.edit?.input.description__user ?? null,
+        }),
+      ),
       line,
       t,
     )
@@ -1463,7 +1535,7 @@ export function buildReview(s: ReviewSnapshot): Review {
       continue
     }
     const { planned, guess } = planOne(head, line)
-    const made = createFrom(importTransactionId(members.map((r) => keyOf(r).id)), planned, guess, choiceOf(head))
+    const made = createFrom(importTransactionId(members.map(keyOf)), planned, guess, choiceOf(head))
     if (made.input && made.proposal && 'input' in made.proposal && !made.edited) {
       const summary = { ...autoSummary(line), text: members.map((r) => lineOf(r).text).join('\n') }
       made.proposal.input = { ...made.proposal.input, description__auto: summary }
@@ -1507,7 +1579,7 @@ export function buildReview(s: ReviewSnapshot): Review {
       planContext(guess),
     )
     const made = createFrom(
-      importTransactionId([keyOf(out).id, keyOf(into).id]),
+      importTransactionId([keyOf(out), keyOf(into)]),
       planned,
       guess,
       choiceOf(out),
@@ -1554,8 +1626,7 @@ export function buildReview(s: ReviewSnapshot): Review {
         const t = rows.get(d.transaction_id)!
         const pick = d.kind === 'pick'
         pushAdd(ref, t, {
-          bankAmount: pick || (d.kind === 'add' && d.use_bank_amount),
-          bankTime: pick,
+          ...bankOptionsOf(d),
           why: pick
             ? `Your pick: your row ${money(legOn(t, account))} ${where(t, day)} takes the bank's amount and time.`
             : addWhy(ref, t, candidates.find((c) => c.transaction.id === t.id) ?? null),
@@ -1718,7 +1789,7 @@ export function buildReview(s: ReviewSnapshot): Review {
     if (preselected?.kind === 'separate') {
       // "Two separate transactions" is a new transaction of its own, which may itself lack something.
       const { planned, guess } = planOne(ref)
-      const made = createFrom(importTransactionId([keyOf(ref).id]), planned, guess, choiceOf(ref))
+      const made = createFrom(importTransactionId([keyOf(ref)]), planned, guess, choiceOf(ref))
       const blocked = made.missing.some((m) => !CATEGORY_MISSING.has(m))
       push(
         make(ref, {

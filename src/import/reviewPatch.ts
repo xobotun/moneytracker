@@ -14,9 +14,10 @@ import type {
 } from '../db/repositories/TransactionsRepository'
 import { sameNumber } from '../db/repositories/transactionRules'
 import { autoSummary } from './autoSummary'
+import { isSyntheticTime } from './keys'
 import { accountSide, feeOf } from './revolutPlan'
-import { DEFAULT_TOLERANCES, typedMinuteReach } from './tolerances'
-import type { ParsedLine, WrittenFields } from './types'
+import { DEFAULT_TOLERANCES, tolerancesFor, typedMinuteReach } from './tolerances'
+import type { Decision, ParsedLine, WrittenFields } from './types'
 
 export type Side = 'from' | 'to'
 const KEY = { from: 'amount__from', to: 'amount__to' } as const
@@ -194,6 +195,42 @@ export interface AddOptions {
 }
 
 /**
+ * How a line keyed at `at` adds to a row (`addPatch`'s options), in the review and in the commit
+ * alike: its bank moment only when it has a time of day, and how far a typed minute may be from it.
+ */
+export function addOptionsFor(
+  line: ParsedLine,
+  at: Date,
+  o: {
+    merchant: ShortId | null
+    feeCategory: ShortId | null
+    bankAmount: boolean
+    bankTime: boolean
+    note: string | null
+  },
+): AddOptions {
+  const timed = line.started !== null && !isSyntheticTime(at)
+  return {
+    merchant: o.merchant,
+    feeCategory: o.feeCategory,
+    at: timed ? at : null,
+    bankAmount: o.bankAmount,
+    bankTime: o.bankTime && timed,
+    typedMinuteReach: typedMinuteReach(tolerancesFor(line.currency, line.currency)),
+    note: o.note,
+  }
+}
+
+/**
+ * What Pavel's decision makes an add take from the bank (design §9.3): a pick, the amount and the
+ * time; "Use the bank's amount", the amount; anything else, neither.
+ */
+export function bankOptionsOf(d: Decision | null | undefined): { bankAmount: boolean; bankTime: boolean } {
+  const pick = d?.kind === 'pick'
+  return { bankAmount: pick || (d?.kind === 'add' && d.use_bank_amount), bankTime: pick }
+}
+
+/**
  * What a line adds to a row it is the same payment as (design §9.3): only what the row lacks (the
  * merchant, a foreign purchase side, the import summary), its time made more precise (a time from
  * "now" takes the bank's moment, a typed minute the bank's seconds), and the fee in a part of its
@@ -273,6 +310,51 @@ export function addPatch(line: ParsedLine, row: Transaction, o: AddOptions): Tra
     ) {
       patch.transaction_at = bank // the typed minute gains the bank's seconds, and stays typed
     }
+  }
+  return patch
+}
+
+/**
+ * What a line seen through a bridge brings to its row (design §7.2): what `addPatch` fills (a
+ * foreign purchase side, the summary when there is none) without splitting the fee or taking a
+ * merchant; a CSV line after its PDF brings its Started moment (`at`), while the time the PDF line
+ * wrote (`recorded`, the row of the other source) still holds; and the summary gains what this
+ * statement has that the earlier one lacked. The commit works it out again over the row as
+ * another line of the same Import leaves it (`planCommit`).
+ */
+export function bridgePatch(
+  line: ParsedLine,
+  at: Date,
+  recorded: ImportLine,
+  t: Transaction,
+  feeCategory: ShortId | null,
+): TransactionUpdateInput {
+  const patch = addPatch(line, t, {
+    merchant: null,
+    feeCategory,
+    at: null,
+    bankAmount: false,
+    bankTime: false,
+    splitFee: false,
+  })
+  const written = writtenOf(recorded)
+  if (
+    line.started !== null &&
+    recorded.raw['parsed'] !== undefined &&
+    (recorded.raw['parsed'] as { started?: unknown }).started === null &&
+    written.transaction_at !== undefined &&
+    written.transaction_at.local === t.transaction_at.local &&
+    written.transaction_at.zone === t.transaction_at.zone &&
+    !isSyntheticTime(at)
+  ) {
+    patch.transaction_at = momentAt(at, t.transaction_at.zone)
+    patch.transaction_at_source = 'bank'
+  }
+  const summary = t.description__auto
+  if (summary !== null) {
+    const more = autoSummary(line)
+    const added = Object.fromEntries(Object.entries(more).filter(([key]) => !(key in summary)))
+    if (Object.keys(added).length > 0) patch.description__auto = { ...summary, ...added }
   }
   return patch
 }

@@ -119,6 +119,7 @@ describe('the staging database: the import tables', () => {
       ['period_from', 'TEXT', 0],
       ['period_to', 'TEXT', 0],
       ['imported_at_utc', 'TEXT', 0],
+      ['left_lines', 'TEXT', 1],
     ])
     expect(await columns('import_staged_contents')).toEqual([
       ['file_id', 'TEXT', 0],

@@ -327,6 +327,25 @@ async function loopPath(ex: SqlExecutor, id: ShortId, parentId: ShortId): Promis
   return null
 }
 
+/** A tag's place in the merge chains: what following a tag id through merges needs. */
+export type TagLink = Pick<Tag, 'id' | 'merged_into_id' | 'deleted_at_utc'>
+
+/**
+ * Every tag's id, merge target and deletion, live or not, read in `ex` (a
+ * transaction's): an import's commit follows staged tag ids through merges
+ * with them, and leaves out the new tags the table already holds.
+ */
+export async function tagLinksIn(ex: SqlExecutor): Promise<TagLink[]> {
+  const rows = await ex.exec<{ id: string; merged_into_id: string | null; deleted_at_utc: string | null }>(
+    'SELECT id, merged_into_id, deleted_at_utc FROM tags',
+  )
+  return rows.map((r) => ({
+    id: shortIdFromColumn(r.id),
+    merged_into_id: shortIdFromNullableColumn(r.merged_into_id),
+    deleted_at_utc: instantFromNullableColumn(r.deleted_at_utc),
+  }))
+}
+
 /**
  * Inserts tag `id` with its details, checking its parent, its names and its
  * details as `TagsRepository.create` describes; the caller holds the

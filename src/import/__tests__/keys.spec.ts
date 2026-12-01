@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { asShortId } from '@/db/shortId'
 import type { ImportLine } from '@/db/types'
-import { nameBasedId, asUuid } from '@/db/uuid'
+import { nameBasedId, asUuid, timedNameBasedId } from '@/db/uuid'
 import {
   DEFAULT_ZONE,
   assignOccurrences,
@@ -242,11 +242,15 @@ describe('keys', () => {
     expect(importLineId('revolut-csv', CURRENT, COMPLETED_KEY, 2)).not.toBe(id)
     expect(importLineId('revolut-pdf', CURRENT, COMPLETED_KEY, 1)).not.toBe(id)
     expect(importLineId('revolut-csv', HOLIDAY, COMPLETED_KEY, 1)).not.toBe(id)
-    const small = asUuid('0194a000-0000-7000-8000-000000000001')
-    const large = asUuid('f194a000-0000-7000-8000-000000000001')
-    expect(importTransactionId([small])).toBe(nameBasedId('import_transaction', small))
-    expect(importTransactionId([large, small])).toBe(nameBasedId('import_transaction', small))
-    expect(importTransactionId([small, large])).toBe(importTransactionId([large, small]))
+    // A transaction's id: time-ordered at the moment of the line with the smallest id, the rest
+    // that line's name hash; the other lines' moments do not count.
+    const small = { id: asUuid('0194a000-0000-7000-8000-000000000001'), line_at: new Date('2026-11-07T17:30:20.000Z') }
+    const large = { id: asUuid('f194a000-0000-7000-8000-000000000001'), line_at: new Date('2026-11-01T08:00:00.000Z') }
+    const expected = timedNameBasedId(small.line_at, 'import_transaction', small.id)
+    expect(importTransactionId([small])).toBe(expected)
+    expect(importTransactionId([large, small])).toBe(expected)
+    expect(importTransactionId([small, large])).toBe(expected)
+    expect(importTransactionId([small])).not.toBe(nameBasedId('import_transaction', small.id))
     expect(() => importTransactionId([])).toThrow()
   })
 

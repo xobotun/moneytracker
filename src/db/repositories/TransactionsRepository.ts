@@ -108,6 +108,26 @@ export type BulkWrite =
   | { op: 'update'; id: UUID; patch: TransactionUpdateInput }
   | { op: 'delete'; id: UUID }
 
+/** What `writePlannedBatch` writes, as its plan works it out. */
+export interface BatchPlan {
+  writes: readonly BulkWrite[]
+  newTags: readonly NewTagInput[]
+}
+
+/** The ids among `ids` of live transactions, read in `ex` (a batch's transaction). */
+export async function liveTransactionIdsIn(
+  ex: SqlExecutor,
+  ids: readonly UUID[],
+): Promise<Set<UUID>> {
+  if (ids.length === 0) return new Set()
+  const rows = await ex.exec<{ id: string }>(
+    `SELECT id FROM transactions
+     WHERE deleted_at_utc IS NULL AND id IN (SELECT value FROM json_each(?))`,
+    [JSON.stringify(ids)],
+  )
+  return new Set(rows.map((r) => uuidFromColumn(r.id)))
+}
+
 /** A tag the dialog makes together with the transaction; `id` is minted by the caller (`newShortId`). */
 export interface NewTagInput {
   id: ShortId
@@ -620,7 +640,22 @@ export class TransactionsRepository {
     stamp: string,
     alsoIn?: (tx: SqlExecutor) => Promise<void>,
   ): Promise<void> {
+    await this.writePlannedBatch(async () => ({ writes, newTags }), stamp, alsoIn)
+  }
+
+  /**
+   * `writeBatch`, its writes and new tags worked out by `plan` in the batch's
+   * database transaction, before any is made: the import re-reads there
+   * whether a row it adds to is still live, so a row deleted since its review
+   * is never patched (import design §14).
+   */
+  async writePlannedBatch(
+    plan: (tx: SqlExecutor) => Promise<BatchPlan>,
+    stamp: string,
+    alsoIn?: (tx: SqlExecutor) => Promise<void>,
+  ): Promise<void> {
     await this.db.transaction(async (tx) => {
+      const { writes, newTags } = await plan(tx)
       const touched = new Set<ShortId>()
       await insertNewTags(tx, newTags, stamp)
       for (const write of writes) {

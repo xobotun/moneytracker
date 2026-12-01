@@ -119,6 +119,12 @@ export interface StagedFile {
   hints: AccountHints
   linked_to: UUID | null
   note: string | null
+  /**
+   * The import lines this file's lines left staging as at an Import (recorded, or seen as
+   * recorded): a pending line still staged from the file is never paired with one of them, since a
+   * statement lists each payment once (design §9.4). Read from staging; absent: none.
+   */
+  left_lines?: UUID[]
 }
 
 export type Decision =
@@ -140,6 +146,11 @@ export type Decision =
   | { kind: 'update_pending'; overwrite: boolean; transaction_id?: UUID }
   | { kind: 'delete_pending'; transaction_id?: UUID } // a reverted line: deletes its pending row's transaction
   | { kind: 'import_again' }
+  // A pending line that one of several completed lines may complete: it is the completed line
+  // staged as `ref`, or the one recorded as `line_id` (an import line's id), and is recorded
+  // replaced by it (design §9.4, 2026-12-01).
+  | { kind: 'completed_by'; ref: string }
+  | { kind: 'completed_by'; line_id: UUID }
 
 export interface KeptEdit {
   input: TransactionCreateInput
@@ -209,6 +220,7 @@ export type WaitReason =
   | 'incomplete'
   | 'no_rate' // a transfer between currencies with no rate for its day: the far amount is Pavel's to type
   | 'edit_and_row' // Pavel kept an edit of a line that one of his rows is: which one stands is his to say
+  | 'pending_completed' // a pending line that one of several completed lines (staged or recorded) may complete: which, Pavel says
 export type Missing =
   | 'category'
   | 'fee_category'
@@ -272,6 +284,9 @@ export type Proposal =
   | { action: 'record'; transaction_id: UUID | null; patch: TransactionUpdateInput | null }
   | { action: 'ignore' }
   | { action: 'delete'; transaction_id: UUID }
+  // A pending line whose completed line is recorded: recorded `replaced` by that line's row
+  // (`line_id`), on its transaction; `skipped` when that line was ignored (design §9.4, 2026-12-01).
+  | { action: 'replace'; transaction_id: UUID | null; line_id: UUID }
 
 /** One decision on a line (§6.1): what the app proposed, and what was chosen, by whom. */
 export interface DecisionRecord {
@@ -298,9 +313,10 @@ export interface ReviewLine {
   ref: string
   refs: string[]
   /**
-   * The staged lines shown as this one and leaving staging with it, never recorded themselves: a
-   * PDF or savings line of the same bank line in another source of the account (design §7.2), and
-   * the copy of a line in a second file of the same source and account.
+   * The staged lines shown as this one and leaving staging with it: a PDF or savings line of the
+   * same bank line in another source of the account (design §7.2), and the copy of a line in a
+   * second file of the same source and account, never recorded themselves; and the pending lines
+   * of the hold this completed line is (design §9.4, 2026-12-01), recorded `replaced` by it.
    */
   merged: string[]
   group: ReviewGroup

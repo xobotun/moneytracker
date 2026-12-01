@@ -25,8 +25,10 @@ not edit files by hand — the app overwrites everything on the next sync.
 in \`data/\` is a slice of the rows of one domain table: the files
 \`data/<table>-0001.csv\`, \`-0002\`, … hold at most 1000 rows each, in
 primary-key order, and every file starts with the header row. For tables
-with time-ordered keys (UUIDv7, e.g. transactions) new rows land in the last
-file; tags, applied_rates and images are not time-ordered, so any file can change.
+with time-ordered keys (UUIDv7, e.g. transactions, imported ones too: their
+key carries their statement line's moment) new rows land in the last file,
+history imported later where its moments fall; tags, applied_rates, images
+and the import's lines and rules are not time-ordered, so any file can change.
 1000 rows keep transaction files to a few hundred KB.
 `
 
