@@ -128,6 +128,19 @@ export async function liveTransactionIdsIn(
   return new Set(rows.map((r) => uuidFromColumn(r.id)))
 }
 
+/** The transactions among `ids` the table holds, live or deleted, by id, read in `ex` (a batch's transaction). */
+export async function storedTransactionsIn(
+  ex: SqlExecutor,
+  ids: readonly UUID[],
+): Promise<Map<UUID, Transaction>> {
+  if (ids.length === 0) return new Map()
+  const rows = await ex.exec<TransactionRow>(
+    'SELECT * FROM transactions WHERE id IN (SELECT value FROM json_each(?))',
+    [JSON.stringify(ids)],
+  )
+  return new Map(rows.map((r) => [uuidFromColumn(r.id), rowToTransaction(r)]))
+}
+
 /** A tag the dialog makes together with the transaction; `id` is minted by the caller (`newShortId`). */
 export interface NewTagInput {
   id: ShortId

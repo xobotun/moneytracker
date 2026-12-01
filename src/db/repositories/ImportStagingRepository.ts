@@ -26,7 +26,8 @@ import {
   uuidFromNullableColumn,
 } from '../columnMappers'
 import type { UUID } from '../uuid'
-import type { TransactionUpdateInput } from './TransactionsRepository'
+import type { ImportLineWrite } from './ImportLinesRepository'
+import type { TransactionCreateInput, TransactionUpdateInput } from './TransactionsRepository'
 
 // The import's review in progress (design §6.3), in the staging database: a
 // second SQLite database on this device (`STAGING_MIGRATIONS`), never the
@@ -88,28 +89,75 @@ export interface FileDownload {
   bytes: Uint8Array
 }
 
-/** A transaction's fields as they were before an Import changed them. */
+/** A transaction's fields as they were before an Import changed them: the fields it set, nothing else. */
 export interface FormerValues {
   transaction_id: UUID
   values: TransactionUpdateInput
 }
 
+/** A transaction an Import deleted (a revert accepted), every field as it was, for Undo to bring it back. */
+export interface FormerRow {
+  transaction_id: UUID
+  input: TransactionCreateInput
+}
+
+/** An import line an Import wrote over (a pending row it replaced, a line it recorded again), as it was; its decision log aside. */
+export type FormerLine = Omit<ImportLineWrite, 'decision'>
+
 /**
- * What the last Import did, kept as `last_commit` for its Undo (engine plan
- * Task 20, which fills and reads it): the transactions it created, the rows
- * it added to with the values its lines replaced, the pending rows it
- * replaced with their line and their transaction's former fields, the import
- * lines it recorded, and what it took out of staging (the lines, and the
- * files' former markers).
+ * What the last Import did, kept as `last_commit` for its Undo (design §9.6, engine plan Task 20):
+ * the writes of its batches that went in, each read as it was inside the batch's own transaction.
+ * In the app's database: the transactions it created or revived (`created`), the rows it changed
+ * with the values its fields had (`added`: rows it added to or completed), the rows it deleted
+ * (`deleted`), the import lines the table did not hold live before it (`recorded`), and the ones
+ * it wrote over, as they were (`rewritten`: the pending rows it replaced, a line recorded again).
+ * In staging: the lines it took out of the review, with their choices (`lines`), each file's
+ * imported marker before it (`files`), and the import lines it added to each file's `left_lines`
+ * (`left`). Each batch's staging step adds its own part (`addToLastCommitIn`), so a batch refused
+ * later leaves the record of the batches written; a read joins the parts (`joinCommits`). A batch
+ * whose staging step failed is written in the app but missing here: the commit then marks the
+ * record `incomplete`, and it is never undone.
  */
 export interface LastCommit {
   stamp: string // the Import's stamp, an ISO 8601 UTC instant
   created: UUID[]
   added: FormerValues[]
-  pending: (FormerValues & { line_id: UUID })[]
+  deleted: FormerRow[]
   recorded: UUID[]
+  rewritten: FormerLine[]
   files: FileMarker[]
   lines: StagedLine[]
+  left: { file_id: UUID; ids: UUID[] }[]
+  /** A batch of the Import is written but not in the record: Undo would take back only part of it. */
+  incomplete?: true
+}
+
+/**
+ * What deciding whether the last Import can be undone reads (`undoBlockedIn`): its stamp, whether
+ * its record is incomplete, and the ids of the rows and import lines it wrote, without the staged
+ * lines and former values the record keeps for Undo itself.
+ */
+export interface LastCommitSummary {
+  stamp: string
+  incomplete: boolean
+  created: UUID[]
+  added: UUID[]
+  deleted: UUID[]
+  recorded: UUID[]
+  rewritten: UUID[]
+}
+
+/** The summary of a whole record. */
+export function summaryOf(commit: LastCommit): LastCommitSummary {
+  return {
+    stamp: commit.stamp,
+    incomplete: commit.incomplete === true,
+    created: commit.created,
+    added: commit.added.map((a) => a.transaction_id),
+    deleted: commit.deleted.map((d) => d.transaction_id),
+    recorded: commit.recorded,
+    rewritten: commit.rewritten.map((l) => l.id),
+  }
 }
 
 /** The staged values kept as plain JSON; `last_commit` has its own codec (`lastCommit`). */
@@ -215,13 +263,15 @@ function rowToStagedLine(row: StagedLineRow): StagedLine {
 }
 
 /** `last_commit` as stored: instants as ISO text, the rest as plain JSON. */
-type LastCommitJson = Omit<LastCommit, 'files'> & {
+type LastCommitJson = Omit<LastCommit, 'files' | 'rewritten'> & {
   files: { id: string; imported_at_utc: string | null }[]
+  rewritten: (Omit<FormerLine, 'line_at_utc'> & { line_at_utc: string })[]
 }
 
 function lastCommitToColumn(commit: LastCommit): string {
   const stored: LastCommitJson = {
     ...commit,
+    rewritten: commit.rewritten.map((l) => ({ ...l, line_at_utc: instantToColumn(l.line_at_utc) })),
     files: commit.files.map((f) => ({
       id: f.id,
       imported_at_utc: instantToNullableColumn(f.imported_at),
@@ -235,7 +285,12 @@ function lastCommitFromColumn(text: string): LastCommit {
   return {
     ...stored,
     added: stored.added.map((a) => ({ ...a, values: valuesFromJson(a.values) })),
-    pending: stored.pending.map((p) => ({ ...p, values: valuesFromJson(p.values) })),
+    // Every field of a transaction is one `valuesFromJson` knows: an input is a full set of them.
+    deleted: stored.deleted.map((d) => ({
+      ...d,
+      input: valuesFromJson(d.input) as TransactionCreateInput,
+    })),
+    rewritten: stored.rewritten.map((l) => ({ ...l, line_at_utc: instantFromColumn(l.line_at_utc) })),
     files: stored.files.map((f) => ({
       id: uuidFromColumn(f.id),
       imported_at: instantFromNullableColumn(f.imported_at_utc),
@@ -245,6 +300,116 @@ function lastCommitFromColumn(text: string): LastCommit {
       line: lineFromJson(l.line),
       choice: choiceFromJson(l.choice),
     })),
+  }
+}
+
+/** Each item once, by `key`: the first one stays. */
+function firstOf<T>(items: readonly T[], key: (item: T) => string): T[] {
+  const seen = new Set<string>()
+  return items.filter((item) => {
+    const k = key(item)
+    if (seen.has(k)) return false
+    seen.add(k)
+    return true
+  })
+}
+
+/**
+ * Two records of one Import's batches, `earlier`'s first, as one (`earlier`'s stamp): where both
+ * name a row, a line, a file or a field, `earlier` wins, since its write came first and Undo goes
+ * back to what was there before it; the ids added to a file's `left_lines` are joined.
+ */
+export function joinCommits(earlier: LastCommit, later: LastCommit): LastCommit {
+  const added = new Map<string, FormerValues>()
+  for (const a of [...earlier.added, ...later.added]) {
+    const kept = added.get(a.transaction_id)
+    added.set(a.transaction_id, kept === undefined ? a : { ...kept, values: { ...a.values, ...kept.values } })
+  }
+  const left = new Map<string, Set<UUID>>()
+  for (const l of [...earlier.left, ...later.left]) {
+    const ids = left.get(l.file_id) ?? new Set<UUID>()
+    for (const id of l.ids) ids.add(id)
+    left.set(l.file_id, ids)
+  }
+  // A line is new to the table, or written over, as the first batch to write it found it.
+  const lineIds = [
+    ...earlier.recorded.map((id) => ({ id, recorded: true as const })),
+    ...earlier.rewritten.map((l) => ({ id: l.id as string, line: l })),
+    ...later.recorded.map((id) => ({ id, recorded: true as const })),
+    ...later.rewritten.map((l) => ({ id: l.id as string, line: l })),
+  ]
+  const lines = firstOf(lineIds, (l) => l.id)
+  return {
+    stamp: earlier.stamp,
+    created: firstOf([...earlier.created, ...later.created], (id) => id),
+    added: [...added.values()],
+    deleted: firstOf([...earlier.deleted, ...later.deleted], (d) => d.transaction_id),
+    recorded: lines.flatMap((l) => ('recorded' in l ? [l.id as UUID] : [])),
+    rewritten: lines.flatMap((l) => ('line' in l ? [l.line] : [])),
+    files: firstOf([...earlier.files, ...later.files], (f) => f.id),
+    lines: firstOf([...earlier.lines, ...later.lines], (l) => l.ref),
+    left: [...left].map(([file_id, ids]) => ({ file_id: file_id as UUID, ids: [...ids] })),
+    ...(earlier.incomplete === true || later.incomplete === true ? { incomplete: true as const } : {}),
+  }
+}
+
+/**
+ * The last Import's record is kept in parts, one per batch, so a batch adds its own and never
+ * writes the earlier ones again: the first batch's under `last_commit`, each later one's under
+ * `last_commit#<n>` (n from 2). Beside each part, its summary (`LastCommitSummary`, small: ids,
+ * stamp, flag) under `last_commit~<n>` (n from 1), which is what offering Undo reads.
+ */
+const RECORD_KEYS = `(key = 'last_commit' OR key GLOB 'last_commit[#~]*')`
+const PART_KEYS = `(key = 'last_commit' OR key GLOB 'last_commit#*')`
+const SUMMARY_KEYS = `(key GLOB 'last_commit~*')`
+const partKey = (n: number) => (n === 1 ? 'last_commit' : `last_commit#${n}`)
+const summaryKey = (n: number) => `last_commit~${n}`
+
+/** A part's or a summary's place: 1 for `last_commit`, n for `last_commit#<n>` and `last_commit~<n>`. */
+const partNumber = (key: string) => (key === 'last_commit' ? 1 : Number(key.slice('last_commit#'.length)))
+
+/** A summary as stored: plain JSON. */
+function summaryFromColumn(text: string): LastCommitSummary {
+  const stored = JSON.parse(text) as LastCommitSummary
+  const ids = (list: readonly string[]) => list.map((id) => uuidFromColumn(id))
+  return {
+    stamp: stored.stamp,
+    incomplete: stored.incomplete,
+    created: ids(stored.created),
+    added: ids(stored.added),
+    deleted: ids(stored.deleted),
+    recorded: ids(stored.recorded),
+    rewritten: ids(stored.rewritten),
+  }
+}
+
+/** The summaries of a record's parts, in order, as one, as `joinCommits` would join the parts. */
+function joinSummaries(parts: readonly LastCommitSummary[]): LastCommitSummary {
+  const all = (pick: (p: LastCommitSummary) => readonly UUID[]) => [...new Set(parts.flatMap(pick))]
+  // A line is new to the table, or written over, as the first batch to write it found it.
+  const seen = new Set<string>()
+  const recorded: UUID[] = []
+  const rewritten: UUID[] = []
+  for (const p of parts) {
+    for (const [list, ids] of [
+      [recorded, p.recorded],
+      [rewritten, p.rewritten],
+    ] as const) {
+      for (const id of ids) {
+        if (seen.has(id)) continue
+        seen.add(id)
+        list.push(id)
+      }
+    }
+  }
+  return {
+    stamp: parts[0]!.stamp,
+    incomplete: parts.some((p) => p.incomplete),
+    created: all((p) => p.created),
+    added: all((p) => p.added),
+    deleted: all((p) => p.deleted),
+    recorded,
+    rewritten,
   }
 }
 
@@ -505,27 +670,91 @@ export class ImportStagingRepository {
   }
 
   /** What the last Import did, for its Undo; null when there is nothing to undo. */
-  async lastCommit(): Promise<LastCommit | null> {
-    const rows = await this.db.exec<{ value: string }>(
-      `SELECT value FROM import_staged_values WHERE key = 'last_commit'`,
-    )
-    return rows[0] === undefined ? null : lastCommitFromColumn(rows[0].value)
+  lastCommit(): Promise<LastCommit | null> {
+    return this.lastCommitIn(this.db)
   }
 
-  /** Keeps what an Import did, in `tx` (its staging step); null forgets it (Undo done). */
-  setLastCommitIn(tx: SqlExecutor, commit: LastCommit | null): Promise<void> {
-    return writeValue(tx, 'last_commit', commit === null ? null : lastCommitToColumn(commit))
+  /** `lastCommit` read in `tx`, a transaction of the staging database (`transaction`): its parts joined, in order. */
+  async lastCommitIn(tx: SqlExecutor): Promise<LastCommit | null> {
+    const rows = await tx.exec<{ key: string; value: string }>(
+      `SELECT key, value FROM import_staged_values WHERE ${PART_KEYS}`,
+    )
+    const parts = rows
+      .sort((a, b) => partNumber(a.key) - partNumber(b.key))
+      .map((r) => lastCommitFromColumn(r.value))
+    return parts.length === 0 ? null : parts.reduce(joinCommits)
   }
 
   /**
-   * Takes the lines out of staging (a commit's step, in `tx`). Their files
-   * stay, with their bytes, even when their last line goes (design §12.1): a
-   * commit marks them with `setImportedIn`, and they leave the review once
-   * they have no line left.
+   * The summary of the last Import's record (`LastCommitSummary`): the small values kept beside
+   * its parts, so the staged lines and former values are never read; null when there is none.
+   * What the store reads to offer Undo, again with every refresh: `lastCommit` is for Undo itself.
    */
-  async removeLinesIn(tx: SqlExecutor, refs: readonly string[]): Promise<void> {
-    if (refs.length === 0) return
-    await tx.run(`DELETE FROM import_staged_lines WHERE ${IN_LIST('ref')}`, [JSON.stringify(refs)])
+  lastCommitSummary(): Promise<LastCommitSummary | null> {
+    return this.lastCommitSummaryIn(this.db)
+  }
+
+  /** `lastCommitSummary` read in `ex`. */
+  async lastCommitSummaryIn(ex: SqlExecutor): Promise<LastCommitSummary | null> {
+    const rows = await ex.exec<{ key: string; value: string }>(
+      `SELECT key, value FROM import_staged_values WHERE ${SUMMARY_KEYS}`,
+    )
+    if (rows.length === 0) return null
+    rows.sort((a, b) => partNumber(a.key) - partNumber(b.key))
+    return joinSummaries(rows.map((r) => summaryFromColumn(r.value)))
+  }
+
+  /** Keeps what an Import did, in `tx`, in place of any record kept; null forgets it (Undo done). */
+  async setLastCommitIn(tx: SqlExecutor, commit: LastCommit | null): Promise<void> {
+    await tx.run(`DELETE FROM import_staged_values WHERE ${RECORD_KEYS}`)
+    if (commit !== null) await this.writePartIn(tx, 1, commit)
+  }
+
+  /**
+   * Adds what one batch of an Import did to its record, in `tx` (the batch's staging step), as a
+   * part of its own with its summary: only this batch's are written. A part of another Import
+   * (another stamp) replaces the record kept: an Import's first batch replaces the one before's.
+   */
+  async addToLastCommitIn(tx: SqlExecutor, part: LastCommit): Promise<void> {
+    const rows = await tx.exec<{ key: string; stamp: string | null }>(
+      `SELECT key, json_extract(value, '$.stamp') AS stamp FROM import_staged_values
+       WHERE ${SUMMARY_KEYS}`,
+    )
+    const head = rows.find((r) => partNumber(r.key) === 1)
+    if (head === undefined || head.stamp !== part.stamp) {
+      await this.setLastCommitIn(tx, part)
+      return
+    }
+    await this.writePartIn(tx, Math.max(...rows.map((r) => partNumber(r.key))) + 1, part)
+  }
+
+  /** Writes part `n` of the record and its summary, in `tx`. */
+  private async writePartIn(tx: SqlExecutor, n: number, part: LastCommit): Promise<void> {
+    await tx.run('INSERT INTO import_staged_values (key, value) VALUES (?, ?), (?, ?)', [
+      partKey(n),
+      lastCommitToColumn(part),
+      summaryKey(n),
+      JSON.stringify(summaryOf(part)),
+    ])
+  }
+
+  /**
+   * Takes the lines out of staging (a commit's step, in `tx`), and gives them
+   * as they were, with their choices, for the commit to keep in `last_commit`
+   * (a ref not staged is left out). Their files stay, with their bytes, even
+   * when their last line goes (design §12.1): a commit marks them with
+   * `setImportedIn`, and they leave the review once they have no line left.
+   */
+  async removeLinesIn(tx: SqlExecutor, refs: readonly string[]): Promise<StagedLine[]> {
+    if (refs.length === 0) return []
+    const list = JSON.stringify(refs)
+    const rows = await tx.exec<StagedLineRow>(
+      `SELECT ref, file_id, line, choice FROM import_staged_lines WHERE ${IN_LIST('ref')}
+       ORDER BY file_id, position`,
+      [list],
+    )
+    await tx.run(`DELETE FROM import_staged_lines WHERE ${IN_LIST('ref')}`, [list])
+    return rows.map(rowToStagedLine)
   }
 
   /**
@@ -558,9 +787,14 @@ export class ImportStagingRepository {
   /**
    * Adds to each file's `left_lines`, in `tx` (a commit's staging step), the import lines its
    * lines left staging as: recorded by this Import, or seen as recorded. Kept with the file until
-   * it is removed, also when it is read into the review again.
+   * it is removed, also when it is read into the review again. Gives, per file, the ids it added
+   * (those the file did not hold yet), for Undo to take out again (`forgetLeftIn`).
    */
-  async rememberLeftIn(tx: SqlExecutor, byFile: ReadonlyMap<UUID, readonly UUID[]>): Promise<void> {
+  async rememberLeftIn(
+    tx: SqlExecutor,
+    byFile: ReadonlyMap<UUID, readonly UUID[]>,
+  ): Promise<Map<UUID, UUID[]>> {
+    const added = new Map<UUID, UUID[]>()
     for (const [fileId, ids] of byFile) {
       if (ids.length === 0) continue
       const rows = await tx.exec<{ left_lines: string }>(
@@ -568,8 +802,37 @@ export class ImportStagingRepository {
         [fileId],
       )
       if (rows[0] === undefined) continue
-      const left = [...new Set([...jsonArrayFromColumn<string>(rows[0].left_lines), ...ids])]
-      await tx.run('UPDATE import_staged_files SET left_lines = ? WHERE id = ?', [JSON.stringify(left), fileId])
+      const held = jsonArrayFromColumn<string>(rows[0].left_lines)
+      const fresh = [...new Set(ids)].filter((id) => !held.includes(id))
+      if (fresh.length === 0) continue
+      await tx.run('UPDATE import_staged_files SET left_lines = ? WHERE id = ?', [
+        JSON.stringify([...held, ...fresh]),
+        fileId,
+      ])
+      added.set(fileId, fresh)
+    }
+    return added
+  }
+
+  /**
+   * Takes the ids out of each file's `left_lines`, in `tx` (Undo's staging step): the import lines
+   * an undone Import added (`rememberLeftIn`'s result), so a pending line of the file may pair with
+   * them again. A file removed since is passed over.
+   */
+  async forgetLeftIn(tx: SqlExecutor, byFile: ReadonlyMap<UUID, readonly UUID[]>): Promise<void> {
+    for (const [fileId, ids] of byFile) {
+      if (ids.length === 0) continue
+      const rows = await tx.exec<{ left_lines: string }>(
+        'SELECT left_lines FROM import_staged_files WHERE id = ?',
+        [fileId],
+      )
+      if (rows[0] === undefined) continue
+      const gone = new Set<string>(ids)
+      const kept = jsonArrayFromColumn<string>(rows[0].left_lines).filter((id) => !gone.has(id))
+      await tx.run('UPDATE import_staged_files SET left_lines = ? WHERE id = ?', [
+        JSON.stringify(kept),
+        fileId,
+      ])
     }
   }
 
@@ -631,15 +894,16 @@ export class ImportStagingRepository {
   }
 
   /**
-   * Discards the review: every staged line and value but `last_commit`, and
-   * the files never imported with their bytes. A file already imported stays
-   * on the device, with its bytes; a link to a file removed here goes with it.
-   * `last_commit` stays, so the last Import can still be undone.
+   * Discards the review: every staged line and value but `last_commit` (all
+   * its parts and their summaries), and the files never imported with their bytes. A file already
+   * imported stays on the device, with its bytes; a link to a file removed
+   * here goes with it. `last_commit` stays, so the last Import can still be
+   * undone.
    */
   async clear(): Promise<void> {
     await this.db.transaction(async (tx) => {
       await tx.run('DELETE FROM import_staged_lines')
-      await tx.run(`DELETE FROM import_staged_values WHERE key <> 'last_commit'`)
+      await tx.run(`DELETE FROM import_staged_values WHERE NOT ${RECORD_KEYS}`)
       await tx.run(
         `DELETE FROM import_staged_contents WHERE file_id IN
            (SELECT id FROM import_staged_files WHERE imported_at_utc IS NULL)`,

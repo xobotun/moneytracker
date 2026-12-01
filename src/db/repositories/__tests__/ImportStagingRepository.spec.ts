@@ -10,6 +10,7 @@ import { asShortId } from '../../shortId'
 import { asUuid } from '../../uuid'
 import {
   ImportStagingRepository,
+  summaryOf,
   type FileMarker,
   type LastCommit,
 } from '../ImportStagingRepository'
@@ -378,6 +379,29 @@ describe('ImportStagingRepository', () => {
     expect((await repo.files()).map((f) => [f.id, f.left_lines])).toEqual([[FILE, left]])
   })
 
+  it('a commit step learns what it changed, and Undo takes the left lines out again', async () => {
+    const left = [asUuid('0194b000-0000-7000-8000-000000000001'), asUuid('0194b000-0000-7000-8000-000000000002')]
+    await repo.addFile(stagedFile(), csvLines(), bytes(1, 2, 3), CSV_PERIOD)
+    await repo.setChoices([{ ref: `${FILE}:2`, choice: { ticked: true, edit: keptEdit() } }])
+    const before = await repo.lines()
+    await repo.transaction((tx) => repo.rememberLeftIn(tx, new Map([[FILE, [left[0]!]]])))
+
+    const step = await repo.transaction(async (tx) => ({
+      removed: await repo.removeLinesIn(tx, [`${FILE}:2`, `${FILE}:0`, 'nowhere:9']),
+      added: await repo.rememberLeftIn(tx, new Map([[FILE, [left[0]!, left[1]!]]])),
+    }))
+
+    // The lines as they were, with their choices; a ref not staged is left out.
+    expect(step.removed).toEqual([before[0], before[2]])
+    // Only the id the file did not hold yet.
+    expect(step.added).toEqual(new Map([[FILE, [left[1]!]]]))
+    await repo.transaction((tx) => repo.forgetLeftIn(tx, step.added))
+    expect((await repo.files())[0]!.left_lines).toEqual([left[0]])
+    // A file removed since is passed over.
+    await repo.removeFile(FILE)
+    await repo.transaction((tx) => repo.forgetLeftIn(tx, new Map([[FILE, left]])))
+  })
+
   it("removeFile takes the file's staged lines with it", async () => {
     await repo.addFile(stagedFile(), csvLines(), bytes(1, 2, 3), CSV_PERIOD)
     await repo.addFile(
@@ -476,10 +500,7 @@ describe('ImportStagingRepository', () => {
             transaction_at_source: 'typed',
           },
         },
-      ],
-      pending: [
         {
-          line_id: asUuid('pending-line'),
           transaction_id: asUuid('pending-tx'),
           values: {
             amount__from: eur(-1000),
@@ -489,9 +510,41 @@ describe('ImportStagingRepository', () => {
           },
         },
       ],
+      deleted: [
+        {
+          transaction_id: asUuid('deleted-tx'),
+          input: {
+            ...input,
+            date_override: localMoment('2026-01-03T09:00:00.000+01:00', 'Europe/Berlin'),
+            merchant_id: null,
+            journey_id: null,
+            description__user: 'mine',
+            description__auto: { text: 'Corner Shop' },
+            transaction_at_source: 'bank',
+          },
+        },
+      ],
       recorded: [asUuid('line-1')],
+      rewritten: [
+        {
+          id: asUuid('pending-line'),
+          source: 'revolut-csv',
+          account_id: ACCOUNT,
+          line_key: 'key',
+          occurrence: 1,
+          line_at_utc: new Date('2026-01-02T17:41:07.000Z'),
+          state: 'pending',
+          replaced_by: null,
+          transaction_id: asUuid('pending-tx'),
+          text_match: 'corner shop',
+          kind: 'card_payment',
+          raw: { Description: 'Corner Shop' },
+          written: { amount__from: { value: -1000, scale: 2, currency: 'EUR' } },
+        },
+      ],
       files,
       lines: taken,
+      left: [{ file_id: FILE, ids: [asUuid('line-1')] }],
     })
 
     // The commit's staging step, then Undo reading it back.
@@ -508,9 +561,14 @@ describe('ImportStagingRepository', () => {
     expect(read).toEqual(commitRecord([{ id: FILE, imported_at: null }]))
     expect(read).toEqual(written)
     expect(read!.files[0]!.imported_at).toBeNull()
-    expect(Object.isFrozen(read!.pending[0]!.values.amount__from)).toBe(true)
-    expect(Object.isFrozen(read!.pending[0]!.values.categories![0]!.amount__to)).toBe(true)
+    expect(Object.isFrozen(read!.added[1]!.values.amount__from)).toBe(true)
+    expect(Object.isFrozen(read!.added[1]!.values.categories![0]!.amount__to)).toBe(true)
     expect(Object.isFrozen(read!.added[0]!.values.transaction_at)).toBe(true)
+    expect(Object.isFrozen(read!.deleted[0]!.input.amount__from)).toBe(true)
+    expect(Object.isFrozen(read!.deleted[0]!.input.transaction_at)).toBe(true)
+    expect(Object.isFrozen(read!.deleted[0]!.input.date_override)).toBe(true)
+    expect(Object.isFrozen(read!.deleted[0]!.input.categories[0]!.amount__from)).toBe(true)
+    expect(read!.rewritten[0]!.line_at_utc).toEqual(new Date('2026-01-02T17:41:07.000Z'))
     expect(Object.isFrozen(read!.lines[1]!.choice!.edit!.input.amount__from)).toBe(true)
 
     await repo.transaction(async (tx) => {
@@ -526,6 +584,104 @@ describe('ImportStagingRepository', () => {
       await repo.setLastCommitIn(tx, commitRecord([{ id: FILE, imported_at: IMPORTED }]))
     })
     expect((await repo.lastCommit())!.files).toEqual([{ id: FILE, imported_at: IMPORTED }])
+  })
+
+  it('keeps the record of an Import in a part per batch, read as one, the earlier batch winning', async () => {
+    const STAMP = '2026-11-29T10:00:00.000Z'
+    const record = (over: Partial<LastCommit>): LastCommit => ({
+      stamp: STAMP,
+      created: [],
+      added: [],
+      deleted: [],
+      recorded: [],
+      rewritten: [],
+      files: [],
+      lines: [],
+      left: [],
+      ...over,
+    })
+    const [a, b] = [asUuid('tx-a'), asUuid('tx-b')]
+    const [l1, l2] = [asUuid('line-1'), asUuid('line-2')]
+    await repo.addFile(stagedFile(), csvLines(), bytes(1, 2, 3), CSV_PERIOD)
+    const staged = await repo.lines()
+    // An Import before: its record goes once the next Import's first batch adds its part.
+    await repo.transaction((tx) => repo.setLastCommitIn(tx, record({ stamp: '2026-11-28T10:00:00.000Z', created: [b] })))
+
+    const first = record({
+      created: [a],
+      added: [{ transaction_id: b, values: { description__auto: null } }],
+      recorded: [l1],
+      files: [{ id: FILE, imported_at: null }],
+      lines: [staged[0]!],
+      left: [{ file_id: FILE, ids: [l1] }],
+    })
+    // The second batch marks the file again, writes over the line the first recorded, changes the
+    // row again: the first batch's view of each stays.
+    const second = record({
+      added: [{ transaction_id: b, values: { description__auto: { text: 'x' }, merchant_id: null } }],
+      rewritten: [
+        {
+          id: l1,
+          source: 'revolut-csv',
+          account_id: ACCOUNT,
+          line_key: 'key',
+          occurrence: 1,
+          line_at_utc: IMPORTED,
+          state: 'imported',
+          replaced_by: null,
+          transaction_id: a,
+          text_match: 'x',
+          kind: 'card_payment',
+          raw: {},
+          written: null,
+        },
+      ],
+      recorded: [l2],
+      files: [{ id: FILE, imported_at: new Date(STAMP) }],
+      lines: [staged[1]!],
+      left: [{ file_id: FILE, ids: [l2] }],
+    })
+    await repo.transaction((tx) => repo.addToLastCommitIn(tx, first))
+    await repo.transaction((tx) => repo.addToLastCommitIn(tx, second))
+
+    // Each part with its summary beside it.
+    expect((await db.exec<{ key: string }>('SELECT key FROM import_staged_values ORDER BY key')).map((r) => r.key)).toEqual([
+      'last_commit',
+      'last_commit#2',
+      'last_commit~1',
+      'last_commit~2',
+    ])
+    expect(await repo.lastCommit()).toEqual(
+      record({
+        created: [a],
+        added: [{ transaction_id: b, values: { description__auto: null, merchant_id: null } }],
+        recorded: [l1, l2],
+        files: [{ id: FILE, imported_at: null }],
+        lines: [staged[0]!, staged[1]!],
+        left: [{ file_id: FILE, ids: [l1, l2] }],
+      }),
+    )
+    // Its summary, read in SQL, names what the whole record names; an incomplete part marks it all.
+    expect(await repo.lastCommitSummary()).toEqual(summaryOf((await repo.lastCommit())!))
+    expect((await repo.lastCommitSummary())!.incomplete).toBe(false)
+    await repo.transaction((tx) => repo.addToLastCommitIn(tx, record({ incomplete: true })))
+    expect((await repo.lastCommit())!.incomplete).toBe(true)
+    expect(await repo.lastCommitSummary()).toEqual({
+      stamp: STAMP,
+      incomplete: true,
+      created: [a],
+      added: [b],
+      deleted: [],
+      recorded: [l1, l2],
+      rewritten: [],
+    })
+    // Discard keeps every part; forgetting the record takes them all.
+    await repo.clear()
+    expect((await repo.lastCommit())!.recorded).toEqual([l1, l2])
+    expect((await repo.lastCommitSummary())!.recorded).toEqual([l1, l2])
+    await repo.transaction((tx) => repo.setLastCommitIn(tx, null))
+    expect(await db.exec('SELECT key FROM import_staged_values')).toEqual([])
+    expect(await repo.lastCommit()).toBeNull()
   })
 
   it('clear empties the review and keeps the imported files', async () => {
@@ -581,10 +737,12 @@ describe('ImportStagingRepository', () => {
         stamp: IMPORTED.toISOString(),
         created: [],
         added: [],
-        pending: [],
+        deleted: [],
         recorded: [],
+        rewritten: [],
         files,
         lines: taken,
+        left: [],
       })
     })
 

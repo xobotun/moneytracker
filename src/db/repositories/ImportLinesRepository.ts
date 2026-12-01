@@ -301,6 +301,77 @@ export class ImportLinesRepository {
     )
   }
 
+  /** The lines among `ids` the table holds, live or forgotten, read in `ex` (a commit's or an Undo's transaction). */
+  async storedIn(ex: SqlExecutor, ids: readonly UUID[]): Promise<ImportLine[]> {
+    if (ids.length === 0) return []
+    const rows = await ex.exec<ImportLineRow>(
+      `SELECT * FROM import_lines WHERE ${IN_LIST('id')} ORDER BY id`,
+      [JSON.stringify(ids)],
+    )
+    return rows.map(rowToImportLine)
+  }
+
+  /**
+   * Writes the lines back as they were before the Import stamped `importStamp` wrote over them
+   * (its Undo, design §9.6), in one statement: every field as given, live, `updated_at_utc =
+   * stamp`. Their decision logs stay as stored, with each record of that Import (`at` =
+   * `importStamp`) marked undone at `stamp`; a line that Import gave no record of its own (a
+   * pending row it replaced) keeps its log as it is.
+   */
+  async putBackIn(
+    tx: SqlExecutor,
+    rows: readonly Omit<ImportLineWrite, 'decision'>[],
+    importStamp: string,
+    stamp: string,
+  ): Promise<void> {
+    if (rows.length === 0) return
+    const stored = await tx.exec<{ id: string; decision: string | null }>(
+      `SELECT id, decision FROM import_lines WHERE ${IN_LIST('id')}`,
+      [JSON.stringify(rows.map((r) => r.id))],
+    )
+    const decisions = new Map(
+      stored.map((r) => {
+        const log = decisionLogFromColumn(r.decision)
+        if (log === null) return [r.id, null]
+        const records = log.records.map((rec) =>
+          rec.at === importStamp && rec.undone_at === undefined ? { ...rec, undone_at: stamp } : rec,
+        )
+        return [r.id, JSON.stringify({ ...log, records })]
+      }),
+    )
+    const back = rows.map((row) => ({
+      id: row.id,
+      source: row.source,
+      account_id: row.account_id,
+      line_key: row.line_key,
+      occurrence: row.occurrence,
+      line_at_utc: instantToColumn(row.line_at_utc),
+      state: row.state,
+      replaced_by: row.replaced_by,
+      transaction_id: row.transaction_id,
+      text_match: row.text_match,
+      kind: row.kind,
+      raw: JSON.stringify(row.raw),
+      written: row.written === null ? null : JSON.stringify(row.written),
+      decision: decisions.get(row.id) ?? null,
+    }))
+    const field = (name: string) => `json_extract(b.value, '$.${name}')`
+    // One statement: a line put back may name, as replaced_by, another put back after it.
+    await tx.run(
+      `UPDATE import_lines SET
+         source = ${field('source')}, account_id = ${field('account_id')},
+         line_key = ${field('line_key')}, occurrence = ${field('occurrence')},
+         line_at_utc = ${field('line_at_utc')}, state = ${field('state')},
+         replaced_by = ${field('replaced_by')}, transaction_id = ${field('transaction_id')},
+         text_match = ${field('text_match')}, kind = ${field('kind')}, raw = ${field('raw')},
+         written = ${field('written')}, decision = ${field('decision')},
+         updated_at_utc = ?1, deleted_at_utc = NULL
+       FROM json_each(?2) AS b
+       WHERE import_lines.id = ${field('id')}`,
+      [stamp, JSON.stringify(back)],
+    )
+  }
+
   /**
    * Forgets the live lines among `ids` (a soft delete stamped `stamp`), and
    * marks the newest record of each one's decision log undone at `stamp`: the
