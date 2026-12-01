@@ -950,7 +950,7 @@ export function buildReview(s: ReviewSnapshot): Review {
     const writtenFee = writtenFeeOf(pending, t, line)
     const { patch, missing } = feeMoved
       ? { patch: completePatch(line, t, null, true), missing: [] as Missing[] }
-      : withFeePart((fee) => completePatch(line, t, fee, keepAmount, writtenFee), line, t)
+      : withFeePart((fee) => completePatch(line, t, fee, keepAmount, writtenFee, writtenOf(pending)), line, t)
     const update: Decision = { kind: 'update_pending', overwrite: true, ...(candidates.length > 1 ? { transaction_id: t.id } : {}) }
     const keep: Decision = { kind: 'update_pending', overwrite: false, ...(candidates.length > 1 ? { transaction_id: t.id } : {}) }
     const edited = (e.edited || feeMoved) && !decided
@@ -1157,7 +1157,7 @@ export function buildReview(s: ReviewSnapshot): Review {
       t && !found.reverted
         ? feeMovedOn(one!, t, line)
           ? { patch: completePatch(line, t, null, true), missing: [] as Missing[] }
-          : withFeePart((fee) => completePatch(line, t, fee, false, writtenFeeOf(one!, t, line)), line, t)
+          : withFeePart((fee) => completePatch(line, t, fee, false, writtenFeeOf(one!, t, line), writtenOf(one!)), line, t)
         : null
     const patch = completed?.patch ?? null
     const contested = options.length === 1 && !sole

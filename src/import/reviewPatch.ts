@@ -86,9 +86,11 @@ const twoAccounts = (row: RowAmounts) => (row.account_id__from ?? null) !== null
  * The row with its amount on `side` set to `total`: the fee, when given with its category, in the
  * fee category's part (added when the row has none), every other part in proportion. An expense or
  * income typed in one currency keeps both sides alike; otherwise the other side stays, a new fee
- * part with 0 there. A transfer's other side always stays, in one currency too: it is another
+ * part with 0 there. A transfer's other side stays, in one currency too: it is another
  * account's, which only that account's own line or Pavel changes (2026-12-01, R1); the difference
  * between the sides is then the transfer's cost, the fee in its own part on the side money leaves.
+ * `follow`, the other side's new amount when the line itself wrote it (`followingSide`): that side
+ * is set to it, its parts in proportion.
  */
 export function withSideAmount(
   row: RowAmounts,
@@ -96,6 +98,7 @@ export function withSideAmount(
   total: MoneyAmount,
   fee: MoneyAmount | null,
   feeCategory: ShortId | null,
+  follow: MoneyAmount | null = null,
 ): Amounts {
   const both = !twoAccounts(row) && mirrored(row) && row.amount__from.currency === total.currency
   const key = KEY[side]
@@ -107,7 +110,7 @@ export function withSideAmount(
   if (fee !== null && fee.value === 0 && held !== undefined) {
     const rest = row.categories.filter((c) => c !== held)
     if (rest.length > 0 && (both || held[otherKey].value === 0)) {
-      return withSideAmount({ ...row, categories: rest }, side, total, null, null)
+      return withSideAmount({ ...row, categories: rest }, side, total, null, null, follow)
     }
   }
   const splitFee = fee !== null && feeCategory !== null && (fee.value !== 0 || held !== undefined)
@@ -136,7 +139,14 @@ export function withSideAmount(
     categories = row.categories.map((c, i) => ({ ...c, [key]: amounts[i]! }))
   }
   if (both) categories = categories.map((c) => ({ ...c, [otherKey]: c[key] }))
-  const amount_other = both ? total : row[otherKey]
+  else if (follow !== null) {
+    const others = inProportion(
+      categories.map((c) => c[otherKey]),
+      follow,
+    )
+    categories = categories.map((c, i) => ({ ...c, [otherKey]: others[i]! }))
+  }
+  const amount_other = both ? total : (follow ?? row[otherKey])
   return side === 'from'
     ? { amount__from: total, amount__to: amount_other, categories }
     : { amount__from: amount_other, amount__to: total, categories }
@@ -145,10 +155,11 @@ export function withSideAmount(
 /**
  * The amounts a line's patch sets on `row` from `amounts` (`withSideAmount`'s): both sides and the
  * parts; on a transfer only its own side's amount and the parts, so what the line wrote
- * (`import_lines.written`) never claims the other account's side.
+ * (`import_lines.written`) never claims the other account's side, unless that side follows the
+ * line (`follows`).
  */
-function amountsPatch(row: RowAmounts, side: Side, amounts: Amounts): TransactionUpdateInput {
-  if (!twoAccounts(row)) {
+function amountsPatch(row: RowAmounts, side: Side, amounts: Amounts, follows = false): TransactionUpdateInput {
+  if (!twoAccounts(row) || follows) {
     return { amount__from: amounts.amount__from, amount__to: amounts.amount__to, categories: amounts.categories }
   }
   return side === 'from'
@@ -573,7 +584,8 @@ export function editedSince(
 /**
  * A pending row completed by its completed line (design §9.4): what moved and the fee part, the
  * other parts in proportion (a receipt's item parts too, §9.7), and the import's summary. With
- * `keepAmount` (Pavel's edited amount stays) only the summary.
+ * `keepAmount` (Pavel's edited amount stays) only the summary. On a transfer the far side follows
+ * only when the pending line wrote it (`written`, `followingSide`).
  */
 export function completePatch(
   line: ParsedLine,
@@ -581,6 +593,7 @@ export function completePatch(
   feeCategory: ShortId | null,
   keepAmount: boolean,
   writtenFee: ShortId | null = null,
+  written: WrittenFields = {},
 ): TransactionUpdateInput {
   const patch: TransactionUpdateInput = { description__auto: autoSummary(line) }
   if (keepAmount) return patch
@@ -591,8 +604,24 @@ export function completePatch(
   // its own category (one put in "To sort" stays there); else the fee category's part. A fee of 0
   // folds back only the part the line wrote, never one of Pavel's own.
   const feeId = fee.value === 0 ? writtenFee : (writtenFee ?? feeCategory)
-  const amounts = withSideAmount(row, side, movedOf(line), side === 'from' ? fee : null, feeId)
-  return { ...patch, ...amountsPatch(row, side, amounts) }
+  const follow = followingSide(row, side, line, written)
+  const amounts = withSideAmount(row, side, movedOf(line), side === 'from' ? fee : null, feeId, follow)
+  return { ...patch, ...amountsPatch(row, side, amounts, follow !== null) }
+}
+
+/**
+ * The far side's new amount on a transfer when the line itself wrote that side (2026-12-01, R1
+ * fix round 0): its record's `written` holds it, the row still holds it as written, in the line's
+ * currency. It was derived from the line (what was sent, the price without the fee), and a derived
+ * value follows its source. Null when it does not: a far side Pavel typed, or another line wrote,
+ * stays as it is.
+ */
+function followingSide(row: Transaction, side: Side, line: ParsedLine, written: WrittenFields): MoneyAmount | null {
+  const otherKey = KEY[other(side)]
+  const was = written[otherKey]
+  const now = row[otherKey]
+  if (!twoAccounts(row) || was === undefined || now.currency !== line.currency || !sameMoney(was, now)) return null
+  return priceOf(line)
 }
 
 /**
@@ -620,7 +649,8 @@ export function feeChangePatch(
     if (feeId !== null && row.categories.some((c) => c.category_id === feeId)) feeId = null
   }
   if (feeId === null) return null
-  return amountsPatch(row, side, withSideAmount(row, side, movedOf(line), feeOf(line), feeId))
+  const follow = followingSide(row, side, line, written)
+  return amountsPatch(row, side, withSideAmount(row, side, movedOf(line), feeOf(line), feeId, follow), follow !== null)
 }
 
 /**

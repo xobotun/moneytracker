@@ -1824,3 +1824,78 @@ describe('planCommit: a pair the import finds beside Pavel’s typed transfer (R
     expect(units).toEqual([])
   })
 })
+
+describe('planCommit: a far side the line itself wrote follows it (R1 fix round 0)', () => {
+  const started = '2026-11-07 15:00:20'
+  const toJoint = (cents: number, over: Partial<ParsedLine> = {}) =>
+    csv(0, started, cents, 'Transfer to ****5678', { kind: 'transfer', type: 'Transfer', ...over })
+  /**
+   * A transfer the import made from one pending line to Joint (the identifier named it), with what
+   * the line wrote: both sides, the far one derived from the line; `to` what the far side holds now.
+   */
+  function madeFromOneLine(to = eur(5000)) {
+    const sent = eur(5000)
+    const [row] = recorded([
+      {
+        line: toJoint(-5000, { state: 'pending' }),
+        account: REVOLUT,
+        over: { written: { amount__from: sent, amount__to: sent, transaction_at: moment(started) } },
+      },
+    ])
+    const t = expense(-5000, started, {
+      id: row!.transaction_id!,
+      account_id__to: JOINT,
+      amount__to: to,
+      categories: [{ category_id: OWN_MOVES, amount__from: sent, amount__to: to }],
+      transaction_at_source: 'bank',
+    })
+    return { row: row!, t }
+  }
+  const patchOf = (units: CommitUnit[]) => (only(units).writes[0] as { patch: TransactionUpdateInput }).patch
+
+  it('completed at another amount, both sides follow the line', () => {
+    const { row, t } = madeFromOneLine()
+    // Completed at 52.00 with a 0.30 fee: 52.30 leaves, 52.00 is sent.
+    const done = toJoint(-5200, { fee: eur(30) })
+    const { review, units } = commit({ lines: [staged(CSV_FILE, done)], recorded: [row], linked: linked(t) })
+    expect(lineOf(review, refOf(CSV_FILE, done))).toMatchObject({ group: 'completes' })
+    const patch = patchOf(units)
+    expect(patch).toMatchObject({
+      amount__from: eur(5230),
+      amount__to: eur(5200),
+      categories: [
+        { category_id: OWN_MOVES, amount__from: eur(5200), amount__to: eur(5200) },
+        { category_id: FEES, amount__from: eur(30), amount__to: eur(0) },
+      ],
+    })
+    // What the line wrote still names both sides, so the next version follows too.
+    expect(only(units).records[0]!.written).toMatchObject({ amount__from: eur(5230), amount__to: eur(5200) })
+  })
+
+  it('after Pavel typed the far side, it stays as he typed it', () => {
+    const { row, t } = madeFromOneLine(eur(5100))
+    const done = toJoint(-5200)
+    const { review } = commit({ lines: [staged(CSV_FILE, done)], recorded: [row], linked: linked(t) })
+    const line = lineOf(review, refOf(CSV_FILE, done))
+    // He edited a field the line wrote: it waits, the update proposed, his far side kept.
+    expect(line).toMatchObject({ group: 'waits', reason: 'pending_edited', proposal: { action: 'complete' } })
+    const patch = (line.proposal as { patch: TransactionUpdateInput }).patch
+    expect(patch).toMatchObject({
+      amount__from: eur(5200),
+      categories: [{ category_id: OWN_MOVES, amount__from: eur(5200), amount__to: eur(5100) }],
+    })
+    expect(patch).not.toHaveProperty('amount__to')
+  })
+
+  it('each leg of a pair the import made writes only its own side', () => {
+    const at = '2026-11-07 13:00:00'
+    const out = csv(0, at, -10000, 'To EUR Rainy day', { kind: 'transfer', type: 'Transfer', completed: at })
+    const into = csv(1, at, 10000, 'To EUR Rainy day', { kind: 'transfer', type: 'Transfer', product: 'Deposit', pocket: 'Rainy day', completed: at })
+    const { units } = commit({ lines: [staged(CSV_FILE, out), staged(CSV_FILE, into)], answers: ANSWERED_MOVES })
+    const [o, i] = only(units).records
+    expect(o!.written).toMatchObject({ amount__from: eur(10000) })
+    expect(o!.written).not.toHaveProperty('amount__to')
+    expect(i!.written).toMatchObject({ amount__to: eur(10000) })
+    expect(i!.written).not.toHaveProperty('amount__from')
+  })
+})

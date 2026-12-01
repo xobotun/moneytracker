@@ -238,11 +238,21 @@ function feePartPut(
   return { category_id: part.category_id, amount__from: part.amount__from, amount__to: part.amount__to }
 }
 
-/** What a create wrote: the amounts, the time, the merchant, the summary and the fee part. */
-function writtenByInput(input: TransactionCreateInput, line: ParsedLine, feeIds: ReadonlySet<string>): WrittenFields {
+/**
+ * What a create wrote: the amounts, the time, the merchant, the summary and the fee part. A leg of
+ * a pair (`ownSide`) wrote only its own side's amount: the other side is the other leg's, from
+ * its own bank line, and never follows this one (2026-12-01, R1 fix round 0).
+ */
+function writtenByInput(
+  input: TransactionCreateInput,
+  line: ParsedLine,
+  feeIds: ReadonlySet<string>,
+  ownSide = false,
+): WrittenFields {
+  const side = sideOf(line)
   const w: WrittenFields = {
-    amount__from: input.amount__from,
-    amount__to: input.amount__to,
+    ...(!ownSide || side === 'from' ? { amount__from: input.amount__from } : {}),
+    ...(!ownSide || side === 'to' ? { amount__to: input.amount__to } : {}),
     transaction_at: { local: input.transaction_at.local, zone: input.transaction_at.zone },
   }
   if (input.merchant_id) w.merchant_id = input.merchant_id
@@ -486,11 +496,13 @@ export function planCommit(
       case 'create':
       case 'revive': {
         const ids = feeIds(toSortIds)
+        // The legs of a pair are on two accounts; the lines of a combined group, on one.
+        const pair = new Set(members.map((m) => m.k.account_id)).size > 1
         const records = members.map((m) =>
           record(l, m.ref, m.k, {
             state: m.line.state === 'pending' ? 'pending' : 'imported',
             transaction_id: p.id,
-            written: json(writtenByInput(p.input, m.line, ids)),
+            written: json(writtenByInput(p.input, m.line, ids, pair)),
             chosen: { outcome: p.action, transaction_id: p.id, by },
           }),
         )
