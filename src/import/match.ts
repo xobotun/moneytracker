@@ -32,6 +32,10 @@ import type { Candidate, Decision, LineKind, WaitReason } from './types'
 // given to another line by a later step: that line waits too, listing it. In steps 2 and 3 and for
 // `transfer_suggested`, where a row may be days from a line, two lines about as near to one row
 // (within `score.lead`) both wait.
+//
+// An own transfer the import paired (pairs.ts) is matched as one before it is proposed as new
+// (`matchPair`): a transfer row of Pavel's between its two accounts that both legs fit, each as a
+// single leg would, within step 1's window (added to), else within `transferDays` (it waits).
 
 /** A statement line to match, as the review hands it over. */
 export interface MatchLine {
@@ -333,8 +337,64 @@ function matchAccount(
   }
 }
 
+/**
+ * The transfer rows of Pavel's that an own transfer the import paired (design §8.5) may be: rows
+ * from the out leg's account to the in leg's that both legs fit, each leg's account and amount as a
+ * single line's (`amountEvidence`, `transferEvidence`), each in a single leg's windows (2026-12-01,
+ * R1). Within the window a single line is added to its row in (a timed leg's `sameMomentSeconds`,
+ * a row typed to the minute as its whole minute; a dated leg's own date), one row is added to and
+ * several wait for Pavel (`ambiguous`, no default). Failing that, rows within `transferDays` wait
+ * as a single leg's suggested transfer does (`transfer_suggested`), the one row proposed, several
+ * none. A row `ctx.claimed` holds on either account is left out; nothing is taken here (the
+ * review gives each row to one line).
+ */
+export function matchPair(
+  out: MatchLine,
+  into: MatchLine,
+  rows: readonly Transaction[],
+  ctx: MatchContext,
+): MatchResult {
+  const between = rows.filter(
+    (row) =>
+      row.deleted_at_utc === null &&
+      row.account_id__from === out.account_id &&
+      row.account_id__to === into.account_id &&
+      !ctx.claimed(out.account_id, row.id) &&
+      !ctx.claimed(into.account_id, row.id),
+  )
+  /** The rows both legs have an edge to, one edge each, as one candidate. */
+  const both = (edgesOf: (line: MatchLine) => Edge[]): Edge[] => {
+    const ins = new Map(edgesOf(into).map((e) => [e.row.id, e]))
+    return edgesOf(out).flatMap((o) => {
+      const i = ins.get(o.row.id)
+      if (!i) return []
+      const c = o.candidate
+      return [
+        {
+          row: o.row,
+          foreign: false,
+          candidate: {
+            ...c,
+            score: c.score + i.candidate.score,
+            exact_amount: c.exact_amount && i.candidate.exact_amount,
+            reasons: [...new Set([...c.reasons, ...i.candidate.reasons])],
+          },
+        },
+      ]
+    })
+  }
+  const confident = both((line) => confidentEdges(line, between, ctx))
+  if (confident.length === 1) return added(confident[0]!, confident)
+  if (confident.length > 1) return waitFor('ambiguous', confident, null)
+  const near = both((line) =>
+    transferEdges(line, between, ctx, line === out ? into.account_id : out.account_id),
+  )
+  if (near.length === 0) return { kind: 'none' }
+  return waitFor('transfer_suggested', near, near.length === 1 ? add(near[0]!) : null)
+}
+
 /** The row a result adds the line to, or proposes as its default. */
-function givenRow(result: MatchResult | undefined): UUID | null {
+export function givenRow(result: MatchResult | undefined): UUID | null {
   if (result?.kind === 'add') return result.candidate.transaction.id
   if (result?.kind === 'wait' && result.preselected?.kind === 'add') {
     return result.preselected.transaction_id

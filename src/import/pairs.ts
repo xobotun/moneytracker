@@ -1,7 +1,8 @@
 // Own transfers between Pavel's accounts (design §8.5): pairing statement lines with statement
 // lines (pocket moves, the personal and the joint account, an identifier named in a line's text),
 // and finding the lone first leg a line is the other side of. Pairing with a transfer row already
-// in the app is the matching's job (Task 14), not this module's.
+// in the app is the matching's job (match.ts), not this module's: a single leg's (`matchLines`),
+// and a pair's found here (`matchPair`), before the review proposes it as a new transfer.
 
 import type { MoneyAmount } from '../db/MoneyAmount'
 import type { ShortId } from '../db/shortId'

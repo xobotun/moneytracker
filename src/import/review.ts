@@ -5,8 +5,9 @@
 // In order: 0.00 lines are dropped; a part answered "ignore" leaves its lines out; every other
 // line gets its account (reviewSetup.ts), is keyed, and the lines of one review that are one bank
 // line become one, as do a hold's pending lines and its completed line; each is looked up in the table of lines (seen, bridged, changed, the completed
-// or reverted version of a pending row); the rest pair into own transfers, are guessed, matched to
-// Pavel's rows, or else become new transactions (`planTransaction`). Pavel's decisions and kept
+// or reverted version of a pending row); the rest pair into own transfers (each matched to Pavel's
+// transfer rows first, `matchPair`), are guessed, matched to Pavel's rows, or else become new
+// transactions (`planTransaction`). Pavel's decisions and kept
 // edits come on top, and a row is given to at most one line.
 //
 // Nothing here proposes an incomplete transaction by default: a line that lacks something waits,
@@ -27,10 +28,10 @@ import { autoSummary } from './autoSummary'
 import { balancesAfter, balancesBefore, balancesBeforeWith, checkInstants } from './balanceCheck'
 import { compareText } from './bridges'
 import { importTransactionId, isSyntheticTime, type HoldCandidate, type Recorded } from './keys'
-import { matchLines, type MatchContext, type MatchLine, type MatchResult } from './match'
+import { givenRow, matchLines, matchPair, type MatchContext, type MatchLine, type MatchResult } from './match'
 import { guessLine, type MemoryContext } from './memory'
-import { identifierIn, loneLegFor, pairTransfers, type LoneLeg, type PairLine } from './pairs'
-import { inProportion, isTransfer, onLineSide, withNote, heldFeePart, sideOf, movedOf, addOptionsFor, addPatch, bankOptionsOf, bridgePatch, completePatch, created, editedSince, feeChangePatch, loneLegPatch, patched, writtenOf } from './reviewPatch'
+import { identifierIn, loneLegFor, pairTransfers, type LoneLeg, type Pair, type PairLine } from './pairs'
+import { inProportion, inTurn, isTransfer, pairOnto, onLineSide, withNote, heldFeePart, sideOf, movedOf, addOptionsFor, addPatch, bankOptionsOf, bridgePatch, completePatch, created, editedSince, feeChangePatch, loneLegPatch, patched, writtenOf } from './reviewPatch'
 import {
   accountSide,
   feeOf,
@@ -182,7 +183,7 @@ export function allAsIsRefs(review: Review): string[] {
 }
 
 /** "Import selected": the ticked rows Import can write, and every bridged line, which goes without a tick. */
-export function tickedRefs(review: Review): string[] {
+export function tickedRefs(review: { readonly lines: readonly ReviewLine[] }): string[] {
   return review.lines
     .filter((l) => (l.bridged && l.proposal !== null) || (l.ticked && importable(l)))
     .flatMap((l) => l.refs)
@@ -442,6 +443,30 @@ export function buildReview(s: ReviewSnapshot): Review {
   }
   const claimedBy = (account: ShortId, id: string) => s.claimed.get(account)?.has(id as UUID) ?? false
   const takenPending = new Map<string, string>() // a pending row's transaction → the ref that takes it
+  /**
+   * A pending row's transaction taken by its completing (or reverted) line holds it only on that
+   * line's account: on a transfer the other account's own line may still add to its side
+   * (2026-12-01, R1 fix round 1).
+   */
+  const pendingTakenOn = (account: ShortId, id: string) => {
+    const ref = takenPending.get(id)
+    return ref !== undefined && keyOf(ref).account_id === account
+  }
+  /**
+   * A line of the far account recorded on the transaction (live, on the side opposite `account`):
+   * it holds its own bank line, so it bounds that side (2026-12-01, R1 fix round 1).
+   */
+  const farLineOn = (t: Transaction, account: ShortId): boolean => {
+    if (!isTransfer(t)) return false
+    const far = t.account_id__from === account ? t.account_id__to : t.account_id__from
+    return s.recorded.some((r) => r.deleted_at_utc === null && r.transaction_id === t.id && r.account_id === far)
+  }
+  /**
+   * A transfer patch made as if no line of the far account were in this Import, and the one made
+   * as if one were (`farBound`): when a line of the far account the Import takes writes that
+   * transfer too, the bounded one is the line's (`boundByFar`, below).
+   */
+  const bounded = new Map<string, TransactionUpdateInput | null>()
 
   const out: { order: number; line: ReviewLine }[] = []
   const orderOf = (ref: string) => stagedByRef.get(ref)?.order ?? Number.MAX_SAFE_INTEGER
@@ -746,10 +771,13 @@ export function buildReview(s: ReviewSnapshot): Review {
         const t = s.linked.get(row.transaction_id)!
         const written = writtenOf(row)
         const keep = choice?.decision?.kind === 'update_pending' && !choice.decision.overwrite
+        const changedFee = (farBound: boolean) =>
+          withFeePart((fee) => feeChangePatch(line, t, written, fee, resolve, farBound), line, t)
         const { patch, missing } =
           found.fields.includes('fee') && !keep
-            ? withFeePart((fee) => feeChangePatch(line, t, written, fee, resolve), line, t)
+            ? changedFee(farLineOn(t, k.account_id))
             : { patch: null, missing: [] as Missing[] }
+        if (found.fields.includes('fee') && !keep) bounded.set(ref, changedFee(true).patch)
         const off = editedSince({ amount__from: written.amount__from, amount__to: written.amount__to }, t, line, resolve).amount
         const what = found.fields.map((f) => (f === 'fee' ? 'fee' : 'balance')).join(' and ')
         push(
@@ -947,9 +975,12 @@ export function buildReview(s: ReviewSnapshot): Review {
     const feeMoved = writtenOf(pending).fee_part !== undefined && writtenFeeOf(pending, t, line) === null
     const keepAmount = feeMoved || (decided && !decision.overwrite && e.amount)
     const writtenFee = writtenFeeOf(pending, t, line)
+    const completed = (farBound: boolean) =>
+      withFeePart((fee) => completePatch(line, t, fee, keepAmount, writtenFee, writtenOf(pending), farBound), line, t)
     const { patch, missing } = feeMoved
       ? { patch: completePatch(line, t, null, true), missing: [] as Missing[] }
-      : withFeePart((fee) => completePatch(line, t, fee, keepAmount, writtenFee), line, t)
+      : completed(farLineOn(t, keyOf(ref).account_id))
+    if (!feeMoved) bounded.set(ref, completed(true).patch)
     const update: Decision = { kind: 'update_pending', overwrite: true, ...(candidates.length > 1 ? { transaction_id: t.id } : {}) }
     const keep: Decision = { kind: 'update_pending', overwrite: false, ...(candidates.length > 1 ? { transaction_id: t.id } : {}) }
     const edited = (e.edited || feeMoved) && !decided
@@ -1156,8 +1187,15 @@ export function buildReview(s: ReviewSnapshot): Review {
       t && !found.reverted
         ? feeMovedOn(one!, t, line)
           ? { patch: completePatch(line, t, null, true), missing: [] as Missing[] }
-          : withFeePart((fee) => completePatch(line, t, fee, false, writtenFeeOf(one!, t, line)), line, t)
+          : withFeePart(
+              (fee) => completePatch(line, t, fee, false, writtenFeeOf(one!, t, line), writtenOf(one!), farLineOn(t, keyOf(ref).account_id)),
+              line,
+              t,
+            )
         : null
+    if (t && !found.reverted && !feeMovedOn(one!, t, line)) {
+      bounded.set(ref, withFeePart((fee) => completePatch(line, t, fee, false, writtenFeeOf(one!, t, line), writtenOf(one!), true), line, t).patch)
+    }
     const patch = completed?.patch ?? null
     const contested = options.length === 1 && !sole
     push(
@@ -1244,7 +1282,7 @@ export function buildReview(s: ReviewSnapshot): Review {
           onLineSide(row, lineOf(ref), account) &&
           holderOf(account, row.id) === null &&
           !claimedBy(account, row.id) &&
-          !takenPending.has(row.id)
+          !pendingTakenOn(account, row.id)
     if (!ok) {
       refused.add(ref)
       continue
@@ -1277,15 +1315,7 @@ export function buildReview(s: ReviewSnapshot): Review {
       iban: l.pdf?.iban ?? null,
     }
   }
-  const pairable = open.filter((r) => {
-    if (inCombined.has(r)) return false
-    const d = decided.get(r)
-    return d === undefined || d.kind === 'ignore'
-  })
-  const pairs = pairTransfers(pairable.map(pairLineOf), rules, s.rateOn, tolerancesFor)
-  const inPair = new Set(pairs.flatMap((p) => [p.out, p.in]))
-
-  // Matching (Task 14) for the lines left, with the rows decisions took held back.
+  // What matching (Task 14) reads of a line, and the rows it may not give: those decisions took.
   const matchLineOf = (ref: string): MatchLine => {
     const k = keyOf(ref)
     const l = lineOf(ref)
@@ -1310,13 +1340,118 @@ export function buildReview(s: ReviewSnapshot): Review {
     }
   }
   const placeNames = placeNamesOf(s.tags)
+  /** Rows a pair the import found lists for itself (below): no single line is given one. */
+  const pairListed = new Set<string>()
   const context = (extraClaims: boolean): MatchContext => ({
     claimed: (account, id) =>
-      claimedBy(account, id) || (extraClaims && holderOf(account, id) !== null) || takenPending.has(id),
+      claimedBy(account, id) ||
+      (extraClaims && (holderOf(account, id) !== null || pairListed.has(id))) ||
+      pendingTakenOn(account, id),
     placeNames,
     isOnline: (id) => s.details.get(id)?.is_online === true,
     tolerances: tolerancesFor,
   })
+  /**
+   * A transfer of Pavel's from the pair's out account to its in account that the pair may take on
+   * its in side (its out side the head's decision took already): a row decision on a pair's head
+   * naming one adds the pair to it (2026-12-01, R1).
+   */
+  const pairTakes = (pair: Pair, id: UUID): boolean => {
+    const row = rows.get(id)
+    const into = keyOf(pair.in).account_id
+    return (
+      row !== undefined &&
+      row.account_id__from === keyOf(pair.out).account_id &&
+      row.account_id__to === into &&
+      (holderOf(into, id) ?? pair.out) === pair.out &&
+      !claimedBy(into, id)
+    )
+  }
+  /** Rows taken by other lines are out of a pair's reach; those its own head took are its own. */
+  const pairContext = (pair: Pair): MatchContext => ({
+    ...context(false),
+    claimed: (account, id) =>
+      claimedBy(account, id) || (holderOf(account, id) ?? pair.out) !== pair.out || pendingTakenOn(account, id),
+  })
+  const pairMatchOf = (pair: Pair): MatchResult =>
+    matchPair(matchLineOf(pair.out), matchLineOf(pair.in), s.transactions, pairContext(pair))
+  // A pair's lines that Pavel decided something for take part when it is the pair's own: ignored,
+  // "Two separate transactions" or one of his transfers on its head (2026-12-01, R1). Any other
+  // decision keeps a line out of the pairs, as does "Two separate transactions" on a pair that no
+  // transfer of his fits (the pair splits into two transactions); without them the lines pair again.
+  const towardPair = (r: string) => {
+    const d = decided.get(r)
+    if (d === undefined || d.kind === 'ignore' || d.kind === 'separate') return true
+    const row = rowDecision(d) ? rows.get(d.transaction_id) : undefined
+    return row !== undefined && isTransfer(row)
+  }
+  let pairable = open.filter((r) => !inCombined.has(r) && towardPair(r))
+  let pairs: Pair[]
+  for (;;) {
+    pairs = pairTransfers(pairable.map(pairLineOf), rules, s.rateOn, tolerancesFor)
+    const leave = new Set<string>()
+    for (const pair of pairs) {
+      const [dOut, dIn] = [decided.get(pair.out), decided.get(pair.in)]
+      if (dOut?.kind === 'ignore' || dIn?.kind === 'ignore') continue
+      if (dIn !== undefined) leave.add(pair.in)
+      else if (dOut !== undefined && rowDecision(dOut) && !pairTakes(pair, dOut.transaction_id)) leave.add(pair.out)
+      else if (dOut?.kind === 'separate' && pairMatchOf(pair).kind === 'none') leave.add(pair.out)
+    }
+    if (leave.size === 0) break
+    pairable = pairable.filter((r) => !leave.has(r))
+  }
+  const inPair = new Set(pairs.flatMap((p) => [p.out, p.in]))
+
+  // Pairs and Pavel's transfers (design §8.5, 2026-12-01, R1): a pair is matched to his transfer
+  // rows before it is proposed as new. A pair decided onto one of them takes its in side too. The
+  // undecided pairs that fit a row in the window a single line is added to settle first; only then
+  // do the others look within `transferDays`, at the rows those did not take. Each keeps the row it
+  // is given (added to, or proposed while it waits) from every other line, and every row it lists
+  // from the single lines. As in matching, a row two pairs may be, or one an earlier pair is still
+  // choosing among, is no pair's default: those pairs wait, listing it.
+  const pairFates = new Map<Pair, MatchResult>()
+  for (const pair of pairs) {
+    const d = decided.get(pair.out)
+    if (d !== undefined && rowDecision(d)) take(keyOf(pair.in).account_id, d.transaction_id, pair.out)
+  }
+  for (const pair of pairs) {
+    if (decided.get(pair.out)?.kind !== 'ignore' && decided.get(pair.in)?.kind !== 'ignore') {
+      pairFates.set(pair, pairMatchOf(pair))
+    }
+  }
+  /** An undecided pair's rows: those it was found to fit. */
+  const rowsOfPair = (pair: Pair): Candidate[] => {
+    const m = pairFates.get(pair)
+    return decided.has(pair.out) || m === undefined || m.kind === 'none' ? [] : m.candidates
+  }
+  const settlePairs = (these: readonly Pair[]) => {
+    const earlier = new Set(pairListed)
+    const wantedBy = new Map<string, number>()
+    for (const pair of these) {
+      for (const c of rowsOfPair(pair)) wantedBy.set(c.transaction.id, (wantedBy.get(c.transaction.id) ?? 0) + 1)
+    }
+    for (const pair of these) {
+      const listed = rowsOfPair(pair)
+      if (listed.length === 0) continue
+      if (listed.some((c) => wantedBy.get(c.transaction.id)! > 1 || earlier.has(c.transaction.id))) {
+        const m = pairFates.get(pair)!
+        const reason = m.kind === 'wait' ? m.reason : 'ambiguous'
+        pairFates.set(pair, { kind: 'wait', reason, candidates: listed, preselected: null })
+      }
+      for (const c of listed) pairListed.add(c.transaction.id)
+      const given = givenRow(pairFates.get(pair)!)
+      if (given !== null) for (const r of [pair.out, pair.in]) take(keyOf(r).account_id, given, pair.out)
+    }
+  }
+  const near = (pair: Pair) => {
+    const m = pairFates.get(pair)
+    return m?.kind === 'wait' && m.reason === 'transfer_suggested'
+  }
+  settlePairs(pairs.filter((pair) => !near(pair)))
+  const later = pairs.filter((pair) => near(pair) && !decided.has(pair.out))
+  for (const pair of later) pairFates.set(pair, pairMatchOf(pair))
+  settlePairs(later)
+
   const undecided = open.filter(
     (r) => !inCombined.has(r) && !inPair.has(r) && !decided.has(r),
   )
@@ -1432,13 +1567,18 @@ export function buildReview(s: ReviewSnapshot): Review {
     )
   }
   /**
+   * How each single line that adds to a row of Pavel's would add to that row as other lines leave
+   * it: the sides of one transfer one Import joins preview what they write together (below).
+   */
+  const readd = new Map<string, (row: Transaction) => TransactionUpdateInput>()
+  /**
    * What a line adds to a row of Pavel's (`addPatch`), the fee in its own part (`withFeePart`), and
    * the note of an edit Pavel kept of the line when he chose to add it to his row instead.
    */
   const addTo = (
     ref: string,
     t: Transaction,
-    o: { bankAmount: boolean; bankTime: boolean; line?: ParsedLine },
+    o: { bankAmount: boolean; bankTime: boolean; line?: ParsedLine; farBound?: boolean },
   ) => {
     const line = o.line ?? lineOf(ref)
     return withFeePart((fee) =>
@@ -1451,6 +1591,7 @@ export function buildReview(s: ReviewSnapshot): Review {
           bankAmount: o.bankAmount,
           bankTime: o.bankTime,
           note: choiceOf(ref)?.edit?.input.description__user ?? null,
+          farBound: o.farBound ?? farLineOn(t, keyOf(ref).account_id),
         }),
       ),
       line,
@@ -1477,6 +1618,9 @@ export function buildReview(s: ReviewSnapshot): Review {
   ) => {
     const guess = guessOf(ref)
     const { patch, missing } = addTo(ref, t, o)
+    // Joined with the far account's own line, that line bounds its side.
+    if (o.refs === undefined) readd.set(ref, (row) => addTo(ref, row, { ...o, farBound: true }).patch)
+    if (o.bankAmount) bounded.set(ref, addTo(ref, t, { ...o, farBound: true }).patch)
     const after = patched(t, patch)
     const highlight =
       o.highlightChange === true &&
@@ -1565,6 +1709,84 @@ export function buildReview(s: ReviewSnapshot): Review {
     }
     const from = keyOf(out).account_id
     const to = keyOf(into).account_id
+    const day = dayOfLine(out)
+    const move = `A move between your accounts: ${accountName(from)} → ${accountName(to)}`
+    const note = refused.has(out) ? ' The row you chose is taken by another line.' : ''
+    const d = decided.get(out) ?? null
+    const fate = pairFates.get(pair) ?? { kind: 'none' }
+    const candidates = fate.kind === 'none' ? [] : fate.candidates
+    const yours = (t: Transaction) => `your transfer ${money(legOn(t, from))} ${where(t, day)}`
+    if (d !== null && rowDecision(d)) {
+      // Pavel's own choice of a transfer of his: the pair adds to it.
+      const t = rows.get(d.transaction_id)!
+      pushPairAdd(pair, t, guess, {
+        ...bankOptionsOf(d),
+        decided: true,
+        candidates,
+        why: d.kind === 'pick' ? `${move}; your pick: ${yours(t)} takes the bank's amounts and time.` : `${move}; added to ${yours(t)}, as you chose.`,
+      })
+      continue
+    }
+    const edit = choiceOf(out)?.edit
+    if (d === null && fate.kind !== 'none' && edit) {
+      // Pavel kept an edit of a move one of his transfers is: which stands is his to say, never silently.
+      const first = candidates[0]!.transaction
+      push(
+        make(out, {
+          refs: [out, into],
+          group: 'waits',
+          reason: 'edit_and_row',
+          locked: true,
+          why: `You kept an edit of this move, and ${yours(first)} is the same move: add the bank's data to your transfer, or keep yours as a transaction of its own?${note}`,
+          candidates,
+          choices: choicesOf(out, from, { candidates, separate: true }),
+          guess,
+        }),
+      )
+      continue
+    }
+    if (d === null && fate.kind === 'add') {
+      const c = fate.candidate
+      pushPairAdd(pair, c.transaction, guess, {
+        bankAmount: false,
+        bankTime: false,
+        decided: false,
+        candidates,
+        why: `${move}; ${yours(c.transaction)} is it${c.reasons.length > 0 ? `: ${reasonsText(c)}` : ''}.${note}`,
+      })
+      continue
+    }
+    if (d === null && fate.kind === 'wait') {
+      const given = givenRow(fate)
+      if (given !== null) {
+        const t = rows.get(given)!
+        pushPairAdd(pair, t, guess, {
+          bankAmount: false,
+          bankTime: false,
+          decided: false,
+          candidates,
+          reason: fate.reason,
+          preselected: { kind: 'link_transfer', transaction_id: t.id },
+          why: `${move}; looks like your transfer of ${dayText(rowDay(t))} (${money(legOn(t, from))}). The same move?${note}`,
+        })
+      } else {
+        const listed = candidates.map((c) => `${money(legOn(c.transaction, from))} ${where(c.transaction, day)}`).join(' and ')
+        push(
+          make(out, {
+            refs: [out, into],
+            group: 'waits',
+            reason: fate.reason,
+            locked: true,
+            why: `${move}; ${candidates.length === 1 ? `your transfer ${listed} fits, and another move too` : `${candidates.length === 2 ? 'two' : candidates.length} of your transfers fit: ${listed}`}.${note}`,
+            candidates,
+            choices: choicesOf(out, from, { candidates, separate: true }),
+            guess,
+          }),
+        )
+      }
+      continue
+    }
+    // A transfer of its own: no transfer of Pavel's fits, or he chose "Two separate transactions".
     const planned = planTransaction(
       {
         kind: 'pair',
@@ -1585,11 +1807,69 @@ export function buildReview(s: ReviewSnapshot): Review {
       choiceOf(out),
       { pair: true },
     )
-    pushCreate(out, made, guess, `A move between your accounts: ${accountName(from)} → ${accountName(to)}.`, {
+    pushCreate(out, made, guess, d?.kind === 'separate' ? `${move}; a transfer of its own, as you chose.` : `${move}.`, {
       refs: [out, into],
       pair: true,
+      decided: d?.kind === 'separate',
+      candidates,
+      note,
       defaultText: `Default: one transfer from ${accountName(from)} to ${accountName(to)}`,
     })
+  }
+
+  /**
+   * The two legs of a pair added to a transfer of Pavel's as one (`pairOnto`, design §8.5,
+   * 2026-12-01, R1): "Adds to your row", or waiting with it proposed; the fee in its own part
+   * on the side money leaves (`withFeePart`), the note of an edit he kept on the out leg.
+   */
+  function pushPairAdd(
+    pair: Pair,
+    t: Transaction,
+    guess: Guess,
+    o: {
+      bankAmount: boolean
+      bankTime: boolean
+      decided: boolean
+      candidates: Candidate[]
+      reason?: WaitReason
+      preselected?: Decision
+      why: string
+    },
+  ) {
+    const { out, in: into } = pair
+    const from = keyOf(out).account_id
+    const legs: Parameters<typeof pairOnto>[1] = [
+      { line: lineOf(out), at: keyOf(out).line_at },
+      { line: lineOf(into), at: keyOf(into).line_at },
+    ]
+    const note = choiceOf(out)?.edit?.input.description__user ?? null
+    const { patch, missing } = withFeePart(
+      (fee) => pairOnto(t, legs, { merchant: guess.merchant.value, feeCategory: fee, bankAmount: o.bankAmount, bankTime: o.bankTime, note }).patch,
+      lineOf(out),
+      t,
+    )
+    const after = patched(t, patch)
+    const lacking = missing.length > 0
+    push(
+      make(out, {
+        refs: [out, into],
+        group: lacking || o.reason !== undefined ? 'waits' : 'adds',
+        reason: o.reason ?? (lacking ? 'incomplete' : null),
+        missing,
+        locked: lacking,
+        highlight:
+          o.bankAmount && (!sameNumber(after.amount__from, t.amount__from) || !sameNumber(after.amount__to, t.amount__to)),
+        why: o.why + (lacking ? ' Which category do fees go to?' : ''),
+        default_text: lacking ? null : `Default: adds the bank's data to your transfer ${where(t, dayOfLine(out))}`,
+        candidates: o.candidates,
+        preselected: o.preselected ?? null,
+        choices: choicesOf(out, from, { candidates: o.candidates, separate: true }),
+        guess,
+        proposal: { action: 'add', transaction_id: t.id, patch },
+        preview: after,
+      }),
+      o.decided,
+    )
   }
 
   // Decided and undecided single lines.
@@ -1815,6 +2095,7 @@ export function buildReview(s: ReviewSnapshot): Review {
         : null
     const guess = guessOf(ref)
     const added = target ? addTo(ref, target, { bankAmount: false, bankTime: false }) : null
+    if (target) readd.set(ref, (row) => addTo(ref, row, { bankAmount: false, bankTime: false, farBound: true }).patch)
     const patch = added?.patch ?? null
     const lacking = (added?.missing.length ?? 0) > 0
     push(
@@ -1835,10 +2116,73 @@ export function buildReview(s: ReviewSnapshot): Review {
     )
   }
 
+  /**
+   * Lines Import selected takes together that write the sides of one transfer of Pavel's (his
+   * typed transfer's two legs, which did not pair): one Import joins them into one write, the side
+   * money leaves first, each later side's add worked out over the row as the sides before leave it
+   * (`planCommit`). Each of them previews that joined write (2026-12-01, R1), so a leg never shows
+   * the row as if the other leg's write were not there. Lines taken alone keep their own preview.
+   */
+  function joinedPreviews(shown: readonly ReviewLine[]): Map<string, Transaction> {
+    const going = new Set(tickedRefs({ lines: shown }))
+    const writers = new Map<string, ReviewLine[]>()
+    for (const l of shown) {
+      const p = l.proposal
+      if (p === null || !l.refs.some((r) => going.has(r))) continue
+      if (p.action !== 'add' && p.action !== 'complete' && p.action !== 'record') continue
+      if (p.transaction_id === null || (l.bridged && p.action === 'add')) continue
+      writers.set(p.transaction_id, [...(writers.get(p.transaction_id) ?? []), l])
+    }
+    const previews = new Map<string, Transaction>()
+    const leaves = (l: ReviewLine) => sideOf(lineOf(l.ref)) === 'from'
+    const sideKey = (l: ReviewLine) => `${keyOf(l.ref).account_id}|${sideOf(lineOf(l.ref))}`
+    for (const [id, group] of writers) {
+      const row = rows.get(id)
+      if (row === undefined || group.length < 2 || !isTransfer(row)) continue
+      const [base, ...later] = [...group].sort((a, b) => Number(leaves(b)) - Number(leaves(a)))
+      if (later.some((l) => !readd.has(l.ref)) || new Set(group.map(sideKey)).size !== group.length) continue
+      const basePatch = (base!.proposal as { patch: TransactionUpdateInput | null }).patch ?? {}
+      const preview = patched(row, inTurn(row, basePatch, later.map((l) => readd.get(l.ref)!)).patch)
+      for (const l of group) previews.set(l.ref, preview)
+    }
+    return previews
+  }
+
+  /**
+   * A line whose patch moves a transfer's far side (a completion or a changed fee that the far
+   * side follows, "Use the bank's amount") takes the patch made as if that side were bounded when
+   * a line of the far account in this review adds to the same transfer without waiting (Transfer
+   * pair, Adds to your row), ticked or not: that line holds its own side, from its own bank line
+   * (2026-12-01, R1 fix round 1). A far line that only waits (a suggested transfer, which may be
+   * unrelated, design §8.5) bounds nothing (R1 fix round 2).
+   */
+  function boundByFar(shown: ReviewLine[]): ReviewLine[] {
+    const writes = (l: ReviewLine, id: string) => {
+      const p = l.proposal
+      return p !== null && 'transaction_id' in p && p.transaction_id === id
+    }
+    return shown.map((l) => {
+      const alt = bounded.get(l.ref)
+      const p = l.proposal
+      if (alt === undefined || alt === null || p === null) return l
+      if (p.action !== 'add' && p.action !== 'complete' && p.action !== 'record') return l
+      const t = p.transaction_id === null ? undefined : rows.get(p.transaction_id)
+      if (t === undefined || !isTransfer(t)) return l
+      const account = keyOf(l.ref).account_id
+      const far = t.account_id__from === account ? t.account_id__to : t.account_id__from
+      const farLine = shown.some((o) => o !== l && o.account_id === far && o.group !== 'waits' && writes(o, t.id))
+      return farLine ? { ...l, proposal: { ...p, patch: alt }, preview: patched(t, alt) } : l
+    })
+  }
+
   // ---------- the review ----------
-  const reviewLines = out
-    .sort((a, b) => GROUP_ORDER.indexOf(a.line.group) - GROUP_ORDER.indexOf(b.line.group) || a.order - b.order)
-    .map((x) => x.line)
+  const sorted = boundByFar(
+    out
+      .sort((a, b) => GROUP_ORDER.indexOf(a.line.group) - GROUP_ORDER.indexOf(b.line.group) || a.order - b.order)
+      .map((x) => x.line),
+  )
+  const joined = joinedPreviews(sorted)
+  const reviewLines = sorted.map((l) => (joined.has(l.ref) ? { ...l, preview: joined.get(l.ref)! } : l))
   const counts = Object.fromEntries(GROUP_ORDER.map((g) => [g, 0])) as Record<ReviewGroup, number>
   for (const l of reviewLines) counts[l.group] += 1
   const prompts: PromptKey[] = []
