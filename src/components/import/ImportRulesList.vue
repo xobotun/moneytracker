@@ -140,14 +140,15 @@ async function undo(): Promise<void> {
         @click="add"
       />
     </div>
-    <UndoToast
-      v-if="deleted"
-      :key="deleted.key"
-      :text="undoError ?? 'Rule deleted'"
-      :seconds="UNDO_SECONDS"
-      @undo="undo"
-      @expire="deleted = null"
-    />
+    <div v-if="deleted" class="pointer-events-none sticky bottom-4 z-10 flex" data-undo-corner>
+      <UndoToast
+        :key="deleted.key"
+        :text="undoError ?? 'Rule deleted'"
+        :seconds="UNDO_SECONDS"
+        @undo="undo"
+        @expire="deleted = null"
+      />
+    </div>
     <ImportRuleDialog v-model:visible="dialogVisible" :rule="editing" :adding="adding" />
   </section>
 </template>
