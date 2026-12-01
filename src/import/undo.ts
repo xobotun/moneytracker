@@ -71,12 +71,20 @@ async function stampsIn(ex: SqlExecutor, table: string, ids: readonly string[]):
  * Why the last Import cannot be undone, read in `ex` (the app's database, or a transaction of it);
  * null when it can: every row it created or changed is live and still carries its stamp, every row
  * it deleted is still deleted at its stamp, and every import line it recorded or wrote over is
- * live and still carries its stamp. Nothing has edited them since, by Pavel or a sync. A row this
- * database does not hold is not judged here: Undo's batch refuses it as a hard error.
+ * live and still carries its stamp. Nothing has edited them since, by Pavel or a sync.
+ *
+ * A row or line this database does not hold (its database replaced since, say) blocks Undo with
+ * `missingBlocks`, as the store offers it; without, it is not judged here, and Undo's batch refuses
+ * it as a hard error (`Transaction <id> not found`), as `writeBatch` does.
  */
-export async function undoBlockedIn(ex: SqlExecutor, last: LastCommit): Promise<string | null> {
+export async function undoBlockedIn(
+  ex: SqlExecutor,
+  last: LastCommit,
+  opts: { missingBlocks?: boolean } = {},
+): Promise<string | null> {
+  const missing = opts.missingBlocks === true
   const asLeft = (r: Stamps | undefined) =>
-    r === undefined || (r.deleted_at_utc === null && r.updated_at_utc === last.stamp)
+    r === undefined ? !missing : r.deleted_at_utc === null && r.updated_at_utc === last.stamp
   const transactions = await stampsIn(ex, 'transactions', [
     ...last.created,
     ...last.added.map((a) => a.transaction_id),
@@ -87,7 +95,9 @@ export async function undoBlockedIn(ex: SqlExecutor, last: LastCommit): Promise<
   }
   for (const { transaction_id } of last.deleted) {
     const r = transactions.get(transaction_id)
-    if (r !== undefined && (r.deleted_at_utc !== last.stamp || r.updated_at_utc !== last.stamp)) return UNDO_BLOCKED
+    if (r === undefined ? missing : r.deleted_at_utc !== last.stamp || r.updated_at_utc !== last.stamp) {
+      return UNDO_BLOCKED
+    }
   }
   const lines = await stampsIn(ex, 'import_lines', [...last.recorded, ...last.rewritten.map((l) => l.id)])
   for (const id of [...last.recorded, ...last.rewritten.map((l) => l.id)]) {

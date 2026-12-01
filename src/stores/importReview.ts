@@ -771,11 +771,20 @@ export const useImportStore = defineStore('import', () => {
     }))
   }
 
-  /** Reads the last Import's record and whether it can still be undone (design §9.6). */
+  /**
+   * Reads the last Import's record and whether it can still be undone (design §9.6): a row or line
+   * it names that the app's database does not hold (that database replaced since) is no longer
+   * there to take back, so Undo is not offered for it.
+   */
   async function checkUndo(): Promise<void> {
     const last = await staging().lastCommit()
     lastImport.value =
-      last === null ? null : { stamp: last.stamp, blocked: await undoBlockedIn(getDatabase(), last) }
+      last === null
+        ? null
+        : {
+            stamp: last.stamp,
+            blocked: await undoBlockedIn(getDatabase(), last, { missingBlocks: true }),
+          }
   }
 
   /**

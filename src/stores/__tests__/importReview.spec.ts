@@ -12,6 +12,7 @@ import { SettingsRepository } from '@/db/repositories/SettingsRepository'
 import { TagDetailsRepository } from '@/db/repositories/TagDetailsRepository'
 import type { TransactionCreateInput } from '@/db/repositories/TransactionsRepository'
 import type { ShortId } from '@/db/shortId'
+import { asUuid } from '@/db/uuid'
 import type { Transaction } from '@/db/types'
 import { csv, row } from '@/import/__tests__/csvFixtures'
 import { closeWorld, newWorld, type World } from '@/import/__tests__/commitWorld'
@@ -1923,5 +1924,34 @@ describe('useImportStore: Undo of the last Import', () => {
     await store.undoLast()
     expect(store.staged.map((l) => l.ref)).toEqual([refOf(file, 0)])
     expect(await allTransactions()).toEqual([])
+  })
+})
+
+describe('useImportStore: Undo of a record this database does not hold', () => {
+  it('is not offered, and pressed anyway undoes nothing and says why', async () => {
+    await textRule('Lidl', GROCERIES)
+    await store.load()
+    await dropAnswered('jan.csv', pay('Lidl', '2026-01-02 18:41:07', '-12.34'))
+    await store.importSelected()
+    expect(store.canUndo).toBe(true)
+    // The app's database was replaced since (its IndexedDB deleted after a migration edit, say):
+    // the record names a row it never held.
+    const stranger = asUuid('0194ffff-0000-7000-8000-000000000003')
+    const last = (await w.staging.lastCommit())!
+    await w.staging.transaction((tx) =>
+      w.staging.setLastCommitIn(tx, { ...last, created: [...last.created, stranger] }),
+    )
+    const before = await allTransactions()
+    await store.load()
+
+    expect(store.canUndo).toBe(false)
+    expect(store.undoBlocked).toBe(
+      'Undo takes back exactly what this import did, while nothing has changed those rows since; it goes once you edit one of them or a sync brings changes.',
+    )
+    await expect(store.undoLast()).rejects.toThrow(`Transaction ${stranger} not found`)
+    expect(store.error).toBe(`Nothing was undone: Transaction ${stranger} not found`)
+    expect(await allTransactions()).toEqual(before)
+    expect(store.staged).toEqual([])
+    expect(store.canUndo).toBe(false)
   })
 })
