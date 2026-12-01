@@ -22,7 +22,7 @@ import { ruleId, type ImportRuleInput } from '@/db/repositories/ImportRulesRepos
 import type { KeptFile } from '@/db/repositories/ImportStagingRepository'
 import { addDays, todayLocal } from '@/money/dates'
 import { RateHistory } from '@/money/rateHistory'
-import { writeCommit } from '@/import/commit'
+import { writeCommit, type CommitScope } from '@/import/commit'
 import {
   leavingRefs,
   leftAs,
@@ -66,6 +66,7 @@ import {
   type PartKey,
   type PartView,
   type PromptKey,
+  type Proposal,
   type Review,
   type ReviewLine,
   type StagedAnswers,
@@ -298,6 +299,31 @@ function notYet(line: ReviewLine): string {
   return `it still lacks ${line.missing.map((m) => MISSING_WORDS[m]).join(' and ')}.`
 }
 
+/**
+ * What a line's proposal does, to tell whether it changed since Pavel saw it: its action and the
+ * row it writes or makes (`create` and `revive`: the transaction's id; `add`, `complete`,
+ * `delete`, `record`: the row's; `replace`: the row and the line it is replaced by). A patch's
+ * fields are not compared: the patch is worked out over the row as it is now.
+ */
+function proposalKey(p: Proposal | null): string {
+  if (p === null) return 'none'
+  switch (p.action) {
+    case 'create':
+    case 'revive':
+      return `${p.action}|${p.id}`
+    case 'add':
+    case 'complete':
+    case 'delete':
+      return `${p.action}|${p.transaction_id}`
+    case 'record':
+      return `record|${p.transaction_id ?? ''}`
+    case 'replace':
+      return `replace|${p.transaction_id ?? ''}|${p.line_id}`
+    case 'ignore':
+      return 'ignore'
+  }
+}
+
 const linesWord = (n: number) => (n === 1 ? '1 line' : `${n} lines`)
 
 /**
@@ -396,6 +422,12 @@ export const useImportStore = defineStore('import', () => {
   const refused = shallowRef<readonly string[]>([])
   /** The lines of the last Import refused for giving one row to two of them (`RowTakenTwiceError`); null otherwise. */
   const takenTwice = shallowRef<RowTakenTwice | null>(null)
+  /**
+   * The lines the last Import left staged because their proposal changed since Pavel saw it (a
+   * row he picked or a line adds to was deleted or changed elsewhere, or by a sync): "changed
+   * since you looked". Cleared like `refused`.
+   */
+  const changedSince = shallowRef<readonly string[]>([])
 
   /** Each staged line by ref, and the review line each ref is shown in. */
   let stagedByRef = new Map<string, StagedLine>()
@@ -948,15 +980,16 @@ export const useImportStore = defineStore('import', () => {
   /**
    * Plans the lines `pick` takes over the held review and its snapshot, writes them
    * (`writeCommit`, one stamp minted now), re-reads what the batches wrote, and builds the review
-   * again. `sweep`: the lines not offered (seen before and unticked, dropped) leave staging too, as
-   * Import selected and Import all as is take them; Save now and Ignore selected take out only the
-   * lines they commit. `withResult`: works out the summary and its balance checks over the files
-   * and lines that Import read.
+   * again. `scope` (`CommitScope`): with `review` (Import selected, Import all as is) the lines not
+   * offered (seen before and unticked, dropped) leave staging too and the files left with no line
+   * are marked imported; with `lines` (Save now, Ignore selected) only the committed lines leave,
+   * and only their files are marked. `withResult`: works out the summary and its balance checks
+   * over the files and lines that Import read.
    */
   async function commit(
     mode: 'import' | 'ignore',
     pick: (r: Review) => string[],
-    o: { sweep: boolean; withResult: boolean },
+    o: { scope: CommitScope; withResult: boolean },
   ): Promise<CommitResult | null> {
     const stamp = new Date().toISOString()
     const s = snapshot.value
@@ -964,6 +997,7 @@ export const useImportStore = defineStore('import', () => {
     if (s === null || r === null) throw new Error('The import is not loaded yet.')
     takenTwice.value = null
     refused.value = []
+    changedSince.value = []
     let units: CommitUnit[]
     try {
       units = planCommit(r, pick(r), mode, s, stamp)
@@ -974,11 +1008,11 @@ export const useImportStore = defineStore('import', () => {
     }
     // Ignore selected or Save now with nothing to write writes nothing: a commit would save the
     // staged rules and mark the files with no line imported.
-    if (units.length === 0 && !o.sweep) return null
+    if (units.length === 0 && o.scope === 'lines') return null
     const committed = units.flatMap((u) => u.refs)
     // Import selected and Import all as is take the lines not offered out too; Save now and
     // Ignore selected only the lines they commit (a unit's refs hold the lines shown as it).
-    const leaving = o.sweep ? leavingRefs(r, s, committed) : []
+    const leaving = o.scope === 'review' ? leavingRefs(r, s, committed) : []
     const left = leftAs(s, [...committed, ...leaving])
     // Every commit saves the staged rules: `writeCommit` clears them in its last step.
     const stagedRules = (await staging().value<ImportRuleInput[]>('rules')) ?? []
@@ -992,6 +1026,7 @@ export const useImportStore = defineStore('import', () => {
       units,
       { rules: stagedRules, leaving, left },
       stamp,
+      o.scope,
     )
     // What the batches wrote is in the database, also when a later batch failed.
     if (written.length > 0)
@@ -1063,13 +1098,26 @@ export const useImportStore = defineStore('import', () => {
   }
 
   /**
-   * The main category of a kept edit: its largest part that is not the fee's or the tax's
-   * category; when every part is (a fee or a tax line kept in that category), its largest part.
+   * The main category of a kept edit, to copy or keep as a rule: its largest part that is not the
+   * fee's or the tax's category; when every part is (a fee or a tax line kept in that category),
+   * its largest part. "To sort" never is one, even when Pavel's own edit is in it: it is no answer
+   * (the edit keeps it for its own line); null when nothing else is left.
    */
-  function mainCategoryOf(input: KeptEdit['input'], skip: ReadonlySet<string>): ShortId | null {
+  function mainCategoryOf(
+    input: KeptEdit['input'],
+    skip: ReadonlySet<string>,
+    toSort: ReadonlySet<string>,
+  ): ShortId | null {
     const size = (c: CategoryPart) => Math.abs(c.amount__from.value / 10 ** c.amount__from.scale)
-    const bySize = [...input.categories].sort((a, b) => size(b) - size(a))
+    const bySize = input.categories
+      .filter((c) => !toSort.has(c.category_id))
+      .sort((a, b) => size(b) - size(a))
     return (bySize.find((c) => !skip.has(c.category_id)) ?? bySize[0])?.category_id ?? null
+  }
+
+  /** The ids of "To sort" (`toSortIdsOf`) over the held snapshot and review. */
+  function toSortIds(s: ReviewSnapshot, resolve: (id: ShortId) => ShortId | null): Set<string> {
+    return toSortIdsOf(s.tags, [...s.newTags, ...(review.value?.new_tags ?? [])], resolve)
   }
 
   /**
@@ -1086,12 +1134,12 @@ export const useImportStore = defineStore('import', () => {
     const resolve = tagResolver(s.tags)
     const a = resolvedAnswers(s.answers, resolve)
     const skip = new Set<string>([a.fee, a.tax].filter((x): x is ShortId => x !== null))
-    const category = mainCategoryOf(edit.input, skip)
+    // "To sort", the review's or Pavel's: never copied into a kept edit (it is no answer).
+    const toSort = toSortIds(s, resolve)
+    const category = mainCategoryOf(edit.input, skip, toSort)
     const follow = (id: ShortId | null | undefined) => (id ? (resolve(id) ?? id) : null)
     const merchant = follow(edit.input.merchant_id)
     const main = category === null ? null : follow(category)
-    // "To sort" as the review proposes it: never copied into a kept edit (it is no answer).
-    const toSort = toSortIdsOf(s.tags, [...s.newTags, ...r.new_tags], resolve)
     const out: { ref: string; choice: LineChoice | null }[] = []
     for (const l of r.lines) {
       if (l.ref === own.ref || l.refs.length !== 1 || l.key?.text_match !== own.key.text_match)
@@ -1166,7 +1214,8 @@ export const useImportStore = defineStore('import', () => {
     const resolve = tagResolver(s.tags)
     const a = resolvedAnswers(s.answers, resolve)
     const skip = new Set<string>([a.fee, a.tax].filter((x): x is ShortId => x !== null))
-    const category = mainCategoryOf(edit.input, skip)
+    // A rule never gives "To sort".
+    const category = mainCategoryOf(edit.input, skip, toSortIds(s, resolve))
     const merchant = edit.input.merchant_id ?? null
     if (category === null && merchant === null) return null
     return {
@@ -1386,7 +1435,7 @@ export const useImportStore = defineStore('import', () => {
       const line = lineOfRef.get(target)
       if (line === undefined) throw new Error('This line is no longer in the review.')
       if (!importable(line)) throw new Error(`Kept for import, but not saved: ${notYet(line)}`)
-      await commit('import', () => line.refs, { sweep: false, withResult: false })
+      await commit('import', () => line.refs, { scope: 'lines', withResult: false })
     })
   }
 
@@ -1466,14 +1515,49 @@ export const useImportStore = defineStore('import', () => {
     return [...out.values()].sort((a, b) => at(b) - at(a) || (a.id < b.id ? 1 : -1))
   }
 
+  /** What each staged line was shown with: its review line's proposal (`proposalKey`), before an Import builds the review again. */
+  function shownProposals(): Map<string, string> {
+    const out = new Map<string, string>()
+    for (const l of review.value?.lines ?? []) {
+      for (const ref of [...l.refs, ...l.merged]) out.set(ref, proposalKey(l.proposal))
+    }
+    return out
+  }
+
+  /**
+   * `pick`, without the lines whose proposal in the review built at Import is not the one Pavel
+   * was shown (another action, or another row): they stay staged and are named in
+   * `changedSince`, so he sees them before they go in.
+   */
+  function asShown(pick: (r: Review) => string[], shown: ReadonlyMap<string, string>) {
+    return (r: Review): string[] => {
+      const wanted = new Set(pick(r))
+      const taken: string[] = []
+      const changed: string[] = []
+      for (const l of r.lines) {
+        const refs = l.refs.filter((ref) => wanted.has(ref))
+        if (refs.length === 0) continue
+        const now = proposalKey(l.proposal)
+        if (l.refs.some((ref) => shown.get(ref) !== now)) changed.push(...l.refs)
+        else taken.push(...refs)
+      }
+      changedSince.value = changed
+      return taken
+    }
+  }
+
   /** "Import selected": the ticked lines (and every bridged line). */
   function importSelected(): Promise<CommitResult> {
     return exclusive(async () => {
       error.value = null
       // Planned over the rows as they are now: a row Pavel or a sync changed since the review is
-      // never patched from a stale copy, and a line whose proposal changed follows the new one.
+      // never patched from a stale copy, and a line whose proposal changed waits to be seen.
+      const shown = shownProposals()
       await rebuild()
-      return (await commit('import', tickedRefs, { sweep: true, withResult: true }))!
+      return (await commit('import', asShown(tickedRefs, shown), {
+        scope: 'review',
+        withResult: true,
+      }))!
     })
   }
 
@@ -1481,8 +1565,12 @@ export const useImportStore = defineStore('import', () => {
   function importAllAsIs(): Promise<CommitResult> {
     return exclusive(async () => {
       error.value = null
+      const shown = shownProposals()
       await rebuild()
-      return (await commit('import', allAsIsRefs, { sweep: true, withResult: true }))!
+      return (await commit('import', asShown(allAsIsRefs, shown), {
+        scope: 'review',
+        withResult: true,
+      }))!
     })
   }
 
@@ -1491,7 +1579,7 @@ export const useImportStore = defineStore('import', () => {
     return exclusive(async () => {
       error.value = null
       await commit('ignore', (r) => r.lines.filter((l) => l.ticked).flatMap((l) => l.refs), {
-        sweep: false,
+        scope: 'lines',
         withResult: false,
       })
     })
@@ -1504,6 +1592,7 @@ export const useImportStore = defineStore('import', () => {
       readErrors.clear()
       result.value = null
       refused.value = []
+      changedSince.value = []
       takenTwice.value = null
       await rebuild()
       await readDeviceFiles()
@@ -1513,6 +1602,7 @@ export const useImportStore = defineStore('import', () => {
   function dismissResult(): void {
     result.value = null
     refused.value = []
+    changedSince.value = []
   }
 
   /** Saves a rule stated by hand (the rules list) at once. */
@@ -1548,6 +1638,7 @@ export const useImportStore = defineStore('import', () => {
     deviceFiles,
     received,
     refused,
+    changedSince,
     takenTwice,
     allAsIsCounts,
     load,

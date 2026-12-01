@@ -326,7 +326,7 @@ describe('writeCommit', () => {
     expect(p.units.map((u) => u.refs[0])).toEqual([refOf(PDF_FILE, yesterday), refOf(PDF_FILE, tools), refOf(PDF_FILE, today)])
     // The second batch names a category deleted after the review: it fails, and today's line stays staged.
     await w.tags.softDelete(HOUSEHOLD)
-    const failed = await writeCommit(w.deps, p.units, p.extras, p.stamp, { maxBatch: 1 })
+    const failed = await writeCommit(w.deps, p.units, p.extras, p.stamp, 'review', { maxBatch: 1 })
     expect(failed.error).not.toBeNull()
     expect(failed.written).toEqual([p.units[0]])
     await w.tags.restore(HOUSEHOLD)
@@ -398,7 +398,7 @@ describe('writeCommit', () => {
     expect(p.units).toHaveLength(3)
     // The second names a category deleted after the review.
     await w.tags.softDelete(HOUSEHOLD)
-    const { written, error } = await writeCommit(w.deps, p.units, p.extras, p.stamp, { maxBatch: 1 })
+    const { written, error } = await writeCommit(w.deps, p.units, p.extras, p.stamp, 'review', { maxBatch: 1 })
     expect(error).not.toBeNull()
     expect(written).toEqual([p.units[0]])
     expect(await count('transactions')).toBe(1)
@@ -417,7 +417,7 @@ describe('writeCommit', () => {
       if (throws-- > 0) throw new Error('the tab closed')
       return w.staging.removeLinesIn(tx, refs)
     }
-    const failed = await writeCommit({ ...w.deps, staging: flaky }, p.units, p.extras, p.stamp)
+    const failed = await writeCommit({ ...w.deps, staging: flaky }, p.units, p.extras, p.stamp, 'review')
     expect(failed.error?.message).toBe('the tab closed')
     expect(failed.written).toEqual(p.units)
     expect(await count('transactions')).toBe(2)
@@ -536,17 +536,59 @@ describe('writeCommit', () => {
       [{}, freshRef],
       [{ [freshRef]: p.extras.left[freshRef]! }, seenRef],
     ] as const) {
-      const refused = await writeCommit(w.deps, p.units, { ...p.extras, left }, p.stamp)
+      const refused = await writeCommit(w.deps, p.units, { ...p.extras, left }, p.stamp, 'review')
       expect(refused.written).toEqual([])
       expect(refused.error?.message).toContain(missing)
       expect(await state()).toEqual(before)
     }
     // The full map from leftAs goes through.
-    const done = await writeCommit(w.deps, p.units, p.extras, p.stamp)
+    const done = await writeCommit(w.deps, p.units, p.extras, p.stamp, 'review')
     expect(done.error).toBeNull()
     expect(done.written).toEqual(p.units)
     expect(await count('transactions')).toBe(before.transactions + 1)
     expect(await stagedRefs()).toEqual([])
+  })
+
+  it('a commit of its own lines marks no other file, as a commit of the whole review does', async () => {
+    const a = csv(0, '2026-11-07 10:00:00', -1000, 'Corner Shop')
+    const b = csv(1, '2026-11-07 11:00:00', -2000, 'Hardware')
+    await stage(w, csvFile(), [a, b])
+    // A file no reader could read: in the review with no line, never imported.
+    const unreadable = csvFile({
+      id: asUuid('0194a000-0000-7000-8000-0000000000f9'),
+      name: 'bad.csv',
+      format: 'unknown',
+      content_hash: 'hash-bad',
+      note: 'Not readable',
+      answers: {},
+    })
+    await stage(w, unreadable, [])
+    const markerOf = async (id: string) => (await w.staging.keptFiles()).find((f) => f.id === id)!.imported_at
+    const own = await planned(w, () => [refOf(CSV_FILE, a)])
+    const committed = own.units.flatMap((u) => u.refs)
+    const lines = await writeCommit(w.deps, own.units, { rules: [], leaving: [], left: leftAs(own.s, committed) }, own.stamp, 'lines')
+    expect(lines.error).toBeNull()
+    expect(await markerOf(CSV_FILE)).not.toBeNull()
+    expect(await markerOf(unreadable.id)).toBeNull()
+    expect((await w.staging.files()).map((f) => f.id)).toContain(unreadable.id)
+    // Import selected reads the whole review: the file with no line is marked and leaves it.
+    const all = await planned(w)
+    expect((await writeCommit(w.deps, all.units, all.extras, all.stamp, 'review')).error).toBeNull()
+    expect(await markerOf(unreadable.id)).not.toBeNull()
+    expect((await w.staging.files()).map((f) => f.id)).not.toContain(unreadable.id)
+  })
+
+  it('a commit of its own lines given lines not offered is refused before anything is written', async () => {
+    const a = csv(0, '2026-11-07 10:00:00', -1000, 'Corner Shop')
+    const zero = csv(1, '2026-11-07 11:00:00', 0, 'Closing transaction')
+    await stage(w, csvFile(), [a, zero])
+    const p = await planned(w)
+    expect(p.extras.leaving).toEqual([refOf(CSV_FILE, zero)])
+    const { written, error } = await writeCommit(w.deps, p.units, p.extras, p.stamp, 'lines')
+    expect(written).toEqual([])
+    expect(error?.message).toBe('A commit of its own lines takes no other line out of the review.')
+    expect(await count('transactions')).toBe(0)
+    expect(await stagedRefs()).toEqual([refOf(CSV_FILE, a), refOf(CSV_FILE, zero)].sort())
   })
 
   it('an add onto a row deleted after the review is refused and its line stays staged', async () => {
@@ -562,7 +604,7 @@ describe('writeCommit', () => {
     expect(p.units).toHaveLength(2)
     await w.transactions.softDelete(row.id)
     const [tombstone] = await w.db.exec('SELECT * FROM transactions WHERE id = ?', [row.id])
-    const { written, error } = await writeCommit(w.deps, p.units, p.extras, p.stamp)
+    const { written, error } = await writeCommit(w.deps, p.units, p.extras, p.stamp, 'review')
     expect(error).toBeNull()
     expect(written).toEqual([unitOf(fresh)])
     // The tombstone is never patched.
@@ -673,7 +715,7 @@ describe('writeCommit: the legs of a transfer Pavel typed, each on its own side'
     const units = planCommit(review, tickedRefs(review), 'import', s, STAMP)
     const leaving = leavingRefs(review, s, units.flatMap((u) => u.refs))
     const left = leftAs(s, [...units.flatMap((u) => u.refs), ...leaving])
-    return { review, units, ...(await writeCommit(w.deps, units, { rules: [], leaving, left }, STAMP)) }
+    return { review, units, ...(await writeCommit(w.deps, units, { rules: [], leaving, left }, STAMP, 'review')) }
   }
 
   it("C3: Joint's own line added later bounds its side: the completion moves Revolut's only", async () => {

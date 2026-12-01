@@ -1527,16 +1527,29 @@ describe('useImportStore', () => {
   })
 
   it('Import all as is also plans over the rows as they are when it is pressed', async () => {
+    await textRule('Lidl', GROCERIES)
     const typed = await myRow(-1234, '2026-01-02 18:41:00')
+    const gone = await myRow(-500, '2026-01-03 10:00:00')
     await store.load()
-    const file = await dropAnswered('jan.csv', pay('Rewe', '2026-01-02 18:41:07', '-12.34'))
-    expect(lineOf(refOf(file, 0))).toMatchObject({
+    const file = await dropAnswered(
+      'jan.csv',
+      pay('Rewe', '2026-01-02 18:41:07', '-12.34'),
+      pay('Lidl', '2026-01-03 10:00:05', '-5.00'),
+    )
+    const [rewe, lidl] = [refOf(file, 0), refOf(file, 1)]
+    expect(lineOf(rewe)).toMatchObject({
       group: 'adds',
       proposal: { action: 'add', transaction_id: typed.id, patch: { merchant_id: REWE } },
     })
+    expect(lineOf(lidl)).toMatchObject({ group: 'adds', proposal: { transaction_id: gone.id } })
     await w.transactions.update(typed.id, { merchant_id: ZARA })
-    await store.importAllAsIs()
+    await w.transactions.softDelete(gone.id)
+    const result = await store.importAllAsIs()
     expect((await w.transactions.findById(typed.id))!.merchant_id).toBe(ZARA)
+    // The Lidl line would now be a transaction of its own: it stays, named.
+    expect(result).toMatchObject({ added: 1, created: 0 })
+    expect(store.changedSince).toEqual([lidl])
+    expect(store.staged.map((l) => l.ref)).toEqual([lidl])
   })
 
   it('a row edited between the review and Import keeps its edit, and the line follows the review built again', async () => {
@@ -1565,10 +1578,146 @@ describe('useImportStore', () => {
     })
     const result = await store.importSelected()
     expect((await w.transactions.findById(typed.id))!.merchant_id).toBe(ZARA)
-    // The Lidl line no longer meets its row: it became a transaction of its own.
-    expect(result).toMatchObject({ added: 1, created: 1 })
+    // The Lidl line no longer meets its row: it would be a transaction of its own, which Pavel
+    // has not seen, so it stays and is named.
+    expect(result).toMatchObject({ added: 1, created: 0 })
+    expect(store.changedSince).toEqual([lidl])
+    expect(store.staged.map((l) => l.ref)).toEqual([lidl])
+    expect(lineOf(lidl)).toMatchObject({ group: 'new', proposal: { action: 'create' } })
     expect((await w.transactions.findById(moved.id))!.description__auto).toBeNull()
-    expect(await allTransactions()).toHaveLength(3)
+    expect(await allTransactions()).toHaveLength(2)
+  })
+
+  // ---------- fix round 2 ----------
+
+  it('Save now and Ignore selected beside an unreadable file leave it in the review, unmarked, until Discard', async () => {
+    await textRule('Lidl', GROCERIES)
+    await store.load()
+    const file = await dropAnswered(
+      'jan.csv',
+      pay('nahkauf', '2026-01-02 12:00:00', '-11.99'),
+      pay('Lidl', '2026-01-03 12:00:00', '-3.00'),
+    )
+    await drop('bad.csv', pay('Lidl', '2026-01-04 18:41:07', '-1.00', { State: 'WEIRD' }))
+    const bad = store.files.find((f) => f.name === 'bad.csv')!
+    expect(bad).toMatchObject({ note: 'Not readable', lines: 0 })
+    const ref = refOf(file, 0)
+    await store.saveNow(ref, editOf(lineOf(ref), HOUSEHOLD), {
+      applyToOthers: false,
+      always: false,
+    })
+    await store.ignoreSelected()
+    expect(store.staged).toEqual([])
+    expect(store.files.map((f) => f.name)).toEqual(['bad.csv'])
+    expect(store.deviceFiles.find((f) => f.id === bad.id)!.imported_at).toBeNull()
+    await store.discard()
+    expect(store.deviceFiles.map((f) => f.name)).toEqual(['jan.csv'])
+  })
+
+  it('a line whose picked row was deleted before Import stays staged and is named', async () => {
+    await textRule('Lidl', GROCERIES)
+    const mine = await myRow(-1250, '2026-01-05 15:30:00')
+    await store.load()
+    const file = await dropAnswered(
+      'jan.csv',
+      pay('Lidl', '2026-01-02 18:41:07', '-12.34'),
+      pay('Lidl', '2026-01-03 10:00:00', '-5.00'),
+    )
+    const [picked, plain] = [refOf(file, 0), refOf(file, 1)]
+    await store.decide(picked, { kind: 'pick', transaction_id: mine.id })
+    expect(lineOf(picked)).toMatchObject({ group: 'adds', proposal: { transaction_id: mine.id } })
+    // Deleted elsewhere (another tab, a sync) after Pavel picked it.
+    await w.transactions.softDelete(mine.id)
+    const result = await store.importSelected()
+    // The line whose proposal did not change goes in.
+    expect(result).toMatchObject({ created: 1, added: 0 })
+    expect(store.changedSince).toEqual([picked])
+    expect(store.staged.map((l) => l.ref)).toEqual([picked])
+    expect((await allLines()).map((l) => l.state)).toEqual(['imported'])
+    expect(plain).not.toBe(picked)
+  })
+
+  it('a ticked line adding to a row deleted before Import stays staged, is named, and goes in once seen', async () => {
+    await textRule('Lidl', GROCERIES)
+    const typed = await myRow(-1234, '2026-01-02 18:41:00')
+    await store.load()
+    const file = await dropAnswered(
+      'jan.csv',
+      pay('Lidl', '2026-01-02 18:41:07', '-12.34'),
+      pay('Lidl', '2026-01-03 10:00:00', '-5.00'),
+    )
+    const [adds, plain] = [refOf(file, 0), refOf(file, 1)]
+    expect(lineOf(adds)).toMatchObject({
+      group: 'adds',
+      ticked: true,
+      proposal: { action: 'add', transaction_id: typed.id },
+    })
+    await w.transactions.softDelete(typed.id)
+    const result = await store.importSelected()
+    expect(result).toMatchObject({ created: 1, added: 0 })
+    expect(store.changedSince).toEqual([adds])
+    expect(store.staged.map((l) => l.ref)).toEqual([adds])
+    expect(plain).not.toBe(adds)
+    // Pavel now sees what it does; the next Import takes it.
+    expect(lineOf(adds)).toMatchObject({
+      group: 'new',
+      ticked: true,
+      proposal: { action: 'create' },
+    })
+    store.dismissResult()
+    expect(store.changedSince).toEqual([])
+    const again = await store.importSelected()
+    expect(again.created).toBe(1)
+    expect(store.changedSince).toEqual([])
+    expect(store.staged).toEqual([])
+  })
+
+  it('a line that would add to another row than the one shown stays staged and is named', async () => {
+    await textRule('Lidl', GROCERIES)
+    const shown = await myRow(-1234, '2026-01-02 18:41:00')
+    await store.load()
+    const file = await dropAnswered('jan.csv', pay('Lidl', '2026-01-02 18:41:07', '-12.34'))
+    const ref = refOf(file, 0)
+    expect(lineOf(ref)).toMatchObject({
+      group: 'adds',
+      proposal: { action: 'add', transaction_id: shown.id },
+    })
+    // Elsewhere, Pavel moves that row to the evening and types the payment again at its minute.
+    await w.transactions.update(shown.id, {
+      transaction_at: momentFromWallSeconds('2026-01-02', '21:00:00', BERLIN),
+    })
+    const other = await myRow(-1234, '2026-01-02 18:41:00')
+    await store.importSelected()
+    expect(store.changedSince).toEqual([ref])
+    expect(lineOf(ref)).toMatchObject({ proposal: { action: 'add', transaction_id: other.id } })
+    expect((await w.transactions.findById(other.id))!.description__auto).toBeNull()
+  })
+
+  it('"To sort" is never copied to other lines nor kept as a rule, even from an edit in it', async () => {
+    const file = await dropAnswered(
+      'jan.csv',
+      pay('nahkauf', '2026-01-02 12:00:00', '-11.99'),
+      pay('nahkauf', '2026-01-09 12:00:00', '-4.20'),
+    )
+    const [first, second] = [refOf(file, 0), refOf(file, 1)]
+    const p = lineOf(first).proposal
+    const toSort = p && 'input' in p ? p.input.categories[0]!.category_id : null
+    expect(
+      store.review!.new_tags.length + ((await w.staging.value<unknown[]>('new_tags'))?.length ?? 0),
+    ).toBeGreaterThan(0)
+    await store.keep(first, editOf(lineOf(first), toSort!), { applyToOthers: true, always: true })
+    // His own line keeps his choice.
+    expect(
+      store.staged
+        .find((l) => l.ref === first)!
+        .choice?.edit?.input.categories.map((c) => c.category_id),
+    ).toEqual([toSort])
+    expect(store.staged.find((l) => l.ref === second)!.choice).toBeNull()
+    expect(lineOf(second)).toMatchObject({ group: 'waits', missing: ['category'] })
+    const staged = (await w.staging.value<ImportRuleInput[]>('rules')) ?? []
+    expect(staged.some((r) => r.pattern.type === 'text')).toBe(false)
+    await store.importAllAsIs()
+    expect(store.staged.map((l) => l.ref)).toEqual([second])
   })
 
   it('shared files are staged as a drop stages them and named as received', async () => {
