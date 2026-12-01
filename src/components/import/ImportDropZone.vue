@@ -63,9 +63,7 @@ function picked(): void {
       data-testid="drop-zone"
       class="flex cursor-pointer items-center justify-center rounded-xl border-2 border-dashed text-center transition-colors hover:border-emerald-500"
       :class="[
-        dragging
-          ? 'border-emerald-500 bg-emerald-500/10'
-          : 'border-surface-300 dark:border-surface-600',
+        dragging ? 'border-emerald-500 bg-emerald-500/10' : 'border-gray-300 dark:border-gray-600',
         compact ? 'flex-row gap-3 px-4 py-3' : 'min-h-52 flex-col gap-2 px-4 py-8',
       ]"
       :data-dragging="dragging ? 'true' : 'false'"
@@ -76,7 +74,7 @@ function picked(): void {
       @drop.prevent="drop"
     >
       <template v-if="compact">
-        <i class="pi pi-plus text-muted-color" aria-hidden="true" />
+        <i class="pi pi-plus text-gray-500 dark:text-gray-400" aria-hidden="true" />
         <span class="text-sm">Drop more files here, or click to add</span>
         <Button
           label="Choose files"
@@ -87,18 +85,23 @@ function picked(): void {
         />
       </template>
       <template v-else>
-        <i class="pi pi-cloud-upload text-4xl text-emerald-500" aria-hidden="true" />
+        <i class="pi pi-cloud-upload text-emerald-500" style="font-size: 2.5rem" aria-hidden="true" />
         <span class="text-lg font-semibold">Drop statements here</span>
-        <span class="text-muted-color text-sm"
+        <span class="text-gray-500 dark:text-gray-400 text-sm"
           >or click to choose files: one file or many at once</span
         >
-        <span class="text-muted-color text-xs"
+        <span class="text-gray-500 dark:text-gray-400 text-xs"
           >Reads now: Revolut CSV, PDF and savings statements.</span
         >
         <Button label="Choose files" icon="pi pi-folder-open" class="mt-2" @click.stop="open" />
       </template>
     </div>
-    <p v-for="name in already ?? []" :key="name" class="text-muted-color text-sm" role="status">
+    <p
+      v-for="name in already ?? []"
+      :key="name"
+      class="text-gray-500 dark:text-gray-400 text-sm"
+      role="status"
+    >
       {{ name }} is already in this review
     </p>
   </div>

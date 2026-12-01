@@ -52,7 +52,7 @@ function localDay(at: Date): string {
     <div v-show="shown" id="device-files-body" class="flex flex-col gap-2">
       <ul
         v-if="store.deviceFiles.length > 0"
-        class="border-surface-200 dark:border-surface-700 divide-surface-200 dark:divide-surface-700 divide-y rounded-xl border px-4"
+        class="border-gray-200 dark:border-gray-700 divide-gray-200 dark:divide-gray-700 divide-y rounded-xl border px-4"
       >
         <li
           v-for="file in store.deviceFiles"
@@ -62,7 +62,7 @@ function localDay(at: Date): string {
         >
           <div class="min-w-0 grow">
             <div class="font-semibold [overflow-wrap:anywhere]">{{ file.name }}</div>
-            <div class="text-muted-color flex flex-wrap gap-x-2 text-sm">
+            <div class="text-gray-500 dark:text-gray-400 flex flex-wrap gap-x-2 text-sm">
               <span>{{ formatName(file.format) }}</span>
               <span v-if="file.period">· {{ periodText(file.period.from, file.period.to) }}</span>
               <span>· {{ sizeText(file.size) }}</span>
@@ -72,8 +72,8 @@ function localDay(at: Date): string {
           <ImportFileActions :id="file.id" :name="file.name" />
         </li>
       </ul>
-      <p v-else class="text-muted-color text-sm">No files on this device yet.</p>
-      <p class="text-muted-color text-sm">
+      <p v-else class="text-gray-500 dark:text-gray-400 text-sm">No files on this device yet.</p>
+      <p class="text-gray-500 dark:text-gray-400 text-sm">
         These files stay on this device only: they are never synced or uploaded.
       </p>
     </div>

@@ -54,12 +54,12 @@ function sourcesText(sources: readonly string[]): string {
 
 <template>
   <section
-    class="border-surface-200 dark:border-surface-700 rounded-xl border p-4"
+    class="border-gray-200 dark:border-gray-700 rounded-xl border p-4"
     aria-labelledby="import-so-far"
   >
     <div class="flex flex-wrap items-baseline gap-x-3">
       <h2 id="import-so-far" class="text-lg font-semibold">Imported so far</h2>
-      <span class="text-muted-color text-sm"
+      <span class="text-gray-500 dark:text-gray-400 text-sm"
         >the newest statement line each account has, so you know where the next export should
         start</span
       >
@@ -68,15 +68,19 @@ function sourcesText(sources: readonly string[]): string {
       <li
         v-for="row in rows"
         :key="row.id"
-        class="border-surface-200 dark:border-surface-700 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 border-b py-2 last:border-b-0"
+        class="border-gray-200 dark:border-gray-700 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 border-b py-2 last:border-b-0"
         data-testid="so-far-row"
       >
         <span class="font-semibold">{{ row.name }}</span>
-        <span v-if="row.sources" class="text-muted-color md:ml-auto">{{ row.sources }}</span>
+        <span v-if="row.sources" class="text-gray-500 dark:text-gray-400 md:ml-auto">{{
+          row.sources
+        }}</span>
         <span v-if="row.upTo" class="tabular-nums">{{ row.upTo }}</span>
-        <span v-else class="text-muted-color">never imported</span>
+        <span v-else class="text-gray-500 dark:text-gray-400">never imported</span>
       </li>
     </ul>
-    <p v-if="rows.length === 0" class="text-muted-color mt-3 text-sm">No accounts yet.</p>
+    <p v-if="rows.length === 0" class="text-gray-500 dark:text-gray-400 mt-3 text-sm">
+      No accounts yet.
+    </p>
   </section>
 </template>

@@ -157,10 +157,10 @@ async function chooseZone(file: StagedFileView, zone: string | null): Promise<vo
 <template>
   <section aria-label="Files" class="flex flex-col gap-3">
     <ul
-      class="border-surface-200 dark:border-surface-700 divide-surface-200 dark:divide-surface-700 divide-y rounded-xl border px-4"
+      class="border-gray-200 dark:border-gray-700 divide-gray-200 dark:divide-gray-700 divide-y rounded-xl border px-4"
     >
       <li v-for="file in files" :key="file.id" class="flex flex-wrap items-center gap-3 py-3">
-        <i class="pi pi-file text-muted-color text-xl" aria-hidden="true" />
+        <i class="pi pi-file text-gray-500 dark:text-gray-400 text-xl" aria-hidden="true" />
         <div class="min-w-0 grow">
           <div class="flex flex-wrap items-center gap-2">
             <span class="font-semibold [overflow-wrap:anywhere]">{{ file.name }}</span>
@@ -174,13 +174,13 @@ async function chooseZone(file: StagedFileView, zone: string | null): Promise<vo
               >{{ unreadable(file) ? 'Not readable' : formatName(file.format) }}</span
             >
           </div>
-          <div v-if="file.format === 'unknown'" class="text-muted-color text-sm">
+          <div v-if="file.format === 'unknown'" class="text-gray-500 dark:text-gray-400 text-sm">
             {{ reasonOf(file) }}
           </div>
-          <div v-else class="text-muted-color text-sm">{{ brought(file) }}</div>
+          <div v-else class="text-gray-500 dark:text-gray-400 text-sm">{{ brought(file) }}</div>
           <div
             v-if="file.format === 'revolut-csv'"
-            class="text-muted-color mt-1 flex flex-wrap items-center gap-2 text-sm"
+            class="text-gray-500 dark:text-gray-400 mt-1 flex flex-wrap items-center gap-2 text-sm"
           >
             <template v-if="changing === file.id">
               <Select
