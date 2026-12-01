@@ -398,6 +398,12 @@ describe('useLayoutStore', () => {
     expect(store.navItems[0]).toHaveProperty('route')
   })
 
+  it('lists Import right after Transactions', () => {
+    const store = useLayoutStore()
+    expect(store.navItems[0]?.route).toBe('/transactions')
+    expect(store.navItems[1]).toEqual({ label: 'Import', icon: 'pi pi-upload', route: '/import' })
+  })
+
   describe('hydrate', () => {
     it('loads saved navPosition from repository', async () => {
       mockStore.set('layout.navPosition', 'right')

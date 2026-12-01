@@ -1,0 +1,324 @@
+<script setup lang="ts">
+import { computed, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import Card from 'primevue/card'
+import Message from 'primevue/message'
+import PageTitle from '@/components/PageTitle.vue'
+import ImportActionBar from '@/components/import/ImportActionBar.vue'
+import ImportDeviceFiles from '@/components/import/ImportDeviceFiles.vue'
+import ImportDropZone from '@/components/import/ImportDropZone.vue'
+import ImportedSoFar from '@/components/import/ImportedSoFar.vue'
+import ImportFileList from '@/components/import/ImportFileList.vue'
+import ImportPrompts from '@/components/import/ImportPrompts.vue'
+import ImportResult from '@/components/import/ImportResult.vue'
+import ImportResume from '@/components/import/ImportResume.vue'
+import ImportRulesList from '@/components/import/ImportRulesList.vue'
+import PartQuestions from '@/components/import/PartQuestions.vue'
+import ReviewHeader from '@/components/import/ReviewHeader.vue'
+import ReviewList from '@/components/import/ReviewList.vue'
+import { dialogLineOf } from '@/components/import/dialogLine'
+import { resumeOf } from '@/components/import/resume'
+import TransactionDialog from '@/components/transactions/dialog/TransactionDialog.vue'
+import { useToday } from '@/composables/useToday'
+import type { KeptEdit } from '@/import/types'
+import { readSharedInbox, type SharedInbox } from '@/pwa/shareInbox'
+import { useImportStore, type KeepAlso } from '@/stores/importReview'
+import type { DialogTarget } from './useTransactionDialog'
+
+// The Import page (import design §5, §12; page plan Task P1): what shows follows the import
+// store's phase. The start screen (nothing staged, or on entry while a review is in progress)
+// offers the drop zone, what each account has imported so far and the rules; then the account
+// question; then the review; then what the Import did. "Files on this device" (design §12.1) sits
+// at the foot in every phase, open on the start screen. A line of the review or of the result
+// opens in the transaction dialog (the dialog seam, filled by Task P6), and files another app
+// shared arrive through the shared-files inbox (Task P14).
+
+const store = useImportStore()
+const route = useRoute()
+const router = useRouter()
+const { today } = useToday()
+
+/** False until this entry's read settled; the page shows its phases from then on. */
+const ready = ref(false)
+/** This entry's read failed: the store's error shows, and nothing is offered. */
+const readFailed = ref(false)
+/**
+ * The start screen while a review is in progress: shown on entry when a file is in review and no
+ * result shows, left by Continue, a drop, files received from another app, or Review from the
+ * result; "Import more files" returns to it.
+ */
+const showStart = ref(store.files.length > 0 && store.result === null)
+/** `?shared=error`: the service worker could not keep the files another app shared. */
+const notReceived = ref(false)
+/** Why the files another app shared could not be staged; they stay in the inbox. */
+const sharedError = ref<string | null>(null)
+/**
+ * The files of the last drop, or the last Add files, already in this review: the drop zone names
+ * them under itself; where no zone shows (the review, the result), the page names them above.
+ */
+const alreadyDropped = ref<string[]>([])
+/** Why the last drop or Add files failed. */
+const actionError = ref<string | null>(null)
+
+const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e))
+
+/** Which part of the page shows. */
+const section = computed<'start' | 'accounts' | 'review' | 'result'>(() => {
+  if (store.phase === 'result') return 'result'
+  if (store.phase === 'empty' || showStart.value) return 'start'
+  return store.phase
+})
+const inReview = computed(() => store.files.length > 0)
+const resume = computed(() => resumeOf(store.staged, today.value))
+
+/** "Received from another app: <names>", while the store holds what `receiveShared` staged. */
+const receivedLine = computed(() => {
+  const added = store.received?.added ?? []
+  return added.length === 0 ? null : `Received from another app: ${added.join(', ')}`
+})
+/** Where a zone shows, the files of a drop already here are its to name. */
+const zoneShown = computed(() => section.value === 'start' || section.value === 'accounts')
+const alreadyHere = computed(() => [
+  ...(store.received?.already ?? []),
+  ...(zoneShown.value ? [] : alreadyDropped.value),
+])
+
+function clearNotes(): void {
+  alreadyDropped.value = []
+  actionError.value = null
+}
+
+/**
+ * The notes speak of the review as it was. Whatever moves it on takes them: a phase that changes
+ * (the account question answered or cancelled, an Import, a Discard from any part of the page), a
+ * result shown or dismissed, the last file removed. Synchronous: what the page's own drop changes
+ * is seen while the drop runs, before the drop writes its own notes.
+ */
+watch(() => store.phase, clearNotes, { flush: 'sync' })
+watch(() => store.result, clearNotes, { flush: 'sync' })
+watch(
+  () => store.files.length === 0,
+  (empty) => {
+    if (empty) clearNotes()
+  },
+  { flush: 'sync' },
+)
+
+// --- Entering: the store read again, the shared files staged ----------------------------------
+
+/**
+ * Stages the files another app shared (design §12.1), as a drop does, and empties the inbox only
+ * once they are staged: a failure leaves them there for the next visit.
+ */
+async function receiveInbox(): Promise<void> {
+  let inbox: SharedInbox
+  try {
+    inbox = await readSharedInbox()
+  } catch (e) {
+    console.warn('Could not read the files shared from another app.', e)
+    return
+  }
+  if (inbox.files.length === 0) return
+  try {
+    await store.receiveShared(inbox.files)
+  } catch (e) {
+    sharedError.value = `Could not add the files shared from another app (${messageOf(e)}). They are kept for your next visit to this page.`
+    return
+  }
+  showStart.value = false
+  try {
+    await inbox.clear()
+  } catch (e) {
+    // Staged already: the next visit finds them in this review and says so.
+    console.warn('Could not empty the inbox of files shared from another app.', e)
+  }
+}
+
+onMounted(async () => {
+  notReceived.value = route.query.shared === 'error'
+  try {
+    await store.load()
+    readFailed.value = false
+  } catch {
+    // The store's error shows on the page.
+    readFailed.value = true
+  }
+  showStart.value = store.files.length > 0 && store.result === null
+  ready.value = true
+  if (!readFailed.value) await receiveInbox()
+  if ('shared' in route.query) {
+    const rest = Object.fromEntries(Object.entries(route.query).filter(([key]) => key !== 'shared'))
+    await router.replace({ query: rest })
+  }
+})
+
+// --- Files: dropped, or chosen through Add files ------------------------------------------------
+
+async function stage(files: File[]): Promise<void> {
+  clearNotes()
+  showStart.value = false
+  if (files.length === 0) return
+  try {
+    const { already } = await store.addFiles(files)
+    alreadyDropped.value = already
+  } catch (e) {
+    actionError.value = `Could not add the files (${messageOf(e)}).`
+  }
+}
+
+/** Add files (the review header's, the file list's): the page's own picker, several files at once. */
+const picker = useTemplateRef<HTMLInputElement>('picker')
+function chooseFiles(): void {
+  picker.value?.click()
+}
+async function picked(): Promise<void> {
+  const input = picker.value
+  if (input === null) return
+  const files = [...(input.files ?? [])]
+  // Choosing the same file again fires `change` again.
+  input.value = ''
+  await stage(files)
+}
+
+function continueReview(): void {
+  clearNotes()
+  showStart.value = false
+}
+
+// --- The result ---------------------------------------------------------------------------------
+
+function reviewWaiting(): void {
+  store.dismissResult()
+  clearNotes()
+  showStart.value = false
+}
+
+function importMore(): void {
+  store.dismissResult()
+  clearNotes()
+  showStart.value = true
+}
+
+// --- The dialog seam (page plan Task P6) ----------------------------------------------------------
+
+const dialogTarget = shallowRef<DialogTarget | null>(null)
+/**
+ * Why the store refused the last Keep for import or Save now: the dialog stays open, with what was
+ * typed, and says it (P6 draws it with `FormRefusal`). Cleared by the next try and on closing.
+ */
+const dialogRefusal = ref<string | null>(null)
+
+/** A line of the review or of the result, in the transaction dialog; nothing when it left the review. */
+function openLine(ref: string): void {
+  const line = dialogLineOf(ref)
+  dialogRefusal.value = null
+  dialogTarget.value = line === null ? null : { mode: 'import', line }
+}
+
+function closeDialog(): void {
+  dialogTarget.value = null
+  dialogRefusal.value = null
+}
+
+async function kept(ref: string, edit: KeptEdit, also: KeepAlso): Promise<void> {
+  dialogRefusal.value = null
+  try {
+    await store.keep(ref, edit, also)
+  } catch (e) {
+    dialogRefusal.value = `Could not keep the edit (${messageOf(e)}).`
+    return
+  }
+  closeDialog()
+}
+
+async function savedNow(ref: string, edit: KeptEdit, also: KeepAlso): Promise<void> {
+  dialogRefusal.value = null
+  try {
+    await store.saveNow(ref, edit, also)
+  } catch (e) {
+    // The store keeps the edit before it imports, and words why a line could not go in yet
+    // ("Kept for import, but not saved: …"); a failed write leaves its own words in `error`.
+    dialogRefusal.value = store.error ?? messageOf(e)
+    return
+  }
+  closeDialog()
+}
+</script>
+
+<template>
+  <Card>
+    <template #title><PageTitle>Import</PageTitle></template>
+    <template #content>
+      <div class="flex flex-col gap-4">
+        <Message v-if="readFailed && store.error" severity="error">{{ store.error }}</Message>
+        <Message v-if="notReceived" severity="warn">
+          The shared files could not be received. Save them on the phone, then drop them here or
+          choose them.
+        </Message>
+        <Message v-if="sharedError" severity="error">{{ sharedError }}</Message>
+        <Message v-if="actionError" severity="error">{{ actionError }}</Message>
+        <div v-if="receivedLine || alreadyHere.length > 0" class="flex flex-col gap-1">
+          <p v-if="receivedLine">{{ receivedLine }}</p>
+          <p v-for="name in alreadyHere" :key="name">{{ name }} is already in this review</p>
+        </div>
+
+        <template v-if="ready && !readFailed">
+          <template v-if="section === 'start'">
+            <ImportResume
+              v-if="inReview"
+              :waiting="resume.waiting"
+              :period="resume.period"
+              @continue="continueReview"
+            />
+            <ImportDropZone :already="alreadyDropped" @dropped="stage" />
+            <ImportedSoFar />
+            <ImportRulesList />
+          </template>
+          <template v-else-if="section === 'accounts'">
+            <ImportFileList :files="store.files" @add-files="chooseFiles" />
+            <ImportDropZone compact :already="alreadyDropped" @dropped="stage" />
+            <PartQuestions :files="store.files" />
+          </template>
+          <template v-else-if="section === 'review' && store.review !== null">
+            <ReviewHeader
+              :review="store.review"
+              :files="store.files"
+              @add-files="chooseFiles"
+              @discarded="clearNotes"
+            />
+            <ImportPrompts :prompts="store.prompts" />
+            <ReviewList :review="store.review" @open="openLine" />
+            <ImportActionBar :review="store.review" />
+          </template>
+          <template v-else-if="section === 'result' && store.result !== null">
+            <ImportResult
+              :result="store.result"
+              @review="reviewWaiting"
+              @more="importMore"
+              @open="openLine"
+            />
+          </template>
+          <ImportDeviceFiles :open="section === 'start'" />
+        </template>
+      </div>
+      <input
+        ref="picker"
+        type="file"
+        multiple
+        accept=".csv,.pdf,text/csv,application/pdf"
+        class="hidden"
+        tabindex="-1"
+        aria-hidden="true"
+        @change="picked"
+      />
+      <TransactionDialog
+        :target="dialogTarget"
+        :list-account-id="null"
+        :refusal="dialogRefusal"
+        @close="closeDialog"
+        @kept="kept"
+        @saved-now="savedNow"
+      />
+    </template>
+  </Card>
+</template>

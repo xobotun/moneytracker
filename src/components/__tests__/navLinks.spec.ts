@@ -18,6 +18,7 @@ async function makeRouter(path: string): Promise<Router> {
     history: createMemoryHistory(),
     routes: [
       '/transactions',
+      '/import',
       '/budgets',
       '/budgets/:id',
       '/accounts',
@@ -92,15 +93,30 @@ describe('navigation links and accessible names', () => {
       })
     })
 
-    it('lists Budgets right after Transactions', async () => {
+    it('lists Import right after Transactions', async () => {
+      useLayoutStore().collapseMode = 'always-expanded'
+      const wrapper = mountWith(AppSidebar, pinia, await makeRouter('/import'))
+
+      const links = wrapper.findAll('nav a')
+      expect(links[1]?.attributes('href')).toBe('/import')
+      expect(links[1]?.text()).toContain('Import')
+      expect(links[1]?.attributes('aria-current')).toBe('page')
+      expect(useLayoutStore().navItems[1]).toEqual({
+        label: 'Import',
+        icon: 'pi pi-upload',
+        route: '/import',
+      })
+    })
+
+    it('lists Budgets right after Import', async () => {
       useLayoutStore().collapseMode = 'always-expanded'
       const wrapper = mountWith(AppSidebar, pinia, await makeRouter('/budgets'))
 
       const links = wrapper.findAll('nav a')
-      expect(links[1]?.attributes('href')).toBe('/budgets')
-      expect(links[1]?.text()).toContain('Budgets')
-      expect(links[1]?.attributes('aria-current')).toBe('page')
-      expect(useLayoutStore().navItems[1]).toEqual({
+      expect(links[2]?.attributes('href')).toBe('/budgets')
+      expect(links[2]?.text()).toContain('Budgets')
+      expect(links[2]?.attributes('aria-current')).toBe('page')
+      expect(useLayoutStore().navItems[2]).toEqual({
         label: 'Budgets',
         icon: 'pi pi-chart-pie',
         route: '/budgets',

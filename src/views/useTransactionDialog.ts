@@ -15,6 +15,7 @@ import {
 } from 'vue'
 import { getTagDetailsRepository } from '@/db/init'
 import { momentAt, type LocalMoment } from '@/db/LocalMoment'
+import type { NewTagInput, TransactionCreateInput } from '@/db/repositories/TransactionsRepository'
 import type { ShortId } from '@/db/shortId'
 import type { Tag, TagKind, Transaction } from '@/db/types'
 import type { UUID } from '@/db/uuid'
@@ -56,8 +57,37 @@ import {
 import type { TransactionKind } from '@/transactions/rowModel'
 import { useDayRates } from './useDayRates'
 
-/** What the dialog shows: a new transaction of a kind, or a saved one. */
-export type DialogTarget = { mode: 'new'; kind: TransactionKind } | { mode: 'edit'; id: UUID }
+/**
+ * What the dialog shows: a new transaction of a kind, a saved one, or a line of the import's
+ * review (page plan, Task P6). Until P6 fills it in, an imported line is treated as closed.
+ */
+export type DialogTarget =
+  | { mode: 'new'; kind: TransactionKind }
+  | { mode: 'edit'; id: UUID }
+  | { mode: 'import'; line: ImportDialogLine }
+
+/**
+ * A line of the import's review as the dialog edits it (page plan, Task P6; built by
+ * `dialogLineOf`, src/components/import/dialogLine.ts): the transaction the line would make or the
+ * edit kept of it, what each field was guessed from, the bank's raw line, and the offers under
+ * the fields.
+ */
+export interface ImportDialogLine {
+  ref: string
+  input: TransactionCreateInput
+  newTags: NewTagInput[]
+  hints: Partial<
+    Record<
+      'account' | 'amount' | 'merchant' | 'category' | 'when',
+      { text: string; guessed: boolean; value: unknown }
+    >
+  >
+  raw: string
+  sameText: number
+  textLabel: string
+  accountLabel: string
+  newMerchant: string | null // "Create merchant "nahkauf"" offered under the merchant field
+}
 
 export interface TransactionDialog {
   /** Null while closed, while opening, and when the row could not be opened (`loadError`). */
@@ -100,6 +130,7 @@ const GONE = 'This transaction is not there any more.'
 function sameTarget(a: DialogTarget | null, b: DialogTarget | null): boolean {
   if (a === null || b === null) return a === b
   if (a.mode === 'new') return b.mode === 'new' && a.kind === b.kind
+  if (a.mode === 'import') return b.mode === 'import' && a.line === b.line
   return b.mode === 'edit' && a.id === b.id
 }
 
@@ -248,7 +279,8 @@ export function useTransactionDialog(
     stored.value = null
     loadError.value = null
     saveError.value = null
-    if (next === null) {
+    // An imported line opens nothing until page Task P6 builds its draft: it is treated as closed.
+    if (next === null || next.mode === 'import') {
       endOpening()
       return
     }

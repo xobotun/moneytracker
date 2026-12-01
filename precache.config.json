@@ -1,4 +1,4 @@
 {
   "maximumFileSizeToCacheInBytes": 2097152,
-  "mustList": []
+  "mustList": ["assets/pdfjs-*.js", "*pdf.worker*.mjs", "assets/tz-*.js"]
 }
