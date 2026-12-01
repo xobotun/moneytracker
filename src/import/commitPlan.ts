@@ -22,8 +22,8 @@ import { sameNumber } from '../db/repositories/transactionRules'
 import { decisionFor } from './decisionLog'
 import { holdRowsOf, rawOf } from './keys'
 import { buildReview, importable, TO_SORT, type ReviewSnapshot } from './review'
-import { isTransfer, sideOf, writtenOf } from './reviewPatch'
-import { mergedLine, resolvedAnswers, setupOf } from './reviewSetup'
+import { bridgePatch, isTransfer, patched, sideOf, writtenOf } from './reviewPatch'
+import { compareText, mergedLine, resolvedAnswers, setupOf } from './reviewSetup'
 import { feeOf } from './revolutPlan'
 import type {
   DecisionRecord,
@@ -66,13 +66,19 @@ export interface CommitUnit {
   outcome: 'created' | 'pair' | 'added' | 'completed' | 'ignored' | 'deleted' | 'recorded'
 }
 
-/** Two lines of one Import write to one transaction: the commit is refused, naming them. */
+/**
+ * Two of Pavel's own choices give one transaction to two lines (two picks of one row, a pick of a
+ * row another line takes): the commit is refused, naming the lines. A conflict the app made itself
+ * never refuses a commit (`planCommit` gives such lines one unit).
+ */
 export class RowTakenTwiceError extends Error {
   constructor(
     readonly transactionId: UUID,
     readonly refs: string[],
   ) {
-    super(`Lines ${refs.join(', ')} would all write to one transaction (${transactionId}); import one of them at a time.`)
+    super(
+      `Lines ${refs.join(', ')} are each given transaction ${transactionId}; take one of these choices back.`,
+    )
     this.name = 'RowTakenTwiceError'
   }
 }
@@ -294,7 +300,13 @@ function rowWrite(row: ImportLine, over: Partial<ImportLineWrite>): ImportLineWr
  * line Import cannot write (`importable`: one missing its rate, an account or a cash account, or
  * locked) makes none. Ignore never records a line again that is recorded already.
  *
- * Throws `RowTakenTwiceError` when two units would write to one transaction.
+ * One row, one unit: a line seen through a bridge (`ReviewLine.bridged`) that writes a row another
+ * line of the Import writes joins that line's unit. A pending line whose hold the other line
+ * completes (or, its revert accepted, deletes) is recorded `replaced` by it, with no patch of its
+ * own; any other has its patch worked out again over the row as the other line leaves it
+ * (`bridgePatch`), so no field either sets is lost; over a row the other line deletes it stays
+ * staged. Throws `RowTakenTwiceError` when two other lines write one row: only Pavel's own choices
+ * do that.
  */
 export function planCommit(
   review: Review,
@@ -544,23 +556,96 @@ export function planCommit(
     }
   }
 
-  const units: CommitUnit[] = []
+  interface Planned {
+    l: ReviewLine
+    unit: CommitUnit
+    by: Chosen['by']
+  }
+  const planned: Planned[] = []
   for (const l of lines) {
     const by: Chosen['by'] =
       mode === 'ignore' || byPavel(l) || ((l.group === 'waits' || l.group === 'seen') && !l.bridged) ? 'pavel' : 'app'
     const u = mode === 'ignore' ? ignoreUnit(l, by) : importUnit(l, by)
-    if (u !== null) units.push(u)
+    if (u !== null) planned.push({ l, unit: u, by })
   }
 
-  // One row, one line: two units writing to one transaction would undo each other's patch.
-  const writers = new Map<string, string[]>()
-  for (const u of units) {
-    for (const id of new Set(u.writes.map((w) => w.id as string))) {
-      writers.set(id, [...(writers.get(id) ?? []), u.refs[0]!])
+  // ---- one row, one unit: two units writing to one transaction would undo each other's patch ----
+  const seenThroughBridge = (p: Planned) => p.l.bridged && p.l.proposal?.action === 'add'
+  /**
+   * The bridged line `b` joins `base`, which writes the row `id` too: replaced by it when it is a
+   * pending line of the hold `base` completes or deletes, else added to the row as `base` leaves
+   * it. Over a row `base` deletes or creates it has nothing to add to: it joins nothing and stays
+   * staged, to be seen through its bridge again in the next review.
+   */
+  const join = (base: Planned, b: Planned, id: UUID): void => {
+    const action = base.l.proposal?.action
+    const head = keys.keyed.get(base.l.ref)!
+    const own = keys.keyed.get(b.l.ref)!
+    const line = parsedOf(b.l, b.l.ref)
+    const pending = base.l.recorded
+    const seenRow = b.l.recorded
+    if (
+      (action === 'complete' || action === 'delete') &&
+      pending !== null &&
+      seenRow !== null &&
+      line.state === 'pending' &&
+      holdRowsOf(pending, snapshot.recorded).some((r) => r.id === seenRow.id)
+    ) {
+      // The hold another line ends this Import: this pending line is replaced by that line too.
+      base.unit.records.push({
+        ...record(b.l, b.l.ref, own, {
+          state: 'replaced',
+          transaction_id: id,
+          written: null,
+          chosen: { outcome: action, transaction_id: id, by: base.by },
+        }),
+        replaced_by: head.id,
+      })
+      base.unit.refs.push(...b.unit.refs.filter((r) => !base.unit.refs.includes(r)))
+      return
+    }
+    const at = base.unit.writes.findIndex((w) => w.id === id)
+    const write = base.unit.writes[at]
+    const row = rows.get(id)
+    if (write?.op !== 'update' || row === undefined || seenRow === null) return
+    // What this statement brings, worked out over the row as `base` leaves it.
+    const before = patched(row, write.patch)
+    const patch = bridgePatch(line, own.line_at, seenRow, before, answers.fee)
+    base.unit.writes[at] = { ...write, patch: { ...write.patch, ...patch } }
+    const written = writtenByPatch(patch)
+    const fee = patch.categories ? feePartPut(patch.categories, before.categories, line, feeIds([])) : undefined
+    if (fee) written.fee_part = fee
+    base.unit.records.push(
+      record(b.l, b.l.ref, own, {
+        state: 'joined',
+        transaction_id: id,
+        written: json(written),
+        chosen: { outcome: 'add', transaction_id: id, by: b.by },
+      }),
+    )
+    base.unit.refs.push(...b.unit.refs.filter((r) => !base.unit.refs.includes(r)))
+    for (const t of b.unit.newTags) if (!base.unit.newTags.some((n) => n.id === t.id)) base.unit.newTags.push(t)
+  }
+
+  const byRow = new Map<string, Planned[]>()
+  for (const p of planned) {
+    for (const id of new Set(p.unit.writes.map((w) => w.id as string))) {
+      byRow.set(id, [...(byRow.get(id) ?? []), p])
     }
   }
-  for (const [id, heads] of writers) {
-    if (heads.length > 1) throw new RowTakenTwiceError(id as UUID, heads)
+  const gone = new Set<Planned>()
+  for (const [id, group] of byRow) {
+    if (group.length < 2) continue
+    const others = group.filter((p) => !seenThroughBridge(p))
+    if (others.length > 1) {
+      throw new RowTakenTwiceError(id as UUID, others.map((p) => p.l.ref).sort(compareText))
+    }
+    const base = others[0] ?? group[0]!
+    for (const b of group) {
+      if (b === base) continue
+      join(base, b, id as UUID)
+      gone.add(b) // joined, or held back: its lines stay staged for the next review
+    }
   }
-  return units
+  return planned.filter((p) => !gone.has(p)).map((p) => p.unit)
 }

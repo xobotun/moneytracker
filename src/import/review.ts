@@ -12,7 +12,7 @@
 // Nothing here proposes an incomplete transaction by default: a line that lacks something waits,
 // and "Import all as is" (`allAsIsRefs`) takes a line as complete by `missing.length === 0`.
 
-import { momentAt, wallOf } from '../db/LocalMoment'
+import { wallOf } from '../db/LocalMoment'
 import { sumMoney, type MoneyAmount } from '../db/MoneyAmount'
 import { sameNumber } from '../db/repositories/transactionRules'
 import type { ShortId } from '../db/shortId'
@@ -30,7 +30,7 @@ import { importTransactionId, isSyntheticTime, lookUp, pocketAccountsOf, type Re
 import { matchLines, type MatchContext, type MatchLine, type MatchResult } from './match'
 import { guessLine, type MemoryContext } from './memory'
 import { identifierIn, loneLegFor, pairTransfers, type LoneLeg, type PairLine } from './pairs'
-import { inProportion, isTransfer, onLineSide, withNote, heldFeePart, sideOf, movedOf, addPatch, completePatch, created, editedSince, feeChangePatch, loneLegPatch, patched, writtenOf } from './reviewPatch'
+import { inProportion, isTransfer, onLineSide, withNote, heldFeePart, sideOf, movedOf, addPatch, bridgePatch, completePatch, created, editedSince, feeChangePatch, loneLegPatch, patched, writtenOf } from './reviewPatch'
 import {
   accountSide,
   feeOf,
@@ -766,7 +766,7 @@ export function buildReview(s: ReviewSnapshot): Review {
           break
         }
         const t = s.linked.get(row.transaction_id)!
-        const patch = bridgePatch(line, k, row, t)
+        const patch = bridgePatch(line, k.line_at, row, t, feeCategory)
         push(
           make(ref, {
             group: 'seen',
@@ -929,40 +929,6 @@ export function buildReview(s: ReviewSnapshot): Review {
       exact_amount: sameNumber(legOn(t, null), accountSide(line)),
       reasons: ['pending at an earlier import'],
     }
-  }
-
-  /** What a line seen through a bridge brings to its row (design §7.2): the times, the purchase side, the summary. */
-  function bridgePatch(line: ParsedLine, k: KeyedLine, row: ImportLine, t: Transaction) {
-    const patch = addPatch(line, t, {
-      merchant: null,
-      feeCategory,
-      at: null,
-      bankAmount: false,
-      bankTime: false,
-      splitFee: false,
-    })
-    // A CSV after its PDF brings the Started moment, while the time the PDF line wrote still holds.
-    const written = writtenOf(row)
-    if (
-      line.started !== null &&
-      row.raw['parsed'] !== undefined &&
-      (row.raw['parsed'] as { started?: unknown }).started === null &&
-      written.transaction_at !== undefined &&
-      written.transaction_at.local === t.transaction_at.local &&
-      written.transaction_at.zone === t.transaction_at.zone &&
-      !isSyntheticTime(k.line_at)
-    ) {
-      patch.transaction_at = momentAt(k.line_at, t.transaction_at.zone)
-      patch.transaction_at_source = 'bank'
-    }
-    // The summary gains what this statement has and the earlier one lacked.
-    const summary = t.description__auto
-    if (summary !== null) {
-      const more = autoSummary(line)
-      const added = Object.fromEntries(Object.entries(more).filter(([key]) => !(key in summary)))
-      if (Object.keys(added).length > 0) patch.description__auto = { ...summary, ...added }
-    }
-    return patch
   }
 
   // ---------- 3. lines that may complete one of several pending rows ----------

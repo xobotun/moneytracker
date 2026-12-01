@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { localMoment } from '@/db/LocalMoment'
+import { moneyAmount } from '@/db/MoneyAmount'
 import { asShortId } from '@/db/shortId'
 import { asUuid, newId } from '@/db/uuid'
 import type { TransactionCreateInput } from '@/db/repositories/TransactionsRepository'
@@ -9,11 +10,12 @@ import { writeCommit } from '../commit'
 import { buildReview } from '../review'
 import type { StagedTag } from '../types'
 import { allLines, closeWorld, importNow, newWorld, planned, snapshotOf, stage, type World } from './commitWorld'
-import { BERLIN, CSV_FILE, CSV_FILE_2, csv, csvFile, eur, FEES, GROCERIES, HOUSEHOLD, refOf, REVOLUT } from './reviewFixtures'
+import { BERLIN, CSV_FILE, CSV_FILE_2, csv, csvFile, eur, FEES, GROCERIES, HOUSEHOLD, pdf, pdfFile, refOf, REVOLUT } from './reviewFixtures'
 
 // Every value is made up, in the layouts of the formats (never copied from a real statement).
 
 const STAMP = '2026-11-20T10:00:00.000Z'
+const usd = (cents: number) => moneyAmount(cents, 2, 'USD')
 const CORNER: ImportRuleInput = {
   source: null,
   account_id: null,
@@ -164,6 +166,63 @@ describe('writeCommit', () => {
       { category_id: GROCERIES, amount__from: eur(1500), amount__to: eur(1500) },
       { category_id: FEES, amount__from: eur(20), amount__to: eur(20) },
     ])
+  })
+
+  it('a completed line and a PDF’s pending line of its hold go in with a plain Import', async () => {
+    const started = '2026-11-07 18:30:20'
+    await stage(w, csvFile(), [csv(0, started, -790, 'Corner Shop', { state: 'pending' })])
+    const first = await importNow(w)
+    const id = first.units[0]!.writes[0]!.id
+    // The next CSV export has it completed; the account PDF, made earlier, still lists it pending.
+    const done = csv(0, started, -810, 'Corner Shop')
+    const held = pdf(0, '2026-11-07', -790, 'Corner Shop', { state: 'pending', balance: null })
+    await stage(w, csvFile({ id: CSV_FILE_2, name: 'next.csv', content_hash: 'hash-next' }), [done])
+    await stage(w, pdfFile(), [held])
+    const next = await importNow(w)
+    expect(next.error).toBeNull()
+    expect(next.review.lines.map((l) => [l.group, l.bridged]).sort()).toEqual([
+      ['completes', false],
+      ['seen', true],
+    ])
+    expect(await w.transactions.findById(id)).toMatchObject({ amount__from: eur(810) })
+    const lines = await allLines(w)
+    const completed = lines.find((l) => l.source === 'revolut-csv' && l.state !== 'replaced')!
+    expect(completed).toMatchObject({ state: 'imported', transaction_id: id })
+    // Both pending rows of the hold end replaced by the completed line.
+    expect(lines.filter((l) => l.state === 'replaced').map((l) => [l.source, l.transaction_id, l.replaced_by]).sort()).toEqual([
+      ['revolut-csv', id, completed.id],
+      ['revolut-pdf', id, completed.id],
+    ])
+    expect(await stagedRefs()).toEqual([])
+  })
+
+  it('a ticked changed line and its bridged PDF line go in together', async () => {
+    const at = '2026-11-07 13:04:10'
+    const fields = { completed: '2026-11-08 09:00:00', balance: eur(50000) }
+    await stage(w, csvFile(), [csv(0, at, -1478, 'Corner Shop', { ...fields, fee: eur(10) })])
+    const first = await importNow(w)
+    const id = first.units[0]!.writes[0]!.id
+    // A later export with a fee of 0.15, and the account PDF of the same payment, paid in dollars.
+    const changed = csv(0, at, -1478, 'Corner Shop', { ...fields, fee: eur(15) })
+    const booked = pdf(0, '2026-11-08', -1493, 'Corner Shop', { balance: eur(50000) }, { purchase: usd(-1700), city: 'Yerevan', fee: eur(15) })
+    await stage(w, csvFile({ id: CSV_FILE_2, name: 'next.csv', content_hash: 'hash-next' }), [changed])
+    await stage(w, pdfFile(), [booked])
+    await w.staging.setChoices([{ ref: refOf(CSV_FILE_2, changed), choice: { ticked: true } }])
+    const next = await importNow(w)
+    expect(next.error).toBeNull()
+    const t = await w.transactions.findById(id)
+    expect(t).toMatchObject({ amount__from: eur(1493), amount__to: usd(1700) })
+    expect(t!.categories).toEqual([
+      { category_id: GROCERIES, amount__from: eur(1478), amount__to: usd(1700) },
+      { category_id: FEES, amount__from: eur(15), amount__to: usd(0) },
+    ])
+    expect(t!.description__auto).toMatchObject({ paid: '-17.00 USD', at: 'Yerevan' })
+    const lines = await allLines(w)
+    expect(lines.map((l) => [l.source, l.state, l.transaction_id]).sort()).toEqual([
+      ['revolut-csv', 'imported', id],
+      ['revolut-pdf', 'joined', id],
+    ])
+    expect(await stagedRefs()).toEqual([])
   })
 
   it('a refused batch keeps the earlier batches and stages the rest', async () => {

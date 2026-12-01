@@ -14,6 +14,7 @@ import type {
 } from '../db/repositories/TransactionsRepository'
 import { sameNumber } from '../db/repositories/transactionRules'
 import { autoSummary } from './autoSummary'
+import { isSyntheticTime } from './keys'
 import { accountSide, feeOf } from './revolutPlan'
 import { DEFAULT_TOLERANCES, typedMinuteReach } from './tolerances'
 import type { ParsedLine, WrittenFields } from './types'
@@ -273,6 +274,51 @@ export function addPatch(line: ParsedLine, row: Transaction, o: AddOptions): Tra
     ) {
       patch.transaction_at = bank // the typed minute gains the bank's seconds, and stays typed
     }
+  }
+  return patch
+}
+
+/**
+ * What a line seen through a bridge brings to its row (design §7.2): what `addPatch` fills (a
+ * foreign purchase side, the summary when there is none) without splitting the fee or taking a
+ * merchant; a CSV line after its PDF brings its Started moment (`at`), while the time the PDF line
+ * wrote (`recorded`, the row of the other source) still holds; and the summary gains what this
+ * statement has that the earlier one lacked. The commit works it out again over the row as
+ * another line of the same Import leaves it (`planCommit`).
+ */
+export function bridgePatch(
+  line: ParsedLine,
+  at: Date,
+  recorded: ImportLine,
+  t: Transaction,
+  feeCategory: ShortId | null,
+): TransactionUpdateInput {
+  const patch = addPatch(line, t, {
+    merchant: null,
+    feeCategory,
+    at: null,
+    bankAmount: false,
+    bankTime: false,
+    splitFee: false,
+  })
+  const written = writtenOf(recorded)
+  if (
+    line.started !== null &&
+    recorded.raw['parsed'] !== undefined &&
+    (recorded.raw['parsed'] as { started?: unknown }).started === null &&
+    written.transaction_at !== undefined &&
+    written.transaction_at.local === t.transaction_at.local &&
+    written.transaction_at.zone === t.transaction_at.zone &&
+    !isSyntheticTime(at)
+  ) {
+    patch.transaction_at = momentAt(at, t.transaction_at.zone)
+    patch.transaction_at_source = 'bank'
+  }
+  const summary = t.description__auto
+  if (summary !== null) {
+    const more = autoSummary(line)
+    const added = Object.fromEntries(Object.entries(more).filter(([key]) => !(key in summary)))
+    if (Object.keys(added).length > 0) patch.description__auto = { ...summary, ...added }
   }
   return patch
 }
