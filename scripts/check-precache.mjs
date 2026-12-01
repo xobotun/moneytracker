@@ -9,14 +9,17 @@
 //   manifest fails, named. A pattern is matched against the whole entry (a URL
 //   relative to the app, such as `assets/pdfjs-AbC123.js`); its `*` stands for
 //   any characters, slashes included.
-// Both values live in precache.config.json, which vite.config.ts reads too.
+// - `sw.js` must call `importScripts` with each name of `swImports` (the share target's handler,
+//   public/share-target-sw.js), and `manifest.webmanifest` must hold a `share_target` that takes a
+//   multipart POST of `.csv` and `.pdf` files at an action inside the manifest's scope (design §12.1).
+// The values live in precache.config.json, which vite.config.ts reads too.
 
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { join, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 /**
- * @typedef {{ maximumFileSizeToCacheInBytes: number, mustList: string[] }} PrecacheConfig
+ * @typedef {{ maximumFileSizeToCacheInBytes: number, mustList: string[], swImports?: string[] }} PrecacheConfig
  */
 
 /**
@@ -52,6 +55,51 @@ function patternToRegExp(pattern) {
 }
 
 /**
+ * The problems of the manifest's `share_target`; none means it is as the Import page needs.
+ * @param {string} distDir
+ * @returns {string[]}
+ */
+function checkShareTarget(distDir) {
+  const path = join(distDir, 'manifest.webmanifest')
+  if (!existsSync(path)) return [`${path} is missing, so the app has no share target`]
+  /** @type {any} */
+  let manifest
+  try {
+    manifest = JSON.parse(readFileSync(path, 'utf8'))
+  } catch {
+    return [`manifest.webmanifest in ${distDir} is not valid JSON`]
+  }
+  const target = manifest.share_target
+  if (!target) {
+    return ['manifest.webmanifest has no share_target (VitePWA manifest in vite.config.ts)']
+  }
+  const problems = []
+  if (String(target.method).toUpperCase() !== 'POST') {
+    problems.push(`share_target.method is ${target.method}, not POST`)
+  }
+  if (target.enctype !== 'multipart/form-data') {
+    problems.push(`share_target.enctype is ${target.enctype}, not multipart/form-data`)
+  }
+  // The manifest sits at the root of its scope (vite-plugin-pwa writes both under Vite's base).
+  const scope = new URL(manifest.scope ?? '/', 'https://app.invalid/')
+  const action = new URL(String(target.action ?? ''), new URL('manifest.webmanifest', scope))
+  if (!action.href.startsWith(scope.href)) {
+    problems.push(
+      `share_target.action ${target.action} resolves to ${action.pathname}, outside the manifest's scope ${scope.pathname}`,
+    )
+  }
+  /** @type {{ accept?: string | string[] }[]} */
+  const params = Array.isArray(target.params?.files) ? target.params.files : []
+  const accepted = params.flatMap((p) => (Array.isArray(p.accept) ? p.accept : [p.accept ?? '']))
+  for (const ext of ['.csv', '.pdf']) {
+    if (!accepted.includes(ext)) {
+      problems.push(`share_target.params.files accepts no ${ext} files`)
+    }
+  }
+  return problems
+}
+
+/**
  * The problems of a built `dist` folder against the precache config; none means
  * it passes.
  * @param {string} distDir
@@ -75,6 +123,21 @@ export function checkPrecache(distDir, config) {
   }
 
   const sw = join(distDir, 'sw.js')
+  const swSource = existsSync(sw) ? readFileSync(sw, 'utf8') : ''
+  for (const name of config.swImports ?? []) {
+    const call = /importScripts\(([^)]*)\)/g
+    const imported = [...swSource.matchAll(call)].some((m) => {
+      const args = m[1] ?? ''
+      return args.includes(`"${name}"`) || args.includes(`'${name}'`)
+    })
+    if (!imported) {
+      problems.push(
+        `sw.js does not call importScripts with ${name} (workbox.importScripts in vite.config.ts)`,
+      )
+    }
+  }
+  problems.push(...checkShareTarget(distDir))
+
   const urls = existsSync(sw) ? manifestUrls(readFileSync(sw, 'utf8')) : []
   if (urls.length === 0) {
     problems.push(
