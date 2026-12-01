@@ -4,7 +4,7 @@ import { asShortId } from '@/db/shortId'
 import { asUuid, timedNameBasedId } from '@/db/uuid'
 import type { ImportLine, Transaction } from '@/db/types'
 import type { ImportLineWrite } from '@/db/repositories/ImportLinesRepository'
-import type { NewTagInput, TransactionCreateInput } from '@/db/repositories/TransactionsRepository'
+import type { NewTagInput, TransactionCreateInput, TransactionUpdateInput } from '@/db/repositories/TransactionsRepository'
 import { autoSummary } from '../autoSummary'
 import {
   MAX_BATCH,
@@ -16,7 +16,7 @@ import {
   type CommitUnit,
 } from '../commitPlan'
 import { importLineId, importTransactionId, rawOf } from '../keys'
-import { buildReview, tickedRefs, type ReviewSnapshot } from '../review'
+import { allAsIsRefs, buildReview, tickedRefs, type ReviewSnapshot } from '../review'
 import { setupOf } from '../reviewSetup'
 import type { Decision, LineChoice, Review, ReviewLine } from '../types'
 import {
@@ -37,6 +37,8 @@ import {
   JOINT,
   JOINT_FILE,
   linked,
+  NO_FEE_CATEGORY,
+  OWN_MOVES,
   pdf,
   PDF_FILE,
   pdfFile,
@@ -48,6 +50,8 @@ import {
   rule,
   snapshot,
   staged,
+  tag,
+  TAGS,
   textRule,
   wall,
 } from './reviewFixtures'
@@ -1066,6 +1070,168 @@ describe('planCommit: lines the app gives one row', () => {
     ])
     expect(unit.records[0]!.written).toMatchObject({ fee_part: { category_id: FEES, amount__from: eur(15) } })
     expect(unit.records[1]!.written).toMatchObject({ amount__to: usd(1700) })
+  })
+})
+
+describe('planCommit: fix round 1', () => {
+  /** Two lines of one statement: yesterday's coffee, booked today, and today's, still pending. */
+  it('one file never pairs its own pending and completed lines', () => {
+    const yesterday = pdf(0, '2026-11-07', -350, 'Coffee Bar', { balance: eur(40000) })
+    const today = pdf(1, '2026-11-07', -350, 'Coffee Bar', { state: 'pending', balance: null })
+    const { review, units } = commit({
+      files: [pdfFile()],
+      lines: [staged(PDF_FILE, yesterday), staged(PDF_FILE, today)],
+      rules: [textRule('1', 'Coffee Bar', GROCERIES)],
+    })
+    expect(review.lines.map((l) => [l.ref, l.group, l.merged])).toEqual([
+      [refOf(PDF_FILE, yesterday), 'new', []],
+      [refOf(PDF_FILE, today), 'new', []],
+    ])
+    expect(units.map((u) => [u.outcome, u.writes.map((w) => w.op), u.records.map((r) => r.state)])).toEqual([
+      ['created', ['create'], ['imported']],
+      ['created', ['create'], ['pending']],
+    ])
+  })
+
+  /** An earlier PDF lists the coffee pending; a later one lists two such coffees completed. */
+  function twoCoffees(choice: LineChoice | null = null) {
+    const earlierFile = pdfFile({ id: asUuid('0194a000-0000-7000-8000-0000000000d2'), name: 'earlier.pdf', content_hash: 'hash-earlier' })
+    const held = pdf(0, '2026-11-07', -350, 'Coffee Bar', { state: 'pending', balance: null })
+    const first = pdf(0, '2026-11-07', -350, 'Coffee Bar', { balance: eur(40000) })
+    const second = pdf(1, '2026-11-08', -350, 'Coffee Bar', { balance: eur(39650) })
+    const over = {
+      files: [earlierFile, pdfFile()],
+      lines: [staged(earlierFile.id, held, choice), staged(PDF_FILE, first), staged(PDF_FILE, second)],
+      rules: [textRule('1', 'Coffee Bar', GROCERIES)],
+    }
+    return { over, held: refOf(earlierFile.id, held), first: refOf(PDF_FILE, first), second: refOf(PDF_FILE, second) }
+  }
+
+  it('a pending line two completed lines may complete waits, and is never imported by default', () => {
+    const { over, held, first, second } = twoCoffees()
+    const { review, units } = commit(over)
+    const waiting = lineOf(review, held)
+    expect(waiting).toMatchObject({ group: 'waits', reason: 'pending_completed', locked: true, ticked: false, proposal: null })
+    expect(waiting.choices).toEqual([
+      { kind: 'completed_by', ref: first },
+      { kind: 'completed_by', ref: second },
+      { kind: 'ignore' },
+    ])
+    expect([lineOf(review, first).group, lineOf(review, second).group]).toEqual(['new', 'new'])
+    expect(units.map((u) => [u.refs, u.writes.map((w) => w.op)])).toEqual([
+      [[first], ['create']],
+      [[second], ['create']],
+    ])
+    const all = buildReview(snapshot(over))
+    expect(planCommit(all, allAsIsRefs(all), 'import', snapshot(over), STAMP).flatMap((u) => u.refs)).not.toContain(held)
+  })
+
+  it('a pending line Pavel says is one of the completed lines is replaced by it; ignored, it is ignored', () => {
+    const chosen = twoCoffees()
+    const decided = twoCoffees(decide({ kind: 'completed_by', ref: chosen.second }))
+    const { s, review, units } = commit(decided.over)
+    expect(lineOf(review, decided.second).merged).toEqual([decided.held])
+    const unit = units.find((u) => u.refs.includes(decided.second))!
+    expect(unit.records.map((r) => [r.id, r.state, r.replaced_by])).toEqual([
+      [keyOf(s, decided.second).id, 'imported', null],
+      [keyOf(s, decided.held).id, 'replaced', keyOf(s, decided.second).id],
+    ])
+    expect(unit.records[1]!.decision[0]!.chosen.by).toBe('pavel')
+
+    const ignored = twoCoffees(decide({ kind: 'ignore' }))
+    const quiet = commit(ignored.over)
+    expect(lineOf(quiet.review, ignored.held)).toMatchObject({ group: 'seen', proposal: { action: 'ignore' } })
+    const skip = quiet.units.find((u) => u.refs.includes(ignored.held))!
+    expect(skip.records.map((r) => [r.id, r.state])).toEqual([[keyOf(quiet.s, ignored.held).id, 'skipped']])
+  })
+
+  /** Pavel's typed transfer of 50.00 from Revolut EUR to Joint EUR, at 15:00. */
+  const typedTransfer = () =>
+    expense(-5000, '2026-11-07 15:00:00', {
+      account_id__to: JOINT,
+      categories: [{ category_id: OWN_MOVES, amount__from: eur(5000), amount__to: eur(5000) }],
+    })
+  const jointFile = csvFile({ id: JOINT_FILE, name: 'joint.csv', content_hash: 'hash-joint', answers: { 'revolut-csv|Current|EUR|': { account_id: JOINT } } })
+  const outLeg = () => pdf(0, '2026-11-07', -5000, 'To Pavel Joint', { kind: 'transfer', balance: eur(40000) }, { card: null })
+  const inLeg = (at: string) => csv(0, at, 4999, 'From Pavel', { kind: 'transfer', type: 'Transfer' })
+  /** What importing the legs one after the other writes: the out leg, then the in leg over the row as it left it. */
+  function oneAfterTheOther(row: Transaction, inLine: ReturnType<typeof inLeg>, inChoice: LineChoice | null) {
+    const base = { answers: ANSWERED_MOVES }
+    const first = buildReview(snapshot({ ...base, files: [pdfFile()], lines: [staged(PDF_FILE, outLeg())], transactions: [row] }))
+    const p1 = (lineOf(first, refOf(PDF_FILE, outLeg())).proposal as { patch: TransactionUpdateInput }).patch
+    const after = { ...row, ...p1 }
+    const second = buildReview(snapshot({ ...base, files: [jointFile], lines: [staged(JOINT_FILE, inLine, inChoice)], transactions: [after] }))
+    const p2 = (lineOf(second, refOf(JOINT_FILE, inLine)).proposal as { patch: TransactionUpdateInput }).patch
+    return { ...p1, ...p2 }
+  }
+
+  it('the two legs of Pavel’s typed transfer, not paired, both add to his row under a plain Import', () => {
+    const row = typedTransfer()
+    const inLine = inLeg('2026-11-07 15:00:30')
+    const over = {
+      files: [pdfFile(), jointFile],
+      lines: [staged(PDF_FILE, outLeg()), staged(JOINT_FILE, inLine)],
+      transactions: [row],
+      answers: ANSWERED_MOVES,
+    }
+    const s = snapshot(over)
+    const review = buildReview(s)
+    for (const refsOf of [tickedRefs, allAsIsRefs]) {
+      const unit = only(planCommit(review, refsOf(review), 'import', s, STAMP))
+      expect([...unit.refs].sort()).toEqual([refOf(PDF_FILE, outLeg()), refOf(JOINT_FILE, inLine)].sort())
+      // The out leg's summary and the in leg's seconds are both on his row.
+      expect(unit.writes).toEqual([{ op: 'update', id: row.id, patch: oneAfterTheOther(row, inLine, null) }])
+      expect(unit.writes[0]).toMatchObject({
+        patch: { description__auto: autoSummary(outLeg()), transaction_at: wall('2026-11-07 15:00:30') },
+      })
+      expect(unit.records.map((r) => [r.account_id, r.state, r.transaction_id])).toEqual([
+        [REVOLUT, 'joined', row.id],
+        [JOINT, 'joined', row.id],
+      ])
+    }
+  })
+
+  it('a later in leg Pavel ticks adds to his row beside the out leg', () => {
+    for (const at of ['2026-11-07 15:40:00', '2026-11-07 18:00:00', '2026-11-08 15:00:00']) {
+      const row = typedTransfer()
+      const inLine = inLeg(at)
+      const over = {
+        files: [pdfFile(), jointFile],
+        lines: [staged(PDF_FILE, outLeg()), staged(JOINT_FILE, inLine, { ticked: true })],
+        transactions: [row],
+        answers: ANSWERED_MOVES,
+      }
+      const { review, units } = commit(over)
+      expect(lineOf(review, refOf(JOINT_FILE, inLine))).toMatchObject({ group: 'waits', ticked: true, proposal: { action: 'add' } })
+      const unit = only(units)
+      expect(unit.writes).toEqual([{ op: 'update', id: row.id, patch: oneAfterTheOther(row, inLine, { ticked: true }) }])
+      expect(unit.records.map((r) => [r.account_id, r.state])).toEqual([
+        [REVOLUT, 'joined'],
+        [JOINT, 'joined'],
+      ])
+    }
+  })
+
+  it('a fee in a To sort staged before a merge is still recorded as the line’s fee part', () => {
+    // An earlier commit made the staged "To sort"; it was merged into "Unsorted" since.
+    const STAGED = asShortId('stagedToSort')
+    const UNSORTED = asShortId('catUnsorted1')
+    const tags = [
+      ...TAGS,
+      tag(STAGED, 'category', 'To sort', { merged_into_id: UNSORTED, deleted_at_utc: new Date('2026-11-15T09:00:00.000Z') }),
+      tag(UNSORTED, 'category', 'Unsorted'),
+    ]
+    const line = csv(0, '2026-11-07 18:30:20', -1478, 'Corner Shop', { fee: eur(15) })
+    const { units } = commit({
+      tags,
+      newTags: [{ id: STAGED, kind: 'category', name: 'To sort' }],
+      lines: [staged(CSV_FILE, line, { ticked: true })],
+      answers: NO_FEE_CATEGORY,
+      rules: [textRule('1', 'Corner Shop', GROCERIES)],
+    })
+    const unit = only(units)
+    expect(unit.writes[0]).toMatchObject({ input: { categories: [{ category_id: GROCERIES }, { category_id: UNSORTED, amount__from: eur(15) }] } })
+    expect(unit.records[0]!.written).toMatchObject({ fee_part: { category_id: UNSORTED, amount__from: eur(15) } })
   })
 })
 

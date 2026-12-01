@@ -1081,6 +1081,9 @@ describe('buildReview: every choice offered does what it says', () => {
       case 'pocket':
       case 'account':
         return line.account_id === d.account_id
+      case 'completed_by':
+        // The pending line shows as the completed line it is: that line holds it.
+        return line.ref === d.ref
     }
   }
 

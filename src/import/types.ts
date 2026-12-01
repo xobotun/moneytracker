@@ -140,6 +140,9 @@ export type Decision =
   | { kind: 'update_pending'; overwrite: boolean; transaction_id?: UUID }
   | { kind: 'delete_pending'; transaction_id?: UUID } // a reverted line: deletes its pending row's transaction
   | { kind: 'import_again' }
+  // A pending line that one of several completed lines of this import may complete: it is the
+  // completed line `ref`, recorded replaced by it (design §9.4, 2026-12-01).
+  | { kind: 'completed_by'; ref: string }
 
 export interface KeptEdit {
   input: TransactionCreateInput
@@ -209,6 +212,7 @@ export type WaitReason =
   | 'incomplete'
   | 'no_rate' // a transfer between currencies with no rate for its day: the far amount is Pavel's to type
   | 'edit_and_row' // Pavel kept an edit of a line that one of his rows is: which one stands is his to say
+  | 'pending_completed' // a pending line that one of several completed lines of this import may complete: which, Pavel says
 export type Missing =
   | 'category'
   | 'fee_category'

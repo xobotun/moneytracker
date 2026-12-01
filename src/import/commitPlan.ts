@@ -21,8 +21,8 @@ import type {
 import { sameNumber } from '../db/repositories/transactionRules'
 import { decisionFor } from './decisionLog'
 import { holdRowsOf, rawOf } from './keys'
-import { buildReview, importable, TO_SORT, type ReviewSnapshot } from './review'
-import { bridgePatch, isTransfer, patched, sideOf, writtenOf } from './reviewPatch'
+import { buildReview, importable, toSortIdsOf, type ReviewSnapshot } from './review'
+import { addOptionsFor, addPatch, bankOptionsOf, bridgePatch, isTransfer, patched, sideOf, writtenOf } from './reviewPatch'
 import { compareText, mergedLine, resolvedAnswers, setupOf } from './reviewSetup'
 import { feeOf } from './revolutPlan'
 import type {
@@ -67,9 +67,10 @@ export interface CommitUnit {
 }
 
 /**
- * Two of Pavel's own choices give one transaction to two lines (two picks of one row, a pick of a
- * row another line takes): the commit is refused, naming the lines. A conflict the app made itself
- * never refuses a commit (`planCommit` gives such lines one unit).
+ * Two of Pavel's own choices give one side of one transaction to two lines (two picks of one row,
+ * a pick of a row another line of the account takes): the commit is refused, naming the lines. A
+ * conflict the app made itself never refuses a commit (`planCommit` gives such lines one unit);
+ * a tick on the app's own proposal is not such a choice.
  */
 export class RowTakenTwiceError extends Error {
   constructor(
@@ -305,8 +306,10 @@ function rowWrite(row: ImportLine, over: Partial<ImportLineWrite>): ImportLineWr
  * completes (or, its revert accepted, deletes) is recorded `replaced` by it, with no patch of its
  * own; any other has its patch worked out again over the row as the other line leaves it
  * (`bridgePatch`), so no field either sets is lost; over a row the other line deletes it stays
- * staged. Throws `RowTakenTwiceError` when two other lines write one row: only Pavel's own choices
- * do that.
+ * staged. Lines adding to other sides of one transfer (the two legs of one Pavel typed, which did
+ * not pair) are one unit too, the side money leaves first, each later side's add worked out
+ * again over the row as the sides before leave it (`addPatch`, `addOptionsFor`). Throws
+ * `RowTakenTwiceError` when two lines write one side of one row: only Pavel's own choices do that.
  */
 export function planCommit(
   review: Review,
@@ -331,13 +334,7 @@ export function planCommit(
   for (const [id, t] of snapshot.linked) rows.set(id, t)
 
   // The fee goes into the fee category, or a new transaction's into "To sort" (design §9.5).
-  const toSortIds = [
-    ...snapshot.tags.filter((t) => t.kind === 'category' && t.name.trim().toLowerCase() === TO_SORT.toLowerCase()),
-    ...snapshot.newTags,
-    ...review.new_tags,
-  ]
-    .filter((t) => t.kind === 'category' && t.name.trim().toLowerCase() === TO_SORT.toLowerCase())
-    .map((t) => t.id as string)
+  const toSortIds = [...toSortIdsOf(snapshot.tags, [...snapshot.newTags, ...review.new_tags], resolve)]
   const feeIds = (more: readonly (string | null)[]) =>
     new Set([answers.fee, ...more].filter((id): id is string => id !== null))
 
@@ -563,14 +560,17 @@ export function planCommit(
   }
   /**
    * The pending lines of a hold staged beside its completed line, shown as that line
-   * (`ReviewLine.merged`, `ReviewKeys.held`), recorded as one payment with it (design §9.4,
+   * (`ReviewLine.merged`, `ReviewKeys.held`, or Pavel's `completed_by` among `ReviewKeys.maybeHeld`),
+   * recorded as one payment with it (design §9.4,
    * 2026-12-01): `replaced` by the completed line's record, on its transaction, with no write of
    * their own; `skipped` with it when it is ignored. A pending line's own bridged lesser goes into
    * its raw (`parsedOf`), as any bridged lesser does; one recorded already is not recorded twice.
    */
   const withHeld = (u: CommitUnit, l: ReviewLine, by: Chosen['by']): CommitUnit => {
     for (const ref of l.merged) {
-      const done = keys.held.get(ref)
+      const d = choiceOf(ref)?.decision
+      const chosen = d?.kind === 'completed_by' && (keys.maybeHeld.get(ref) ?? []).includes(d.ref) ? d.ref : undefined
+      const done = keys.held.get(ref) ?? chosen
       const k = keys.keyed.get(ref)
       if (done === undefined || !l.refs.includes(done) || k === undefined || keys.bridged.has(ref)) continue
       const member = u.records.find((r) => r.id === keys.keyed.get(done)?.id)
@@ -582,7 +582,7 @@ export function planCommit(
           state: tx === null ? 'skipped' : 'replaced',
           transaction_id: tx,
           written: null,
-          chosen: { outcome, transaction_id: tx, by },
+          chosen: { outcome, transaction_id: tx, by: chosen !== undefined ? 'pavel' : by },
         }),
         replaced_by: tx === null ? null : member.id,
       })
@@ -656,6 +656,54 @@ export function planCommit(
     for (const t of b.unit.newTags) if (!base.unit.newTags.some((n) => n.id === t.id)) base.unit.newTags.push(t)
   }
 
+  /** The account and side the unit's line writes on its row (`<account>|from`, `<account>|to`). */
+  const sideKey = (p: Planned): string =>
+    `${keys.keyed.get(p.l.ref)!.account_id}|${sideOf(parsedOf(p.l, p.l.ref))}`
+  /** A unit that adds one line to a row of Pavel's as `addPatch` works it out (not a lone leg made a transfer). */
+  const plainAdd = (p: Planned): boolean => {
+    const pr = p.l.proposal
+    return (
+      pr?.action === 'add' &&
+      p.l.refs.length === 1 &&
+      !('account_id__from' in pr.patch) &&
+      !('account_id__to' in pr.patch)
+    )
+  }
+  /**
+   * The other side of a transfer: `o`'s add worked out again over the row as `base` leaves it,
+   * with the options the review gave it (`addOptionsFor`, `bankOptionsOf`). False when `base`
+   * deletes or creates the row: `o` has nothing to add to.
+   */
+  const joinSide = (base: Planned, o: Planned, id: UUID): boolean => {
+    const at = base.unit.writes.findIndex((w) => w.id === id)
+    const write = base.unit.writes[at]
+    const row = rows.get(id)
+    if (write?.op !== 'update' || row === undefined) return false
+    const before = patched(row, write.patch)
+    const line = parsedOf(o.l, o.l.ref)
+    const choice = choiceOf(o.l.ref)
+    const d = choice?.decision
+    const patch = addPatch(
+      line,
+      before,
+      addOptionsFor(line, keys.keyed.get(o.l.ref)!.line_at, {
+        merchant: o.l.guess?.merchant.value ?? null,
+        feeCategory: answers.fee,
+        ...bankOptionsOf(d !== undefined && 'transaction_id' in d && d.transaction_id === id ? d : null),
+        note: choice?.edit?.input.description__user ?? null,
+      }),
+    )
+    base.unit.writes[at] = { ...write, patch: { ...write.patch, ...patch } }
+    const written = writtenByPatch(patch)
+    const fee = patch.categories ? feePartPut(patch.categories, before.categories, line, feeIds([])) : undefined
+    if (fee) written.fee_part = fee
+    const [own, ...rest] = o.unit.records
+    base.unit.records.push({ ...own!, written: json(written) }, ...rest)
+    base.unit.refs.push(...o.unit.refs.filter((r) => !base.unit.refs.includes(r)))
+    for (const t of o.unit.newTags) if (!base.unit.newTags.some((n) => n.id === t.id)) base.unit.newTags.push(t)
+    return true
+  }
+
   const byRow = new Map<string, Planned[]>()
   for (const p of planned) {
     for (const id of new Set(p.unit.writes.map((w) => w.id as string))) {
@@ -665,13 +713,24 @@ export function planCommit(
   const gone = new Set<Planned>()
   for (const [id, group] of byRow) {
     if (group.length < 2) continue
-    const others = group.filter((p) => !seenThroughBridge(p))
-    if (others.length > 1) {
-      throw new RowTakenTwiceError(id as UUID, others.map((p) => p.l.ref).sort(compareText))
-    }
+    // The side money leaves goes first: the row takes its summary and its moment first, as a
+    // pair takes its out line's.
+    const leaves = (p: Planned) => sideOf(parsedOf(p.l, p.l.ref)) === 'from'
+    const others = group.filter((p) => !seenThroughBridge(p)).sort((a, b) => Number(leaves(b)) - Number(leaves(a)))
     const base = others[0] ?? group[0]!
+    // Lines adding to other sides of one transfer (the two legs of a transfer Pavel typed) are one
+    // unit. Two units on one side come only from Pavel's own choices: those are refused.
+    const sides = new Set([sideKey(base)])
+    for (const o of others.slice(1)) {
+      if (!plainAdd(o) || sides.has(sideKey(o))) {
+        throw new RowTakenTwiceError(id as UUID, [base.l.ref, o.l.ref].sort(compareText))
+      }
+      sides.add(sideKey(o))
+      joinSide(base, o, id as UUID)
+      gone.add(o) // joined, or held back: its lines stay staged for the next review
+    }
     for (const b of group) {
-      if (b === base) continue
+      if (b === base || !seenThroughBridge(b)) continue
       join(base, b, id as UUID)
       gone.add(b) // joined, or held back: its lines stay staged for the next review
     }

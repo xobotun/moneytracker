@@ -10,7 +10,7 @@ import { writeCommit } from '../commit'
 import { buildReview } from '../review'
 import type { StagedTag } from '../types'
 import { allLines, closeWorld, importNow, newWorld, planned, snapshotOf, stage, type World } from './commitWorld'
-import { BERLIN, CSV_FILE, CSV_FILE_2, csv, csvFile, eur, FEES, GROCERIES, HOUSEHOLD, pdf, pdfFile, refOf, REVOLUT } from './reviewFixtures'
+import { BERLIN, CSV_FILE, CSV_FILE_2, csv, csvFile, eur, FEES, GROCERIES, HOUSEHOLD, JOINT, JOINT_FILE, pdf, pdfFile, refOf, REVOLUT, wall } from './reviewFixtures'
 
 // Every value is made up, in the layouts of the formats (never copied from a real statement).
 
@@ -216,6 +216,44 @@ describe('writeCommit', () => {
     expect(again.review.lines.map((l) => l.group)).toEqual(['seen'])
     expect(again.units).toEqual([])
     expect(await count('transactions')).toBe(1)
+  })
+
+  it('the two legs of Pavel’s typed transfer go in together, onto his row', async () => {
+    // He typed 50.00 from Revolut EUR to Joint EUR at 15:00; the Joint line reads 49.99, so the legs do not pair.
+    const row = localExpense(-5000, '2026-11-07T15:00:00.000+01:00')
+    const input = { ...row.input, account_id__to: JOINT }
+    await w.transactions.writeBatch([{ op: 'create', id: row.id, input }], [], '2026-11-07T15:01:00.000Z')
+    const out = pdf(0, '2026-11-07', -5000, 'To Pavel Joint', { kind: 'transfer', balance: eur(40000) }, { card: null })
+    const into = csv(0, '2026-11-07 15:00:30', 4999, 'From Pavel', { kind: 'transfer', type: 'Transfer' })
+    await stage(w, pdfFile(), [out])
+    await stage(w, csvFile({ id: JOINT_FILE, name: 'joint.csv', content_hash: 'hash-joint', answers: { 'revolut-csv|Current|EUR|': { account_id: JOINT } } }), [into])
+    const { error, units } = await importNow(w)
+    expect(error).toBeNull()
+    expect(units).toHaveLength(1)
+    const t = await w.transactions.findById(row.id)
+    expect(t).toMatchObject({ transaction_at: wall('2026-11-07 15:00:30') })
+    expect(t!.description__auto).toMatchObject({ text: 'To Pavel Joint', source: 'Revolut PDF' })
+    expect((await allLines(w)).map((l) => [l.account_id, l.state, l.transaction_id]).sort()).toEqual([
+      [JOINT, 'joined', row.id],
+      [REVOLUT, 'joined', row.id],
+    ])
+    expect(await count('transactions')).toBe(1)
+  })
+
+  it('two PDFs, one with the coffee pending and one with two such coffees completed, make two transactions', async () => {
+    const EARLIER = asUuid('0194a000-0000-7000-8000-0000000000d2')
+    const held = pdf(0, '2026-11-07', -350, 'Corner Shop', { state: 'pending', balance: null })
+    await stage(w, pdfFile({ id: EARLIER, name: 'earlier.pdf', content_hash: 'hash-earlier' }), [held])
+    await stage(w, pdfFile(), [
+      pdf(0, '2026-11-07', -350, 'Corner Shop', { balance: eur(40000) }),
+      pdf(1, '2026-11-08', -350, 'Corner Shop', { balance: eur(39650) }),
+    ])
+    const { error, review } = await importNow(w)
+    expect(error).toBeNull()
+    expect(review.lines.find((l) => l.ref === refOf(EARLIER, held))).toMatchObject({ group: 'waits', reason: 'pending_completed' })
+    expect(await count('transactions')).toBe(2)
+    // The pending line waits in the review for Pavel to say which it is.
+    expect(await stagedRefs()).toEqual([refOf(EARLIER, held)])
   })
 
   it('a ticked changed line and its bridged PDF line go in together', async () => {

@@ -30,7 +30,7 @@ import { holdRowsOf, importTransactionId, isSyntheticTime, lookUp, pocketAccount
 import { matchLines, type MatchContext, type MatchLine, type MatchResult } from './match'
 import { guessLine, type MemoryContext } from './memory'
 import { identifierIn, loneLegFor, pairTransfers, type LoneLeg, type PairLine } from './pairs'
-import { inProportion, isTransfer, onLineSide, withNote, heldFeePart, sideOf, movedOf, addPatch, bridgePatch, completePatch, created, editedSince, feeChangePatch, loneLegPatch, patched, writtenOf } from './reviewPatch'
+import { inProportion, isTransfer, onLineSide, withNote, heldFeePart, sideOf, movedOf, addOptionsFor, addPatch, bankOptionsOf, bridgePatch, completePatch, created, editedSince, feeChangePatch, loneLegPatch, patched, writtenOf } from './reviewPatch'
 import {
   accountSide,
   feeOf,
@@ -47,7 +47,7 @@ import {
   type ReviewSnapshot,
   type Staged,
 } from './reviewSetup'
-import { DEFAULT_TOLERANCES, tolerancesFor, typedMinuteReach } from './tolerances'
+import { DEFAULT_TOLERANCES, tolerancesFor } from './tolerances'
 import { zoneFor } from './zones'
 import { SAVINGS_BALANCE_MODELS } from './revolutSavings'
 import {
@@ -129,6 +129,26 @@ export function missingPocketStatements(
     }
   }
   return named.filter((p) => !covered.has(p))
+}
+
+// ---------- "To sort" ----------
+
+/**
+ * The ids of "To sort" (design §9.5): a live category of that name, and the categories of that
+ * name staged to be made (`newTags`), followed through merges (staging is another database: a
+ * merge does not rewrite their ids). The review and the commit ask it alike.
+ */
+export function toSortIdsOf(
+  tags: readonly Tag[],
+  newTags: readonly StagedTag[],
+  resolve: (id: ShortId) => ShortId | null,
+): Set<string> {
+  const named = (t: { kind: string; name: string }) =>
+    t.kind === 'category' && t.name.trim().toLowerCase() === TO_SORT.toLowerCase()
+  return new Set<string>([
+    ...tags.filter((t) => named(t) && t.deleted_at_utc === null).map((t) => t.id),
+    ...newTags.filter(named).flatMap((t) => resolve(t.id) ?? []),
+  ])
 }
 
 // ---------- what Import selected and Import all as is take ----------
@@ -410,19 +430,7 @@ export function buildReview(s: ReviewSnapshot): Review {
     return { patch, missing: holds ? [] : ['fee_category'] }
   }
   /** The ids of "To sort": a live category of that name, or the one staged to be created. */
-  const toSortIds = new Set<string>([
-    ...s.tags
-      .filter(
-        (t) =>
-          t.kind === 'category' &&
-          t.deleted_at_utc === null &&
-          t.name.trim().toLowerCase() === TO_SORT.toLowerCase(),
-      )
-      .map((t) => t.id),
-    ...s.newTags
-      .filter((t) => t.kind === 'category' && t.name.trim().toLowerCase() === TO_SORT.toLowerCase())
-      .flatMap((t) => resolve(t.id) ?? []),
-  ])
+  const toSortIds = toSortIdsOf(s.tags, s.newTags, resolve)
 
   // ---- rows given to a line, one line per row ----
   const takenRows = new Map<string, Map<string, string>>() // account → row → the ref it went to
@@ -575,7 +583,19 @@ export function buildReview(s: ReviewSnapshot): Review {
   const rowOf = (r: Recorded | undefined) =>
     r?.kind === 'seen' || r?.kind === 'changed' || r?.kind === 'bridged' ? r.row : null
   const heldBy = new Map<string, string>()
-  for (const [pending, done] of keys.held) {
+  // A pending line only perhaps of a completed line's hold is that line's when Pavel says so.
+  const completedBy = (ref: string): string | null => {
+    const d = choiceOf(ref)?.decision
+    return d?.kind === 'completed_by' && (keys.maybeHeld.get(ref) ?? []).includes(d.ref) ? d.ref : null
+  }
+  const holds = [
+    ...keys.held,
+    ...[...keys.maybeHeld.keys()].flatMap((ref) => {
+      const done = completedBy(ref)
+      return done === null ? [] : [[ref, done] as const]
+    }),
+  ]
+  for (const [pending, done] of holds) {
     const own = lookedUp.get(pending)
     const theirs = lookedUp.get(done)
     if (own === undefined || theirs === undefined) continue
@@ -854,9 +874,38 @@ export function buildReview(s: ReviewSnapshot): Review {
       case 'new':
         if (line.state === 'reverted') {
           push(make(ref, { group: 'dropped', why: 'Reverted at the bank.' }))
-        } else open.push(ref)
+        } else if (keys.maybeHeld.has(ref)) pendingCompleted(ref, keys.maybeHeld.get(ref)!)
+        else open.push(ref)
         break
     }
+  }
+
+  /**
+   * A pending line that one of several completed lines of this review may complete (design §9.4,
+   * 2026-12-01): one payment, so it is never imported by itself. It waits, locked, until Pavel
+   * says which completed line it is (it then shows as that line's) or ignores it.
+   */
+  function pendingCompleted(ref: string, candidates: readonly string[]) {
+    const choices: Decision[] = [
+      ...candidates.map((c): Decision => ({ kind: 'completed_by', ref: c })),
+      { kind: 'ignore' },
+    ]
+    if (choiceOf(ref)?.decision?.kind === 'ignore') {
+      push(make(ref, { group: 'seen', why: 'Ignored by you.', proposal: { action: 'ignore' }, choices }), true)
+      return
+    }
+    push(
+      make(ref, {
+        group: 'waits',
+        reason: 'pending_completed',
+        locked: true,
+        why:
+          candidates.length === 1
+            ? 'Pending at the bank; a completed line of this import may be it, but its text differs.'
+            : `Pending at the bank; ${candidates.length} completed lines of this import may be it.`,
+        choices,
+      }),
+    )
   }
 
   function completeDeleted(ref: string, pending: ImportLine) {
@@ -1373,17 +1422,18 @@ export function buildReview(s: ReviewSnapshot): Review {
     o: { bankAmount: boolean; bankTime: boolean; line?: ParsedLine },
   ) => {
     const line = o.line ?? lineOf(ref)
-    const timed = line.started !== null && !isSyntheticTime(keyOf(ref).line_at)
     return withFeePart((fee) =>
-      addPatch(line, t, {
-        merchant: guessOf(ref).merchant.value,
-        feeCategory: fee,
-        at: timed ? keyOf(ref).line_at : null,
-        bankAmount: o.bankAmount,
-        bankTime: o.bankTime && timed,
-        typedMinuteReach: typedMinuteReach(tolerancesFor(line.currency, line.currency)),
-        note: choiceOf(ref)?.edit?.input.description__user ?? null,
-      }),
+      addPatch(
+        line,
+        t,
+        addOptionsFor(line, keyOf(ref).line_at, {
+          merchant: guessOf(ref).merchant.value,
+          feeCategory: fee,
+          bankAmount: o.bankAmount,
+          bankTime: o.bankTime,
+          note: choiceOf(ref)?.edit?.input.description__user ?? null,
+        }),
+      ),
       line,
       t,
     )
@@ -1557,8 +1607,7 @@ export function buildReview(s: ReviewSnapshot): Review {
         const t = rows.get(d.transaction_id)!
         const pick = d.kind === 'pick'
         pushAdd(ref, t, {
-          bankAmount: pick || (d.kind === 'add' && d.use_bank_amount),
-          bankTime: pick,
+          ...bankOptionsOf(d),
           why: pick
             ? `Your pick: your row ${money(legOn(t, account))} ${where(t, day)} takes the bank's amount and time.`
             : addWhy(ref, t, candidates.find((c) => c.transaction.id === t.id) ?? null),

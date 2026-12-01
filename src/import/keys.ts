@@ -416,6 +416,8 @@ function addDays(day: string, days: number): string {
  * 4. The rest are `new`.
  * A line naming no pocket is looked up under its own account and under `pocketAccounts`' accounts
  * for its ref (`pocketAccountsOf`: those its file answered for pockets of its product and currency).
+ * `canComplete` leaves out a pending row a line can never complete (`holdsInReview`: one of its own
+ * file); every row is a candidate otherwise.
  */
 export function lookUp(
   keyed: readonly KeyedLine[],
@@ -423,6 +425,7 @@ export function lookUp(
   recorded: readonly ImportLine[],
   tolerances: Tolerances,
   pocketAccounts: ReadonlyMap<string, readonly ShortId[]>,
+  canComplete: (ref: string, row: ImportLine) => boolean = () => true,
 ): Map<string, Recorded> {
   const lineOf = (k: KeyedLine): ParsedLine => {
     const l = lines.get(k.ref)
@@ -617,6 +620,7 @@ export function lookUp(
   )
   type Searching = (typeof ordered)[number]
   const how = (s: Searching, p: Pending): 'second' | 'day' | null => {
+    if (!canComplete(s.k.ref, p.row)) return null
     const match = pairing(s, p)
     if (!p.dayBlocked) return match
     return match === 'second' && s.l.state === 'completed' ? 'second' : null
@@ -737,25 +741,38 @@ export function lookUp(
 
 // ---------- one hold, staged twice ----------
 
+/** The staged lines of one hold in one review (`holdsInReview`). */
+export interface StagedHolds {
+  /** A staged pending line → the staged completed line of its hold, surely. */
+  held: Map<string, string>
+  /**
+   * A staged pending line → the staged completed lines that may be its hold's, none surely (two
+   * want it, or the one that does has another text): it waits for Pavel (design §9.4, 2026-12-01).
+   */
+  maybe: Map<string, string[]>
+}
+
 /**
- * The staged lines of one hold in one review (design §9.4, 2026-12-01): pending ref → the ref of
- * the completed line of its hold. They are found as `lookUp` finds a recorded pending row for a
- * completed line (its step 3; sure pairings only, never an ambiguous one), each staged pending
+ * The staged lines of one hold in one review (design §9.4, 2026-12-01). They are found as
+ * `lookUp` finds a recorded pending row for a completed line (its step 3), each staged pending
  * line that is not the lesser of an in-review bridge (`lessers`) standing in for a recorded row;
- * the lesser follows its pending line. Staged lines of one hold are one payment: the review shows
- * the pending lines as the completed line's, and the commit records them replaced by it.
+ * the lesser follows its pending line. A pending line and a completed line of one file are never
+ * one hold: a statement lists each payment once, in the state it was in when it was made
+ * (`fileOf`). Staged lines of one hold are one payment: the review shows a pending line held
+ * surely as its completed line's, and a pending line only perhaps held waits.
  */
 export function holdsInReview(
   keyed: readonly KeyedLine[],
   lines: ReadonlyMap<string, ParsedLine>,
   lessers: ReadonlySet<string>,
   tolerances: Tolerances,
-): Map<string, string> {
+  fileOf: (ref: string) => string,
+): StagedHolds {
   const state = (k: KeyedLine) => lines.get(k.ref)?.state
   const pending = keyed.filter((k) => state(k) === 'pending' && !lessers.has(k.ref))
   const completed = keyed.filter((k) => state(k) === 'completed')
-  const held = new Map<string, string>()
-  if (pending.length === 0 || completed.length === 0) return held
+  const out: StagedHolds = { held: new Map(), maybe: new Map() }
+  if (pending.length === 0 || completed.length === 0) return out
   const epoch = new Date(0)
   const rows: ImportLine[] = pending.map((k) => ({
     id: k.id,
@@ -777,10 +794,18 @@ export function holdsInReview(
     deleted_at_utc: null,
   }))
   const refOfRow = new Map(pending.map((k) => [k.id as string, k.ref]))
-  for (const [ref, found] of lookUp(completed, lines, rows, tolerances, new Map())) {
-    if (found.kind === 'completes') held.set(refOfRow.get(found.pending.id)!, ref)
+  const sameFile = (ref: string, row: ImportLine) => fileOf(ref) === fileOf(refOfRow.get(row.id)!)
+  const found = lookUp(completed, lines, rows, tolerances, new Map(), (ref, row) => !sameFile(ref, row))
+  for (const [ref, r] of found) {
+    if (r.kind === 'completes') out.held.set(refOfRow.get(r.pending.id)!, ref)
+    else if (r.kind === 'pending_ambiguous') {
+      for (const row of r.pending) {
+        const p = refOfRow.get(row.id)!
+        out.maybe.set(p, [...(out.maybe.get(p) ?? []), ref])
+      }
+    }
   }
-  return held
+  return out
 }
 
 // ---------- the file's zone ----------

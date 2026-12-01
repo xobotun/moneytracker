@@ -16,8 +16,8 @@ import { sameNumber } from '../db/repositories/transactionRules'
 import { autoSummary } from './autoSummary'
 import { isSyntheticTime } from './keys'
 import { accountSide, feeOf } from './revolutPlan'
-import { DEFAULT_TOLERANCES, typedMinuteReach } from './tolerances'
-import type { ParsedLine, WrittenFields } from './types'
+import { DEFAULT_TOLERANCES, tolerancesFor, typedMinuteReach } from './tolerances'
+import type { Decision, ParsedLine, WrittenFields } from './types'
 
 export type Side = 'from' | 'to'
 const KEY = { from: 'amount__from', to: 'amount__to' } as const
@@ -192,6 +192,42 @@ export interface AddOptions {
    * not written over the row's own, it goes into the import's summary (`note`).
    */
   note?: string | null
+}
+
+/**
+ * How a line keyed at `at` adds to a row (`addPatch`'s options), in the review and in the commit
+ * alike: its bank moment only when it has a time of day, and how far a typed minute may be from it.
+ */
+export function addOptionsFor(
+  line: ParsedLine,
+  at: Date,
+  o: {
+    merchant: ShortId | null
+    feeCategory: ShortId | null
+    bankAmount: boolean
+    bankTime: boolean
+    note: string | null
+  },
+): AddOptions {
+  const timed = line.started !== null && !isSyntheticTime(at)
+  return {
+    merchant: o.merchant,
+    feeCategory: o.feeCategory,
+    at: timed ? at : null,
+    bankAmount: o.bankAmount,
+    bankTime: o.bankTime && timed,
+    typedMinuteReach: typedMinuteReach(tolerancesFor(line.currency, line.currency)),
+    note: o.note,
+  }
+}
+
+/**
+ * What Pavel's decision makes an add take from the bank (design §9.3): a pick, the amount and the
+ * time; "Use the bank's amount", the amount; anything else, neither.
+ */
+export function bankOptionsOf(d: Decision | null | undefined): { bankAmount: boolean; bankTime: boolean } {
+  const pick = d?.kind === 'pick'
+  return { bankAmount: pick || (d?.kind === 'add' && d.use_bank_amount), bankTime: pick }
 }
 
 /**

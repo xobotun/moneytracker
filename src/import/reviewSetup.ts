@@ -430,6 +430,8 @@ export interface ReviewKeys {
    * which the review shows as the completed line, when the table of lines agrees.
    */
   held: Map<string, string>
+  /** A staged pending line → the staged completed lines that may be its hold's, none surely: it waits. */
+  maybeHeld: Map<string, string[]>
 }
 
 /**
@@ -497,8 +499,9 @@ export function reviewKeys(s: ReviewSnapshot, rules: readonly ImportRule[]): Rev
   }
 
   const bridged = bridgeInReview(keyed, original)
-  const held = holdsInReview(keyed, original, new Set(bridged.keys()), DEFAULT_TOLERANCES)
-  return { staged, parts, fates, keyed: byRef, copies: copyOf, bridged, held }
+  const fileOfRef = new Map(staged.map((x) => [x.ref, x.file.id as string]))
+  const holds = holdsInReview(keyed, original, new Set(bridged.keys()), DEFAULT_TOLERANCES, (ref) => fileOfRef.get(ref)!)
+  return { staged, parts, fates, keyed: byRef, copies: copyOf, bridged, held: holds.held, maybeHeld: holds.maybe }
 }
 
 function compareBalance(a: MoneyAmount | null, b: MoneyAmount | null): number {
