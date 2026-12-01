@@ -160,9 +160,12 @@ describe('ImportView', () => {
     const w = await h.mount(ImportView, { stubs: STUBS })
     w.findComponent(ImportDropZone).vm.$emit('dropped', [aLidlCsv()])
     await settle()
+    expect(w.findComponent(ImportDropZone).props('already')).toEqual([])
     w.findComponent(ImportDropZone).vm.$emit('dropped', [aLidlCsv('again.csv')])
     await settle()
-    expect(pageText()).toContain('again.csv is already in this review')
+    expect(w.findComponent(ImportDropZone).props('already')).toEqual(['again.csv'])
+    // The zone names it (P2); the page does not say it twice.
+    expect(pageText()).not.toContain('again.csv is already in this review')
     expect(h.store.files).toHaveLength(1)
   })
 
@@ -329,7 +332,7 @@ describe('ImportView', () => {
     expect(dialog.props('target')).toBeNull()
   })
 
-  it('Discard clears what the page said of the last drop', async () => {
+  it('names a file chosen again in the review above it, and Discard clears that', async () => {
     await h.month()
     const w = await inReview()
     const picker = w.find<HTMLInputElement>('input[type=file]')

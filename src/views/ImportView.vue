@@ -52,7 +52,10 @@ const showStart = ref(store.files.length > 0 && store.result === null)
 const notReceived = ref(false)
 /** Why the files another app shared could not be staged; they stay in the inbox. */
 const sharedError = ref<string | null>(null)
-/** The files of the last drop, or the last Add files, already in this review. */
+/**
+ * The files of the last drop, or the last Add files, already in this review: the drop zone names
+ * them under itself; where no zone shows (the review, the result), the page names them above.
+ */
 const alreadyDropped = ref<string[]>([])
 /** Why the last drop, kept edit or Save now failed. */
 const actionError = ref<string | null>(null)
@@ -73,7 +76,12 @@ const receivedLine = computed(() => {
   const added = store.received?.added ?? []
   return added.length === 0 ? null : `Received from another app: ${added.join(', ')}`
 })
-const alreadyHere = computed(() => [...(store.received?.already ?? []), ...alreadyDropped.value])
+/** Where a zone shows, the files of a drop already here are its to name. */
+const zoneShown = computed(() => section.value === 'start' || section.value === 'accounts')
+const alreadyHere = computed(() => [
+  ...(store.received?.already ?? []),
+  ...(zoneShown.value ? [] : alreadyDropped.value),
+])
 
 function clearNotes(): void {
   alreadyDropped.value = []
@@ -239,13 +247,13 @@ async function savedNow(ref: string, edit: KeptEdit, also: KeepAlso): Promise<vo
               :period="resume.period"
               @continue="continueReview"
             />
-            <ImportDropZone @dropped="stage" />
+            <ImportDropZone :already="alreadyDropped" @dropped="stage" />
             <ImportedSoFar />
             <ImportRulesList />
           </template>
           <template v-else-if="section === 'accounts'">
             <ImportFileList :files="store.files" />
-            <ImportDropZone compact @dropped="stage" />
+            <ImportDropZone compact :already="alreadyDropped" @dropped="stage" />
             <PartQuestions :files="store.files" />
           </template>
           <template v-else-if="section === 'review' && store.review !== null">

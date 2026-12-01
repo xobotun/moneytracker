@@ -47,9 +47,10 @@ import { held } from '@/components/budgets/__tests__/dbInitMock'
 
 // The component-test harness of the Import page (page plan, "Component-test recipe"): the real
 // import store and engine over a migrated in-memory app database and an in-memory staging
-// database, behind `@/db/init`, with a small household seeded. Dates show day first ("1 Nov"),
-// times on a 24-hour clock, whatever the machine's locale. Every statement line is made up. Each
-// spec starts with:
+// database, behind `@/db/init`, with a small household seeded. The device is in Berlin whatever
+// the machine's zone (a file's `zone_note` and today's date do not vary by machine), dates show
+// day first ("1 Nov"), times on a 24-hour clock, whatever the machine's locale. Every statement
+// line is made up. Each spec starts with:
 //
 //   vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/dbInitMock')).dbInit)
 //   let h: ImportHarness
@@ -190,8 +191,13 @@ export function cardPayment(
 }
 
 const wrappers: VueWrapper[] = []
+/** The machine's own zone, put back at teardown; undefined while no harness is set up. */
+let zoneBefore: { tz: string | undefined } | undefined
 
 export async function setupImportHarness(): Promise<ImportHarness> {
+  // The device's zone (Date and Intl follow TZ when it changes): Berlin, as the clock's 12:00.
+  zoneBefore ??= { tz: process.env.TZ }
+  process.env.TZ = BERLIN
   // Only Date is faked: the async SQLite build and settle() need real timers.
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(IMPORT_HARNESS_NOW)
@@ -505,6 +511,11 @@ export async function teardownImportHarness(h: ImportHarness | undefined): Promi
   for (const wrapper of wrappers.splice(0)) if (!wrapper.vm.$.isUnmounted) wrapper.unmount()
   document.body.innerHTML = ''
   setDateTimeDisplay({ time: 'system', date: 'system' })
+  if (zoneBefore !== undefined) {
+    if (zoneBefore.tz === undefined) delete process.env.TZ
+    else process.env.TZ = zoneBefore.tz
+    zoneBefore = undefined
+  }
   if (h === undefined) {
     vi.useRealTimers()
     vi.unstubAllGlobals()

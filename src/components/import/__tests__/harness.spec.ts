@@ -4,6 +4,8 @@ import { setupImportHarness, teardownImportHarness, type ImportHarness } from '.
 vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/dbInitMock')).dbInit)
 
 let h: ImportHarness
+/** The machine's TZ, as it was before the harness. */
+const zoneOutside = process.env.TZ
 beforeEach(async () => {
   h = await setupImportHarness()
 })
@@ -104,12 +106,22 @@ describe('the Import page test harness', () => {
       waitingLeft: 4,
       incompleteLeft: 2,
     })
+    // The device is in Berlin, as the file's times: no zone note, on any machine.
+    expect(m.file).toMatchObject({ zone: 'Europe/Berlin', zone_source: 'default', zone_note: null })
     // The October file stays on the device, imported; November's is in review.
     expect(h.store.files.map((f) => f.name)).toEqual(['account-statement.csv'])
     expect(h.store.deviceFiles.map((f) => [f.name, f.imported_at !== null, f.waiting])).toEqual([
       ['account-statement.csv', false, 10],
       ['october.csv', true, 0],
     ])
+  })
+
+  it("puts the device in Berlin, and the machine's zone back at teardown", async () => {
+    expect(Intl.DateTimeFormat().resolvedOptions().timeZone).toBe('Europe/Berlin')
+    const before = zoneOutside
+    await teardownImportHarness(h)
+    h = undefined as unknown as ImportHarness
+    expect(process.env.TZ).toBe(before)
   })
 
   it('teardown skips a wrapper the test already unmounted', async () => {
