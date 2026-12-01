@@ -15,7 +15,11 @@ afterEach(() => {
  * `sw.js` whose precache manifest lists `listed`, in the minified shape
  * vite-plugin-pwa's generateSW writes (`{url:"…",revision:…}`).
  */
-function dist(files: Record<string, number>, listed: string[] = Object.keys(files)): string {
+function dist(
+  files: Record<string, number>,
+  listed: string[] = Object.keys(files),
+  options: { imports?: string[]; manifest?: object | null } = {},
+): string {
   const dir = mkdtempSync(join(tmpdir(), 'precache-check-'))
   made.push(dir)
   for (const [path, size] of Object.entries(files)) {
@@ -30,12 +34,32 @@ function dist(files: Record<string, number>, listed: string[] = Object.keys(file
     .join(',')
   writeFileSync(
     join(dir, 'sw.js'),
-    'if(!self.define){self.define=()=>{}}define(["./workbox-0a1b2c3d"],function(s){"use strict";' +
+    (options.imports ?? ['share-target-sw.js']).map((n) => `importScripts("${n}");`).join('') +
+      'if(!self.define){self.define=()=>{}}define(["./workbox-0a1b2c3d"],function(s){"use strict";' +
       'self.addEventListener("message",s=>{s.data&&"SKIP_WAITING"===s.data.type&&self.skipWaiting()}),' +
       `s.precacheAndRoute([${entries}],{}),s.cleanupOutdatedCaches(),` +
       's.registerRoute(new s.NavigationRoute(s.createHandlerBoundToURL("index.html")))});',
   )
+  if (options.manifest !== null) {
+    writeFileSync(
+      join(dir, 'manifest.webmanifest'),
+      JSON.stringify(options.manifest ?? SHARE_MANIFEST),
+    )
+  }
   return dir
+}
+
+const SHARE_MANIFEST = {
+  scope: '/moneytracker/',
+  start_url: '/moneytracker/',
+  share_target: {
+    action: 'share-target',
+    method: 'POST',
+    enctype: 'multipart/form-data',
+    params: {
+      files: [{ name: 'statements', accept: ['text/csv', '.csv', 'application/pdf', '.pdf'] }],
+    },
+  },
 }
 
 const LIMIT = 1000
@@ -111,5 +135,73 @@ describe('checkPrecache', () => {
     expect(checkPrecache(dir, { maximumFileSizeToCacheInBytes: LIMIT, mustList: [] })).toEqual([
       expect.stringContaining('sw.js'),
     ])
+  })
+
+  it('fails when sw.js does not import the share handler, naming it', () => {
+    const dir = dist({ 'index.html': 120 }, undefined, { imports: [] })
+
+    expect(
+      checkPrecache(dir, {
+        maximumFileSizeToCacheInBytes: LIMIT,
+        mustList: [],
+        swImports: ['share-target-sw.js'],
+      }),
+    ).toEqual([expect.stringContaining('importScripts with share-target-sw.js')])
+  })
+
+  it('fails when the manifest has no share target, or its action is outside its scope, naming what is wrong', () => {
+    const config = { maximumFileSizeToCacheInBytes: LIMIT, mustList: [], swImports: [] }
+    const none = dist({ 'index.html': 120 }, undefined, { manifest: { scope: '/' } })
+    const outside = dist({ 'index.html': 120 }, undefined, {
+      manifest: {
+        ...SHARE_MANIFEST,
+        share_target: { ...SHARE_MANIFEST.share_target, action: '/share-target' },
+      },
+    })
+    const get = dist({ 'index.html': 120 }, undefined, {
+      manifest: {
+        ...SHARE_MANIFEST,
+        share_target: { ...SHARE_MANIFEST.share_target, method: 'GET', params: { files: [] } },
+      },
+    })
+
+    expect(checkPrecache(none, config)).toEqual([expect.stringContaining('no share_target')])
+    expect(checkPrecache(outside, config)).toEqual([
+      expect.stringContaining("outside the manifest's scope"),
+    ])
+    expect(checkPrecache(get, config)).toEqual([
+      expect.stringContaining('not POST'),
+      expect.stringContaining("'statements'"),
+      expect.stringContaining('accepts no .csv'),
+      expect.stringContaining('accepts no .pdf'),
+    ])
+  })
+
+  it('passes with the share target and the import', () => {
+    const dir = dist({ 'index.html': 120, 'share-target-sw.js': 100 })
+
+    expect(
+      checkPrecache(dir, {
+        maximumFileSizeToCacheInBytes: LIMIT,
+        mustList: ['share-target-sw.js'],
+        swImports: ['share-target-sw.js'],
+      }),
+    ).toEqual([])
+  })
+
+  it('fails when the files param is not the field the handler reads', () => {
+    const dir = dist({ 'index.html': 120 }, undefined, {
+      manifest: {
+        ...SHARE_MANIFEST,
+        share_target: {
+          ...SHARE_MANIFEST.share_target,
+          params: { files: [{ name: 'files', accept: ['.csv', '.pdf'] }] },
+        },
+      },
+    })
+
+    expect(
+      checkPrecache(dir, { maximumFileSizeToCacheInBytes: LIMIT, mustList: [], swImports: [] }),
+    ).toEqual([expect.stringContaining("'statements'")])
   })
 })
