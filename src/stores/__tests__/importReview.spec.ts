@@ -1162,9 +1162,13 @@ describe('useImportStore', () => {
     await store.load()
     const persist = vi.fn(async () => true)
     vi.stubGlobal('navigator', { ...navigator, storage: { persist } })
+    const said = vi.spyOn(console, 'info').mockImplementation(() => {})
     await drop('b.csv', pay('Lidl', '2026-02-02 18:41:07', '-7.00'))
     await drop('c.csv', pay('Lidl', '2026-03-02 18:41:07', '-8.00'))
     expect(persist).toHaveBeenCalledTimes(1)
+    expect(said).toHaveBeenCalledExactlyOnceWith(
+      'The browser keeps the import files on this device.',
+    )
   })
 
   it('a drop never waits for the browser to answer whether it keeps the storage', async () => {
@@ -1692,6 +1696,37 @@ describe('useImportStore', () => {
     expect(lineOf(ref)).toMatchObject({ proposal: { action: 'add', transaction_id: other.id } })
     expect((await w.transactions.findById(other.id))!.description__auto).toBeNull()
   })
+
+  // ---------- fix round 3 ----------
+
+  for (const button of ['importSelected', 'importAllAsIs'] as const) {
+    it(`${button}: a waiting line the rebuild would take stays staged and is named; a line taken as shown goes in`, async () => {
+      await textRule('Lidl', GROCERIES)
+      const typed = await myRow(-1234, '2026-01-02 09:00:00')
+      await store.load()
+      const file = await dropAnswered(
+        'jan.csv',
+        pay('Lidl', '2026-01-02 18:41:07', '-12.34'),
+        pay('Lidl', '2026-01-03 10:00:00', '-5.00'),
+      )
+      const [waiting, taken] = [refOf(file, 0), refOf(file, 1)]
+      expect(lineOf(waiting)).toMatchObject({
+        group: 'waits',
+        reason: 'same_day_far',
+        ticked: false,
+      })
+      expect(lineOf(waiting).proposal).toMatchObject({ action: 'create' })
+      expect(lineOf(taken)).toMatchObject({ group: 'new', ticked: true })
+      // The row it waited for is deleted elsewhere, or by a sync, before Import is pressed: the
+      // rebuild makes the line New, ticked by default, with the same proposal.
+      await w.transactions.softDelete(typed.id)
+      const result = await store[button]()
+      expect(result.created).toBe(1)
+      expect(store.changedSince).toEqual([waiting])
+      expect(store.staged.map((l) => l.ref)).toEqual([waiting])
+      expect(lineOf(waiting)).toMatchObject({ group: 'new', ticked: true })
+    })
+  }
 
   it('"To sort" is never copied to other lines nor kept as a rule, even from an edit in it', async () => {
     const file = await dropAnswered(

@@ -1515,21 +1515,32 @@ export const useImportStore = defineStore('import', () => {
     return [...out.values()].sort((a, b) => at(b) - at(a) || (a.id < b.id ? 1 : -1))
   }
 
-  /** What each staged line was shown with: its review line's proposal (`proposalKey`), before an Import builds the review again. */
-  function shownProposals(): Map<string, string> {
-    const out = new Map<string, string>()
-    for (const l of review.value?.lines ?? []) {
-      for (const ref of [...l.refs, ...l.merged]) out.set(ref, proposalKey(l.proposal))
+  /**
+   * What Pavel was shown before an Import builds the review again: each staged line's proposal
+   * (`proposalKey` of its review line), and the lines the button would have taken then (`pick`
+   * over the held review).
+   */
+  interface Shown {
+    proposals: ReadonlyMap<string, string>
+    taken: ReadonlySet<string>
+  }
+  function shownFor(pick: (r: Review) => string[]): Shown {
+    const proposals = new Map<string, string>()
+    const held = review.value
+    for (const l of held?.lines ?? []) {
+      for (const ref of [...l.refs, ...l.merged]) proposals.set(ref, proposalKey(l.proposal))
     }
-    return out
+    return { proposals, taken: new Set(held === null ? [] : pick(held)) }
   }
 
   /**
-   * `pick`, without the lines whose proposal in the review built at Import is not the one Pavel
-   * was shown (another action, or another row): they stay staged and are named in
-   * `changedSince`, so he sees them before they go in.
+   * `pick` over the review built at Import, without the lines Pavel was not shown going in: one
+   * whose proposal is not the one he saw (another action, or another row), and one the button
+   * would not have taken in the review he saw (a waiting line the rebuild made New, ticked by
+   * default, or complete). They stay staged and are named in `changedSince`, so he sees them
+   * before they go in.
    */
-  function asShown(pick: (r: Review) => string[], shown: ReadonlyMap<string, string>) {
+  function asShown(pick: (r: Review) => string[], shown: Shown) {
     return (r: Review): string[] => {
       const wanted = new Set(pick(r))
       const taken: string[] = []
@@ -1538,7 +1549,10 @@ export const useImportStore = defineStore('import', () => {
         const refs = l.refs.filter((ref) => wanted.has(ref))
         if (refs.length === 0) continue
         const now = proposalKey(l.proposal)
-        if (l.refs.some((ref) => shown.get(ref) !== now)) changed.push(...l.refs)
+        const unseen =
+          l.refs.some((ref) => shown.proposals.get(ref) !== now) ||
+          refs.some((ref) => !shown.taken.has(ref))
+        if (unseen) changed.push(...l.refs)
         else taken.push(...refs)
       }
       changedSince.value = changed
@@ -1552,7 +1566,7 @@ export const useImportStore = defineStore('import', () => {
       error.value = null
       // Planned over the rows as they are now: a row Pavel or a sync changed since the review is
       // never patched from a stale copy, and a line whose proposal changed waits to be seen.
-      const shown = shownProposals()
+      const shown = shownFor(tickedRefs)
       await rebuild()
       return (await commit('import', asShown(tickedRefs, shown), {
         scope: 'review',
@@ -1565,7 +1579,7 @@ export const useImportStore = defineStore('import', () => {
   function importAllAsIs(): Promise<CommitResult> {
     return exclusive(async () => {
       error.value = null
-      const shown = shownProposals()
+      const shown = shownFor(allAsIsRefs)
       await rebuild()
       return (await commit('import', asShown(allAsIsRefs, shown), {
         scope: 'review',
