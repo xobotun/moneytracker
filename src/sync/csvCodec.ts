@@ -35,7 +35,9 @@ async function loadPapa() {
  * (`newId()`, and the transactions an import creates: `timedNameBasedId` gives
  * them their statement line's moment), new rows land in the last file and
  * earlier files stay byte-identical (git stores them once); history imported
- * later lands where its moments fall, and the files after it shift once. Not
+ * later lands where its moments fall, and the files after it shift once (Pavel,
+ * 2026-12-01: older ids for imported history are fine, but no existing id is
+ * ever rewritten: it is a primary key; only the rows' places in the files move). Not
  * so for tables keyed by random short ids (tags and their side tables,
  * accounts, account groups) or by UUIDv5 (applied_rates, import_lines,
  * import_rules).
