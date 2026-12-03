@@ -353,10 +353,25 @@ describe('ImportResult', () => {
     await settle()
     domButton('Turn into a correction').click()
     await settle()
-    expect(w.find('[data-turn-refusal]').text()).toContain(
+    expect(w.find('[data-probable-opening] [data-refusal]').text()).toContain(
       'This row is no longer an income, so it was not turned into a correction.',
     )
     expect(await correctionRows()).toHaveLength(0)
+  })
+
+  it('says so when the balances cannot be checked again after the conversion', async () => {
+    const { opening } = await importedWithOpening()
+    const w = await h.mount(ImportView)
+    await settle()
+    vi.spyOn(h.store, 'recheckBalances').mockRejectedValue(new Error('disk gone'))
+    await button(w, 'Turn into a correction')!.trigger('click')
+    await settle()
+    domButton('Turn into a correction').click()
+    await settle()
+    expect(await useTransactionsStore().find(opening.id)).toBeNull()
+    expect(w.find('[data-probable-opening] [data-refusal]').text()).toBe(
+      'The income is now a correction, but the balances could not be checked again (disk gone).',
+    )
   })
 
   it('hides the amounts of the question while amounts are hidden', async () => {

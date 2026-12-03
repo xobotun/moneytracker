@@ -7,6 +7,7 @@ import FormRefusal from '@/components/FormRefusal.vue'
 import MoneyText from '@/components/MoneyText.vue'
 import type { MoneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
+import { NotAnIncomeError } from '@/db/repositories/TransactionsRepository'
 import type { Transaction } from '@/db/types'
 import type { UUID } from '@/db/uuid'
 import { formatDay } from '@/format/date'
@@ -35,9 +36,10 @@ import { amountCells, happenedOn, rowText } from '@/transactions/rowModel'
  * (the `data-probable-opening` block), "Turn into a correction" (design §11.2): after asking, the
  * transactions store turns the income into a balance correction holding the income's own amount
  * (`convertIncomeToCorrection`, one database transaction), then `recheckBalances` works the
- * balance checks out again. A refusal (the row is no longer a live income) shows beside the Button.
- * Undo is not changed here: the deleted income no longer carries the Import's stamp, so the
- * store's own check (`undoBlockedIn`) blocks Undo and the page says why.
+ * balance checks out again. A refusal (the row is no longer a live income: `NotAnIncomeError`) shows
+ * beside the Button. Undo is not changed here: a possible starting income is a row no import line
+ * made or added to, so the Import's record never names it; Undo stays offered after the
+ * conversion and takes back what the Import did, and the correction stays.
  */
 const props = defineProps<{ result: CommitResult }>()
 const emit = defineEmits<{ review: []; more: []; open: [ref: string] }>()
@@ -243,7 +245,7 @@ async function turnIntoCorrection(): Promise<void> {
     const message = e instanceof Error ? e.message : String(e)
     turnRefusal.value = {
       id,
-      text: /not found|only an income/i.test(message)
+      text: e instanceof NotAnIncomeError
         ? 'This row is no longer an income, so it was not turned into a correction.'
         : `Could not turn the income into a correction (${message}).`,
     }
@@ -388,14 +390,10 @@ function openRow(id: UUID): void {
               @click="askToTurn(row.check.probable_opening)"
             />
           </div>
-          <p
-            v-if="turnRefusal !== null && turnRefusal.id === row.check.probable_opening"
-            role="alert"
-            data-turn-refusal
-            class="text-sm text-red-600 dark:text-red-400"
-          >
-            {{ turnRefusal.text }}
-          </p>
+          <FormRefusal
+            :text="turnRefusal !== null && turnRefusal.id === row.check.probable_opening ? turnRefusal.text : null"
+            own-row
+          />
         </div>
 
         <div v-if="row.check.unmatched_rows.length > 0" class="flex flex-col gap-1" data-unmatched>
