@@ -13,7 +13,7 @@ import { decimalSeparator, formatMoney } from '@/format/currency'
 import { formatShortDate } from '@/format/date'
 import { byId } from '@/tags/__tests__/fixtures'
 import {
-  draftFromTransaction,
+  draftFromInput,
   newDraft,
   resolveDraft,
   setPriceCurrency,
@@ -383,7 +383,7 @@ describe('AccountAmount', () => {
     })
     const ctx = context({ rate: onePair('EUR', 'KZT', { rate: 500, date: TODAY }) })
 
-    await mountLayout(DialogFieldsPc, draftFromTransaction(saved), ctx, saved)
+    await mountLayout(DialogFieldsPc, draftFromInput(saved), ctx, saved)
 
     expect(shownValue()).toBe('104000.00')
     expect(text()).toContain(`${formatRate(520)} KZT per €`)

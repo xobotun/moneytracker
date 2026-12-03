@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import Card from 'primevue/card'
 import Message from 'primevue/message'
 import PageTitle from '@/components/PageTitle.vue'
+import UndoToast from '@/components/transactions/UndoToast.vue'
 import ImportActionBar from '@/components/import/ImportActionBar.vue'
 import ImportDeviceFiles from '@/components/import/ImportDeviceFiles.vue'
 import ImportDropZone from '@/components/import/ImportDropZone.vue'
@@ -220,28 +221,66 @@ function closeDialog(): void {
   dialogRefusal.value = null
 }
 
+/**
+ * Keep for import: the dialog closes once the store kept the edit. The result is acted on only
+ * while the dialog still shows the line it was pressed in: another line opened meanwhile keeps
+ * its dialog and its own refusal.
+ */
 async function kept(ref: string, edit: KeptEdit, also: KeepAlso): Promise<void> {
+  const at = dialogTarget.value
   dialogRefusal.value = null
   try {
     await store.keep(ref, edit, also)
   } catch (e) {
-    dialogRefusal.value = `Could not keep the edit (${messageOf(e)}).`
+    if (dialogTarget.value === at)
+      dialogRefusal.value = `Could not keep the edit (${messageOf(e)}).`
     return
   }
-  closeDialog()
+  if (dialogTarget.value === at) closeDialog()
 }
 
-async function savedNow(ref: string, edit: KeptEdit, also: KeepAlso): Promise<void> {
+// --- Save now: its Undo toast ---------------------------------------------------------------------
+
+const UNDO_SECONDS = 10
+/** The Import Save now just made: its stamp, what it imported and a key to count down afresh. */
+const imported = ref<{ stamp: string; title: string; key: number } | null>(null)
+const undoError = ref<string | null>(null)
+let toastKeys = 0
+/** Offered while that Import is still the one the store can undo. */
+const toastShown = computed(
+  () => imported.value !== null && store.canUndo && imported.value.stamp === store.undoStamp,
+)
+
+async function savedNow(ref: string, edit: KeptEdit | null, also: KeepAlso): Promise<void> {
+  const at = dialogTarget.value
   dialogRefusal.value = null
+  let stamp: string | null
   try {
-    await store.saveNow(ref, edit, also)
+    stamp = await store.saveNow(ref, edit, also)
   } catch (e) {
     // The store keeps the edit before it imports, and words why a line could not go in yet
     // ("Kept for import, but not saved: …"); a failed write leaves its own words in `error`.
-    dialogRefusal.value = store.error ?? messageOf(e)
+    if (dialogTarget.value === at) dialogRefusal.value = store.error ?? messageOf(e)
     return
   }
-  closeDialog()
+  if (dialogTarget.value === at) closeDialog()
+  if (stamp === null) return
+  undoError.value = null
+  const title = at?.mode === 'import' ? at.line.textLabel : ref
+  imported.value = { stamp, title, key: ++toastKeys }
+}
+
+async function undoSaved(): Promise<void> {
+  const last = imported.value
+  if (last === null) return
+  try {
+    await store.undoLast(last.stamp)
+  } catch (e) {
+    undoError.value = store.error ?? `Could not undo (${messageOf(e)}).`
+    return
+  }
+  imported.value = null
+  undoError.value = null
 }
 </script>
 
@@ -311,6 +350,19 @@ async function savedNow(ref: string, edit: KeptEdit, also: KeepAlso): Promise<vo
         aria-hidden="true"
         @change="picked"
       />
+      <div
+        v-if="imported && toastShown"
+        class="pointer-events-none sticky bottom-4 z-10 flex"
+        data-undo-corner
+      >
+        <UndoToast
+          :key="imported.key"
+          :text="undoError ?? `Imported ${imported.title}`"
+          :seconds="UNDO_SECONDS"
+          @undo="undoSaved"
+          @expire="imported = null"
+        />
+      </div>
       <TransactionDialog
         :target="dialogTarget"
         :list-account-id="null"

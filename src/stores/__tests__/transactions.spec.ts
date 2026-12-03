@@ -100,6 +100,33 @@ describe('useTransactionsStore', () => {
     expect(store.revision).toBe(1)
   })
 
+  it('convertIncomeToCorrection re-reads the accounts and bumps the revision', async () => {
+    const store = useTransactionsStore()
+    const accounts = useAccountsStore()
+    await accounts.load()
+    const income = await store.create({
+      ...input(0),
+      account_id__from: null,
+      account_id__to: wallet,
+      amount__from: eur(50000),
+      amount__to: eur(50000),
+      categories: [{ category_id: misc, amount__from: eur(50000), amount__to: eur(50000) }],
+    })
+    expect(accounts.accounts.find((a) => a.id === wallet)?.balance).toEqual(eur(50000))
+    const before = store.revision
+
+    const correction = await store.convertIncomeToCorrection(income.id, eur(30000))
+    expect(correction.balance).toEqual(eur(30000))
+    expect(correction.account_id).toBe(wallet)
+    expect(await store.find(income.id)).toBeNull()
+    expect(accounts.accounts.find((a) => a.id === wallet)?.balance).toEqual(eur(30000))
+    expect(store.revision).toBe(before + 1)
+
+    // A refusal rethrows and tells nobody.
+    await expect(store.convertIncomeToCorrection(income.id)).rejects.toThrow(/not found/)
+    expect(store.revision).toBe(before + 1)
+  })
+
   it('bumps the revision after each write, not after a failure', async () => {
     const store = useTransactionsStore()
     expect(store.revision).toBe(0)

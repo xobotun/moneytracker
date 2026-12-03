@@ -21,6 +21,7 @@ import {
 import AccountAmount from './AccountAmount.vue'
 import AccountPicker from './AccountPicker.vue'
 import AmountInput from './AmountInput.vue'
+import CreateMerchantOffer from './CreateMerchantOffer.vue'
 import CurrencyField from './CurrencyField.vue'
 import EntryChips, { chipId, type ChipField } from './EntryChips.vue'
 import PlaceField from './PlaceField.vue'
@@ -67,6 +68,7 @@ const emit = defineEmits<{
   change: [edit: (d: TransactionDraft) => TransactionDraft]
   'input-pending': [inputId: string, pending: boolean]
   locate: []
+  'create-merchant': [on: boolean]
 }>()
 
 const change = (edit: (d: TransactionDraft) => TransactionDraft) => emit('change', edit)
@@ -75,6 +77,8 @@ const {
   main,
   second,
   position,
+  hintAt,
+  guessedPart,
   marked,
   reasonAt,
   reasonId,
@@ -184,6 +188,11 @@ const ROW_LABEL = 'flex justify-center pt-2.5 text-gray-500 dark:text-gray-400'
 const REASON = 'text-sm text-red-600 dark:text-red-400'
 /** A derived value's source, said under it (as the account line's "· last used"). */
 const SOURCE = 'text-xs text-gray-500 dark:text-gray-400'
+/** An imported line's hint under its account: on the side that holds the account it is about. */
+const accountHint = (side: Side) =>
+  props.hints?.account?.value === props.resolved.account[side].value
+    ? hintAt('account', props.resolved.account[side].source)
+    : null
 </script>
 
 <template>
@@ -219,6 +228,7 @@ const SOURCE = 'text-xs text-gray-500 dark:text-gray-400'
         @pending="emit('input-pending', INPUT_IDS.currency, $event)"
       />
     </div>
+    <small v-if="hintAt('amount')" data-hint="amount" :class="SOURCE">{{ hintAt('amount') }}</small>
 
     <div class="grid grid-cols-[1.25rem_minmax(0,1fr)] items-start gap-x-3 gap-y-2">
       <!-- The account(s) as a line each; the second amount beside its account, its rate under. -->
@@ -246,6 +256,9 @@ const SOURCE = 'text-xs text-gray-500 dark:text-gray-400'
               :invalid="marked(accountInputId(kind, side))"
               @update:model-value="(id) => change((d) => setAccount(d, side, id))"
             />
+            <small v-if="accountHint(side)" data-hint="account" :class="SOURCE">{{
+              accountHint(side)
+            }}</small>
             <small
               v-if="reasonAt(accountInputId(kind, side))"
               :id="`${accountInputId(kind, side)}-error`"
@@ -290,6 +303,18 @@ const SOURCE = 'text-xs text-gray-500 dark:text-gray-400'
             :class="SOURCE"
             >{{ resolved.merchant.source }}</small
           >
+          <small
+            v-if="hintAt('merchant', resolved.merchant.source)"
+            data-hint="merchant"
+            :class="SOURCE"
+            >{{ hintAt('merchant', resolved.merchant.source) }}</small
+          >
+          <CreateMerchantOffer
+            v-if="merchantOffer"
+            :name="merchantOffer.name"
+            :ticked="merchantOffer.ticked"
+            @toggle="emit('create-merchant', $event)"
+          />
         </div>
       </template>
       <div v-else class="col-start-2">
@@ -311,16 +336,22 @@ const SOURCE = 'text-xs text-gray-500 dark:text-gray-400'
         ></label
       >
       <!-- Split, the parts stand where the category was; its Add a category takes the label. -->
-      <SplitEditor
-        v-if="draft.split"
-        ref="splitField"
-        variant="line"
-        :draft="draft"
-        :resolved="resolved"
-        :block="block"
-        @change="change"
-        @pending="(inputId, pending) => emit('input-pending', inputId, pending)"
-      />
+      <div v-if="draft.split" class="flex min-w-0 flex-col gap-1">
+        <SplitEditor
+          :guessed="guessedPart"
+          :stand-in="standIn"
+          ref="splitField"
+          variant="line"
+          :draft="draft"
+          :resolved="resolved"
+          :block="block"
+          @change="change"
+          @pending="(inputId, pending) => emit('input-pending', inputId, pending)"
+        />
+        <small v-if="hintAt('category')" data-hint="category" :class="SOURCE">{{
+          hintAt('category')
+        }}</small>
+      </div>
       <div v-else class="flex min-w-0 flex-col gap-0.5">
         <div class="flex min-w-0 items-start gap-1">
           <TagPicker
@@ -343,6 +374,12 @@ const SOURCE = 'text-xs text-gray-500 dark:text-gray-400'
           :id="sourceId(INPUT_IDS.category, resolved.category.source)"
           :class="SOURCE"
           >{{ resolved.category.source }}</small
+        >
+        <small
+          v-if="hintAt('category', resolved.category.source)"
+          data-hint="category"
+          :class="SOURCE"
+          >{{ hintAt('category', resolved.category.source) }}</small
         >
         <small
           v-if="reasonAt(INPUT_IDS.category)"

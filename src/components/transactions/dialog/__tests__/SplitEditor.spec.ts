@@ -25,7 +25,7 @@ import { useLayoutStore } from '@/stores/layout'
 import { newMigratedDb } from '@/sync/__tests__/helpers'
 import { byId, tag as tagFixture } from '@/tags/__tests__/fixtures'
 import {
-  draftFromTransaction,
+  draftFromInput,
   newDraft,
   resolveDraft,
   setPriceCurrency,
@@ -591,7 +591,7 @@ describe('SplitEditor', () => {
       ],
     })
     const ctx = context()
-    await mountLayout(DialogFieldsPc, draftFromTransaction(stored), ctx, stored)
+    await mountLayout(DialogFieldsPc, draftFromInput(stored), ctx, stored)
     // Shown at the currency's decimals: the rounding is display-only.
     expect(shownPart(clothing.id)).toBe('33.33')
     expect(shownPart(office.id)).toBe('66.67')
@@ -619,7 +619,7 @@ describe('SplitEditor', () => {
       categories: [part('Clothing', 6000), part('Office', 8000)],
     })
     const ctx = context()
-    await mountLayout(DialogFieldsPc, draftFromTransaction(stored), ctx, stored)
+    await mountLayout(DialogFieldsPc, draftFromInput(stored), ctx, stored)
 
     await typePart(clothing.id, '')
     // Nothing derives in an edit: the part is empty, with the guide, not a share.
@@ -645,7 +645,7 @@ describe('SplitEditor', () => {
       categories: [part('Clothing', 6000), part('Office', 8000)],
     })
     const ctx = context()
-    await mountLayout(DialogFieldsPc, draftFromTransaction(stored), ctx, stored)
+    await mountLayout(DialogFieldsPc, draftFromInput(stored), ctx, stored)
     // As saved: typed, nothing faint, nothing to say.
     expect(shownPart(clothing.id)).toBe('60.00')
     expect(shownPart(office.id)).toBe('80.00')
