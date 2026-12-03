@@ -2713,3 +2713,99 @@ describe('useImportStore: Undo, fix round 2', () => {
     expect(await allTransactions()).toEqual([])
   })
 })
+
+describe('useImportStore: Combine and Split up drop the kept edits they regroup (R4, P-1)', () => {
+  const NO_ALSO = { applyToOthers: false, always: false }
+  /** The amounts of the live transactions, in cents, smallest first. */
+  const amounts = async () =>
+    (await allTransactions()).map((t) => t.amount__from.value).sort((a, b) => a - b)
+  const choiceOf = (ref: string) => store.staged.find((l) => l.ref === ref)?.choice ?? null
+
+  /** Two Lidl lines of one account (−12.34 and −5.00, together −17.34), complete by a text rule. */
+  async function twoLidls() {
+    await textRule('Lidl', GROCERIES)
+    await store.load()
+    const file = await dropAnswered(
+      'jan.csv',
+      pay('Lidl', '2026-01-02 18:41:07', '-12.34'),
+      pay('Lidl', '2026-01-03 10:00:00', '-5.00'),
+    )
+    return [refOf(file, 0), refOf(file, 1)] as const
+  }
+
+  it('Keep for import on a line, then Combine: the group goes in as the sum of its lines', async () => {
+    const [first, second] = await twoLidls()
+    await store.keep(first, editOf(lineOf(first), HOUSEHOLD), NO_ALSO)
+    expect(choiceOf(first)?.edit).toBeDefined()
+
+    await store.combine([first, second])
+    // The edit was made for the line alone: the group is proposed afresh, as one of their sum.
+    expect(choiceOf(first)?.edit).toBeUndefined()
+    expect(lineOf(first)).toMatchObject({
+      refs: [first, second],
+      ticked: true,
+      proposal: { action: 'create', input: { amount__from: moneyAmount(1734, 2, 'EUR') } },
+    })
+
+    await store.importSelected()
+    expect(await amounts()).toEqual([1734])
+  })
+
+  it('Combine, Keep for import on the group, then Split up: each line goes in with its own amount', async () => {
+    const [first, second] = await twoLidls()
+    await store.combine([first, second])
+    const edit = editOf(lineOf(first), HOUSEHOLD)
+    expect(edit.input.amount__from).toEqual(moneyAmount(1734, 2, 'EUR'))
+    await store.keep(first, edit, NO_ALSO)
+    expect(choiceOf(first)?.edit).toEqual(edit)
+
+    await store.uncombine(first)
+    // The edit was made for the group: each line is proposed afresh, on its own.
+    expect([choiceOf(first)?.edit, choiceOf(second)?.edit]).toEqual([undefined, undefined])
+    expect(lineOf(first).proposal).toMatchObject({
+      action: 'create',
+      input: { amount__from: moneyAmount(1234, 2, 'EUR') },
+    })
+
+    await store.importSelected()
+    expect(await amounts()).toEqual([500, 1234])
+  })
+
+  it('a line Split up from a group whose edit was kept shows its own tick again, not the one the keep set', async () => {
+    // No rule knows nahkauf: alone, each line is incomplete and waits, unticked.
+    const file = await dropAnswered(
+      'jan.csv',
+      pay('nahkauf', '2026-01-02 12:00:00', '-11.99'),
+      pay('nahkauf', '2026-01-03 12:00:00', '-4.01'),
+    )
+    const [first, second] = [refOf(file, 0), refOf(file, 1)]
+    expect(lineOf(first)).toMatchObject({ group: 'waits', ticked: false })
+    await store.combine([first, second])
+    await store.keep(first, editOf(lineOf(first), HOUSEHOLD), NO_ALSO)
+    expect(choiceOf(first)).toMatchObject({ ticked: true, combine: first })
+
+    await store.uncombine(first)
+    expect(choiceOf(first)).toBeNull()
+    expect(lineOf(first)).toMatchObject({ group: 'waits', ticked: false })
+    expect(lineOf(second)).toMatchObject({ group: 'waits', ticked: false })
+    // Neither goes into "To sort" by a tick Pavel gave the group's edit.
+    await store.importSelected()
+    expect(await amounts()).toEqual([])
+  })
+
+  it("with no kept edit, Combine and Split up keep the lines' ticks and other choices as before", async () => {
+    const [first, second] = await twoLidls()
+    await store.setTicked([second], false)
+    await store.combine([first, second])
+    expect([choiceOf(first), choiceOf(second)]).toEqual([
+      { combine: first },
+      { combine: first, ticked: false },
+    ])
+    await store.uncombine(first)
+    expect([choiceOf(first), choiceOf(second)]).toEqual([null, { ticked: false }])
+
+    await store.combine([first, second])
+    await store.importSelected()
+    expect(await amounts()).toEqual([1734])
+  })
+})

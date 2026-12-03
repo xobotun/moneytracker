@@ -183,6 +183,16 @@ export interface ChoiceUpdate {
   update: (choice: LineChoice | null) => LineChoice | null
 }
 
+/**
+ * The "Combine into one" group a staged line is in (`groupsIn`, design §9.8): the ref its
+ * `LineChoice.combine` names, null for a line of its own, and the staged lines naming the same
+ * ref (the line alone when null), in no particular order.
+ */
+export interface StagedGroup {
+  combine: string | null
+  refs: string[]
+}
+
 /** The columns of a staged file the review reads. */
 const FILE_COLUMNS =
   'f.id, f.name, f.format, f.content_hash, f.added_at_utc, f.zone, f.zone_source, f.answers, f.hints, f.linked_to, f.note, f.left_lines, f.kept_answers'
@@ -697,6 +707,38 @@ export class ImportStagingRepository {
       tx,
       [...now].map(([ref, choice]) => ({ ref, choice })),
     )
+  }
+
+  /**
+   * The group each of the staged lines `refs` is in as staged now (`StagedGroup`), read in `tx`, a
+   * transaction of the staging database, so a write in the same transaction goes by it. A ref not
+   * staged is left out.
+   */
+  async groupsIn(tx: SqlExecutor, refs: readonly string[]): Promise<Map<string, StagedGroup>> {
+    const out = new Map<string, StagedGroup>()
+    if (refs.length === 0) return out
+    const combineOf = `json_extract(choice, '$.combine')`
+    const own = await tx.exec<{ ref: string; combine: string | null }>(
+      `SELECT ref, ${combineOf} AS combine FROM import_staged_lines WHERE ${IN_LIST('ref')}`,
+      [JSON.stringify([...new Set(refs)])],
+    )
+    const heads = [...new Set(own.flatMap((r) => (r.combine === null ? [] : [r.combine])))]
+    const members = new Map<string, string[]>()
+    if (heads.length > 0) {
+      const rows = await tx.exec<{ ref: string; combine: string }>(
+        `SELECT ref, ${combineOf} AS combine FROM import_staged_lines
+         WHERE ${combineOf} IN (SELECT value FROM json_each(?))`,
+        [JSON.stringify(heads)],
+      )
+      for (const r of rows) members.set(r.combine, [...(members.get(r.combine) ?? []), r.ref])
+    }
+    for (const r of own) {
+      out.set(r.ref, {
+        combine: r.combine,
+        refs: r.combine === null ? [r.ref] : (members.get(r.combine) ?? [r.ref]),
+      })
+    }
+    return out
   }
 
   /** The review's value under `key`, plain JSON; null when none is kept. */
