@@ -125,6 +125,23 @@ export interface StagedFile {
    * statement lists each payment once (design §9.4). Read from staging; absent: none.
    */
   left_lines?: UUID[]
+  /**
+   * The answers its parts had, other than Pavel's own (`answers`), when an Import took some of its
+   * lines (`KeptPartAnswer`): a part whose own answering gives none once those lines left staging
+   * (a line naming no pocket with no pocket line left beside it) falls back on it. Read from
+   * staging; absent: none.
+   */
+  kept_answers?: Record<PartKey, KeptPartAnswer>
+}
+
+/**
+ * A part's answer kept on its file when an Import took some of the file's lines (§11.2): the
+ * answer, and where it came from then (a rule, the ranking's evidence, or none for the line-by-line
+ * reading of a pocket product's lines naming no pocket).
+ */
+export interface KeptPartAnswer {
+  answer: PartAnswer
+  source: 'recorded' | 'balance' | 'identifier' | 'rule' | null
 }
 
 export type Decision =
@@ -339,6 +356,20 @@ export interface ReviewLine {
   recorded: ImportLine | null
   transaction_deleted: boolean
 }
+/**
+ * The completed line a `completed_by` choice names (§9.4), as the page words it: staged in this
+ * review (`ref`), or recorded by an earlier Import (`line_id`, an import line's id).
+ */
+export interface CompletedByLine {
+  ref: string | null // the staged line's ref; null for a recorded one
+  line_id: UUID | null // the recorded line's id; null for a staged one
+  account_id: ShortId | null // the account it is in the review, or was recorded under; null while the review gives it none
+  day: string | null // 'YYYY-MM-DD', its day at the bank: its Started day, else its date, else its Completed day
+  time: string | null // 'HH:MM:SS', its Started time as the statement wrote it; null for a line dated by day only
+  amount: MoneyAmount | null // what the account moved by (a CSV's Amount − Fee), in the account's currency; null when the record does not say
+  text: string // its text as the bank gave it
+}
+
 /** A part of a file and the account question's answer for it (§11.2). */
 export interface PartView {
   file_id: UUID
@@ -348,7 +379,9 @@ export interface PartView {
   pocket: string | null
   lines: number
   answer: PartAnswer | null
-  answer_source: 'asked' | 'recorded' | 'balance' | 'identifier' | 'rule' | null
+  // 'kept': the answer kept on the file when an Import took some of its lines (`kept_answers`),
+  // given only when the part's own answering gives none
+  answer_source: 'asked' | 'recorded' | 'balance' | 'identifier' | 'rule' | 'kept' | null
   ranked: RankedAccount[]
 }
 export interface RankedAccount {

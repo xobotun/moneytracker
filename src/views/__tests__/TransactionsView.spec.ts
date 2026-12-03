@@ -780,6 +780,34 @@ describe('TransactionsView', () => {
     expect(titles()).toEqual(['milk'])
   })
 
+  it('shows the import chip and clears it', async () => {
+    const revolut = await account('Revolut EUR', 'EUR')
+    const groceries = await tag('Groceries')
+    const stamp = '2026-11-28T11:00:00.000Z'
+    const imported = await add(revolut, 'EUR', addDays(today, -1), 1250, groceries, {
+      description__user: 'from the bank',
+    })
+    await add(revolut, 'EUR', addDays(today, -2), 900, groceries, { description__user: 'typed' })
+    await db.run(
+      `INSERT INTO import_lines (id, source, account_id, line_key, occurrence, line_at_utc, state,
+         transaction_id, text_match, kind, raw, created_at_utc, updated_at_utc)
+       VALUES ('00000000-0000-7000-8000-000000000001', 'revolut-csv', ?, 'k', 1, ?, 'imported',
+         ?, 'x', 'card_payment', '{}', ?, ?)`,
+      [revolut, stamp, imported.id, stamp, stamp],
+    )
+
+    await mountView(`?imported=${stamp}`)
+    expect(titles()).toEqual(['from the bank'])
+    const chip = document.querySelector<HTMLButtonElement>('[aria-label^="Remove filter From the import of"]')
+    expect(chip).toBeTruthy()
+    expect(chip!.textContent).toContain('From the import of')
+
+    chip!.click()
+    await settle()
+    expect(query()).toEqual({})
+    expect(titles()).toEqual(['from the bank', 'typed'])
+  })
+
   /** Types `text` into the search box and waits out the pause before it reaches the URL. */
   async function search(text: string) {
     const box = document.querySelector<HTMLInputElement>('input[type=search]')!

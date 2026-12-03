@@ -1,14 +1,81 @@
 <script setup lang="ts">
+import { ref, watch } from 'vue'
+import Button from 'primevue/button'
+import { formatDay } from '@/format/date'
+import { useImportStore, type DeviceFileView } from '@/stores/importReview'
+import { countOf, formatName, periodText, sizeText } from './fileLabels'
+import ImportFileActions from './ImportFileActions.vue'
+
 /**
  * "Files on this device" (import design §12.1): every kept file with its format, period, size and
  * state, Download and Remove; folded with its count unless `open` (the page opens it on the start
- * screen). Reads from the store: `deviceFiles`, `downloadFile`, `removeFile`.
- *
- * A shell (page Task P1): its props and emits are final, its body is P2's to fill.
+ * screen). Reads from the store: `deviceFiles`; the actions are `ImportFileActions`.
  */
-defineProps<{ open: boolean }>()
+const props = defineProps<{ open: boolean }>()
+
+const store = useImportStore()
+const shown = ref(props.open)
+watch(
+  () => props.open,
+  (open) => (shown.value = open),
+)
+
+function stateOf(file: DeviceFileView): string {
+  const parts: string[] = []
+  if (file.imported_at) parts.push(`Imported ${formatDay(localDay(file.imported_at))}`)
+  if (file.waiting > 0 && file.imported_at)
+    parts.push(`${countOf(file.waiting, 'line')} still in review`)
+  else if (!file.imported_at) parts.push('In review')
+  return parts.join(' · ')
+}
+
+/** The day on this device's calendar ('YYYY-MM-DD'). */
+function localDay(at: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`
+}
 </script>
 
 <template>
-  <div />
+  <section aria-labelledby="device-files" class="flex flex-col gap-2">
+    <h2 id="device-files" class="text-lg font-semibold">
+      <Button
+        :label="`Files on this device (${store.deviceFiles.length})`"
+        :icon="shown ? 'pi pi-chevron-down' : 'pi pi-chevron-right'"
+        text
+        severity="secondary"
+        :aria-expanded="shown"
+        aria-controls="device-files-body"
+        @click="shown = !shown"
+      />
+    </h2>
+    <div v-show="shown" id="device-files-body" class="flex flex-col gap-2">
+      <ul
+        v-if="store.deviceFiles.length > 0"
+        class="border-gray-200 dark:border-gray-700 divide-gray-200 dark:divide-gray-700 divide-y rounded-xl border px-4"
+      >
+        <li
+          v-for="file in store.deviceFiles"
+          :key="file.id"
+          class="flex flex-wrap items-center gap-3 py-3"
+          data-testid="device-file"
+        >
+          <div class="min-w-0 grow">
+            <div class="font-semibold [overflow-wrap:anywhere]">{{ file.name }}</div>
+            <div class="text-gray-500 dark:text-gray-400 flex flex-wrap gap-x-2 text-sm">
+              <span>{{ formatName(file.format) }}</span>
+              <span v-if="file.period">· {{ periodText(file.period.from, file.period.to) }}</span>
+              <span>· {{ sizeText(file.size) }}</span>
+              <span>· {{ stateOf(file) }}</span>
+            </div>
+          </div>
+          <ImportFileActions :id="file.id" :name="file.name" />
+        </li>
+      </ul>
+      <p v-else class="text-gray-500 dark:text-gray-400 text-sm">No files on this device yet.</p>
+      <p class="text-gray-500 dark:text-gray-400 text-sm">
+        These files stay on this device only: they are never synced or uploaded.
+      </p>
+    </div>
+  </section>
 </template>

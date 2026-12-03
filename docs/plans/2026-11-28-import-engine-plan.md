@@ -923,6 +923,7 @@ Not planned at the start: a follow-up the manager ruled on after Task 18's revie
 - [ ] **Step 4: Run** the same: PASS; then the gate.
 - [ ] **Step 5: Commit** `git add src && git commit -m "feat(import): undo an import"`
 - Route (2026-12-01, after wave 6): `writeCommit` now takes a required `scope` (`'review' | 'lines'`), and Save now commits with `'lines'` (the page's Save-now toast offers Undo), so Undo covers a `'lines'` commit too: the record is written for either scope. Task 18 collects `formerMarkers` for `last_commit`, as the commit's call 249 says. Undo must also put back what this Import recorded `replaced`: the pending rows of a hold that flipped to `replaced`, and the staged pending lines recorded `replaced` by a completed line; and it must remove from `import_staged_files.left_lines` the ids this Import added (`leftAs`, `rememberLeftIn`), so the one-file rule (two lines of one file are never one hold) does not outlive the undone Import. `writeBatch` throws on a delete of an id never held: a hard error, never pre-filter by `deleted_at_utc` (as the bullet above already says).
+- Note (2026-12-03, built and merged): as built, `undoLast(stamp)` takes the stamp of the Import to undo and refuses any other record (`UNDO_SUPERSEDED`) or an incomplete one (`UNDO_INCOMPLETE`); the store also exposes `undoStamp` (the Import whose record staging keeps), and `saveNow` returns its commit's stamp (null when nothing was written). Each batch adds its own part (`last_commit`, `last_commit#2`, …) with a small summary (`last_commit~<n>`) that `canUndo` and `undoBlocked` read; the first batch's part replaces the record of the Import before. The record's size and the calls are in "Calls made while building" (367–392).
 
 ### Task 21: End to end, and sync
 
@@ -934,6 +935,7 @@ Starts once Task 20 is merged (its last end-to-end test undoes an import), besid
 - [ ] **Step 2: Check that they catch the bug.** They should pass; for each, break the code it covers once (the occurrence count, the bridge, the deterministic id, the deferred foreign keys, a staged table created in the app's database, a commit that deletes a file whose last line goes) and see it fail on its assertion, then restore.
 - [ ] **Step 3: Run** `npx vitest run src/import/__tests__/endToEnd.spec.ts src/sync/__tests__/import.spec.ts`: PASS; then the gate.
 - [ ] **Step 4: Commit** `git add src && git commit -m "test(import): end to end and sync scenarios"`
+- Route (2026-12-03, after wave 7a): Undo keeps the rules and tags the Import made (design §9.6's list names transactions, added fields, pending rows, lines and the review only), so "an undone import leaves nothing but its log" asserts that list: the transactions, added fields, pending rows, import lines and staged lines are as before, and the rules and tags the Import made (the part rule it saved, "To sort", a merchant asked for) stay.
 
 ### Task 22: The local check over the real files, and the docs
 
@@ -1365,3 +1367,32 @@ Pavel's two rounds settled every call of the first plan; these are the plan's ow
 366. Wave 6 (T19): `navigator.storage.persist()` is fired, never awaited, and its answer logged, so a browser's permission prompt cannot hang the first drop (sensible).
 
 **Confirmed by Pavel, 2026-12-01 ("Other calls are ok."):** calls 240 (his words quoted there), 243, 264, 280 (his words quoted there) and 292 above.
+
+**Task 20 (Undo of an import; calls of the build and of fix rounds 1 and 2; the manager's rulings that change behaviour are marked):**
+
+367. Task 20 (1): Each batch of an Import adds its own part to `last_commit` in its staging step, so Undo after a refused later batch takes back exactly the batches written (sensible).
+368. Task 20 (2): The first batch of an Import replaces the record of the Import before, so only the last Import can be undone (sensible).
+369. Task 20 (3): Undo also brings back a transaction the Import deleted (an accepted revert) with every field it had, and puts its pending row back to pending (sensible).
+370. Task 20 (4): An import line the Import wrote over (a pending row it replaced, a line recorded again, a revived line) is put back as it was and stays live, with only that Import's own decision records marked undone (sensible).
+371. Task 20 (5): An import line new to the table, or forgotten before the Import, is forgotten by Undo, its decision record marked undone (sensible).
+372. Task 20 (6): A transaction the Import revived ("import again" of a row Pavel deleted) is deleted again by Undo, and its fields as a tombstone stay the Import's rather than the ones it had before (sensible).
+373. Task 20 (7): Undo keeps the rules the Import saved and the tags it made, such as "To sort" or a merchant Pavel asked for, because they are his answers and names rather than changes to his rows, as design §9.6's list has it; every first Import saves a part rule, so Task 21 asserts that list rather than "nothing but its log" (sensible, for Pavel; the manager's ruling).
+374. Task 20 (8): "Nothing has changed those rows since" is judged by the stamps: every row the Import created or changed is live with its stamp, every row it deleted is still deleted at its stamp, and every import line it recorded or wrote over is live with its stamp (sensible).
+375. Task 20 (9): A tag merge made on another device, which reaches this one by sync with references moved without a stamp, does not block Undo, and what Undo writes back follows those merges (sensible).
+376. Task 20 (10): A tag merge Pavel makes on this device stamps the rows it rewrites, so it blocks Undo of an Import whose rows it touched (sensible).
+377. Task 20 (11): A record naming a row or import line that the app's database does not hold (that database replaced since) is not offered for Undo, and if Undo is pressed anyway its batch refuses with "Transaction <id> not found" (or "Import line <id> not found") and undoes nothing (sensible).
+378. Task 20 (12): Ignore selected keeps a record too, so Undo can take back an Ignore selected as it takes back an Import; where the page offers that is left to the page tasks, and P4/P7 offer its own Undo by the stamp rule (may be controversial).
+379. Task 20 (13): An Import with nothing to write still keeps a record, replacing the one before, when it takes lines seen before out of the review or marks files, and Undo then puts those lines and markers back (sensible).
+380. Task 20 (14): Undo's staging step restores and clears only if the record is still the one it undid (the same stamp), so a record written since by another tab is left alone (sensible).
+381. Task 20 (15): `canUndo` and `undoBlocked` are read again with every store refresh and after every transaction write the transactions store hears of, and a sync is caught when the store next refreshes and always inside `undoLast`'s own write (sensible).
+382. Task 20 (16): `undoBlocked` is null when there is no record at all, so its words show only for a record that can no longer be undone (sensible).
+383. Task 20 (17): When only Undo's staging step fails, `undoLast` resolves with the import undone and `result` null, and `error` says the lines could not be put back and that dropping the files again brings them back (sensible).
+384. Task 20 (18): A refused or failed Undo sets `error` to "Nothing was undone: <reason>", changes nothing in either database or in `result`, and rethrows (sensible).
+385. Task 20 (19): A file that a whole-review Import marked imported with no line left (one not recognised) goes back into the review on Undo, as it was before the Import (sensible).
+386. Task 20 (round 1, the manager's ruling): Undo is addressed by stamp: `undoLast(stamp)` refuses a record of another Import with "This import can no longer be undone: only the last import can, and another went in after it." (`UNDO_SUPERSEDED`), so a Save now made from an Import's summary can no longer make that summary's Undo take back only the Save now (the words may be controversial).
+387. Task 20 (round 1, the manager's ruling): An Import whose record is incomplete, because a later batch's staging step failed, shows "This import cannot be undone: part of what it did could not be kept for Undo." in `undoBlocked`, and an incomplete record is never undone (the words may be controversial).
+388. Task 20 (round 1): The incomplete mark is also written when the first batch's staging step fails, so the record then holds only the mark and `undoBlocked` gives the reason instead of nothing (sensible).
+389. Task 20 (round 1): A later batch refused in the app's database (not in staging) leaves the record of the batches written complete, and Undo is offered for those batches (sensible).
+390. Task 20 (round 1): The store's check reads a small summary kept beside each part (`last_commit~<n>`) rather than reviving the whole record, which measured 3.4 ms against 21.9 ms at 5,000 lines (sensible).
+391. Task 20 (round 2, the manager's ruling, replacing round 1's clear before the first write): The record of the Import before stays until a new Import's first batch writes its part or its incomplete mark, so an Import refused in the app's database at its first batch leaves the earlier Import undoable (sensible).
+392. Task 20 (round 2, the manager's ruling): `saveNow` returns the stamp of its commit, or null when no unit was written, so the page's toast offers Undo by that stamp (sensible).

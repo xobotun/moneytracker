@@ -34,14 +34,15 @@ export function isCorrectionRow(entry: ListEntry): entry is CorrectionListRow {
 
 /**
  * Whether the list shows `correction` under `filter`, its accounts aside (the read applies
- * them): never under a category or tag filter, since a correction carries none; under a search,
+ * them): never under a category or tag filter, since a correction carries none, nor under an
+ * import's filter, which no import line made one; under a search,
  * only when its note matched (its id among `search.ids`, as a transaction's description is).
  */
 export function showsCorrection(
   filter: TransactionListFilter,
   correction: BalanceCorrection,
 ): boolean {
-  if (filter.tags !== undefined) return false
+  if (filter.tags !== undefined || filter.importedAt !== undefined) return false
   return filter.search === undefined || filter.search.ids.includes(correction.id)
 }
 

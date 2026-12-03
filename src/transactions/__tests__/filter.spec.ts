@@ -42,7 +42,7 @@ function state(
 ): ListFilterState {
   const tagIds: Record<TagKind, readonly ShortId[]> = { ...EMPTY_FILTER.tagIds }
   for (const [kind, names] of Object.entries(tags)) tagIds[kind as TagKind] = ids(...names)
-  return { accountIds: ids(...accounts), tagIds, q }
+  return { accountIds: ids(...accounts), tagIds, q, importedAt: null }
 }
 
 describe('filter state', () => {
@@ -70,7 +70,23 @@ describe('filter state', () => {
       'journey',
       'tag',
       'q',
+      'imported',
     ])
+  })
+
+  it('reads and writes the imported parameter', () => {
+    const stamp = '2026-11-28T11:00:00.029Z'
+    const s = { ...EMPTY_FILTER, importedAt: stamp }
+    expect(filterToQuery(s)).toEqual({ imported: stamp })
+    expect(filterFromQuery({ imported: stamp })).toEqual(s)
+    expect(toListFilter(s, [], [])).toEqual({ importedAt: stamp })
+    expect(toListFilter(EMPTY_FILTER, [], [])).toEqual({})
+    // Not a stamp an import wrote: no filter, rather than one that matches nothing.
+    expect(filterFromQuery({ imported: 'yesterday' }).importedAt).toBeNull()
+    expect(filterFromQuery({ imported: '' }).importedAt).toBeNull()
+    expect(repairFilter(s, new Map(), new Map()).importedAt).toBe(stamp)
+    // The import's chip is no account or tag: the Filter button does not count it.
+    expect(activeFilterCount(s)).toBe(0)
   })
 
   it('reads an old single-id link, a repeated parameter and duplicates', () => {
@@ -407,6 +423,10 @@ describe('matchesListFilter', () => {
       expect(matchesListFilter({ ...all[0]!, deleted_at_utc: new Date() }, {})).toBe(false)
       const bounds = { fromDay: '2000-01-01', afterDay: '2100-01-01' }
       expect(all.every((t) => matchesListFilter(t, bounds))).toBe(true)
+      // Nor does a list held in memory know an import's lines: `importedAt` is not its to apply.
+      expect(all.every((t) => matchesListFilter(t, { importedAt: '2026-11-28T11:00:00.000Z' }))).toBe(
+        true,
+      )
     } finally {
       await db.close()
     }

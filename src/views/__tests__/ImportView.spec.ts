@@ -154,8 +154,8 @@ describe('ImportView', () => {
   it('asks for the accounts after a drop', async () => {
     const w = await h.mount(ImportView, { stubs: STUBS })
     w.findComponent(ImportDropZone).vm.$emit('dropped', [aLidlCsv()])
+    await vi.waitFor(() => expect(h.store.phase).toBe('accounts'))
     await settle()
-    expect(h.store.phase).toBe('accounts')
     expect(shown(w)).toMatchObject({
       dropZone: true,
       fileList: true,
@@ -172,13 +172,17 @@ describe('ImportView', () => {
   it('names a file dropped again under the drop zone', async () => {
     const w = await h.mount(ImportView, { stubs: STUBS })
     w.findComponent(ImportDropZone).vm.$emit('dropped', [aLidlCsv()])
+    await vi.waitFor(() => expect(h.store.files).toHaveLength(1))
     await settle()
     expect(w.findComponent(ImportDropZone).props('already')).toEqual([])
     w.findComponent(ImportDropZone).vm.$emit('dropped', [aLidlCsv('again.csv')])
+    await vi.waitFor(() =>
+      expect(w.findComponent(ImportDropZone).props('already')).toEqual(['again.csv']),
+    )
     await settle()
     expect(w.findComponent(ImportDropZone).props('already')).toEqual(['again.csv'])
-    // The zone names it (P2); the page does not say it twice.
-    expect(pageText()).not.toContain('again.csv is already in this review')
+    // The zone names it (page Task P2); the page does not say it twice.
+    expect(pageText().split('again.csv is already in this review')).toHaveLength(2)
     expect(h.store.files).toHaveLength(1)
   })
 
@@ -205,8 +209,8 @@ describe('ImportView', () => {
     w.findComponent(ImportDropZone).vm.$emit('dropped', [
       new File(['a shopping list, not a statement'], 'notes.txt', { type: 'text/plain' }),
     ])
+    await vi.waitFor(() => expect(h.store.phase).toBe('review'))
     await settle()
-    expect(h.store.phase).toBe('review')
     expect(shown(w)).toEqual(REVIEW)
     const files = w.findComponent(ReviewHeader).props('files') as readonly {
       name: string
@@ -229,8 +233,8 @@ describe('ImportView', () => {
       configurable: true,
     })
     await picker.trigger('change')
+    await vi.waitFor(() => expect(h.store.files.map((f) => f.name)).toContain('dollars.csv'))
     await settle()
-    expect(h.store.files.map((f) => f.name)).toContain('dollars.csv')
     expect(shown(w)).toMatchObject({ questions: true })
 
     // The file list's own Add files (the pocket statements it lacks) takes the same way.
@@ -241,8 +245,8 @@ describe('ImportView', () => {
       configurable: true,
     })
     await picker.trigger('change')
+    await vi.waitFor(() => expect(h.store.files.map((f) => f.name)).toContain('pockets.txt'))
     await settle()
-    expect(h.store.files.map((f) => f.name)).toContain('pockets.txt')
   })
 
   it('shows the result after Import', async () => {
@@ -400,8 +404,8 @@ describe('ImportView', () => {
       value: [new File([bytes], 'copy.csv', { type: 'text/csv' })],
     })
     await picker.trigger('change')
+    await vi.waitFor(() => expect(pageText()).toContain('copy.csv is already in this review'))
     await settle()
-    expect(pageText()).toContain('copy.csv is already in this review')
     w.findComponent(ReviewHeader).vm.$emit('discarded')
     await settle()
     expect(pageText()).not.toContain('copy.csv is already in this review')
@@ -426,7 +430,9 @@ describe('ImportView', () => {
     const { w, choose } = await reviewToChooseIn()
     vi.spyOn(h.store, 'addFiles').mockRejectedValueOnce(new Error('the disk is full'))
     await choose(csvFile('dollars.csv', aDollarCsv()))
-    expect(pageText()).toContain('Could not add the files (the disk is full).')
+    await vi.waitFor(() =>
+      expect(pageText()).toContain('Could not add the files (the disk is full).'),
+    )
     await h.store.importSelected()
     await settle()
     expect(shown(w)).toMatchObject({ result: true })

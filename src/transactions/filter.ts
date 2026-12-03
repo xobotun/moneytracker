@@ -44,12 +44,19 @@ export interface ListFilterState {
   /** Per kind, the tags picked, each standing for itself and its sub-tags. */
   tagIds: Readonly<Record<TagKind, readonly ShortId[]>>
   q: string
+  /**
+   * The stamp of an import (`CommitResult.stamp`, an ISO instant): only the rows its lines wrote or
+   * added to. Set by the import's result ("Show these in Transactions"); no picker sets it, its chip
+   * clears it. It narrows the list like the rest (AND).
+   */
+  importedAt: string | null
 }
 
 export const EMPTY_FILTER: ListFilterState = {
   accountIds: [],
   tagIds: { category: [], merchant: [], location: [], journey: [], tag: [] },
   q: '',
+  importedAt: null,
 }
 
 /**
@@ -58,7 +65,7 @@ export const EMPTY_FILTER: ListFilterState = {
  * (`?category=a1,b2&journey=c3`), and the search. Before the kinds had their
  * own, `tag` held one tag of any kind: `repairFilter` reads such a link.
  */
-export const FILTER_PARAMS = ['account', ...FILTER_KINDS, 'q'] as const
+export const FILTER_PARAMS = ['account', ...FILTER_KINDS, 'q', 'imported'] as const
 
 /**
  * The URL parameter of Jump to a date: the day ('YYYY-MM-DD') the list was
@@ -83,7 +90,19 @@ function idsOf(query: LocationQuery, key: string): ShortId[] {
 export function filterFromQuery(query: LocationQuery): ListFilterState {
   const tagIds: Record<TagKind, readonly ShortId[]> = { ...EMPTY_FILTER.tagIds }
   for (const kind of FILTER_KINDS) tagIds[kind] = idsOf(query, kind)
-  return { accountIds: idsOf(query, 'account'), tagIds, q: first(query, 'q') }
+  return {
+    accountIds: idsOf(query, 'account'),
+    tagIds,
+    q: first(query, 'q'),
+    importedAt: importedFromQuery(query),
+  }
+}
+
+/** The import stamp of `imported=`: an ISO instant as an import writes it; anything else is no filter. */
+function importedFromQuery(query: LocationQuery): string | null {
+  const stamp = first(query, 'imported')
+  const at = new Date(stamp)
+  return stamp !== '' && !Number.isNaN(at.getTime()) && at.toISOString() === stamp ? stamp : null
 }
 
 /** The state as URL query parameters; empty values are left out. */
@@ -94,6 +113,7 @@ export function filterToQuery(state: ListFilterState): Record<string, string> {
     if (state.tagIds[kind].length > 0) query[kind] = state.tagIds[kind].join(',')
   }
   if (state.q !== '') query.q = state.q
+  if (state.importedAt !== null) query.imported = state.importedAt
   return query
 }
 
@@ -152,7 +172,7 @@ export function repairFilter(
     }
   }
   const accountIds = [...new Set(state.accountIds)].filter((id) => accountsById.has(id))
-  return { accountIds, tagIds, q: state.q }
+  return { accountIds, tagIds, q: state.q, importedAt: state.importedAt }
 }
 
 /** The tags `ids` that are known, each with its sub-tags, every id once. */
@@ -180,6 +200,7 @@ export function toListFilter(
 ): TransactionListFilter {
   const filter: TransactionListFilter = {}
   if (state.accountIds.length > 0) filter.accountIds = state.accountIds
+  if (state.importedAt !== null) filter.importedAt = state.importedAt
   const picked: Partial<Record<TagKind, ShortId[]>> = {}
   for (const kind of FILTER_KINDS) {
     const ids = withSubtrees(state.tagIds[kind], tags)
@@ -233,11 +254,24 @@ function carriesTag(t: Transaction, match: TagMatch): boolean {
   }
 }
 
-/** The same rows `TransactionsRepository.listPage` selects for `filter` (accounts, tags per kind with AND across kinds, search), for a list held in memory. Day bounds are ignored. */
+/**
+ * The same rows `TransactionsRepository.listPage` selects for `filter` (accounts, tags per kind with
+ * AND across kinds, search), for a list held in memory. Day bounds are ignored, and so is
+ * `importedAt`: the rows held here know nothing of import lines, and the one list held in memory
+ * (Count a transaction in…) never sets it.
+ */
 export function matchesListFilter(t: Transaction, filter: TransactionListFilter): boolean {
   // listPage's WHERE, part by part (the parity test in filter.spec.ts holds them together).
   // Every filter key is taken apart here: a key added to TransactionListFilter and not handled below fails type-check.
-  const { accountIds: accounts, tags, search, fromDay: _fromDay, afterDay: _afterDay, ...unhandled } = filter
+  const {
+    accountIds: accounts,
+    tags,
+    search,
+    fromDay: _fromDay,
+    afterDay: _afterDay,
+    importedAt: _importedAt,
+    ...unhandled
+  } = filter
   unhandled satisfies Record<string, never>
   if (t.deleted_at_utc !== null) return false
   if (
