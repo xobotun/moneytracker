@@ -265,6 +265,15 @@ export function buildReview(s: ReviewSnapshot): Review {
     newTags.push({ id, kind, name })
     return id
   }
+  // The ids of the "To sort" the import has staged to make. It is never pickable, so a part of a
+  // kept edit that holds one is the stand-in for a category Pavel has not given: the line still
+  // lacks one.
+  const stagedToSort = (): Set<string> =>
+    new Set(
+      [...s.newTags, ...newTags]
+        .filter((t) => t.kind === 'category' && t.name.trim().toLowerCase() === TO_SORT.toLowerCase())
+        .flatMap((t) => resolve(t.id) ?? []),
+    )
   let toSortId: ShortId | null = null
   const toSort = () => (toSortId ??= namedTag('category', TO_SORT))
 
@@ -374,7 +383,7 @@ export function buildReview(s: ReviewSnapshot): Review {
       const kept = applyEdit(planned.input, choice.edit.input, resolve)
       input = kept.input
       waiting = kept.waiting
-      missing = missingOf(input, waiting)
+      missing = missingOf(input, waiting, stagedToSort())
     } else if (
       input !== null &&
       choice?.create_merchant &&
@@ -2335,10 +2344,20 @@ function mergeParts(parts: readonly CategoryPart[]): CategoryPart[] {
 }
 
 /** What an edited input still lacks: an account, a category (or a part's), or a far amount between two currencies. */
-function missingOf(input: TransactionCreateInput, waiting: readonly WaitingPart[]): Missing[] {
+function missingOf(
+  input: TransactionCreateInput,
+  waiting: readonly WaitingPart[],
+  stagedToSort: ReadonlySet<string>,
+): Missing[] {
   const missing: Missing[] = []
   if (input.account_id__from === null && input.account_id__to === null) missing.push('account')
-  if (input.categories.length === 0 || waiting.length > 0) missing.push('category')
+  if (
+    input.categories.length === 0 ||
+    waiting.length > 0 ||
+    input.categories.some((c) => stagedToSort.has(c.category_id))
+  ) {
+    missing.push('category')
+  }
   if (
     input.account_id__from !== null &&
     input.account_id__to !== null &&

@@ -1648,13 +1648,14 @@ export const useImportStore = defineStore('import', () => {
   }
 
   /**
-   * "Save now": keeps the edit, then imports this line at once through the same commit path. Gives
+   * "Save now": keeps the edit (none: the line's own proposal goes in, nothing kept), then imports this line at once through the same commit path. Gives
    * the commit's stamp, which its Undo takes (`undoLast`); null when nothing was written.
    */
-  function saveNow(ref: string, edit: KeptEdit, also: KeepAlso): Promise<string | null> {
+  function saveNow(ref: string, edit: KeptEdit | null, also: KeepAlso): Promise<string | null> {
     return exclusive(async () => {
       error.value = null
-      const target = await keepEdit(ref, edit, also)
+      // No edit: the line goes in as its own proposal, and nothing is kept (an untouched dialog).
+      const target = edit === null ? lineRef(ref) : await keepEdit(ref, edit, also)
       const line = lineOfRef.get(target)
       if (line === undefined) throw new Error('This line is no longer in the review.')
       if (!importable(line)) throw new Error(`Kept for import, but not saved: ${notYet(line)}`)
