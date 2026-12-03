@@ -5,7 +5,7 @@ import Message from 'primevue/message'
 import Select from 'primevue/select'
 import type { UUID } from '@/db/uuid'
 import { useImportStore, type StagedFileView } from '@/stores/importReview'
-import { countOf, formatName, periodText } from './fileLabels'
+import { countOf, formatName, isUnreadable, periodText } from './fileLabels'
 import ImportFileActions from './ImportFileActions.vue'
 
 /**
@@ -112,8 +112,7 @@ const reasonOf = (file: StagedFileView): string =>
     ? 'The file could not be read.'
     : 'No reader knows this kind of file yet.')
 
-const unreadable = (file: StagedFileView) =>
-  file.format === 'unknown' && file.note !== 'Not recognised'
+const unreadable = isUnreadable
 
 /** The sentences asking for pocket statements, one per distinct set of pockets. */
 const pocketAsks = computed(() => {

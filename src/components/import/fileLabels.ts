@@ -26,3 +26,8 @@ export function periodText(from: string, to: string): string {
 export function countOf(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`
 }
+
+/** A file no reader could read: an unknown format whose note is not "Not recognised". */
+export function isUnreadable(file: { format: FileFormat; note: string | null }): boolean {
+  return file.format === 'unknown' && file.note !== 'Not recognised'
+}

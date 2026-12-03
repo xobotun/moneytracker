@@ -5,7 +5,7 @@ import { formatBytes } from '@/format/bytes'
 import { formatDay } from '@/format/date'
 import { todayLocal } from '@/money/dates'
 import { useImportStore, type DeviceFileView } from '@/stores/importReview'
-import { countOf, formatName, periodText } from './fileLabels'
+import { countOf, formatName, isUnreadable, periodText } from './fileLabels'
 import ImportFileActions from './ImportFileActions.vue'
 
 /**
@@ -24,9 +24,7 @@ watch(
 
 /** The format as the file list says it, a file no reader could read by its lasting note. */
 function kindOf(file: DeviceFileView): string {
-  return file.format === 'unknown' && file.note !== 'Not recognised'
-    ? 'Not readable'
-    : formatName(file.format)
+  return isUnreadable(file) ? 'Not readable' : formatName(file.format)
 }
 
 function stateOf(file: DeviceFileView): string {

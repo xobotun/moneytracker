@@ -61,8 +61,6 @@ const sharedError = ref<string | null>(null)
 const alreadyDropped = ref<string[]>([])
 /** Why the last drop or Add files failed. */
 const actionError = ref<string | null>(null)
-/** What an Undo that went through left to say (the lines could not be put back into the review). */
-const undoNote = ref<string | null>(null)
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
@@ -90,7 +88,7 @@ const alreadyHere = computed(() => [
 function clearNotes(): void {
   alreadyDropped.value = []
   actionError.value = null
-  undoNote.value = null
+  dismissedError.value = store.error
 }
 
 /**
@@ -249,6 +247,27 @@ const UNDO_SECONDS = 10
 /** The Import Save now just made: its stamp, what it imported and a key to count down afresh. */
 const imported = ref<{ stamp: string; title: string; key: number } | null>(null)
 const undoError = ref<string | null>(null)
+/**
+ * What the store says when no result shows and the page did not fail to read: an Undo, from the
+ * toast or the result screen, can go through and still fail its second step (putting the lines
+ * back), and then its screen is gone. One place says it; the toast says a refused Undo itself.
+ */
+const storeNote = computed(() =>
+  store.result === null &&
+  !readFailed.value &&
+  undoError.value === null &&
+  store.error !== dismissedError.value
+    ? store.error
+    : null,
+)
+/** The store's error as it stood when the notes were last cleared: the store keeps it, the page lets it go. */
+const dismissedError = ref<string | null>(null)
+watch(
+  () => store.error,
+  (e) => {
+    if (e === null) dismissedError.value = null
+  },
+)
 let toastKeys = 0
 /** Offered while that Import is still the one the store can undo. */
 const toastShown = computed(
@@ -285,9 +304,6 @@ async function undoSaved(): Promise<void> {
   }
   imported.value = null
   undoError.value = null
-  // An Undo can go through and still fail its second step (putting the lines back): the toast is
-  // gone by now, and the store's words are not a read failure, so the page says them itself.
-  undoNote.value = store.error
 }
 </script>
 
@@ -303,7 +319,7 @@ async function undoSaved(): Promise<void> {
         </Message>
         <Message v-if="sharedError" severity="error">{{ sharedError }}</Message>
         <Message v-if="actionError" severity="error">{{ actionError }}</Message>
-        <FormRefusal :text="undoNote" own-row />
+        <FormRefusal :text="storeNote" own-row />
         <div v-if="receivedLine || alreadyHere.length > 0" class="flex flex-col gap-1">
           <p v-if="receivedLine">{{ receivedLine }}</p>
           <p v-for="name in alreadyHere" :key="name">{{ name }} is already in this review</p>

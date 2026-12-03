@@ -14,8 +14,6 @@ export const MAX_IMAGE_BYTES = 1024 * 1024
 /** A picture larger than this syncs to every device slowly: warn, but allow. */
 export const WARN_IMAGE_BYTES = 100 * 1024
 
-export { formatBytes }
-
 export type SizeVerdict = 'ok' | 'warn' | 'refuse'
 
 /** Whether a picture of `bytes` is stored as it is, with a warning, or not at all. */
