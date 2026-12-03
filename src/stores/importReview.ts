@@ -495,6 +495,8 @@ export const useImportStore = defineStore('import', () => {
    * so each comes back unticked until Pavel ticks it.
    */
   const changedSince = shallowRef<readonly string[]>([])
+  /** What the shown result's balance checks were read over (the Import's files and lines); `recheckBalances` reads it again. */
+  let afterInputs: StagingRead | null = null
   /** The lines `asShown` held back in the commit running now; read by `commit`. */
   let heldBack: string[] = []
   /**
@@ -1286,10 +1288,8 @@ export const useImportStore = defineStore('import', () => {
     let summary: CommitResult | null = null
     if (o.withResult) {
       // The balance checks after Import read the app again over the files and lines this Import read.
-      const after = await readSnapshot(
-        { files: s.files, lines: s.lines, rules: [], newTags: [...s.newTags, ...r.new_tags] },
-        new Map(),
-      )
+      afterInputs = { files: s.files, lines: s.lines, rules: [], newTags: [...s.newTags, ...r.new_tags] }
+      const after = await readSnapshot(afterInputs, new Map())
       const counted = (...outcomes: CommitUnit['outcome'][]) =>
         written.filter((u) => outcomes.includes(u.outcome)).length
       const writtenRefs = written.flatMap((u) => u.refs)
@@ -1972,6 +1972,23 @@ export const useImportStore = defineStore('import', () => {
   }
 
   /**
+   * Works the balance checks of the shown result out again, over the files and lines its Import
+   * read, against the app as it is now (after rows were changed, such as an income turned into a
+   * correction). Nothing else of the result changes. Does nothing without a result; a result
+   * replaced meanwhile (Undo, another Import) is left alone.
+   */
+  function recheckBalances(): Promise<void> {
+    return exclusive(async () => {
+      const shown = result.value
+      const inputs = afterInputs
+      if (shown === null || inputs === null) return
+      const after = await readSnapshot(inputs, new Map())
+      if (result.value !== shown) return
+      result.value = { ...shown, after: balancesAfter(after, buildReview(after)) }
+    })
+  }
+
+  /**
    * Leaves the result for the review ("Review the lines that wait") or the start: the lines named
    * as refused or changed since Pavel looked stay named (`lineMark`) until they leave staging.
    */
@@ -2056,6 +2073,7 @@ export const useImportStore = defineStore('import', () => {
     ignoreSelected,
     discard,
     undoLast,
+    recheckBalances,
     dismissResult,
     lineMark,
     saveRule,
