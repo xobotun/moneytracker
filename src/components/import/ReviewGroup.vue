@@ -6,7 +6,7 @@ import { MUTED } from '@/components/transactions/rowShared'
 import type { RateTable } from '@/money/rates'
 import type { ReviewGroup, ReviewLine, StagedLine } from '@/import/types'
 import ReviewLineRow from './ReviewLineRow.vue'
-import { GROUP_WORDS, groupState, offered, type Piece } from './selection'
+import { GROUP_WORDS, groupState, offered } from './selection'
 
 /**
  * One group of the review (board 3, import design §9.1): its title, count, a line of explanation,
@@ -27,7 +27,6 @@ const props = defineProps<{
     now: Date
     deviceZone: string
     tableFor: (day: string) => RateTable
-    amounts: (text: string) => Piece[]
   }
   /** The review lines a refused Import gave one row twice. */
   takenTwice: ReadonlySet<string>

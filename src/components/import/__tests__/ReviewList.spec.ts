@@ -293,8 +293,9 @@ describe('ReviewList', () => {
     await h.mount(Host)
     // A box clicked before the filter: its row is not shown under it, so it starts no range.
     await clickBox(m.refs.nahkauf)
-    const option = [...document.querySelectorAll<HTMLElement>('[aria-label="Show the lines of"] > *')]
-      .find((e) => e.textContent!.trim().startsWith('New'))!
+    const option = [
+      ...document.querySelectorAll<HTMLElement>('[aria-label="Show the lines of"] > *'),
+    ].find((e) => e.textContent!.trim().startsWith('New'))!
     h.tick()
     option.click()
     await settle()
@@ -388,6 +389,33 @@ describe('ReviewList', () => {
     for (const el of document.querySelectorAll('[title], [aria-label]')) {
       const said = `${el.getAttribute('title') ?? ''} ${el.getAttribute('aria-label') ?? ''}`
       expect(said).not.toMatch(/\d+\.\d\d/)
+    }
+  })
+
+  it('hides the fee a reason names while amounts are hidden', async () => {
+    await h.month()
+    // Pavel typed the till price; the bank's line is Amount −14.78 with a Fee of 0.15: "the fee explains 0.15".
+    await h.typed(-1478, '2026-11-21 18:30:00', h.ids.household)
+    h.tick()
+    const file = await h.drop(
+      csv(cardPayment('Corner Shop', '2026-11-21 18:30:20', '-14.78', { Fee: '0.15' })),
+      'fee.csv',
+    )
+    h.tick()
+    await h.store.answerPart(file.id, CURRENT_PART, { account_id: h.ids.revolut })
+    useLayoutStore().hideAmounts = true
+    await h.mount(Page)
+    h.tick()
+    buttonIn(groupEl('adds')!, 'Unfold')!.click()
+    await settle()
+    const row = rowOf(`${file.id}:0`)!
+    expect(row.querySelector('[data-why]')!.textContent).toContain('the fee explains')
+    const text = pageText()
+    for (const digits of ['0.15', '14.78', '14.93']) expect(text).not.toContain(digits)
+    expect(text).not.toMatch(/\b0[.,]15\b/)
+    for (const el of document.querySelectorAll('[title], [aria-label]')) {
+      const said = `${el.getAttribute('title') ?? ''} ${el.getAttribute('aria-label') ?? ''}`
+      expect(said).not.toMatch(/0[.,]15/)
     }
   })
 

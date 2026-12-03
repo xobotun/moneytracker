@@ -1,12 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { moneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
 import type { Tag } from '@/db/types'
 import type { UUID } from '@/db/uuid'
 import type { GuessSource, PromptKey, ReviewLine } from '@/import/types'
 import { tag } from '@/tags/__tests__/fixtures'
 import {
-  amountSplitter,
   blockingPrompt,
   confirmText,
   groupState,
@@ -107,20 +105,6 @@ describe('guessWords', () => {
     expect(guessWords({ kind: 'transfer_category' }, byId)).toBe(
       'your answer for moves between your own accounts',
     )
-  })
-})
-
-describe('amountSplitter', () => {
-  it('finds the amounts the review writes into its sentences, and leaves times alone', () => {
-    const split = amountSplitter(['EUR', 'AMD'])
-    expect(split('Your row −31.20 € at 10:05, 10 h 28 min apart; paid 8000 ֏.')).toEqual([
-      { text: 'Your row ' },
-      { amount: moneyAmount(-3120, 2, 'EUR') },
-      { text: ' at 10:05, 10 h 28 min apart; paid ' },
-      { amount: moneyAmount(8000, 0, 'AMD') },
-      { text: '.' },
-    ])
-    expect(split('No category yet.')).toEqual([{ text: 'No category yet.' }])
   })
 })
 

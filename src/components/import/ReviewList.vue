@@ -9,14 +9,7 @@ import { useAccountsStore } from '@/stores/accounts'
 import { useImportStore } from '@/stores/importReview'
 import { useTagsStore } from '@/stores/tags'
 import ReviewGroupView from './ReviewGroup.vue'
-import {
-  amountSplitter,
-  FIRST_ROWS,
-  GROUP_WORDS,
-  OPEN_AT_FIRST,
-  offered,
-  rangeRefs,
-} from './selection'
+import { FIRST_ROWS, GROUP_WORDS, OPEN_AT_FIRST, offered, rangeRefs } from './selection'
 
 /**
  * The review's groups and rows (boards 3, 6, import design §9, §12): a filter by group (with
@@ -32,7 +25,8 @@ import {
  *
  * Reads from the store: `staged` (the bank's texts, the choices), `setTicked`, `takenTwice` (the
  * lines a refused Import gave one row twice), and in each row `lineMark` (changed since you
- * looked, refused: the marks stay until the line leaves staging or Discard), `decide` (through
+ * looked, refused: the marks stay until the line leaves staging or Discard, also after the result
+ * is dismissed), `decide` (through
  * `WaitPanel`) and `uncombine`.
  */
 const props = defineProps<{ review: Review }>()
@@ -112,22 +106,11 @@ const drawnPreviews = computed(() =>
   ),
 )
 const rowSupport = useRowSupport(() => drawnPreviews.value)
-/** The currencies the review's sentences may name: the accounts', the lines' and their purchases'. */
-const amounts = computed(() => {
-  const codes = new Set<string>()
-  for (const a of accounts.accounts) codes.add(a.balance.currency)
-  for (const s of store.staged) {
-    codes.add(s.line.currency)
-    if (s.line.pdf?.purchase) codes.add(s.line.pdf.purchase.currency)
-  }
-  return amountSplitter(codes)
-})
 const support = computed(() => ({
   today: rowSupport.today.value,
   now: rowSupport.now.value,
   deviceZone: rowSupport.deviceZone,
   tableFor: rowSupport.tableFor,
-  amounts: amounts.value,
 }))
 /** The review lines holding the lines a refused Import gave one row twice. */
 const takenTwice = computed(() => {

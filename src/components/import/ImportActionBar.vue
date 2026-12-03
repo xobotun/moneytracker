@@ -1,20 +1,22 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue'
 import Button from 'primevue/button'
-import Dialog from 'primevue/dialog'
 import Menu from 'primevue/menu'
 import FormRefusal from '@/components/FormRefusal.vue'
 import { MUTED } from '@/components/transactions/rowShared'
 import { useIsPhone } from '@/composables/useIsPhone'
+import { useToday } from '@/composables/useToday'
+import { formatShortDate } from '@/format/date'
 import type { UUID } from '@/db/uuid'
 import { RowTakenTwiceError } from '@/import/commitPlan'
 import { allAsIsRefs } from '@/import/review'
 import type { Review, ReviewGroup, ReviewLine } from '@/import/types'
-import { useImportStore } from '@/stores/importReview'
+import { DecisionRefusedError, useImportStore } from '@/stores/importReview'
 import ImportAllConfirm from './ImportAllConfirm.vue'
 import ReviewDiscard from './ReviewDiscard.vue'
 import RowPicker from './RowPicker.vue'
 import { blockingPrompt, promptWords } from './selection'
+import { lineWords } from './waitWords'
 
 /**
  * The action bar (boards 3, 6), sticky at the foot of the review: the selection ("<n> selected"
@@ -178,12 +180,12 @@ async function importAll(): Promise<void> {
 
 async function ignoreSelected(): Promise<void> {
   const lines = count.value
-  const before = store.undoStamp
-  const done = await act(() => store.ignoreSelected())
-  // `ignoreSelected` gives no stamp: its Import is the one staging keeps once it wrote.
-  const after = store.undoStamp
-  if (!done || after === null || after === before) return
-  props.ignored?.(after, lines)
+  let stamp: string | null = null
+  const done = await act(async () => {
+    stamp = await store.ignoreSelected()
+  })
+  // No stamp: nothing new was ignored (the lines were ignored already), so there is nothing to undo.
+  if (done && stamp !== null) props.ignored?.(stamp, lines)
 }
 
 function combine(): void {
@@ -196,13 +198,46 @@ function openPicker(): void {
   pickRefs.value = ticked.value.map((l) => l.ref)
   picking.value = true
 }
+const { today } = useToday()
+const dayWords = (day: string) => formatShortDate(day, today.value)
+/** A decision the review refused, in words: another line's holding of the row, or the review's own reason. */
+function pickRefusal(e: DecisionRefusedError | RowTakenTwiceError, own: readonly string[]): string {
+  if (e instanceof DecisionRefusedError) return e.message
+  const holders = e.refs
+    .filter((r) => !own.includes(r))
+    .map((r) => lineWords(store.staged, r, dayWords))
+  return holders.length > 0
+    ? `Your row is taken by the line ${holders.join(' and ')}: decide that line otherwise first.`
+    : 'Your row is taken by another line: decide that line otherwise first.'
+}
 async function picked(transactionId: UUID): Promise<void> {
   const refs = pickRefs.value
   picking.value = false
-  await act(async () => {
-    if (refs.length > 1) await store.combine(refs)
+  busy.value = true
+  failure.value = null
+  let combined = false
+  try {
+    if (refs.length > 1) {
+      await store.combine(refs)
+      combined = true
+    }
     await store.decide(refs[0]!, { kind: 'pick', transaction_id: transactionId })
-  })
+  } catch (e) {
+    // The pick failed: the lines are left as they were, not combined with no row.
+    if (combined) {
+      try {
+        await store.uncombine(refs[0]!)
+      } catch {
+        // The store's own error shows below.
+      }
+    }
+    failure.value =
+      e instanceof DecisionRefusedError || e instanceof RowTakenTwiceError
+        ? pickRefusal(e, refs)
+        : refusal(e)
+  } finally {
+    busy.value = false
+  }
 }
 
 const discarding = ref(false)
@@ -344,13 +379,6 @@ const menuItems = computed(() => {
       @confirm="importAll"
     />
     <ReviewDiscard v-model:visible="discarding" :files="store.files" />
-    <Dialog
-      v-model:visible="picking"
-      modal
-      header="Pick one of my rows"
-      class="w-[44rem] max-w-[95vw]"
-    >
-      <RowPicker v-if="picking" :refs="pickRefs" @picked="picked" @close="picking = false" />
-    </Dialog>
+    <RowPicker v-if="picking" :refs="pickRefs" @picked="picked" @close="picking = false" />
   </div>
 </template>

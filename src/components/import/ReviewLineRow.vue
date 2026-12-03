@@ -18,7 +18,8 @@ import { useImportStore } from '@/stores/importReview'
 import { useTransactionsStore } from '@/stores/transactions'
 import { rowText, transactionKind } from '@/transactions/rowModel'
 import { namingFrom, ruleWords } from './ruleWords'
-import { guessWords, offered, rowGuesses, type Piece } from './selection'
+import { guessWords, offered, rowGuesses } from './selection'
+import TextWithAmounts from './TextWithAmounts.vue'
 import WaitPanel from './WaitPanel.vue'
 
 /**
@@ -42,7 +43,6 @@ const props = defineProps<{
     now: Date
     deviceZone: string
     tableFor: (day: string) => RateTable
-    amounts: (text: string) => Piece[]
   }
   /** One of the lines a refused Import gave the same row to. */
   takenTwice: boolean
@@ -62,6 +62,8 @@ const transactions = useTransactionsStore()
 const ctx = useRowContext(() => null)
 
 const own = computed(() => props.staged.get(props.line.ref) ?? null)
+/** The line's own currency: what a bare number in its sentences is in (a fee). */
+const lineCurrency = computed(() => own.value?.line.currency ?? null)
 /** The bank's text of the line, as the statement gives it. */
 const bankText = computed(() => own.value?.line.text ?? '')
 const edited = computed(() => own.value?.choice?.edit !== undefined)
@@ -292,12 +294,8 @@ async function splitUp(): Promise<void> {
           <template #note>
             <span v-if="bankLine" class="block" data-bank>{{ bankLine }}</span>
             <span v-if="why" class="block" :class="WHY_COLOUR[line.group]" data-why
-              ><template v-for="(piece, i) in support.amounts(why)" :key="i"
-                ><MoneyText v-if="'amount' in piece" :amount="piece.amount" /><template v-else>{{
-                  piece.text
-                }}</template></template
-              ></span
-            >
+              ><TextWithAmounts :text="why" :currency="lineCurrency"
+            /></span>
             <span v-if="combined" class="flex flex-wrap items-center gap-2 py-1" data-combined>
               <span>{{ line.refs.length }} lines combined: {{ combinedTexts.join(', ') }}</span>
               <Button
@@ -311,12 +309,8 @@ async function splitUp(): Promise<void> {
             </span>
             <span v-else-if="decides" class="flex flex-wrap items-center gap-2 py-1">
               <span v-if="line.default_text" data-default
-                ><template v-for="(piece, i) in support.amounts(line.default_text)" :key="i"
-                  ><MoneyText v-if="'amount' in piece" :amount="piece.amount" /><template v-else>{{
-                    piece.text
-                  }}</template></template
-                ></span
-              >
+                ><TextWithAmounts :text="line.default_text" :currency="lineCurrency"
+              /></span>
               <Button
                 v-if="decides"
                 ref="decide"
@@ -347,11 +341,7 @@ async function splitUp(): Promise<void> {
         </TransactionItem>
         <li v-else class="py-2 text-sm" data-bank>
           {{ bankText }} ·
-          <template v-for="(piece, i) in support.amounts(why)" :key="i"
-            ><MoneyText v-if="'amount' in piece" :amount="piece.amount" /><template v-else>{{
-              piece.text
-            }}</template></template
-          >
+          <TextWithAmounts :text="why" :currency="lineCurrency" />
         </li>
       </ul>
     </div>

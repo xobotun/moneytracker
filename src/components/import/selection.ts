@@ -1,9 +1,7 @@
 import type { RowGuessed } from '@/components/transactions/rowShared'
-import type { MoneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
 import type { Tag, Transaction } from '@/db/types'
 import type { UUID } from '@/db/uuid'
-import { currencySymbol } from '@/format/currency'
 import type { GuessSource, Missing, PromptKey, ReviewGroup, ReviewLine } from '@/import/types'
 import type { AllAsIsCounts } from '@/stores/importReview'
 import { pathLabel, tagPath } from '@/tags/tree'
@@ -192,45 +190,6 @@ export function rowGuesses(
   else if (t.description__user !== null && t.description__user !== '') title = null
   else title = category
   return title === null && category === null ? null : { title, category }
-}
-
-/** A piece of one of the review's sentences: words, or an amount (drawn by `MoneyText`). */
-export type Piece = { text: string } | { amount: MoneyAmount }
-
-const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-
-/**
- * Finds the amounts the review writes into its sentences (`why`, `default_text`: "Your row
- * −31.20 € at 10:05"), so each one shows through `MoneyText` and Hide amounts covers it. The
- * review writes an amount as its sign (−), its digits as stored and its currency's symbol or code;
- * `currencies` are the codes that may appear. Times ("10:05", "10 h 28 min") stay words.
- */
-export function amountSplitter(currencies: Iterable<string>): (text: string) => Piece[] {
-  const byMark = new Map<string, string>()
-  for (const code of currencies) {
-    if (!byMark.has(code)) byMark.set(code, code)
-    const symbol = currencySymbol(code)
-    if (symbol !== null && !byMark.has(symbol)) byMark.set(symbol, code)
-  }
-  if (byMark.size === 0) return (text) => [{ text }]
-  const marks = [...byMark.keys()].sort((a, b) => b.length - a.length).map(escape)
-  const pattern = new RegExp(
-    `([−-])?(\\d+)(?:\\.(\\d+))? (${marks.join('|')})(?![\\p{L}\\p{N}])`,
-    'gu',
-  )
-  return (text) => {
-    const out: Piece[] = []
-    let at = 0
-    for (const m of text.matchAll(pattern)) {
-      const [whole, sign, units, fraction = '', mark] = m
-      if (m.index > at) out.push({ text: text.slice(at, m.index) })
-      const value = Number(`${units}${fraction}`) * (sign ? -1 : 1)
-      out.push({ amount: { value, scale: fraction.length, currency: byMark.get(mark!)! } })
-      at = m.index + whole.length
-    }
-    if (at < text.length || out.length === 0) out.push({ text: text.slice(at) })
-    return out
-  }
 }
 
 /** What a line lacks, as the confirmation words it. */

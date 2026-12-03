@@ -4,6 +4,7 @@ import { pageText, settle } from '@/components/tags/__tests__/dom'
 import type { UUID } from '@/db/uuid'
 import { csv, row } from '@/import/__tests__/csvFixtures'
 import { RowTakenTwiceError } from '@/import/commitPlan'
+import { DecisionRefusedError } from '@/stores/importReview'
 import { useImportStore } from '@/stores/importReview'
 import ImportView from '@/views/ImportView.vue'
 import ImportActionBar from '../ImportActionBar.vue'
@@ -178,10 +179,15 @@ describe('ImportActionBar', () => {
     await h.mount(Page)
     const before = h.store.undoStamp
     await click(buttonNamed('Ignore selected', bar()))
-    // The line leaves the review, recorded as ignored; an Undo follows.
-    expect(rowOf(m.refs.lidl)).toBeNull()
     expect(h.store.undoStamp).not.toBe(before)
-    // Another export with the same line: it shows under Seen before, as ignored earlier.
+    // The line stays in the review, unticked, under Seen before as ignored earlier.
+    expect(h.lineOf(m.refs.lidl).ticked).toBe(false)
+    const seen = document.querySelector<HTMLElement>('[data-review-group="seen"]')!
+    await click(buttonNamed('Unfold', seen))
+    const ignored = rowOf(m.refs.lidl)!
+    expect(seen.contains(ignored)).toBe(true)
+    expect(ignored.textContent).toContain('Ignored earlier')
+    // Another export with the same line merges into it: Seen before still holds one Lidl.
     const later = await h.drop(
       csv(
         cardPayment('Lidl', '2026-11-03 18:41:07', '-12.34', { Balance: '926.47' }),
@@ -191,11 +197,28 @@ describe('ImportActionBar', () => {
     )
     h.tick()
     await h.store.answerPart(later.id, CURRENT_PART, { account_id: h.ids.revolut })
+    expect(seen.querySelectorAll('[data-review-line]')).toHaveLength(1)
+    expect(rowOf(m.refs.lidl)!.textContent).toContain('Ignored earlier')
+    expect(rowOf(`${later.id}:1`)).not.toBeNull()
+  })
+
+  it('Ignore selected twice on the same lines offers no new Undo', async () => {
+    const m = await monthWith((m) => [m.refs.lidl])
+    await pageOnReview()
+    await click(buttonNamed('Ignore selected', bar()))
+    const first = h.store.undoStamp
+    expect(corner()!.textContent).toContain('Ignored 1 line')
+    // Tick the ignored line again: it was ignored already, so nothing new is recorded.
     const seen = document.querySelector<HTMLElement>('[data-review-group="seen"]')!
     await click(buttonNamed('Unfold', seen))
-    const again = rowOf(`${later.id}:0`)!
-    expect(seen.contains(again)).toBe(true)
-    expect(again.textContent).toContain('Ignored earlier')
+    h.tick()
+    await h.store.setTicked([m.refs.lidl], true)
+    await settle()
+    // The first toast is still the Undo of the first Ignore; a second Ignore adds none of its own.
+    await click(buttonNamed('Ignore selected', bar()))
+    expect(h.store.undoStamp).toBe(first)
+    expect(document.querySelectorAll('[data-undo-corner]')).toHaveLength(1)
+    expect(h.lineOf(m.refs.lidl).ticked).toBe(false)
   })
 
   // The Undo toast has one corner, the page's (ImportView), above the bar.
@@ -220,7 +243,7 @@ describe('ImportActionBar', () => {
     expect(corner()).toBeNull()
   })
 
-  it('an Ignore that takes the last lines still offers Undo, and Undo brings the line back', async () => {
+  it('an Ignore that takes the only line keeps the review and still offers Undo', async () => {
     const file = await h.drop(csv(cardPayment('Lidl', '2026-11-03 18:41:07', '-12.34')), 'one.csv')
     h.tick()
     await h.store.answerPart(file.id, CURRENT_PART, { account_id: h.ids.revolut })
@@ -228,12 +251,12 @@ describe('ImportActionBar', () => {
     await h.store.setTicked([`${file.id}:0`], true)
     const w = await pageOnReview()
     await click(buttonNamed('Ignore selected', bar()))
-    // The review is empty: the page is back on its start screen, the bar gone, the toast not.
-    expect(h.store.phase).toBe('empty')
-    expect(w.find('[data-action-bar]').exists()).toBe(false)
+    // The line is under Seen before, so the review is still there, with its bar and the toast.
+    expect(h.store.phase).toBe('review')
+    expect(w.find('[data-action-bar]').exists()).toBe(true)
     expect(corner()!.textContent).toContain('Ignored 1 line')
     await click(buttonNamed('Undo', corner()!))
-    expect(h.store.review!.lines.map((l) => l.ref)).toContain(`${file.id}:0`)
+    expect(h.lineOf(`${file.id}:0`).group).not.toBe('seen')
     expect(corner()).toBeNull()
   })
 
@@ -346,6 +369,74 @@ describe('ImportActionBar', () => {
     expect(line.refs).toEqual([m.refs.nahkauf, m.refs.lidlFar])
     expect(line.proposal).toMatchObject({ action: 'add', transaction_id: m.rows.lidl.id })
     expect(document.querySelector('[data-stub-pick]')).toBeNull()
+  })
+
+  /** The staged choices, as the store keeps them: what a refused pick must leave alone. */
+  const choicesNow = () => JSON.stringify(h.store.staged.map((l) => [l.ref, l.choice]))
+  const PickerStub = (m: ImportHarnessMonth) =>
+    defineComponent({
+      props: { refs: { type: Array, required: true } },
+      emits: ['picked', 'close'],
+      setup(_, { emit }) {
+        return () =>
+          vh(
+            'button',
+            { 'data-stub-pick': '', onClick: () => emit('picked', m.rows.lidl.id) },
+            'Use this row',
+          )
+      },
+    })
+
+  it('a pick the review refuses leaves the lines as they were, not combined, and says why', async () => {
+    const m = await monthWith((m) => [m.refs.nahkauf, m.refs.lidlFar])
+    await h.mount(Page, { stubs: { RowPicker: PickerStub(m) } })
+    const before = choicesNow()
+    vi.spyOn(h.store, 'decide').mockRejectedValue(
+      new DecisionRefusedError(m.refs.nahkauf, 'The row you chose is taken by another line.'),
+    )
+    await click(buttonNamed('Pick one of my rows…', bar()))
+    await click(document.querySelector<HTMLElement>('[data-stub-pick]')!)
+    expect(choicesNow()).toBe(before)
+    expect(h.lineOf(m.refs.nahkauf).refs).toEqual([m.refs.nahkauf])
+    const failure = bar().querySelector('[data-refusal][data-failure]')!
+    expect(failure.textContent).toContain('The row you chose is taken by another line.')
+  })
+
+  it('a pick another line holds names that line, and leaves the lines as they were', async () => {
+    const m = await monthWith((m) => [m.refs.nahkauf, m.refs.lidlFar])
+    await h.mount(Page, { stubs: { RowPicker: PickerStub(m) } })
+    const before = choicesNow()
+    vi.spyOn(h.store, 'decide').mockRejectedValue(
+      new RowTakenTwiceError(m.rows.lidl.id as UUID, [m.refs.rewe]),
+    )
+    await click(buttonNamed('Pick one of my rows…', bar()))
+    await click(document.querySelector<HTMLElement>('[data-stub-pick]')!)
+    expect(choicesNow()).toBe(before)
+    expect(bar().querySelector('[data-refusal][data-failure]')!.textContent).toBe(
+      'Your row is taken by the line "REWE.de" of 1 Nov: decide that line otherwise first.',
+    )
+  })
+
+  it('the real picker refuses a row another line holds before the bar combines anything', async () => {
+    const m = await monthWith((m) => [m.refs.nahkauf, m.refs.lidlFar])
+    await h.mount(Page)
+    const before = choicesNow()
+    await click(buttonNamed('Pick one of my rows…', bar()))
+    const picker = document.querySelector('[role=dialog]')!
+    // The picker is the one dialog: no dialog of the bar's around it.
+    expect(document.querySelectorAll('[role=dialog]')).toHaveLength(1)
+    const row = picker.querySelector(`[data-pick-row="${m.rows.rewe.id}"]`)!
+    await click(row.querySelector<HTMLElement>('[data-row-button]')!)
+    expect(picker.querySelector('[data-refusal]')!.textContent).toContain('REWE.de')
+    const use = [...picker.querySelectorAll('button')].find(
+      (b) => b.textContent?.trim() === 'Use this row',
+    )!
+    expect(use.disabled).toBe(true)
+    use.click()
+    await settle()
+    expect(choicesNow()).toBe(before)
+    expect(h.lineOf(m.refs.nahkauf).refs).toEqual([m.refs.nahkauf])
+    expect(bar().querySelector('[data-failure]')).toBeNull()
   })
 
   it('Discard asks, then empties the review', async () => {
