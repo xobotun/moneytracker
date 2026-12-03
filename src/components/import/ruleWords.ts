@@ -60,7 +60,9 @@ export function matchWords(rule: ImportRuleInput, names: RuleNaming): string {
       return `${text}${sign}${where}`
     }
     case 'identifier':
-      return isMaskedCard(p.identifier) ? `Card ${p.identifier}` : `IBAN ${p.identifier.replace(/(.{4})(?=.)/g, '$1 ')}`
+      return isMaskedCard(p.identifier)
+        ? `Card ${p.identifier}`
+        : `IBAN ${p.identifier.replace(/(.{4})(?=.)/g, '$1 ')}`
     case 'cash':
       return `ATM withdrawals in ${p.currency}`
     case 'fee':

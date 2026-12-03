@@ -257,9 +257,7 @@ async function splitUp(): Promise<void> {
     :class="[
       // The bar sits in the margin (-ml-3 = border 4 + padding 8), so a highlighted row's box,
       // time and icon line up with the rows around it.
-      line.highlight
-        ? '-ml-3 border-l-4 border-amber-400 pl-2 dark:border-amber-500'
-        : undefined,
+      line.highlight ? '-ml-3 border-l-4 border-amber-400 pl-2 dark:border-amber-500' : undefined,
       anchor ? 'rounded-md ring-2 ring-(--p-primary-color)' : undefined,
     ]"
     :data-ref="line.ref"

@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
 import Message from 'primevue/message'
+import { ignoredRefsOf } from './resume'
 import { useImportStore, type StagedFileView } from '@/stores/importReview'
 
 /**
@@ -26,6 +27,9 @@ const leaving = computed(() =>
   ),
 )
 
+/** Some staged line is already recorded as ignored: Discard keeps that record. */
+const hasIgnored = computed(() => ignoredRefsOf(store.review?.lines ?? []).size > 0)
+
 async function discard(): Promise<void> {
   busy.value = true
   failure.value = null
@@ -48,7 +52,14 @@ async function discard(): Promise<void> {
     header="Discard the review"
     class="w-[30rem] max-w-[92vw]"
   >
-    <p>
+    <p v-if="hasIgnored">
+      Discard this review? Your ignores stay recorded; a later import offers the other lines
+      again.<template v-if="leaving">
+        The files not imported leave this device too; download any you have no other copy of
+        first.</template
+      >
+    </p>
+    <p v-else>
       Discard this review? Nothing is recorded, and a later import offers these lines
       again.<template v-if="leaving">
         The files not imported leave this device too; download any you have no other copy of

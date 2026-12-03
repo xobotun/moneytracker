@@ -18,6 +18,7 @@ import { useImportStore } from '@/stores/importReview'
 import { useTagsStore } from '@/stores/tags'
 import { useTransactionsStore } from '@/stores/transactions'
 import { amountCells, happenedOn, rowText } from '@/transactions/rowModel'
+import { accountSide } from '@/import/revolutPlan'
 import { ignoredRefsOf } from './resume'
 
 /**
@@ -169,7 +170,7 @@ const rows = computed(() =>
     const diff = differenceOf(check)
     const waiting = check.waiting.flatMap((ref): WaitingLine[] => {
       const l = stagedByRef.value.get(ref)
-      return l ? [{ ref, text: l.line.text, day: dayOfLine(l), amount: l.line.amount }] : []
+      return l ? [{ ref, text: l.line.text, day: dayOfLine(l), amount: accountSide(l.line) }] : []
     })
     const ignored: IgnoredLine[] = check.ignored
     return {

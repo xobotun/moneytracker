@@ -253,6 +253,17 @@ describe('ImportResult', () => {
     expect(rows[0]!.text()).toContain('Revolut EUR')
   })
 
+  it('shows a waiting line with its fee, as the review row does', async () => {
+    const m = await h.month()
+    const result = summary('x', [
+      check({ app: EUR(70000), statement: EUR(67910), waiting: [m.refs.yerevan] }),
+    ])
+    const w = await h.mount(ImportResult, { props: { result } })
+    // Yerevan City: 14.93 and a 0.15 fee on top.
+    expect(w.find('[data-waiting]').text()).toMatch(/15\.08/)
+    expect(w.find('[data-waiting]').text()).not.toMatch(/14\.93/)
+  })
+
   it('links a possible starting income without calling it wrong', async () => {
     const income = await h.typed(-500000, '2026-10-01 09:00:00', h.ids.interest, {
       account_id__from: null,

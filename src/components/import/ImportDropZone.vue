@@ -85,7 +85,11 @@ function picked(): void {
         />
       </template>
       <template v-else>
-        <i class="pi pi-cloud-upload text-emerald-500" style="font-size: 2.5rem" aria-hidden="true" />
+        <i
+          class="pi pi-cloud-upload text-emerald-500"
+          style="font-size: 2.5rem"
+          aria-hidden="true"
+        />
         <span class="text-lg font-semibold">Drop statements here</span>
         <span class="text-gray-500 dark:text-gray-400 text-sm"
           >or click to choose files: one file or many at once</span

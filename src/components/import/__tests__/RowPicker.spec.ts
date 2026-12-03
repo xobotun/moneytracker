@@ -74,6 +74,19 @@ describe('RowPicker', () => {
     )
   })
 
+  it('words a whole-number gap without ".0" and gives no percentage over 100 %', async () => {
+    // The bank's line is -18.62: 20.86 is 12 % away, 80.00 is 330 % away.
+    const twelve = await h.typed(-2086, '2026-11-19 18:31:05', h.ids.household)
+    const far = await h.typed(-8000, '2026-11-19 19:31:05', h.ids.household)
+    const file = await h.drop(csv(cardPayment('Ararat Market', '2026-11-20 18:31:05', '-18.62')))
+    h.tick()
+    await h.store.answerPart(file.id, CURRENT_PART, { account_id: h.ids.revolut })
+    await picker([`${file.id}:0`])
+    const gap = (id: string) => squeeze(rowOf(id).querySelector('[data-gap]')?.textContent)
+    expect(gap(twelve.id)).toMatch(/, 12 % in euros$/)
+    expect(gap(far.id)).not.toContain('%')
+  })
+
   it("shows what the bank's line changes, and Use this row confirms", async () => {
     const m = await h.month()
     const w = await picker([m.refs.lidlFar])

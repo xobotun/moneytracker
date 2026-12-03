@@ -118,4 +118,18 @@ describe('ReviewHeader', () => {
     )
     expect(question).not.toContain('The files not imported leave this device too')
   })
+
+  it('does not say nothing is recorded while some staged lines are recorded as ignored', async () => {
+    const m = await h.month()
+    h.tick()
+    await h.store.setTicked([m.refs.lidl], true)
+    await h.store.ignoreSelected()
+    await h.mount(Host)
+    await click(buttonNamed('Discard', header()))
+    const question = document.querySelector('[role=dialog]')!.textContent!.replace(/\s+/g, ' ')
+    expect(question).toContain(
+      'Discard this review? Your ignores stay recorded; a later import offers the other lines again.',
+    )
+    expect(question).not.toContain('Nothing is recorded')
+  })
 })
