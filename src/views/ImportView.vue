@@ -73,10 +73,12 @@ const section = computed<'start' | 'accounts' | 'review' | 'result'>(() => {
 const resume = computed(() =>
   resumeOf(store.staged, today.value, ignoredRefsOf(store.review?.lines ?? [])),
 )
-/** Files wait in the review, and not only lines recorded as ignored (those wait for nothing). */
-const inReview = computed(
-  () => store.files.length > 0 && !(store.staged.length > 0 && resume.value.waiting === 0),
-)
+/**
+ * Lines wait in the review, other than those recorded as ignored (they wait for nothing). Files with
+ * no line waiting, such as one no reader recognised, have no banner: Files on this device, open on
+ * the start screen, names each with its state and offers Remove.
+ */
+const inReview = computed(() => store.files.length > 0 && resume.value.waiting > 0)
 
 /** "Received from another app: <names>", while the store holds what `receiveShared` staged. */
 const receivedLine = computed(() => {
@@ -255,20 +257,25 @@ const UNDO_SECONDS = 10
  * above the bar, which outlives the review: an Ignore that takes the last lines still offers it.
  */
 const imported = ref<{ stamp: string; text: string; key: number } | null>(null)
+/** Why the toast's Undo was refused, said on the toast in place of its text while the toast shows. */
 const undoError = ref<string | null>(null)
 /** The action bar's height, so the corner sits above it and never over it. */
 const barHeight = ref(0)
 /**
- * What the store says when no result shows and the page did not fail to read: an Undo, from the
- * toast or the result screen, can go through and still fail its second step (putting the lines
- * back), and then its screen is gone. One place says it; the toast says a refused Undo itself.
+ * What an Undo said (`store.undoError`) when no other place says it: no result shows, the page did
+ * not fail to read, and no toast shows. An Undo from the toast refused (another tab changed a row
+ * it wrote, which also takes the toast away), or one from the toast or the result screen that went
+ * through but could not put its lines back, has no screen of its own left. A failed Import is
+ * said by the action bar, a failed Save now by the dialog, never here as well; a refused Undo
+ * while the toast still shows is said by the toast.
  */
 const storeNote = computed(() =>
   store.result === null &&
   !readFailed.value &&
-  undoError.value === null &&
+  !toastShown.value &&
+  store.undoError !== null &&
   store.error !== dismissedError.value
-    ? store.error
+    ? store.undoError
     : null,
 )
 /** The store's error as it stood when the notes were last cleared: the store keeps it, the page lets it go. */
@@ -284,6 +291,16 @@ let toastKeys = 0
 const toastShown = computed(
   () => imported.value !== null && store.canUndo && imported.value.stamp === store.undoStamp,
 )
+// The toast's words go with it: a refused Undo that took the toast away is the page's to say.
+watch(toastShown, (shown) => {
+  if (!shown) undoError.value = null
+})
+
+/** The toast ran out: its Import and its words go. */
+function toastExpired(): void {
+  imported.value = null
+  undoError.value = null
+}
 
 function offerUndo(stamp: string, text: string): void {
   undoError.value = null
@@ -319,7 +336,9 @@ async function undoSaved(): Promise<void> {
   try {
     await store.undoLast(last.stamp)
   } catch (e) {
-    undoError.value = store.error ?? `Could not undo (${messageOf(e)}).`
+    // On the toast while it shows; a refusal that took it away (nothing left to undo) is the
+    // page's note (`storeNote`).
+    undoError.value = toastShown.value ? (store.error ?? `Could not undo (${messageOf(e)}).`) : null
     return
   }
   imported.value = null
@@ -396,7 +415,7 @@ async function undoSaved(): Promise<void> {
                 :text="undoError ?? imported.text"
                 :seconds="UNDO_SECONDS"
                 @undo="undoSaved"
-                @expire="imported = null"
+                @expire="toastExpired"
               />
             </div>
           </div>

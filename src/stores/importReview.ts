@@ -539,8 +539,19 @@ export const useImportStore = defineStore('import', () => {
 
   /** True once `load()` has read the review. */
   const loaded = ref(false)
-  /** Why the last load or commit failed; null when it did not. Never a file's read error. */
+  /** Why the last load, commit or Undo failed; null when it did not. Never a file's read error. */
   const error = ref<string | null>(null)
+  /**
+   * `error` when an Undo said it (`undoLast`: refused, or undone with its lines not put back), null
+   * when the store's last word is another's. The page says it where the Undo's own place may be
+   * gone (its toast, its result screen); a failed Import is said by the action bar or the dialog.
+   */
+  const undoError = ref<string | null>(null)
+  /** Sets `error`, and `undoError` with it when an Undo says it. */
+  function say(words: string | null, ofUndo = false): void {
+    error.value = words
+    undoError.value = ofUndo ? words : null
+  }
   /** The snapshot the held review was built from; `planCommit` takes this pair. */
   const snapshot = shallowRef<ReviewSnapshot | null>(null)
   const review = shallowRef<Review | null>(null)
@@ -1397,7 +1408,7 @@ export const useImportStore = defineStore('import', () => {
       // A batch written whose staging step failed keeps its lines staged: they are recorded, so
       // the review shows them as seen before, and the next Import takes them out.
       const stuck = writtenRefs.filter((ref) => stagedByRef.has(ref)).length
-      error.value = failureWords(writtenRefs.length, committed.length, stuck, failed.message)
+      say(failureWords(writtenRefs.length, committed.length, stuck, failed.message))
       throw failed
     }
 
@@ -1627,10 +1638,10 @@ export const useImportStore = defineStore('import', () => {
         // A rate missed while offline is asked again after a load, as the budgets ask theirs.
         askedRates.clear()
         await refreshAll()
-        error.value = null
+        say(null)
         loaded.value = true
       } catch (e) {
-        error.value = `Could not read the import (${reasonOf(e)}).`
+        say(`Could not read the import (${reasonOf(e)}).`)
         throw e
       }
     })
@@ -1851,7 +1862,7 @@ export const useImportStore = defineStore('import', () => {
    */
   function saveNow(ref: string, edit: KeptEdit | null, also: KeepAlso): Promise<string | null> {
     return exclusive(async () => {
-      error.value = null
+      say(null)
       const opened = lineOfRef.get(ref)
       const shown = shownFor()
       await rebuild()
@@ -2183,7 +2194,7 @@ export const useImportStore = defineStore('import', () => {
   /** "Import selected": the ticked lines (and every bridged line). */
   function importSelected(): Promise<CommitResult> {
     return exclusive(async () => {
-      error.value = null
+      say(null)
       // Planned over the rows as they are now: a row Pavel or a sync changed since the review is
       // never patched from a stale copy, and a line whose proposal changed waits to be seen.
       const shown = shownFor(tickedRefs)
@@ -2198,7 +2209,7 @@ export const useImportStore = defineStore('import', () => {
   /** "Import all as is": every complete line that does not wait, and the waiting lines ticked. */
   function importAllAsIs(): Promise<CommitResult> {
     return exclusive(async () => {
-      error.value = null
+      say(null)
       const shown = shownFor(allAsIsRefs)
       await rebuild()
       return (await commit('import', asShown(allAsIsRefs, shown), {
@@ -2221,7 +2232,7 @@ export const useImportStore = defineStore('import', () => {
    */
   function ignoreSelected(): Promise<string | null> {
     return exclusive(async () => {
-      error.value = null
+      say(null)
       const pick = (r: Review) => r.lines.filter((l) => l.ticked).flatMap((l) => l.refs)
       const shown = shownFor(pick)
       await rebuild()
@@ -2251,12 +2262,12 @@ export const useImportStore = defineStore('import', () => {
    * is the last one and nothing has changed those rows since (`undoImport`), and puts its lines
    * back into the review; the page returns to the review (`result` null). A refused or failed Undo
    * (another Import since, a row changed, an incomplete record) changes nothing, says why in
-   * `error` and rethrows. Should only putting the lines back fail, the import is undone all the
-   * same, and `error` says to drop its files again.
+   * `error` (and `undoError`) and rethrows. Should only putting the lines back fail, the import is
+   * undone all the same, and `error` (and `undoError`) says to drop its files again.
    */
   function undoLast(stamp: string): Promise<void> {
     return exclusive(async () => {
-      error.value = null
+      say(null)
       let outcome: Awaited<ReturnType<typeof undoImport>>
       try {
         outcome = await undoImport(
@@ -2269,7 +2280,7 @@ export const useImportStore = defineStore('import', () => {
           new Date().toISOString(),
         )
       } catch (e) {
-        error.value = `Nothing was undone: ${reasonOf(e)}`
+        say(`Nothing was undone: ${reasonOf(e)}`, true)
         try {
           await checkUndo()
         } catch {
@@ -2283,7 +2294,10 @@ export const useImportStore = defineStore('import', () => {
       // none of them back (a line written or leaving staging leaves its mark: `commit`, `holdReview`).
       takenTwice.value = null
       if (outcome.stagingError !== null) {
-        error.value = `The import is undone, but its lines could not be put back into the review (${outcome.stagingError.message}): drop its files again to review them.`
+        say(
+          `The import is undone, but its lines could not be put back into the review (${outcome.stagingError.message}): drop its files again to review them.`,
+          true,
+        )
       }
       await refreshAll()
     })
@@ -2348,6 +2362,7 @@ export const useImportStore = defineStore('import', () => {
   return {
     loaded,
     error,
+    undoError,
     phase,
     files,
     review,
