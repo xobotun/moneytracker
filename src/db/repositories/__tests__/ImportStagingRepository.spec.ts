@@ -192,6 +192,7 @@ describe('ImportStagingRepository', () => {
         added_at: new Date('2026-01-07T09:00:00.000Z'),
         imported_at: null,
         staged_lines: 0,
+        note: 'Not a statement this app reads.',
       },
       {
         id: PDF,
@@ -202,6 +203,7 @@ describe('ImportStagingRepository', () => {
         added_at: new Date('2026-01-06T09:00:00.000Z'),
         imported_at: null,
         staged_lines: 1,
+        note: null,
       },
       {
         id: FILE,
@@ -212,6 +214,7 @@ describe('ImportStagingRepository', () => {
         added_at: new Date('2026-01-05T09:00:00.000Z'),
         imported_at: IMPORTED,
         staged_lines: 1,
+        note: null,
       },
     ])
   })
@@ -235,6 +238,9 @@ describe('ImportStagingRepository', () => {
       zone: 'Europe/Lisbon',
       zone_source: 'typed',
       answers: { 'revolut-csv|Current|EUR|': { ignore: true } },
+      kept_answers: {
+        'revolut-csv|Deposit|EUR|': { answer: { line_by_line: true }, source: null },
+      },
       linked_to: PDF,
       note: 'Read in Lisbon',
     })
@@ -246,6 +252,9 @@ describe('ImportStagingRepository', () => {
         zone: 'Europe/Lisbon',
         zone_source: 'typed',
         answers: { 'revolut-csv|Current|EUR|': { ignore: true } },
+        kept_answers: {
+          'revolut-csv|Deposit|EUR|': { answer: { line_by_line: true }, source: null },
+        },
         linked_to: PDF,
         note: 'Read in Lisbon',
       }),
@@ -418,6 +427,36 @@ describe('ImportStagingRepository', () => {
     expect(await repo.files()).toEqual([stagedFile({ id: PDF, content_hash: 'pdf' })])
     expect((await repo.keptFiles()).map((f) => f.id)).toEqual([PDF])
     expect(await repo.download(FILE)).toBeNull()
+  })
+
+  it('setImportedIn keeps the part answers given, and restoreIn gives back those the file had', async () => {
+    const CURRENT_PART = 'revolut-csv|Current|EUR|'
+    const DEPOSIT_PART = 'revolut-csv|Deposit|EUR|'
+    const byRule = { answer: { account_id: ACCOUNT }, source: 'rule' as const }
+    const byReading = { answer: { line_by_line: true as const }, source: null }
+    await repo.addFile(stagedFile(), csvLines(), bytes(1), CSV_PERIOD)
+    await repo.updateFile(FILE, { kept_answers: { [CURRENT_PART]: byRule } })
+    const at = new Date('2026-11-30T10:00:00.000Z')
+    const former = await repo.transaction((tx) =>
+      repo.setImportedIn(tx, [FILE], at, { [FILE]: { [DEPOSIT_PART]: byReading } }),
+    )
+    // The marker holds the kept answers as they were; the file keeps both.
+    expect(former).toEqual([
+      { id: FILE, imported_at: null, kept_answers: { [CURRENT_PART]: byRule } },
+    ])
+    const keptNow = async () =>
+      (
+        await db.exec<{ kept_answers: string }>(
+          'SELECT kept_answers FROM import_staged_files WHERE id = ?',
+          [FILE],
+        )
+      ).map((r) => JSON.parse(r.kept_answers) as unknown)[0]
+    expect(await keptNow()).toEqual({ [CURRENT_PART]: byRule, [DEPOSIT_PART]: byReading })
+    // A marker without kept answers leaves them as they are; one with them puts them back.
+    await repo.transaction((tx) => repo.restoreIn(tx, [{ id: FILE, imported_at: null }], []))
+    expect(await keptNow()).toEqual({ [CURRENT_PART]: byRule, [DEPOSIT_PART]: byReading })
+    await repo.transaction((tx) => repo.restoreIn(tx, former, []))
+    expect(await keptNow()).toEqual({ [CURRENT_PART]: byRule })
   })
 
   it("restoreIn puts lines and a file's former marker back", async () => {

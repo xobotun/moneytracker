@@ -32,7 +32,8 @@ export const migration: Migration = {
       period_from     TEXT,                                              -- 'YYYY-MM-DD' the first day its lines cover (ParsedFile.period), given when staged; NULL = no lines
       period_to       TEXT,                                              -- 'YYYY-MM-DD' the last day its lines cover (ParsedFile.period), given when staged; NULL = no lines
       imported_at_utc TEXT,                                              -- ISO 8601 UTC instant: when its lines were last committed by an Import; NULL = never
-      left_lines      TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(left_lines)) -- JSON array of UUIDs: the import lines its lines left staging as (recorded, or seen as recorded); a pending line of the file never pairs with one of them (design §9.4)
+      left_lines      TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(left_lines)), -- JSON array of UUIDs: the import lines its lines left staging as (recorded, or seen as recorded); a pending line of the file never pairs with one of them (design §9.4)
+      kept_answers    TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(kept_answers)) -- JSON object: part key -> the answer it had (other than the user's, in answers) and its source when an Import took some of the file's lines (KeptPartAnswer); used only when the part's own answering gives none
     );
 
     -- A staged file's bytes, in a table of their own: written once when the
