@@ -3,6 +3,7 @@ import { computed, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue
 import { useRoute, useRouter } from 'vue-router'
 import Card from 'primevue/card'
 import Message from 'primevue/message'
+import FormRefusal from '@/components/FormRefusal.vue'
 import PageTitle from '@/components/PageTitle.vue'
 import UndoToast from '@/components/transactions/UndoToast.vue'
 import ImportActionBar from '@/components/import/ImportActionBar.vue'
@@ -60,6 +61,8 @@ const sharedError = ref<string | null>(null)
 const alreadyDropped = ref<string[]>([])
 /** Why the last drop or Add files failed. */
 const actionError = ref<string | null>(null)
+/** What an Undo that went through left to say (the lines could not be put back into the review). */
+const undoNote = ref<string | null>(null)
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
@@ -87,6 +90,7 @@ const alreadyHere = computed(() => [
 function clearNotes(): void {
   alreadyDropped.value = []
   actionError.value = null
+  undoNote.value = null
 }
 
 /**
@@ -281,6 +285,9 @@ async function undoSaved(): Promise<void> {
   }
   imported.value = null
   undoError.value = null
+  // An Undo can go through and still fail its second step (putting the lines back): the toast is
+  // gone by now, and the store's words are not a read failure, so the page says them itself.
+  undoNote.value = store.error
 }
 </script>
 
@@ -296,6 +303,7 @@ async function undoSaved(): Promise<void> {
         </Message>
         <Message v-if="sharedError" severity="error">{{ sharedError }}</Message>
         <Message v-if="actionError" severity="error">{{ actionError }}</Message>
+        <FormRefusal :text="undoNote" own-row />
         <div v-if="receivedLine || alreadyHere.length > 0" class="flex flex-col gap-1">
           <p v-if="receivedLine">{{ receivedLine }}</p>
           <p v-for="name in alreadyHere" :key="name">{{ name }} is already in this review</p>

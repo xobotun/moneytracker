@@ -566,6 +566,28 @@ describe('ImportView', () => {
     w.unmount()
   })
 
+  it('an Undo that goes through but cannot put the lines back says so on the page', async () => {
+    const m = await h.month()
+    const w = await withDialog()
+    const before = (await live()).length
+    await openRef(w, m.refs.lidl)
+    await click('Save now')
+    expect(pageText()).toContain('Imported Lidl')
+    // The first step (the rows) succeeds; the second (the lines back into staging) fails.
+    vi.spyOn(held.staging!, 'restoreIn').mockRejectedValueOnce(new Error('the disk is full'))
+    await click('Undo')
+    await settle()
+    expect(await live()).toHaveLength(before)
+    expect(h.store.error).toContain('the disk is full')
+    expect(pageText()).toContain('The import is undone, but its lines could not be put back')
+    expect(pageText()).toContain('the disk is full')
+    // The next action takes the note away.
+    await h.store.discard()
+    await settle()
+    expect(pageText()).not.toContain('The import is undone')
+    w.unmount()
+  })
+
   it('offers no Undo for a Save now that an Import after it has superseded', async () => {
     const m = await h.month()
     const w = await withDialog()
