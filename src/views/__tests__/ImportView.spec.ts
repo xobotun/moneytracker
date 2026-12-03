@@ -262,9 +262,7 @@ describe('ImportView', () => {
   })
 
   it('from the result, Review the lines that wait goes back to the review, Import more to the start', async () => {
-    const m = await h.month()
-    // The pocket move stays: with it gone, the line naming no pocket would ask for its account.
-    await h.store.setTicked([m.refs.pocketOut, m.refs.pocketIn], false)
+    await h.month()
     await h.store.importSelected()
     const w = await h.mount(ImportView, { stubs: STUBS })
     // A result shows: no start screen on entry.
@@ -413,11 +411,9 @@ describe('ImportView', () => {
     expect(pageText()).not.toContain('copy.csv is already in this review')
   })
 
-  /** The page on the month's review, the pocket move left unticked, and a way to choose a file there. */
+  /** The page on the month's review and a way to choose a file there. */
   async function reviewToChooseIn() {
-    const m = await h.month()
-    // The pocket move stays, so after an Import the review comes back as a review (not the account question).
-    await h.store.setTicked([m.refs.pocketOut, m.refs.pocketIn], false)
+    await h.month()
     const w = await inReview()
     const picker = w.find<HTMLInputElement>('input[type=file]')
     const choose = async (file: File) => {
