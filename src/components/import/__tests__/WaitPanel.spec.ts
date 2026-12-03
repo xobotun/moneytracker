@@ -303,6 +303,45 @@ describe('WaitPanel', () => {
     expect(h.lineOf(done)).toMatchObject({ group: 'completes', ticked: true })
   })
 
+  it('a reverted pending line offers Delete it first, and Keep it ignores it', async () => {
+    const uber = (over: Record<string, string>) =>
+      cardPayment('Uber', '2026-11-07 18:30:20', '-7.90', {
+        'Completed Date': '',
+        Balance: '',
+        ...over,
+      })
+    const pending = await dropOne(uber({ State: 'PENDING' }), 'pending.csv')
+    h.tick()
+    await h.store.saveNow(pending, h.editOf(h.lineOf(pending), h.ids.household), {
+      applyToOthers: false,
+      always: false,
+    })
+    const reverted = await dropOne(uber({ State: 'REVERTED' }), 'reverted.csv')
+    expect(h.lineOf(reverted)).toMatchObject({
+      reason: 'pending_reverted',
+      preselected: { kind: 'delete_pending' },
+    })
+    const w = await panel(reverted)
+    expect(text(w.find('[data-default]'))).toBe('Default: deletes your pending row')
+    expect(text(w.find('[data-gap]'))).toBe(
+      'time from a bank statement · pending at an earlier import',
+    )
+    const choices = w.findAll('[data-choices] button')
+    expect(choices.map(text)).toEqual(['Delete it', 'Keep it'])
+    expect(choices.map(outlined)).toEqual([false, true])
+    expect(text(w)).toContain(
+      'Keep it is remembered: your pending row stays, and a later statement with this line will not offer it again.',
+    )
+    expect(text(w)).not.toContain('Ignore')
+    await click(w.find('[data-choices]'), 'Keep it')
+    expect(decisionOf(reverted)).toEqual({ kind: 'ignore' })
+    expect(h.lineOf(reverted)).toMatchObject({
+      group: 'seen',
+      why: 'Ignored by you: your pending row stays.',
+      ticked: true,
+    })
+  })
+
   it('makes a lone first leg one transfer', async () => {
     // The money left Revolut EUR alone, saved as an expense; Joint's line is its other side.
     const out = await dropOne(
@@ -380,6 +419,40 @@ describe('WaitPanel', () => {
     expect(after.preview?.amount__from).toEqual(moneyAmount(1862, 2, 'EUR'))
     expect(after.preview?.transaction_at.local.slice(11, 16)).toBe('18:31')
     expect(document.querySelector('[role=dialog]')).toBeNull()
+    expect(w.emitted('close')).toHaveLength(1)
+  })
+
+  it('the panel keeps the focus when the picker closes, and Escape in the picker closes only the picker', async () => {
+    await h.typed(-1830, '2026-11-20 15:30:00', h.ids.household)
+    const ref = await dropOne(
+      cardPayment('Ararat Market', '2026-11-20 18:31:05', '-18.62'),
+      'ararat.csv',
+    )
+    // Real transitions: a Dialog listens for Escape once it has entered.
+    const w = await h.mount(WaitPanel, {
+      props: { line: h.lineOf(ref) },
+      stubs: { transition: false },
+    })
+    await click(w.find('[data-choices]'), 'Pick one of my rows…')
+    const dialog = document.querySelector('[role=dialog]')!
+    dialog.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }),
+    )
+    await settle()
+    await new Promise((r) => setTimeout(r, 10))
+    expect(document.querySelector('[role=dialog]')).toBeNull()
+    expect(w.emitted('close')).toBeUndefined()
+    expect(w.element.contains(document.activeElement)).toBe(true)
+    // Opened again and cancelled: the focus comes back to the panel too.
+    await click(w.find('[data-choices]'), 'Pick one of my rows…')
+    ;[...document.querySelector('[role=dialog]')!.querySelectorAll('button')]
+      .find((b) => b.textContent!.trim() === 'Cancel')!
+      .click()
+    await settle()
+    await new Promise((r) => setTimeout(r, 10))
+    expect(document.querySelector('[role=dialog]')).toBeNull()
+    expect(w.element.contains(document.activeElement)).toBe(true)
+    await w.trigger('keydown', { key: 'Escape' })
     expect(w.emitted('close')).toHaveLength(1)
   })
 
@@ -470,8 +543,8 @@ describe('WaitPanel', () => {
 })
 
 describe('WaitPanel: a pending line and its completed lines', () => {
-  /** A made-up account PDF booking Lidl −12.34 twice, on 5 Jan and on 6 Jan 2026. */
-  function twoLidlPdf(): File {
+  /** A made-up account PDF booking Lidl −12.34 on each of `days` ('Jan 5, 2026'). */
+  function twoLidlPdf(days = ['Jan 5, 2026', 'Jan 6, 2026']): File {
     const run = (value: string, x: number, y: number, size: number): TextRun => ({
       page: 1,
       x,
@@ -482,18 +555,16 @@ describe('WaitPanel: a pending line and its completed lines', () => {
     })
     mocks.pdfjs = fakePdfjs([
       [
-        ...page(1, [
-          pdfRow('Jan 5, 2026', 'Lidl', {
-            out: '€12.34',
-            balance: '€456.78',
-            sub: ['Card: ******1234'],
-          }),
-          pdfRow('Jan 6, 2026', 'Lidl', {
-            out: '€12.34',
-            balance: '€444.44',
-            sub: ['Card: ******1234'],
-          }),
-        ]),
+        ...page(
+          1,
+          days.map((day, i) =>
+            pdfRow(day, 'Lidl', {
+              out: '€12.34',
+              balance: `€${(456.78 - 12.34 * i).toFixed(2)}`,
+              sub: ['Card: ******1234'],
+            }),
+          ),
+        ),
         run('Revolut Bank UAB', 365, 760, 8),
         run('Account transactions from January 1, 2026 to January 31, 2026', 40, 725, 12),
       ].sort(compareRuns),
@@ -509,9 +580,9 @@ describe('WaitPanel: a pending line and its completed lines', () => {
       'Completed Date': '',
       Balance: '',
     })
-  async function dropPdf() {
+  async function dropPdf(days?: string[]) {
     h.tick()
-    await h.store.addFiles([twoLidlPdf()])
+    await h.store.addFiles([twoLidlPdf(days)])
     const pdf = h.store.files.find((f) => f.name === 'statement.pdf')!
     h.tick()
     await h.store.answerPart(pdf.id, PDF_CURRENT, { account_id: h.ids.revolut })
@@ -575,6 +646,55 @@ describe('WaitPanel: a pending line and its completed lines', () => {
     expect(h.lineOf(pending).proposal).toMatchObject({
       action: 'replace',
       line_id: (chosen as { line_id: string }).line_id,
+    })
+  })
+
+  it('a completed line one of several pending rows may be offers Update it on each row', async () => {
+    // Two pending Lidl payments of the same day and amount, imported while pending.
+    const older = await h.drop(
+      csv(
+        pendingLidl(),
+        cardPayment('Lidl', '2026-01-02 19:05:00', '-12.34', {
+          State: 'PENDING',
+          'Completed Date': '',
+          Balance: '',
+        }),
+      ),
+      'older.csv',
+    )
+    h.tick()
+    await h.store.answerPart(older.id, CURRENT_PART, { account_id: h.ids.revolut })
+    h.tick()
+    await h.store.setTicked([`${older.id}:0`, `${older.id}:1`], true)
+    h.tick()
+    await h.store.importSelected()
+    h.store.dismissResult()
+    // The account PDF books one Lidl three days later: it may complete either.
+    const pdf = await dropPdf(['Jan 5, 2026'])
+    const ref = `${pdf.id}:0`
+    const line = h.lineOf(ref)
+    expect(line).toMatchObject({ group: 'waits', reason: 'ambiguous', locked: true })
+    const rows = line.candidates.map((c) => c.transaction.id)
+    expect(rows).toHaveLength(2)
+    const w = await panel(ref)
+    const candidates = w.findAll('[data-candidate]')
+    expect(candidates.map((c) => labels(c))).toEqual([['Update it'], ['Update it']])
+    expect(candidates.map((c) => text(c.find('[data-gap]')))).toEqual([
+      'time from a bank statement · pending at an earlier import',
+      'time from a bank statement · pending at an earlier import',
+    ])
+    expect(text(w.find('[data-default]'))).toBe('No default: it stays here until you choose.')
+    const second = candidates[1]!.attributes('data-candidate')!
+    await click(candidates[1]!, 'Update it')
+    expect(decisionOf(ref)).toEqual({
+      kind: 'update_pending',
+      overwrite: true,
+      transaction_id: second,
+    })
+    expect(h.lineOf(ref)).toMatchObject({
+      group: 'completes',
+      ticked: true,
+      proposal: { action: 'complete', transaction_id: second },
     })
   })
 

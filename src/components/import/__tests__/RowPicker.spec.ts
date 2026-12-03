@@ -104,6 +104,16 @@ describe('RowPicker', () => {
     dialogButton('Use this row').click()
     await settle()
     expect(w.emitted('picked')).toEqual([[m.rows.lidl.id]])
+    // What the action bar then does (P4): combine the lines and decide the pick on the first. The
+    // row becomes what the picker showed.
+    h.tick()
+    await h.store.combine([m.refs.lidl, m.refs.lidlFar])
+    h.tick()
+    await h.store.decide(m.refs.lidl, { kind: 'pick', transaction_id: m.rows.lidl.id })
+    const preview = h.lineOf(m.refs.lidl).preview!
+    expect(preview.id).toBe(m.rows.lidl.id)
+    expect(preview.amount__from).toEqual(moneyAmount(2474, 2, 'EUR'))
+    expect(preview.transaction_at.local.slice(0, 16)).toBe('2026-11-03T18:41')
   })
 
   it('refuses a row another line takes, naming that line', async () => {

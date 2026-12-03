@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import Button from 'primevue/button'
 import FormRefusal from '@/components/FormRefusal.vue'
 import MoneyText from '@/components/MoneyText.vue'
@@ -352,6 +352,16 @@ function picked(id: UUID): void {
 }
 
 onMounted(() => root.value?.focus())
+/** The picker gone (picked, cancelled or Escape), the focus comes back into the panel, so Escape reaches it. */
+watch(picking, async (open) => {
+  if (open) return
+  await nextTick()
+  if (!root.value?.contains(document.activeElement)) root.value?.focus()
+})
+/** Escape closes the panel; while the picker is open, it closes only the picker (its Dialog's own). */
+function onEscape(): void {
+  if (!picking.value) emit('close')
+}
 
 const PRIMARY = { severity: undefined, outlined: false } as const
 const SECONDARY = { severity: 'secondary', outlined: true } as const
@@ -365,7 +375,7 @@ const look = (d: Decision) => (isPreselected(d) ? PRIMARY : SECONDARY)
     :aria-label="`Decide: ${name}`"
     tabindex="-1"
     class="flex flex-col gap-3 rounded-lg border border-amber-300 bg-amber-50 p-3 outline-none focus-visible:ring-2 focus-visible:ring-amber-500 md:ml-9 md:p-4 dark:border-amber-700 dark:bg-amber-950/40"
-    @keydown.escape.stop="emit('close')"
+    @keydown.escape.stop="onEscape"
   >
     <div class="flex items-start gap-2">
       <p class="min-w-0 flex-1 text-sm font-medium text-amber-800 dark:text-amber-300" data-why>
