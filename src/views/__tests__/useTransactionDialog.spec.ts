@@ -23,12 +23,17 @@ import { useTagsStore } from '@/stores/tags'
 import { useTransactionsStore } from '@/stores/transactions'
 import {
   setAccount,
+  setDescription,
   setPriceCurrency,
   setTag,
   typeAmount,
   type TransactionDraft,
 } from '@/transactions/draft'
-import { useTransactionDialog, type DialogTarget } from '../useTransactionDialog'
+import {
+  useTransactionDialog,
+  type DialogTarget,
+  type ImportDialogLine,
+} from '../useTransactionDialog'
 
 // Real stores and repositories over an in-memory database; the network (the
 // rate service) and the device (geolocation) are fakes the tests answer.
@@ -458,6 +463,113 @@ describe('useTransactionDialog', () => {
     target.value = null
     await openNew()
     expect(dialog.journeyOffer.value).toBeNull()
+  })
+
+  describe('an imported line', () => {
+    const line = (over: Partial<ImportDialogLine> = {}): ImportDialogLine => ({
+      ref: 'file:1',
+      input: {
+        account_id__from: revolut,
+        account_id__to: null,
+        amount__from: eur(1199),
+        amount__to: eur(1199),
+        transaction_at: localMoment('2026-11-05T12:00:07.000+01:00', 'Europe/Berlin'),
+        transaction_at_source: 'bank',
+        date_override: null,
+        tags: [],
+        categories: [{ category_id: groceries, amount__from: eur(1199), amount__to: eur(1199) }],
+        location_lat: null,
+        location_lon: null,
+        location_id: null,
+      },
+      newTags: [],
+      hints: {},
+      raw: 'nahkauf',
+      sameText: 0,
+      textLabel: 'nahkauf',
+      accountLabel: 'Revolut',
+      newMerchant: null,
+      ...over,
+    })
+    const openLine = async (l = line()) => {
+      target.value = { mode: 'import', line: l }
+      await vi.waitFor(() => expect(dialog.draft.value).not.toBeNull())
+    }
+
+    it('opens as an edit draft, asks for no position and offers no journey', async () => {
+      await openLine()
+      expect(dialog.draft.value).toMatchObject({ mode: 'edit', kind: 'expense' })
+      expect(positionCalls).toHaveLength(0)
+      expect(dialog.journeyOffer.value).toBeNull()
+      expect(dialog.stored.value).toBeNull()
+      expect(dialog.hasChanges.value).toBe(false)
+    })
+
+    it('keep() gives the edit and writes nothing; Save and Delete refuse', async () => {
+      await openLine()
+      const edit = await dialog.keep()
+      expect(edit.input).toMatchObject(line().input)
+      await expect(dialog.save()).rejects.toThrow('kept for the import')
+      await expect(dialog.remove()).rejects.toThrow('Only a saved transaction')
+      await expect(transactionsRepo.list()).resolves.toEqual([])
+    })
+
+    it('hasChanges compares with the draft it opened with, and markKept takes the baseline', async () => {
+      await openLine()
+      dialog.change((d) => setDescription(d, 'bread'))
+      expect(dialog.hasChanges.value).toBe(true)
+      dialog.change((d) => setDescription(d, ''))
+      expect(dialog.hasChanges.value).toBe(false)
+      dialog.change((d) => setDescription(d, 'bread'))
+      dialog.markKept()
+      expect(dialog.hasChanges.value).toBe(false)
+      dialog.change((d) => setDescription(d, 'bread and milk'))
+      expect(dialog.hasChanges.value).toBe(true)
+    })
+
+    it('draws a guess as derived while it stands, and as typed once it differs', async () => {
+      await openLine(
+        line({
+          hints: { category: { text: 'from 3 earlier lines', guessed: true, value: groceries } },
+        }),
+      )
+      expect(resolved().category).toMatchObject({
+        value: groceries,
+        typed: false,
+        source: 'from 3 earlier lines',
+      })
+      dialog.change((d) => setTag(d, 'category', drugstore))
+      expect(resolved().category).toMatchObject({ value: drugstore, typed: true, source: null })
+      // A hint that guessed nothing never draws anything derived.
+      dialog.change((d) => setTag(d, 'category', groceries))
+      await openLine(
+        line({ hints: { category: { text: 'nothing found', guessed: false, value: null } } }),
+      )
+      expect(resolved().category.source).toBeNull()
+    })
+
+    it('blocks a transfer between currencies until its far side is typed', async () => {
+      const gel = await accountsRepo.create({
+        name: 'TBC',
+        balance: zeroMoney('GEL'),
+        tags: [],
+        colour: '#000000',
+        icon: primeIcon('wallet'),
+        grouping_id: null,
+      })
+      const l = line()
+      l.input = {
+        ...l.input,
+        account_id__to: gel.id,
+        amount__to: moneyAmount(0, 2, 'GEL'),
+        categories: [
+          { category_id: groceries, amount__from: eur(1199), amount__to: moneyAmount(0, 2, 'GEL') },
+        ],
+      }
+      await openLine(l)
+      expect(resolved().blocked).toMatchObject({ field: 'amount', side: 'to' })
+      await expect(dialog.keep()).rejects.toThrow('Type the amount in GEL that arrived')
+    })
   })
 
   describe('the per-device writes', () => {

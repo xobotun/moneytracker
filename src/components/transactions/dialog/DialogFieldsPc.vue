@@ -18,6 +18,7 @@ import {
 import AccountAmount from './AccountAmount.vue'
 import AccountPicker from './AccountPicker.vue'
 import AmountInput from './AmountInput.vue'
+import CreateMerchantOffer from './CreateMerchantOffer.vue'
 import CurrencyField from './CurrencyField.vue'
 import PlaceField from './PlaceField.vue'
 import SplitEditor from './SplitEditor.vue'
@@ -54,6 +55,7 @@ const emit = defineEmits<{
   change: [edit: (d: TransactionDraft) => TransactionDraft]
   'input-pending': [inputId: string, pending: boolean]
   locate: []
+  'create-merchant': [on: boolean]
 }>()
 
 const change = (edit: (d: TransactionDraft) => TransactionDraft) => emit('change', edit)
@@ -62,6 +64,7 @@ const {
   main,
   second,
   position,
+  hintAt,
   marked,
   reasonAt,
   reasonId,
@@ -121,7 +124,14 @@ async function closeOverride(): Promise<void> {
 
 defineExpose({ commit })
 
+/** An imported line's hint under its account: on the side that holds the account it is about. */
+const accountHint = (side: Side) =>
+  props.hints?.account?.value === props.resolved.account[side].value
+    ? hintAt('account', props.resolved.account[side].source)
+    : null
+
 const LABEL = 'pt-2.5 text-sm text-gray-600 dark:text-gray-300'
+const NOTE = 'text-sm text-gray-500 dark:text-gray-400'
 const REASON = 'text-sm text-red-600 dark:text-red-400'
 </script>
 
@@ -129,33 +139,36 @@ const REASON = 'text-sm text-red-600 dark:text-red-400'
   <div class="grid grid-cols-[6rem_minmax(0,1fr)] items-start gap-x-4 gap-y-3">
     <!-- Amount and its currency (a transfer's amounts are in their accounts' currencies). -->
     <label :for="INPUT_IDS.amount" :class="LABEL">Amount</label>
-    <div class="flex min-w-0 items-start gap-2">
-      <AmountInput
-        ref="amountField"
-        class="flex-1"
-        :aria-label="amountLabel"
-        :input-id="INPUT_IDS.amount"
-        :model-value="resolved.amount[main].value"
-        :currency="resolved.currency[main]"
-        :sign="SIGNS[kind]"
-        :source="resolved.amount[main].source"
-        :invalid="marked(INPUT_IDS.amount)"
-        :reason="reasonAt(INPUT_IDS.amount)"
-        @update:model-value="typeOn(main, $event)"
-        @pending="emit('input-pending', INPUT_IDS.amount, $event)"
-      />
-      <CurrencyField
-        v-if="resolved.priceSide !== null"
-        ref="currencyField"
-        :input-id="INPUT_IDS.currency"
-        :code="resolved.priceCurrency.value"
-        :source="resolved.priceCurrency.source"
-        :offer="resolved.priceCurrencyOffer"
-        :invalid="marked(INPUT_IDS.currency)"
-        @choose="(code) => change((d) => setPriceCurrency(d, code))"
-        @reset="change(resetPriceCurrency)"
-        @pending="emit('input-pending', INPUT_IDS.currency, $event)"
-      />
+    <div class="flex min-w-0 flex-col gap-1">
+      <div class="flex min-w-0 items-start gap-2">
+        <AmountInput
+          ref="amountField"
+          class="flex-1"
+          :aria-label="amountLabel"
+          :input-id="INPUT_IDS.amount"
+          :model-value="resolved.amount[main].value"
+          :currency="resolved.currency[main]"
+          :sign="SIGNS[kind]"
+          :source="resolved.amount[main].source"
+          :invalid="marked(INPUT_IDS.amount)"
+          :reason="reasonAt(INPUT_IDS.amount)"
+          @update:model-value="typeOn(main, $event)"
+          @pending="emit('input-pending', INPUT_IDS.amount, $event)"
+        />
+        <CurrencyField
+          v-if="resolved.priceSide !== null"
+          ref="currencyField"
+          :input-id="INPUT_IDS.currency"
+          :code="resolved.priceCurrency.value"
+          :source="resolved.priceCurrency.source"
+          :offer="resolved.priceCurrencyOffer"
+          :invalid="marked(INPUT_IDS.currency)"
+          @choose="(code) => change((d) => setPriceCurrency(d, code))"
+          @reset="change(resetPriceCurrency)"
+          @pending="emit('input-pending', INPUT_IDS.currency, $event)"
+        />
+      </div>
+      <small v-if="hintAt('amount')" data-hint="amount" :class="NOTE">{{ hintAt('amount') }}</small>
     </div>
 
     <!-- The account(s); the second amount beside the account it is in, its rate under both. -->
@@ -180,6 +193,9 @@ const REASON = 'text-sm text-red-600 dark:text-red-400'
             :invalid="marked(accountInputId(kind, side))"
             @update:model-value="(id) => change((d) => setAccount(d, side, id))"
           />
+          <small v-if="accountHint(side)" data-hint="account" :class="NOTE">{{
+            accountHint(side)
+          }}</small>
           <small
             v-if="reasonAt(accountInputId(kind, side))"
             :id="`${accountInputId(kind, side)}-error`"
@@ -202,16 +218,27 @@ const REASON = 'text-sm text-red-600 dark:text-red-400'
 
     <template v-if="merchantShown">
       <label :for="INPUT_IDS.merchant" :class="LABEL">Merchant</label>
-      <TagPicker
-        kind="merchant"
-        :model-value="resolved.merchant.value"
-        :pending="draft.newTags"
-        :source="resolved.merchant.source"
-        :input-id="INPUT_IDS.merchant"
-        placeholder="Merchant"
-        @update:model-value="pickTag('merchant')($event)"
-        @create="createIn('merchant', $event)"
-      />
+      <div class="flex min-w-0 flex-col gap-1">
+        <TagPicker
+          kind="merchant"
+          :model-value="resolved.merchant.value"
+          :pending="draft.newTags"
+          :source="resolved.merchant.source"
+          :input-id="INPUT_IDS.merchant"
+          placeholder="Merchant"
+          @update:model-value="pickTag('merchant')($event)"
+          @create="createIn('merchant', $event)"
+        />
+        <small v-if="hintAt('merchant')" data-hint="merchant" :class="NOTE">{{
+          hintAt('merchant')
+        }}</small>
+        <CreateMerchantOffer
+          v-if="merchantOffer"
+          :name="merchantOffer.name"
+          :ticked="merchantOffer.ticked"
+          @toggle="emit('create-merchant', $event)"
+        />
+      </div>
     </template>
 
     <!-- Split, the parts stand where the category was; its Add a category takes the label. -->
@@ -243,6 +270,9 @@ const REASON = 'text-sm text-red-600 dark:text-red-400'
         />
         <Button v-bind="SPLIT_BUTTON" @click="split" />
       </div>
+      <small v-if="hintAt('category')" data-hint="category" :class="NOTE">{{
+        hintAt('category')
+      }}</small>
       <small
         v-if="reasonAt(INPUT_IDS.category)"
         :id="`${INPUT_IDS.category}-error`"

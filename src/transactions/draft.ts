@@ -213,8 +213,12 @@ export function newDraft(kind: TransactionKind, openedAt: LocalMoment): Transact
   }
 }
 
-/** A saved transaction as an edit draft: every field typed, a row of 2+ parts as a split. */
-export function draftFromTransaction(t: Transaction): TransactionDraft {
+/**
+ * A transaction as an edit draft: every field typed, a row of 2+ parts as a split. A saved
+ * `Transaction` is one (it has every field of the input); so is the transaction an import line
+ * would make, which the dialog edits before it is kept for the import.
+ */
+export function draftFromInput(t: TransactionCreateInput): TransactionDraft {
   const kind = transactionKind(t)
   const priceSide = PRICE_SIDE[kind]
   const main = mainSide(kind)
@@ -238,9 +242,9 @@ export function draftFromTransaction(t: Transaction): TransactionDraft {
           amount: sides(p.amount__from, p.amount__to),
         }))
       : [],
-    merchant: { value: t.merchant_id },
+    merchant: { value: t.merchant_id ?? null },
     place: { value: t.location_id },
-    journey: { value: t.journey_id },
+    journey: { value: t.journey_id ?? null },
     tags: [...t.tags],
     description: t.description__user ?? '',
     when: { value: wallOf(t.transaction_at) },
@@ -896,6 +900,43 @@ function newTagsOf(d: TransactionDraft, r: ResolvedDraft): NewTagInput[] {
       }
       return { id: t.id, input }
     })
+}
+
+/**
+ * Whether two drafts say the same: every value, the new tags and the parts, never the undo trail
+ * (`lastEdit`, `undo`). What "Discard your changes?" asks of an imported line, which opens as an
+ * edit draft with every field typed, so nothing counts as typed there.
+ */
+export function sameDraft(a: TransactionDraft, b: TransactionDraft): boolean {
+  const plain = (d: TransactionDraft) => JSON.stringify({ ...d, lastEdit: null, undo: null })
+  return plain(a) === plain(b)
+}
+
+/**
+ * An imported line's draft as the edit kept for it (`KeptEdit.input`): what `toCreate` writes,
+ * except that a clock, a day it is accounted for and a note left as they were stay the line's own
+ * (its seconds, where the time came from, what the import read); a typed one is stamped `typed`.
+ */
+export function toKeptEdit(
+  d: TransactionDraft,
+  r: ResolvedDraft,
+  line: TransactionCreateInput,
+): { input: TransactionCreateInput; newTags: NewTagInput[] } {
+  const made = toCreate(d, r)
+  const input: TransactionCreateInput = { ...made.input }
+  if (
+    sameWall(r.when.value, wallOf(line.transaction_at)) &&
+    r.moment.zone === line.transaction_at.zone
+  ) {
+    input.transaction_at = line.transaction_at
+    input.transaction_at_source = line.transaction_at_source ?? null
+  } else {
+    input.transaction_at_source = 'typed'
+  }
+  const lineOverride = line.date_override === null ? null : wallOf(line.date_override).day
+  if (d.overrideDay === lineOverride) input.date_override = line.date_override
+  if (line.description__auto !== undefined) input.description__auto = line.description__auto
+  return { input, newTags: made.newTags }
 }
 
 /** A new draft as the row Save creates, with its new tags; throws while something blocks it. */

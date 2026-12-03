@@ -10,7 +10,7 @@ import { displayAmount } from '@/money/split'
 import { ACCOUNTS, id, txn } from '@/components/transactions/__tests__/fixtures'
 import { byId, tag } from '@/tags/__tests__/fixtures'
 import {
-  draftFromTransaction,
+  draftFromInput,
   hasChanges,
   newDraft,
   resetAmount,
@@ -363,7 +363,7 @@ describe('splits in the transaction draft', () => {
 
   it('an edited total keeps the parts and shows the gap', () => {
     const stored = amazonRow()
-    let d = typeAmount(draftFromTransaction(stored), 'to', eur(14500))
+    let d = typeAmount(draftFromInput(stored), 'to', eur(14500))
     let r = resolve(d)
     expect(r.split!.parts.map((p) => p.amount.to)).toEqual([
       { value: eur(6000), typed: true, source: null },
@@ -434,7 +434,7 @@ describe('splits in the transaction draft', () => {
         categoryPart(office.id, eur(4000), eur(3980)),
       ],
     })
-    let d = typeAmount(draftFromTransaction(fee), 'from', eur(10100))
+    let d = typeAmount(draftFromInput(fee), 'from', eur(10100))
     d = typeAmount(d, 'to', eur(10000))
     expect(resolve(d).split!.notes.map((n) => n.text)).toEqual([
       `Parts are ${fmt(eur(100))} short of ${fmt(eur(10100))}`,
@@ -451,7 +451,7 @@ describe('splits in the transaction draft', () => {
         categoryPart(gifts.id, money(4687654322, 6, 'KZT'), money(24375000, 6, 'GEL')),
       ],
     })
-    const d = typeAmount(draftFromTransaction(kaspi), 'to', gel(6700))
+    const d = typeAmount(draftFromInput(kaspi), 'to', gel(6700))
     expect(resolve(d).split!.notes).toEqual([
       {
         kind: 'gap',
@@ -464,7 +464,7 @@ describe('splits in the transaction draft', () => {
 
   it('Split on a saved row keeps its amount, and a part typed over it offers to take it back', () => {
     const stored = reweRow()
-    const opened = draftFromTransaction(stored)
+    const opened = draftFromInput(stored)
     let d = startSplit(opened, resolve(opened))
     // The category holds the whole amount, typed, as saved; nothing derives in an edit.
     expect(d.parts).toEqual([
@@ -564,7 +564,7 @@ describe('splits in the transaction draft', () => {
 
     // Split on a saved single-category row changes nothing until a part does.
     const stored = reweRow()
-    const opened = draftFromTransaction(stored)
+    const opened = draftFromInput(stored)
     const e = startSplit(opened, resolve(opened))
     const s = resolve(e)
     expect(s.split!.parts.map((p) => p.categoryId)).toEqual([groceries.id])
@@ -680,7 +680,7 @@ describe('splits in the transaction draft', () => {
 
     // hasChanges and toPatch never look at lastEdit or undo.
     const stored = amazonRow()
-    const opened = draftFromTransaction(stored)
+    const opened = draftFromInput(stored)
     const edited = typeAmount(opened, 'to', eur(14500))
     const marked = { ...opened, lastEdit: edited.lastEdit, undo: edited.undo }
     const back = undoLastEdit(edited)

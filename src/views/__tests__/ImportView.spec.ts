@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { VueWrapper } from '@vue/test-utils'
-import { pageText, settle } from '@/components/tags/__tests__/dom'
+import { button, input, pageText, settle } from '@/components/tags/__tests__/dom'
 import {
   cardPayment,
   setupImportHarness,
@@ -515,5 +515,225 @@ describe('ImportView', () => {
     expect(h.store.phase).toBe('accounts')
     expect(deviceFiles().exists()).toBe(true)
     expect(deviceFiles().props('open')).toBe(false)
+  })
+
+  // --- The transaction dialog for an imported line (page plan Task P6) ---------------------------
+
+  /** The page on a review in progress, with the real dialog (the dialog tests above stub it). */
+  async function withDialog(): Promise<VueWrapper> {
+    const w = await h.mount(ImportView)
+    w.findComponent(ImportResume).vm.$emit('continue')
+    await settle()
+    return w
+  }
+  const openRef = async (w: VueWrapper, ref: string) => {
+    w.findComponent(ReviewList).vm.$emit('open', ref)
+    await vi.waitFor(() => expect(document.querySelector('[role=dialog]')).not.toBeNull())
+    await settle()
+  }
+  const click = async (label: string) => {
+    button(label).click()
+    await settle()
+  }
+  const dialogOpen = () => document.querySelector('[role=dialog]') !== null
+  const live = () => held.transactions!.list()
+
+  it('Save now shows a toast with Undo, and Undo stages the line again', async () => {
+    const m = await h.month()
+    const w = await withDialog()
+    const before = (await live()).length
+    await openRef(w, m.refs.lidl)
+    expect(pageText()).toContain('Edit imported line')
+    await click('Save now')
+    // The line is imported at once, the dialog is gone, the toast offers Undo.
+    expect(dialogOpen()).toBe(false)
+    expect(await live()).toHaveLength(before + 1)
+    expect(h.store.staged.some((l) => l.ref === m.refs.lidl)).toBe(false)
+    expect(pageText()).toContain('Imported Lidl')
+    expect(h.store.canUndo).toBe(true)
+
+    await click('Undo')
+    expect(await live()).toHaveLength(before)
+    expect(h.store.staged.some((l) => l.ref === m.refs.lidl)).toBe(true)
+    expect(pageText()).not.toContain('Imported Lidl')
+    w.unmount()
+  })
+
+  it('offers no Undo for a Save now that an Import after it has superseded', async () => {
+    const m = await h.month()
+    const w = await withDialog()
+    await openRef(w, m.refs.lidl)
+    await click('Save now')
+    expect(pageText()).toContain('Imported Lidl')
+    // Another Import replaces the record Undo would take back.
+    h.tick() // the clock is frozen: a stamp names its Import by its time
+    await h.store.importAllAsIs()
+    await settle()
+    expect(pageText()).not.toContain('Imported Lidl')
+    w.unmount()
+  })
+
+  it('Keep for import keeps the edit in the review and writes no transaction', async () => {
+    const m = await h.month()
+    const w = await withDialog()
+    const before = (await live()).length
+    await openRef(w, m.refs.nahkauf)
+    // The statement's line sits under the fields.
+    expect(pageText()).toContain("The bank's line")
+    expect(document.querySelector('[data-raw-line]')?.textContent).toContain('nahkauf')
+    await click('Keep for import')
+    expect(dialogOpen()).toBe(false)
+    expect(await live()).toHaveLength(before)
+    expect(h.store.staged.find((l) => l.ref === m.refs.nahkauf)?.choice?.edit).toBeDefined()
+    w.unmount()
+  })
+
+  it('offers to create the new merchant, unticked, and the merchant is made with the Import', async () => {
+    const m = await h.month()
+    const w = await withDialog()
+    await openRef(w, m.refs.nahkauf)
+    const box = document.querySelector<HTMLInputElement>('[data-create-merchant] input')!
+    expect(pageText()).toContain('Create merchant “nahkauf”')
+    expect(box.checked).toBe(false)
+    box.click()
+    await settle()
+    expect(input('transaction-merchant').value).toBe('nahkauf')
+    await click('Keep for import')
+    const kept = h.store.staged.find((l) => l.ref === m.refs.nahkauf)!.choice!.edit!
+    expect(kept.newTags.map((t) => t.input.name)).toContain('nahkauf')
+    w.unmount()
+  })
+
+  it('Apply to others is ticked and Always is not', async () => {
+    const m = await h.month()
+    const w = await withDialog()
+    const keep = vi.spyOn(h.store, 'keep')
+    await openRef(w, m.refs.lidl)
+    expect(pageText()).toContain('Apply to the 1 other “Lidl” lines in this import')
+    expect(pageText()).toContain('Always use this for “Lidl” on Revolut EUR')
+    expect(document.querySelector<HTMLInputElement>('#import-apply-to-others')!.checked).toBe(true)
+    expect(document.querySelector<HTMLInputElement>('#import-always')!.checked).toBe(false)
+    await click('Keep for import')
+    expect(keep).toHaveBeenCalledWith(m.refs.lidl, expect.anything(), {
+      applyToOthers: true,
+      always: false,
+    })
+    w.unmount()
+  })
+
+  it('discarding an edited imported line keeps the staged line', async () => {
+    const m = await h.month()
+    const w = await withDialog()
+    const before = JSON.stringify(h.store.staged.find((l) => l.ref === m.refs.lidl)?.choice ?? null)
+    await openRef(w, m.refs.lidl)
+    const note = input('transaction-note')
+    note.value = 'bread'
+    note.dispatchEvent(new Event('input', { bubbles: true }))
+    await settle()
+    document.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+    )
+    await settle()
+    expect(pageText()).toContain('Discard your changes?')
+    await click('Discard')
+    expect(dialogOpen()).toBe(false)
+    expect(JSON.stringify(h.store.staged.find((l) => l.ref === m.refs.lidl)?.choice ?? null)).toBe(
+      before,
+    )
+    expect(h.lineOf(m.refs.lidl).proposal?.action).toBe('create')
+    w.unmount()
+  })
+
+  it('a refused Save now has kept the edit: closing asks nothing, a refused Keep still asks', async () => {
+    const m = await h.month()
+    const w = await withDialog()
+    // The locked Uber line (two rows fit, none is the default), saved with an edit of its own.
+    const line = dialogLine(m.refs.uber, m.refs.nahkauf)
+    vi.mocked(dialogLineOf).mockImplementationOnce(() => line)
+    w.findComponent(ReviewList).vm.$emit('open', m.refs.uber)
+    await vi.waitFor(() => expect(dialogOpen()).toBe(true))
+    await settle()
+    const typed = input('transaction-note')
+    typed.value = 'bread'
+    typed.dispatchEvent(new Event('input', { bubbles: true }))
+    await settle()
+    await click('Save now')
+    expect(pageText()).toContain('Kept for import, but not saved: pick one of its choices first.')
+    expect(h.store.staged.find((l) => l.ref === m.refs.uber)?.choice?.edit).toBeDefined()
+    document.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+    )
+    await settle()
+    expect(pageText()).not.toContain('Discard your changes?')
+    expect(dialogOpen()).toBe(false)
+
+    // A Keep that failed kept nothing: the edit is still only in the dialog.
+    vi.mocked(dialogLineOf).mockImplementationOnce(() => dialogLine(m.refs.nahkauf))
+    w.findComponent(ReviewList).vm.$emit('open', m.refs.nahkauf)
+    await vi.waitFor(() => expect(dialogOpen()).toBe(true))
+    await settle()
+    const note = input('transaction-note')
+    note.value = 'bread'
+    note.dispatchEvent(new Event('input', { bubbles: true }))
+    await settle()
+    vi.spyOn(h.store, 'keep').mockRejectedValueOnce(new Error('the disk is full'))
+    await click('Keep for import')
+    expect(pageText()).toContain('Could not keep the edit (the disk is full).')
+    document.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+    )
+    await settle()
+    expect(pageText()).toContain('Discard your changes?')
+    w.unmount()
+  })
+
+  it("a late result does not close another line's dialog or show its refusal there", async () => {
+    const m = await h.month()
+    const w = await withDialog()
+    let release: () => void = () => {}
+    const slow = new Promise<void>((resolve) => (release = resolve))
+    const keep = vi.spyOn(h.store, 'keep').mockImplementationOnce(async () => {
+      await slow
+      throw new Error('too late')
+    })
+    await openRef(w, m.refs.lidl)
+    await click('Keep for import')
+    expect(keep).toHaveBeenCalledTimes(1)
+    // The dialog is closed by hand, and another line opened, while the first Keep is still out.
+    const dialog = w.findComponent(TransactionDialog)
+    dialog.vm.$emit('close')
+    await settle()
+    await openRef(w, m.refs.yerevan)
+    expect(dialog.props('target')).toMatchObject({ line: { ref: m.refs.yerevan } })
+    release()
+    await settle()
+    // The late refusal belongs to the first line: this dialog neither closed nor shows it.
+    expect(dialog.props('target')).toMatchObject({ line: { ref: m.refs.yerevan } })
+    expect(dialog.props('refusal')).toBeNull()
+    expect(pageText()).not.toContain('too late')
+    w.unmount()
+  })
+
+  it('a late Save now closes nothing of another line but still offers its Undo', async () => {
+    const m = await h.month()
+    const w = await withDialog()
+    const real = h.store.saveNow.bind(h.store)
+    let release: () => void = () => {}
+    const slow = new Promise<void>((resolve) => (release = resolve))
+    vi.spyOn(h.store, 'saveNow').mockImplementationOnce(async (...args) => {
+      await slow
+      return real(...args)
+    })
+    await openRef(w, m.refs.lidl)
+    await click('Save now')
+    const dialog = w.findComponent(TransactionDialog)
+    dialog.vm.$emit('close')
+    await settle()
+    await openRef(w, m.refs.yerevan)
+    release()
+    await vi.waitFor(() => expect(pageText()).toContain('Imported Lidl'))
+    expect(dialog.props('target')).toMatchObject({ line: { ref: m.refs.yerevan } })
+    expect(dialogOpen()).toBe(true)
+    w.unmount()
   })
 })
