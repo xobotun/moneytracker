@@ -81,7 +81,7 @@ export const PICK_DAYS = 14
 /** What "To sort" is called: the category a ticked incomplete line goes into (design §9.5). */
 export const TO_SORT = 'To sort'
 
-/** Why the review refuses a row decision of Pavel's (`ReviewHolds.refused`), said after the line's why. */
+/** Why the review refuses a row decision of Pavel's on a row taken (`ReviewHolds.refused`); each reason is said after the line's why. */
 export const ROW_TAKEN = 'The row you chose is taken by another line.'
 /** A row decision on a row deleted since, or not among Pavel's rows the review read (`ReviewHolds.refused`). */
 const ROW_GONE = 'The row you chose is no longer there.'
@@ -1768,7 +1768,7 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     const to = keyOf(into).account_id
     const day = dayOfLine(out)
     const move = `A move between your accounts: ${accountName(from)} → ${accountName(to)}`
-    const note = refused.has(out) ? ` ${ROW_TAKEN}` : ''
+    const note = refused.has(out) ? ` ${refusedWhy.get(out)}` : ''
     const d = decided.get(out) ?? null
     const fate = pairFates.get(pair) ?? { kind: 'none' }
     const candidates = fate.kind === 'none' ? [] : fate.candidates
@@ -1976,7 +1976,7 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
       continue
     }
     const { match, lone } = settled.get(ref) ?? { match: null, lone: null }
-    const note = refused.has(ref) ? ` ${ROW_TAKEN}` : ''
+    const note = refused.has(ref) ? ` ${refusedWhy.get(ref)}` : ''
     const edit = choiceOf(ref)?.edit
     const rowFound =
       match?.kind === 'add' ||

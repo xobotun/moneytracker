@@ -180,6 +180,16 @@ describe('decide stores nothing the review refuses', () => {
     await expect(refusal).rejects.toThrow(/^This line is no longer in the review\.$/)
   })
 
+  it('a stored pick whose row a sync deletes afterwards says so in its why', async () => {
+    const m = await h.month()
+    await h.store.decide(m.refs.nahkauf, pick(m.rows.uberEarly.id))
+    await held.transactions!.softDelete(m.rows.uberEarly.id)
+    await h.store.load()
+    const why = h.lineOf(m.refs.nahkauf).why
+    expect(why).toContain('The row you chose is no longer there.')
+    expect(why).not.toContain('taken by another line')
+  })
+
   it('an accepted pick is stored, ticked, as before', async () => {
     const m = await h.month()
     const ref = m.refs.nahkauf
@@ -498,6 +508,32 @@ describe('Ignore selected keeps the lines in the open review as "Ignored earlier
         [null, h.ids.rainy],
       ].sort(),
     )
+  })
+
+  /** Lidl −12.34's transactions, live: none while it stays ignored. */
+  const lidlRows = async () =>
+    (await held.transactions!.list()).filter(
+      (t) => t.amount__from.value === 1234 && t.deleted_at_utc === null,
+    )
+
+  it('a line ignored already, ticked and ignored again, is unticked and never imported', async () => {
+    const { m } = await ignoredTwo()
+    await h.store.setTicked([m.refs.lidl], true)
+    expect(await h.store.ignoreSelected()).toBeNull()
+    expect(h.lineOf(m.refs.lidl)).toMatchObject({ group: 'seen', ticked: false })
+    expect((await stagedChoice(m.refs.lidl))?.ticked).toBe(false)
+    await h.store.importSelected()
+    expect(await lidlRows()).toEqual([])
+  })
+
+  it('a line ignored already, ignored again beside a new one, is unticked and never imported', async () => {
+    const { m } = await ignoredTwo()
+    await h.store.setTicked([m.refs.lidl, m.refs.yerevan], true)
+    expect(await h.store.ignoreSelected()).not.toBeNull()
+    expect(ignoredEarlier(h.lineOf(m.refs.yerevan))).toEqual(IGNORED_EARLIER)
+    expect(h.lineOf(m.refs.lidl)).toMatchObject({ group: 'seen', ticked: false })
+    await h.store.importSelected()
+    expect(await lidlRows()).toEqual([])
   })
 
   it('Ignore selected over lines ignored already commits nothing, and the first Ignore stays undoable', async () => {

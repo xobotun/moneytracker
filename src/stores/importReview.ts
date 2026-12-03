@@ -1282,8 +1282,14 @@ export const useImportStore = defineStore('import', () => {
       throw e
     }
     // A line ignored already records nothing more: Ignore selected leaves it out, so a commit of
-    // nothing new never replaces the Undo of the Ignore before.
-    if (mode === 'ignore') units = units.filter((u) => u.records.length > 0 || u.writes.length > 0)
+    // nothing new never replaces the Undo of the Ignore before. Its tick goes all the same (a
+    // staging write, no Undo record), so the next Import selected never takes it.
+    if (mode === 'ignore') {
+      const records = (u: CommitUnit) => u.records.length > 0 || u.writes.length > 0
+      const already = units.filter((u) => !records(u)).flatMap((u) => u.refs)
+      units = units.filter(records)
+      if (already.length > 0) await writeTicks(already, false)
+    }
     // Ignore selected or Save now with nothing to write writes nothing: a commit would save the
     // staged rules and mark the files with no line imported.
     if (units.length === 0 && o.scope !== 'review') return { summary: null, stamp: null }
@@ -2118,7 +2124,7 @@ export const useImportStore = defineStore('import', () => {
    * offer them, and stay in the review unticked (design §9.5; the commit's `ignored` scope): under
    * Seen before as ignored earlier, where they can be ticked and imported (each as a transaction
    * of its own), until the next Import selected or Discard takes them out. A line ignored already
-   * is left out: it records nothing more. Gives the commit's stamp, which its Undo takes
+   * is left out (it records nothing more) and unticked. Gives the commit's stamp, which its Undo takes
    * (`undoLast`; `undoStamp` right after); null when nothing was ignored, and then the Undo of the
    * Ignore before stays.
    */
