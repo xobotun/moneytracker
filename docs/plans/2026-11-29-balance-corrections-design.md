@@ -125,4 +125,4 @@ The import side (offering the conversion, comparing a statement's closing balanc
 
 ### Not built
 - A "checked on 12 Oct" marker on the Accounts page, and a warning when two corrections of one account land close together, are not built.
-- A report line for corrections, and the import's side of the conversion, are not built.
+- A report line for corrections is not built. (2026-12-03: the import's side of the conversion is built, import page task P13: the result's "Turn into a correction" calls `convertIncomeToCorrection` with the income's own amount, then the balance checks are read again.)

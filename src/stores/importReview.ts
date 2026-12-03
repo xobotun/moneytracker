@@ -12,8 +12,8 @@ import {
 } from '@/db/init'
 import { balanceBefore } from '@/db/balances'
 import type { SqlExecutor } from '@/db/Database'
-import { momentAt, momentFromWallSeconds, wallOf } from '@/db/LocalMoment'
-import { moneyAmount, sumMoney } from '@/db/MoneyAmount'
+import { momentAt, momentFromWallSeconds, wallOf, type LocalMoment } from '@/db/LocalMoment'
+import { moneyAmount, sumMoney, type MoneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
 import { newId, type UUID } from '@/db/uuid'
 import type { Account, CategoryPart, ImportLine, ImportRule, Transaction } from '@/db/types'
@@ -37,6 +37,7 @@ import { readStatement, type ReadResult } from '@/import/detect'
 import { chooseZone, DEFAULT_ZONE, lineAt, lineKeyOf } from '@/import/keys'
 import { guessMerchant } from '@/import/memory'
 import type { LoneLeg } from '@/import/pairs'
+import { compareText } from '@/import/bridges'
 import {
   allAsIsRefs,
   toSortIdsOf,
@@ -48,10 +49,14 @@ import {
   missingPocketStatements,
   partViews,
   PICK_DAYS,
+  reviewWithHolds,
+  ROW_NOT_ADDED,
   tickedRefs,
+  type ReviewHolds,
   type ReviewSnapshot,
 } from '@/import/review'
 import { resolvedAnswers, setupOf, tagResolver } from '@/import/reviewSetup'
+import { isTransfer, patched } from '@/import/reviewPatch'
 import { accountSide, planTransaction } from '@/import/revolutPlan'
 import { saveFile } from '@/import/saveFile'
 import { undoBlockedIn, undoImport } from '@/import/undo'
@@ -96,6 +101,10 @@ import { useTransactionsStore } from './transactions'
 // lazy load (pdf.js, the zone lookup) happens outside any database transaction, and no read
 // spans the two databases.
 //
+// A row decision (`decide`: "add", "Pick one of my rows…", a transfer linked) is worked out over a
+// fresh review before anything is stored (R3): one the review would refuse, or one that would take
+// a row another line holds, writes nothing and throws (`DecisionRefusedError`, `RowTakenTwiceError`).
+//
 // Undo of the last Import (design §9.6, `undo.ts`): `undoStamp` names the Import whose record
 // staging keeps (`last_commit`; Import selected, Import all as is, Save now and Ignore selected
 // each replace it), and `canUndo` and `undoBlocked` say whether it can still be undone, read again
@@ -138,10 +147,37 @@ export interface DeviceFileView {
   note: string | null
 }
 
+/**
+ * A decision the review refuses (R3): `decide` stores nothing and throws this, its message the
+ * review's own reason; `ref` names the line the decision was for.
+ */
+export class DecisionRefusedError extends Error {
+  constructor(
+    readonly ref: string,
+    reason: string,
+  ) {
+    super(reason)
+    this.name = 'DecisionRefusedError'
+  }
+}
+
 /** Two of Pavel's own choices that give one row to two lines (`RowTakenTwiceError`): the row and the lines. */
 export interface RowTakenTwice {
   transaction_id: UUID
   refs: string[]
+}
+
+/** What Import would write on one of Pavel's rows for a pick (`pickPreview`), as it is and after. */
+export interface PickPreview {
+  transaction_id: UUID
+  /** The side of the row the lines' account is on: `from` when money leaves it. */
+  side: 'from' | 'to'
+  /** The row's amount on that side. */
+  amount: { before: MoneyAmount; after: MoneyAmount }
+  /** A transfer's other side, another account's; null when the row is no transfer. */
+  far: { before: MoneyAmount; after: MoneyAmount } | null
+  /** The row's moment. */
+  at: { before: LocalMoment; after: LocalMoment }
 }
 
 export interface AllAsIsCounts {
@@ -414,7 +450,9 @@ function failureWords(written: number, planned: number, stuck: number, reason: s
 }
 
 /** A row decision: one that gives the line a row of Pavel's. */
-const isRowDecision = (d: Decision | undefined) =>
+const isRowDecision = (
+  d: Decision | undefined,
+): d is Extract<Decision, { kind: 'add' | 'pick' | 'link_transfer' }> =>
   d !== undefined && (d.kind === 'add' || d.kind === 'pick' || d.kind === 'link_transfer')
 
 /** The rows with a leg on each account, by account, sorted by day. */
@@ -481,9 +519,10 @@ export const useImportStore = defineStore('import', () => {
   const received = shallowRef<{ added: string[]; already: string[] } | null>(null)
   /**
    * The lines a commit refused because the row they write was deleted while it wrote: they stay
-   * staged, unticked (a tick was consent to the proposal shown). A line stays named until it leaves
-   * staging (a later Import or Ignore takes it) or Discard: dismissing the result, a commit that
-   * does not take it and an Undo that does not put it back keep it (`lineMark`).
+   * staged, unticked (a tick was consent to the proposal shown). A line stays named until a later
+   * commit takes it (an Import, or Ignore selected, which keeps it in the review as ignored
+   * earlier; `commit`) or it leaves staging (Discard; `holdReview`): dismissing the result, a commit
+   * that does not take it and an Undo that does not put it back keep it (`lineMark`).
    */
   const refused = shallowRef<readonly string[]>([])
   /** The lines of the last Import refused for giving one row to two of them (`RowTakenTwiceError`); null otherwise. */
@@ -508,6 +547,8 @@ export const useImportStore = defineStore('import', () => {
   /** Each staged line by ref, and the review line each ref is shown in. */
   let stagedByRef = new Map<string, StagedLine>()
   let lineOfRef = new Map<string, ReviewLine>()
+  /** How the held review gives Pavel's rows to its lines (`reviewWithHolds`); a tick changes none of it. */
+  let holds: ReviewHolds | null = null
   /** The recorded lines the held review was built over, by id. */
   let recordedById = new Map<string, ImportLine>()
   /** Read errors of the files this session read (`StagedFileView.error`), by file id. */
@@ -793,9 +834,10 @@ export const useImportStore = defineStore('import', () => {
     })
   }
 
-  function holdReview(s: ReviewSnapshot, r: Review): void {
+  function holdReview(s: ReviewSnapshot, r: Review, h: ReviewHolds | null = holds): void {
     snapshot.value = s
     review.value = r
+    holds = h
     staged.value = s.lines
     stagedByRef = new Map(s.lines.map((l) => [l.ref, l]))
     const index = new Map<string, ReviewLine>()
@@ -803,7 +845,8 @@ export const useImportStore = defineStore('import', () => {
       for (const ref of [l.ref, ...l.refs, ...l.merged]) if (!index.has(ref)) index.set(ref, l)
     lineOfRef = index
     recordedById = new Map(s.recorded.map((l) => [l.id as string, l]))
-    // A line named as changed or refused stays named while it is staged.
+    // A line named as changed or refused stays named while it is staged (a commit that writes it,
+    // such as Ignore selected, which keeps it staged, drops its mark: `commit`).
     const staysStaged = (list: readonly string[]) => list.filter((ref) => stagedByRef.has(ref))
     if (changedSince.value.some((ref) => !stagedByRef.has(ref)))
       changedSince.value = staysStaged(changedSince.value)
@@ -816,13 +859,13 @@ export const useImportStore = defineStore('import', () => {
     const st = await readStaging()
     const misses = new Map<string, RateMiss>()
     const s = await readSnapshot(st, misses)
-    const r = buildReview(s)
+    const { review: r, holds: h } = reviewWithHolds(s)
     // The tags the proposals name ("To sort", a merchant Pavel ticked) are staged, so their ids
     // stay the same in every rebuild until the Import makes them.
     const held = new Set<string>(st.newTags.map((t) => t.id))
     const fresh = r.new_tags.filter((t) => !held.has(t.id))
     if (fresh.length > 0) await staging().setValue('new_tags', [...st.newTags, ...fresh])
-    holdReview(s, r)
+    holdReview(s, r, h)
     files.value = fileViews(s)
     askForRates(misses)
   }
@@ -966,6 +1009,18 @@ export const useImportStore = defineStore('import', () => {
       if (!held.has(t.id) && !byId.has(t.id)) byId.set(t.id, t)
     }
     return [...byId.values()]
+  })
+
+  /**
+   * The ids the open review uses as "To sort" (design §9.5; `toSortIdsOf` over the held snapshot
+   * and review): a live category of that name (once an Import made it, or Pavel did), and the one
+   * staged to be made, followed through merges. Empty while nothing is loaded.
+   */
+  const toSortIds = computed<ReadonlySet<string>>(() => {
+    const s = snapshot.value
+    if (s === null) return new Set()
+    const staged = [...s.newTags, ...(review.value?.new_tags ?? [])]
+    return toSortIdsOf(s.tags, staged, tagResolver(s.tags))
   })
 
   const allAsIsCounts = computed<AllAsIsCounts>(() => {
@@ -1191,8 +1246,9 @@ export const useImportStore = defineStore('import', () => {
    * (`writeCommit`, one stamp minted now), re-reads what the batches wrote, and builds the review
    * again. `scope` (`CommitScope`): with `review` (Import selected, Import all as is) the lines not
    * offered (seen before and unticked, dropped) leave staging too and the files left with no line
-   * are marked imported; with `lines` (Save now, Ignore selected) only the committed lines leave,
-   * and only their files are marked. `withResult`: works out the summary and its balance checks
+   * are marked imported; with `lines` (Save now) only the committed lines leave, and only their
+   * files are marked; with `ignored` (Ignore selected) as `lines`, but the lines stay staged,
+   * unticked, shown as ignored earlier. `withResult`: works out the summary and its balance checks
    * over the files and lines that Import read. Gives the summary (null without `withResult`) and
    * the Import's stamp, the one Undo takes it back by (`undoLast`); null when it wrote no unit.
    */
@@ -1209,7 +1265,7 @@ export const useImportStore = defineStore('import', () => {
     // The lines the button takes; `asShown` gives in `heldBack` those it holds back as changed.
     // They are named, and unticked (in staging and in the held review) whatever their new default
     // until Pavel ticks them, whether the plan then goes ahead or refuses the Import. The lines
-    // named before keep their marks until they leave staging (`holdReview`).
+    // named before keep their marks until a commit writes them or they leave staging (`holdReview`).
     heldBack = []
     const picked = pick(r)
     const unseen = heldBack
@@ -1225,9 +1281,18 @@ export const useImportStore = defineStore('import', () => {
         takenTwice.value = { transaction_id: e.transactionId, refs: e.refs }
       throw e
     }
+    // A line ignored already records nothing more: Ignore selected leaves it out, so a commit of
+    // nothing new never replaces the Undo of the Ignore before. Its tick goes all the same (a
+    // staging write, no Undo record), so the next Import selected never takes it.
+    if (mode === 'ignore') {
+      const records = (u: CommitUnit) => u.records.length > 0 || u.writes.length > 0
+      const already = units.filter((u) => !records(u)).flatMap((u) => u.refs)
+      units = units.filter(records)
+      if (already.length > 0) await writeTicks(already, false)
+    }
     // Ignore selected or Save now with nothing to write writes nothing: a commit would save the
     // staged rules and mark the files with no line imported.
-    if (units.length === 0 && o.scope === 'lines') return { summary: null, stamp: null }
+    if (units.length === 0 && o.scope !== 'review') return { summary: null, stamp: null }
     const committed = units.flatMap((u) => u.refs)
     // Import selected and Import all as is take the lines not offered out too; Save now and
     // Ignore selected only the lines they commit (a unit's refs hold the lines shown as it).
@@ -1252,6 +1317,12 @@ export const useImportStore = defineStore('import', () => {
     if (written.length > 0)
       await transactionsStore.wroteMany(written.some((u) => u.newTags.length > 0))
     const wrote = new Set(written)
+    // A line written loses its mark: one Ignore selected keeps in the review too (`ignored`).
+    const wroteRefs = new Set(written.flatMap((u) => u.refs))
+    const unmarked = (list: readonly string[]) => list.filter((ref) => !wroteRefs.has(ref))
+    if (changedSince.value.some((ref) => wroteRefs.has(ref)))
+      changedSince.value = unmarked(changedSince.value)
+    if (refused.value.some((ref) => wroteRefs.has(ref))) refused.value = unmarked(refused.value)
     if (failed === null) {
       const refusedNow = units.filter((u) => !wrote.has(u)).flatMap((u) => u.refs)
       if (refusedNow.length > 0) {
@@ -1350,10 +1421,6 @@ export const useImportStore = defineStore('import', () => {
     return (bySize.find((c) => !skip.has(c.category_id)) ?? bySize[0])?.category_id ?? null
   }
 
-  /** The ids of "To sort" (`toSortIdsOf`) over the held snapshot and review. */
-  function toSortIds(s: ReviewSnapshot, resolve: (id: ShortId) => ShortId | null): Set<string> {
-    return toSortIdsOf(s.tags, [...s.newTags, ...(review.value?.new_tags ?? [])], resolve)
-  }
 
   /**
    * "Apply to others" (design §12): the other staged lines with the line's text and no edit of
@@ -1378,7 +1445,7 @@ export const useImportStore = defineStore('import', () => {
     const a = resolvedAnswers(s.answers, resolve)
     const skip = new Set<string>([a.fee, a.tax].filter((x): x is ShortId => x !== null))
     // "To sort", the review's or Pavel's: never copied into a kept edit (it is no answer).
-    const toSort = toSortIds(s, resolve)
+    const toSort = toSortIds.value
     const category = mainCategoryOf(edit.input, skip, toSort)
     const follow = (id: ShortId | null | undefined) => (id ? (resolve(id) ?? id) : null)
     const merchant = follow(edit.input.merchant_id)
@@ -1466,7 +1533,7 @@ export const useImportStore = defineStore('import', () => {
     const a = resolvedAnswers(s.answers, resolve)
     const skip = new Set<string>([a.fee, a.tax].filter((x): x is ShortId => x !== null))
     // A rule never gives "To sort".
-    const category = mainCategoryOf(edit.input, skip, toSortIds(s, resolve))
+    const category = mainCategoryOf(edit.input, skip, toSortIds.value)
     const merchant = edit.input.merchant_id ?? null
     if (category === null && merchant === null) return null
     return {
@@ -1617,6 +1684,13 @@ export const useImportStore = defineStore('import', () => {
   /**
    * Pavel's decision on a line, kept on the line the review shows it as (a combined group's on its
    * first line), which it ticks. A pocket or an account goes to `setLineAccount`.
+   *
+   * A row decision is worked out first over the review built again from the rows as they are now
+   * (as Import is: a row changed since, by Pavel or a sync, is never decided from a stale copy), and
+   * stored only when the review takes it (`rowRefusal`); refused, nothing is written (staging, the
+   * tick and the marks stay as they were) and it throws: `RowTakenTwiceError` when another line
+   * holds the row, else `DecisionRefusedError` with the review's reason. Never `takenTwice` or
+   * `error`: those speak of the last Import.
    */
   function decide(ref: string, decision: Decision): Promise<void> {
     return exclusive(async () => {
@@ -1624,12 +1698,73 @@ export const useImportStore = defineStore('import', () => {
         await setAccountOf(ref, decision.account_id)
         return
       }
+      if (isRowDecision(decision)) await rebuild()
+      const line = lineOfRef.get(ref)
+      // Gone meanwhile (Discard in another tab, an Import): nothing to decide on.
+      if (line === undefined) throw new DecisionRefusedError(ref, 'This line is no longer in the review.')
       const target = lineRef(ref)
-      await writeChoices([
-        { ref: target, choice: withChoice(choiceOf(target), { decision, ticked: true }) },
-      ])
+      const choice = withChoice(choiceOf(target), { decision, ticked: true })
+      const s = snapshot.value
+      if (isRowDecision(decision) && s !== null) {
+        const after = reviewWithHolds(withChoices(s, new Map([[target, choice]])))
+        const refusal = rowRefusal(target, ownRefs([line]), line.account_id, decision, after)
+        if (refusal !== null) throw refusal
+      }
+      await writeChoices([{ ref: target, choice }])
       await rebuild()
     })
+  }
+
+  /** The snapshot `s` with `changes` (ref → choice) in place of those staged lines' choices. */
+  function withChoices(
+    s: ReviewSnapshot,
+    changes: ReadonlyMap<string, LineChoice | null>,
+  ): ReviewSnapshot {
+    const lines = s.lines.map((l) => (changes.has(l.ref) ? { ...l, choice: changes.get(l.ref)! } : l))
+    return { ...s, lines }
+  }
+
+  /** Every ref the review lines show: their own, their members, the lines merged into them. */
+  const ownRefs = (lines: readonly ReviewLine[]) =>
+    new Set(lines.flatMap((l) => [l.ref, ...l.refs, ...l.merged]))
+
+  /**
+   * Why `decide` refuses the row decision `decision` of the review line `target` (R3), whose refs
+   * are `own` on `account`; `after`: the review built with it stored, and how it gives the rows.
+   * Null when the review takes it: the line then adds to that row. First, another line of the held
+   * review holds that row on an account the decision takes it on (the line's own, and the far one
+   * of a pair adding to a transfer of Pavel's): `RowTakenTwiceError`, naming both lines. The review
+   * gives rows to decisions first, in staging's order, so without this a decision would take the
+   * row from a line that matched it on its own, from one Pavel kept an edit of, or from a decision
+   * staged after it, and that line would silently become something else. A lone first leg is held
+   * whatever its account. Then the review built with it does not take the decision:
+   * `DecisionRefusedError`, its message the review's own reason (`ReviewHolds.refused`: the row
+   * taken, gone or on the other side of the line; a line under Seen before, which adds to no row);
+   * a line it shows adding to no such row all the same is refused too (`ROW_NOT_ADDED`), so a
+   * decision the review drops is never stored. `pickPreview` asks the same.
+   */
+  function rowRefusal(
+    target: string,
+    own: ReadonlySet<string>,
+    account: ShortId | null,
+    decision: Extract<Decision, { kind: 'add' | 'pick' | 'link_transfer' }>,
+    after: { review: Review; holds: ReviewHolds },
+  ): Error | null {
+    const now = holds
+    if (now === null) return null
+    const id = decision.transaction_id
+    // The accounts the decision takes the row on: the line's own, and those the review gives it.
+    const accounts = new Set<string>(account === null ? [] : [account])
+    for (const [a, byRow] of after.holds.rows) if (byRow.get(id) === target) accounts.add(a)
+    const holders = [...accounts].map((a) => now.rows.get(a)?.get(id))
+    if (decision.kind === 'link_transfer') holders.push(now.legs.get(id))
+    const holder = holders.find((h) => h !== undefined && !own.has(h))
+    if (holder !== undefined) return new RowTakenTwiceError(id, [target, holder].sort(compareText))
+    const reason = after.holds.refused.get(target)
+    if (reason !== undefined) return new DecisionRefusedError(target, reason)
+    const p = after.review.lines.find((l) => l.ref === target)?.proposal ?? null
+    const adds = p?.action === 'add' && p.transaction_id === id
+    return adds ? null : new DecisionRefusedError(target, ROW_NOT_ADDED)
   }
 
   /**
@@ -1648,8 +1783,10 @@ export const useImportStore = defineStore('import', () => {
   }
 
   /**
-   * "Save now": keeps the edit (none: the line's own proposal goes in, nothing kept), then imports this line at once through the same commit path. Gives
-   * the commit's stamp, which its Undo takes (`undoLast`); null when nothing was written.
+   * "Save now": keeps the edit (none: the line's own proposal goes in, nothing kept), then imports
+   * this line at once through the same commit path. Gives the commit's stamp, which its Undo takes
+   * (`undoLast`); null when nothing was written. A line that cannot go in yet is refused: "Kept for
+   * import, but not saved: …" with an edit (kept all the same), "Not saved: …" without one.
    */
   function saveNow(ref: string, edit: KeptEdit | null, also: KeepAlso): Promise<string | null> {
     return exclusive(async () => {
@@ -1658,7 +1795,11 @@ export const useImportStore = defineStore('import', () => {
       const target = edit === null ? lineRef(ref) : await keepEdit(ref, edit, also)
       const line = lineOfRef.get(target)
       if (line === undefined) throw new Error('This line is no longer in the review.')
-      if (!importable(line)) throw new Error(`Kept for import, but not saved: ${notYet(line)}`)
+      if (!importable(line)) {
+        // An untouched Save now kept nothing: it says only that nothing was saved.
+        const said = edit === null ? 'Not saved' : 'Kept for import, but not saved'
+        throw new Error(`${said}: ${notYet(line)}`)
+      }
       return (await commit('import', () => line.refs, { scope: 'lines', withResult: false })).stamp
     })
   }
@@ -1677,21 +1818,34 @@ export const useImportStore = defineStore('import', () => {
     })
   }
 
+  /**
+   * The choices "Combine into one" stores for the lines holding `refs` (`combine`), by ref, and the
+   * group's first line; throws for lines of more than one account, or fewer than two lines.
+   */
+  function combination(refs: readonly string[]): {
+    head: string
+    changes: Map<string, LineChoice | null>
+  } {
+    const lines = refs.map((ref) => lineOfRef.get(ref))
+    const accounts = new Set(lines.map((l) => l?.account_id ?? null))
+    if (lines.some((l) => l === undefined) || accounts.size !== 1 || accounts.has(null)) {
+      throw new Error('Combine lines of one account only')
+    }
+    const members = [...new Set(lines.flatMap((l) => l!.refs))]
+    if (members.length < 2) throw new Error('Combine two lines or more')
+    const head = lineRef(refs[0]!)
+    const ordered = [head, ...members.filter((m) => m !== head)]
+    return {
+      head,
+      changes: new Map(ordered.map((ref) => [ref, withChoice(choiceOf(ref), { combine: head })])),
+    }
+  }
+
   /** "Combine into one" (design §9.8): lines of one account, the group named by the first. */
   function combine(refs: readonly string[]): Promise<void> {
     return exclusive(async () => {
-      const lines = refs.map((ref) => lineOfRef.get(ref))
-      const accounts = new Set(lines.map((l) => l?.account_id ?? null))
-      if (lines.some((l) => l === undefined) || accounts.size !== 1 || accounts.has(null)) {
-        throw new Error('Combine lines of one account only')
-      }
-      const members = [...new Set(lines.flatMap((l) => l!.refs))]
-      if (members.length < 2) throw new Error('Combine two lines or more')
-      const head = lineRef(refs[0]!)
-      const ordered = [head, ...members.filter((m) => m !== head)]
-      await writeChoices(
-        ordered.map((ref) => ({ ref, choice: withChoice(choiceOf(ref), { combine: head }) })),
-      )
+      const { changes } = combination(refs)
+      await writeChoices([...changes].map(([ref, choice]) => ({ ref, choice })))
       await rebuild()
     })
   }
@@ -1810,6 +1964,68 @@ export const useImportStore = defineStore('import', () => {
     }
   }
 
+  /**
+   * What Import would write on Pavel's row `transactionId` if the lines holding `refs` picked it
+   * ("Pick one of my rows…", design §9.3): the row's amount on the lines' side, a transfer's far
+   * side, and its moment, as they are and after. Worked out by the review itself, never by a copy of
+   * its rules: the review is built over a copy of the held snapshot with the pick decided (and, for
+   * lines of several review lines, combined into one as `combine` would store them), and the line's
+   * add proposal is applied to the row (`patched`): the pick's options (`bankOptionsOf`,
+   * `addOptionsFor`: the bank's amount, and its time when the line has a time of day), the fee in
+   * its part, and a transfer's far side following the price unless a line of that account bounds it
+   * (`addPatch`). Writes nothing. Null when `decide` would refuse the pick (`rowRefusal`), the lines
+   * cannot be combined, or the review gives the lines no add to that row. Builds a review: ask it
+   * for the row Pavel chose, not for every row listed.
+   */
+  function pickPreview(refs: readonly string[], transactionId: UUID): PickPreview | null {
+    const s = snapshot.value
+    const lines = refs.map((ref) => lineOfRef.get(ref))
+    if (s === null || lines.length === 0 || lines.some((l) => l === undefined)) return null
+    const shown = [...new Set(lines as ReviewLine[])]
+    const account = shown[0]!.account_id
+    if (account === null) return null
+    // One review line (a pair's or a group's refs among them) is picked as it is; several are
+    // combined first, as "Pick one of my rows…" on a selection does.
+    let group: ReturnType<typeof combination> = { head: shown[0]!.ref, changes: new Map() }
+    if (shown.length > 1) {
+      try {
+        group = combination(refs)
+      } catch {
+        return null
+      }
+    }
+    const { head, changes } = group
+    const decision = { kind: 'pick', transaction_id: transactionId } as const
+    const choice = changes.has(head) ? changes.get(head)! : choiceOf(head)
+    changes.set(head, withChoice(choice, { decision, ticked: true }))
+    const built = reviewWithHolds(withChoices(s, changes))
+    if (rowRefusal(head, ownRefs(shown), account, decision, built) !== null) return null
+    const p = built.review.lines.find((l) => l.ref === head)?.proposal ?? null
+    const row = rowIn(s, transactionId)
+    if (p?.action !== 'add' || p.transaction_id !== transactionId || row === null) return null
+    const after = patched(row, p.patch)
+    const side = row.account_id__from === account ? 'from' : 'to'
+    const mine = side === 'from' ? 'amount__from' : 'amount__to'
+    const far = side === 'from' ? 'amount__to' : 'amount__from'
+    return {
+      transaction_id: transactionId,
+      side,
+      amount: { before: row[mine], after: after[mine] },
+      far: isTransfer(row) ? { before: row[far], after: after[far] } : null,
+      at: { before: row.transaction_at, after: after.transaction_at },
+    }
+  }
+
+  /** Pavel's live row `id` among those the snapshot read; null when it read none. */
+  function rowIn(s: ReviewSnapshot, id: string): Transaction | null {
+    const lists = [...s.pickable.values(), s.transactions, s.around, s.refundable]
+    for (const list of lists) {
+      const t = list.find((x) => x.id === id && x.deleted_at_utc === null)
+      if (t) return t
+    }
+    return s.linked.get(id as UUID) ?? null
+  }
+
   /** Pavel's rows of the lines' account within `PICK_DAYS` of their days, newest first, for "Pick one of my rows…". */
   function pickableFor(refs: readonly string[]): Transaction[] {
     const s = snapshot.value
@@ -1903,14 +2119,20 @@ export const useImportStore = defineStore('import', () => {
     })
   }
 
-  /** "Ignore selected": the ticked lines are recorded as ignored, so a later statement does not offer them. */
-  function ignoreSelected(): Promise<void> {
+  /**
+   * "Ignore selected": the ticked lines are recorded as ignored, so a later statement does not
+   * offer them, and stay in the review unticked (design §9.5; the commit's `ignored` scope): under
+   * Seen before as ignored earlier, where they can be ticked and imported (each as a transaction
+   * of its own), until the next Import selected or Discard takes them out. A line ignored already
+   * is left out (it records nothing more) and unticked. Gives the commit's stamp, which its Undo takes
+   * (`undoLast`; `undoStamp` right after); null when nothing was ignored, and then the Undo of the
+   * Ignore before stays.
+   */
+  function ignoreSelected(): Promise<string | null> {
     return exclusive(async () => {
       error.value = null
-      await commit('ignore', (r) => r.lines.filter((l) => l.ticked).flatMap((l) => l.refs), {
-        scope: 'lines',
-        withResult: false,
-      })
+      const pick = (r: Review) => r.lines.filter((l) => l.ticked).flatMap((l) => l.refs)
+      return (await commit('ignore', pick, { scope: 'ignored', withResult: false })).stamp
     })
   }
 
@@ -1963,7 +2185,7 @@ export const useImportStore = defineStore('import', () => {
       await transactionsStore.wroteMany(false)
       result.value = null
       // The marks stay: the lines named as changed or refused were never written, so Undo puts
-      // none of them back (a line leaving staging leaves its mark, `holdReview`).
+      // none of them back (a line written or leaving staging leaves its mark: `commit`, `holdReview`).
       takenTwice.value = null
       if (outcome.stagingError !== null) {
         error.value = `The import is undone, but its lines could not be put back into the review (${outcome.stagingError.message}): drop its files again to review them.`
@@ -1991,7 +2213,8 @@ export const useImportStore = defineStore('import', () => {
 
   /**
    * Leaves the result for the review ("Review the lines that wait") or the start: the lines named
-   * as refused or changed since Pavel looked stay named (`lineMark`) until they leave staging.
+   * as refused or changed since Pavel looked stay named (`lineMark`) until a commit writes them or
+   * they leave staging.
    */
   function dismissResult(): void {
     result.value = null
@@ -2046,6 +2269,7 @@ export const useImportStore = defineStore('import', () => {
     takenTwice,
     allAsIsCounts,
     newTags,
+    toSortIds,
     undoStamp,
     canUndo,
     undoBlocked,
@@ -2065,6 +2289,7 @@ export const useImportStore = defineStore('import', () => {
     setCreateMerchant,
     combine,
     pickableFor,
+    pickPreview,
     completedByLine,
     draftInputOf,
     applyToOthersCount,
