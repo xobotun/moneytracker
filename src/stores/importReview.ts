@@ -50,6 +50,7 @@ import {
   partViews,
   PICK_DAYS,
   reviewWithHolds,
+  ROW_NOT_ADDED,
   tickedRefs,
   type ReviewHolds,
   type ReviewSnapshot,
@@ -1280,6 +1281,9 @@ export const useImportStore = defineStore('import', () => {
         takenTwice.value = { transaction_id: e.transactionId, refs: e.refs }
       throw e
     }
+    // A line ignored already records nothing more: Ignore selected leaves it out, so a commit of
+    // nothing new never replaces the Undo of the Ignore before.
+    if (mode === 'ignore') units = units.filter((u) => u.records.length > 0 || u.writes.length > 0)
     // Ignore selected or Save now with nothing to write writes nothing: a commit would save the
     // staged rules and mark the files with no line imported.
     if (units.length === 0 && o.scope !== 'review') return { summary: null, stamp: null }
@@ -1689,12 +1693,14 @@ export const useImportStore = defineStore('import', () => {
         return
       }
       if (isRowDecision(decision)) await rebuild()
+      const line = lineOfRef.get(ref)
+      // Gone meanwhile (Discard in another tab, an Import): nothing to decide on.
+      if (line === undefined) throw new DecisionRefusedError(ref, 'This line is no longer in the review.')
       const target = lineRef(ref)
       const choice = withChoice(choiceOf(target), { decision, ticked: true })
       const s = snapshot.value
-      const line = lineOfRef.get(ref)
-      if (isRowDecision(decision) && s !== null && line !== undefined) {
-        const after = reviewWithHolds(withChoices(s, new Map([[target, choice]]))).holds
+      if (isRowDecision(decision) && s !== null) {
+        const after = reviewWithHolds(withChoices(s, new Map([[target, choice]])))
         const refusal = rowRefusal(target, ownRefs([line]), line.account_id, decision, after)
         if (refusal !== null) throw refusal
       }
@@ -1718,35 +1724,41 @@ export const useImportStore = defineStore('import', () => {
 
   /**
    * Why `decide` refuses the row decision `decision` of the review line `target` (R3), whose refs
-   * are `own` on `account`; `after`: how the review built with it stored gives the rows. Null when
-   * the review takes it. First, another line of the held review holds that row on an account the
-   * decision takes it on (the line's own, and the far one of a pair adding to a transfer of
-   * Pavel's): `RowTakenTwiceError`, naming both lines. The review gives rows to decisions first, in
-   * staging's order, so without this a decision would take the row from a line that matched it on
-   * its own, from one Pavel kept an edit of, or from a decision staged after it, and that line
-   * would silently become something else. A lone first leg is held whatever its account. Then the
-   * review built with it refuses the decision (a row recorded by an earlier Import, on the other
-   * side of the line, or gone): `DecisionRefusedError`, its message the review's own reason.
+   * are `own` on `account`; `after`: the review built with it stored, and how it gives the rows.
+   * Null when the review takes it: the line then adds to that row. First, another line of the held
+   * review holds that row on an account the decision takes it on (the line's own, and the far one
+   * of a pair adding to a transfer of Pavel's): `RowTakenTwiceError`, naming both lines. The review
+   * gives rows to decisions first, in staging's order, so without this a decision would take the
+   * row from a line that matched it on its own, from one Pavel kept an edit of, or from a decision
+   * staged after it, and that line would silently become something else. A lone first leg is held
+   * whatever its account. Then the review built with it does not take the decision:
+   * `DecisionRefusedError`, its message the review's own reason (`ReviewHolds.refused`: the row
+   * taken, gone or on the other side of the line; a line under Seen before, which adds to no row);
+   * a line it shows adding to no such row all the same is refused too (`ROW_NOT_ADDED`), so a
+   * decision the review drops is never stored. `pickPreview` asks the same.
    */
   function rowRefusal(
     target: string,
     own: ReadonlySet<string>,
     account: ShortId | null,
     decision: Extract<Decision, { kind: 'add' | 'pick' | 'link_transfer' }>,
-    after: ReviewHolds,
+    after: { review: Review; holds: ReviewHolds },
   ): Error | null {
     const now = holds
     if (now === null) return null
     const id = decision.transaction_id
     // The accounts the decision takes the row on: the line's own, and those the review gives it.
     const accounts = new Set<string>(account === null ? [] : [account])
-    for (const [a, byRow] of after.rows) if (byRow.get(id) === target) accounts.add(a)
+    for (const [a, byRow] of after.holds.rows) if (byRow.get(id) === target) accounts.add(a)
     const holders = [...accounts].map((a) => now.rows.get(a)?.get(id))
     if (decision.kind === 'link_transfer') holders.push(now.legs.get(id))
     const holder = holders.find((h) => h !== undefined && !own.has(h))
     if (holder !== undefined) return new RowTakenTwiceError(id, [target, holder].sort(compareText))
-    const reason = after.refused.get(target)
-    return reason === undefined ? null : new DecisionRefusedError(target, reason)
+    const reason = after.holds.refused.get(target)
+    if (reason !== undefined) return new DecisionRefusedError(target, reason)
+    const p = after.review.lines.find((l) => l.ref === target)?.proposal ?? null
+    const adds = p?.action === 'add' && p.transaction_id === id
+    return adds ? null : new DecisionRefusedError(target, ROW_NOT_ADDED)
   }
 
   /**
@@ -1981,7 +1993,7 @@ export const useImportStore = defineStore('import', () => {
     const choice = changes.has(head) ? changes.get(head)! : choiceOf(head)
     changes.set(head, withChoice(choice, { decision, ticked: true }))
     const built = reviewWithHolds(withChoices(s, changes))
-    if (rowRefusal(head, ownRefs(shown), account, decision, built.holds) !== null) return null
+    if (rowRefusal(head, ownRefs(shown), account, decision, built) !== null) return null
     const p = built.review.lines.find((l) => l.ref === head)?.proposal ?? null
     const row = rowIn(s, transactionId)
     if (p?.action !== 'add' || p.transaction_id !== transactionId || row === null) return null
@@ -2104,9 +2116,11 @@ export const useImportStore = defineStore('import', () => {
   /**
    * "Ignore selected": the ticked lines are recorded as ignored, so a later statement does not
    * offer them, and stay in the review unticked (design §9.5; the commit's `ignored` scope): under
-   * Seen before as ignored earlier, where they can be ticked and imported, until the next Import
-   * selected or Discard takes them out. Gives the commit's stamp, which its Undo takes
-   * (`undoLast`; `undoStamp` right after); null when nothing was ignored.
+   * Seen before as ignored earlier, where they can be ticked and imported (each as a transaction
+   * of its own), until the next Import selected or Discard takes them out. A line ignored already
+   * is left out: it records nothing more. Gives the commit's stamp, which its Undo takes
+   * (`undoLast`; `undoStamp` right after); null when nothing was ignored, and then the Undo of the
+   * Ignore before stays.
    */
   function ignoreSelected(): Promise<string | null> {
     return exclusive(async () => {

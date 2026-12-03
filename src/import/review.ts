@@ -83,6 +83,22 @@ export const TO_SORT = 'To sort'
 
 /** Why the review refuses a row decision of Pavel's (`ReviewHolds.refused`), said after the line's why. */
 export const ROW_TAKEN = 'The row you chose is taken by another line.'
+/** A row decision on a row deleted since, or not among Pavel's rows the review read (`ReviewHolds.refused`). */
+const ROW_GONE = 'The row you chose is no longer there.'
+/** A row decision on a row whose leg on the line's account goes the other way (`ReviewHolds.refused`). */
+const rowOtherSide = (line: ParsedLine) =>
+  sideOf(line) === 'from'
+    ? 'The row you chose puts money into the account; this line takes money out.'
+    : 'The row you chose takes money out of the account; this line puts money in.'
+/**
+ * A row decision on a line the review gives no row (`ReviewHolds.refused`): a line under Seen
+ * before is imported again as a transaction of its own (`importAgain`), or not at all.
+ */
+const IGNORED_ADDS_NO_ROW =
+  'An ignored line adds to no row: undo its Ignore, or import it as a transaction of its own.'
+const SEEN_ADDS_NO_ROW = 'A line seen before adds to no row: import it again as a transaction of its own.'
+/** A row decision the review takes no other way, as the line is shown now. */
+export const ROW_NOT_ADDED = 'This line cannot add to the row you chose.'
 
 /** What a ticked line may lack and still go in: categories, which "To sort" fills (design §9.5). */
 export const CATEGORY_MISSING: ReadonlySet<Missing> = new Set([
@@ -243,7 +259,11 @@ export interface ReviewHolds {
   rows: ReadonlyMap<string, ReadonlyMap<string, string>>
   /** The line each lone first leg (Task 13) is given to as its other side, by the leg's transaction id. */
   legs: ReadonlyMap<string, string>
-  /** The lines whose row decision the review refused, each with the reason it gives (`ROW_TAKEN`). */
+  /**
+   * The lines whose row decision the review does not take, each with the reason it gives: the row
+   * is taken (`ROW_TAKEN`), gone, or on the other side of the line; or the line is shown as one
+   * that adds to no row (under Seen before), or adds to another row.
+   */
   refused: ReadonlyMap<string, string>
 }
 
@@ -1293,6 +1313,7 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
 
   // Pavel's decisions take their rows first, in staging's order; a second one on a row is refused.
   const refused = new Set<string>()
+  const refusedWhy = new Map<string, string>() // the reason each refused decision is given (`ReviewHolds`)
   const decided = new Map<string, Decision>()
   const rowDecision = (d: Decision | null): d is Extract<Decision, { transaction_id: UUID }> =>
     d !== null && (d.kind === 'add' || d.kind === 'pick' || d.kind === 'link_transfer')
@@ -1311,16 +1332,16 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     const account = keyOf(ref).account_id
     const lone = loneById.get(d.transaction_id)
     const row = rows.get(d.transaction_id)
-    const ok =
-      d.kind === 'link_transfer' && lone
-        ? !takenLegs.has(lone.transaction.id) && lone.transaction.deleted_at_utc === null
-        : row !== undefined &&
-          onLineSide(row, lineOf(ref), account) &&
-          holderOf(account, row.id) === null &&
-          !claimedBy(account, row.id) &&
-          !pendingTakenOn(account, row.id)
-    if (!ok) {
+    let why: string | null
+    if (d.kind === 'link_transfer' && lone) {
+      why = lone.transaction.deleted_at_utc !== null ? ROW_GONE : takenLegs.has(lone.transaction.id) ? ROW_TAKEN : null
+    } else if (row === undefined) why = ROW_GONE
+    else if (!onLineSide(row, lineOf(ref), account)) why = rowOtherSide(lineOf(ref))
+    else if (holderOf(account, row.id) !== null || claimedBy(account, row.id) || pendingTakenOn(account, row.id)) why = ROW_TAKEN
+    else why = null
+    if (why !== null) {
       refused.add(ref)
+      refusedWhy.set(ref, why)
       continue
     }
     decided.set(ref, d)
@@ -2241,9 +2262,23 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     if (!byRow.has(id)) byRow.set(id, ref)
     heldRows.set(account, byRow)
   }
+  // Row decisions the review took no other way: a line shown under Seen before (`importAgain`, a
+  // transaction of its own, or nothing), or as adding to another row, never adds to the one chosen.
+  for (const x of keys.staged) {
+    const d = x.choice?.decision ?? null
+    if (!rowDecision(d) || refusedWhy.has(x.ref)) continue
+    const shown = reviewLines.find((l) => l.ref === x.ref)
+    if (shown === undefined) continue
+    const p = shown.proposal
+    if (p !== null && p.action === 'add' && p.transaction_id === d.transaction_id) continue
+    refusedWhy.set(
+      x.ref,
+      shown.group !== 'seen' ? ROW_NOT_ADDED : shown.recorded?.transaction_id === null ? IGNORED_ADDS_NO_ROW : SEEN_ADDS_NO_ROW,
+    )
+  }
   return {
     review: { lines: reviewLines, counts, prompts, before: balancesBeforeWith(s, keys), new_tags: newTags },
-    holds: { rows: heldRows, legs: takenLegs, refused: new Map([...refused].map((ref) => [ref, ROW_TAKEN])) },
+    holds: { rows: heldRows, legs: takenLegs, refused: refusedWhy },
   }
 }
 

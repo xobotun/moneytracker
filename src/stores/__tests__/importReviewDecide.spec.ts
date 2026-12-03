@@ -49,6 +49,68 @@ function rowOf(line: ReviewLine): string | null {
 
 const pick = (id: UUID): Decision => ({ kind: 'pick', transaction_id: id })
 
+/** The words a row decision on a line ignored earlier is refused with (R3 fix round 1). */
+const IGNORED_ADDS_NO_ROW =
+  'An ignored line adds to no row: undo its Ignore, or import it as a transaction of its own.'
+
+/**
+ * A lone first leg and two lines that may be its other side: an earlier Import saved a move out
+ * of Current on its own (an expense with one leg); a Rainy day statement then brings the move's
+ * other side (`first`, which the leg is given to on its own) and another such line a day later.
+ */
+async function loneLeg() {
+  const out = await h.drop(
+    csv(
+      row({
+        Type: 'Transfer',
+        Description: 'To EUR Rainy day',
+        'Started Date': '2026-11-08 09:00:00',
+        'Completed Date': '2026-11-08 09:00:00',
+        Amount: '-30.00',
+        Balance: '970.00',
+      }),
+    ),
+    'out.csv',
+  )
+  await h.store.answerPart(out.id, CURRENT_PART, { account_id: h.ids.revolut })
+  const outRef = `${out.id}:0`
+  await h.store.saveNow(outRef, h.editOf(h.lineOf(outRef), h.ids.savings), NO_ALSO)
+  const leg = (await held.transactions!.list()).find((t) => t.amount__from.value === 3000)!
+  expect([leg.account_id__from, leg.account_id__to]).toEqual([h.ids.revolut, null])
+  const deposit = (started: string, amount: string, balance: string) =>
+    row({
+      Type: 'Transfer',
+      Product: 'Deposit',
+      Description: 'To EUR Rainy day',
+      'Started Date': started,
+      'Completed Date': started,
+      Amount: amount,
+      Balance: balance,
+    })
+  const file = await h.drop(
+    csv(
+      deposit('2026-11-08 09:00:00', '30.00', '30.00'),
+      deposit('2026-11-09 09:00:00', '30.00', '60.00'),
+    ),
+    'rainy.csv',
+  )
+  await h.store.answerPart(file.id, RAINY_PART, { account_id: h.ids.rainy })
+  const [first, second] = [`${file.id}:0`, `${file.id}:1`]
+  expect(rowOf(h.lineOf(first))).toBe(leg.id)
+  expect(rowOf(h.lineOf(second))).not.toBe(leg.id)
+  return { leg, first, second }
+}
+
+/** Ticks only `refs` in the review, then Ignore selected; resolves its stamp. */
+async function ignoreOnly(refs: string[]): Promise<string | null> {
+  await h.store.setTicked(
+    h.store.review!.lines.map((l) => l.ref),
+    false,
+  )
+  await h.store.setTicked(refs, true)
+  return h.store.ignoreSelected()
+}
+
 describe('decide stores nothing the review refuses', () => {
   it('a pick of a row an earlier Import recorded is refused with the review\'s reason, nothing stored', async () => {
     const m = await h.month()
@@ -68,7 +130,7 @@ describe('decide stores nothing the review refuses', () => {
 
     const refusal = h.store.decide(ref, pick(lidlRow.id))
     await expect(refusal).rejects.toThrow(DecisionRefusedError)
-    await expect(refusal).rejects.toThrow('The row you chose is taken by another line.')
+    await expect(refusal).rejects.toThrow(/^The row you chose is taken by another line\.$/)
 
     // Nothing written: staging holds the line's choice as before, and the review shows it as before.
     expect(await stagedChoice(ref)).toEqual(choiceBefore)
@@ -85,7 +147,37 @@ describe('decide stores nothing the review refuses', () => {
     await held.transactions!.softDelete(m.rows.uberLate.id)
     const refusal = h.store.decide(m.refs.nahkauf, pick(m.rows.uberLate.id))
     await expect(refusal).rejects.toThrow(DecisionRefusedError)
+    await expect(refusal).rejects.toThrow(/^The row you chose is no longer there\.$/)
     expect(await stagedChoice(m.refs.nahkauf)).toBeNull()
+  })
+
+  it('a row on the other side of the line is refused, and said so', async () => {
+    const m = await h.month()
+    // An income Pavel typed into Revolut EUR: nahkauf took money out.
+    const amount = { value: 2000, scale: 2, currency: 'EUR' }
+    const income = await h.typed(2000, '2026-11-06 10:00:00', h.ids.interest, {
+      account_id__from: null,
+      account_id__to: h.ids.revolut,
+      amount__from: amount,
+      amount__to: amount,
+      categories: [{ category_id: h.ids.interest, amount__from: amount, amount__to: amount }],
+    })
+    await h.store.load()
+    const refusal = h.store.decide(m.refs.nahkauf, pick(income.id))
+    await expect(refusal).rejects.toThrow(DecisionRefusedError)
+    await expect(refusal).rejects.toThrow(
+      /^The row you chose puts money into the account; this line takes money out\.$/,
+    )
+    expect(await stagedChoice(m.refs.nahkauf)).toBeNull()
+  })
+
+  it('a line no longer in the review is refused, said so', async () => {
+    const m = await h.month()
+    // Discard in another tab: the held review still shows nahkauf.
+    await held.staging!.clear()
+    const refusal = h.store.decide(m.refs.nahkauf, pick(m.rows.uberEarly.id))
+    await expect(refusal).rejects.toThrow(DecisionRefusedError)
+    await expect(refusal).rejects.toThrow(/^This line is no longer in the review\.$/)
   })
 
   it('an accepted pick is stored, ticked, as before', async () => {
@@ -204,54 +296,13 @@ describe('a pick never silently takes another line\'s row', () => {
   })
 
   it('a lone first leg another line is linked to: refused', async () => {
-    // An earlier Import: a move out of Current saved on its own, an expense with one leg.
-    const out = await h.drop(
-      csv(
-        row({
-          Type: 'Transfer',
-          Description: 'To EUR Rainy day',
-          'Started Date': '2026-11-08 09:00:00',
-          'Completed Date': '2026-11-08 09:00:00',
-          Amount: '-30.00',
-          Balance: '970.00',
-        }),
-      ),
-      'out.csv',
-    )
-    await h.store.answerPart(out.id, CURRENT_PART, { account_id: h.ids.revolut })
-    const outRef = `${out.id}:0`
-    await h.store.saveNow(outRef, h.editOf(h.lineOf(outRef), h.ids.savings), NO_ALSO)
-    const leg = (await held.transactions!.list()).find((t) => t.amount__from.value === 3000)!
-    expect([leg.account_id__from, leg.account_id__to]).toEqual([h.ids.revolut, null])
-
-    // Its other side on Rainy day, and another Rainy day line a day later.
-    const file = await h.drop(
-      csv(
-        row({
-          Type: 'Transfer',
-          Product: 'Deposit',
-          Description: 'To EUR Rainy day',
-          'Started Date': '2026-11-08 09:00:00',
-          'Completed Date': '2026-11-08 09:00:00',
-          Amount: '30.00',
-          Balance: '30.00',
-        }),
-        row({
-          Type: 'Transfer',
-          Product: 'Deposit',
-          Description: 'To EUR Rainy day',
-          'Started Date': '2026-11-09 09:00:00',
-          'Completed Date': '2026-11-09 09:00:00',
-          Amount: '30.00',
-          Balance: '60.00',
-        }),
-      ),
-      'rainy.csv',
-    )
-    await h.store.answerPart(file.id, RAINY_PART, { account_id: h.ids.rainy })
-    const [first, second] = [`${file.id}:0`, `${file.id}:1`]
-    expect(rowOf(h.lineOf(first))).toBe(leg.id)
-    expect(rowOf(h.lineOf(second))).not.toBe(leg.id)
+    const { leg, first, second } = await loneLeg()
+    // Linked by Pavel to the leg it was given on its own: stored.
+    await h.store.decide(first, { kind: 'link_transfer', transaction_id: leg.id })
+    expect((await stagedChoice(first))?.decision).toEqual({
+      kind: 'link_transfer',
+      transaction_id: leg.id,
+    })
 
     await refusedFor(second, { kind: 'link_transfer', transaction_id: leg.id }, first)
     expect(await stagedChoice(second)).toBeNull()
@@ -380,15 +431,83 @@ describe('Ignore selected keeps the lines in the open review as "Ignored earlier
     expect(lidl[0]!.categories.map((c) => c.category_id)).toEqual([h.ids.groceries])
   })
 
-  it('Undo by its stamp returns them to their groups before the Ignore', async () => {
+  it('Undo by its stamp returns them to their groups before the Ignore, unticked', async () => {
     const { m, stamp } = await ignoredTwo()
     await h.store.undoLast(stamp)
     expect(h.lineOf(m.refs.lidl)).toMatchObject({ group: 'new', recorded: null })
     expect(h.lineOf(m.refs.nahkauf)).toMatchObject({ group: 'waits', recorded: null })
-    // The Ignore took their ticks: each line is ticked as its group ticks it by default, so the
-    // waiting line ticked by hand comes back unticked.
-    expect(h.lineOf(m.refs.lidl).ticked).toBe(true)
+    // The Ignore unticked them, and Undo keeps a line still staged as it is: both come back
+    // unticked, so the next Import selected never takes a line Pavel ignored without his tick.
+    expect(h.lineOf(m.refs.lidl).ticked).toBe(false)
     expect(h.lineOf(m.refs.nahkauf).ticked).toBe(false)
+  })
+
+  it('a changed part answer never brings an ignored line back ticked', async () => {
+    const { m } = await ignoredTwo()
+    // Current is answered with Joint EUR now: Lidl is no longer the line recorded as ignored.
+    await h.store.answerPart(m.file.id, CURRENT_PART, { account_id: h.ids.joint })
+    expect(h.lineOf(m.refs.lidl)).toMatchObject({ group: 'new', ticked: false })
+    await h.store.importSelected()
+    const lidl = (await held.transactions!.list()).filter((t) => t.amount__from.value === 1234)
+    expect(lidl).toEqual([])
+  })
+
+  it('a pick on a line ignored earlier is refused, nothing stored', async () => {
+    const { m } = await ignoredTwo()
+    await h.store.setTicked([m.refs.lidl], true)
+    const before = await stagedChoice(m.refs.lidl)
+    const refusal = h.store.decide(m.refs.lidl, pick(m.rows.uberEarly.id))
+    await expect(refusal).rejects.toThrow(DecisionRefusedError)
+    await expect(refusal).rejects.toThrow(IGNORED_ADDS_NO_ROW)
+    expect(await stagedChoice(m.refs.lidl)).toEqual(before)
+    expect(h.store.pickPreview([m.refs.lidl], m.rows.uberEarly.id)).toBeNull()
+    // Imported from there, it is a transaction of its own, as the review says.
+    expect(h.lineOf(m.refs.lidl).proposal?.action).toBe('create')
+  })
+
+  it('a link to a lone first leg on a line ignored earlier is refused, nothing stored', async () => {
+    const { leg, first, second } = await loneLeg()
+    expect(await ignoreOnly([first, second])).not.toBeNull()
+    const refusal = h.store.decide(first, { kind: 'link_transfer', transaction_id: leg.id })
+    await expect(refusal).rejects.toThrow(IGNORED_ADDS_NO_ROW)
+    expect((await stagedChoice(first))?.decision).toBeUndefined()
+  })
+
+  it('the two legs of an ignored pair, imported from there, are each a transaction of their own', async () => {
+    const m = await h.month()
+    const pair = [m.refs.pocketOut, m.refs.pocketIn]
+    expect(h.lineOf(m.refs.pocketOut)).toMatchObject({ group: 'pair', refs: pair })
+    await ignoreOnly(pair)
+    // Under Seen before each leg is a line of its own, which would create a transaction.
+    for (const ref of pair) {
+      expect(h.lineOf(ref)).toMatchObject({ group: 'seen', why: 'Ignored earlier.', refs: [ref] })
+      expect(h.lineOf(ref).proposal?.action).toBe('create')
+    }
+    await h.store.setTicked(
+      h.store.review!.lines.map((l) => l.ref),
+      false,
+    )
+    await h.store.setTicked(pair, true)
+    await h.store.importSelected()
+    // A ruling (R3 fix round 1, call c): not the move between the two accounts, but an expense
+    // out of Revolut EUR and an income into Rainy day. Undo of the Ignore is the way back to the pair.
+    const moved = (await held.transactions!.list()).filter((t) => t.amount__from.value === 20000)
+    expect(moved.map((t) => [t.account_id__from, t.account_id__to]).sort()).toEqual(
+      [
+        [h.ids.revolut, null],
+        [null, h.ids.rainy],
+      ].sort(),
+    )
+  })
+
+  it('Ignore selected over lines ignored already commits nothing, and the first Ignore stays undoable', async () => {
+    const { m, stamp } = await ignoredTwo()
+    await h.store.setTicked([m.refs.lidl], true)
+    expect(await h.store.ignoreSelected()).toBeNull()
+    expect(h.store.undoStamp).toBe(stamp)
+    expect(h.store.canUndo).toBe(true)
+    await h.store.undoLast(stamp)
+    expect(h.lineOf(m.refs.lidl)).toMatchObject({ group: 'new', recorded: null })
   })
 
   it('a later statement with the same lines still sees them as ignored', async () => {

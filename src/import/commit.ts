@@ -43,11 +43,13 @@ export interface CommitDeps {
   staging: ImportStagingRepository
 }
 
-/** The staged line without its tick: what a line ignored by Ignore selected stays staged as. */
+/**
+ * The staged line unticked, the rest of its choice kept: what a line ignored by Ignore selected
+ * stays staged as. Unticked in so many words, so no default ticks it again (a part answered
+ * otherwise later makes it a line not recorded, which a default would tick).
+ */
 function unticked(l: StagedLine): StagedLine {
-  if (l.choice?.ticked === undefined) return l
-  const { ticked: _, ...rest } = l.choice
-  return { ...l, choice: Object.keys(rest).length === 0 ? null : rest }
+  return { ...l, choice: { ...l.choice, ticked: false } }
 }
 
 /** The file a staged line's ref names: refs are `<file id>:<position>` (`ImportStagingRepository.addFile`). */
@@ -214,7 +216,7 @@ export class LeftLinesMissingError extends Error {
  *   review shows them, recorded as ignored, under Seen before as ignored earlier, where they can be
  *   ticked and imported, and the next Import selected takes them out as it does any line seen
  *   before and unticked. The record keeps them as they were; Undo leaves a line still staged as it
- *   is (`restoreIn`), so after Undo they are unticked where nothing ticks them by default.
+ *   is (`restoreIn`), so after Undo they come back unticked.
  */
 export type CommitScope = 'review' | 'lines' | 'ignored'
 

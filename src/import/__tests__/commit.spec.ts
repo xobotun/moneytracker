@@ -589,9 +589,9 @@ describe('writeCommit', () => {
     const done = await writeCommit(w.deps, units, { rules: [], leaving: [], left: leftAs(s, [ref]) }, STAMP, 'ignored')
     expect(done.error).toBeNull()
     expect((await allLines(w)).map((l) => [l.state, l.transaction_id])).toEqual([['skipped', null]])
-    // Still staged, its tick gone and the rest of its choice kept.
+    // Still staged, unticked (never ticked again by a default) and the rest of its choice kept.
     expect(await stagedRefs()).toEqual([ref, refOf(CSV_FILE, b)].sort())
-    expect((await w.staging.lines()).find((l) => l.ref === ref)!.choice).toEqual({ create_merchant: true })
+    expect((await w.staging.lines()).find((l) => l.ref === ref)!.choice).toEqual({ ticked: false, create_merchant: true })
     // The record keeps it as it was.
     expect((await w.staging.lastCommit())!.lines.map((l) => [l.ref, l.choice])).toEqual([
       [ref, { ticked: true, create_merchant: true }],
