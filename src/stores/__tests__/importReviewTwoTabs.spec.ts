@@ -2,11 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { held } from '@/components/budgets/__tests__/dbInitMock'
 import {
+  CURRENT_PART,
+  cardPayment,
   setupImportHarness,
   teardownImportHarness,
   type ImportHarness,
   type ImportHarnessMonth,
 } from '@/components/import/__tests__/harness'
+import { csv } from '@/import/__tests__/csvFixtures'
 import type { Transaction } from '@/db/types'
 import type { UUID } from '@/db/uuid'
 import type { Decision, LineChoice, ReviewLine } from '@/import/types'
@@ -252,5 +255,152 @@ describe('a choice written in one tab keeps what the other tab staged (I1, P3e, 
     expect(await rowsOf(1234)).toEqual([])
     expect((await held.transactions!.findById(mine.id))?.amount__from.value).toBe(1250)
     expect((await stagedChoice(m.refs.lidl))?.decision).toEqual(pick(mine.id))
+  })
+})
+
+describe('a kept edit is kept only on the grouping it was made on (R4, N1)', () => {
+  const REGROUPED = /^Not kept: this line was combined or split since you opened it\.$/
+
+  /**
+   * The month staged in tab A, tab B opened over it, then tab A combines the Lidl line of 3 Nov
+   * (−12.34, the group's first line) and the nahkauf line of 5 Nov (−11.99): one of −24.33.
+   */
+  async function combinedInA(): Promise<{ m: ImportHarnessMonth; b: Store }> {
+    const m = await h.month()
+    const b = await secondTab()
+    await h.store.combine([m.refs.lidl, m.refs.nahkauf])
+    expect(h.lineOf(m.refs.nahkauf)).toMatchObject({
+      ref: m.refs.lidl,
+      refs: [m.refs.lidl, m.refs.nahkauf],
+      proposal: { action: 'create', input: { amount__from: { value: 2433, scale: 2 } } },
+    })
+    // Tab B still shows the two lines apart.
+    expect(lineIn(b, m.refs.lidl).refs).toEqual([m.refs.lidl])
+    expect(lineIn(b, m.refs.nahkauf).refs).toEqual([m.refs.nahkauf])
+    return { m, b }
+  }
+
+  /** Tab A imports what it ticked; the group goes in as one transaction of the two lines' sum. */
+  async function groupGoesInAsItsSum(m: ImportHarnessMonth): Promise<void> {
+    h.tick()
+    await h.store.importSelected()
+    expect(h.store.changedSince).not.toContain(m.refs.lidl)
+    expect(await rowsOf(2433)).toHaveLength(1)
+    expect(await rowsOf(1234)).toEqual([])
+    expect(await rowsOf(1199)).toEqual([])
+  }
+
+  it("a stale Keep for import on the group's first line is refused and keeps nothing", async () => {
+    const { m, b } = await combinedInA()
+    const edit = h.editOf(lineIn(b, m.refs.lidl), h.ids.household)
+    expect(edit.input.amount__from.value).toBe(1234)
+
+    await expect(b.keep(m.refs.lidl, edit, NO_ALSO)).rejects.toThrow(REGROUPED)
+    expect(await stagedChoice(m.refs.lidl)).toEqual({ combine: m.refs.lidl })
+    expect(await stagedChoice(m.refs.nahkauf)).toEqual({ combine: m.refs.lidl })
+    // Tab B now shows the line as it is: in the group.
+    expect(lineIn(b, m.refs.lidl).refs).toEqual([m.refs.lidl, m.refs.nahkauf])
+
+    await groupGoesInAsItsSum(m)
+  })
+
+  it('a stale Keep for import on the other line of the group is refused and keeps nothing', async () => {
+    const { m, b } = await combinedInA()
+    const edit = h.editOf(lineIn(b, m.refs.nahkauf), h.ids.household)
+
+    await expect(b.keep(m.refs.nahkauf, edit, NO_ALSO)).rejects.toThrow(REGROUPED)
+    expect(await stagedChoice(m.refs.lidl)).toEqual({ combine: m.refs.lidl })
+    expect(await stagedChoice(m.refs.nahkauf)).toEqual({ combine: m.refs.lidl })
+
+    await groupGoesInAsItsSum(m)
+  })
+
+  it('a stale Save now with an edit is refused, keeps nothing and imports nothing', async () => {
+    const { m, b } = await combinedInA()
+    const edit = h.editOf(lineIn(b, m.refs.lidl), h.ids.household)
+
+    h.tick()
+    await expect(b.saveNow(m.refs.lidl, edit, NO_ALSO)).rejects.toThrow(REGROUPED)
+    expect(await rowsOf(1234)).toEqual([])
+    expect(await rowsOf(2433)).toEqual([])
+    expect(await stagedChoice(m.refs.lidl)).toEqual({ combine: m.refs.lidl })
+
+    await groupGoesInAsItsSum(m)
+  })
+
+  it('a stale Keep for import on a group the other tab split up is refused and keeps nothing', async () => {
+    const m = await h.month()
+    await h.store.combine([m.refs.lidl, m.refs.nahkauf])
+    const b = await secondTab()
+    const edit = h.editOf(lineIn(b, m.refs.lidl), h.ids.household)
+    expect(edit.input.amount__from.value).toBe(2433)
+    await h.store.uncombine(m.refs.lidl)
+
+    await expect(b.keep(m.refs.lidl, edit, NO_ALSO)).rejects.toThrow(REGROUPED)
+    expect(await stagedChoice(m.refs.lidl)).toBeNull()
+    expect(await stagedChoice(m.refs.nahkauf)).toBeNull()
+    expect(lineIn(b, m.refs.lidl).refs).toEqual([m.refs.lidl])
+
+    h.tick()
+    await h.store.importSelected()
+    expect(await rowsOf(1234)).toHaveLength(1)
+    expect(await rowsOf(2433)).toEqual([])
+  })
+
+  it('a stale Split up leaves an edit kept since on a line the other tab split up first', async () => {
+    const m = await h.month()
+    await h.store.combine([m.refs.lidl, m.refs.nahkauf])
+    const b = await secondTab()
+    // Tab A splits the group and keeps an edit for the Lidl line alone.
+    await h.store.uncombine(m.refs.lidl)
+    const edit = h.editOf(h.lineOf(m.refs.lidl), h.ids.household)
+    expect(edit.input.amount__from.value).toBe(1234)
+    await h.store.keep(m.refs.lidl, edit, NO_ALSO)
+
+    // Tab B, still showing the group, splits it too: the line is no longer in it, and keeps its edit.
+    await b.uncombine(m.refs.lidl)
+    expect(await stagedChoice(m.refs.lidl)).toEqual({ edit, ticked: true })
+  })
+
+  it('a tab that read the Combine keeps an edit for the group as before', async () => {
+    const { m, b } = await combinedInA()
+    await b.load()
+    const edit = h.editOf(lineIn(b, m.refs.lidl), h.ids.household)
+    expect(edit.input.amount__from.value).toBe(2433)
+
+    await b.keep(m.refs.lidl, edit, NO_ALSO)
+    expect(await stagedChoice(m.refs.lidl)).toEqual({ combine: m.refs.lidl, edit, ticked: true })
+  })
+
+  it('Apply to others in a stale tab passes over a line the other tab combined', async () => {
+    // Three Lidl lines no rule knows: each lacks only its category.
+    const file = await h.drop(
+      csv(
+        cardPayment('Lidl', '2026-11-03 18:41:07', '-12.34', { Balance: '987.66' }),
+        cardPayment('Lidl', '2026-11-04 10:00:00', '-5.00', { Balance: '982.66' }),
+        cardPayment('Lidl', '2026-11-05 10:00:00', '-3.00', { Balance: '979.66' }),
+      ),
+    )
+    h.tick()
+    await h.store.answerPart(file.id, CURRENT_PART, { account_id: h.ids.revolut })
+    const [own, second, third] = [0, 1, 2].map((i) => `${file.id}:${i}`) as [string, string, string]
+    const b = await secondTab()
+    await h.store.combine([second, third])
+
+    // Tab B keeps a category for the first line and applies it to the others it shows apart.
+    const edit = h.editOf(lineIn(b, own), h.ids.household)
+    expect(b.applyToOthersCount(own, edit)).toBe(2)
+    await b.keep(own, edit, { applyToOthers: true, always: false })
+    expect((await stagedChoice(own))?.edit).toEqual(edit)
+    // The combined lines get no copy made for a line alone.
+    expect(await stagedChoice(second)).toEqual({ combine: second })
+    expect(await stagedChoice(third)).toEqual({ combine: second })
+
+    // Tab A imports the group it combined (the first line it was not shown with B's edit waits).
+    h.tick()
+    await h.store.setTicked([own], false)
+    await h.store.importSelected()
+    expect(await rowsOf(800)).toHaveLength(1)
+    expect(await rowsOf(500)).toEqual([])
   })
 })

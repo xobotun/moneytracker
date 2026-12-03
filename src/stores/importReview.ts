@@ -19,7 +19,7 @@ import { newId, type UUID } from '@/db/uuid'
 import type { Account, CategoryPart, ImportLine, ImportRule, Transaction } from '@/db/types'
 import type { ImportedSoFar } from '@/db/repositories/ImportLinesRepository'
 import { ruleId, type ImportRuleInput } from '@/db/repositories/ImportRulesRepository'
-import type { ChoiceUpdate, KeptFile } from '@/db/repositories/ImportStagingRepository'
+import type { ChoiceUpdate, KeptFile, StagedGroup } from '@/db/repositories/ImportStagingRepository'
 import type { TransactionCreateInput } from '@/db/repositories/TransactionsRepository'
 import { addDays, todayLocal } from '@/money/dates'
 import { RateHistory } from '@/money/rateHistory'
@@ -113,6 +113,12 @@ import { useTransactionsStore } from './transactions'
 // proposal, and its choices but the tick): Import selected, Import all as is and Ignore selected
 // hold back a line unlike it (`asShown`, `changedSince`), and Save now refuses one ("…: this line
 // changed since you opened it."), never overriding a pick made in another tab.
+//
+// A kept edit holds a whole transaction, amounts included, made for the grouping its line had
+// when the dialog opened: one line, or a "Combine into one" group (design §9.8). So it is never
+// carried to another grouping (the final review's P-1 and N1): Combine and Split up take the
+// kept edits of the lines they regroup out (`regrouped`), and Keep for import and Save now keep
+// an edit only while staging still has its line in the group this tab showed (`keepEdit`).
 //
 // Undo of the last Import (design §9.6, `undo.ts`): `undoStamp` names the Import whose record
 // staging keeps (`last_commit`; Import selected, Import all as is, Save now and Ignore selected
@@ -218,6 +224,15 @@ interface StagingRead {
   lines: readonly StagedLine[]
   rules: readonly ImportRuleInput[]
   newTags: readonly StagedTag[]
+}
+
+/**
+ * The staged line a kept edit is made on (the first line of its review line, which keeps it) and
+ * the group it was in when the dialog opened (`madeOn`, `keepEdit`).
+ */
+interface MadeOn {
+  ref: string
+  group: StagedGroup
 }
 
 /** A rate the review asked for that the applied rates lack on its day. */
@@ -395,6 +410,33 @@ const patchOf =
   (patch: Partial<LineChoice>) =>
   (choice: LineChoice | null): LineChoice | null =>
     withChoice(choice, patch)
+
+/**
+ * `choice` with `patch` applied by Combine or Split up, which put the line in another group: its
+ * kept edit goes, with the tick keeping it gave (an untick stays), since an edit made for one
+ * grouping, its amounts above all, does not carry to another (the final review's P-1). Pavel sees
+ * the line as the review proposes it and can keep an edit again. A line with no kept edit only
+ * takes `patch`.
+ */
+function regrouped(choice: LineChoice | null, patch: Partial<LineChoice>): LineChoice | null {
+  if (choice?.edit === undefined) return withChoice(choice, patch)
+  return withChoice(choice, {
+    ...patch,
+    edit: undefined,
+    ...(choice.ticked === true ? { ticked: undefined } : {}),
+  })
+}
+
+/** Whether two "Combine into one" groups (`StagedGroup`) are one: the same first line and lines. */
+function sameGroup(a: StagedGroup | undefined, b: StagedGroup | undefined): boolean {
+  if (a === undefined || b === undefined || a.combine !== b.combine) return false
+  if (a.refs.length !== b.refs.length) return false
+  const theirs = new Set(b.refs)
+  return a.refs.every((ref) => theirs.has(ref))
+}
+
+/** Why Keep for import and Save now keep nothing for a line regrouped since the dialog opened (`keepEdit`). */
+export const NOT_KEPT_REGROUPED = 'Not kept: this line was combined or split since you opened it.'
 
 /** What a line still lacks before it can be imported, in words (`importable` says whether it can). */
 const MISSING_WORDS: Record<Missing, string> = {
@@ -624,6 +666,24 @@ export const useImportStore = defineStore('import', () => {
   const choiceOf = (ref: string): LineChoice | null => stagedByRef.get(ref)?.choice ?? null
   /** The ref of the review line `ref` is shown in (a combined group's first line, the line a copy shows as); `ref` itself when none. */
   const lineRef = (ref: string) => lineOfRef.get(ref)?.ref ?? ref
+  /** The group the staged line `ref` is in as this tab read staging (`StagedGroup`). */
+  const heldGroupOf = (ref: string): StagedGroup => {
+    const combine = choiceOf(ref)?.combine ?? null
+    if (combine === null) return { combine, refs: [ref] }
+    return {
+      combine,
+      refs: staged.value.filter((l) => l.choice?.combine === combine).map((l) => l.ref),
+    }
+  }
+  /**
+   * The line an edit for the review line holding `ref` is made on (its first line, which keeps
+   * it), and that line's group as this tab showed it (`heldGroupOf`): what `keepEdit` compares
+   * staging with.
+   */
+  const madeOn = (ref: string): MadeOn => {
+    const own = lineRef(ref)
+    return { ref: own, group: heldGroupOf(own) }
+  }
 
   // ---------- the snapshot ----------
 
@@ -1569,21 +1629,41 @@ export const useImportStore = defineStore('import', () => {
    * Keeps the edit for its line, ticked; with `applyToOthers`, copies it to the lines `copiedTo`
    * names; with `always`, stages a text rule for the line's text giving the edit's merchant and
    * main category (none when it would give nothing). One transaction of the staging database.
+   *
+   * The edit is made on `on`, the line and the group the dialog opened on (by default as this tab
+   * holds them now), and kept only while staging still has that line in that group: another tab
+   * combined it with other lines or split its group since, and nothing is kept, no copy and no
+   * rule; the review is built again and it throws `NOT_KEPT_REGROUPED` (the final review's N1). A
+   * line `copiedTo` reaches that another tab regrouped since gets no copy. A line no longer staged
+   * is passed over, as before.
    */
-  async function keepEdit(ref: string, edit: KeptEdit, also: KeepAlso): Promise<string> {
+  async function keepEdit(
+    ref: string,
+    edit: KeptEdit,
+    also: KeepAlso,
+    on: MadeOn = madeOn(ref),
+  ): Promise<string> {
     const target = lineRef(ref)
-    const changes: ChoiceUpdate[] = [{ ref: target, update: patchOf({ edit, ticked: true }) }]
-    if (also.applyToOthers) changes.push(...copiedTo(target, edit))
+    const copies = also.applyToOthers ? copiedTo(target, edit) : []
     const rule = also.always ? alwaysRule(target, edit) : null
     const repo = staging()
-    await repo.transaction(async (tx) => {
+    const kept = await repo.transaction(async (tx) => {
+      const now = await repo.groupsIn(tx, [on.ref, ...copies.map((c) => c.ref)])
+      const own = now.get(on.ref)
+      if (own !== undefined && !sameGroup(own, on.group)) return false
+      const changes: ChoiceUpdate[] = [
+        { ref: target, update: patchOf({ edit, ticked: true }) },
+        ...copies.filter((c) => sameGroup(now.get(c.ref), heldGroupOf(c.ref))),
+      ]
       await repo.updateChoicesIn(tx, changes)
       if (rule !== null) {
         const id = ruleId(rule)
         await stageRulesIn(tx, (current) => [...current.filter((x) => ruleId(x) !== id), rule])
       }
+      return true
     })
     await rebuild()
+    if (!kept) throw new Error(NOT_KEPT_REGROUPED)
     return target
   }
 
@@ -1858,12 +1938,15 @@ export const useImportStore = defineStore('import', () => {
    * second tab): a line gone meanwhile (imported or discarded elsewhere) throws "This line is no
    * longer in the review." and keeps nothing; a line whose proposal or choices changed (a pick made
    * in another tab) is refused, "…: this line changed since you opened it.", never overridden: Pavel
-   * opens it again. Every refusal throws; none returns null.
+   * opens it again. Every refusal throws; none returns null. An edit whose line another tab
+   * combined or split since keeps nothing and throws `NOT_KEPT_REGROUPED` (`keepEdit`).
    */
   function saveNow(ref: string, edit: KeptEdit | null, also: KeepAlso): Promise<string | null> {
     return exclusive(async () => {
       say(null)
       const opened = lineOfRef.get(ref)
+      // The grouping the dialog's edit was made on, before the review is built again.
+      const on = madeOn(ref)
       const shown = shownFor()
       await rebuild()
       const now = lineOfRef.get(ref)
@@ -1871,13 +1954,13 @@ export const useImportStore = defineStore('import', () => {
         throw new Error('This line is no longer in the review.')
       if (now.ref !== opened.ref || unlike(now, shown)) {
         // An edit is kept all the same (P6: a refused Save now has kept it), over the choice as
-        // staged now, so the other tab's pick stays.
-        if (edit !== null) await keepEdit(ref, edit, also)
+        // staged now, so the other tab's pick stays; never on a line regrouped since (N1).
+        if (edit !== null) await keepEdit(ref, edit, also, on)
         const said = edit === null ? 'Not saved' : 'Kept for import, but not saved'
         throw new Error(`${said}: this line changed since you opened it.`)
       }
       // No edit: the line goes in as its own proposal, and nothing is kept (an untouched dialog).
-      const target = edit === null ? lineRef(ref) : await keepEdit(ref, edit, also)
+      const target = edit === null ? lineRef(ref) : await keepEdit(ref, edit, also, on)
       const line = lineOfRef.get(target)
       if (line === undefined) throw new Error('This line is no longer in the review.')
       if (!importable(line)) {
@@ -1901,8 +1984,9 @@ export const useImportStore = defineStore('import', () => {
   }
 
   /**
-   * The choices "Combine into one" stores for the lines holding `refs` (`combine`), by ref, and the
-   * group's first line; throws for lines of more than one account, or fewer than two lines.
+   * The choices "Combine into one" stores for the lines holding `refs` (`combine`), by ref, their
+   * kept edits taken out (`regrouped`), and the group's first line; throws for lines of more than
+   * one account, or fewer than two lines.
    */
   function combination(refs: readonly string[]): {
     head: string
@@ -1919,22 +2003,32 @@ export const useImportStore = defineStore('import', () => {
     const ordered = [head, ...members.filter((m) => m !== head)]
     return {
       head,
-      changes: new Map(ordered.map((ref) => [ref, withChoice(choiceOf(ref), { combine: head })])),
+      changes: new Map(ordered.map((ref) => [ref, regrouped(choiceOf(ref), { combine: head })])),
     }
   }
 
-  /** "Combine into one" (design §9.8): lines of one account, the group named by the first. */
+  /**
+   * "Combine into one" (design §9.8): lines of one account, the group named by the first. The
+   * kept edits of the lines it regroups go (`regrouped`): the group is proposed as one of their sum.
+   */
   function combine(refs: readonly string[]): Promise<void> {
     return exclusive(async () => {
       const { head, changes } = combination(refs)
       await writeChoices(
-        [...changes.keys()].map((ref) => ({ ref, update: patchOf({ combine: head }) })),
+        [...changes.keys()].map((ref) => ({
+          ref,
+          update: (now) => regrouped(now, { combine: head }),
+        })),
       )
       await rebuild()
     })
   }
 
-  /** "Split up": the group's lines are lines of their own again; a row the group was given goes with it. */
+  /**
+   * "Split up": the group's lines are lines of their own again; a row the group was given goes with
+   * it, and so does an edit kept for the group (`regrouped`): each line is proposed on its own. A
+   * line another tab took out of the group since is left as it is.
+   */
   function uncombine(ref: string): Promise<void> {
     return exclusive(async () => {
       const head = choiceOf(ref)?.combine ?? lineRef(ref)
@@ -1944,8 +2038,9 @@ export const useImportStore = defineStore('import', () => {
         members.map((m) => ({
           ref: m,
           update: (now) => {
-            const dropRow = m === head && isRowDecision(now?.decision)
-            return withChoice(now, {
+            if (now?.combine !== head) return now
+            const dropRow = m === head && isRowDecision(now.decision)
+            return regrouped(now, {
               combine: undefined,
               ...(dropRow ? { decision: undefined } : {}),
             })
