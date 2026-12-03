@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { VueWrapper } from '@vue/test-utils'
-import { settle } from '@/components/tags/__tests__/dom'
+import { button as domButton, settle } from '@/components/tags/__tests__/dom'
 import { moneyAmount } from '@/db/MoneyAmount'
 import type { UUID } from '@/db/uuid'
 import { UNDO_BLOCKED, UNDO_SUPERSEDED } from '@/import/undo'
@@ -249,6 +249,125 @@ describe('ImportResult', () => {
     expect(w.text().toLowerCase()).not.toContain('wrong')
     await block.find('button').trigger('click')
     expect(push).toHaveBeenCalledWith({ path: '/transactions', query: { edit: income.id } })
+  })
+
+  /**
+   * The month imported with two incomes of Pavel's in the statement's period that no line made: one
+   * that brings the app up to the statement's balance, and a starting income of 500.00 that the app
+   * holds on top of it, which is what the check names as the possible opening money.
+   */
+  async function importedWithOpening() {
+    const m = await h.month()
+    await h.typed(-98351, '2026-11-01 08:00:00', h.ids.interest, {
+      account_id__from: null,
+      account_id__to: h.ids.revolut,
+    })
+    const opening = await h.typed(-50000, '2026-11-02 09:00:00', h.ids.interest, {
+      account_id__from: null,
+      account_id__to: h.ids.revolut,
+      description__user: 'Start',
+    })
+    h.tick()
+    const result = await h.store.importSelected()
+    const first = result.after.find((c) => c.account_ids.includes(h.ids.revolut))!
+    expect(first.probable_opening).toBe(opening.id)
+    return { m, opening, result, first }
+  }
+
+  const correctionRows = () =>
+    h.db.exec<{
+      id: string
+      account_id: string
+      balance_value: number
+      balance_scale: number
+      corrected_at_local: string
+      note: string | null
+    }>('SELECT * FROM balance_corrections WHERE deleted_at_utc IS NULL')
+
+  it('offers to turn a possible starting income into a correction', async () => {
+    const { opening, first } = await importedWithOpening()
+    const w = await h.mount(ImportView)
+    await settle()
+    const offer = button(w, 'Turn into a correction')!
+    expect(offer.classes()).toContain('p-button-outlined')
+    // Asking changes nothing.
+    await offer.trigger('click')
+    await settle()
+    expect(document.body.textContent).toContain(
+      'Turn the income of 500.00€ on 2 Nov 2026 into a balance correction? The income goes, and Revolut EUR is set to 500.00€ at that moment.',
+    )
+    expect(await correctionRows()).toHaveLength(0)
+    expect(await useTransactionsStore().find(opening.id)).not.toBeNull()
+    // Cancel keeps everything.
+    domButton('Cancel').click()
+    await settle()
+    expect(await useTransactionsStore().find(opening.id)).not.toBeNull()
+
+    await button(w, 'Turn into a correction')!.trigger('click')
+    await settle()
+    domButton('Turn into a correction').click()
+    await settle()
+
+    expect(await useTransactionsStore().find(opening.id)).toBeNull()
+    const corrections = await correctionRows()
+    expect(corrections).toHaveLength(1)
+    expect(corrections[0]).toMatchObject({
+      account_id: h.ids.revolut,
+      balance_value: 50000,
+      balance_scale: 2,
+      note: 'Start',
+    })
+    expect(corrections[0]!.corrected_at_local.slice(0, 10)).toBe('2026-11-02')
+    // The check was worked out again: the app's balance moved, and the income is no longer named.
+    const now = h.store.result!.after.find((c) => c.account_ids.includes(h.ids.revolut))!
+    expect(now.app).not.toEqual(first.app)
+    expect(now.probable_opening).toBeNull()
+    expect(w.find('[data-probable-opening]').exists()).toBe(false)
+    expect(w.find('[data-differs]').exists() || w.find('[data-matches]').exists()).toBe(true)
+  })
+
+  it('keeps Undo for the rows the import wrote after an income was turned into a correction', async () => {
+    const { m, result } = await importedWithOpening()
+    const w = await h.mount(ImportView)
+    await settle()
+    await button(w, 'Turn into a correction')!.trigger('click')
+    await settle()
+    domButton('Turn into a correction').click()
+    await settle()
+    expect(h.store.canUndo).toBe(true)
+    await button(w, 'Undo this import')!.trigger('click')
+    await settle()
+    expect(h.store.result).toBeNull()
+    expect(h.store.undoStamp).not.toBe(result.stamp)
+    expect(await correctionRows()).toHaveLength(1)
+    expect(h.store.review!.lines.flatMap((l) => l.refs)).toContain(m.refs.lidl)
+  })
+
+  it('shows the refusal when the row is no longer an income', async () => {
+    const { opening } = await importedWithOpening()
+    const w = await h.mount(ImportView)
+    await settle()
+    // The row is deleted after the result was shown.
+    await useTransactionsStore().remove(opening.id)
+    await button(w, 'Turn into a correction')!.trigger('click')
+    await settle()
+    domButton('Turn into a correction').click()
+    await settle()
+    expect(w.find('[data-turn-refusal]').text()).toContain(
+      'This row is no longer an income, so it was not turned into a correction.',
+    )
+    expect(await correctionRows()).toHaveLength(0)
+  })
+
+  it('hides the amounts of the question while amounts are hidden', async () => {
+    await importedWithOpening()
+    useLayoutStore().hideAmounts = true
+    const w = await h.mount(ImportView)
+    await settle()
+    await button(w, 'Turn into a correction')!.trigger('click')
+    await settle()
+    expect(document.body.textContent).toContain('Turn the income of')
+    expect(document.body.textContent).not.toContain('500.00')
   })
 
   it('lists the rows and lines that did not match', async () => {

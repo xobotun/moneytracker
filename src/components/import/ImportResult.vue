@@ -2,6 +2,7 @@
 import { computed, ref, watchEffect } from 'vue'
 import { useRouter } from 'vue-router'
 import Button from 'primevue/button'
+import Dialog from 'primevue/dialog'
 import FormRefusal from '@/components/FormRefusal.vue'
 import MoneyText from '@/components/MoneyText.vue'
 import type { MoneyAmount } from '@/db/MoneyAmount'
@@ -30,8 +31,13 @@ import { amountCells, happenedOn, rowText } from '@/transactions/rowModel'
  * A row of Pavel's that no bank line matched opens through `/transactions?edit=<id>`; the result
  * lives in the store, so it is still here when he comes back.
  *
- * P13 adds the opening-money correction to the row of a balance whose `probable_opening` is set,
- * beside the link that opens the income (the `data-probable-opening` block).
+ * The row of a balance whose `probable_opening` is set offers, beside the link that opens the income
+ * (the `data-probable-opening` block), "Turn into a correction" (design §11.2): after asking, the
+ * transactions store turns the income into a balance correction holding the income's own amount
+ * (`convertIncomeToCorrection`, one database transaction), then `recheckBalances` works the
+ * balance checks out again. A refusal (the row is no longer a live income) shows beside the Button.
+ * Undo is not changed here: the deleted income no longer carries the Import's stamp, so the
+ * store's own check (`undoBlockedIn`) blocks Undo and the page says why.
  */
 const props = defineProps<{ result: CommitResult }>()
 const emit = defineEmits<{ review: []; more: []; open: [ref: string] }>()
@@ -208,6 +214,56 @@ function rowOf(id: UUID): { title: string; day: string; amount: MoneyAmount | nu
   }
 }
 
+// --- Turn a possible starting income into a balance correction (design §11.2) ---------------------
+
+/** The income being asked about, and which row's refusal is shown. */
+const asking = ref<UUID | null>(null)
+const converting = ref(false)
+const turnRefusal = ref<{ id: UUID; text: string } | null>(null)
+
+const asked = computed(() => (asking.value === null ? null : (found.value.get(asking.value) ?? null)))
+const askedAccount = computed(() => {
+  const id = asked.value?.account_id__to
+  return id ? (accounts.byId.get(id)?.name ?? '') : ''
+})
+
+function askToTurn(id: UUID): void {
+  turnRefusal.value = null
+  asking.value = id
+}
+
+async function turnIntoCorrection(): Promise<void> {
+  const id = asking.value
+  if (id === null) return
+  converting.value = true
+  turnRefusal.value = null
+  try {
+    await transactions.convertIncomeToCorrection(id)
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e)
+    turnRefusal.value = {
+      id,
+      text: /not found|only an income/i.test(message)
+        ? 'This row is no longer an income, so it was not turned into a correction.'
+        : `Could not turn the income into a correction (${message}).`,
+    }
+    asking.value = null
+    converting.value = false
+    return
+  }
+  asking.value = null
+  try {
+    await store.recheckBalances()
+  } catch (e) {
+    turnRefusal.value = {
+      id,
+      text: `The income is now a correction, but the balances could not be checked again (${e instanceof Error ? e.message : String(e)}).`,
+    }
+  } finally {
+    converting.value = false
+  }
+}
+
 function openRow(id: UUID): void {
   void router.push({ path: '/transactions', query: { edit: id } })
 }
@@ -315,7 +371,7 @@ function openRow(id: UUID): void {
           <p>
             This income may be your starting money counted twice, or a row recorded differently:
           </p>
-          <div>
+          <div class="flex flex-wrap items-center gap-2">
             <Button
               :label="rowOf(row.check.probable_opening).title"
               text
@@ -324,7 +380,22 @@ function openRow(id: UUID): void {
               :aria-label="`Open ${rowOf(row.check.probable_opening).title}`"
               @click="openRow(row.check.probable_opening)"
             />
+            <Button
+              v-if="found.has(row.check.probable_opening)"
+              label="Turn into a correction"
+              outlined
+              severity="secondary"
+              @click="askToTurn(row.check.probable_opening)"
+            />
           </div>
+          <p
+            v-if="turnRefusal !== null && turnRefusal.id === row.check.probable_opening"
+            role="alert"
+            data-turn-refusal
+            class="text-sm text-red-600 dark:text-red-400"
+          >
+            {{ turnRefusal.text }}
+          </p>
         </div>
 
         <div v-if="row.check.unmatched_rows.length > 0" class="flex flex-col gap-1" data-unmatched>
@@ -379,5 +450,23 @@ function openRow(id: UUID): void {
         </div>
       </div>
     </section>
+
+    <Dialog
+      :visible="asking !== null"
+      modal
+      header="Turn into a correction?"
+      class="w-[28rem] max-w-[92vw]"
+      @update:visible="(v: boolean) => !v && (asking = null)"
+    >
+      <p v-if="asked">
+        Turn the income of <MoneyText :amount="asked.amount__to" /> on
+        {{ formatDay(happenedOn(asked)) }} into a balance correction? The income goes, and
+        {{ askedAccount }} is set to <MoneyText :amount="asked.amount__to" /> at that moment.
+      </p>
+      <template #footer>
+        <Button label="Cancel" text severity="secondary" @click="asking = null" />
+        <Button label="Turn into a correction" :loading="converting" @click="turnIntoCorrection" />
+      </template>
+    </Dialog>
   </div>
 </template>
