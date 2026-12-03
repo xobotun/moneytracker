@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import Button from 'primevue/button'
-import Select from 'primevue/select'
+import Dialog from 'primevue/dialog'
 import AccountEditDialog from '@/components/accounts/AccountEditDialog.vue'
 import { DERIVED_CLASS } from '@/components/derived'
 import FormRefusal from '@/components/FormRefusal.vue'
+import AccountPicker from '@/components/transactions/dialog/AccountPicker.vue'
 import type { ShortId } from '@/db/shortId'
 import type { Account } from '@/db/types'
 import type { UUID } from '@/db/uuid'
@@ -62,10 +63,7 @@ function labelOf(file: StagedFileView, part: PartView): string {
   return `${part.product} · ${part.currency}`
 }
 
-const lineByLine = (file: StagedFileView, part: PartView) =>
-  part.answer !== null && 'line_by_line' in part.answer
-    ? true
-    : part.answer === null && isLineByLine(part, file.parts)
+const lineByLine = (part: PartView) => part.answer !== null && 'line_by_line' in part.answer
 
 /** Whether the part's picker shows: no answer yet, or "Change" was pressed. */
 const editable = (part: PartView) => part.answer === null || changing.value.has(keyOf(part))
@@ -74,10 +72,28 @@ const editable = (part: PartView) => part.answer === null || changing.value.has(
 function pickOf(part: PartView): { id: ShortId | null; derived: boolean } {
   const own = picked.value.get(keyOf(part))
   if (own !== undefined) return { id: own, derived: false }
-  if (part.answer !== null && 'account_id' in part.answer)
-    return { id: part.answer.account_id, derived: part.answer_source !== 'asked' }
+  // An ignored part has no account to offer back, and no guess: the picker shows its placeholder.
+  if (part.answer !== null)
+    return 'account_id' in part.answer
+      ? { id: part.answer.account_id, derived: part.answer_source !== 'asked' }
+      : { id: null, derived: false }
   const top = part.ranked[0]
   return top && top.score > 0 ? { id: top.account_id, derived: true } : { id: null, derived: false }
+}
+
+const SOURCE_TITLES: Record<string, string> = {
+  recorded: 'Taken because its lines were imported before.',
+  balance: "Taken because the file's first balance continues the account's balance.",
+  identifier: 'Taken because the file names this account.',
+  rule: 'Taken from your rule.',
+  kept: 'Kept from when some of its lines were imported.',
+}
+
+/** Said as the title of a derived value: where it comes from, as a sentence. */
+function sourceSentence(part: PartView): string {
+  if (!editable(part)) return SOURCE_TITLES[part.answer_source ?? ''] ?? 'Taken from the evidence.'
+  const why = whyOf(part)
+  return why ? `Suggested because ${why}.` : 'Suggested by the ranking of your accounts.'
 }
 
 function whyOf(part: PartView): string {
@@ -86,40 +102,9 @@ function whyOf(part: PartView): string {
   return part.ranked.find((r) => r.account_id === id)?.reasons.join(', ') ?? ''
 }
 
-interface Option {
-  id: ShortId
-  label: string
-  reasons: string
-}
-interface Group {
-  label: string
-  items: Option[]
-}
-
-/** The ranked accounts first, each with its reasons, then the other active accounts. */
-function groupsOf(part: PartView): Group[] {
-  const ranked = part.ranked.filter((r) => r.score > 0 && accounts.byId.has(r.account_id))
-  const rankedIds = new Set(ranked.map((r) => r.account_id))
-  const others = accounts.sections
-    .flatMap((s) => s.accounts)
-    .filter((a: Account) => !rankedIds.has(a.id))
-  const groups: Group[] = []
-  if (ranked.length > 0)
-    groups.push({
-      label: 'Most likely',
-      items: ranked.map((r) => ({
-        id: r.account_id,
-        label: accountName(r.account_id),
-        reasons: r.reasons.join(', '),
-      })),
-    })
-  if (others.length > 0)
-    groups.push({
-      label: ranked.length > 0 ? 'Other accounts' : 'Accounts',
-      items: others.map((a) => ({ id: a.id, label: a.name, reasons: '' })),
-    })
-  return groups
-}
+/** The ranked accounts the picker offers first (the ranking lists every account; only evidence counts). */
+const likelyOf = (part: PartView) =>
+  part.ranked.filter((r) => r.score > 0 && accounts.byId.has(r.account_id))
 
 async function pick(file: StagedFileView, part: PartView, id: ShortId | null): Promise<void> {
   if (id === null) return
@@ -209,9 +194,12 @@ async function review(): Promise<void> {
   emit('done')
 }
 
-/** Takes off the files that still have a part without an answer. */
+const asking = ref(false)
+
+/** Takes off the files that still have a part without an answer, once Pavel confirmed. */
 async function cancel(): Promise<void> {
   busy.value = true
+  refusal.value = null
   try {
     for (const file of props.files)
       if (file.parts.some((p) => p.answer === null)) await store.removeFile(file.id)
@@ -220,9 +208,13 @@ async function cancel(): Promise<void> {
     return
   } finally {
     busy.value = false
+    asking.value = false
   }
   emit('cancel')
 }
+
+/** The files Cancel would take off the device. */
+const unanswered = computed(() => props.files.filter((f) => f.parts.some((p) => p.answer === null)))
 </script>
 
 <template>
@@ -253,37 +245,19 @@ async function cancel(): Promise<void> {
           </div>
         </div>
         <div class="flex min-w-0 flex-col gap-2">
-          <p v-if="lineByLine(file, part)" data-answer>Decided line by line in the review</p>
+          <p v-if="lineByLine(part)" data-answer>Decided line by line in the review</p>
           <template v-else-if="editable(part)">
-            <Select
+            <label :for="`part-account-${file.id}-${i}`" class="text-sm md:hidden">
+              Account in the app
+            </label>
+            <AccountPicker
+              variant="field"
               :model-value="pickOf(part).id"
               :input-id="`part-account-${file.id}-${i}`"
-              :options="groupsOf(part)"
-              option-group-label="label"
-              option-group-children="items"
-              option-label="label"
-              option-value="id"
-              placeholder="Pick an account"
-              :aria-label="`Account in the app for ${labelOf(file, part)}`"
-              class="min-w-0"
-              :title="pickOf(part).derived ? `suggested: ${whyOf(part)}` : undefined"
+              :ranked="likelyOf(part)"
+              :source="pickOf(part).derived ? sourceSentence(part) : null"
               @update:model-value="pick(file, part, $event)"
-            >
-              <template #value="{ value, placeholder }">
-                <span v-if="value" :class="pickOf(part).derived && DERIVED_CLASS">{{
-                  accountName(value)
-                }}</span>
-                <span v-else>{{ placeholder }}</span>
-              </template>
-              <template #option="{ option }">
-                <div class="flex min-w-0 flex-col">
-                  <span>{{ option.label }}</span>
-                  <span v-if="option.reasons" class="text-sm text-gray-600 dark:text-gray-400">{{
-                    option.reasons
-                  }}</span>
-                </div>
-              </template>
-            </Select>
+            />
             <div class="flex flex-wrap gap-2">
               <Button
                 label="New account"
@@ -307,9 +281,7 @@ async function cancel(): Promise<void> {
           <div v-else class="flex flex-wrap items-center gap-2" data-answer>
             <span
               :class="part.answer_source !== 'asked' && DERIVED_CLASS"
-              :title="
-                part.answer_source !== 'asked' ? `from ${whyOf(part) || 'the evidence'}` : undefined
-              "
+              :title="part.answer_source !== 'asked' ? sourceSentence(part) : undefined"
               >{{
                 part.answer && 'account_id' in part.answer
                   ? accountName(part.answer.account_id)
@@ -326,7 +298,9 @@ async function cancel(): Promise<void> {
             />
           </div>
         </div>
-        <p class="text-sm text-gray-600 dark:text-gray-400">{{ whyOf(part) }}</p>
+        <p v-if="whyOf(part)" class="text-sm text-gray-600 dark:text-gray-400">
+          <span class="md:hidden">Why: </span>{{ whyOf(part) }}
+        </p>
       </div>
     </div>
     <p class="text-sm text-gray-600 dark:text-gray-400">
@@ -335,9 +309,30 @@ async function cancel(): Promise<void> {
     <div class="flex flex-wrap items-center gap-2">
       <FormRefusal :text="refusal" />
       <span class="flex-1" />
-      <Button label="Cancel" severity="secondary" outlined :disabled="busy" @click="cancel" />
+      <Button
+        label="Cancel"
+        severity="secondary"
+        outlined
+        :disabled="busy"
+        @click="asking = true"
+      />
       <Button :label="`Review ${countOf(lineCount, 'line')}`" :loading="busy" @click="review" />
     </div>
+    <Dialog
+      v-model:visible="asking"
+      modal
+      header="Remove the files?"
+      class="w-[28rem] max-w-[92vw]"
+    >
+      <p>
+        Remove {{ unanswered.map((f) => f.name).join(', ') }} from this device? Their lines leave
+        the review. Download them first if you have no other copy.
+      </p>
+      <template #footer>
+        <Button label="Keep them" text severity="secondary" @click="asking = false" />
+        <Button label="Remove" icon="pi pi-trash" :loading="busy" @click="cancel" />
+      </template>
+    </Dialog>
     <AccountEditDialog
       v-model:visible="creatingOpen"
       :account="null"

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h as vh } from 'vue'
+import { primeIcon } from '@/icons/sets'
 import { csv, row } from '@/import/__tests__/csvFixtures'
 import type { PromptKey } from '@/import/types'
 import { useImportStore } from '@/stores/importReview'
@@ -106,6 +107,32 @@ describe('ImportPrompts', () => {
     expect(keys(h.store.prompts)).not.toContain('transfer_category')
     expect(h.store.answers.transfer).toBe(h.ids.savings)
     expect(h.store.review!.lines.filter((l) => l.missing.includes('transfer_category'))).toEqual([])
+  })
+
+  it('shows nothing while no question is open', async () => {
+    const w = await h.mount(ImportPrompts, { props: { prompts: [] } })
+    expect(w.find('[data-prompt]').exists()).toBe(false)
+    expect(w.text()).toBe('')
+  })
+
+  it('offers only the cash accounts in the currency for the cash question', async () => {
+    const accounts = (await import('@/stores/accounts')).useAccountsStore()
+    await accounts.create({
+      name: 'Cash USD',
+      balance: { value: 0, scale: 2, currency: 'USD' },
+      tags: [],
+      colour: '#3b82f6',
+      icon: primeIcon('wallet'),
+      grouping_id: null,
+      is_cash: true,
+    })
+    await h.mount(ImportPrompts, { props: { prompts: [{ kind: 'cash', currency: 'EUR' }] } })
+    ;(input('import-prompt-cash-EUR').closest('.p-select') as HTMLElement).click()
+    await settle()
+    const offered = [...document.querySelectorAll('.p-select-overlay [role=option]')].map((o) =>
+      o.textContent!.trim(),
+    )
+    expect(offered).toEqual(['Accounts', 'Cash EUR'])
   })
 
   it('asks which cash account ATM withdrawals in a currency go to', async () => {

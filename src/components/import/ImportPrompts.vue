@@ -58,6 +58,7 @@ async function answer(prompt: PromptKey, value: unknown): Promise<void> {
         variant="field"
         :input-id="idOf(prompt)"
         :model-value="null"
+        :only="(a) => a.is_cash && a.balance.currency === prompt.currency"
         @update:model-value="answer(prompt, $event)"
       />
       <TagPicker

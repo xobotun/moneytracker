@@ -76,6 +76,8 @@ describe('PartQuestions', () => {
     expect(text).toContain('Deposit · "Rainy day"')
     expect(text).toContain('Deposit · lines naming no pocket')
     expect(text).toContain('Decided line by line in the review')
+    const none = h.store.files[0]!.parts.find((p) => p.pocket === null && p.product === 'Deposit')!
+    expect(none).toMatchObject({ answer: { line_by_line: true }, answer_source: null })
     expect(text).toContain('Ignored lines are remembered and not offered again.')
   })
 
@@ -90,7 +92,7 @@ describe('PartQuestions', () => {
     expect(shown.textContent).toContain('Rainy day')
     // The pre-picked top account is a guess: faint, with its source as the title.
     expect(shown.querySelector('.opacity-80')).not.toBeNull()
-    expect(shown.getAttribute('title')).toContain(part.ranked[0]!.reasons[0]!)
+    expect(shown.parentElement!.getAttribute('title')).toContain(part.ranked[0]!.reasons[0]!)
     expect(pageText()).toContain(part.ranked[0]!.reasons.join(', '))
     shown.click()
     await settle()
@@ -128,6 +130,39 @@ describe('PartQuestions', () => {
     const part = h.store.files[0]!.parts.find((p) => p.key === CURRENT_PART)!
     expect(part.answer).toEqual({ ignore: true })
     expect(pageText()).toContain('Ignored')
+    // Under Change the ignored part offers no guess: the picker is empty.
+    await buttonLabel(w, 'Change the account of Current · EUR').trigger('click')
+    await settle()
+    const shown = selects()[0]!.closest('.p-select') as HTMLElement
+    expect(shown.textContent).toContain('Pick an account')
+    expect(shown.querySelector('.opacity-80')).toBeNull()
+  })
+
+  it('a kept answer reads as kept and derived; a part answered with an archived account names it', async () => {
+    await h.drop(csv(kiosk(), pocketLine('Rainy day')))
+    await h.store.answerPart(h.store.files[0]!.id, CURRENT_PART, { account_id: h.ids.revolut })
+    const accounts = (await import('@/stores/accounts')).useAccountsStore()
+    await accounts.archive(h.ids.holiday)
+    const file = h.store.files[0]!
+    const files = [
+      {
+        ...file,
+        parts: file.parts.map((p) =>
+          p.key === RAINY_PART
+            ? { ...p, answer: { account_id: h.ids.holiday }, answer_source: 'kept' as const }
+            : { ...p, answer: null, answer_source: null },
+        ),
+      },
+    ]
+    const w = await h.mount(PartQuestions, { props: { files } })
+    const answer = w.find('[data-answer]')
+    expect(answer.text()).toContain('Holiday')
+    expect(answer.find('.opacity-80').exists()).toBe(true)
+    expect(answer.find('span').attributes('title')).toBe(
+      'Kept from when some of its lines were imported.',
+    )
+    expect(pageText()).toContain('the answer this part had when some of its lines were imported')
+    expect(pageText()).not.toMatch(/from its lines/)
   })
 
   it('"Review" refuses while a part has no account, naming it', async () => {
@@ -165,6 +200,12 @@ describe('PartQuestions', () => {
     await h.store.answerPart(answered.id, CURRENT_PART, { account_id: h.ids.revolut })
     const w = await mountQuestions()
     await buttonLabel(w, 'Cancel').trigger('click')
+    await settle()
+    // Asks first: the kept copy may be the only one.
+    expect(pageText()).toContain('Remove one.csv from this device?')
+    expect(w.emitted('cancel')).toBeUndefined()
+    expect(h.store.files).toHaveLength(2)
+    button('Remove').click()
     await settle()
     expect(w.emitted('cancel')).toHaveLength(1)
     expect(h.store.files.map((f) => f.name)).toEqual(['two.csv'])
