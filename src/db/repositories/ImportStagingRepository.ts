@@ -35,7 +35,8 @@ import type { TransactionCreateInput, TransactionUpdateInput } from './Transacti
 // second SQLite database on this device (`STAGING_MIGRATIONS`), never the
 // app's, so nothing here is synced, hashed, merged or uploaded. The two
 // databases are never in one transaction: a commit writes the app's database
-// first, then takes its lines out of staging here.
+// first, then takes its lines out of staging here (Ignore selected puts them
+// back, unticked: `writeCommit`'s `ignored` scope).
 //
 // A dropped file stays here with its bytes after its lines are imported,
 // until the user removes it, so it can be downloaded again under its name
@@ -756,7 +757,8 @@ export class ImportStagingRepository {
   /**
    * Takes the lines out of staging (a commit's step, in `tx`), and gives them
    * as they were, with their choices, for the commit to keep in `last_commit`
-   * (a ref not staged is left out). Their files stay, with their bytes, even
+   * (a ref not staged is left out). Ignore selected's step puts them straight
+   * back, unticked (`restoreIn`; `writeCommit`'s `ignored` scope). Their files stay, with their bytes, even
    * when their last line goes (design §12.1): a commit marks them with
    * `setImportedIn`, and they leave the review once they have no line left.
    */
@@ -889,7 +891,8 @@ export class ImportStagingRepository {
   }
 
   /**
-   * Puts lines back into staging, for Undo, in `tx`: the files still on the
+   * Puts lines back into staging, for Undo (and for Ignore selected's step,
+   * which keeps its lines staged, unticked, with no file marker), in `tx`: the files still on the
    * device get back their imported marker as it was (`setImportedIn`'s
    * result), and the kept part answers the Import kept, as they were; nothing
    * else of a file changes, so what the user changed in the review since stays. The lines come back with their choices; a line

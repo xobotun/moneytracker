@@ -79,6 +79,15 @@ describe('decide stores nothing the review refuses', () => {
     expect(h.store.lineMark(ref)).toBeNull()
   })
 
+  it('a row deleted since the review was built (the store not told) is refused, nothing stored', async () => {
+    const m = await h.month()
+    // A sync deletes the row at 18:31 behind the store's back: the held review still offers it.
+    await held.transactions!.softDelete(m.rows.uberLate.id)
+    const refusal = h.store.decide(m.refs.nahkauf, pick(m.rows.uberLate.id))
+    await expect(refusal).rejects.toThrow(DecisionRefusedError)
+    expect(await stagedChoice(m.refs.nahkauf)).toBeNull()
+  })
+
   it('an accepted pick is stored, ticked, as before', async () => {
     const m = await h.month()
     const ref = m.refs.nahkauf
@@ -158,6 +167,95 @@ describe('a pick never silently takes another line\'s row', () => {
     await h.store.load()
     expect(shown(h.lineOf(m.refs.rewe))).toEqual(before)
     expect(h.lineOf(m.refs.rewe).reason).toBe('edit_and_row')
+  })
+
+  it('a transfer a pair would take on its far account, where another line holds it: refused', async () => {
+    const m = await h.month()
+    // Pavel's typed move from Revolut EUR into Rainy day, 8 Nov 09:00.
+    const amount = { value: 5000, scale: 2, currency: 'EUR' }
+    const transfer = await h.typed(-5000, '2026-11-08 09:00:00', h.ids.savings, {
+      account_id__to: h.ids.rainy,
+      amount__to: amount,
+      categories: [{ category_id: h.ids.savings, amount__from: amount, amount__to: amount }],
+    })
+    // A lone Rainy day line of that move, which adds to it on Rainy day on its own.
+    const file = await h.drop(
+      csv(
+        row({
+          Type: 'Transfer',
+          Product: 'Deposit',
+          Description: 'To EUR Rainy day',
+          'Started Date': '2026-11-08 09:00:00',
+          'Completed Date': '2026-11-08 09:00:00',
+          Amount: '50.00',
+          Balance: '250.00',
+        }),
+      ),
+      'rainy.csv',
+    )
+    await h.store.answerPart(file.id, RAINY_PART, { account_id: h.ids.rainy })
+    const lone = `${file.id}:0`
+    expect(h.lineOf(lone).account_id).toBe(h.ids.rainy)
+    expect(rowOf(h.lineOf(lone))).toBe(transfer.id)
+    // The month's pocket pair picks the move: on Revolut EUR no line holds it; on Rainy day, the
+    // pair would take it from the lone line.
+    await refusedFor(m.refs.pocketOut, pick(transfer.id), lone)
+    expect(rowOf(h.lineOf(lone))).toBe(transfer.id)
+  })
+
+  it('a lone first leg another line is linked to: refused', async () => {
+    // An earlier Import: a move out of Current saved on its own, an expense with one leg.
+    const out = await h.drop(
+      csv(
+        row({
+          Type: 'Transfer',
+          Description: 'To EUR Rainy day',
+          'Started Date': '2026-11-08 09:00:00',
+          'Completed Date': '2026-11-08 09:00:00',
+          Amount: '-30.00',
+          Balance: '970.00',
+        }),
+      ),
+      'out.csv',
+    )
+    await h.store.answerPart(out.id, CURRENT_PART, { account_id: h.ids.revolut })
+    const outRef = `${out.id}:0`
+    await h.store.saveNow(outRef, h.editOf(h.lineOf(outRef), h.ids.savings), NO_ALSO)
+    const leg = (await held.transactions!.list()).find((t) => t.amount__from.value === 3000)!
+    expect([leg.account_id__from, leg.account_id__to]).toEqual([h.ids.revolut, null])
+
+    // Its other side on Rainy day, and another Rainy day line a day later.
+    const file = await h.drop(
+      csv(
+        row({
+          Type: 'Transfer',
+          Product: 'Deposit',
+          Description: 'To EUR Rainy day',
+          'Started Date': '2026-11-08 09:00:00',
+          'Completed Date': '2026-11-08 09:00:00',
+          Amount: '30.00',
+          Balance: '30.00',
+        }),
+        row({
+          Type: 'Transfer',
+          Product: 'Deposit',
+          Description: 'To EUR Rainy day',
+          'Started Date': '2026-11-09 09:00:00',
+          'Completed Date': '2026-11-09 09:00:00',
+          Amount: '30.00',
+          Balance: '60.00',
+        }),
+      ),
+      'rainy.csv',
+    )
+    await h.store.answerPart(file.id, RAINY_PART, { account_id: h.ids.rainy })
+    const [first, second] = [`${file.id}:0`, `${file.id}:1`]
+    expect(rowOf(h.lineOf(first))).toBe(leg.id)
+    expect(rowOf(h.lineOf(second))).not.toBe(leg.id)
+
+    await refusedFor(second, { kind: 'link_transfer', transaction_id: leg.id }, first)
+    expect(await stagedChoice(second)).toBeNull()
+    expect(rowOf(h.lineOf(first))).toBe(leg.id)
   })
 
   it('a free row is stored', async () => {
@@ -287,6 +385,10 @@ describe('Ignore selected keeps the lines in the open review as "Ignored earlier
     await h.store.undoLast(stamp)
     expect(h.lineOf(m.refs.lidl)).toMatchObject({ group: 'new', recorded: null })
     expect(h.lineOf(m.refs.nahkauf)).toMatchObject({ group: 'waits', recorded: null })
+    // The Ignore took their ticks: each line is ticked as its group ticks it by default, so the
+    // waiting line ticked by hand comes back unticked.
+    expect(h.lineOf(m.refs.lidl).ticked).toBe(true)
+    expect(h.lineOf(m.refs.nahkauf).ticked).toBe(false)
   })
 
   it('a later statement with the same lines still sees them as ignored', async () => {

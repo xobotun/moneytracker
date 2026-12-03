@@ -518,9 +518,10 @@ export const useImportStore = defineStore('import', () => {
   const received = shallowRef<{ added: string[]; already: string[] } | null>(null)
   /**
    * The lines a commit refused because the row they write was deleted while it wrote: they stay
-   * staged, unticked (a tick was consent to the proposal shown). A line stays named until it leaves
-   * staging (a later Import or Ignore takes it) or Discard: dismissing the result, a commit that
-   * does not take it and an Undo that does not put it back keep it (`lineMark`).
+   * staged, unticked (a tick was consent to the proposal shown). A line stays named until a later
+   * commit takes it (an Import, or Ignore selected, which keeps it in the review as ignored
+   * earlier; `commit`) or it leaves staging (Discard; `holdReview`): dismissing the result, a commit
+   * that does not take it and an Undo that does not put it back keep it (`lineMark`).
    */
   const refused = shallowRef<readonly string[]>([])
   /** The lines of the last Import refused for giving one row to two of them (`RowTakenTwiceError`); null otherwise. */
@@ -843,7 +844,8 @@ export const useImportStore = defineStore('import', () => {
       for (const ref of [l.ref, ...l.refs, ...l.merged]) if (!index.has(ref)) index.set(ref, l)
     lineOfRef = index
     recordedById = new Map(s.recorded.map((l) => [l.id as string, l]))
-    // A line named as changed or refused stays named while it is staged.
+    // A line named as changed or refused stays named while it is staged (a commit that writes it,
+    // such as Ignore selected, which keeps it staged, drops its mark: `commit`).
     const staysStaged = (list: readonly string[]) => list.filter((ref) => stagedByRef.has(ref))
     if (changedSince.value.some((ref) => !stagedByRef.has(ref)))
       changedSince.value = staysStaged(changedSince.value)
@@ -1262,7 +1264,7 @@ export const useImportStore = defineStore('import', () => {
     // The lines the button takes; `asShown` gives in `heldBack` those it holds back as changed.
     // They are named, and unticked (in staging and in the held review) whatever their new default
     // until Pavel ticks them, whether the plan then goes ahead or refuses the Import. The lines
-    // named before keep their marks until they leave staging (`holdReview`).
+    // named before keep their marks until a commit writes them or they leave staging (`holdReview`).
     heldBack = []
     const picked = pick(r)
     const unseen = heldBack
@@ -2163,7 +2165,7 @@ export const useImportStore = defineStore('import', () => {
       await transactionsStore.wroteMany(false)
       result.value = null
       // The marks stay: the lines named as changed or refused were never written, so Undo puts
-      // none of them back (a line leaving staging leaves its mark, `holdReview`).
+      // none of them back (a line written or leaving staging leaves its mark: `commit`, `holdReview`).
       takenTwice.value = null
       if (outcome.stagingError !== null) {
         error.value = `The import is undone, but its lines could not be put back into the review (${outcome.stagingError.message}): drop its files again to review them.`
@@ -2191,7 +2193,8 @@ export const useImportStore = defineStore('import', () => {
 
   /**
    * Leaves the result for the review ("Review the lines that wait") or the start: the lines named
-   * as refused or changed since Pavel looked stay named (`lineMark`) until they leave staging.
+   * as refused or changed since Pavel looked stay named (`lineMark`) until a commit writes them or
+   * they leave staging.
    */
   function dismissResult(): void {
     result.value = null

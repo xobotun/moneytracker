@@ -1,8 +1,9 @@
 // Writing an Import (design §6.3, §9.5, §14): the units `planCommit` made, in even batches. Each
 // batch is one transaction of the app's database (its transactions, the lines it records, and,
 // in the first, the staged rules and the new tags), then one transaction of the staging database
-// that takes the batch's lines out of the review and marks their files imported. No transaction
-// spans the two databases (no ATTACH, design §6.3).
+// that takes the batch's lines out of the review (Ignore selected puts them back, unticked, as
+// lines ignored earlier: scope `ignored`) and marks their files imported. No transaction spans the
+// two databases (no ATTACH, design §6.3).
 //
 // Why clearing staging after the main write is safe: should the staging step fail, or the tab
 // close in between, the batch's lines stay staged though recorded. A repeated Import adds nothing

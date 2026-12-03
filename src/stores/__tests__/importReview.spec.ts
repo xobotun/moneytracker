@@ -1494,6 +1494,31 @@ describe('useImportStore', () => {
     expect(store.refused).toEqual([])
   })
 
+  it('a line refused at the last Import, ignored, stays in the review as ignored earlier without its mark', async () => {
+    await textRule('Lidl', GROCERIES)
+    const typed = await myRow(-1234, '2026-01-02 18:41:00')
+    await store.load()
+    const file = await dropAnswered(
+      'jan.csv',
+      pay('Lidl', '2026-01-02 18:41:07', '-12.34'),
+      pay('Lidl', '2026-01-03 10:00:00', '-5.00'),
+    )
+    const ref = refOf(file, 0)
+    const real = w.transactions.writePlannedBatch.bind(w.transactions)
+    vi.spyOn(w.transactions, 'writePlannedBatch').mockImplementationOnce(async (...args) => {
+      await w.transactions.softDelete(typed.id)
+      return real(...args)
+    })
+    await store.importSelected()
+    store.dismissResult()
+    expect(store.lineMark(ref)).toBe('refused')
+    await store.setTicked([ref], true)
+    await store.ignoreSelected()
+    expect(lineOf(ref)).toMatchObject({ group: 'seen', why: 'Ignored earlier.' })
+    expect(store.refused).toEqual([])
+    expect(store.lineMark(ref)).toBeNull()
+  })
+
   it('a line held back by a later Import is named beside the one held back before', async () => {
     await textRule('Lidl', GROCERIES)
     const first = await myRow(-1234, '2026-01-02 18:41:00')
