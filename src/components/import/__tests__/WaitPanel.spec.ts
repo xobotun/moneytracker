@@ -105,6 +105,11 @@ describe('WaitPanel', () => {
       m.rows.uberLate.id,
     ])
     expect(candidates.map((c) => c.find('[data-transaction-item]').exists())).toEqual([true, true])
+    // Each names its account and its category, as the Transactions page does.
+    for (const c of candidates) {
+      expect(text(c.find('[data-transaction-item]'))).toContain('Revolut EUR')
+      expect(text(c.find('[data-transaction-item]'))).toContain('Household')
+    }
     expect(candidates.map((c) => text(c.find('[data-gap]')))).toEqual([
       "typed by you · 20 s from the bank's time",
       "typed by you · 45 s from the bank's time",

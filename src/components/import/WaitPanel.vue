@@ -409,9 +409,9 @@ const look = (d: Decision) => (isPreselected(d) ? PRIMARY : SECONDARY)
       v-for="c in candidates"
       :key="c.transaction.id"
       :data-candidate="c.transaction.id"
-      class="rounded-md border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-900"
+      class="flex flex-col rounded-md border border-gray-200 bg-white md:flex-row md:items-center dark:border-gray-700 dark:bg-gray-900"
     >
-      <ul>
+      <ul class="min-w-0 flex-1 px-2">
         <TransactionItem
           :transaction="c.transaction"
           :interactive="false"
@@ -419,7 +419,6 @@ const look = (d: Decision) => (isPreselected(d) ? PRIMARY : SECONDARY)
           :now="now"
           :device-zone="deviceZone"
           :table-for="tableFor"
-          :view-account-id="line.account_id"
         >
           <template #note
             ><span data-gap>{{ rowNoteOf(c) }}</span></template
@@ -428,7 +427,7 @@ const look = (d: Decision) => (isPreselected(d) ? PRIMARY : SECONDARY)
       </ul>
       <div
         v-if="choicesOnRow(c.transaction.id).length > 0"
-        class="flex flex-wrap justify-end gap-2 px-3 pb-2"
+        class="flex flex-wrap justify-end gap-2 px-3 pb-2 md:py-2"
       >
         <Button
           v-for="d in choicesOnRow(c.transaction.id)"
