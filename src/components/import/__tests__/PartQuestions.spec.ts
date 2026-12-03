@@ -94,6 +94,8 @@ describe('PartQuestions', () => {
     expect(shown.querySelector('.opacity-80')).not.toBeNull()
     expect(shown.parentElement!.getAttribute('title')).toContain(part.ranked[0]!.reasons[0]!)
     expect(pageText()).toContain(part.ranked[0]!.reasons.join(', '))
+    // The Why column says it; the picker's own text does not repeat the sentence.
+    expect(shown.textContent).not.toContain('Suggested because')
     shown.click()
     await settle()
     const options = [...document.querySelectorAll('.p-select-overlay [role=option]')].map((o) =>

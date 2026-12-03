@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import Button from 'primevue/button'
+import { formatBytes } from '@/format/bytes'
 import { formatDay } from '@/format/date'
+import { todayLocal } from '@/money/dates'
 import { useImportStore, type DeviceFileView } from '@/stores/importReview'
-import { countOf, formatName, periodText, sizeText } from './fileLabels'
+import { countOf, formatName, isUnreadable, periodText } from './fileLabels'
 import ImportFileActions from './ImportFileActions.vue'
 
 /**
@@ -20,19 +22,18 @@ watch(
   (open) => (shown.value = open),
 )
 
+/** The format as the file list says it, a file no reader could read by its lasting note. */
+function kindOf(file: DeviceFileView): string {
+  return isUnreadable(file) ? 'Not readable' : formatName(file.format)
+}
+
 function stateOf(file: DeviceFileView): string {
   const parts: string[] = []
-  if (file.imported_at) parts.push(`Imported ${formatDay(localDay(file.imported_at))}`)
+  if (file.imported_at) parts.push(`Imported ${formatDay(todayLocal(file.imported_at))}`)
   if (file.waiting > 0 && file.imported_at)
     parts.push(`${countOf(file.waiting, 'line')} still in review`)
   else if (!file.imported_at) parts.push('In review')
   return parts.join(' · ')
-}
-
-/** The day on this device's calendar ('YYYY-MM-DD'). */
-function localDay(at: Date): string {
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`
 }
 </script>
 
@@ -63,9 +64,9 @@ function localDay(at: Date): string {
           <div class="min-w-0 grow">
             <div class="font-semibold [overflow-wrap:anywhere]">{{ file.name }}</div>
             <div class="text-gray-500 dark:text-gray-400 flex flex-wrap gap-x-2 text-sm">
-              <span>{{ formatName(file.format) }}</span>
+              <span>{{ kindOf(file) }}</span>
               <span v-if="file.period">· {{ periodText(file.period.from, file.period.to) }}</span>
-              <span>· {{ sizeText(file.size) }}</span>
+              <span>· {{ formatBytes(file.size) }}</span>
               <span>· {{ stateOf(file) }}</span>
             </div>
           </div>

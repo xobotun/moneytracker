@@ -5,7 +5,6 @@ import {
   MAX_IMAGE_BYTES,
   WARN_IMAGE_BYTES,
   UploadError,
-  formatBytes,
   isSvgFile,
   prepareUpload,
   sizeVerdict,
@@ -41,12 +40,6 @@ describe('sizeVerdict', () => {
     expect(sizeVerdict(WARN_IMAGE_BYTES + 1)).toBe('warn')
     expect(sizeVerdict(MAX_IMAGE_BYTES)).toBe('warn')
     expect(sizeVerdict(MAX_IMAGE_BYTES + 1)).toBe('refuse')
-  })
-
-  it('formats sizes for people', () => {
-    expect(formatBytes(512)).toBe('512 bytes')
-    expect(formatBytes(150 * 1024)).toBe('150 KB')
-    expect(formatBytes(1.25 * 1024 * 1024)).toBe('1.3 MB')
   })
 })
 

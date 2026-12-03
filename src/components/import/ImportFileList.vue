@@ -5,7 +5,7 @@ import Message from 'primevue/message'
 import Select from 'primevue/select'
 import type { UUID } from '@/db/uuid'
 import { useImportStore, type StagedFileView } from '@/stores/importReview'
-import { countOf, formatName, periodText } from './fileLabels'
+import { countOf, formatName, isUnreadable, periodText } from './fileLabels'
 import ImportFileActions from './ImportFileActions.vue'
 
 /**
@@ -23,7 +23,15 @@ const store = useImportStore()
 // Intl.supportedValuesOf is ES2022, above the ES2020 lib the app is checked against (as in
 // src/format/currency.ts).
 const intl = Intl as typeof Intl & { supportedValuesOf?: (key: 'timeZone') => string[] }
-const ZONES: readonly string[] = intl.supportedValuesOf?.('timeZone') ?? []
+
+/**
+ * The zones the picker offers: the file's own and the device's always (where `Intl` cannot list
+ * zones, they are all there is), then every zone `Intl` knows.
+ */
+function zonesFor(file: StagedFileView): string[] {
+  const device = new Intl.DateTimeFormat().resolvedOptions().timeZone
+  return [...new Set([file.zone, device, ...(intl.supportedValuesOf?.('timeZone') ?? [])])]
+}
 
 const NUMBER_WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine']
 
@@ -104,8 +112,7 @@ const reasonOf = (file: StagedFileView): string =>
     ? 'The file could not be read.'
     : 'No reader knows this kind of file yet.')
 
-const unreadable = (file: StagedFileView) =>
-  file.format === 'unknown' && file.note !== 'Not recognised'
+const unreadable = isUnreadable
 
 /** The sentences asking for pocket statements, one per distinct set of pockets. */
 const pocketAsks = computed(() => {
@@ -185,7 +192,7 @@ async function chooseZone(file: StagedFileView, zone: string | null): Promise<vo
             <template v-if="changing === file.id">
               <Select
                 :model-value="file.zone"
-                :options="[...ZONES]"
+                :options="zonesFor(file)"
                 filter
                 size="small"
                 :aria-label="`Time zone of ${file.name}`"

@@ -286,6 +286,23 @@ describe('ImportFileList', () => {
     expect(pageText()).toContain('Times are read as Asia/Yerevan time.')
   })
 
+  it('the zone picker still offers the file\'s own zone and the device\'s without Intl.supportedValuesOf', async () => {
+    const intl = Intl as { supportedValuesOf?: unknown }
+    const saved = intl.supportedValuesOf
+    intl.supportedValuesOf = undefined
+    try {
+      const file = await h.drop(csv(cardPayment('Lidl', '2026-11-03 18:41:07', '-12.34')))
+      const w = await mountList()
+      await w.get(`[aria-label="Change the time zone of ${file.name}"]`).trigger('click')
+      await settle()
+      const options = w.findComponent({ name: 'Select' }).props('options') as string[]
+      expect(options).toContain(file.zone)
+      expect(options).toContain(new Intl.DateTimeFormat().resolvedOptions().timeZone)
+    } finally {
+      intl.supportedValuesOf = saved
+    }
+  })
+
   it('the file actions are outlined Buttons', async () => {
     const file = await h.drop(csv(cardPayment('Lidl', '2026-11-03 18:41:07', '-12.34')))
     const w = await mountList()
