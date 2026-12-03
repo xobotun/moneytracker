@@ -296,7 +296,9 @@ const replacedBy = computed(() => {
 
 /**
  * A decide-time `RowTakenTwiceError` in words: the row is taken by another line, which Pavel must
- * decide otherwise first. The holders are the error's lines other than this one.
+ * decide otherwise first. The holders are the error's lines other than this one (the line, its
+ * `refs` and the lines merged into it); a holder is named by `otherLineWords`. When the error names
+ * no line outside those, the words say "another line" and name none.
  */
 function rowTakenWords(e: RowTakenTwiceError): string {
   const own = new Set([line.value.ref, ...line.value.refs, ...line.value.merged])

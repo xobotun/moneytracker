@@ -200,7 +200,12 @@ function openPicker(): void {
 }
 const { today } = useToday()
 const dayWords = (day: string) => formatShortDate(day, today.value)
-/** A decision the review refused, in words: another line's holding of the row, or the review's own reason. */
+/**
+ * A decision the review refused, in words: the review's own reason, or another line's holding of
+ * the row. The holders are the error's lines outside `own` (the lines of the selection being
+ * picked for), each named by `lineWords`; when it names none outside `own`, the words say
+ * "another line" and name no holder.
+ */
 function pickRefusal(e: DecisionRefusedError | RowTakenTwiceError, own: readonly string[]): string {
   if (e instanceof DecisionRefusedError) return e.message
   const holders = e.refs

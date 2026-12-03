@@ -1294,8 +1294,9 @@ export const useImportStore = defineStore('import', () => {
     // staged rules and mark the files with no line imported.
     if (units.length === 0 && o.scope !== 'review') return { summary: null, stamp: null }
     const committed = units.flatMap((u) => u.refs)
-    // Import selected and Import all as is take the lines not offered out too; Save now and
-    // Ignore selected only the lines they commit (a unit's refs hold the lines shown as it).
+    // Import selected and Import all as is take the lines not offered out too; Save now takes only
+    // the lines it commits out of staging, and Ignore selected commits its lines but keeps them
+    // staged as ignored earlier (a unit's refs hold the lines shown as it).
     const leaving = o.scope === 'review' ? leavingRefs(r, s, committed) : []
     const left = leftAs(s, [...committed, ...leaving])
     const kept = partAnswersKept([...committed, ...leaving])
