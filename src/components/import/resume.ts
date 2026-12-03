@@ -1,10 +1,6 @@
 import { periodLabel } from '@/components/budgets/periodLabel'
-import type { ParsedLine, StagedLine } from '@/import/types'
-
-/** A line's day at the bank, as the store reads it: its Started day, else its date, else its Completed day. */
-function dayOf(line: ParsedLine): string | null {
-  return (line.started ?? line.date ?? line.completed)?.slice(0, 10) ?? null
-}
+import type { StagedLine } from '@/import/types'
+import { dayOfLine } from '@/stores/importReview'
 
 /**
  * What the unfinished import's banner (`ImportResume`) says: how many statement lines are still
@@ -18,7 +14,7 @@ export function resumeOf(
   let first: string | null = null
   let last: string | null = null
   for (const { line } of staged) {
-    const day = dayOf(line)
+    const day = dayOfLine(line)
     if (day === null) continue
     if (first === null || day < first) first = day
     if (last === null || day > last) last = day

@@ -231,8 +231,9 @@ function liveAccountsIn(s: ReviewSnapshot, currency: string): Account[] {
 }
 
 /**
- * Each file's parts and their answers (design §11.2): Pavel's answer in the file when he gave
- * one ("asked"), else `answerPart`, which answers a pocket product's lines naming no pocket
+ * Each file's parts and their answers (design §11.2): the answer the file holds when it holds one
+ * ("asked": Pavel's, or the answer in force that the store kept on the file when an Import took
+ * some of its lines), else `answerPart`, which answers a pocket product's lines naming no pocket
  * `line_by_line` and the rest from the ranking (lines recorded under an account, an identifier,
  * a balance that continues, a part rule).
  */
@@ -297,6 +298,13 @@ export function fileParts(
         : answerPart(part, shapes, ranked, rules)
       if (answered.answer) answers[part.key] = answered.answer
       views.push({ ...part, ...answered, ranked })
+    }
+    // A part whose lines all left staging keeps the answer the file holds for it (the store keeps
+    // the answers in force on the file when an Import takes its lines): a line of the file naming
+    // no pocket is still looked up under, and offered, the pockets the file answered. It has no
+    // view: the account question shows the parts of the lines still staged.
+    for (const [key, answer] of Object.entries(file.answers)) {
+      if (!(key in answers)) answers[key] = answer
     }
     out.set(file.id, { shapes, views, answers })
   }

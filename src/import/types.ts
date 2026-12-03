@@ -339,6 +339,20 @@ export interface ReviewLine {
   recorded: ImportLine | null
   transaction_deleted: boolean
 }
+/**
+ * The completed line a `completed_by` choice names (§9.4), as the page words it: staged in this
+ * review (`ref`), or recorded by an earlier Import (`line_id`, an import line's id).
+ */
+export interface CompletedByLine {
+  ref: string | null // the staged line's ref; null for a recorded one
+  line_id: UUID | null // the recorded line's id; null for a staged one
+  account_id: ShortId | null // the account it is in the review, or was recorded under; null while the review gives it none
+  day: string | null // 'YYYY-MM-DD', its day at the bank: its Started day, else its date, else its Completed day
+  time: string | null // 'HH:MM:SS', its Started time as the statement wrote it; null for a line dated by day only
+  amount: MoneyAmount | null // what the account moved by (a CSV's Amount − Fee), in the account's currency; null when the record does not say
+  text: string // its text as the bank gave it
+}
+
 /** A part of a file and the account question's answer for it (§11.2). */
 export interface PartView {
   file_id: UUID

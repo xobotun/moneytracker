@@ -13,7 +13,7 @@ import {
 import { balanceBefore } from '@/db/balances'
 import type { SqlExecutor } from '@/db/Database'
 import { wallOf } from '@/db/LocalMoment'
-import { sumMoney } from '@/db/MoneyAmount'
+import { moneyAmount, sumMoney } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
 import { newId, type UUID } from '@/db/uuid'
 import type { Account, CategoryPart, ImportLine, ImportRule, Transaction } from '@/db/types'
@@ -22,6 +22,7 @@ import { ruleId, type ImportRuleInput } from '@/db/repositories/ImportRulesRepos
 import type { KeptFile } from '@/db/repositories/ImportStagingRepository'
 import { addDays, todayLocal } from '@/money/dates'
 import { RateHistory } from '@/money/rateHistory'
+import { netOf, recordedFieldsOf } from '@/import/bridges'
 import { writeCommit, type CommitScope } from '@/import/commit'
 import {
   leavingRefs,
@@ -57,6 +58,7 @@ import { loadZoneLookup } from '@/import/zones'
 import {
   STATEMENT_SOURCES,
   type CommitResult,
+  type CompletedByLine,
   type Decision,
   type FileFormat,
   type KeptEdit,
@@ -125,6 +127,12 @@ export interface DeviceFileView {
   size: number
   imported_at: Date | null
   waiting: number
+  /**
+   * The file's note, the one the file list shows (`StagedFile.note`): "Not readable" for a file
+   * a reader recognised but could not read, "Not recognised" for one no reader knows, or a
+   * parser's note; null when there is none. Kept with the file, so it outlives the review.
+   */
+  note: string | null
 }
 
 /** Two of Pavel's own choices that give one row to two lines (`RowTakenTwiceError`): the row and the lines. */
@@ -192,8 +200,11 @@ function keyOrNull(line: ParsedLine, zone: string): string | null {
   }
 }
 
-/** The line's day at the bank: its Started day, else its date, else its Completed day. */
-function dayOfLine(line: ParsedLine): string | null {
+/**
+ * The line's day at the bank: its Started day, else its date, else its Completed day. Takes a
+ * parsed line, or the parsed fields a recorded line keeps (`LineFields`).
+ */
+export function dayOfLine(line: Pick<ParsedLine, 'started' | 'date' | 'completed'>): string | null {
   return (line.started ?? line.date ?? line.completed)?.slice(0, 10) ?? null
 }
 
@@ -426,14 +437,19 @@ export const useImportStore = defineStore('import', () => {
   const deviceFiles = shallowRef<readonly DeviceFileView[]>([])
   /** The names `receiveShared` last staged and those already kept; cleared by the next drop or answer. */
   const received = shallowRef<{ added: string[]; already: string[] } | null>(null)
-  /** The lines the last commit refused because the row they write was deleted since the review: they stay staged. */
+  /**
+   * The lines the last commit refused because the row they write was deleted since the review:
+   * they stay staged. Kept until the next commit starts, or Discard (Undo clears it too): the
+   * result's "Review the lines that wait" leaves it, so the review still names them.
+   */
   const refused = shallowRef<readonly string[]>([])
   /** The lines of the last Import refused for giving one row to two of them (`RowTakenTwiceError`); null otherwise. */
   const takenTwice = shallowRef<RowTakenTwice | null>(null)
   /**
    * The lines the last Import left staged because their proposal changed since Pavel saw it (a
    * row he picked or a line adds to was deleted or changed elsewhere, or by a sync): "changed
-   * since you looked". Cleared like `refused`.
+   * since you looked". Kept like `refused`. The Import unticks them in staging, whatever their new
+   * default, so each comes back unticked until Pavel ticks it.
    */
   const changedSince = shallowRef<readonly string[]>([])
   /**
@@ -445,6 +461,8 @@ export const useImportStore = defineStore('import', () => {
   /** Each staged line by ref, and the review line each ref is shown in. */
   let stagedByRef = new Map<string, StagedLine>()
   let lineOfRef = new Map<string, ReviewLine>()
+  /** The recorded lines the held review was built over, by id. */
+  let recordedById = new Map<string, ImportLine>()
   /** Read errors of the files this session read (`StagedFileView.error`), by file id. */
   const readErrors = new Map<string, string>()
   let askedToPersist = false
@@ -737,6 +755,7 @@ export const useImportStore = defineStore('import', () => {
     for (const l of r.lines)
       for (const ref of [l.ref, ...l.refs, ...l.merged]) if (!index.has(ref)) index.set(ref, l)
     lineOfRef = index
+    recordedById = new Map(s.recorded.map((l) => [l.id as string, l]))
   }
 
   /** Reads a fresh snapshot, builds the review over it and holds both. */
@@ -769,6 +788,7 @@ export const useImportStore = defineStore('import', () => {
       size: f.size,
       imported_at: f.imported_at,
       waiting: f.staged_lines,
+      note: f.note,
     }))
   }
 
@@ -1030,6 +1050,56 @@ export const useImportStore = defineStore('import', () => {
   // ---------- committing ----------
 
   /**
+   * The answers to keep on each file whose lines `refs` take out of staging (design §11.2): those
+   * its parts are given now, which the lines that leave were imported under: Pavel's, a rule's,
+   * the ranking's, and the line-by-line reading of a pocket product's lines naming no pocket.
+   * Each of these rests on the file's lines, and once some leave staging the rest no longer shows
+   * them (a line naming no pocket is read line by line only beside a line that names one), so
+   * without this the review would ask again about a part already answered. A part with no answer
+   * stays unanswered. Written before the commit (`beforeCommit`): they are the answers the review
+   * already holds, whatever the commit then does.
+   */
+  function partAnswersKept(
+    refs: readonly string[],
+  ): { id: UUID; answers: Record<PartKey, PartAnswer> }[] {
+    const ids = new Set(refs.map(fileOf))
+    const out: { id: UUID; answers: Record<PartKey, PartAnswer> }[] = []
+    for (const f of files.value) {
+      if (!ids.has(f.id)) continue
+      const answers = { ...f.answers }
+      let changed = false
+      for (const p of f.parts) {
+        if (p.answer === null || p.answer_source === 'asked') continue
+        answers[p.key] = p.answer
+        changed = true
+      }
+      if (changed) out.push({ id: f.id, answers })
+    }
+    return out
+  }
+
+  /**
+   * What the review holds before a commit writes, in one transaction of the staging database: the
+   * part answers each file the commit takes lines from keeps (`partAnswersKept`), and the lines
+   * `unseen` (their proposal changed since Pavel saw it) unticked on the line the review shows
+   * them as, so they come back unticked whatever their new default, until he ticks them.
+   */
+  async function beforeCommit(leave: readonly string[], unseen: readonly string[]): Promise<void> {
+    const answers = partAnswersKept(leave)
+    const heads = new Set(unseen.map(lineRef))
+    const unticks = [...heads].map((ref) => ({
+      ref,
+      choice: withChoice(choiceOf(ref), { ticked: false }),
+    }))
+    if (answers.length === 0 && unticks.length === 0) return
+    const repo = staging()
+    await repo.transaction(async (tx) => {
+      for (const c of answers) await repo.updateFileIn(tx, c.id, { answers: c.answers })
+      if (unticks.length > 0) await repo.setChoicesIn(tx, unticks)
+    })
+  }
+
+  /**
    * Plans the lines `pick` takes over the held review and its snapshot, writes them
    * (`writeCommit`, one stamp minted now), re-reads what the batches wrote, and builds the review
    * again. `scope` (`CommitScope`): with `review` (Import selected, Import all as is) the lines not
@@ -1067,6 +1137,7 @@ export const useImportStore = defineStore('import', () => {
     // Ignore selected only the lines they commit (a unit's refs hold the lines shown as it).
     const leaving = o.scope === 'review' ? leavingRefs(r, s, committed) : []
     const left = leftAs(s, [...committed, ...leaving])
+    await beforeCommit([...committed, ...leaving], changedSince.value)
     // Every commit saves the staged rules: `writeCommit` clears them in its last step.
     const stagedRules = (await staging().value<ImportRuleInput[]>('rules')) ?? []
     const { written, error: failed } = await writeCommit(
@@ -1551,6 +1622,49 @@ export const useImportStore = defineStore('import', () => {
     })
   }
 
+  /**
+   * What the page words a `completed_by` choice with (design §9.4): the completed line it names,
+   * staged in this review (`{ ref }`), or recorded by an earlier Import (`{ line_id }`, one of the
+   * recorded lines the review was built over); null when the review holds no such line. A
+   * recorded line is read from the fields it keeps (`raw.parsed`), its amount in its account's
+   * currency.
+   */
+  function completedByLine(choice: { ref: string } | { line_id: UUID }): CompletedByLine | null {
+    if ('ref' in choice) {
+      const line = stagedByRef.get(choice.ref)?.line
+      if (line === undefined) return null
+      return {
+        ref: choice.ref,
+        line_id: null,
+        account_id: lineOfRef.get(choice.ref)?.account_id ?? null,
+        day: dayOfLine(line),
+        time: line.started?.slice(11) ?? null,
+        amount: accountSide(line),
+        text: line.text,
+      }
+    }
+    const row = recordedById.get(choice.line_id)
+    if (row === undefined) return null
+    const fields = recordedFieldsOf(row)
+    const net = fields === null ? null : netOf(row.source, fields)
+    const raw = (key: string) => (typeof row.raw[key] === 'string' ? row.raw[key] : null)
+    const currency =
+      snapshot.value?.accounts.find((a) => a.id === row.account_id)?.balance.currency ??
+      raw('Currency')
+    return {
+      ref: null,
+      line_id: row.id,
+      account_id: row.account_id,
+      day: fields === null ? null : dayOfLine(fields),
+      time: fields?.started?.slice(11) ?? null,
+      amount:
+        net === null || currency === null
+          ? null
+          : moneyAmount(Number(net.value), net.scale, currency),
+      text: fields?.text ?? raw('Description') ?? '',
+    }
+  }
+
   /** Pavel's rows of the lines' account within `PICK_DAYS` of their days, newest first, for "Pick one of my rows…". */
   function pickableFor(refs: readonly string[]): Transaction[] {
     const s = snapshot.value
@@ -1713,10 +1827,24 @@ export const useImportStore = defineStore('import', () => {
     })
   }
 
+  /**
+   * Leaves the result for the review ("Review the lines that wait") or the start: the lines named
+   * as refused or changed since Pavel looked stay named (`lineMark`) until the next commit starts.
+   */
   function dismissResult(): void {
     result.value = null
-    refused.value = []
-    changedSince.value = []
+  }
+
+  /**
+   * How the review line holding `ref` (any of its lines) is named after the last Import:
+   * `changed_since`, its proposal changed since Pavel saw it (`changedSince`); `refused`, its row
+   * was deleted while the Import wrote (`refused`); null otherwise.
+   */
+  function lineMark(ref: string): 'changed_since' | 'refused' | null {
+    const refs = lineOfRef.get(ref)?.refs ?? [ref]
+    if (refs.some((r) => changedSince.value.includes(r))) return 'changed_since'
+    if (refs.some((r) => refused.value.includes(r))) return 'refused'
+    return null
   }
 
   /** Saves a rule stated by hand (the rules list) at once. */
@@ -1774,6 +1902,7 @@ export const useImportStore = defineStore('import', () => {
     setCreateMerchant,
     combine,
     pickableFor,
+    completedByLine,
     uncombine,
     importSelected,
     importAllAsIs,
@@ -1781,6 +1910,7 @@ export const useImportStore = defineStore('import', () => {
     discard,
     undoLast,
     dismissResult,
+    lineMark,
     saveRule,
     removeRule,
   }

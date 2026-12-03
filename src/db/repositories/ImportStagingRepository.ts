@@ -75,6 +75,7 @@ export interface KeptFile {
   added_at: Date
   imported_at: Date | null // when an Import last committed its lines; null: only in review so far
   staged_lines: number // its lines still in the review
+  note: string | null // the file's note, as the review's file list shows it ("Not readable", "Not recognised", a parser's note); null: none
 }
 
 /** A file's imported marker: what `setImportedIn` gives as it was, and Undo gives back (`restoreIn`). */
@@ -929,9 +930,10 @@ export class ImportStagingRepository {
       added_at_utc: string
       imported_at_utc: string | null
       staged_lines: number
+      note: string | null
     }>(
       `SELECT f.id, f.name, f.format, f.period_from, f.period_to, length(c.content) AS size,
-              f.added_at_utc, f.imported_at_utc,
+              f.added_at_utc, f.imported_at_utc, f.note,
               (SELECT COUNT(*) FROM import_staged_lines l WHERE l.file_id = f.id) AS staged_lines
        FROM import_staged_files f
        LEFT JOIN import_staged_contents c ON c.file_id = f.id
@@ -949,6 +951,7 @@ export class ImportStagingRepository {
       added_at: instantFromColumn(row.added_at_utc),
       imported_at: instantFromNullableColumn(row.imported_at_utc),
       staged_lines: row.staged_lines,
+      note: row.note,
     }))
   }
 

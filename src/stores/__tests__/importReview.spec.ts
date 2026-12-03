@@ -1443,6 +1443,87 @@ describe('useImportStore', () => {
     })
   })
 
+  /** A made-up account PDF booking Lidl −12.34 twice, on 5 Jan and on 6 Jan 2026. */
+  const twoLidlPdf = (name: string) => {
+    mocks.pdfjs = fakePdfjs([
+      accountPage([
+        pdfRow('Jan 5, 2026', 'Lidl', {
+          out: '€12.34',
+          balance: '€456.78',
+          sub: ['Card: ******1234'],
+        }),
+        pdfRow('Jan 6, 2026', 'Lidl', {
+          out: '€12.34',
+          balance: '€444.44',
+          sub: ['Card: ******1234'],
+        }),
+      ]),
+    ])
+    return new File([new TextEncoder().encode(`%PDF-1.7\n${name}`)], name, {
+      type: 'application/pdf',
+    })
+  }
+  const completedBy = (line: ReviewLine) =>
+    line.choices.flatMap((c) => (c.kind === 'completed_by' ? [c] : []))
+  const lidlOn = (day: string) => ({
+    account_id: REVOLUT,
+    day,
+    time: null,
+    amount: moneyAmount(-1234, 2, 'EUR'),
+    text: 'Lidl',
+  })
+
+  it('words each recorded completed line a pending line may be: day, amount, account, text', async () => {
+    await textRule('Lidl', GROCERIES)
+    await store.load()
+    await store.addFiles([twoLidlPdf('statement.pdf')])
+    await store.answerPart(store.files[0]!.id, PDF_CURRENT, { account_id: REVOLUT })
+    await store.importSelected()
+    store.dismissResult()
+    const booked = (await allLines()).sort(
+      (a, b) => a.line_at_utc.getTime() - b.line_at_utc.getTime(),
+    )
+    expect(booked).toHaveLength(2)
+    // An older export holds the payment while it was pending: either booked line may be it.
+    const older = await dropAnswered('older.csv', pendingLidl)
+    const pending = lineOf(refOf(older, 0))
+    expect(pending).toMatchObject({ group: 'waits', reason: 'pending_completed', candidates: [] })
+    const choices = completedBy(pending)
+    expect(choices.map((c) => ('line_id' in c ? c.line_id : null)).sort()).toEqual(
+      booked.map((l) => l.id).sort(),
+    )
+    expect(booked.map((l) => store.completedByLine({ line_id: l.id }))).toEqual([
+      { ref: null, line_id: booked[0]!.id, ...lidlOn('2026-01-05') },
+      { ref: null, line_id: booked[1]!.id, ...lidlOn('2026-01-06') },
+    ])
+  })
+
+  it('words each staged completed line a pending line may be, and the time a CSV line gives', async () => {
+    await textRule('Lidl', GROCERIES)
+    await store.load()
+    const older = await dropAnswered('older.csv', pendingLidl)
+    await store.addFiles([twoLidlPdf('statement.pdf')])
+    const pdf = store.files.find((f) => f.name === 'statement.pdf')!
+    await store.answerPart(pdf.id, PDF_CURRENT, { account_id: REVOLUT })
+    const pending = lineOf(refOf(older, 0))
+    expect(pending).toMatchObject({ group: 'waits', reason: 'pending_completed' })
+    expect(completedBy(pending).map((c) => store.completedByLine(c))).toEqual([
+      { ref: refOf(pdf, 0), line_id: null, ...lidlOn('2026-01-05') },
+      { ref: refOf(pdf, 1), line_id: null, ...lidlOn('2026-01-06') },
+    ])
+    // A CSV line gives its Started time; a ref or id the review does not hold gives nothing.
+    expect(store.completedByLine({ ref: refOf(older, 0) })).toEqual({
+      ref: refOf(older, 0),
+      line_id: null,
+      ...lidlOn('2026-01-02'),
+      time: '18:41:07',
+    })
+    expect(store.completedByLine({ ref: 'nowhere:0' })).toBeNull()
+    expect(
+      store.completedByLine({ line_id: asUuid('0194a000-0000-7000-8000-0000000000ff') }),
+    ).toBeNull()
+  })
+
   it('Save now and Ignore selected leave the lines they do not commit staged', async () => {
     await textRule('Lidl', GROCERIES)
     await store.load()
@@ -1623,6 +1704,24 @@ describe('useImportStore', () => {
     expect(store.deviceFiles.map((f) => f.name)).toEqual(['jan.csv'])
   })
 
+  it("names a kept file's note in the files on this device, after its Import and a reload", async () => {
+    await textRule('Lidl', GROCERIES)
+    await store.load()
+    await dropAnswered('jan.csv', pay('Lidl', '2026-01-03 12:00:00', '-3.00'))
+    await drop('bad.csv', pay('Lidl', '2026-01-04 18:41:07', '-1.00', { State: 'WEIRD' }))
+    await store.addFiles([fileOf('notes.txt', 'a shopping list, not a statement', 'text/plain')])
+    const notes = (from = store) =>
+      Object.fromEntries(from.deviceFiles.map((f) => [f.name, f.note]))
+    const expected = { 'jan.csv': null, 'bad.csv': 'Not readable', 'notes.txt': 'Not recognised' }
+    expect(notes()).toEqual(expected)
+    // Import marks the files with no line imported: they leave the review, not the device.
+    await store.importSelected()
+    store.dismissResult()
+    expect(store.files).toEqual([])
+    expect(notes()).toEqual(expected)
+    expect(notes(await reloaded())).toEqual(expected)
+  })
+
   it('a line whose picked row was deleted before Import stays staged and is named', async () => {
     await textRule('Lidl', GROCERIES)
     const mine = await myRow(-1250, '2026-01-05 15:30:00')
@@ -1646,7 +1745,7 @@ describe('useImportStore', () => {
     expect(plain).not.toBe(picked)
   })
 
-  it('a ticked line adding to a row deleted before Import stays staged, is named, and goes in once seen', async () => {
+  it('a ticked line adding to a row deleted before Import stays staged, is named and unticked, and goes in once ticked', async () => {
     await textRule('Lidl', GROCERIES)
     const typed = await myRow(-1234, '2026-01-02 18:41:00')
     await store.load()
@@ -1667,18 +1766,94 @@ describe('useImportStore', () => {
     expect(store.changedSince).toEqual([adds])
     expect(store.staged.map((l) => l.ref)).toEqual([adds])
     expect(plain).not.toBe(adds)
-    // Pavel now sees what it does; the next Import takes it.
+    // New is ticked by default, but Pavel has not seen it as it is now: it comes back unticked.
     expect(lineOf(adds)).toMatchObject({
       group: 'new',
-      ticked: true,
+      ticked: false,
       proposal: { action: 'create' },
     })
+    // "Review the 1 that waits": back in the review, the line is still named and unticked.
     store.dismissResult()
-    expect(store.changedSince).toEqual([])
+    expect(store.phase).toBe('review')
+    expect(store.changedSince).toEqual([adds])
+    expect(store.lineMark(adds)).toBe('changed_since')
+    expect(store.lineMark(plain)).toBeNull()
+    expect(lineOf(adds).ticked).toBe(false)
+    // He ticks it: the mark stays until the next Import, which takes it and clears the mark.
+    await store.setTicked([adds], true)
+    expect(lineOf(adds).ticked).toBe(true)
+    expect(store.lineMark(adds)).toBe('changed_since')
     const again = await store.importSelected()
     expect(again.created).toBe(1)
     expect(store.changedSince).toEqual([])
+    expect(store.lineMark(adds)).toBeNull()
     expect(store.staged).toEqual([])
+  })
+
+  it('a line held back as changed stays unticked after a reload, until Pavel ticks it', async () => {
+    await textRule('Lidl', GROCERIES)
+    const typed = await myRow(-1234, '2026-01-02 18:41:00')
+    await store.load()
+    const file = await dropAnswered('jan.csv', pay('Lidl', '2026-01-02 18:41:07', '-12.34'))
+    const ref = refOf(file, 0)
+    await w.transactions.softDelete(typed.id)
+    await store.importSelected()
+    expect(store.changedSince).toEqual([ref])
+    const again = await reloaded()
+    expect(again.review!.lines.find((l) => l.ref === ref)).toMatchObject({
+      group: 'new',
+      ticked: false,
+    })
+  })
+
+  it('"Import all as is" takes a line held back as changed once Pavel has seen it, ticked or not', async () => {
+    await textRule('Lidl', GROCERIES)
+    const typed = await myRow(-1234, '2026-01-02 18:41:00')
+    await store.load()
+    const file = await dropAnswered('jan.csv', pay('Lidl', '2026-01-02 18:41:07', '-12.34'))
+    const ref = refOf(file, 0)
+    await w.transactions.softDelete(typed.id)
+    await store.importAllAsIs()
+    expect(store.changedSince).toEqual([ref])
+    store.dismissResult()
+    expect(lineOf(ref)).toMatchObject({ group: 'new', ticked: false })
+    // Import all as is takes every complete line of New without a tick, this one too now.
+    expect(store.allAsIsCounts.total).toBe(1)
+    const again = await store.importAllAsIs()
+    expect(again.created).toBe(1)
+    expect(store.changedSince).toEqual([])
+  })
+
+  it('Discard clears the lines named as changed and as refused', async () => {
+    await textRule('Lidl', GROCERIES)
+    const typed = await myRow(-1234, '2026-01-02 18:41:00')
+    const mine = await myRow(-1250, '2026-01-05 15:30:00')
+    await store.load()
+    const file = await dropAnswered(
+      'jan.csv',
+      pay('Lidl', '2026-01-02 18:41:07', '-12.34'),
+      pay('Lidl', '2026-01-03 10:00:00', '-5.00'),
+    )
+    const [adds, picked] = [refOf(file, 0), refOf(file, 1)]
+    await store.decide(picked, { kind: 'pick', transaction_id: mine.id })
+    await w.transactions.softDelete(typed.id)
+    // A sync deletes the picked row after Import was pressed, before its batch is written.
+    const real = w.transactions.writePlannedBatch.bind(w.transactions)
+    vi.spyOn(w.transactions, 'writePlannedBatch').mockImplementationOnce(async (...args) => {
+      await w.transactions.softDelete(mine.id)
+      return real(...args)
+    })
+    await store.importSelected()
+    expect(store.changedSince).toEqual([adds])
+    expect(store.refused).toEqual([picked])
+    store.dismissResult()
+    expect(store.changedSince).toEqual([adds])
+    expect(store.refused).toEqual([picked])
+    expect(store.lineMark(picked)).toBe('refused')
+    await store.discard()
+    expect(store.changedSince).toEqual([])
+    expect(store.refused).toEqual([])
+    expect(store.lineMark(adds)).toBeNull()
   })
 
   it('a line that would add to another row than the one shown stays staged and is named', async () => {
@@ -1729,7 +1904,8 @@ describe('useImportStore', () => {
       expect(result.created).toBe(1)
       expect(store.changedSince).toEqual([waiting])
       expect(store.staged.map((l) => l.ref)).toEqual([waiting])
-      expect(lineOf(waiting)).toMatchObject({ group: 'new', ticked: true })
+      // New, ticked by default, but not as Pavel saw it: unticked until he ticks it.
+      expect(lineOf(waiting)).toMatchObject({ group: 'new', ticked: false })
     })
   }
 

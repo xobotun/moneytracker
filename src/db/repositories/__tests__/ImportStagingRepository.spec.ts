@@ -192,6 +192,7 @@ describe('ImportStagingRepository', () => {
         added_at: new Date('2026-01-07T09:00:00.000Z'),
         imported_at: null,
         staged_lines: 0,
+        note: 'Not a statement this app reads.',
       },
       {
         id: PDF,
@@ -202,6 +203,7 @@ describe('ImportStagingRepository', () => {
         added_at: new Date('2026-01-06T09:00:00.000Z'),
         imported_at: null,
         staged_lines: 1,
+        note: null,
       },
       {
         id: FILE,
@@ -212,6 +214,7 @@ describe('ImportStagingRepository', () => {
         added_at: new Date('2026-01-05T09:00:00.000Z'),
         imported_at: IMPORTED,
         staged_lines: 1,
+        note: null,
       },
     ])
   })
