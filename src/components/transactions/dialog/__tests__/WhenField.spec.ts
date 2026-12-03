@@ -13,7 +13,7 @@ import type { TagDetailValues, Transaction } from '@/db/types'
 import { deviceZone, setDateTimeDisplay } from '@/format/date'
 import { byId } from '@/tags/__tests__/fixtures'
 import {
-  draftFromTransaction,
+  draftFromInput,
   newDraft,
   resolveDraft,
   setOverride,
@@ -99,7 +99,7 @@ describe('WhenField', () => {
     await settle()
   }
   /** The When part of the saved row `t`, opened for editing. */
-  const mountEdit = (t: Transaction) => mountField(draftFromTransaction(t), 'when', 'field', t)
+  const mountEdit = (t: Transaction) => mountField(draftFromInput(t), 'when', 'field', t)
 
   /** Types `text` into `inputId` and leaves it, as Tab does. */
   async function typeAndLeave(inputId: string, text: string) {

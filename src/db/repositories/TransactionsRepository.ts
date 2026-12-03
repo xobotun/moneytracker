@@ -570,6 +570,14 @@ async function updateTransaction(
   )
 }
 
+/** `convertIncomeToCorrection` was given a row that is not a live income (gone, deleted, an expense or a transfer): nothing changed. */
+export class NotAnIncomeError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'NotAnIncomeError'
+  }
+}
+
 export class TransactionsRepository {
   private counter: BudgetCounter | null = null
 
@@ -983,11 +991,11 @@ export class TransactionsRepository {
         'SELECT * FROM transactions WHERE id = ? AND deleted_at_utc IS NULL',
         [id],
       )
-      if (rows.length === 0) throw new Error(`Transaction ${id} not found`)
+      if (rows.length === 0) throw new NotAnIncomeError(`Transaction ${id} not found`)
       const income = rowToTransaction(rows[0]!)
       const accountId = income.account_id__to
       if (income.account_id__from !== null || accountId === null) {
-        throw new Error('Only an income can become a balance correction')
+        throw new NotAnIncomeError('Only an income can become a balance correction')
       }
       await softDeleteRow(tx, id, now)
       await insertCorrection(

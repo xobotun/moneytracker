@@ -10,6 +10,7 @@ import type {
   TransactionCreateInput,
   TransactionUpdateInput,
 } from '@/db/repositories/TransactionsRepository'
+import type { MoneyAmount } from '@/db/MoneyAmount'
 import type { BalanceCorrection, Transaction } from '@/db/types'
 import type { UUID } from '@/db/uuid'
 import { useAccountsStore } from './accounts'
@@ -86,6 +87,21 @@ export const useTransactionsStore = defineStore('transactions', () => {
     await written(false)
   }
 
+  /**
+   * Turns the live income `id` into a balance correction at its moment (the import's opening
+   * money): the repository soft-deletes it, adds the correction and rebuilds the balances in one
+   * database transaction; then what `written` does. `balance` is the amount the account holds
+   * then, else the income's own amount. A refusal (not a live income) rethrows, nothing changed.
+   */
+  async function convertIncomeToCorrection(
+    id: UUID,
+    balance?: MoneyAmount,
+  ): Promise<BalanceCorrection> {
+    const correction = await getTransactionsRepository().convertIncomeToCorrection(id, balance)
+    await written(false)
+    return correction
+  }
+
   // --- Balance corrections: written the same way, read by the same list ---
 
   /** The live correction `id`; null when there is none. */
@@ -123,6 +139,7 @@ export const useTransactionsStore = defineStore('transactions', () => {
     update,
     remove,
     restore,
+    convertIncomeToCorrection,
     findCorrection,
     createCorrection,
     updateCorrection,

@@ -12,7 +12,9 @@ import type { GroupNeighbours, TransactionRowStyle } from '@/stores/layout-types
 
 export type TransactionKind = 'expense' | 'income' | 'transfer'
 
-export function transactionKind(t: Transaction): TransactionKind {
+export function transactionKind(
+  t: Pick<Transaction, 'account_id__from' | 'account_id__to'>,
+): TransactionKind {
   if (t.account_id__from !== null && t.account_id__to !== null) return 'transfer'
   return t.account_id__from === null ? 'income' : 'expense'
 }

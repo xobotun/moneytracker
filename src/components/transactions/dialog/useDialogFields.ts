@@ -22,6 +22,7 @@ import { autoNoteText } from '@/transactions/autoNote'
 import { mainSide, other, sameAmount } from '@/transactions/draftAmounts'
 import { startSplit } from '@/transactions/draftSplit'
 import type { Nearby } from '@/transactions/placeMatch'
+import type { ImportHints } from '@/views/useTransactionDialog'
 import { INPUT_IDS, type SaveBlock } from './inputIds'
 
 /** This opening's position as the fields show it: `useTransactionDialog`'s `position`, read. */
@@ -51,6 +52,12 @@ export interface DialogFieldsProps {
   block: SaveBlock | null
   /** Left out: no position asked for (`NO_POSITION`). */
   position?: FieldsPosition
+  /** An imported line: what each field says about where its value came from, shown under it. */
+  hints?: ImportHints
+  /** An imported line: the review's "To sort" stand-in, which a split draws as no answer. */
+  standIn?: ShortId | null
+  /** An imported line: `Create merchant "<name>"` offered under the merchant field, and whether it is ticked. */
+  merchantOffer?: { name: string; ticked: boolean } | null
 }
 
 /**
@@ -160,6 +167,26 @@ export function useDialogFields(props: DialogFieldsProps, change: (edit: Edit) =
   const main = computed(() => mainSide(kind.value))
   const second = computed(() => other(main.value))
   const position = computed(() => props.position ?? NO_POSITION)
+
+  /** A split's part whose category the app guessed, while it stands: drawn derived, the hint its source. */
+  const guessedPart = computed(() => {
+    const hint = props.hints?.category
+    if (!hint?.guessed || !props.draft.split) return null
+    const part = props.draft.parts.find((p) => p.categoryId === hint.value)
+    return part ? { categoryId: part.categoryId, source: hint.text } : null
+  })
+
+  /**
+   * The hint of `field` for an imported line, shown under it. Not while the same words already show
+   * as the field's source (the phone prints a derived value's source under it).
+   */
+  const hintAt = (
+    field: 'account' | 'amount' | 'merchant' | 'category',
+    shownSource?: string | null,
+  ) => {
+    const text = props.hints?.[field]?.text
+    return text && text !== shownSource ? text : null
+  }
 
   // --- the refused Save ----------------------------------------------------------------------
 
@@ -271,6 +298,8 @@ export function useDialogFields(props: DialogFieldsProps, change: (edit: Edit) =
     main,
     second,
     position,
+    hintAt,
+    guessedPart,
     marked,
     reasonAt,
     reasonId,
