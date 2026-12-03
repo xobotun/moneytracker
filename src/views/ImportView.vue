@@ -282,7 +282,8 @@ async function savedNow(ref: string, edit: KeptEdit | null, also: KeepAlso): Pro
     stamp = await store.saveNow(ref, edit, also)
   } catch (e) {
     // The store keeps the edit before it imports, and words why a line could not go in yet
-    // ("Kept for import, but not saved: …"); a failed write leaves its own words in `error`.
+    // ("Kept for import, but not saved: …"; with no edit, which keeps nothing, "Not saved: …");
+    // a failed write leaves its own words in `error`.
     if (dialogTarget.value === at) dialogRefusal.value = store.error ?? messageOf(e)
     return
   }

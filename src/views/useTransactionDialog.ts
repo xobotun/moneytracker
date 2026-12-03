@@ -90,6 +90,14 @@ export interface ImportDialogLine {
    * names them and never puts them into the edit it keeps; the commit holds them already.
    */
   stagedTags: { id: ShortId; kind: 'category' | 'merchant'; name: string }[]
+  /**
+   * The review's "To sort" stand-in among the line's categories (design §9.5): the "To sort" the
+   * review fills a category the line lacks with, staged or a live tag once an earlier Import made
+   * it (the import store's `toSortIds`); null when the line holds none, or holds a "To sort" the
+   * review counts as an answer (Pavel's own pick of the live one). Absent: the staged "To sort"
+   * among `stagedTags`, which is never an answer.
+   */
+  standIn?: ShortId | null
   hints: ImportHints
   raw: string
   sameText: number
@@ -623,8 +631,12 @@ export function useTransactionDialog(
   }
 }
 
-/** The id of the review's "To sort" stand-in among the line's staged tags; null when it has none. */
+/**
+ * The id of the review's "To sort" stand-in on the line (`ImportDialogLine.standIn`, staged or a
+ * live tag); without it, the staged "To sort" among the line's staged tags; null when it has none.
+ */
 export function toSortIdOf(line: ImportDialogLine): ShortId | null {
+  if (line.standIn !== undefined) return line.standIn
   return (
     line.stagedTags.find((t) => t.kind === 'category' && t.name.trim().toLowerCase() === 'to sort')
       ?.id ?? null
