@@ -2,7 +2,7 @@
 import { computed, ref, watchEffect } from 'vue'
 import { useRouter } from 'vue-router'
 import Button from 'primevue/button'
-import Message from 'primevue/message'
+import FormRefusal from '@/components/FormRefusal.vue'
 import MoneyText from '@/components/MoneyText.vue'
 import type { MoneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
@@ -49,7 +49,10 @@ const outcomes = computed(() => {
   const r = props.result
   const lines: [number, string][] = [
     [r.created, plural(r.created, 'new transaction', 'new transactions')],
-    [r.pairs, plural(r.pairs, 'transfer between your own accounts', 'transfers between your own accounts')],
+    [
+      r.pairs,
+      plural(r.pairs, 'transfer between your own accounts', 'transfers between your own accounts'),
+    ],
     [
       r.added,
       `${plural(r.added, 'row you typed got', 'rows you typed got')} the bank's data; nothing of yours changed`,
@@ -90,7 +93,10 @@ const whyNoUndo = computed(() => {
   return store.undoBlocked ?? UNDO_SUPERSEDED
 })
 const undoing = ref(false)
-/** The store words a refused Undo in its `error`; the page shows it here. */
+/**
+ * Why the last Undo was refused or failed: the store's words (`error`), else the thrown message.
+ * Shown once, in place of the standing reason Undo is gone (the refusal makes `canUndo` false).
+ */
 const undoError = ref<string | null>(null)
 
 async function undo(): Promise<void> {
@@ -98,8 +104,8 @@ async function undo(): Promise<void> {
   undoing.value = true
   try {
     await store.undoLast(props.result.stamp)
-  } catch {
-    undoError.value = store.error
+  } catch (e) {
+    undoError.value = store.error ?? (e instanceof Error ? e.message : String(e))
   } finally {
     undoing.value = false
   }
@@ -147,7 +153,10 @@ const rows = computed(() =>
     return {
       key: `${i}:${check.account_ids.join(',')}`,
       check,
-      names: check.account_ids.map((id: ShortId) => accounts.byId.get(id)?.name ?? '').filter(Boolean).join(', '),
+      names: check.account_ids
+        .map((id: ShortId) => accounts.byId.get(id)?.name ?? '')
+        .filter(Boolean)
+        .join(', '),
       diff,
       matches: diff === null ? false : diff.value === 0,
       waiting,
@@ -217,7 +226,11 @@ function openRow(id: UUID): void {
     </section>
 
     <div class="flex flex-wrap gap-2">
-      <Button v-if="touched > 0" :label="`Show these ${touched} in Transactions`" @click="showThese" />
+      <Button
+        v-if="touched > 0"
+        :label="`Show these ${touched} in Transactions`"
+        @click="showThese"
+      />
       <Button
         v-if="result.still_waiting > 0"
         :label="`Review the ${result.still_waiting} that wait`"
@@ -243,15 +256,25 @@ function openRow(id: UUID): void {
       <p v-if="canUndo" class="text-sm text-gray-600 dark:text-gray-300">
         Undo takes back what this import did to your transactions. Rules and tags it made stay.
       </p>
-      <p v-else data-undo-gone class="text-sm text-gray-600 dark:text-gray-300">
+      <p
+        v-else-if="undoError === null"
+        data-undo-gone
+        class="text-sm text-gray-600 dark:text-gray-300"
+      >
         {{ whyNoUndo }}
       </p>
-      <Message v-if="undoError" severity="error">{{ undoError }}</Message>
+      <FormRefusal :text="undoError" own-row />
     </section>
 
-    <section v-if="rows.length > 0" class="flex flex-col gap-3" aria-label="Balances against the statement">
+    <section
+      v-if="rows.length > 0"
+      class="flex flex-col gap-3"
+      aria-label="Balances against the statement"
+    >
       <h3 class="font-semibold">Balances against the statement</h3>
-      <div class="hidden grid-cols-[1fr_auto_auto] gap-x-6 text-sm text-gray-500 md:grid dark:text-gray-400">
+      <div
+        class="hidden grid-cols-[1fr_auto_auto] gap-x-6 text-sm text-gray-500 md:grid dark:text-gray-400"
+      >
         <span>Account</span>
         <span class="text-right">App</span>
         <span class="text-right">Statement</span>
@@ -282,8 +305,13 @@ function openRow(id: UUID): void {
               : ''
           }}
         </p>
+        <p v-else data-currencies>in different currencies, not compared</p>
 
-        <div v-if="row.check.probable_opening !== null" data-probable-opening class="flex flex-col gap-1">
+        <div
+          v-if="row.check.probable_opening !== null"
+          data-probable-opening
+          class="flex flex-col gap-1"
+        >
           <p>
             This income may be your starting money counted twice, or a row recorded differently:
           </p>
@@ -329,7 +357,9 @@ function openRow(id: UUID): void {
                 :aria-label="`Open ${w.text}`"
                 @click="emit('open', w.ref)"
               />
-              <span v-if="w.day !== ''" class="text-sm text-gray-500 dark:text-gray-400">{{ formatDay(w.day) }}</span>
+              <span v-if="w.day !== ''" class="text-sm text-gray-500 dark:text-gray-400">{{
+                formatDay(w.day)
+              }}</span>
               <MoneyText :amount="w.amount" />
             </li>
           </ul>
@@ -340,7 +370,9 @@ function openRow(id: UUID): void {
           <ul class="flex flex-col gap-1">
             <li v-for="i in row.ignored" :key="i.id" class="flex items-center gap-2">
               <span>{{ i.text }}</span>
-              <span class="text-sm text-gray-500 dark:text-gray-400">{{ formatDay(i.day) }}</span>
+              <span v-if="i.day !== ''" class="text-sm text-gray-500 dark:text-gray-400">{{
+                formatDay(i.day)
+              }}</span>
               <MoneyText :amount="i.amount" />
             </li>
           </ul>

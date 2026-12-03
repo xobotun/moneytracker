@@ -169,6 +169,51 @@ describe('ImportResult', () => {
     expect(w.find('[data-undo-gone]').text()).toBe(UNDO_SUPERSEDED)
   })
 
+  it('keeps the page and says why once when Undo is refused', async () => {
+    const result = await imported()
+    const w = await h.mount(ImportResult, { props: { result } })
+    const before = w.text()
+    // The rows change after the page last checked, as a sync does: Undo is still offered, then refused.
+    const created = (
+      await h.db.exec<{ id: UUID }>(
+        `SELECT id FROM transactions WHERE updated_at_utc = ? AND deleted_at_utc IS NULL`,
+        [result.stamp],
+      )
+    )[0]!
+    h.tick()
+    await h.db.run(`UPDATE transactions SET updated_at_utc = ? WHERE id = ?`, [
+      new Date().toISOString(),
+      created.id,
+    ])
+    expect(h.store.canUndo).toBe(true)
+    await button(w, 'Undo this import')!.trigger('click')
+    await settle()
+    const refusal = w.find('[data-refusal]')
+    expect(refusal.text()).toContain('Nothing was undone')
+    expect(refusal.text()).toContain(UNDO_BLOCKED)
+    // Said once: the standing reason gives way to the refusal, and the result stays.
+    expect(w.text().split(UNDO_BLOCKED)).toHaveLength(2)
+    expect(w.find('[data-undo-gone]').exists()).toBe(false)
+    expect(h.store.result).toEqual(result)
+    expect(w.text().replace(refusal.text(), '')).toContain('Imported 5 lines from 1 file')
+    expect(w.text()).not.toBe(before)
+  })
+
+  it('says a balance in two currencies is not compared', async () => {
+    const { stamp } = await (async () => {
+      await h.month()
+      return h.store.importSelected()
+    })()
+    const result = summary(stamp, [
+      check({ app: EUR(70000), statement: moneyAmount(67910, 2, 'USD') }),
+    ])
+    const w = await h.mount(ImportResult, { props: { result } })
+    const row = w.find('[data-balance-row]')
+    expect(row.find('[data-currencies]').text()).toBe('in different currencies, not compared')
+    expect(row.find('[data-matches]').exists()).toBe(false)
+    expect(row.find('[data-differs]').exists()).toBe(false)
+  })
+
   it('explains a difference by the waiting lines', async () => {
     const m = await h.month()
     const { stamp } = await h.store.importSelected()
@@ -221,6 +266,12 @@ describe('ImportResult', () => {
             day: '2026-11-02',
             amount: EUR(-250),
           },
+          {
+            id: '00000000-0000-7000-8000-000000000002' as UUID,
+            text: 'Undated',
+            day: '',
+            amount: EUR(-100),
+          },
         ],
       }),
     ])
@@ -237,6 +288,8 @@ describe('ImportResult', () => {
     expect(ignored.text()).toContain('Lines you ignored')
     expect(ignored.text()).toContain('Coffee Shop')
     expect(ignored.text()).toContain('2.50')
+    expect(ignored.text()).toContain('Undated')
+    expect(ignored.text()).not.toContain('Invalid')
 
     const waiting = w.find('[data-waiting]')
     expect(waiting.text()).toContain('Lines still waiting')
