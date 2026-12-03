@@ -19,7 +19,7 @@ import { newId, type UUID } from '@/db/uuid'
 import type { Account, CategoryPart, ImportLine, ImportRule, Transaction } from '@/db/types'
 import type { ImportedSoFar } from '@/db/repositories/ImportLinesRepository'
 import { ruleId, type ImportRuleInput } from '@/db/repositories/ImportRulesRepository'
-import type { KeptFile } from '@/db/repositories/ImportStagingRepository'
+import type { ChoiceUpdate, KeptFile } from '@/db/repositories/ImportStagingRepository'
 import type { TransactionCreateInput } from '@/db/repositories/TransactionsRepository'
 import { addDays, todayLocal } from '@/money/dates'
 import { RateHistory } from '@/money/rateHistory'
@@ -104,6 +104,15 @@ import { useTransactionsStore } from './transactions'
 // A row decision (`decide`: "add", "Pick one of my rows…", a transfer linked) is worked out over a
 // fresh review before anything is stored (R3): one the review would refuse, or one that would take
 // a row another line holds, writes nothing and throws (`DecisionRefusedError`, `RowTakenTwiceError`).
+//
+// Another tab (or the installed app beside a browser tab) writes the same two databases unheard
+// (the final review's I1). So a choice write applies its change to the choice as staged now
+// (`writeChoices`, `ImportStagingRepository.updateChoices`), never to the held copy: a tick or an
+// edit never drops a pick, an edit or an account staged elsewhere. And every commit builds the
+// review again first and compares each line with what this tab showed (`shownFor`, `unlike`: its
+// proposal, and its choices but the tick): Import selected, Import all as is and Ignore selected
+// hold back a line unlike it (`asShown`, `changedSince`), and Save now refuses one ("…: this line
+// changed since you opened it."), never overriding a pick made in another tab.
 //
 // Undo of the last Import (design §9.6, `undo.ts`): `undoStamp` names the Import whose record
 // staging keeps (`last_commit`; Import selected, Import all as is, Save now and Ignore selected
@@ -381,6 +390,12 @@ function withChoice(choice: LineChoice | null, patch: Partial<LineChoice>): Line
   return Object.keys(next).length === 0 ? null : (next as LineChoice)
 }
 
+/** `patch` as a change of the choice as staged now (`ChoiceUpdate.update`, `withChoice`). */
+const patchOf =
+  (patch: Partial<LineChoice>) =>
+  (choice: LineChoice | null): LineChoice | null =>
+    withChoice(choice, patch)
+
 /** What a line still lacks before it can be imported, in words (`importable` says whether it can). */
 const MISSING_WORDS: Record<Missing, string> = {
   category: 'a category',
@@ -419,6 +434,32 @@ function proposalKey(p: Proposal | null): string {
     case 'ignore':
       return 'ignore'
   }
+}
+
+/** `v` as JSON, every object's keys sorted and undefined values left out: equal values, equal text. */
+function sortedJson(v: unknown): string {
+  const plain = (x: unknown): unknown =>
+    Array.isArray(x)
+      ? x.map(plain)
+      : x !== null && typeof x === 'object'
+        ? Object.fromEntries(
+            Object.entries(x as Record<string, unknown>)
+              .filter(([, y]) => y !== undefined)
+              .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+              .map(([k, y]) => [k, plain(y)]),
+          )
+        : x
+  return JSON.stringify(plain(v))
+}
+
+/**
+ * What a line's staged choice says besides its tick (a decision, an edit, an account, a group, a
+ * merchant to make), to tell whether another tab changed it since this tab read it; no choice and
+ * a tick alone say the same.
+ */
+function choiceKey(choice: LineChoice | null): string {
+  const { ticked: _ticked, ...rest } = choice ?? {}
+  return sortedJson(rest)
 }
 
 const linesWord = (n: number) => (n === 1 ? '1 line' : `${n} lines`)
@@ -498,8 +539,19 @@ export const useImportStore = defineStore('import', () => {
 
   /** True once `load()` has read the review. */
   const loaded = ref(false)
-  /** Why the last load or commit failed; null when it did not. Never a file's read error. */
+  /** Why the last load, commit or Undo failed; null when it did not. Never a file's read error. */
   const error = ref<string | null>(null)
+  /**
+   * `error` when an Undo said it (`undoLast`: refused, or undone with its lines not put back), null
+   * when the store's last word is another's. The page says it where the Undo's own place may be
+   * gone (its toast, its result screen); a failed Import is said by the action bar or the dialog.
+   */
+  const undoError = ref<string | null>(null)
+  /** Sets `error`, and `undoError` with it when an Undo says it. */
+  function say(words: string | null, ofUndo = false): void {
+    error.value = words
+    undoError.value = ofUndo ? words : null
+  }
   /** The snapshot the held review was built from; `planCommit` takes this pair. */
   const snapshot = shallowRef<ReviewSnapshot | null>(null)
   const review = shallowRef<Review | null>(null)
@@ -1219,11 +1271,13 @@ export const useImportStore = defineStore('import', () => {
       if (l) targets.set(l.ref, l)
     }
     if (targets.size === 0) return
+    // Staging ticks the choice as staged now (a decision another tab staged since stays); the held
+    // copy is patched from the held choice, so it stays the one this tab's review was built from.
+    await writeChoices([...targets.keys()].map((ref) => ({ ref, update: patchOf({ ticked }) })))
     const changes = [...targets.keys()].map((ref) => ({
       ref,
       choice: withChoice(choiceOf(ref), { ticked }),
     }))
-    await writeChoices(changes)
     if ([...targets.values()].some((l) => l.group === 'seen')) {
       await rebuild()
       return
@@ -1242,7 +1296,8 @@ export const useImportStore = defineStore('import', () => {
   }
 
   /**
-   * Plans the lines `pick` takes over the held review and its snapshot, writes them
+   * Plans the lines `pick` takes over the held review and its snapshot (every caller builds it
+   * again just before, and `pick` holds back what changed: `asShown`), writes them
    * (`writeCommit`, one stamp minted now), re-reads what the batches wrote, and builds the review
    * again. `scope` (`CommitScope`): with `review` (Import selected, Import all as is) the lines not
    * offered (seen before and unticked, dropped) leave staging too and the files left with no line
@@ -1334,7 +1389,7 @@ export const useImportStore = defineStore('import', () => {
           await writeChoices(
             [...new Set(refusedNow.map(lineRef))].map((ref) => ({
               ref,
-              choice: withChoice(choiceOf(ref), { ticked: false }),
+              update: patchOf({ ticked: false }),
             })),
           )
         } catch (e) {
@@ -1353,7 +1408,7 @@ export const useImportStore = defineStore('import', () => {
       // A batch written whose staging step failed keeps its lines staged: they are recorded, so
       // the review shows them as seen before, and the next Import takes them out.
       const stuck = writtenRefs.filter((ref) => stagedByRef.has(ref)).length
-      error.value = failureWords(writtenRefs.length, committed.length, stuck, failed.message)
+      say(failureWords(writtenRefs.length, committed.length, stuck, failed.message))
       throw failed
     }
 
@@ -1389,10 +1444,13 @@ export const useImportStore = defineStore('import', () => {
 
   // ---------- writing choices ----------
 
-  async function writeChoices(
-    changes: readonly { ref: string; choice: LineChoice | null }[],
-  ): Promise<void> {
-    await staging().setChoices(changes)
+  /**
+   * Writes the lines' choices in one staging transaction, each `update` applied to the choice as
+   * staged now (`updateChoices`), never to the held copy: another tab's pick, edit or account on
+   * the line stays (the final review's I1).
+   */
+  async function writeChoices(updates: readonly ChoiceUpdate[]): Promise<void> {
+    await staging().updateChoices(updates)
   }
 
   /** Changes the staged rules in `tx`, a transaction of the staging database. */
@@ -1429,10 +1487,14 @@ export const useImportStore = defineStore('import', () => {
    * own proposal with this merchant and the main category in place of their guessed (or "To
    * sort") main parts; their fee and tax parts stay.
    */
-  function copiedTo(ref: string, edit: KeptEdit): { ref: string; choice: LineChoice | null }[] {
+  function copiedTo(ref: string, edit: KeptEdit): ChoiceUpdate[] {
     return copiesOf(ref, edit).map((c) => ({
       ref: c.ref,
-      choice: withChoice(choiceOf(c.ref), { edit: { input: c.input, newTags: edit.newTags } }),
+      // A line given an edit of its own since (in another tab) keeps it.
+      update: (now) =>
+        now?.edit !== undefined
+          ? now
+          : withChoice(now, { edit: { input: c.input, newTags: edit.newTags } }),
     }))
   }
 
@@ -1510,12 +1572,12 @@ export const useImportStore = defineStore('import', () => {
    */
   async function keepEdit(ref: string, edit: KeptEdit, also: KeepAlso): Promise<string> {
     const target = lineRef(ref)
-    const changes = [{ ref: target, choice: withChoice(choiceOf(target), { edit, ticked: true }) }]
+    const changes: ChoiceUpdate[] = [{ ref: target, update: patchOf({ edit, ticked: true }) }]
     if (also.applyToOthers) changes.push(...copiedTo(target, edit))
     const rule = also.always ? alwaysRule(target, edit) : null
     const repo = staging()
     await repo.transaction(async (tx) => {
-      await repo.setChoicesIn(tx, changes)
+      await repo.updateChoicesIn(tx, changes)
       if (rule !== null) {
         const id = ruleId(rule)
         await stageRulesIn(tx, (current) => [...current.filter((x) => ruleId(x) !== id), rule])
@@ -1549,15 +1611,16 @@ export const useImportStore = defineStore('import', () => {
   }
 
   async function setAccountOf(ref: string, accountId: ShortId | null): Promise<void> {
-    const choice = choiceOf(ref)
-    const legacy = choice?.decision?.kind === 'pocket' || choice?.decision?.kind === 'account'
     await writeChoices([
       {
         ref,
-        choice: withChoice(choice, {
-          account_id: accountId ?? undefined,
-          ...(legacy ? { decision: undefined } : {}),
-        }),
+        update: (now) => {
+          const legacy = now?.decision?.kind === 'pocket' || now?.decision?.kind === 'account'
+          return withChoice(now, {
+            account_id: accountId ?? undefined,
+            ...(legacy ? { decision: undefined } : {}),
+          })
+        },
       },
     ])
     await rebuild()
@@ -1575,10 +1638,10 @@ export const useImportStore = defineStore('import', () => {
         // A rate missed while offline is asked again after a load, as the budgets ask theirs.
         askedRates.clear()
         await refreshAll()
-        error.value = null
+        say(null)
         loaded.value = true
       } catch (e) {
-        error.value = `Could not read the import (${reasonOf(e)}).`
+        say(`Could not read the import (${reasonOf(e)}).`)
         throw e
       }
     })
@@ -1704,14 +1767,15 @@ export const useImportStore = defineStore('import', () => {
       // Gone meanwhile (Discard in another tab, an Import): nothing to decide on.
       if (line === undefined) throw new DecisionRefusedError(ref, 'This line is no longer in the review.')
       const target = lineRef(ref)
-      const choice = withChoice(choiceOf(target), { decision, ticked: true })
       const s = snapshot.value
       if (isRowDecision(decision) && s !== null) {
+        // Over the review just built again: the choice as staged now, with the decision stored.
+        const choice = withChoice(choiceOf(target), { decision, ticked: true })
         const after = reviewWithHolds(withChoices(s, new Map([[target, choice]])))
         const refusal = rowRefusal(target, ownRefs([line]), line.account_id, decision, after)
         if (refusal !== null) throw refusal
       }
-      await writeChoices([{ ref: target, choice }])
+      await writeChoices([{ ref: target, update: patchOf({ decision, ticked: true }) }])
       await rebuild()
     })
   }
@@ -1788,10 +1852,30 @@ export const useImportStore = defineStore('import', () => {
    * this line at once through the same commit path. Gives the commit's stamp, which its Undo takes
    * (`undoLast`); null when nothing was written. A line that cannot go in yet is refused: "Kept for
    * import, but not saved: …" with an edit (kept all the same), "Not saved: …" without one.
+   *
+   * The review is built again first, and the line compared with what the dialog opened on (the held
+   * review, as `importSelected` compares, `unlike`), so a Save now never plans over a stale copy (a
+   * second tab): a line gone meanwhile (imported or discarded elsewhere) throws "This line is no
+   * longer in the review." and keeps nothing; a line whose proposal or choices changed (a pick made
+   * in another tab) is refused, "…: this line changed since you opened it.", never overridden: Pavel
+   * opens it again. Every refusal throws; none returns null.
    */
   function saveNow(ref: string, edit: KeptEdit | null, also: KeepAlso): Promise<string | null> {
     return exclusive(async () => {
-      error.value = null
+      say(null)
+      const opened = lineOfRef.get(ref)
+      const shown = shownFor()
+      await rebuild()
+      const now = lineOfRef.get(ref)
+      if (opened === undefined || now === undefined)
+        throw new Error('This line is no longer in the review.')
+      if (now.ref !== opened.ref || unlike(now, shown)) {
+        // An edit is kept all the same (P6: a refused Save now has kept it), over the choice as
+        // staged now, so the other tab's pick stays.
+        if (edit !== null) await keepEdit(ref, edit, also)
+        const said = edit === null ? 'Not saved' : 'Kept for import, but not saved'
+        throw new Error(`${said}: this line changed since you opened it.`)
+      }
       // No edit: the line goes in as its own proposal, and nothing is kept (an untouched dialog).
       const target = edit === null ? lineRef(ref) : await keepEdit(ref, edit, also)
       const line = lineOfRef.get(target)
@@ -1810,10 +1894,7 @@ export const useImportStore = defineStore('import', () => {
     return exclusive(async () => {
       const target = lineRef(ref)
       await writeChoices([
-        {
-          ref: target,
-          choice: withChoice(choiceOf(target), { create_merchant: on ? true : undefined }),
-        },
+        { ref: target, update: patchOf({ create_merchant: on ? true : undefined }) },
       ])
       await rebuild()
     })
@@ -1845,8 +1926,10 @@ export const useImportStore = defineStore('import', () => {
   /** "Combine into one" (design §9.8): lines of one account, the group named by the first. */
   function combine(refs: readonly string[]): Promise<void> {
     return exclusive(async () => {
-      const { changes } = combination(refs)
-      await writeChoices([...changes].map(([ref, choice]) => ({ ref, choice })))
+      const { head, changes } = combination(refs)
+      await writeChoices(
+        [...changes.keys()].map((ref) => ({ ref, update: patchOf({ combine: head }) })),
+      )
       await rebuild()
     })
   }
@@ -1858,17 +1941,16 @@ export const useImportStore = defineStore('import', () => {
       const members = staged.value.filter((l) => l.choice?.combine === head).map((l) => l.ref)
       if (members.length === 0) return
       await writeChoices(
-        members.map((m) => {
-          const choice = choiceOf(m)
-          const dropRow = m === head && isRowDecision(choice?.decision)
-          return {
-            ref: m,
-            choice: withChoice(choice, {
+        members.map((m) => ({
+          ref: m,
+          update: (now) => {
+            const dropRow = m === head && isRowDecision(now?.decision)
+            return withChoice(now, {
               combine: undefined,
               ...(dropRow ? { decision: undefined } : {}),
-            }),
-          }
-        }),
+            })
+          },
+        })),
       )
       await rebuild()
     })
@@ -2048,29 +2130,49 @@ export const useImportStore = defineStore('import', () => {
   }
 
   /**
-   * What Pavel was shown before an Import builds the review again: each staged line's proposal
-   * (`proposalKey` of its review line), and the lines the button would have taken then (`pick`
-   * over the held review).
+   * What Pavel was shown before a commit builds the review again: each staged line's proposal
+   * (`proposalKey` of its review line) and its staged choice as held (`choiceKey`), and the lines
+   * the button would have taken then (`pick` over the held review; none without one).
    */
   interface Shown {
     proposals: ReadonlyMap<string, string>
+    choices: ReadonlyMap<string, string>
     taken: ReadonlySet<string>
   }
-  function shownFor(pick: (r: Review) => string[]): Shown {
+  function shownFor(pick: (r: Review) => string[] = () => []): Shown {
     const proposals = new Map<string, string>()
     const held = review.value
     for (const l of held?.lines ?? []) {
       for (const ref of [...l.refs, ...l.merged]) proposals.set(ref, proposalKey(l.proposal))
     }
-    return { proposals, taken: new Set(held === null ? [] : pick(held)) }
+    const choices = new Map<string, string>()
+    for (const [ref, l] of stagedByRef) choices.set(ref, choiceKey(l.choice))
+    return { proposals, choices, taken: new Set(held === null ? [] : pick(held)) }
+  }
+
+  /**
+   * The review line `l`, of the review built again, is not as Pavel was shown it (`shown`): its
+   * proposal is another (another action, or another row), or a choice of its lines changed since
+   * this tab read them (a pick, an edit, an account another tab staged; a tick aside). This tab's
+   * own choice writes build the review again or patch the held copy, so only another tab's (or a
+   * sync's, through the rows) can make a line unlike what it showed.
+   */
+  function unlike(l: ReviewLine, shown: Shown): boolean {
+    const now = proposalKey(l.proposal)
+    return (
+      l.refs.some((ref) => shown.proposals.get(ref) !== now) ||
+      [...l.refs, ...l.merged].some(
+        (ref) => shown.choices.get(ref) !== choiceKey(stagedByRef.get(ref)?.choice ?? null),
+      )
+    )
   }
 
   /**
    * `pick` over the review built at Import, without the lines Pavel was not shown going in: one
-   * whose proposal is not the one he saw (another action, or another row), and one the button
-   * would not have taken in the review he saw (a waiting line the rebuild made New, ticked by
-   * default, or complete). They stay staged and are named in `changedSince` (`heldBack`, which
-   * `commit` adds there), so he sees them before they go in.
+   * unlike what he saw (`unlike`: another proposal, or a choice another tab staged since), and one
+   * the button would not have taken in the review he saw (a waiting line the rebuild made New,
+   * ticked by default, or complete). They stay staged and are named in `changedSince` (`heldBack`,
+   * which `commit` adds there), so he sees them before they go in.
    */
   function asShown(pick: (r: Review) => string[], shown: Shown) {
     return (r: Review): string[] => {
@@ -2080,10 +2182,7 @@ export const useImportStore = defineStore('import', () => {
       for (const l of r.lines) {
         const refs = l.refs.filter((ref) => wanted.has(ref))
         if (refs.length === 0) continue
-        const now = proposalKey(l.proposal)
-        const unseen =
-          l.refs.some((ref) => shown.proposals.get(ref) !== now) ||
-          refs.some((ref) => !shown.taken.has(ref))
+        const unseen = unlike(l, shown) || refs.some((ref) => !shown.taken.has(ref))
         if (unseen) changed.push(...l.refs)
         else taken.push(...refs)
       }
@@ -2095,7 +2194,7 @@ export const useImportStore = defineStore('import', () => {
   /** "Import selected": the ticked lines (and every bridged line). */
   function importSelected(): Promise<CommitResult> {
     return exclusive(async () => {
-      error.value = null
+      say(null)
       // Planned over the rows as they are now: a row Pavel or a sync changed since the review is
       // never patched from a stale copy, and a line whose proposal changed waits to be seen.
       const shown = shownFor(tickedRefs)
@@ -2110,7 +2209,7 @@ export const useImportStore = defineStore('import', () => {
   /** "Import all as is": every complete line that does not wait, and the waiting lines ticked. */
   function importAllAsIs(): Promise<CommitResult> {
     return exclusive(async () => {
-      error.value = null
+      say(null)
       const shown = shownFor(allAsIsRefs)
       await rebuild()
       return (await commit('import', asShown(allAsIsRefs, shown), {
@@ -2127,13 +2226,19 @@ export const useImportStore = defineStore('import', () => {
    * of its own), until the next Import selected or Discard takes them out. A line ignored already
    * is left out (it records nothing more) and unticked. Gives the commit's stamp, which its Undo takes
    * (`undoLast`; `undoStamp` right after); null when nothing was ignored, and then the Undo of the
-   * Ignore before stays.
+   * Ignore before stays. Planned, as Import selected is, over the review built again: a line no
+   * longer as it was shown (imported or changed in another tab) is not ignored, and one whose
+   * proposal or choices changed is held back as changed since Pavel looked (`asShown`).
    */
   function ignoreSelected(): Promise<string | null> {
     return exclusive(async () => {
-      error.value = null
+      say(null)
       const pick = (r: Review) => r.lines.filter((l) => l.ticked).flatMap((l) => l.refs)
-      return (await commit('ignore', pick, { scope: 'ignored', withResult: false })).stamp
+      const shown = shownFor(pick)
+      await rebuild()
+      return (
+        await commit('ignore', asShown(pick, shown), { scope: 'ignored', withResult: false })
+      ).stamp
     })
   }
 
@@ -2157,12 +2262,12 @@ export const useImportStore = defineStore('import', () => {
    * is the last one and nothing has changed those rows since (`undoImport`), and puts its lines
    * back into the review; the page returns to the review (`result` null). A refused or failed Undo
    * (another Import since, a row changed, an incomplete record) changes nothing, says why in
-   * `error` and rethrows. Should only putting the lines back fail, the import is undone all the
-   * same, and `error` says to drop its files again.
+   * `error` (and `undoError`) and rethrows. Should only putting the lines back fail, the import is
+   * undone all the same, and `error` (and `undoError`) says to drop its files again.
    */
   function undoLast(stamp: string): Promise<void> {
     return exclusive(async () => {
-      error.value = null
+      say(null)
       let outcome: Awaited<ReturnType<typeof undoImport>>
       try {
         outcome = await undoImport(
@@ -2175,7 +2280,7 @@ export const useImportStore = defineStore('import', () => {
           new Date().toISOString(),
         )
       } catch (e) {
-        error.value = `Nothing was undone: ${reasonOf(e)}`
+        say(`Nothing was undone: ${reasonOf(e)}`, true)
         try {
           await checkUndo()
         } catch {
@@ -2189,7 +2294,10 @@ export const useImportStore = defineStore('import', () => {
       // none of them back (a line written or leaving staging leaves its mark: `commit`, `holdReview`).
       takenTwice.value = null
       if (outcome.stagingError !== null) {
-        error.value = `The import is undone, but its lines could not be put back into the review (${outcome.stagingError.message}): drop its files again to review them.`
+        say(
+          `The import is undone, but its lines could not be put back into the review (${outcome.stagingError.message}): drop its files again to review them.`,
+          true,
+        )
       }
       await refreshAll()
     })
@@ -2254,6 +2362,7 @@ export const useImportStore = defineStore('import', () => {
   return {
     loaded,
     error,
+    undoError,
     phase,
     files,
     review,

@@ -220,6 +220,22 @@ describe('ImportView', () => {
     w.unmount()
   })
 
+  it('shows no unfinished-import banner for an unrecognised file alone; the files on this device name it', async () => {
+    await h.store.addFiles([
+      new File(['a shopping list, not a statement'], 'notes.txt', { type: 'text/plain' }),
+    ])
+    const w = await h.mount(ImportView, { stubs: STUBS })
+    // No line waits: no "0 lines still wait for you".
+    expect(w.findComponent(ImportResume).exists()).toBe(false)
+    expect(pageText()).not.toContain('still wait')
+    // Files on this device, open on the start screen, says what the file is and offers Remove.
+    const item = document.querySelector('[data-testid=device-file]')
+    expect(item?.textContent).toContain('notes.txt')
+    expect(item?.textContent).toContain('Not recognised')
+    expect(button('Remove notes.txt')).toBeDefined()
+    w.unmount()
+  })
+
   it('offers to continue an unfinished review', async () => {
     await h.month()
     const w = await h.mount(ImportView, { stubs: STUBS })
@@ -627,6 +643,50 @@ describe('ImportView', () => {
     await settle()
     expect(pageText()).not.toContain('The import is undone')
     w.unmount()
+  })
+
+  it("a refused Undo from the toast is said on the page, and a later Undo's note still shows", async () => {
+    const m = await h.month()
+    const w = await withDialog()
+    await openRef(w, m.refs.lidl)
+    await click('Save now')
+    expect(pageText()).toContain('Imported Lidl')
+    // The row Save now made is edited in another tab within the 10 s: this tab is not told.
+    const made = (await live()).find((t) => t.amount__from.value === 1234)!
+    h.tick()
+    await held.transactions!.update(made.id, { description__user: 'Edited elsewhere' })
+    await click('Undo')
+    await settle()
+    // Refused: the toast goes (nothing left to undo), and the page says why, once.
+    expect(h.store.canUndo).toBe(false)
+    expect(document.querySelectorAll('[data-undo-corner]')).toHaveLength(0)
+    expect(pageText().split('Nothing was undone:')).toHaveLength(2)
+
+    // Then an Import, and its Undo from the result, whose second step fails: said on the page.
+    h.tick()
+    await h.store.importAllAsIs()
+    await settle()
+    vi.spyOn(held.staging!, 'restoreIn').mockRejectedValueOnce(new Error('the disk is full'))
+    await click('Undo this import')
+    await settle()
+    expect(h.store.result).toBeNull()
+    expect(pageText()).toContain('The import is undone, but its lines could not be put back')
+    w.unmount()
+  })
+
+  it('a failed Import is said once, in the action bar', async () => {
+    await h.month()
+    await inReview()
+    vi.spyOn(held.transactions!, 'writePlannedBatch').mockRejectedValueOnce(
+      new Error('the disk is full'),
+    )
+    button('Import selected').click()
+    await vi.waitFor(() => expect(h.store.error).toContain('the disk is full'))
+    await settle()
+    expect(document.querySelector('[data-failure]')?.textContent).toContain(
+      'Nothing was imported: the disk is full',
+    )
+    expect(pageText().split('Nothing was imported: the disk is full')).toHaveLength(2)
   })
 
   it('Save now and Ignore selected show their toasts in one place, the latest in it', async () => {

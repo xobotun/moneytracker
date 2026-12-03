@@ -177,6 +177,12 @@ export function summaryOf(commit: LastCommit): LastCommitSummary {
 /** The staged values kept as plain JSON; `last_commit` has its own codec (`lastCommit`). */
 export type PlainValueKey = Exclude<StagedValueKey, 'last_commit'>
 
+/** A change of one staged line's choice (`updateChoices`): the choice as staged now in, the one to store out. */
+export interface ChoiceUpdate {
+  ref: string
+  update: (choice: LineChoice | null) => LineChoice | null
+}
+
 /** The columns of a staged file the review reads. */
 const FILE_COLUMNS =
   'f.id, f.name, f.format, f.content_hash, f.added_at_utc, f.zone, f.zone_source, f.answers, f.hints, f.linked_to, f.note, f.left_lines, f.kept_answers'
@@ -658,6 +664,38 @@ export class ImportStagingRepository {
           })),
         ),
       ],
+    )
+  }
+
+  /**
+   * Changes the lines' choices as staged now, never a copy read earlier (another tab may have
+   * written them since): each `update` is given the line's choice as read in this transaction and
+   * gives the one to store (null clears it). A pure function: it reads nothing else. A ref not
+   * staged is passed over; a ref given twice gets both updates, in order. One transaction of its own.
+   */
+  updateChoices(updates: readonly ChoiceUpdate[]): Promise<void> {
+    return this.db.transaction((tx) => this.updateChoicesIn(tx, updates))
+  }
+
+  /** `updateChoices` in `tx`, a transaction of the staging database (`transaction`). */
+  async updateChoicesIn(tx: SqlExecutor, updates: readonly ChoiceUpdate[]): Promise<void> {
+    if (updates.length === 0) return
+    const rows = await tx.exec<{ ref: string; choice: string | null }>(
+      `SELECT ref, choice FROM import_staged_lines WHERE ${IN_LIST('ref')}`,
+      [JSON.stringify([...new Set(updates.map((u) => u.ref))])],
+    )
+    const now = new Map(
+      rows.map((r) => [
+        r.ref,
+        choiceFromJson(r.choice === null ? null : (JSON.parse(r.choice) as LineChoice)),
+      ]),
+    )
+    for (const { ref, update } of updates) {
+      if (now.has(ref)) now.set(ref, update(now.get(ref)!))
+    }
+    await this.setChoicesIn(
+      tx,
+      [...now].map(([ref, choice]) => ({ ref, choice })),
     )
   }
 

@@ -286,6 +286,42 @@ describe('ImportStagingRepository', () => {
     expect(await choices()).toEqual([null, null, kept])
   })
 
+  it('updateChoices changes each choice as staged now, in one transaction', async () => {
+    await repo.addFile(stagedFile(), csvLines(), bytes(1), CSV_PERIOD)
+    const kept: LineChoice = { ticked: false, edit: keptEdit(), create_merchant: true }
+    // Written meanwhile by another tab: the copies the updates were made from never saw them.
+    await repo.setChoices([
+      { ref: `${FILE}:0`, choice: { decision: { kind: 'ignore' } } },
+      { ref: `${FILE}:2`, choice: kept },
+    ])
+
+    const seen: (LineChoice | null)[] = []
+    await repo.updateChoices([
+      { ref: `${FILE}:0`, update: (c) => ({ ...c, ticked: true }) },
+      { ref: `${FILE}:1`, update: (c) => (seen.push(c), { ...c, ticked: true }) },
+      // A ref given twice gets both, in order.
+      { ref: `${FILE}:1`, update: (c) => ({ ...c, combine: `${FILE}:1` }) },
+      { ref: `${FILE}:2`, update: () => null },
+      // Not staged: passed over.
+      { ref: `${FILE}:9`, update: () => ({ ticked: true }) },
+    ])
+    expect(seen).toEqual([null])
+    const choices = async () => (await repo.lines()).map((l) => l.choice)
+    expect(await choices()).toEqual([
+      { decision: { kind: 'ignore' }, ticked: true },
+      { ticked: true, combine: `${FILE}:1` },
+      null,
+    ])
+
+    // The kept edit comes to an update revived, as `lines()` gives it.
+    await repo.setChoices([{ ref: `${FILE}:2`, choice: kept }])
+    let given = null as LineChoice | null
+    await repo.updateChoices([{ ref: `${FILE}:2`, update: (c) => (given = c) }])
+    expect(given).toEqual(kept)
+    expect(Object.isFrozen(given!.edit!.input.amount__from)).toBe(true)
+    expect((await choices())[2]).toEqual(kept)
+  })
+
   it('keeps the review values, and forgets one set to null', async () => {
     const answers = { cash: { EUR: ACCOUNT }, fee: FOOD, tax: null }
     await repo.setValue('answers', answers)
