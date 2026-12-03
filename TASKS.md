@@ -507,7 +507,8 @@ Per [docs/plans/2026-10-25-exchange-rates-decisions.md](docs/plans/2026-10-25-ex
 - **Entering**: "Correct" on each account row of the Accounts page (archived ones too), "Correct balance" beside a statement's balance now (the phone: "Correct" beside the account chip's balance). The dialog takes "I have" (below zero too, for an overdraft: a minus, or "±" beside the field), the day and time (now, faint, until typed) and a note, and shows the app's balance then and the difference; an edit keeps its zone and offers Delete, then Undo in the page's toast
 - **Accounts**: one a live correction uses cannot be deleted, and its currency is locked, as with transactions
 - **For the import**: `TransactionsRepository.convertIncomeToCorrection(id, balance?)` turns a starting income into a correction of its own amount (or `balance`) at its moment, in one database transaction
-- Not built: a "checked on" marker, a warning for two corrections close together, a report line for corrections, the import's side of the conversion
+- **Import's side** (import page task P13, merged on `import`, 2026-12-03): after an Import the result's possible starting income gets "Turn into a correction", which calls `convertIncomeToCorrection` with the income's own amount and then checks the balances again (`recheckBalances`)
+- Not built: a "checked on" marker, a warning for two corrections close together, a report line for corrections
 
 ## To Do
 
@@ -796,6 +797,7 @@ Known sync defects, postponed (review 2026-10-18; the blob ones until Supabase o
 
 - **Design in review:** [docs/plans/2026-11-28-import-design.md](docs/plans/2026-11-28-import-design.md) (Q&A: [2026-11-28-import-decisions.md](docs/plans/2026-11-28-import-decisions.md)). Revolut CSV, PDF and savings statements first; the build goes into To Do once its plans are approved
 - **Phone test, Android's "Send to" (import page task P14; real Android not run):** share a CSV and a PDF statement to Money Tracker from a file manager and from a bank app, and check that the Import page opens with them under "Received from another app", and note which MIME types the senders use for CSVs (the manifest's accept list may need one more). After the first deploy with the share target, accept the update prompt, and reinstall the app if "Money Tracker" is missing from the share sheet
+- **Import page and engine, built on the `import` branch so far** (2026-12-03): the start screen, file lists and "Files on this device" (P2), the account and first-time questions (P3), the transaction dialog for an imported line (P6), the result with Undo and the Transactions "From the import of" filter (P7), turning a starting income into a correction (P13), the end-to-end and sync tests (engine Task 21), the store's partial-Import answers and marks (R2) and the cleanup of routed minors (C1). The calls made while building wait for Pavel in the two plans' "Calls made while building"
 - Bank statement import (format TBD — likely CSV / OFX / institution-specific parsers)
 - Push notification import (format TBD — Android notification listener export, parsing rules per bank)
 - Mapping rules from raw entries to transactions, accounts, and tags
