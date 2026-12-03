@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue'
 import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
 import Menu from 'primevue/menu'
-import UndoToast from '@/components/transactions/UndoToast.vue'
+import FormRefusal from '@/components/FormRefusal.vue'
 import { MUTED } from '@/components/transactions/rowShared'
 import { useIsPhone } from '@/composables/useIsPhone'
 import type { UUID } from '@/db/uuid'
@@ -28,10 +28,31 @@ import { blockingPrompt, promptWords } from './selection'
  * Both Imports wait while a first-time question the lines they take need is unanswered (`prompts`,
  * the lines' `missing`), naming it. A refused or failed action says why in the bar: a refused
  * Import's lines given one row twice by their texts (`takenTwice`), else the store's `error`.
- * Ignore selected offers its own Undo (`undoLast`), while its Import is the one the store can undo
- * (`undoStamp`, `canUndo`).
+ * Ignore selected tells the page (`ignored`: the Import's stamp and how many lines), which offers
+ * its Undo in its one corner above the bar; the bar reports its height (`height`) for that corner.
  */
-const props = defineProps<{ review: Review }>()
+const props = defineProps<{
+  review: Review
+  /**
+   * Ignore selected made its Import: its stamp and how many lines. A function prop rather than an
+   * event: an Ignore that takes the last lines empties the review and unmounts this bar before the
+   * store answers, and an unmounted component's events are dropped.
+   */
+  ignored?: (stamp: string, lines: number) => void
+}>()
+const emit = defineEmits<{ height: [px: number] }>()
+
+const root = useTemplateRef<HTMLElement>('root')
+let observer: ResizeObserver | null = null
+onMounted(() => {
+  if (root.value === null || typeof ResizeObserver === 'undefined') return
+  observer = new ResizeObserver(() => emit('height', root.value?.offsetHeight ?? 0))
+  observer.observe(root.value)
+})
+onBeforeUnmount(() => {
+  observer?.disconnect()
+  emit('height', 0)
+})
 
 const store = useImportStore()
 const phone = useIsPhone()
@@ -150,19 +171,10 @@ function importSelected(): void {
 
 const confirming = ref(false)
 async function importAll(): Promise<void> {
-  const done = await act(() => store.importAllAsIs())
-  if (done) confirming.value = false
+  await act(() => store.importAllAsIs())
+  // Done or failed, the question goes: a failure says why in the bar, not behind the mask.
+  confirming.value = false
 }
-
-const UNDO_SECONDS = 10
-/** The Ignore just made: its stamp, how many lines, and a key to count down afresh. */
-const ignored = ref<{ stamp: string; lines: number; key: number } | null>(null)
-const undoError = ref<string | null>(null)
-let toastKeys = 0
-/** Offered while that Ignore is still the Import the store can undo. */
-const toastShown = computed(
-  () => ignored.value !== null && store.canUndo && store.undoStamp === ignored.value.stamp,
-)
 
 async function ignoreSelected(): Promise<void> {
   const lines = count.value
@@ -171,22 +183,7 @@ async function ignoreSelected(): Promise<void> {
   // `ignoreSelected` gives no stamp: its Import is the one staging keeps once it wrote.
   const after = store.undoStamp
   if (!done || after === null || after === before) return
-  undoError.value = null
-  ignored.value = { stamp: after, lines, key: ++toastKeys }
-}
-
-async function undoIgnore(): Promise<void> {
-  const last = ignored.value
-  if (last === null) return
-  try {
-    await store.undoLast(last.stamp)
-  } catch (e) {
-    undoError.value =
-      store.error ?? `Could not undo (${e instanceof Error ? e.message : String(e)}).`
-    return
-  }
-  ignored.value = null
-  undoError.value = null
+  props.ignored?.(after, lines)
 }
 
 function combine(): void {
@@ -218,7 +215,7 @@ const menuItems = computed(() => {
     {
       label: 'Import all as is',
       icon: 'pi pi-check-square',
-      disabled: busy.value || blockedAll.value !== null,
+      disabled: busy.value || asIs.value.total === 0 || blockedAll.value !== null,
       command: () => (confirming.value = true),
     },
     {
@@ -248,16 +245,7 @@ const menuItems = computed(() => {
 </script>
 
 <template>
-  <div class="sticky bottom-0 z-10 flex flex-col" data-action-bar>
-    <div v-if="ignored && toastShown" class="pointer-events-none flex pb-2" data-undo-corner>
-      <UndoToast
-        :key="ignored.key"
-        :text="undoError ?? `Ignored ${plural(ignored.lines, 'line', 'lines')}`"
-        :seconds="UNDO_SECONDS"
-        @undo="undoIgnore"
-        @expire="ignored = null"
-      />
-    </div>
+  <div ref="root" class="sticky bottom-0 z-10 flex flex-col" data-action-bar>
     <div
       class="flex flex-col gap-2 rounded-xl border border-gray-200 bg-(--p-card-background) p-3 shadow-lg dark:border-gray-700"
     >
@@ -328,7 +316,7 @@ const menuItems = computed(() => {
               icon="pi pi-check-square"
               outlined
               severity="secondary"
-              :disabled="busy || blockedAll !== null"
+              :disabled="busy || asIs.total === 0 || blockedAll !== null"
               @click="confirming = true"
             />
           </span>
@@ -346,9 +334,7 @@ const menuItems = computed(() => {
       <p v-if="blockedWords" class="text-sm text-amber-700 dark:text-amber-400" data-blocked>
         {{ blockedWords }}
       </p>
-      <p v-if="failure" class="text-sm text-red-600 dark:text-red-400" role="alert" data-failure>
-        {{ failure }}
-      </p>
+      <FormRefusal :text="failure" own-row data-failure />
     </div>
     <ImportAllConfirm
       v-model:visible="confirming"

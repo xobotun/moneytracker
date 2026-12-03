@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
 import Message from 'primevue/message'
 import SelectButton from 'primevue/selectbutton'
 import { MUTED, useRowSupport } from '@/components/transactions/rowShared'
@@ -204,6 +204,8 @@ function onPressMove(event: PointerEvent): void {
 
 function onPointerDown(event: PointerEvent): void {
   if (event.pointerType !== 'touch') return
+  // A new touch is a new gesture: the click a long-press ended with, if any came, is over.
+  swallowClick = false
   const target = event.target instanceof Element ? event.target : null
   const row = target?.closest('[data-review-line]')
   if (!row || target?.closest('[data-line-box], button:not([data-row-button])')) return
@@ -226,6 +228,9 @@ function onPointerDown(event: PointerEvent): void {
 function longPressed(ref: string): void {
   endPress()
   swallowClick = true
+  // The click that ends the touch comes at once, if it comes at all; a phone that sends none must
+  // not leave the next tap swallowed.
+  window.addEventListener('pointerup', clearSwallowSoon, { once: true })
   const from = pressAnchor.value
   if (from === ref) {
     pressAnchor.value = null
@@ -240,6 +245,11 @@ function longPressed(ref: string): void {
   void write(rangeRefs(shownRefs.value, from, ref), true)
 }
 
+const SWALLOW_MS = 400
+function clearSwallowSoon(): void {
+  setTimeout(() => (swallowClick = false), SWALLOW_MS)
+}
+
 function onClickCapture(event: MouseEvent): void {
   if (!swallowClick) return
   swallowClick = false
@@ -252,13 +262,35 @@ function onContextMenu(event: Event): void {
   if (press !== null || swallowClick) event.preventDefault()
 }
 
-onBeforeUnmount(endPress)
+onBeforeUnmount(() => {
+  endPress()
+  window.removeEventListener('pointerup', clearSwallowSoon)
+})
+
+// --- focus after a decision -----------------------------------------------------------------------
+
+const list = useTemplateRef<HTMLElement>('list')
+/**
+ * The row of `ref` left the page with the focus in it, Decide or its panel: a decision moved the
+ * line to another group. The focus goes to the moved row if it is shown, else to the list.
+ */
+async function focusLost(ref: string): Promise<void> {
+  await nextTick()
+  await nextTick()
+  const here = list.value
+  if (here === null || here.contains(document.activeElement)) return
+  const row = here.querySelector<HTMLElement>(`[data-review-line][data-ref="${ref}"]`)
+  const target = row?.querySelector<HTMLElement>('input, button') ?? here
+  target.focus()
+}
 </script>
 
 <template>
   <section
     aria-label="Lines to review"
-    class="flex flex-col gap-4 [-webkit-touch-callout:none]"
+    ref="list"
+    tabindex="-1"
+    class="flex flex-col gap-4 outline-none [-webkit-touch-callout:none]"
     data-review-list
     @pointerdown="onPointerDown"
     @click.capture="onClickCapture"
@@ -309,6 +341,7 @@ onBeforeUnmount(endPress)
       @tick-group="onTickGroup(s.group, $event)"
       @tick="onTick"
       @open="emit('open', $event)"
+      @focus-lost="focusLost"
     />
   </section>
 </template>

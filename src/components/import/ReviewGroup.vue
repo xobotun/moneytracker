@@ -40,6 +40,7 @@ const emit = defineEmits<{
   tickGroup: [ticked: boolean]
   tick: [ref: string, ticked: boolean, shift: boolean]
   open: [ref: string]
+  focusLost: [ref: string]
 }>()
 
 const words = computed(() => GROUP_WORDS[props.group])
@@ -88,6 +89,7 @@ const titleId = computed(() => `review-group-${props.group}`)
         :anchor="anchor === line.ref"
         @tick="(ref, ticked, shift) => emit('tick', ref, ticked, shift)"
         @open="emit('open', $event)"
+        @focus-lost="emit('focusLost', $event)"
       />
     </ul>
     <Button

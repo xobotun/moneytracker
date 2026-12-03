@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
 import Button from 'primevue/button'
 import Checkbox from 'primevue/checkbox'
 import MoneyText from '@/components/MoneyText.vue'
@@ -52,6 +52,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   tick: [ref: string, ticked: boolean, shift: boolean]
   open: [ref: string]
+  /** The row left the page with the focus inside it (a decision moved its line): the list finds the focus a home. */
+  focusLost: [ref: string]
 }>()
 
 const store = useImportStore()
@@ -190,14 +192,11 @@ const bankAmount = computed(() =>
 const marks = computed(() => {
   const out: string[] = []
   const mark = store.lineMark(props.line.ref)
-  if (mark === 'changed_since')
-    out.push(
-      'Changed since you looked: it was not imported. Tick it again to import it as it is now.',
-    )
+  // Once Pavel ticked the line again, "tick it again" is done: the mark says only what happened.
+  const again = props.line.ticked ? '' : ' Tick it again to import it as it is now.'
+  if (mark === 'changed_since') out.push(`Changed since you looked: it was not imported.${again}`)
   if (mark === 'refused')
-    out.push(
-      'Not imported: your row was deleted while it was imported. Tick it again to import it as it is now.',
-    )
+    out.push(`Not imported: your row was deleted while it was imported.${again}`)
   if (props.takenTwice)
     out.push('Given the same row of yours as another line: take one of the two choices back.')
   return out
@@ -224,6 +223,12 @@ function tick(value: boolean): void {
 
 // --- Decide, and the panel under the row ----------------------------------------------------------
 
+const rowEl = useTemplateRef<HTMLElement>('rowEl')
+// A decision may move the line to another group: this row unmounts, with Decide and the panel.
+onBeforeUnmount(() => {
+  if (rowEl.value?.contains(document.activeElement)) emit('focusLost', props.line.ref)
+})
+
 const deciding = ref(false)
 const decideButton = useTemplateRef<{ $el: HTMLElement }>('decide')
 async function closePanel(): Promise<void> {
@@ -245,6 +250,7 @@ async function splitUp(): Promise<void> {
 
 <template>
   <li
+    ref="rowEl"
     class="flex flex-col"
     :class="[
       line.highlight ? 'border-l-4 border-amber-400 pl-2 dark:border-amber-500' : undefined,

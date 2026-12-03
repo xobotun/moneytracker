@@ -451,6 +451,12 @@ describe('ImportView', () => {
     expect(pageText()).not.toContain('copy.csv is already in this review')
   })
 
+  /** `onMounted` ends with the route's `shared` query gone: the files were read, hashed and staged by then. */
+  const mountedEnd = async () => {
+    await vi.waitFor(() => expect(h.router!.currentRoute.value.query).toEqual({}))
+    await settle()
+  }
+
   it('stages the files another app shared, then empties the inbox', async () => {
     const shared = aLidlCsv('shared.csv')
     const stagedWhenCleared: number[] = []
@@ -460,6 +466,7 @@ describe('ImportView', () => {
     mocks.inbox.files = [shared]
     mocks.inbox.clear = clear
     const w = await h.mount(ImportView, { stubs: STUBS, path: '/import?shared=1' })
+    await mountedEnd()
     expect(shown(w)).toMatchObject({ questions: true, dropZone: true, resume: false })
     expect(pageText()).toContain('Received from another app: shared.csv')
     expect(clear).toHaveBeenCalledOnce()
@@ -472,6 +479,7 @@ describe('ImportView', () => {
     mocks.inbox.files = [aLidlCsv('again.csv'), aLidlCsv('other.csv')]
     // other.csv holds the same bytes as first.csv: both are already here.
     await h.mount(ImportView, { stubs: STUBS, path: '/import?shared=1' })
+    await mountedEnd()
     expect(pageText()).toContain('again.csv is already in this review')
     expect(pageText()).toContain('other.csv is already in this review')
     expect(pageText()).not.toContain('Received from another app:')
@@ -586,6 +594,24 @@ describe('ImportView', () => {
     await h.store.discard()
     await settle()
     expect(pageText()).not.toContain('The import is undone')
+    w.unmount()
+  })
+
+  it('Save now and Ignore selected show their toasts in one place, the latest in it', async () => {
+    const m = await h.month()
+    const w = await withDialog()
+    await openRef(w, m.refs.lidl)
+    await click('Save now')
+    const corners = () => document.querySelectorAll('[data-undo-corner]')
+    expect(corners()).toHaveLength(1)
+    expect(corners()[0]!.textContent).toContain('Imported Lidl')
+    h.tick() // the clock is frozen: a stamp names its Import by its time
+    await h.store.setTicked([m.refs.yerevan], true)
+    await click('Ignore selected')
+    expect(corners()).toHaveLength(1)
+    expect(corners()[0]!.textContent).toContain('Ignored 3 lines')
+    expect(corners()[0]!.textContent).not.toContain('Imported Lidl')
+    expect(corners()[0]!.closest('[data-action-bar]')).toBeNull()
     w.unmount()
   })
 

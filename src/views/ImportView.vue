@@ -241,12 +241,18 @@ async function kept(ref: string, edit: KeptEdit, also: KeepAlso): Promise<void> 
   if (dialogTarget.value === at) closeDialog()
 }
 
-// --- Save now: its Undo toast ---------------------------------------------------------------------
+// --- The Undo toast: one corner for the page ------------------------------------------------------
 
 const UNDO_SECONDS = 10
-/** The Import Save now just made: its stamp, what it imported and a key to count down afresh. */
-const imported = ref<{ stamp: string; title: string; key: number } | null>(null)
+/**
+ * The Import the toast offers to undo: its stamp, its text and a key to count down afresh. Fed by
+ * Save now (the dialog) and by Ignore selected (the action bar), shown in one corner of the page
+ * above the bar, which outlives the review: an Ignore that takes the last lines still offers it.
+ */
+const imported = ref<{ stamp: string; text: string; key: number } | null>(null)
 const undoError = ref<string | null>(null)
+/** The action bar's height, so the corner sits above it and never over it. */
+const barHeight = ref(0)
 /**
  * What the store says when no result shows and the page did not fail to read: an Undo, from the
  * toast or the result screen, can go through and still fail its second step (putting the lines
@@ -274,6 +280,16 @@ const toastShown = computed(
   () => imported.value !== null && store.canUndo && imported.value.stamp === store.undoStamp,
 )
 
+function offerUndo(stamp: string, text: string): void {
+  undoError.value = null
+  imported.value = { stamp, text, key: ++toastKeys }
+}
+
+/** The action bar's Ignore selected: `lines` lines ignored, the Import's stamp. */
+function ignored(stamp: string, lines: number): void {
+  offerUndo(stamp, `Ignored ${lines} ${lines === 1 ? 'line' : 'lines'}`)
+}
+
 async function savedNow(ref: string, edit: KeptEdit | null, also: KeepAlso): Promise<void> {
   const at = dialogTarget.value
   dialogRefusal.value = null
@@ -288,9 +304,7 @@ async function savedNow(ref: string, edit: KeptEdit | null, also: KeepAlso): Pro
   }
   if (dialogTarget.value === at) closeDialog()
   if (stamp === null) return
-  undoError.value = null
-  const title = at?.mode === 'import' ? at.line.textLabel : ref
-  imported.value = { stamp, title, key: ++toastKeys }
+  offerUndo(stamp, `Imported ${at?.mode === 'import' ? at.line.textLabel : ref}`)
 }
 
 async function undoSaved(): Promise<void> {
@@ -351,7 +365,11 @@ async function undoSaved(): Promise<void> {
             />
             <ImportPrompts :prompts="store.prompts" />
             <ReviewList :review="store.review" @open="openLine" />
-            <ImportActionBar :review="store.review" />
+            <ImportActionBar
+              :review="store.review"
+              :ignored="ignored"
+              @height="barHeight = $event"
+            />
           </template>
           <template v-else-if="section === 'result' && store.result !== null">
             <ImportResult
@@ -376,12 +394,13 @@ async function undoSaved(): Promise<void> {
       />
       <div
         v-if="imported && toastShown"
-        class="pointer-events-none sticky bottom-4 z-10 flex"
+        class="pointer-events-none sticky z-20 flex"
+        :style="{ bottom: `calc(${barHeight}px + 1rem)` }"
         data-undo-corner
       >
         <UndoToast
           :key="imported.key"
-          :text="undoError ?? `Imported ${imported.title}`"
+          :text="undoError ?? imported.text"
           :seconds="UNDO_SECONDS"
           @undo="undoSaved"
           @expire="imported = null"

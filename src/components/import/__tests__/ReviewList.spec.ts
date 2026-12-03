@@ -288,6 +288,55 @@ describe('ReviewList', () => {
     expect(w.emitted('open')).toEqual([[m.refs.yerevan]])
   })
 
+  it('a Shift range under a group filter runs over the lines of that group only', async () => {
+    const m = await monthUnticked()
+    await h.mount(Host)
+    // A box clicked before the filter: its row is not shown under it, so it starts no range.
+    await clickBox(m.refs.nahkauf)
+    const option = [...document.querySelectorAll<HTMLElement>('[aria-label="Show the lines of"] > *')]
+      .find((e) => e.textContent!.trim().startsWith('New'))!
+    h.tick()
+    option.click()
+    await settle()
+    const shown = [...document.querySelectorAll<HTMLElement>('[data-review-line]')].map(
+      (e) => e.dataset.ref!,
+    )
+    expect(shown).toContain(m.refs.lidl)
+    expect(shown).not.toContain(m.refs.lidlFar)
+    expect(shown.length).toBeGreaterThanOrEqual(2)
+    await clickBox(shown[shown.length - 1]!, true)
+    // Only the clicked line: the earlier box is outside what is shown.
+    expect(ticked(shown[shown.length - 1]!)).toBe(true)
+    expect(ticked(shown[0]!)).toBe(false)
+    // A range from the first shown line to the last takes the lines between, and none of Waits.
+    await clickBox(shown[shown.length - 1]!)
+    expect(ticked(shown[shown.length - 1]!)).toBe(false)
+    await clickBox(shown[0]!)
+    await clickBox(shown[shown.length - 1]!, true)
+    for (const ref of shown) expect(ticked(ref)).toBe(true)
+    expect(ticked(m.refs.lidlFar)).toBe(false)
+  })
+
+  it('a long-press that no click follows does not swallow the next tap', async () => {
+    const m = await monthUnticked()
+    await h.mount(Host)
+    const el = rowOf(m.refs.nahkauf)!.querySelector('[data-title]')!
+    const touch = (type: string) => {
+      const e = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: 10, clientY: 10 })
+      Object.defineProperties(e, { pointerId: { value: 3 }, pointerType: { value: 'touch' } })
+      return e
+    }
+    h.tick()
+    el.dispatchEvent(touch('pointerdown'))
+    await new Promise((r) => setTimeout(r, 550))
+    expect(ticked(m.refs.nahkauf)).toBe(true)
+    // The finger lifts and the phone sends no click.
+    el.dispatchEvent(touch('pointerup'))
+    await new Promise((r) => setTimeout(r, 450))
+    await clickBox(m.refs.lidl)
+    expect(ticked(m.refs.lidl)).toBe(true)
+  })
+
   it('the review comes back after a reload with its ticks and decisions', async () => {
     const m = await h.month()
     let w: VueWrapper = await h.mount(Host)
@@ -367,6 +416,62 @@ describe('ReviewList', () => {
     expect(document.activeElement).toBe(decide)
   })
 
+  /** The Decide panel of nahkauf, stubbed: it decides the line into Pavel's Lidl row, then closes. */
+  async function decideIntoAdds(unfoldAdds: boolean) {
+    const m = await h.month()
+    const WaitPanel = defineComponent({
+      props: { line: { type: Object, required: true } },
+      emits: ['close'],
+      setup(props, { emit }) {
+        return () =>
+          vh(
+            'button',
+            {
+              'data-stub-decide': '',
+              onClick: async () => {
+                await useImportStore().decide((props.line as { ref: string }).ref, {
+                  kind: 'pick',
+                  transaction_id: m.rows.lidl.id,
+                })
+                emit('close')
+              },
+            },
+            'Pick',
+          )
+      },
+    })
+    await h.mount(Host, { stubs: { WaitPanel } })
+    if (unfoldAdds) {
+      h.tick()
+      buttonIn(groupEl('adds')!, 'Unfold')!.click()
+      await settle()
+    }
+    h.tick()
+    buttonIn(rowOf(m.refs.nahkauf)!, 'Decide')!.click()
+    await settle()
+    const pick = rowOf(m.refs.nahkauf)!.querySelector<HTMLButtonElement>('[data-stub-decide]')!
+    pick.focus()
+    h.tick()
+    pick.click()
+    await vi.waitFor(() => expect(h.lineOf(m.refs.nahkauf).group).toBe('adds'))
+    await settle()
+    return m
+  }
+
+  it('a decision that moves the line to a folded group gives the focus to the list', async () => {
+    const m = await decideIntoAdds(false)
+    expect(rowOf(m.refs.nahkauf)).toBeNull()
+    expect(document.activeElement).toBe(document.querySelector('[data-review-list]'))
+  })
+
+  it('a decision that moves the line to a group shown gives the focus to its row', async () => {
+    const m = await decideIntoAdds(true)
+    const row = rowOf(m.refs.nahkauf)!
+    expect(row).not.toBeNull()
+    expect(groupEl('adds')!.contains(row)).toBe(true)
+    expect(row.contains(document.activeElement)).toBe(true)
+  })
+
   it('a highlighted row shows both amounts', async () => {
     const m = await h.month()
     // nahkauf (−11.99) added to Pavel's Lidl row of −12.40: the bank's amount goes onto his row.
@@ -401,6 +506,23 @@ describe('ReviewList', () => {
         'Given the same row of yours as another line',
       )
     expect(rowOf(m.refs.pocketOut)!.querySelector('[data-mark]')).toBeNull()
+  })
+
+  it('words the marks by the tick: no "Tick it again" once the line is ticked', async () => {
+    const m = await monthUnticked()
+    h.store.changedSince = [m.refs.lidl]
+    h.store.refused = [m.refs.yerevan]
+    await h.mount(Host)
+    const mark = (ref: string) => rowOf(ref)!.querySelector('[data-mark]')!.textContent
+    expect(mark(m.refs.lidl)).toContain('Tick it again to import it as it is now')
+    expect(mark(m.refs.yerevan)).toContain('Tick it again to import it as it is now')
+    h.tick()
+    await h.store.setTicked([m.refs.lidl, m.refs.yerevan], true)
+    await settle()
+    expect(mark(m.refs.lidl)).toContain('Changed since you looked')
+    expect(mark(m.refs.yerevan)).toContain('your row was deleted')
+    expect(mark(m.refs.lidl)).not.toContain('Tick it again')
+    expect(mark(m.refs.yerevan)).not.toContain('Tick it again')
   })
 
   it('a combined row shows its lines and Split up undoes it', async () => {

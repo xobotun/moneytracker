@@ -129,6 +129,36 @@ describe('ImportActionBar', () => {
     expect(h.store.result).toMatchObject({ created: 2, pairs: 1, added: 1 })
   })
 
+  it('a failed Import all as is closes its question and says why in the bar, as a refusal', async () => {
+    await h.month()
+    await h.mount(Page)
+    vi.spyOn(h.store, 'importAllAsIs').mockRejectedValue(new Error('the disk is full'))
+    await click(buttonNamed('Import all as is', bar()))
+    expect(dialogText()).toContain('Import 4 lines as they are?')
+    await click(buttonNamed('Import 4 lines'))
+    // The one refusal pattern (FormRefusal), in the bar: not hidden behind the question's mask.
+    const failure = bar().querySelector('[data-refusal][data-failure]')!
+    expect(failure.textContent).toContain('the disk is full')
+    expect(failure.getAttribute('role')).toBe('alert')
+    await vi.waitFor(() => expect(document.querySelector('[role=dialog]')).toBeNull())
+  })
+
+  it('Import all as is is disabled when there is nothing for it to take', async () => {
+    const file = await h.drop(csv(cardPayment('Lidl', '2026-11-03 18:41:07', '-12.34')), 'one.csv')
+    h.tick()
+    await h.store.answerPart(file.id, CURRENT_PART, { account_id: h.ids.revolut })
+    await h.mount(Page)
+    expect(h.store.allAsIsCounts.total).toBe(0)
+    expect(buttonNamed('Import all as is', bar()).disabled).toBe(true)
+    phone.value = true
+    await settle()
+    await click(buttonNamed('More actions', bar()))
+    const item = [...document.querySelectorAll('[role=menuitem]')].find((e) =>
+      e.textContent!.includes('Import all as is'),
+    )!
+    expect(item.getAttribute('data-p-disabled')).toBe('true')
+  })
+
   it('Import selected imports the ticked lines and shows the result', async () => {
     const m = await monthWith((m) => [m.refs.lidl])
     const w = await h.mount(ImportView, { stubs: { TransactionDialog: true } })
@@ -151,8 +181,6 @@ describe('ImportActionBar', () => {
     // The line leaves the review, recorded as ignored; an Undo follows.
     expect(rowOf(m.refs.lidl)).toBeNull()
     expect(h.store.undoStamp).not.toBe(before)
-    const corner = bar().querySelector('[data-undo-corner]')!
-    expect(corner.textContent).toContain('Ignored 1 line')
     // Another export with the same line: it shows under Seen before, as ignored earlier.
     const later = await h.drop(
       csv(
@@ -170,24 +198,76 @@ describe('ImportActionBar', () => {
     expect(again.textContent).toContain('Ignored earlier')
   })
 
+  // The Undo toast has one corner, the page's (ImportView), above the bar.
+  const corner = () => document.querySelector<HTMLElement>('[data-undo-corner]')
+  const pageOnReview = async () => {
+    const w = await h.mount(ImportView, { stubs: { TransactionDialog: true } })
+    await click(buttonNamed('Continue the review'))
+    return w
+  }
+
   it('Ignore selected offers Undo while it is the last import, and Undo brings the lines back', async () => {
     const m = await monthWith((m) => [m.refs.lidl, m.refs.yerevan])
-    await h.mount(Page)
+    await pageOnReview()
     await click(buttonNamed('Ignore selected', bar()))
     const stamp = h.store.undoStamp!
     const undo = vi.spyOn(h.store, 'undoLast')
-    expect(bar().querySelector('[data-undo-corner]')!.textContent).toContain('Ignored 2 lines')
-    await click(buttonNamed('Undo', bar().querySelector('[data-undo-corner]')!))
+    expect(document.querySelectorAll('[data-undo-corner]')).toHaveLength(1)
+    expect(corner()!.textContent).toContain('Ignored 2 lines')
+    await click(buttonNamed('Undo', corner()!))
     expect(undo).toHaveBeenCalledWith(stamp)
     expect(rowOf(m.refs.lidl)).not.toBeNull()
-    expect(bar().querySelector('[data-undo-corner]')).toBeNull()
+    expect(corner()).toBeNull()
+  })
+
+  it('an Ignore that takes the last lines still offers Undo, and Undo brings the line back', async () => {
+    const file = await h.drop(csv(cardPayment('Lidl', '2026-11-03 18:41:07', '-12.34')), 'one.csv')
+    h.tick()
+    await h.store.answerPart(file.id, CURRENT_PART, { account_id: h.ids.revolut })
+    h.tick()
+    await h.store.setTicked([`${file.id}:0`], true)
+    const w = await pageOnReview()
+    await click(buttonNamed('Ignore selected', bar()))
+    // The review is empty: the page is back on its start screen, the bar gone, the toast not.
+    expect(h.store.phase).toBe('empty')
+    expect(w.find('[data-action-bar]').exists()).toBe(false)
+    expect(corner()!.textContent).toContain('Ignored 1 line')
+    await click(buttonNamed('Undo', corner()!))
+    expect(h.store.review!.lines.map((l) => l.ref)).toContain(`${file.id}:0`)
+    expect(corner()).toBeNull()
+  })
+
+  it('the toast corner sits above the bar by the bar’s height', async () => {
+    const real = globalThis.ResizeObserver
+    globalThis.ResizeObserver = class {
+      constructor(private cb: () => void) {}
+      observe() {
+        this.cb()
+      }
+      disconnect() {}
+      unobserve() {}
+    } as unknown as typeof ResizeObserver
+    const height = vi
+      .spyOn(HTMLElement.prototype, 'offsetHeight', 'get')
+      .mockImplementation(function (this: HTMLElement) {
+        return this.hasAttribute('data-action-bar') ? 96 : 0
+      })
+    try {
+      await monthWith((m) => [m.refs.lidl, m.refs.yerevan])
+      await pageOnReview()
+      await click(buttonNamed('Ignore selected', bar()))
+      expect(corner()!.style.bottom).toContain('96px')
+    } finally {
+      height.mockRestore()
+      globalThis.ResizeObserver = real
+    }
   })
 
   it('Ignore selected’s Undo goes once another import is the last one', async () => {
     const m = await monthWith((m) => [m.refs.lidl])
-    await h.mount(Page)
+    await pageOnReview()
     await click(buttonNamed('Ignore selected', bar()))
-    expect(bar().querySelector('[data-undo-corner]')).not.toBeNull()
+    expect(corner()).not.toBeNull()
     h.tick()
     await h.store.setTicked([m.refs.yerevan], true)
     h.tick()
@@ -196,7 +276,7 @@ describe('ImportActionBar', () => {
       always: false,
     })
     await settle()
-    expect(bar().querySelector('[data-undo-corner]')).toBeNull()
+    expect(corner()).toBeNull()
   })
 
   it('Combine into one makes three taxi lines one row, and Split up undoes it', async () => {
