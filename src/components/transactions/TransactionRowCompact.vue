@@ -15,11 +15,13 @@ import { useLayoutStore } from '@/stores/layout'
 import { useMoneySettingsStore } from '@/stores/moneySettings'
 import {
   amountCells,
+  categorySummary,
   compactText,
   compactWideText,
   groupsNeighbours,
   happenedOn,
   isContinuation,
+  liveTag,
   notYetHappened,
   overrideMarker,
   transactionKind,
@@ -40,6 +42,7 @@ import {
   ruleAbove,
   useRowContext,
   type RowAction,
+  type RowGuessed,
 } from './rowShared'
 
 /**
@@ -79,6 +82,8 @@ const props = withDefaults(
      * only some rows have an action passes it on every row, so the amount columns line up.
      */
     reserveActions?: boolean
+    /** What of the row is a guess: its title and category drawn derived, their source on hover. */
+    guessed?: RowGuessed | null
   }>(),
   {
     continues: null,
@@ -86,6 +91,7 @@ const props = withDefaults(
     buttonLabel: undefined,
     actions: () => [],
     reserveActions: false,
+    guessed: null,
   },
 )
 const emit = defineEmits<{ open: [id: UUID] }>()
@@ -132,6 +138,44 @@ const zone = computed(() => {
 const continuation = computed(() => isContinuation(props.transaction, groupAbove.value, ctx.value))
 const wide = computed(() => compactWideText(props.transaction, groupAbove.value, ctx.value))
 const chips = computed(() => rowChips(props.transaction, props.focus, ctx.value.tagsById))
+
+/** A guessed part's look and hover; nothing for a part that is no guess. */
+const guessedLook = (source: string | null | undefined) =>
+  source ? { class: DERIVED_CLASS, title: source, 'data-guessed': '' } : {}
+/** The category chip is the guessed one; the journey and plain tags never are. */
+const chipGuess = (key: string) =>
+  key.startsWith('category:') ? guessedLook(props.guessed?.category) : {}
+/** The PC's title is a guess, unless the row continues the one above (it shows its description then). */
+const titleGuess = computed(() => (wide.value.continuation ? null : (props.guessed?.title ?? null)))
+/**
+ * A phone's text when some of it is a guess: `compactText`'s parts apart (what names the row, the
+ * category, the plain tags), so each guess is drawn on its own. Null: the text in one piece.
+ */
+const phoneParts = computed(() => {
+  const g = props.guessed
+  if (g === null || continuation.value) return null
+  const t = props.transaction
+  const byId = ctx.value.tagsById
+  const lead = compactText({ ...t, categories: [], tags: [] }, null, ctx.value)
+  const summary = categorySummary(t, null)
+  const name = summary === null ? undefined : liveTag(summary.categoryId, byId)?.name
+  const category =
+    summary === null || name === undefined
+      ? ''
+      : summary.extra > 0
+        ? `${name} +${summary.extra}`
+        : name
+  const tags = t.tags
+    .map((id) => liveTag(id, byId))
+    .filter((x) => x !== undefined)
+    .map((x) => `#${x.name}`)
+    .join(' ')
+  return [
+    { text: lead, guess: g.title },
+    { text: category, guess: g.category },
+    { text: tags, guess: null },
+  ].filter((p) => p.text !== '')
+})
 /** The account whose amount the row shows: the paid side of an expense or transfer, the receiving one of an income. */
 const accountName = computed(() => {
   const t = props.transaction
@@ -188,7 +232,12 @@ const RAIL = '-my-1 self-stretch border-l border-gray-200 py-1 pl-3 dark:border-
           <span v-if="marker" :class="DERIVED_CLASS" :title="marker.title" data-override
             ><span class="pi pi-calendar text-xs" aria-hidden="true" /> {{ marker.text }}</span
           ><span v-if="marker && text" aria-hidden="true">{{ ' · ' }}</span
-          >{{ text }}</span
+          ><template v-if="phoneParts"
+            ><template v-for="(part, i) in phoneParts" :key="i"
+              ><template v-if="i > 0">{{ ' · ' }}</template
+              ><span v-bind="guessedLook(part.guess)">{{ part.text }}</span></template
+            ></template
+          ><template v-else>{{ text }}</template></span
         >
       </p>
       <p
@@ -203,8 +252,8 @@ const RAIL = '-my-1 self-stretch border-l border-gray-200 py-1 pl-3 dark:border-
           ><span v-if="marker && (wide.title || wide.description)" aria-hidden="true">{{
             ' · '
           }}</span
-          >{{ wide.title
-          }}<span v-if="wide.description" :class="MUTED"
+          ><span v-bind="guessedLook(titleGuess)" data-wide-title>{{ wide.title }}</span
+          ><span v-if="wide.description" :class="MUTED"
             ><span aria-hidden="true">{{ ' · ' }}</span
             >{{ wide.description }}</span
           ></span
@@ -226,6 +275,7 @@ const RAIL = '-my-1 self-stretch border-l border-gray-200 py-1 pl-3 dark:border-
             :colour="chip.colour"
             :fallback="chip.fallback"
             :sr-prefix="chip.srPrefix"
+            v-bind="chipGuess(chip.key)"
             data-tag-chip
           />
           <MoneyText v-if="chip.part" :amount="chip.part" class="text-xs tabular-nums" data-part />

@@ -1,0 +1,608 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { defineComponent, h as vh } from 'vue'
+import type { VueWrapper } from '@vue/test-utils'
+import { DERIVED_CLASS } from '@/components/derived'
+import { pageText, settle } from '@/components/tags/__tests__/dom'
+import type { UUID } from '@/db/uuid'
+import { formatShortDate } from '@/format/date'
+import { csv } from '@/import/__tests__/csvFixtures'
+import { useImportStore } from '@/stores/importReview'
+import { useLayoutStore } from '@/stores/layout'
+import { useTransactionsStore } from '@/stores/transactions'
+import ImportActionBar from '../ImportActionBar.vue'
+import ReviewHeader from '../ReviewHeader.vue'
+import ReviewList from '../ReviewList.vue'
+import {
+  cardPayment,
+  CURRENT_PART,
+  IMPORT_HARNESS_NOW,
+  setupImportHarness,
+  teardownImportHarness,
+  type ImportHarness,
+  type ImportHarnessMonth,
+} from './harness'
+
+/** Today in the harness: 28 Nov 2026. */
+const TODAY = IMPORT_HARNESS_NOW.toISOString().slice(0, 10)
+
+vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/dbInitMock')).dbInit)
+
+let h: ImportHarness
+beforeEach(async () => {
+  h = await setupImportHarness()
+})
+afterEach(() => teardownImportHarness(h))
+
+/** The list as the page gives it: the store's review, followed as it changes. */
+const Host = defineComponent({
+  emits: ['open'],
+  setup(_, { emit }) {
+    const store = useImportStore()
+    return () =>
+      store.review === null
+        ? null
+        : vh(ReviewList, { review: store.review, onOpen: (ref: string) => emit('open', ref) })
+  },
+})
+
+/** The header, the list and the bar together, as the page shows the review. */
+const Page = defineComponent({
+  setup() {
+    const store = useImportStore()
+    return () =>
+      store.review === null
+        ? null
+        : vh('div', [
+            vh(ReviewHeader, { review: store.review, files: store.files }),
+            vh(ReviewList, { review: store.review }),
+            vh(ImportActionBar, { review: store.review }),
+          ])
+  },
+})
+
+const rowOf = (ref: string) =>
+  document.querySelector<HTMLElement>(`[data-review-line][data-ref="${ref}"]`)
+const boxOf = (ref: string) => rowOf(ref)!.querySelector<HTMLInputElement>('[data-line-box] input')
+const ticked = (ref: string) => h.lineOf(ref).ticked
+const groupEl = (group: string) =>
+  document.querySelector<HTMLElement>(`[data-review-group="${group}"]`)
+const titles = () =>
+  [...document.querySelectorAll('[data-group-title]')].map((e) => e.textContent!.trim())
+const buttonIn = (root: Element, text: string) =>
+  [...root.querySelectorAll('button')].find(
+    (b) => b.textContent?.trim() === text || b.getAttribute('aria-label') === text,
+  )
+
+/** Clicks a line's box, with Shift held or not, as a browser does. */
+async function clickBox(ref: string, shiftKey = false): Promise<void> {
+  h.tick()
+  boxOf(ref)!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, shiftKey }))
+  await settle()
+}
+
+/** The month, every line unticked: a selection starts from nothing. */
+async function monthUnticked(): Promise<ImportHarnessMonth> {
+  const m = await h.month()
+  const all = h.store.review!.lines.flatMap((l) => l.refs)
+  h.tick()
+  await h.store.setTicked(all, false)
+  return m
+}
+
+/** A touch held on `el` for `ms`, then let go, as a finger does. */
+async function press(el: Element, ms = 550): Promise<void> {
+  const event = (type: string) => {
+    const e = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: 10, clientY: 10 })
+    Object.defineProperties(e, { pointerId: { value: 3 }, pointerType: { value: 'touch' } })
+    return e
+  }
+  h.tick()
+  el.dispatchEvent(event('pointerdown'))
+  await new Promise((r) => setTimeout(r, ms))
+  el.dispatchEvent(event('pointerup'))
+  // The click a touch ends with.
+  el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+  await settle()
+}
+
+describe('ReviewList', () => {
+  it('draws the groups in order, the last three folded, in Pavel’s words', async () => {
+    const m = await h.month()
+    await h.mount(Host)
+    // Completes a pending one and Seen before have no line this month.
+    expect(titles()).toEqual([
+      'Waits for you',
+      'New',
+      'Transfer pairs',
+      'Adds to your row',
+      'Dropped',
+    ])
+    for (const g of ['waits', 'new', 'pair']) {
+      expect(groupEl(g)!.querySelectorAll('[data-review-line]').length).toBeGreaterThan(0)
+    }
+    for (const g of ['adds', 'dropped']) {
+      expect(groupEl(g)!.querySelectorAll('[data-review-line]')).toHaveLength(0)
+      expect(buttonIn(groupEl(g)!, 'Unfold')).toBeDefined()
+    }
+    // The filter counts each group's lines.
+    expect(pageText()).toContain('Waits for you 4')
+    const text = pageText()
+    for (const word of ['Join', 'Skip', 'Import as new', 'If ticked'])
+      expect(text).not.toContain(word)
+    // A waiting line says what importing it without deciding does.
+    expect(rowOf(m.refs.lidlFar)!.textContent).toContain('Default: two separate transactions')
+    // Unfold shows the folded group's lines.
+    h.tick()
+    buttonIn(groupEl('adds')!, 'Unfold')!.click()
+    await settle()
+    expect(rowOf(m.refs.rewe)).not.toBeNull()
+  })
+
+  it('a row is the Transactions row with its guesses faint and their source on hover', async () => {
+    const m = await h.month()
+    await h.mount(Host)
+    const lidl = rowOf(m.refs.lidl)!
+    expect(lidl.querySelector('[data-transaction-item]')).not.toBeNull()
+    // No merchant: the row is called by its category, which the earlier Lidl line gave.
+    const title = lidl.querySelector('[data-title]')!
+    expect(title.textContent).toBe('Groceries')
+    expect(title.classList.contains(DERIVED_CLASS)).toBe(true)
+    expect(title.getAttribute('title')).toBe('from 1 earlier Lidl line')
+    const chip = lidl.querySelector('[data-tag-chip]')!
+    expect(chip.classList.contains(DERIVED_CLASS)).toBe(true)
+    expect(chip.getAttribute('title')).toBe('from 1 earlier Lidl line')
+    // The review has no day headers: the note leads with the line's day, then the bank's text
+    // as the bank states it (the account is in line 2 already).
+    expect(lidl.querySelector('[data-bank]')!.textContent).toBe(
+      `${formatShortDate('2026-11-03', TODAY)} · Lidl`,
+    )
+    // "Default: …" is a waiting line's, beside Decide; a New or an Adds row says what it does in its reason.
+    expect(lidl.textContent).not.toContain('Default:')
+    // Rewe adds to a row Pavel typed: its merchant is his, drawn in normal text.
+    h.tick()
+    buttonIn(groupEl('adds')!, 'Unfold')!.click()
+    await settle()
+    const rewe = rowOf(m.refs.rewe)!.querySelector('[data-title]')!
+    expect(rewe.textContent).toBe('Rewe')
+    expect(rewe.classList.contains(DERIVED_CLASS)).toBe(false)
+    expect(rewe.hasAttribute('title')).toBe(false)
+    expect(rowOf(m.refs.rewe)!.textContent).not.toContain('Default:')
+  })
+
+  it('an incomplete line shows no category and waits', async () => {
+    const m = await h.month()
+    await h.mount(Host)
+    const nahkauf = rowOf(m.refs.nahkauf)!
+    expect(groupEl('waits')!.contains(nahkauf)).toBe(true)
+    // No chip for the "To sort" it would get: it has no category yet.
+    expect(nahkauf.querySelector('[data-tag-chip]')).toBeNull()
+    expect(nahkauf.querySelector('[data-title]')!.textContent).toBe('nahkauf')
+    // Its title is the bank's text: the note does not say it again.
+    expect(nahkauf.querySelector('[data-bank]')!.textContent).toBe(
+      formatShortDate('2026-11-05', TODAY),
+    )
+    expect(nahkauf.textContent).toContain('No category yet')
+    expect(nahkauf.textContent).toContain('Default: a new transaction in To sort')
+    expect(boxOf(m.refs.nahkauf)!.checked).toBe(false)
+  })
+
+  it('no part of a row but the row and its box is clickable', async () => {
+    const m = await h.month()
+    const w = await h.mount(Host)
+    for (const row of document.querySelectorAll('[data-review-line]')) {
+      const buttons = [...row.querySelectorAll('button')]
+      const own = buttons.filter((b) => !b.hasAttribute('data-row-button'))
+      const waits = groupEl('waits')!.contains(row)
+      // Decide is the one Button a waiting row carries; no other row has one besides its own.
+      expect(own.map((b) => b.textContent!.trim())).toEqual(waits ? ['Decide'] : [])
+      expect(row.querySelectorAll('[data-tag-chip] button, button [data-tag-chip]')).toHaveLength(0)
+    }
+    // A click on the row opens it; a click on its box does not.
+    h.tick()
+    ;(rowOf(m.refs.lidl)!.querySelector('[data-title]') as HTMLElement).click()
+    await clickBox(m.refs.yerevan)
+    expect(w.emitted('open')).toEqual([[m.refs.lidl]])
+    // A dropped row opens nothing.
+    h.tick()
+    buttonIn(groupEl('dropped')!, 'Unfold')!.click()
+    await settle()
+    h.tick()
+    ;(rowOf(m.refs.reverted)!.querySelector('[data-transaction-item]') as HTMLElement).click()
+    expect(w.emitted('open')).toHaveLength(1)
+  })
+
+  it('a click ticks one box, Shift + click the range', async () => {
+    const m = await monthUnticked()
+    await h.mount(Host)
+    await clickBox(m.refs.nahkauf)
+    expect(ticked(m.refs.nahkauf)).toBe(true)
+    await clickBox(m.refs.lidl, true)
+    // Waits, then New: nahkauf, Uber (locked), Lidl far, RevPayment (locked), Lidl.
+    expect(ticked(m.refs.lidlFar)).toBe(true)
+    expect(ticked(m.refs.lidl)).toBe(true)
+    expect(ticked(m.refs.uber)).toBe(false)
+    expect(ticked(m.refs.revPayment)).toBe(false)
+    expect(ticked(m.refs.yerevan)).toBe(false)
+    // Shift + click back up unticks the range.
+    await clickBox(m.refs.lidlFar)
+    expect(ticked(m.refs.lidlFar)).toBe(false)
+    await clickBox(m.refs.nahkauf, true)
+    expect(ticked(m.refs.nahkauf)).toBe(false)
+    expect(ticked(m.refs.lidl)).toBe(true)
+  })
+
+  it('a Shift range skips lines that are not shown', async () => {
+    const m = await monthUnticked()
+    await h.mount(Host)
+    h.tick()
+    buttonIn(groupEl('new')!, 'Fold')!.click()
+    await settle()
+    await clickBox(m.refs.nahkauf)
+    await clickBox(m.refs.pocketOut, true)
+    expect(ticked(m.refs.nahkauf)).toBe(true)
+    expect(ticked(m.refs.lidlFar)).toBe(true)
+    expect(ticked(m.refs.pocketOut)).toBe(true)
+    // New is folded: its lines are not in the range.
+    expect(ticked(m.refs.lidl)).toBe(false)
+    expect(ticked(m.refs.yerevan)).toBe(false)
+  })
+
+  it('a group box ticks incomplete lines and leaves locked ones', async () => {
+    const m = await monthUnticked()
+    await h.mount(Host)
+    h.tick()
+    groupEl('waits')!.querySelector<HTMLInputElement>('[data-group-box] input')!.click()
+    await settle()
+    expect(ticked(m.refs.nahkauf)).toBe(true)
+    expect(ticked(m.refs.lidlFar)).toBe(true)
+    // Uber (two rows fit, none the default) and RevPayment (no pocket) are locked.
+    expect(ticked(m.refs.uber)).toBe(false)
+    expect(ticked(m.refs.revPayment)).toBe(false)
+    expect(boxOf(m.refs.uber)!.disabled).toBe(true)
+    expect(rowOf(m.refs.uber)!.querySelector('[data-line-box]')!.getAttribute('title')).toBe(
+      'Pick one of the choices first',
+    )
+    // Again: everything it ticks is ticked, so it unticks them.
+    h.tick()
+    groupEl('waits')!.querySelector<HTMLInputElement>('[data-group-box] input')!.click()
+    await settle()
+    expect(ticked(m.refs.nahkauf)).toBe(false)
+    expect(ticked(m.refs.lidlFar)).toBe(false)
+  })
+
+  it('long-press, then long-press another, selects the range on a phone', async () => {
+    const m = await monthUnticked()
+    const w = await h.mount(Host)
+    const titleOf = (ref: string) => rowOf(ref)!.querySelector('[data-title]')!
+    await press(titleOf(m.refs.nahkauf))
+    expect(ticked(m.refs.nahkauf)).toBe(true)
+    await press(titleOf(m.refs.lidl))
+    expect(ticked(m.refs.lidlFar)).toBe(true)
+    expect(ticked(m.refs.lidl)).toBe(true)
+    expect(ticked(m.refs.uber)).toBe(false)
+    expect(ticked(m.refs.yerevan)).toBe(false)
+    // A long-press is not a tap: neither opened its row.
+    expect(w.emitted('open')).toBeUndefined()
+    // A short tap still opens the row.
+    await press(titleOf(m.refs.yerevan), 10)
+    expect(w.emitted('open')).toEqual([[m.refs.yerevan]])
+  })
+
+  it('a Shift range under a group filter runs over the lines of that group only', async () => {
+    const m = await monthUnticked()
+    await h.mount(Host)
+    // A box clicked before the filter: its row is not shown under it, so it starts no range.
+    await clickBox(m.refs.nahkauf)
+    const option = [
+      ...document.querySelectorAll<HTMLElement>('[aria-label="Show the lines of"] > *'),
+    ].find((e) => e.textContent!.trim().startsWith('New'))!
+    h.tick()
+    option.click()
+    await settle()
+    const shown = [...document.querySelectorAll<HTMLElement>('[data-review-line]')].map(
+      (e) => e.dataset.ref!,
+    )
+    expect(shown).toContain(m.refs.lidl)
+    expect(shown).not.toContain(m.refs.lidlFar)
+    expect(shown.length).toBeGreaterThanOrEqual(2)
+    await clickBox(shown[shown.length - 1]!, true)
+    // Only the clicked line: the earlier box is outside what is shown.
+    expect(ticked(shown[shown.length - 1]!)).toBe(true)
+    expect(ticked(shown[0]!)).toBe(false)
+    // A range from the first shown line to the last takes the lines between, and none of Waits.
+    await clickBox(shown[shown.length - 1]!)
+    expect(ticked(shown[shown.length - 1]!)).toBe(false)
+    await clickBox(shown[0]!)
+    await clickBox(shown[shown.length - 1]!, true)
+    for (const ref of shown) expect(ticked(ref)).toBe(true)
+    expect(ticked(m.refs.lidlFar)).toBe(false)
+  })
+
+  it('a long-press that no click follows does not swallow the next tap', async () => {
+    const m = await monthUnticked()
+    await h.mount(Host)
+    const el = rowOf(m.refs.nahkauf)!.querySelector('[data-title]')!
+    const touch = (type: string) => {
+      const e = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: 10, clientY: 10 })
+      Object.defineProperties(e, { pointerId: { value: 3 }, pointerType: { value: 'touch' } })
+      return e
+    }
+    h.tick()
+    el.dispatchEvent(touch('pointerdown'))
+    await new Promise((r) => setTimeout(r, 550))
+    expect(ticked(m.refs.nahkauf)).toBe(true)
+    // The finger lifts and the phone sends no click.
+    el.dispatchEvent(touch('pointerup'))
+    await new Promise((r) => setTimeout(r, 450))
+    await clickBox(m.refs.lidl)
+    expect(ticked(m.refs.lidl)).toBe(true)
+  })
+
+  it('the review comes back after a reload with its ticks and decisions', async () => {
+    const m = await h.month()
+    let w: VueWrapper = await h.mount(Host)
+    await clickBox(m.refs.lidl)
+    await clickBox(m.refs.nahkauf)
+    h.tick()
+    await h.store.decide(m.refs.uber, {
+      kind: 'add',
+      transaction_id: m.rows.uberLate.id,
+      use_bank_amount: false,
+    })
+    w.unmount()
+    // A reload: a new store reads the review from staging.
+    h.store.$dispose()
+    const again = useImportStore(h.pinia)
+    await again.load()
+    try {
+      w = await h.mount(Host)
+      expect(boxOf(m.refs.lidl)!.checked).toBe(false)
+      expect(boxOf(m.refs.yerevan)!.checked).toBe(true)
+      expect(boxOf(m.refs.nahkauf)!.checked).toBe(true)
+      // Uber went to Adds to your row, ticked.
+      expect(rowOf(m.refs.uber)).toBeNull()
+      h.tick()
+      buttonIn(groupEl('adds')!, 'Unfold')!.click()
+      await settle()
+      expect(groupEl('adds')!.contains(rowOf(m.refs.uber))).toBe(true)
+      expect(boxOf(m.refs.uber)!.checked).toBe(true)
+    } finally {
+      w.unmount()
+      again.$dispose()
+    }
+  })
+
+  it('hides amounts in the rows and the bar', async () => {
+    const m = await h.month()
+    useLayoutStore().hideAmounts = true
+    await h.mount(Page)
+    h.tick()
+    buttonIn(groupEl('adds')!, 'Unfold')!.click()
+    await settle()
+    expect(rowOf(m.refs.rewe)).not.toBeNull()
+    const text = pageText()
+    // Uber's reason and Rewe's name amounts of Pavel's rows; the rows and the header theirs.
+    expect(rowOf(m.refs.uber)!.textContent).toContain('Two of your rows fit')
+    for (const amount of ['7.90', '31.20', '12.34', '14.93', '200.00', '12.40', '970.01'])
+      expect(text).not.toContain(amount)
+    expect(text.match(/\S*\d+\.\d\d\S*/g)).toBeNull()
+    for (const el of document.querySelectorAll('[title], [aria-label]')) {
+      const said = `${el.getAttribute('title') ?? ''} ${el.getAttribute('aria-label') ?? ''}`
+      expect(said).not.toMatch(/\d+\.\d\d/)
+    }
+  })
+
+  it('hides the fee a reason names while amounts are hidden', async () => {
+    await h.month()
+    // Pavel typed the till price; the bank's line is Amount −14.78 with a Fee of 0.15: "the fee explains 0.15".
+    await h.typed(-1478, '2026-11-21 18:30:00', h.ids.household)
+    h.tick()
+    const file = await h.drop(
+      csv(cardPayment('Corner Shop', '2026-11-21 18:30:20', '-14.78', { Fee: '0.15' })),
+      'fee.csv',
+    )
+    h.tick()
+    await h.store.answerPart(file.id, CURRENT_PART, { account_id: h.ids.revolut })
+    useLayoutStore().hideAmounts = true
+    await h.mount(Page)
+    h.tick()
+    buttonIn(groupEl('adds')!, 'Unfold')!.click()
+    await settle()
+    const row = rowOf(`${file.id}:0`)!
+    expect(row.querySelector('[data-why]')!.textContent).toContain('the fee explains')
+    const text = pageText()
+    for (const digits of ['0.15', '14.78', '14.93']) expect(text).not.toContain(digits)
+    expect(text).not.toMatch(/\b0[.,]15\b/)
+    for (const el of document.querySelectorAll('[title], [aria-label]')) {
+      const said = `${el.getAttribute('title') ?? ''} ${el.getAttribute('aria-label') ?? ''}`
+      expect(said).not.toMatch(/0[.,]15/)
+    }
+  })
+
+  it('Decide gets the focus back when the panel closes', async () => {
+    const m = await h.month()
+    const WaitPanel = defineComponent({
+      props: { line: { type: Object, required: true } },
+      emits: ['close'],
+      setup(_, { emit }) {
+        return () => vh('button', { 'data-stub-close': '', onClick: () => emit('close') }, 'Close')
+      },
+    })
+    await h.mount(Host, { stubs: { WaitPanel } })
+    const decide = buttonIn(rowOf(m.refs.lidlFar)!, 'Decide')!
+    expect(decide.classList.contains('p-button-outlined')).toBe(true)
+    h.tick()
+    decide.click()
+    await settle()
+    expect(decide.getAttribute('aria-expanded')).toBe('true')
+    const close = rowOf(m.refs.lidlFar)!.querySelector<HTMLButtonElement>('[data-stub-close]')!
+    close.focus()
+    h.tick()
+    close.click()
+    await settle()
+    expect(rowOf(m.refs.lidlFar)!.querySelector('[data-stub-close]')).toBeNull()
+    expect(document.activeElement).toBe(decide)
+  })
+
+  /** The Decide panel of nahkauf, stubbed: it decides the line into Pavel's Lidl row, then closes. */
+  async function decideIntoAdds(unfoldAdds: boolean) {
+    const m = await h.month()
+    const WaitPanel = defineComponent({
+      props: { line: { type: Object, required: true } },
+      emits: ['close'],
+      setup(props, { emit }) {
+        return () =>
+          vh(
+            'button',
+            {
+              'data-stub-decide': '',
+              onClick: async () => {
+                await useImportStore().decide((props.line as { ref: string }).ref, {
+                  kind: 'pick',
+                  transaction_id: m.rows.lidl.id,
+                })
+                emit('close')
+              },
+            },
+            'Pick',
+          )
+      },
+    })
+    await h.mount(Host, { stubs: { WaitPanel } })
+    if (unfoldAdds) {
+      h.tick()
+      buttonIn(groupEl('adds')!, 'Unfold')!.click()
+      await settle()
+    }
+    h.tick()
+    buttonIn(rowOf(m.refs.nahkauf)!, 'Decide')!.click()
+    await settle()
+    const pick = rowOf(m.refs.nahkauf)!.querySelector<HTMLButtonElement>('[data-stub-decide]')!
+    pick.focus()
+    h.tick()
+    pick.click()
+    await vi.waitFor(() => expect(h.lineOf(m.refs.nahkauf).group).toBe('adds'))
+    await settle()
+    return m
+  }
+
+  it('a decision that moves the line to a folded group gives the focus to the list', async () => {
+    const m = await decideIntoAdds(false)
+    expect(rowOf(m.refs.nahkauf)).toBeNull()
+    expect(document.activeElement).toBe(document.querySelector('[data-review-list]'))
+  })
+
+  it('a decision that moves the line to a group shown gives the focus to its row', async () => {
+    const m = await decideIntoAdds(true)
+    const row = rowOf(m.refs.nahkauf)!
+    expect(row).not.toBeNull()
+    expect(groupEl('adds')!.contains(row)).toBe(true)
+    expect(row.contains(document.activeElement)).toBe(true)
+  })
+
+  it('a highlighted row shows both amounts', async () => {
+    const m = await h.month()
+    // nahkauf (−11.99) added to Pavel's Lidl row of −12.40: the bank's amount goes onto his row.
+    h.tick()
+    await h.store.decide(m.refs.nahkauf, { kind: 'pick', transaction_id: m.rows.lidl.id })
+    expect(h.lineOf(m.refs.nahkauf).highlight).toBe(true)
+    await h.mount(Host)
+    h.tick()
+    buttonIn(groupEl('adds')!, 'Unfold')!.click()
+    await settle()
+    const row = rowOf(m.refs.nahkauf)!
+    expect(row.hasAttribute('data-highlighted')).toBe(true)
+    const both = row.querySelector('[data-highlight]')!.textContent!.replace(/\s+/g, ' ')
+    expect(both).toMatch(/yours 12\.40\s?€/)
+    expect(both).toMatch(/the bank's 11\.99\s?€/)
+  })
+
+  it('names the lines changed since you looked, refused, or given one row twice', async () => {
+    const m = await h.month()
+    h.store.changedSince = [m.refs.lidl]
+    h.store.refused = [m.refs.yerevan]
+    h.store.takenTwice = { transaction_id: m.rows.lidl.id, refs: [m.refs.lidlFar, m.refs.nahkauf] }
+    await h.mount(Host)
+    expect(rowOf(m.refs.lidl)!.querySelector('[data-mark]')!.textContent).toContain(
+      'Changed since you looked',
+    )
+    expect(rowOf(m.refs.yerevan)!.querySelector('[data-mark]')!.textContent).toContain(
+      'Not imported: your row was deleted while it was imported',
+    )
+    for (const ref of [m.refs.lidlFar, m.refs.nahkauf])
+      expect(rowOf(ref)!.querySelector('[data-mark]')!.textContent).toContain(
+        'Given the same row of yours as another line',
+      )
+    expect(rowOf(m.refs.pocketOut)!.querySelector('[data-mark]')).toBeNull()
+  })
+
+  it('words the marks by the tick: no "Tick it again" once the line is ticked', async () => {
+    const m = await monthUnticked()
+    h.store.changedSince = [m.refs.lidl]
+    h.store.refused = [m.refs.yerevan]
+    await h.mount(Host)
+    const mark = (ref: string) => rowOf(ref)!.querySelector('[data-mark]')!.textContent
+    expect(mark(m.refs.lidl)).toContain('Tick it again to import it as it is now')
+    expect(mark(m.refs.yerevan)).toContain('Tick it again to import it as it is now')
+    h.tick()
+    await h.store.setTicked([m.refs.lidl, m.refs.yerevan], true)
+    await settle()
+    expect(mark(m.refs.lidl)).toContain('Changed since you looked')
+    expect(mark(m.refs.yerevan)).toContain('your row was deleted')
+    expect(mark(m.refs.lidl)).not.toContain('Tick it again')
+    expect(mark(m.refs.yerevan)).not.toContain('Tick it again')
+  })
+
+  it('a combined row shows its lines and Split up undoes it', async () => {
+    const m = await h.month()
+    h.tick()
+    await h.store.combine([m.refs.lidl, m.refs.yerevan])
+    await h.mount(Host)
+    const row = rowOf(m.refs.lidl)!
+    expect(row.textContent).toContain('2 lines combined')
+    expect(row.textContent).toContain('Lidl, Yerevan City')
+    const split = buttonIn(row, 'Split up')!
+    expect(split.classList.contains('p-button-outlined')).toBe(true)
+    h.tick()
+    split.click()
+    await settle()
+    expect(h.lineOf(m.refs.lidl).refs).toEqual([m.refs.lidl])
+    expect(rowOf(m.refs.yerevan)).not.toBeNull()
+  })
+
+  it('names a seen line whose transaction was deleted', async () => {
+    // October's lines were saved before; Lidl's transaction is deleted since, and the file
+    // comes again in another export.
+    await h.month()
+    const lidl = (
+      await h.db.exec<{ id: UUID }>(
+        `SELECT transaction_id AS id FROM import_lines WHERE text_match LIKE '%lidl%' AND transaction_id IS NOT NULL ORDER BY line_at_utc LIMIT 1`,
+      )
+    )[0]!
+    h.tick()
+    await useTransactionsStore().remove(lidl.id)
+    const again = await h.drop(
+      csv(
+        cardPayment('Lidl', '2026-10-05 17:20:00', '-9.99', { Balance: '990.01' }),
+        cardPayment('Yerevan City', '2026-10-12 11:00:00', '-20.00', { Balance: '970.01' }),
+        cardPayment('Bakery', '2026-10-20 08:00:00', '-2.40', { Balance: '967.61' }),
+      ),
+      'october-again.csv',
+    )
+    h.tick()
+    if (again.parts.some((p) => p.answer === null))
+      await h.store.answerPart(again.id, CURRENT_PART, { account_id: h.ids.revolut })
+    const w = await h.mount(Host)
+    h.tick()
+    buttonIn(groupEl('seen')!, 'Unfold')!.click()
+    await settle()
+    const lidlAgain = rowOf(`${again.id}:0`)!
+    expect(groupEl('seen')!.contains(lidlAgain)).toBe(true)
+    expect(lidlAgain.textContent).toContain('its transaction was deleted')
+    // It can be ticked to be imported again, but a seen row opens nothing.
+    expect(boxOf(`${again.id}:0`)!.disabled).toBe(false)
+    h.tick()
+    ;(lidlAgain.querySelector('[data-transaction-item]') as HTMLElement).click()
+    expect(w.emitted('open')).toBeUndefined()
+  })
+})

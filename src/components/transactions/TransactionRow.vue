@@ -37,6 +37,7 @@ import {
   ruleAbove,
   useRowContext,
   type RowAction,
+  type RowGuessed,
 } from './rowShared'
 
 /**
@@ -79,8 +80,16 @@ const props = withDefaults(
      * only some rows have an action passes it on every row, so the amount columns line up.
      */
     reserveActions?: boolean
+    /** What of the row is a guess: line 1 and the category chip drawn derived, their source on hover. */
+    guessed?: RowGuessed | null
   }>(),
-  { interactive: true, buttonLabel: undefined, actions: () => [], reserveActions: false },
+  {
+    interactive: true,
+    buttonLabel: undefined,
+    actions: () => [],
+    reserveActions: false,
+    guessed: null,
+  },
 )
 const emit = defineEmits<{ open: [id: UUID] }>()
 
@@ -136,6 +145,12 @@ const line2 = computed(() =>
 )
 
 const chips = computed(() => rowChips(props.transaction, props.focus, ctx.value.tagsById))
+/** A guessed part's look and hover; nothing for a part that is no guess. */
+const guessedLook = (source: string | null | undefined) =>
+  source ? { class: DERIVED_CLASS, title: source } : {}
+/** The category chip is the guessed one; the journey and plain tags never are. */
+const chipGuess = (key: string) =>
+  key.startsWith('category:') ? guessedLook(props.guessed?.category) : {}
 
 const faded = computed(() => notYetHappened(props.transaction, props.now))
 </script>
@@ -178,7 +193,14 @@ const faded = computed(() => notYetHappened(props.transaction, props.now))
         <IconBadge v-else v-bind="badge" small data-icon />
       </div>
       <div class="min-w-0 flex-1" :style="{ gridColumn: gridColumn(columns, 'main') }">
-        <p v-if="text.title !== null" class="truncate font-medium" data-title>{{ text.title }}</p>
+        <p
+          v-if="text.title !== null"
+          class="truncate font-medium"
+          v-bind="guessedLook(guessed?.title)"
+          data-title
+        >
+          {{ text.title }}
+        </p>
         <p
           class="truncate text-sm"
           :class="[MUTED, marker || line2.length > 0 ? '' : 'md:hidden']"
@@ -215,6 +237,7 @@ const faded = computed(() => notYetHappened(props.transaction, props.now))
               :colour="chip.colour"
               :fallback="chip.fallback"
               :sr-prefix="chip.srPrefix"
+              v-bind="chipGuess(chip.key)"
               data-tag-chip
             />
             <MoneyText

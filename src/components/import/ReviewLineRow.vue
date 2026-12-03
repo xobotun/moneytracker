@@ -1,0 +1,350 @@
+<script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
+import Button from 'primevue/button'
+import Checkbox from 'primevue/checkbox'
+import MoneyText from '@/components/MoneyText.vue'
+import TransactionItem from '@/components/transactions/TransactionItem.vue'
+import { rowTitle, useRowContext } from '@/components/transactions/rowShared'
+import { moneyAmount, type MoneyAmount } from '@/db/MoneyAmount'
+import type { Transaction } from '@/db/types'
+import type { UUID } from '@/db/uuid'
+import { formatShortDate, formatTimeOfDay } from '@/format/date'
+import type { RateTable } from '@/money/rates'
+import { created } from '@/import/reviewPatch'
+import { accountSide } from '@/import/revolutPlan'
+import type { ReviewLine, StagedLine } from '@/import/types'
+import { useAccountsStore } from '@/stores/accounts'
+import { useImportStore } from '@/stores/importReview'
+import { useTransactionsStore } from '@/stores/transactions'
+import { rowText, transactionKind } from '@/transactions/rowModel'
+import { namingFrom, ruleWords } from './ruleWords'
+import { guessWords, offered, rowGuesses } from './selection'
+import TextWithAmounts from './TextWithAmounts.vue'
+import WaitPanel from './WaitPanel.vue'
+
+/**
+ * One line of the review (boards 3, 6, import design §9, §12): its box, then the Transactions
+ * page's own row (`TransactionItem`) of the transaction it would write (its `preview`; with none,
+ * the line on its own, `draftInputOf`), its guesses faint with their source (`guessed`), and in
+ * the row's note: the bank's text (and account, where the row does not name it), why it is in its
+ * group, a waiting line's "Default: …" with an outlined "Decide" (the `WaitPanel` under the row;
+ * its `close` gives the focus back to Decide), a combined row's lines with "Split up", the two
+ * amounts of a highlighted row, and the marks an Import left (changed since you looked, refused,
+ * given one row twice). Nothing in the row but its box and Decide (or Split up) is a Button of its
+ * own: the row opens the transaction dialog (`open`), a Seen or Dropped row nothing.
+ */
+const props = defineProps<{
+  line: ReviewLine
+  /** Every staged line by ref: the bank's text, the line's choice. */
+  staged: ReadonlyMap<string, StagedLine>
+  /** What every row needs, worked out once for the list. */
+  support: {
+    today: string
+    now: Date
+    deviceZone: string
+    tableFor: (day: string) => RateTable
+  }
+  /** One of the lines a refused Import gave the same row to. */
+  takenTwice: boolean
+  /** The row a long-press started a range on. */
+  anchor?: boolean
+}>()
+const emit = defineEmits<{
+  tick: [ref: string, ticked: boolean, shift: boolean]
+  open: [ref: string]
+  /** The row left the page with the focus inside it (a decision moved its line): the list finds the focus a home. */
+  focusLost: [ref: string]
+}>()
+
+const store = useImportStore()
+const accounts = useAccountsStore()
+const transactions = useTransactionsStore()
+const ctx = useRowContext(() => null)
+
+const own = computed(() => props.staged.get(props.line.ref) ?? null)
+/** The line's own currency: what a bare number in its sentences is in (a fee). */
+const lineCurrency = computed(() => own.value?.line.currency ?? null)
+/** The bank's text of the line, as the statement gives it. */
+const bankText = computed(() => own.value?.line.text ?? '')
+const edited = computed(() => own.value?.choice?.edit !== undefined)
+const combined = computed(
+  () => own.value?.choice?.combine !== undefined && props.line.refs.length > 1,
+)
+const openable = computed(() => props.line.group !== 'seen' && props.line.group !== 'dropped')
+
+/**
+ * The transaction the row shows: the preview, or the line on its own. An incomplete line shows no
+ * category (the "To sort" a tick would give it is no category of its own), and a row nothing else
+ * names (no merchant, place, note or category) is called by the bank's text.
+ */
+const drawn = computed<Transaction | null>(() => {
+  const l = props.line
+  let t = l.preview
+  if (t === null) {
+    const input = store.draftInputOf(l.ref)
+    if (input === null) return null
+    t = created((l.key?.id ?? l.ref) as UUID, input)
+  }
+  if (l.missing.includes('category')) t = { ...t, categories: [] }
+  const untitled =
+    transactionKind(t) !== 'transfer' && rowText(t, ctx.value).title === '' && bankText.value !== ''
+  return untitled ? { ...t, description__user: bankText.value } : t
+})
+
+const ruleNames = computed(() => namingFrom(accounts.byId, ctx.value.tagsById))
+const guessed = computed(() => {
+  const d = drawn.value
+  if (d === null) return null
+  const tagsById = ctx.value.tagsById
+  const rule = (id: UUID) => {
+    const r = store.rules.find((x) => x.id === id)
+    return r === undefined ? null : ruleWords(r, ruleNames.value)
+  }
+  return rowGuesses(props.line, d, {
+    edited: edited.value,
+    tagsById,
+    words: (s) => guessWords(s, tagsById, { text: bankText.value, rule }),
+  })
+})
+
+const accountName = computed(() =>
+  props.line.account_id === null ? null : (accounts.byId.get(props.line.account_id)?.name ?? null),
+)
+/**
+ * The line's day (the review has no day headers), then the bank's text and the line's account, as
+ * far as the row does not show them already.
+ */
+const bankLine = computed(() => {
+  const d = drawn.value
+  if (d === null) return ''
+  const text = rowText(d, ctx.value)
+  const parts = [formatShortDate(d.transaction_at.local.slice(0, 10), props.support.today)]
+  const bank = bankText.value
+  if (!combined.value && bank !== '' && bank.toLowerCase() !== text.title.toLowerCase())
+    parts.push(bank)
+  const name = accountName.value
+  if (name !== null) {
+    const named =
+      text.account === name || (transactionKind(d) === 'transfer' && text.title.includes(name))
+    if (!named) parts.push(name)
+  }
+  return parts.join(' · ')
+})
+
+/** Why it is in its group; a combined row's "<n> lines combined into one." is said by its list of lines. */
+const why = computed(() => {
+  const l = props.line
+  let text = l.why
+  if (combined.value && text === `${l.refs.length} lines combined into one.`) text = ''
+  if (l.missing.includes('category') && !text.includes('No category yet'))
+    text = `${text}${text === '' ? '' : ' '}No category yet.`
+  return text
+})
+const WHY_COLOUR: Partial<Record<ReviewLine['group'], string>> = {
+  waits: 'text-amber-700 dark:text-amber-400',
+  adds: 'text-blue-700 dark:text-blue-400',
+  completes: 'text-violet-700 dark:text-violet-400',
+}
+
+/** A combined row's lines, by their bank texts. */
+const combinedTexts = computed(() =>
+  props.line.refs.map((r) => props.staged.get(r)?.line.text ?? '').filter((t) => t !== ''),
+)
+/** Decide: a waiting line, and a pending line recorded with a completed one, which Pavel may stop. */
+const decides = computed(
+  () =>
+    !combined.value &&
+    props.line.choices.length > 0 &&
+    (props.line.group === 'waits' || props.line.proposal?.action === 'replace'),
+)
+
+// --- a highlighted row: Pavel's amount and the bank's -------------------------------------------
+
+const yours = ref<MoneyAmount | null>(null)
+const magnitude = (m: MoneyAmount) => moneyAmount(Math.abs(m.value), m.scale, m.currency)
+watch(
+  // Read again after any write the transactions store hears of: Pavel may change his row meanwhile.
+  () => {
+    const p = props.line.proposal
+    const id = props.line.highlight && p !== null && 'transaction_id' in p ? p.transaction_id : null
+    return [id, transactions.revision] as const
+  },
+  async ([id], _, onCleanup) => {
+    let stale = false
+    onCleanup(() => (stale = true))
+    yours.value = null
+    if (id === null) return
+    const row = await transactions.find(id)
+    if (stale || row === null) return
+    const account = props.line.account_id
+    const leg =
+      row.account_id__to === account && row.account_id__from !== account
+        ? row.amount__to
+        : row.amount__from
+    yours.value = magnitude(leg)
+  },
+  { immediate: true },
+)
+const bankAmount = computed(() =>
+  own.value === null ? null : magnitude(accountSide(own.value.line)),
+)
+
+// --- marks an Import left ---------------------------------------------------------------------------
+
+const marks = computed(() => {
+  const out: string[] = []
+  const mark = store.lineMark(props.line.ref)
+  // Once Pavel ticked the line again, "tick it again" is done: the mark says only what happened.
+  const again = props.line.ticked ? '' : ' Tick it again to import it as it is now.'
+  if (mark === 'changed_since') out.push(`Changed since you looked: it was not imported.${again}`)
+  if (mark === 'refused')
+    out.push(`Not imported: your row was deleted while it was imported.${again}`)
+  if (props.takenTwice)
+    out.push('Given the same row of yours as another line: take one of the two choices back.')
+  return out
+})
+
+// --- the box ----------------------------------------------------------------------------------------
+
+const time = computed(() =>
+  drawn.value === null ? '' : formatTimeOfDay(drawn.value.transaction_at.local),
+)
+const boxLabel = computed(() => {
+  const name = bankText.value || (drawn.value === null ? '' : rowTitle(drawn.value, ctx.value))
+  return `Select ${name}${time.value === '' ? '' : `, ${time.value}`}`
+})
+/** Whether Shift was held on the click that ticks the box: the change event does not say. */
+let shift = false
+function rememberShift(event: MouseEvent): void {
+  shift = event.shiftKey
+}
+function tick(value: boolean): void {
+  emit('tick', props.line.ref, value, shift)
+  shift = false
+}
+
+// --- Decide, and the panel under the row ----------------------------------------------------------
+
+const rowEl = useTemplateRef<HTMLElement>('rowEl')
+// A decision may move the line to another group: this row unmounts, with Decide and the panel.
+onBeforeUnmount(() => {
+  if (rowEl.value?.contains(document.activeElement)) emit('focusLost', props.line.ref)
+})
+
+const deciding = ref(false)
+const decideButton = useTemplateRef<{ $el: HTMLElement }>('decide')
+async function closePanel(): Promise<void> {
+  deciding.value = false
+  await nextTick()
+  decideButton.value?.$el.focus()
+}
+
+const splitError = ref<string | null>(null)
+async function splitUp(): Promise<void> {
+  splitError.value = null
+  try {
+    await store.uncombine(props.line.ref)
+  } catch (e) {
+    splitError.value = `Could not split the lines up (${e instanceof Error ? e.message : String(e)}).`
+  }
+}
+</script>
+
+<template>
+  <li
+    ref="rowEl"
+    class="flex flex-col"
+    :class="[
+      line.highlight ? 'border-l-4 border-amber-400 pl-2 dark:border-amber-500' : undefined,
+      anchor ? 'rounded-md ring-2 ring-(--p-primary-color)' : undefined,
+    ]"
+    :data-ref="line.ref"
+    :data-highlighted="line.highlight ? '' : undefined"
+    data-review-line
+  >
+    <div class="flex items-start gap-2">
+      <span
+        v-if="line.locked || offered(line)"
+        class="flex shrink-0 pt-2.5"
+        :title="line.locked ? 'Pick one of the choices first' : undefined"
+        data-line-box
+        @click.capture="rememberShift"
+      >
+        <Checkbox
+          :model-value="line.ticked"
+          binary
+          :disabled="line.locked"
+          :aria-label="boxLabel"
+          @update:model-value="tick($event === true)"
+        />
+      </span>
+      <span v-else class="w-5 shrink-0" aria-hidden="true" />
+      <ul role="presentation" class="min-w-0 flex-1">
+        <TransactionItem
+          v-if="drawn"
+          :transaction="drawn"
+          :today="support.today"
+          :now="support.now"
+          :device-zone="support.deviceZone"
+          :table-for="support.tableFor"
+          :guessed="guessed"
+          :interactive="openable"
+          @open="emit('open', line.ref)"
+        >
+          <template #note>
+            <span v-if="bankLine" class="block" data-bank>{{ bankLine }}</span>
+            <span v-if="why" class="block" :class="WHY_COLOUR[line.group]" data-why
+              ><TextWithAmounts :text="why" :currency="lineCurrency"
+            /></span>
+            <span v-if="combined" class="flex flex-wrap items-center gap-2 py-1" data-combined>
+              <span>{{ line.refs.length }} lines combined: {{ combinedTexts.join(', ') }}</span>
+              <Button
+                label="Split up"
+                size="small"
+                outlined
+                severity="secondary"
+                :aria-label="`Split up the ${line.refs.length} lines combined`"
+                @click="splitUp"
+              />
+            </span>
+            <span v-else-if="decides" class="flex flex-wrap items-center gap-2 py-1">
+              <span v-if="line.default_text" data-default
+                ><TextWithAmounts :text="line.default_text" :currency="lineCurrency"
+              /></span>
+              <Button
+                v-if="decides"
+                ref="decide"
+                label="Decide"
+                size="small"
+                outlined
+                severity="secondary"
+                :aria-expanded="deciding"
+                @click="deciding = !deciding"
+              />
+            </span>
+            <span v-if="line.highlight && yours && bankAmount" class="block" data-highlight
+              >yours <MoneyText :amount="yours" /> · the bank's <MoneyText :amount="bankAmount"
+            /></span>
+            <span
+              v-for="mark in marks"
+              :key="mark"
+              class="block text-amber-700 dark:text-amber-400"
+              data-mark
+              ><span class="pi pi-exclamation-triangle mr-1 text-xs" aria-hidden="true" />{{
+                mark
+              }}</span
+            >
+            <span v-if="splitError" class="block text-red-600 dark:text-red-400" role="alert">{{
+              splitError
+            }}</span>
+          </template>
+        </TransactionItem>
+        <li v-else class="py-2 text-sm" data-bank>
+          {{ bankText }} ·
+          <TextWithAmounts :text="why" :currency="lineCurrency" />
+        </li>
+      </ul>
+    </div>
+    <WaitPanel v-if="deciding" :line="line" @close="closePanel" />
+  </li>
+</template>
