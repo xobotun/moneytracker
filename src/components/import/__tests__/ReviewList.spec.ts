@@ -512,6 +512,8 @@ describe('ReviewList', () => {
     await settle()
     const row = rowOf(m.refs.nahkauf)!
     expect(row.hasAttribute('data-highlighted')).toBe(true)
+    // The marker bar hangs in the margin: the row's content stays aligned with the other rows.
+    expect(row.classList.contains('-ml-3')).toBe(true)
     const both = row.querySelector('[data-highlight]')!.textContent!.replace(/\s+/g, ' ')
     expect(both).toMatch(/yours 12\.40\s?€/)
     expect(both).toMatch(/the bank's 11\.99\s?€/)
