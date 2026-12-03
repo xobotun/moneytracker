@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SqliteBlobBackend } from '../SqliteBlobBackend'
 import { openDatabaseFromBlob } from '../sqliteBlobCodec'
-import { exportAllTables, importAllTables } from '../csvCodec'
+import { exportAllTables, exportTableToCsvFiles, importAllTables } from '../csvCodec'
+import { SYNC_TABLES } from '../syncTables'
+import { ALL_MIGRATIONS, runMigrations } from '@/db/migrations'
 import { hashDatabase } from '../hashDatabase'
 import { GitHubCsvBackend } from '../GitHubCsvBackend'
 import { runSync } from '../syncOrchestrator'
@@ -31,6 +33,7 @@ import { FakeBlobTransport, FakeGitHubRemote, FakeSyncBackend } from './fakes'
 // staging database. Every statement line is made up.
 
 const SEEDED = '2026-10-01T09:00:00.000Z'
+const T_OLD = '2026-10-15T10:00:00.000Z'
 const CORNER: ImportRuleInput = {
   source: null,
   account_id: null,
@@ -355,6 +358,64 @@ describe('the CSV files of the import tables', () => {
     } finally {
       await target.close()
       await closeWorld(w)
+    }
+  })
+})
+
+describe('a remote written before migration 010', () => {
+  it('is migrated and merged, and the import tables sync back', async () => {
+    const github = new FakeGitHubRemote()
+    const transport = () => github.transport({ repo: 'me/mt', branch: 'main', token: 't', path: '' })
+    const old = await newWorld() // the other device's database: the same seed, no import yet
+    const local = await newWorld()
+    let downloaded: Awaited<ReturnType<GitHubCsvBackend['downloadDatabase']>> | null = null
+    try {
+      // The remote as the app of schema 9 wrote it: no file of the import's tables.
+      const older = SYNC_TABLES.filter((t) => !t.name.startsWith('import_'))
+      github.injectForeignCommit([
+        {
+          path: 'metadata.json',
+          content:
+            JSON.stringify({ device: 'old', uploadedAtUtc: T_OLD, hash: 'sha256:x', migrationVersion: 9 }) + '\n',
+        },
+        ...(await Promise.all(
+          older.map(async (t) => ({
+            path: `data/${t.name}-0001.csv`,
+            content: (await exportTableToCsvFiles(old.db, t))[0]!,
+          })),
+        )),
+      ])
+
+      // This device has imported a line and stated a rule since.
+      await local.rules.saveIn(local.db, [CORNER], SEEDED)
+      await importOn({ w: local } as Device, [csv(0, '2026-11-07 10:00:00', -1000, 'Corner Shop')], C)
+      vi.useFakeTimers({ toFake: ['Date'] })
+      at(minute(5))
+
+      const outcome = await runSync(local.db, {
+        backend: new GitHubCsvBackend(transport()),
+        deviceName: 'new',
+        now: () => new Date(),
+        migrate: (db) => runMigrations(db, ALL_MIGRATIONS),
+        loadLastKnown: () => null,
+        saveLastKnown: () => {},
+        sleep: async () => {},
+      })
+      expect(outcome.decision).toBe('merge')
+      expect(await local.db.exec('SELECT id FROM import_lines')).toHaveLength(1)
+
+      // The rows went up: a device downloading the remote now finds the import tables filled.
+      const fresh = new GitHubCsvBackend(transport())
+      await fresh.getMetadata()
+      downloaded = await fresh.downloadDatabase()
+      expect(await downloaded.exec('SELECT id FROM import_lines')).toHaveLength(1)
+      expect(await downloaded.exec('SELECT id FROM import_rules')).toHaveLength(1)
+      expect(await downloaded.exec('SELECT id FROM transactions')).toHaveLength(1)
+    } finally {
+      vi.useRealTimers()
+      await downloaded?.close()
+      await closeWorld(local)
+      await closeWorld(old)
     }
   })
 })

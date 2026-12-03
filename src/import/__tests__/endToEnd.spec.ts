@@ -462,6 +462,48 @@ describe('import end to end', () => {
     expect([made.account_id__from, made.amount__from]).toEqual([HOLIDAY, moneyAmount(1200, 2, 'EUR')])
   })
 
+  it('a savings statement dropped again alone after its CSV is seen through the bridge and creates nothing', async () => {
+    await rules()
+    await dropWholeMonth()
+    await store.importSelected()
+    store.dismissResult()
+    const transactions = await allTransactions()
+    const lines = await allLines()
+    const balance = async () =>
+      (await w.db.exec<{ balance_value: number }>('SELECT balance_value FROM accounts WHERE id = ?', [HOLIDAY]))[0]!
+        .balance_value
+    const before = await balance()
+
+    // The same statement under another name (other bytes, so it is not "already dropped").
+    mocks.pdfjs = fakePdfjs([
+      savingsPdf([
+        pdfRow('Jan 4, 2026', 'Deposit to "Holiday"', { in: '€50.00', balance: '€50.00' }),
+        pdfRow('Jan 7, 2026', 'Withdrawal from "Holiday"', { out: '€12.00', balance: '€38.00' }),
+      ]),
+    ])
+    expect((await store.addFiles([pdfFile('holiday-savings-again.pdf')])).added).toEqual(['holiday-savings-again.pdf'])
+    const again = store.files.find((f) => f.name === 'holiday-savings-again.pdf')!
+    await store.answerPart(again.id, 'revolut-savings-pdf|Deposit|EUR|Holiday', { account_id: HOLIDAY })
+    expect(store.review!.lines.map((l) => [l.group, l.proposal?.action])).toEqual([
+      ['seen', 'add'],
+      ['seen', 'add'],
+    ])
+
+    const result = await store.importSelected()
+
+    expect(result.created).toBe(0)
+    expect(await allTransactions()).toHaveLength(transactions.length)
+    expect((await allTransactions()).map((t) => [t.id, t.amount__from])).toEqual(
+      transactions.map((t) => [t.id, t.amount__from]),
+    )
+    expect(await balance()).toBe(before)
+    // The statement's lines are rows of their own on the CSV's transactions.
+    const recorded = (await allLines()).filter((l) => l.source === 'revolut-savings-pdf')
+    expect(recorded).toHaveLength(2)
+    expect(recorded.every((l) => l.state === 'joined')).toBe(true)
+    expect((await allLines()).length).toBe(lines.length + 2)
+  })
+
   // ---------- a ride in three lines, a pending line ----------
 
   it('three taxi lines combined go in as one ride', async () => {
