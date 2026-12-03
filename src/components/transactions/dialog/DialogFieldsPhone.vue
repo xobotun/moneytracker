@@ -339,6 +339,7 @@ const accountHint = (side: Side) =>
       <div v-if="draft.split" class="flex min-w-0 flex-col gap-1">
         <SplitEditor
           :guessed="guessedPart"
+          :stand-in="standIn"
           ref="splitField"
           variant="line"
           :draft="draft"

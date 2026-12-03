@@ -24,6 +24,7 @@ import TransactionDialog from '@/components/transactions/dialog/TransactionDialo
 import { held } from '@/components/budgets/__tests__/dbInitMock'
 import type { UUID } from '@/db/uuid'
 import { csv } from '@/import/__tests__/csvFixtures'
+import { useTagsStore } from '@/stores/tags'
 import type { ImportDialogLine } from '@/views/useTransactionDialog'
 import ImportView from '../ImportView.vue'
 
@@ -134,6 +135,7 @@ function dialogLine(ref: string, from = ref): ImportDialogLine {
     ref,
     input: p.input,
     newTags: [],
+    stagedTags: [],
     hints: {},
     raw: 'nahkauf',
     sameText: 0,
@@ -807,6 +809,102 @@ describe('ImportView', () => {
     await vi.waitFor(() => expect(pageText()).toContain('Imported Lidl'))
     expect(dialog.props('target')).toMatchObject({ line: { ref: m.refs.yerevan } })
     expect(dialogOpen()).toBe(true)
+    w.unmount()
+  })
+
+  it('a kept income line imported with "To sort" does not make it an income category', async () => {
+    await h.month()
+    await h.drop(csv(cardPayment('Shop refund', '2026-11-12 10:00:00', '25.00')), 'refund.csv')
+    await settle()
+    const refund = h.store.staged.find((l) => l.line.text === 'Shop refund')!.ref
+    const w = await withDialog()
+    await openRef(w, refund)
+    const bread = input('transaction-note')
+    bread.value = 'bread'
+    bread.dispatchEvent(new Event('input', { bubbles: true }))
+    await settle()
+    await click('Keep for import')
+    // The staged "To sort" is named in the dialog, never carried by the edit.
+    expect(h.store.staged.find((l) => l.ref === refund)!.choice!.edit!.newTags).toEqual([])
+    await h.store.importAllAsIs()
+    const toSort = useTagsStore().tags.filter((t) => t.name === 'To sort')
+    expect(toSort).toHaveLength(1)
+    expect(toSort[0]!.is_income).not.toBe(true)
+    w.unmount()
+  })
+
+  it('two lines ticking Create merchant for one text make one merchant', async () => {
+    await h.month()
+    await h.drop(
+      csv(
+        cardPayment('nahkauf', '2026-11-12 10:00:00', '-3.00'),
+        cardPayment('nahkauf', '2026-11-13 10:00:00', '-4.00'),
+      ),
+      'more.csv',
+    )
+    await settle()
+    const refs = h.store.staged
+      .filter((l) => l.line.text === 'nahkauf' && l.line.started?.startsWith('2026-11-1'))
+      .map((l) => l.ref)
+    expect(refs).toHaveLength(2)
+    const w = await withDialog()
+    for (const ref of refs) {
+      await openRef(w, ref)
+      document.querySelector<HTMLInputElement>('[data-create-merchant] input')!.click()
+      await vi.waitFor(() => expect(input('transaction-merchant').value).toBe('nahkauf'))
+      const category = input('transaction-category')
+      category.focus()
+      category.value = 'gro'
+      category.dispatchEvent(new Event('input', { bubbles: true }))
+      await settle()
+      category.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+      )
+      await settle()
+      await click('Keep for import')
+      expect(dialogOpen()).toBe(false)
+    }
+    await h.store.setTicked(refs, true)
+    await h.store.importSelected()
+    const made = useTagsStore().tags.filter((t) => t.kind === 'merchant' && t.name === 'nahkauf')
+    expect(made).toHaveLength(1)
+    expect(h.store.error).toBeNull()
+    w.unmount()
+  })
+
+  it("the no-rate transfer's typed amount reaches store.keep", async () => {
+    const m = await h.month()
+    const ref = m.refs.nahkauf
+    const w = await withDialog()
+    const keep = vi.spyOn(h.store, 'keep')
+    vi.mocked(dialogLineOf).mockImplementationOnce(() => {
+      // A transfer between currencies the review has no rate for: the far side opens at 0.
+      const l = dialogLine(ref)
+      const far = { ...l.input.amount__from, value: 0, currency: 'AMD' }
+      return {
+        ...l,
+        input: {
+          ...l.input,
+          account_id__to: h.ids.idbank,
+          amount__to: far,
+          categories: [{ ...l.input.categories[0]!, amount__to: far }],
+        },
+      }
+    })
+    w.findComponent(ReviewList).vm.$emit('open', ref)
+    await vi.waitFor(() => expect(dialogOpen()).toBe(true))
+    await settle()
+    await click('Keep for import')
+    expect(keep).not.toHaveBeenCalled()
+    const second = input('transaction-second-amount')
+    second.value = '21000'
+    second.dispatchEvent(new Event('input', { bubbles: true }))
+    await settle()
+    input('transaction-note').focus()
+    await settle()
+    await click('Keep for import')
+    expect(keep).toHaveBeenCalledTimes(1)
+    expect(keep.mock.calls[0]![1].input.amount__to).toMatchObject({ currency: 'AMD', value: 21000 })
     w.unmount()
   })
 })

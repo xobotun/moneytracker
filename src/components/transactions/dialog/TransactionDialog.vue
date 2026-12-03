@@ -12,7 +12,7 @@ import { useIsPhone } from '@/composables/useIsPhone'
 import { useToday } from '@/composables/useToday'
 import { useVisualViewport } from '@/composables/useVisualViewport'
 import { wallOf } from '@/db/LocalMoment'
-import type { ImportDialogLine } from '@/views/useTransactionDialog'
+import { toSortIdOf, type ImportDialogLine } from '@/views/useTransactionDialog'
 import type { ShortId } from '@/db/shortId'
 import type { Tag } from '@/db/types'
 import type { UUID } from '@/db/uuid'
@@ -417,6 +417,8 @@ const createdMerchant = computed(() => {
   if (name === null || d === null) return null
   return d.newTags.find((t) => t.kind === 'merchant' && t.name === name) ?? null
 })
+/** The review's "To sort" stand-in, drawn as no answer in a split. */
+const standIn = computed(() => (importLine.value === null ? null : toSortIdOf(importLine.value)))
 const merchantOffer = computed(() => {
   const name = importLine.value?.newMerchant ?? null
   const r = resolved.value
@@ -426,12 +428,36 @@ const merchantOffer = computed(() => {
   return ticked || r.merchant.value === null ? { name, ticked } : null
 })
 
-function toggleCreateMerchant(on: boolean): void {
+async function toggleCreateMerchant(on: boolean): Promise<void> {
   const name = importLine.value?.newMerchant ?? null
   if (name === null) return
+  if (!on) {
+    dialog.change((d) => setTag(d, 'merchant', null))
+    return
+  }
+  // One merchant per name: the one the import staged for it, else one another kept edit makes
+  // (two lines ticking "Create merchant" for the same text make one), else a new one.
+  const wanted = name.trim().toLowerCase()
+  const same = (t: { kind: string; name: string }) =>
+    t.kind === 'merchant' && t.name.trim().toLowerCase() === wanted
+  const { useImportStore } = await import('@/stores/importReview')
+  const store = useImportStore()
+  const staged = store.newTags.find(same)
+  const keptElsewhere = store.staged
+    .flatMap((l) => l.choice?.edit?.newTags ?? [])
+    .find((t) => same(t.input))
+  const found = staged
+    ? { id: staged.id, kind: staged.kind, name: staged.name }
+    : keptElsewhere
+      ? { id: keptElsewhere.id, kind: 'merchant' as const, name: keptElsewhere.input.name }
+      : null
+  if (found !== null) {
+    dialog.adoptTag(found, staged !== undefined)
+    dialog.change((d) => setTag(d, 'merchant', found.id))
+    return
+  }
   dialog.change((d) => {
-    if (!on) return setTag(d, 'merchant', null)
-    const made = d.newTags.find((t) => t.kind === 'merchant' && t.name === name)
+    const made = d.newTags.find(same)
     if (made) return setTag(d, 'merchant', made.id)
     const created = draftCreateTag(d, 'merchant', name)
     return setTag(created.draft, 'merchant', created.id)
@@ -707,6 +733,7 @@ defineExpose({ hasChanges, askDiscard: requestClose })
         :block="shownBlock"
         :position="position"
         :hints="importLine?.hints"
+        :stand-in="standIn"
         :merchant-offer="merchantOffer"
         @create-merchant="toggleCreateMerchant"
         @change="dialog.change"
@@ -722,6 +749,7 @@ defineExpose({ hasChanges, askDiscard: requestClose })
         :block="shownBlock"
         :position="position"
         :hints="importLine?.hints"
+        :stand-in="standIn"
         :merchant-offer="merchantOffer"
         @create-merchant="toggleCreateMerchant"
         @change="dialog.change"

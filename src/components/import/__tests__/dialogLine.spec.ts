@@ -4,8 +4,8 @@ import {
   teardownImportHarness,
   type ImportHarness,
 } from '@/components/import/__tests__/harness'
+import { csv, row } from '@/import/__tests__/csvFixtures'
 import { dialogLineOf } from '@/components/import/dialogLine'
-import { TO_SORT } from '@/import/review'
 import { useTagsStore } from '@/stores/tags'
 
 vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/dbInitMock')).dbInit)
@@ -78,14 +78,13 @@ describe('dialogLineOf', () => {
     expect(line.hints.merchant).toBeUndefined()
   })
 
-  it('names the "To sort" category the review stages, which the tags do not hold', async () => {
+  it('names the "To sort" category the review stages, and keeps it out of the edit\'s own tags', async () => {
     const m = await h.month()
     const line = dialogLineOf(m.refs.nahkauf)!
     const toSort = line.input.categories[0]!.category_id
     expect(useTagsStore().byId.has(toSort)).toBe(false)
-    expect(line.newTags).toEqual([
-      { id: toSort, input: expect.objectContaining({ kind: 'category', name: TO_SORT }) },
-    ])
+    expect(line.stagedTags).toEqual([{ id: toSort, kind: 'category', name: 'To sort' }])
+    expect(line.newTags).toEqual([])
   })
 
   it('reads the pair of a move between own accounts as one line, with both bank lines', async () => {
@@ -95,11 +94,49 @@ describe('dialogLineOf', () => {
     expect(dialogLineOf(m.refs.pocketIn)!.ref).toBe(line.ref)
   })
 
-  it('gives nothing for a line with no transaction to edit, or none in the review', async () => {
+  it('opens a line the review blocks, as the transaction it would write alone', async () => {
     const m = await h.month()
-    // Uber waits on a choice between two rows; Kiosk was reverted: neither proposes a transaction.
-    expect(dialogLineOf(m.refs.uber)).toBeNull()
-    expect(dialogLineOf(m.refs.reverted)).toBeNull()
+    // Uber waits on a choice between two rows: its own transaction is still the line's to edit.
+    const uber = dialogLineOf(m.refs.uber)!
+    expect(uber.input).toMatchObject({ account_id__from: h.ids.revolut })
+    expect(uber.accountLabel).toBe('Revolut EUR')
+  })
+
+  it('gives nothing for a line none holds', async () => {
+    await h.month()
     expect(dialogLineOf('gone:0')).toBeNull()
+  })
+
+  it('counts the other lines Apply to others reaches, as the copy reaches them', async () => {
+    const m = await h.month()
+    const line = dialogLineOf(m.refs.lidl)!
+    expect(line.sameText).toBe(h.store.applyToOthersCount(m.refs.lidl))
+    const before = h.store.staged.filter((l) => l.choice?.edit !== undefined).length
+    const edit = h.editOf(h.lineOf(m.refs.lidl), h.ids.household)
+    await h.store.keep(m.refs.lidl, edit, { applyToOthers: true, always: false })
+    const copied = h.store.staged.filter((l) => l.choice?.edit !== undefined).length - before
+    // The line's own edit, plus one copy for each line counted.
+    expect(copied - 1).toBe(line.sameText)
+  })
+
+  it("says what a line lacks while its account is not answered (an ATM line's cash account too)", async () => {
+    await h.drop(
+      csv(
+        row({
+          Type: 'ATM',
+          Description: 'Cash at Main St',
+          'Started Date': '2026-11-02 09:00:00',
+          'Completed Date': '2026-11-02 09:00:00',
+          Amount: '-100.00',
+        }),
+      ),
+      'atm.csv',
+    )
+    const staged = h.store.staged.find((l) => l.line.text === 'Cash at Main St')!
+    const review = h.lineOf(staged.ref)
+    expect(review.missing).toContain('account')
+    const line = dialogLineOf(staged.ref)!
+    // The dialog opens it, and the amount says in the review's words what is missing.
+    expect(line.hints.amount).toEqual({ text: review.why, guessed: false, value: null })
   })
 })

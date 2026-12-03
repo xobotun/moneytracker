@@ -3,13 +3,11 @@
 // many other lines share its text and the merchant its text names.
 import type { ShortId } from '@/db/shortId'
 import { deviceZone } from '@/format/date'
-import type { NewTagInput, TransactionCreateInput } from '@/db/repositories/TransactionsRepository'
+import type { TransactionCreateInput } from '@/db/repositories/TransactionsRepository'
 import type { GuessSource, ReviewLine } from '@/import/types'
-import { TO_SORT } from '@/import/review'
 import { useAccountsStore } from '@/stores/accounts'
 import { useImportStore } from '@/stores/importReview'
 import { useTagsStore } from '@/stores/tags'
-import { newTagLook } from '@/tags/look'
 import type { ImportDialogLine, ImportHints } from '@/views/useTransactionDialog'
 import { namingFrom, ruleWords } from './ruleWords'
 
@@ -63,8 +61,8 @@ export function dialogLineOf(ref: string): ImportDialogLine | null {
   const staged = store.staged
   const own = staged.find((l) => l.ref === line.ref)
   const edit = own?.choice?.edit
-  // What Pavel kept, else what the line would make (or, for a line that adds to a row, the row as it would be).
-  const input: TransactionCreateInput | null = edit?.input ?? line.preview
+  // What Pavel kept, else what the line would write as one of its own (the store's `draftInputOf`).
+  const input: TransactionCreateInput | null = store.draftInputOf(line.ref)
   if (input === null) return null
 
   const accounts = useAccountsStore()
@@ -114,7 +112,9 @@ export function dialogLineOf(ref: string): ImportDialogLine | null {
       value: other.value,
     }
   }
-  if (line.missing.includes('rate')) {
+  // What the line lacks that the dialog cannot guess: the far side's rate, the cash account of a
+  // withdrawal, an account. Said under the amount, in the review's own words.
+  if (line.missing.some((m) => m === 'rate' || m === 'cash_account' || m === 'account')) {
     hints.amount = { text: line.why, guessed: false, value: null }
   }
   if (guess !== null && guess.zone.value !== deviceZone()) {
@@ -125,23 +125,14 @@ export function dialogLineOf(ref: string): ImportDialogLine | null {
     }
   }
 
-  // The tags the dialog names by name: the edit's own, and the ones the import has staged to make
-  // ("To sort", a merchant the text names), which the store does not hand out: a tag the tags
-  // store does not know is one of those, by what it stands for.
-  const taken = new Set<ShortId>((edit?.newTags ?? []).map((t) => t.id))
-  const stagedTag = (id: ShortId, kind: 'category' | 'merchant', name: string): NewTagInput[] =>
-    tags.byId.has(id) || taken.has(id)
-      ? []
-      : [{ id, input: { kind, name, parent_id: null, ...newTagLook(kind) } }]
-  const made: NewTagInput[] = [
-    ...(edit?.newTags ?? []),
-    ...input.categories.flatMap((c) => stagedTag(c.category_id, 'category', TO_SORT)),
-    ...(input.merchant_id
-      ? stagedTag(input.merchant_id, 'merchant', guess?.new_merchant ?? text)
-      : []),
-  ]
-
-  const newTags = [...new Map(made.map((t) => [t.id, t])).values()]
+  // The tags the import staged to make ("To sort", a merchant the text names) are in the commit's
+  // pool already: the dialog names them, and never puts them into the edit it keeps.
+  const used = new Set<ShortId>([
+    ...input.categories.map((c) => c.category_id),
+    ...(input.merchant_id ? [input.merchant_id] : []),
+  ])
+  const stagedTags = store.newTags.filter((t) => used.has(t.id)).map((t) => ({ ...t }))
+  const newTags = edit?.newTags ?? []
 
   const raw = [line.ref, ...line.refs, ...line.merged]
     .filter((r, i, all) => all.indexOf(r) === i)
@@ -153,21 +144,14 @@ export function dialogLineOf(ref: string): ImportDialogLine | null {
     })
     .join('\n')
 
-  const sameText =
-    line.key === null
-      ? 0
-      : review.lines.filter(
-          (l) =>
-            l.ref !== line.ref &&
-            l.key?.text_match === line.key!.text_match &&
-            l.group !== 'seen' &&
-            l.group !== 'dropped',
-        ).length
+  // How many other lines Apply to others reaches (what the store's copy would give them).
+  const sameText = store.applyToOthersCount(line.ref)
 
   return {
     ref: line.ref,
     input,
     newTags,
+    stagedTags,
     hints,
     raw,
     sameText,

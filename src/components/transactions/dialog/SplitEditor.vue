@@ -63,6 +63,8 @@ const props = defineProps<{
   block: SaveBlock | null
   /** An imported line: the part whose category the app guessed is drawn derived, `source` its title. */
   guessed?: { categoryId: ShortId; source: string } | null
+  /** An imported line: the review's "To sort" stand-in, which is no answer: drawn derived. */
+  standIn?: ShortId | null
 }>()
 const emit = defineEmits<{
   change: [edit: (d: TransactionDraft) => TransactionDraft]
@@ -292,10 +294,14 @@ const MESSAGE_PT = {
           :class="[
             'truncate pt-2',
             stacked && NAME_SPAN,
-            guessed?.categoryId === row.categoryId && DERIVED_CLASS,
+            (guessed?.categoryId === row.categoryId || standIn === row.categoryId) && DERIVED_CLASS,
           ]"
           :title="
-            guessed?.categoryId === row.categoryId ? `${row.name}, ${guessed.source}` : row.name
+            guessed?.categoryId === row.categoryId
+              ? `${row.name}, ${guessed.source}`
+              : standIn === row.categoryId
+                ? `${row.name}: no category picked yet`
+                : row.name
           "
           >{{ row.name }}</span
         >

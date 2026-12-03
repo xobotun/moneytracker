@@ -247,6 +247,7 @@ const REASON = 'text-sm text-red-600 dark:text-red-400'
     <div v-if="draft.split" class="flex min-w-0 flex-col gap-1">
       <SplitEditor
         :guessed="guessedPart"
+        :stand-in="standIn"
         ref="splitField"
         variant="field"
         :draft="draft"

@@ -483,6 +483,7 @@ describe('useTransactionDialog', () => {
         location_id: null,
       },
       newTags: [],
+      stagedTags: [],
       hints: {},
       raw: 'nahkauf',
       sameText: 0,

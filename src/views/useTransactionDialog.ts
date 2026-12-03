@@ -83,7 +83,13 @@ export type ImportHints = Partial<
 export interface ImportDialogLine {
   ref: string
   input: TransactionCreateInput
+  /** The tags the line's own kept edit makes (by name, with the transaction). */
   newTags: NewTagInput[]
+  /**
+   * The tags the import has staged for the line ("To sort", a merchant its text names): the dialog
+   * names them and never puts them into the edit it keeps; the commit holds them already.
+   */
+  stagedTags: { id: ShortId; kind: 'category' | 'merchant'; name: string }[]
   hints: ImportHints
   raw: string
   sameText: number
@@ -132,6 +138,8 @@ export interface TransactionDialog {
    */
   keep(): Promise<KeptEdit>
   /** `as` (default: the draft as it stands) is what the import holds for the line now: closing loses nothing it holds. */
+  /** Puts a tag into the draft by name, to be created with the transaction; `staged`: the import makes it, the edit never does. */
+  adoptTag(tag: { id: ShortId; kind: TagKind; name: string }, staged: boolean): void
   markKept(as?: TransactionDraft): void
 }
 
@@ -315,11 +323,10 @@ export function useTransactionDialog(
           ...base,
           // The review's "To sort" stand-in is no answer: the line opens with no category.
           category: standIn === null ? base.category : { value: null },
-          newTags: next.line.newTags.map((t) => ({
-            id: t.id,
-            kind: t.input.kind,
-            name: t.input.name,
-          })),
+          newTags: [
+            ...next.line.newTags.map((t) => ({ id: t.id, kind: t.input.kind, name: t.input.name })),
+            ...next.line.stagedTags,
+          ],
         }
       } else if (next.mode === 'edit') {
         const row = await transactions.find(next.id)
@@ -552,15 +559,37 @@ export function useTransactionDialog(
     const r = resolved.value
     if (line === null || d === null || r === null) throw new Error('No imported line is open.')
     if (r.blocked !== null) throw new Error(r.blocked.reason)
-    if (d.split || r.category.value !== null) return toKeptEdit(d, r, line.input)
+    /** What the edit makes by name: never a tag the import staged (the commit holds those). */
+    const own = (made: KeptEdit): KeptEdit => ({
+      ...made,
+      newTags: made.newTags.filter(
+        (t) => !namedOnly.has(t.id) && !line.stagedTags.some((s) => s.id === t.id),
+      ),
+    })
+    if (d.split || r.category.value !== null) return own(toKeptEdit(d, r, line.input))
     // No category: the edit carries none, and the review keeps the line waiting for one.
     const placeholder = 'no-category' as ShortId
     const filled = { ...d, category: { value: placeholder } }
     const made = toKeptEdit(filled, resolveDraft(filled, context.value), line.input)
-    return {
-      input: { ...made.input, categories: [] },
-      newTags: made.newTags.filter((t) => t.id !== placeholder),
-    }
+    // A new merchant's default category was the placeholder: it has none.
+    const newTags = made.newTags.map((t) =>
+      t.input.details?.default_category_id === placeholder
+        ? {
+            ...t,
+            input: { ...t.input, details: { ...t.input.details, default_category_id: null } },
+          }
+        : t,
+    )
+    return own({ input: { ...made.input, categories: [] }, newTags })
+  }
+
+  /** Tags the import staged, adopted into the draft by name only (a merchant another line's tick made). */
+  const namedOnly = new Set<ShortId>()
+  function adoptTag(tag: { id: ShortId; kind: TagKind; name: string }, staged: boolean): void {
+    if (staged) namedOnly.add(tag.id)
+    change((d) =>
+      d.newTags.some((t) => t.id === tag.id) ? d : { ...d, newTags: [...d.newTags, tag] },
+    )
   }
 
   function markKept(as?: TransactionDraft): void {
@@ -587,17 +616,23 @@ export function useTransactionDialog(
     save,
     remove,
     keep,
+    adoptTag,
     markKept,
   }
 }
 
-/** The id of the review's "To sort" stand-in, when it is the line's one category; null otherwise. */
+/** The id of the review's "To sort" stand-in among the line's staged tags; null when it has none. */
+export function toSortIdOf(line: ImportDialogLine): ShortId | null {
+  return (
+    line.stagedTags.find((t) => t.kind === 'category' && t.name.trim().toLowerCase() === 'to sort')
+      ?.id ?? null
+  )
+}
+
+/** The line's one category, when it is the "To sort" stand-in. */
 function toSortStandIn(line: ImportDialogLine): ShortId | null {
   const only = line.input.categories.length === 1 ? line.input.categories[0]!.category_id : null
-  const tag = line.newTags.find((t) => t.id === only)
-  return tag?.input.kind === 'category' && tag.input.name.trim().toLowerCase() === 'to sort'
-    ? tag.id
-    : null
+  return only !== null && only === toSortIdOf(line) ? only : null
 }
 
 /** The far side of a transfer between currencies the line left at 0 for Pavel to type (`rate` missing). */
