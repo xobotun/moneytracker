@@ -184,7 +184,12 @@ export function useDialogFields(props: DialogFieldsProps, change: (edit: Edit) =
     field: 'account' | 'amount' | 'merchant' | 'category',
     shownSource?: string | null,
   ) => {
-    const text = props.hints?.[field]?.text
+    const hint = props.hints?.[field]
+    // "Nothing found to go by: pick a category" goes once a category is picked (no guess stands there).
+    if (field === 'category' && hint?.guessed === false && !props.draft.split) {
+      if (props.resolved.category.value !== null) return null
+    }
+    const text = hint?.text
     return text && text !== shownSource ? text : null
   }
 

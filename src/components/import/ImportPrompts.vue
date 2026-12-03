@@ -67,6 +67,7 @@ async function answer(prompt: PromptKey, value: unknown): Promise<void> {
         :input-id="idOf(prompt)"
         :model-value="null"
         :pending="[]"
+        no-create
         placeholder="Pick a category"
         @update:model-value="answer(prompt, $event)"
         @create="refusal = 'Make the category on the Tags page first, then pick it here.'"

@@ -18,6 +18,8 @@ import { useImportStore } from '@/stores/importReview'
 import { useTagsStore } from '@/stores/tags'
 import { useTransactionsStore } from '@/stores/transactions'
 import { amountCells, happenedOn, rowText } from '@/transactions/rowModel'
+import { accountSide } from '@/import/revolutPlan'
+import { ignoredRefsOf } from './resume'
 
 /**
  * After Import (board 7, import design §9.6, §11.2): what the import did, the balances against the
@@ -52,6 +54,19 @@ const transactions = useTransactionsStore()
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
+/** Lines staged now that wait for nothing: recorded as ignored (the result counted every staged line). */
+const waitingNow = computed(() => {
+  const ignored = ignoredRefsOf(store.review?.lines ?? [])
+  const n = store.staged.filter((l) => ignored.has(l.ref)).length
+  return Math.max(0, props.result.still_waiting - n)
+})
+
+/** The commit wrote ignores only: its heading says "Ignored", never "Imported". */
+const onlyIgnores = computed(() => {
+  const r = props.result
+  return r.ignored > 0 && r.created + r.pairs + r.added + r.completed === 0
+})
+
 /** One line per outcome that happened; "0 ignored" is left out. */
 const outcomes = computed(() => {
   const r = props.result
@@ -69,10 +84,10 @@ const outcomes = computed(() => {
     [r.ignored, `${r.ignored} ignored`],
     [r.not_again, `${r.not_again} not imported again`],
     [
-      r.still_waiting,
-      r.still_waiting === 1
+      waitingNow.value,
+      waitingNow.value === 1
         ? '1 still waits for you here; it stays until you decide'
-        : `${r.still_waiting} still wait for you here; they stay until you decide`,
+        : `${waitingNow.value} still wait for you here; they stay until you decide`,
     ],
   ]
   return lines.filter(([n]) => n > 0).map(([, text]) => text)
@@ -155,7 +170,7 @@ const rows = computed(() =>
     const diff = differenceOf(check)
     const waiting = check.waiting.flatMap((ref): WaitingLine[] => {
       const l = stagedByRef.value.get(ref)
-      return l ? [{ ref, text: l.line.text, day: dayOfLine(l), amount: l.line.amount }] : []
+      return l ? [{ ref, text: l.line.text, day: dayOfLine(l), amount: accountSide(l.line) }] : []
     })
     const ignored: IgnoredLine[] = check.ignored
     return {
@@ -223,7 +238,9 @@ const asking = ref<UUID | null>(null)
 const converting = ref(false)
 const turnRefusal = ref<{ id: UUID; text: string } | null>(null)
 
-const asked = computed(() => (asking.value === null ? null : (found.value.get(asking.value) ?? null)))
+const asked = computed(() =>
+  asking.value === null ? null : (found.value.get(asking.value) ?? null),
+)
 const askedAccount = computed(() => {
   const id = asked.value?.account_id__to
   return id ? (accounts.byId.get(id)?.name ?? '') : ''
@@ -245,9 +262,10 @@ async function turnIntoCorrection(): Promise<void> {
     const message = e instanceof Error ? e.message : String(e)
     turnRefusal.value = {
       id,
-      text: e instanceof NotAnIncomeError
-        ? 'This row is no longer an income, so it was not turned into a correction.'
-        : `Could not turn the income into a correction (${message}).`,
+      text:
+        e instanceof NotAnIncomeError
+          ? 'This row is no longer an income, so it was not turned into a correction.'
+          : `Could not turn the income into a correction (${message}).`,
     }
     asking.value = null
     converting.value = false
@@ -275,8 +293,9 @@ function openRow(id: UUID): void {
   <div class="flex flex-col gap-4" data-import-result>
     <section class="flex flex-col gap-2" aria-label="What the import did">
       <h2 class="text-lg font-semibold">
-        Imported {{ result.lines }} {{ result.lines === 1 ? 'line' : 'lines' }} from
-        {{ result.files }} {{ result.files === 1 ? 'file' : 'files' }}
+        {{ onlyIgnores ? 'Ignored' : 'Imported' }} {{ result.lines }}
+        {{ result.lines === 1 ? 'line' : 'lines' }} from {{ result.files }}
+        {{ result.files === 1 ? 'file' : 'files' }}
       </h2>
       <ul class="flex flex-col gap-1">
         <li v-for="line in outcomes" :key="line">{{ line }}</li>
@@ -290,8 +309,8 @@ function openRow(id: UUID): void {
         @click="showThese"
       />
       <Button
-        v-if="result.still_waiting > 0"
-        :label="`Review the ${result.still_waiting} that wait`"
+        v-if="waitingNow > 0"
+        :label="`Review the ${waitingNow} that wait`"
         outlined
         severity="secondary"
         @click="emit('review')"
@@ -391,7 +410,11 @@ function openRow(id: UUID): void {
             />
           </div>
           <FormRefusal
-            :text="turnRefusal !== null && turnRefusal.id === row.check.probable_opening ? turnRefusal.text : null"
+            :text="
+              turnRefusal !== null && turnRefusal.id === row.check.probable_opening
+                ? turnRefusal.text
+                : null
+            "
             own-row
           />
         </div>

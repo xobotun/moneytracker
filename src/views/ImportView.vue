@@ -19,7 +19,7 @@ import PartQuestions from '@/components/import/PartQuestions.vue'
 import ReviewHeader from '@/components/import/ReviewHeader.vue'
 import ReviewList from '@/components/import/ReviewList.vue'
 import { dialogLineOf } from '@/components/import/dialogLine'
-import { resumeOf } from '@/components/import/resume'
+import { ignoredRefsOf, resumeOf } from '@/components/import/resume'
 import TransactionDialog from '@/components/transactions/dialog/TransactionDialog.vue'
 import { useToday } from '@/composables/useToday'
 import type { KeptEdit } from '@/import/types'
@@ -70,8 +70,13 @@ const section = computed<'start' | 'accounts' | 'review' | 'result'>(() => {
   if (store.phase === 'empty' || showStart.value) return 'start'
   return store.phase
 })
-const inReview = computed(() => store.files.length > 0)
-const resume = computed(() => resumeOf(store.staged, today.value))
+const resume = computed(() =>
+  resumeOf(store.staged, today.value, ignoredRefsOf(store.review?.lines ?? [])),
+)
+/** Files wait in the review, and not only lines recorded as ignored (those wait for nothing). */
+const inReview = computed(
+  () => store.files.length > 0 && !(store.staged.length > 0 && resume.value.waiting === 0),
+)
 
 /** "Received from another app: <names>", while the store holds what `receiveShared` staged. */
 const receivedLine = computed(() => {
@@ -375,21 +380,25 @@ async function undoSaved(): Promise<void> {
               @open="openLine"
             />
           </template>
-          <!-- The Undo toast sits just above the action bar in the flow (sticky above it while the
-               bar is pinned), and stays when the review empties and the bar goes. -->
+          <!-- The Undo toast hangs just above the action bar (sticky above it while the bar is
+               pinned), and stays when the review empties and the bar goes. Its box has no height
+               (h-0 and -mt-4 against the column's gap-4, the toast absolutely placed in it) so showing and hiding it never moves the
+               bar on a short review. -->
           <div
             v-if="imported && toastShown"
-            class="pointer-events-none sticky z-20 flex"
+            class="pointer-events-none sticky z-20 -mt-4 h-0"
             :style="{ bottom: `calc(${barHeight}px + 1rem)` }"
             data-undo-corner
           >
-            <UndoToast
-              :key="imported.key"
-              :text="undoError ?? imported.text"
-              :seconds="UNDO_SECONDS"
-              @undo="undoSaved"
-              @expire="imported = null"
-            />
+            <div class="absolute bottom-0 left-0 flex">
+              <UndoToast
+                :key="imported.key"
+                :text="undoError ?? imported.text"
+                :seconds="UNDO_SECONDS"
+                @undo="undoSaved"
+                @expire="imported = null"
+              />
+            </div>
           </div>
           <ImportActionBar
             v-if="section === 'review' && store.review !== null"

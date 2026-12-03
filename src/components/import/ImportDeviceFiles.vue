@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import Button from 'primevue/button'
 import { formatBytes } from '@/format/bytes'
 import { formatDay } from '@/format/date'
@@ -7,6 +7,7 @@ import { todayLocal } from '@/money/dates'
 import { useImportStore, type DeviceFileView } from '@/stores/importReview'
 import { countOf, formatName, isUnreadable, periodText } from './fileLabels'
 import ImportFileActions from './ImportFileActions.vue'
+import { ignoredRefsOf } from './resume'
 
 /**
  * "Files on this device" (import design §12.1): every kept file with its format, period, size and
@@ -27,12 +28,24 @@ function kindOf(file: DeviceFileView): string {
   return isUnreadable(file) ? 'Not readable' : formatName(file.format)
 }
 
+/** The staged lines recorded as ignored: they wait for nothing. Worked out once per review. */
+const ignored = computed(() => ignoredRefsOf(store.review?.lines ?? []))
+
+/** The file's staged lines that wait: those recorded as ignored (Ignored earlier) wait for nothing. */
+function waitingOf(file: DeviceFileView): number {
+  const own = store.staged.filter((l) => l.file_id === file.id && ignored.value.has(l.ref)).length
+  return Math.max(0, file.waiting - own)
+}
+
 function stateOf(file: DeviceFileView): string {
   const parts: string[] = []
+  const waiting = waitingOf(file)
   if (file.imported_at) parts.push(`Imported ${formatDay(todayLocal(file.imported_at))}`)
-  if (file.waiting > 0 && file.imported_at)
-    parts.push(`${countOf(file.waiting, 'line')} still in review`)
-  else if (!file.imported_at) parts.push('In review')
+  if (waiting > 0 && file.imported_at) parts.push(`${countOf(waiting, 'line')} still in review`)
+  else if (!file.imported_at) {
+    // Nothing waits and the file has lines (all ignored): there is no review left to come back to.
+    parts.push(waiting === 0 && file.waiting > 0 ? 'Ignored' : 'In review')
+  }
   return parts.join(' · ')
 }
 </script>

@@ -137,7 +137,10 @@ export function pickGap(
     else {
       const off =
         Math.abs(moneyToNumber(leg) - moneyToNumber(amount)) / Math.abs(moneyToNumber(amount))
-      parts.push(`${(off * 100).toFixed(1)} % in ${currencyWords(amount.currency)}`)
+      // Rows that far apart (over 100 %) get no percentage; the rest no ".0".
+      if (off <= 1) {
+        parts.push(`${Number((off * 100).toFixed(1))} % in ${currencyWords(amount.currency)}`)
+      }
     }
   }
   return parts.join(', ')

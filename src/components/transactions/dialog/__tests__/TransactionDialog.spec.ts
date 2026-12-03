@@ -417,21 +417,26 @@ describe('TransactionDialog on the PC', () => {
   })
 
   it('a field with nothing found shows no guess', async () => {
-    await openImport(
-      importLine({
-        hints: {
-          category: {
-            text: 'Nothing found to go by: pick a category',
-            guessed: false,
-            value: null,
-          },
+    // A line with nothing to go by has no category yet.
+    const line = importLine({
+      hints: {
+        category: {
+          text: 'Nothing found to go by: pick a category',
+          guessed: false,
+          value: null,
         },
-      }),
-    )
+      },
+    })
+    line.input.categories = []
+    await openImport(line)
     expect(dialogEl().querySelectorAll(`.${DERIVED_CLASS}`)).toHaveLength(0)
     expect(document.querySelector('[data-hint=category]')?.textContent).toBe(
       'Nothing found to go by: pick a category',
     )
+    // Once a category is picked there is nothing left to pick: the hint goes.
+    await pick('transaction-category', 'drug')
+    expect(input('transaction-category').value).toBe('Drugstore')
+    expect(document.querySelector('[data-hint=category]')).toBeNull()
   })
 
   it('asks for no position on an imported line', async () => {

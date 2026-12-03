@@ -99,14 +99,16 @@ describe('WaitPanel', () => {
     const zone = w.find('[data-statement] [title]')
     expect(zone.text()).toBe('(Berlin time)')
     expect(zone.classes()).toContain(DERIVED_CLASS)
-    // The harness's file gave no zone of its own: the device's zone stands in.
+    // The harness's file gave no zone of its own: the app's default stands in.
     expect(h.store.files[0]!.zone_source).toBe('default')
-    expect(zone.attributes('title')).toBe("This device's time zone: the file names none")
+    expect(zone.attributes('title')).toBe("The app's default time zone: the file names none")
+    // A zone Pavel picked is his own word: not drawn derived.
     await h.store.setZone(h.store.files[0]!.id, 'Europe/Berlin')
     await settle()
-    expect(w.find('[data-statement] [title]').attributes('title')).toBe(
-      "The statement's time zone, as the file's zone says",
-    )
+    const typed = w.find('[data-statement] [title]')
+    expect(h.store.files[0]!.zone_source).toBe('typed')
+    expect(typed.attributes('title')).toBe('The time zone you chose for this file')
+    expect(typed.classes()).not.toContain(DERIVED_CLASS)
   })
 
   it('names why it waits and the statement’s line', async () => {

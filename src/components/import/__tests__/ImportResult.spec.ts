@@ -88,6 +88,13 @@ describe('ImportResult', () => {
     expect(button(w, `Review the ${result.still_waiting} that wait`)).toBeDefined()
   })
 
+  it('words a commit that wrote only ignores as Ignored, never Imported', async () => {
+    const result = { ...summary('x', []), lines: 2, created: 0, added: 0, ignored: 2 }
+    const w = await h.mount(ImportResult, { props: { result } })
+    expect(w.text()).toContain('Ignored 2 lines from 1 file')
+    expect(w.text()).not.toContain('Imported')
+  })
+
   it('emits review and more', async () => {
     const result = await imported()
     const w = await h.mount(ImportResult, { props: { result } })
@@ -128,7 +135,7 @@ describe('ImportResult', () => {
     expect(refs).toContain(m.refs.rewe)
   })
 
-  it("says on the page when Undo goes through but cannot put the lines back", async () => {
+  it('says on the page when Undo goes through but cannot put the lines back', async () => {
     await h.month()
     h.tick()
     await h.store.importSelected()
@@ -244,6 +251,17 @@ describe('ImportResult', () => {
     expect(rows[0]!.find('[data-differs]').text()).toContain('2 lines still wait')
     expect(rows[1]!.text()).toContain('✓ matches')
     expect(rows[0]!.text()).toContain('Revolut EUR')
+  })
+
+  it('shows a waiting line with its fee, as the review row does', async () => {
+    const m = await h.month()
+    const result = summary('x', [
+      check({ app: EUR(70000), statement: EUR(67910), waiting: [m.refs.yerevan] }),
+    ])
+    const w = await h.mount(ImportResult, { props: { result } })
+    // Yerevan City: 14.93 and a 0.15 fee on top.
+    expect(w.find('[data-waiting]').text()).toMatch(/15\.08/)
+    expect(w.find('[data-waiting]').text()).not.toMatch(/14\.93/)
   })
 
   it('links a possible starting income without calling it wrong', async () => {

@@ -109,6 +109,16 @@ describe('ImportPrompts', () => {
     expect(h.store.review!.lines.filter((l) => l.missing.includes('transfer_category'))).toEqual([])
   })
 
+  it('offers no "Create" for a category that does not exist: a first-time question cannot save one', async () => {
+    await h.mount(ImportPrompts, { props: { prompts: [{ kind: 'fee' }] } })
+    input('import-prompt-fee').focus()
+    await settle()
+    input('import-prompt-fee').value = 'A category nobody made'
+    input('import-prompt-fee').dispatchEvent(new Event('input', { bubbles: true }))
+    await settle()
+    expect(document.body.textContent).not.toContain('Create “A category nobody made”')
+  })
+
   it('shows nothing while no question is open', async () => {
     const w = await h.mount(ImportPrompts, { props: { prompts: [] } })
     expect(w.find('[data-prompt]').exists()).toBe(false)

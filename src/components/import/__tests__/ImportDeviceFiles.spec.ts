@@ -81,6 +81,52 @@ describe('ImportDeviceFiles', () => {
     expect(pageText()).toContain('Imported 28 Nov 2026 · 1 line still in review')
   })
 
+  it('does not count the lines recorded as ignored as still in review', async () => {
+    const file = await h.drop(
+      csv(
+        cardPayment('Lidl', '2026-11-03 18:41:07', '-12.34'),
+        cardPayment('nahkauf', '2026-11-05 12:00:00', '-11.99'),
+      ),
+    )
+    await h.store.answerPart(file.id, CURRENT_PART, { account_id: h.ids.revolut })
+    const ref = `${file.id}:0`
+    h.tick()
+    await h.store.saveNow(ref, h.editOf(h.lineOf(ref), h.ids.groceries), {
+      applyToOthers: false,
+      always: false,
+    })
+    h.tick()
+    await h.store.setTicked([`${file.id}:1`], true)
+    await h.store.ignoreSelected()
+    await h.mount(ImportDeviceFiles, { props: { open: true } })
+    expect(pageText()).toContain('Imported 28 Nov 2026')
+    expect(pageText()).not.toContain('still in review')
+  })
+
+  it('reads a never-imported file whose lines are all ignored as Ignored, not In review', async () => {
+    const text = csv(cardPayment('Lidl', '2026-11-03 18:41:07', '-12.34'))
+    const first = await h.drop(text, 'first.csv')
+    await h.store.answerPart(first.id, CURRENT_PART, { account_id: h.ids.revolut })
+    h.tick()
+    await h.store.setTicked([`${first.id}:0`], true)
+    await h.store.ignoreSelected()
+    // The same statement again, in a file no Import has read: its line is Ignored earlier.
+    h.tick()
+    const again = await h.drop(
+      csv(cardPayment('Lidl', '2026-11-03 18:41:07', '-12.34', { Balance: '99.00' })),
+      'again.csv',
+    )
+    await h.store.answerPart(again.id, CURRENT_PART, { account_id: h.ids.revolut })
+    await h.mount(ImportDeviceFiles, { props: { open: true } })
+    const row = [...document.querySelectorAll('[data-testid=device-file]')].find((r) =>
+      r.textContent!.includes('again.csv'),
+    )!
+    expect(h.store.deviceFiles.find((f) => f.id === again.id)!.imported_at).toBeNull()
+    expect(h.store.deviceFiles.find((f) => f.id === again.id)!.waiting).toBeGreaterThan(0)
+    expect(row.textContent).toContain('Ignored')
+    expect(row.textContent).not.toContain('In review')
+  })
+
   it('is folded unless open, with a count, and says so when empty', async () => {
     const w = await h.mount(ImportDeviceFiles, { props: { open: false } })
     expect(pageText()).toContain('Files on this device (0)')
