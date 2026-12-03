@@ -992,12 +992,20 @@ describe('useImportStore', () => {
     const lines = await allLines()
     expect(lines.map((l) => [l.state, l.transaction_id])).toEqual([['skipped', null]])
     expect(await allTransactions()).toEqual([])
-    expect(store.staged.map((l) => l.ref)).toEqual([refOf(file, 1)])
+    // The ignored line stays in the review, unticked, under Seen before (design §9.5).
+    expect(store.staged.map((l) => l.ref)).toEqual([refOf(file, 0), refOf(file, 1)])
+    expect(lineOf(refOf(file, 0))).toMatchObject({
+      group: 'seen',
+      why: 'Ignored earlier.',
+      ticked: false,
+    })
     expect(store.result).toBeNull()
-    // Dropped again in a later export, the line shows as ignored earlier.
+    // Dropped again in a later export, the line shows as ignored earlier: while the ignored line
+    // is still in the review, the same bank line shows in it.
     const later = await drop('jan-again.csv', pay('Lidl', '2026-01-02 18:41:07', '-12.34'))
     await store.answerPart(later.id, CURRENT, { account_id: REVOLUT })
-    expect(lineOf(refOf(later, 0)).group).toBe('seen')
+    const shownIn = store.review!.lines.find((l) => l.merged.includes(refOf(later, 0)))
+    expect(shownIn).toMatchObject({ ref: refOf(file, 0), group: 'seen', why: 'Ignored earlier.' })
   })
 
   it('combine and uncombine three lines of one account, and refuse lines of two accounts', async () => {
@@ -1537,11 +1545,14 @@ describe('useImportStore', () => {
     expect(store.staged.map((l) => l.ref)).toEqual([changed])
     expect(store.changedSince).toEqual([changed])
     expect(lineOf(changed).ticked).toBe(false)
-    // Ignore selected over the marked line takes it: its mark goes with it.
+    // Ignore selected over the marked line takes it: its mark goes, though it stays in the review
+    // as ignored earlier.
     await store.setTicked([changed], true)
     await store.ignoreSelected()
-    expect(store.staged).toEqual([])
+    expect(store.staged.map((l) => l.ref)).toEqual([changed])
+    expect(lineOf(changed).why).toBe('Ignored earlier.')
     expect(store.changedSince).toEqual([])
+    expect(store.lineMark(changed)).toBeNull()
   })
 
   // ---------- fix round 1 ----------
@@ -1884,8 +1895,10 @@ describe('useImportStore', () => {
     })
     expect(store.staged.map((l) => l.ref)).toEqual([old, ignored])
     await store.ignoreSelected()
-    // The seen line, not offered, leaves only with Import selected or Import all as is.
-    expect(store.staged.map((l) => l.ref)).toEqual([old])
+    // The seen line, not offered, leaves only with Import selected or Import all as is; the
+    // ignored one stays too, as ignored earlier (design §9.5).
+    expect(store.staged.map((l) => l.ref)).toEqual([old, ignored])
+    expect(lineOf(ignored!).why).toBe('Ignored earlier.')
   })
 
   it("a part's answer and its rule are staged together or not at all", async () => {
@@ -2036,8 +2049,9 @@ describe('useImportStore', () => {
       always: false,
     })
     await store.ignoreSelected()
-    expect(store.staged).toEqual([])
-    expect(store.files.map((f) => f.name)).toEqual(['bad.csv'])
+    // The ignored line stays in the review (design §9.5), so its file does too.
+    expect(store.staged.map((l) => l.ref)).toEqual([refOf(file, 1)])
+    expect(store.files.map((f) => f.name)).toEqual(['jan.csv', 'bad.csv'])
     expect(store.deviceFiles.find((f) => f.id === bad.id)!.imported_at).toBeNull()
     await store.discard()
     expect(store.deviceFiles.map((f) => f.name)).toEqual(['jan.csv'])

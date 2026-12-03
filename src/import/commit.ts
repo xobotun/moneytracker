@@ -42,6 +42,13 @@ export interface CommitDeps {
   staging: ImportStagingRepository
 }
 
+/** The staged line without its tick: what a line ignored by Ignore selected stays staged as. */
+function unticked(l: StagedLine): StagedLine {
+  if (l.choice?.ticked === undefined) return l
+  const { ticked: _, ...rest } = l.choice
+  return { ...l, choice: Object.keys(rest).length === 0 ? null : rest }
+}
+
 /** The file a staged line's ref names: refs are `<file id>:<position>` (`ImportStagingRepository.addFile`). */
 function fileOf(ref: string): UUID {
   return ref.slice(0, ref.lastIndexOf(':')) as UUID
@@ -200,10 +207,15 @@ export class LeftLinesMissingError extends Error {
  * - `review`: Import selected and Import all as is, which read the whole review: the lines not
  *   offered (`extras.leaving`) leave staging too, and every file in review left with no line,
  *   one not recognised or not readable included, is marked imported.
- * - `lines`: Save now and Ignore selected, which read only their own lines: no other line leaves
- *   staging and no other file is marked, so `extras.leaving` must be empty.
+ * - `lines`: Save now, which reads only its own lines: no other line leaves staging and no other
+ *   file is marked, so `extras.leaving` must be empty.
+ * - `ignored`: Ignore selected (design §9.5), as `lines`, but its lines stay staged, unticked: the
+ *   review shows them, recorded as ignored, under Seen before as ignored earlier, where they can be
+ *   ticked and imported, and the next Import selected takes them out as it does any line seen
+ *   before and unticked. The record keeps them as they were; Undo leaves a line still staged as it
+ *   is (`restoreIn`), so after Undo they are unticked where nothing ticks them by default.
  */
-export type CommitScope = 'review' | 'lines'
+export type CommitScope = 'review' | 'lines' | 'ignored'
 
 /**
  * Writes the units in batches (`batchesOf`, `opts.maxBatch`), every row stamped `stamp`, minted
@@ -214,7 +226,7 @@ export type CommitScope = 'review' | 'lines'
  * staged rules (`extras.rules`) and makes the units' new tags, each once, those the tags table
  * holds left out; the tag ids the rules name are followed through merges first (staging is
  * another database: a merge does not rewrite them). Then, in one transaction of the staging
- * database, the batch's lines leave staging, each file keeps the import lines they left as
+ * database, the batch's lines leave staging (with `ignored`, they are put back unticked), each file keeps the import lines they left as
  * (`extras.left`, from `leftAs`: a pending line still staged from it never pairs with one of them,
  * design §9.4), and their files are marked imported at `stamp`, each one `extras.kept` names keeping
  * those part answers (`StagedFile.kept_answers`: the answers its lines were imported under, which
@@ -242,8 +254,8 @@ export type CommitScope = 'review' | 'lines'
  * (`LeftLinesMissingError`) names the first such line, and `written` is empty.
  *
  * `scope` (required, so no caller falls into either by default) says which files the last step
- * marks: with `lines` only those of the committed lines, never another file left with no line; a
- * `lines` commit given leaving lines is refused before anything is written.
+ * marks: with `lines` and `ignored` only those of the committed lines, never another file left with
+ * no line; such a commit given leaving lines is refused before anything is written.
  *
  * A batch that throws, in either step, stops the commit: the batches before it stay written, its
  * lines and the later ones stay staged (a staging step that throws leaves its batch written, out
@@ -264,7 +276,7 @@ export async function writeCommit(
   scope: CommitScope,
   opts: { maxBatch?: number } = {},
 ): Promise<{ written: CommitUnit[]; error: Error | null }> {
-  if (scope === 'lines' && extras.leaving.length > 0) {
+  if (scope !== 'review' && extras.leaving.length > 0) {
     return { written: [], error: new Error('A commit of its own lines takes no other line out of the review.') }
   }
   const forgotten = [...units.flatMap((u) => u.refs), ...extras.leaving].find((ref) => !Object.prototype.hasOwnProperty.call(extras.left, ref))
@@ -313,6 +325,8 @@ export async function writeCommit(
       record = await deps.staging.transaction(async (tx) => {
         const refs = kept.flatMap((u) => u.refs)
         const lines = await deps.staging.removeLinesIn(tx, refs)
+        // Lines ignored stay in the review, unticked, as lines ignored earlier (`ignored`).
+        if (scope === 'ignored') await deps.staging.restoreIn(tx, [], lines.map(unticked))
         const left = await deps.staging.rememberLeftIn(tx, leftByFile(refs, extras.left))
         const markers = await deps.staging.setImportedIn(tx, filesOf(refs), at, extras.kept)
         if (last) {

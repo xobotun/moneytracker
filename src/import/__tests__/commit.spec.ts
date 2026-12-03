@@ -578,6 +578,29 @@ describe('writeCommit', () => {
     expect((await w.staging.files()).map((f) => f.id)).not.toContain(unreadable.id)
   })
 
+  it('Ignore selected keeps its lines staged, unticked, recorded as ignored, and kept as they were for Undo', async () => {
+    const a = csv(0, '2026-11-07 10:00:00', -1000, 'Corner Shop')
+    const b = csv(1, '2026-11-07 11:00:00', -2000, 'Hardware')
+    await stage(w, csvFile(), [a, b])
+    const ref = refOf(CSV_FILE, a)
+    await w.staging.setChoices([{ ref, choice: { ticked: true, create_merchant: true } }])
+    const s = await snapshotOf(w)
+    const units = planCommit(buildReview(s), [ref], 'ignore', s, STAMP)
+    const done = await writeCommit(w.deps, units, { rules: [], leaving: [], left: leftAs(s, [ref]) }, STAMP, 'ignored')
+    expect(done.error).toBeNull()
+    expect((await allLines(w)).map((l) => [l.state, l.transaction_id])).toEqual([['skipped', null]])
+    // Still staged, its tick gone and the rest of its choice kept.
+    expect(await stagedRefs()).toEqual([ref, refOf(CSV_FILE, b)].sort())
+    expect((await w.staging.lines()).find((l) => l.ref === ref)!.choice).toEqual({ create_merchant: true })
+    // The record keeps it as it was.
+    expect((await w.staging.lastCommit())!.lines.map((l) => [l.ref, l.choice])).toEqual([
+      [ref, { ticked: true, create_merchant: true }],
+    ])
+    // The review shows it under Seen before, ignored earlier, unticked.
+    const line = buildReview(await snapshotOf(w)).lines.find((l) => l.ref === ref)
+    expect(line).toMatchObject({ group: 'seen', why: 'Ignored earlier.', ticked: false })
+  })
+
   it('a commit of its own lines given lines not offered is refused before anything is written', async () => {
     const a = csv(0, '2026-11-07 10:00:00', -1000, 'Corner Shop')
     const zero = csv(1, '2026-11-07 11:00:00', 0, 'Closing transaction')

@@ -81,8 +81,11 @@ export const PICK_DAYS = 14
 /** What "To sort" is called: the category a ticked incomplete line goes into (design §9.5). */
 export const TO_SORT = 'To sort'
 
+/** Why the review refuses a row decision of Pavel's (`ReviewHolds.refused`), said after the line's why. */
+export const ROW_TAKEN = 'The row you chose is taken by another line.'
+
 /** What a ticked line may lack and still go in: categories, which "To sort" fills (design §9.5). */
-const CATEGORY_MISSING: ReadonlySet<Missing> = new Set([
+export const CATEGORY_MISSING: ReadonlySet<Missing> = new Set([
   'category',
   'fee_category',
   'tax_category',
@@ -225,7 +228,31 @@ interface Settled {
   lone: LoneLeg | null
 }
 
+/**
+ * How a review gives Pavel's rows to its lines (`reviewWithHolds`; R3): the store asks it before it
+ * stores a row decision ("add", "Pick one of my rows…", a transfer linked), so a decision the review
+ * would refuse, or one that would take a row from another line, is never stored.
+ */
+export interface ReviewHolds {
+  /**
+   * By account, then by row (its transaction id), the line the row is given to on that account: a
+   * decision's, a pair's (on both its accounts), a match's (a line Pavel kept an edit of too, while
+   * the row is still its), and a pending row's completing or reverted line's. One line per row and
+   * account.
+   */
+  rows: ReadonlyMap<string, ReadonlyMap<string, string>>
+  /** The line each lone first leg (Task 13) is given to as its other side, by the leg's transaction id. */
+  legs: ReadonlyMap<string, string>
+  /** The lines whose row decision the review refused, each with the reason it gives (`ROW_TAKEN`). */
+  refused: ReadonlyMap<string, string>
+}
+
 export function buildReview(s: ReviewSnapshot): Review {
+  return reviewWithHolds(s).review
+}
+
+/** The review over `s` (`buildReview`), and how it gives Pavel's rows to its lines (`ReviewHolds`). */
+export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: ReviewHolds } {
   const { resolve, rules, keys } = setupOf(s)
   const answers = resolvedAnswers(s.answers, resolve)
   const feeCategory = answers.fee
@@ -1270,7 +1297,7 @@ export function buildReview(s: ReviewSnapshot): Review {
   const rowDecision = (d: Decision | null): d is Extract<Decision, { transaction_id: UUID }> =>
     d !== null && (d.kind === 'add' || d.kind === 'pick' || d.kind === 'link_transfer')
   const loneById = new Map(s.loneLegs.map((l) => [l.transaction.id as string, l]))
-  const takenLegs = new Set<string>()
+  const takenLegs = new Map<string, string>() // a lone leg's transaction → the ref it went to
   const heads = [...open.filter((r) => !inCombined.has(r)), ...combined.map((g) => g[0]!)].sort(
     (a, b) => orderOf(a) - orderOf(b),
   )
@@ -1297,7 +1324,7 @@ export function buildReview(s: ReviewSnapshot): Review {
       continue
     }
     decided.set(ref, d)
-    if (d.kind === 'link_transfer' && lone) takenLegs.add(lone.transaction.id)
+    if (d.kind === 'link_transfer' && lone) takenLegs.set(lone.transaction.id, ref)
     else take(account, d.transaction_id, ref)
   }
 
@@ -1490,7 +1517,7 @@ export function buildReview(s: ReviewSnapshot): Review {
       const l = lineOf(ref)
       const legs = s.loneLegs.filter((leg) => !takenLegs.has(leg.transaction.id))
       lone = loneLegFor(pairLineOf(ref), legs, tolerancesFor(l.currency, l.currency), s.rateOn)
-      if (lone) takenLegs.add(lone.transaction.id)
+      if (lone) takenLegs.set(lone.transaction.id, ref)
     }
     settled.set(ref, { match: m, lone })
   }
@@ -1720,7 +1747,7 @@ export function buildReview(s: ReviewSnapshot): Review {
     const to = keyOf(into).account_id
     const day = dayOfLine(out)
     const move = `A move between your accounts: ${accountName(from)} → ${accountName(to)}`
-    const note = refused.has(out) ? ' The row you chose is taken by another line.' : ''
+    const note = refused.has(out) ? ` ${ROW_TAKEN}` : ''
     const d = decided.get(out) ?? null
     const fate = pairFates.get(pair) ?? { kind: 'none' }
     const candidates = fate.kind === 'none' ? [] : fate.candidates
@@ -1928,7 +1955,7 @@ export function buildReview(s: ReviewSnapshot): Review {
       continue
     }
     const { match, lone } = settled.get(ref) ?? { match: null, lone: null }
-    const note = refused.has(ref) ? ' The row you chose is taken by another line.' : ''
+    const note = refused.has(ref) ? ` ${ROW_TAKEN}` : ''
     const edit = choiceOf(ref)?.edit
     const rowFound =
       match?.kind === 'add' ||
@@ -2207,7 +2234,17 @@ export function buildReview(s: ReviewSnapshot): Review {
       if (line) prompt({ kind: 'cash', currency: line.pdf?.purchase?.currency ?? line.currency })
     }
   }
-  return { lines: reviewLines, counts, prompts, before: balancesBeforeWith(s, keys), new_tags: newTags }
+  const heldRows = new Map([...takenRows].map(([account, byRow]) => [account, new Map(byRow)]))
+  for (const [id, ref] of takenPending) {
+    const account = keyOf(ref).account_id
+    const byRow = heldRows.get(account) ?? new Map<string, string>()
+    if (!byRow.has(id)) byRow.set(id, ref)
+    heldRows.set(account, byRow)
+  }
+  return {
+    review: { lines: reviewLines, counts, prompts, before: balancesBeforeWith(s, keys), new_tags: newTags },
+    holds: { rows: heldRows, legs: takenLegs, refused: new Map([...refused].map((ref) => [ref, ROW_TAKEN])) },
+  }
 }
 
 // ---------- helpers ----------

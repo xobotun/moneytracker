@@ -4,6 +4,7 @@
 import type { ShortId } from '@/db/shortId'
 import { deviceZone } from '@/format/date'
 import type { TransactionCreateInput } from '@/db/repositories/TransactionsRepository'
+import { CATEGORY_MISSING } from '@/import/review'
 import type { GuessSource, ReviewLine } from '@/import/types'
 import { useAccountsStore } from '@/stores/accounts'
 import { useImportStore } from '@/stores/importReview'
@@ -133,6 +134,12 @@ export function dialogLineOf(ref: string): ImportDialogLine | null {
   ])
   const stagedTags = store.newTags.filter((t) => used.has(t.id)).map((t) => ({ ...t }))
   const newTags = edit?.newTags ?? []
+  // The review's "To sort" (staged, or live once an Import made it) stands in for a category only
+  // while the review says the line lacks one: a live "To sort" Pavel picked is his answer.
+  const lacksCategory = line.missing.some((m) => CATEGORY_MISSING.has(m))
+  const standIn = lacksCategory
+    ? (input.categories.find((c) => store.toSortIds.has(c.category_id))?.category_id ?? null)
+    : null
 
   const raw = [line.ref, ...line.refs, ...line.merged]
     .filter((r, i, all) => all.indexOf(r) === i)
@@ -152,6 +159,7 @@ export function dialogLineOf(ref: string): ImportDialogLine | null {
     input,
     newTags,
     stagedTags,
+    standIn,
     hints,
     raw,
     sameText,
