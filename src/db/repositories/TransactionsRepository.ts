@@ -258,6 +258,9 @@ export interface TransactionListFilter {
   search?: { ids: readonly UUID[]; tags: readonly TagMatch[] } // OR over all of them
   fromDay?: string // only rows whose day <= fromDay ('YYYY-MM-DD')
   afterDay?: string // only rows whose day > afterDay
+  // Only the rows a live import line carries the stamp of (`import_lines.updated_at_utc`, the stamp
+  // the Import wrote its lines with, `CommitResult.stamp`): the ones it created, added to or completed.
+  importedAt?: string
 }
 
 /** The position of a list row: the next page starts strictly after it. */
@@ -792,6 +795,13 @@ export class TransactionsRepository {
       params.push(JSON.stringify(filter.search.ids))
       for (const match of filter.search.tags) any.push(tagMatchSql(match, params))
       where.push(`(${any.join(' OR ')})`)
+    }
+    if (filter.importedAt !== undefined) {
+      where.push(
+        `id IN (SELECT transaction_id FROM import_lines
+                WHERE updated_at_utc = ? AND deleted_at_utc IS NULL AND transaction_id IS NOT NULL)`,
+      )
+      params.push(filter.importedAt)
     }
     if (filter.fromDay !== undefined) {
       where.push(`${day} <= ?`)
