@@ -177,8 +177,8 @@ describe('ImportView', () => {
     w.findComponent(ImportDropZone).vm.$emit('dropped', [aLidlCsv('again.csv')])
     await settle()
     expect(w.findComponent(ImportDropZone).props('already')).toEqual(['again.csv'])
-    // The zone names it (P2); the page does not say it twice.
-    expect(pageText()).not.toContain('again.csv is already in this review')
+    // The zone names it (page Task P2); the page does not say it twice.
+    expect(pageText().split('again.csv is already in this review')).toHaveLength(2)
     expect(h.store.files).toHaveLength(1)
   })
 
