@@ -146,6 +146,7 @@ Pavel (29 Nov 2026): "Subagent driven – and multilayered. `budget-import-brain
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run** the same: PASS; then the gate and the UI check (board 2).
 - [ ] **Step 5: Commit** `git add src/components && git commit -m "feat(import): the account and first-time questions"`
+- Route (2026-12-03, after wave 7a; the store fix R2 runs beside this note): after a partial Import of `h.month()` the page goes back to phase `accounts` with an unanswered "Deposit EUR" question once the pocket move has left (P1's concern 1); R2 fixes it in the store, so draw the account question only from what the store gives after R2, and test it over the harness after R2 is merged.
 
 ### Task P4: The review (boards 3, 6, design §9, §12)
 
@@ -168,6 +169,7 @@ Pavel (29 Nov 2026): "Subagent driven – and multilayered. `budget-import-brain
 - [ ] **Step 4: Run** the same: PASS; then the gate and the UI check (boards 3 and 6; 1,600 made-up lines: scrolling, a Shift range and Unfold stay quick).
 - [ ] **Step 5: Commit** `git add src/components && git commit -m "feat(import): the review"`
 - Route (2026-12-01, after wave 6): words and labels for the items P1's route lists (`pending_completed`, `completed_by`, `replace`, `changedSince`, `refused`, `takenTwice`): Pavel's words where the design gives them; new words are calls. Block Import while a needed first-time prompt is unanswered. A guess is `value !== null`. Optional: mark a far line when the joined write's far side differs from its own amount (the engine plan's call 358).
+- Route (2026-12-03, after wave 7a): in `h.month()` the Uber line is locked `ambiguous` (two rows fit, none is the default), so "a group box ticks incomplete lines and leaves locked ones" ticks only Lidl and nahkauf in Waits. `allAsIsCounts` is `{ total: 4, waitingTicked: 0, waitingLeft: 4, incompleteLeft: 2 }`: RevPayment lacks an account as well as nahkauf a category, so the sentence "<m> of them missing a category" is wrong for RevPayment; word the confirmation from the counts. Ignore selected writes a record of its own, so it offers its own Undo (a toast) by the stamp rule: only while the stamp the commit returned is `undoStamp` (T20's rulings). R2 (a store fix task) keeps `changedSince` and `refused` until the next commit and adds the `completed_by` data (a recorded line's text, day and amount); draw the "changed since you looked" and refused marks from them.
 
 ### Task P5: A waiting line, decided in place (board 4, design §9.2)
 
@@ -184,6 +186,7 @@ Pavel (29 Nov 2026): "Subagent driven – and multilayered. `budget-import-brain
 - [ ] **Step 4: Run** the same: PASS; then the gate and the UI check (board 4; the phone's "Tap to decide").
 - [ ] **Step 5: Commit** `git add src/components/import && git commit -m "feat(import): decide a waiting line in place; pick one of my rows"`
 - Route (2026-12-01, after wave 6): the words and choices for `pending_completed` (the candidates as choices, then Ignore) and `completed_by`, and for the `replace` line ("Two separate transactions" and Ignore); "Use the bank's amount" is not offered on a transfer candidate today (the engine plan's call 344): decide whether P5 offers it, a call to list.
+- Route (2026-12-03, after wave 7a): a `completed_by { line_id }` choice can be worded only with the recorded line's text, day and amount, which R2 adds to the store; build that choice after R2 is merged.
 
 ### Task P6: The transaction dialog for an imported line (board 5, design §12)
 
@@ -212,6 +215,7 @@ Pavel (29 Nov 2026): "Subagent driven – and multilayered. `budget-import-brain
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run** the same: PASS; then the gate and the UI check (board 5, phone and PC).
 - [ ] **Step 5: Commit** `git add src && git commit -m "feat(import): edit an imported line in the transaction dialog"`
+- Route (2026-12-03, after wave 7a): (1) the Save-now toast offers Undo by the stamp `saveNow` returns (`Promise<string | null>`, null when nothing was written), and only while that stamp is `undoStamp`; a later Import's record replaces it, and `undoLast(stamp)` refuses another Import's record (`UNDO_SUPERSEDED`). (2) A late `keep` or `saveNow` result acts on whatever dialog is open: remember the dialog's target at the call and act (close, toast, `kept`/`savedNow`) only while it is unchanged. (3) A refused Save now has already kept the edit (the store keeps it before checking that the line can be imported), so "Discard your changes?" on close cannot undo it: say so, or decide otherwise. (4) `TransactionDialog` has an optional `refusal` prop (P1's fix round): a rejected Keep for import or Save now leaves the dialog open with what was typed and hands the reason back through it; draw it with `FormRefusal`. The `ImportView` exception is widened to the `kept` and `savedNow` handlers for this.
 
 ### Task P7: After Import, Undo, and the Transactions filter for an import (board 7, design §9.6)
 
@@ -231,6 +235,7 @@ Starts once the engine plan's Task 20 is merged (as P6 does).
 - [ ] **Step 4: Run** the same: PASS; then the gate and the UI check (board 7, the Transactions chip).
 - [ ] **Step 5: Commit** `git add src && git commit -m "feat(import): the result of an import, its Undo, and the Transactions filter"`
 - Route (2026-12-01, after wave 6): words for a replaced line whose completed line's transaction was deleted. "Two separate transactions" on a `replace` line leaves a pending transaction that nothing will complete; the words may say so.
+- Route (2026-12-03, after wave 7a): Undo only while `result.stamp === undoStamp`; with another stamp or none the summary says why, in words for `UNDO_SUPERSEDED` ("only the last import can be undone, and another went in after it") and for `UNDO_INCOMPLETE` (part of what the import did could not be kept for Undo; an incomplete record is never undone); `undoBlocked` carries the words for rows edited since. Offer Undo beside a failed Import's error when the batches that were written have the stamp `undoStamp` (a later batch refused in the app's database leaves the earlier ones undoable). Ignore selected offers its own Undo (a toast) by the same stamp rule. Undo keeps the rules and tags the Import made, so the summary may say so (design §9.6's list; for Pavel).
 
 ### Task P8: The rules list (design §6.2)
 
@@ -285,6 +290,7 @@ Starts once the engine plan's Task 20 is merged (as P6 does).
 - [ ] **Step 3: Measure** Import all as is of a made-up year (about 1,600 lines) and three years (about 5,000) into the persisted database on a desktop browser: the time from the click to the result, and the longest gap of a 100 ms timer meanwhile (design §14).
 - [ ] **Step 4:** Restart the review server for Pavel (`npm run dev -- --port <port> --strictPort --force`, CLAUDE.md "Commands"); the gate; commit the fixes `git add src && git commit -m "fix(import): browser pass"`.
 - Route (2026-12-01, after wave 6): measure the review builds per Import in the browser on the persisted database. In Node one build took about 105 ms at 1,600 lines and about 350 ms at 5,000; an Import does up to 4 builds and 3 snapshot reads (the engine plan's Task 19 measurement), so the persisted database may make it slower, and the measurement decides whether a patch path beyond ticks is needed.
+- Route (2026-12-03, after wave 7a): check that the Rules section (P8) sits under "Imported so far" (its screenshot shows it under the title); and measure the review builds per Import in the browser, as the 2026-12-01 route says.
 
 ---
 
@@ -379,3 +385,32 @@ Runs in wave 2, after P1 (the route, `mustList` and the shared-files seam) and t
 
 3. P10: A merchant's "Online shop (no physical place)" checkbox sits under "Match imported lines automatically", with a hint saying imported lines from it ignore the statement's city and never get a place (sensible).
 4. P10: The tag merge dialog shows the flag's values as "on" and "off", like Automatic matching, with no third option, since a flag has no third value (sensible).
+
+**P1 (route, shells, harness, the dialog seam; fix round 1):**
+
+5. P1: The harness's `h.month()` answers "Which category do moves between your own accounts go to?" with Savings, as Pavel would, so the pocket move waits as incomplete instead of being a pair until it is answered; a plain drop still asks the question (sensible).
+6. P1: `h.month()` records the earlier Lidl and Yerevan City lines by staging an October CSV and pressing Save now on each, through the store's own commit path, so "Files on this device" lists two files after it (sensible).
+7. P1: The unfinished-import banner counts every statement line still staged as waiting, and its period runs from their first day to their last, not only the lines in "Waits for you" (sensible).
+8. P1: `ImportDropZone` takes one optional prop the brief did not list, `already`, so the zone names the files of the last drop that are already in the review (may be controversial).
+9. P1: The review header's Add files opens a file picker of the page's own, and what is chosen is staged as a drop is (sensible).
+10. P1: The page reads the received-files inbox on every visit, not only with `?shared=1`, and when staging fails it says so, keeps the files in the inbox for the next visit and drops the parameter (sensible).
+11. P1: The page's notes (a dropped file already in the review, a drop's error) follow the store: they go when the phase changes, when a result appears or when the files become empty, so a Discard from the phone's menu or an Import from the action bar takes them; the notes about the visit's arrival stay until the page is left (sensible).
+12. P1: A rejected Keep for import or Save now keeps the dialog open with what was typed and hands the reason back through the dialog's `refusal` prop, which the next try, closing, or opening another line clears (sensible; the manager's ruling).
+
+**P8 (the rules list):**
+
+13. P8: Editing a rule changes only its outcome, never what it matches; a different match is a different rule, made by "Add a card or IBAN" or the first-time questions (sensible).
+14. P8: A part rule's changed answer saves the new rule and removes the old one, since the answer is part of the rule's id (sensible).
+15. P8: A text rule's words show its sign as "(income)" or "(expense)" and omit its line kind (may be controversial).
+16. P8: An identifier typed in the dialog is stored without spaces, an IBAN in capitals, and a card must be asterisks plus 2 to 8 digits; an IBAN is worded in groups of four (sensible).
+17. P8: The dialog cannot clear a text rule's other account once it is set (may be controversial).
+18. P8: A rule that names a deleted or unknown tag or account is worded "an unknown tag" or "an unknown account" (sensible).
+19. P8: Deleting a rule offers Undo for 10 seconds, which saves the removed rule again (the upsert revives it) (sensible).
+
+**P14 (Android's "Send to"):**
+
+20. P14: A shared file with no type is kept as `application/octet-stream` and given back with an empty type, so the page sees what the sender sent (sensible).
+21. P14: Received files are ordered by the `<ms>-<index>` key they were kept under, not by Cache Storage's listing order (sensible).
+22. P14: Security ruling (the manager, after an automated security review): the share target refuses a POST whose `Sec-Fetch-Site` is `cross-site` or `same-site`, or whose `Origin` is another origin, so a page of another site cannot put files into the inbox; an absent header, `none`, `same-origin` and an `Origin` of `null` are accepted, since the OS share sheet may send none (the `null` Origin may be controversial). The page still treats received files as untrusted: they are only staged, and nothing is written before Import (sensible).
+23. P14: A share of more than 20 files or 50 MB in total is refused whole, before anything is kept, and redirects to `import?shared=error` (sensible).
+24. P14: After the first deploy with the share target, Pavel accepts the update prompt (`registerType: 'prompt'` keeps the old service worker until then), and reinstalls the app if it is missing from the share sheet, since Chrome reads `share_target` from the installed app's manifest (sensible; also in TASKS.md and CLAUDE.md).

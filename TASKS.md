@@ -795,6 +795,7 @@ Known sync defects, postponed (review 2026-10-18; the blob ones until Supabase o
 ### Import
 
 - **Design in review:** [docs/plans/2026-11-28-import-design.md](docs/plans/2026-11-28-import-design.md) (Q&A: [2026-11-28-import-decisions.md](docs/plans/2026-11-28-import-decisions.md)). Revolut CSV, PDF and savings statements first; the build goes into To Do once its plans are approved
+- **Phone test, Android's "Send to" (import page task P14; real Android not run):** share a CSV and a PDF statement to Money Tracker from a file manager and from a bank app, and check that the Import page opens with them under "Received from another app", and note which MIME types the senders use for CSVs (the manifest's accept list may need one more). After the first deploy with the share target, accept the update prompt, and reinstall the app if "Money Tracker" is missing from the share sheet
 - Bank statement import (format TBD — likely CSV / OFX / institution-specific parsers)
 - Push notification import (format TBD — Android notification listener export, parsing rules per bank)
 - Mapping rules from raw entries to transactions, accounts, and tags
