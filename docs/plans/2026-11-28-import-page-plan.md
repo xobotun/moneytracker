@@ -414,3 +414,60 @@ Runs in wave 2, after P1 (the route, `mustList` and the shared-files seam) and t
 22. P14: Security ruling (the manager, after an automated security review): the share target refuses a POST whose `Sec-Fetch-Site` is `cross-site` or `same-site`, or whose `Origin` is another origin, so a page of another site cannot put files into the inbox; an absent header, `none`, `same-origin` and an `Origin` of `null` are accepted, since the OS share sheet may send none (the `null` Origin may be controversial). The page still treats received files as untrusted: they are only staged, and nothing is written before Import (sensible).
 23. P14: A share of more than 20 files or 50 MB in total is refused whole, before anything is kept, and redirects to `import?shared=error` (sensible).
 24. P14: After the first deploy with the share target, Pavel accepts the update prompt (`registerType: 'prompt'` keeps the old service worker until then), and reinstalls the app if it is missing from the share sheet, since Chrome reads `share_target` from the installed app's manifest (sensible; also in TASKS.md and CLAUDE.md).
+
+(Added 2026-12-03, wave 8 docs pass: P2, P3, P6, P7, P13 and C1. Pavel has answered none of these yet.)
+
+**P2 (the first screen and its file lists):**
+
+25. P2: Every CSV file in the list always shows the line "Times are read as <zone> time." with a Change button, not only when the app suspects the zone is wrong, so the zone can always be corrected (may be controversial).
+26. P2: "Imported so far" shows the time of an account's newest statement line whenever any of the account's sources is a CSV, because the newest line is then the newest of the merged lines (may be controversial).
+27. P2: A PDF statement counts as "beside its CSV" whenever any Revolut CSV is in the same review, because `linked_to` is always null and the app does not record which CSV a PDF belongs to (sensible).
+28. P2: A PDF line counts as a foreign payment when its paid currency differs from the account's currency (sensible).
+29. P2: "Imported so far" lists only accounts that are not archived and not cash (sensible).
+30. P2: "Files on this device" shows each file's lasting note ("Not readable", "Not recognised" or a parser's note), never the one-time reading error, which may quote the statement; a file that is not recognised shows the reason "No reader knows this kind of file yet." (sensible).
+31. P2: Removing a file from the list or from "Files on this device" always asks first with Cancel / Remove (sensible).
+32. P2: A period always carries the year of its end ("1 Nov – 28 Nov 2026"), and the file list's period spans the started, dated and completed days of the file's lines, as the store's kept-file period does (sensible).
+
+**P3 (the account and first-time questions):**
+
+33. P3: Cancel on the account question removes every file that still has at least one unanswered part and keeps files whose parts are all answered, after asking "Remove the files?" first (may be controversial).
+34. P3: In the first-time questions (fee, tax, cash, moves between your own accounts) the category picker cannot create a new category: it says "Make the category on the Tags page first, then pick it here.", because creating a tag before Import would break the rule that nothing is written before Import; creating one there needs a store change, if Pavel wants it (provisional, for Pavel).
+35. P3: An account the ranking scores 0 is never offered as "Most likely" and never pre-picked, since the ranking lists every account (sensible).
+36. P3: A pick on a part with no answer waits on the page until "Review <n> lines" is pressed, while "Ignore these lines", "New account" and a pick after "Change" answer at once; "Review <n> lines" counts the lines of every part not ignored and refuses with "<part> still needs an account" while one part lacks an account (sensible).
+37. P3: The suggested name for a new account made from the question is the pocket's name, or "Revolut <product>" for a Revolut file (sensible).
+38. P3: The cash question offers only cash accounts in the same currency as the line (sensible).
+39. P3: An answer kept from an earlier partial Import is worded "the answer this part had when some of its lines were imported", and a rule's answer "Taken from your rule." (sensible).
+
+**P6 (the transaction dialog for an imported line):**
+
+40. P6: A transfer between two currencies whose far side is still 0 refuses both "Keep for import" and "Save now" until the amount is typed (may be controversial).
+41. P6: Once an untouched "Save now" is allowed, a ticked "Apply to others" is ignored by it, because nothing was edited to copy; an untouched "Save now" imports the line's own proposal and keeps no edit (may be controversial).
+42. P6: A kept edit whose category is still the staged "To sort" counts as missing a category, so the line keeps waiting; "Import all as is" nevertheless takes such a line when it is ticked (a kept edit ticks it) and puts it in "To sort", as design §9.5 says (may be controversial).
+43. P6: An ATM line that Pavel kept as an expense with a category no longer asks for the cash account, because that is his explicit edit (may be controversial; the manager kept it).
+44. P6: A "Save now" the page refused has already kept the edit, so closing the dialog then asks nothing, while a refused "Keep for import" still asks "Discard your changes?"; the refusal stays in the dialog until the next try, closing, or opening another line (sensible).
+45. P6: An untouched "Keep for import" (Always unticked) just closes; Enter, Ctrl/Cmd+Enter and the form submit do "Keep for import", the one that writes nothing (sensible).
+46. P6: "Apply to the n other lines" is counted from the draft as it stands, and the checkbox appears only once the draft gives the copy something to copy (sensible).
+47. P6: A line blocked by a missing rate, cash account or account still opens, with the reason in the review's own words under the amount; "Keep for import" is not held for a missing cash account, and a line with no account refuses with "Pick an account to save" (sensible).
+48. P6: The "Create merchant" tick reuses a merchant of that name already staged or kept, so ticking it in two dialogs makes one merchant; a merchant made by a line with no category gets no default category (sensible).
+49. P6: With no category guess and a category missing, the hint says "Nothing found to go by: pick a category", and the time-zone hint shows only when the line's zone differs from the device's (sensible).
+50. P6: After "Save now" a toast named by the saved line's statement text offers Undo for as long as that Import is still the last one, even if the dialog was closed meanwhile (sensible).
+
+**P7 (the result of an Import, its Undo, and the Transactions filter):**
+
+51. P7: The result words a count in the singular when it is one ("1 new transaction", "1 line from 1 file") and leaves outcomes of zero out; "Show these <n>" counts created plus pairs plus added plus completed transactions (not lines) and is hidden at 0 (sensible).
+52. P7: If an Import fails after some of its batches, the result screen is not shown and no Undo button is offered beside the error, since the store would refuse an incomplete record anyway (may be controversial; a reviewer judged it sensible).
+53. P7: Next to Undo the result says "Undo takes back what this import did to your transactions. Rules and tags it made stay." with no promise to remove rules, and "This import can no longer be undone: its record is gone." when the record is gone (sensible).
+54. P7: A balance difference reads "differs by <d>: <n> lines still wait for you" (a count, not a sum), and a balance held in two currencies says "in different currencies, not compared" and claims no difference (sensible).
+55. P7: The Transactions filter for an import (`imported=<stamp>`) is not counted in the Filter button's badge, hides balance corrections, and is ignored by `matchesListFilter`, because the rows held in memory know no import lines (sensible).
+
+**P13 (opening money becomes a correction):**
+
+56. P13: "Turn into a correction" takes the income's own amount (no balance is typed), so history imported from before it is not counted twice; the question reads "Turn the income of <amount> on <day> into a balance correction? The income goes, and <account> is set to <amount> at that moment." (sensible).
+57. P13: Undo is unchanged after such a conversion: the Import's record never names the possible starting income (the check names only an income no import line made or added to), so Undo stays offered, takes back exactly what the Import did and leaves the correction in place (sensible).
+58. P13: The button is offered only when the income row could be read; a row that is no longer a live income is refused with "This row is no longer an income, so it was not turned into a correction."; if the conversion landed but the balance check could not be repeated, the page says so (sensible).
+
+**C1 (cleanup of routed minors):**
+
+59. C1: "Files on this device" treats an unknown-format file whose note is not "Not recognised" as "Not readable", exactly as the file list does, through one rule (`isUnreadable`) (sensible).
+60. C1: Byte sizes on the device file list read "bytes" rather than "B" ("812 bytes"), since one shared formatter now serves the app (may be controversial, one word).
+61. C1: A failed Undo's note shows at the top of the page, through the refusal display, at any stage until the next phase or result change or Discard, and stays hidden after the page cleared it until the store's error changes (sensible).

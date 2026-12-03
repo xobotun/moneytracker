@@ -51,7 +51,7 @@ describe('ImportDeviceFiles', () => {
     expect(rows[0]!.textContent).toContain('october.csv')
     expect(rows[0]!.textContent).toContain('Revolut CSV')
     expect(rows[0]!.textContent).toContain('5 Oct – 6 Oct 2026')
-    expect(rows[0]!.textContent).toMatch(/\d+ B/)
+    expect(rows[0]!.textContent).toMatch(/\d+ bytes/)
     expect(rows[0]!.textContent).toContain('In review')
     expect(rows[0]!.textContent).not.toContain('Imported')
     expect(rows[1]!.textContent).toContain(NAME)
@@ -150,5 +150,26 @@ describe('ImportDeviceFiles', () => {
       expect(b.props('icon')).toBe(icon)
       expect(b.props('pt')).toEqual({ label: { class: 'hidden md:inline' } })
     }
+  })
+
+  it("says a file's lasting note as the file list does: Not readable, Not recognised", async () => {
+    await h.store.addFiles([
+      new File(
+        [csv(cardPayment('Lidl', '2026-11-04 18:41:07', '-1.00', { State: 'WEIRD' }))],
+        'bad.csv',
+        { type: 'text/csv' },
+      ),
+      new File(['hello'], 'notes.txt', { type: 'text/plain' }),
+    ])
+    await h.mount(ImportDeviceFiles, { props: { open: true } })
+    const rowOf = (name: string) =>
+      [...document.querySelectorAll('[data-testid=device-file]')].find((r) =>
+        r.textContent?.includes(name),
+      )!.textContent!
+    expect(rowOf('bad.csv')).toContain('Not readable')
+    expect(rowOf('bad.csv')).not.toContain('Not recognised')
+    expect(rowOf('notes.txt')).toContain('Not recognised')
+    // The one-time reading error may quote the statement: never here.
+    expect(pageText()).not.toContain('WEIRD')
   })
 })

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import Button from 'primevue/button'
-import Dialog from 'primevue/dialog'
+import ConfirmActionDialog from '@/components/ConfirmActionDialog.vue'
 import type { UUID } from '@/db/uuid'
 import { useImportStore } from '@/stores/importReview'
 
@@ -70,15 +70,17 @@ async function remove(): Promise<void> {
     <p v-if="failure" role="alert" class="w-full text-sm text-red-600 dark:text-red-400">
       {{ failure }}
     </p>
-    <Dialog v-model:visible="asking" modal header="Remove file?" class="w-[28rem] max-w-[92vw]">
+    <ConfirmActionDialog
+      v-model:visible="asking"
+      header="Remove file?"
+      confirm-label="Remove"
+      :loading="busy"
+      @confirm="remove"
+    >
       <p>
         Remove {{ name }} from this device? The transactions it imported stay. Download it first if
         you have no other copy.
       </p>
-      <template #footer>
-        <Button label="Cancel" text severity="secondary" @click="asking = false" />
-        <Button label="Remove" icon="pi pi-trash" :loading="busy" @click="remove" />
-      </template>
-    </Dialog>
+    </ConfirmActionDialog>
   </div>
 </template>
