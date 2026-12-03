@@ -65,6 +65,7 @@ const {
   second,
   position,
   hintAt,
+  guessedPart,
   marked,
   reasonAt,
   reasonId,
@@ -243,16 +244,21 @@ const REASON = 'text-sm text-red-600 dark:text-red-400'
 
     <!-- Split, the parts stand where the category was; its Add a category takes the label. -->
     <label :for="INPUT_IDS.category" :class="LABEL">Category</label>
-    <SplitEditor
-      v-if="draft.split"
-      ref="splitField"
-      variant="field"
-      :draft="draft"
-      :resolved="resolved"
-      :block="block"
-      @change="change"
-      @pending="(inputId, pending) => emit('input-pending', inputId, pending)"
-    />
+    <div v-if="draft.split" class="flex min-w-0 flex-col gap-1">
+      <SplitEditor
+        :guessed="guessedPart"
+        ref="splitField"
+        variant="field"
+        :draft="draft"
+        :resolved="resolved"
+        :block="block"
+        @change="change"
+        @pending="(inputId, pending) => emit('input-pending', inputId, pending)"
+      />
+      <small v-if="hintAt('category')" data-hint="category" :class="NOTE">{{
+        hintAt('category')
+      }}</small>
+    </div>
     <div v-else class="flex min-w-0 flex-col gap-1">
       <div class="flex min-w-0 items-start gap-2">
         <TagPicker

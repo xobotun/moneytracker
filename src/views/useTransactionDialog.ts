@@ -131,8 +131,8 @@ export interface TransactionDialog {
    * `saveNow`); writes nothing, and rejects while the draft is blocked.
    */
   keep(): Promise<KeptEdit>
-  /** The draft as it stands is what the import holds for the line now: closing loses nothing. */
-  markKept(): void
+  /** `as` (default: the draft as it stands) is what the import holds for the line now: closing loses nothing it holds. */
+  markKept(as?: TransactionDraft): void
 }
 
 const GONE = 'This transaction is not there any more.'
@@ -309,8 +309,12 @@ export function useTransactionDialog(
       if (next.mode === 'import') {
         // The line's own transaction as an edit draft: every field typed, and the tags it names by
         // name made with it; nothing derives, no position is asked for, no journey offered.
+        const standIn = toSortStandIn(next.line)
+        const base = draftFromInput(next.line.input)
         first = {
-          ...draftFromInput(next.line.input),
+          ...base,
+          // The review's "To sort" stand-in is no answer: the line opens with no category.
+          category: standIn === null ? base.category : { value: null },
           newTags: next.line.newTags.map((t) => ({
             id: t.id,
             kind: t.input.kind,
@@ -548,11 +552,19 @@ export function useTransactionDialog(
     const r = resolved.value
     if (line === null || d === null || r === null) throw new Error('No imported line is open.')
     if (r.blocked !== null) throw new Error(r.blocked.reason)
-    return toKeptEdit(d, r, line.input)
+    if (d.split || r.category.value !== null) return toKeptEdit(d, r, line.input)
+    // No category: the edit carries none, and the review keeps the line waiting for one.
+    const placeholder = 'no-category' as ShortId
+    const filled = { ...d, category: { value: placeholder } }
+    const made = toKeptEdit(filled, resolveDraft(filled, context.value), line.input)
+    return {
+      input: { ...made.input, categories: [] },
+      newTags: made.newTags.filter((t) => t.id !== placeholder),
+    }
   }
 
-  function markKept(): void {
-    if (importLine.value !== null) opened.value = draft.value
+  function markKept(as?: TransactionDraft): void {
+    if (importLine.value !== null) opened.value = as ?? draft.value
   }
 
   // Save and Delete are never disabled (Task 9's ruling): a second press while one runs gets
@@ -577,6 +589,15 @@ export function useTransactionDialog(
     keep,
     markKept,
   }
+}
+
+/** The id of the review's "To sort" stand-in, when it is the line's one category; null otherwise. */
+function toSortStandIn(line: ImportDialogLine): ShortId | null {
+  const only = line.input.categories.length === 1 ? line.input.categories[0]!.category_id : null
+  const tag = line.newTags.find((t) => t.id === only)
+  return tag?.input.kind === 'category' && tag.input.name.trim().toLowerCase() === 'to sort'
+    ? tag.id
+    : null
 }
 
 /** The far side of a transfer between currencies the line left at 0 for Pavel to type (`rate` missing). */
@@ -606,6 +627,8 @@ function withGuesses(r: ResolvedDraft, line: ImportDialogLine): ResolvedDraft {
     }
     out.account = shown
   }
+  // A category is the line's to wait for: the review keeps a line without one incomplete.
+  if (out.blocked?.field === 'category' && r.split === null) out.blocked = null
   if (out.blocked === null && r.twoCurrencies && r.priceSide === null) {
     const side = (['to', 'from'] as const).find((s) => r.amount[s].value?.value === 0)
     if (side !== undefined) {

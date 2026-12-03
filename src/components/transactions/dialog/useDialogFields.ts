@@ -166,6 +166,14 @@ export function useDialogFields(props: DialogFieldsProps, change: (edit: Edit) =
   const second = computed(() => other(main.value))
   const position = computed(() => props.position ?? NO_POSITION)
 
+  /** A split's part whose category the app guessed, while it stands: drawn derived, the hint its source. */
+  const guessedPart = computed(() => {
+    const hint = props.hints?.category
+    if (!hint?.guessed || !props.draft.split) return null
+    const part = props.draft.parts.find((p) => p.categoryId === hint.value)
+    return part ? { categoryId: part.categoryId, source: hint.text } : null
+  })
+
   /**
    * The hint of `field` for an imported line, shown under it. Not while the same words already show
    * as the field's source (the phone prints a derived value's source under it).
@@ -286,6 +294,7 @@ export function useDialogFields(props: DialogFieldsProps, change: (edit: Edit) =
     second,
     position,
     hintAt,
+    guessedPart,
     marked,
     reasonAt,
     reasonId,

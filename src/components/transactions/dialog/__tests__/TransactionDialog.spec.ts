@@ -133,8 +133,15 @@ describe('TransactionDialog on the PC', () => {
           target: target.value,
           listAccountId: null,
           refusal: refusal.value,
-          onKept: (r: string, e: KeptEdit, a: KeepAlso) => events.kept.push([r, e, a]),
-          onSavedNow: (r: string, e: KeptEdit, a: KeepAlso) => events.savedNow.push([r, e, a]),
+          // As the page does: the reason is cleared as each try starts.
+          onKept: (r: string, e: KeptEdit, a: KeepAlso) => {
+            refusal.value = null
+            events.kept.push([r, e, a])
+          },
+          onSavedNow: (r: string, e: KeptEdit, a: KeepAlso) => {
+            refusal.value = null
+            events.savedNow.push([r, e, a])
+          },
           onClose: () => events.close++,
           onDeleted: (id: UUID) => events.deleted.push(id),
           // As the page does (Task 10): the kind goes into the target.
@@ -277,6 +284,7 @@ describe('TransactionDialog on the PC', () => {
   it('Keep for import writes no transaction and gives the edit back', async () => {
     const line = importLine()
     await openImport(line)
+    await typeInto('transaction-note', 'bread') // an untouched line keeps nothing
     await click('Keep for import')
     expect(events.kept).toHaveLength(1)
     const [ref, edit, also] = events.kept[0]!
@@ -293,6 +301,7 @@ describe('TransactionDialog on the PC', () => {
 
   it('Enter keeps the line, writing nothing', async () => {
     await openImport()
+    await typeInto('transaction-note', 'bread') // an untouched line keeps nothing
     await focus('transaction-amount')
     await press('Enter')
     expect(events.kept).toHaveLength(1)
@@ -323,6 +332,7 @@ describe('TransactionDialog on the PC', () => {
 
   it('Apply to others is ticked and Always is not', async () => {
     await openImport(importLine({ sameText: 2 }))
+    await typeInto('transaction-note', 'bread') // an untouched line keeps nothing
     expect(pageText()).toContain('Apply to the 2 other “nahkauf” lines in this import')
     expect(pageText()).toContain(
       'Always use this for “nahkauf” on Revolut (a rule, ahead of the guesses)',
@@ -342,6 +352,7 @@ describe('TransactionDialog on the PC', () => {
 
   it('offers no Apply to others when no other line has the text', async () => {
     await openImport(importLine({ sameText: 0 }))
+    await typeInto('transaction-note', 'bread') // an untouched line keeps nothing
     expect(document.querySelector('#import-apply-to-others')).toBeNull()
     await click('Keep for import')
     expect(events.kept[0]![2].applyToOthers).toBe(false)
@@ -506,6 +517,102 @@ describe('TransactionDialog on the PC', () => {
     const kept = events.kept[0]![1].input
     expect(kept.amount__to).toEqual(moneyAmount(3510, 2, 'GEL'))
     expect(kept.categories[0]!.amount__to).toEqual(moneyAmount(3510, 2, 'GEL'))
+  })
+
+  it('an untouched Keep closes the dialog and emits nothing; Always asks for a rule even then', async () => {
+    await openImport(importLine({ sameText: 2 }))
+    await click('Keep for import')
+    expect(events.kept).toEqual([])
+    expect(events.close).toBe(1)
+    await openImport(importLine({ sameText: 2 }))
+    document.querySelector<HTMLInputElement>('#import-always')!.click()
+    await settle()
+    await click('Keep for import')
+    expect(events.kept).toHaveLength(1)
+    expect(events.kept[0]![2]).toEqual({ applyToOthers: true, always: true })
+  })
+
+  it('the review\'s "To sort" opens as no category; a note keeps the line without one', async () => {
+    const toSort = 'tosort000001' as ShortId
+    const line = importLine({
+      newTags: [
+        { id: toSort, input: { kind: 'category', name: 'To sort', parent_id: null } as never },
+      ],
+    })
+    line.input.categories = [
+      { category_id: toSort, amount__from: eur(1199), amount__to: eur(1199) },
+    ]
+    await openImport(line)
+    expect(input('transaction-category').value).toBe('')
+    await typeInto('transaction-note', 'bread')
+    await click('Keep for import')
+    const edit = events.kept[0]![1]
+    expect(edit.input.categories).toEqual([])
+    expect(edit.input.description__user).toBe('bread')
+    expect(edit.newTags).toEqual([])
+    // An explicit pick is an answer.
+    await refused()
+    await pick('transaction-category', 'gro')
+    await click('Keep for import')
+    expect(events.kept[1]![1].input.categories.map((c) => c.category_id)).toEqual([groceries])
+  })
+
+  it('a split line draws the part whose category was guessed as derived, with its hint', async () => {
+    const drug = (await tagsRepo.list()).find((t) => t.name === 'Drugstore')!.id
+    const line = importLine({
+      hints: {
+        category: { text: 'from 1 earlier “Yerevan City” line', guessed: true, value: groceries },
+      },
+    })
+    line.input.categories = [
+      { category_id: groceries, amount__from: eur(1000), amount__to: eur(1000) },
+      { category_id: drug, amount__from: eur(199), amount__to: eur(199) },
+    ]
+    await openImport(line)
+    const names = [...dialogEl().querySelectorAll<HTMLElement>('[title]')].filter((e) =>
+      e.title.startsWith('Groceries, from 1 earlier'),
+    )
+    expect(names).toHaveLength(1)
+    expect(names[0]!.classList).toContain(DERIVED_CLASS)
+    expect(document.querySelector('[data-hint=category]')?.textContent).toBe(
+      'from 1 earlier “Yerevan City” line',
+    )
+  })
+
+  it('the page clears the refusal at every try: the dialog stays busy and does not send twice', async () => {
+    await openImport()
+    await typeInto('transaction-note', 'bread')
+    const busy = () => button('Save now').getAttribute('aria-busy')
+    await click('Save now')
+    expect(events.savedNow).toHaveLength(1)
+    // The page cleared the reason as the try began (the host does): that is no answer.
+    await settle()
+    expect(busy()).toBe('true')
+    await click('Save now')
+    expect(events.savedNow).toHaveLength(1)
+    // Escape while it is out neither asks nor closes.
+    await press('Escape')
+    expect(footerQuestion()).toBeNull()
+    expect(events.close).toBe(0)
+    // A reason is the answer: the dialog may send again.
+    refusal.value = 'Kept for import, but not saved: nope.'
+    await settle()
+    expect(busy()).toBe('false')
+    await click('Save now')
+    expect(events.savedNow).toHaveLength(2)
+    // The second try cleared the standing reason, as the page does: still busy, still one send.
+    expect(busy()).toBe('true')
+    await click('Save now')
+    expect(events.savedNow).toHaveLength(2)
+  })
+
+  it("the moment under the title is the bank's, not the time typed", async () => {
+    await openImport()
+    const at = () => document.querySelector('[data-imported-at]')!.textContent!.trim()
+    const before = at()
+    await focus('transaction-time')
+    await typeInto('transaction-time', '13:40')
+    expect(at()).toBe(before)
   })
 
   it('Cancel on an imported line closes it', async () => {

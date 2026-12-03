@@ -7,6 +7,7 @@ import IconBadge from '@/components/icons/IconBadge.vue'
 import type { MoneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
 import type { Side } from '@/money/split'
+import { DERIVED_CLASS } from '@/components/derived'
 import { useTagsStore } from '@/stores/tags'
 import { heldPickerOption } from '@/transactions/tagPicking'
 import {
@@ -60,6 +61,8 @@ const props = defineProps<{
   draft: TransactionDraft
   resolved: ResolvedDraft
   block: SaveBlock | null
+  /** An imported line: the part whose category the app guessed is drawn derived, `source` its title. */
+  guessed?: { categoryId: ShortId; source: string } | null
 }>()
 const emit = defineEmits<{
   change: [edit: (d: TransactionDraft) => TransactionDraft]
@@ -285,9 +288,17 @@ const MESSAGE_PT = {
             :fallback="row.look.fallback"
           />
         </span>
-        <span :class="['truncate pt-2', stacked && NAME_SPAN]" :title="row.name">{{
-          row.name
-        }}</span>
+        <span
+          :class="[
+            'truncate pt-2',
+            stacked && NAME_SPAN,
+            guessed?.categoryId === row.categoryId && DERIVED_CLASS,
+          ]"
+          :title="
+            guessed?.categoryId === row.categoryId ? `${row.name}, ${guessed.source}` : row.name
+          "
+          >{{ row.name }}</span
+        >
         <Button v-if="stacked" v-bind="removeButton(row)" @click="remove(row.key)" />
         <AmountInput
           v-for="(at, i) in sides"

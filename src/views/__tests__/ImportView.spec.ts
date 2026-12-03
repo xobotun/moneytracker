@@ -549,6 +549,9 @@ describe('ImportView', () => {
     expect(dialogOpen()).toBe(false)
     expect(await live()).toHaveLength(before + 1)
     expect(h.store.staged.some((l) => l.ref === m.refs.lidl)).toBe(false)
+    // The other lines of the month stay staged.
+    expect(h.store.staged.some((l) => l.ref === m.refs.yerevan)).toBe(true)
+    expect(h.store.staged.some((l) => l.ref === m.refs.nahkauf)).toBe(true)
     expect(pageText()).toContain('Imported Lidl')
     expect(h.store.canUndo).toBe(true)
 
@@ -579,6 +582,10 @@ describe('ImportView', () => {
     const before = (await live()).length
     await openRef(w, m.refs.nahkauf)
     // The statement's line sits under the fields.
+    const bread = input('transaction-note')
+    bread.value = 'bread'
+    bread.dispatchEvent(new Event('input', { bubbles: true }))
+    await settle()
     expect(pageText()).toContain("The bank's line")
     expect(document.querySelector('[data-raw-line]')?.textContent).toContain('nahkauf')
     await click('Keep for import')
@@ -613,6 +620,10 @@ describe('ImportView', () => {
     expect(pageText()).toContain('Always use this for “Lidl” on Revolut EUR')
     expect(document.querySelector<HTMLInputElement>('#import-apply-to-others')!.checked).toBe(true)
     expect(document.querySelector<HTMLInputElement>('#import-always')!.checked).toBe(false)
+    const bread = input('transaction-note')
+    bread.value = 'bread'
+    bread.dispatchEvent(new Event('input', { bubbles: true }))
+    await settle()
     await click('Keep for import')
     expect(keep).toHaveBeenCalledWith(m.refs.lidl, expect.anything(), {
       applyToOthers: true,
@@ -687,6 +698,58 @@ describe('ImportView', () => {
     w.unmount()
   })
 
+  it('a second refused Save now still asks nothing, and text typed while one is out is still a change', async () => {
+    const m = await h.month()
+    const w = await withDialog()
+    const line = dialogLine(m.refs.uber, m.refs.nahkauf)
+    vi.mocked(dialogLineOf).mockImplementation((ref) => (ref === line.ref ? line : null))
+    w.findComponent(ReviewList).vm.$emit('open', m.refs.uber)
+    await vi.waitFor(() => expect(dialogOpen()).toBe(true))
+    await settle()
+    const type = async (text: string) => {
+      const note = input('transaction-note')
+      note.value = text
+      note.dispatchEvent(new Event('input', { bubbles: true }))
+      await settle()
+    }
+    const escape = async () => {
+      document.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      )
+      await settle()
+    }
+    await type('bread')
+    await click('Save now')
+    expect(pageText()).toContain('Kept for import, but not saved')
+    // Again: the page clears the reason as the try starts, and says it again.
+    await click('Save now')
+    expect(pageText()).toContain('Kept for import, but not saved')
+    await escape()
+    expect(pageText()).not.toContain('Discard your changes?')
+    expect(dialogOpen()).toBe(false)
+
+    // Typed while a Save now is out: staging holds only the text sent.
+    w.findComponent(ReviewList).vm.$emit('open', m.refs.uber)
+    await vi.waitFor(() => expect(dialogOpen()).toBe(true))
+    await settle()
+    const real = h.store.saveNow.bind(h.store)
+    let release: () => void = () => {}
+    const slow = new Promise<void>((resolve) => (release = resolve))
+    vi.spyOn(h.store, 'saveNow').mockImplementationOnce(async (...args) => {
+      await slow
+      return real(...args)
+    })
+    await type('bread and milk')
+    await click('Save now')
+    await type('bread and milk and eggs')
+    release()
+    await settle()
+    expect(pageText()).toContain('Kept for import, but not saved')
+    await escape()
+    expect(pageText()).toContain('Discard your changes?')
+    w.unmount()
+  })
+
   it("a late result does not close another line's dialog or show its refusal there", async () => {
     const m = await h.month()
     const w = await withDialog()
@@ -697,6 +760,10 @@ describe('ImportView', () => {
       throw new Error('too late')
     })
     await openRef(w, m.refs.lidl)
+    const bread = input('transaction-note')
+    bread.value = 'bread'
+    bread.dispatchEvent(new Event('input', { bubbles: true }))
+    await settle()
     await click('Keep for import')
     expect(keep).toHaveBeenCalledTimes(1)
     // The dialog is closed by hand, and another line opened, while the first Keep is still out.

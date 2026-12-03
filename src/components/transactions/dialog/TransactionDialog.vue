@@ -20,7 +20,12 @@ import { formatDayHeader } from '@/format/date'
 import type { KeptEdit } from '@/import/types'
 import type { KeepAlso } from '@/stores/importReview'
 import { useLayoutStore } from '@/stores/layout'
-import { createTag as draftCreateTag, setTag, switchKind } from '@/transactions/draft'
+import {
+  createTag as draftCreateTag,
+  setTag,
+  switchKind,
+  type TransactionDraft,
+} from '@/transactions/draft'
 import { timeInputText } from '@/transactions/entryInput'
 import type { TransactionKind } from '@/transactions/rowModel'
 import { useTransactionDialog, type DialogTarget } from '@/views/useTransactionDialog'
@@ -173,12 +178,12 @@ const savedAt = computed(() => {
   return `${formatDayHeader(day, today.value)}, ${timeInputText(time)}`
 })
 
-/** Under an imported line's title: its account, and when it happened as the draft says. */
+/** Under an imported line's title: its account, and when the bank's line says it happened (not the time typed). */
 const importedAt = computed(() => {
   const line = importLine.value
-  const d = draft.value
-  if (line === null || d === null || d.when === null) return null
-  return `${line.accountLabel} · ${formatDayHeader(d.when.value.day, today.value)}, ${timeInputText(d.when.value.time)}`
+  if (line === null) return null
+  const { day, time } = wallOf(line.input.transaction_at)
+  return `${line.accountLabel} · ${formatDayHeader(day, today.value)}, ${timeInputText(time)}`
 })
 
 function pickKind(kind: TransactionKind): void {
@@ -266,6 +271,9 @@ function close(): void {
 /** ✕, Cancel, Escape, a click outside, the page's Back: asks first when anything was typed. */
 function requestClose(): void {
   if (closing.value || question.value !== null) return
+  // A Keep for import or Save now is with the page: what was sent is not lost by closing, and
+  // what the page says next (closing it, or a refusal) decides.
+  if (sending.value !== null) return
   if (!hasChanges.value) {
     close()
     return
@@ -450,6 +458,12 @@ async function sendImport(action: 'kept' | 'savedNow'): Promise<void> {
     }
     return
   }
+  // Nothing changed and no rule asked for: nothing to keep (and Enter on an untouched line must not
+  // turn its review line into something else).
+  if (action === 'kept' && !hasChanges.value && !always.value) {
+    close()
+    return
+  }
   let edit: KeptEdit
   try {
     edit = await dialog.keep()
@@ -458,7 +472,9 @@ async function sendImport(action: 'kept' | 'savedNow'): Promise<void> {
     return
   }
   saveError.value = null
+  const sentDraft = draft.value
   sending.value = action
+  sent = { edit, draft: sentDraft }
   const also: KeepAlso = {
     applyToOthers: line.sameText > 0 && applyToOthers.value,
     always: always.value,
@@ -467,20 +483,42 @@ async function sendImport(action: 'kept' | 'savedNow'): Promise<void> {
   else emit('savedNow', line.ref, edit, also)
 }
 
-// The page answered with a reason: nothing was imported, the dialog stays. Whether the edit was
-// kept all the same is the staging's to say (a Save now keeps it before it checks the line can
-// go in), so closing asks nothing when it was.
+/** What was last sent to the page: the edit, and the draft it was made from. */
+let sent: { edit: KeptEdit; draft: TransactionDraft } | null = null
+
+/** Key order and database round trips aside, the same edit. */
+function sameEdit(a: unknown, b: unknown): boolean {
+  const plain = (v: unknown): unknown =>
+    Array.isArray(v)
+      ? v.map(plain)
+      : v !== null && typeof v === 'object'
+        ? Object.fromEntries(
+            Object.entries(v as Record<string, unknown>)
+              .filter(([, x]) => x !== undefined)
+              .sort(([x], [y]) => (x < y ? -1 : 1))
+              .map(([k, x]) => [k, plain(x)]),
+          )
+        : v
+  return JSON.stringify(plain(a)) === JSON.stringify(plain(b))
+}
+
+// The page answered with a reason: nothing was imported, the dialog stays. The page clears the
+// reason at the start of every try, and that clearing is no answer. Whether the edit was kept all
+// the same is the staging's to say (a Save now keeps it before it checks the line can go in): when
+// the staged edit is the one sent, closing loses nothing of what was sent, so the baseline is the
+// draft as sent (anything typed since still counts).
 watch(
   () => props.refusal,
   async (reason) => {
+    if (!reason) return
     const was = sending.value
     sending.value = null
     const line = importLine.value
-    if (!reason || was !== 'savedNow' || line === null) return
-    const draftAtRefusal = draft.value
+    const mine = sent
+    if (was !== 'savedNow' || line === null || mine === null) return
     const { useImportStore } = await import('@/stores/importReview')
-    const kept = useImportStore().staged.find((l) => l.ref === line.ref)?.choice?.edit
-    if (kept !== undefined && draft.value === draftAtRefusal) dialog.markKept()
+    const staged = useImportStore().staged.find((l) => l.ref === line.ref)?.choice?.edit
+    if (staged !== undefined && sameEdit(staged, mine.edit)) dialog.markKept(mine.draft)
   },
 )
 
