@@ -7,6 +7,7 @@ import UndoToast from '@/components/transactions/UndoToast.vue'
 import { MUTED } from '@/components/transactions/rowShared'
 import { useIsPhone } from '@/composables/useIsPhone'
 import type { UUID } from '@/db/uuid'
+import { RowTakenTwiceError } from '@/import/commitPlan'
 import { allAsIsRefs } from '@/import/review'
 import type { Review, ReviewGroup, ReviewLine } from '@/import/types'
 import { useImportStore } from '@/stores/importReview'
@@ -114,7 +115,7 @@ const ONE_ACCOUNT = 'Select lines of one account'
 
 function refusal(e: unknown): string {
   const twice = store.takenTwice
-  if (twice !== null) {
+  if (e instanceof RowTakenTwiceError && twice !== null) {
     const byRef = new Map(store.staged.map((s) => [s.ref, s.line.text]))
     const texts = twice.refs.map((r) => byRef.get(r) ?? 'a line')
     const lead = texts.length === 2 ? 'Two lines' : `${texts.length} lines`

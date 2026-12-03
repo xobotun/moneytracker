@@ -4,6 +4,7 @@ import type { VueWrapper } from '@vue/test-utils'
 import { DERIVED_CLASS } from '@/components/derived'
 import { pageText, settle } from '@/components/tags/__tests__/dom'
 import type { UUID } from '@/db/uuid'
+import { formatShortDate } from '@/format/date'
 import { csv } from '@/import/__tests__/csvFixtures'
 import { useImportStore } from '@/stores/importReview'
 import { useLayoutStore } from '@/stores/layout'
@@ -14,11 +15,15 @@ import ReviewList from '../ReviewList.vue'
 import {
   cardPayment,
   CURRENT_PART,
+  IMPORT_HARNESS_NOW,
   setupImportHarness,
   teardownImportHarness,
   type ImportHarness,
   type ImportHarnessMonth,
 } from './harness'
+
+/** Today in the harness: 28 Nov 2026. */
+const TODAY = IMPORT_HARNESS_NOW.toISOString().slice(0, 10)
 
 vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/dbInitMock')).dbInit)
 
@@ -146,8 +151,13 @@ describe('ReviewList', () => {
     const chip = lidl.querySelector('[data-tag-chip]')!
     expect(chip.classList.contains(DERIVED_CLASS)).toBe(true)
     expect(chip.getAttribute('title')).toBe('from 1 earlier Lidl line')
-    // The bank's text, as the bank states it.
-    expect(lidl.querySelector('[data-note]')!.textContent).toContain('Lidl')
+    // The review has no day headers: the note leads with the line's day, then the bank's text
+    // as the bank states it (the account is in line 2 already).
+    expect(lidl.querySelector('[data-bank]')!.textContent).toBe(
+      `${formatShortDate('2026-11-03', TODAY)} · Lidl`,
+    )
+    // "Default: …" is a waiting line's, beside Decide; a New or an Adds row says what it does in its reason.
+    expect(lidl.textContent).not.toContain('Default:')
     // Rewe adds to a row Pavel typed: its merchant is his, drawn in normal text.
     h.tick()
     buttonIn(groupEl('adds')!, 'Unfold')!.click()
@@ -156,6 +166,7 @@ describe('ReviewList', () => {
     expect(rewe.textContent).toBe('Rewe')
     expect(rewe.classList.contains(DERIVED_CLASS)).toBe(false)
     expect(rewe.hasAttribute('title')).toBe(false)
+    expect(rowOf(m.refs.rewe)!.textContent).not.toContain('Default:')
   })
 
   it('an incomplete line shows no category and waits', async () => {
@@ -166,7 +177,12 @@ describe('ReviewList', () => {
     // No chip for the "To sort" it would get: it has no category yet.
     expect(nahkauf.querySelector('[data-tag-chip]')).toBeNull()
     expect(nahkauf.querySelector('[data-title]')!.textContent).toBe('nahkauf')
+    // Its title is the bank's text: the note does not say it again.
+    expect(nahkauf.querySelector('[data-bank]')!.textContent).toBe(
+      formatShortDate('2026-11-05', TODAY),
+    )
     expect(nahkauf.textContent).toContain('No category yet')
+    expect(nahkauf.textContent).toContain('Default: a new transaction in To sort')
     expect(boxOf(m.refs.nahkauf)!.checked).toBe(false)
   })
 

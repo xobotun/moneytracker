@@ -350,7 +350,9 @@ describe('ImportActionBar', () => {
   })
 
   it('shows a failed Import’s error in the bar', async () => {
-    await h.month()
+    const m = await h.month()
+    // Left from an Import refused before: a later failure is not worded as that one.
+    h.store.takenTwice = { transaction_id: m.rows.lidl.id, refs: [m.refs.lidlFar, m.refs.nahkauf] }
     vi.spyOn(h.store, 'importSelected').mockImplementation(async () => {
       h.store.error = 'Nothing was imported: the disk is full'
       throw new Error('the disk is full')
@@ -358,6 +360,7 @@ describe('ImportActionBar', () => {
     await h.mount(Page)
     await click(buttonNamed('Import selected', bar()))
     expect(bar().textContent).toContain('Nothing was imported: the disk is full')
+    expect(bar().textContent).not.toContain('given the same row')
   })
 
   it('the phone’s bar holds the count, ⋯ and Import <n>', async () => {

@@ -4,7 +4,9 @@ import Button from 'primevue/button'
 import MoneyText from '@/components/MoneyText.vue'
 import { MUTED } from '@/components/transactions/rowShared'
 import { moneyAmount, type MoneyAmount } from '@/db/MoneyAmount'
+import type { ShortId } from '@/db/shortId'
 import { formatShortDate } from '@/format/date'
+import { partKeyOf } from '@/import/parts'
 import type { BalanceCheck, Review } from '@/import/types'
 import { addDays, todayLocal } from '@/money/dates'
 import { useAccountsStore } from '@/stores/accounts'
@@ -87,23 +89,40 @@ interface Balance {
   check: BalanceCheck
 }
 
-/** Each staged line's day at the bank, by ref. */
-const dayByRef = computed(() => new Map(store.staged.map((s) => [s.ref, dayOfLine(s.line)])))
+/**
+ * Each account's first day in the review: the earliest day of a staged line on it, by the account
+ * its part was answered with (the review line's own for a line decided line by line).
+ */
+const firstDays = computed(() => {
+  const byPart = new Map<string, ShortId>()
+  for (const f of props.files)
+    for (const p of f.parts)
+      if (p.answer !== null && 'account_id' in p.answer)
+        byPart.set(`${f.id}|${p.key}`, p.answer.account_id)
+  const byRef = new Map<string, ShortId>()
+  for (const l of props.review.lines)
+    if (l.account_id !== null) for (const ref of l.refs) byRef.set(ref, l.account_id)
+  const out = new Map<ShortId, string>()
+  for (const s of store.staged) {
+    const account = byPart.get(`${s.file_id}|${partKeyOf(s.line)}`) ?? byRef.get(s.ref)
+    const day = dayOfLine(s.line)
+    if (account === undefined || day === null) continue
+    const was = out.get(account)
+    if (was === undefined || day < was) out.set(account, day)
+  }
+  return out
+})
 
 const balances = computed<Balance[]>(() => {
   const today = todayLocal()
-  const days = dayByRef.value
   return props.review.before.map((check) => {
     const names = check.account_ids
       .map((id) => accounts.byId.get(id)?.name ?? 'an account')
       .join(' + ')
     let first: string | null = null
-    for (const l of props.review.lines) {
-      if (l.account_id === null || !check.account_ids.includes(l.account_id)) continue
-      for (const ref of l.refs) {
-        const day = days.get(ref) ?? null
-        if (day !== null && (first === null || day < first)) first = day
-      }
+    for (const id of check.account_ids) {
+      const day = firstDays.value.get(id) ?? null
+      if (day !== null && (first === null || day < first)) first = day
     }
     return {
       key: check.account_ids.join('+'),
