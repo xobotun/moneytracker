@@ -96,7 +96,7 @@ const emit = defineEmits<{
   deleted: [id: UUID]
   kind: [kind: TransactionKind]
   kept: [ref: string, edit: KeptEdit, also: KeepAlso]
-  savedNow: [ref: string, edit: KeptEdit, also: KeepAlso]
+  savedNow: [ref: string, edit: KeptEdit | null, also: KeepAlso]
 }>()
 
 const dialog = useTransactionDialog(toRef(props, 'target'), toRef(props, 'listAccountId'))
@@ -398,6 +398,36 @@ async function submit(): Promise<void> {
 
 // --- an imported line ---------------------------------------------------------------------------
 
+/**
+ * How many other lines Apply to others would reach with the edit the draft makes now: 0 while it
+ * gives the copy nothing (an uncategorized line copies nothing until a category is picked).
+ */
+const applyCount = ref(0)
+let countToken = 0
+watch(
+  [draft, importLine],
+  async () => {
+    const line = importLine.value
+    const at = ++countToken
+    if (line === null || draft.value === null) {
+      applyCount.value = 0
+      return
+    }
+    if (!line.applyToOthersCount) {
+      applyCount.value = line.sameText
+      return
+    }
+    let n = 0
+    try {
+      n = line.applyToOthersCount(await dialog.keep())
+    } catch {
+      n = 0 // blocked for now: nothing to copy
+    }
+    if (at === countToken) applyCount.value = n
+  },
+  { immediate: true },
+)
+
 /** "Apply to the n other ... lines": ticked while there are any. */
 const applyToOthers = ref(true)
 /** "Always use this for ...": a text rule, unticked. */
@@ -490,27 +520,31 @@ async function sendImport(action: 'kept' | 'savedNow'): Promise<void> {
     close()
     return
   }
-  let edit: KeptEdit
-  try {
-    edit = await dialog.keep()
-  } catch (e) {
-    saveError.value = e instanceof Error ? e.message : String(e)
-    return
+  // An untouched Save now goes in as the line's own proposal: no edit is kept (the review would
+  // show the line as its own transaction, whatever it was proposed as). A rule asked for needs one.
+  let edit: KeptEdit | null = null
+  if (action === 'kept' || hasChanges.value || always.value) {
+    try {
+      edit = await dialog.keep()
+    } catch (e) {
+      saveError.value = e instanceof Error ? e.message : String(e)
+      return
+    }
   }
   saveError.value = null
   const sentDraft = draft.value
   sending.value = action
   sent = { edit, draft: sentDraft }
   const also: KeepAlso = {
-    applyToOthers: line.sameText > 0 && applyToOthers.value,
+    applyToOthers: applyCount.value > 0 && applyToOthers.value,
     always: always.value,
   }
-  if (action === 'kept') emit('kept', line.ref, edit, also)
+  if (action === 'kept') emit('kept', line.ref, edit!, also)
   else emit('savedNow', line.ref, edit, also)
 }
 
 /** What was last sent to the page: the edit, and the draft it was made from. */
-let sent: { edit: KeptEdit; draft: TransactionDraft } | null = null
+let sent: { edit: KeptEdit | null; draft: TransactionDraft } | null = null
 
 /** Key order and database round trips aside, the same edit. */
 function sameEdit(a: unknown, b: unknown): boolean {
@@ -541,7 +575,7 @@ watch(
     sending.value = null
     const line = importLine.value
     const mine = sent
-    if (was !== 'savedNow' || line === null || mine === null) return
+    if (was !== 'savedNow' || line === null || mine === null || mine.edit === null) return
     const { useImportStore } = await import('@/stores/importReview')
     const staged = useImportStore().staged.find((l) => l.ref === line.ref)?.choice?.edit
     if (staged !== undefined && sameEdit(staged, mine.edit)) dialog.markKept(mine.draft)
@@ -764,10 +798,10 @@ defineExpose({ hasChanges, askDiscard: requestClose })
       class="mt-4 flex flex-col gap-3"
       data-import-extras
     >
-      <div v-if="importLine.sameText > 0" class="flex items-start gap-2">
+      <div v-if="applyCount > 0" class="flex items-start gap-2">
         <Checkbox v-model="applyToOthers" input-id="import-apply-to-others" binary />
         <label for="import-apply-to-others" class="min-w-0 text-sm break-words"
-          >Apply to the {{ importLine.sameText }} other “{{ importLine.textLabel }}” lines in this
+          >Apply to the {{ applyCount }} other “{{ importLine.textLabel }}” lines in this
           import</label
         >
       </div>

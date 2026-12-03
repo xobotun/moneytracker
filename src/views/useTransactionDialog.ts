@@ -93,6 +93,8 @@ export interface ImportDialogLine {
   hints: ImportHints
   raw: string
   sameText: number
+  /** How many other lines Apply to others reaches with this edit; absent: `sameText`, fixed. */
+  applyToOthersCount?: (edit: KeptEdit) => number
   textLabel: string
   accountLabel: string
   newMerchant: string | null // "Create merchant "nahkauf"" offered under the merchant field

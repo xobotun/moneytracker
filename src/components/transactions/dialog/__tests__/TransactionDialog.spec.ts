@@ -76,7 +76,7 @@ describe('TransactionDialog on the PC', () => {
     deleted: [] as UUID[],
     kind: [] as TransactionKind[],
     kept: [] as [string, KeptEdit, KeepAlso][],
-    savedNow: [] as [string, KeptEdit, KeepAlso][],
+    savedNow: [] as [string, KeptEdit | null, KeepAlso][],
   }
   let revolut: ShortId
   let cash: ShortId
@@ -138,7 +138,7 @@ describe('TransactionDialog on the PC', () => {
             refusal.value = null
             events.kept.push([r, e, a])
           },
-          onSavedNow: (r: string, e: KeptEdit, a: KeepAlso) => {
+          onSavedNow: (r: string, e: KeptEdit | null, a: KeepAlso) => {
             refusal.value = null
             events.savedNow.push([r, e, a])
           },
@@ -316,7 +316,7 @@ describe('TransactionDialog on the PC', () => {
     await click('Save now')
     expect(events.kept).toEqual([])
     expect(events.savedNow).toHaveLength(1)
-    expect(events.savedNow[0]![1].input.description__user).toBe('bread')
+    expect(events.savedNow[0]![1]!.input.description__user).toBe('bread')
     await expect(rows()).resolves.toEqual([])
   })
 
@@ -380,8 +380,8 @@ describe('TransactionDialog on the PC', () => {
     await settle()
     expect(input('transaction-merchant').value).toBe('')
     await click('Save now')
-    expect(events.savedNow[0]![1].input.merchant_id).toBeNull()
-    expect(events.savedNow[0]![1].newTags).toEqual([])
+    expect(events.savedNow[0]![1]!.input.merchant_id).toBeNull()
+    expect(events.savedNow[0]![1]!.newTags).toEqual([])
   })
 
   it('offers no new merchant when the line names none', async () => {

@@ -251,7 +251,7 @@ const toastShown = computed(
   () => imported.value !== null && store.canUndo && imported.value.stamp === store.undoStamp,
 )
 
-async function savedNow(ref: string, edit: KeptEdit, also: KeepAlso): Promise<void> {
+async function savedNow(ref: string, edit: KeptEdit | null, also: KeepAlso): Promise<void> {
   const at = dialogTarget.value
   dialogRefusal.value = null
   let stamp: string | null

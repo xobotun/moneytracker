@@ -155,6 +155,7 @@ export function dialogLineOf(ref: string): ImportDialogLine | null {
     hints,
     raw,
     sameText,
+    applyToOthersCount: (kept) => store.applyToOthersCount(line.ref, kept),
     textLabel: text,
     accountLabel:
       line.account_id === null

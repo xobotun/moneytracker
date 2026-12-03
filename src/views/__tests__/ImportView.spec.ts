@@ -907,4 +907,96 @@ describe('ImportView', () => {
     expect(keep.mock.calls[0]![1].input.amount__to).toMatchObject({ currency: 'AMD', value: 21000 })
     w.unmount()
   })
+
+  /** Types `text` into the category picker and picks its first match, as a user does. */
+  async function pickCategory(text: string) {
+    const category = input('transaction-category')
+    category.focus()
+    await settle()
+    category.value = text
+    category.dispatchEvent(new Event('input', { bubbles: true }))
+    await settle()
+    ;(document.activeElement ?? document.body).dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'Enter',
+        code: 'Enter',
+        bubbles: true,
+        cancelable: true,
+      }),
+    )
+    await settle()
+  }
+
+  it('a fee line with no known category stays waiting after a note-only Keep', async () => {
+    await h.month()
+    await h.drop(
+      csv(cardPayment('Obscura Bar', '2026-11-15 20:00:00', '-10.00', { Fee: '0.20' })),
+      'fee.csv',
+    )
+    await settle()
+    const ref = h.store.staged.find((l) => l.line.text === 'Obscura Bar')!.ref
+    expect(h.lineOf(ref).missing).toEqual(['category'])
+    const w = await withDialog()
+    await openRef(w, ref)
+    const note = input('transaction-note')
+    note.value = 'bread'
+    note.dispatchEvent(new Event('input', { bubbles: true }))
+    await settle()
+    await click('Keep for import')
+    expect(dialogOpen()).toBe(false)
+    expect(h.store.staged.find((l) => l.ref === ref)!.choice!.edit).toBeDefined()
+    // The staged "To sort" is the stand-in for a category not given: still waiting for it.
+    expect(h.lineOf(ref).group).toBe('waits')
+    expect(h.lineOf(ref).missing).toEqual(['category'])
+    // Kept, so ticked: a waiting line Pavel ticked goes in "To sort" with Import all as is, as before.
+    expect(h.store.allAsIsCounts.waitingTicked).toBe(1)
+    w.unmount()
+  })
+
+  it('Apply to others is offered once the draft gives the copy something, and copies to every line', async () => {
+    await h.month()
+    await h.drop(
+      csv(
+        cardPayment('nahkauf', '2026-11-12 10:00:00', '-3.00'),
+        cardPayment('nahkauf', '2026-11-13 10:00:00', '-4.00'),
+      ),
+      'more.csv',
+    )
+    await settle()
+    const refs = h.store.staged.filter((l) => l.line.text === 'nahkauf').map((l) => l.ref)
+    expect(refs).toHaveLength(3)
+    const w = await withDialog()
+    await openRef(w, refs[0]!)
+    // Uncategorized: nothing to copy yet.
+    expect(document.querySelector('#import-apply-to-others')).toBeNull()
+    await pickCategory('gro')
+    await vi.waitFor(() =>
+      expect(pageText()).toContain('Apply to the 2 other “nahkauf” lines in this import'),
+    )
+    expect(document.querySelector<HTMLInputElement>('#import-apply-to-others')!.checked).toBe(true)
+    await click('Keep for import')
+    for (const ref of refs) {
+      const edit = h.store.staged.find((l) => l.ref === ref)!.choice?.edit
+      expect(
+        edit?.input.categories.map((c) => c.category_id),
+        ref,
+      ).toEqual([h.ids.groceries])
+    }
+    w.unmount()
+  })
+
+  it('an untouched Save now on an "Adds to your row" line adds to the row and keeps no edit', async () => {
+    const m = await h.month()
+    expect(h.lineOf(m.refs.rewe).proposal?.action).toBe('add')
+    const w = await withDialog()
+    await openRef(w, m.refs.rewe)
+    await click('Save now')
+    expect(dialogOpen()).toBe(false)
+    expect(pageText()).not.toContain('pick one of its choices')
+    expect(h.store.staged.some((l) => l.ref === m.refs.rewe)).toBe(false)
+    // The line joined Pavel's typed row: no new transaction, the row carries the bank's data.
+    const rows = await live()
+    expect(rows.filter((t) => t.id === m.rows.rewe.id)).toHaveLength(1)
+    w.unmount()
+  })
 })
