@@ -49,6 +49,8 @@ const props = withDefaults(
     /** Whether the focus lists every option while nothing is typed. */
     openOnFocus?: boolean
     exclude?: readonly ShortId[]
+    /** Offers no "Create" option: where a new tag cannot be saved (the Import's first-time questions). */
+    noCreate?: boolean
   }>(),
   { openOnFocus: true },
 )
@@ -128,7 +130,7 @@ function complete(event: AutoCompleteCompleteEvent): void {
     ...(props.multiple ? heldIds.value : []),
     ...(props.exclude ?? []),
   ])
-  found.value = pickerOptions(
+  const options = pickerOptions(
     tagsStore.tags,
     props.kind,
     event.query,
@@ -136,6 +138,7 @@ function complete(event: AutoCompleteCompleteEvent): void {
     props.pending,
     exclude,
   )
+  found.value = props.noCreate ? options.filter((o) => o.type !== 'create') : options
 }
 
 /** Whether the key being handled picked an option (reset as each key comes in). */
