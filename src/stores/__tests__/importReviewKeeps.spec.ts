@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { held } from '@/components/budgets/__tests__/dbInitMock'
 import {
   CURRENT_PART,
   RAINY_PART,
@@ -61,6 +62,39 @@ const pocketMove = (product: string, started: string, amount: string, balance: s
     Balance: balance,
   })
 
+/** December's parts as the rules saved with November's Import answer them. */
+const byRules = () => [
+  [CURRENT_PART, { account_id: h.ids.revolut }, 'rule'],
+  [RAINY_PART, { account_id: h.ids.rainy }, 'rule'],
+  [DEPOSIT_PART, { line_by_line: true }, null],
+]
+
+/** Each part of each file in review: key, answer and where the answer came from. */
+const answersShown = () =>
+  h.store.files.flatMap((f) => f.parts.map((p) => [p.key, p.answer, p.answer_source]))
+
+/**
+ * November's month imported, then December's statement, whose parts the rules saved with
+ * November's Import answer: a card payment, a move into Rainy day and a line naming no pocket.
+ */
+async function december() {
+  await h.month()
+  await h.store.importSelected()
+  h.store.dismissResult()
+  await h.store.discard()
+  const file = await h.drop(
+    csv(
+      cardPayment('Lidl', '2026-12-01 18:00:00', '-3.00', { Balance: '500.00' }),
+      pocketMove('Current', '2026-12-02 09:00:00', '-50.00', '450.00'),
+      pocketMove('Deposit', '2026-12-02 09:00:00', '50.00', '225.01'),
+      revPayment('2026-12-03 09:00:00', '-5.00', '220.01'),
+    ),
+    'december.csv',
+  )
+  const ref = (position: number) => `${file.id}:${position}`
+  return { file, lidl: ref(0), pocketOut: ref(1), pocketIn: ref(2), revPayment: ref(3) }
+}
+
 describe('a partial Import keeps the answers a file part was given', () => {
   it('the line naming no pocket keeps its pockets after the pocket move it was read beside goes in', async () => {
     const m = await h.month()
@@ -91,28 +125,9 @@ describe('a partial Import keeps the answers a file part was given', () => {
   })
 
   it('a second statement whose parts the rules answer keeps them too after a partial Import', async () => {
-    await h.month()
-    await h.store.importSelected()
-    h.store.dismissResult()
-    await h.store.discard()
-    expect(h.store.phase).toBe('empty')
-
-    // December: the rules saved with November's Import answer Current and Rainy day.
-    const file = await h.drop(
-      csv(
-        cardPayment('Lidl', '2026-12-01 18:00:00', '-3.00', { Balance: '500.00' }),
-        pocketMove('Current', '2026-12-02 09:00:00', '-50.00', '450.00'),
-        pocketMove('Deposit', '2026-12-02 09:00:00', '50.00', '225.01'),
-        revPayment('2026-12-03 09:00:00', '-5.00', '220.01'),
-      ),
-      'december.csv',
-    )
-    expect(file.parts.map((p) => [p.key, p.answer, p.answer_source])).toEqual([
-      [CURRENT_PART, { account_id: h.ids.revolut }, 'rule'],
-      [RAINY_PART, { account_id: h.ids.rainy }, 'rule'],
-      [DEPOSIT_PART, { line_by_line: true }, null],
-    ])
-    const ref = `${file.id}:3`
+    const d = await december()
+    expect(answersShown()).toEqual(byRules())
+    const ref = d.revPayment
     const before = accountOf(h.lineOf(ref))
     expect(before).toMatchObject({
       reason: 'no_pocket',
@@ -125,6 +140,50 @@ describe('a partial Import keeps the answers a file part was given', () => {
     expect(h.store.phase).toBe('review')
     expect(h.store.staged.map((l) => l.ref)).toEqual([ref])
     expect(accountOf(h.lineOf(ref))).toEqual(before)
+    // With no pocket line left beside it, its part's own answering gives none: the kept answer does.
+    expect(answersShown()).toEqual([[DEPOSIT_PART, { line_by_line: true }, 'kept']])
+  })
+
+  it('a failed Import leaves every part answered as it was', async () => {
+    const d = await december()
+    vi.spyOn(held.transactions!, 'writePlannedBatch').mockRejectedValueOnce(new Error('disk full'))
+    await expect(h.store.importSelected()).rejects.toThrow('disk full')
+    expect(h.store.staged.map((l) => l.ref)).toContain(d.lidl)
+    expect(answersShown()).toEqual(byRules())
+  })
+
+  it('after Undo of a partial Import, the parts answer as before it', async () => {
+    const d = await december()
+    const result = await h.store.importSelected()
+    expect(h.store.staged.map((l) => l.ref)).toEqual([d.revPayment])
+    await h.store.undoLast(result.stamp)
+    expect(h.store.staged.map((l) => l.ref).sort()).toEqual(
+      [d.lidl, d.pocketOut, d.pocketIn, d.revPayment].sort(),
+    )
+    expect(answersShown()).toEqual(byRules())
+  })
+
+  it('parts none of whose lines went in still follow the rules', async () => {
+    const d = await december()
+    await h.store.setTicked([d.pocketOut, d.pocketIn], false)
+    await h.store.importSelected()
+    h.store.dismissResult()
+    expect(h.store.staged.map((l) => l.ref).sort()).toEqual(
+      [d.pocketOut, d.pocketIn, d.revPayment].sort(),
+    )
+    expect(answersShown()).toEqual(byRules())
+    // A rule stated now reaches the parts still in review: Rainy day's lines are left out.
+    await h.store.saveRule({
+      source: 'revolut-csv',
+      account_id: null,
+      pattern: { type: 'part', part: RAINY_PART },
+      outcome: { ignore: true },
+    })
+    expect(answersShown()).toEqual([
+      byRules()[0],
+      [RAINY_PART, { ignore: true }, 'rule'],
+      byRules()[2],
+    ])
   })
 
   it('a file whose only Deposit line names no pocket asks for its account, before and after Import', async () => {

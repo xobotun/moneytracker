@@ -2,6 +2,7 @@ import type {
   AccountHints,
   FileFormat,
   KeptEdit,
+  KeptPartAnswer,
   LineChoice,
   ParsedFile,
   ParsedLine,
@@ -56,6 +57,7 @@ type StagedFileRow = {
   linked_to: string | null
   note: string | null
   left_lines: string
+  kept_answers: string
 }
 
 type StagedLineRow = {
@@ -64,6 +66,11 @@ type StagedLineRow = {
   line: string
   choice: string | null
 }
+
+/** The fields of a staged file `updateFile` writes: those it names; the others stay. */
+export type StagedFilePatch = Partial<
+  Pick<StagedFile, 'zone' | 'zone_source' | 'answers' | 'kept_answers' | 'linked_to' | 'note'>
+>
 
 /** A file kept on this device, as the "Files on this device" list shows it (design §12.1). */
 export interface KeptFile {
@@ -166,7 +173,7 @@ export type PlainValueKey = Exclude<StagedValueKey, 'last_commit'>
 
 /** The columns of a staged file the review reads. */
 const FILE_COLUMNS =
-  'f.id, f.name, f.format, f.content_hash, f.added_at_utc, f.zone, f.zone_source, f.answers, f.hints, f.linked_to, f.note, f.left_lines'
+  'f.id, f.name, f.format, f.content_hash, f.added_at_utc, f.zone, f.zone_source, f.answers, f.hints, f.linked_to, f.note, f.left_lines, f.kept_answers'
 
 /** SQL: the staged file `f` is in the review: it has staged lines, or has never been imported. */
 const IN_REVIEW = `(f.imported_at_utc IS NULL
@@ -251,6 +258,7 @@ function rowToStagedFile(row: StagedFileRow): StagedFile {
     linked_to: uuidFromNullableColumn(row.linked_to),
     note: row.note,
     left_lines: jsonArrayFromColumn<string>(row.left_lines).map((id) => uuidFromColumn(id)),
+    kept_answers: jsonObjectFromColumn<KeptPartAnswer>(row.kept_answers),
   }
 }
 
@@ -578,23 +586,18 @@ export class ImportStagingRepository {
   }
 
   /** Writes the fields `patch` names; the others stay. */
-  updateFile(
-    id: UUID,
-    patch: Partial<Pick<StagedFile, 'zone' | 'zone_source' | 'answers' | 'linked_to' | 'note'>>,
-  ): Promise<void> {
+  updateFile(id: UUID, patch: StagedFilePatch): Promise<void> {
     return this.updateFileIn(this.db, id, patch)
   }
 
   /** `updateFile` in `tx`, a transaction of the staging database (`transaction`). */
-  async updateFileIn(
-    tx: SqlExecutor,
-    id: UUID,
-    patch: Partial<Pick<StagedFile, 'zone' | 'zone_source' | 'answers' | 'linked_to' | 'note'>>,
-  ): Promise<void> {
+  async updateFileIn(tx: SqlExecutor, id: UUID, patch: StagedFilePatch): Promise<void> {
     const columns: Record<string, unknown> = {}
     if (patch.zone !== undefined) columns.zone = patch.zone
     if (patch.zone_source !== undefined) columns.zone_source = patch.zone_source
     if (patch.answers !== undefined) columns.answers = jsonObjectToColumn(patch.answers)
+    if (patch.kept_answers !== undefined)
+      columns.kept_answers = jsonObjectToColumn(patch.kept_answers)
     if (patch.linked_to !== undefined) columns.linked_to = patch.linked_to
     if (patch.note !== undefined) columns.note = patch.note
     const names = Object.keys(columns)

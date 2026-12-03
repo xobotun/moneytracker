@@ -238,6 +238,9 @@ describe('ImportStagingRepository', () => {
       zone: 'Europe/Lisbon',
       zone_source: 'typed',
       answers: { 'revolut-csv|Current|EUR|': { ignore: true } },
+      kept_answers: {
+        'revolut-csv|Deposit|EUR|': { answer: { line_by_line: true }, source: null },
+      },
       linked_to: PDF,
       note: 'Read in Lisbon',
     })
@@ -249,6 +252,9 @@ describe('ImportStagingRepository', () => {
         zone: 'Europe/Lisbon',
         zone_source: 'typed',
         answers: { 'revolut-csv|Current|EUR|': { ignore: true } },
+        kept_answers: {
+          'revolut-csv|Deposit|EUR|': { answer: { line_by_line: true }, source: null },
+        },
         linked_to: PDF,
         note: 'Read in Lisbon',
       }),

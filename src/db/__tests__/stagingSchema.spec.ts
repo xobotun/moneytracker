@@ -120,6 +120,7 @@ describe('the staging database: the import tables', () => {
       ['period_to', 'TEXT', 0],
       ['imported_at_utc', 'TEXT', 0],
       ['left_lines', 'TEXT', 1],
+      ['kept_answers', 'TEXT', 1],
     ])
     expect(await columns('import_staged_contents')).toEqual([
       ['file_id', 'TEXT', 0],
@@ -146,13 +147,16 @@ describe('the staging database: the import tables', () => {
     expect(indexes.map((i) => /\(([^)]*)\)\s*$/.exec(i.sql)![1])).toEqual(['file_id'])
   })
 
-  it('stages a file once, with empty answers and hints by default', async () => {
+  it('stages a file once, with empty answers, hints and kept answers by default', async () => {
     await insertStagedFile()
     expect(
-      await db.exec<{ answers: string; hints: string }>(
-        'SELECT answers, hints FROM import_staged_files',
+      await db.exec<{ answers: string; hints: string; kept_answers: string }>(
+        'SELECT answers, hints, kept_answers FROM import_staged_files',
       ),
-    ).toEqual([{ answers: '{}', hints: '{}' }])
+    ).toEqual([{ answers: '{}', hints: '{}', kept_answers: '{}' }])
+    await expect(
+      db.run(`UPDATE import_staged_files SET kept_answers = 'not json' WHERE id = 'file-1'`),
+    ).rejects.toThrow(/CHECK constraint failed/)
     await expect(insertStagedFile({ id: 'file-2' })).rejects.toThrow(/UNIQUE constraint failed/)
     await expect(
       insertStagedFile({ id: 'file-2', content_hash: 'hash-2', zone_source: 'guessed' }),

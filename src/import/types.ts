@@ -125,6 +125,23 @@ export interface StagedFile {
    * statement lists each payment once (design §9.4). Read from staging; absent: none.
    */
   left_lines?: UUID[]
+  /**
+   * The answers its parts had, other than Pavel's own (`answers`), when an Import took some of its
+   * lines (`KeptPartAnswer`): a part whose own answering gives none once those lines left staging
+   * (a line naming no pocket with no pocket line left beside it) falls back on it. Read from
+   * staging; absent: none.
+   */
+  kept_answers?: Record<PartKey, KeptPartAnswer>
+}
+
+/**
+ * A part's answer kept on its file when an Import took some of the file's lines (§11.2): the
+ * answer, and where it came from then (a rule, the ranking's evidence, or none for the line-by-line
+ * reading of a pocket product's lines naming no pocket).
+ */
+export interface KeptPartAnswer {
+  answer: PartAnswer
+  source: 'recorded' | 'balance' | 'identifier' | 'rule' | null
 }
 
 export type Decision =
@@ -362,7 +379,9 @@ export interface PartView {
   pocket: string | null
   lines: number
   answer: PartAnswer | null
-  answer_source: 'asked' | 'recorded' | 'balance' | 'identifier' | 'rule' | null
+  // 'kept': the answer kept on the file when an Import took some of its lines (`kept_answers`),
+  // given only when the part's own answering gives none
+  answer_source: 'asked' | 'recorded' | 'balance' | 'identifier' | 'rule' | 'kept' | null
   ranked: RankedAccount[]
 }
 export interface RankedAccount {

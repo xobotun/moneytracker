@@ -64,6 +64,7 @@ import {
   type Decision,
   type FileFormat,
   type KeptEdit,
+  type KeptPartAnswer,
   type LineChoice,
   type Missing,
   type ParsedLine,
@@ -479,20 +480,23 @@ export const useImportStore = defineStore('import', () => {
   /** The names `receiveShared` last staged and those already kept; cleared by the next drop or answer. */
   const received = shallowRef<{ added: string[]; already: string[] } | null>(null)
   /**
-   * The lines the last commit refused because the row they write was deleted since the review:
-   * they stay staged. Kept until the next commit starts, or Discard (Undo clears it too): the
-   * result's "Review the lines that wait" leaves it, so the review still names them.
+   * The lines a commit refused because the row they write was deleted while it wrote: they stay
+   * staged, unticked (a tick was consent to the proposal shown). A line stays named until it leaves
+   * staging (a later Import or Ignore takes it) or Discard: dismissing the result, a commit that
+   * does not take it and an Undo that does not put it back keep it (`lineMark`).
    */
   const refused = shallowRef<readonly string[]>([])
   /** The lines of the last Import refused for giving one row to two of them (`RowTakenTwiceError`); null otherwise. */
   const takenTwice = shallowRef<RowTakenTwice | null>(null)
   /**
-   * The lines the last Import left staged because their proposal changed since Pavel saw it (a
-   * row he picked or a line adds to was deleted or changed elsewhere, or by a sync): "changed
-   * since you looked". Kept like `refused`. The Import unticks them in staging, whatever their new
-   * default, so each comes back unticked until Pavel ticks it.
+   * The lines an Import left staged because their proposal changed since Pavel saw it (a row he
+   * picked or a line adds to was deleted or changed elsewhere, or by a sync): "changed since you
+   * looked". Kept like `refused`. The Import unticks them in staging, whatever their new default,
+   * so each comes back unticked until Pavel ticks it.
    */
   const changedSince = shallowRef<readonly string[]>([])
+  /** The lines `asShown` held back in the commit running now; read by `commit`. */
+  let heldBack: string[] = []
   /**
    * The last Import's record as last read (`checkUndo`): its stamp, and why it cannot be undone
    * (`undoBlockedIn`), null when it can; null when there is none.
@@ -797,6 +801,12 @@ export const useImportStore = defineStore('import', () => {
       for (const ref of [l.ref, ...l.refs, ...l.merged]) if (!index.has(ref)) index.set(ref, l)
     lineOfRef = index
     recordedById = new Map(s.recorded.map((l) => [l.id as string, l]))
+    // A line named as changed or refused stays named while it is staged.
+    const staysStaged = (list: readonly string[]) => list.filter((ref) => stagedByRef.has(ref))
+    if (changedSince.value.some((ref) => !stagedByRef.has(ref)))
+      changedSince.value = staysStaged(changedSince.value)
+    if (refused.value.some((ref) => !stagedByRef.has(ref)))
+      refused.value = staysStaged(refused.value)
   }
 
   /** Reads a fresh snapshot, builds the review over it and holds both. */
@@ -1107,33 +1117,37 @@ export const useImportStore = defineStore('import', () => {
   // ---------- committing ----------
 
   /**
-   * Keeps on each file whose lines `refs` take out of staging the answers (design §11.2)
-   * its parts are given now, which the lines that leave were imported under: Pavel's, a rule's,
-   * the ranking's, and the line-by-line reading of a pocket product's lines naming no pocket.
-   * Each of these rests on the file's lines, and once some leave staging the rest no longer shows
-   * them (a line naming no pocket is read line by line only beside a line that names one), so
-   * without this the review would ask again about a part already answered. A part with no answer
-   * stays unanswered. Written before the commit, in one transaction of the staging database: they
-   * are the answers the review already holds, whatever the commit then does.
+   * Keeps on each file whose lines `refs` take out of staging the answers its parts are given now
+   * other than Pavel's own (design §11.2; `StagedFile.kept_answers`, with their source): a rule's,
+   * the ranking's, and the line-by-line reading of a pocket product's lines naming no pocket. Each
+   * rests on the file's lines, and once some leave staging the rest may no longer show it (a line
+   * naming no pocket is read line by line only beside a line that names one), so the review would
+   * ask again about a part already answered. A kept answer stands in only where the part's own
+   * answering gives none (`fileParts`), so the rules and Pavel's answers still decide wherever they
+   * answer, also after a failed Import or an Undo. Pavel's answers are on the file already; a part
+   * with no answer stays unanswered. Written before the commit, in one transaction of the staging
+   * database.
    */
   async function keepPartAnswers(refs: readonly string[]): Promise<void> {
     const ids = new Set(refs.map(fileOf))
-    const changes: { id: UUID; answers: Record<PartKey, PartAnswer> }[] = []
+    const changes: { id: UUID; kept: Record<PartKey, KeptPartAnswer> }[] = []
     for (const f of files.value) {
       if (!ids.has(f.id)) continue
-      const answers = { ...f.answers }
+      const kept = { ...f.kept_answers }
       let changed = false
       for (const p of f.parts) {
-        if (p.answer === null || p.answer_source === 'asked') continue
-        answers[p.key] = p.answer
+        if (p.answer === null || p.answer_source === 'asked' || p.answer_source === 'kept') continue
+        const next: KeptPartAnswer = { answer: p.answer, source: p.answer_source }
+        if (JSON.stringify(kept[p.key]) === JSON.stringify(next)) continue
+        kept[p.key] = next
         changed = true
       }
-      if (changed) changes.push({ id: f.id, answers })
+      if (changed) changes.push({ id: f.id, kept })
     }
     if (changes.length === 0) return
     const repo = staging()
     await repo.transaction(async (tx) => {
-      for (const c of changes) await repo.updateFileIn(tx, c.id, { answers: c.answers })
+      for (const c of changes) await repo.updateFileIn(tx, c.id, { kept_answers: c.kept })
     })
   }
 
@@ -1194,13 +1208,17 @@ export const useImportStore = defineStore('import', () => {
     const r = review.value
     if (s === null || r === null) throw new Error('The import is not loaded yet.')
     takenTwice.value = null
-    refused.value = []
-    changedSince.value = []
-    // The lines the button takes; `asShown` names in `changedSince` those it holds back. They are
-    // unticked (in staging and in the held review), whatever their new default, until Pavel ticks
-    // them, whether the plan then goes ahead or refuses the Import.
+    // The lines the button takes; `asShown` gives in `heldBack` those it holds back as changed.
+    // They are named, and unticked (in staging and in the held review) whatever their new default
+    // until Pavel ticks them, whether the plan then goes ahead or refuses the Import. The lines
+    // named before keep their marks until they leave staging (`holdReview`).
+    heldBack = []
     const picked = pick(r)
-    await writeTicks(changedSince.value, false)
+    const unseen = heldBack
+    if (unseen.length > 0) {
+      changedSince.value = [...new Set([...changedSince.value, ...unseen])]
+      await writeTicks(unseen, false)
+    }
     let units: CommitUnit[]
     try {
       units = planCommit(r, picked, mode, s, stamp)
@@ -1236,7 +1254,24 @@ export const useImportStore = defineStore('import', () => {
     if (written.length > 0)
       await transactionsStore.wroteMany(written.some((u) => u.newTags.length > 0))
     const wrote = new Set(written)
-    if (failed === null) refused.value = units.filter((u) => !wrote.has(u)).flatMap((u) => u.refs)
+    if (failed === null) {
+      const refusedNow = units.filter((u) => !wrote.has(u)).flatMap((u) => u.refs)
+      if (refusedNow.length > 0) {
+        refused.value = [...new Set([...refused.value, ...refusedNow])]
+        // A tick was consent to the proposal shown: a line refused comes back unticked. The
+        // Import itself is written; a failure here leaves the tick, the line named all the same.
+        try {
+          await writeChoices(
+            [...new Set(refusedNow.map(lineRef))].map((ref) => ({
+              ref,
+              choice: withChoice(choiceOf(ref), { ticked: false }),
+            })),
+          )
+        } catch (e) {
+          console.warn('Could not untick the lines the import refused.', e)
+        }
+      }
+    }
 
     if (failed !== null) {
       const writtenRefs = written.flatMap((u) => u.refs)
@@ -1820,8 +1855,8 @@ export const useImportStore = defineStore('import', () => {
    * `pick` over the review built at Import, without the lines Pavel was not shown going in: one
    * whose proposal is not the one he saw (another action, or another row), and one the button
    * would not have taken in the review he saw (a waiting line the rebuild made New, ticked by
-   * default, or complete). They stay staged and are named in `changedSince`, so he sees them
-   * before they go in.
+   * default, or complete). They stay staged and are named in `changedSince` (`heldBack`, which
+   * `commit` adds there), so he sees them before they go in.
    */
   function asShown(pick: (r: Review) => string[], shown: Shown) {
     return (r: Review): string[] => {
@@ -1838,7 +1873,7 @@ export const useImportStore = defineStore('import', () => {
         if (unseen) changed.push(...l.refs)
         else taken.push(...refs)
       }
-      changedSince.value = changed
+      heldBack = changed
       return taken
     }
   }
@@ -1930,8 +1965,11 @@ export const useImportStore = defineStore('import', () => {
       }
       await transactionsStore.wroteMany(false)
       result.value = null
-      refused.value = []
-      changedSince.value = []
+      // The lines it puts back go in as they were before that Import; the lines named as changed
+      // or refused that it does not put back were never written, and stay named.
+      const back = new Set(outcome.undone.lines.map((l) => l.ref))
+      refused.value = refused.value.filter((ref) => !back.has(ref))
+      changedSince.value = changedSince.value.filter((ref) => !back.has(ref))
       takenTwice.value = null
       if (outcome.stagingError !== null) {
         error.value = `The import is undone, but its lines could not be put back into the review (${outcome.stagingError.message}): drop its files again to review them.`
@@ -1942,7 +1980,7 @@ export const useImportStore = defineStore('import', () => {
 
   /**
    * Leaves the result for the review ("Review the lines that wait") or the start: the lines named
-   * as refused or changed since Pavel looked stay named (`lineMark`) until the next commit starts.
+   * as refused or changed since Pavel looked stay named (`lineMark`) until they leave staging.
    */
   function dismissResult(): void {
     result.value = null
