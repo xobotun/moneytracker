@@ -263,9 +263,7 @@ describe('ImportView', () => {
   })
 
   it('from the result, Review the lines that wait goes back to the review, Import more to the start', async () => {
-    const m = await h.month()
-    // The pocket move stays: with it gone, the line naming no pocket would ask for its account.
-    await h.store.setTicked([m.refs.pocketOut, m.refs.pocketIn], false)
+    await h.month()
     await h.store.importSelected()
     const w = await h.mount(ImportView, { stubs: STUBS })
     // A result shows: no start screen on entry.
@@ -414,11 +412,9 @@ describe('ImportView', () => {
     expect(pageText()).not.toContain('copy.csv is already in this review')
   })
 
-  /** The page on the month's review, the pocket move left unticked, and a way to choose a file there. */
+  /** The page on the month's review and a way to choose a file there. */
   async function reviewToChooseIn() {
-    const m = await h.month()
-    // The pocket move stays, so after an Import the review comes back as a review (not the account question).
-    await h.store.setTicked([m.refs.pocketOut, m.refs.pocketIn], false)
+    await h.month()
     const w = await inReview()
     const picker = w.find<HTMLInputElement>('input[type=file]')
     const choose = async (file: File) => {
@@ -568,6 +564,28 @@ describe('ImportView', () => {
     expect(await live()).toHaveLength(before)
     expect(h.store.staged.some((l) => l.ref === m.refs.lidl)).toBe(true)
     expect(pageText()).not.toContain('Imported Lidl')
+    w.unmount()
+  })
+
+  it('an Undo that goes through but cannot put the lines back says so on the page', async () => {
+    const m = await h.month()
+    const w = await withDialog()
+    const before = (await live()).length
+    await openRef(w, m.refs.lidl)
+    await click('Save now')
+    expect(pageText()).toContain('Imported Lidl')
+    // The first step (the rows) succeeds; the second (the lines back into staging) fails.
+    vi.spyOn(held.staging!, 'restoreIn').mockRejectedValueOnce(new Error('the disk is full'))
+    await click('Undo')
+    await settle()
+    expect(await live()).toHaveLength(before)
+    expect(h.store.error).toContain('the disk is full')
+    expect(pageText()).toContain('The import is undone, but its lines could not be put back')
+    expect(pageText()).toContain('the disk is full')
+    // The next action takes the note away.
+    await h.store.discard()
+    await settle()
+    expect(pageText()).not.toContain('The import is undone')
     w.unmount()
   })
 
