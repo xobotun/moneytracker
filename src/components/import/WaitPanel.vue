@@ -1,18 +1,546 @@
 <script setup lang="ts">
-import type { ReviewLine } from '@/import/types'
+import { computed, onMounted, ref } from 'vue'
+import Button from 'primevue/button'
+import FormRefusal from '@/components/FormRefusal.vue'
+import MoneyText from '@/components/MoneyText.vue'
+import TransactionItem from '@/components/transactions/TransactionItem.vue'
+import { MUTED, useRowSupport } from '@/components/transactions/rowShared'
+import type { MoneyAmount } from '@/db/MoneyAmount'
+import type { ShortId } from '@/db/shortId'
+import type { UUID } from '@/db/uuid'
+import { formatShortDate, formatTimeOfDay } from '@/format/date'
+import { RowTakenTwiceError } from '@/import/commitPlan'
+import { feeOf } from '@/import/revolutPlan'
+import type { Candidate, CompletedByLine, Decision, ReviewLine, StagedLine } from '@/import/types'
+import { useAccountsStore } from '@/stores/accounts'
+import { dayOfLine, useImportStore } from '@/stores/importReview'
+import RowPicker from './RowPicker.vue'
+import TextWithAmounts from './TextWithAmounts.vue'
+import { candidateGap, sameDecision, sourceWords, zoneCity } from './waitWords'
 
 /**
- * A waiting line decided in place (board 4, import design §9.2): why it waits, the statement's line,
- * the candidates and one Button per choice in `line.choices` (`completed_by` and Ignore for a
- * `pending_completed` line). Reads from the store: `staged`, `decide`, `setLineAccount`,
- * `pickableFor`. `close`: Escape or Close.
+ * A waiting line decided in place (board 4, import design §9.2–§9.4), under its row, framed in
+ * amber: why it waits (the review's `why`, "Why it waits:" for a line that waits), how the last
+ * Import left it (`lineMark`), the statement's line as the bank wrote it, what importing it as is
+ * does ("Default: …"), the rows of Pavel's that may be it, each the Transactions row with where
+ * its time came from, its gap and its own choices ("Add to this row"), the completed lines a
+ * pending line may be (`completed_by`, worded by `completedByLine`), the pockets and accounts for
+ * a line naming none, and one Button per other choice of `line.choices`, in their order; the
+ * choice the review preselects is the primary Button, and goes first. "Pick one of my rows…"
+ * stands for every `pick` choice and opens `RowPicker`.
  *
- * A shell (page Task P1): its props and emits are final, its body is P5's to fill.
+ * A choice calls `decide` (a pocket or an account: `setLineAccount`); the panel then emits
+ * `close`, and the line moves to its group, ticked. A choice the store or the review refuses (a
+ * row another line took meanwhile) keeps the panel open, says why (`FormRefusal`) and leaves the
+ * line's tick as it was. Escape and Close emit `close`; the row gives the focus back to Decide.
  */
-defineProps<{ line: ReviewLine }>()
-defineEmits<{ close: [] }>()
+const props = defineProps<{ line: ReviewLine }>()
+const emit = defineEmits<{ close: [] }>()
+
+const store = useImportStore()
+const accounts = useAccountsStore()
+const root = ref<HTMLElement | null>(null)
+const busy = ref(false)
+const refusal = ref<string | null>(null)
+const picking = ref(false)
+
+/** The line as the review holds it now: the store builds the review again after every choice. */
+const line = computed<ReviewLine>(
+  () =>
+    store.review?.lines.find((l) => l.ref === props.line.ref || l.refs.includes(props.line.ref)) ??
+    props.line,
+)
+const stagedOf = (ref: string): StagedLine | null => store.staged.find((s) => s.ref === ref) ?? null
+const statementLines = computed(() => line.value.refs.flatMap((r) => stagedOf(r) ?? []))
+const head = computed(() => statementLines.value[0]?.line ?? null)
+const currency = computed(() => head.value?.currency ?? null)
+
+const { today, now, deviceZone, tableFor } = useRowSupport(() =>
+  line.value.candidates.map((c) => c.transaction),
+)
+const accountName = (id: ShortId | null) =>
+  id === null ? null : (accounts.byId.get(id)?.name ?? null)
+const dayWords = (day: string) => formatShortDate(day, today.value)
+/** A wall moment the statement wrote ('YYYY-MM-DD HH:MM:SS'), its time as written. */
+const wallWords = (wall: string) => `${dayWords(wall.slice(0, 10))} ${wall.slice(11)}`
+
+/** The line as names say it: "Uber, 7 Nov". */
+const name = computed(() => {
+  const l = head.value
+  if (l === null) return 'this line'
+  const day = dayOfLine(l)
+  return day === null ? l.text : `${l.text}, ${dayWords(day)}`
+})
+
+// ---------- the statement's line ----------
+
+interface StatementWords {
+  ref: string
+  before: string
+  amount: MoneyAmount
+  fee: MoneyAmount | null
+}
+const statements = computed<StatementWords[]>(() =>
+  statementLines.value.map((s) => {
+    const l = s.line
+    const zone = store.files.find((f) => f.id === s.file_id)?.zone ?? null
+    const parts = [l.type, `"${l.text}"`]
+    if (l.started !== null) {
+      parts.push(`started ${wallWords(l.started)}${zone ? ` (${zoneCity(zone)} time)` : ''}`)
+      if (l.completed !== null) parts.push(`completed ${wallWords(l.completed)}`)
+    } else if (l.date !== null) {
+      parts.push(
+        l.state === 'completed' ? `booked ${dayWords(l.date)}` : `started ${dayWords(l.date)}`,
+      )
+    }
+    if (l.state !== 'completed') parts.push(l.state)
+    const fee = l.source === 'revolut-csv' || l.pdf?.fee != null ? feeOf(l) : null
+    return {
+      ref: s.ref,
+      before: `From the statement: ${parts.join(' · ')} · `,
+      amount: l.amount,
+      fee,
+    }
+  }),
+)
+
+// ---------- how it stands ----------
+
+const MARK_WORDS = {
+  changed_since:
+    'Changed since you looked: what it does now is not what the review showed when you chose Import.',
+  refused: 'Not imported at the last Import: the row it writes to was deleted meanwhile.',
+} as const
+const mark = computed(() => {
+  const m = store.lineMark(line.value.ref)
+  return m === null ? null : MARK_WORDS[m]
+})
+
+/** Another staged line as a refusal names it: its bank's text and its day. */
+function otherLineWords(ref: string): string {
+  const l = stagedOf(ref)?.line
+  const day = l ? dayOfLine(l) : null
+  return `"${l?.text ?? ''}"${day ? ` of ${dayWords(day)}` : ''}`
+}
+/** Two of Pavel's choices that give one row to two lines (`RowTakenTwiceError`), in words. */
+function takenTwiceWords(refs: readonly string[]): string | null {
+  const own = new Set([...line.value.refs, ...line.value.merged])
+  if (!refs.some((r) => own.has(r))) return null
+  const others = refs.filter((r) => !own.has(r)).map(otherLineWords)
+  return `Your row is given to this line and to ${others.join(' and ')}: take one of these choices back.`
+}
+const shownRefusal = computed(
+  () =>
+    refusal.value ?? (store.takenTwice === null ? null : takenTwiceWords(store.takenTwice.refs)),
+)
+
+// ---------- the choices ----------
+
+const preselected = computed(() => line.value.preselected)
+const isPreselected = (d: Decision) => sameDecision(d, preselected.value)
+const candidateIds = computed(() => new Set(line.value.candidates.map((c) => c.transaction.id)))
+
+/** A choice that is about one of the candidate rows, drawn on that row. */
+function rowOfChoice(d: Decision): UUID | null {
+  const id =
+    (d.kind === 'add' && !d.use_bank_amount) || d.kind === 'link_transfer'
+      ? d.transaction_id
+      : (d.kind === 'update_pending' || d.kind === 'delete_pending') && d.transaction_id
+        ? d.transaction_id
+        : null
+  return id !== null && candidateIds.value.has(id) ? id : null
+}
+
+/** The candidates, the one whose choice is preselected first. */
+const candidates = computed<Candidate[]>(() => {
+  const list = [...line.value.candidates]
+  const first = list.findIndex((c) =>
+    line.value.choices.some((d) => rowOfChoice(d) === c.transaction.id && isPreselected(d)),
+  )
+  if (first > 0) list.unshift(...list.splice(first, 1))
+  return list
+})
+const choicesOnRow = (id: UUID) => line.value.choices.filter((d) => rowOfChoice(d) === id)
+const rowNoteOf = (c: Candidate) =>
+  [sourceWords(c.transaction), candidateGap(c)].filter((w) => w !== null).join(' · ')
+
+const keepsPending = computed(() => line.value.choices.some((d) => d.kind === 'delete_pending'))
+const bankAmountChoices = computed(
+  () => line.value.choices.filter((d) => d.kind === 'add' && d.use_bank_amount).length,
+)
+/** A candidate row's time, for a label that names the row. */
+function rowTime(id: UUID): string {
+  const t = line.value.candidates.find((c) => c.transaction.id === id)?.transaction
+  return t ? formatTimeOfDay(t.transaction_at.local) : ''
+}
+/** " at 18:31" for a candidate row; nothing for a row the panel does not list. */
+const atRow = (id: UUID) => (rowTime(id) ? ` at ${rowTime(id)}` : '')
+
+/** What a choice's Button says. */
+function labelOf(d: Decision): string {
+  switch (d.kind) {
+    case 'add':
+      if (rowOfChoice(d) !== null) return 'Add to this row'
+      if (!d.use_bank_amount) return `Add to your row${atRow(d.transaction_id)}`
+      return bankAmountChoices.value > 1
+        ? `Use the bank's amount on your row${atRow(d.transaction_id)}`
+        : "Use the bank's amount"
+    case 'separate':
+      return 'Two separate transactions'
+    case 'pick':
+      return 'Pick one of my rows…'
+    case 'ignore':
+      return keepsPending.value ? 'Keep it' : 'Ignore'
+    case 'link_transfer':
+      return 'Same money: make it one transfer'
+    case 'update_pending':
+      return d.overwrite ? 'Update it' : 'Keep mine'
+    case 'delete_pending':
+      return 'Delete it'
+    case 'import_again':
+      return 'Import again'
+    case 'completed_by':
+      return 'This is it'
+    case 'pocket':
+    case 'account':
+      return accountName(d.account_id) ?? ''
+  }
+}
+/** The Button's accessible name, naming the line or the row it is about. */
+function ariaOf(d: Decision): string {
+  const row = 'transaction_id' in d && d.transaction_id ? atRow(d.transaction_id) : ''
+  switch (d.kind) {
+    case 'add':
+      return d.use_bank_amount
+        ? `Use the bank's amount on your row${row}`
+        : `Add ${name.value} to your row${row}`
+    case 'link_transfer':
+      return `Same money: make ${name.value} one transfer with your row${row}`
+    case 'pocket':
+    case 'account':
+      return `Put ${head.value?.text ?? 'this line'} in ${accountName(d.account_id) ?? ''}`
+    default:
+      return row ? `${labelOf(d)}: your row${row}` : `${labelOf(d)}: ${name.value}`
+  }
+}
+
+/** The other choices, in the review's order, every `pick` as one "Pick one of my rows…", the preselected first. */
+const others = computed<Decision[]>(() => {
+  const out: Decision[] = []
+  let picked = false
+  for (const d of line.value.choices) {
+    if (rowOfChoice(d) !== null) continue
+    if (d.kind === 'completed_by' || d.kind === 'pocket' || d.kind === 'account') continue
+    if (d.kind === 'pick') {
+      if (picked) continue
+      picked = true
+    }
+    out.push(d)
+  }
+  const first = out.findIndex(isPreselected)
+  if (first > 0) out.unshift(...out.splice(first, 1))
+  return out
+})
+const hasIgnore = computed(() => others.value.some((d) => d.kind === 'ignore'))
+
+const pockets = computed(() => line.value.choices.filter((d) => d.kind === 'pocket'))
+const otherAccounts = computed(() => line.value.choices.filter((d) => d.kind === 'account'))
+/** The account Pavel gave the line himself, which he can take back. */
+const accountGiven = computed(() =>
+  accountName(stagedOf(line.value.ref)?.choice?.account_id ?? null),
+)
+
+/** A completed line as the panel words it, before its amount. */
+function completedWords(c: CompletedByLine): string {
+  const when = c.day === null ? null : `${dayWords(c.day)}${c.time ? ` ${c.time}` : ''}`
+  const where = accountName(c.account_id)
+  const from = c.ref !== null ? 'in this review' : 'from an earlier import'
+  return [when, where, `"${c.text}"`, from].filter((w) => w !== null).join(' · ')
+}
+const completedBy = computed(() =>
+  line.value.choices.flatMap((d) => {
+    if (d.kind !== 'completed_by') return []
+    const c = store.completedByLine(d)
+    return c === null ? [] : [{ decision: d, line: c, key: c.ref ?? c.line_id ?? '' }]
+  }),
+)
+const replacedBy = computed(() => {
+  const p = line.value.proposal
+  return p?.action === 'replace' ? store.completedByLine({ line_id: p.line_id }) : null
+})
+
+// ---------- choosing ----------
+
+/** The review line, other than this one, whose proposal takes the transaction `id` on this account. */
+function holderOf(id: UUID): ReviewLine | null {
+  return (
+    store.review?.lines.find((l) => {
+      const p = l.proposal
+      return (
+        l.ref !== line.value.ref &&
+        l.account_id === line.value.account_id &&
+        p !== null &&
+        (p.action === 'add' || p.action === 'complete' || p.action === 'delete') &&
+        p.transaction_id === id
+      )
+    }) ?? null
+  )
+}
+/** Why a row choice did not take: the review gives the row to a line that chose it first. */
+function rowRefused(d: Decision): string | null {
+  if (d.kind !== 'add' && d.kind !== 'pick' && d.kind !== 'link_transfer') return null
+  const p = line.value.proposal
+  if (p?.action === 'add' && p.transaction_id === d.transaction_id) return null
+  const holder = holderOf(d.transaction_id)
+  return holder
+    ? `Your row is taken by the line ${otherLineWords(holder.ref)}: decide that line otherwise first.`
+    : 'Your row is taken by another line: decide that line otherwise first.'
+}
+
+async function choose(d: Decision): Promise<void> {
+  if (busy.value) return
+  busy.value = true
+  refusal.value = null
+  const before = line.value
+  try {
+    if (d.kind === 'pocket' || d.kind === 'account') {
+      await store.setLineAccount(before.ref, d.account_id)
+    } else {
+      await store.decide(before.ref, d)
+      const refused = rowRefused(d)
+      if (refused !== null) {
+        // The choice stays out of the review: the line's tick is put back as it was.
+        await store.setTicked(line.value.refs, before.ticked)
+        refusal.value = refused
+        return
+      }
+    }
+    emit('close')
+  } catch (e) {
+    refusal.value =
+      e instanceof RowTakenTwiceError
+        ? (takenTwiceWords(e.refs) ?? e.message)
+        : e instanceof Error
+          ? e.message
+          : String(e)
+  } finally {
+    busy.value = false
+  }
+}
+
+/** "Choose another account": the line names no account again, and the panel asks again. */
+async function takeAccountBack(): Promise<void> {
+  if (busy.value) return
+  busy.value = true
+  refusal.value = null
+  try {
+    await store.setLineAccount(line.value.ref, null)
+  } catch (e) {
+    refusal.value = e instanceof Error ? e.message : String(e)
+  } finally {
+    busy.value = false
+  }
+}
+
+function press(d: Decision): void {
+  if (d.kind === 'pick') picking.value = true
+  else void choose(d)
+}
+function picked(id: UUID): void {
+  picking.value = false
+  void choose({ kind: 'pick', transaction_id: id })
+}
+
+onMounted(() => root.value?.focus())
+
+const PRIMARY = { severity: undefined, outlined: false } as const
+const SECONDARY = { severity: 'secondary', outlined: true } as const
+const look = (d: Decision) => (isPreselected(d) ? PRIMARY : SECONDARY)
 </script>
 
 <template>
-  <div />
+  <div
+    ref="root"
+    role="region"
+    :aria-label="`Decide: ${name}`"
+    tabindex="-1"
+    class="flex flex-col gap-3 rounded-lg border border-amber-300 bg-amber-50 p-3 outline-none focus-visible:ring-2 focus-visible:ring-amber-500 md:ml-9 md:p-4 dark:border-amber-700 dark:bg-amber-950/40"
+    @keydown.escape.stop="emit('close')"
+  >
+    <div class="flex items-start gap-2">
+      <p class="min-w-0 flex-1 text-sm font-medium text-amber-800 dark:text-amber-300" data-why>
+        <template v-if="line.group === 'waits'">Why it waits: </template
+        ><TextWithAmounts :text="line.why" :currency="currency" />
+      </p>
+      <Button
+        icon="pi pi-times"
+        label="Close"
+        text
+        severity="secondary"
+        size="small"
+        :aria-label="`Close the choices for ${name}`"
+        :pt="{ label: { class: 'hidden md:inline' } }"
+        @click="emit('close')"
+      />
+    </div>
+    <p v-if="mark" class="text-sm text-amber-800 dark:text-amber-300" data-mark>{{ mark }}</p>
+
+    <p
+      v-for="s in statements"
+      :key="s.ref"
+      class="rounded-md border border-gray-200 bg-gray-50 px-2.5 py-2 font-mono text-xs break-words text-gray-600 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300"
+      data-statement
+    >
+      {{ s.before }}<MoneyText :amount="s.amount" class="whitespace-nowrap" /><template
+        v-if="s.fee"
+      >
+        · fee <MoneyText :amount="s.fee" class="whitespace-nowrap"
+      /></template>
+    </p>
+
+    <p v-if="line.default_text" class="text-sm" data-default>
+      <TextWithAmounts :text="line.default_text" :currency="currency" />
+    </p>
+    <p v-else-if="line.locked" class="text-sm" data-default>
+      No default: it stays here until you choose.
+    </p>
+
+    <div
+      v-for="c in candidates"
+      :key="c.transaction.id"
+      :data-candidate="c.transaction.id"
+      class="rounded-md border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-900"
+    >
+      <ul>
+        <TransactionItem
+          :transaction="c.transaction"
+          :interactive="false"
+          :today="today"
+          :now="now"
+          :device-zone="deviceZone"
+          :table-for="tableFor"
+          :view-account-id="line.account_id"
+        >
+          <template #note
+            ><span data-gap>{{ rowNoteOf(c) }}</span></template
+          >
+        </TransactionItem>
+      </ul>
+      <div
+        v-if="choicesOnRow(c.transaction.id).length > 0"
+        class="flex flex-wrap justify-end gap-2 px-3 pb-2"
+      >
+        <Button
+          v-for="d in choicesOnRow(c.transaction.id)"
+          :key="JSON.stringify(d)"
+          :label="labelOf(d)"
+          :aria-label="ariaOf(d)"
+          size="small"
+          v-bind="look(d)"
+          :disabled="busy"
+          @click="choose(d)"
+        />
+      </div>
+    </div>
+
+    <div v-if="replacedBy" class="text-sm" data-replaced-by>
+      Its completed line: {{ completedWords(replacedBy) }}
+      <MoneyText v-if="replacedBy.amount" :amount="replacedBy.amount" class="whitespace-nowrap" />
+    </div>
+
+    <div v-if="completedBy.length > 0" class="flex flex-col gap-2">
+      <p class="text-sm">Completed lines that may be it:</p>
+      <div
+        v-for="c in completedBy"
+        :key="c.key"
+        class="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-gray-200 bg-white px-3 py-2 text-sm dark:border-gray-700 dark:bg-gray-900"
+        data-completed-by
+      >
+        <span class="min-w-0 flex-1" data-words>{{ completedWords(c.line) }}</span>
+        <MoneyText
+          v-if="c.line.amount"
+          :amount="c.line.amount"
+          class="whitespace-nowrap"
+          data-amount
+        />
+        <Button
+          label="This is it"
+          :aria-label="`This is it: ${c.line.text}${c.line.day ? `, ${dayWords(c.line.day)}` : ''}`"
+          size="small"
+          severity="secondary"
+          outlined
+          :disabled="busy"
+          @click="choose(c.decision)"
+        />
+      </div>
+    </div>
+
+    <div v-if="pockets.length > 0" class="flex flex-wrap items-center gap-2" data-pockets>
+      <span class="text-sm" data-ask>Which pocket?</span>
+      <Button
+        v-for="d in pockets"
+        :key="JSON.stringify(d)"
+        :label="labelOf(d)"
+        :aria-label="ariaOf(d)"
+        size="small"
+        v-bind="look(d)"
+        :disabled="busy"
+        @click="choose(d)"
+      />
+    </div>
+    <div v-if="otherAccounts.length > 0" class="flex flex-wrap items-center gap-2" data-accounts>
+      <span class="text-sm" data-ask>{{
+        pockets.length > 0 ? 'Or another account:' : 'Which account?'
+      }}</span>
+      <Button
+        v-for="d in otherAccounts"
+        :key="JSON.stringify(d)"
+        :label="labelOf(d)"
+        :aria-label="ariaOf(d)"
+        size="small"
+        v-bind="look(d)"
+        :disabled="busy"
+        @click="choose(d)"
+      />
+    </div>
+    <div v-if="accountGiven" class="flex flex-wrap items-center gap-2 text-sm" data-account-given>
+      <span data-ask>In {{ accountGiven }}, as you chose.</span>
+      <Button
+        label="Choose another account"
+        size="small"
+        severity="secondary"
+        outlined
+        :disabled="busy"
+        @click="takeAccountBack"
+      />
+    </div>
+
+    <div v-if="others.length > 0" class="flex flex-wrap items-center gap-2" data-choices>
+      <Button
+        v-for="d in others"
+        :key="JSON.stringify(d)"
+        :label="labelOf(d)"
+        :aria-label="ariaOf(d)"
+        size="small"
+        v-bind="look(d)"
+        :disabled="busy"
+        @click="press(d)"
+      />
+    </div>
+    <p v-if="hasIgnore" class="text-xs" :class="MUTED">
+      <template v-if="keepsPending">
+        Keep it is remembered: your pending row stays, and a later statement with this line will not
+        offer it again.
+      </template>
+      <template v-else>
+        Ignore is remembered: a later statement with this line will not offer it again.
+      </template>
+    </p>
+
+    <div class="flex">
+      <FormRefusal :text="shownRefusal" own-row />
+    </div>
+
+    <RowPicker v-if="picking" :refs="line.refs" @picked="picked" @close="picking = false" />
+  </div>
 </template>
