@@ -1,0 +1,202 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { defineComponent, h as vh } from 'vue'
+import type { VueWrapper } from '@vue/test-utils'
+import { csv, row } from '@/import/__tests__/csvFixtures'
+import { useImportStore } from '@/stores/importReview'
+import { button, choose, pageText, settle } from '@/components/tags/__tests__/dom'
+import PartQuestions from '../PartQuestions.vue'
+import {
+  cardPayment,
+  CURRENT_PART,
+  RAINY_PART,
+  setupImportHarness,
+  teardownImportHarness,
+  type ImportHarness,
+} from './harness'
+
+vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/dbInitMock')).dbInit)
+
+let h: ImportHarness
+beforeEach(async () => {
+  h = await setupImportHarness()
+})
+afterEach(() => teardownImportHarness(h))
+
+/** The question as the page gives it: the store's files, followed as they change. */
+const Host = defineComponent({
+  emits: ['done', 'cancel'],
+  setup(_, { emit }) {
+    const store = useImportStore()
+    return () =>
+      vh(PartQuestions, {
+        files: store.files,
+        onDone: () => emit('done'),
+        onCancel: () => emit('cancel'),
+      })
+  },
+})
+const mountQuestions = () => h.mount(Host)
+
+const pocketLine = (pocket: string) =>
+  row({
+    Type: 'Transfer',
+    Product: 'Deposit',
+    Description: `To EUR ${pocket}`,
+    'Started Date': '2026-11-06 09:00:00',
+    'Completed Date': '2026-11-06 09:00:00',
+    Amount: '-200.00',
+  })
+const kiosk = (product = 'Current') =>
+  cardPayment('Kiosk', '2026-11-04 12:00:00', '-5.00', { Product: product })
+
+const selects = () => [...document.querySelectorAll<HTMLElement>('[id^=part-account-]')]
+const buttonLabel = (w: VueWrapper, label: string) =>
+  w.findAll('button').find((b) => b.text() === label || b.attributes('aria-label') === label)!
+
+describe('PartQuestions', () => {
+  it('asks for each part with its line count', async () => {
+    await h.drop(
+      csv(
+        cardPayment('Lidl', '2026-11-03 18:41:07', '-12.34'),
+        kiosk(),
+        pocketLine('Rainy day'),
+        cardPayment('Naming none', '2026-11-07 12:00:00', '-1.00', { Product: 'Deposit' }),
+      ),
+    )
+    await mountQuestions()
+    const text = pageText()
+    expect(text).toContain(
+      'This file does not say which of your accounts it belongs to. For each part of it, pick the account in the app; the answers are remembered for the next import.',
+    )
+    expect(text).toContain('In the file')
+    expect(text).toContain('Account in the app')
+    expect(text).toContain('Why')
+    expect(text).toContain('Current · EUR')
+    expect(text).toContain('2 lines')
+    expect(text).toContain('Deposit · "Rainy day"')
+    expect(text).toContain('Deposit · lines naming no pocket')
+    expect(text).toContain('Decided line by line in the review')
+    expect(text).toContain('Ignored lines are remembered and not offered again.')
+  })
+
+  it('lists the ranked accounts first with their reasons, the top one derived', async () => {
+    await h.drop(csv(pocketLine('Rainy day'), kiosk('Deposit')))
+    const file = h.store.files[0]!
+    const part = file.parts.find((p) => p.pocket === 'Rainy day')!
+    expect(part.ranked[0]).toMatchObject({ account_id: h.ids.rainy })
+    expect(part.ranked[0]!.reasons.length).toBeGreaterThan(0)
+    await mountQuestions()
+    const shown = selects()[0]!.closest('.p-select') as HTMLElement
+    expect(shown.textContent).toContain('Rainy day')
+    // The pre-picked top account is a guess: faint, with its source as the title.
+    expect(shown.querySelector('.opacity-80')).not.toBeNull()
+    expect(shown.getAttribute('title')).toContain(part.ranked[0]!.reasons[0]!)
+    expect(pageText()).toContain(part.ranked[0]!.reasons.join(', '))
+    shown.click()
+    await settle()
+    const options = [...document.querySelectorAll('.p-select-overlay [role=option]')].map((o) =>
+      o.textContent!.trim(),
+    )
+    // The group's label first, then the ranked account with its reasons, then the others.
+    expect(options[0]).toBe('Most likely')
+    expect(options[1]).toContain('Rainy day')
+    expect(options[1]).toContain(part.ranked[0]!.reasons[0]!)
+    expect(options.indexOf('Other accounts')).toBeGreaterThan(1)
+  })
+
+  it('"New account" creates the pocket\'s account and answers the part', async () => {
+    const file = await h.drop(csv(pocketLine('Savings pot')))
+    const w = await mountQuestions()
+    await buttonLabel(w, 'New account for Deposit · "Savings pot"').trigger('click')
+    await settle()
+    expect((document.getElementById('account-name') as HTMLInputElement).value).toBe('Savings pot')
+    button('Add account').click()
+    await settle()
+    const made = h.store.files[0]!.parts.find((p) => p.pocket === 'Savings pot')!
+    expect(made.answer).toMatchObject({ account_id: expect.any(String) })
+    const id = (made.answer as { account_id: string }).account_id
+    expect(file.id).toBe(h.store.files[0]!.id)
+    const accounts = (await import('@/stores/accounts')).useAccountsStore()
+    expect(accounts.byId.get(id as never)?.name).toBe('Savings pot')
+  })
+
+  it('"Ignore these lines" answers ignore', async () => {
+    await h.drop(csv(kiosk(), pocketLine('Rainy day')))
+    const w = await mountQuestions()
+    await buttonLabel(w, 'Ignore the lines of Current · EUR').trigger('click')
+    await settle()
+    const part = h.store.files[0]!.parts.find((p) => p.key === CURRENT_PART)!
+    expect(part.answer).toEqual({ ignore: true })
+    expect(pageText()).toContain('Ignored')
+  })
+
+  it('"Review" refuses while a part has no account, naming it', async () => {
+    await h.drop(csv(kiosk()))
+    const w = await mountQuestions()
+    expect(h.store.files[0]!.parts[0]!.ranked.every((r) => r.score === 0)).toBe(true)
+    await buttonLabel(w, 'Review 1 line').trigger('click')
+    await settle()
+    expect(w.find('[data-refusal]').text()).toBe('Current · EUR still needs an account')
+    expect(w.emitted('done')).toBeUndefined()
+    expect(h.store.phase).toBe('accounts')
+  })
+
+  it('"Review" answers the picked parts, the derived guess too, and says done', async () => {
+    await h.drop(csv(kiosk(), pocketLine('Rainy day')))
+    const w = await mountQuestions()
+    await choose(selects()[0]!.id, 'Revolut EUR')
+    await buttonLabel(w, 'Review 2 lines').trigger('click')
+    await settle()
+    expect(w.emitted('done')).toHaveLength(1)
+    const parts = h.store.files[0]!.parts
+    expect(parts.find((p) => p.key === CURRENT_PART)!.answer).toEqual({
+      account_id: h.ids.revolut,
+    })
+    expect(parts.find((p) => p.key === RAINY_PART)!.answer).toEqual({ account_id: h.ids.rainy })
+    expect(h.store.phase).toBe('review')
+  })
+
+  it('Cancel removes the files still unanswered', async () => {
+    await h.drop(csv(pocketLine('Savings pot')), 'one.csv')
+    const answered = await h.drop(
+      csv(cardPayment('Lidl', '2026-11-03 18:41:07', '-12.34')),
+      'two.csv',
+    )
+    await h.store.answerPart(answered.id, CURRENT_PART, { account_id: h.ids.revolut })
+    const w = await mountQuestions()
+    await buttonLabel(w, 'Cancel').trigger('click')
+    await settle()
+    expect(w.emitted('cancel')).toHaveLength(1)
+    expect(h.store.files.map((f) => f.name)).toEqual(['two.csv'])
+  })
+
+  it('a part the evidence answered shows its source and can be changed', async () => {
+    const file = await h.drop(csv(kiosk(), pocketLine('Rainy day')))
+    // The pocket is answered by a rule; the Current part is open.
+    await h.store.saveRule({
+      source: 'revolut-csv',
+      account_id: null,
+      pattern: { type: 'part', part: RAINY_PART },
+      outcome: { account_id: h.ids.rainy },
+    })
+    expect(h.store.files[0]!.parts.find((p) => p.key === RAINY_PART)).toMatchObject({
+      answer: { account_id: h.ids.rainy },
+      answer_source: 'rule',
+    })
+    const w = await mountQuestions()
+    const answer = w.find('[data-answer]')
+    expect(answer.text()).toContain('Rainy day')
+    expect(answer.find('.opacity-80').exists()).toBe(true)
+    expect(answer.find('span').attributes('title')).toContain('your rule')
+    expect(pageText()).toContain('your rule')
+    const change = buttonLabel(w, 'Change the account of Deposit · "Rainy day"')
+    expect(change.classes().join(' ')).toContain('p-button-outlined')
+    await change.trigger('click')
+    await settle()
+    await choose(selects()[selects().length - 1]!.id, 'Holiday')
+    const part = h.store.files[0]!.parts.find((p) => p.key === RAINY_PART)!
+    expect(part.answer).toEqual({ account_id: h.ids.holiday })
+    expect(part.answer_source).toBe('asked')
+    expect(file.id).toBe(h.store.files[0]!.id)
+  })
+})
