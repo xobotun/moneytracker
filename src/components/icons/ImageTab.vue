@@ -3,12 +3,12 @@ import { computed, ref, useTemplateRef, watch } from 'vue'
 import Button from 'primevue/button'
 import Message from 'primevue/message'
 import { getImagesRepository } from '@/db/init'
+import { formatBytes } from '@/format/bytes'
 import { encodeRaster } from '@/icons/rasterEncode'
 import { imageIcon, type Icon, type SetIcon } from '@/icons/types'
 import {
   UploadError,
   WARN_IMAGE_BYTES,
-  formatBytes,
   prepareUpload,
   type PreparedImage,
 } from '@/icons/upload'

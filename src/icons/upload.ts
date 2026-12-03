@@ -1,3 +1,4 @@
+import { formatBytes } from '@/format/bytes'
 import type { ImagePutInput } from '@/db/repositories/ImagesRepository'
 import { imageDataUrl } from './dataUrl'
 import type { EncodedRaster } from './rasterEncode'
@@ -20,13 +21,6 @@ export function sizeVerdict(bytes: number): SizeVerdict {
   if (bytes > MAX_IMAGE_BYTES) return 'refuse'
   if (bytes > WARN_IMAGE_BYTES) return 'warn'
   return 'ok'
-}
-
-/** '153 KB', '1.2 MB'. */
-export function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} bytes`
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
 /** A file that cannot become an icon; the message is for the user. */

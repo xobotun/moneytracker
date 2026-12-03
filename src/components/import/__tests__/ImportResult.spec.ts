@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { VueWrapper } from '@vue/test-utils'
 import { button as domButton, settle } from '@/components/tags/__tests__/dom'
+import { held } from '@/components/budgets/__tests__/dbInitMock'
 import { moneyAmount } from '@/db/MoneyAmount'
 import type { UUID } from '@/db/uuid'
 import { UNDO_BLOCKED, UNDO_SUPERSEDED } from '@/import/undo'
@@ -125,6 +126,20 @@ describe('ImportResult', () => {
     const refs = h.store.review!.lines.flatMap((l) => l.refs)
     expect(refs).toContain(m.refs.lidl)
     expect(refs).toContain(m.refs.rewe)
+  })
+
+  it("says on the page when Undo goes through but cannot put the lines back", async () => {
+    await h.month()
+    h.tick()
+    await h.store.importSelected()
+    const w = await h.mount(ImportView)
+    vi.spyOn(held.staging!, 'restoreIn').mockRejectedValueOnce(new Error('the disk is full'))
+    await button(w, 'Undo this import')!.trigger('click')
+    await settle()
+    // The result screen is gone, so the page says it.
+    expect(w.find('[data-import-result]').exists()).toBe(false)
+    expect(w.text()).toContain('The import is undone, but its lines could not be put back')
+    expect(w.text()).toContain('the disk is full')
   })
 
   it('does not promise to remove rules or tags', async () => {

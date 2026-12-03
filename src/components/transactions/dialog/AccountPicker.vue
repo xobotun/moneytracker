@@ -10,7 +10,7 @@ import { useAccountsStore } from '@/stores/accounts'
  * Picks the account of one side (§6.3): the active accounts in their groups, as the Accounts page
  * orders them. An archived account the row holds (`heldId`, or the value itself) stays offered,
  * marked "(archived)". `exclude`: the account the other side of a transfer uses. A `source`
- * marks the value as derived: faint, the source said after it ("· last used") and as its title.
+ * marks the value as derived: faint, the source said after it ("· last used", unless `hideSource`) and as its title.
  * `variant`: a field (the PC's labelled row) or a line of text (the phone's "from Revolut EUR";
  * `prefix`, which an empty line asks with: "To which account?"). `ranked`: accounts to offer first,
  * in a "Most likely" group, each with its reasons under it (the Import page's account question);
@@ -21,6 +21,8 @@ const props = defineProps<{
   variant: 'line' | 'field'
   prefix?: 'from' | 'to'
   source?: string | null
+  /** Keeps the source out of the value's text (it stays the title): a column beside says it. */
+  hideSource?: boolean
   exclude?: ShortId | null
   ranked?: readonly { account_id: ShortId; reasons: readonly string[] }[]
   only?: (account: Account) => boolean
@@ -122,7 +124,7 @@ const passThrough = computed(() => {
         <span v-if="value" class="block truncate">
           <span v-if="prefix">{{ `${prefix} ` }}</span>
           <span :class="source && DERIVED_CLASS">{{ labelOf(value) }}</span>
-          <span v-if="source" class="text-sm text-gray-500 dark:text-gray-400">{{
+          <span v-if="source && !hideSource" class="text-sm text-gray-500 dark:text-gray-400">{{
             ` · ${source}`
           }}</span>
         </span>

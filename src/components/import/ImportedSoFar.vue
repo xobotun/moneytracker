@@ -28,7 +28,7 @@ const rows = computed(() => {
       if (!done) return { id: a.id, name: a.name, sources: null, upTo: null }
       const at = done.line_at
       const pad = (n: number) => String(n).padStart(2, '0')
-      const day = `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`
+      const day = todayLocal(at)
       const timed = done.sources.some((s) => WITH_TIMES.includes(s))
       const clock = timed
         ? `, ${formatTimeOfDay(`${day}T${pad(at.getHours())}:${pad(at.getMinutes())}`)}`
