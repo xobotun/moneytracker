@@ -189,7 +189,7 @@ describe('ImportView', () => {
     expect(h.store.files).toHaveLength(1)
   })
 
-  it('counts no line recorded as ignored in the unfinished-import banner, and shows none without others', async () => {
+  it("leaves the lines recorded as ignored out of the unfinished-import banner's count", async () => {
     await h.month()
     const w = await h.mount(ImportView, { stubs: STUBS })
     const one = h.store.review!.lines[0]!

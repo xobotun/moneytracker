@@ -3,14 +3,15 @@ import type { ReviewLine, StagedLine } from '@/import/types'
 import { dayOfLine } from '@/stores/importReview'
 
 /**
- * The refs of the staged lines recorded as ignored (Ignore selected): the review shows them under
- * Seen before as "Ignored earlier". They do not wait for anything, so no count of waiting lines
- * takes them. The store exposes no flag for it; the review's group and reason is what there is.
+ * The refs of the staged lines recorded as ignored (Ignore selected): a line seen before whose
+ * recorded import line has no transaction (the review words it "Ignored earlier"). They do not
+ * wait for anything, so no count of waiting lines takes them. A line only ticked to ignore has no
+ * recorded line yet and still counts.
  */
 export function ignoredRefsOf(lines: readonly ReviewLine[]): Set<string> {
   const out = new Set<string>()
   for (const l of lines) {
-    if (l.group !== 'seen' || !l.why.startsWith('Ignored earlier')) continue
+    if (l.group !== 'seen' || l.recorded === null || l.recorded.transaction_id !== null) continue
     for (const r of [l.ref, ...l.refs, ...l.merged]) out.add(r)
   }
   return out

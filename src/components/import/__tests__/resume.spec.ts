@@ -31,13 +31,20 @@ describe('resumeOf', () => {
     expect(resumeOf(lines, '2026-11-28', ignored)).toEqual({ waiting: 1, period: '9 Nov' })
   })
 
-  it('knows a line shown as Ignored earlier by its group and why, with its merged refs', () => {
-    const line = (ref: string, group: string, why: string, merged: string[] = []) =>
-      ({ ref, refs: [ref], merged, group, why }) as unknown as ReviewLine
+  it('knows an ignored line by its recorded import line, whatever the words, with its merged refs', () => {
+    const line = (
+      ref: string,
+      group: string,
+      recorded: { transaction_id: string | null } | null,
+      why: string,
+      merged: string[] = [],
+    ) => ({ ref, refs: [ref], merged, group, recorded, why }) as unknown as ReviewLine
     const refs = ignoredRefsOf([
-      line('a', 'seen', 'Ignored earlier. No category yet.', ['a2']),
-      line('b', 'seen', 'Seen before.'),
-      line('c', 'waits', 'Ignored earlier.'),
+      line('a', 'seen', { transaction_id: null }, 'Some other words entirely.', ['a2']),
+      line('b', 'seen', { transaction_id: 't1' }, 'Ignored earlier.'),
+      line('c', 'waits', { transaction_id: null }, 'Ignored earlier.'),
+      // Ticked to ignore, not committed: no recorded line yet.
+      line('d', 'seen', null, 'Ignored by you.'),
     ])
     expect([...refs].sort()).toEqual(['a', 'a2'])
   })
