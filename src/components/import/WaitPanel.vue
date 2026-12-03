@@ -79,13 +79,17 @@ interface StatementWords {
   ref: string
   /** The words up to the zone ("started 7 Nov 18:30:20 "), then the zone, then the rest, with the amount. */
   before: string
-  zone: { words: string; title: string } | null
+  zone: { words: string; title: string; derived: boolean } | null
   middle: string
   amount: MoneyAmount
   fee: MoneyAmount | null
 }
-const ZONE_FROM_FILE = "The statement's time zone, as the file's zone says"
-const ZONE_FROM_DEVICE = "This device's time zone: the file names none"
+/** Where a file's zone came from (`zone_source`): the app's default, the file's earlier imports, or Pavel. */
+const ZONE_TITLES = {
+  default: "The app's default time zone: the file names none",
+  overlap: 'The time zone your earlier imports of this account fit',
+  typed: 'The time zone you chose for this file',
+} as const
 const statements = computed<StatementWords[]>(() =>
   statementLines.value.map((s) => {
     const l = s.line
@@ -100,7 +104,9 @@ const statements = computed<StatementWords[]>(() =>
         // The zone is the app's reading, not the statement's own words: shown as derived.
         zoneWords = {
           words: `(${zoneCity(zone)} time)`,
-          title: file?.zone_source === 'default' ? ZONE_FROM_DEVICE : ZONE_FROM_FILE,
+          title: ZONE_TITLES[file?.zone_source ?? 'default'],
+          // What Pavel picked is his own word; the other two are the app's reading.
+          derived: file?.zone_source !== 'typed',
         }
       }
       if (l.completed !== null) tail.push(`completed ${wallWords(l.completed)}`)
@@ -399,7 +405,11 @@ const look = (d: Decision) => (isPreselected(d) ? PRIMARY : SECONDARY)
       data-statement
     >
       {{ s.before
-      }}<span v-if="s.zone" :class="DERIVED_CLASS" :title="s.zone.title">{{ s.zone.words }}</span
+      }}<span
+        v-if="s.zone"
+        :class="s.zone.derived ? DERIVED_CLASS : undefined"
+        :title="s.zone.title"
+        >{{ s.zone.words }}</span
       >{{ s.middle }}<MoneyText :amount="s.amount" class="whitespace-nowrap" /><template
         v-if="s.fee"
       >
