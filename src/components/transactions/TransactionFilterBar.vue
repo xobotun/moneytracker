@@ -218,8 +218,10 @@ function takeTypedDay(event: KeyboardEvent) {
 
 // --- Chips (TransactionFilterChips) and Back to today ---
 
-/** Whether a chip shows: one per account and tag picked. */
-const hasChips = computed(() => activeFilterCount(props.state) > 0)
+/** Whether a chip shows: one per account and tag picked, and the import's. */
+const hasChips = computed(
+  () => activeFilterCount(props.state) > 0 || props.state.importedAt !== null,
+)
 
 /** Back to today: the button goes with the jump, taking the focus away: the page's scroller keeps it. */
 function backToToday(event: Event) {

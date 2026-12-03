@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import Button from 'primevue/button'
 import { focusScrollerOf } from '@/components/focusScroller'
+import { formatMoment } from '@/format/date'
 import { useAccountsStore } from '@/stores/accounts'
 import { useTagsStore } from '@/stores/tags'
 import { tagTreeOptions } from '@/tags/tree'
@@ -36,12 +37,15 @@ interface Chip {
   parents: string
   /** "Revolut EUR", "Groceries", with " (archived)" when it is */
   name: string
+  /** A chip worded whole, the same at every width (the import's): `kind` and `parents` stay empty. */
+  text?: string
   /** The filters without it. */
   without: Partial<ListFilterState>
 }
 
 /** "Category: Food › Groceries": what a chip says from `md` up, and its button's name after "Remove filter". */
 const chipLabel = (chip: Chip) =>
+  chip.text ??
   `${chip.kind}: ${chip.parents === '' ? '' : `${chip.parents} › `}${chip.name}`
 
 const chips = computed<Chip[]>(() => {
@@ -72,6 +76,17 @@ const chips = computed<Chip[]>(() => {
       })
     }
   }
+  if (s.importedAt !== null) {
+    const text = `From the import of ${formatMoment(new Date(s.importedAt))}`
+    result.push({
+      key: 'imported',
+      kind: '',
+      parents: '',
+      name: text,
+      text,
+      without: { importedAt: null },
+    })
+  }
   return result
 })
 
@@ -99,7 +114,7 @@ function removeChip(event: Event, chip: Chip) {
         <!-- In the button's own slot: a PrimeVue label cannot hide a part of itself.
              A phone shows the name alone; the kind and the path join it from md up. -->
         <span class="p-button-label">
-          <span class="hidden md:inline" data-chip-kind>{{ `${chip.kind}: ` }}</span>
+          <span v-if="chip.kind !== ''" class="hidden md:inline" data-chip-kind>{{ `${chip.kind}: ` }}</span>
           <span v-if="chip.parents !== ''" class="hidden md:inline" data-chip-parents>{{
             `${chip.parents} › `
           }}</span>
