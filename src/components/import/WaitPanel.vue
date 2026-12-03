@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import Button from 'primevue/button'
 import FormRefusal from '@/components/FormRefusal.vue'
+import { DERIVED_CLASS } from '@/components/derived'
 import MoneyText from '@/components/MoneyText.vue'
 import TransactionItem from '@/components/transactions/TransactionItem.vue'
 import { MUTED, useRowSupport } from '@/components/transactions/rowShared'
@@ -16,7 +17,14 @@ import { useAccountsStore } from '@/stores/accounts'
 import { dayOfLine, useImportStore } from '@/stores/importReview'
 import RowPicker from './RowPicker.vue'
 import TextWithAmounts from './TextWithAmounts.vue'
-import { candidateGap, sameDecision, sourceWords, zoneCity } from './waitWords'
+import {
+  candidateGap,
+  holderOfRow,
+  lineWords,
+  sameDecision,
+  sourceWords,
+  zoneCity,
+} from './waitWords'
 
 /**
  * A waiting line decided in place (board 4, import design §9.2–§9.4), under its row, framed in
@@ -76,28 +84,45 @@ const name = computed(() => {
 
 interface StatementWords {
   ref: string
+  /** The words up to the zone ("started 7 Nov 18:30:20 "), then the zone, then the rest, with the amount. */
   before: string
+  zone: { words: string; title: string } | null
+  middle: string
   amount: MoneyAmount
   fee: MoneyAmount | null
 }
+const ZONE_FROM_FILE = "The statement's time zone, as the file's zone says"
+const ZONE_FROM_DEVICE = "This device's time zone: the file names none"
 const statements = computed<StatementWords[]>(() =>
   statementLines.value.map((s) => {
     const l = s.line
-    const zone = store.files.find((f) => f.id === s.file_id)?.zone ?? null
-    const parts = [l.type, `"${l.text}"`]
+    const file = store.files.find((f) => f.id === s.file_id)
+    const zone = file?.zone ?? null
+    const head = [l.type, `"${l.text}"`]
+    const tail: string[] = []
+    let zoneWords: StatementWords['zone'] = null
     if (l.started !== null) {
-      parts.push(`started ${wallWords(l.started)}${zone ? ` (${zoneCity(zone)} time)` : ''}`)
-      if (l.completed !== null) parts.push(`completed ${wallWords(l.completed)}`)
+      head.push(`started ${wallWords(l.started)}`)
+      if (zone) {
+        // The zone is the app's reading, not the statement's own words: shown as derived.
+        zoneWords = {
+          words: `(${zoneCity(zone)} time)`,
+          title: file?.zone_source === 'default' ? ZONE_FROM_DEVICE : ZONE_FROM_FILE,
+        }
+      }
+      if (l.completed !== null) tail.push(`completed ${wallWords(l.completed)}`)
     } else if (l.date !== null) {
-      parts.push(
+      head.push(
         l.state === 'completed' ? `booked ${dayWords(l.date)}` : `started ${dayWords(l.date)}`,
       )
     }
-    if (l.state !== 'completed') parts.push(l.state)
+    if (l.state !== 'completed') tail.push(l.state)
     const fee = l.source === 'revolut-csv' || l.pdf?.fee != null ? feeOf(l) : null
     return {
       ref: s.ref,
-      before: `From the statement: ${parts.join(' · ')} · `,
+      before: `From the statement: ${head.join(' · ')}${zoneWords ? ' ' : ' · '}`,
+      zone: zoneWords,
+      middle: `${zoneWords ? ' · ' : ''}${tail.map((t) => `${t} · `).join('')}`,
       amount: l.amount,
       fee,
     }
@@ -117,11 +142,7 @@ const mark = computed(() => {
 })
 
 /** Another staged line as a refusal names it: its bank's text and its day. */
-function otherLineWords(ref: string): string {
-  const l = stagedOf(ref)?.line
-  const day = l ? dayOfLine(l) : null
-  return `"${l?.text ?? ''}"${day ? ` of ${dayWords(day)}` : ''}`
-}
+const otherLineWords = (ref: string) => lineWords(store.staged, ref, dayWords)
 /** Two of Pavel's choices that give one row to two lines (`RowTakenTwiceError`), in words. */
 function takenTwiceWords(refs: readonly string[]): string | null {
   const own = new Set([...line.value.refs, ...line.value.merged])
@@ -219,6 +240,9 @@ function ariaOf(d: Decision): string {
     case 'pocket':
     case 'account':
       return `Put ${head.value?.text ?? 'this line'} in ${accountName(d.account_id) ?? ''}`
+    case 'pick':
+      // It opens a picker of all the rows, so the name is the line's, not one row's.
+      return `${labelOf(d)}: ${name.value}`
     default:
       return row ? `${labelOf(d)}: your row${row}` : `${labelOf(d)}: ${name.value}`
   }
@@ -272,20 +296,8 @@ const replacedBy = computed(() => {
 // ---------- choosing ----------
 
 /** The review line, other than this one, whose proposal takes the transaction `id` on this account. */
-function holderOf(id: UUID): ReviewLine | null {
-  return (
-    store.review?.lines.find((l) => {
-      const p = l.proposal
-      return (
-        l.ref !== line.value.ref &&
-        l.account_id === line.value.account_id &&
-        p !== null &&
-        (p.action === 'add' || p.action === 'complete' || p.action === 'delete') &&
-        p.transaction_id === id
-      )
-    }) ?? null
-  )
-}
+const holderOf = (id: UUID): ReviewLine | null =>
+  holderOfRow(store.review, id, line.value.account_id, new Set([line.value.ref]))
 /** Why a row choice did not take: the review gives the row to a line that chose it first. */
 function rowRefused(d: Decision): string | null {
   if (d.kind !== 'add' && d.kind !== 'pick' && d.kind !== 'link_transfer') return null
@@ -401,7 +413,9 @@ const look = (d: Decision) => (isPreselected(d) ? PRIMARY : SECONDARY)
       class="rounded-md border border-gray-200 bg-gray-50 px-2.5 py-2 font-mono text-xs break-words text-gray-600 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300"
       data-statement
     >
-      {{ s.before }}<MoneyText :amount="s.amount" class="whitespace-nowrap" /><template
+      {{ s.before
+      }}<span v-if="s.zone" :class="DERIVED_CLASS" :title="s.zone.title">{{ s.zone.words }}</span
+      >{{ s.middle }}<MoneyText :amount="s.amount" class="whitespace-nowrap" /><template
         v-if="s.fee"
       >
         · fee <MoneyText :amount="s.fee" class="whitespace-nowrap"

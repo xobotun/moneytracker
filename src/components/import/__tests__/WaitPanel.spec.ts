@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DOMWrapper, VueWrapper } from '@vue/test-utils'
+import { DERIVED_CLASS } from '@/components/derived'
 import { held } from '@/components/budgets/__tests__/dbInitMock'
 import { settle } from '@/components/tags/__tests__/dom'
 import { moneyAmount } from '@/db/MoneyAmount'
@@ -84,6 +85,29 @@ async function dropOne(line: string, name: string, account = h.ids.revolut): Pro
 }
 
 describe('WaitPanel', () => {
+  it('names the line on "Pick one of my rows…", not one row', async () => {
+    const m = await h.month()
+    const w = await panel(m.refs.uber)
+    const pick = buttonIn(w.find('[data-choices]'), 'Pick one of my rows…')
+    expect(pick.attributes('aria-label')).toBe('Pick one of my rows…: Uber, 7 Nov')
+  })
+
+  it('draws the zone city as derived, naming where the zone comes from', async () => {
+    const m = await h.month()
+    const w = await panel(m.refs.uber)
+    const zone = w.find('[data-statement] [title]')
+    expect(zone.text()).toBe('(Berlin time)')
+    expect(zone.classes()).toContain(DERIVED_CLASS)
+    // The harness's file gave no zone of its own: the device's zone stands in.
+    expect(h.store.files[0]!.zone_source).toBe('default')
+    expect(zone.attributes('title')).toBe("This device's time zone: the file names none")
+    await h.store.setZone(h.store.files[0]!.id, 'Europe/Berlin')
+    await settle()
+    expect(w.find('[data-statement] [title]').attributes('title')).toBe(
+      "The statement's time zone, as the file's zone says",
+    )
+  })
+
   it('names why it waits and the statement’s line', async () => {
     const m = await h.month()
     const w = await panel(m.refs.uber)

@@ -14,8 +14,9 @@ const props = defineProps<{ text: string; currency?: string | null }>()
 
 const accounts = useAccountsStore()
 const pieces = computed(() => {
-  const codes = new Set(accounts.accounts.map((a) => a.balance.currency))
-  if (props.currency) codes.add(props.currency)
+  // The line's own currency first: a symbol two currencies share ("$") is read as the line's.
+  const codes = new Set<string>(props.currency ? [props.currency] : [])
+  for (const a of accounts.accounts) codes.add(a.balance.currency)
   return amountPieces(props.text, [...codes], props.currency ?? null)
 })
 </script>

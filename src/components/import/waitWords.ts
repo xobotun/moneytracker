@@ -10,7 +10,15 @@ import type { ShortId } from '@/db/shortId'
 import type { Transaction } from '@/db/types'
 import { currencySymbol } from '@/format/currency'
 import { accountSide } from '@/import/revolutPlan'
-import type { Candidate, Decision, ParsedLine } from '@/import/types'
+import type {
+  Candidate,
+  Decision,
+  ParsedLine,
+  Review,
+  ReviewLine,
+  StagedLine,
+} from '@/import/types'
+import { dayOfLine } from '@/stores/importReview'
 
 /** Two decisions are the same choice: the same kind and the same fields, whatever their order. */
 export function sameDecision(a: Decision | null | undefined, b: Decision | null | undefined) {
@@ -222,4 +230,42 @@ export function amountPieces(
   }
   if (at < text.length) pieces.push(text.slice(at))
   return pieces
+}
+
+/** The transaction a review line takes: the one its proposal adds to, completes or deletes. */
+export function rowOf(l: ReviewLine): string | null {
+  const p = l.proposal
+  return p !== null && (p.action === 'add' || p.action === 'complete' || p.action === 'delete')
+    ? p.transaction_id
+    : null
+}
+
+/**
+ * The review line, outside `except` (the refs of the lines asking), whose proposal takes the
+ * transaction `id` on `account`; null when none does.
+ */
+export function holderOfRow(
+  review: Review | null,
+  id: string,
+  account: ShortId | null,
+  except: ReadonlySet<string>,
+): ReviewLine | null {
+  return (
+    review?.lines.find((l) => !except.has(l.ref) && l.account_id === account && rowOf(l) === id) ??
+    null
+  )
+}
+
+/**
+ * A staged line as a refusal names it: its bank's text and its day (`dayWords` writes the day),
+ * for instance `"Kino" of 12 Nov`.
+ */
+export function lineWords(
+  staged: readonly StagedLine[],
+  ref: string,
+  dayWords: (day: string) => string,
+): string {
+  const l = staged.find((s) => s.ref === ref)?.line
+  const day = l ? dayOfLine(l) : null
+  return `"${l?.text ?? ''}"${day ? ` of ${dayWords(day)}` : ''}`
 }

@@ -16,7 +16,7 @@ import { onLineSide, sideOf } from '@/import/reviewPatch'
 import type { ParsedLine, ReviewLine } from '@/import/types'
 import { useAccountsStore } from '@/stores/accounts'
 import { dayOfLine, useImportStore } from '@/stores/importReview'
-import { bankAmountOf, pickChange, pickGap } from './waitWords'
+import { bankAmountOf, holderOfRow, lineWords, pickChange, pickGap } from './waitWords'
 
 /**
  * "Pick one of my rows…" (import design §9.3, §9.8) for one line or a selection of one account:
@@ -89,28 +89,12 @@ const offered = computed<Set<string> | null>(() => {
   return new Set(line.choices.flatMap((d) => (d.kind === 'pick' ? [d.transaction_id] : [])))
 })
 
-/** The row a review line takes: the transaction its proposal adds to, completes or deletes. */
-function rowOf(l: ReviewLine): string | null {
-  const p = l.proposal
-  return p !== null && (p.action === 'add' || p.action === 'complete' || p.action === 'delete')
-    ? p.transaction_id
-    : null
-}
-/** A review line as the refusal names it: its bank's text and its day. */
-function lineWords(l: ReviewLine): string {
-  const s = store.staged.find((x) => x.ref === l.ref)?.line
-  const day = s ? dayOfLine(s) : null
-  return `"${s?.text ?? ''}"${day ? ` of ${formatShortDate(day, today.value)}` : ''}`
-}
-
 /** Why the chosen row cannot take the bank's line; null when it can. */
 function refusalFor(t: Transaction): string | null {
   const mine = new Set(props.refs.flatMap((r) => reviewLineOf(r)?.ref ?? []))
-  const holder = store.review?.lines.find(
-    (l) => !mine.has(l.ref) && l.account_id === account.value && rowOf(l) === t.id,
-  )
+  const holder = holderOfRow(store.review, t.id, account.value, mine)
   if (holder) {
-    return `This row already takes the bank's line ${lineWords(holder)}: decide that line otherwise first.`
+    return `This row already takes the bank's line ${lineWords(store.staged, holder.ref, (d) => formatShortDate(d, today.value))}: decide that line otherwise first.`
   }
   const first = lines.value[0]
   if (first && account.value !== null && !onLineSide(t, first, account.value)) {

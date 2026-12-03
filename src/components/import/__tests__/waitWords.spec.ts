@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { moneyAmount } from '@/db/MoneyAmount'
-import { amountPieces, durationWords, sameDecision } from '../waitWords'
+import type { Review, ReviewLine, StagedLine } from '@/import/types'
+import { amountPieces, durationWords, holderOfRow, lineWords, sameDecision } from '../waitWords'
 
 const eur = (value: number, scale = 2) => moneyAmount(value, scale, 'EUR')
 
@@ -76,5 +77,35 @@ describe('sameDecision', () => {
       ),
     ).toBe(false)
     expect(sameDecision({ kind: 'separate' }, null)).toBe(false)
+  })
+})
+
+describe('the one copy of "which line holds this row" and the line words', () => {
+  const lineOn = (ref: string, account: string, proposal: unknown) =>
+    ({ ref, account_id: account, proposal }) as unknown as ReviewLine
+  const review = {
+    lines: [
+      lineOn('a', 'acc1', { action: 'add', transaction_id: 't1' }),
+      lineOn('b', 'acc1', { action: 'ignore' }),
+      lineOn('c', 'acc2', { action: 'delete', transaction_id: 't1' }),
+    ],
+  } as unknown as Review
+
+  it('finds the holder on the same account, outside the asking lines', () => {
+    expect(holderOfRow(review, 't1', 'acc1' as never, new Set())?.ref).toBe('a')
+    expect(holderOfRow(review, 't1', 'acc1' as never, new Set(['a']))).toBeNull()
+    expect(holderOfRow(review, 't1', 'acc2' as never, new Set(['a']))?.ref).toBe('c')
+    expect(holderOfRow(null, 't1', 'acc1' as never, new Set())).toBeNull()
+  })
+
+  it('names a staged line by its text and day', () => {
+    const staged = [
+      {
+        ref: 'a',
+        line: { text: 'Kino', started: '2026-11-12 18:00:00', date: null, completed: null },
+      },
+    ] as unknown as StagedLine[]
+    expect(lineWords(staged, 'a', (d) => `on ${d}`)).toBe('"Kino" of on 2026-11-12')
+    expect(lineWords(staged, 'zz', (d) => d)).toBe('""')
   })
 })
