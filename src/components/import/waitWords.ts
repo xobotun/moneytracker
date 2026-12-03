@@ -3,7 +3,7 @@
 // a row's time came from, the bank's statement line, and the amounts inside the review's own
 // sentences, so that Hide amounts holds there too (`amountPieces`, drawn by `TextWithAmounts`).
 
-import { momentAt, wallOf } from '@/db/LocalMoment'
+import { wallOf } from '@/db/LocalMoment'
 import { moneyAmount, moneyToNumber, sumMoney, type MoneyAmount } from '@/db/MoneyAmount'
 import { sameNumber } from '@/db/repositories/transactionRules'
 import type { ShortId } from '@/db/shortId'
@@ -87,16 +87,10 @@ export function sourceWords(t: Transaction): string | null {
   }
 }
 
-/** The row's amount on `account` as the account saw it: negative when money left it. */
-export function legOf(t: Transaction, account: ShortId | null): MoneyAmount {
-  if (account !== null && t.account_id__from === account && t.account_id__to !== account) {
-    return { ...t.amount__from, value: -t.amount__from.value }
-  }
-  if (account !== null && t.account_id__to === account) return t.amount__to
-  return t.account_id__from !== null
-    ? { ...t.amount__from, value: -t.amount__from.value }
-    : t.amount__to
-}
+/** The row's amount on `account`'s side, unsigned: the side the store's pick preview takes (`from` when money leaves it). */
+const sideAmount = (t: Transaction, account: ShortId | null): MoneyAmount =>
+  account !== null && t.account_id__from === account ? t.amount__from : t.amount__to
+const magnitude = (m: MoneyAmount): MoneyAmount => ({ ...m, value: Math.abs(m.value) })
 
 /** A currency in words for "in euros": the common ones by name, the rest by code. */
 const CURRENCY_WORDS: Record<string, string> = { EUR: 'euros', USD: 'dollars', GBP: 'pounds' }
@@ -136,8 +130,8 @@ export function pickGap(
     )
     parts.push(dayGapWords(days))
   }
-  const leg = legOf(row, account)
-  const amount = bank.amount
+  const leg = magnitude(sideAmount(row, account))
+  const amount = bank.amount === null ? null : magnitude(bank.amount)
   if (amount !== null && leg.currency === amount.currency && amount.value !== 0) {
     if (sameNumber(leg, amount)) parts.push('same amount')
     else {
@@ -147,43 +141,6 @@ export function pickGap(
     }
   }
   return parts.join(', ')
-}
-
-/** What picking a row changes on it (design §9.3): its amount and its time take the bank's. */
-export interface PickChange {
-  amount: { from: MoneyAmount; to: MoneyAmount } | null
-  time: { from: string; to: string; day: { from: string; to: string } | null } | null
-}
-
-/**
- * What the bank's line or lines change on Pavel's row when he picks it, as the import writes it
- * (`addPatch` with the bank's amount and time): the row's amount on the account becomes what the
- * account moved by (summed for several lines), when the row is in the lines' currency; its time
- * becomes the first line's moment in the row's own zone, when that line has a time of day.
- */
-export function pickChange(
-  row: Transaction,
-  account: ShortId | null,
-  bank: { at: Date | null; amount: MoneyAmount | null },
-): PickChange {
-  const leg = legOf(row, account)
-  const amount =
-    bank.amount !== null && leg.currency === bank.amount.currency && !sameNumber(leg, bank.amount)
-      ? { from: leg, to: bank.amount }
-      : null
-  let time: PickChange['time'] = null
-  if (bank.at !== null) {
-    const before = wallOf(row.transaction_at)
-    const after = wallOf(momentAt(bank.at, row.transaction_at.zone))
-    if (before.day !== after.day || before.time !== after.time) {
-      time = {
-        from: row.transaction_at.local,
-        to: momentAt(bank.at, row.transaction_at.zone).local,
-        day: before.day === after.day ? null : { from: before.day, to: after.day },
-      }
-    }
-  }
-  return { amount, time }
 }
 
 /** A piece of a sentence: plain words, or an amount to draw through `MoneyText`. */

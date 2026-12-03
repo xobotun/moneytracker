@@ -10,6 +10,7 @@ import { fakePdfjs, page, row as pdfRow } from '@/import/__tests__/runFixtures'
 import { RowTakenTwiceError } from '@/import/commitPlan'
 import { compareRuns, type PdfjsLike } from '@/import/pdfText'
 import type { Decision, TextRun } from '@/import/types'
+import { DecisionRefusedError } from '@/stores/importReview'
 import { useLayoutStore } from '@/stores/layout'
 import WaitPanel from '../WaitPanel.vue'
 import {
@@ -535,12 +536,25 @@ describe('WaitPanel', () => {
     )
     await click(w.find(`[data-candidate="${m.rows.uberLate.id}"]`), 'Add to this row')
     expect(text(w.find('[data-refusal]'))).toBe(
-      'Your row is given to this line and to "Lidl" of 9 Nov: take one of these choices back.',
+      'Your row is taken by the line "Lidl" of 9 Nov: decide that line otherwise first.',
     )
     expect(w.emitted('close')).toBeUndefined()
   })
 
-  it('a row another line took meanwhile is refused, naming that line, and the tick stays as it was', async () => {
+  it('shows the review’s own reason of a refused decision through the refusal', async () => {
+    const m = await h.month()
+    const w = await panel(m.refs.uber)
+    vi.spyOn(h.store, 'decide').mockRejectedValueOnce(
+      new DecisionRefusedError(m.refs.uber, 'The row you chose is no longer there.'),
+    )
+    await click(w.find(`[data-candidate="${m.rows.uberLate.id}"]`), 'Add to this row')
+    const refusal = w.find('[data-refusal]')
+    expect(text(refusal)).toBe('The row you chose is no longer there.')
+    expect(refusal.attributes('role')).toBe('alert')
+    expect(w.emitted('close')).toBeUndefined()
+  })
+
+  it('a row another line took meanwhile is refused, naming that line, and nothing is staged', async () => {
     const m = await h.month()
     // Uber's panel is open on the row at 18:31 while nahkauf, staged before it, is given that row.
     const w = await panel(m.refs.uber)
@@ -554,11 +568,12 @@ describe('WaitPanel', () => {
     expect(text(w.find('[data-refusal]'))).toBe(
       'Your row is taken by the line "nahkauf" of 5 Nov: decide that line otherwise first.',
     )
-    // The row stays nahkauf's; Uber, unticked as it was, now adds to the other row by default.
     expect(h.lineOf(m.refs.nahkauf).proposal).toMatchObject({
       transaction_id: m.rows.uberLate.id,
     })
-    expect(h.lineOf(m.refs.uber).ticked).toBe(false)
+    // The refused choice was never staged: Uber has none, and its default, which the review now
+    // gives the other row, is ticked by itself, not by the choice.
+    expect(h.store.staged.find((l) => l.ref === m.refs.uber)?.choice).toBeNull()
     expect(h.lineOf(m.refs.uber).proposal).not.toMatchObject({
       transaction_id: m.rows.uberLate.id,
     })

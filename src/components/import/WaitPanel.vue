@@ -17,14 +17,7 @@ import { useAccountsStore } from '@/stores/accounts'
 import { dayOfLine, useImportStore } from '@/stores/importReview'
 import RowPicker from './RowPicker.vue'
 import TextWithAmounts from './TextWithAmounts.vue'
-import {
-  candidateGap,
-  holderOfRow,
-  lineWords,
-  sameDecision,
-  sourceWords,
-  zoneCity,
-} from './waitWords'
+import { candidateGap, lineWords, sameDecision, sourceWords, zoneCity } from './waitWords'
 
 /**
  * A waiting line decided in place (board 4, import design §9.2–§9.4), under its row, framed in
@@ -295,17 +288,15 @@ const replacedBy = computed(() => {
 
 // ---------- choosing ----------
 
-/** The review line, other than this one, whose proposal takes the transaction `id` on this account. */
-const holderOf = (id: UUID): ReviewLine | null =>
-  holderOfRow(store.review, id, line.value.account_id, new Set([line.value.ref]))
-/** Why a row choice did not take: the review gives the row to a line that chose it first. */
-function rowRefused(d: Decision): string | null {
-  if (d.kind !== 'add' && d.kind !== 'pick' && d.kind !== 'link_transfer') return null
-  const p = line.value.proposal
-  if (p?.action === 'add' && p.transaction_id === d.transaction_id) return null
-  const holder = holderOf(d.transaction_id)
-  return holder
-    ? `Your row is taken by the line ${otherLineWords(holder.ref)}: decide that line otherwise first.`
+/**
+ * A decide-time `RowTakenTwiceError` in words: the row is taken by another line, which Pavel must
+ * decide otherwise first. The holders are the error's lines other than this one.
+ */
+function rowTakenWords(e: RowTakenTwiceError): string {
+  const own = new Set([line.value.ref, ...line.value.refs, ...line.value.merged])
+  const holders = e.refs.filter((r) => !own.has(r)).map(otherLineWords)
+  return holders.length > 0
+    ? `Your row is taken by the line ${holders.join(' and ')}: decide that line otherwise first.`
     : 'Your row is taken by another line: decide that line otherwise first.'
 }
 
@@ -318,20 +309,14 @@ async function choose(d: Decision): Promise<void> {
     if (d.kind === 'pocket' || d.kind === 'account') {
       await store.setLineAccount(before.ref, d.account_id)
     } else {
+      // A choice the review would not take is refused here and stores nothing (R3).
       await store.decide(before.ref, d)
-      const refused = rowRefused(d)
-      if (refused !== null) {
-        // The choice stays out of the review: the line's tick is put back as it was.
-        await store.setTicked(line.value.refs, before.ticked)
-        refusal.value = refused
-        return
-      }
     }
     emit('close')
   } catch (e) {
     refusal.value =
       e instanceof RowTakenTwiceError
-        ? (takenTwiceWords(e.refs) ?? e.message)
+        ? rowTakenWords(e)
         : e instanceof Error
           ? e.message
           : String(e)

@@ -7,6 +7,8 @@ import MoneyText from '@/components/MoneyText.vue'
 import TransactionItem from '@/components/transactions/TransactionItem.vue'
 import { MUTED, rowTitle, useRowContext, useRowSupport } from '@/components/transactions/rowShared'
 import { wallOf } from '@/db/LocalMoment'
+import type { MoneyAmount } from '@/db/MoneyAmount'
+import { sameNumber } from '@/db/repositories/transactionRules'
 import type { Transaction } from '@/db/types'
 import type { UUID } from '@/db/uuid'
 import { dayName, formatDayHeader, formatShortDate, formatTimeOfDay } from '@/format/date'
@@ -16,14 +18,14 @@ import { onLineSide, sideOf } from '@/import/reviewPatch'
 import type { ParsedLine, ReviewLine } from '@/import/types'
 import { useAccountsStore } from '@/stores/accounts'
 import { dayOfLine, useImportStore } from '@/stores/importReview'
-import { bankAmountOf, holderOfRow, lineWords, pickChange, pickGap } from './waitWords'
+import { bankAmountOf, holderOfRow, lineWords, pickGap } from './waitWords'
 
 /**
  * "Pick one of my rows…" (import design §9.3, §9.8) for one line or a selection of one account:
  * Pavel's rows of the account around the lines' days (`pickableFor(refs)`, within `PICK_DAYS`,
  * wider than any automatic window), newest first, each the Transactions row with its gap from the
- * bank's line. Choosing one shows what the bank's line changes on it (its amount and time, the
- * lines' sum for a selection) or why it cannot take it (`FormRefusal`): another line of the
+ * bank's line. Choosing one shows what Import would write on it (`store.pickPreview`: its amount, a
+ * transfer's far side and its time, the lines' sum for a selection) or why it cannot take it (`FormRefusal`): another line of the
  * account already takes it, it is on the other side of the line, or the line is not offered it.
  * "Use this row" emits `picked`; the parent decides and closes it. `close`: Cancel or Escape.
  */
@@ -107,12 +109,54 @@ function refusalFor(t: Transaction): string | null {
 }
 
 const chosenRow = computed(() => rows.value.find((t) => t.id === chosen.value) ?? null)
-const refusal = computed(() => (chosenRow.value ? refusalFor(chosenRow.value) : null))
-const change = computed(() =>
-  chosenRow.value && refusal.value === null
-    ? pickChange(chosenRow.value, account.value, { at: bankAt.value, amount: bankAmount.value })
-    : null,
-)
+/** What Import would write for the pick, as the review works it out; null when it would refuse. */
+const preview = computed(() => {
+  const row = chosenRow.value
+  return row !== null && refusalFor(row) === null ? store.pickPreview(props.refs, row.id) : null
+})
+const refusal = computed(() => {
+  const row = chosenRow.value
+  if (row === null) return null
+  return (
+    refusalFor(row) ??
+    (preview.value === null ? 'The review would not give this row to the bank’s line.' : null)
+  )
+})
+/** The shown change: what moves on the row, its far side and its moment, each only when it moves. */
+const change = computed(() => {
+  const p = preview.value
+  const row = chosenRow.value
+  if (p === null || row === null) return null
+  const differs = (x: MoneyAmount, y: MoneyAmount) => !sameNumber(x, y) || x.currency !== y.currency
+  // As the account saw it: money leaving it is negative, the transfer's far side the opposite.
+  const sign = p.side === 'from' ? -1 : 1
+  const signed = (x: MoneyAmount, k: number): MoneyAmount => ({ ...x, value: x.value * k })
+  const pair = (x: { before: MoneyAmount; after: MoneyAmount }, k: number) => ({
+    before: signed(x.before, k),
+    after: signed(x.after, k),
+  })
+  const farId = p.side === 'from' ? row.account_id__to : row.account_id__from
+  const before = wallOf(p.at.before)
+  const after = wallOf(p.at.after)
+  return {
+    amount: differs(p.amount.before, p.amount.after) ? pair(p.amount, sign) : null,
+    far:
+      p.far !== null && differs(p.far.before, p.far.after)
+        ? {
+            ...pair(p.far, -sign),
+            name: farId === null ? null : (accounts.byId.get(farId)?.name ?? null),
+          }
+        : null,
+    time:
+      before.day !== after.day || before.time !== after.time
+        ? {
+            from: p.at.before.local,
+            to: p.at.after.local,
+            day: before.day === after.day ? null : { from: before.day, to: after.day },
+          }
+        : null,
+  }
+})
 /** A moment of the change: its time, and its day when the day changes too. */
 const momentWords = (local: string, day: string | null) =>
   `${day ? `${formatShortDate(day, today.value)} ` : ''}${formatTimeOfDay(local)}`
@@ -184,7 +228,7 @@ function hide(open: boolean): void {
       <div class="flex w-full flex-wrap items-center justify-end gap-2">
         <FormRefusal :text="refusal" own-row />
         <p
-          v-if="change && !change.amount && !change.time"
+          v-if="change && !change.amount && !change.far && !change.time"
           class="min-w-0 flex-1 basis-40 text-sm"
           data-change
         >
@@ -192,13 +236,19 @@ function hide(open: boolean): void {
         </p>
         <p v-else-if="change" class="min-w-0 flex-1 basis-40 text-sm" data-change>
           <template v-if="change.amount">
-            <MoneyText :amount="change.amount.from" class="whitespace-nowrap" /> →
-            <MoneyText :amount="change.amount.to" class="whitespace-nowrap" /> </template
-          ><template v-if="change.amount && change.time">, </template
-          ><template v-if="change.time"
+            <MoneyText :amount="change.amount.before" class="whitespace-nowrap" /> →
+            <MoneyText :amount="change.amount.after" class="whitespace-nowrap" />
+          </template>
+          <template v-if="change.far">
+            <template v-if="change.amount">, </template>{{ change.far.name ?? 'The other side' }}:
+            <MoneyText :amount="change.far.before" class="whitespace-nowrap" /> →
+            <MoneyText :amount="change.far.after" class="whitespace-nowrap" />
+          </template>
+          <template v-if="change.time">
+            <template v-if="change.amount || change.far">, </template
             >{{ momentWords(change.time.from, change.time.day?.from ?? null) }} →
-            {{ momentWords(change.time.to, change.time.day?.to ?? null) }}</template
-          >
+            {{ momentWords(change.time.to, change.time.day?.to ?? null) }}
+          </template>
         </p>
         <Button label="Cancel" text severity="secondary" @click="hide(false)" />
         <Button label="Use this row" :disabled="chosen === null || refusal !== null" @click="use" />

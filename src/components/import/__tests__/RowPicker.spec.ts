@@ -116,6 +116,50 @@ describe('RowPicker', () => {
     expect(preview.transaction_at.local.slice(0, 16)).toBe('2026-11-03T18:41')
   })
 
+  /** A made-up line of Revolut EUR on its own file, the review's line ref. */
+  async function lineOn(started: string, amount: string, over: Record<string, string> = {}) {
+    const file = await h.drop(csv(cardPayment('Transfer out', started, amount, over)), 'extra.csv')
+    h.tick()
+    await h.store.answerPart(file.id, CURRENT_PART, { account_id: h.ids.revolut })
+    return `${file.id}:0`
+  }
+
+  it('shows a transfer’s far side when it follows the price', async () => {
+    const row = await h.typed(98_00, '2026-11-20 12:00:00', h.ids.household, {
+      account_id__to: h.ids.cash,
+    })
+    const ref = await lineOn('2026-11-20 16:00:00', '-100.00', { Fee: '2.00' })
+    await picker([ref])
+    await choose(row.id)
+    // The line takes 100.00 and its 2.00 fee: the row leaves at 102.00, and Cash EUR follows to 100.00.
+    expect(squeeze(dialog().querySelector('[data-change]')?.textContent)).toBe(
+      `${money(-9800)} → ${money(-10200)}, Cash EUR: ${money(9800)} → ${money(10000)}, 12:00 → 16:00`,
+    )
+  })
+
+  it('leaves the row’s time when the line’s time is midnight UTC', async () => {
+    const row = await h.typed(10_00, '2026-11-20 05:30:00', h.ids.household)
+    // 01:00:00 Berlin is 00:00:00Z: a time the engine takes for none.
+    const ref = await lineOn('2026-11-20 01:00:00', '-10.00')
+    await picker([ref])
+    await choose(row.id)
+    expect(squeeze(dialog().querySelector('[data-change]')?.textContent)).toBe(
+      'Nothing of yours changes.',
+    )
+  })
+
+  it('shows the row as refused when the review would not take it', async () => {
+    const m = await h.month()
+    vi.spyOn(h.store, 'pickPreview').mockReturnValue(null)
+    await picker([m.refs.lidlFar])
+    await choose(m.rows.lidl.id)
+    expect(dialog().querySelector('[data-change]')).toBeNull()
+    expect(squeeze(dialog().querySelector('[data-refusal]')?.textContent)).toBe(
+      'The review would not give this row to the bank’s line.',
+    )
+    expect(dialogButton('Use this row').disabled).toBe(true)
+  })
+
   it('refuses a row another line takes, naming that line', async () => {
     const m = await h.month()
     const w = await picker([m.refs.lidlFar])
