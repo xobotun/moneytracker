@@ -22,13 +22,6 @@ export function periodText(from: string, to: string): string {
   return `${start} – ${formatDay(to)}`
 }
 
-/** A file's size: "812 B", "48 KB", "1.2 MB". */
-export function sizeText(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
-}
-
 /** Plural words: "1 line", "2 lines". */
 export function countOf(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`

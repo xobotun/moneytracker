@@ -1,3 +1,4 @@
+import { formatBytes } from '@/format/bytes'
 import type { ImagePutInput } from '@/db/repositories/ImagesRepository'
 import { imageDataUrl } from './dataUrl'
 import type { EncodedRaster } from './rasterEncode'
@@ -13,6 +14,8 @@ export const MAX_IMAGE_BYTES = 1024 * 1024
 /** A picture larger than this syncs to every device slowly: warn, but allow. */
 export const WARN_IMAGE_BYTES = 100 * 1024
 
+export { formatBytes }
+
 export type SizeVerdict = 'ok' | 'warn' | 'refuse'
 
 /** Whether a picture of `bytes` is stored as it is, with a warning, or not at all. */
@@ -20,13 +23,6 @@ export function sizeVerdict(bytes: number): SizeVerdict {
   if (bytes > MAX_IMAGE_BYTES) return 'refuse'
   if (bytes > WARN_IMAGE_BYTES) return 'warn'
   return 'ok'
-}
-
-/** '153 KB', '1.2 MB'. */
-export function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} bytes`
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
 /** A file that cannot become an icon; the message is for the user. */
