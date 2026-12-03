@@ -82,6 +82,16 @@ export function editLabel(t: Transaction, ctx: RowContext): string {
   return `Edit ${rowTitle(t, ctx)}, ${formatTimeOfDay(t.transaction_at.local)}`
 }
 
+/**
+ * What of a row is a guess rather than what Pavel typed or the bank states (an import's review,
+ * import design §10): `title`, line 1; `category`, the category chip. Each is where the guess came
+ * from ("from 4 earlier Lidl lines"), the part's hover; null when that part is no guess.
+ */
+export interface RowGuessed {
+  title: string | null
+  category: string | null
+}
+
 /** An action a row offers beside its own: inside the row from `md` up, behind a ⋯ menu on a phone. */
 export interface RowAction {
   key: string

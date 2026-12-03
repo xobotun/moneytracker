@@ -211,7 +211,8 @@ describe('ImportView', () => {
     ])
     await vi.waitFor(() => expect(h.store.phase).toBe('review'))
     await settle()
-    expect(shown(w)).toEqual(REVIEW)
+    // With no line to review, the header shows its file list open.
+    expect(shown(w)).toEqual({ ...REVIEW, fileList: true })
     const files = w.findComponent(ReviewHeader).props('files') as readonly {
       name: string
       format: string
