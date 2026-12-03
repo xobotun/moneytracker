@@ -163,6 +163,44 @@ describe('a partial Import keeps the answers a file part was given', () => {
     expect(answersShown()).toEqual(byRules())
   })
 
+  /** The live part rule that answers `part`. */
+  const partRule = (part: string) =>
+    h.store.rules.find((r) => r.pattern.type === 'part' && r.pattern.part === part)!
+
+  it('after a failed Import, a part whose rule is removed is asked again', async () => {
+    await december()
+    vi.spyOn(held.transactions!, 'writePlannedBatch').mockRejectedValueOnce(new Error('disk full'))
+    await expect(h.store.importSelected()).rejects.toThrow('disk full')
+    await h.store.removeRule(partRule(RAINY_PART).id)
+    expect(answersShown()).toEqual([byRules()[0], [RAINY_PART, null, null], byRules()[2]])
+    expect(h.store.phase).toBe('accounts')
+  })
+
+  it('after Undo of a partial Import, a part whose rule is removed is asked again', async () => {
+    await december()
+    const result = await h.store.importSelected()
+    await h.store.undoLast(result.stamp)
+    await h.store.removeRule(partRule(RAINY_PART).id)
+    expect(answersShown()).toEqual([byRules()[0], [RAINY_PART, null, null], byRules()[2]])
+    expect(h.store.phase).toBe('accounts')
+  })
+
+  it('a part one of whose lines went in keeps its answer when its rule is removed', async () => {
+    const d = await december()
+    await h.store.setTicked([d.pocketOut, d.pocketIn], false)
+    await h.store.importSelected()
+    h.store.dismissResult()
+    // The Lidl line went in under the Current rule; the pocket move out of Current waits.
+    expect(h.store.staged.map((l) => l.ref)).toContain(d.pocketOut)
+    await h.store.removeRule(partRule(CURRENT_PART).id)
+    expect(answersShown()).toEqual([
+      [CURRENT_PART, { account_id: h.ids.revolut }, 'kept'],
+      byRules()[1],
+      byRules()[2],
+    ])
+    expect(h.store.phase).toBe('review')
+  })
+
   it('parts none of whose lines went in still follow the rules', async () => {
     const d = await december()
     await h.store.setTicked([d.pocketOut, d.pocketIn], false)

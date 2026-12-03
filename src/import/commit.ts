@@ -30,7 +30,7 @@ import {
   type TransactionsRepository,
   type TransactionUpdateInput,
 } from '../db/repositories/TransactionsRepository'
-import type { StagedLine } from './types'
+import type { KeptPartAnswer, PartKey, StagedLine } from './types'
 import { batchesOf, type CommitUnit } from './commitPlan'
 import { resolvedRules, tagResolver } from './reviewSetup'
 
@@ -216,15 +216,19 @@ export type CommitScope = 'review' | 'lines'
  * another database: a merge does not rewrite them). Then, in one transaction of the staging
  * database, the batch's lines leave staging, each file keeps the import lines they left as
  * (`extras.left`, from `leftAs`: a pending line still staged from it never pairs with one of them,
- * design §9.4), and their files are marked imported at `stamp`; after
+ * design §9.4), and their files are marked imported at `stamp`, each one `extras.kept` names keeping
+ * those part answers (`StagedFile.kept_answers`: the answers its lines were imported under, which
+ * the rest of its lines fall back on once these left); after
  * the last batch, the lines leaving unrecorded (`extras.leaving`) go too, their files and every
  * file in the review left with no line are marked, and the staged rules are cleared. No step
  * deletes a file: it stays on the device with its bytes until Pavel removes it (design §12.1).
+ * So a part answer is kept only with lines that left: a batch refused keeps none for its files.
  *
  * For Undo (design §9.6, `undo.ts`), each batch reads, in its own transactions before it writes,
  * what it changes (the rows it creates, the fields it changes as they are, a row it deletes, the
  * import lines it records new or writes over, the staged lines it takes out with their choices,
- * the files' markers, the ids it adds to their `left_lines`), and its staging step adds that as
+ * the files' markers with the kept answers they replace, the ids it adds to their `left_lines`),
+ * and its staging step adds that as
  * its part of `last_commit` (`addToLastCommitIn`), for either scope. The first batch's part (or its
  * incomplete mark) replaces the record of the Import before, which stays until then: an Import
  * whose first batch is refused in the app's database, writing nothing, leaves the Undo of the one
@@ -249,7 +253,13 @@ export type CommitScope = 'review' | 'lines'
 export async function writeCommit(
   deps: CommitDeps,
   units: readonly CommitUnit[],
-  extras: { rules: ImportRuleInput[]; leaving: string[]; left: Readonly<Record<string, readonly UUID[]>> },
+  extras: {
+    rules: ImportRuleInput[]
+    leaving: string[]
+    left: Readonly<Record<string, readonly UUID[]>>
+    /** By file id, the part answers each file keeps when its lines leave staging; none by default. */
+    kept?: Readonly<Record<string, Readonly<Record<PartKey, KeptPartAnswer>>>>
+  },
   stamp: string,
   scope: CommitScope,
   opts: { maxBatch?: number } = {},
@@ -304,7 +314,7 @@ export async function writeCommit(
         const refs = kept.flatMap((u) => u.refs)
         const lines = await deps.staging.removeLinesIn(tx, refs)
         const left = await deps.staging.rememberLeftIn(tx, leftByFile(refs, extras.left))
-        const markers = await deps.staging.setImportedIn(tx, filesOf(refs), at)
+        const markers = await deps.staging.setImportedIn(tx, filesOf(refs), at, extras.kept)
         if (last) {
           lines.push(...(await deps.staging.removeLinesIn(tx, extras.leaving)))
           for (const [file, ids] of await deps.staging.rememberLeftIn(tx, leftByFile(extras.leaving, extras.left))) {
@@ -313,7 +323,7 @@ export async function writeCommit(
           // Only a commit of the whole review marks the files it leaves with no line.
           const empty = scope === 'review' ? await deps.staging.emptyFilesIn(tx) : []
           const files = [...new Set([...filesOf(extras.leaving), ...empty])]
-          markers.push(...(await deps.staging.setImportedIn(tx, files, at)))
+          markers.push(...(await deps.staging.setImportedIn(tx, files, at, extras.kept)))
           await deps.staging.valueIn(tx, 'rules', null)
         }
         // This batch's step adds its part to the record: a later batch refused leaves the record

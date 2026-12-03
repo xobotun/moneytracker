@@ -7,6 +7,7 @@ import type {
   ParsedFile,
   ParsedLine,
   PartAnswer,
+  PartKey,
   StagedFile,
   StagedLine,
   StagedValueKey,
@@ -85,10 +86,14 @@ export interface KeptFile {
   note: string | null // the file's note, as the review's file list shows it ("Not readable", "Not recognised", a parser's note); null: none
 }
 
-/** A file's imported marker: what `setImportedIn` gives as it was, and Undo gives back (`restoreIn`). */
+/**
+ * A file's imported marker: what `setImportedIn` gives as it was, and Undo gives back (`restoreIn`);
+ * with the file's kept part answers as they were, when the commit kept some (`kept_answers`).
+ */
 export interface FileMarker {
   id: UUID
   imported_at: Date | null
+  kept_answers?: Record<PartKey, KeptPartAnswer>
 }
 
 /** A kept file's name and bytes, for saving it again. */
@@ -273,7 +278,11 @@ function rowToStagedLine(row: StagedLineRow): StagedLine {
 
 /** `last_commit` as stored: instants as ISO text, the rest as plain JSON. */
 type LastCommitJson = Omit<LastCommit, 'files' | 'rewritten'> & {
-  files: { id: string; imported_at_utc: string | null }[]
+  files: {
+    id: string
+    imported_at_utc: string | null
+    kept_answers?: Record<PartKey, KeptPartAnswer>
+  }[]
   rewritten: (Omit<FormerLine, 'line_at_utc'> & { line_at_utc: string })[]
 }
 
@@ -284,6 +293,7 @@ function lastCommitToColumn(commit: LastCommit): string {
     files: commit.files.map((f) => ({
       id: f.id,
       imported_at_utc: instantToNullableColumn(f.imported_at),
+      ...(f.kept_answers === undefined ? {} : { kept_answers: f.kept_answers }),
     })),
   }
   return JSON.stringify(stored)
@@ -303,6 +313,7 @@ function lastCommitFromColumn(text: string): LastCommit {
     files: stored.files.map((f) => ({
       id: uuidFromColumn(f.id),
       imported_at: instantFromNullableColumn(f.imported_at_utc),
+      ...(f.kept_answers === undefined ? {} : { kept_answers: f.kept_answers }),
     })),
     lines: stored.lines.map((l) => ({
       ...l,
@@ -764,28 +775,50 @@ export class ImportStagingRepository {
   /**
    * Sets the files' imported marker in `tx` (a commit's step): `at`, the
    * moment of the Import that committed their lines, or null (only in review).
-   * Gives each file's marker as it was, for the commit to keep in
+   * A file `kept` names also keeps those part answers (`kept_answers`, over
+   * the ones it holds). Gives each file's marker as it was, with its kept
+   * answers as they were where it keeps new ones, for the commit to keep in
    * `last_commit` and Undo to give back (`restoreIn`).
    */
   async setImportedIn(
     tx: SqlExecutor,
     fileIds: readonly UUID[],
     at: Date | null,
+    kept: Readonly<Record<string, Readonly<Record<PartKey, KeptPartAnswer>>>> = {},
   ): Promise<FileMarker[]> {
     if (fileIds.length === 0) return []
     const ids = JSON.stringify(fileIds)
-    const former = await tx.exec<{ id: string; imported_at_utc: string | null }>(
-      `SELECT id, imported_at_utc FROM import_staged_files WHERE ${IN_LIST('id')} ORDER BY id`,
+    const former = await tx.exec<{
+      id: string
+      imported_at_utc: string | null
+      kept_answers: string
+    }>(
+      `SELECT id, imported_at_utc, kept_answers FROM import_staged_files
+       WHERE ${IN_LIST('id')} ORDER BY id`,
       [ids],
     )
     await tx.run(`UPDATE import_staged_files SET imported_at_utc = ? WHERE ${IN_LIST('id')}`, [
       instantToNullableColumn(at),
       ids,
     ])
-    return former.map((row) => ({
-      id: uuidFromColumn(row.id),
-      imported_at: instantFromNullableColumn(row.imported_at_utc),
-    }))
+    const markers: FileMarker[] = []
+    for (const row of former) {
+      const marker: FileMarker = {
+        id: uuidFromColumn(row.id),
+        imported_at: instantFromNullableColumn(row.imported_at_utc),
+      }
+      const keep = kept[row.id]
+      if (keep !== undefined && Object.keys(keep).length > 0) {
+        const was = jsonObjectFromColumn<KeptPartAnswer>(row.kept_answers)
+        await tx.run('UPDATE import_staged_files SET kept_answers = ? WHERE id = ?', [
+          jsonObjectToColumn({ ...was, ...keep }),
+          row.id,
+        ])
+        marker.kept_answers = was
+      }
+      markers.push(marker)
+    }
+    return markers
   }
 
   /**
@@ -858,8 +891,8 @@ export class ImportStagingRepository {
   /**
    * Puts lines back into staging, for Undo, in `tx`: the files still on the
    * device get back their imported marker as it was (`setImportedIn`'s
-   * result); nothing else of a file changes, so what the user changed in the
-   * review since stays. The lines come back with their choices; a line
+   * result), and the kept part answers the Import kept, as they were; nothing
+   * else of a file changes, so what the user changed in the review since stays. The lines come back with their choices; a line
    * already staged is kept as it is. A file removed since cannot come back
    * without its bytes: its lines are left out, and dropping the file again
    * stages them again.
@@ -883,6 +916,13 @@ export class ImportStagingRepository {
           ),
         ],
       )
+    }
+    for (const f of files) {
+      if (f.kept_answers === undefined) continue
+      await tx.run('UPDATE import_staged_files SET kept_answers = ? WHERE id = ?', [
+        jsonObjectToColumn(f.kept_answers),
+        f.id,
+      ])
     }
     if (lines.length === 0) return
     await tx.run(

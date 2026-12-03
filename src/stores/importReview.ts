@@ -1117,38 +1117,34 @@ export const useImportStore = defineStore('import', () => {
   // ---------- committing ----------
 
   /**
-   * Keeps on each file whose lines `refs` take out of staging the answers its parts are given now
-   * other than Pavel's own (design §11.2; `StagedFile.kept_answers`, with their source): a rule's,
-   * the ranking's, and the line-by-line reading of a pocket product's lines naming no pocket. Each
-   * rests on the file's lines, and once some leave staging the rest may no longer show it (a line
-   * naming no pocket is read line by line only beside a line that names one), so the review would
-   * ask again about a part already answered. A kept answer stands in only where the part's own
-   * answering gives none (`fileParts`), so the rules and Pavel's answers still decide wherever they
-   * answer, also after a failed Import or an Undo. Pavel's answers are on the file already; a part
-   * with no answer stays unanswered. Written before the commit, in one transaction of the staging
-   * database.
+   * The part answers each file whose lines `refs` take out of staging keeps (design §11.2;
+   * `StagedFile.kept_answers`, with their source), by file id: those its parts are given now other
+   * than Pavel's own (on the file already), a rule's, the ranking's, and the line-by-line reading
+   * of a pocket product's lines naming no pocket, where they are not kept so already. Each rests
+   * on the file's lines, and once some leave staging the rest may no longer show it (a line naming
+   * no pocket is read line by line only beside a line that names one), so the review would ask
+   * again about a part already answered. A kept answer stands in only where the part's own
+   * answering gives none (`fileParts`). `writeCommit` keeps them with the lines that leave, batch
+   * by batch: a batch refused keeps none, and Undo gives the files back the kept answers they had.
+   * A part with no answer stays unanswered.
    */
-  async function keepPartAnswers(refs: readonly string[]): Promise<void> {
+  function partAnswersKept(
+    refs: readonly string[],
+  ): Record<string, Record<PartKey, KeptPartAnswer>> {
     const ids = new Set(refs.map(fileOf))
-    const changes: { id: UUID; kept: Record<PartKey, KeptPartAnswer> }[] = []
+    const out: Record<string, Record<PartKey, KeptPartAnswer>> = {}
     for (const f of files.value) {
       if (!ids.has(f.id)) continue
-      const kept = { ...f.kept_answers }
-      let changed = false
+      const kept: Record<PartKey, KeptPartAnswer> = {}
       for (const p of f.parts) {
         if (p.answer === null || p.answer_source === 'asked' || p.answer_source === 'kept') continue
         const next: KeptPartAnswer = { answer: p.answer, source: p.answer_source }
-        if (JSON.stringify(kept[p.key]) === JSON.stringify(next)) continue
+        if (JSON.stringify(f.kept_answers?.[p.key]) === JSON.stringify(next)) continue
         kept[p.key] = next
-        changed = true
       }
-      if (changed) changes.push({ id: f.id, kept })
+      if (Object.keys(kept).length > 0) out[f.id] = kept
     }
-    if (changes.length === 0) return
-    const repo = staging()
-    await repo.transaction(async (tx) => {
-      for (const c of changes) await repo.updateFileIn(tx, c.id, { kept_answers: c.kept })
-    })
+    return out
   }
 
   /**
@@ -1235,7 +1231,7 @@ export const useImportStore = defineStore('import', () => {
     // Ignore selected only the lines they commit (a unit's refs hold the lines shown as it).
     const leaving = o.scope === 'review' ? leavingRefs(r, s, committed) : []
     const left = leftAs(s, [...committed, ...leaving])
-    await keepPartAnswers([...committed, ...leaving])
+    const kept = partAnswersKept([...committed, ...leaving])
     // Every commit saves the staged rules: `writeCommit` clears them in its last step.
     const stagedRules = (await staging().value<ImportRuleInput[]>('rules')) ?? []
     const { written, error: failed } = await writeCommit(
@@ -1246,7 +1242,7 @@ export const useImportStore = defineStore('import', () => {
         staging: staging(),
       },
       units,
-      { rules: stagedRules, leaving, left },
+      { rules: stagedRules, leaving, left, kept },
       stamp,
       o.scope,
     )
@@ -1965,11 +1961,8 @@ export const useImportStore = defineStore('import', () => {
       }
       await transactionsStore.wroteMany(false)
       result.value = null
-      // The lines it puts back go in as they were before that Import; the lines named as changed
-      // or refused that it does not put back were never written, and stay named.
-      const back = new Set(outcome.undone.lines.map((l) => l.ref))
-      refused.value = refused.value.filter((ref) => !back.has(ref))
-      changedSince.value = changedSince.value.filter((ref) => !back.has(ref))
+      // The marks stay: the lines named as changed or refused were never written, so Undo puts
+      // none of them back (a line leaving staging leaves its mark, `holdReview`).
       takenTwice.value = null
       if (outcome.stagingError !== null) {
         error.value = `The import is undone, but its lines could not be put back into the review (${outcome.stagingError.message}): drop its files again to review them.`

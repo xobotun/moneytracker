@@ -1392,6 +1392,46 @@ describe('useImportStore', () => {
     expect(store.result).toBeNull()
   })
 
+  it("a batch refused after one written: only the written batch keeps its files' part answers", async () => {
+    await textRule('Lidl', GROCERIES)
+    await liveRule({
+      source: 'revolut-csv',
+      account_id: null,
+      pattern: { type: 'part', part: CURRENT },
+      outcome: { account_id: REVOLUT },
+    })
+    await store.load()
+    const start = new Date('2026-01-01T08:00:00.000Z').getTime()
+    const wall = (ms: number) => new Date(ms).toISOString().replace('T', ' ').slice(0, 19)
+    const rows = (from: number, n: number) =>
+      Array.from({ length: n }, (_, i) =>
+        pay('Lidl', wall(start + (from + i) * 7 * 60_000), `-${from + i + 1}.00`),
+      )
+    const a = await drop('a.csv', ...rows(0, 151))
+    const b = await drop('b.csv', ...rows(151, 151))
+    expect(store.files.map((f) => f.parts.map((p) => p.answer_source))).toEqual([
+      ['rule'],
+      ['rule'],
+    ])
+    const real = w.transactions.writePlannedBatch.bind(w.transactions)
+    let calls = 0
+    vi.spyOn(w.transactions, 'writePlannedBatch').mockImplementation(async (...args) => {
+      calls += 1
+      if (calls === 2) throw new Error('disk full')
+      return real(...args)
+    })
+    await expect(store.importSelected()).rejects.toThrow('disk full')
+    // The first batch took a.csv's lines; b.csv's stayed, and keep no answer.
+    expect(store.staged.every((l) => l.file_id === b.id)).toBe(true)
+    // a.csv left the review (all its lines went in): read the column itself.
+    const stored = await w.stagingDb.exec<{ id: string; kept_answers: string }>(
+      'SELECT id, kept_answers FROM import_staged_files',
+    )
+    const kept = Object.fromEntries(stored.map((r) => [r.id, JSON.parse(r.kept_answers)]))
+    expect(kept[a.id]).toEqual({ [CURRENT]: { answer: { account_id: REVOLUT }, source: 'rule' } })
+    expect(kept[b.id]).toEqual({})
+  })
+
   it('a line whose row was deleted since the review stays staged and is named', async () => {
     await textRule('Lidl', GROCERIES)
     const mine = await myRow(-1250, '2026-01-05 15:30:00')
@@ -1439,6 +1479,35 @@ describe('useImportStore', () => {
     expect((await store.importSelected()).created).toBe(0)
     expect(store.staged.map((l) => l.ref)).toEqual([ref])
     expect(store.lineMark(ref)).toBe('refused')
+    // Ticked and imported, it leaves staging, and its mark with it.
+    await store.setTicked([ref], true)
+    expect((await store.importSelected()).created).toBe(1)
+    expect(store.staged).toEqual([])
+    expect(store.refused).toEqual([])
+  })
+
+  it('a line held back by a later Import is named beside the one held back before', async () => {
+    await textRule('Lidl', GROCERIES)
+    const first = await myRow(-1234, '2026-01-02 18:41:00')
+    const second = await myRow(-500, '2026-01-03 10:00:00')
+    await store.load()
+    const file = await dropAnswered(
+      'jan.csv',
+      pay('Lidl', '2026-01-02 18:41:07', '-12.34'),
+      pay('Lidl', '2026-01-03 10:00:05', '-5.00'),
+    )
+    const [a, b] = [refOf(file, 0), refOf(file, 1)]
+    await store.setTicked([b], false)
+    await w.transactions.softDelete(first.id)
+    await store.importSelected()
+    expect(store.changedSince).toEqual([a])
+    store.dismissResult()
+    // Pavel ticks the other line; its row too is deleted elsewhere before Import.
+    await store.setTicked([b], true)
+    await w.transactions.softDelete(second.id)
+    await store.importSelected()
+    expect([...store.changedSince].sort()).toEqual([a, b].sort())
+    expect([store.lineMark(a), store.lineMark(b)]).toEqual(['changed_since', 'changed_since'])
   })
 
   it('a commit keeps the marks of the lines it does not take, and drops those it takes', async () => {
