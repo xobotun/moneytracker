@@ -130,6 +130,24 @@ describe('Ignore selected plans over the review as it is now (I1, P1)', () => {
     expect(claimed.get(h.ids.revolut)?.has(t!.id)).toBe(true)
     expect((await held.staging!.lastCommitSummary())?.stamp).toBe(stampA)
   })
+
+  it('over a line whose pick the other tab staged since, holds it back and records nothing', async () => {
+    const { m, mine, b } = await monthAndRow()
+    await h.store.decide(m.refs.lidl, pick(mine.id))
+    // Tab B selects only the Lidl line, which its copy shows as a new transaction.
+    await b.setTicked(
+      b.review!.lines.map((l) => l.ref),
+      false,
+    )
+    await b.setTicked([m.refs.lidl], true)
+
+    h.tick()
+    expect(await b.ignoreSelected()).toBeNull()
+    // It now adds to Pavel's row: changed since B looked, not ignored.
+    expect(b.changedSince).toContain(m.refs.lidl)
+    expect(await lidlRecords()).toEqual([])
+    expect((await stagedChoice(m.refs.lidl))?.decision).toEqual(pick(mine.id))
+  })
 })
 
 describe('Save now plans over the review as it is now (I1, P2, P3, P3b, P3c)', () => {
