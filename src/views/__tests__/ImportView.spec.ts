@@ -747,9 +747,11 @@ describe('ImportView', () => {
     await type('bread')
     await click('Save now')
     expect(pageText()).toContain('Kept for import, but not saved')
-    // Again: the page clears the reason as the try starts, and says it again.
+    // Again: the page clears the reason as the try starts, and says it again. The draft is the
+    // edit kept already, so this Save now sends none and keeps nothing: it says only "Not saved".
     await click('Save now')
-    expect(pageText()).toContain('Kept for import, but not saved')
+    expect(pageText()).not.toContain('Kept for import, but not saved')
+    expect(pageText()).toContain('Not saved: pick one of its choices first.')
     await escape()
     expect(pageText()).not.toContain('Discard your changes?')
     expect(dialogOpen()).toBe(false)
