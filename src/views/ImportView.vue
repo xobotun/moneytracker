@@ -375,21 +375,25 @@ async function undoSaved(): Promise<void> {
               @open="openLine"
             />
           </template>
-          <!-- The Undo toast sits just above the action bar in the flow (sticky above it while the
-               bar is pinned), and stays when the review empties and the bar goes. -->
+          <!-- The Undo toast hangs just above the action bar (sticky above it while the bar is
+               pinned), and stays when the review empties and the bar goes. Its box has no height
+               (h-0 and -mt-4 against the column's gap-4, the toast absolutely placed in it) so showing and hiding it never moves the
+               bar on a short review. -->
           <div
             v-if="imported && toastShown"
-            class="pointer-events-none sticky z-20 flex"
+            class="pointer-events-none sticky z-20 -mt-4 h-0"
             :style="{ bottom: `calc(${barHeight}px + 1rem)` }"
             data-undo-corner
           >
-            <UndoToast
-              :key="imported.key"
-              :text="undoError ?? imported.text"
-              :seconds="UNDO_SECONDS"
-              @undo="undoSaved"
-              @expire="imported = null"
-            />
+            <div class="absolute bottom-0 left-0 flex">
+              <UndoToast
+                :key="imported.key"
+                :text="undoError ?? imported.text"
+                :seconds="UNDO_SECONDS"
+                @undo="undoSaved"
+                @expire="imported = null"
+              />
+            </div>
           </div>
           <ImportActionBar
             v-if="section === 'review' && store.review !== null"

@@ -612,6 +612,9 @@ describe('ImportView', () => {
     expect(corners()[0]!.textContent).toContain('Ignored 3 lines')
     expect(corners()[0]!.textContent).not.toContain('Imported Lidl')
     expect(corners()[0]!.closest('[data-action-bar]')).toBeNull()
+    // The corner takes no room in the page's flow: the bar does not jump when the toast comes and goes.
+    expect(corners()[0]!.classList.contains('h-0')).toBe(true)
+    expect(corners()[0]!.classList.contains('-mt-4')).toBe(true) // against the column's gap
     w.unmount()
   })
 
