@@ -349,7 +349,7 @@ describe('useImportStore', () => {
         Amount: '-24.99',
       }),
     )
-    const writes = vi.spyOn(w.staging, 'setChoices')
+    const writes = vi.spyOn(w.staging, 'updateChoices')
     const refs = [0, 1, 2, 3].map((i) => refOf(file, i))
     await store.setTicked(refs, false)
     expect(writes).toHaveBeenCalledTimes(1)
