@@ -256,6 +256,7 @@ const unanswered = computed(() => props.files.filter((f) => f.parts.some((p) => 
               :input-id="`part-account-${file.id}-${i}`"
               :ranked="likelyOf(part)"
               :source="pickOf(part).derived ? sourceSentence(part) : null"
+              hide-source
               @update:model-value="pick(file, part, $event)"
             />
             <div class="flex flex-wrap gap-2">
