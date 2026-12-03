@@ -88,6 +88,13 @@ describe('ImportResult', () => {
     expect(button(w, `Review the ${result.still_waiting} that wait`)).toBeDefined()
   })
 
+  it('words a commit that wrote only ignores as Ignored, never Imported', async () => {
+    const result = { ...summary('x', []), lines: 2, created: 0, added: 0, ignored: 2 }
+    const w = await h.mount(ImportResult, { props: { result } })
+    expect(w.text()).toContain('Ignored 2 lines from 1 file')
+    expect(w.text()).not.toContain('Imported')
+  })
+
   it('emits review and more', async () => {
     const result = await imported()
     const w = await h.mount(ImportResult, { props: { result } })
@@ -128,7 +135,7 @@ describe('ImportResult', () => {
     expect(refs).toContain(m.refs.rewe)
   })
 
-  it("says on the page when Undo goes through but cannot put the lines back", async () => {
+  it('says on the page when Undo goes through but cannot put the lines back', async () => {
     await h.month()
     h.tick()
     await h.store.importSelected()

@@ -7,6 +7,7 @@ import { todayLocal } from '@/money/dates'
 import { useImportStore, type DeviceFileView } from '@/stores/importReview'
 import { countOf, formatName, isUnreadable, periodText } from './fileLabels'
 import ImportFileActions from './ImportFileActions.vue'
+import { ignoredRefsOf } from './resume'
 
 /**
  * "Files on this device" (import design §12.1): every kept file with its format, period, size and
@@ -27,11 +28,18 @@ function kindOf(file: DeviceFileView): string {
   return isUnreadable(file) ? 'Not readable' : formatName(file.format)
 }
 
+/** The file's staged lines that wait: those recorded as ignored (Ignored earlier) wait for nothing. */
+function waitingOf(file: DeviceFileView): number {
+  const ignored = ignoredRefsOf(store.review?.lines ?? [])
+  const own = store.staged.filter((l) => l.file_id === file.id && ignored.has(l.ref)).length
+  return Math.max(0, file.waiting - own)
+}
+
 function stateOf(file: DeviceFileView): string {
   const parts: string[] = []
+  const waiting = waitingOf(file)
   if (file.imported_at) parts.push(`Imported ${formatDay(todayLocal(file.imported_at))}`)
-  if (file.waiting > 0 && file.imported_at)
-    parts.push(`${countOf(file.waiting, 'line')} still in review`)
+  if (waiting > 0 && file.imported_at) parts.push(`${countOf(waiting, 'line')} still in review`)
   else if (!file.imported_at) parts.push('In review')
   return parts.join(' · ')
 }

@@ -1,26 +1,45 @@
 import { periodLabel } from '@/components/budgets/periodLabel'
-import type { StagedLine } from '@/import/types'
+import type { ReviewLine, StagedLine } from '@/import/types'
 import { dayOfLine } from '@/stores/importReview'
+
+/**
+ * The refs of the staged lines recorded as ignored (Ignore selected): the review shows them under
+ * Seen before as "Ignored earlier". They do not wait for anything, so no count of waiting lines
+ * takes them. The store exposes no flag for it; the review's group and reason is what there is.
+ */
+export function ignoredRefsOf(lines: readonly ReviewLine[]): Set<string> {
+  const out = new Set<string>()
+  for (const l of lines) {
+    if (l.group !== 'seen' || !l.why.startsWith('Ignored earlier')) continue
+    for (const r of [l.ref, ...l.refs, ...l.merged]) out.add(r)
+  }
+  return out
+}
 
 /**
  * What the unfinished import's banner (`ImportResume`) says: how many statement lines are still
  * staged on this device, and their first to their last day ("1 Nov – 11 Nov", the year only where
- * it is not `today`'s); null when no line has a day.
+ * it is not `today`'s); null when no line has a day. Lines in `ignored` (`ignoredRefsOf`) are not
+ * counted, nor do they give the period.
  */
 export function resumeOf(
   staged: readonly StagedLine[],
   today: string,
+  ignored: ReadonlySet<string> = new Set(),
 ): { waiting: number; period: string | null } {
   let first: string | null = null
   let last: string | null = null
-  for (const { line } of staged) {
+  let waiting = 0
+  for (const { ref, line } of staged) {
+    if (ignored.has(ref)) continue
+    waiting++
     const day = dayOfLine(line)
     if (day === null) continue
     if (first === null || day < first) first = day
     if (last === null || day > last) last = day
   }
   return {
-    waiting: staged.length,
+    waiting,
     period:
       first === null || last === null
         ? null

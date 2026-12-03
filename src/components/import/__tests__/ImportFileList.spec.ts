@@ -286,7 +286,7 @@ describe('ImportFileList', () => {
     expect(pageText()).toContain('Times are read as Asia/Yerevan time.')
   })
 
-  it('the zone picker still offers the file\'s own zone and the device\'s without Intl.supportedValuesOf', async () => {
+  it("the zone picker still offers the file's own zone and the device's without Intl.supportedValuesOf", async () => {
     const intl = Intl as { supportedValuesOf?: unknown }
     const saved = intl.supportedValuesOf
     intl.supportedValuesOf = undefined

@@ -3,6 +3,7 @@ import type { VueWrapper } from '@vue/test-utils'
 import { button, input, pageText, settle } from '@/components/tags/__tests__/dom'
 import {
   cardPayment,
+  CURRENT_PART,
   setupImportHarness,
   teardownImportHarness,
   type ImportHarness,
@@ -186,6 +187,37 @@ describe('ImportView', () => {
     // The zone names it (page Task P2); the page does not say it twice.
     expect(pageText().split('again.csv is already in this review')).toHaveLength(2)
     expect(h.store.files).toHaveLength(1)
+  })
+
+  it('counts no line recorded as ignored in the unfinished-import banner, and shows none without others', async () => {
+    const m = await h.month()
+    const w = await h.mount(ImportView, { stubs: STUBS })
+    const one = h.store.review!.lines[0]!
+    h.tick()
+    await h.store.setTicked([one.ref], true)
+    await h.store.ignoreSelected()
+    await settle()
+    expect(h.store.staged).toHaveLength(10)
+    // Ignore selected took every ticked line (the New ones come ticked): those shown as Ignored
+    // earlier are not counted.
+    const ignoredEarlier = h.store.review!.lines.filter((l) => l.why.startsWith('Ignored earlier'))
+    expect(ignoredEarlier.length).toBeGreaterThan(1)
+    const own = ignoredEarlier.length
+    expect(w.findComponent(ImportResume).props('waiting')).toBe(10 - own)
+    w.unmount()
+  })
+
+  it('shows no unfinished-import banner when every staged line is recorded as ignored', async () => {
+    const file = await h.drop(csv(cardPayment('Lidl', '2026-11-03 18:41:07', '-12.34')))
+    await h.store.answerPart(file.id, CURRENT_PART, { account_id: h.ids.revolut })
+    const w = await h.mount(ImportView, { stubs: STUBS })
+    h.tick()
+    await h.store.setTicked([`${file.id}:0`], true)
+    await h.store.ignoreSelected()
+    await settle()
+    expect(h.store.staged).toHaveLength(1)
+    expect(w.findComponent(ImportResume).exists()).toBe(false)
+    w.unmount()
   })
 
   it('offers to continue an unfinished review', async () => {

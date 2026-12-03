@@ -81,6 +81,28 @@ describe('ImportDeviceFiles', () => {
     expect(pageText()).toContain('Imported 28 Nov 2026 · 1 line still in review')
   })
 
+  it('does not count the lines recorded as ignored as still in review', async () => {
+    const file = await h.drop(
+      csv(
+        cardPayment('Lidl', '2026-11-03 18:41:07', '-12.34'),
+        cardPayment('nahkauf', '2026-11-05 12:00:00', '-11.99'),
+      ),
+    )
+    await h.store.answerPart(file.id, CURRENT_PART, { account_id: h.ids.revolut })
+    const ref = `${file.id}:0`
+    h.tick()
+    await h.store.saveNow(ref, h.editOf(h.lineOf(ref), h.ids.groceries), {
+      applyToOthers: false,
+      always: false,
+    })
+    h.tick()
+    await h.store.setTicked([`${file.id}:1`], true)
+    await h.store.ignoreSelected()
+    await h.mount(ImportDeviceFiles, { props: { open: true } })
+    expect(pageText()).toContain('Imported 28 Nov 2026')
+    expect(pageText()).not.toContain('still in review')
+  })
+
   it('is folded unless open, with a count, and says so when empty', async () => {
     const w = await h.mount(ImportDeviceFiles, { props: { open: false } })
     expect(pageText()).toContain('Files on this device (0)')

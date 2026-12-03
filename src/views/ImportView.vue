@@ -19,7 +19,7 @@ import PartQuestions from '@/components/import/PartQuestions.vue'
 import ReviewHeader from '@/components/import/ReviewHeader.vue'
 import ReviewList from '@/components/import/ReviewList.vue'
 import { dialogLineOf } from '@/components/import/dialogLine'
-import { resumeOf } from '@/components/import/resume'
+import { ignoredRefsOf, resumeOf } from '@/components/import/resume'
 import TransactionDialog from '@/components/transactions/dialog/TransactionDialog.vue'
 import { useToday } from '@/composables/useToday'
 import type { KeptEdit } from '@/import/types'
@@ -70,8 +70,13 @@ const section = computed<'start' | 'accounts' | 'review' | 'result'>(() => {
   if (store.phase === 'empty' || showStart.value) return 'start'
   return store.phase
 })
-const inReview = computed(() => store.files.length > 0)
-const resume = computed(() => resumeOf(store.staged, today.value))
+const resume = computed(() =>
+  resumeOf(store.staged, today.value, ignoredRefsOf(store.review?.lines ?? [])),
+)
+/** Files wait in the review, and not only lines recorded as ignored (those wait for nothing). */
+const inReview = computed(
+  () => store.files.length > 0 && !(store.staged.length > 0 && resume.value.waiting === 0),
+)
 
 /** "Received from another app: <names>", while the store holds what `receiveShared` staged. */
 const receivedLine = computed(() => {
