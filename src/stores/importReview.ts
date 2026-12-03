@@ -12,7 +12,7 @@ import {
 } from '@/db/init'
 import { balanceBefore } from '@/db/balances'
 import type { SqlExecutor } from '@/db/Database'
-import { wallOf } from '@/db/LocalMoment'
+import { momentAt, momentFromWallSeconds, wallOf } from '@/db/LocalMoment'
 import { moneyAmount, sumMoney } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
 import { newId, type UUID } from '@/db/uuid'
@@ -20,8 +20,10 @@ import type { Account, CategoryPart, ImportLine, ImportRule, Transaction } from 
 import type { ImportedSoFar } from '@/db/repositories/ImportLinesRepository'
 import { ruleId, type ImportRuleInput } from '@/db/repositories/ImportRulesRepository'
 import type { KeptFile } from '@/db/repositories/ImportStagingRepository'
+import type { TransactionCreateInput } from '@/db/repositories/TransactionsRepository'
 import { addDays, todayLocal } from '@/money/dates'
 import { RateHistory } from '@/money/rateHistory'
+import { autoSummary } from '@/import/autoSummary'
 import { netOf, recordedFieldsOf } from '@/import/bridges'
 import { writeCommit, type CommitScope } from '@/import/commit'
 import {
@@ -50,7 +52,7 @@ import {
   type ReviewSnapshot,
 } from '@/import/review'
 import { resolvedAnswers, setupOf, tagResolver } from '@/import/reviewSetup'
-import { accountSide } from '@/import/revolutPlan'
+import { accountSide, planTransaction } from '@/import/revolutPlan'
 import { saveFile } from '@/import/saveFile'
 import { undoBlockedIn, undoImport } from '@/import/undo'
 import { DEFAULT_TOLERANCES } from '@/import/tolerances'
@@ -206,6 +208,45 @@ function keyOrNull(line: ParsedLine, zone: string): string | null {
  */
 export function dayOfLine(line: Pick<ParsedLine, 'started' | 'date' | 'completed'>): string | null {
   return (line.started ?? line.date ?? line.completed)?.slice(0, 10) ?? null
+}
+
+/**
+ * The transaction a statement line makes on its own, with nothing guessed (`draftInputOf`): its
+ * account side on both sides (out of `account` when money left, else into it; none when it has
+ * no account yet), its moment in `zone` (a line dated by day only: noon), the bank's summary, no
+ * category, merchant or place.
+ */
+function lineAlone(
+  line: ParsedLine,
+  account: ShortId | null,
+  zone: string,
+  fileZone: string,
+): TransactionCreateInput {
+  const side = accountSide(line)
+  const size = moneyAmount(Math.abs(side.value), side.scale, side.currency)
+  const outgoing = side.value < 0 || (side.value === 0 && line.kind === 'charge')
+  const at = line.started === null ? null : atOrNull(line, fileZone)
+  return {
+    account_id__from: outgoing ? account : null,
+    account_id__to: outgoing ? null : account,
+    amount__from: size,
+    amount__to: size,
+    transaction_at:
+      at === null
+        ? momentFromWallSeconds(dayOfLine(line) ?? todayLocal(), '12:00:00', zone)
+        : momentAt(at, zone),
+    transaction_at_source: 'bank',
+    date_override: null,
+    tags: [],
+    categories: [],
+    merchant_id: null,
+    location_lat: null,
+    location_lon: null,
+    location_id: null,
+    journey_id: null,
+    description__user: null,
+    description__auto: autoSummary(line),
+  }
 }
 
 /** The day a row is listed under (`listForImport`'s): its own wall clock's day. */
@@ -899,6 +940,22 @@ export const useImportStore = defineStore('import', () => {
     return resolvedAnswers(s.answers, tagResolver(s.tags))
   })
 
+  /**
+   * The tags the review stages for an Import to make, which the app does not hold yet: "To sort",
+   * and a merchant the bank text names that Pavel asked to make with the line. The proposals name
+   * them by these ids, the same in every rebuild until an Import makes them.
+   */
+  const newTags = computed<readonly StagedTag[]>(() => {
+    const s = snapshot.value
+    if (s === null) return []
+    const held = new Set<string>(s.tags.map((t) => t.id))
+    const byId = new Map<string, StagedTag>()
+    for (const t of [...s.newTags, ...(review.value?.new_tags ?? [])]) {
+      if (!held.has(t.id) && !byId.has(t.id)) byId.set(t.id, t)
+    }
+    return [...byId.values()]
+  })
+
   const allAsIsCounts = computed<AllAsIsCounts>(() => {
     const r = review.value
     if (r === null) return { total: 0, waitingTicked: 0, waitingLeft: 0, incompleteLeft: 0 }
@@ -1050,20 +1107,18 @@ export const useImportStore = defineStore('import', () => {
   // ---------- committing ----------
 
   /**
-   * The answers to keep on each file whose lines `refs` take out of staging (design §11.2): those
+   * Keeps on each file whose lines `refs` take out of staging the answers (design §11.2)
    * its parts are given now, which the lines that leave were imported under: Pavel's, a rule's,
    * the ranking's, and the line-by-line reading of a pocket product's lines naming no pocket.
    * Each of these rests on the file's lines, and once some leave staging the rest no longer shows
    * them (a line naming no pocket is read line by line only beside a line that names one), so
    * without this the review would ask again about a part already answered. A part with no answer
-   * stays unanswered. Written before the commit (`beforeCommit`): they are the answers the review
-   * already holds, whatever the commit then does.
+   * stays unanswered. Written before the commit, in one transaction of the staging database: they
+   * are the answers the review already holds, whatever the commit then does.
    */
-  function partAnswersKept(
-    refs: readonly string[],
-  ): { id: UUID; answers: Record<PartKey, PartAnswer> }[] {
+  async function keepPartAnswers(refs: readonly string[]): Promise<void> {
     const ids = new Set(refs.map(fileOf))
-    const out: { id: UUID; answers: Record<PartKey, PartAnswer> }[] = []
+    const changes: { id: UUID; answers: Record<PartKey, PartAnswer> }[] = []
     for (const f of files.value) {
       if (!ids.has(f.id)) continue
       const answers = { ...f.answers }
@@ -1073,30 +1128,50 @@ export const useImportStore = defineStore('import', () => {
         answers[p.key] = p.answer
         changed = true
       }
-      if (changed) out.push({ id: f.id, answers })
+      if (changed) changes.push({ id: f.id, answers })
     }
-    return out
+    if (changes.length === 0) return
+    const repo = staging()
+    await repo.transaction(async (tx) => {
+      for (const c of changes) await repo.updateFileIn(tx, c.id, { answers: c.answers })
+    })
   }
 
   /**
-   * What the review holds before a commit writes, in one transaction of the staging database: the
-   * part answers each file the commit takes lines from keeps (`partAnswersKept`), and the lines
-   * `unseen` (their proposal changed since Pavel saw it) unticked on the line the review shows
-   * them as, so they come back unticked whatever their new default, until he ticks them.
+   * Ticks or unticks the review lines holding `refs` in one write (`setTicked`), and patches the
+   * held review rather than building it again: a tick changes nothing else, but on a line seen
+   * before, whose proposal it can change (one whose earlier source was ignored).
    */
-  async function beforeCommit(leave: readonly string[], unseen: readonly string[]): Promise<void> {
-    const answers = partAnswersKept(leave)
-    const heads = new Set(unseen.map(lineRef))
-    const unticks = [...heads].map((ref) => ({
+  async function writeTicks(refs: readonly string[], ticked: boolean): Promise<void> {
+    const s = snapshot.value
+    const r = review.value
+    if (s === null || r === null) return
+    const targets = new Map<string, ReviewLine>()
+    for (const ref of refs) {
+      const l = lineOfRef.get(ref)
+      if (l) targets.set(l.ref, l)
+    }
+    if (targets.size === 0) return
+    const changes = [...targets.keys()].map((ref) => ({
       ref,
-      choice: withChoice(choiceOf(ref), { ticked: false }),
+      choice: withChoice(choiceOf(ref), { ticked }),
     }))
-    if (answers.length === 0 && unticks.length === 0) return
-    const repo = staging()
-    await repo.transaction(async (tx) => {
-      for (const c of answers) await repo.updateFileIn(tx, c.id, { answers: c.answers })
-      if (unticks.length > 0) await repo.setChoicesIn(tx, unticks)
-    })
+    await writeChoices(changes)
+    if ([...targets.values()].some((l) => l.group === 'seen')) {
+      await rebuild()
+      return
+    }
+    const byRef = new Map(changes.map((c) => [c.ref, c.choice]))
+    const lines = s.lines.map((l) => (byRef.has(l.ref) ? { ...l, choice: byRef.get(l.ref)! } : l))
+    const next: Review = {
+      ...r,
+      lines: r.lines.map((l) =>
+        targets.has(l.ref)
+          ? { ...l, ticked: l.locked || l.group === 'dropped' ? false : ticked }
+          : l,
+      ),
+    }
+    holdReview({ ...s, lines }, next)
   }
 
   /**
@@ -1121,9 +1196,14 @@ export const useImportStore = defineStore('import', () => {
     takenTwice.value = null
     refused.value = []
     changedSince.value = []
+    // The lines the button takes; `asShown` names in `changedSince` those it holds back. They are
+    // unticked (in staging and in the held review), whatever their new default, until Pavel ticks
+    // them, whether the plan then goes ahead or refuses the Import.
+    const picked = pick(r)
+    await writeTicks(changedSince.value, false)
     let units: CommitUnit[]
     try {
-      units = planCommit(r, pick(r), mode, s, stamp)
+      units = planCommit(r, picked, mode, s, stamp)
     } catch (e) {
       if (e instanceof RowTakenTwiceError)
         takenTwice.value = { transaction_id: e.transactionId, refs: e.refs }
@@ -1137,7 +1217,7 @@ export const useImportStore = defineStore('import', () => {
     // Ignore selected only the lines they commit (a unit's refs hold the lines shown as it).
     const leaving = o.scope === 'review' ? leavingRefs(r, s, committed) : []
     const left = leftAs(s, [...committed, ...leaving])
-    await beforeCommit([...committed, ...leaving], changedSince.value)
+    await keepPartAnswers([...committed, ...leaving])
     // Every commit saves the staged rules: `writeCommit` clears them in its last step.
     const stagedRules = (await staging().value<ImportRuleInput[]>('rules')) ?? []
     const { written, error: failed } = await writeCommit(
@@ -1251,6 +1331,14 @@ export const useImportStore = defineStore('import', () => {
    * sort") main parts; their fee and tax parts stay.
    */
   function copiedTo(ref: string, edit: KeptEdit): { ref: string; choice: LineChoice | null }[] {
+    return copiesOf(ref, edit).map((c) => ({
+      ref: c.ref,
+      choice: withChoice(choiceOf(c.ref), { edit: { input: c.input, newTags: edit.newTags } }),
+    }))
+  }
+
+  /** The lines "Apply to others" reaches with `edit` from the line `ref` (`copiedTo`), each with the input it gets. */
+  function copiesOf(ref: string, edit: KeptEdit): { ref: string; input: TransactionCreateInput }[] {
     const s = snapshot.value
     const r = review.value
     const own = lineOfRef.get(ref)
@@ -1264,7 +1352,7 @@ export const useImportStore = defineStore('import', () => {
     const follow = (id: ShortId | null | undefined) => (id ? (resolve(id) ?? id) : null)
     const merchant = follow(edit.input.merchant_id)
     const main = category === null ? null : follow(category)
-    const out: { ref: string; choice: LineChoice | null }[] = []
+    const out: { ref: string; input: TransactionCreateInput }[] = []
     for (const l of r.lines) {
       if (l.ref === own.ref || l.refs.length !== 1 || l.key?.text_match !== own.key.text_match)
         continue
@@ -1298,14 +1386,22 @@ export const useImportStore = defineStore('import', () => {
         }
         categories = merged
       }
-      out.push({
-        ref: l.ref,
-        choice: withChoice(choiceOf(l.ref), {
-          edit: { input: { ...input, merchant_id: merchant, categories }, newTags: edit.newTags },
-        }),
-      })
+      out.push({ ref: l.ref, input: { ...input, merchant_id: merchant, categories } })
     }
     return out
+  }
+
+  /**
+   * How many other lines "Apply to others" reaches from the line `ref` (`copiedTo`'s lines): with
+   * `edit`, the one the dialog would keep; without, the line's kept edit, else the transaction it
+   * would write (`draftInputOf`). 0 when the review holds no such line.
+   */
+  function applyToOthersCount(ref: string, edit?: KeptEdit): number {
+    const target = lineRef(ref)
+    if (!lineOfRef.has(ref)) return 0
+    const kept = edit ?? choiceOf(target)?.edit
+    const input = kept?.input ?? draftInputOf(target)
+    return input === null ? 0 : copiesOf(target, { input, newTags: kept?.newTags ?? [] }).length
   }
 
   /**
@@ -1484,38 +1580,7 @@ export const useImportStore = defineStore('import', () => {
 
   /** Ticks or unticks the lines in one write; the held review is patched, not built again. */
   function setTicked(refs: readonly string[], ticked: boolean): Promise<void> {
-    return exclusive(async () => {
-      const s = snapshot.value
-      const r = review.value
-      if (s === null || r === null) return
-      const targets = new Map<string, ReviewLine>()
-      for (const ref of refs) {
-        const l = lineOfRef.get(ref)
-        if (l) targets.set(l.ref, l)
-      }
-      if (targets.size === 0) return
-      const changes = [...targets.keys()].map((ref) => ({
-        ref,
-        choice: withChoice(choiceOf(ref), { ticked }),
-      }))
-      await writeChoices(changes)
-      // A tick on a line seen before can change its proposal (one whose earlier source was ignored).
-      if ([...targets.values()].some((l) => l.group === 'seen')) {
-        await rebuild()
-        return
-      }
-      const byRef = new Map(changes.map((c) => [c.ref, c.choice]))
-      const lines = s.lines.map((l) => (byRef.has(l.ref) ? { ...l, choice: byRef.get(l.ref)! } : l))
-      const next: Review = {
-        ...r,
-        lines: r.lines.map((l) =>
-          targets.has(l.ref)
-            ? { ...l, ticked: l.locked || l.group === 'dropped' ? false : ticked }
-            : l,
-        ),
-      }
-      holdReview({ ...s, lines }, next)
-    })
+    return exclusive(() => writeTicks(refs, ticked))
   }
 
   /**
@@ -1620,6 +1685,54 @@ export const useImportStore = defineStore('import', () => {
       )
       await rebuild()
     })
+  }
+
+  /**
+   * The transaction the review line holding `ref` would write as one of its own, in the shape the
+   * dialog's draft takes (page Task P6): Pavel's kept edit; else its create proposal's input; else
+   * the plan the review makes of it (`planTransaction` over its account, guesses and the answers
+   * in force) with what it lacks left out: no part for a category with no answer, the far side at
+   * 0 with no rate for its day; else, with no account or no plan (an ATM line with no cash
+   * account), the line alone (`lineAlone`). A line that adds to a row of Pavel's gets the
+   * transaction it would be on its own ("Two separate transactions"); its `preview` shows the row.
+   * Null when the review holds no such line.
+   */
+  function draftInputOf(ref: string): TransactionCreateInput | null {
+    const s = snapshot.value
+    const l = lineOfRef.get(ref)
+    if (s === null || l === undefined) return null
+    const edit = choiceOf(l.ref)?.edit
+    if (edit !== undefined) return edit.input
+    const p = l.proposal
+    if (p !== null && (p.action === 'create' || p.action === 'revive')) return p.input
+    const staged = stagedByRef.get(l.ref)
+    if (staged === undefined) return null
+    const fileZone = s.files.find((f) => f.id === staged.file_id)?.zone ?? DEFAULT_ZONE
+    if (l.key !== null && l.guess !== null) {
+      const a = answers.value
+      const currencyOf = (id: ShortId) =>
+        s.accounts.find((x) => x.id === id)?.balance.currency ?? null
+      const planned = planTransaction(
+        {
+          kind: 'single',
+          line: staged.line,
+          account_id: l.key.account_id,
+          at: l.key.line_at,
+          timed: staged.line.started !== null,
+        },
+        l.guess,
+        {
+          fee: a.fee,
+          tax: a.tax,
+          cash: a.cash,
+          zone: l.guess.zone.value,
+          rateOn: s.rateOn,
+          currencyOf,
+        },
+      )
+      if (planned.input !== null) return planned.input
+    }
+    return lineAlone(staged.line, l.account_id, l.guess?.zone.value ?? fileZone, fileZone)
   }
 
   /**
@@ -1883,6 +1996,7 @@ export const useImportStore = defineStore('import', () => {
     changedSince,
     takenTwice,
     allAsIsCounts,
+    newTags,
     undoStamp,
     canUndo,
     undoBlocked,
@@ -1903,6 +2017,8 @@ export const useImportStore = defineStore('import', () => {
     combine,
     pickableFor,
     completedByLine,
+    draftInputOf,
+    applyToOthersCount,
     uncombine,
     importSelected,
     importAllAsIs,

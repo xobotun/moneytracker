@@ -407,6 +407,132 @@ describe('useImportStore', () => {
     expect(store.staged.find((l) => l.ref === other)!.choice).toBeNull()
   })
 
+  it('counts the lines Apply to others reaches as the copy does', async () => {
+    const file = await dropAnswered(
+      'jan.csv',
+      pay('nahkauf', '2026-01-02 12:00:00', '-11.99'),
+      pay('nahkauf', '2026-01-09 12:00:00', '-4.20'),
+      pay('nahkauf', '2026-01-10 12:00:00', '-2.00'),
+      pay('Lidl', '2026-01-11 12:00:00', '-3.00'),
+    )
+    const [first, second, own] = [0, 1, 2].map((i) => refOf(file, i))
+    // A line with an edit of its own is not copied to.
+    await store.keep(own!, editOf(lineOf(own!), FEES), { applyToOthers: false, always: false })
+    const edit = editOf(lineOf(first!), HOUSEHOLD)
+    expect(store.applyToOthersCount(first!, edit)).toBe(1)
+    // Without an edit, the line as the review has it: "To sort" is no category to copy.
+    expect(store.applyToOthersCount(first!)).toBe(0)
+    expect(store.applyToOthersCount('nowhere:0', edit)).toBe(0)
+    await store.keep(first!, edit, { applyToOthers: true, always: false })
+    expect(store.staged.filter((l) => l.choice?.edit !== undefined).map((l) => l.ref)).toEqual([
+      first,
+      second,
+      own,
+    ])
+    expect(lineOf(own!).proposal).toMatchObject({ input: { categories: [{ category_id: FEES }] } })
+  })
+
+  it('names the tags the review stages: "To sort", and a merchant made with the Import', async () => {
+    await textRule('nahkauf', HOUSEHOLD)
+    await store.load()
+    const file = await dropAnswered(
+      'jan.csv',
+      pay('nahkauf', '2026-01-02 12:00:00', '-11.99'),
+      pay('Lidl', '2026-01-03 12:00:00', '-3.00'),
+    )
+    const [nahkauf, lidl] = [refOf(file, 0), refOf(file, 1)]
+    await store.setTicked([lidl], true)
+    await store.setCreateMerchant(nahkauf, true)
+    const inputOf = (ref: string) => {
+      const p = lineOf(ref).proposal
+      return p && 'input' in p ? p.input : null
+    }
+    const merchant = inputOf(nahkauf)!.merchant_id!
+    const toSort = inputOf(lidl)!.categories[0]!.category_id
+    expect(useTagsStore().tags.map((t) => t.id)).not.toContain(merchant)
+    expect(useTagsStore().tags.map((t) => t.id)).not.toContain(toSort)
+    expect([...store.newTags].sort((a, b) => (a.kind < b.kind ? -1 : 1))).toEqual([
+      { id: toSort, kind: 'category', name: 'To sort' },
+      { id: merchant, kind: 'merchant', name: 'nahkauf' },
+    ])
+    // A reload reads them from staging, and the ids stay.
+    const again = await reloaded()
+    expect(again.newTags.map((t) => t.id).sort()).toEqual([merchant, toSort].sort())
+    // Once an Import made them, they are the app's tags, no longer new.
+    await store.importSelected()
+    expect(useTagsStore().tags.map((t) => t.id)).toEqual(expect.arrayContaining([merchant, toSort]))
+    expect(store.newTags).toEqual([])
+  })
+
+  it('gives every review line the transaction it would write, what it lacks left empty or zero', async () => {
+    await liveRule({
+      source: null,
+      account_id: null,
+      pattern: { type: 'identifier', identifier: '****5678' },
+      outcome: { account_id: IDBANK },
+    })
+    await store.load()
+    const file = await drop(
+      'jan.csv',
+      row({
+        Type: 'Transfer',
+        Description: 'Transfer to ****5678',
+        'Started Date': '2026-11-12 09:00:00',
+        'Completed Date': '2026-11-12 09:00:00',
+        Amount: '-200.00',
+      }),
+      row({
+        Type: 'Transfer',
+        Product: 'Deposit',
+        Description: 'RevPayment supporting withdrawal',
+        'Started Date': '2026-11-13 09:00:00',
+        'Completed Date': '2026-11-13 09:00:00',
+        Amount: '-24.99',
+      }),
+      pay('nahkauf', '2026-11-14 12:00:00', '-11.99'),
+    )
+    await store.answerPart(file.id, CURRENT, { account_id: REVOLUT })
+    const [transfer, noAccount, incomplete] = [0, 1, 2].map((i) => refOf(file, i))
+    const at = (wall: string) => momentFromWallSeconds(wall.slice(0, 10), wall.slice(11), BERLIN)
+
+    // No rate for the day: no proposal, no preview; the far side is 0 until Pavel types it.
+    expect(lineOf(transfer!)).toMatchObject({ reason: 'no_rate', proposal: null, preview: null })
+    expect(store.draftInputOf(transfer!)).toMatchObject({
+      account_id__from: REVOLUT,
+      account_id__to: IDBANK,
+      amount__from: moneyAmount(20000, 2, 'EUR'),
+      amount__to: { value: 0, currency: 'AMD' },
+      transaction_at: at('2026-11-12 09:00:00'),
+      transaction_at_source: 'bank',
+    })
+    // No account (its part is not answered): the line alone, no account, no category.
+    expect(lineOf(noAccount!)).toMatchObject({
+      reason: 'no_account',
+      proposal: null,
+      preview: null,
+    })
+    expect(store.draftInputOf(noAccount!)).toMatchObject({
+      account_id__from: null,
+      account_id__to: null,
+      amount__from: moneyAmount(2499, 2, 'EUR'),
+      amount__to: moneyAmount(2499, 2, 'EUR'),
+      transaction_at: at('2026-11-13 09:00:00'),
+      transaction_at_source: 'bank',
+      categories: [],
+      merchant_id: null,
+      description__auto: expect.objectContaining({ text: 'RevPayment supporting withdrawal' }),
+    })
+    // A line with a proposal: its input; with a kept edit: the edit.
+    const proposal = lineOf(incomplete!).proposal
+    expect(store.draftInputOf(incomplete!)).toEqual(
+      proposal && 'input' in proposal ? proposal.input : 'no input',
+    )
+    const edit = editOf(lineOf(incomplete!), HOUSEHOLD)
+    await store.keep(incomplete!, edit, { applyToOthers: false, always: false })
+    expect(store.draftInputOf(incomplete!)).toEqual(edit.input)
+    expect(store.draftInputOf('nowhere:0')).toBeNull()
+  })
+
   it('Always stages a rule written with the import', async () => {
     const file = await dropAnswered('jan.csv', pay('nahkauf', '2026-01-02 12:00:00', '-11.99'))
     const ref = refOf(file, 0)
@@ -784,6 +910,29 @@ describe('useImportStore', () => {
     await expect(store.importSelected()).rejects.toThrow(RowTakenTwiceError)
     expect(store.takenTwice).toEqual({ transaction_id: mine.id, refs: [a, b] })
     expect(await allTransactions()).toEqual([mine])
+  })
+
+  it('an Import refused for one row taken twice still unticks the lines it found changed', async () => {
+    await textRule('Lidl', GROCERIES)
+    const typed = await myRow(-1234, '2026-01-02 18:41:00')
+    const mine = await myRow(-1500, '2026-01-03 08:00:00')
+    await store.load()
+    const file = await dropAnswered(
+      'jan.csv',
+      pay('Lidl', '2026-01-02 18:41:07', '-12.34'),
+      pay('Lidl', '2026-01-03 10:00:00', '-10.00'),
+    )
+    const [adds, other] = [refOf(file, 0), refOf(file, 1)]
+    expect(lineOf(adds)).toMatchObject({ group: 'adds', ticked: true })
+    // Deleted elsewhere before Import: the line would now be New, which Pavel has not seen.
+    await w.transactions.softDelete(typed.id)
+    vi.mocked(planCommit).mockImplementationOnce(() => {
+      throw new RowTakenTwiceError(mine.id, [other])
+    })
+    await expect(store.importSelected()).rejects.toThrow(RowTakenTwiceError)
+    expect(store.changedSince).toEqual([adds])
+    expect(lineOf(adds)).toMatchObject({ group: 'new', ticked: false })
+    expect(await allTransactions()).toHaveLength(1)
   })
 
   it('Ignore selected with nothing ticked writes nothing', async () => {
@@ -1522,6 +1671,28 @@ describe('useImportStore', () => {
     expect(
       store.completedByLine({ line_id: asUuid('0194a000-0000-7000-8000-0000000000ff') }),
     ).toBeNull()
+  })
+
+  it('words a recorded CSV line with its Started time and the amount net of its fee', async () => {
+    await textRule('Lidl', GROCERIES)
+    await store.load()
+    const line = pay('Lidl', '2026-01-02 18:41:07', '-12.34', { Fee: '0.20' })
+    await dropAnswered('jan.csv', line)
+    await store.answerPrompt({ kind: 'fee' }, FEES)
+    await store.importSelected()
+    store.dismissResult()
+    const [recorded] = await allLines()
+    // The same line again in a later export: the review is built over its recorded line.
+    await drop('again.csv', line)
+    expect(store.completedByLine({ line_id: recorded!.id })).toEqual({
+      ref: null,
+      line_id: recorded!.id,
+      account_id: REVOLUT,
+      day: '2026-01-02',
+      time: '18:41:07',
+      amount: moneyAmount(-1254, 2, 'EUR'),
+      text: 'Lidl',
+    })
   })
 
   it('Save now and Ignore selected leave the lines they do not commit staged', async () => {
