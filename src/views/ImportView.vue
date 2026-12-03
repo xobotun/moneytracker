@@ -365,11 +365,6 @@ async function undoSaved(): Promise<void> {
             />
             <ImportPrompts :prompts="store.prompts" />
             <ReviewList :review="store.review" @open="openLine" />
-            <ImportActionBar
-              :review="store.review"
-              :ignored="ignored"
-              @height="barHeight = $event"
-            />
           </template>
           <template v-else-if="section === 'result' && store.result !== null">
             <ImportResult
@@ -379,6 +374,28 @@ async function undoSaved(): Promise<void> {
               @open="openLine"
             />
           </template>
+          <!-- The Undo toast sits just above the action bar in the flow (sticky above it while the
+               bar is pinned), and stays when the review empties and the bar goes. -->
+          <div
+            v-if="imported && toastShown"
+            class="pointer-events-none sticky z-20 flex"
+            :style="{ bottom: `calc(${barHeight}px + 1rem)` }"
+            data-undo-corner
+          >
+            <UndoToast
+              :key="imported.key"
+              :text="undoError ?? imported.text"
+              :seconds="UNDO_SECONDS"
+              @undo="undoSaved"
+              @expire="imported = null"
+            />
+          </div>
+          <ImportActionBar
+            v-if="section === 'review' && store.review !== null"
+            :review="store.review"
+            :ignored="ignored"
+            @height="barHeight = $event"
+          />
           <ImportDeviceFiles :open="section === 'start'" />
         </template>
       </div>
@@ -392,20 +409,6 @@ async function undoSaved(): Promise<void> {
         aria-hidden="true"
         @change="picked"
       />
-      <div
-        v-if="imported && toastShown"
-        class="pointer-events-none sticky z-20 flex"
-        :style="{ bottom: `calc(${barHeight}px + 1rem)` }"
-        data-undo-corner
-      >
-        <UndoToast
-          :key="imported.key"
-          :text="undoError ?? imported.text"
-          :seconds="UNDO_SECONDS"
-          @undo="undoSaved"
-          @expire="imported = null"
-        />
-      </div>
       <TransactionDialog
         :target="dialogTarget"
         :list-account-id="null"
