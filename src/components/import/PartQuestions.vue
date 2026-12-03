@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import Button from 'primevue/button'
-import Dialog from 'primevue/dialog'
+import ConfirmActionDialog from '@/components/ConfirmActionDialog.vue'
 import AccountEditDialog from '@/components/accounts/AccountEditDialog.vue'
 import { DERIVED_CLASS } from '@/components/derived'
 import FormRefusal from '@/components/FormRefusal.vue'
@@ -318,21 +318,19 @@ const unanswered = computed(() => props.files.filter((f) => f.parts.some((p) => 
       />
       <Button :label="`Review ${countOf(lineCount, 'line')}`" :loading="busy" @click="review" />
     </div>
-    <Dialog
+    <ConfirmActionDialog
       v-model:visible="asking"
-      modal
       header="Remove the files?"
-      class="w-[28rem] max-w-[92vw]"
+      cancel-label="Keep them"
+      confirm-label="Remove"
+      :loading="busy"
+      @confirm="cancel"
     >
       <p>
         Remove {{ unanswered.map((f) => f.name).join(', ') }} from this device? Their lines leave
         the review. Download them first if you have no other copy.
       </p>
-      <template #footer>
-        <Button label="Keep them" text severity="secondary" @click="asking = false" />
-        <Button label="Remove" icon="pi pi-trash" :loading="busy" @click="cancel" />
-      </template>
-    </Dialog>
+    </ConfirmActionDialog>
     <AccountEditDialog
       v-model:visible="creatingOpen"
       :account="null"
