@@ -86,6 +86,23 @@ describe('dialogLineOf', () => {
     expect(line.input.categories[0]!.category_id).toBe(h.ids.household)
   })
 
+  it('carries the grouping the dialog opens on, for every press in it (m1)', async () => {
+    const m = await h.month()
+    expect(dialogLineOf(m.refs.lidl)!.madeOn).toEqual({
+      ref: m.refs.lidl,
+      group: { combine: null, refs: [m.refs.lidl] },
+      refs: [m.refs.lidl],
+    })
+    await h.store.combine([m.refs.lidl, m.refs.nahkauf])
+    // Opened on the group from its other line: made on the group's first line, for both lines.
+    const both = [m.refs.lidl, m.refs.nahkauf]
+    const opened = dialogLineOf(m.refs.nahkauf)!.madeOn!
+    expect(opened.ref).toBe(m.refs.lidl)
+    expect(opened.refs).toEqual(both)
+    expect([...opened.group.refs].sort()).toEqual([...both].sort())
+    expect(opened.group.combine).toBe(m.refs.lidl)
+  })
+
   it('takes no new tags from an edit kept for other lines than its own (R5)', async () => {
     const m = await h.month()
     const review = h.lineOf(m.refs.lidl)

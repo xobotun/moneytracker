@@ -182,5 +182,7 @@ export function dialogLineOf(ref: string): ImportDialogLine | null {
         ? 'No account'
         : (accounts.byId.get(line.account_id)?.name ?? 'Account'),
     newMerchant: guess?.new_merchant ?? null,
+    // The grouping this opening is made on, for every press in it (`MadeOn`).
+    madeOn: store.madeOn(line.ref),
   }
 }

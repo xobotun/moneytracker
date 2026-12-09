@@ -17,6 +17,7 @@ import { getTagDetailsRepository } from '@/db/init'
 import { momentAt, type LocalMoment } from '@/db/LocalMoment'
 import type { NewTagInput, TransactionCreateInput } from '@/db/repositories/TransactionsRepository'
 import type { KeptEdit } from '@/import/types'
+import type { MadeOn } from '@/stores/importReview'
 import type { ShortId } from '@/db/shortId'
 import type { Tag, TagKind, Transaction } from '@/db/types'
 import type { UUID } from '@/db/uuid'
@@ -108,6 +109,12 @@ export interface ImportDialogLine {
   textLabel: string
   accountLabel: string
   newMerchant: string | null // "Create merchant "nahkauf"" offered under the merchant field
+  /**
+   * The grouping the dialog opened on (the import store's `madeOn`, taken by `dialogLineOf`): the
+   * page makes every Keep for import and Save now of this opening on it, so a refusal never moves
+   * it. Absent: the line as the store holds it when pressed.
+   */
+  madeOn?: MadeOn
 }
 
 export interface TransactionDialog {

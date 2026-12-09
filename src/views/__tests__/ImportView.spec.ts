@@ -378,7 +378,8 @@ describe('ImportView', () => {
     await settle()
     dialog.vm.$emit('kept', m.refs.nahkauf, kept, also)
     await settle()
-    expect(keep).toHaveBeenCalledWith(m.refs.nahkauf, kept, also)
+    // A line built by hand carries no grouping it opened on: the store takes the line as it is.
+    expect(keep).toHaveBeenCalledWith(m.refs.nahkauf, kept, also, undefined)
     expect(h.store.staged.find((l) => l.ref === m.refs.nahkauf)?.choice?.edit).toEqual(kept)
     expect(dialog.props('target')).toBeNull()
 
@@ -389,7 +390,7 @@ describe('ImportView', () => {
     expect(dialog.props('target')).toMatchObject({ mode: 'import', line: { ref: m.refs.lidl } })
     dialog.vm.$emit('savedNow', m.refs.lidl, saved, also)
     await settle()
-    expect(saveNow).toHaveBeenCalledWith(m.refs.lidl, saved, also)
+    expect(saveNow).toHaveBeenCalledWith(m.refs.lidl, saved, also, undefined)
     expect(h.store.staged.some((l) => l.ref === m.refs.lidl)).toBe(false)
     expect(dialog.props('target')).toBeNull()
   })
@@ -444,6 +445,36 @@ describe('ImportView', () => {
     const kept = h.store.staged.find((l) => l.ref === m.refs.nahkauf)?.choice
     expect(kept?.edit).toEqual(edit)
     expect(kept?.edit_refs).toEqual([m.refs.nahkauf])
+  })
+
+  it('every Keep for import and Save now from one opening is made on the grouping it opened on (m1)', async () => {
+    const m = await h.month()
+    const w = await inReview()
+    const dialog = w.findComponent(TransactionDialog)
+    const madeOn = h.store.madeOn(m.refs.nahkauf)
+    const line = { ...dialogLine(m.refs.nahkauf), madeOn }
+    vi.mocked(dialogLineOf).mockImplementationOnce(() => line)
+    w.findComponent(ReviewList).vm.$emit('open', m.refs.nahkauf)
+    await settle()
+    const keep = vi.spyOn(h.store, 'keep').mockRejectedValue(new Error(NOT_KEPT_REGROUPED))
+    const saveNow = vi.spyOn(h.store, 'saveNow').mockRejectedValue(new Error(NOT_KEPT_REGROUPED))
+    const edit = h.editOf(h.lineOf(m.refs.nahkauf), h.ids.household)
+    const also = { applyToOthers: false, always: false }
+
+    dialog.vm.$emit('kept', m.refs.nahkauf, edit, also)
+    await settle()
+    dialog.vm.$emit('kept', m.refs.nahkauf, edit, also)
+    await settle()
+    dialog.vm.$emit('savedNow', m.refs.nahkauf, edit, also)
+    await settle()
+    // The same grouping each time, the one the dialog opened on, whatever the refusals rebuilt.
+    expect(keep).toHaveBeenCalledTimes(2)
+    for (const call of [...keep.mock.calls, ...saveNow.mock.calls]) expect(call[3]).toBe(madeOn)
+    expect(saveNow).toHaveBeenCalledTimes(1)
+    expect(dialog.props()).toMatchObject({
+      target: { mode: 'import', line },
+      refusal: NOT_KEPT_REGROUPED,
+    })
   })
 
   it('a Keep for import refused for a line regrouped since says the store’s refusal once, as it is', async () => {
@@ -794,10 +825,13 @@ describe('ImportView', () => {
     bread.dispatchEvent(new Event('input', { bubbles: true }))
     await settle()
     await click('Keep for import')
-    expect(keep).toHaveBeenCalledWith(m.refs.lidl, expect.anything(), {
-      applyToOthers: true,
-      always: false,
-    })
+    // Made on the grouping the dialog opened on: the line alone.
+    expect(keep).toHaveBeenCalledWith(
+      m.refs.lidl,
+      expect.anything(),
+      { applyToOthers: true, always: false },
+      { ref: m.refs.lidl, group: { combine: null, refs: [m.refs.lidl] }, refs: [m.refs.lidl] },
+    )
     w.unmount()
   })
 

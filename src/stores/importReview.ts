@@ -236,11 +236,14 @@ interface StagingRead {
 }
 
 /**
- * The staged line a kept edit is made on (the first line of its review line, which keeps it), the
- * group it was in when the dialog opened, and the lines of the review line the dialog showed,
- * which the edit is made for (`LineChoice.edit_refs`; `madeOn`, `keepEdit`).
+ * The grouping a transaction dialog opened on (`madeOn`, taken when it opens, `dialogLineOf`): the
+ * staged line a kept edit is made on (the first line of its review line, which keeps it), the
+ * group it was in, and the lines of the review line the dialog showed, which the edit is made for
+ * (`LineChoice.edit_refs`). Every Keep for import and Save now pressed in that dialog is made on
+ * it (`keepEdit`): a refusal never moves it to the grouping as it is now, so a second press from
+ * the same dialog is refused the same way until Pavel opens the line again (the final review's m1).
  */
-interface MadeOn {
+export interface MadeOn {
   ref: string
   group: StagedGroup
   refs: string[]
@@ -683,8 +686,8 @@ export const useImportStore = defineStore('import', () => {
   }
   /**
    * The line an edit for the review line holding `ref` is made on (its first line, which keeps
-   * it), and that line's group as this tab showed it (`heldGroupOf`): what `keepEdit` compares
-   * staging with.
+   * it), that line's group as this tab shows it now (`heldGroupOf`) and the review line's lines:
+   * what `keepEdit` compares staging with. A dialog takes it when it opens (`MadeOn`).
    */
   const madeOn = (ref: string): MadeOn => {
     const own = lineRef(ref)
@@ -1945,10 +1948,13 @@ export const useImportStore = defineStore('import', () => {
     return exclusive(() => setAccountOf(ref, accountId))
   }
 
-  /** "Keep for import": the edit is kept for the line, ticked, until the Import. */
-  function keep(ref: string, edit: KeptEdit, also: KeepAlso): Promise<void> {
+  /**
+   * "Keep for import": the edit is kept for the line, ticked, until the Import. `on`: the grouping
+   * the dialog opened on (`MadeOn`); absent, the line as this tab holds it when pressed.
+   */
+  function keep(ref: string, edit: KeptEdit, also: KeepAlso, on?: MadeOn): Promise<void> {
     return exclusive(async () => {
-      await keepEdit(ref, edit, also)
+      await keepEdit(ref, edit, also, on)
     })
   }
 
@@ -1964,14 +1970,21 @@ export const useImportStore = defineStore('import', () => {
    * longer in the review." and keeps nothing; a line whose proposal or choices changed (a pick made
    * in another tab) is refused, "…: this line changed since you opened it.", never overridden: Pavel
    * opens it again. Every refusal throws; none returns null. An edit whose line another tab
-   * combined or split since keeps nothing and throws `NOT_KEPT_REGROUPED` (`keepEdit`).
+   * combined or split since the dialog opened (`on`, the grouping it opened on, `MadeOn`; absent,
+   * the line as this tab holds it when pressed) keeps nothing and throws `NOT_KEPT_REGROUPED`
+   * (`keepEdit`), on every press from that dialog.
    */
-  function saveNow(ref: string, edit: KeptEdit | null, also: KeepAlso): Promise<string | null> {
+  function saveNow(
+    ref: string,
+    edit: KeptEdit | null,
+    also: KeepAlso,
+    openedOn?: MadeOn,
+  ): Promise<string | null> {
     return exclusive(async () => {
       say(null)
       const opened = lineOfRef.get(ref)
-      // The grouping the dialog's edit was made on, before the review is built again.
-      const on = madeOn(ref)
+      // The grouping the dialog's edit was made on, taken before the review is built again.
+      const on = openedOn ?? madeOn(ref)
       const shown = shownFor()
       await rebuild()
       const now = lineOfRef.get(ref)
@@ -2517,6 +2530,7 @@ export const useImportStore = defineStore('import', () => {
     setLineAccount,
     keep,
     saveNow,
+    madeOn,
     setCreateMerchant,
     combine,
     pickableFor,
