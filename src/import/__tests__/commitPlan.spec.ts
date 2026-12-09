@@ -4,7 +4,11 @@ import { asShortId } from '@/db/shortId'
 import { asUuid, timedNameBasedId } from '@/db/uuid'
 import type { ImportLine, Transaction } from '@/db/types'
 import type { ImportLineWrite } from '@/db/repositories/ImportLinesRepository'
-import type { NewTagInput, TransactionCreateInput, TransactionUpdateInput } from '@/db/repositories/TransactionsRepository'
+import type {
+  NewTagInput,
+  TransactionCreateInput,
+  TransactionUpdateInput,
+} from '@/db/repositories/TransactionsRepository'
 import { autoSummary } from '../autoSummary'
 import {
   MAX_BATCH,
@@ -77,7 +81,11 @@ const usd = (cents: number) => moneyAmount(cents, 2, 'USD')
 const decide = (decision: Decision, more: LineChoice = {}): LineChoice => ({ decision, ...more })
 
 /** The review of a snapshot and the units Import selected makes of it. */
-function commit(over: Partial<ReviewSnapshot>, mode: 'import' | 'ignore' = 'import', refs?: string[]) {
+function commit(
+  over: Partial<ReviewSnapshot>,
+  mode: 'import' | 'ignore' = 'import',
+  refs?: string[],
+) {
   const s = snapshot(over)
   const review = buildReview(s)
   const units = planCommit(review, refs ?? tickedRefs(review), mode, s, STAMP)
@@ -94,7 +102,11 @@ const only = (units: CommitUnit[]) => {
   return units[0]!
 }
 const parts = (...p: [string, number][]) =>
-  p.map(([id, cents]) => ({ category_id: asShortId(id), amount__from: eur(cents), amount__to: eur(cents) }))
+  p.map(([id, cents]) => ({
+    category_id: asShortId(id),
+    amount__from: eur(cents),
+    amount__to: eur(cents),
+  }))
 const moment = (at: string) => {
   const m = wall(at)
   return { local: m.local, zone: m.zone }
@@ -135,14 +147,21 @@ describe('batches', () => {
     ]
     const batches = batchesOf(units)
     expect(batches.flat()).toEqual(units)
-    for (const b of batches) expect(b.reduce((n, u) => n + u.refs.length, 0)).toBeLessThanOrEqual(300)
+    for (const b of batches)
+      expect(b.reduce((n, u) => n + u.refs.length, 0)).toBeLessThanOrEqual(300)
     expect(batches.map((b) => b.reduce((n, u) => n + u.refs.length, 0))).toEqual([201, 201, 199])
 
     // Filled up to the even size, a pair crossing it would pass the limit: one more batch.
     const small = [unitOf('a', 1), unitOf('b', 1), unitOf('c', 2), unitOf('d', 1), unitOf('e', 1)]
-    expect(batchesOf(small, 3).map((b) => b.map((u) => u.refs.length))).toEqual([[1, 1], [2], [1, 1]])
+    expect(batchesOf(small, 3).map((b) => b.map((u) => u.refs.length))).toEqual([
+      [1, 1],
+      [2],
+      [1, 1],
+    ])
     // A unit bigger than the limit gets a batch of its own.
-    expect(batchesOf([unitOf('a', 1), unitOf('big', 3), unitOf('c', 1)], 1).map((b) => b.length)).toEqual([1, 1, 1])
+    expect(
+      batchesOf([unitOf('a', 1), unitOf('big', 3), unitOf('c', 1)], 1).map((b) => b.length),
+    ).toEqual([1, 1, 1])
     expect(batchesOf([])).toEqual([])
   })
 })
@@ -151,7 +170,10 @@ describe('planCommit: what each line writes', () => {
   it('a new line creates a transaction with an id from its line', () => {
     const line = csv(0, '2026-11-07 18:30:20', -1478, 'Corner Shop')
     const ref = refOf(CSV_FILE, line)
-    const { s, units } = commit({ lines: [staged(CSV_FILE, line)], rules: [textRule('1', 'Corner Shop', GROCERIES)] })
+    const { s, units } = commit({
+      lines: [staged(CSV_FILE, line)],
+      rules: [textRule('1', 'Corner Shop', GROCERIES)],
+    })
     const k = keyOf(s, ref)
     const id = importTransactionId([k])
     expect(id).toBe(timedNameBasedId(k.line_at, 'import_transaction', k.id))
@@ -190,20 +212,32 @@ describe('planCommit: what each line writes', () => {
           transaction_at: moment('2026-11-07 18:30:20'),
           description__auto: autoSummary(line),
         },
-        decision: [expect.objectContaining({ at: STAMP, chosen: { outcome: 'create', transaction_id: id, by: 'app' } })],
+        decision: [
+          expect.objectContaining({
+            at: STAMP,
+            chosen: { outcome: 'create', transaction_id: id, by: 'app' },
+          }),
+        ],
       },
     ])
   })
 
   it('a pending line is recorded pending', () => {
     const line = csv(0, '2026-11-07 18:30:20', -790, 'Uber', { state: 'pending' })
-    const { units } = commit({ lines: [staged(CSV_FILE, line)], rules: [textRule('1', 'Uber', HOUSEHOLD)] })
+    const { units } = commit({
+      lines: [staged(CSV_FILE, line)],
+      rules: [textRule('1', 'Uber', HOUSEHOLD)],
+    })
     expect(only(units).records.map((r) => r.state)).toEqual(['pending'])
   })
 
   it('a pair creates one transaction from the smaller line id', () => {
     const at = '2026-11-07 13:00:00'
-    const out = csv(0, at, -10000, 'To EUR Rainy day', { kind: 'transfer', type: 'Transfer', completed: at })
+    const out = csv(0, at, -10000, 'To EUR Rainy day', {
+      kind: 'transfer',
+      type: 'Transfer',
+      completed: at,
+    })
     const into = csv(1, at, 10000, 'To EUR Rainy day', {
       kind: 'transfer',
       type: 'Transfer',
@@ -211,13 +245,22 @@ describe('planCommit: what each line writes', () => {
       pocket: 'Rainy day',
       completed: at,
     })
-    const { s, units } = commit({ lines: [staged(CSV_FILE, out), staged(CSV_FILE, into)], answers: ANSWERED_MOVES })
+    const { s, units } = commit({
+      lines: [staged(CSV_FILE, out), staged(CSV_FILE, into)],
+      answers: ANSWERED_MOVES,
+    })
     const [a, b] = [keyOf(s, refOf(CSV_FILE, out)), keyOf(s, refOf(CSV_FILE, into))]
     const smaller = a.id < b.id ? a : b
     const id = timedNameBasedId(smaller.line_at, 'import_transaction', smaller.id)
     const unit = only(units)
     expect(unit.outcome).toBe('pair')
-    expect(unit.writes).toEqual([{ op: 'create', id, input: expect.objectContaining({ account_id__from: REVOLUT, account_id__to: RAINY }) }])
+    expect(unit.writes).toEqual([
+      {
+        op: 'create',
+        id,
+        input: expect.objectContaining({ account_id__from: REVOLUT, account_id__to: RAINY }),
+      },
+    ])
     expect(unit.records.map((r) => [r.id, r.account_id, r.state, r.transaction_id])).toEqual([
       [a.id, REVOLUT, 'imported', id],
       [b.id, RAINY, 'imported', id],
@@ -226,13 +269,23 @@ describe('planCommit: what each line writes', () => {
 
   it('an add fills only what the row lacks', () => {
     const line = csv(0, '2026-11-07 18:30:20', -1478, 'Corner Shop')
-    const rules = [rule('1', { type: 'text', text: 'Corner Shop', prefix: false, kind: null, sign: null }, { merchant_id: REWE, category_id: HOUSEHOLD })]
+    const rules = [
+      rule(
+        '1',
+        { type: 'text', text: 'Corner Shop', prefix: false, kind: null, sign: null },
+        { merchant_id: REWE, category_id: HOUSEHOLD },
+      ),
+    ]
     const bare = expense(-1478, '2026-11-07 18:30:20')
     const { units } = commit({ lines: [staged(CSV_FILE, line)], transactions: [bare], rules })
     const unit = only(units)
     expect(unit.outcome).toBe('added')
     expect(unit.writes).toEqual([
-      { op: 'update', id: bare.id, patch: { merchant_id: REWE, description__auto: autoSummary(line) } },
+      {
+        op: 'update',
+        id: bare.id,
+        patch: { merchant_id: REWE, description__auto: autoSummary(line) },
+      },
     ])
     expect(unit.records[0]).toMatchObject({
       state: 'joined',
@@ -241,16 +294,34 @@ describe('planCommit: what each line writes', () => {
     })
 
     // A row with its own merchant and summary keeps them; nothing else of it is touched.
-    const full = expense(-1478, '2026-11-07 18:30:20', { merchant_id: asShortId('mrcZara00001'), description__auto: { text: 'mine' } })
-    const kept = only(commit({ lines: [staged(CSV_FILE, line)], transactions: [full], rules }).units)
+    const full = expense(-1478, '2026-11-07 18:30:20', {
+      merchant_id: asShortId('mrcZara00001'),
+      description__auto: { text: 'mine' },
+    })
+    const kept = only(
+      commit({ lines: [staged(CSV_FILE, line)], transactions: [full], rules }).units,
+    )
     expect(kept.writes).toEqual([{ op: 'update', id: full.id, patch: {} }])
     expect(kept.records[0]!.written).toEqual({})
   })
 
   it('an add gives a one-currency row the paid foreign amount', () => {
-    const line = pdf(0, '2026-11-09', -1478, 'Corner Shop', { balance: eur(40000) }, { card: null, purchase: usd(-1700) })
-    const row = expense(-1478, '2026-11-09 17:20:00', { categories: parts([GROCERIES, 1000], [HOUSEHOLD, 478]) })
-    const { review, units } = commit({ files: [pdfFile()], lines: [staged(PDF_FILE, line)], transactions: [row] })
+    const line = pdf(
+      0,
+      '2026-11-09',
+      -1478,
+      'Corner Shop',
+      { balance: eur(40000) },
+      { card: null, purchase: usd(-1700) },
+    )
+    const row = expense(-1478, '2026-11-09 17:20:00', {
+      categories: parts([GROCERIES, 1000], [HOUSEHOLD, 478]),
+    })
+    const { review, units } = commit({
+      files: [pdfFile()],
+      lines: [staged(PDF_FILE, line)],
+      transactions: [row],
+    })
     expect(lineOf(review, refOf(PDF_FILE, line)).group).toBe('adds')
     const write = only(units).writes[0]!
     expect(write).toMatchObject({
@@ -272,42 +343,77 @@ describe('planCommit: what each line writes', () => {
     const use = (row: Transaction) =>
       only(
         commit({
-          lines: [staged(CSV_FILE, line, decide({ kind: 'add', transaction_id: row.id, use_bank_amount: true }))],
+          lines: [
+            staged(
+              CSV_FILE,
+              line,
+              decide({ kind: 'add', transaction_id: row.id, use_bank_amount: true }),
+            ),
+          ],
           transactions: [row],
         }).units,
       ).writes[0]
-    const two = expense(-1830, '2026-11-07 18:30:20', { categories: parts([GROCERIES, 1500], [HOUSEHOLD, 330]) })
+    const two = expense(-1830, '2026-11-07 18:30:20', {
+      categories: parts([GROCERIES, 1500], [HOUSEHOLD, 330]),
+    })
     expect(use(two)).toMatchObject({
-      patch: { amount__from: eur(1862), amount__to: eur(1862), categories: parts([GROCERIES, 1526], [HOUSEHOLD, 336]) },
+      patch: {
+        amount__from: eur(1862),
+        amount__to: eur(1862),
+        categories: parts([GROCERIES, 1526], [HOUSEHOLD, 336]),
+      },
     })
     // The cent of rounding goes to the largest part.
     const line2 = csv(0, '2026-11-07 18:30:20', -3020, 'Corner Shop')
-    const three = expense(-3000, '2026-11-07 18:30:20', { categories: parts([GROCERIES, 2000], [HOUSEHOLD, 500], [FOOD, 500]) })
+    const three = expense(-3000, '2026-11-07 18:30:20', {
+      categories: parts([GROCERIES, 2000], [HOUSEHOLD, 500], [FOOD, 500]),
+    })
     const units = commit({
-      lines: [staged(CSV_FILE, line2, decide({ kind: 'add', transaction_id: three.id, use_bank_amount: true }))],
+      lines: [
+        staged(
+          CSV_FILE,
+          line2,
+          decide({ kind: 'add', transaction_id: three.id, use_bank_amount: true }),
+        ),
+      ],
       transactions: [three],
     }).units
     expect(only(units).writes[0]).toMatchObject({
-      patch: { amount__from: eur(3020), categories: parts([GROCERIES, 2014], [HOUSEHOLD, 503], [FOOD, 503]) },
+      patch: {
+        amount__from: eur(3020),
+        categories: parts([GROCERIES, 2014], [HOUSEHOLD, 503], [FOOD, 503]),
+      },
     })
   })
 
   it('a time typed as now takes the bank’s moment', () => {
     const line = csv(0, '2026-11-07 18:30:20', -1478, 'Corner Shop')
     const row = expense(-1478, '2026-11-07 18:42:00', { transaction_at_source: 'now' })
-    const { review, units } = commit({ lines: [staged(CSV_FILE, line, { ticked: true })], transactions: [row] })
-    expect(lineOf(review, refOf(CSV_FILE, line))).toMatchObject({ group: 'waits', reason: 'now_time' })
+    const { review, units } = commit({
+      lines: [staged(CSV_FILE, line, { ticked: true })],
+      transactions: [row],
+    })
+    expect(lineOf(review, refOf(CSV_FILE, line))).toMatchObject({
+      group: 'waits',
+      reason: 'now_time',
+    })
     expect(only(units).writes[0]).toMatchObject({
       patch: { transaction_at: wall('2026-11-07 18:30:20'), transaction_at_source: 'bank' },
     })
-    expect(only(units).records[0]!.written).toMatchObject({ transaction_at: moment('2026-11-07 18:30:20') })
+    expect(only(units).records[0]!.written).toMatchObject({
+      transaction_at: moment('2026-11-07 18:30:20'),
+    })
   })
 
   it('a typed time to the minute gains the seconds', () => {
     const line = csv(0, '2026-11-07 18:30:20', -1478, 'Corner Shop')
     const row = expense(-1478, '2026-11-07 18:30:00')
-    const write = only(commit({ lines: [staged(CSV_FILE, line)], transactions: [row] }).units).writes[0]!
-    expect(write).toMatchObject({ op: 'update', patch: { transaction_at: wall('2026-11-07 18:30:20') } })
+    const write = only(commit({ lines: [staged(CSV_FILE, line)], transactions: [row] }).units)
+      .writes[0]!
+    expect(write).toMatchObject({
+      op: 'update',
+      patch: { transaction_at: wall('2026-11-07 18:30:20') },
+    })
     expect(write.op === 'update' && 'transaction_at_source' in write.patch).toBe(false)
   })
 
@@ -315,10 +421,15 @@ describe('planCommit: what each line writes', () => {
     const at = '2026-11-07 15:00:00'
     const first = csv(0, at, -5000, 'To Pavel Joint', { kind: 'transfer', type: 'Transfer' })
     const [leg] = recorded([{ line: first, account: REVOLUT }])
-    const expenseRow = expense(-5000, at, { id: leg!.transaction_id!, transaction_at_source: 'bank' })
+    const expenseRow = expense(-5000, at, {
+      id: leg!.transaction_id!,
+      transaction_at_source: 'bank',
+    })
     const arrives = csv(0, at, 5000, 'From Pavel', { kind: 'transfer', type: 'Transfer' })
     const { units } = commit({
-      files: [csvFile({ id: JOINT_FILE, answers: { 'revolut-csv|Current|EUR|': { account_id: JOINT } } })],
+      files: [
+        csvFile({ id: JOINT_FILE, answers: { 'revolut-csv|Current|EUR|': { account_id: JOINT } } }),
+      ],
       lines: [staged(JOINT_FILE, arrives, { ticked: true })],
       loneLegs: [{ transaction: expenseRow, line: leg! }],
     })
@@ -328,35 +439,66 @@ describe('planCommit: what each line writes', () => {
       {
         op: 'update',
         id: expenseRow.id,
-        patch: { account_id__to: JOINT, amount__to: eur(5000), categories: parts([GROCERIES, 5000]) },
+        patch: {
+          account_id__to: JOINT,
+          amount__to: eur(5000),
+          categories: parts([GROCERIES, 5000]),
+        },
       },
     ])
-    expect(unit.records[0]).toMatchObject({ account_id: JOINT, state: 'joined', transaction_id: expenseRow.id })
+    expect(unit.records[0]).toMatchObject({
+      account_id: JOINT,
+      state: 'joined',
+      transaction_id: expenseRow.id,
+    })
   })
 })
 
 describe('planCommit: pending lines', () => {
   /** A pending line recorded earlier, its transaction as the import created it, `written` as it wrote it. */
-  function pendingAt(started: string, cents: number, text: string, over: Partial<ImportLine> = {}, t: Partial<Transaction> = {}) {
+  function pendingAt(
+    started: string,
+    cents: number,
+    text: string,
+    over: Partial<ImportLine> = {},
+    t: Partial<Transaction> = {},
+  ) {
     const pending = csv(0, started, cents, text, { state: 'pending' })
     const amount = eur(Math.abs(cents))
     const [row] = recorded([
       {
         line: pending,
         account: REVOLUT,
-        over: { written: { amount__from: amount, amount__to: amount, transaction_at: moment(started) }, ...over },
+        over: {
+          written: { amount__from: amount, amount__to: amount, transaction_at: moment(started) },
+          ...over,
+        },
       },
     ])
-    const tx = expense(cents, started, { id: row!.transaction_id!, transaction_at_source: 'bank', ...t })
+    const tx = expense(cents, started, {
+      id: row!.transaction_id!,
+      transaction_at_source: 'bank',
+      ...t,
+    })
     return { row: row!, t: tx }
   }
 
   it('completing a pending row replaces it in the same unit and rescales item parts', () => {
     // A receipt-like edit split the pending row into items.
-    const { row, t } = pendingAt('2026-11-07 18:30:20', -1478, 'Corner Shop', {}, { categories: parts([GROCERIES, 1000], [HOUSEHOLD, 478]) })
+    const { row, t } = pendingAt(
+      '2026-11-07 18:30:20',
+      -1478,
+      'Corner Shop',
+      {},
+      { categories: parts([GROCERIES, 1000], [HOUSEHOLD, 478]) },
+    )
     const done = csv(0, '2026-11-07 18:30:20', -1512, 'Corner Shop')
     const ref = refOf(CSV_FILE, done)
-    const { s, units } = commit({ lines: [staged(CSV_FILE, done)], recorded: [row], linked: linked(t) })
+    const { s, units } = commit({
+      lines: [staged(CSV_FILE, done)],
+      recorded: [row],
+      linked: linked(t),
+    })
     const k = keyOf(s, ref)
     const unit = only(units)
     expect(unit.outcome).toBe('completed')
@@ -381,10 +523,17 @@ describe('planCommit: pending lines', () => {
 
   it('a categories edit does not block a pending update of the amount', () => {
     // `written` holds the amount and the fee part only; Pavel split the purchase into two parts.
-    const pendingLine = csv(0, '2026-11-07 18:30:20', -1478, 'Bakery', { state: 'pending', fee: eur(15) })
+    const pendingLine = csv(0, '2026-11-07 18:30:20', -1478, 'Bakery', {
+      state: 'pending',
+      fee: eur(15),
+    })
     const fee = { category_id: FEES, amount__from: eur(15), amount__to: eur(15) }
     const [row] = recorded([
-      { line: pendingLine, account: REVOLUT, over: { written: { amount__from: eur(1493), amount__to: eur(1493), fee_part: fee } } },
+      {
+        line: pendingLine,
+        account: REVOLUT,
+        over: { written: { amount__from: eur(1493), amount__to: eur(1493), fee_part: fee } },
+      },
     ])
     const t = expense(-1493, '2026-11-07 18:30:20', {
       id: row!.transaction_id!,
@@ -392,11 +541,18 @@ describe('planCommit: pending lines', () => {
       categories: [...parts([GROCERIES, 1000], [HOUSEHOLD, 478]), fee],
     })
     const done = csv(0, '2026-11-07 18:30:20', -1500, 'Bakery', { fee: eur(15) })
-    const { review, units } = commit({ lines: [staged(CSV_FILE, done)], recorded: [row!], linked: linked(t) })
+    const { review, units } = commit({
+      lines: [staged(CSV_FILE, done)],
+      recorded: [row!],
+      linked: linked(t),
+    })
     expect(lineOf(review, refOf(CSV_FILE, done)).group).toBe('completes')
     const unit = only(units)
     expect(unit.writes[0]).toMatchObject({
-      patch: { amount__from: eur(1515), categories: [...parts([GROCERIES, 1015], [HOUSEHOLD, 485]), fee] },
+      patch: {
+        amount__from: eur(1515),
+        categories: [...parts([GROCERIES, 1015], [HOUSEHOLD, 485]), fee],
+      },
     })
     expect(unit.records[0]!.written).toMatchObject({ amount__from: eur(1515), fee_part: fee })
   })
@@ -414,7 +570,11 @@ describe('planCommit: pending lines', () => {
       { line: otherHold, account: REVOLUT, over: { transaction_id: t.id } },
     ])
     const done = csv(0, started, -790, 'Uber')
-    const { s, units } = commit({ lines: [staged(CSV_FILE, done)], recorded: rows, linked: linked(t) })
+    const { s, units } = commit({
+      lines: [staged(CSV_FILE, done)],
+      recorded: rows,
+      linked: linked(t),
+    })
     const k = keyOf(s, refOf(CSV_FILE, done))
     const unit = only(units)
     expect(unit.outcome).toBe('completed')
@@ -441,7 +601,11 @@ describe('planCommit: pending lines', () => {
       [k.id, 'skipped', null, null],
       [row.id, 'replaced', t.id, k.id],
     ])
-    expect(unit.records[0]!.decision[0]!.chosen).toEqual({ outcome: 'delete', transaction_id: t.id, by: 'pavel' })
+    expect(unit.records[0]!.decision[0]!.chosen).toEqual({
+      outcome: 'delete',
+      transaction_id: t.id,
+      by: 'pavel',
+    })
   })
 
   it('an accepted revert marks its pending row so no later line completes it', () => {
@@ -455,13 +619,19 @@ describe('planCommit: pending lines', () => {
       recorded: [row],
       linked: linked(t),
     })
-    expect(lineOf(first.review, refOf(PDF_FILE, undo))).toMatchObject({ reason: 'pending_reverted' })
+    expect(lineOf(first.review, refOf(PDF_FILE, undo))).toMatchObject({
+      reason: 'pending_reverted',
+    })
     const records = only(first.units).records.map(asRow)
     expect(records.find((r) => r.id === row.id)?.state).toBe('replaced')
 
     const done = csv(0, '2026-11-07 18:30:20', -790, 'Uber')
     const later = buildReview(
-      snapshot({ lines: [staged(CSV_FILE, done)], recorded: records, rules: [textRule('1', 'Uber', HOUSEHOLD)] }),
+      snapshot({
+        lines: [staged(CSV_FILE, done)],
+        recorded: records,
+        rules: [textRule('1', 'Uber', HOUSEHOLD)],
+      }),
     )
     const line = lineOf(later, refOf(CSV_FILE, done))
     expect(line.proposal?.action).toBe('create')
@@ -477,9 +647,19 @@ describe('planCommit: ignoring', () => {
     const unit = only(units)
     expect(unit).toMatchObject({ outcome: 'ignored', refs: [ref], writes: [], newTags: [] })
     expect(unit.records).toEqual([
-      expect.objectContaining({ id: keyOf(s, ref).id, state: 'skipped', transaction_id: null, written: null, raw: rawOf(line) }),
+      expect.objectContaining({
+        id: keyOf(s, ref).id,
+        state: 'skipped',
+        transaction_id: null,
+        written: null,
+        raw: rawOf(line),
+      }),
     ])
-    expect(unit.records[0]!.decision[0]!.chosen).toEqual({ outcome: 'ignore', transaction_id: null, by: 'pavel' })
+    expect(unit.records[0]!.decision[0]!.chosen).toEqual({
+      outcome: 'ignore',
+      transaction_id: null,
+      by: 'pavel',
+    })
   })
 
   it('ignoring a line naming no pocket records it under the file’s first pocket account', () => {
@@ -506,13 +686,18 @@ describe('planCommit: ignoring', () => {
     const ref = refOf(CSV_FILE, none)
     // Two pocket accounts answered: the one with the smaller id.
     expect(HOLIDAY < RAINY).toBe(true)
-    const waiting = commit({ files: [file], lines: [staged(CSV_FILE, named), staged(CSV_FILE, none)] }, 'ignore', [ref])
+    const waiting = commit(
+      { files: [file], lines: [staged(CSV_FILE, named), staged(CSV_FILE, none)] },
+      'ignore',
+      [ref],
+    )
     expect(lineOf(waiting.review, ref)).toMatchObject({ reason: 'no_pocket', key: null })
     const selected = only(waiting.units)
     const decided = only(
-      commit({ files: [file], lines: [staged(CSV_FILE, named), staged(CSV_FILE, none, decide({ kind: 'ignore' }))] }).units.filter(
-        (u) => u.refs.includes(ref),
-      ),
+      commit({
+        files: [file],
+        lines: [staged(CSV_FILE, named), staged(CSV_FILE, none, decide({ kind: 'ignore' }))],
+      }).units.filter((u) => u.refs.includes(ref)),
     )
     for (const unit of [selected, decided]) {
       const [record] = unit.records
@@ -526,7 +711,13 @@ describe('planCommit: ignoring', () => {
     const [row] = recorded([{ line: seenLine, account: REVOLUT }])
     const t = expense(-1000, '2026-11-07 10:00:00', { id: row!.transaction_id! })
     const ref = refOf(CSV_FILE, seenLine)
-    const unit = only(commit({ lines: [staged(CSV_FILE, seenLine)], recorded: [row!], linked: linked(t) }, 'ignore', [ref]).units)
+    const unit = only(
+      commit(
+        { lines: [staged(CSV_FILE, seenLine)], recorded: [row!], linked: linked(t) },
+        'ignore',
+        [ref],
+      ).units,
+    )
     expect(unit).toMatchObject({ refs: [ref], records: [], writes: [] })
   })
 })
@@ -537,7 +728,10 @@ describe("planCommit: Pavel's picks and groups", () => {
     const ref = refOf(CSV_FILE, line)
     const row = expense(-1830, '2026-11-07 15:30:00')
     const base = { transactions: [row], pickable: new Map([[ref, [row]]]) }
-    const { units } = commit({ ...base, lines: [staged(CSV_FILE, line, decide({ kind: 'pick', transaction_id: row.id }))] })
+    const { units } = commit({
+      ...base,
+      lines: [staged(CSV_FILE, line, decide({ kind: 'pick', transaction_id: row.id }))],
+    })
     const unit = only(units)
     expect(unit.outcome).toBe('added')
     expect(unit.writes[0]).toMatchObject({
@@ -563,7 +757,12 @@ describe("planCommit: Pavel's picks and groups", () => {
   function taxis(choice: (head: string, i: number) => LineChoice) {
     const file = csvFile({ answers: { 'revolut-csv|Current|AMD|': { account_id: IDBANK } } })
     const rides = [200000, 150000, 200000].map((luma, i) =>
-      csv(i, `2026-11-07 2${i}:00:00`, -luma, 'Yandex Go', { currency: 'AMD', amount: amd(-luma), fee: amd(0), balance: amd(1000000 - i) }),
+      csv(i, `2026-11-07 2${i}:00:00`, -luma, 'Yandex Go', {
+        currency: 'AMD',
+        amount: amd(-luma),
+        fee: amd(0),
+        balance: amd(1000000 - i),
+      }),
     )
     const head = refOf(CSV_FILE, rides[0]!)
     return { file, rides, head, lines: rides.map((l, i) => staged(CSV_FILE, l, choice(head, i))) }
@@ -571,15 +770,25 @@ describe("planCommit: Pavel's picks and groups", () => {
 
   it('a combined group creates one transaction of their sum', () => {
     const { file, rides, lines } = taxis((head) => ({ combine: head }))
-    const { s, units } = commit({ files: [file], lines, rules: [textRule('1', 'Yandex Go', HOUSEHOLD)] })
+    const { s, units } = commit({
+      files: [file],
+      lines,
+      rules: [textRule('1', 'Yandex Go', HOUSEHOLD)],
+    })
     const keys = rides.map((l) => keyOf(s, refOf(CSV_FILE, l)))
     const id = importTransactionId(keys)
     const unit = only(units)
     expect(unit.outcome).toBe('created')
     expect(unit.writes).toEqual([
-      { op: 'create', id, input: expect.objectContaining({ account_id__from: IDBANK, amount__from: amd(550000) }) },
+      {
+        op: 'create',
+        id,
+        input: expect.objectContaining({ account_id__from: IDBANK, amount__from: amd(550000) }),
+      },
     ])
-    expect(unit.records.map((r) => [r.id, r.state, r.transaction_id])).toEqual(keys.map((k) => [k.id, 'imported', id]))
+    expect(unit.records.map((r) => [r.id, r.state, r.transaction_id])).toEqual(
+      keys.map((k) => [k.id, 'imported', id]),
+    )
     expect(unit.records.every((r) => r.decision[0]!.chosen.by === 'pavel')).toBe(true)
   })
 
@@ -587,11 +796,16 @@ describe("planCommit: Pavel's picks and groups", () => {
     const rules = [textRule('1', 'Yandex Go', HOUSEHOLD)]
     const { file, rides, head } = taxis((h) => ({ combine: h }))
     const all = rides.map((l) => refOf(CSV_FILE, l))
-    const plan = lineOf(commit({ files: [file], lines: taxis((h) => ({ combine: h })).lines, rules }).review, head).proposal
+    const plan = lineOf(
+      commit({ files: [file], lines: taxis((h) => ({ combine: h })).lines, rules }).review,
+      head,
+    ).proposal
     const input = plan && 'input' in plan ? plan.input : null
     const edit = { input: { ...input!, description__user: 'one ride' }, newTags: [] }
     const byOf = (choice: LineChoice, lines = 1) => {
-      const staged1 = rides.slice(0, lines).map((l, i) => staged(CSV_FILE, l, i === 0 ? choice : { combine: head }))
+      const staged1 = rides
+        .slice(0, lines)
+        .map((l, i) => staged(CSV_FILE, l, i === 0 ? choice : { combine: head }))
       const { review, units } = commit({ files: [file], lines: staged1, rules })
       expect(lineOf(review, head)).toMatchObject({ refs: all.slice(0, lines) })
       return only(units).records.map((r) => r.decision[0]!.chosen.by)
@@ -617,13 +831,20 @@ describe("planCommit: Pavel's picks and groups", () => {
     const { file, rides, head, lines } = taxis((h, i) =>
       i === 0 ? { combine: h, decision: { kind: 'pick', transaction_id: row.id } } : { combine: h },
     )
-    const { units } = commit({ files: [file], lines, transactions: [row], pickable: new Map([[head, [row]]]) })
+    const { units } = commit({
+      files: [file],
+      lines,
+      transactions: [row],
+      pickable: new Map([[head, [row]]]),
+    })
     const unit = only(units)
     expect(unit.outcome).toBe('added')
     expect(unit.writes).toEqual([
       { op: 'update', id: row.id, patch: expect.objectContaining({ amount__from: amd(550000) }) },
     ])
-    expect(unit.records.map((r) => [r.state, r.transaction_id])).toEqual(rides.map(() => ['joined', row.id]))
+    expect(unit.records.map((r) => [r.state, r.transaction_id])).toEqual(
+      rides.map(() => ['joined', row.id]),
+    )
   })
 })
 
@@ -635,7 +856,11 @@ describe('planCommit: fees', () => {
     expect(unit.writes[0]).toMatchObject({
       op: 'update',
       id: row.id,
-      patch: { amount__from: eur(1493), amount__to: eur(1493), categories: parts([GROCERIES, 1478], [FEES, 15]) },
+      patch: {
+        amount__from: eur(1493),
+        amount__to: eur(1493),
+        categories: parts([GROCERIES, 1478], [FEES, 15]),
+      },
     })
     expect(unit.records[0]!.written).toMatchObject({
       fee_part: { category_id: FEES, amount__from: eur(15), amount__to: eur(15) },
@@ -647,25 +872,41 @@ describe('planCommit: fees', () => {
     const row = expense(-1478, '2026-11-07 18:30:00')
     const unit = only(commit({ lines: [staged(CSV_FILE, line)], transactions: [row] }).units)
     expect(unit.writes[0]).toMatchObject({
-      patch: { amount__from: eur(1493), amount__to: eur(1493), categories: parts([GROCERIES, 1478], [FEES, 15]) },
+      patch: {
+        amount__from: eur(1493),
+        amount__to: eur(1493),
+        categories: parts([GROCERIES, 1478], [FEES, 15]),
+      },
     })
   })
 
   it('a fee part Pavel already had is not claimed as written', () => {
     const line = csv(0, '2026-11-07 18:30:20', -1478, 'Corner Shop', { fee: eur(15) })
-    const row = expense(-1493, '2026-11-07 18:30:00', { categories: parts([GROCERIES, 1478], [FEES, 15]) })
+    const row = expense(-1493, '2026-11-07 18:30:00', {
+      categories: parts([GROCERIES, 1478], [FEES, 15]),
+    })
     const unit = only(commit({ lines: [staged(CSV_FILE, line)], transactions: [row] }).units)
     expect(unit.records[0]!.written).not.toHaveProperty('fee_part')
 
     // With the bank's amount the patch writes the parts again; his fee part keeps what it held.
-    const off = expense(-1830, '2026-11-07 18:30:00', { categories: parts([GROCERIES, 1815], [FEES, 15]) })
+    const off = expense(-1830, '2026-11-07 18:30:00', {
+      categories: parts([GROCERIES, 1815], [FEES, 15]),
+    })
     const bank = only(
       commit({
-        lines: [staged(CSV_FILE, line, decide({ kind: 'add', transaction_id: off.id, use_bank_amount: true }))],
+        lines: [
+          staged(
+            CSV_FILE,
+            line,
+            decide({ kind: 'add', transaction_id: off.id, use_bank_amount: true }),
+          ),
+        ],
         transactions: [off],
       }).units,
     )
-    expect(bank.writes[0]).toMatchObject({ patch: { amount__from: eur(1493), categories: parts([GROCERIES, 1478], [FEES, 15]) } })
+    expect(bank.writes[0]).toMatchObject({
+      patch: { amount__from: eur(1493), categories: parts([GROCERIES, 1478], [FEES, 15]) },
+    })
     expect(bank.records[0]!.written).not.toHaveProperty('fee_part')
   })
 })
@@ -689,11 +930,21 @@ describe('planCommit: the decision log', () => {
     expect(ticked.chosen.by).toBe('pavel')
     expect(ticked.proposed).toMatchObject({ outcome: 'wait', reason: 'same_day_far' })
     expect(ticked.proposed.candidates).toEqual(
-      waited.candidates.map((c) => ({ transaction_id: c.transaction.id, score: c.score, reasons: c.reasons })),
+      waited.candidates.map((c) => ({
+        transaction_id: c.transaction.id,
+        score: c.score,
+        reasons: c.reasons,
+      })),
     )
-    expect(ticked.proposed.candidates.map((c) => c.transaction_id).sort()).toEqual(rows.map((r) => r.id).sort())
+    expect(ticked.proposed.candidates.map((c) => c.transaction_id).sort()).toEqual(
+      rows.map((r) => r.id).sort(),
+    )
     expect(ticked.proposed.candidates.every((c) => c.reasons.length > 0)).toBe(true)
-    expect(ticked.proposed.guesses).toContainEqual({ field: 'category', value: GROCERIES, source: { kind: 'rule', rule_id: rules[0]!.id } })
+    expect(ticked.proposed.guesses).toContainEqual({
+      field: 'category',
+      value: GROCERIES,
+      source: { kind: 'rule', rule_id: rules[0]!.id },
+    })
     const plain = byRef.get(refOf(CSV_FILE, fresh))!
     expect(plain.chosen.by).toBe('app')
     expect(plain.proposed).toMatchObject({ outcome: 'create', reason: null, candidates: [] })
@@ -715,7 +966,10 @@ describe('planCommit: ids', () => {
     const created = one.map((id) => id!)
     const atOf = (id: string) => parseInt(id.replace(/-/g, '').slice(0, 12), 16)
     expect(created.map(atOf).sort()).toEqual(
-      [keyOf(s, refOf(CSV_FILE, early)).line_at.getTime(), new Date(wall('2026-11-07 20:00:00').local).getTime()].sort(),
+      [
+        keyOf(s, refOf(CSV_FILE, early)).line_at.getTime(),
+        new Date(wall('2026-11-07 20:00:00').local).getTime(),
+      ].sort(),
     )
     expect([...created].sort()).toEqual(created.sort((a, b) => atOf(a) - atOf(b)))
   })
@@ -723,7 +977,10 @@ describe('planCommit: ids', () => {
   it('twins of one key at one moment get different ids', () => {
     const first = csv(0, '2026-11-07 18:30:20', -790, 'Uber')
     const twin = csv(1, '2026-11-07 18:30:20', -790, 'Uber')
-    const { s, units } = commit({ lines: [staged(CSV_FILE, first), staged(CSV_FILE, twin)], rules: [textRule('1', 'Uber', HOUSEHOLD)] })
+    const { s, units } = commit({
+      lines: [staged(CSV_FILE, first), staged(CSV_FILE, twin)],
+      rules: [textRule('1', 'Uber', HOUSEHOLD)],
+    })
     const keys = [first, twin].map((l) => keyOf(s, refOf(CSV_FILE, l)))
     expect(keys[0]!.line_key).toBe(keys[1]!.line_key)
     expect(keys.map((k) => k.occurrence).sort()).toEqual([1, 2])
@@ -743,34 +1000,58 @@ describe('planCommit: what is never written', () => {
       [refOf(CSV_FILE, a), [row]],
       [refOf(CSV_FILE, b), [row]],
     ])
-    const s = snapshot({ lines: [staged(CSV_FILE, a, pick), staged(CSV_FILE, b, pick)], transactions: [row], pickable })
+    const s = snapshot({
+      lines: [staged(CSV_FILE, a, pick), staged(CSV_FILE, b, pick)],
+      transactions: [row],
+      pickable,
+    })
     const review = buildReview(s)
     // The review gives the row to the first pick; one that reached the commit anyway is Pavel's
     // conflict, never the app's: the commit is refused and names both lines.
-    expect(lineOf(review, refOf(CSV_FILE, a)).proposal).toMatchObject({ action: 'add', transaction_id: row.id })
+    expect(lineOf(review, refOf(CSV_FILE, a)).proposal).toMatchObject({
+      action: 'add',
+      transaction_id: row.id,
+    })
     const picked = lineOf(review, refOf(CSV_FILE, a)).proposal!
-    const lines = review.lines.map((l) => (l.ref === refOf(CSV_FILE, b) ? { ...l, group: 'adds' as const, proposal: picked } : l))
+    const lines = review.lines.map((l) =>
+      l.ref === refOf(CSV_FILE, b) ? { ...l, group: 'adds' as const, proposal: picked } : l,
+    )
     const refs = [refOf(CSV_FILE, a), refOf(CSV_FILE, b)]
-    expect(() => planCommit({ ...review, lines }, refs, 'import', s, STAMP)).toThrow(RowTakenTwiceError)
+    expect(() => planCommit({ ...review, lines }, refs, 'import', s, STAMP)).toThrow(
+      RowTakenTwiceError,
+    )
     expect(() => planCommit({ ...review, lines }, refs, 'import', s, STAMP)).toThrow(
       new RegExp(`${refs[0]}.*${refs[1]}`),
     )
   })
 
   it('a line still missing its rate is never written', () => {
-    const line = csv(0, '2026-11-12 09:00:00', -20000, 'Transfer to ****5678', { kind: 'transfer', type: 'Transfer' })
+    const line = csv(0, '2026-11-12 09:00:00', -20000, 'Transfer to ****5678', {
+      kind: 'transfer',
+      type: 'Transfer',
+    })
     const ref = refOf(CSV_FILE, line)
-    const rules = [rule('9', { type: 'identifier', identifier: '****5678' }, { account_id: IDBANK })]
-    const { s, review, units } = commit({ lines: [staged(CSV_FILE, line, { ticked: true })], rules, rateOn: () => null }, 'import', [ref])
+    const rules = [
+      rule('9', { type: 'identifier', identifier: '****5678' }, { account_id: IDBANK }),
+    ]
+    const { s, review, units } = commit(
+      { lines: [staged(CSV_FILE, line, { ticked: true })], rules, rateOn: () => null },
+      'import',
+      [ref],
+    )
     expect(lineOf(review, ref).missing).toContain('rate')
     expect(units).toEqual([])
 
     // Complete by its input, never by its missing fields: a line that has an input, its far side
     // at 0, is still not written while it misses the rate.
-    const planned = buildReview(snapshot({ lines: [staged(CSV_FILE, line, { ticked: true })], rules }))
+    const planned = buildReview(
+      snapshot({ lines: [staged(CSV_FILE, line, { ticked: true })], rules }),
+    )
     const withInput = lineOf(planned, ref)
     expect(withInput.proposal?.action).toBe('create')
-    const lines = review.lines.map((l) => (l.ref === ref ? { ...l, proposal: withInput.proposal } : l))
+    const lines = review.lines.map((l) =>
+      l.ref === ref ? { ...l, proposal: withInput.proposal } : l,
+    )
     expect(planCommit({ ...review, lines }, [ref], 'import', s, STAMP)).toEqual([])
   })
 
@@ -779,7 +1060,10 @@ describe('planCommit: what is never written', () => {
     const { review, units } = commit({ lines: [staged(CSV_FILE, line, { ticked: true })] })
     const toSort = review.new_tags.find((t) => t.name === 'To sort')!
     const unit = only(units)
-    expect(unit.writes[0]).toMatchObject({ op: 'create', input: { categories: [{ category_id: toSort.id }] } })
+    expect(unit.writes[0]).toMatchObject({
+      op: 'create',
+      input: { categories: [{ category_id: toSort.id }] },
+    })
     expect(unit.newTags).toEqual([{ id: toSort.id, input: { kind: 'category', name: 'To sort' } }])
 
     // Unticked, nothing names it: it is not created.
@@ -800,15 +1084,25 @@ describe('planCommit: lines the app gives one row', () => {
     const held = csv(0, started, -790, 'Uber', { state: 'pending' })
     const done = csv(0, started, -810, 'Uber')
     const { s, review, units } = commit({
-      files: [csvFile(), csvFile({ id: CSV_FILE_2, name: 'later.csv', content_hash: 'hash-later' })],
+      files: [
+        csvFile(),
+        csvFile({ id: CSV_FILE_2, name: 'later.csv', content_hash: 'hash-later' }),
+      ],
       lines: [staged(CSV_FILE, held), staged(CSV_FILE_2, done)],
       rules: [textRule('1', 'Uber', HOUSEHOLD)],
     })
     expect(review.lines).toHaveLength(1)
-    expect(review.lines[0]).toMatchObject({ ref: refOf(CSV_FILE_2, done), group: 'new', merged: [refOf(CSV_FILE, held)] })
+    expect(review.lines[0]).toMatchObject({
+      ref: refOf(CSV_FILE_2, done),
+      group: 'new',
+      merged: [refOf(CSV_FILE, held)],
+    })
     const unit = only(units)
     const id = (unit.writes[0] as { id: string }).id
-    expect(unit).toMatchObject({ outcome: 'created', writes: [{ op: 'create', input: { amount__from: eur(810) } }] })
+    expect(unit).toMatchObject({
+      outcome: 'created',
+      writes: [{ op: 'create', input: { amount__from: eur(810) } }],
+    })
     expect([...unit.refs].sort()).toEqual([refOf(CSV_FILE, held), refOf(CSV_FILE_2, done)].sort())
     const completed = keyOf(s, refOf(CSV_FILE_2, done))
     expect(unit.records.map((r) => [r.id, r.state, r.transaction_id, r.replaced_by])).toEqual([
@@ -827,10 +1121,16 @@ describe('planCommit: lines the app gives one row', () => {
       { line: held, account: REVOLUT },
       { line: undone, account: REVOLUT, over: { state: 'skipped', transaction_id: null } },
     ])
-    const t = expense(-790, started, { id: rows[0]!.transaction_id!, transaction_at_source: 'bank' })
+    const t = expense(-790, started, {
+      id: rows[0]!.transaction_id!,
+      transaction_at_source: 'bank',
+    })
     const done = csv(0, started, -810, 'Uber')
     const { review, units } = commit({
-      files: [csvFile(), csvFile({ id: CSV_FILE_2, name: 'later.csv', content_hash: 'hash-later' })],
+      files: [
+        csvFile(),
+        csvFile({ id: CSV_FILE_2, name: 'later.csv', content_hash: 'hash-later' }),
+      ],
       lines: [staged(CSV_FILE, held), staged(CSV_FILE_2, done)],
       recorded: rows,
       linked: linked(t),
@@ -852,7 +1152,9 @@ describe('planCommit: lines the app gives one row', () => {
       lines: [staged(CSV_FILE, held), staged(PDF_FILE, booked)],
       rules: [textRule('1', 'Uber', HOUSEHOLD)],
     })
-    expect(review.lines.map((l) => [l.ref, l.merged])).toEqual([[refOf(PDF_FILE, booked), [refOf(CSV_FILE, held)]]])
+    expect(review.lines.map((l) => [l.ref, l.merged])).toEqual([
+      [refOf(PDF_FILE, booked), [refOf(CSV_FILE, held)]],
+    ])
     const unit = only(units)
     const completed = keyOf(s, refOf(PDF_FILE, booked))
     expect(unit.writes.map((w) => w.op)).toEqual(['create'])
@@ -868,19 +1170,38 @@ describe('planCommit: lines the app gives one row', () => {
     const started = '2026-11-07 18:30:20'
     const held = csv(0, started, -790, 'Uber', { state: 'pending' })
     const [row] = recorded([
-      { line: held, account: REVOLUT, over: { state: 'pending', written: { amount__from: eur(790), amount__to: eur(790), transaction_at: moment(started) } } },
+      {
+        line: held,
+        account: REVOLUT,
+        over: {
+          state: 'pending',
+          written: {
+            amount__from: eur(790),
+            amount__to: eur(790),
+            transaction_at: moment(started),
+          },
+        },
+      },
     ])
     const t = expense(-790, started, { id: row!.transaction_id!, transaction_at_source: 'bank' })
     const listed = pdf(0, '2026-11-07', -790, 'Uber', { state: 'pending', balance: null })
     const done = csv(0, started, -810, 'Uber')
     const { s, review, units } = commit({
-      files: [csvFile(), pdfFile(), csvFile({ id: CSV_FILE_2, name: 'later.csv', content_hash: 'hash-later' })],
+      files: [
+        csvFile(),
+        pdfFile(),
+        csvFile({ id: CSV_FILE_2, name: 'later.csv', content_hash: 'hash-later' }),
+      ],
       lines: [staged(CSV_FILE, held), staged(PDF_FILE, listed), staged(CSV_FILE_2, done)],
       recorded: [row!],
       linked: linked(t),
     })
     expect(review.lines.map((l) => [l.ref, l.group, [...l.merged].sort()])).toEqual([
-      [refOf(CSV_FILE_2, done), 'completes', [refOf(CSV_FILE, held), refOf(PDF_FILE, listed)].sort()],
+      [
+        refOf(CSV_FILE_2, done),
+        'completes',
+        [refOf(CSV_FILE, held), refOf(PDF_FILE, listed)].sort(),
+      ],
     ])
     const completed = keyOf(s, refOf(CSV_FILE_2, done))
     // The pending row is replaced once; the PDF's line goes into its raw, as a bridged lesser does.
@@ -891,21 +1212,43 @@ describe('planCommit: lines the app gives one row', () => {
     ])
     // The completed line's own fields: the pending lines add nothing to it, nor to its summary.
     expect(unit.records[0]!.raw).toEqual(rawOf(done))
-    expect(unit.writes[0]).toMatchObject({ op: 'update', patch: { description__auto: autoSummary(done) } })
+    expect(unit.writes[0]).toMatchObject({
+      op: 'update',
+      patch: { description__auto: autoSummary(done) },
+    })
   })
 
   it('a pending line of one leg of a pair is replaced by that leg', () => {
     // A move into the Rainy day pocket, listed pending in an earlier export.
     const at = '2026-11-07 13:00:00'
-    const out = csv(0, at, -10000, 'To EUR Rainy day', { kind: 'transfer', type: 'Transfer', completed: at })
-    const into = csv(1, at, 10000, 'To EUR Rainy day', { kind: 'transfer', type: 'Transfer', product: 'Deposit', pocket: 'Rainy day', completed: at })
-    const earlier = csv(0, at, -10000, 'To EUR Rainy day', { kind: 'transfer', type: 'Transfer', state: 'pending' })
+    const out = csv(0, at, -10000, 'To EUR Rainy day', {
+      kind: 'transfer',
+      type: 'Transfer',
+      completed: at,
+    })
+    const into = csv(1, at, 10000, 'To EUR Rainy day', {
+      kind: 'transfer',
+      type: 'Transfer',
+      product: 'Deposit',
+      pocket: 'Rainy day',
+      completed: at,
+    })
+    const earlier = csv(0, at, -10000, 'To EUR Rainy day', {
+      kind: 'transfer',
+      type: 'Transfer',
+      state: 'pending',
+    })
     const { s, review, units } = commit({
-      files: [csvFile(), csvFile({ id: CSV_FILE_2, name: 'earlier.csv', content_hash: 'hash-earlier' })],
+      files: [
+        csvFile(),
+        csvFile({ id: CSV_FILE_2, name: 'earlier.csv', content_hash: 'hash-earlier' }),
+      ],
       lines: [staged(CSV_FILE, out), staged(CSV_FILE, into), staged(CSV_FILE_2, earlier)],
       answers: ANSWERED_MOVES,
     })
-    expect(review.lines.map((l) => [l.group, l.refs.length, l.merged])).toEqual([['pair', 2, [refOf(CSV_FILE_2, earlier)]]])
+    expect(review.lines.map((l) => [l.group, l.refs.length, l.merged])).toEqual([
+      ['pair', 2, [refOf(CSV_FILE_2, earlier)]],
+    ])
     const unit = only(units)
     const leg = keyOf(s, refOf(CSV_FILE, out))
     expect(unit.records.map((r) => [r.account_id, r.state, r.replaced_by])).toEqual([
@@ -918,16 +1261,34 @@ describe('planCommit: lines the app gives one row', () => {
   it('a pending line of one of a combined group’s lines is replaced by that line', () => {
     const answers = { 'revolut-csv|Current|AMD|': { account_id: IDBANK } }
     const rides = [200000, 150000, 200000].map((luma, i) =>
-      csv(i, `2026-11-07 2${i}:00:00`, -luma, 'Yandex Go', { currency: 'AMD', amount: amd(-luma), fee: amd(0), balance: amd(1000000 - i) }),
+      csv(i, `2026-11-07 2${i}:00:00`, -luma, 'Yandex Go', {
+        currency: 'AMD',
+        amount: amd(-luma),
+        fee: amd(0),
+        balance: amd(1000000 - i),
+      }),
     )
     const head = refOf(CSV_FILE, rides[0]!)
-    const earlier = csv(0, '2026-11-07 21:00:00', -150000, 'Yandex Go', { currency: 'AMD', amount: amd(-150000), fee: amd(0), state: 'pending' })
+    const earlier = csv(0, '2026-11-07 21:00:00', -150000, 'Yandex Go', {
+      currency: 'AMD',
+      amount: amd(-150000),
+      fee: amd(0),
+      state: 'pending',
+    })
     const { s, review, units } = commit({
-      files: [csvFile({ answers }), csvFile({ id: CSV_FILE_2, name: 'earlier.csv', content_hash: 'hash-earlier', answers })],
-      lines: [...rides.map((l) => staged(CSV_FILE, l, { combine: head })), staged(CSV_FILE_2, earlier)],
+      files: [
+        csvFile({ answers }),
+        csvFile({ id: CSV_FILE_2, name: 'earlier.csv', content_hash: 'hash-earlier', answers }),
+      ],
+      lines: [
+        ...rides.map((l) => staged(CSV_FILE, l, { combine: head })),
+        staged(CSV_FILE_2, earlier),
+      ],
       rules: [textRule('1', 'Yandex Go', HOUSEHOLD)],
     })
-    expect(review.lines.map((l) => [l.refs.length, l.merged])).toEqual([[3, [refOf(CSV_FILE_2, earlier)]]])
+    expect(review.lines.map((l) => [l.refs.length, l.merged])).toEqual([
+      [3, [refOf(CSV_FILE_2, earlier)]],
+    ])
     const unit = only(units)
     const second = keyOf(s, refOf(CSV_FILE, rides[1]!))
     const id = (unit.writes[0] as { id: string }).id
@@ -943,12 +1304,23 @@ describe('planCommit: lines the app gives one row', () => {
     const started = '2026-11-07 18:30:20'
     const held = csv(0, started, -790, 'Uber', { state: 'pending' })
     const done = csv(0, started, -810, 'Uber')
-    const files = [csvFile(), csvFile({ id: CSV_FILE_2, name: 'later.csv', content_hash: 'hash-later' })]
+    const files = [
+      csvFile(),
+      csvFile({ id: CSV_FILE_2, name: 'later.csv', content_hash: 'hash-later' }),
+    ]
     const rules = [textRule('1', 'Uber', HOUSEHOLD)]
-    const unticked = commit({ files, rules, lines: [staged(CSV_FILE, held), staged(CSV_FILE_2, done, { ticked: false })] })
+    const unticked = commit({
+      files,
+      rules,
+      lines: [staged(CSV_FILE, held), staged(CSV_FILE_2, done, { ticked: false })],
+    })
     expect(unticked.units).toEqual([])
     expect(leavingRefs(unticked.review, unticked.s, [])).toEqual([])
-    const ignored = commit({ files, rules, lines: [staged(CSV_FILE, held), staged(CSV_FILE_2, done, decide({ kind: 'ignore' }))] })
+    const ignored = commit({
+      files,
+      rules,
+      lines: [staged(CSV_FILE, held), staged(CSV_FILE_2, done, decide({ kind: 'ignore' }))],
+    })
     const unit = only(ignored.units)
     expect(unit.records.map((r) => [r.source, r.state, r.transaction_id])).toEqual([
       ['revolut-csv', 'skipped', null],
@@ -966,7 +1338,17 @@ describe('planCommit: lines the app gives one row', () => {
     const started = '2026-11-07 18:30:20'
     const pendingLine = csv(0, started, -790, 'Uber', { state: 'pending' })
     const [row] = recorded([
-      { line: pendingLine, account: REVOLUT, over: { written: { amount__from: eur(790), amount__to: eur(790), transaction_at: moment(started) } } },
+      {
+        line: pendingLine,
+        account: REVOLUT,
+        over: {
+          written: {
+            amount__from: eur(790),
+            amount__to: eur(790),
+            transaction_at: moment(started),
+          },
+        },
+      },
     ])
     const t = expense(-790, started, { id: row!.transaction_id!, transaction_at_source: 'bank' })
     const done = csv(0, started, -810, 'Uber')
@@ -994,7 +1376,11 @@ describe('planCommit: lines the app gives one row', () => {
       [row!.id, 'replaced', t.id, completed.id],
       [pdfKey.id, 'replaced', t.id, completed.id],
     ])
-    expect(unit.records[2]).toMatchObject({ source: 'revolut-pdf', raw: rawOf(held), written: null })
+    expect(unit.records[2]).toMatchObject({
+      source: 'revolut-pdf',
+      raw: rawOf(held),
+      written: null,
+    })
   })
 
   it('an accepted revert replaces a PDF’s pending line of its hold too', () => {
@@ -1036,22 +1422,41 @@ describe('planCommit: lines the app gives one row', () => {
     const review = buildReview(s)
     // Seen through its bridge as a row that is not of the hold the revert ends: nothing to add to a deleted row.
     const other = { ...row!, id: asUuid('0194b000-0000-7000-8000-0000000000aa') }
-    const lines = review.lines.map((l) => (l.ref === refOf(PDF_FILE, held) ? { ...l, recorded: other } : l))
+    const lines = review.lines.map((l) =>
+      l.ref === refOf(PDF_FILE, held) ? { ...l, recorded: other } : l,
+    )
     const hacked = { ...review, lines }
     const units = planCommit(hacked, tickedRefs(review), 'import', s, STAMP)
     expect(units.flatMap((u) => u.refs)).toEqual([refOf(CSV_FILE, undo)])
-    expect(units.flatMap((u) => u.records).map((r) => r.source)).toEqual(['revolut-csv', 'revolut-csv'])
-    expect(leavingRefs(hacked, s, units.flatMap((u) => u.refs))).toEqual([])
+    expect(units.flatMap((u) => u.records).map((r) => r.source)).toEqual([
+      'revolut-csv',
+      'revolut-csv',
+    ])
+    expect(
+      leavingRefs(
+        hacked,
+        s,
+        units.flatMap((u) => u.refs),
+      ),
+    ).toEqual([])
   })
 
   it('a changed line and its bridged line go in as one unit, each line’s fields on the row', () => {
     // A CSV line recorded with a fee of 0.10; now a later export with a fee of 0.15, and the
     // account PDF of the same payment, with the amount paid in dollars.
     const at = '2026-11-07 13:04:10'
-    const first = csv(0, at, -1478, 'Yerevan City', { completed: '2026-11-08 09:00:00', balance: eur(50000), fee: eur(10) })
+    const first = csv(0, at, -1478, 'Yerevan City', {
+      completed: '2026-11-08 09:00:00',
+      balance: eur(50000),
+      fee: eur(10),
+    })
     const feePart = { category_id: FEES, amount__from: eur(10), amount__to: eur(10) }
     const [row] = recorded([
-      { line: first, account: REVOLUT, over: { written: { amount__from: eur(1488), amount__to: eur(1488), fee_part: feePart } } },
+      {
+        line: first,
+        account: REVOLUT,
+        over: { written: { amount__from: eur(1488), amount__to: eur(1488), fee_part: feePart } },
+      },
     ])
     const t = expense(-1488, at, {
       id: row!.transaction_id!,
@@ -1059,8 +1464,19 @@ describe('planCommit: lines the app gives one row', () => {
       categories: [...parts([GROCERIES, 1478]), feePart],
       description__auto: { text: 'Yerevan City', source: 'Revolut CSV' },
     })
-    const changed = csv(0, at, -1478, 'Yerevan City', { completed: '2026-11-08 09:00:00', balance: eur(50000), fee: eur(15) })
-    const booked = pdf(0, '2026-11-08', -1493, 'Yerevan City', { balance: eur(50000) }, { purchase: usd(-1700), city: 'Yerevan', fee: eur(15) })
+    const changed = csv(0, at, -1478, 'Yerevan City', {
+      completed: '2026-11-08 09:00:00',
+      balance: eur(50000),
+      fee: eur(15),
+    })
+    const booked = pdf(
+      0,
+      '2026-11-08',
+      -1493,
+      'Yerevan City',
+      { balance: eur(50000) },
+      { purchase: usd(-1700), city: 'Yerevan', fee: eur(15) },
+    )
     const { review, units } = commit({
       files: [csvFile(), pdfFile()],
       lines: [staged(CSV_FILE, changed, { ticked: true }), staged(PDF_FILE, booked)],
@@ -1069,11 +1485,21 @@ describe('planCommit: lines the app gives one row', () => {
     })
     const csvLine = lineOf(review, refOf(CSV_FILE, changed))
     const pdfLine = lineOf(review, refOf(PDF_FILE, booked))
-    expect(csvLine).toMatchObject({ group: 'waits', reason: 'changed', proposal: { action: 'record' } })
-    expect(pdfLine).toMatchObject({ group: 'seen', bridged: true, proposal: { action: 'add', transaction_id: t.id } })
+    expect(csvLine).toMatchObject({
+      group: 'waits',
+      reason: 'changed',
+      proposal: { action: 'record' },
+    })
+    expect(pdfLine).toMatchObject({
+      group: 'seen',
+      bridged: true,
+      proposal: { action: 'add', transaction_id: t.id },
+    })
     const unit = only(units)
     expect(unit.outcome).toBe('recorded')
-    expect([...unit.refs].sort()).toEqual([refOf(CSV_FILE, changed), refOf(PDF_FILE, booked)].sort())
+    expect([...unit.refs].sort()).toEqual(
+      [refOf(CSV_FILE, changed), refOf(PDF_FILE, booked)].sort(),
+    )
     expect(unit.writes).toHaveLength(1)
     const write = unit.writes[0]!
     // The new fee (the changed line's) and the dollars paid and the place (the PDF line's) are all on the row.
@@ -1087,14 +1513,21 @@ describe('planCommit: lines the app gives one row', () => {
           { category_id: GROCERIES, amount__from: eur(1478), amount__to: usd(1700) },
           { category_id: FEES, amount__from: eur(15), amount__to: usd(0) },
         ],
-        description__auto: expect.objectContaining({ text: 'Yerevan City', source: 'Revolut CSV', paid: '-17.00 USD', at: 'Yerevan' }),
+        description__auto: expect.objectContaining({
+          text: 'Yerevan City',
+          source: 'Revolut CSV',
+          paid: '-17.00 USD',
+          at: 'Yerevan',
+        }),
       },
     })
     expect(unit.records.map((r) => [r.source, r.state])).toEqual([
       ['revolut-csv', 'imported'],
       ['revolut-pdf', 'joined'],
     ])
-    expect(unit.records[0]!.written).toMatchObject({ fee_part: { category_id: FEES, amount__from: eur(15) } })
+    expect(unit.records[0]!.written).toMatchObject({
+      fee_part: { category_id: FEES, amount__from: eur(15) },
+    })
     expect(unit.records[1]!.written).toMatchObject({ amount__to: usd(1700) })
   })
 })
@@ -1113,7 +1546,9 @@ describe('planCommit: fix round 1', () => {
       [refOf(PDF_FILE, yesterday), 'new', []],
       [refOf(PDF_FILE, today), 'new', []],
     ])
-    expect(units.map((u) => [u.outcome, u.writes.map((w) => w.op), u.records.map((r) => r.state)])).toEqual([
+    expect(
+      units.map((u) => [u.outcome, u.writes.map((w) => w.op), u.records.map((r) => r.state)]),
+    ).toEqual([
       ['created', ['create'], ['imported']],
       ['created', ['create'], ['pending']],
     ])
@@ -1121,23 +1556,42 @@ describe('planCommit: fix round 1', () => {
 
   /** An earlier PDF lists the coffee pending; a later one lists two such coffees completed. */
   function twoCoffees(choice: LineChoice | null = null) {
-    const earlierFile = pdfFile({ id: asUuid('0194a000-0000-7000-8000-0000000000d2'), name: 'earlier.pdf', content_hash: 'hash-earlier' })
+    const earlierFile = pdfFile({
+      id: asUuid('0194a000-0000-7000-8000-0000000000d2'),
+      name: 'earlier.pdf',
+      content_hash: 'hash-earlier',
+    })
     const held = pdf(0, '2026-11-07', -350, 'Coffee Bar', { state: 'pending', balance: null })
     const first = pdf(0, '2026-11-07', -350, 'Coffee Bar', { balance: eur(40000) })
     const second = pdf(1, '2026-11-08', -350, 'Coffee Bar', { balance: eur(39650) })
     const over = {
       files: [earlierFile, pdfFile()],
-      lines: [staged(earlierFile.id, held, choice), staged(PDF_FILE, first), staged(PDF_FILE, second)],
+      lines: [
+        staged(earlierFile.id, held, choice),
+        staged(PDF_FILE, first),
+        staged(PDF_FILE, second),
+      ],
       rules: [textRule('1', 'Coffee Bar', GROCERIES)],
     }
-    return { over, held: refOf(earlierFile.id, held), first: refOf(PDF_FILE, first), second: refOf(PDF_FILE, second) }
+    return {
+      over,
+      held: refOf(earlierFile.id, held),
+      first: refOf(PDF_FILE, first),
+      second: refOf(PDF_FILE, second),
+    }
   }
 
   it('a pending line two completed lines may complete waits, and is never imported by default', () => {
     const { over, held, first, second } = twoCoffees()
     const { review, units } = commit(over)
     const waiting = lineOf(review, held)
-    expect(waiting).toMatchObject({ group: 'waits', reason: 'pending_completed', locked: true, ticked: false, proposal: null })
+    expect(waiting).toMatchObject({
+      group: 'waits',
+      reason: 'pending_completed',
+      locked: true,
+      ticked: false,
+      proposal: null,
+    })
     expect(waiting.choices).toEqual([
       { kind: 'completed_by', ref: first },
       { kind: 'completed_by', ref: second },
@@ -1149,7 +1603,9 @@ describe('planCommit: fix round 1', () => {
       [[second], ['create']],
     ])
     const all = buildReview(snapshot(over))
-    expect(planCommit(all, allAsIsRefs(all), 'import', snapshot(over), STAMP).flatMap((u) => u.refs)).not.toContain(held)
+    expect(
+      planCommit(all, allAsIsRefs(all), 'import', snapshot(over), STAMP).flatMap((u) => u.refs),
+    ).not.toContain(held)
   })
 
   it('a pending line Pavel says is one of the completed lines is replaced by it; ignored, it is ignored', () => {
@@ -1166,9 +1622,14 @@ describe('planCommit: fix round 1', () => {
 
     const ignored = twoCoffees(decide({ kind: 'ignore' }))
     const quiet = commit(ignored.over)
-    expect(lineOf(quiet.review, ignored.held)).toMatchObject({ group: 'seen', proposal: { action: 'ignore' } })
+    expect(lineOf(quiet.review, ignored.held)).toMatchObject({
+      group: 'seen',
+      proposal: { action: 'ignore' },
+    })
     const skip = quiet.units.find((u) => u.refs.includes(ignored.held))!
-    expect(skip.records.map((r) => [r.id, r.state])).toEqual([[keyOf(quiet.s, ignored.held).id, 'skipped']])
+    expect(skip.records.map((r) => [r.id, r.state])).toEqual([
+      [keyOf(quiet.s, ignored.held).id, 'skipped'],
+    ])
   })
 
   /** A completed CSV line recorded at an earlier import, and its transaction. */
@@ -1184,7 +1645,11 @@ describe('planCommit: fix round 1', () => {
     const started = '2026-11-07 18:30:20'
     const { row, t } = completedEarlier(started, -810)
     const held = csv(0, started, -790, 'Uber', { state: 'pending' })
-    const { s, review, units } = commit({ lines: [staged(CSV_FILE, held)], recorded: [row], linked: linked(t) })
+    const { s, review, units } = commit({
+      lines: [staged(CSV_FILE, held)],
+      recorded: [row],
+      linked: linked(t),
+    })
     expect(lineOf(review, refOf(CSV_FILE, held))).toMatchObject({
       group: 'seen',
       bridged: true,
@@ -1196,7 +1661,11 @@ describe('planCommit: fix round 1', () => {
     expect(unit.records.map((r) => [r.id, r.state, r.transaction_id, r.replaced_by])).toEqual([
       [keyOf(s, refOf(CSV_FILE, held)).id, 'replaced', t.id, row.id],
     ])
-    expect(unit.records[0]!.decision[0]!.chosen).toEqual({ outcome: 'replace', transaction_id: t.id, by: 'app' })
+    expect(unit.records[0]!.decision[0]!.chosen).toEqual({
+      outcome: 'replace',
+      transaction_id: t.id,
+      by: 'app',
+    })
   })
 
   it('a replace line also offers two separate transactions and Ignore', () => {
@@ -1205,19 +1674,25 @@ describe('planCommit: fix round 1', () => {
     const held = csv(0, started, -790, 'Uber', { state: 'pending' })
     const ref = refOf(CSV_FILE, held)
     const base = { recorded: [row], linked: linked(t), rules: [textRule('1', 'Uber', HOUSEHOLD)] }
-    expect(lineOf(commit({ ...base, lines: [staged(CSV_FILE, held)] }).review, ref).choices).toEqual([
-      { kind: 'separate' },
-      { kind: 'ignore' },
-    ])
+    expect(
+      lineOf(commit({ ...base, lines: [staged(CSV_FILE, held)] }).review, ref).choices,
+    ).toEqual([{ kind: 'separate' }, { kind: 'ignore' }])
     // Two separate transactions: its own pending transaction.
     const own = commit({ ...base, lines: [staged(CSV_FILE, held, decide({ kind: 'separate' }))] })
     expect(lineOf(own.review, ref)).toMatchObject({ group: 'new', proposal: { action: 'create' } })
     expect(only(own.units)).toMatchObject({ outcome: 'created', writes: [{ op: 'create' }] })
-    expect(only(own.units).records.map((r) => [r.state, r.replaced_by])).toEqual([['pending', null]])
+    expect(only(own.units).records.map((r) => [r.state, r.replaced_by])).toEqual([
+      ['pending', null],
+    ])
     // Ignore: recorded skipped.
     const ignored = commit({ ...base, lines: [staged(CSV_FILE, held, decide({ kind: 'ignore' }))] })
-    expect(lineOf(ignored.review, ref)).toMatchObject({ group: 'seen', proposal: { action: 'ignore' } })
-    expect(only(ignored.units).records.map((r) => [r.state, r.transaction_id])).toEqual([['skipped', null]])
+    expect(lineOf(ignored.review, ref)).toMatchObject({
+      group: 'seen',
+      proposal: { action: 'ignore' },
+    })
+    expect(only(ignored.units).records.map((r) => [r.state, r.transaction_id])).toEqual([
+      ['skipped', null],
+    ])
   })
 
   it('a completed line seen again beside the older pending line: the pending line is recorded replaced by it', () => {
@@ -1238,17 +1713,30 @@ describe('planCommit: fix round 1', () => {
       [keyOf(s, refOf(CSV_FILE, held)).id, 'replaced', row.id],
     ])
     // The completed line, seen again, leaves unrecorded; the pending line never leaves unrecorded.
-    expect(leavingRefs(review, s, units.flatMap((u) => u.refs))).toEqual([refOf(CSV_FILE_2, done)])
+    expect(
+      leavingRefs(
+        review,
+        s,
+        units.flatMap((u) => u.refs),
+      ),
+    ).toEqual([refOf(CSV_FILE_2, done)])
   })
 
   it('a pending line Pavel says is a recorded line, seen again, is recorded replaced by it, his decision logged', () => {
     // Two completed coffees: one imported earlier and staged again, one new in a third file.
-    const earlierFile = pdfFile({ id: asUuid('0194a000-0000-7000-8000-0000000000d2'), name: 'earlier.pdf', content_hash: 'hash-earlier' })
+    const earlierFile = pdfFile({
+      id: asUuid('0194a000-0000-7000-8000-0000000000d2'),
+      name: 'earlier.pdf',
+      content_hash: 'hash-earlier',
+    })
     const held = pdf(0, '2026-11-07', -350, 'Coffee Bar', { state: 'pending', balance: null })
     const first = pdf(0, '2026-11-07', -350, 'Coffee Bar', { balance: eur(40000) })
     const second = csv(0, '2026-11-07 20:10:00', -350, 'Coffee Bar')
     const [row] = recorded([{ line: first, account: REVOLUT }])
-    const t = expense(-350, '2026-11-07 12:00:00', { id: row!.transaction_id!, transaction_at_source: 'bank' })
+    const t = expense(-350, '2026-11-07 12:00:00', {
+      id: row!.transaction_id!,
+      transaction_at_source: 'bank',
+    })
     const base = {
       files: [earlierFile, pdfFile(), csvFile()],
       recorded: [row!],
@@ -1260,20 +1748,33 @@ describe('planCommit: fix round 1', () => {
       staged(PDF_FILE, first),
       staged(CSV_FILE, second),
     ]
-    const waiting = lineOf(commit({ ...base, lines: lines(null) }).review, refOf(earlierFile.id, held))
+    const waiting = lineOf(
+      commit({ ...base, lines: lines(null) }).review,
+      refOf(earlierFile.id, held),
+    )
     expect(waiting).toMatchObject({ group: 'waits', reason: 'pending_completed' })
     expect(waiting.choices).toEqual([
       { kind: 'completed_by', line_id: row!.id },
       { kind: 'completed_by', ref: refOf(CSV_FILE, second) },
       { kind: 'ignore' },
     ])
-    const { s, review, units } = commit({ ...base, lines: lines(decide({ kind: 'completed_by', line_id: row!.id })) })
-    expect(lineOf(review, refOf(earlierFile.id, held))).toMatchObject({ group: 'seen', proposal: { action: 'replace', line_id: row!.id } })
+    const { s, review, units } = commit({
+      ...base,
+      lines: lines(decide({ kind: 'completed_by', line_id: row!.id })),
+    })
+    expect(lineOf(review, refOf(earlierFile.id, held))).toMatchObject({
+      group: 'seen',
+      proposal: { action: 'replace', line_id: row!.id },
+    })
     const unit = units.find((u) => u.refs.includes(refOf(earlierFile.id, held)))!
     expect(unit.records.map((r) => [r.id, r.state, r.replaced_by])).toEqual([
       [keyOf(s, refOf(earlierFile.id, held)).id, 'replaced', row!.id],
     ])
-    expect(unit.records[0]!.decision[0]!.chosen).toEqual({ outcome: 'replace', transaction_id: t.id, by: 'pavel' })
+    expect(unit.records[0]!.decision[0]!.chosen).toEqual({
+      outcome: 'replace',
+      transaction_id: t.id,
+      by: 'pavel',
+    })
   })
 
   /** Pavel's typed transfer of 50.00 from Revolut EUR to Joint EUR, at 15:00. */
@@ -1282,17 +1783,53 @@ describe('planCommit: fix round 1', () => {
       account_id__to: JOINT,
       categories: [{ category_id: OWN_MOVES, amount__from: eur(5000), amount__to: eur(5000) }],
     })
-  const jointFile = csvFile({ id: JOINT_FILE, name: 'joint.csv', content_hash: 'hash-joint', answers: { 'revolut-csv|Current|EUR|': { account_id: JOINT } } })
-  const outLeg = () => pdf(0, '2026-11-07', -5000, 'To Pavel Joint', { kind: 'transfer', balance: eur(40000) }, { card: null })
-  const inLeg = (at: string) => csv(0, at, 4999, 'From Pavel', { kind: 'transfer', type: 'Transfer' })
+  const jointFile = csvFile({
+    id: JOINT_FILE,
+    name: 'joint.csv',
+    content_hash: 'hash-joint',
+    answers: { 'revolut-csv|Current|EUR|': { account_id: JOINT } },
+  })
+  const outLeg = () =>
+    pdf(
+      0,
+      '2026-11-07',
+      -5000,
+      'To Pavel Joint',
+      { kind: 'transfer', balance: eur(40000) },
+      { card: null },
+    )
+  const inLeg = (at: string) =>
+    csv(0, at, 4999, 'From Pavel', { kind: 'transfer', type: 'Transfer' })
   /** What importing the legs one after the other writes: the out leg, then the in leg over the row as it left it. */
-  function oneAfterTheOther(row: Transaction, inLine: ReturnType<typeof inLeg>, inChoice: LineChoice | null) {
+  function oneAfterTheOther(
+    row: Transaction,
+    inLine: ReturnType<typeof inLeg>,
+    inChoice: LineChoice | null,
+  ) {
     const base = { answers: ANSWERED_MOVES }
-    const first = buildReview(snapshot({ ...base, files: [pdfFile()], lines: [staged(PDF_FILE, outLeg())], transactions: [row] }))
-    const p1 = (lineOf(first, refOf(PDF_FILE, outLeg())).proposal as { patch: TransactionUpdateInput }).patch
+    const first = buildReview(
+      snapshot({
+        ...base,
+        files: [pdfFile()],
+        lines: [staged(PDF_FILE, outLeg())],
+        transactions: [row],
+      }),
+    )
+    const p1 = (
+      lineOf(first, refOf(PDF_FILE, outLeg())).proposal as { patch: TransactionUpdateInput }
+    ).patch
     const after = { ...row, ...p1 }
-    const second = buildReview(snapshot({ ...base, files: [jointFile], lines: [staged(JOINT_FILE, inLine, inChoice)], transactions: [after] }))
-    const p2 = (lineOf(second, refOf(JOINT_FILE, inLine)).proposal as { patch: TransactionUpdateInput }).patch
+    const second = buildReview(
+      snapshot({
+        ...base,
+        files: [jointFile],
+        lines: [staged(JOINT_FILE, inLine, inChoice)],
+        transactions: [after],
+      }),
+    )
+    const p2 = (
+      lineOf(second, refOf(JOINT_FILE, inLine)).proposal as { patch: TransactionUpdateInput }
+    ).patch
     return { ...p1, ...p2 }
   }
 
@@ -1309,11 +1846,18 @@ describe('planCommit: fix round 1', () => {
     const review = buildReview(s)
     for (const refsOf of [tickedRefs, allAsIsRefs]) {
       const unit = only(planCommit(review, refsOf(review), 'import', s, STAMP))
-      expect([...unit.refs].sort()).toEqual([refOf(PDF_FILE, outLeg()), refOf(JOINT_FILE, inLine)].sort())
+      expect([...unit.refs].sort()).toEqual(
+        [refOf(PDF_FILE, outLeg()), refOf(JOINT_FILE, inLine)].sort(),
+      )
       // The out leg's summary and the in leg's seconds are both on his row.
-      expect(unit.writes).toEqual([{ op: 'update', id: row.id, patch: oneAfterTheOther(row, inLine, null) }])
+      expect(unit.writes).toEqual([
+        { op: 'update', id: row.id, patch: oneAfterTheOther(row, inLine, null) },
+      ])
       expect(unit.writes[0]).toMatchObject({
-        patch: { description__auto: autoSummary(outLeg()), transaction_at: wall('2026-11-07 15:00:30') },
+        patch: {
+          description__auto: autoSummary(outLeg()),
+          transaction_at: wall('2026-11-07 15:00:30'),
+        },
       })
       expect(unit.records.map((r) => [r.account_id, r.state, r.transaction_id])).toEqual([
         [REVOLUT, 'joined', row.id],
@@ -1333,9 +1877,15 @@ describe('planCommit: fix round 1', () => {
         answers: ANSWERED_MOVES,
       }
       const { review, units } = commit(over)
-      expect(lineOf(review, refOf(JOINT_FILE, inLine))).toMatchObject({ group: 'waits', ticked: true, proposal: { action: 'add' } })
+      expect(lineOf(review, refOf(JOINT_FILE, inLine))).toMatchObject({
+        group: 'waits',
+        ticked: true,
+        proposal: { action: 'add' },
+      })
       const unit = only(units)
-      expect(unit.writes).toEqual([{ op: 'update', id: row.id, patch: oneAfterTheOther(row, inLine, { ticked: true }) }])
+      expect(unit.writes).toEqual([
+        { op: 'update', id: row.id, patch: oneAfterTheOther(row, inLine, { ticked: true }) },
+      ])
       expect(unit.records.map((r) => [r.account_id, r.state])).toEqual([
         [REVOLUT, 'joined'],
         [JOINT, 'joined'],
@@ -1349,7 +1899,10 @@ describe('planCommit: fix round 1', () => {
     const UNSORTED = asShortId('catUnsorted1')
     const tags = [
       ...TAGS,
-      tag(STAGED, 'category', 'To sort', { merged_into_id: UNSORTED, deleted_at_utc: new Date('2026-11-15T09:00:00.000Z') }),
+      tag(STAGED, 'category', 'To sort', {
+        merged_into_id: UNSORTED,
+        deleted_at_utc: new Date('2026-11-15T09:00:00.000Z'),
+      }),
       tag(UNSORTED, 'category', 'Unsorted'),
     ]
     const line = csv(0, '2026-11-07 18:30:20', -1478, 'Corner Shop', { fee: eur(15) })
@@ -1361,8 +1914,14 @@ describe('planCommit: fix round 1', () => {
       rules: [textRule('1', 'Corner Shop', GROCERIES)],
     })
     const unit = only(units)
-    expect(unit.writes[0]).toMatchObject({ input: { categories: [{ category_id: GROCERIES }, { category_id: UNSORTED, amount__from: eur(15) }] } })
-    expect(unit.records[0]!.written).toMatchObject({ fee_part: { category_id: UNSORTED, amount__from: eur(15) } })
+    expect(unit.writes[0]).toMatchObject({
+      input: {
+        categories: [{ category_id: GROCERIES }, { category_id: UNSORTED, amount__from: eur(15) }],
+      },
+    })
+    expect(unit.records[0]!.written).toMatchObject({
+      fee_part: { category_id: UNSORTED, amount__from: eur(15) },
+    })
   })
 })
 
@@ -1370,22 +1929,43 @@ describe('planCommit: new tags', () => {
   it('a kept edit’s new tags are made with the transaction, the ones they name first', () => {
     const line = csv(0, '2026-11-07 18:30:20', -1478, 'Corner Shop')
     const ref = refOf(CSV_FILE, line)
-    const plan = buildReview(snapshot({ lines: [staged(CSV_FILE, line)], rules: [textRule('1', 'Corner Shop', GROCERIES)] }))
+    const plan = buildReview(
+      snapshot({
+        lines: [staged(CSV_FILE, line)],
+        rules: [textRule('1', 'Corner Shop', GROCERIES)],
+      }),
+    )
     const input = (lineOf(plan, ref).proposal as { input: TransactionCreateInput }).input
     // Pavel typed a new category under a new parent, and a new merchant whose default it is.
-    const parent: NewTagInput = { id: asShortId('newParent001'), input: { kind: 'category', name: 'Hobbies' } }
-    const child: NewTagInput = { id: asShortId('newChild0001'), input: { kind: 'category', name: 'Paint', parent_id: parent.id } }
+    const parent: NewTagInput = {
+      id: asShortId('newParent001'),
+      input: { kind: 'category', name: 'Hobbies' },
+    }
+    const child: NewTagInput = {
+      id: asShortId('newChild0001'),
+      input: { kind: 'category', name: 'Paint', parent_id: parent.id },
+    }
     const shop: NewTagInput = {
       id: asShortId('newShop00001'),
-      input: { kind: 'merchant', name: 'Art Shop', details: { ...NO_DETAILS, default_category_id: child.id } },
+      input: {
+        kind: 'merchant',
+        name: 'Art Shop',
+        details: { ...NO_DETAILS, default_category_id: child.id },
+      },
     }
     const edit = {
       input: { ...input, merchant_id: shop.id, categories: parts([child.id, 1478]) },
       newTags: [shop, child, parent],
     }
-    const { units } = commit({ lines: [staged(CSV_FILE, line, { edit })], rules: [textRule('1', 'Corner Shop', GROCERIES)] })
+    const { units } = commit({
+      lines: [staged(CSV_FILE, line, { edit })],
+      rules: [textRule('1', 'Corner Shop', GROCERIES)],
+    })
     const unit = only(units)
-    expect(unit.writes[0]).toMatchObject({ op: 'create', input: { merchant_id: shop.id, categories: [{ category_id: child.id }] } })
+    expect(unit.writes[0]).toMatchObject({
+      op: 'create',
+      input: { merchant_id: shop.id, categories: [{ category_id: child.id }] },
+    })
     const order = unit.newTags.map((t) => t.id)
     expect([...order].sort()).toEqual([parent.id, child.id, shop.id].sort())
     expect(order.indexOf(parent.id)).toBeLessThan(order.indexOf(child.id))
@@ -1399,7 +1979,10 @@ describe('leavingRefs', () => {
     const copy = { ...seenLine } // the same line in a second export of the account
     const zero = csv(1, '2026-11-07 11:00:00', 0, 'Closing transaction')
     const fresh = csv(2, '2026-11-07 12:00:00', -500, 'Corner Shop')
-    const paid = csv(3, '2026-11-06 13:04:10', -1862, 'Yerevan City', { completed: '2026-11-07 09:00:00', balance: eur(50000) })
+    const paid = csv(3, '2026-11-06 13:04:10', -1862, 'Yerevan City', {
+      completed: '2026-11-07 09:00:00',
+      balance: eur(50000),
+    })
     const booked = pdf(0, '2026-11-07', -1862, 'Yerevan City', { balance: eur(50000) })
     const rows = recorded([
       { line: seenLine, account: REVOLUT },
@@ -1423,7 +2006,9 @@ describe('leavingRefs', () => {
     const review = buildReview(s)
     const bridged = lineOf(review, refOf(PDF_FILE, booked))
     expect(bridged).toMatchObject({ group: 'seen', bridged: true })
-    const committed = planCommit(review, tickedRefs(review), 'import', s, STAMP).flatMap((u) => u.refs)
+    const committed = planCommit(review, tickedRefs(review), 'import', s, STAMP).flatMap(
+      (u) => u.refs,
+    )
     expect(committed.sort()).toEqual([refOf(CSV_FILE, fresh), refOf(PDF_FILE, booked)].sort())
     expect(leavingRefs(review, s, committed).sort()).toEqual(
       [refOf(CSV_FILE, seenLine), refOf(CSV_FILE, zero), refOf(CSV_FILE_2, copy)].sort(),
@@ -1433,9 +2018,15 @@ describe('leavingRefs', () => {
   it('a line Pavel chose to ignore and then unticked stays staged', () => {
     const line = csv(0, '2026-11-07 12:00:00', -500, 'Corner Shop')
     const ref = refOf(CSV_FILE, line)
-    const s = snapshot({ lines: [staged(CSV_FILE, line, decide({ kind: 'ignore' }, { ticked: false }))] })
+    const s = snapshot({
+      lines: [staged(CSV_FILE, line, decide({ kind: 'ignore' }, { ticked: false }))],
+    })
     const review = buildReview(s)
-    expect(lineOf(review, ref)).toMatchObject({ group: 'seen', ticked: false, proposal: { action: 'ignore' } })
+    expect(lineOf(review, ref)).toMatchObject({
+      group: 'seen',
+      ticked: false,
+      proposal: { action: 'ignore' },
+    })
     // Neither imported nor ignored: unticking a line is not ignoring it (design §9.5).
     expect(planCommit(review, tickedRefs(review), 'import', s, STAMP)).toEqual([])
     expect(leavingRefs(review, s, [])).toEqual([])
@@ -1450,19 +2041,44 @@ describe('planCommit: each leg of a transfer on its own side (R1)', () => {
       categories: [{ category_id: OWN_MOVES, amount__from: eur(5000), amount__to: eur(5000) }],
       ...over,
     })
-  const jointFile = csvFile({ id: JOINT_FILE, name: 'joint.csv', content_hash: 'hash-joint', answers: { 'revolut-csv|Current|EUR|': { account_id: JOINT } } })
+  const jointFile = csvFile({
+    id: JOINT_FILE,
+    name: 'joint.csv',
+    content_hash: 'hash-joint',
+    answers: { 'revolut-csv|Current|EUR|': { account_id: JOINT } },
+  })
   const outLeg = (over: Partial<ParsedLine> = {}) =>
-    csv(0, '2026-11-07 15:00:20', -5000, 'To Pavel Joint', { kind: 'transfer', type: 'Transfer', ...over })
-  const inLeg = (cents: number) => csv(0, '2026-11-07 15:00:20', cents, 'From Pavel', { kind: 'transfer', type: 'Transfer' })
-  const updateOf = (unit: CommitUnit) => unit.writes[0] as Extract<CommitUnit['writes'][number], { op: 'update' }>
+    csv(0, '2026-11-07 15:00:20', -5000, 'To Pavel Joint', {
+      kind: 'transfer',
+      type: 'Transfer',
+      ...over,
+    })
+  const inLeg = (cents: number) =>
+    csv(0, '2026-11-07 15:00:20', cents, 'From Pavel', { kind: 'transfer', type: 'Transfer' })
+  const updateOf = (unit: CommitUnit) =>
+    unit.writes[0] as Extract<CommitUnit['writes'][number], { op: 'update' }>
 
   it('a pending out leg on his typed transfer completes its own side only', () => {
     const row = typedTransfer()
-    const [held] = recorded([{ line: outLeg({ state: 'pending' }), account: REVOLUT, over: { state: 'joined', written: {} } }])
+    const [held] = recorded([
+      {
+        line: outLeg({ state: 'pending' }),
+        account: REVOLUT,
+        over: { state: 'joined', written: {} },
+      },
+    ])
     const pending = { ...held!, transaction_id: row.id }
     const done = outLeg({ fee: eur(30) })
-    const { review, units } = commit({ lines: [staged(CSV_FILE, done)], recorded: [pending], linked: linked(row), transactions: [row] })
-    expect(lineOf(review, refOf(CSV_FILE, done))).toMatchObject({ group: 'completes', proposal: { action: 'complete', transaction_id: row.id } })
+    const { review, units } = commit({
+      lines: [staged(CSV_FILE, done)],
+      recorded: [pending],
+      linked: linked(row),
+      transactions: [row],
+    })
+    expect(lineOf(review, refOf(CSV_FILE, done))).toMatchObject({
+      group: 'completes',
+      proposal: { action: 'complete', transaction_id: row.id },
+    })
     const patch = updateOf(only(units)).patch
     expect(patch).toMatchObject({
       amount__from: eur(5030),
@@ -1489,7 +2105,10 @@ describe('planCommit: each leg of a transfer on its own side (R1)', () => {
       {
         line: first,
         account: REVOLUT,
-        over: { state: 'joined', written: { fee_part: { category_id: FEES, amount__from: eur(30), amount__to: eur(30) } } },
+        over: {
+          state: 'joined',
+          written: { fee_part: { category_id: FEES, amount__from: eur(30), amount__to: eur(30) } },
+        },
       },
     ])
     const again = outLeg({ fee: eur(40) })
@@ -1498,7 +2117,10 @@ describe('planCommit: each leg of a transfer on its own side (R1)', () => {
       recorded: [{ ...seen!, transaction_id: row.id }],
       linked: linked(row),
     })
-    expect(lineOf(review, refOf(CSV_FILE, again))).toMatchObject({ reason: 'changed', proposal: { action: 'record' } })
+    expect(lineOf(review, refOf(CSV_FILE, again))).toMatchObject({
+      reason: 'changed',
+      proposal: { action: 'record' },
+    })
     const patch = updateOf(only(units)).patch
     expect(patch).toMatchObject({
       amount__from: eur(5040),
@@ -1523,7 +2145,10 @@ describe('planCommit: each leg of a transfer on its own side (R1)', () => {
       {
         line: outLeg({ fee: eur(30) }),
         account: REVOLUT,
-        over: { state: 'joined', written: { fee_part: { category_id: FEES, amount__from: eur(30), amount__to: eur(30) } } },
+        over: {
+          state: 'joined',
+          written: { fee_part: { category_id: FEES, amount__from: eur(30), amount__to: eur(30) } },
+        },
       },
     ])
     const again = outLeg({ fee: eur(0) })
@@ -1552,15 +2177,22 @@ describe('planCommit: each leg of a transfer on its own side (R1)', () => {
         transactions: [row],
       })
     // "Use the bank's amount" on the in leg: the joined write keeps the out leg's 50.30.
-    const { review, units } = both(decide({ kind: 'add', transaction_id: row.id, use_bank_amount: true }))
+    const { review, units } = both(
+      decide({ kind: 'add', transaction_id: row.id, use_bank_amount: true }),
+    )
     const joined = patched(row, updateOf(only(units)).patch)
     expect(joined).toMatchObject({ amount__from: eur(5030), amount__to: eur(4999) })
     expect(lineOf(review, refOf(CSV_FILE, out)).preview).toEqual(joined)
     expect(lineOf(review, refOf(JOINT_FILE, into)).preview).toEqual(joined)
     // The in leg unticked, Import takes the out leg alone: its preview is its own add.
     const alone = both({ ticked: false })
-    expect(lineOf(alone.review, refOf(CSV_FILE, out)).preview).toEqual(patched(row, updateOf(only(alone.units)).patch))
-    expect(lineOf(alone.review, refOf(JOINT_FILE, into)).preview).toMatchObject({ amount__from: eur(5000), amount__to: eur(5000) })
+    expect(lineOf(alone.review, refOf(CSV_FILE, out)).preview).toEqual(
+      patched(row, updateOf(only(alone.units)).patch),
+    )
+    expect(lineOf(alone.review, refOf(JOINT_FILE, into)).preview).toMatchObject({
+      amount__from: eur(5000),
+      amount__to: eur(5000),
+    })
   })
 })
 
@@ -1572,17 +2204,29 @@ describe('planCommit: a pair the import finds beside Pavel’s typed transfer (R
       categories: [{ category_id: OWN_MOVES, amount__from: eur(5000), amount__to: eur(5000) }],
       ...over,
     })
-  const jointFile = csvFile({ id: JOINT_FILE, name: 'joint.csv', content_hash: 'hash-joint', answers: { 'revolut-csv|Current|EUR|': { account_id: JOINT } } })
+  const jointFile = csvFile({
+    id: JOINT_FILE,
+    name: 'joint.csv',
+    content_hash: 'hash-joint',
+    answers: { 'revolut-csv|Current|EUR|': { account_id: JOINT } },
+  })
   /** The two legs Revolut writes for a move to Joint: one line in each account's file, the same second. */
   const legs = (at = '2026-11-07 15:00:20') => ({
     out: csv(0, at, -5000, 'To Pavel Joint', { kind: 'transfer', type: 'Transfer' }),
     into: csv(0, at, 5000, 'From Pavel', { kind: 'transfer', type: 'Transfer' }),
   })
-  const over = (rows: Transaction[], choices: { out?: LineChoice; into?: LineChoice } = {}, at?: string) => {
+  const over = (
+    rows: Transaction[],
+    choices: { out?: LineChoice; into?: LineChoice } = {},
+    at?: string,
+  ) => {
     const { out, into } = legs(at)
     return {
       files: [csvFile(), jointFile],
-      lines: [staged(CSV_FILE, out, choices.out ?? null), staged(JOINT_FILE, into, choices.into ?? null)],
+      lines: [
+        staged(CSV_FILE, out, choices.out ?? null),
+        staged(JOINT_FILE, into, choices.into ?? null),
+      ],
       transactions: rows,
       answers: ANSWERED_MOVES,
     }
@@ -1595,7 +2239,12 @@ describe('planCommit: a pair the import finds beside Pavel’s typed transfer (R
     const { review } = commit(over([row]))
     expect(review.lines).toHaveLength(1)
     const line = lineOf(review, OUT)
-    expect(line).toMatchObject({ refs: [OUT, IN], group: 'adds', ticked: true, proposal: { action: 'add', transaction_id: row.id } })
+    expect(line).toMatchObject({
+      refs: [OUT, IN],
+      group: 'adds',
+      ticked: true,
+      proposal: { action: 'add', transaction_id: row.id },
+    })
     expect(line.candidates.map((c) => c.transaction.id)).toEqual([row.id])
     expect(line.choices).toContainEqual({ kind: 'separate' })
     expect(line.choices).toContainEqual({ kind: 'ignore' })
@@ -1608,7 +2257,10 @@ describe('planCommit: a pair the import finds beside Pavel’s typed transfer (R
         {
           op: 'update',
           id: row.id,
-          patch: { transaction_at: wall('2026-11-07 15:00:20'), description__auto: autoSummary(legs().out) },
+          patch: {
+            transaction_at: wall('2026-11-07 15:00:20'),
+            description__auto: autoSummary(legs().out),
+          },
         },
       ])
       expect(unit.records.map((r) => [r.account_id, r.state, r.transaction_id])).toEqual([
@@ -1616,17 +2268,28 @@ describe('planCommit: a pair the import finds beside Pavel’s typed transfer (R
         [JOINT, 'joined', row.id],
       ])
       // Each leg records what it wrote: the in leg, over the row as the out leg left it, nothing.
-      expect(unit.records[0]!.written).toEqual({ transaction_at: moment('2026-11-07 15:00:20'), description__auto: autoSummary(legs().out) })
+      expect(unit.records[0]!.written).toEqual({
+        transaction_at: moment('2026-11-07 15:00:20'),
+        description__auto: autoSummary(legs().out),
+      })
       expect(unit.records[1]!.written).toEqual({})
-      expect(unit.records[0]!.decision[0]!.proposed.candidates.map((c) => c.transaction_id)).toEqual([row.id])
+      expect(
+        unit.records[0]!.decision[0]!.proposed.candidates.map((c) => c.transaction_id),
+      ).toEqual([row.id])
     }
   })
 
   it("the bank's amount or a pick on a pair's head: each leg takes the bank's amount on its own side", () => {
     // His 50.00, the bank's 49.99 on both legs: within a cent, so the pair adds to his row by itself.
     const row = typedTransfer()
-    const out = csv(0, '2026-11-07 15:00:20', -4999, 'To Pavel Joint', { kind: 'transfer', type: 'Transfer' })
-    const into = csv(0, '2026-11-07 15:00:20', 4999, 'From Pavel', { kind: 'transfer', type: 'Transfer' })
+    const out = csv(0, '2026-11-07 15:00:20', -4999, 'To Pavel Joint', {
+      kind: 'transfer',
+      type: 'Transfer',
+    })
+    const into = csv(0, '2026-11-07 15:00:20', 4999, 'From Pavel', {
+      kind: 'transfer',
+      type: 'Transfer',
+    })
     for (const decision of [
       { kind: 'add', transaction_id: row.id, use_bank_amount: true },
       { kind: 'pick', transaction_id: row.id },
@@ -1641,9 +2304,14 @@ describe('planCommit: a pair the import finds beside Pavel’s typed transfer (R
       const unit = only(units)
       const after = patched(row, (unit.writes[0] as { patch: TransactionUpdateInput }).patch)
       expect(after).toMatchObject({ amount__from: eur(4999), amount__to: eur(4999) })
-      expect(after.categories).toEqual([{ category_id: OWN_MOVES, amount__from: eur(4999), amount__to: eur(4999) }])
+      expect(after.categories).toEqual([
+        { category_id: OWN_MOVES, amount__from: eur(4999), amount__to: eur(4999) },
+      ])
       // A pick takes the bank's time too; the bank's amount alone gives the typed minute its seconds.
-      expect(after).toMatchObject({ transaction_at: wall('2026-11-07 15:00:20'), transaction_at_source: decision.kind === 'pick' ? 'bank' : 'typed' })
+      expect(after).toMatchObject({
+        transaction_at: wall('2026-11-07 15:00:20'),
+        transaction_at_source: decision.kind === 'pick' ? 'bank' : 'typed',
+      })
       const [o, i] = unit.records
       expect(o!.written).toMatchObject({ amount__from: eur(4999) })
       expect(o!.written).not.toHaveProperty('amount__to')
@@ -1660,7 +2328,10 @@ describe('planCommit: a pair the import finds beside Pavel’s typed transfer (R
     expect(lineOf(review, OUT)).toMatchObject({ refs: [OUT, IN], group: 'pair', candidates: [] })
     const unit = only(units)
     expect(unit.writes).toEqual([
-      expect.objectContaining({ op: 'create', id: importTransactionId([keyOf(s, OUT), keyOf(s, IN)]) }),
+      expect.objectContaining({
+        op: 'create',
+        id: importTransactionId([keyOf(s, OUT), keyOf(s, IN)]),
+      }),
     ])
   })
 
@@ -1668,7 +2339,11 @@ describe('planCommit: a pair the import finds beside Pavel’s typed transfer (R
     // His transfer of that moment went to Rainy day, not Joint: the out leg fits it, the in leg does not.
     const row = typedTransfer('2026-11-07 15:00:00', RAINY)
     const { review, units } = commit(over([row]))
-    expect(lineOf(review, OUT)).toMatchObject({ refs: [OUT, IN], group: 'pair', proposal: { action: 'create' } })
+    expect(lineOf(review, OUT)).toMatchObject({
+      refs: [OUT, IN],
+      group: 'pair',
+      proposal: { action: 'create' },
+    })
     expect(only(units).writes).toEqual([expect.objectContaining({ op: 'create' })])
   })
 
@@ -1684,8 +2359,17 @@ describe('planCommit: a pair the import finds beside Pavel’s typed transfer (R
     const second = typedTransfer()
     const waiting = commit(over([first, second]))
     const line = lineOf(waiting.review, OUT)
-    expect(line).toMatchObject({ refs: [OUT, IN], group: 'waits', reason: 'ambiguous', locked: true, ticked: false, proposal: null })
-    expect(line.candidates.map((c) => c.transaction.id).sort()).toEqual([first.id, second.id].sort())
+    expect(line).toMatchObject({
+      refs: [OUT, IN],
+      group: 'waits',
+      reason: 'ambiguous',
+      locked: true,
+      ticked: false,
+      proposal: null,
+    })
+    expect(line.candidates.map((c) => c.transaction.id).sort()).toEqual(
+      [first.id, second.id].sort(),
+    )
     expect(line.choices).toEqual(
       expect.arrayContaining([
         { kind: 'link_transfer', transaction_id: first.id },
@@ -1695,21 +2379,37 @@ describe('planCommit: a pair the import finds beside Pavel’s typed transfer (R
       ]),
     )
     expect(waiting.units).toEqual([])
-    expect(planCommit(waiting.review, allAsIsRefs(waiting.review), 'import', waiting.s, STAMP)).toEqual([])
+    expect(
+      planCommit(waiting.review, allAsIsRefs(waiting.review), 'import', waiting.s, STAMP),
+    ).toEqual([])
 
     // He says it is the second: rebuilt, the pair adds to it, one unit.
-    const picked = commit(over([first, second], { out: decide({ kind: 'link_transfer', transaction_id: second.id }) }))
-    expect(lineOf(picked.review, OUT)).toMatchObject({ refs: [OUT, IN], group: 'adds', ticked: true, proposal: { action: 'add', transaction_id: second.id } })
+    const picked = commit(
+      over([first, second], { out: decide({ kind: 'link_transfer', transaction_id: second.id }) }),
+    )
+    expect(lineOf(picked.review, OUT)).toMatchObject({
+      refs: [OUT, IN],
+      group: 'adds',
+      ticked: true,
+      proposal: { action: 'add', transaction_id: second.id },
+    })
     const unit = only(picked.units)
     expect(unit.writes.map((w) => w.id)).toEqual([second.id])
-    expect(unit.records.map((r) => [r.account_id, r.state, r.transaction_id, r.decision[0]!.chosen.by])).toEqual([
+    expect(
+      unit.records.map((r) => [r.account_id, r.state, r.transaction_id, r.decision[0]!.chosen.by]),
+    ).toEqual([
       [REVOLUT, 'joined', second.id, 'pavel'],
       [JOINT, 'joined', second.id, 'pavel'],
     ])
 
     // "Two separate transactions": a transfer of its own, neither of his rows touched.
     const own = commit(over([first, second], { out: decide({ kind: 'separate' }) }))
-    expect(lineOf(own.review, OUT)).toMatchObject({ refs: [OUT, IN], group: 'pair', ticked: true, proposal: { action: 'create' } })
+    expect(lineOf(own.review, OUT)).toMatchObject({
+      refs: [OUT, IN],
+      group: 'pair',
+      ticked: true,
+      proposal: { action: 'create' },
+    })
     expect(only(own.units).writes).toEqual([expect.objectContaining({ op: 'create' })])
 
     // Ignore: both legs recorded ignored.
@@ -1721,29 +2421,56 @@ describe('planCommit: a pair the import finds beside Pavel’s typed transfer (R
   })
 
   it('a kept edit of a pair one of his transfers fits waits; added to his transfer, its note goes into the summary', () => {
-    const planned = lineOf(commit(over([])).review, OUT).proposal as { input: TransactionCreateInput }
+    const planned = lineOf(commit(over([])).review, OUT).proposal as {
+      input: TransactionCreateInput
+    }
     const edit = { input: { ...planned.input, description__user: 'Rent share' }, newTags: [] }
     // Kept on the pair: made for both its lines.
     const kept = { edit, edit_refs: [OUT, IN] }
     const row = typedTransfer()
     const waiting = commit(over([row], { out: kept }))
-    expect(lineOf(waiting.review, OUT)).toMatchObject({ refs: [OUT, IN], group: 'waits', reason: 'edit_and_row', locked: true, proposal: null })
+    expect(lineOf(waiting.review, OUT)).toMatchObject({
+      refs: [OUT, IN],
+      group: 'waits',
+      reason: 'edit_and_row',
+      locked: true,
+      proposal: null,
+    })
     expect(lineOf(waiting.review, OUT).choices).toEqual(
-      expect.arrayContaining([{ kind: 'link_transfer', transaction_id: row.id }, { kind: 'separate' }, { kind: 'ignore' }]),
+      expect.arrayContaining([
+        { kind: 'link_transfer', transaction_id: row.id },
+        { kind: 'separate' },
+        { kind: 'ignore' },
+      ]),
     )
     expect(waiting.units).toEqual([])
-    const added = commit(over([row], { out: { ...kept, decision: { kind: 'link_transfer', transaction_id: row.id } } }))
+    const added = commit(
+      over([row], {
+        out: { ...kept, decision: { kind: 'link_transfer', transaction_id: row.id } },
+      }),
+    )
     const unit = only(added.units)
     expect(unit.writes).toEqual([
-      expect.objectContaining({ id: row.id, patch: expect.objectContaining({ description__auto: { ...autoSummary(legs().out), note: 'Rent share' } }) }),
+      expect.objectContaining({
+        id: row.id,
+        patch: expect.objectContaining({
+          description__auto: { ...autoSummary(legs().out), note: 'Rent share' },
+        }),
+      }),
     ])
     // "Two separate transactions": his edit becomes a transfer of its own.
     const own = commit(over([row], { out: { ...kept, decision: { kind: 'separate' } } }))
-    expect(only(own.units).writes).toEqual([expect.objectContaining({ op: 'create', input: expect.objectContaining({ description__user: 'Rent share' }) })])
+    expect(only(own.units).writes).toEqual([
+      expect.objectContaining({
+        op: 'create',
+        input: expect.objectContaining({ description__user: 'Rent share' }),
+      }),
+    ])
   })
 
   it('an edit kept of the out leg alone, before it paired, gives the pair added to his transfer no note (R5)', () => {
-    const alone = lineOf(commit({ ...over([]), lines: [over([]).lines[0]!] }).review, OUT).proposal as { input: TransactionCreateInput }
+    const alone = lineOf(commit({ ...over([]), lines: [over([]).lines[0]!] }).review, OUT)
+      .proposal as { input: TransactionCreateInput }
     const edit = { input: { ...alone.input, description__user: 'Rent share' }, newTags: [] }
     const row = typedTransfer()
     const link: Decision = { kind: 'link_transfer', transaction_id: row.id }
@@ -1752,7 +2479,10 @@ describe('planCommit: a pair the import finds beside Pavel’s typed transfer (R
     const unit = only(added.units)
     // Neither the write nor what the out leg records it wrote holds the stale edit's note.
     expect(unit.writes).toEqual([
-      expect.objectContaining({ id: row.id, patch: expect.objectContaining({ description__auto: autoSummary(legs().out) }) }),
+      expect.objectContaining({
+        id: row.id,
+        patch: expect.objectContaining({ description__auto: autoSummary(legs().out) }),
+      }),
     ])
     expect(unit.records[0]!.written?.description__auto).toEqual(autoSummary(legs().out))
   })
@@ -1761,9 +2491,19 @@ describe('planCommit: a pair the import finds beside Pavel’s typed transfer (R
     const row = typedTransfer()
     const other = csv(1, '2026-11-07 18:00:00', -1200, 'Corner Shop')
     const base = over([row])
-    const { review } = commit({ ...base, lines: [...base.lines, staged(CSV_FILE, other)], pickable: new Map([[refOf(CSV_FILE, other), [row]]]) })
-    expect(lineOf(review, OUT)).toMatchObject({ group: 'adds', proposal: { action: 'add', transaction_id: row.id } })
-    expect(lineOf(review, refOf(CSV_FILE, other)).choices).not.toContainEqual({ kind: 'pick', transaction_id: row.id })
+    const { review } = commit({
+      ...base,
+      lines: [...base.lines, staged(CSV_FILE, other)],
+      pickable: new Map([[refOf(CSV_FILE, other), [row]]]),
+    })
+    expect(lineOf(review, OUT)).toMatchObject({
+      group: 'adds',
+      proposal: { action: 'add', transaction_id: row.id },
+    })
+    expect(lineOf(review, refOf(CSV_FILE, other)).choices).not.toContainEqual({
+      kind: 'pick',
+      transaction_id: row.id,
+    })
   })
 
   it('a transfer of his a waiting pair lists is given to no single line', () => {
@@ -1774,7 +2514,10 @@ describe('planCommit: a pair the import finds beside Pavel’s typed transfer (R
     const base = over([first, second])
     const { review } = commit({ ...base, lines: [...base.lines, staged(CSV_FILE, rewe)] })
     expect(lineOf(review, OUT)).toMatchObject({ group: 'waits', reason: 'ambiguous' })
-    expect(lineOf(review, OUT).choices).toContainEqual({ kind: 'link_transfer', transaction_id: first.id })
+    expect(lineOf(review, OUT).choices).toContainEqual({
+      kind: 'link_transfer',
+      transaction_id: first.id,
+    })
     expect(lineOf(review, refOf(CSV_FILE, rewe)).proposal).toMatchObject({ action: 'create' })
   })
 
@@ -1795,19 +2538,33 @@ describe('planCommit: a pair the import finds beside Pavel’s typed transfer (R
     // Ticked, it adds to his row; his typed time stays (the bank's moment is minutes away).
     const ticked = commit(over([row], { out: { ticked: true } }))
     const unit = only(ticked.units)
-    expect(unit.writes).toEqual([{ op: 'update', id: row.id, patch: { description__auto: autoSummary(legs().out) } }])
+    expect(unit.writes).toEqual([
+      { op: 'update', id: row.id, patch: { description__auto: autoSummary(legs().out) } },
+    ])
   })
 
   it('a pair in the add window takes his transfer before a pair that is only days near it', () => {
     const row = typedTransfer()
     // The same move two days later, which he did not type: a pocket top-up of the same amount, say.
     const later = (position: number) => ({
-      out: csv(position, '2026-11-09 10:00:00', -5000, 'To Pavel Joint', { kind: 'transfer', type: 'Transfer' }),
-      into: csv(position, '2026-11-09 10:00:00', 5000, 'From Pavel', { kind: 'transfer', type: 'Transfer' }),
+      out: csv(position, '2026-11-09 10:00:00', -5000, 'To Pavel Joint', {
+        kind: 'transfer',
+        type: 'Transfer',
+      }),
+      into: csv(position, '2026-11-09 10:00:00', 5000, 'From Pavel', {
+        kind: 'transfer',
+        type: 'Transfer',
+      }),
     })
     const now = (position: number) => ({
-      out: csv(position, '2026-11-07 15:00:20', -5000, 'To Pavel Joint', { kind: 'transfer', type: 'Transfer' }),
-      into: csv(position, '2026-11-07 15:00:20', 5000, 'From Pavel', { kind: 'transfer', type: 'Transfer' }),
+      out: csv(position, '2026-11-07 15:00:20', -5000, 'To Pavel Joint', {
+        kind: 'transfer',
+        type: 'Transfer',
+      }),
+      into: csv(position, '2026-11-07 15:00:20', 5000, 'From Pavel', {
+        kind: 'transfer',
+        type: 'Transfer',
+      }),
     })
     // Both staging orders: the later move's lines first, and last.
     for (const [a, b] of [
@@ -1820,11 +2577,17 @@ describe('planCommit: a pair the import finds beside Pavel’s typed transfer (R
         transactions: [row],
         answers: ANSWERED_MOVES,
       })
-      expect(lineOf(review, refOf(CSV_FILE, a.out))).toMatchObject({ group: 'adds', proposal: { action: 'add', transaction_id: row.id } })
-      expect(lineOf(review, refOf(CSV_FILE, b.out))).toMatchObject({ group: 'pair', proposal: { action: 'create' } })
-      expect(units.map((u) => u.writes.map((w) => [w.op, w.op === 'update' ? w.id : 'new']))).toEqual(
-        expect.arrayContaining([[['update', row.id]], [['create', 'new']]]),
-      )
+      expect(lineOf(review, refOf(CSV_FILE, a.out))).toMatchObject({
+        group: 'adds',
+        proposal: { action: 'add', transaction_id: row.id },
+      })
+      expect(lineOf(review, refOf(CSV_FILE, b.out))).toMatchObject({
+        group: 'pair',
+        proposal: { action: 'create' },
+      })
+      expect(
+        units.map((u) => u.writes.map((w) => [w.op, w.op === 'update' ? w.id : 'new'])),
+      ).toEqual(expect.arrayContaining([[['update', row.id]], [['create', 'new']]]))
     }
   })
 
@@ -1834,8 +2597,14 @@ describe('planCommit: a pair the import finds beside Pavel’s typed transfer (R
     const second = typedTransfer('2026-11-08 00:00:00')
     const now = legs('2026-11-07 23:59:50')
     const later = {
-      out: csv(1, '2026-11-13 10:00:00', -5000, 'To Pavel Joint', { kind: 'transfer', type: 'Transfer' }),
-      into: csv(1, '2026-11-13 10:00:00', 5000, 'From Pavel', { kind: 'transfer', type: 'Transfer' }),
+      out: csv(1, '2026-11-13 10:00:00', -5000, 'To Pavel Joint', {
+        kind: 'transfer',
+        type: 'Transfer',
+      }),
+      into: csv(1, '2026-11-13 10:00:00', 5000, 'From Pavel', {
+        kind: 'transfer',
+        type: 'Transfer',
+      }),
     }
     const { review, units } = commit({
       files: [csvFile(), jointFile],
@@ -1843,9 +2612,19 @@ describe('planCommit: a pair the import finds beside Pavel’s typed transfer (R
       transactions: [first, second],
       answers: ANSWERED_MOVES,
     })
-    expect(lineOf(review, refOf(CSV_FILE, now.out))).toMatchObject({ group: 'waits', reason: 'ambiguous', proposal: null })
+    expect(lineOf(review, refOf(CSV_FILE, now.out))).toMatchObject({
+      group: 'waits',
+      reason: 'ambiguous',
+      proposal: null,
+    })
     const waiting = lineOf(review, refOf(CSV_FILE, later.out))
-    expect(waiting).toMatchObject({ group: 'waits', reason: 'transfer_suggested', preselected: null, proposal: null, locked: true })
+    expect(waiting).toMatchObject({
+      group: 'waits',
+      reason: 'transfer_suggested',
+      preselected: null,
+      proposal: null,
+      locked: true,
+    })
     expect(waiting.candidates.map((c) => c.transaction.id)).toEqual([second.id])
     expect(units).toEqual([])
   })
@@ -1853,15 +2632,34 @@ describe('planCommit: a pair the import finds beside Pavel’s typed transfer (R
   it('a transfer of his that two pairs fit goes to neither by default', () => {
     const row = typedTransfer()
     const a = legs('2026-11-07 15:00:10')
-    const b = { out: csv(1, '2026-11-07 15:00:40', -5000, 'To Pavel Joint', { kind: 'transfer', type: 'Transfer' }), into: csv(1, '2026-11-07 15:00:40', 5000, 'From Pavel', { kind: 'transfer', type: 'Transfer' }) }
+    const b = {
+      out: csv(1, '2026-11-07 15:00:40', -5000, 'To Pavel Joint', {
+        kind: 'transfer',
+        type: 'Transfer',
+      }),
+      into: csv(1, '2026-11-07 15:00:40', 5000, 'From Pavel', {
+        kind: 'transfer',
+        type: 'Transfer',
+      }),
+    }
     const { review, units } = commit({
       files: [csvFile(), jointFile],
-      lines: [staged(CSV_FILE, a.out), staged(JOINT_FILE, a.into), staged(CSV_FILE, b.out), staged(JOINT_FILE, b.into)],
+      lines: [
+        staged(CSV_FILE, a.out),
+        staged(JOINT_FILE, a.into),
+        staged(CSV_FILE, b.out),
+        staged(JOINT_FILE, b.into),
+      ],
       transactions: [row],
       answers: ANSWERED_MOVES,
     })
     for (const out of [a.out, b.out]) {
-      expect(lineOf(review, refOf(CSV_FILE, out))).toMatchObject({ group: 'waits', reason: 'ambiguous', ticked: false, proposal: null })
+      expect(lineOf(review, refOf(CSV_FILE, out))).toMatchObject({
+        group: 'waits',
+        reason: 'ambiguous',
+        ticked: false,
+        proposal: null,
+      })
     }
     expect(units).toEqual([])
   })
@@ -1881,7 +2679,9 @@ describe('planCommit: a far side the line itself wrote follows it (R1 fix round 
       {
         line: toJoint(-5000, { state: 'pending' }),
         account: REVOLUT,
-        over: { written: { amount__from: sent, amount__to: sent, transaction_at: moment(started) } },
+        over: {
+          written: { amount__from: sent, amount__to: sent, transaction_at: moment(started) },
+        },
       },
     ])
     const t = expense(-5000, started, {
@@ -1893,13 +2693,18 @@ describe('planCommit: a far side the line itself wrote follows it (R1 fix round 
     })
     return { row: row!, t }
   }
-  const patchOf = (units: CommitUnit[]) => (only(units).writes[0] as { patch: TransactionUpdateInput }).patch
+  const patchOf = (units: CommitUnit[]) =>
+    (only(units).writes[0] as { patch: TransactionUpdateInput }).patch
 
   it('completed at another amount, both sides follow the line', () => {
     const { row, t } = madeFromOneLine()
     // Completed at 52.00 with a 0.30 fee: 52.30 leaves, 52.00 is sent.
     const done = toJoint(-5200, { fee: eur(30) })
-    const { review, units } = commit({ lines: [staged(CSV_FILE, done)], recorded: [row], linked: linked(t) })
+    const { review, units } = commit({
+      lines: [staged(CSV_FILE, done)],
+      recorded: [row],
+      linked: linked(t),
+    })
     expect(lineOf(review, refOf(CSV_FILE, done))).toMatchObject({ group: 'completes' })
     const patch = patchOf(units)
     expect(patch).toMatchObject({
@@ -1911,7 +2716,10 @@ describe('planCommit: a far side the line itself wrote follows it (R1 fix round 
       ],
     })
     // What the line wrote still names both sides, so the next version follows too.
-    expect(only(units).records[0]!.written).toMatchObject({ amount__from: eur(5230), amount__to: eur(5200) })
+    expect(only(units).records[0]!.written).toMatchObject({
+      amount__from: eur(5230),
+      amount__to: eur(5200),
+    })
   })
 
   it('a deleted line of the far account no longer bounds: both sides follow (F1b)', () => {
@@ -1924,17 +2732,29 @@ describe('planCommit: a far side the line itself wrote follows it (R1 fix round 
       },
     ])
     const done = toJoint(-5200, { fee: eur(30) })
-    const { units } = commit({ lines: [staged(CSV_FILE, done)], recorded: [row, { ...gone!, transaction_id: t.id }], linked: linked(t) })
+    const { units } = commit({
+      lines: [staged(CSV_FILE, done)],
+      recorded: [row, { ...gone!, transaction_id: t.id }],
+      linked: linked(t),
+    })
     expect(patchOf(units)).toMatchObject({ amount__from: eur(5230), amount__to: eur(5200) })
   })
 
   it('after Pavel typed the far side, it stays as he typed it', () => {
     const { row, t } = madeFromOneLine(eur(5100))
     const done = toJoint(-5200)
-    const { review } = commit({ lines: [staged(CSV_FILE, done)], recorded: [row], linked: linked(t) })
+    const { review } = commit({
+      lines: [staged(CSV_FILE, done)],
+      recorded: [row],
+      linked: linked(t),
+    })
     const line = lineOf(review, refOf(CSV_FILE, done))
     // He edited a field the line wrote: it waits, the update proposed, his far side kept.
-    expect(line).toMatchObject({ group: 'waits', reason: 'pending_edited', proposal: { action: 'complete' } })
+    expect(line).toMatchObject({
+      group: 'waits',
+      reason: 'pending_edited',
+      proposal: { action: 'complete' },
+    })
     const patch = (line.proposal as { patch: TransactionUpdateInput }).patch
     expect(patch).toMatchObject({
       amount__from: eur(5200),
@@ -1945,9 +2765,22 @@ describe('planCommit: a far side the line itself wrote follows it (R1 fix round 
 
   it('each leg of a pair the import made writes only its own side', () => {
     const at = '2026-11-07 13:00:00'
-    const out = csv(0, at, -10000, 'To EUR Rainy day', { kind: 'transfer', type: 'Transfer', completed: at })
-    const into = csv(1, at, 10000, 'To EUR Rainy day', { kind: 'transfer', type: 'Transfer', product: 'Deposit', pocket: 'Rainy day', completed: at })
-    const { units } = commit({ lines: [staged(CSV_FILE, out), staged(CSV_FILE, into)], answers: ANSWERED_MOVES })
+    const out = csv(0, at, -10000, 'To EUR Rainy day', {
+      kind: 'transfer',
+      type: 'Transfer',
+      completed: at,
+    })
+    const into = csv(1, at, 10000, 'To EUR Rainy day', {
+      kind: 'transfer',
+      type: 'Transfer',
+      product: 'Deposit',
+      pocket: 'Rainy day',
+      completed: at,
+    })
+    const { units } = commit({
+      lines: [staged(CSV_FILE, out), staged(CSV_FILE, into)],
+      answers: ANSWERED_MOVES,
+    })
     const [o, i] = only(units).records
     expect(o!.written).toMatchObject({ amount__from: eur(10000) })
     expect(o!.written).not.toHaveProperty('amount__to')
@@ -1958,7 +2791,12 @@ describe('planCommit: a far side the line itself wrote follows it (R1 fix round 
 
 describe('planCommit: R1 fix round 1', () => {
   const patchOf = (unit: CommitUnit) => (unit.writes[0] as { patch: TransactionUpdateInput }).patch
-  const jointFile = csvFile({ id: JOINT_FILE, name: 'joint.csv', content_hash: 'hash-joint', answers: { 'revolut-csv|Current|EUR|': { account_id: JOINT } } })
+  const jointFile = csvFile({
+    id: JOINT_FILE,
+    name: 'joint.csv',
+    content_hash: 'hash-joint',
+    answers: { 'revolut-csv|Current|EUR|': { account_id: JOINT } },
+  })
   /** Pavel's transfer of 50.00 from Revolut EUR to Joint EUR, typed at 15:00, in Own moves. */
   const typedTransfer = () =>
     expense(-5000, '2026-11-07 15:00:00', {
@@ -1966,7 +2804,7 @@ describe('planCommit: R1 fix round 1', () => {
       categories: [{ category_id: OWN_MOVES, amount__from: eur(5000), amount__to: eur(5000) }],
     })
 
-  describe("\"Use the bank's amount\" on a cash withdrawal he typed", () => {
+  describe('"Use the bank\'s amount" on a cash withdrawal he typed', () => {
     /** Pavel's withdrawal of 100.00 from Revolut EUR into Cash EUR, typed at 10:00. */
     const withdrawal = () =>
       expense(-10000, '2026-11-07 10:00:00', {
@@ -1974,10 +2812,20 @@ describe('planCommit: R1 fix round 1', () => {
         categories: [{ category_id: HOUSEHOLD, amount__from: eur(10000), amount__to: eur(10000) }],
       })
     const atm = (cents: number, fee: number) =>
-      csv(0, '2026-11-07 10:00:20', cents, 'Cash at Sparkasse', { kind: 'atm', type: 'ATM', fee: eur(fee) })
+      csv(0, '2026-11-07 10:00:20', cents, 'Cash at Sparkasse', {
+        kind: 'atm',
+        type: 'ATM',
+        fee: eur(fee),
+      })
     const bankAmount = (row: Transaction, line: ParsedLine, recordedRows: ImportLine[] = []) => {
       const { units } = commit({
-        lines: [staged(CSV_FILE, line, decide({ kind: 'add', transaction_id: row.id, use_bank_amount: true }))],
+        lines: [
+          staged(
+            CSV_FILE,
+            line,
+            decide({ kind: 'add', transaction_id: row.id, use_bank_amount: true }),
+          ),
+        ],
         transactions: [row],
         recorded: recordedRows,
       })
@@ -1988,7 +2836,9 @@ describe('planCommit: R1 fix round 1', () => {
       const row = withdrawal()
       const after = bankAmount(row, atm(-9800, 0))
       expect(after).toMatchObject({ amount__from: eur(9800), amount__to: eur(9800) })
-      expect(after.categories).toEqual([{ category_id: HOUSEHOLD, amount__from: eur(9800), amount__to: eur(9800) }])
+      expect(after.categories).toEqual([
+        { category_id: HOUSEHOLD, amount__from: eur(9800), amount__to: eur(9800) },
+      ])
     })
 
     it('with a fee, the cash side takes the price without it', () => {
@@ -2003,54 +2853,95 @@ describe('planCommit: R1 fix round 1', () => {
 
     it('a line of the cash account recorded on it bounds that side', () => {
       const row = withdrawal()
-      const [cashLine] = recorded([{ line: csv(5, '2026-11-07 10:00:20', 10000, 'Cash in'), account: CASH, over: { state: 'joined' } }])
+      const [cashLine] = recorded([
+        {
+          line: csv(5, '2026-11-07 10:00:20', 10000, 'Cash in'),
+          account: CASH,
+          over: { state: 'joined' },
+        },
+      ])
       const after = bankAmount(row, atm(-9800, 0), [{ ...cashLine!, transaction_id: row.id }])
       expect(after).toMatchObject({ amount__from: eur(9800), amount__to: eur(10000) })
-      expect(after.categories).toEqual([{ category_id: HOUSEHOLD, amount__from: eur(9800), amount__to: eur(10000) }])
+      expect(after.categories).toEqual([
+        { category_id: HOUSEHOLD, amount__from: eur(9800), amount__to: eur(10000) },
+      ])
     })
   })
 
   it("\"Use the bank's amount\" on Joint's line leaves Revolut's side to Revolut's own line staged beside it, ticked or not", () => {
     const row = typedTransfer()
-    const out = csv(0, '2026-11-07 15:00:20', -5000, 'To Pavel Joint', { kind: 'transfer', type: 'Transfer' })
-    const into = csv(0, '2026-11-07 15:00:30', 4999, 'From Pavel', { kind: 'transfer', type: 'Transfer' })
+    const out = csv(0, '2026-11-07 15:00:20', -5000, 'To Pavel Joint', {
+      kind: 'transfer',
+      type: 'Transfer',
+    })
+    const into = csv(0, '2026-11-07 15:00:30', 4999, 'From Pavel', {
+      kind: 'transfer',
+      type: 'Transfer',
+    })
     for (const outChoice of [null, { ticked: false }]) {
       const { review, units } = commit({
         files: [csvFile(), jointFile],
         lines: [
           staged(CSV_FILE, out, outChoice),
-          staged(JOINT_FILE, into, decide({ kind: 'add', transaction_id: row.id, use_bank_amount: true })),
+          staged(
+            JOINT_FILE,
+            into,
+            decide({ kind: 'add', transaction_id: row.id, use_bank_amount: true }),
+          ),
         ],
         transactions: [row],
         answers: ANSWERED_MOVES,
       })
-      const write = patched(row, patchOf(units.find((u) => u.refs.includes(refOf(JOINT_FILE, into)))!))
+      const write = patched(
+        row,
+        patchOf(units.find((u) => u.refs.includes(refOf(JOINT_FILE, into)))!),
+      )
       expect(write).toMatchObject({ amount__from: eur(5000), amount__to: eur(4999) })
-      expect(lineOf(review, refOf(JOINT_FILE, into)).preview).toMatchObject({ amount__from: eur(5000), amount__to: eur(4999) })
+      expect(lineOf(review, refOf(JOINT_FILE, into)).preview).toMatchObject({
+        amount__from: eur(5000),
+        amount__to: eur(4999),
+      })
     }
   })
 
-  it("\"Use the bank's amount\" on a transfer into another currency keeps the far side as it is (F2b)", () => {
+  it('"Use the bank\'s amount" on a transfer into another currency keeps the far side as it is (F2b)', () => {
     const row = expense(-5000, '2026-11-07 15:00:00', {
       account_id__to: IDBANK,
       amount__to: amd(2000000),
       categories: [{ category_id: OWN_MOVES, amount__from: eur(5000), amount__to: amd(2000000) }],
     })
-    const line = csv(0, '2026-11-07 15:00:20', -4999, 'Transfer to idbank', { kind: 'transfer', type: 'Transfer' })
+    const line = csv(0, '2026-11-07 15:00:20', -4999, 'Transfer to idbank', {
+      kind: 'transfer',
+      type: 'Transfer',
+    })
     const { units } = commit({
-      lines: [staged(CSV_FILE, line, decide({ kind: 'add', transaction_id: row.id, use_bank_amount: true }))],
+      lines: [
+        staged(
+          CSV_FILE,
+          line,
+          decide({ kind: 'add', transaction_id: row.id, use_bank_amount: true }),
+        ),
+      ],
       transactions: [row],
     })
     const patch = patchOf(only(units))
     expect(patch).not.toHaveProperty('amount__to')
     expect(patched(row, patch)).toMatchObject({ amount__from: eur(4999), amount__to: amd(2000000) })
-    expect(patched(row, patch).categories).toEqual([{ category_id: OWN_MOVES, amount__from: eur(4999), amount__to: amd(2000000) }])
+    expect(patched(row, patch).categories).toEqual([
+      { category_id: OWN_MOVES, amount__from: eur(4999), amount__to: amd(2000000) },
+    ])
   })
 
   describe('mutants the earlier tests let live', () => {
     const legs = () => ({
-      out: csv(0, '2026-11-07 15:00:20', -5000, 'To Pavel Joint', { kind: 'transfer', type: 'Transfer' }),
-      into: csv(0, '2026-11-07 15:00:20', 5000, 'From Pavel', { kind: 'transfer', type: 'Transfer' }),
+      out: csv(0, '2026-11-07 15:00:20', -5000, 'To Pavel Joint', {
+        kind: 'transfer',
+        type: 'Transfer',
+      }),
+      into: csv(0, '2026-11-07 15:00:20', 5000, 'From Pavel', {
+        kind: 'transfer',
+        type: 'Transfer',
+      }),
     })
     const OUT = refOf(CSV_FILE, legs().out)
     const IN = refOf(JOINT_FILE, legs().into)
@@ -2072,20 +2963,34 @@ describe('planCommit: R1 fix round 1', () => {
 
     it('M2: Pavel’s choice of a transfer Joint’s statement claims takes no second Joint line', () => {
       const row = typedTransfer()
-      const { units } = commit(pairOver(row, decide({ kind: 'link_transfer', transaction_id: row.id })))
-      const onRow = units.filter((u) => u.writes.some((w) => w.id === row.id)).flatMap((u) => u.records.map((r) => r.account_id))
+      const { units } = commit(
+        pairOver(row, decide({ kind: 'link_transfer', transaction_id: row.id })),
+      )
+      const onRow = units
+        .filter((u) => u.writes.some((w) => w.id === row.id))
+        .flatMap((u) => u.records.map((r) => r.account_id))
       expect(onRow).toEqual([REVOLUT])
     })
 
     it('M4: a one-line transfer into another currency keeps its far side when the line completes', () => {
       const started = '2026-11-07 15:00:20'
       const toIdbank = (cents: number, over: Partial<ParsedLine> = {}) =>
-        csv(0, started, cents, 'Transfer to ****5678', { kind: 'transfer', type: 'Transfer', ...over })
+        csv(0, started, cents, 'Transfer to ****5678', {
+          kind: 'transfer',
+          type: 'Transfer',
+          ...over,
+        })
       const [row] = recorded([
         {
           line: toIdbank(-5000, { state: 'pending' }),
           account: REVOLUT,
-          over: { written: { amount__from: eur(5000), amount__to: amd(2000000), transaction_at: moment(started) } },
+          over: {
+            written: {
+              amount__from: eur(5000),
+              amount__to: amd(2000000),
+              transaction_at: moment(started),
+            },
+          },
         },
       ])
       const t = expense(-5000, started, {
@@ -2095,14 +3000,27 @@ describe('planCommit: R1 fix round 1', () => {
         categories: [{ category_id: OWN_MOVES, amount__from: eur(5000), amount__to: amd(2000000) }],
         transaction_at_source: 'bank',
       })
-      const { units } = commit({ lines: [staged(CSV_FILE, toIdbank(-5200))], recorded: [row!], linked: linked(t) })
+      const { units } = commit({
+        lines: [staged(CSV_FILE, toIdbank(-5200))],
+        recorded: [row!],
+        linked: linked(t),
+      })
       const patch = patchOf(only(units))
       expect(patch).not.toHaveProperty('amount__to')
-      expect(patched(t, patch).categories).toEqual([{ category_id: OWN_MOVES, amount__from: eur(5200), amount__to: amd(2000000) }])
+      expect(patched(t, patch).categories).toEqual([
+        { category_id: OWN_MOVES, amount__from: eur(5200), amount__to: amd(2000000) },
+      ])
     })
 
     it('M15: a ticked in leg arriving later previews the write it joins with the out leg', () => {
-      const out = pdf(0, '2026-11-07', -5000, 'To Pavel Joint', { kind: 'transfer', balance: eur(40000) }, { card: null })
+      const out = pdf(
+        0,
+        '2026-11-07',
+        -5000,
+        'To Pavel Joint',
+        { kind: 'transfer', balance: eur(40000) },
+        { card: null },
+      )
       for (const at of ['2026-11-07 15:40:00', '2026-11-07 18:00:00', '2026-11-08 15:00:00']) {
         const row = typedTransfer()
         const into = csv(0, at, 4999, 'From Pavel', { kind: 'transfer', type: 'Transfer' })
@@ -2112,7 +3030,10 @@ describe('planCommit: R1 fix round 1', () => {
           transactions: [row],
           answers: ANSWERED_MOVES,
         })
-        expect(lineOf(review, refOf(JOINT_FILE, into))).toMatchObject({ group: 'waits', ticked: true })
+        expect(lineOf(review, refOf(JOINT_FILE, into))).toMatchObject({
+          group: 'waits',
+          ticked: true,
+        })
         const joined = patched(row, patchOf(only(units)))
         expect(lineOf(review, refOf(PDF_FILE, out)).preview).toEqual(joined)
         expect(lineOf(review, refOf(JOINT_FILE, into)).preview).toEqual(joined)

@@ -46,7 +46,9 @@ export function nameBasedId(...keyParts: string[]): UUID {
 export function timedNameBasedId(at: Date, ...keyParts: string[]): UUID {
   const ms = at.getTime()
   if (!Number.isInteger(ms) || ms < 0 || ms >= 2 ** 48) {
-    throw new Error(`A time-ordered id needs a moment from 1970 within 48 bits of milliseconds: ${String(at)}`)
+    throw new Error(
+      `A time-ordered id needs a moment from 1970 within 48 bits of milliseconds: ${String(at)}`,
+    )
   }
   const hash = nameBasedId(...keyParts).replace(/-/g, '')
   // The hash's own bits: its version digit (12) and the digit holding its variant (16) left out.

@@ -326,7 +326,10 @@ function lastCommitFromColumn(text: string): LastCommit {
       ...d,
       input: valuesFromJson(d.input) as TransactionCreateInput,
     })),
-    rewritten: stored.rewritten.map((l) => ({ ...l, line_at_utc: instantFromColumn(l.line_at_utc) })),
+    rewritten: stored.rewritten.map((l) => ({
+      ...l,
+      line_at_utc: instantFromColumn(l.line_at_utc),
+    })),
     files: stored.files.map((f) => ({
       id: uuidFromColumn(f.id),
       imported_at: instantFromNullableColumn(f.imported_at_utc),
@@ -360,7 +363,10 @@ export function joinCommits(earlier: LastCommit, later: LastCommit): LastCommit 
   const added = new Map<string, FormerValues>()
   for (const a of [...earlier.added, ...later.added]) {
     const kept = added.get(a.transaction_id)
-    added.set(a.transaction_id, kept === undefined ? a : { ...kept, values: { ...a.values, ...kept.values } })
+    added.set(
+      a.transaction_id,
+      kept === undefined ? a : { ...kept, values: { ...a.values, ...kept.values } },
+    )
   }
   const left = new Map<string, Set<UUID>>()
   for (const l of [...earlier.left, ...later.left]) {
@@ -386,7 +392,9 @@ export function joinCommits(earlier: LastCommit, later: LastCommit): LastCommit 
     files: firstOf([...earlier.files, ...later.files], (f) => f.id),
     lines: firstOf([...earlier.lines, ...later.lines], (l) => l.ref),
     left: [...left].map(([file_id, ids]) => ({ file_id: file_id as UUID, ids: [...ids] })),
-    ...(earlier.incomplete === true || later.incomplete === true ? { incomplete: true as const } : {}),
+    ...(earlier.incomplete === true || later.incomplete === true
+      ? { incomplete: true as const }
+      : {}),
   }
 }
 
@@ -403,7 +411,8 @@ const partKey = (n: number) => (n === 1 ? 'last_commit' : `last_commit#${n}`)
 const summaryKey = (n: number) => `last_commit~${n}`
 
 /** A part's or a summary's place: 1 for `last_commit`, n for `last_commit#<n>` and `last_commit~<n>`. */
-const partNumber = (key: string) => (key === 'last_commit' ? 1 : Number(key.slice('last_commit#'.length)))
+const partNumber = (key: string) =>
+  key === 'last_commit' ? 1 : Number(key.slice('last_commit#'.length))
 
 /** A summary as stored: plain JSON. */
 function summaryFromColumn(text: string): LastCommitSummary {

@@ -71,7 +71,11 @@ vi.mock('@/components/import/PdfCrop.vue', async () => {
     default: define({
       props: ['fileId', 'area', 'alt'],
       setup: (props: { fileId: string; alt: string }) => () =>
-        render('div', { 'data-pdf-crop-stub': '', 'data-file': props.fileId, 'data-alt': props.alt }),
+        render('div', {
+          'data-pdf-crop-stub': '',
+          'data-file': props.fileId,
+          'data-alt': props.alt,
+        }),
     }),
   }
 })
@@ -294,10 +298,12 @@ describe('TransactionDialog on the PC', () => {
     expect(dialog.value!.hasChanges).toBe(false)
   })
 
-  it('shows the PDF crop under the bank\'s line, and none while Hide amounts is on', async () => {
+  it("shows the PDF crop under the bank's line, and none while Hide amounts is on", async () => {
     const crop = { fileId: FILE_ID, area: { page: 1, top: 700, bottom: 680 } }
     await openImport(importLine({ crop }))
-    expect(dialogEl().querySelector('[data-pdf-crop-stub]')?.getAttribute('data-file')).toBe(FILE_ID)
+    expect(dialogEl().querySelector('[data-pdf-crop-stub]')?.getAttribute('data-file')).toBe(
+      FILE_ID,
+    )
     expect(dialogEl().querySelector('[data-pdf-crop-stub]')?.getAttribute('data-alt')).toBe(
       'CARD_PAYMENT · Current · nahkauf',
     )

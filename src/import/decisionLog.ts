@@ -12,7 +12,10 @@ type Guessed = DecisionRecord['proposed']['guesses'][number]
 function guessesOf(guess: Guess | null): Guessed[] {
   if (guess === null) return []
   const out: Guessed[] = []
-  const add = (field: Guessed['field'], g: { value: string | null; source: Guessed['source'] } | null) => {
+  const add = (
+    field: Guessed['field'],
+    g: { value: string | null; source: Guessed['source'] } | null,
+  ) => {
     if (g !== null && g.value !== null) out.push({ field, value: g.value, source: g.source })
   }
   add('merchant', guess.merchant)

@@ -184,5 +184,9 @@ export function openingBalance(
   const scale = Math.max(after.scale, first.amount.scale, first.fee.scale)
   const at = (m: MoneyAmount) => m.value * 10 ** (scale - m.scale)
   if (first.amount.currency !== after.currency) return null
-  return moneyAmount(at(after) - at(first.amount) + (rule.feeOnTop ? at(first.fee) : 0), scale, after.currency)
+  return moneyAmount(
+    at(after) - at(first.amount) + (rule.feeOnTop ? at(first.fee) : 0),
+    scale,
+    after.currency,
+  )
 }

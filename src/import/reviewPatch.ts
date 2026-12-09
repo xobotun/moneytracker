@@ -58,7 +58,10 @@ export function inProportion(parts: readonly MoneyAmount[], total: MoneyAmount):
   olds.forEach((v, i) => {
     if (size(v) > size(olds[largest]!)) largest = i
   })
-  const out = sum === 0n ? olds.map((_, i) => (i === largest ? t : 0n)) : olds.map((v) => roundDiv(v * t, sum))
+  const out =
+    sum === 0n
+      ? olds.map((_, i) => (i === largest ? t : 0n))
+      : olds.map((v) => roundDiv(v * t, sum))
   out[largest]! += t - out.reduce((a, b) => a + b, 0n)
   return out.map((v) => moneyAmount(Number(v), scale, total.currency))
 }
@@ -80,7 +83,8 @@ type Amounts = Pick<Transaction, 'amount__from' | 'amount__to' | 'categories'>
 type RowAmounts = Amounts & Partial<Pick<Transaction, 'account_id__from' | 'account_id__to'>>
 
 /** Both accounts set: each side is one of Pavel's accounts, moved only by its own line or by him. */
-const twoAccounts = (row: RowAmounts) => (row.account_id__from ?? null) !== null && (row.account_id__to ?? null) !== null
+const twoAccounts = (row: RowAmounts) =>
+  (row.account_id__from ?? null) !== null && (row.account_id__to ?? null) !== null
 
 /**
  * The row with its amount on `side` set to `total`: the fee, when given with its category, in the
@@ -106,7 +110,8 @@ export function withSideAmount(
   // A fee that fell to 0 folds the fee category's part back into the price: the part goes, unless
   // it holds something on the other side, which stays (a transfer's other account): it stays then,
   // at 0 on this side, so each side's parts still add up to that side's amount.
-  const held = feeCategory === null ? undefined : row.categories.find((c) => c.category_id === feeCategory)
+  const held =
+    feeCategory === null ? undefined : row.categories.find((c) => c.category_id === feeCategory)
   if (fee !== null && fee.value === 0 && held !== undefined) {
     const rest = row.categories.filter((c) => c !== held)
     if (rest.length > 0 && (both || held[otherKey].value === 0)) {
@@ -158,9 +163,18 @@ export function withSideAmount(
  * (`import_lines.written`) never claims the other account's side, unless that side follows the
  * line (`follows`).
  */
-function amountsPatch(row: RowAmounts, side: Side, amounts: Amounts, follows = false): TransactionUpdateInput {
+function amountsPatch(
+  row: RowAmounts,
+  side: Side,
+  amounts: Amounts,
+  follows = false,
+): TransactionUpdateInput {
   if (!twoAccounts(row) || follows) {
-    return { amount__from: amounts.amount__from, amount__to: amounts.amount__to, categories: amounts.categories }
+    return {
+      amount__from: amounts.amount__from,
+      amount__to: amounts.amount__to,
+      categories: amounts.categories,
+    }
   }
   return side === 'from'
     ? { amount__from: amounts.amount__from, categories: amounts.categories }
@@ -267,7 +281,10 @@ export function addOptionsFor(
  * What Pavel's decision makes an add take from the bank (design §9.3): a pick, the amount and the
  * time; "Use the bank's amount", the amount; anything else, neither.
  */
-export function bankOptionsOf(d: Decision | null | undefined): { bankAmount: boolean; bankTime: boolean } {
+export function bankOptionsOf(d: Decision | null | undefined): {
+  bankAmount: boolean
+  bankTime: boolean
+} {
   const pick = d?.kind === 'pick'
   return { bankAmount: pick || (d?.kind === 'add' && d.use_bank_amount), bankTime: pick }
 }
@@ -284,7 +301,11 @@ export function bankOptionsOf(d: Decision | null | undefined): { bankAmount: boo
  * Pavel's explicit override, for a far account that has no line of its own to correct it (a cash
  * withdrawal he typed; 2026-12-01, R1 fix round 1).
  */
-export function addPatch(line: ParsedLine, row: Transaction, o: AddOptions): TransactionUpdateInput {
+export function addPatch(
+  line: ParsedLine,
+  row: Transaction,
+  o: AddOptions,
+): TransactionUpdateInput {
   const patch: TransactionUpdateInput = {}
   const side = sideOf(line)
   const leg = row[KEY[side]]
@@ -295,10 +316,19 @@ export function addPatch(line: ParsedLine, row: Transaction, o: AddOptions): Tra
   const sameCurrency = leg.currency === line.currency
   if (sameCurrency && o.bankAmount) {
     const follow =
-      twoAccounts(row) && o.farBound !== true && row[KEY[other(side)]].currency === line.currency ? priceOf(line) : null
+      twoAccounts(row) && o.farBound !== true && row[KEY[other(side)]].currency === line.currency
+        ? priceOf(line)
+        : null
     follows = follow !== null
     // A fee of 0 never folds a part of Pavel's away: only a fee there is goes into its part.
-    amounts = withSideAmount(row, side, movedOf(line), out && fee.value !== 0 ? fee : null, o.feeCategory, follow)
+    amounts = withSideAmount(
+      row,
+      side,
+      movedOf(line),
+      out && fee.value !== 0 ? fee : null,
+      o.feeCategory,
+      follow,
+    )
   } else if (
     o.splitFee !== false &&
     sameCurrency &&
@@ -386,7 +416,11 @@ export function pairOnto(
     {},
     legs.map(
       (leg, i) => (r: Transaction) =>
-        addPatch(leg.line, r, addOptionsFor(leg.line, leg.at, { ...o, note: i === 0 ? o.note : null, farBound: true })),
+        addPatch(
+          leg.line,
+          r,
+          addOptionsFor(leg.line, leg.at, { ...o, note: i === 0 ? o.note : null, farBound: true }),
+        ),
     ),
   )
 }
@@ -475,7 +509,10 @@ export function inTurn(
   row: Transaction,
   base: TransactionUpdateInput,
   adds: readonly ((row: Transaction) => TransactionUpdateInput)[],
-): { patch: TransactionUpdateInput; each: { patch: TransactionUpdateInput; before: Transaction }[] } {
+): {
+  patch: TransactionUpdateInput
+  each: { patch: TransactionUpdateInput; before: Transaction }[]
+} {
   let patch = base
   const each = adds.map((add) => {
     const before = patched(row, patch)
@@ -552,8 +589,7 @@ export function writtenOf(row: ImportLine): WrittenFields {
   return out
 }
 
-const sameMoney = (a: MoneyAmount, b: MoneyAmount) =>
-  a.currency === b.currency && sameNumber(a, b)
+const sameMoney = (a: MoneyAmount, b: MoneyAmount) => a.currency === b.currency && sameNumber(a, b)
 
 /**
  * Which of the fields a line wrote Pavel has edited since (design §9.4, §9.7): the amounts, the
@@ -623,7 +659,14 @@ export function completePatch(
   // folds back only the part the line wrote, never one of Pavel's own.
   const feeId = fee.value === 0 ? writtenFee : (writtenFee ?? feeCategory)
   const follow = followingSide(row, side, line, written, farBound)
-  const amounts = withSideAmount(row, side, movedOf(line), side === 'from' ? fee : null, feeId, follow)
+  const amounts = withSideAmount(
+    row,
+    side,
+    movedOf(line),
+    side === 'from' ? fee : null,
+    feeId,
+    follow,
+  )
   return { ...patch, ...amountsPatch(row, side, amounts, follow !== null) }
 }
 
@@ -677,7 +720,12 @@ export function feeChangePatch(
   }
   if (feeId === null) return null
   const follow = followingSide(row, side, line, written, farBound)
-  return amountsPatch(row, side, withSideAmount(row, side, movedOf(line), feeOf(line), feeId, follow), follow !== null)
+  return amountsPatch(
+    row,
+    side,
+    withSideAmount(row, side, movedOf(line), feeOf(line), feeId, follow),
+    follow !== null,
+  )
 }
 
 /**

@@ -97,7 +97,11 @@ describe('readStatement', () => {
 
   it('recognises a Revolut PDF and a savings statement', async () => {
     const account = accountPage([
-      runRow('Jan 3, 2026', 'Lidl', { out: '€12.34', balance: '€456.78', sub: ['Card: ******1234'] }),
+      runRow('Jan 3, 2026', 'Lidl', {
+        out: '€12.34',
+        balance: '€456.78',
+        sub: ['Card: ******1234'],
+      }),
     ])
     const savings = savingsPage([
       runRow('Jan 4, 2026', 'Deposit to "Holiday"', { in: '€500.00', balance: '€500.00' }),
@@ -167,4 +171,3 @@ describe('readStatement', () => {
     expect(readerOf('unknown')).toBeNull()
   })
 })
-

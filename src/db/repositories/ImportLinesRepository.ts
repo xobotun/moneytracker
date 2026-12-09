@@ -334,7 +334,9 @@ export class ImportLinesRepository {
         const log = decisionLogFromColumn(r.decision)
         if (log === null) return [r.id, null]
         const records = log.records.map((rec) =>
-          rec.at === importStamp && rec.undone_at === undefined ? { ...rec, undone_at: stamp } : rec,
+          rec.at === importStamp && rec.undone_at === undefined
+            ? { ...rec, undone_at: stamp }
+            : rec,
         )
         return [r.id, JSON.stringify({ ...log, records })]
       }),

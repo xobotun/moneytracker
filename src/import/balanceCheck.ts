@@ -69,7 +69,9 @@ function checkGroups(s: ReviewSnapshot, keys: ReviewKeys): CheckGroup[] {
   for (const group of balanceGroups(s.files, models, answerOf, parts)) {
     const file = s.files.find((f) => f.id === group.file_id)!
     const fileParts = keys.parts.get(file.id)!
-    const staged = keys.staged.filter((x) => x.file.id === file.id && x.line.product === group.product)
+    const staged = keys.staged.filter(
+      (x) => x.file.id === file.id && x.line.product === group.product,
+    )
     const accounts = new Set(group.account_ids)
     const currency = currencyOf.get(group.account_ids[0]!) ?? null
     if (currency === null) continue
@@ -222,7 +224,9 @@ function onAccounts(t: Transaction, accounts: ReadonlySet<string>): boolean {
 export function balancesAfter(s: ReviewSnapshot, review: Review): BalanceCheck[] {
   const keys = setupOf(s).keys
   const made = new Set(
-    s.recorded.flatMap((r) => (r.deleted_at_utc === null && r.transaction_id ? [r.transaction_id] : [])),
+    s.recorded.flatMap((r) =>
+      r.deleted_at_utc === null && r.transaction_id ? [r.transaction_id] : [],
+    ),
   )
   const out: BalanceCheck[] = []
   for (const g of checkGroups(s, keys)) {
@@ -240,8 +244,7 @@ export function balancesAfter(s: ReviewSnapshot, review: Review): BalanceCheck[]
       const day = wallOf(t.transaction_at).day
       return day >= firstDay && day <= lastDay
     }
-    const claimed = (t: Transaction) =>
-      g.accounts.some((a) => s.claimed.get(a)?.has(t.id) ?? false)
+    const claimed = (t: Transaction) => g.accounts.some((a) => s.claimed.get(a)?.has(t.id) ?? false)
 
     const waiting = review.lines
       .filter(
@@ -253,7 +256,8 @@ export function balancesAfter(s: ReviewSnapshot, review: Review): BalanceCheck[]
       )
       .flatMap((l) => l.refs)
     const ignored = s.recorded.flatMap((r) => {
-      if (r.deleted_at_utc !== null || r.state !== 'skipped' || !accounts.has(r.account_id)) return []
+      if (r.deleted_at_utc !== null || r.state !== 'skipped' || !accounts.has(r.account_id))
+        return []
       const at = r.line_at_utc.getTime()
       if (at < from.getTime() || at >= through.getTime()) return []
       const fields = recordedFieldsOf(r)
@@ -274,7 +278,10 @@ export function balancesAfter(s: ReviewSnapshot, review: Review): BalanceCheck[]
     const unmatched_rows = rows.filter((t) => !claimed(t)).map((t) => t.id)
 
     let probable_opening: UUID | null = null
-    const diff = sumMoney([app, moneyAmount(-statement.value, statement.scale, statement.currency)], g.currency)
+    const diff = sumMoney(
+      [app, moneyAmount(-statement.value, statement.scale, statement.currency)],
+      g.currency,
+    )
     // An opening income counted twice makes the app hold more than the bank: only then can one
     // explain the difference.
     if (diff.value > 0) {

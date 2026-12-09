@@ -29,10 +29,45 @@ import { balancesAfter, balancesBefore, balancesBeforeWith, checkInstants } from
 import { compareText } from './bridges'
 import { choiceFor, keptEditFor } from './keptEdit'
 import { importTransactionId, isSyntheticTime, type HoldCandidate, type Recorded } from './keys'
-import { givenRow, matchLines, matchPair, type MatchContext, type MatchLine, type MatchResult } from './match'
+import {
+  givenRow,
+  matchLines,
+  matchPair,
+  type MatchContext,
+  type MatchLine,
+  type MatchResult,
+} from './match'
 import { guessLine, type MemoryContext } from './memory'
-import { identifierIn, loneLegFor, pairTransfers, type LoneLeg, type Pair, type PairLine } from './pairs'
-import { inProportion, inTurn, isTransfer, pairOnto, onLineSide, withNote, heldFeePart, sideOf, movedOf, addOptionsFor, addPatch, bankOptionsOf, bridgePatch, completePatch, created, editedSince, feeChangePatch, loneLegPatch, patched, writtenOf } from './reviewPatch'
+import {
+  identifierIn,
+  loneLegFor,
+  pairTransfers,
+  type LoneLeg,
+  type Pair,
+  type PairLine,
+} from './pairs'
+import {
+  inProportion,
+  inTurn,
+  isTransfer,
+  pairOnto,
+  onLineSide,
+  withNote,
+  heldFeePart,
+  sideOf,
+  movedOf,
+  addOptionsFor,
+  addPatch,
+  bankOptionsOf,
+  bridgePatch,
+  completePatch,
+  created,
+  editedSince,
+  feeChangePatch,
+  loneLegPatch,
+  patched,
+  writtenOf,
+} from './reviewPatch'
 import {
   accountSide,
   feeOf,
@@ -97,7 +132,8 @@ const rowOtherSide = (line: ParsedLine) =>
  */
 const IGNORED_ADDS_NO_ROW =
   'An ignored line adds to no row: undo its Ignore, or import it as a transaction of its own.'
-const SEEN_ADDS_NO_ROW = 'A line seen before adds to no row: import it again as a transaction of its own.'
+const SEEN_ADDS_NO_ROW =
+  'A line seen before adds to no row: import it again as a transaction of its own.'
 /** A row decision the review takes no other way, as the line is shown now. */
 export const ROW_NOT_ADDED = 'This line cannot add to the row you chose.'
 
@@ -212,7 +248,8 @@ export function tickedRefs(review: { readonly lines: readonly ReviewLine[] }): s
 // ---------- words ----------
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-const dayText = (day: string) => `${Number(day.slice(8, 10))} ${MONTHS[Number(day.slice(5, 7)) - 1]}`
+const dayText = (day: string) =>
+  `${Number(day.slice(8, 10))} ${MONTHS[Number(day.slice(5, 7)) - 1]}`
 /** An amount for the screen: its sign, its digits as stored, the currency's symbol. */
 function money(m: MoneyAmount): string {
   const digits = decimalString(Math.abs(m.value), m.scale)
@@ -226,7 +263,9 @@ function legOn(t: Transaction, account: ShortId | null): MoneyAmount {
     return { ...t.amount__from, value: -t.amount__from.value }
   }
   if (account !== null && t.account_id__to === account) return t.amount__to
-  return t.account_id__from !== null ? { ...t.amount__from, value: -t.amount__from.value } : t.amount__to
+  return t.account_id__from !== null
+    ? { ...t.amount__from, value: -t.amount__from.value }
+    : t.amount__to
 }
 /** "at 18:30" on the line's own day, else "of 9 Nov". */
 const where = (t: Transaction, day: string) =>
@@ -286,15 +325,18 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
    * Pavel's kept edit of the line `ref` when it was made for exactly the lines `refs` its review
    * line holds (`keptEditFor`: the line alone, a combined group, a pair); else none.
    */
-  const editOf = (ref: string, refs: readonly string[] = [ref]) => keptEditFor(choiceOf(ref), ref, refs)
+  const editOf = (ref: string, refs: readonly string[] = [ref]) =>
+    keptEditFor(choiceOf(ref), ref, refs)
   /** The choice of the line `ref` that its review line of `refs` is planned by: without an edit made for other lines (`choiceFor`). */
-  const plannedChoiceOf = (ref: string, refs: readonly string[] = [ref]) => choiceFor(choiceOf(ref), ref, refs)
+  const plannedChoiceOf = (ref: string, refs: readonly string[] = [ref]) =>
+    choiceFor(choiceOf(ref), ref, refs)
 
   // Rows of Pavel's by id, and whether a recorded line's transaction is live.
   const rows = new Map<string, Transaction>()
   const lists = [s.transactions, s.around, s.refundable, ...s.pickable.values()]
   for (const list of lists) for (const t of list) if (t.deleted_at_utc === null) rows.set(t.id, t)
-  for (const leg of s.loneLegs) if (leg.transaction.deleted_at_utc === null) rows.set(leg.transaction.id, leg.transaction)
+  for (const leg of s.loneLegs)
+    if (leg.transaction.deleted_at_utc === null) rows.set(leg.transaction.id, leg.transaction)
   for (const [id, t] of s.linked) rows.set(id, t)
   const live = (id: UUID | null): id is UUID => id !== null && s.linked.has(id)
 
@@ -326,7 +368,9 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
   const stagedToSort = (): Set<string> =>
     new Set(
       [...s.newTags, ...newTags]
-        .filter((t) => t.kind === 'category' && t.name.trim().toLowerCase() === TO_SORT.toLowerCase())
+        .filter(
+          (t) => t.kind === 'category' && t.name.trim().toLowerCase() === TO_SORT.toLowerCase(),
+        )
         .flatMap((t) => resolve(t.id) ?? []),
     )
   let toSortId: ShortId | null = null
@@ -458,7 +502,9 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
       // A pair's plan lacks its category while the own-moves one is not answered; a part of
       // Pavel's kept edit whose category was deleted lacks a category of its own.
       missing:
-        o.pair && !edited ? missing.map((m) => (m === 'category' ? 'transfer_category' : m)) : missing,
+        o.pair && !edited
+          ? missing.map((m) => (m === 'category' ? 'transfer_category' : m))
+          : missing,
       input: proposed ?? input,
       edited,
     }
@@ -487,10 +533,12 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     if (feeCategory !== null) return { patch: make(feeCategory), missing: [] }
     const patch = make(null)
     const probe = make(FEE_PROBE)
-    if (!(probe?.categories?.some((c) => c.category_id === FEE_PROBE) ?? false)) return { patch, missing: [] }
+    if (!(probe?.categories?.some((c) => c.category_id === FEE_PROBE) ?? false))
+      return { patch, missing: [] }
     // A fee part is placed only on a leg in the line's own currency, so the amounts compare as they are.
     const leg = sideOf(line) === 'from' ? row.amount__from : row.amount__to
-    const unsorted = row.categories.length > 0 && row.categories.every((c) => toSortIds.has(c.category_id))
+    const unsorted =
+      row.categories.length > 0 && row.categories.every((c) => toSortIds.has(c.category_id))
     const holds = unsorted && sameNumber(leg, movedOf(line))
     return { patch, missing: holds ? [] : ['fee_category'] }
   }
@@ -505,7 +553,8 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     m.set(id, ref)
     takenRows.set(account, m)
   }
-  const claimedBy = (account: ShortId, id: string) => s.claimed.get(account)?.has(id as UUID) ?? false
+  const claimedBy = (account: ShortId, id: string) =>
+    s.claimed.get(account)?.has(id as UUID) ?? false
   const takenPending = new Map<string, string>() // a pending row's transaction → the ref that takes it
   /**
    * A pending row's transaction taken by its completing (or reverted) line holds it only on that
@@ -523,7 +572,9 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
   const farLineOn = (t: Transaction, account: ShortId): boolean => {
     if (!isTransfer(t)) return false
     const far = t.account_id__from === account ? t.account_id__to : t.account_id__from
-    return s.recorded.some((r) => r.deleted_at_utc === null && r.transaction_id === t.id && r.account_id === far)
+    return s.recorded.some(
+      (r) => r.deleted_at_utc === null && r.transaction_id === t.id && r.account_id === far,
+    )
   }
   /**
    * A transfer patch made as if no line of the far account were in this Import, and the one made
@@ -535,10 +586,7 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
   const out: { order: number; line: ReviewLine }[] = []
   const orderOf = (ref: string) => stagedByRef.get(ref)?.order ?? Number.MAX_SAFE_INTEGER
   const mergedOf = (refs: readonly string[]) => refs.flatMap((r) => shownHere.get(r) ?? [])
-  const make = (
-    ref: string,
-    o: Partial<ReviewLine> & Pick<ReviewLine, 'group'>,
-  ): ReviewLine => {
+  const make = (ref: string, o: Partial<ReviewLine> & Pick<ReviewLine, 'group'>): ReviewLine => {
     const k = keys.keyed.get(ref) ?? null
     const refs = o.refs ?? [ref]
     return {
@@ -659,10 +707,13 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
   // (`ReviewKeys.replacedBy`); one several completed lines may be waits until Pavel says which
   // (`ReviewKeys.maybeHeld`, `completed_by`).
   const sameCandidate = (c: HoldCandidate, d: Decision) =>
-    d.kind === 'completed_by' && ('ref' in d ? 'ref' in c && c.ref === d.ref : 'line' in c && c.line.id === d.line_id)
+    d.kind === 'completed_by' &&
+    ('ref' in d ? 'ref' in c && c.ref === d.ref : 'line' in c && c.line.id === d.line_id)
   const chosenCandidate = (ref: string): HoldCandidate | null => {
     const d = choiceOf(ref)?.decision
-    return d === undefined ? null : ((keys.maybeHeld.get(ref) ?? []).find((c) => sameCandidate(c, d)) ?? null)
+    return d === undefined
+      ? null
+      : ((keys.maybeHeld.get(ref) ?? []).find((c) => sameCandidate(c, d)) ?? null)
   }
   const heldBy = new Map<string, string>(keys.held)
   const replacedBy = new Map<string, ImportLine>(keys.replacedBy)
@@ -683,7 +734,8 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     if (heldBy.has(primary)) shownAs.set(lesser, primary)
     else if (r?.kind === 'seen' || r?.kind === 'changed' || r?.kind === 'bridged') {
       const own = lookedUp.get(lesser)
-      if (own === undefined || own.kind === 'new') lookedUp.set(lesser, { kind: 'bridged', row: r.row })
+      if (own === undefined || own.kind === 'new')
+        lookedUp.set(lesser, { kind: 'bridged', row: r.row })
     } else shownAs.set(lesser, primary)
   }
   /** The line a staged line shows as, through a chain (a PDF pending line → its CSV pending line → the completed one). */
@@ -706,7 +758,13 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     if (shownAs.has(ref)) continue
     // Only the line's own bridged lessers add to it; a pending line of its hold adds nothing.
     const lessers = (shownHere.get(ref) ?? []).filter((r) => keys.bridged.get(r) === ref)
-    lines.set(ref, mergedLine(stagedByRef.get(ref)!.line, lessers.map((r) => stagedByRef.get(r)!.line)))
+    lines.set(
+      ref,
+      mergedLine(
+        stagedByRef.get(ref)!.line,
+        lessers.map((r) => stagedByRef.get(r)!.line),
+      ),
+    )
   }
 
   for (const x of keys.staged) {
@@ -721,7 +779,12 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
       push(make(x.ref, { group: 'dropped', why: '0.00: nothing moved.', account_id: null }))
     } else if (fate.kind === 'ignored_part') {
       push(make(x.ref, { group: 'seen', why: 'Ignored by your rule.', account_id: null }))
-    } else if (unassigned && fate.kind === 'no_pocket' && fate.provisional !== null && x.choice?.decision?.kind === 'ignore') {
+    } else if (
+      unassigned &&
+      fate.kind === 'no_pocket' &&
+      fate.provisional !== null &&
+      x.choice?.decision?.kind === 'ignore'
+    ) {
       // Ignored by Pavel: recorded under the pocket account it is keyed under.
       push(
         make(x.ref, {
@@ -746,7 +809,11 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
           why: noPocket
             ? `Names no pocket${names.length > 0 ? `: ${names.join(' or ')}?` : '.'}`
             : 'Which account is it?',
-          choices: [...pickChoices(x.ref, null), ...(canIgnore(x.ref) ? [{ kind: 'ignore' } as Decision] : []), ...accountChoices(x.ref)],
+          choices: [
+            ...pickChoices(x.ref, null),
+            ...(canIgnore(x.ref) ? [{ kind: 'ignore' } as Decision] : []),
+            ...accountChoices(x.ref),
+          ],
         }),
       )
     }
@@ -757,7 +824,11 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
   const elsewhere = (choice: LineChoice | null) => {
     const kind = choice?.decision?.kind
     return (
-      kind === 'separate' || kind === 'ignore' || kind === 'add' || kind === 'pick' || kind === 'link_transfer'
+      kind === 'separate' ||
+      kind === 'ignore' ||
+      kind === 'add' ||
+      kind === 'pick' ||
+      kind === 'link_transfer'
     )
   }
   const open: string[] = [] // lines no row of the table has, to pair, match or create
@@ -816,7 +887,8 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     switch (found.kind) {
       case 'seen': {
         const row = found.row
-        if (row.transaction_id === null) importAgain(ref, row, 'Ignored earlier.', { deleted: false })
+        if (row.transaction_id === null)
+          importAgain(ref, row, 'Ignored earlier.', { deleted: false })
         else if (!live(row.transaction_id)) {
           importAgain(ref, row, 'Seen before; its transaction was deleted.', { deleted: true })
         } else push(make(ref, { group: 'seen', why: 'Seen before.', recorded: row }))
@@ -842,7 +914,12 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
             ? changedFee(farLineOn(t, k.account_id))
             : { patch: null, missing: [] as Missing[] }
         if (found.fields.includes('fee') && !keep) bounded.set(ref, changedFee(true).patch)
-        const off = editedSince({ amount__from: written.amount__from, amount__to: written.amount__to }, t, line, resolve).amount
+        const off = editedSince(
+          { amount__from: written.amount__from, amount__to: written.amount__to },
+          t,
+          line,
+          resolve,
+        ).amount
         const what = found.fields.map((f) => (f === 'fee' ? 'fee' : 'balance')).join(' and ')
         push(
           make(ref, {
@@ -885,7 +962,12 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
           break
         }
         if (!live(row.transaction_id)) {
-          importAgain(ref, row, 'Seen before in another statement of this account; its transaction was deleted.', { deleted: true })
+          importAgain(
+            ref,
+            row,
+            'Seen before in another statement of this account; its transaction was deleted.',
+            { deleted: true },
+          )
           break
         }
         const t = s.linked.get(row.transaction_id)!
@@ -896,7 +978,7 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
             bridged: true,
             recorded: row,
             why: 'Seen before in another statement of this account.',
-            default_text: "Default: adds what this statement has to your row",
+            default_text: 'Default: adds what this statement has to your row',
             proposal: { action: 'add', transaction_id: t.id, patch },
             preview: patched(t, patch),
           }),
@@ -942,7 +1024,8 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
         if (line.state === 'reverted') {
           push(make(ref, { group: 'dropped', why: 'Reverted at the bank.' }))
         } else if (replacedBy.has(ref) && !notReplaced(ref)) replacedLine(ref, replacedBy.get(ref)!)
-        else if (keys.maybeHeld.has(ref) && !replacedBy.has(ref)) pendingCompleted(ref, keys.maybeHeld.get(ref)!)
+        else if (keys.maybeHeld.has(ref) && !replacedBy.has(ref))
+          pendingCompleted(ref, keys.maybeHeld.get(ref)!)
         else open.push(ref)
         break
     }
@@ -952,7 +1035,10 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
   function completedByChoices(candidates: readonly HoldCandidate[]): Decision[] {
     return [
       ...candidates.map(
-        (c): Decision => ('ref' in c ? { kind: 'completed_by', ref: c.ref } : { kind: 'completed_by', line_id: c.line.id }),
+        (c): Decision =>
+          'ref' in c
+            ? { kind: 'completed_by', ref: c.ref }
+            : { kind: 'completed_by', line_id: c.line.id },
       ),
       { kind: 'ignore' },
     ]
@@ -967,7 +1053,15 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
   function pendingCompleted(ref: string, candidates: readonly HoldCandidate[]) {
     const choices = completedByChoices(candidates)
     if (choiceOf(ref)?.decision?.kind === 'ignore') {
-      push(make(ref, { group: 'seen', why: 'Ignored by you.', proposal: { action: 'ignore' }, choices }), true)
+      push(
+        make(ref, {
+          group: 'seen',
+          why: 'Ignored by you.',
+          proposal: { action: 'ignore' },
+          choices,
+        }),
+        true,
+      )
       return
     }
     push(
@@ -1012,7 +1106,9 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
             ? 'Pending at the bank; its completed line was ignored earlier.'
             : 'Pending at the bank; its completed line was imported earlier.',
         default_text: 'Default: records it with its completed line',
-        choices: candidates ? completedByChoices(candidates) : [{ kind: 'separate' }, { kind: 'ignore' }],
+        choices: candidates
+          ? completedByChoices(candidates)
+          : [{ kind: 'separate' }, { kind: 'ignore' }],
         proposal: { action: 'replace', transaction_id: row.transaction_id, line_id: row.id },
       }),
       candidates !== undefined,
@@ -1036,17 +1132,30 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     // A fee part the pending line wrote that the row no longer holds as written: Pavel moved or
     // resized it, and which of his parts holds the fee now the app cannot tell. His row stays, the
     // bank's own fields filled; no update that would split the fee again is offered.
-    const feeMoved = writtenOf(pending).fee_part !== undefined && writtenFeeOf(pending, t, line) === null
+    const feeMoved =
+      writtenOf(pending).fee_part !== undefined && writtenFeeOf(pending, t, line) === null
     const keepAmount = feeMoved || (decided && !decision.overwrite && e.amount)
     const writtenFee = writtenFeeOf(pending, t, line)
     const completed = (farBound: boolean) =>
-      withFeePart((fee) => completePatch(line, t, fee, keepAmount, writtenFee, writtenOf(pending), farBound), line, t)
+      withFeePart(
+        (fee) => completePatch(line, t, fee, keepAmount, writtenFee, writtenOf(pending), farBound),
+        line,
+        t,
+      )
     const { patch, missing } = feeMoved
       ? { patch: completePatch(line, t, null, true), missing: [] as Missing[] }
       : completed(farLineOn(t, keyOf(ref).account_id))
     if (!feeMoved) bounded.set(ref, completed(true).patch)
-    const update: Decision = { kind: 'update_pending', overwrite: true, ...(candidates.length > 1 ? { transaction_id: t.id } : {}) }
-    const keep: Decision = { kind: 'update_pending', overwrite: false, ...(candidates.length > 1 ? { transaction_id: t.id } : {}) }
+    const update: Decision = {
+      kind: 'update_pending',
+      overwrite: true,
+      ...(candidates.length > 1 ? { transaction_id: t.id } : {}),
+    }
+    const keep: Decision = {
+      kind: 'update_pending',
+      overwrite: false,
+      ...(candidates.length > 1 ? { transaction_id: t.id } : {}),
+    }
     const edited = (e.edited || feeMoved) && !decided
     const lacking = missing.length > 0
     push(
@@ -1072,7 +1181,10 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
               ? "Default: updates your row with the bank's amount"
               : "Default: completes your pending row with the bank's amount",
         preselected: edited ? (feeMoved ? keep : update) : null,
-        choices: choicesOf(ref, keyOf(ref).account_id, { separate: true, keep: feeMoved ? [keep] : [update, keep] }),
+        choices: choicesOf(ref, keyOf(ref).account_id, {
+          separate: true,
+          keep: feeMoved ? [keep] : [update, keep],
+        }),
         candidates: [pendingCandidate(t, line)],
         guess: guessOf(ref),
         proposal: { action: 'complete', transaction_id: t.id, patch },
@@ -1164,7 +1276,12 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     if (decision?.kind === 'import_again' && !found.reverted) {
       // Imported again by Pavel, as a line seen before is: what it was found as stays on it.
       const { planned, guess } = planOne(ref)
-      const made = createFrom(importTransactionId([keyOf(ref)]), planned, guess, plannedChoiceOf(ref))
+      const made = createFrom(
+        importTransactionId([keyOf(ref)]),
+        planned,
+        guess,
+        plannedChoiceOf(ref),
+      )
       const deleted = found.pending.every((p) => !live(p.transaction_id))
       pushCreate(ref, made, guess, 'Imported again, as you chose.', {
         decided: true,
@@ -1194,7 +1311,8 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
   }
   const wanted = new Map<string, number>()
   for (const item of waitingAmbiguous) {
-    for (const p of optionsOf(item)) wanted.set(p.transaction_id!, (wanted.get(p.transaction_id!) ?? 0) + 1)
+    for (const p of optionsOf(item))
+      wanted.set(p.transaction_id!, (wanted.get(p.transaction_id!) ?? 0) + 1)
   }
   for (const item of waitingAmbiguous) {
     const { ref, found } = item
@@ -1252,13 +1370,30 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
         ? feeMovedOn(one!, t, line)
           ? { patch: completePatch(line, t, null, true), missing: [] as Missing[] }
           : withFeePart(
-              (fee) => completePatch(line, t, fee, false, writtenFeeOf(one!, t, line), writtenOf(one!), farLineOn(t, keyOf(ref).account_id)),
+              (fee) =>
+                completePatch(
+                  line,
+                  t,
+                  fee,
+                  false,
+                  writtenFeeOf(one!, t, line),
+                  writtenOf(one!),
+                  farLineOn(t, keyOf(ref).account_id),
+                ),
               line,
               t,
             )
         : null
     if (t && !found.reverted && !feeMovedOn(one!, t, line)) {
-      bounded.set(ref, withFeePart((fee) => completePatch(line, t, fee, false, writtenFeeOf(one!, t, line), writtenOf(one!), true), line, t).patch)
+      bounded.set(
+        ref,
+        withFeePart(
+          (fee) =>
+            completePatch(line, t, fee, false, writtenFeeOf(one!, t, line), writtenOf(one!), true),
+          line,
+          t,
+        ).patch,
+      )
     }
     const patch = completed?.patch ?? null
     const contested = options.length === 1 && !sole
@@ -1309,10 +1444,14 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
   const combined: string[][] = []
   const inCombined = new Set<string>()
   for (const [head, members] of groups) {
-    const first = members.includes(head) ? head : members.sort((a, b) => orderOf(a) - orderOf(b))[0]!
+    const first = members.includes(head)
+      ? head
+      : members.sort((a, b) => orderOf(a) - orderOf(b))[0]!
     const account = keyOf(first).account_id
     const same = members
-      .filter((r) => keyOf(r).account_id === account && lineOf(r).currency === lineOf(first).currency)
+      .filter(
+        (r) => keyOf(r).account_id === account && lineOf(r).currency === lineOf(first).currency,
+      )
       .sort((a, b) => (a === first ? -1 : b === first ? 1 : orderOf(a) - orderOf(b)))
     if (same.length < 2) continue
     combined.push(same)
@@ -1334,7 +1473,8 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     const d = decisionOf(ref)
     if (d === null) continue
     if (!rowDecision(d)) {
-      if (d.kind === 'ignore' || d.kind === 'separate' || d.kind === 'import_again') decided.set(ref, d)
+      if (d.kind === 'ignore' || d.kind === 'separate' || d.kind === 'import_again')
+        decided.set(ref, d)
       continue
     }
     const account = keyOf(ref).account_id
@@ -1342,10 +1482,20 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     const row = rows.get(d.transaction_id)
     let why: string | null
     if (d.kind === 'link_transfer' && lone) {
-      why = lone.transaction.deleted_at_utc !== null ? ROW_GONE : takenLegs.has(lone.transaction.id) ? ROW_TAKEN : null
+      why =
+        lone.transaction.deleted_at_utc !== null
+          ? ROW_GONE
+          : takenLegs.has(lone.transaction.id)
+            ? ROW_TAKEN
+            : null
     } else if (row === undefined) why = ROW_GONE
     else if (!onLineSide(row, lineOf(ref), account)) why = rowOtherSide(lineOf(ref))
-    else if (holderOf(account, row.id) !== null || claimedBy(account, row.id) || pendingTakenOn(account, row.id)) why = ROW_TAKEN
+    else if (
+      holderOf(account, row.id) !== null ||
+      claimedBy(account, row.id) ||
+      pendingTakenOn(account, row.id)
+    )
+      why = ROW_TAKEN
     else why = null
     if (why !== null) {
       refused.add(ref)
@@ -1386,7 +1536,11 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     const l = lineOf(ref)
     const purchase = l.pdf?.purchase ?? null
     const timed = l.started !== null && !isSyntheticTime(k.line_at)
-    const bookingDated = l.source === 'revolut-pdf' && l.state === 'completed' && l.pdf?.card !== null && l.pdf?.card !== undefined
+    const bookingDated =
+      l.source === 'revolut-pdf' &&
+      l.state === 'completed' &&
+      l.pdf?.card !== null &&
+      l.pdf?.card !== undefined
     return {
       ref,
       account_id: k.account_id,
@@ -1401,7 +1555,8 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
       merchant: guessOf(ref).merchant.value,
       city: l.pdf?.city ?? null,
       other_account: evidenceOf(ref)?.account_id ?? null,
-      counterpart: l.kind === 'atm' ? (answers.cash[purchase?.currency ?? l.currency] ?? null) : null,
+      counterpart:
+        l.kind === 'atm' ? (answers.cash[purchase?.currency ?? l.currency] ?? null) : null,
     }
   }
   const placeNames = placeNamesOf(s.tags)
@@ -1436,7 +1591,9 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
   const pairContext = (pair: Pair): MatchContext => ({
     ...context(false),
     claimed: (account, id) =>
-      claimedBy(account, id) || (holderOf(account, id) ?? pair.out) !== pair.out || pendingTakenOn(account, id),
+      claimedBy(account, id) ||
+      (holderOf(account, id) ?? pair.out) !== pair.out ||
+      pendingTakenOn(account, id),
   })
   const pairMatchOf = (pair: Pair): MatchResult =>
     matchPair(matchLineOf(pair.out), matchLineOf(pair.in), s.transactions, pairContext(pair))
@@ -1459,7 +1616,8 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
       const [dOut, dIn] = [decided.get(pair.out), decided.get(pair.in)]
       if (dOut?.kind === 'ignore' || dIn?.kind === 'ignore') continue
       if (dIn !== undefined) leave.add(pair.in)
-      else if (dOut !== undefined && rowDecision(dOut) && !pairTakes(pair, dOut.transaction_id)) leave.add(pair.out)
+      else if (dOut !== undefined && rowDecision(dOut) && !pairTakes(pair, dOut.transaction_id))
+        leave.add(pair.out)
       else if (dOut?.kind === 'separate' && pairMatchOf(pair).kind === 'none') leave.add(pair.out)
     }
     if (leave.size === 0) break
@@ -1477,7 +1635,8 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
   const pairFates = new Map<Pair, MatchResult>()
   for (const pair of pairs) {
     const d = decided.get(pair.out)
-    if (d !== undefined && rowDecision(d)) take(keyOf(pair.in).account_id, d.transaction_id, pair.out)
+    if (d !== undefined && rowDecision(d))
+      take(keyOf(pair.in).account_id, d.transaction_id, pair.out)
   }
   for (const pair of pairs) {
     if (decided.get(pair.out)?.kind !== 'ignore' && decided.get(pair.in)?.kind !== 'ignore') {
@@ -1493,19 +1652,23 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     const earlier = new Set(pairListed)
     const wantedBy = new Map<string, number>()
     for (const pair of these) {
-      for (const c of rowsOfPair(pair)) wantedBy.set(c.transaction.id, (wantedBy.get(c.transaction.id) ?? 0) + 1)
+      for (const c of rowsOfPair(pair))
+        wantedBy.set(c.transaction.id, (wantedBy.get(c.transaction.id) ?? 0) + 1)
     }
     for (const pair of these) {
       const listed = rowsOfPair(pair)
       if (listed.length === 0) continue
-      if (listed.some((c) => wantedBy.get(c.transaction.id)! > 1 || earlier.has(c.transaction.id))) {
+      if (
+        listed.some((c) => wantedBy.get(c.transaction.id)! > 1 || earlier.has(c.transaction.id))
+      ) {
         const m = pairFates.get(pair)!
         const reason = m.kind === 'wait' ? m.reason : 'ambiguous'
         pairFates.set(pair, { kind: 'wait', reason, candidates: listed, preselected: null })
       }
       for (const c of listed) pairListed.add(c.transaction.id)
       const given = givenRow(pairFates.get(pair)!)
-      if (given !== null) for (const r of [pair.out, pair.in]) take(keyOf(r).account_id, given, pair.out)
+      if (given !== null)
+        for (const r of [pair.out, pair.in]) take(keyOf(r).account_id, given, pair.out)
     }
   }
   const near = (pair: Pair) => {
@@ -1517,9 +1680,7 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
   for (const pair of later) pairFates.set(pair, pairMatchOf(pair))
   settlePairs(later)
 
-  const undecided = open.filter(
-    (r) => !inCombined.has(r) && !inPair.has(r) && !decided.has(r),
-  )
+  const undecided = open.filter((r) => !inCombined.has(r) && !inPair.has(r) && !decided.has(r))
   const matched = matchLines(undecided.map(matchLineOf), s.transactions, context(true))
   const shown = matchLines(
     open.filter((r) => !inCombined.has(r) && !inPair.has(r) && decided.has(r)).map(matchLineOf),
@@ -1618,7 +1779,8 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
               ? `${base}, in ${TO_SORT}`
               : `Default: a new transaction in ${TO_SORT}`,
         choices:
-          o.choices ?? choicesOf(ref, account, { candidates: o.candidates, separate: o.pair === true }),
+          o.choices ??
+          choicesOf(ref, account, { candidates: o.candidates, separate: o.pair === true }),
         candidates: o.candidates ?? [],
         guess,
         proposal: made.proposal,
@@ -1643,22 +1805,29 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
   const addTo = (
     ref: string,
     t: Transaction,
-    o: { bankAmount: boolean; bankTime: boolean; line?: ParsedLine; refs?: readonly string[]; farBound?: boolean },
+    o: {
+      bankAmount: boolean
+      bankTime: boolean
+      line?: ParsedLine
+      refs?: readonly string[]
+      farBound?: boolean
+    },
   ) => {
     const line = o.line ?? lineOf(ref)
-    return withFeePart((fee) =>
-      addPatch(
-        line,
-        t,
-        addOptionsFor(line, keyOf(ref).line_at, {
-          merchant: guessOf(ref).merchant.value,
-          feeCategory: fee,
-          bankAmount: o.bankAmount,
-          bankTime: o.bankTime,
-          note: editOf(ref, o.refs)?.input.description__user ?? null,
-          farBound: o.farBound ?? farLineOn(t, keyOf(ref).account_id),
-        }),
-      ),
+    return withFeePart(
+      (fee) =>
+        addPatch(
+          line,
+          t,
+          addOptionsFor(line, keyOf(ref).line_at, {
+            merchant: guessOf(ref).merchant.value,
+            feeCategory: fee,
+            bankAmount: o.bankAmount,
+            bankTime: o.bankTime,
+            note: editOf(ref, o.refs)?.input.description__user ?? null,
+            farBound: o.farBound ?? farLineOn(t, keyOf(ref).account_id),
+          }),
+        ),
       line,
       t,
     )
@@ -1684,7 +1853,8 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     const guess = guessOf(ref)
     const { patch, missing } = addTo(ref, t, o)
     // Joined with the far account's own line, that line bounds its side.
-    if (o.refs === undefined) readd.set(ref, (row) => addTo(ref, row, { ...o, farBound: true }).patch)
+    if (o.refs === undefined)
+      readd.set(ref, (row) => addTo(ref, row, { ...o, farBound: true }).patch)
     if (o.bankAmount) bounded.set(ref, addTo(ref, t, { ...o, farBound: true }).patch)
     const after = patched(t, patch)
     const highlight =
@@ -1706,7 +1876,10 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
         default_text: lacking ? null : o.defaultText,
         candidates: o.candidates,
         preselected: o.preselected ?? null,
-        choices: choicesOf(ref, keyOf(ref).account_id, { candidates: o.candidates, separate: true }),
+        choices: choicesOf(ref, keyOf(ref).account_id, {
+          candidates: o.candidates,
+          separate: true,
+        }),
         guess,
         proposal: { action: 'add', transaction_id: t.id, patch },
         preview: after,
@@ -1724,7 +1897,15 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     const line = sumLine(members.map(lineOf))
     const d = decided.get(head) ?? null
     if (d?.kind === 'ignore') {
-      push(make(head, { refs: members, group: 'seen', why: 'Ignored by you.', proposal: { action: 'ignore' } }), true)
+      push(
+        make(head, {
+          refs: members,
+          group: 'seen',
+          why: 'Ignored by you.',
+          proposal: { action: 'ignore' },
+        }),
+        true,
+      )
       continue
     }
     if (d?.kind === 'pick' || d?.kind === 'add') {
@@ -1744,13 +1925,21 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
       continue
     }
     const { planned, guess } = planOne(head, line)
-    const made = createFrom(importTransactionId(members.map(keyOf)), planned, guess, plannedChoiceOf(head, members))
+    const made = createFrom(
+      importTransactionId(members.map(keyOf)),
+      planned,
+      guess,
+      plannedChoiceOf(head, members),
+    )
     if (made.input && made.proposal && 'input' in made.proposal && !made.edited) {
       const summary = { ...autoSummary(line), text: members.map((r) => lineOf(r).text).join('\n') }
       made.proposal.input = { ...made.proposal.input, description__auto: summary }
       made.input = made.proposal.input
     }
-    pushCreate(head, made, guess, `${members.length} lines combined into one.`, { refs: members, decided: true })
+    pushCreate(head, made, guess, `${members.length} lines combined into one.`, {
+      refs: members,
+      decided: true,
+    })
   }
 
   // Pairs.
@@ -1759,7 +1948,15 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     const into = pair.in
     const ignoredBy = [out, into].find((r) => decided.get(r)?.kind === 'ignore')
     if (ignoredBy) {
-      push(make(out, { refs: [out, into], group: 'seen', why: 'Ignored by you.', proposal: { action: 'ignore' } }), true)
+      push(
+        make(out, {
+          refs: [out, into],
+          group: 'seen',
+          why: 'Ignored by you.',
+          proposal: { action: 'ignore' },
+        }),
+        true,
+      )
       continue
     }
     // Its category: the memory's for either line, else the one Pavel answered for moves between
@@ -1769,7 +1966,10 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
       const other = guessOf(into).category
       if (other !== null) guess = { ...guess, category: other }
       else if (answers.transfer !== null) {
-        guess = { ...guess, category: { value: answers.transfer, source: { kind: 'transfer_category' } } }
+        guess = {
+          ...guess,
+          category: { value: answers.transfer, source: { kind: 'transfer_category' } },
+        }
       }
     }
     const from = keyOf(out).account_id
@@ -1788,7 +1988,10 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
         ...bankOptionsOf(d),
         decided: true,
         candidates,
-        why: d.kind === 'pick' ? `${move}; your pick: ${yours(t)} takes the bank's amounts and time.` : `${move}; added to ${yours(t)}, as you chose.`,
+        why:
+          d.kind === 'pick'
+            ? `${move}; your pick: ${yours(t)} takes the bank's amounts and time.`
+            : `${move}; added to ${yours(t)}, as you chose.`,
       })
       continue
     }
@@ -1835,7 +2038,9 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
           why: `${move}; looks like your transfer of ${dayText(rowDay(t))} (${money(legOn(t, from))}). The same move?${note}`,
         })
       } else {
-        const listed = candidates.map((c) => `${money(legOn(c.transaction, from))} ${where(c.transaction, day)}`).join(' and ')
+        const listed = candidates
+          .map((c) => `${money(legOn(c.transaction, from))} ${where(c.transaction, day)}`)
+          .join(' and ')
         push(
           make(out, {
             refs: [out, into],
@@ -1872,14 +2077,20 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
       plannedChoiceOf(out, [out, into]),
       { pair: true },
     )
-    pushCreate(out, made, guess, d?.kind === 'separate' ? `${move}; a transfer of its own, as you chose.` : `${move}.`, {
-      refs: [out, into],
-      pair: true,
-      decided: d?.kind === 'separate',
-      candidates,
-      note,
-      defaultText: `Default: one transfer from ${accountName(from)} to ${accountName(to)}`,
-    })
+    pushCreate(
+      out,
+      made,
+      guess,
+      d?.kind === 'separate' ? `${move}; a transfer of its own, as you chose.` : `${move}.`,
+      {
+        refs: [out, into],
+        pair: true,
+        decided: d?.kind === 'separate',
+        candidates,
+        note,
+        defaultText: `Default: one transfer from ${accountName(from)} to ${accountName(to)}`,
+      },
+    )
   }
 
   /**
@@ -1909,7 +2120,14 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     ]
     const note = editOf(out, [out, into])?.input.description__user ?? null
     const { patch, missing } = withFeePart(
-      (fee) => pairOnto(t, legs, { merchant: guess.merchant.value, feeCategory: fee, bankAmount: o.bankAmount, bankTime: o.bankTime, note }).patch,
+      (fee) =>
+        pairOnto(t, legs, {
+          merchant: guess.merchant.value,
+          feeCategory: fee,
+          bankAmount: o.bankAmount,
+          bankTime: o.bankTime,
+          note,
+        }).patch,
       lineOf(out),
       t,
     )
@@ -1923,9 +2141,13 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
         missing,
         locked: lacking,
         highlight:
-          o.bankAmount && (!sameNumber(after.amount__from, t.amount__from) || !sameNumber(after.amount__to, t.amount__to)),
+          o.bankAmount &&
+          (!sameNumber(after.amount__from, t.amount__from) ||
+            !sameNumber(after.amount__to, t.amount__to)),
         why: o.why + (lacking ? ' Which category do fees go to?' : ''),
-        default_text: lacking ? null : `Default: adds the bank's data to your transfer ${where(t, dayOfLine(out))}`,
+        default_text: lacking
+          ? null
+          : `Default: adds the bank's data to your transfer ${where(t, dayOfLine(out))}`,
         candidates: o.candidates,
         preselected: o.preselected ?? null,
         choices: choicesOf(out, from, { candidates: o.candidates, separate: true }),
@@ -2030,7 +2252,9 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
         bankAmount: false,
         bankTime: false,
         why: addWhy(ref, t, match.candidate) + note,
-        defaultText: isTransfer(t) ? `Default: adds the bank's data to your transfer ${where(t, day)}` : DEFAULT_ADD(t, day),
+        defaultText: isTransfer(t)
+          ? `Default: adds the bank's data to your transfer ${where(t, day)}`
+          : DEFAULT_ADD(t, day),
         candidates: match.candidates,
         decided: false,
       })
@@ -2134,7 +2358,12 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     if (preselected?.kind === 'separate') {
       // "Two separate transactions" is a new transaction of its own, which may itself lack something.
       const { planned, guess } = planOne(ref)
-      const made = createFrom(importTransactionId([keyOf(ref)]), planned, guess, plannedChoiceOf(ref))
+      const made = createFrom(
+        importTransactionId([keyOf(ref)]),
+        planned,
+        guess,
+        plannedChoiceOf(ref),
+      )
       const blocked = made.missing.some((m) => !CATEGORY_MISSING.has(m))
       push(
         make(ref, {
@@ -2143,13 +2372,21 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
           missing: made.missing,
           locked: blocked && !made.missing.includes('rate'),
           why: why + note,
-          default_text: made.missing.length === 0 ? defaultText : blocked ? null : `${defaultText}, in ${TO_SORT}`,
+          default_text:
+            made.missing.length === 0
+              ? defaultText
+              : blocked
+                ? null
+                : `${defaultText}, in ${TO_SORT}`,
           candidates: match.candidates,
           preselected,
           choices: choicesOf(ref, account, { candidates: match.candidates, separate: true }),
           guess,
           proposal: made.proposal,
-          preview: made.input && made.proposal ? created((made.proposal as { id: UUID }).id, made.input) : null,
+          preview:
+            made.input && made.proposal
+              ? created((made.proposal as { id: UUID }).id, made.input)
+              : null,
         }),
       )
       return
@@ -2160,7 +2397,11 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
         : null
     const guess = guessOf(ref)
     const added = target ? addTo(ref, target, { bankAmount: false, bankTime: false }) : null
-    if (target) readd.set(ref, (row) => addTo(ref, row, { bankAmount: false, bankTime: false, farBound: true }).patch)
+    if (target)
+      readd.set(
+        ref,
+        (row) => addTo(ref, row, { bankAmount: false, bankTime: false, farBound: true }).patch,
+      )
     const patch = added?.patch ?? null
     const lacking = (added?.missing.length ?? 0) > 0
     push(
@@ -2205,9 +2446,17 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
       const row = rows.get(id)
       if (row === undefined || group.length < 2 || !isTransfer(row)) continue
       const [base, ...later] = [...group].sort((a, b) => Number(leaves(b)) - Number(leaves(a)))
-      if (later.some((l) => !readd.has(l.ref)) || new Set(group.map(sideKey)).size !== group.length) continue
+      if (later.some((l) => !readd.has(l.ref)) || new Set(group.map(sideKey)).size !== group.length)
+        continue
       const basePatch = (base!.proposal as { patch: TransactionUpdateInput | null }).patch ?? {}
-      const preview = patched(row, inTurn(row, basePatch, later.map((l) => readd.get(l.ref)!)).patch)
+      const preview = patched(
+        row,
+        inTurn(
+          row,
+          basePatch,
+          later.map((l) => readd.get(l.ref)!),
+        ).patch,
+      )
       for (const l of group) previews.set(l.ref, preview)
     }
     return previews
@@ -2235,7 +2484,9 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
       if (t === undefined || !isTransfer(t)) return l
       const account = keyOf(l.ref).account_id
       const far = t.account_id__from === account ? t.account_id__to : t.account_id__from
-      const farLine = shown.some((o) => o !== l && o.account_id === far && o.group !== 'waits' && writes(o, t.id))
+      const farLine = shown.some(
+        (o) => o !== l && o.account_id === far && o.group !== 'waits' && writes(o, t.id),
+      )
       return farLine ? { ...l, proposal: { ...p, patch: alt }, preview: patched(t, alt) } : l
     })
   }
@@ -2243,11 +2494,17 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
   // ---------- the review ----------
   const sorted = boundByFar(
     out
-      .sort((a, b) => GROUP_ORDER.indexOf(a.line.group) - GROUP_ORDER.indexOf(b.line.group) || a.order - b.order)
+      .sort(
+        (a, b) =>
+          GROUP_ORDER.indexOf(a.line.group) - GROUP_ORDER.indexOf(b.line.group) ||
+          a.order - b.order,
+      )
       .map((x) => x.line),
   )
   const joined = joinedPreviews(sorted)
-  const reviewLines = sorted.map((l) => (joined.has(l.ref) ? { ...l, preview: joined.get(l.ref)! } : l))
+  const reviewLines = sorted.map((l) =>
+    joined.has(l.ref) ? { ...l, preview: joined.get(l.ref)! } : l,
+  )
   const counts = Object.fromEntries(GROUP_ORDER.map((g) => [g, 0])) as Record<ReviewGroup, number>
   for (const l of reviewLines) counts[l.group] += 1
   const prompts: PromptKey[] = []
@@ -2281,11 +2538,21 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     if (p !== null && p.action === 'add' && p.transaction_id === d.transaction_id) continue
     refusedWhy.set(
       x.ref,
-      shown.group !== 'seen' ? ROW_NOT_ADDED : shown.recorded?.transaction_id === null ? IGNORED_ADDS_NO_ROW : SEEN_ADDS_NO_ROW,
+      shown.group !== 'seen'
+        ? ROW_NOT_ADDED
+        : shown.recorded?.transaction_id === null
+          ? IGNORED_ADDS_NO_ROW
+          : SEEN_ADDS_NO_ROW,
     )
   }
   return {
-    review: { lines: reviewLines, counts, prompts, before: balancesBeforeWith(s, keys), new_tags: newTags },
+    review: {
+      lines: reviewLines,
+      counts,
+      prompts,
+      before: balancesBeforeWith(s, keys),
+      new_tags: newTags,
+    },
     holds: { rows: heldRows, legs: takenLegs, refused: refusedWhy },
   }
 }
@@ -2316,7 +2583,11 @@ function placeNamesOf(tags: readonly Tag[]): (id: ShortId) => string[] {
   return (id) => {
     const names: string[] = []
     const seen = new Set<string>()
-    for (let t = byId.get(id); t && !seen.has(t.id); t = t.parent_id ? byId.get(t.parent_id) : undefined) {
+    for (
+      let t = byId.get(id);
+      t && !seen.has(t.id);
+      t = t.parent_id ? byId.get(t.parent_id) : undefined
+    ) {
       seen.add(t.id)
       names.push(t.name, ...t.synonyms, ...t.retired_names)
     }
@@ -2328,9 +2599,20 @@ function placeNamesOf(tags: readonly Tag[]): (id: ShortId) => string[] {
 function sumLine(lines: readonly ParsedLine[]): ParsedLine {
   const first = lines[0]!
   const cur = first.currency
-  const amount = sumMoney(lines.map((l) => l.amount), cur)
-  const fee = sumMoney(lines.map((l) => l.fee), cur)
-  const pdfFee = lines.some((l) => l.pdf?.fee) ? sumMoney(lines.map((l) => feeOf(l)), cur) : null
+  const amount = sumMoney(
+    lines.map((l) => l.amount),
+    cur,
+  )
+  const fee = sumMoney(
+    lines.map((l) => l.fee),
+    cur,
+  )
+  const pdfFee = lines.some((l) => l.pdf?.fee)
+    ? sumMoney(
+        lines.map((l) => feeOf(l)),
+        cur,
+      )
+    : null
   return {
     ...first,
     amount,
@@ -2339,7 +2621,6 @@ function sumLine(lines: readonly ParsedLine[]): ParsedLine {
     pdf: first.pdf ? { ...first.pdf, fee: pdfFee, purchase: null } : null,
   }
 }
-
 
 /**
  * Pavel's kept edit in place of the plan (design §9.5, §12): its fields, except the import's
@@ -2405,7 +2686,10 @@ function sameSum(parts: readonly MoneyAmount[], total: MoneyAmount): boolean {
   if (parts.some((p) => p.currency !== total.currency)) return false
   const sum = sumMoney(parts, total.currency)
   const scale = Math.max(sum.scale, total.scale)
-  return BigInt(sum.value) * 10n ** BigInt(scale - sum.scale) === BigInt(total.value) * 10n ** BigInt(scale - total.scale)
+  return (
+    BigInt(sum.value) * 10n ** BigInt(scale - sum.scale) ===
+    BigInt(total.value) * 10n ** BigInt(scale - total.scale)
+  )
 }
 
 function mergeParts(parts: readonly CategoryPart[]): CategoryPart[] {
@@ -2448,4 +2732,3 @@ function missingOf(
   }
   return missing
 }
-

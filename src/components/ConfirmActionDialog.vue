@@ -26,7 +26,12 @@ const emit = defineEmits<{ confirm: [] }>()
     <slot />
     <template #footer>
       <Button :label="cancelLabel" text severity="secondary" @click="visible = false" />
-      <Button :label="confirmLabel" :icon="confirmIcon" :loading="loading" @click="emit('confirm')" />
+      <Button
+        :label="confirmLabel"
+        :icon="confirmIcon"
+        :loading="loading"
+        @click="emit('confirm')"
+      />
     </template>
   </Dialog>
 </template>

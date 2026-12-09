@@ -34,7 +34,7 @@ const rate = { 'Gross interest': '2.25%' }
 const POCKET = 'Holiday'
 
 describe('revolutSavings', () => {
-  it('reads a deposit, a withdrawal and an interest line with the pocket\'s balance', async () => {
+  it("reads a deposit, a withdrawal and an interest line with the pocket's balance", async () => {
     const parsed = await read(
       savingsPage(1, [
         row('Jul 3, 2026', `Deposit to "${POCKET}"`, { in: '€500.00', balance: '€500.00' }),
@@ -43,7 +43,10 @@ describe('revolutSavings', () => {
           balance: '€500.09',
           more: rate,
         }),
-        row('Jul 9, 2026', `Withdrawal from "${POCKET}"`, { out: '€1,200.00', balance: '€1,500.09' }),
+        row('Jul 9, 2026', `Withdrawal from "${POCKET}"`, {
+          out: '€1,200.00',
+          balance: '€1,500.09',
+        }),
       ]),
     )
     expect(parsed.format).toBe('revolut-savings-pdf')
@@ -115,7 +118,11 @@ describe('revolutSavings', () => {
     ])
     // The amounts' right edges sit under the headers' right edges; the short ones start further right.
     const moved = runs.map((r) =>
-      r.text === '€0.09' ? { ...r, x: 380 + 36 - r.width } : r.text === '€500.09' ? { ...r, x: 520 + 32 - r.width } : r,
+      r.text === '€0.09'
+        ? { ...r, x: 380 + 36 - r.width }
+        : r.text === '€500.09'
+          ? { ...r, x: 520 + 32 - r.width }
+          : r,
     )
     const { lines } = await revolutSavings.read(file, null, moved)
     expect(lines[0]).toMatchObject({ amount: eur(9), balance: eur(50009) })
@@ -212,13 +219,23 @@ describe('revolutSavings', () => {
 
   it('rejects a negative Money in or Balance and reads Money out by its magnitude', async () => {
     await expect(
-      read(savingsPage(1, [row('Jul 3, 2026', `Deposit to "${POCKET}"`, { in: '-€5.00', balance: '€5.00' })])),
+      read(
+        savingsPage(1, [
+          row('Jul 3, 2026', `Deposit to "${POCKET}"`, { in: '-€5.00', balance: '€5.00' }),
+        ]),
+      ),
     ).rejects.toThrow(/row 1: Money in.*negative/)
     await expect(
-      read(savingsPage(1, [row('Jul 3, 2026', `Deposit to "${POCKET}"`, { in: '€5.00', balance: '-€5.00' })])),
+      read(
+        savingsPage(1, [
+          row('Jul 3, 2026', `Deposit to "${POCKET}"`, { in: '€5.00', balance: '-€5.00' }),
+        ]),
+      ),
     ).rejects.toThrow(/row 1: Balance.*negative/)
     const { lines } = await read(
-      savingsPage(1, [row('Jul 3, 2026', `Withdrawal from "${POCKET}"`, { out: '-€5.00', balance: '€5.00' })]),
+      savingsPage(1, [
+        row('Jul 3, 2026', `Withdrawal from "${POCKET}"`, { out: '-€5.00', balance: '€5.00' }),
+      ]),
     )
     expect(lines[0]!.amount).toEqual(eur(-500))
   })
@@ -244,7 +261,11 @@ describe('revolutSavings', () => {
       row('Jul 3, 2026', `Deposit to "${POCKET}"`, { in: '€5.00', balance: '€5.00' }),
     ])
     expect(revolutSavings.recognises(file, null, savings)).toBe(true)
-    const account = page(1, [row('Jul 3, 2026', 'Lidl', { out: '€5.00', balance: '€5.00' })], ACCOUNT_COLUMNS)
+    const account = page(
+      1,
+      [row('Jul 3, 2026', 'Lidl', { out: '€5.00', balance: '€5.00' })],
+      ACCOUNT_COLUMNS,
+    )
     const revolutAccount: TextRun[] = [
       ...account,
       { page: 1, x: 48, y: 40, size: 9, width: 240, text: '© 2026 Revolut Bank UAB' },

@@ -1,5 +1,11 @@
 import { describe, it, expect } from 'vitest'
-import { localMoment, momentAt, momentFromWall, momentFromWallSeconds, wallOf } from '../LocalMoment'
+import {
+  localMoment,
+  momentAt,
+  momentFromWall,
+  momentFromWallSeconds,
+  wallOf,
+} from '../LocalMoment'
 
 describe('LocalMoment', () => {
   it('constructs a frozen { local, zone } pair', () => {

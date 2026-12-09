@@ -70,8 +70,10 @@ function columnOf(run: TextRun, header: Header): ColumnName {
   let best: { name: ColumnName; overlap: number } | null = null
   for (const column of header.columns.slice(2)) {
     const overlap =
-      Math.min(run.x + run.width, column.to + SPAN_SLACK) - Math.max(run.x, column.from - SPAN_SLACK)
-    if (overlap > 0 && (best === null || overlap > best.overlap)) best = { name: column.name, overlap }
+      Math.min(run.x + run.width, column.to + SPAN_SLACK) -
+      Math.max(run.x, column.from - SPAN_SLACK)
+    if (overlap > 0 && (best === null || overlap > best.overlap))
+      best = { name: column.name, overlap }
   }
   if (best) return best.name
   const centre = run.x + run.width / 2
@@ -95,7 +97,14 @@ function startsDate(text: string): boolean {
 }
 
 function emptyCells(): Cells {
-  return { Date: '', Description: '', 'Gross interest': '', 'Money in': '', 'Money out': '', Balance: '' }
+  return {
+    Date: '',
+    Description: '',
+    'Gross interest': '',
+    'Money in': '',
+    'Money out': '',
+    Balance: '',
+  }
 }
 
 /** The table's rows as their cells' texts: wrapped cells and rows split by a page break are joined. */
@@ -214,9 +223,14 @@ export const revolutSavings: FormatReader = {
       if ('error' in read) return fail(number, `${what}: ${read.error}`)
       // Money out is written unsigned (its column says the direction); the others cannot be negative.
       if (read.amount.negative && !negate) return fail(number, `${what} "${text}" is negative`)
-      const code = read.amount.currency === null ? null : (SYMBOLS[read.amount.currency] ?? read.amount.currency)
-      if (code === null || !/^[A-Z]{3}$/.test(code)) return fail(number, `${what} "${text}" names no currency`)
-      if (currency !== null && currency !== code) return fail(number, `${what} is in ${code}, not ${currency}`)
+      const code =
+        read.amount.currency === null
+          ? null
+          : (SYMBOLS[read.amount.currency] ?? read.amount.currency)
+      if (code === null || !/^[A-Z]{3}$/.test(code))
+        return fail(number, `${what} "${text}" names no currency`)
+      if (currency !== null && currency !== code)
+        return fail(number, `${what} is in ${code}, not ${currency}`)
       currency = code
       const { value, scale } = read.amount
       return moneyAmount(negate && value !== 0 ? -value : value, scale, code)

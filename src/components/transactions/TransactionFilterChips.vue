@@ -45,8 +45,7 @@ interface Chip {
 
 /** "Category: Food › Groceries": what a chip says from `md` up, and its button's name after "Remove filter". */
 const chipLabel = (chip: Chip) =>
-  chip.text ??
-  `${chip.kind}: ${chip.parents === '' ? '' : `${chip.parents} › `}${chip.name}`
+  chip.text ?? `${chip.kind}: ${chip.parents === '' ? '' : `${chip.parents} › `}${chip.name}`
 
 const chips = computed<Chip[]>(() => {
   const s = props.state
@@ -114,7 +113,9 @@ function removeChip(event: Event, chip: Chip) {
         <!-- In the button's own slot: a PrimeVue label cannot hide a part of itself.
              A phone shows the name alone; the kind and the path join it from md up. -->
         <span class="p-button-label">
-          <span v-if="chip.kind !== ''" class="hidden md:inline" data-chip-kind>{{ `${chip.kind}: ` }}</span>
+          <span v-if="chip.kind !== ''" class="hidden md:inline" data-chip-kind>{{
+            `${chip.kind}: `
+          }}</span>
           <span v-if="chip.parents !== ''" class="hidden md:inline" data-chip-parents>{{
             `${chip.parents} › `
           }}</span>

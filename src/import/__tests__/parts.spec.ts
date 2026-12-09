@@ -23,7 +23,12 @@ describe('partsOf', () => {
       ['revolut-csv|Deposit|EUR|', 1],
       ['revolut-csv|Deposit|EUR|Car', 1],
     ])
-    expect(parts[1]).toMatchObject({ file_id: FILE, product: 'Deposit', currency: 'EUR', pocket: 'Holiday' })
+    expect(parts[1]).toMatchObject({
+      file_id: FILE,
+      product: 'Deposit',
+      currency: 'EUR',
+      pocket: 'Holiday',
+    })
   })
 
   it('the lines naming no pocket are decided line by line', () => {

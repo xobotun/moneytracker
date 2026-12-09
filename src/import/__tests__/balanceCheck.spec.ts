@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import type { MoneyAmount } from '@/db/MoneyAmount'
 import type { ShortId } from '@/db/shortId'
-import { balanceInstants, balanceKey, balancesAfter, balancesBefore, buildReview, type ReviewSnapshot } from '../review'
+import {
+  balanceInstants,
+  balanceKey,
+  balancesAfter,
+  balancesBefore,
+  buildReview,
+  type ReviewSnapshot,
+} from '../review'
 import {
   CSV_FILE,
   csv,
@@ -39,7 +46,13 @@ function withBalances(
   return { ...s, balances }
 }
 
-const deposit = (position: number, started: string, cents: number, pocket: string, balanceCents: number) =>
+const deposit = (
+  position: number,
+  started: string,
+  cents: number,
+  pocket: string,
+  balanceCents: number,
+) =>
   csv(position, started, cents, `To EUR ${pocket}`, {
     product: 'Deposit',
     pocket,
@@ -141,7 +154,9 @@ describe('balancesAfter', () => {
         ...over,
       },
       (account, at) =>
-        account === REVOLUT && at.getTime() === instant('2026-11-09 12:00:01').getTime() ? app : null,
+        account === REVOLUT && at.getTime() === instant('2026-11-09 12:00:01').getTime()
+          ? app
+          : null,
     )
 
   it('after Import a difference names the waiting lines, the ignored lines and the rows no bank line matched', () => {
@@ -164,13 +179,22 @@ describe('balancesAfter', () => {
   it('an app balance starts from a correction', () => {
     // The app's balance is what `balanceBefore` gives, a correction included, never a sum here.
     const s = after({}, eur(97067))
-    expect(balancesAfter(s, buildReview(s))[0]).toMatchObject({ app: eur(97067), statement: eur(97067) })
+    expect(balancesAfter(s, buildReview(s))[0]).toMatchObject({
+      app: eur(97067),
+      statement: eur(97067),
+    })
   })
 
   it('names no starting income when the app holds less than the statement', () => {
-    const income = expense(-500, '2026-11-08 09:00:00', { account_id__from: null, account_id__to: REVOLUT })
+    const income = expense(-500, '2026-11-08 09:00:00', {
+      account_id__from: null,
+      account_id__to: REVOLUT,
+    })
     const s = after({ transactions: [made, typed, income] }, eur(96567))
-    expect(balancesAfter(s, buildReview(s))[0]).toMatchObject({ app: eur(96567), probable_opening: null })
+    expect(balancesAfter(s, buildReview(s))[0]).toMatchObject({
+      app: eur(96567),
+      probable_opening: null,
+    })
   })
 
   it('names a possible starting income without calling it wrong', () => {
@@ -180,7 +204,11 @@ describe('balancesAfter', () => {
     })
     const s = after({ transactions: [made, typed, opening] }, eur(147067))
     const [check] = balancesAfter(s, buildReview(s))
-    expect(check).toMatchObject({ app: eur(147067), statement: eur(97067), probable_opening: opening.id })
+    expect(check).toMatchObject({
+      app: eur(147067),
+      statement: eur(97067),
+      probable_opening: opening.id,
+    })
     expect(check!.unmatched_rows).toContain(opening.id)
   })
 })

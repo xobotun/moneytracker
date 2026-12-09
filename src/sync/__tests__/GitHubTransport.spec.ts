@@ -157,8 +157,10 @@ describe('GitHubTransport', () => {
   })
 
   it('validate tells whether the repository is private', async () => {
-    const answer = (isPrivate: boolean): GitHubFetch =>
-      async () => new Response(JSON.stringify({ name: 'mt', private: isPrivate }), { status: 200 })
+    const answer =
+      (isPrivate: boolean): GitHubFetch =>
+      async () =>
+        new Response(JSON.stringify({ name: 'mt', private: isPrivate }), { status: 200 })
     expect(await new GitHubTransport(cfg, answer(false)).validate()).toEqual({ private: false })
     expect(await new GitHubTransport(cfg, answer(true)).validate()).toEqual({ private: true })
   })

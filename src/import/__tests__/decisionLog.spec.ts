@@ -56,11 +56,29 @@ describe('decisionFor', () => {
       group: 'waits',
       reason: 'same_day_far',
       candidates: [
-        { transaction: near, score: 0.25, gap_seconds: 37650, day_offset: 0, exact_amount: true, reasons: ['same day, 10 h 28 min apart'] },
-        { transaction: far, score: 0, gap_seconds: 43050, day_offset: 0, exact_amount: true, reasons: ['same day, 11 h 58 min apart', 'typed'] },
+        {
+          transaction: near,
+          score: 0.25,
+          gap_seconds: 37650,
+          day_offset: 0,
+          exact_amount: true,
+          reasons: ['same day, 10 h 28 min apart'],
+        },
+        {
+          transaction: far,
+          score: 0,
+          gap_seconds: 43050,
+          day_offset: 0,
+          exact_amount: true,
+          reasons: ['same day, 11 h 58 min apart', 'typed'],
+        },
       ],
       guess,
-      proposal: { action: 'create', id: asUuid('0194f000-0000-7000-8000-000000000001'), input: null as never },
+      proposal: {
+        action: 'create',
+        id: asUuid('0194f000-0000-7000-8000-000000000001'),
+        input: null as never,
+      },
     })
     const record = decisionFor(line, { outcome: 'add', transaction_id: near.id, by: 'pavel' }, AT)
     expect(record).toEqual({
@@ -96,7 +114,10 @@ describe('decisionFor', () => {
     expect(plain.proposed).toMatchObject({ outcome: 'ignore', reason: null, candidates: [] })
     expect(plain.proposed.guesses.map((g) => g.field)).toEqual(['merchant', 'zone'])
     expect(plain.chosen.by).toBe('app')
-    expect(decisionFor(reviewLine({}), { outcome: 'create', transaction_id: null, by: 'app' }, AT).proposed).toEqual({
+    expect(
+      decisionFor(reviewLine({}), { outcome: 'create', transaction_id: null, by: 'app' }, AT)
+        .proposed,
+    ).toEqual({
       outcome: 'wait',
       reason: null,
       candidates: [],
@@ -104,10 +125,19 @@ describe('decisionFor', () => {
     })
     // A guess pointing at a rule keeps the rule's id.
     const ruled = decisionFor(
-      reviewLine({ guess: { ...guess, category: { value: GROCERIES, source: { kind: 'rule', rule_id: RULE } } } }),
+      reviewLine({
+        guess: {
+          ...guess,
+          category: { value: GROCERIES, source: { kind: 'rule', rule_id: RULE } },
+        },
+      }),
       { outcome: 'create', transaction_id: null, by: 'app' },
       AT,
     )
-    expect(ruled.proposed.guesses).toContainEqual({ field: 'category', value: GROCERIES, source: { kind: 'rule', rule_id: RULE } })
+    expect(ruled.proposed.guesses).toContainEqual({
+      field: 'category',
+      value: GROCERIES,
+      source: { kind: 'rule', rule_id: RULE },
+    })
   })
 })

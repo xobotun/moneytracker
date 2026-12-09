@@ -1492,7 +1492,12 @@ export const useImportStore = defineStore('import', () => {
     let summary: CommitResult | null = null
     if (o.withResult) {
       // The balance checks after Import read the app again over the files and lines this Import read.
-      afterInputs = { files: s.files, lines: s.lines, rules: [], newTags: [...s.newTags, ...r.new_tags] }
+      afterInputs = {
+        files: s.files,
+        lines: s.lines,
+        rules: [],
+        newTags: [...s.newTags, ...r.new_tags],
+      }
       const after = await readSnapshot(afterInputs, new Map())
       const counted = (...outcomes: CommitUnit['outcome'][]) =>
         written.filter((u) => outcomes.includes(u.outcome)).length
@@ -1556,7 +1561,6 @@ export const useImportStore = defineStore('import', () => {
       .sort((a, b) => size(b) - size(a))
     return (bySize.find((c) => !skip.has(c.category_id)) ?? bySize[0])?.category_id ?? null
   }
-
 
   /**
    * "Apply to others" (design §12): the other staged lines with the line's text and no edit of
@@ -1873,7 +1877,8 @@ export const useImportStore = defineStore('import', () => {
       if (isRowDecision(decision)) await rebuild()
       const line = lineOfRef.get(ref)
       // Gone meanwhile (Discard in another tab, an Import): nothing to decide on.
-      if (line === undefined) throw new DecisionRefusedError(ref, 'This line is no longer in the review.')
+      if (line === undefined)
+        throw new DecisionRefusedError(ref, 'This line is no longer in the review.')
       const target = lineRef(ref)
       const s = snapshot.value
       if (isRowDecision(decision) && s !== null) {
@@ -1893,7 +1898,9 @@ export const useImportStore = defineStore('import', () => {
     s: ReviewSnapshot,
     changes: ReadonlyMap<string, LineChoice | null>,
   ): ReviewSnapshot {
-    const lines = s.lines.map((l) => (changes.has(l.ref) ? { ...l, choice: changes.get(l.ref)! } : l))
+    const lines = s.lines.map((l) =>
+      changes.has(l.ref) ? { ...l, choice: changes.get(l.ref)! } : l,
+    )
     return { ...s, lines }
   }
 
@@ -2333,10 +2340,12 @@ export const useImportStore = defineStore('import', () => {
       // never patched from a stale copy, and a line whose proposal changed waits to be seen.
       const shown = shownFor(tickedRefs)
       await rebuild()
-      return (await commit('import', asShown(tickedRefs, shown), {
-        scope: 'review',
-        withResult: true,
-      })).summary!
+      return (
+        await commit('import', asShown(tickedRefs, shown), {
+          scope: 'review',
+          withResult: true,
+        })
+      ).summary!
     })
   }
 
@@ -2346,10 +2355,12 @@ export const useImportStore = defineStore('import', () => {
       say(null)
       const shown = shownFor(allAsIsRefs)
       await rebuild()
-      return (await commit('import', asShown(allAsIsRefs, shown), {
-        scope: 'review',
-        withResult: true,
-      })).summary!
+      return (
+        await commit('import', asShown(allAsIsRefs, shown), {
+          scope: 'review',
+          withResult: true,
+        })
+      ).summary!
     })
   }
 
@@ -2370,9 +2381,8 @@ export const useImportStore = defineStore('import', () => {
       const pick = (r: Review) => r.lines.filter((l) => l.ticked).flatMap((l) => l.refs)
       const shown = shownFor(pick)
       await rebuild()
-      return (
-        await commit('ignore', asShown(pick, shown), { scope: 'ignored', withResult: false })
-      ).stamp
+      return (await commit('ignore', asShown(pick, shown), { scope: 'ignored', withResult: false }))
+        .stamp
     })
   }
 

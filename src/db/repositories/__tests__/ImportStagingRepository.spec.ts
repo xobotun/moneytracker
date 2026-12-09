@@ -409,7 +409,10 @@ describe('ImportStagingRepository', () => {
   })
 
   it('a file keeps the import lines its lines left as, read in again or not', async () => {
-    const left = [asUuid('0194b000-0000-7000-8000-000000000001'), asUuid('0194b000-0000-7000-8000-000000000002')]
+    const left = [
+      asUuid('0194b000-0000-7000-8000-000000000001'),
+      asUuid('0194b000-0000-7000-8000-000000000002'),
+    ]
     await repo.addFile(stagedFile({ id: FILE }), [line({ position: 0 })], bytes(1, 2, 3), null)
     await repo.transaction((tx) => repo.rememberLeftIn(tx, new Map([[FILE, [left[0]!]]])))
     await repo.transaction((tx) => repo.rememberLeftIn(tx, new Map([[FILE, [left[0]!, left[1]!]]])))
@@ -425,7 +428,10 @@ describe('ImportStagingRepository', () => {
   })
 
   it('a commit step learns what it changed, and Undo takes the left lines out again', async () => {
-    const left = [asUuid('0194b000-0000-7000-8000-000000000001'), asUuid('0194b000-0000-7000-8000-000000000002')]
+    const left = [
+      asUuid('0194b000-0000-7000-8000-000000000001'),
+      asUuid('0194b000-0000-7000-8000-000000000002'),
+    ]
     await repo.addFile(stagedFile(), csvLines(), bytes(1, 2, 3), CSV_PERIOD)
     await repo.setChoices([{ ref: `${FILE}:2`, choice: { ticked: true, edit: keptEdit() } }])
     const before = await repo.lines()
@@ -467,11 +473,25 @@ describe('ImportStagingRepository', () => {
 
   it('removeFile changes, in its transaction, the choice of each line of another file whose kept edit names one of its lines', async () => {
     await repo.addFile(stagedFile(), csvLines(), bytes(1, 2, 3), CSV_PERIOD)
-    await repo.addFile(stagedFile({ id: PDF, content_hash: 'pdf' }), [pdfLine()], bytes(4), PDF_PERIOD)
-    await repo.addFile(stagedFile({ id: AGAIN, content_hash: 'again' }), csvLines(), bytes(5), CSV_PERIOD)
+    await repo.addFile(
+      stagedFile({ id: PDF, content_hash: 'pdf' }),
+      [pdfLine()],
+      bytes(4),
+      PDF_PERIOD,
+    )
+    await repo.addFile(
+      stagedFile({ id: AGAIN, content_hash: 'again' }),
+      csvLines(),
+      bytes(5),
+      CSV_PERIOD,
+    )
     // The PDF's line keeps an edit made with a line of FILE; AGAIN's first line one made for itself
     // alone, its second one made with a line of the PDF; AGAIN's third has no choice.
-    const madeWithFile: LineChoice = { edit: keptEdit(), edit_refs: [`${PDF}:0`, `${FILE}:1`], ticked: true }
+    const madeWithFile: LineChoice = {
+      edit: keptEdit(),
+      edit_refs: [`${PDF}:0`, `${FILE}:1`],
+      ticked: true,
+    }
     const ownOnly: LineChoice = { edit: keptEdit(), edit_refs: [`${AGAIN}:0`], ticked: true }
     const madeWithPdf: LineChoice = { edit: keptEdit(), edit_refs: [`${AGAIN}:1`, `${PDF}:0`] }
     await repo.setChoices([
@@ -591,16 +611,39 @@ describe('ImportStagingRepository', () => {
 
   it('restoreIn changes the choice of a line put back whose kept edit names a line of a file removed since', async () => {
     await repo.addFile(stagedFile(), csvLines(), bytes(1, 2, 3), CSV_PERIOD)
-    await repo.addFile(stagedFile({ id: PDF, content_hash: 'pdf' }), [pdfLine()], bytes(4), PDF_PERIOD)
-    await repo.addFile(stagedFile({ id: AGAIN, content_hash: 'again' }), csvLines(), bytes(5), CSV_PERIOD)
-    const withFile: LineChoice = { edit: keptEdit(), edit_refs: [`${PDF}:0`, `${FILE}:1`], ticked: true }
-    const withAgain: LineChoice = { edit: keptEdit(), edit_refs: [`${AGAIN}:0`, `${AGAIN}:1`], ticked: true }
+    await repo.addFile(
+      stagedFile({ id: PDF, content_hash: 'pdf' }),
+      [pdfLine()],
+      bytes(4),
+      PDF_PERIOD,
+    )
+    await repo.addFile(
+      stagedFile({ id: AGAIN, content_hash: 'again' }),
+      csvLines(),
+      bytes(5),
+      CSV_PERIOD,
+    )
+    const withFile: LineChoice = {
+      edit: keptEdit(),
+      edit_refs: [`${PDF}:0`, `${FILE}:1`],
+      ticked: true,
+    }
+    const withAgain: LineChoice = {
+      edit: keptEdit(),
+      edit_refs: [`${AGAIN}:0`, `${AGAIN}:1`],
+      ticked: true,
+    }
     await repo.setChoices([
       { ref: `${PDF}:0`, choice: withFile },
       { ref: `${AGAIN}:0`, choice: withAgain },
     ])
     const taken = (await repo.lines()).filter((l) => l.ref === `${PDF}:0` || l.ref === `${AGAIN}:0`)
-    await repo.transaction((tx) => repo.removeLinesIn(tx, taken.map((l) => l.ref)))
+    await repo.transaction((tx) =>
+      repo.removeLinesIn(
+        tx,
+        taken.map((l) => l.ref),
+      ),
+    )
     await repo.removeFile(FILE)
     const seen: (LineChoice | null)[] = []
 
@@ -739,7 +782,9 @@ describe('ImportStagingRepository', () => {
     await repo.addFile(stagedFile(), csvLines(), bytes(1, 2, 3), CSV_PERIOD)
     const staged = await repo.lines()
     // An Import before: its record goes once the next Import's first batch adds its part.
-    await repo.transaction((tx) => repo.setLastCommitIn(tx, record({ stamp: '2026-11-28T10:00:00.000Z', created: [b] })))
+    await repo.transaction((tx) =>
+      repo.setLastCommitIn(tx, record({ stamp: '2026-11-28T10:00:00.000Z', created: [b] })),
+    )
 
     const first = record({
       created: [a],
@@ -752,7 +797,9 @@ describe('ImportStagingRepository', () => {
     // The second batch marks the file again, writes over the line the first recorded, changes the
     // row again: the first batch's view of each stays.
     const second = record({
-      added: [{ transaction_id: b, values: { description__auto: { text: 'x' }, merchant_id: null } }],
+      added: [
+        { transaction_id: b, values: { description__auto: { text: 'x' }, merchant_id: null } },
+      ],
       rewritten: [
         {
           id: l1,
@@ -779,12 +826,11 @@ describe('ImportStagingRepository', () => {
     await repo.transaction((tx) => repo.addToLastCommitIn(tx, second))
 
     // Each part with its summary beside it.
-    expect((await db.exec<{ key: string }>('SELECT key FROM import_staged_values ORDER BY key')).map((r) => r.key)).toEqual([
-      'last_commit',
-      'last_commit#2',
-      'last_commit~1',
-      'last_commit~2',
-    ])
+    expect(
+      (await db.exec<{ key: string }>('SELECT key FROM import_staged_values ORDER BY key')).map(
+        (r) => r.key,
+      ),
+    ).toEqual(['last_commit', 'last_commit#2', 'last_commit~1', 'last_commit~2'])
     expect(await repo.lastCommit()).toEqual(
       record({
         created: [a],

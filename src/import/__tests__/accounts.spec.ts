@@ -86,7 +86,12 @@ describe('rankAccounts and answerFromRanking', () => {
   })
 
   it('a header IBAN that an identifier rule names answers the part', () => {
-    const rules = [rule({ type: 'identifier', identifier: 'de00111122223333444455' }, { account_id: id('main') })]
+    const rules = [
+      rule(
+        { type: 'identifier', identifier: 'de00111122223333444455' },
+        { account_id: id('main') },
+      ),
+    ]
     const ranked = rankAccounts(input({ rules }))
     expect(ranked[0]).toMatchObject({ account_id: id('main'), score: ACCOUNT_SCORE.identifier })
     expect(answerFromRanking(ranked, rules, KEY)).toEqual({
@@ -107,7 +112,9 @@ describe('rankAccounts and answerFromRanking', () => {
     const ranked = rankAccounts(input({ recorded: [id('main')], continues: [id('joint')] }))
     // recorded 100 vs balance 80: exactly 20 apart answers; identifier 90 vs recorded 100 does not
     expect(answerFromRanking(ranked, [], KEY).answer).toEqual({ account_id: id('main') })
-    const rules = [rule({ type: 'identifier', identifier: hints.iban! }, { account_id: id('joint') })]
+    const rules = [
+      rule({ type: 'identifier', identifier: hints.iban! }, { account_id: id('joint') }),
+    ]
     const close = rankAccounts(input({ recorded: [id('main')], rules }))
     expect(answerFromRanking(close, rules, KEY)).toEqual({ answer: null, answer_source: null })
   })
@@ -140,7 +147,9 @@ describe('rankAccounts and answerFromRanking', () => {
   })
 
   it('a rule for another part does not count', () => {
-    const rules = [rule({ type: 'part', part: 'revolut-csv|Deposit|EUR|' }, { account_id: id('main') })]
+    const rules = [
+      rule({ type: 'part', part: 'revolut-csv|Deposit|EUR|' }, { account_id: id('main') }),
+    ]
     const ranked = rankAccounts(input({ rules }))
     expect(ranked.every((r) => r.score === 0)).toBe(true)
     expect(answerFromRanking(ranked, rules, KEY).answer).toBeNull()

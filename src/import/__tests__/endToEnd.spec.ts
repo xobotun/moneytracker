@@ -103,7 +103,13 @@ function nextDay(wall: string): string {
 
 /** A completed card payment of Revolut's CSV, started at the Berlin wall clock `started`, completed a day later. */
 const pay = (text: string, started: string, amount: string, over: Record<string, string> = {}) =>
-  row({ Description: text, 'Started Date': started, 'Completed Date': nextDay(started), Amount: amount, ...over })
+  row({
+    Description: text,
+    'Started Date': started,
+    'Completed Date': nextDay(started),
+    Amount: amount,
+    ...over,
+  })
 
 const fileOf = (name: string, text: string, type = 'text/csv') => new File([text], name, { type })
 const pdfFile = (name: string) =>
@@ -125,7 +131,11 @@ function lineOf(ref: string): ReviewLine {
   return line
 }
 
-function myRow(cents: number, wall: string, over: Partial<TransactionCreateInput> = {}): Promise<Transaction> {
+function myRow(
+  cents: number,
+  wall: string,
+  over: Partial<TransactionCreateInput> = {},
+): Promise<Transaction> {
   const amount = moneyAmount(Math.abs(cents), 2, 'EUR')
   return w.transactions.create({
     account_id__from: REVOLUT,
@@ -162,7 +172,9 @@ const allLines = () =>
 function small(runs: TextRun[], beside: string, text: string, x = 380): TextRun[] {
   const line = runs.find((r) => r.text === beside)
   if (!line) throw new Error(`No sub-line "${beside}"`)
-  return [...runs, { page: line.page, x, y: line.y, size: 7, width: text.length * 3.5, text }].sort(compareRuns)
+  return [...runs, { page: line.page, x, y: line.y, size: 7, width: text.length * 3.5, text }].sort(
+    compareRuns,
+  )
 }
 
 function accountPage(rows: Parameters<typeof page>[1]): TextRun[] {
@@ -190,9 +202,12 @@ const MONTH = [
   pay('Lidl', '2026-01-05 10:00:00', '-7.00', { Fee: '0.15', Balance: '957.01' }),
 ]
 
-
 /** Drops the account PDF holding `rows` (made-up bytes named `name`) and answers its Current part. */
-async function dropPdf(name: string, rows: Parameters<typeof page>[1], amend = (r: TextRun[]) => r) {
+async function dropPdf(
+  name: string,
+  rows: Parameters<typeof page>[1],
+  amend = (r: TextRun[]) => r,
+) {
   mocks.pdfjs = fakePdfjs([amend(accountPage(rows))])
   await store.addFiles([pdfFile(name)])
   const file = store.files.find((f) => f.name === name)!
@@ -232,7 +247,14 @@ describe('import end to end', () => {
 
     const result = await store.importSelected()
 
-    expect(result).toMatchObject({ lines: 3, files: 1, created: 2, added: 1, pairs: 0, still_waiting: 0 })
+    expect(result).toMatchObject({
+      lines: 3,
+      files: 1,
+      created: 2,
+      added: 1,
+      pairs: 0,
+      still_waiting: 0,
+    })
     // The typed row keeps its amount and categories, and gains what the bank wrote.
     const after = (await w.transactions.findById(typed.id))!
     expect(after.amount__from).toEqual(moneyAmount(1234, 2, 'EUR'))
@@ -242,13 +264,21 @@ describe('import end to end', () => {
     // Two rows made, plus the opening and the typed one.
     expect(await allTransactions()).toHaveLength(4)
     // Two lines made rows (`imported`); the one that added to the typed row is `joined` to it.
-    expect((await allLines()).map((l) => l.state).sort()).toEqual(['imported', 'imported', 'joined'])
+    expect((await allLines()).map((l) => l.state).sort()).toEqual([
+      'imported',
+      'imported',
+      'joined',
+    ])
     // The week-end payment: its price and its fee as two parts.
     const weekend = (await allTransactions()).find((t) => t.categories.length === 2)!
     expect(weekend.categories.map((c) => c.category_id).sort()).toEqual([FEES, GROCERIES].sort())
     // The app's balance is the statement's last one.
     expect(result.after).toEqual([
-      expect.objectContaining({ app: moneyAmount(95701, 2, 'EUR'), statement: moneyAmount(95701, 2, 'EUR'), waiting: [] }),
+      expect.objectContaining({
+        app: moneyAmount(95701, 2, 'EUR'),
+        statement: moneyAmount(95701, 2, 'EUR'),
+        waiting: [],
+      }),
     ])
     const [account] = await w.db.exec<{ balance_value: number }>(
       'SELECT balance_value FROM accounts WHERE id = ?',
@@ -261,7 +291,8 @@ describe('import end to end', () => {
     await rules()
     await store.load()
     // Two equal payments in one second (twins) are two lines; the first export holds both.
-    const twin = (balance: string) => pay('Lidl', '2026-01-04 12:00:00', '-5.00', { Balance: balance })
+    const twin = (balance: string) =>
+      pay('Lidl', '2026-01-04 12:00:00', '-5.00', { Balance: balance })
     await dropCsv('jan.csv', MONTH[0]!, twin('982.66'), twin('977.66'))
     await store.importSelected()
     store.dismissResult()
@@ -300,8 +331,12 @@ describe('import end to end', () => {
     sub: ['Fee: €0.20', RATE, 'Card: ******1234'],
   })
   // The PDF prints the paid amounts beside the sub-lines (the euros after the fee, the original amount).
-  const paidAmounts = (runs: TextRun[]) => small(small(runs, 'Fee: €0.20', '€20.00'), RATE, '8,000.00 AMD')
-  const abroadCsv = pay('Grocer', '2026-01-07 12:00:00', '-20.00', { Fee: '0.20', Balance: '936.81' })
+  const paidAmounts = (runs: TextRun[]) =>
+    small(small(runs, 'Fee: €0.20', '€20.00'), RATE, '8,000.00 AMD')
+  const abroadCsv = pay('Grocer', '2026-01-07 12:00:00', '-20.00', {
+    Fee: '0.20',
+    Balance: '936.81',
+  })
 
   it('a PDF imported after its CSV adds nothing and brings the paid amounts', async () => {
     await rules()
@@ -340,8 +375,16 @@ describe('import end to end', () => {
     // Each PDF line is recorded as a row of its own pointing at the same transaction.
     const lines = await allLines()
     expect(lines.filter((l) => l.state === 'joined')).toHaveLength(4)
-    expect(lines.filter((l) => l.source === 'revolut-pdf').map((l) => l.transaction_id).sort()).toEqual(
-      lines.filter((l) => l.source === 'revolut-csv').map((l) => l.transaction_id).sort(),
+    expect(
+      lines
+        .filter((l) => l.source === 'revolut-pdf')
+        .map((l) => l.transaction_id)
+        .sort(),
+    ).toEqual(
+      lines
+        .filter((l) => l.source === 'revolut-csv')
+        .map((l) => l.transaction_id)
+        .sort(),
     )
     expect(pdf.name).toBe('jan.pdf')
   })
@@ -356,7 +399,9 @@ describe('import end to end', () => {
     store.dismissResult()
     const before = await allTransactions()
     // The PDF knows only the booking day: each row sits at noon of it, from the bank.
-    const noons = before.filter((t) => t.description__auto !== null).map((t) => t.transaction_at.local)
+    const noons = before
+      .filter((t) => t.description__auto !== null)
+      .map((t) => t.transaction_at.local)
     expect(noons.sort()).toEqual([
       '2026-01-03T12:00:00.000+01:00',
       '2026-01-04T12:00:00.000+01:00',
@@ -373,7 +418,12 @@ describe('import end to end', () => {
     expect(result).toMatchObject({ lines: 4, created: 0, added: 4 })
     const after = await allTransactions()
     expect(after).toHaveLength(before.length)
-    expect(after.filter((t) => t.description__auto !== null).map((t) => t.transaction_at.local).sort()).toEqual([
+    expect(
+      after
+        .filter((t) => t.description__auto !== null)
+        .map((t) => t.transaction_at.local)
+        .sort(),
+    ).toEqual([
       '2026-01-02T18:41:07.000+01:00',
       '2026-01-03T10:00:00.000+01:00',
       '2026-01-05T10:00:00.000+01:00',
@@ -410,8 +460,12 @@ describe('import end to end', () => {
     ].sort(compareRuns)
 
   /** Lines of the Deposit product: one naming the pocket Holiday, one naming none (a Revolut Pay purchase from it). */
-  const deposit = (text: string, started: string, amount: string, over: Record<string, string> = {}) =>
-    pay(text, started, amount, { Type: 'Transfer', Product: 'Deposit', ...over })
+  const deposit = (
+    text: string,
+    started: string,
+    amount: string,
+    over: Record<string, string> = {},
+  ) => pay(text, started, amount, { Type: 'Transfer', Product: 'Deposit', ...over })
 
   it('a savings statement assigns the line naming no pocket', async () => {
     await store.load()
@@ -421,7 +475,9 @@ describe('import end to end', () => {
         csv(
           pay('Lidl', '2026-01-02 18:41:07', '-12.34', { Balance: '987.66' }),
           deposit('To EUR Holiday', '2026-01-04 09:00:00', '50.00', { Balance: '50.00' }),
-          deposit('RevPayment supporting withdrawal', '2026-01-07 09:30:00', '-12.00', { Balance: '38.00' }),
+          deposit('RevPayment supporting withdrawal', '2026-01-07 09:30:00', '-12.00', {
+            Balance: '38.00',
+          }),
         ),
       ),
     ])
@@ -430,7 +486,11 @@ describe('import end to end', () => {
     await store.answerPart(csvFile.id, 'revolut-csv|Deposit|EUR|Holiday', { account_id: HOLIDAY })
     const nameless = refOf(csvFile, 2)
     // Alone, the line waits: no pocket is named.
-    expect(lineOf(nameless)).toMatchObject({ group: 'waits', reason: 'no_pocket', account_id: null })
+    expect(lineOf(nameless)).toMatchObject({
+      group: 'waits',
+      reason: 'no_pocket',
+      account_id: null,
+    })
 
     mocks.pdfjs = fakePdfjs([
       savingsPdf([
@@ -441,7 +501,9 @@ describe('import end to end', () => {
     await store.addFiles([pdfFile('holiday-savings.pdf')])
     const savings = store.files.find((f) => f.name === 'holiday-savings.pdf')!
     expect(savings.format).toBe('revolut-savings-pdf')
-    await store.answerPart(savings.id, 'revolut-savings-pdf|Deposit|EUR|Holiday', { account_id: HOLIDAY })
+    await store.answerPart(savings.id, 'revolut-savings-pdf|Deposit|EUR|Holiday', {
+      account_id: HOLIDAY,
+    })
 
     // The statement's withdrawal is that line: it is Holiday's, and the savings line is no row of its own.
     const assigned = lineOf(nameless)
@@ -459,7 +521,10 @@ describe('import end to end', () => {
     expect(store.staged.map((x) => x.ref)).not.toContain(refOf(savings, 1))
     expect(recorded.map((l) => [l.source, l.state])).toEqual([['revolut-csv', 'imported']])
     const made = (await allTransactions()).find((t) => t.id === recorded[0]!.transaction_id)!
-    expect([made.account_id__from, made.amount__from]).toEqual([HOLIDAY, moneyAmount(1200, 2, 'EUR')])
+    expect([made.account_id__from, made.amount__from]).toEqual([
+      HOLIDAY,
+      moneyAmount(1200, 2, 'EUR'),
+    ])
   })
 
   it('a savings statement dropped again alone after its CSV is seen through the bridge and creates nothing', async () => {
@@ -470,8 +535,12 @@ describe('import end to end', () => {
     const transactions = await allTransactions()
     const lines = await allLines()
     const balance = async () =>
-      (await w.db.exec<{ balance_value: number }>('SELECT balance_value FROM accounts WHERE id = ?', [HOLIDAY]))[0]!
-        .balance_value
+      (
+        await w.db.exec<{ balance_value: number }>(
+          'SELECT balance_value FROM accounts WHERE id = ?',
+          [HOLIDAY],
+        )
+      )[0]!.balance_value
     const before = await balance()
 
     // The same statement under another name (other bytes, so it is not "already dropped").
@@ -481,9 +550,13 @@ describe('import end to end', () => {
         pdfRow('Jan 7, 2026', 'Withdrawal from "Holiday"', { out: '€12.00', balance: '€38.00' }),
       ]),
     ])
-    expect((await store.addFiles([pdfFile('holiday-savings-again.pdf')])).added).toEqual(['holiday-savings-again.pdf'])
+    expect((await store.addFiles([pdfFile('holiday-savings-again.pdf')])).added).toEqual([
+      'holiday-savings-again.pdf',
+    ])
     const again = store.files.find((f) => f.name === 'holiday-savings-again.pdf')!
-    await store.answerPart(again.id, 'revolut-savings-pdf|Deposit|EUR|Holiday', { account_id: HOLIDAY })
+    await store.answerPart(again.id, 'revolut-savings-pdf|Deposit|EUR|Holiday', {
+      account_id: HOLIDAY,
+    })
     expect(store.review!.lines.map((l) => [l.group, l.proposal?.action])).toEqual([
       ['seen', 'add'],
       ['seen', 'add'],
@@ -528,7 +601,10 @@ describe('import end to end', () => {
     expect(none).toEqual([])
     expect(ride!.amount__from).toEqual(moneyAmount(5500, 2, 'EUR'))
     expect(ride!.categories).toEqual([
-      expect.objectContaining({ category_id: HOUSEHOLD, amount__from: moneyAmount(5500, 2, 'EUR') }),
+      expect.objectContaining({
+        category_id: HOUSEHOLD,
+        amount__from: moneyAmount(5500, 2, 'EUR'),
+      }),
     ])
     const lines = await allLines()
     expect(lines).toHaveLength(3)
@@ -556,7 +632,11 @@ describe('import end to end', () => {
     await store.load()
     await dropCsv(
       'pending.csv',
-      pay('Lidl', '2026-01-02 18:41:07', '-12.34', { State: 'PENDING', 'Completed Date': '', Balance: '' }),
+      pay('Lidl', '2026-01-02 18:41:07', '-12.34', {
+        State: 'PENDING',
+        'Completed Date': '',
+        Balance: '',
+      }),
     )
     await store.importSelected()
     store.dismissResult()
@@ -585,7 +665,10 @@ describe('import end to end', () => {
     const replaced = lines.find((l) => l.state === 'replaced')!
     const completed = lines.find((l) => l.state === 'imported')!
     expect(replaced.replaced_by).toBe(completed.id)
-    expect([replaced.transaction_id, completed.transaction_id]).toEqual([pendingRow!.id, pendingRow!.id])
+    expect([replaced.transaction_id, completed.transaction_id]).toEqual([
+      pendingRow!.id,
+      pendingRow!.id,
+    ])
   })
 
   // ---------- the whole month: the CSV, its PDF and one pocket's savings statement ----------
@@ -601,7 +684,9 @@ describe('import end to end', () => {
     const text = csv(
       ...MONTH,
       deposit('To EUR Holiday', '2026-01-04 09:00:00', '50.00', { Balance: '50.00' }),
-      deposit('RevPayment supporting withdrawal', '2026-01-07 09:30:00', '-12.00', { Balance: '38.00' }),
+      deposit('RevPayment supporting withdrawal', '2026-01-07 09:30:00', '-12.00', {
+        Balance: '38.00',
+      }),
     )
     await store.addFiles([fileOf('jan.csv', text)])
     const csvFile = store.files.find((f) => f.name === 'jan.csv')!
@@ -617,7 +702,9 @@ describe('import end to end', () => {
     ])
     await store.addFiles([pdfFile('holiday-savings.pdf')])
     const savings = store.files.find((f) => f.name === 'holiday-savings.pdf')!
-    await store.answerPart(savings.id, 'revolut-savings-pdf|Deposit|EUR|Holiday', { account_id: HOLIDAY })
+    await store.answerPart(savings.id, 'revolut-savings-pdf|Deposit|EUR|Holiday', {
+      account_id: HOLIDAY,
+    })
     // The deposits have no category the memory knows: they go in under To sort.
     await store.setTicked(
       store.review!.lines.map((l) => l.ref),
@@ -640,11 +727,19 @@ describe('import end to end', () => {
     expect(store.phase).toBe('empty')
     expect(store.files).toEqual([])
 
-    expect(store.deviceFiles.map((f) => [f.id, f.name, f.format, f.period, f.waiting]).sort()).toEqual(
+    expect(
+      store.deviceFiles.map((f) => [f.id, f.name, f.format, f.period, f.waiting]).sort(),
+    ).toEqual(
       [
         [csvFile.id, 'jan.csv', 'revolut-csv', { from: '2026-01-02', to: '2026-01-08' }, 0],
         [pdf.id, 'jan.pdf', 'revolut-pdf', { from: '2026-01-01', to: '2026-01-31' }, 0],
-        [savings.id, 'holiday-savings.pdf', 'revolut-savings-pdf', { from: '2026-01-04', to: '2026-01-07' }, 0],
+        [
+          savings.id,
+          'holiday-savings.pdf',
+          'revolut-savings-pdf',
+          { from: '2026-01-04', to: '2026-01-07' },
+          0,
+        ],
       ].sort(),
     )
     for (const f of store.deviceFiles) expect(f.imported_at).toBeInstanceOf(Date)
@@ -662,7 +757,11 @@ describe('import end to end', () => {
     // An earlier Import left Rewe's payment pending: the month's completed line will replace it.
     await dropCsv(
       'pending.csv',
-      pay('Rewe', '2026-01-03 10:00:00', '-23.50', { State: 'PENDING', 'Completed Date': '', Balance: '' }),
+      pay('Rewe', '2026-01-03 10:00:00', '-23.50', {
+        State: 'PENDING',
+        'Completed Date': '',
+        Balance: '',
+      }),
     )
     await store.importSelected()
     store.dismissResult()
@@ -671,8 +770,12 @@ describe('import end to end', () => {
     const pendingLines = await allLines()
     expect(pendingLines.map((l) => l.state)).toEqual(['pending'])
     const balance = async () =>
-      (await w.db.exec<{ balance_value: number }>('SELECT balance_value FROM accounts WHERE id = ?', [REVOLUT]))[0]!
-        .balance_value
+      (
+        await w.db.exec<{ balance_value: number }>(
+          'SELECT balance_value FROM accounts WHERE id = ?',
+          [REVOLUT],
+        )
+      )[0]!.balance_value
 
     const { typed } = await dropWholeMonth()
     const typedBefore = (await w.transactions.findById(typed.id))!
@@ -691,7 +794,9 @@ describe('import end to end', () => {
     expect(rulesAfterImport.some((r) => r.outcome.category_id === FEES)).toBe(true)
     expect(await allTransactions()).not.toHaveLength(3)
     // Its lines: the CSV's five (the PDF's and the savings lines left with theirs), beside the replaced pending one.
-    const recordedIds = (await allLines()).map((l) => l.id).filter((id) => id !== pendingLines[0]!.id)
+    const recordedIds = (await allLines())
+      .map((l) => l.id)
+      .filter((id) => id !== pendingLines[0]!.id)
     expect(recordedIds).toHaveLength(5)
 
     expect(await leftOf()).not.toEqual(leftBefore)
@@ -700,7 +805,13 @@ describe('import end to end', () => {
 
     // The rows are as they were: the typed row without what the bank wrote, the pending row pending.
     const left = await allTransactions()
-    expect(left.map((t) => t.id).sort()).toEqual([pendingRow!.id, typed.id, left.find((t) => t.description__auto === null && t.id !== typed.id)!.id].sort())
+    expect(left.map((t) => t.id).sort()).toEqual(
+      [
+        pendingRow!.id,
+        typed.id,
+        left.find((t) => t.description__auto === null && t.id !== typed.id)!.id,
+      ].sort(),
+    )
     const typedNow = (await w.transactions.findById(typed.id))!
     expect(typedNow.description__auto).toBeNull()
     expect(typedNow.transaction_at).toEqual(typedBefore.transaction_at)
@@ -712,14 +823,18 @@ describe('import end to end', () => {
     expect(await balance()).toBe(balanceBefore)
     // The lines: only the pending one is live again, as it was.
     const live = await allLines()
-    expect(live.map((l) => [l.id, l.state, l.replaced_by])).toEqual([[pendingLines[0]!.id, 'pending', null]])
+    expect(live.map((l) => [l.id, l.state, l.replaced_by])).toEqual([
+      [pendingLines[0]!.id, 'pending', null],
+    ])
     // The log stays: every line the Import recorded is forgotten, its newest decision marked undone.
     const log = await w.db.exec<{ id: string; decision: string }>(
       'SELECT id, decision FROM import_lines WHERE deleted_at_utc IS NOT NULL',
     )
     expect(log.map((r) => r.id).sort()).toEqual([...recordedIds].sort())
     for (const row of log) {
-      const records = (JSON.parse(row.decision) as { records: { at: string; undone_at?: string }[] }).records
+      const records = (
+        JSON.parse(row.decision) as { records: { at: string; undone_at?: string }[] }
+      ).records
       const newest = records[records.length - 1]!
       expect(newest.at).toBe(result.stamp)
       expect(newest.undone_at).toEqual(expect.any(String))
@@ -730,7 +845,9 @@ describe('import end to end', () => {
     const month = store.deviceFiles.filter((f) => f.name !== 'pending.csv')
     expect(month).toHaveLength(3)
     expect(month.every((f) => f.imported_at === null && f.waiting > 0)).toBe(true)
-    expect(store.deviceFiles.find((f) => f.name === 'pending.csv')!.imported_at).toBeInstanceOf(Date)
+    expect(store.deviceFiles.find((f) => f.name === 'pending.csv')!.imported_at).toBeInstanceOf(
+      Date,
+    )
     expect(store.phase).toBe('review')
     expect(store.staged.map((l) => l.ref).sort()).toEqual(stagedRefs)
     expect(store.canUndo).toBe(false)

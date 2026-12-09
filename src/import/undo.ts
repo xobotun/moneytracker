@@ -80,7 +80,11 @@ const IN_LIST = (column: string) => `${column} IN (SELECT value FROM json_each(?
 
 type Stamps = { id: string; updated_at_utc: string; deleted_at_utc: string | null }
 
-async function stampsIn(ex: SqlExecutor, table: string, ids: readonly string[]): Promise<Map<string, Stamps>> {
+async function stampsIn(
+  ex: SqlExecutor,
+  table: string,
+  ids: readonly string[],
+): Promise<Map<string, Stamps>> {
   if (ids.length === 0) return new Map()
   const rows = await ex.exec<Stamps>(
     `SELECT id, updated_at_utc, deleted_at_utc FROM ${table} WHERE ${IN_LIST('id')}`,
@@ -110,13 +114,19 @@ export async function undoBlockedIn(
   const missing = opts.missingBlocks === true
   const asLeft = (r: Stamps | undefined) =>
     r === undefined ? !missing : r.deleted_at_utc === null && r.updated_at_utc === last.stamp
-  const transactions = await stampsIn(ex, 'transactions', [...last.created, ...last.added, ...last.deleted])
+  const transactions = await stampsIn(ex, 'transactions', [
+    ...last.created,
+    ...last.added,
+    ...last.deleted,
+  ])
   for (const id of [...last.created, ...last.added]) {
     if (!asLeft(transactions.get(id))) return UNDO_BLOCKED
   }
   for (const id of last.deleted) {
     const r = transactions.get(id)
-    if (r === undefined ? missing : r.deleted_at_utc !== last.stamp || r.updated_at_utc !== last.stamp) {
+    if (
+      r === undefined ? missing : r.deleted_at_utc !== last.stamp || r.updated_at_utc !== last.stamp
+    ) {
       return UNDO_BLOCKED
     }
   }
@@ -159,12 +169,19 @@ function followed<T extends TransactionUpdateInput>(values: T, redirects: TagRed
 function withEditFollowed(line: StagedLine, redirects: TagRedirects): StagedLine {
   const edit = line.choice?.edit
   if (edit === undefined || redirects.size === 0) return line
-  return { ...line, choice: { ...line.choice, edit: { ...edit, input: followed(edit.input, redirects) } } }
+  return {
+    ...line,
+    choice: { ...line.choice, edit: { ...edit, input: followed(edit.input, redirects) } },
+  }
 }
 
 /** Throws as `writeBatch` does for a transaction this database never held, and likewise for an import line. */
 async function assertHeldIn(tx: SqlExecutor, last: LastCommit): Promise<void> {
-  const deleted = await stampsIn(tx, 'transactions', last.deleted.map((d) => d.transaction_id))
+  const deleted = await stampsIn(
+    tx,
+    'transactions',
+    last.deleted.map((d) => d.transaction_id),
+  )
   for (const { transaction_id } of last.deleted) {
     if (!deleted.has(transaction_id)) throw new Error(`Transaction ${transaction_id} not found`)
   }
@@ -212,10 +229,18 @@ export async function undoImport(
       const writes: BulkWrite[] = [
         ...last.created.map((id): BulkWrite => ({ op: 'delete', id })),
         ...last.added.map(
-          (a): BulkWrite => ({ op: 'update', id: a.transaction_id, patch: followed(a.values, redirects) }),
+          (a): BulkWrite => ({
+            op: 'update',
+            id: a.transaction_id,
+            patch: followed(a.values, redirects),
+          }),
         ),
         ...last.deleted.map(
-          (d): BulkWrite => ({ op: 'create', id: d.transaction_id, input: followed(d.input, redirects) }),
+          (d): BulkWrite => ({
+            op: 'create',
+            id: d.transaction_id,
+            input: followed(d.input, redirects),
+          }),
         ),
       ]
       return { writes, newTags: [] }
@@ -238,7 +263,10 @@ export async function undoImport(
         kept.lines.map((l) => withEditFollowed(l, redirects)),
         withoutKeptEdit,
       )
-      await deps.staging.forgetLeftIn(tx, new Map(kept.left.map((l): [UUID, UUID[]] => [l.file_id, l.ids])))
+      await deps.staging.forgetLeftIn(
+        tx,
+        new Map(kept.left.map((l): [UUID, UUID[]] => [l.file_id, l.ids])),
+      )
       await deps.staging.setLastCommitIn(tx, null)
     })
   } catch (e) {

@@ -338,7 +338,10 @@ async function answer(choice: 'keep' | 'rewrite') {
           </label>
         </div>
         <!-- A flag has no third value. -->
-        <div v-if="c.field !== 'auto_match' && c.field !== 'is_online'" class="flex items-center gap-2">
+        <div
+          v-if="c.field !== 'auto_match' && c.field !== 'is_online'"
+          class="flex items-center gap-2"
+        >
           <RadioButton
             v-model="answers[c.field]!.choice"
             :input-id="`merge-${c.field}-other`"

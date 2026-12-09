@@ -48,7 +48,9 @@ describe('timedNameBasedId', () => {
     const id = timedNameBasedId(at, 'import_transaction', 'line-1')
     expect(timedNameBasedId(new Date(at.getTime()), 'import_transaction', 'line-1')).toBe(id)
     expect(timedNameBasedId(at, 'import_transaction', 'line-2')).not.toBe(id)
-    expect(timedNameBasedId(new Date(at.getTime() + 1), 'import_transaction', 'line-1')).not.toBe(id)
+    expect(timedNameBasedId(new Date(at.getTime() + 1), 'import_transaction', 'line-1')).not.toBe(
+      id,
+    )
     // The parts are kept apart as nameBasedId keeps them.
     expect(timedNameBasedId(at, 'a|b', 'c')).not.toBe(timedNameBasedId(at, 'a', 'b|c'))
   })

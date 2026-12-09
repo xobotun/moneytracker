@@ -225,10 +225,20 @@ describe('ImportLinesRepository', () => {
 
   it('putting lines back writes them as they were and marks only their Import’s records undone', async () => {
     // A pending line, recorded by an earlier Import, then replaced by a later one with no record of its own.
-    const pending = write({ state: 'pending', written: { amount__from: { value: -1234, scale: 2, currency: 'EUR' } } })
+    const pending = write({
+      state: 'pending',
+      written: { amount__from: { value: -1234, scale: 2, currency: 'EUR' } },
+    })
     await record([pending])
-    const completed = write({ id: asUuid('line-2'), line_key: `${KEY}|completed`, decision: [decided(LATER)] })
-    await record([{ ...pending, state: 'replaced', replaced_by: completed.id, decision: [] }, completed], LATER)
+    const completed = write({
+      id: asUuid('line-2'),
+      line_key: `${KEY}|completed`,
+      decision: [decided(LATER)],
+    })
+    await record(
+      [{ ...pending, state: 'replaced', replaced_by: completed.id, decision: [] }, completed],
+      LATER,
+    )
     // A line recorded again by the later Import, with a record of its own.
     const again = write({ id: asUuid('line-3'), line_key: `${KEY}|3` })
     await record([again])
@@ -245,7 +255,9 @@ describe('ImportLinesRepository', () => {
       deleted_at_utc: null,
       written: JSON.stringify(pending.written),
     })
-    expect(JSON.parse((await stored('line-1')).decision as string).records).toEqual([decided(STAMP)])
+    expect(JSON.parse((await stored('line-1')).decision as string).records).toEqual([
+      decided(STAMP),
+    ])
     expect(await stored('line-3')).toMatchObject({ transaction_id: TX1, updated_at_utc: LATEST })
     expect(JSON.parse((await stored('line-3')).decision as string).records).toEqual([
       decided(STAMP),

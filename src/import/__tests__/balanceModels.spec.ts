@@ -49,7 +49,9 @@ describe('balanceGroups', () => {
       { Current: 'per_line' },
       { 'revolut-csv|Current|EUR|': C, 'revolut-csv|Current|USD|': C },
     )
-    expect(groups).toEqual([{ model: 'per_line', file_id: FILE, product: 'Current', account_ids: [C] }])
+    expect(groups).toEqual([
+      { model: 'per_line', file_id: FILE, product: 'Current', account_ids: [C] },
+    ])
   })
 
   it('a per-pocket statement is one group per pocket', () => {

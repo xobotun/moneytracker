@@ -29,7 +29,10 @@ export function balanceGroups(
   for (const file of files) {
     const fileModels = models[file.id] ?? {}
     // Insertion order of the first part of each group is kept.
-    const buckets = new Map<string, { product: string; model: BalanceModel; accounts: Set<ShortId> }>()
+    const buckets = new Map<
+      string,
+      { product: string; model: BalanceModel; accounts: Set<ShortId> }
+    >()
     for (const part of parts[file.id] ?? []) {
       const account = answers(file.id, part.key)
       const model = fileModels[part.product]
