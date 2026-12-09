@@ -8,12 +8,6 @@ Sources: docs/plans/2026-10-28-transactions-list-design.md (all, with §14 "As b
 The user opens the app to check recent entries, newest first ("did I record that"), and scrolls back through older days.
 Where: the Transactions page (phone and PC)
 
-- **TXLIST-01.1** (screen) The app opens on the Transactions page, which is first in the navigation.
-  Example: the user starts the app and lands on Transactions; the navigation lists "Transactions" first and has no Home item.
-  Source: transactions-list-design §2 (route and nav); TASKS Done "Transaction dialog" (Opening it: "the app opens on Transactions (`/` leads there; Home left the navigation)"); overrides design §2 "Home stays a placeholder".
-- **TXLIST-01.2** (screen) The list is grouped by day, newest day first; within a day, newest first by the moment, ties by id. The day comes first in the order, not the moment.
-  Example: a transaction at 23:00 on Mon 26 Oct in Berlin and one at 01:00 on Tue 27 Oct in Tbilisi (an hour earlier as an instant, 21:00 UTC against 22:00 UTC): the Tbilisi row sits under 27 Oct, above the 26 Oct group, and no day group is broken.
-  Source: transactions-list-design §3 (Order; "my call, from the review").
 - **TXLIST-01.3** (screen) The list opens at today: today's header right under the pinned area, at once and without a visible scroll. Days after today are not above it in view but folded into the Future bar (TXLIST-05). With no days above, the list opens at the top of the page.
   Example: today is Wed 9 Dec, rows exist on 12 Dec; with the Future bar folded the page opens showing the bar and, under it, the header "Today"; no scrolling animation is seen.
   Source: transactions-list-design §3 (Opening position), §14 (Opening position; CP 3, call 5); the CP 3 line overrides design §3 "Days after today are above it and are reached by scrolling up".
@@ -31,7 +25,7 @@ Where: the Transactions page (phone and PC)
   Source: transactions-list-design §14 (Only the content scrolls; Pavel, during the build).
 - **TXLIST-01.8** (screen) "Today" is the device's date, read again at local midnight and when the page is shown again; a new date reloads the list and opens it at today, or at the day of an active jump.
   Example: the page stays open on a PC overnight; at midnight the header that read "Today" reads "Yesterday", and the list shows the new today. Which day a moment falls on is TZ's.
-  Source: transactions-list-design §14 (Refresh round 2, calls: `today` / `now` re-read at local midnight and on `visibilitychange`; 7N).
+  Source: transactions-list-design §14 (Refresh round 2, calls: `today` / `now` re-read at local midnight and on `visibilitychange`; 7N). See also TZ-04.1.
 
 ## TXLIST-02 Read one transaction at a glance
 The user reads a row to see what it was, where the money came from and what it was for, without opening it.
@@ -52,9 +46,10 @@ Where: the Transactions page, full rows (phone and PC)
 - **TXLIST-02.5** (screen) Line 3 shows the categories as chips (a split shows the largest part's category plus "+N" for the others), then the journey, then the plain tags, as tag chips; a nested tag leads with its leaf: the parent path lighter on the PC, the leaf alone on the phone, the full path on hover and for screen readers.
   Example: a split Groceries 18.00 €, Household 4.00 €, Pharmacy 2.00 € shows "Groceries +2"; the nested category Food › Groceries reads "Groceries" on the phone and "Food › Groceries" with the parent lighter on the PC.
   Source: transactions-list-design §4 (Line 3), §14 (CP 4: "Category chips lead with the leaf").
-- **TXLIST-02.6** (screen) The automatic note an import wrote (`description__auto`) is not shown in a row and not searched.
-  Example: a row an import created with an automatic summary shows only its own description on line 2, and searching a word of the summary finds nothing.
-  Source: transactions-list-design §4 (Line 2: "neither shown nor searched in this slice", "my call, from the review"); not rechecked against later import work.
+- **TXLIST-02.6** (screen) The automatic note an import wrote (`description__auto`) is not shown in a row; the search finds the bank's own text in it (TXLIST-10.1).
+  Example: a row an import created with an automatic summary shows only its own description on line 2; searching a word of the bank's text in the summary finds the row.
+  Source: import-design §6.4 (`description__auto` is written "for the dialog's Auto note and for search"); import-engine-plan Task 18 (`descriptions()` returns the summary's `text`, "so search finds the bank's text"; spec "search finds the bank's text of an imported row"); transactions-list-design §4 (Line 2: "neither shown nor searched in this slice"). Overrides the "not searched" half of transactions-list-design §4 (a first-slice call, written before the import).
+
 - **TXLIST-02.7** (screen) A row with a date only (its time source is `date`) shows no time: its time cell is empty, an otherwise empty second line is hidden on the phone, the row's button reads "Edit <title>", and it is not drawn as not yet happened on its own day.
   Example: a direct debit "Rewe" imported with a date of today (a date only) shows no time, no 85 % fade, and its button reads "Edit Rewe".
   Source: import-map "Rows with a date only"; import-design §6.6.
@@ -84,15 +79,12 @@ Where: the Transactions page, full rows (phone and PC)
 - **TXLIST-03.6** (screen) An expense is "−" in normal text, an income "+" in green, and a transfer in normal text with its ⇄ badge and no sign; grey and faded text is kept for rows not yet happened and for ≈ amounts.
   Example: −23.70 € for a grocery run in normal text; +2,000.00 € salary in green; a 100.00 € transfer in normal text, not grey.
   Source: transactions-list-design §4 (Kinds), §14 (Transfers in normal text; Pavel, 2026-10-30).
-- **TXLIST-03.7** (screen) Every ≈ amount is drawn as a derived value (fainter), and hover or focus names its source: "at the rate of 26 Oct", or "newest before …" for a fallback rate; no provider is named.
+- **TXLIST-03.7** (screen) Every ≈ amount is drawn as a derived value (fainter), and hover or focus names its source: "at the rate of 26 Oct", or "newest before …" for a fallback rate; no provider is named. See also TZ-08.4.
   Example: hovering ≈ 24.07 € on a 26 Oct row reads "at the rate of 26 Oct"; a row whose day had no rate says its rate is the newest before that day.
   Source: transactions-list-design §8 (Look), §14 (≈ titles); overrides design §8 "at the ECB rate of 26 Oct".
 - **TXLIST-03.8** (screen) On the phone the amounts stack in one right-hand column: the account amount, its ≈, the paid amount with a small "paid", its ≈, and, in a statement, "= balance". On the PC they sit in labelled columns, "From account" and "Paid", and "Balance" in a statement, with the labels in the pinned area.
   Example: at 390 px a KZT-to-GEL row stacks −12,500.00 KZT, ≈ 25.00 €, 65.00 GEL "paid", ≈ 24.07 €; at 1280 px the same row has two amount columns under "From account" and "Paid".
   Source: transactions-list-design §14 (CP 4).
-- **TXLIST-03.9** (calc) A row dated after today converts at today's rates, and no applied rate is resolved for a day after today.
-  Example: a row dated 12 Dec shown on 9 Dec converts at 9 Dec's rate; no rate row is written for 12 Dec.
-  Source: transactions-list-design §14 (Rates for later days).
 - **TXLIST-03.10** (screen) [gap] What a row's own ≈ line shows when no rate exists for its currency pair, even as a fallback, is not recorded; only the day header's way of naming the missing rate is.
   Example: a GEL row with no GEL → EUR rate anywhere: the header says "no GEL → EUR rate", but whether the row's ≈ line is empty, shows a dash or names the pair is not in the records.
   Source: transactions-list-design §8 (Missing rates, Bounds), §14 (Day header); the nearest record names only the header.
@@ -107,21 +99,21 @@ Where: the Transactions page (phone and PC)
 - **TXLIST-04.2** (screen) With exactly one account picked, overrides are ignored: rows sit under the day they happened, in the order they happened, so the order and the running balance match the bank's statement.
   Example: the same rent with Wallet alone picked sits under "Wed, 28 Oct".
   Source: transactions-list-design §3 (With one account selected).
-- **TXLIST-04.3** (screen) A row shown on a day other than its override carries a faint marker before its description: in the statement, "accounted for 1 Nov"; in the normal list, where it sits under its override, "paid 28 Oct". Hover or focus says "Date override: accounted for 1 Nov, paid on 28 Oct". The words are not "booked".
+- **TXLIST-04.3** (screen) A row shown on a day other than its override carries a faint marker before its description: in the statement, "accounted for 1 Nov"; in the normal list, where it sits under its override, "paid 28 Oct". Hover or focus says "Date override: accounted for 1 Nov, paid on 28 Oct". The words are not "booked". See also TZ-06.2 and TZ-06.3.
   Example: normal list, under 1 Nov, the rent's line 2 starts "paid 28 Oct"; in Wallet's statement, under 28 Oct, it starts "accounted for 1 Nov".
   Source: transactions-list-design §4 and §3 (Override marker; Pavel: not "booked", "which a bank uses for its own posting date"), §14 (CP 4: the marker keeps its place on line 2).
 - **TXLIST-04.4** (calc) A row with a date override still converts at the rate of the day it happened, never its override day and not today; it counts in the header of the day it sits under.
   Example: base EUR, 1 EUR = 500.00 KZT on 28 Oct: a rent of 125,000.00 KZT paid 28 Oct with an override of 1 Nov counts ≈ 250.00 € in the 1 Nov header.
-  Source: transactions-list-design §8 (Which rate: "not its date override, not today").
+  Source: transactions-list-design §8 (Which rate: "not its date override, not today"). See also TZ-08.1.
 
 ## TXLIST-05 See what is still to come
 The user has rows dated in the future (a booked trip, rent next month) and wants them out of the way but findable.
 Where: the Transactions page (phone and PC)
 
-- **TXLIST-05.1** (screen) A row whose real moment is after now is drawn at 85 % opacity; a row that has happened but is counted later (an override into the future) is drawn at full opacity.
+- **TXLIST-05.1** (screen) A row whose real moment is after now is drawn at 85 % opacity; a row that has happened but is counted later (an override into the future) is drawn at full opacity. See also TZ-04.3.
   Example: a flight bought today for 20 Dec is faded; the rent paid today with an override of 1 Jan is not.
   Source: transactions-list-design §3 (Not yet happened).
-- **TXLIST-05.2** (screen) Days after today fold into one bar "Future transactions · N" above Today. Closed, the bar shows its date range at the right; open, it shows "Fold". It is closed by default.
+- **TXLIST-05.2** (screen) Days after today fold into one bar "Future transactions · N" above Today. Closed, the bar shows its date range at the right; open, it shows "Fold". It is closed by default. See also TZ-04.2.
   Example: three rows dated 12 Dec to 20 Dec: the closed bar reads "Future transactions · 3" with "12 Dec – 20 Dec" at the right.
   Source: transactions-list-design §14 (CP 3; 7I: "Future transactions", renamed from "Later · 3 entries"); overrides TASKS Done "Transactions list" ("Later · N entries"). What N counts is not stated beyond "entries".
 - **TXLIST-05.3** (screen) The bar and, unfolded, every future day sit in one rounded block on a slightly grayer background, the same colour the bar has on hover, down to but not including Today. Folded, only the bar sits on it.
@@ -149,7 +141,7 @@ Where: the Transactions page (phone and PC)
   Source: transactions-list-design §5 (Text, Pavel's "neighbour rule"; "my call": the same day only).
 - **TXLIST-06.3** (screen) Two rows are neighbours only when their categories, plain tags, merchant, location and journey all match; a merged tag counts as the tag it went into.
   Example: two Groceries rows at different merchants (Rewe, then Lidl) are not neighbours, so the second shows its merchant and tags again.
-  Source: transactions-list-design §14 (7L review, "Neighbours share every kind of tag", the controller's ruling; Pavel: "merchants … are tags too"); transactions-list-design §5 (7L).
+  Source: transactions-list-design §14 (7L review, "Neighbours share every kind of tag", the controller's ruling, reading Pavel's neighbour rule "same tags and categories" to cover merchants, places and journeys; the words "are tags too" are the controller's, not Pavel's); transactions-list-design §5 (7L); TASKS Done "Pavel's answers on the refresh (2026-10-30)" (7L, "controller ruling").
 - **TXLIST-06.4** (screen) Compact rows show the amount from the account, with ≈ the base currency as its own column on the PC, and the balance in a statement; the paid amount stays a full-row thing. A row that shows its description alone is indented under a thin line joining it to the row above, and on the PC its repeated category is dimmed.
   Example: a compact row "milk for Ann" under "weekly shop · Groceries" is indented under a line, with −2.10 € in the amount column and, on the PC, ≈ −2.10 € beside it.
   Source: transactions-list-design §5 (Amount), §14 (CP 6, which overrides design §5's "no time"); the CP 6 note that compact PC rows have a ≈ base column.
@@ -159,9 +151,6 @@ Where: the Transactions page (phone and PC)
 - **TXLIST-06.6** (screen) Switching density keeps the same transaction at the same place: the held row is the first whose top is at or below the bottom of the pinned area and of any stuck day header. With the Filter panel open, the list holds still and the switch applies when the panel closes; a scroll made meanwhile lets the held row go.
   Example: the user scrolled to the 4 Nov rows, switches from full to compact: the first row at the top of the view is still there afterwards.
   Source: transactions-list-design §14 (CP 6 and "Other rulings": the density anchor; a scroll made while the panel is open).
-- **TXLIST-06.7** (data) A per-device "Group neighbouring transactions" setting, "Always", "Compact rows only" (the default), "Full rows only" or "Never", decides which row kinds apply the neighbour rule; the setting itself is CONF's.
-  Example: with "Never", compact rows show their normal text, with no line and no dimming; with "Always", full rows group too.
-  Source: transactions-list-design §14 (7H; Pavel, 2026-10-30: "can we also implement the neighbour rule for 'Full mode' too? Actually, make it a setting"); TASKS Done "Pavel's answers on the refresh (2026-10-30)".
 - **TXLIST-06.8** (screen) With grouping on in full rows, a continuation keeps its own time and amounts. Its description goes where the group's first row has its own: in line 2, muted and smaller, when the first row's title is a merchant, place, transfer or category; as its title when the first row's title is a description. Its account is left out when the whole group is on one account, and its chips are hidden visually but still read out.
   Example: a first row "Rewe · Mitte" (description "weekly shop") then a continuation "milk for Ann": the continuation shows "milk for Ann" as small muted text with no title and no account when both are on Kaspi KZT.
   Source: transactions-list-design §14 (7H; 7L, Pavel, 2026-10-31, which overrides 7H's continuation look).
@@ -213,16 +202,13 @@ Where: the Transactions page, one account picked (phone and PC)
   Source: transactions-list-design §7 (Account), §14 (7K: `statementAccountId`).
 - **TXLIST-08.2** (calc) The running balance is the account's balance after the row, in its own currency, in the order the rows happened (the day at the place, the moment, the id).
   Example: Wallet held 1,000.00 € before 26 Oct. Rows: Mon 26 Oct 08:00 Groceries −23.70 € gives 976.30 €; 26 Oct 12:30 Café −2.10 € gives 974.20 €; Tue 27 Oct 09:15 Groceries −9.40 € gives 964.80 €. Newest first the list shows 27 Oct −9.40 / 964.80; 26 Oct −2.10 / 974.20 and −23.70 / 976.30.
-  Source: transactions-list-design §6, §3.
+  Source: transactions-list-design §6, §3. See also TZ-05.3.
 - **TXLIST-08.3** (calc) The balance is the account's real balance whatever other filters are on: it is counted over all the account's live rows and the picked rows are shown afterwards, so the balance jumps over the hidden rows like the bank's statement does.
   Example: Wallet with the rows of TXLIST-08.2 and the category Groceries picked shows 27 Oct −9.40 / 964.80 and 26 Oct −23.70 / 976.30: the hidden −2.10 € explains the step from 976.30 € to 964.80 €.
   Source: transactions-list-design §6 ("my call, from the review").
 - **TXLIST-08.4** (calc) The balance moves by the account's whole side of each transaction, never by a category part.
   Example: a split order of 140.00 € (Clothing 60.00 € + Office 80.00 €) from a balance of 500.00 € gives 360.00 € under a Clothing filter, not 440.00 €.
   Source: transactions-list-design §6.
-- **TXLIST-08.5** (calc) The newest row's balance equals the account's balance on the Accounts page with every row counted, also where a later moment sits on an earlier day.
-  Example: a Berlin 23:00 row on the 26th sits below a Tbilisi 01:00 row on the 27th (an earlier instant); the top row's balance includes both, and the Accounts page shows the same.
-  Source: transactions-list-design §6, §14 (Fixed after the final review); see ACCT-13.4.
 - **TXLIST-08.6** (calc) A transfer is seen from the picked account: its side first, "−" when money leaves it, "+" when it arrives, in normal text; the balance moves by that side.
   Example: a transfer of 100.00 € from Wallet to Revolut EUR shows −100.00 € in Wallet's statement and +100.00 € in Revolut's.
   Source: transactions-list-design §4 (Kinds, "my call"), §14 (Transfers in normal text).
@@ -287,9 +273,9 @@ Where: the Transactions page, the Filter panel and the chips (phone and PC)
 The user types a word to find a transaction every couple of months.
 Where: the Transactions page, the search (phone and PC)
 
-- **TXLIST-10.1** (calc) The search is case-insensitive and looks in the description and in the names and other names of the transaction's merchant, place, journey, categories and plain tags; it folds case beyond ASCII.
+- **TXLIST-10.1** (calc) The search is case-insensitive and looks in the description, in the bank's text of an imported row's automatic note, and in the names and other names of the transaction's merchant, place, journey, categories and plain tags; it folds case beyond ASCII.
   Example: "café" and "CAFÉ" both find a row whose description is "Café Bonanza".
-  Source: transactions-list-design §7 (Text search); TASKS Done "Transactions list (read-only)" ("folding case beyond ASCII").
+  Source: transactions-list-design §7 (Text search); TASKS Done "Transactions list (read-only)" ("folding case beyond ASCII"); import-engine-plan Task 18 (the bank's text; TXLIST-02.6).
 - **TXLIST-10.2** (calc) A tag's name finds only the transactions that carry that tag itself, not those of its sub-tags; the names of deleted tags find nothing (a merged tag's names live on the tag it went into).
   Example: "food" finds a row tagged Food but not one tagged Groceries under Food; the old name of a merged tag finds the rows of the tag it went into.
   Source: transactions-list-design §7 (Text search; "my calls").
@@ -325,9 +311,9 @@ Where: the Transactions page, the Filter panel's "Jump to a date" (phone and PC)
 - **TXLIST-11.6** (data) In a statement the balances and "end" of days above a jump come from all the account's rows, like any other day.
   Example: Wallet's statement jumped to 11 Sep shows the right balance on rows of the loaded days above it.
   Source: transactions-list-design §14 (7J).
-- **TXLIST-11.7** (screen) [gap] A date typed into the Jump to a date field in ISO form is rewritten by the picker as it is typed ("2026-10-15" becomes "2026-10-051"), so Enter goes to 1 Oct instead of 15 Oct; the expected behaviour is a typed day moving to that day, as in the transaction dialog's date field. Picking in the calendar works.
-  Example: the user types 2026-10-15 and presses Enter: the list moves to 1 Oct; expected: 15 Oct.
-  Source: TASKS Known defects / open decisions (the DatePicker rewrite; "Still open in the Transactions filter's 'Jump to a date'"); transactions-list-design §14 (7L: the typed day).
+- **TXLIST-11.7** (screen) [known defect] A day typed into the Jump to a date field in ISO form moves the list to that day on Enter, as in the transaction dialog's date field. Today the picker rewrites the text as it is typed ("2026-10-15" becomes "2026-10-051") and Enter goes to 1 Oct; picking in the calendar works.
+  Example: the user types 2026-10-15 and presses Enter: the list moves to 15 Oct (it moves to 1 Oct today).
+  Source: transactions-list-design §14 (7L: "A typed day moves the list on Enter or a tap outside the panel"). Defect: TASKS Known defects / open decisions (the DatePicker rewrite; "Still open in the Transactions filter's 'Jump to a date'").
 
 ## TXLIST-12 Change a filter without losing my place
 The user scrolled months down, then narrows the list by a merchant or category and wants to stay at that time.
@@ -361,13 +347,13 @@ Where: the Transactions page (phone and PC)
   Source: balance-corrections-design §3, §4 (The row); TASKS Done "Balance corrections" (Transactions list).
 - **TXLIST-13.2** (screen) The amount column shows the difference, faint and signed, with its source as the title; the difference is the typed amount minus the balance just before.
   Example: Wallet held 140.00 € before; the user typed 123.79 €: the row shows −16.21 € faint, titled "123.79 € counted, 140.00 € in the app before".
-  Source: balance-corrections-design §1, §4; see ACCT-07.1.
+  Source: balance-corrections-design §1, §4; see ACCT-07.1. See also ACCT-07.1.
 - **TXLIST-13.3** (screen) In a statement the Balance column shows the amount typed, in plain text; in the all-accounts list line 2 says "set to <amount>".
   Example: Wallet's statement row shows 123.79 € in the Balance column; the all-accounts list shows "set to 123.79 €" on line 2.
   Source: balance-corrections-design §4 (The row).
 - **TXLIST-13.4** (screen) A correction never shows under a category or tag filter, since it carries none; under a search it shows only when its note matches; an account filter shows the corrections of the accounts picked.
   Example: with the category Groceries picked the correction is hidden; searching "counted" shows it when its note reads "counted the wallet"; picking Wallet shows Wallet's corrections only.
-  Source: balance-corrections-design §4, "Calls made" (The Transactions list); TASKS Done "Balance corrections" (Transactions list).
+  Source: balance-corrections-design §4, "Calls made" (The Transactions list); TASKS Done "Balance corrections" (Transactions list). See also ACCT-07.11.
 - **TXLIST-13.5** (calc) A day header's "spent" and "earned" never count a correction; a statement's "out" and "in" count only transactions, while "end" includes it.
   Example: Wallet holds 150.00 € before Mon 26 Oct: an expense −10.00 € at 09:00 makes 140.00 €; a correction at 18:00 to 123.79 € makes the day's out 10.00 €, in 0.00 € and end 123.79 €; the header's spent is 10.00 €.
   Source: balance-corrections-design §4 (The day header), §7, "Calls made" (The Transactions list, "May be controversial": out and in no longer explain end).
@@ -376,7 +362,7 @@ Where: the Transactions page (phone and PC)
   Source: balance-corrections-design §3 (The statement's running balance).
 - **TXLIST-13.7** (screen) Clicking a correction's row opens the correction dialog to edit it, not the transaction dialog.
   Example: the user clicks the "Balance correction" row: the correction dialog opens with 123.79 €. The dialog is ACCT-08's.
-  Source: balance-corrections-design §4 (Clicking the row); ACCT-08.1.
+  Source: balance-corrections-design §4 (Clicking the row). See also ACCT-08.2 for editing a correction.
 - **TXLIST-13.8** (screen) [gap] How a correction looks in compact rows, and whether it takes part in the neighbour rule, is not recorded; only the full row is described.
   Example: the user switches Wallet's statement to compact: whether the correction shows as one line with its difference and the typed balance is not in the records.
   Source: balance-corrections-design §4 (describes the row without naming a density).
@@ -390,30 +376,28 @@ Where: the Transactions page, the "From the import of …" chip (phone and PC)
 
 - **TXLIST-14.1** (screen) "Show these <n> in Transactions" on an import's result opens the list at `?imported=<stamp>`, showing the rows that import wrote or added to, with a chip "From the import of <day, time>". Removing the chip removes `imported` from the address.
   Example: an import of 9 Dec 2026 14:05 wrote 3 new rows and added the bank's data to 2 rows the user had typed: the list shows those 5 rows under the chip, and the chip's button clears the filter.
-  Source: import-page-plan Task P7 (the Transactions page); CLAUDE.md "Workflow" (`importedAt`, URL `imported=`); STAGE holds the result page and its button.
+  Source: import-page-plan Task P7 (the Transactions page); CLAUDE.md "Workflow" (`importedAt`, URL `imported=`); STAGE holds the result page and its button. See also STAGE-13.4.
 - **TXLIST-14.2** (screen) An imported transaction is drawn as any other row of the list; only the Import review draws guesses faint (`guessed`), with their source on hover.
   Example: a row the import created shows its merchant and category in normal text on the Transactions page, and the same fields faint on the review page.
   Source: CLAUDE.md "UI rules" ("A Transactions row … takes `guessed` … the import's review uses it"); import-map ("the Transactions row of a line").
-- **TXLIST-14.3** (screen) [gap] Whether the import chip counts on the Filter button, combines with other filters and the search (and so can leave "Nothing matches"), and goes with Clear filters is not recorded.
-  Example: with the import chip on, the user picks the category Groceries: whether the list shows only the import's Groceries rows and the button reads "Filter •1" is not in the records.
-  Source: CLAUDE.md "Workflow" (`matchesListFilter` ignores `importedAt`); import-page-plan Task P7; transactions-list-design §14 (7K counts accounts and tags).
+- **TXLIST-14.3** (screen) [gap] Whether the import chip combines with the other filters and the search (and so can leave "Nothing matches"), and whether Clear filters removes it, is not recorded; the count and the correction rows are settled in TXLIST-14.5.
+  Example: with the import chip on, the user picks the category Groceries: whether the list shows only the import's Groceries rows is not in the records.
+  Source: CLAUDE.md "Workflow" (`matchesListFilter` ignores `importedAt`); import-page-plan Task P7 and call 55.
 - **TXLIST-14.4** (screen) [gap] What the list shows once the import is undone (its rows gone or reverted) while `imported=<stamp>` is open or reloaded is not recorded.
   Example: the user opens the chip's list, undoes the import on the Import page, and returns: whether the list is empty, shows "Nothing matches" or drops the chip is not in the records.
   Source: import-page-plan Task P7 ("the rows whose live import lines carry that stamp"); import-map ("Undo of the last Import").
+
+- **TXLIST-14.5** (screen) The import chip is not counted on the Filter button, and the list under it hides balance corrections.
+  Example: with the chip "From the import of 9 Dec, 14:05" on and nothing else picked, the button reads "Filter" with no number; a correction of Wallet does not appear among the import's rows.
+  Source: import-page-plan "Calls made" 55 (P7: sensible; Pavel had answered none of these by 2026-12-03). Stands unanswered; see "Declined or undecided".
 
 ## TXLIST-15 Hide amounts while someone looks
 The user turns on Hide amounts in a public place and wants no figure on the page readable.
 Where: the Transactions page (phone and PC); the setting itself is APP's
 
-- **TXLIST-15.1** (screen) Every amount on the page goes through the Hide amounts setting: rows, ≈ lines, balances, the chip's balance, the statement header, the day headers and a statement's flow and end. Showing one amount of a row shows all of that row's amounts.
-  Example: with Hide on, a −23.70 € row, its ≈ line and its balance are blurred; tapping the amount shows all three until the user leaves the page.
-  Source: transactions-list-design §8 (Hide amounts), §14 (Hide amounts; CP 7).
 - **TXLIST-15.2** (screen) Hiding keeps the "−" and "+" signs, the colours, and a day header's sign and relation; on the phone the "= " before a hidden balance still shows that a balance exists.
   Example: with Hide on, the day header still reads "−" with a blurred number, and the income stays green.
-  Source: transactions-list-design §14 (Hide amounts; Refresh round 2 calls: `keepSign`; "Limits, left open").
-- **TXLIST-15.3** (screen) The page has its own toggle: an icon button in the phone's top bar and a labelled button on the PC, filled while on, with `aria-pressed`, flipping the same per-device setting as Settings. It never sits inside another button.
-  Example: pressing it on the phone blurs the figures; Settings shows the setting on.
-  Source: transactions-list-design §14 (CP 7; calls: the Hide amounts toggle).
+  Source: transactions-list-design §14 (Hide amounts; Refresh round 2 calls: `keepSign`; "Limits, left open"). See also APP-06.5.
 
 ## TXLIST-16 Use the page on a phone and on a PC
 The user uses the same page on both, with one rule for which is which.
@@ -439,18 +423,12 @@ Where: the Transactions page (phone and PC); the dialog is TXN's
 - **TXLIST-17.1** (screen) A row is clickable: a tap or click on it opens the dialog to edit it (`?edit=<id>`); a row looks clickable. A row's button is named for its target ("Edit Rewe"). New entries come from the phone's floating button and the PC's Add (key N). This replaces the first slice's read-only rows.
   Example: the user taps the Rewe row: the dialog opens with its fields; at the PC, pressing N opens a new one.
   Source: TASKS Done "Transaction dialog" (Opening it); CLAUDE.md "UI rules"; overrides TASKS Done "Transactions list" ("read-only, no row is clickable") and design §2 (Read-only).
-- **TXLIST-17.2** (screen) After a save the list keeps the reader's place; at today's opening position it shows the new row.
-  Example: the reader is at today and saves an expense dated now: the new row appears at the top of today; one scrolled to 12 Aug stays there.
-  Source: TASKS Done "Transaction dialog" (Saving: "The list keeps the reader's place; at today's opening position it shows the new row").
 - **TXLIST-17.3** (screen) The list reloads when the page is shown again, so what another device synced appears; the first slice needed no live update while the page is open.
   Example: the user syncs in Settings, returns to Transactions: the new rows are there.
   Source: transactions-list-design §10 (Data and state).
 - **TXLIST-17.4** (sync) [gap] Whether rows a sync brings in while the page is open appear without leaving it, and whether the page's day totals and balances then update, is not recorded after the dialog was added.
   Example: a sync finishes in the background while the list is open and one row of 5 Dec is new: whether it appears at once is not in the records.
   Source: transactions-list-design §10 ("live updates while it is open are not needed in this slice"); SYNC holds when sync runs.
-- **TXLIST-17.5** (screen) After a delete, the page's toast offers Undo for 10 seconds, and Undo brings the row back into its place in the list.
-  Example: the user deletes the Rewe row, the toast offers Undo, and Undo puts the row back under its day.
-  Source: TASKS Done "Transaction dialog" (Delete and Undo); the dialog's side is TXN's.
 
 ## Decided, not built yet
 
@@ -469,6 +447,7 @@ Where: the Transactions page (phone and PC); the dialog is TXN's
 - The DatePickers' month names in the Day first and Month first orders come from PrimeVue's locale (English), not the browser's. Source: transactions-list-design §14 ("Limits, left open").
 - On the PC and with the nav at the bottom, a Filter-panel pick that makes the list shorter than the scroll offset closes the panel (the list then opens at the reader's day): a known limit. Source: TASKS Known defects / open decisions.
 - A group's header that wraps to three lines under Hide amounts could still cover part of a focused row action: the scroll margin is a fixed 3.5rem, not measured. Source: transactions-list-design §14 ("Limits, left open").
+- The import chip's Filter-button count and its hiding of corrections (TXLIST-14.5): import-page-plan call 55, a sensible call Pavel never answered; it stands as made. Source: import-page-plan "Calls made" 55.
 - A warning for two corrections close together, a "checked on" marker and a report line for corrections: not built, no decision either way (see ACCT's lists). Source: balance-corrections-design "Calls made" (Not built).
 
 ## Gaps and conflicts
@@ -478,22 +457,14 @@ Where: the Transactions page (phone and PC); the dialog is TXN's
 - TXLIST-07.8 [gap] A split with two parts in the picked category: the chip shows one part, the header adds both.
 - TXLIST-09.12 [gap] There is no date-range filter.
 - TXLIST-10.5 [gap] The search folds case, not accents.
-- TXLIST-11.7 [gap] A typed ISO date in Jump to a date is rewritten by the picker.
+- TXLIST-11.7 [known defect] A typed ISO date in Jump to a date is rewritten by the picker (TASKS Known defects).
 - TXLIST-13.8 [gap] How a correction looks in compact rows and in the neighbour rule.
 - TXLIST-13.9 [gap] A correction dated after today and the Future bar.
-- TXLIST-14.3 [gap] How the import chip combines with other filters, the Filter count and Clear filters.
+- TXLIST-14.3 [gap] How the import chip combines with other filters and the search, and whether Clear filters removes it.
 - TXLIST-14.4 [gap] The list under `imported=<stamp>` after the import is undone.
 - TXLIST-16.4 [gap] The phone's title and actions with the navigation at the bottom.
 - TXLIST-17.4 [gap] Rows a sync brings in while the list is open.
 
 ## Boundary notes
 
-- Which calendar day and zone a moment has, the order across zones, daylight-saving changes, "today" and rows after today are TZ's; TXLIST-01.2, 01.8, 02.4 and 04.1 say only what the list shows and refer to it. The grouping of rows under overrides (TXLIST-04) is written here because the README lists day headers under TXLIST and the order of rows under TZ: TZ may restate the zone side.
-- "Show by currency" is on the Accounts page (ACCT-12); the Balances setting itself, the date and time formats, "Partly-known totals" and "Group neighbouring transactions" are CONF's settings; TXLIST only states what the list does under them. Hide amounts as a setting is APP's.
-- The correction dialog, the difference's definition and how a correction sets the balance are ACCT-07 to ACCT-10; TXLIST-13 holds only the row in the list. The "Correct" buttons on the Accounts page are ACCT-07.3.
-- The transaction dialog, its Undo toast and the add button's behaviour are TXN's; TXLIST-17 holds what the list does around them. The row's action menu (`•••`) is mentioned in the records only in passing, with no list of items, so no rule is written; TXN or a later pass should own it.
-- The import result's page, its "Show these … in Transactions" button, Undo and the review's faint guesses are STAGE's and MATCH's; TXLIST-14 holds the chip and the filtered list only.
-- Rates for ≈ amounts, which provider and fallback, and how money is written (symbols, minus sign, BTC units) are RATES'; TXLIST-03 and TXLIST-07 state the layout and the choices the list makes (which rate's day, a bound, the base currency).
-- The dev-only "Add demo transactions" button is a Settings/Developer feature (CONF); the list's demo mix is test data, not a rule.
-- The 85 % fade of a not-yet-happened row and the grey block of the Future bar are visual; they are kept as rules because Pavel asked for them in words (TXLIST-05.1, 05.3).
-- README: its areas table lists TXLIST as holding "balance corrections as rows of the list" while ACCT-08.1 already points to it; no change needed. The README gives no way to mark a rule a known defect that contradicts its own intended behaviour (TXLIST-11.7 is written as a [gap] for that reason).
+- The row's action menu (`•••`) is mentioned in the records only in passing, with no list of items, so no rule is written; TXN or a later pass should own it.

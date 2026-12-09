@@ -20,12 +20,9 @@ Where: the Budgets page, Add budget, the budget form (phone and PC)
 - **BUDGET-01.4** (screen) The colour-and-icon picker in the budget form is the app's one picker, Icon above Colour, as in the account, account-group and budget-group dialogs.
   Example: the budget form shows the Icon part above the Colour part, as the group dialog does.
   Source: budgets-ux-fixes §1.8 (`group-vs-budget-look`; Pavel: "Try to use the same widgets across the app"); ux-fixes-plan call 22.
-- **BUDGET-01.5** (data) [gap] Which fields the budget form must have before it saves is not recorded, apart from "Into accounts" for a budget that counts transfers into accounts (BUDGET-02.7), an empty block (BUDGET-02.3) and a rule that loops (BUDGET-02.5): a new budget with an empty name, or with no limit typed, is a case the form meets.
-  Example: the user types a rule and a period but leaves the name empty, or leaves the limit empty, and presses Save: whether the form refuses, and with what reason, is not in the records.
-  Source: budgets-design §10.3 and §2 (only the "simple budget" as a goal); ux-fixes §1.5 (the refusal pattern, not the list of refusals).
-- **BUDGET-01.6** (screen) When no named period exists yet, the budget form offers "Calendar month" and creates it when the budget is saved.
-  Example: on a fresh database the user adds "Food" and keeps the offered "Calendar month"; saving creates that period and Food uses it.
-  Source: step1-pages-plan call 12 (a later call; budgets-design §6.1 says only that "the app starts with 'Calendar month'", which this call refines: the period is made on the first save).
+- **BUDGET-01.5** (data) Save is refused, with the reason shown, for an empty name, a limit that is not above 0 (an envelope needs none), a transfers-into-accounts budget with no "Into accounts", a "to another budget" carry-over with no target budget picked, a cap that is not above 0 and an expiry of less than 1 period; the form stays open with what was typed and nothing is stored.
+  Example: the user types a rule and a period but leaves the name empty and presses Save: the name field is marked and the reason is repeated beside Save; a limit of 0.00 € is refused the same way, while an envelope with no limit saves.
+  Source: step1-pages-plan Task P4 (`validateBudgetDraft`: "name; a limit above 0 except for an envelope; Into accounts for transfers in; a target budget wherever 'another budget' is picked; a cap above 0; expiry periods ≥ 1"); ux-fixes-plan Task S1 (the refused name is scrolled to, focused, marked). Answers the earlier gap.
 - **BUDGET-01.7** (screen) The Budgets page with no budget shows an empty state that explains a budget in one sentence and offers the first one.
   Example: on a fresh database the Budgets page shows the one-sentence explanation and an Add budget button, and no group blocks.
   Source: budgets-design §10.1 (Add budget; an empty state).
@@ -138,28 +135,25 @@ Where: the budget form's start date (More), the Budgets page (phone and PC)
   Source: budgets-ux-fixes §3 (`first-period-prorated`; Pavel: "Yes, please default the start to the start of the current period."); budgets-design §7 (when a new budget starts; replaces the day it is created, Pavel 14 Nov); ux-fixes-plan calls 41 and 70.
 - **BUDGET-05.2** (screen) The start is a derived value that follows the period picked until typed over, with a reset "Use the period's start".
   Example: the user switches the period from "Calendar month" to the 14-day period: the start field changes from 1 Nov to 5 Nov, faint. After typing 1 Oct into it, it stays 1 Oct, and the reset brings back the period's start.
-  Source: budgets-design §7; ux-fixes-plan call 41.
-- **BUDGET-05.3** (screen) A budget that picks an existing named period joins it as it runs: the period is not restarted, and the budget's first period is that whole period.
-  Example: eight budgets use "Payday month", which started on 25 Oct; a ninth joins on 18 Nov: its first period is 25 Oct to 24 Nov, and the other eight are unchanged.
-  Source: budgets-decisions 8.8 (Pavel: "If a budget joins an existing period, do not relaunch it."); budgets-design §7.
+  Source: budgets-design §7; ux-fixes-plan call 41. See also PERIOD-12.1 for joining a running period as it runs.
 - **BUDGET-05.4** (screen) The start is today only when the budget has no period, when no range of the picked period holds today (a journey not under way), or when the period is made new in the form and needs a start of its own (every N days, a chain of 7-day weeks, a date range), which then take today as their anchor or range start.
   Example: the user picks "No period" on 18 Nov: the start is 18 Nov. A journey that begins on 2 Dec gives 18 Nov as the start too, since no range holds today.
   Source: budgets-ux-fixes §3 (Pavel: "Only the period variants that explicitly require a starting date should by default start today."); budgets-decisions 8.8 (new budget start) with its note of 18 Nov; ux-fixes-plan call 70, accepted by Pavel 18 Nov ("Left for Pavel's call").
-- **BUDGET-05.5** (screen) A start can be set earlier; the periods before it show spending only, without a verdict.
-  Example: Food is made on 18 Nov with the start 1 Sep: September and October show what was spent in them, with no "within" or "over".
-  Source: budgets-design §7 (When a new budget starts).
+- **BUDGET-05.5** (screen) A start can be set earlier and the budget counts its own money from it (BUDGET-05.8); a date before the budget's start has no period of it, so the budget's page reads "Starts <day>" there (GAUGE-13.7), while what was spent before the start still feeds the limit suggestion.
+  Example: Food is made on 18 Nov with the start 1 Oct: September and October count Food's transactions with verdicts; opened on 15 Sep, Food's page reads "Starts 1 Oct" with no numbers, and the September receipts still enter the suggestion for the limit.
+  Source: step1-pages-plan Task P3 (test "a date before the budget's start says when it starts") and its Review focus 2; step1-plan call 35 (the days before the start feed the suggestion); overrides budgets-design §7 ("periods before it show spending only, without a verdict"), which the built pages replaced. The first reading of this rule took "periods before it" as the periods after the typed start.
 - **BUDGET-05.6** (data) A new budget joins its group from the period holding today. When its start is earlier than that period, saving first asks the scope pop-up for its place in the group ("from this period on" by default; "all history" only after typing "rewrite history"), and the budget is made only once a choice is picked, so Cancel creates nothing.
   Example: today 18 Nov, Food starts 1 Oct and goes into the group Household. Save asks first. "From this period on" places Food in Household from 1 Nov; "all history" places it from 1 Oct. Cancel leaves no budget.
-  Source: budgets-design §7 (final review, 14 Nov); step1-pages-plan call 10.
+  Source: budgets-design §7 (final review, 14 Nov); step1-pages-plan call 10. See also PERIOD-13.1.
 - **BUDGET-05.7** (data) A budget's start can only be moved earlier: a later start is refused because it would delete history. The form moves the start before saving anything else, so a refused start saves nothing and the form stays open with what was typed.
   Example: Food starts 1 Nov; the user types 15 Nov as its start and changes the limit: Save is refused, and the limit is not saved either.
   Source: step1-plan call 37; step1-pages-plan call 29.
 - **BUDGET-05.8** (data) Moving an existing budget's start earlier counts its own money back from the new start, but its place in the group goes back no further than the start of its period holding today, and stays on the start when that is in a period now closed; when the budget is in a group on its start and the new start is before the day its place stays from, the form first asks, as for a new budget.
   Example: today 18 Nov, Food (monthly, in the group Household) starts 1 Nov; the user moves its start to 1 Sep: September and October count Food's transactions, while its place in Household stays from 1 Nov unless the user answers the scope question with "all history".
   Source: step2-plan call 51 (the manager's ruling, with refinement) and call 36.
-- **BUDGET-05.9** (data) [gap] Which day a moved or new budget's place should go back to when budgets below its group have shorter periods is open: as built, the floor is the budget's own period holding today, which can change a closed period of a budget below, unasked.
-  Example: today 14 Nov 2026; Food (weekly, group "Below") has a 10.00 € transaction on 4 Nov; Groceries (monthly, group "Top", which keeps out what it counts) is placed from 1 Nov. The user edits Groceries to start on 1 Nov and presses Save: nothing is asked, and Food's closed week 2 to 8 Nov goes from 10.00 € to 0.00 €. Whether that should ask, or use the latest such start, is not decided.
-  Source: step2-plan call 57 ("Left for Pavel's call"), the example of call 51.
+- **BUDGET-05.9** (data) [conflict] Which day a moved or new budget's place in its group goes back to when budgets below its group have shorter periods. As built, the floor is the start of the budget's own period holding today, which can change a closed period of a budget below, unasked (step2-plan calls 51 and 57, the latter left for Pavel's call and unanswered). Pavel asked that a change reaching the past ask first and need "rewrite history" typed (decisions 8.2), and the design counts the opposite as a failure (budgets-design §2, anti-goals). No record says he accepted the call.
+  Example: today 14 Nov 2026; Food (weekly, group "Below") has a 10.00 € transaction on 4 Nov; Groceries (monthly, group "Top", which keeps out what it counts) is placed from 1 Nov. The user edits Groceries to start on 1 Nov and presses Save: nothing is asked, and Food's closed week 2 to 8 Nov goes from 10.00 € to 0.00 €. Other floors named by call 57: the latest such start among the budgets the group keeps money out of, or always asking.
+  Source: step2-plan calls 51, 57; budgets-decisions 8.2; budgets-design §2 (anti-goals).
 
 ## BUDGET-06 Group budgets and set which one wins
 The user groups budgets (Household, Personal, Trips) and says how a group's budgets share a transaction and whether the groups below may count it.
@@ -276,50 +270,21 @@ Where: the Tags page's dialogs and the Accounts page's account dialog (phone and
 - **BUDGET-09.1** (data) A tag merge rewrites every reference to the merged tag, in every history entry of every budget's rule, in a named period's salary rule and a journey period's journey; a rule or a history that names none of the merged tags is not written.
   Example: Food's rule names Supermarket in its 1 Aug entry; Supermarket is merged into Groceries: the entry now names Groceries; Gifts, which never named either, keeps its stamp.
   Source: CLAUDE.md "Tags" (`TagsRepository.merge`); budgets-data-design §6 (tag ids inside every history entry's rule trees); budgets-design §12 (References from JSON).
-- **BUDGET-09.2** (screen) Before a tag edit that would change budgets' past, the Tags page works out which budgets' past periods change and by how much, and offers two ways: "rewrite history" (the edit as asked, after typing "rewrite history") or "keep history".
-  Example: merging Supermarket into Groceries adds Supermarket's October spending of 43.00 € to the Groceries budget, whose October total was 612.00 €: the page lists "Groceries: October 612.00 → 655.00 €" and the number of other earlier periods that change, and offers the two ways.
-  Source: budgets-design §7.2; budgets-decisions 8.8 (Pavel: "add an option to enter 'rewrite history', or to archive the old one, and create a copy of the tag. Maybe add a note to the archived tag what happened to it, as well.") and 8.4 point 9.
-- **BUDGET-09.3** (data) "Keep history" archives the old tag and a copy takes its place for what comes next: a move leaves the archived tag under its old parent with its old transactions and makes a new tag under the new parent; a merge archives the source and new purchases go to the target; deleting a parent with sub-tags archives the parent instead. The archived tag's description gets a note appended, and budget rules that named the old tag get a new version from the current period that names the copy too.
-  Example: Coffee moves from Food to Leisure with "keep history": the archived Coffee stays under Food, a new Coffee appears under Leisure, and the old tag's description ends with "Replaced by Coffee under Leisure on 14 Nov 2026"; Food's rule keeps counting the old Coffee, a rule on Leisure counts the new one from this period on.
-  Source: budgets-design §7.2; budgets-decisions 8.9 ("with 'keep history', rules that named the old tag also count the copy from the current period": "yup"); step1-plan calls 33, 34 and 60.
-- **BUDGET-09.4** (data) Renaming, recolouring, archiving a tag and editing its other names ask nothing and change no budget's numbers, since rules name tags by id.
-  Example: renaming "Groceries" to "Food shopping" asks no question and Groceries' October total stays 612.00 €.
-  Source: budgets-decisions 8.9 (Pavel: "that's just a rename. Maybe for a typo, maybe for a clarification – but I doubt it'll be a drastic change of category."); budgets-design §7.2.
+- **BUDGET-09.3** (data) With "keep history" (the Tags page's question, TAGS-14.2), every budget rule that named the old tag gets a new version, from the budget's period holding today (or its first period when it starts later), that names the copy, or the merge target, as well; a payday period's salary search naming it gets the same. An archived budget is not widened, and a budget with no period is widened from today. The tag changes (TAGS-14.3) and every widened rule are written together, or nothing.
+  Example: Coffee moves from Food to Leisure with "keep history": Food's rule keeps counting the archived Coffee, and a budget "Coffee" (rule: Coffee) counts the archived Coffee's October receipts and, from November, the new Coffee's receipts too; when the save fails, neither the copy nor any widened rule exists, and Coffee is still a live tag under Food.
+  Source: budgets-design §7.2; budgets-decisions 8.9 ("with 'keep history', rules that named the old tag also count the copy from the current period": "yup"); step1-plan calls 33, 34 and 60.; budgets-step2-plan call 22 (written together); budgets-step1-plan call 63 (a budget with no period). See also TAGS-14.3 for what happens to the tags themselves.
 - **BUDGET-09.5** (data) A tag edit that changes no budget's past goes ahead without asking, and so does a merge that arrives by sync, which was confirmed on the other device and is recomputed silently. Deleting a tag with no sub-tags changes no budget's past, since a deleted tag keeps its parent; deleting one with sub-tags lifts them out and asks first.
   Example: deleting the unused tag #oldtrip asks nothing; deleting "Eating out" with the sub-tags Pizza and Sushi asks, with the differences listed.
-  Source: budgets-design §7.2; step1-plan call 58.
+  Source: budgets-design §7.2; step1-plan call 58. See also TAGS-14.1 for the question the Tags page asks before an edit that changes the past.
 - **BUDGET-09.6** (screen) When the budgets cannot be read, a tag edit that needs the history check is not saved, and the dialog says it could not save.
   Example: the budget tables fail to load while the user merges two tags: the merge is not written and the dialog reports it.
   Source: step1-plan call 61.
 - **BUDGET-09.7** (screen) A deleted tag in a rule keeps matching the transactions that still carry it and shows struck through in the editor; a rule never brings a deleted tag back.
   Example: Food's rule names the deleted tag #lunchbox: the editor shows #lunchbox struck through, and transactions carrying it still count.
   Source: budgets-design §7.2 and §12 (References from JSON).
-- **BUDGET-09.8** (data) Deleting an account is refused while a budget's rule or "Into accounts", or a named period's salary rule, names it in any history entry, archived budgets included; the refusal names them, and archiving the account stays possible.
-  Example: the account "Joint EUR" is named by Food's rule and in the salary rule of "Payday month": Delete is refused and names both; Archive works. The account-side view is ACCT's.
-  Source: CLAUDE.md "Tags" (`AccountInBudgetsError`); budgets-design §12; step2-plan call 20; accounts catalogue ACCT-11.4.
-- **BUDGET-09.9** (sync) [gap] What should happen when "keep history" is half-applied across devices is not decided: phone A's widened rule can lose to phone B's later save of the same budget while the copied tag and the archived old tag survive, so transactions tagged with the copy stop counting in that budget from that period on, and nothing restores the rule.
+- **BUDGET-09.9** (sync) When "keep history" is half-applied across devices, the later whole-row save wins and nothing repairs it: phone A's widened rule can lose to phone B's later save of the same budget while the copied tag and the archived old tag survive, so transactions tagged with the copy stop counting in that budget from that period on. A call left for Pavel and unanswered; it stands as built (the Tags page side is TAGS-14.3, the counts GAUGE-18.1).
   Example: on phone A the user moves Coffee under Leisure with "keep history" at 10:00 (Food's rule is widened to name the new Coffee); on phone B, offline, the user raises Food's limit at 10:05; after both sync, B's whole Food row wins and the rule again names only the archived Coffee: purchases tagged with the new Coffee no longer count in Food.
-  Source: step2-plan call 56 ("Left for Pavel's call").
-
-## BUDGET-10 Look at the Budgets page as it was, or will be, on a date
-The user looks at last July or next year and expects the groups, their order and the amounts as they were, or will be, then.
-Where: the Budgets page (phone and PC)
-
-- **BUDGET-10.1** (screen) The date shown lives in the page address, so Back returns to it; opening Budgets from the navigation shows today, opening a budget from its row keeps the date shown, and nothing about the date is stored on the device.
-  Example: the user steps to 15 Jul, opens Food, presses Back: the Budgets page shows 15 Jul again; opening Budgets from the navigation shows today.
-  Source: budgets-decisions 8.8 (Pavel: "If that's a UI-only thing, don't make the device remember it."); step1-pages-plan calls 1 and 2; budgets-design §10.1.
-- **BUDGET-10.2** (screen) On a date other than today the page shows the groups, their order and the amounts in effect on that date, and says so in a banner.
-  Example: on 15 Jul the banner reads "Order, groups and amounts as on 15 Jul."; a budget that sat in Household on 15 Jul is shown in Household even if it moved since.
-  Source: budgets-decisions 8.11 (`pre-start-layout-jumps`; Pavel: "The historical view should represent what the order was back then at a given date. And it should show that somewhere on the page"); budgets-ux-fixes §4.
-- **BUDGET-10.3** (screen) Budgets not counting on that date leave the groups and are counted in two collapsed, faint lines at the bottom, "N budgets ended before <date>" and "N budgets start after <date>", each opening those budgets' rows, hidden budgets included; a line with none is not shown.
-  Example: on 15 Jul, six budgets ended before it and two start later: "6 budgets ended before 15 Jul" and "2 budgets start after 15 Jul" are shown, collapsed; with no budget starting later only the first line shows.
-  Source: budgets-decisions 8.11 (`pre-start-layout-jumps`; Pavel: "looks good. Maybe even separate that 6 are further in the past, and 2 are from the future"); ux-fixes-plan calls 10 and "Left for Pavel's call" (hidden ones counted).
-- **BUDGET-10.4** (screen) The date view applies only to dates other than today: on today the page is as it is, with its Archived section; on another date a budget running then shows in its group whether it was archived or hidden later, and the Archived section is not shown.
-  Example: Gym was archived on 20 Oct; viewing 15 Oct it appears in its group, and the Archived section is absent; viewing today it is in the Archived section.
-  Source: ux-fixes-plan calls 50 and 51, accepted by Pavel 18 Nov; budgets-design §10.1.
-- **BUDGET-10.5** (screen) The date field shows the date as a short label until focused, in the user's format, while the picker keeps ISO while typing; only the Budgets page's date field does this.
-  Example: the field shows "12 Nov"; focusing it shows 2026-11-12 for typing.
-  Source: budgets-decisions 8.11 (`date-field-iso`; Pavel: "But I like the way it shows ISO in the selector, and '12 Nov' in the label."); ux-fixes-plan calls 23 and 24.
+  Source: step2-plan call 56 ("Left for Pavel's call"; TASKS "Budgets (next)", open calls from building step 2); budgets-data-design §1 ("The cost, accepted").
 
 ## BUDGET-11 Open a budget's page and act on it
 The user opens a budget from the Budgets page and uses the actions on its page.
@@ -344,10 +309,10 @@ Where: the budget form, the period dialog, the group dialog, the Move and Spread
 
 - **BUDGET-12.1** (screen) A refused Save scrolls the first refused field to the middle, focuses it and marks the field itself, not only red text, and repeats a one-line reason beside the footer buttons; nothing is marked before the first Save attempt.
   Example: on a phone the user presses Save with an empty block far above the footer: the form scrolls to that block, focuses it, rings it and shows the reason beside Save.
-  Source: budgets-ux-fixes §1.5 (`errors-out-of-view-phone`; Pavel: "Also, highlight the field, not just make the red text."); ux-fixes-plan call 20; accounts catalogue ACCT-03.8 for the same pattern.
+  Source: budgets-ux-fixes §1.5 (`errors-out-of-view-phone`; Pavel: "Also, highlight the field, not just make the red text."); ux-fixes-plan call 20; accounts catalogue ACCT-03.8 for the same pattern. See also PERIOD-01.7, ACCT-03.8 and TAGS-02.7 for the same pattern on other forms.
 - **BUDGET-12.2** (screen) Escape, the close button or Cancel on a budgets form with changes asks "Discard your changes?" with "Keep editing" and "Discard"; a derived value left derived is no change.
   Example: the user types a new name in the budget form and presses Escape: the question appears. Opening the form and pressing Escape at once closes it; so does a form where only derived fields moved.
-  Source: budgets-ux-fixes §1.6 (`escape-discards-edits`; Pavel: "Also, there should be an 'undo' action later, as with categories, iirc."); ux-fixes-plan calls 21 and 68.
+  Source: budgets-ux-fixes §1.6 (`escape-discards-edits`; Pavel: "Also, there should be an 'undo' action later, as with categories, iirc."); ux-fixes-plan calls 21 and 68. See also PERIOD-10.8 (the period dialog), ACCT-03.9 and TAGS-02.8.
 - **BUDGET-12.3** (screen) The choice dialogs (Start a new period, Archive, Unarchive, Count in) close without asking "Discard your changes?", since a few radio choices are not typed work.
   Example: the user opens Archive, ticks a choice and presses Escape: the dialog closes with no question.
   Source: ux-fixes-plan call 99, accepted by Pavel, 24 Nov.
@@ -355,29 +320,20 @@ Where: the budget form, the period dialog, the group dialog, the Move and Spread
   Example: with Hide amounts on, the Spread dialog's sum message shows "•••" while the typed shares stay readable in their inputs.
   Source: ux-fixes-plan calls 96 and 97; calendar-dials-plan Call R7.
 - **BUDGET-12.5** (screen) A budgets form shows only the settings that are relevant to what is chosen in it.
-  Example: the weekend-day boxes of a period dialog show only while the start moves off a weekend (PERIOD holds the period dialog).
-  Source: budgets-decisions 8.11 (`weekend-days-irrelevant`; Pavel: "forms should show only relevant settings"); ux-fixes-plan call 46.
-- **BUDGET-12.6** (screen) Warning thresholds are set per device in Settings, typed as percentages ("80, 100"), one to five of them in rising order; the first one turns a gauge amber.
-  Example: the user types "70, 90, 100": the gauge turns amber from 70 %.
-  Source: step1-pages-plan call 18; budgets-design §10.6; budgets-decisions 6.4.
+  Example: the weekend-day boxes of a period dialog show only while the start moves off a weekend (PERIOD-03.5).
+  Source: budgets-decisions 8.11 (`weekend-days-irrelevant`; Pavel: "forms should show only relevant settings"); ux-fixes-plan call 46. See also PERIOD-03.5.
 
 ## BUDGET-13 Edit budgets on two devices
 The user edits budgets on his phone and his wife on hers, offline, and both sync later.
 Where: sync, the Budgets page on both devices
 
-- **BUDGET-13.1** (sync) A budget, a named period and a group each sync as one row, latest save wins, the whole row: if two phones edit the same budget before either syncs, the later save wins for that whole budget; the losing edit stays visible in the GitHub history only.
-  Example: the phone raises Food's limit to 800.00 € at 10:00 and the laptop changes Food's rule at 10:05: after both sync, the laptop's row wins, Food has the old limit and the new rule, and the phone's limit is not applied.
-  Source: budgets-data-design §1 ("The cost, accepted"); step2-plan call 55.
-- **BUDGET-13.2** (sync) A merge of two histories entry by entry is not built; the accepted cost is the whole-row win of BUDGET-13.1.
+- **BUDGET-13.2** (sync) A merge of two histories entry by entry is not built; the accepted cost is the whole-row win of SYNC-06.5.
   Example: the same two edits as above never combine into a budget with both changes.
   Source: budgets-data-design §1 ("A merge of the two histories entry by entry is a possible later refinement, not built now.").
 - **BUDGET-13.3** (sync) The budgets are read again after a sync that merged or succeeded, and after a tag merge, so what arrived shows without a reload.
   Example: the laptop's new budget "Books" appears on the phone's Budgets page after the sync finishes.
-  Source: CLAUDE.md "Cached (derived) columns" (the budgets store, `loadIfAny`); step2-plan call 2.
-- **BUDGET-13.4** (data) What counted where is a synced table, one row per transaction with the budgets it counted in and those whose rule matched but did not count it, with a short reason, and it is never shown in the app; the GitHub repo holds it at every sync. A sync conflict on it is settled by the newer row without a report.
-  Example: Food counted a 12.00 € lunch and Personal kept it out of Eating out: the lunch's row lists Food as counted and Eating out as not counted with the reason "kept out by a group above"; the user sees no screen for it.
-  Source: budgets-decisions 8.8 (Pavel: "please make an audit log that will show what counted and what not – it should be only visible to the github repo as a table, not on a UI."); budgets-data-design §5; step2-plan call 11.
-- **BUDGET-13.5** (sync) A remote written by an app older than the budget tables downloads without failing, skipping the tables it lacks; one written by a newer app keeps its unknown history fields through an edit on this device. A budget whose history cannot be read stops the budgets from loading, with a message naming the budget.
+  Source: CLAUDE.md "Cached (derived) columns" (the budgets store, `loadIfAny`); step2-plan call 2. See also SYNC-08.4.
+- **BUDGET-13.5** (sync) A remote written by an app older than the budget tables downloads without failing (SYNC-09.2); one written by a newer app keeps its unknown history fields through an edit on this device. A budget whose history cannot be read stops the budgets from loading, with a message naming the budget.
   Example: a download from a remote made before the budgets existed completes without an error; a budget with an unreadable history makes the budgets fail to load and the message names that budget.
   Source: step2-plan calls 12, 25, 26 and 29.
 
@@ -412,21 +368,8 @@ Where: Settings, development builds (CONF holds the page)
 
 ## Gaps and conflicts
 
-- BUDGET-01.5 [gap] Which fields the budget form must have before it saves (name, limit).
-- BUDGET-05.9 [gap] The floor of a budget's group place when budgets below its group have shorter periods.
-- BUDGET-09.9 [gap] What should happen when "keep history" is half-applied across devices.
+- BUDGET-05.9 [conflict] The floor of a budget's group place when budgets below its group have shorter periods: as built it can change a closed period of a budget below unasked (step 2 calls 51, 57), against Pavel's "rewrite history" (decisions 8.2); the same case is a conflict in GAUGE.
 
 ## Boundary notes
 
-- Which transactions count in a budget (the counting policy, "once", keep-outs, income and refunds, overrides, forcing in and leaving out, "Count in", the "Kept out by" line), the numbers and words on gauges, the group total with its "(i)" hint, the limit suggestion and its caption, and the Calendar and Dials views are GAUGE's. BUDGET-02.10 (the live count under the editor) and BUDGET-06.2 (what the switches mean) touch them from the form's and the group's side.
-- Periods (the period dialog, the weekday and weekend fields, salary search, manual starts and "Start a new period", the arrows on a budget's page) are PERIOD's; BUDGET holds only that a budget picks a named period (BUDGET-01.6, BUDGET-05) and that period changes go through the same pop-up (BUDGET-03.5).
-- Carry-over, piles, moves, spreads and "Move money" are PILE's; the carry-over and the move toward an archived budget are PILE's (BUDGET-08.12 says only what a rule does).
 - BUDGET-06.5: whether a group with both switches at their defaults shows any chip is not in the records; the rule says nothing about it.
-- Warning thresholds (BUDGET-12.6) are a Settings → Budgets preference, so CONF may want it; the gauge colours they drive are GAUGE's.
-- BUDGET-07.1 and BUDGET-12.1: the drag behaviour of the Budgets page and the refusal pattern are written as "as on the Accounts page" and by reference to ACCT, which owns them.
-- "Show by currency" on Accounts and "Sort by fullness" here are the same kind of toggle; the Accounts one is ACCT's (ACCT-12).
-- Hide amounts as a setting is APP's and CONF's; BUDGET-12.4 holds only what the budgets dialogs do under it.
-- Dates written without a year (a second setting beside the date format) are CONF's; BUDGET-10.5 notes only the Budgets page's date field.
-- The Tags page's own dialogs for merging and moving (the questions, the tags they touch) are TAGS'; BUDGET-09 holds what they do to budgets, since TAGS' "Not here" names budgets' rules over tags.
-- Demo data and developer tools are CONF's; BUDGET-14 holds the one budgets-specific record.
-- "Budget transactions list" rows (the shared Transactions row on a budget's page, the row actions behind the ⋯ menu from 64 rem of list width) are GAUGE's with TXLIST for the row itself.

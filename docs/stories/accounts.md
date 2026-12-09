@@ -45,7 +45,7 @@ Where: the Accounts page; the Balances setting itself is CONF
 
 - **ACCT-02.1** (calc) Under "Up to today" (the default), every balance on the Accounts page leaves out the rows dated after today: each account, each group total, the page total, the archived section's total and the "Show by currency" totals.
   Example: today is 9 Dec. Wallet's rows up to today make 500.00 €, and an expense of −40.00 € is dated 12 Dec. Wallet's row, its group's total and the page total count 500.00 €.
-  Source: transactions-list-design §14 "Refresh (round 2)", "Other rulings taken during the run" (The Balances setting; Pavel, 2026-10-30: "I don't think it's correct to show it on the current balance – but maybe someone will want a sneak peek"); TASKS Done "Pavel's answers on the refresh (2026-10-30)" (Balances setting).
+  Source: transactions-list-design §14 "Refresh (round 2)", "Other rulings taken during the run" (The Balances setting; Pavel, 2026-10-30: "I don't think it's correct to show it on the current balance – but maybe someone will want a sneak peek"); TASKS Done "Pavel's answers on the refresh (2026-10-30)" (Balances setting). See also CONF-01.1 for the setting itself.
 - **ACCT-02.2** (calc) Under "Including later rows", every row counts, those dated after today included.
   Example: the same Wallet as in ACCT-02.1 shows 460.00 €.
   Source: transactions-list-design §14 "Other rulings taken during the run" (The Balances setting).
@@ -54,7 +54,7 @@ Where: the Accounts page; the Balances setting itself is CONF
   Source: balance-corrections-design §3 ("Up to today"), §6 (a correction in the future), "Calls made" (Balances); TASKS Done "Balance corrections" (Balances).
 - **ACCT-02.4** (screen) "Today" is the device's date: it moves at midnight and when the page is shown again, and the balances follow (how "today" is decided is TZ's).
   Example: at 23:59 on 9 Dec, Wallet shows 500.00 € under "Up to today" with a −40.00 € row dated 10 Dec; after midnight, or when the page is shown again on 10 Dec, it shows 460.00 €.
-  Source: transactions-list-design §14 "Other rulings taken during the run" (The Balances setting); TASKS Done "Pavel's answers on the refresh (2026-10-30)".
+  Source: transactions-list-design §14 "Other rulings taken during the run" (The Balances setting); TASKS Done "Pavel's answers on the refresh (2026-10-30)". See also TZ-04.1.
 - **ACCT-02.5** (screen) If the sums for a new day cannot be read, the page keeps the old figures, says so, and tries again at the next midnight or the next showing of the page.
   Example: after midnight the re-read fails: Wallet still shows 500.00 € with a note that the balances could not be updated; when the page is shown again and the read works, it shows 460.00 €.
   Source: transactions-list-design §14 "Other rulings taken during the run" (The Balances setting: "a failed re-read for a new date keeps the old sums, says so on the Accounts page").
@@ -203,12 +203,9 @@ Where: the correction dialog, opened from the Accounts page or from one account'
 - **ACCT-07.10** (data) An archived account can be corrected; a deleted one cannot.
   Example: before archiving "Old card", which still holds 40.00 €, the user corrects it to 0.00 € (difference −40.00 €), then archives it with no question (ACCT-06.4).
   Source: balance-corrections-design §6 (an archived account), "Calls made" (Entering and editing); TASKS Done "Balance corrections" (Entering: archived ones too).
-- **ACCT-07.11** (calc) A correction is not spending, income or savings: budgets, their gauges and counts, the aggregation rules and the day header's spent and earned never count it (GAUGE and TXLIST hold those sides).
+- **ACCT-07.11** (calc) A correction is not spending, income or savings: budgets, their gauges and counts, the aggregation rules and the day header's spent and earned never count it (the day header is TXLIST-13.5).
   Example: on 9 Dec the user spends 20.00 € and saves a correction whose difference is −26.21 €: the day's "spent" is 20.00 €, and a budget over all spending counts 20.00 €.
-  Source: balance-corrections-design §7; REQUIREMENTS "Transactions" (balance correction); TASKS Done "Balance corrections" (Not spending, income or savings).
-- **ACCT-07.12** (data) [gap] The correction records do not say which zone a new correction stores. TZ owns zone rules; this gap is noted here because the correction design is silent, and the zone sets the correction's place in the order (ACCT-10.2).
-  Example: on a phone set to Asia/Tbilisi the user adds a correction "now": the records do not say which zone it stores.
-  Source: balance-corrections-design §1 ("a civil moment with its zone, like a transaction's"); TASKS Done "Balance corrections" (only "an edit keeps its zone").
+  Source: balance-corrections-design §7; REQUIREMENTS "Transactions" (balance correction); TASKS Done "Balance corrections" (Not spending, income or savings). See also TXLIST-13.5.
 - **ACCT-07.13** (screen) [gap] Whether the correction dialog asks "Discard your changes?" on Escape, the close button or Cancel after something was typed is not recorded. The other dialogs got the question on 18 Nov, before corrections existed, and the corrections design is silent.
   Example: the user types 123.79 in "I have" and presses Escape: whether the dialog asks first or closes and drops the amount is not in the records.
   Source: budgets-ux-fixes §1.6 and budgets-ux-fixes-plan Task F1 (the tag, account, account-group and transaction dialogs); balance-corrections-design §5 (silent).
@@ -217,15 +214,12 @@ Where: the correction dialog, opened from the Accounts page or from one account'
 The user changes a correction he typed wrong, or removes one, and can take the removal back.
 Where: the correction dialog, opened from the correction's row in the Transactions list (phone and PC)
 
-- **ACCT-08.1** (screen) Clicking a correction's row in the Transactions list opens the correction dialog to edit it; how the row looks is TXLIST's.
-  Example: the user clicks the "Balance correction" row of Wallet on 9 Dec: the correction dialog opens with 123.79 €, its moment and its note.
-  Source: balance-corrections-design §4 (Clicking the row); TASKS Done "Balance corrections" (a click edits it).
 - **ACCT-08.2** (data) A saved correction's account cannot be changed; to move it, the user deletes it and adds another.
   Example: a correction saved on Wallet by mistake cannot be moved to Revolut EUR in its dialog; the user deletes it and adds a new one on Revolut EUR.
   Source: balance-corrections-design §5, "Calls made" (Entering and editing).
 - **ACCT-08.3** (data) Editing a correction keeps its zone (TZ holds the zone rules).
   Example: a correction saved in Europe/Berlin is changed to 120.00 € on a phone set to Asia/Tbilisi, and it stays in Europe/Berlin.
-  Source: TASKS Done "Balance corrections" (Entering: "an edit keeps its zone").
+  Source: TASKS Done "Balance corrections" (Entering: "an edit keeps its zone"). See also TZ-03.2.
 - **ACCT-08.4** (screen) Editing a correction adds Delete, which asks for confirmation inside the dialog; after the delete, the page's toast offers Undo, as for a transaction (TXN), and Undo brings the correction back.
   Example: the user presses Delete, confirms in the dialog; the dialog closes and a toast offers Undo; pressing Undo brings back 123.79 € at its moment.
   Source: balance-corrections-design §5 (Editing); TASKS Done "Balance corrections" (Entering; `BalanceCorrectionsRepository` restore).
@@ -259,7 +253,7 @@ Where: the Accounts page and the statement's balances; the dialog of ACCT-07
   Source: balance-corrections-design §3 (The cached balance); CLAUDE.md "Cached (derived) columns".
 - **ACCT-10.2** (calc) Corrections and transactions share one order on an account, the statement's: by the day each falls on, then the instant, then the id. Which day a moment falls on is TZ's.
   Example: Wallet holds 100.00 €. An expense of −10.00 € on 26 Nov comes before a correction to 85.00 € on 27 Nov, so the correction's difference is −5.00 € and the balance after it is 85.00 €. TZ covers the case where the correction's instant is the earlier of the two.
-  Source: balance-corrections-design §3 (One order everywhere); CLAUDE.md "Cached (derived) columns" (the statement's order).
+  Source: balance-corrections-design §3 (One order everywhere); CLAUDE.md "Cached (derived) columns" (the statement's order). See also TZ-10.2.
 - **ACCT-10.3** (calc) At the same day and instant, the correction comes after the transactions: the amount counted includes everything that happened at that moment.
   Example: Wallet holds 60.00 €; an expense of −5.00 € and a correction to 50.00 € both at 12:00 on 9 Dec: the expense counts first (55.00 €), the correction's difference is −5.00 €, and the balance is 50.00 €.
   Source: balance-corrections-design §3, §6 (The same moment), "Calls made" (Balances).
@@ -340,7 +334,7 @@ Where: the Accounts page, the account dialog (phone and PC)
   Source: CLAUDE.md "Cached (derived) columns"; TASKS Done "Account balances (cache)"; balance-corrections-design §3 (rebuilt on every correction write).
 - **ACCT-13.4** (calc) An account's balance with every row counted equals its statement's running balance after its newest entry.
   Example: Wallet's statement shows 95.50 € after its newest row; under "Including later rows" the Accounts page shows 95.50 €.
-  Source: transactions-list-design §6 ("It must agree with the account's balance on the Accounts page for the newest row"); balance-corrections-design §3 (the parity of the cache and the walk).
+  Source: transactions-list-design §6 ("It must agree with the account's balance on the Accounts page for the newest row"); balance-corrections-design §3 (the parity of the cache and the walk). See also TXLIST-08.2.
 - **ACCT-13.5** (sync) A rebuilt balance is never an edit: devices whose stored balances differ for the same rows report no conflict over it, and after the merge both show the same balance.
   Example: the laptop and the phone hold the same rows, but the phone's stored balance for Wallet is stale at 90.00 € instead of 95.50 €: a sync reports no conflict on Wallet, and afterwards both show 95.50 €.
   Source: CLAUDE.md "Cached (derived) columns" (cache writes never bump `updated_at_utc`; `DERIVED_COLUMNS`); TASKS Done "Account balances (cache)" (Sync).
@@ -349,7 +343,6 @@ Where: the Accounts page, the account dialog (phone and PC)
 
 - From an account's row, "show its transactions": the Transactions list filtered to that account. Source: ideas decisions on the nice-to-haves (Pavel, 2026-10-28, 2: "with the transactions UI, which gets a separate filtering UI"); TASKS To Do "CRUD UI".
 - The account dialog's currency picker shows an edited currency format's symbol, not Intl's. Source: TASKS To Do "Currency formats".
-- First-run onboarding that prompts to create the first account (may belong to APP). Source: TASKS To Do "Polish & operational gaps".
 - An Undo after discarding a dialog's changes, like the app's other undoable actions; app-wide, the account and account-group dialogs included. Source: TASKS To Do "Budgets (next)", "UX review fixes (18 Nov)" ("Later"); budgets-ux-fixes §1.6.
 
 ## Declined or undecided
@@ -363,20 +356,9 @@ Where: the Accounts page, the account dialog (phone and PC)
 - ACCT-03.7 [gap] Which fields the account dialog requires before it saves.
 - ACCT-03.10 [gap] Where the user sets an account as cash, and its default.
 - ACCT-04.4 [gap] What the read-only currency says for an account locked only by corrections.
-- ACCT-07.12 [gap] Which zone a new correction stores (TZ owns zones; the correction records are silent).
 - ACCT-07.13 [gap] Whether the correction dialog asks "Discard your changes?".
 - ACCT-11.6 [gap] What happens to transactions recorded offline on an account deleted on another device.
 - ACCT-12.6 [gap] Whether archived accounts appear in "Show by currency".
 
 ## Boundary notes
 
-- "Show by currency" is listed in the README's TXLIST row, but every record puts it on the Accounts page (TASKS "Hide amounts and Show by currency", balance-corrections-design §5, budgets-decisions: "The Accounts page's toggle is called 'Show by currency'"). It is written here as ACCT-12; the TXLIST row should probably drop it.
-- A correction's row in the Transactions list (its badge and title, the faint difference, the Balance column, "set to …", the category, tag, search and account filters, the day header's spent and earned and the statement's out, in and end) is TXLIST's. ACCT keeps the dialog, the difference and how a correction sets the balance; ACCT-08.1 only says the row opens the dialog.
-- Turning an imported starting income into a correction (`convertIncomeToCorrection`, its refusals, its default amount, the "Turn into a correction" question) is STAGE's, per the README. So is the import's account question with its pre-filled "New account" dialog (import-design §11.2).
-- ACCT-07.11 states from the correction's side that budgets and day headers never count it; the counting itself is GAUGE's and TXLIST's.
-- Archived accounts in the transaction dialog's pickers ("(archived)" on an edited row) and in the Transactions filter (offered last, marked) are TXN's and TXLIST's.
-- Hide amounts on the Accounts page (every amount blurred; a hidden total also hides its minus) is APP's; the "Partly-known totals" sign placement and the Balances setting itself are CONF's, which ACCT-01.5 and ACCT-02 refer to.
-- ACCT-11.6 (an account deleted on one device and used offline on another) could also sit in SYNC.
-- ACCT-11.4 (an account a budget names cannot be deleted) may be repeated from the budget's side in BUDGET; ACCT holds the refusal the user meets.
-- First-run onboarding (prompting for the first account) could be APP's rather than ACCT's.
-- Which day and zone a correction's moment falls on is TZ's: ACCT-07.12, ACCT-08.3 and ACCT-10.2 say only what corrections need and refer to TZ, and ACCT-02.4 leaves how "today" is decided to TZ.

@@ -77,7 +77,7 @@ At the end of each file come four sections, in this order, any of which may be e
 
 **IDs**
 - A prefix is 2 to 6 capital letters that name the area (`TZ`, `SYNC`, `PERIOD`). A story is `<PREFIX>-<NN>`, two digits. A rule is `<PREFIX>-<NN>.<n>`.
-- IDs are never renumbered and never reused. A new story or rule takes the next free number, even when that leaves the order out of sequence.
+- IDs are never renumbered and never reused. A new story or rule takes the next free number, even when that leaves the order out of sequence. The IDs are stable from the catalogue's first merge into `main` (2026-12-09). Before that merge, one consolidation pass removed rules that two areas stated twice, leaving gaps in the numbering.
 - A rule that no longer holds stays in the file, marked `[retired <date>: <why, and what replaced it>]`. That way a test still naming it is found.
 
 **A rule's shape.** Every rule starts on a line of its own, in exactly this shape: `- **<ID>** (<level>) <marker, if any> <the rule>`. The next two lines are indented two spaces:

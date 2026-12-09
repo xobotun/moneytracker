@@ -38,7 +38,7 @@ Where: the Tags page (phone and PC)
   Example: the database read fails on opening the page: a message shows where the tree would be.
   Source: tags-page-design §2 (Errors); accounts.md ACCT-01.9 (the same on the Accounts page).
 - **TAGS-01.10** (screen) A tag whose parent was deleted, or that sits in a parent loop a sync left, shows at the top level instead of disappearing.
-  Example: Food is deleted on another device while Coffee still names it as its parent: after the sync, Coffee shows at the top level of its tab (SYNC repairs the rows themselves; TAGS-13.5).
+  Example: Food is deleted on another device while Coffee still names it as its parent: after the sync, Coffee shows at the top level of its tab (SYNC repairs the rows themselves; SYNC-07.4).
   Source: TASKS Done "Tags page" (Parent loops and dead parents that sync leaves show at the top level).
 - **TAGS-01.11** (screen) An address of the form `/tags?kind=category&open=<id>` opens that tag's edit dialog on the page, so a link from elsewhere (a budget's row marked "earnings, not counted") leads straight to the category.
   Example: the link of a budget's row for Salary opens the Tags page on Categories with Salary's dialog open, where the income switch can be fixed (TAGS-09.3).
@@ -205,7 +205,7 @@ Where: the tag dialog's "Merge into…" and the merge dialog (phone and PC)
   Source: tags-page-design §5 (After the merge), §2 (Merged tags are never listed).
 - **TAGS-06.12** (data) A merge keeps the target's own income flag, as it keeps its colour and icon, so the incomes of a merged income category can land in a category that is not one. The call is made, and the record leaves it for Pavel.
   Example: Salary (income category) is merged into Misc (no flag): Salary's incomes now sit in Misc, which is not an income category, and a spending budget counts them as refunds.
-  Source: budgets-step1-plan "Calls made" 75 ("found during the build", left for Pavel's call); TASKS To Do "Budgets (next)" (open calls from building step 1).
+  Source: budgets-step1-plan "Calls made" 75 ("found during the build", left for Pavel's call); TASKS To Do "Budgets (next)" (open calls from building step 1). See also GAUGE-18.12.
 - **TAGS-06.13** (data) A merge cannot be undone: the page offers no Undo.
   Example: after merging Lunch into Everyday, there is no Undo button, and restoring Lunch from "Show deleted" is not offered either (merged tags are never listed).
   Source: ideas decisions (Pavel, 2026-10-28, group 3: "4 — later, narrowed to an Undo right after a merge"); ideas "Too cumbersome" 4; TASKS Done "Tags page" (merged tags cannot come back).
@@ -219,7 +219,7 @@ Where: the tag dialog and the Tags page's "Show deleted" (phone and PC)
   Source: tags-page-design §6 (Deleting and restoring); category-vs-tag-decisions §2.5 (Deleting).
 - **TAGS-07.2** (data) Deleting is a soft delete. A deleted tag is no longer shown on its transactions and is not suggested, but the transactions keep the reference, so restoring the tag brings it back everywhere.
   Example: the merchant Corner Café is deleted: its 12 transactions show no merchant; after Restore they show Corner Café again.
-  Source: category-vs-tag-decisions §2.5 (Deleting).
+  Source: category-vs-tag-decisions §2.5 (Deleting). See also SYNC-07.3 for a category in use that another device deleted.
 - **TAGS-07.3** (data) The children of a deleted tag move up one level, to its parent or, with none, to the top level.
   Example: deleting Food › Everyday leaves its sub-category "Lunch" directly under Food; deleting a top-level Food leaves it at the top level.
   Source: category-vs-tag-decisions §2.5 (Deleting); TASKS Done "Tags and categories — data layer" (repairs lift children).
@@ -232,7 +232,7 @@ Where: the tag dialog and the Tags page's "Show deleted" (phone and PC)
 - **TAGS-07.6** (data) Restore returns the tag under its old parent when that parent is live, else at the top level.
   Example: Everyday is restored: it returns under Food; had Food been deleted too, it returns at the top level.
   Source: tags-page-design §6.
-- **TAGS-07.7** (data) [gap] What the user sees when one device deletes a merchant, place or journey while another, offline, puts it on new transactions is not recorded as a rule: only categories are restored by the sync (TAGS-13.4). Pavel declined the repair for accounts; the ideas note says "decide whether 'hidden on the transaction' is acceptable there", and no record decides it.
+- **TAGS-07.7** (data) [gap] What the user sees when one device deletes a merchant, place or journey while another, offline, puts it on new transactions is not recorded as a rule: only categories are restored by the sync (SYNC-07.3). Pavel declined the repair for accounts; the ideas note says "decide whether 'hidden on the transaction' is acceptable there", and no record decides it.
   Example: the laptop deletes the merchant "Corner Café"; the phone, offline, saves two transactions with it; after both sync, the records do not say whether the merchant stays hidden on them or comes back.
   Source: ideas must-have 3 ("The same gap exists for a merchant, location or journey"), decisions on the must-haves (Pavel, 2026-10-28: "3 — no"); category-vs-tag-decisions §2.5.
 
@@ -280,7 +280,7 @@ Where: the category dialog (phone and PC); what budgets do with it is GAUGE's
   Source: budgets-design §4.2 (my calls); budgets-step1-plan "Calls made" 30.
 - **TAGS-09.5** (data) Deleting a parent category lifts its children to its own parent, and a child that inherited the income flag then inherits it from there, so it can stop being an income category. The call is made, and the record leaves it for Pavel.
   Example: Salary has the flag empty under Earnings (on); deleting Earnings puts Salary at the top level, where it is no longer income.
-  Source: budgets-step1-plan "Calls made" 76 ("found during the build", left for Pavel's call); TASKS To Do "Budgets (next)" (open calls from building step 1).
+  Source: budgets-step1-plan "Calls made" 76 ("found during the build", left for Pavel's call); TASKS To Do "Budgets (next)" (open calls from building step 1). See also GAUGE-18.13.
 - **TAGS-09.6** (sync) The flag syncs like the tag's other columns; a remote written before the flag existed still downloads.
   Example: the phone marks Earnings on; after the sync, the laptop's Earnings is on.
   Source: budgets-design §12 (the nullable `tags.is_income`, synced like the other tags columns).
@@ -323,10 +323,7 @@ Where: the location dialog and the Locations tab (phone and PC); finding the pla
   Source: TASKS Done "Tags page" (Map picking in the location dialog); tags-page-design §10 (2026-10-28).
 - **TAGS-11.5** (data) A place is a circle: its position and a radius in whole metres, 10 m unless set, so a big place matches from anywhere inside it. A merge asks about a differing radius.
   Example: a mall is saved with a radius of 120 m; a corner shop keeps the default 10 m.
-  Source: category-vs-tag-decisions §2.6 (A location is a circle, decided 2026-10-28); TASKS Done "Tags page" (A location is a circle).
-- **TAGS-11.6** (calc) Among the places near a position, those whose circle contains it come first, the smallest radius first (equal radii: the nearer centre), then the rest by distance to their edge; ties go by name, then id, as plain text.
-  Example: standing at the till of Rewe Alexanderplatz (radius 25 m, inside Berlin's 9 km circle): Rewe comes first, Berlin second. Standing 5 m outside Rewe's circle but inside Berlin's: Berlin still comes first, as the only one containing the position, with Rewe next at 5 m.
-  Source: TASKS Done "Places, journeys, renames and link dropdowns" (The most specific place wins); ideas decisions on the must-haves (Pavel, 2026-10-28: "5 — build: the smallest containing radius first, then the nearer centre").
+  Source: category-vs-tag-decisions §2.6 (A location is a circle, decided 2026-10-28); TASKS Done "Tags page" (A location is a circle). See also TXN-08.2 and TXN-08.3 for how places near a position are ranked and offered.
 - **TAGS-11.7** (data) A place that is not matched automatically (the dialog's checkbox, on by default) is never filled in by itself but is still offered among the nearby ones; an archived place is never matched by position.
   Example: a weekly market that moves is switched off: a payment near it does not take it by itself but lists it; a closed shop that was archived is not offered at all.
   Source: category-vs-tag-decisions §2.6 (Kept out of automatic matching); TASKS Done "Tags page", "Archive".
@@ -349,7 +346,7 @@ Where: the journey dialog and the Journeys tab (phone and PC); picking a journey
   Source: category-vs-tag-decisions §2.7; REQUIREMENTS "Time Periods"; TASKS Done "Tags and categories — data layer".
 - **TAGS-12.2** (calc) Each date is derived from the journey's own transactions and from the journeys under it until the user types it; a derived date is drawn fainter, with "from its transactions" on hover. A typed date has a reset that goes back to derived. With nothing to derive from, the field is empty.
   Example: Lisbon's first transaction is on 10 Jul and its last on 20 Jul: the dates read 10 Jul and 20 Jul, faint. The user types 9 Jul as the start (a flight that left the day before): it is drawn as typed and its reset brings back 10 Jul.
-  Source: tags-page-design §3 (Journey), §10 (`derivedStart` / `derivedEnd`); category-vs-tag-decisions §2.7 (Dates).
+  Source: tags-page-design §3 (Journey), §10 (`derivedStart` / `derivedEnd`); category-vs-tag-decisions §2.7 (Dates). See also TZ-09.1.
 - **TAGS-12.3** (screen) An end date before the start is refused after the first Save attempt.
   Example: start 20 Jul and end 10 Jul: Save is refused and the end field is marked.
   Source: tags-page-design §3 (Validation).
@@ -373,7 +370,7 @@ Where: the journey dialog and the Journeys tab (phone and PC); picking a journey
   Source: TASKS Done "Places, journeys, renames and link dropdowns" (Open journeys, "End journey").
 - **TAGS-12.10** (screen) The current-journey bar has a switch "On this journey on this device": per device, on or off and nothing more. While it is on, the journey is whichever is under way today, so this device follows when another device continues to Porto. "Continue journey" turns it on on the device that pressed it, and the switch stays on, filling in nothing, when no journey is under way.
   Example: the phone has the switch on for Lisbon; the laptop presses "Continue journey" to Porto; after the sync the phone's new transactions get Porto (TXN fills the field).
-  Source: transaction-dialog-design §6.8 (Pavel, 2026-11-01: "on or off, nothing more"), §6.8 (it lives on the Journeys tab); TASKS Done "Transaction dialog" (Per-device settings); overrides category-vs-tag-decisions §2.7 (the switch offers to start or join a journey, and the user turns it off by hand).
+  Source: transaction-dialog-design §6.8 (Pavel, 2026-11-01: "on or off, nothing more"), §6.8 (it lives on the Journeys tab); TASKS Done "Transaction dialog" (Per-device settings); overrides category-vs-tag-decisions §2.7 (the switch offers to start or join a journey, and the user turns it off by hand). See also TXN-09.1.
 - **TAGS-12.11** (sync) The switch is not synced: each device keeps its own, so turning it on on the phone leaves the laptop's as it was.
   Example: the phone turns the switch on; after the sync the laptop's switch is still off.
   Source: category-vs-tag-decisions §2.7 ("per device, not synced"); transaction-dialog-design §6.8 (decided 2026-10-26).
@@ -384,22 +381,7 @@ Where: the Tags page after a sync (phone and PC)
 
 - **TAGS-13.1** (sync) Tags made offline on two devices with the same kind, parent and name both survive the sync; the Tags page marks each with a "Duplicate" chip and a warning outline, and above the tree explains, "Some tags share a name with another one at the same level, usually because they were created on two devices. Merge them by hand: Edit → Merge into…". The app never merges them itself.
   Example: both phones create the merchant "Rewe" at the top level; after the sync, two "Rewe" rows show the chip and the note; the user opens one and merges it into the other (TAGS-06).
-  Source: category-vs-tag-decisions §2.5 (Duplicates); tags-page-design §2 (Duplicates); CLAUDE.md "Tags" (no unique index on names).
-- **TAGS-13.2** (sync) A tag merged on one device is merged on all: after the sync, the other device's transactions, accounts, details, children and the budgets' and named periods' histories that still named the merged tag name its target instead, and none of those rows gets a new timestamp.
-  Example: the phone merges Lunch into Everyday; the laptop, offline, filed a purchase under Lunch; after the sync the purchase is under Everyday.
-  Source: database-sync-scenarios "Tag repairs" 2; category-vs-tag-decisions §2.5 (X is soft-deleted and remembers Y).
-- **TAGS-13.3** (sync) When two devices merge two tags into each other, the later merge is undone, one tag stays, and the sync result reports it.
-  Example: the phone merges X into Y and the laptop merges Y into X; after the sync one of them is live again, whichever side was merged later, and one conflict is reported as undone.
-  Source: database-sync-scenarios "Tag repairs" 1.
-- **TAGS-13.4** (sync) A category that a live transaction uses and that another device deleted comes back after the sync, and the sync result reports it. Every transaction keeps a live category.
-  Example: the laptop deletes the unused-looking category "Misc"; the phone, offline, files a purchase under it; after the sync "Misc" is live again.
-  Source: database-sync-scenarios "Tag repairs" 3; category-vs-tag-decisions §2.2, §2.5; tags-and-categories-plan Task F1 (item 1).
-- **TAGS-13.5** (sync) The children of a tag deleted or merged on another device are lifted to its nearest live ancestor, or to the top level.
-  Example: the laptop deletes Food while the phone adds the sub-category "Snacks" under it; after the sync Snacks is at the top level.
-  Source: database-sync-scenarios "Tag repairs" 4.
-- **TAGS-13.6** (sync) When two devices move tags so that they sit under each other, the later user move is undone, the tag goes back under its other parent (or to the top level), and the sync result says so.
-  Example: the phone moves Groceries under Food while the laptop, offline, moves Food under Groceries; the later move is undone and the sync result reports it.
-  Source: database-sync-scenarios "Tag repairs" 5; category-vs-tag-decisions §2.5 (Loops).
+  Source: category-vs-tag-decisions §2.5 (Duplicates); tags-page-design §2 (Duplicates); CLAUDE.md "Tags" (no unique index on names). See also SYNC-07 for the other repairs a sync makes to tags.
 - **TAGS-13.7** (sync) A name merged along a chain of merges, even on different devices, still finds the tag at the end of the chain, unless the user has removed it from that tag (TAGS-05.5).
   Example: X is merged into Y on the phone, and Y into Z on the laptop; after the sync, typing "X" finds Z.
   Source: tags-and-categories-plan Task F1 (item 5, ruled); tags-page-design §4 (Lookup).
@@ -414,15 +396,9 @@ Where: the Tags page (phone and PC); the counts themselves are GAUGE's
 - **TAGS-14.2** (screen) The question offers two ways: "Rewrite history", done as asked and enabled only once the user has typed exactly "rewrite history", and "Keep history".
   Example: with the field empty or holding "rewrite", "Rewrite history" stays disabled; typing "rewrite history" enables it; "Keep history" is always available.
   Source: budgets-design §7.2 (Pavel, 2026-11-14: "add an option to enter 'rewrite history', or to archive the old one, and create a copy of the tag"); budgets-step1-plan (the tag history task: TagHistoryDialog).
-- **TAGS-14.3** (data) Keeping history works so: for a move, the old tag is archived and a copy (its name, other names, look, income flag and details) is made under the new parent, with the sub-tags staying under the archived one; for a merge, the source is archived instead of merged; for deleting a parent, the parent is archived instead. The archived tag's description gets a note appended after any text it had, saying what happened. Budget rules that named the old tag get a new version, from the current period on, naming the copy or the merge target as well, and so does a named period's salary search.
+- **TAGS-14.3** (data) Keeping history works so: for a move, the old tag is archived and a copy (its name, other names, look, income flag and details) is made under the new parent, with the sub-tags staying under the archived one; for a merge, the source is archived instead of merged; for deleting a parent, the parent is archived instead. The copy gets no description. The archived tag's description gets a note appended after any text it had, saying what happened ("Replaced by Coffee under Leisure on 14 Nov 2026" for a move, "Replaced by Groceries on 14 Nov 2026" for a merge, "Archived instead of deleted on 14 Nov 2026" for a deleted parent). What it does to budget rules and to a payday period's salary search is BUDGET-09.3.
   Example: Coffee moves from Food to Leisure with "Keep history": the old Coffee stays under Food, archived, with its description ending "Replaced by Coffee under Leisure on 14 Nov 2026"; a new Coffee sits under Leisure; Food's past is unchanged and a budget on Coffee counts both from this period on.
-  Source: budgets-design §7.2; budgets-step1-plan (tag history task, "Keep history"), "Calls made" 33.
-- **TAGS-14.4** (sync) A merge that arrives by sync was confirmed on the other device, so this device recomputes its budgets without asking.
-  Example: the laptop merges Supermarket into Groceries and confirms; the phone, after the sync, shows the new numbers and asks nothing.
-  Source: budgets-design §7.2 (last paragraph).
-- **TAGS-14.5** (sync) [gap] "Keep history" can end up half-applied across devices: one device's widened budget rule can lose, as a whole row, to another device's later save of the same budget, while the copy and the archived old tag survive; transactions tagged with the copy then stop counting in that budget, and no repair restores the rule. The record found this while building and left it for Pavel's call.
-  Example: the phone keeps history for Coffee (the Coffee budget's rule now names both Coffees); the laptop, offline, edits the same budget's limit later; after the sync the rule names only the old Coffee, and purchases tagged with the new Coffee are not counted by it.
-  Source: budgets-step2-plan "Calls made" 56 ("found during the build", left for Pavel's call); TASKS To Do "Budgets (next)" (Phase 1, open calls from building step 2).
+  Source: budgets-design §7.2; budgets-step1-plan (tag history task, "Keep history"), "Calls made" 33. See also BUDGET-09.9 for what happens when keep history is half-applied across devices.
 
 ## Decided, not built yet
 
@@ -462,18 +438,6 @@ Where: the Tags page (phone and PC); the counts themselves are GAUGE's
 - TAGS-05.7 [gap] Whether an import rule matching an other name blocks removing it.
 - TAGS-07.7 [gap] What the user sees of a merchant, place or journey deleted on one device and used offline on another.
 - TAGS-11.9 [conflict] A merchant's name finding its stores (Pavel, 2026-10-28) against the Merchant dropdown that was built instead (TASKS "Link dropdowns").
-- TAGS-14.5 [gap] "Keep history" half-applied across devices.
 
 ## Boundary notes
 
-- Picking tags in the transaction dialog (the pickers, "(archived)" and "(deleted)" on a held tag, new tags typed by name, the once-only offer to join a journey, the journey and its currency filled in while the switch is on, the place filled from the position and the nearby chips, a new place or merchant created in the dialog) is TXN's. TAGS holds the Tags page, the dialogs, and what a tag is; TAGS-11.6 (how places rank near a position) and TAGS-12.10 (the switch on the Journeys tab) state the Tags side and could also sit in TXN.
-- Decisions §2.6 says the nearest place within about 150 m is filled in; TASKS Done "Transaction dialog" says the place is taken only from inside its own circle, with the nearby ones as chips. Which distance the nearby chips reach is TXN's to state; TAGS keeps only the circle and the ranking (TAGS-11.5, TAGS-11.6).
-- The income flag's use by budgets (earnings against refunds, the "earnings, not counted" label and its link) is GAUGE's; TAGS-09 holds the flag, its inheritance and its dialog, and TAGS-01.11 the link target.
-- Rewrite or keep history: the question and its two ways are asked on the Tags page (TAGS-14), but how the budgets' past counts change, and the widened rules, are BUDGET's and GAUGE's. The half-applied case (TAGS-14.5) is a sync question too (SYNC).
-- Tag repairs after a sync (TAGS-13) state what the user sees of a tag; the merge algorithm, the base hashes and the convergence of devices are SYNC's.
-- The zone a place gives a moment, and the import's use of a place or an online merchant (TAGS-10.3, TAGS-10.4), are TZ's and MATCH's; TAGS holds the flag.
-- The icon dialog and the colour-and-icon picker serve accounts and account groups as well; ACCT refers to them (ACCT-03.1), and TAGS-04 is where they are described.
-- Account tags (the chips field, reuse of a typed name, nested tags kept on save) are ACCT's (ACCT-03.5, ACCT-03.6, ACCT-04.5); TAGS-02.10 and TAGS-08.7 state the tag side of the same facts.
-- The Transactions list's Filter panel (one multi-select per tag kind, archived tags marked, chips) is TXLIST's.
-- Whether the Tags page's "Show deleted" and the deleted tags' references (TAGS-07.2) should also be listed under SYNC's repairs for categories in use is open between the two areas.
-- README: the areas table has no row naming journeys' current-journey bar or the icon picker; both are written here because the Tags page hosts them.

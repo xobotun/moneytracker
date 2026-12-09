@@ -17,12 +17,6 @@ Where: the Import page (phone and PC); Android's "Send to" (installed app)
 - **STMT-01.3** (screen) More files can be added to a review already under way, from a smaller drop zone on the account question and from the review's "Add files"; their lines join the same review.
   Example: the review holds `march.csv` (40 lines); the user drops `march.pdf` (38 lines) on the review: it joins the review, and the review now lists two files.
   Source: design §6.3 ("Dropping more files adds their lines to the same review"), §12 "Files"; page plan P2 (compact drop zone), "Calls made" 9.
-- **STMT-01.4** (data) Dropping a file writes nothing to the app's synced tables: the parsed lines and the user's review choices are kept in device-local storage, so a reload or a closed tab keeps the review, and nothing of it is synced, hashed or uploaded.
-  Example: the user drops a 143-line CSV, answers nothing, and closes the tab; no transaction exists and no row of `import_lines` exists; reopening the Import page finds the file and its lines still in the review.
-  Source: design §5 step 4, §6.3; decisions Round 2.1 (Pavel: "it'll be nice to have the data temporarily stored on the device"); engine-constraints.md; CLAUDE.md "Per-device state".
-- **STMT-01.5** (data) The device-local staging database is opened when the Import page opens, never at the app's start and never on other pages.
-  Example: the user opens Transactions and Accounts only: the browser has no `moneytracker-import` database; after the user opens the Import page it exists, empty.
-  Source: CLAUDE.md "Per-device state"; page plan "Calls made" 113 (P11b; rulings-wave8.md "the staging database opening with the Import page").
 - **STMT-01.6** (screen) A file whose bytes are already in the review is not added a second time, whatever its name; the page names it as already there.
   Example: `march.csv` is in the review; the user drops a copy renamed `march (1).csv`: the review still holds one file and the page says the file is already in this review.
   Source: engine plan "Calls made" 8 (a file in review dropped again is refused by its content hash); page plan P2 ("<name> is already in this review"), "Calls made" 8.
@@ -82,9 +76,6 @@ Where: the Import page, the file list (phone and PC)
 - **STMT-02.10** (screen) Each file in the list has outlined Download and Remove buttons; on a phone only the icons show, and each has an accessible name that names the file.
   Example: on a phone, the row of `march.csv` shows two icon buttons named "Download march.csv" and "Remove march.csv"; on a PC the same buttons also show their words.
   Source: page plan P2; CLAUDE.md "UI rules" (icon buttons carry a text label where there is room).
-- **STMT-02.11** (screen) Every Revolut CSV in the list shows "Times are read as <zone> time." with a Change button, not only when the app suspects the zone; choosing another zone takes effect without dropping the file again, because each line keeps the bank's wall-clock time as written. Which zone is chosen first, and what it does to a line's moment, is TZ's.
-  Example: the file's line says "Times are read as Europe/Berlin time."; the user presses Change, picks another zone: the file is not dropped again and its lines' moments follow the new zone.
-  Source: page plan "Calls made" 25 (may be controversial); decisions R1.27 (Pavel: "Logical, yeah."), R1.26; design §7.1.
 - **STMT-02.12** (screen) When a Revolut statement's lines name savings pockets and no statement of those pockets is among the files, the list names the missing pockets and offers to add their statements, saying each pocket's lines and balance are then checked; it never blocks the review.
   Example: a CSV whose Deposit lines name pockets "Holiday" and "Rainy day", with only "Holiday"'s savings statement dropped: the list asks for "Rainy day"'s statement only, with an "Add files" button, and the user can still go to the review.
   Source: decisions R2.1 (Pavel: "if we detect that the user dropped a revolut-shaped statement, ask him to also supply pdfs and csv's from pockets"; C5); design §12 "Files"; page plan P2.
@@ -110,7 +101,7 @@ Where: the Import page, the account question (phone and PC)
   Source: engine plan "Calls made" 119; design §11.1 ("Revolut's account-side amount is always Amount − Fee").
 - **STMT-03.5** (data) An answer to the account question is kept as a rule, so the next import of the same part is not asked again; a second answer to the same question replaces the first, except that the answer for a part of a Revolut file is kept per account, so the personal and the joint account can both have a Current.
   Example: the user answers "Current → Revolut EUR" for the personal file; next month's personal file has its Current part answered at once. The joint account's file, answered "Current → Joint EUR", does not replace the first answer.
-  Source: design §6.2, §11.2; decisions R2.14 (Pavel: "Got it, make sense!").
+  Source: design §6.2, §11.2; decisions R2.14 (Pavel: "Got it, make sense!"). See also STAGE-07.2 and STAGE-17.2 for the rule as the Rules list shows it.
 - **STMT-03.6** (screen) "Ignore these lines" leaves a part out of the file; the choice is remembered as a rule, and the lines are not offered again.
   Example: the user ignores a test pocket's two lines opened and closed within a minute; next month's file with the same part is answered at once and those lines stay out.
   Source: decisions R1.4 (Pavel: "Doubt this will happen, but OK."); design §6.2, §11.2; page plan P3.
@@ -126,12 +117,16 @@ Where: the Import page, the account question (phone and PC)
 - **STMT-03.10** (screen) A Revolut Deposit line is assigned to a pocket's account by the pocket name in its text. A line naming no known pocket (a pocket's first deposit, which carries a default product name because the pocket was renamed later, and a Revolut Pay purchase funded from a pocket) is "decided line by line in the review": it waits for the user, whose choice can become a rule, unless a savings statement among the files assigns it.
   Example: a Deposit line `To EUR Holiday` goes to "Holiday"; a line with the default product name waits; with the pocket's savings statement dropped too it is assigned to that pocket when exactly one pocket's savings line pairs with it, and waits when two do.
   Source: design §11.3, §7.3; decisions R1.8, Round 10 (Pavel: "Yeah, there was a rename one day."); engine plan "Calls made" 193.
-- **STMT-03.11** (screen) After a partial Import takes some of a file's lines, the lines that stay go to the accounts their parts were given (the user's answers, a rule's, the ranking's), so the account question is not asked again for that file; a failed or refused Import keeps no such answers, and Undo gives back the answers the files had before.
+- **STMT-03.11** (screen) After a partial Import takes some of a file's lines, the lines that stay go to the accounts their parts were given (the user's answers, a rule's, the ranking's), so the account question is not asked again for that file (such an answer is worded "the answer this part had when some of its lines were imported"); a failed or refused Import keeps no such answers, and Undo gives back the answers the files had before.
   Example: 80 of a file's 120 lines are imported with its Current part answered "Revolut EUR"; the remaining 40 lines are in the review under "Revolut EUR" with no question.
   Source: design §6.3 (`kept_answers`, 2026-12-03, Task R2); import-map "The import store"; calls-wave7.md "After a partly imported file" 3.
-- **STMT-03.12** (screen) [conflict] Whether the account question is worded as a plain explanation or as a "set of questions" with a screenshot or a description at its start was asked for by Pavel, and the records disagree on whether it was done: decisions R1.7 asks for a subgroup of these questions with screenshots or a description at the start of the group; page plan P3 gives one short sentence above the question and no screenshot.
-  Example: the user opens the account question for the first time: a sentence says the file does not say which account it belongs to; whether anything more is shown is unclear.
-  Source: decisions R1.7 (Pavel: "Please add as a memory for the next time to make a subgroup to these questions, maybe? And to add screenshots or a description at the start of the group"); page plan P3 ("A short line opens the question").
+- **STMT-03.12** (screen) The account question opens with one short sentence for someone who does not know the file yet, saying that the file does not say which of the user's accounts it belongs to, that they pick the app account for each part, and that the answers are remembered; there is no screenshot or longer introduction.
+  Example: the user opens the account question for the first time: the line above the parts says the file does not say which account it belongs to and that the answers are remembered for the next import.
+  Source: page plan P3 ("A short line opens the question, for someone who does not know the file yet"); design §11.2 ("The context page described this screen before its questions"). Pavel's R1.7 remark ("add screenshots or a description at the start of the group") was about how the build's review cards presented the account question to him, not about the app's screen, so it is no conflict; the short line is the description. An earlier reading of this rule as a `[conflict]` is withdrawn.
+- **STMT-03.13** (data) An answer kept from an earlier partial Import counts only when the part's own answering (the user's answer, a rule, the ranking) gives none. When the user removes a part's rule after a partial Import, the part falls back on the answer kept from that rule instead of asking again.
+  Example: the rule "Revolut CSV · Current · EUR → Revolut EUR" is deleted after half the file was imported: the file's remaining Current lines still go to Revolut EUR, labelled as kept.
+  Source: design §6.3 (2026-12-03 note); engine call 401 (may be controversial).
+
 
 ## STMT-04 Read a Revolut CSV correctly
 The user exports a month or a year from Revolut as CSV and expects every real line to come in once, with the right amounts.
@@ -164,9 +159,9 @@ Where: the Import page (reading happens when files are dropped)
 - **STMT-04.9** (screen) [gap] Whether a CSV in another language of the Revolut app (other line-type words, other date or number formats) is read is not known: the key leaves Type and Description out, so the English variants do not matter, but the records list other languages as an open point and name no behaviour for a file whose dates or numbers differ.
   Example: the user exports from a Revolut app set to German: whether its header and its numbers are read, or the file is "Not readable", is not recorded.
   Source: design §16 "Other app languages" (open, with a sample that would settle it); decisions "What the samples showed" (second round: the Type wording changes with the app's language).
-- **STMT-04.10** (screen) [gap] A CSV with a header other than Revolut's, such as another bank's, is "Not recognised" by the format rule (STMT-02.2) but "Not readable" by the reader rule (STMT-04.1): the records do not say which the user sees.
-  Example: a CSV of another bank, with columns Date, Details, Debit, Credit, is dropped: the list says either "Not recognised" or "Not readable".
-  Source: design §5 step 2 and §12 ("Not recognised: no reader knows the format"); import-map `revolutCsv.ts` ("only a wrong header or another Papa error ... still makes it 'Not readable'").
+- **STMT-04.10** (screen) A CSV whose header is not Revolut's, such as another bank's, is listed as "Not recognised", with the reason "No reader knows this kind of file yet.": a file is recognised as Revolut's by its header row, and the file that no reader recognises is listed as unknown and not read. "Not readable" is the lot of a file a reader has recognised (STMT-04.1).
+  Example: a CSV of another bank, with columns Date, Details, Debit, Credit, is dropped: the list says "Not recognised", and the review holds no line from it.
+  Source: design §5 step 2 and §12 ("Not recognised: no reader knows the format"); engine plan Task 8 interfaces (`readStatement`: "the first reader that recognises it; else 'unknown', note 'Not recognised'"; the Revolut reader recognises by the header). Import-map's "only a wrong header ... still makes it 'Not readable'" speaks of a file the reader has already taken as Revolut's; the records do not say how much of the header recognition checks, so a Revolut-looking header with a missing column is "Not readable" by STMT-04.1.
 
 ## STMT-05 Read a Revolut PDF or a savings statement
 The user also has the PDF of an account, and the PDF of a savings pocket; the PDF can stand on its own.
@@ -236,7 +231,7 @@ Where: the Import page (the review's "Seen before" group), every import
   Source: decisions R1.18 (Pavel: "Yeah, the two overlapping exports are there to double-check data or to augment it, not to be added twice."); engine plan "Calls made" 91.
 - **STMT-06.9** (screen) A line seen in a file with the same key as a recorded line but a different fee (a state or fee that is not in the key) is "changed", not seen: it waits for the user, who can record the bank's new version or keep the old one (what the update does to the transaction is MATCH's).
   Example: a line recorded with Fee 0.15 comes back in a later export with Fee 0.20: it waits as a changed line, with an update and a keep choice.
-  Source: engine plan "Calls made" 213; decisions R1.22, R2.17 (Pavel: "fees should be recorded and updated, yeah"); design §9.2.
+  Source: engine plan "Calls made" 213; decisions R1.22 (Pavel: "fees should be recorded and updated, yeah"), R2.17 (Pavel changed the proposal: a fee in an amount he already adjusted still goes into a fee part of its own, and an amount that differs by more than the fee explains is highlighted and waits for him); design §9.2.
 - **STMT-06.10** (data) A line counts as seen only when a live recorded row of the same account, source, key and occurrence exists, so a line whose earlier import was undone is offered as new again.
   Example: the user imports `march.csv`, then undoes that import: dropping `march.csv` again offers all its lines as new.
   Source: engine plan "Calls made" 89 (may be controversial; the review kept it); design §9.6 (Undo forgets the import's lines).
@@ -245,7 +240,7 @@ Where: the Import page (the review's "Seen before" group), every import
   Source: decisions 6.1 (Pavel: "But maybe let's remember it as skipped, yeah."); design §9.1, §9.5; page plan "Calls made" 106.
 - **STMT-06.12** (sync) Two devices importing the same file before they sync make one transaction, not two: a transaction an import creates takes an id computed from its line, the same on every device, and the sync merge joins the two copies into one row; the id is time-ordered by the line's moment. A transfer made of two lines takes its id from the line with the smaller id.
   Example: the phone and the PC each import the same 5-line CSV offline, then sync: the account holds 5 transactions, not 10.
-  Source: design §6.5 (Pavel: "Will almost never happen, by the way. But it's better to have failsafes."), §6.1.
+  Source: design §6.5 (Pavel: "Will almost never happen, by the way. But it's better to have failsafes."), §6.1. See also SYNC-05 and TZ-15.4 for the sync side.
 - **STMT-06.13** (data) [gap] Which zone a re-imported file is read in is part of its lines' keys (both moments are instants computed from the file's zone): the records do not say what the second import of the same file does when its zone comes out differently, for example read on a device outside Berlin's zone with no earlier lines to match, then changed in the first import.
   Example: the same export is imported once under Europe/Berlin and again, after the user changed the file's zone to another zone, in a later import: the keys of its lines differ by hours; whether they are seen before or new duplicates is not recorded.
   Source: design §7.1 "The file's zone", "Key of a completed line" ("the key does not depend on the zone the file was written in"); decisions R1.26, R1.27.
@@ -266,29 +261,14 @@ Where: the Import page (the review), a CSV and its PDF in one review or in two i
 - **STMT-07.4** (data) A savings statement's lines bridge to the Deposit lines of the CSV and the account PDF by date and credited amount only (Amount minus Fee), with no balance, since those two files hold only the pockets' combined balance; lines naming their pocket pair before lines naming none, and a line pairs only under the pocket account it is keyed under.
   Example: a CSV Deposit interest line Amount 0.14, Fee 0.04 credits 0.10; the pocket's savings statement line of the same day credits 0.10: they bridge by the date and 0.10.
   Source: design §7.3 "Key"; engine plan "Calls made" 96, 97, 102.
-- **STMT-07.5** (data) All bank-statement sources of one account (its CSV, its PDF, its savings statements) are one family: a row already claimed by a statement line of that account cannot be claimed by another statement line of it, while a receipt line, a later kind of source, can still add to the same row; the exception is lines the user combines by hand.
-  Example: a typed row "Rewe 23.40" is claimed by a CSV line; the PDF line of another payment cannot claim it, but a receipt line may add to it.
-  Source: decisions R1.17, R2.5 (Pavel: "OK"); design §7 "One statement family per account" (matching itself is MATCH's).
 
 ## STMT-08 Payments still pending, and holds that are reversed
 Banks list authorisations first; they are completed later or reverted. The user should end with one transaction per payment.
 Where: the Import page, review and import (what each pending line becomes is MATCH's)
 
-- **STMT-08.1** (data) A pending line and a completed line of the same file are never one hold: a statement lists each payment once, in the state it was in when the statement was made.
-  Example: one account PDF lists yesterday's coffee, 3.20 €, as completed and today's coffee, 3.20 €, as pending: they are two payments, and the pending one is not read as the first's hold.
-  Source: design §9.4 (the manager's rulings in Task 18's review round 1; round 3: this holds after part of the file is committed); engine plan "Calls made" 288.
-- **STMT-08.2** (screen) When a hold's pending line and its completed line are both staged (two exports dropped together, one made while the payment was pending), they are one payment: the completed line carries the proposal, the pending line is shown as the completed line's and leaves staging with it, and no transaction is made for the pending line alone; a pending line is never imported alone beside its completed line.
-  Example: export A lists a 3.20 € payment pending, export B lists it completed; both dropped together give one review line and one transaction, not two.
-  Source: design §9.4 (2026-12-01, the manager's rulings).
-- **STMT-08.3** (data) A pending line arriving after its completed line (an older export dropped after a newer one was imported) goes in by itself, recorded as replaced by that completed line, when exactly one completed line fits; when several fit it waits for the user, never imported by default; with none it is new.
-  Example: the 6 Nov export (3.20 € completed) is imported; the 3 Nov export (3.20 € pending) is dropped: it is recorded as replaced and adds no transaction.
-  Source: design §9.4 (2026-12-01, the manager's ruling in Task 18's review round 2).
 - **STMT-08.4** (data) A pending row is retired only when its own hold ends: the hold is the account, the start (the Started second, or the start day) and the net amount; it ends when a recorded completed line with a Started time, a replaced record, or a reverted line with a Started time on any transaction covers it; a completed line known only by its booking day does not end a hold by itself.
   Example: a 3.20 € hold started at 12:00:05 is ended by a completed line started at 12:00:05; a PDF-only completed line dated by its booking day pairs with it by the day rules, and only when the texts agree and no other line wants that row.
-  Source: design §7.1 "Pending lines"; engine plan "Calls made" 99, 104, 105.
-- **STMT-08.5** (data) Two equal same-day card holds of one account, one reverted, known only from the PDF, may leave a duplicate: the user accepted this limit.
-  Example: two 3.20 € holds on 5 Nov, one reverted, both visible only in the PDF: the completed twin may come in as a transaction next to the pending row's.
-  Source: decisions "2026-12-09: answers on the build's calls" (engine calls 106–110; Pavel: "Rare thing, will likely go away after openbanking api is connected."); TASKS "Import" ("Known limit of the import").
+  Source: design §7.1 "Pending lines"; engine plan "Calls made" 99, 104, 105. See also MATCH-12.2 and MATCH-12.3 for how a completed line completes a pending row.
 
 ## STMT-09 Keep my statement files and the record of what was imported
 The user may not have another copy of a file, and wants to see where the next export should start.
@@ -323,9 +303,6 @@ Where: what is stored (no page)
 - **STMT-10.2** (data) A line is recorded as a row of the table of lines only when it was decided on (imported, added, ignored, or replaced), never while it only waits in the review; the row for a line that went into an own transfer is keyed by the line, and several lines may point to one transaction.
   Example: a month's file of 100 lines with 90 imported and 10 still waiting records 90 rows; the 10 waiting lines are staged only.
   Source: design §6.1 ("One row per statement line ever seen and decided on"), §5 step 8.
-- **STMT-10.3** (screen) [gap] Where the note that the sync repository should be private is shown and whether Validate warns when the repository is public are STAGE's and SYNC's; here the records only say the raw lines make that necessary. Whether a user who never uses the GitHub provider sees any hint about the raw lines synced elsewhere (Supabase, S3) is not recorded.
-  Example: the user syncs to an S3-compatible bucket: whether any note says the bank lines are stored unmasked there is not recorded.
-  Source: design §13 (the note is under the GitHub provider's fields); decisions Round 7.
 
 ## Decided, not built yet
 
@@ -345,27 +322,19 @@ Where: what is stored (no page)
 - Whether a Revolut line keeps its Started Date, Amount and Description from pending to completed: untested, no sample had a line in both states; the completion rules work either way. Source: design §7.1, §16.
 - Which zone Revolut's CSV actually writes (the account's, or the phone's at export): open; the zone is chosen by the rule in design §7.1 (TZ's). Source: design §16.
 - Whether the savings statement's file-name number identifies the pocket: unknown. Source: design §16.
-- Two equal holds known only from the PDF, one reverted, can still leave a duplicate: accepted by Pavel, not fixed (STMT-08.5). Source: decisions "2026-12-09: answers on the build's calls".
+- Two equal holds known only from the PDF, one reverted, can still leave a duplicate: accepted by Pavel, not fixed (MATCH-12.13). Source: decisions "2026-12-09: answers on the build's calls".
 
 ## Gaps and conflicts
 
 - STMT-01.12 [gap] Which MIME types real senders put on a CSV, and what the user sees if the app does not show in the share sheet.
 - STMT-01.13 [gap] No recorded limit on the number or size of dropped or picked files.
-- STMT-03.12 [conflict] Whether the account question has a group intro or screenshot (decisions R1.7) or only one sentence (page plan P3).
 - STMT-04.9 [gap] Whether a CSV exported by a Revolut app in another language is read.
-- STMT-04.10 [gap] Whether another bank's CSV is "Not recognised" or "Not readable".
 - STMT-05.8 [gap] Whether an unreadable PDF or savings row should be named and skipped as a CSV row is.
 - STMT-05.11 [gap] What the user sees on a browser too old for the PDF reader.
 - STMT-06.13 [gap] What a second import of the same file does when its zone, and so its keys, differ.
-- STMT-10.3 [gap] Whether a user of another sync provider is told that unmasked bank lines are stored there.
 
 ## Boundary notes
 
-- Which zone a Revolut CSV is read in, how its wall-clock time becomes a moment and day, the "Times are read as <zone> time." choice of zone, and the zone of a new transaction are TZ's; STMT-02.11 only says the line and the Change button are shown and that a change needs no new drop. Wave-6 call 12 (possible zones include the zones of rows on any account, because the file's account is not known when it is dropped; may be controversial, not answered) departs from the card Pavel accepted in R1.26 ("the zones of the account's rows in the file's period"): TZ should decide whether that is a `[conflict]`.
-- What each line becomes (a new transaction, an add to a row, a transfer pair, a guess, a rule) is MATCH's; STMT-06.9, STMT-07 and STMT-08 say only which lines are the same line, and refer to MATCH for what happens to the transaction. The rule that a statement row already claimed cannot be claimed by another statement line of the account (STMT-07.5) and the pending-completion rules (STMT-08.2 to STMT-08.4) are close to MATCH's "pending lines and their completion"; MATCH may repeat them from the matching side.
-- The review, its groups ("Seen before", "Dropped"), ticks, Ignore selected, Discard, Import all as is, the unfinished-import banner, the balance checks, the result and Undo are STAGE's; STMT-06.10 and STMT-06.11 only state their effect on duplicates, and STMT-03.11 states the kept answers of a partly imported file that STAGE also meets.
-- The Settings note that the GitHub repository should be private and Validate's public-repository warning are the import's own settings (STAGE per the README), though they could be SYNC's.
-- A whole database imported in Settings (CONF) is a different feature from this area's files; "import" in a Settings sense is not covered here.
 - The real Android phone behaviour of "Send to" has not been run (TASKS "Import"); STMT-01.8 to STMT-01.10 hold what the records decided, not what was seen on a phone.
 - Whether the import was merged into `main` is not stated in the records read: the handover-3 asks Pavel for that decision, while the docs commits on main describe it as built; the rules here follow TASKS "Import" and the engine and page plans' "built" statements.
-- The README's levels do not name "the app stores nothing yet" cases such as STMT-01.4 (a review kept on the device and not synced); they were tagged `data`.
+- The README's levels do not name "the app stores nothing yet" cases such as the review kept on the device and not synced (STAGE-11.1); they were tagged `data`.

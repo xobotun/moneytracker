@@ -31,7 +31,7 @@ Where: the Transactions page, the new-expense dialog (phone and PC)
   Source: design §4 ("After Save"); CLAUDE.md "Cached (derived) columns" (rebuilt on every transaction write).
 - **TXN-01.8** (screen) After Save the dialog closes and the Transactions list shows the row without moving the reader's place; at today's opening position a row dated today is in view.
   Example: the list is at its opening position and the user saves an expense dated today: it shows under Today's header. With the list scrolled to September, the rows in view stay where they were.
-  Source: design §4 ("After Save"), §12 "The list after a write"; transactions-list rules are TXLIST's.
+  Source: design §4 ("After Save"), §12 "The list after a write"; transactions-list rules are TXLIST's. See also TXLIST-12.3.
 
 ## TXN-02 Open and close the dialog
 The user opens the dialog to add or edit a transaction, by touch or keyboard, and leaves it without losing typed work by accident.
@@ -43,9 +43,9 @@ Where: the Transactions page (phone and PC)
 - **TXN-02.2** (screen) The dialog has an address: `?new=expense`, `?new=income`, `?new=transfer` or `?edit=<id>` on the Transactions page. The phone's Back closes it, and a reload reopens it.
   Example: with a new expense open on a phone, Back closes the dialog and stays on the list; reloading the page while the dialog is open shows it again.
   Source: design §4; TASKS Done "Transaction dialog" (Opening it: Back closes, a reload reopens).
-- **TXN-02.3** (screen) The app's start leads to the Transactions page, and the web app has an Android shortcut "New expense" that opens a new expense straight away.
+- **TXN-02.3** (screen) The web app has an Android shortcut "New expense" that opens a new expense straight away.
   Example: tapping the "New expense" shortcut on the home screen opens the app on Transactions with a new expense dialog.
-  Source: design §4 (Pavel, 2026-11-01: "The app opens on Transactions"); plan Task 12 (manifest shortcut); TASKS Done "Transaction dialog".
+  Source: design §4 (Pavel, 2026-11-01: "The app opens on Transactions"); plan Task 12 (manifest shortcut); TASKS Done "Transaction dialog". See also APP-01.7 for the page the app opens on.
 - **TXN-02.4** (screen) Closing with changes, by the close button, Escape, Cancel, the phone's Back or a click outside the dialog on the PC, asks "Discard your changes?" first. In a new transaction only what the user typed counts as a change; pre-filled values do not. Closing a dialog with no change closes it at once.
   Example: a new expense with only the pre-filled account, now and place closes on Escape without a question; after the user types 5 in the amount, Escape asks "Discard your changes?"; confirming creates nothing.
   Source: design §4 ("Closing with changes"); budgets-ux-fixes §1.6 (shared question, as ACCT-03.9).
@@ -66,7 +66,7 @@ Where: the Transactions page (phone and PC)
   Source: design §4 (Pavel: "Phone: full screen. PC: a centred dialog, the list dimmed behind").
 - **TXN-02.10** (screen) [conflict] Where the PC dialog sits: design §4 records "a centred dialog" with "(Pavel)"; §12 "What differs from the design" records that it was built hung from a fixed top (5vh down, at most 90vh tall, the fields scrolling inside), because a centred dialog moved every field when its height changed. No record shows that Pavel accepted the change.
   Example: at 1280 × 800 the dialog's top edge is 40 px below the top (5vh) with the design, and about the middle of the page's height with a centred one.
-  Source: design §4 (Pavel: centred); design §12 "What differs from the design" (fixed top).
+  Source: design §4 (Pavel: centred); design §12 "What differs from the design" (fixed top); TASKS Done "Transaction dialog" (Layouts: "hung from a fixed top"); plan Task 12 ("a centred modal", the older record).
 - **TXN-02.11** (screen) Escape in the calendar popover closes only the calendar; Escape in the delete question keeps the transaction.
   Example: the date's calendar is open and the user presses Escape: the calendar closes and the dialog stays; with the delete question showing, Escape returns to the footer and nothing is deleted.
   Source: design §12 "Rulings made during the build" (When; Delete and Undo (UX19)).
@@ -119,9 +119,6 @@ Where: every amount field of the dialog (phone and PC)
 - **TXN-04.4** (screen) Each money field shows a faint format guide from its currency's format (for example `000.00€`, `$000.00`, `¥000`), completed as digits are typed, and each amount's name says its currency ("Amount in EUR").
   Example: in an EUR amount, typing "50" leaves the guide showing the remaining `.00€` after the digits; the field's name is "Amount in EUR".
   Source: TASKS Done "Transaction dialog" (Format guide, Pavel, 2026-11-02); design §12 (Amounts and currencies).
-- **TXN-04.5** (screen) The number pad is the default keyboard for amounts on a phone; Settings has a per-device choice between the number pad and a full keyboard.
-  Example: with "Full keyboard" chosen on a phone, the amount field opens the full keyboard; the other device keeps its own choice.
-  Source: design §6.2 ("Keyboard": Pavel: some phone keyboards' number pads are awkward), §10; the setting itself is CONF's.
 - **TXN-04.6** (screen) Text that does not parse stays in its field with its reason, refuses Save like a missing value, and comes back with its reason if the field leaves and returns (the phone turning across the phone width, a kind switch that moves the second amount).
   Example: the user types "12a" in the price on a phone, turns it to landscape past the phone width, and the PC layout shows "12a" with "Not an amount"; Save still refuses.
   Source: design §12 "Rulings made during the build" (Saving and refusing: text outlives its field).
@@ -136,12 +133,12 @@ Where: the transaction dialog's amount, currency and account amount (phone and P
 - **TXN-05.1** (data) In an expense the Amount is the price in the purchase currency (the receipt's), kept on the to side; its currency starts as the account's currency, or as the active journey's currency, and can be changed to any code. An income is mirrored: the amount in the payer's currency is the from side and the amount on the account is the to side. A transfer has an amount for each account in its own currency.
   Example: a EUR account pays 800 AMD: the price is 800 AMD and the account amount is in €. A salary in USD paid into a EUR account has the USD amount on the from side and the € amount on the to side.
   Source: design §6.2; REQUIREMENTS "Transactions" (account currency amount and purchase currency amount).
-- **TXN-05.2** (calc) In a new transaction the second amount is filled in at the applied rate of the transaction's date, else at the newest earlier applied rate, shown faint with its source named ("from the rate of 26 Oct"); it follows the date and the other amount until typed.
+- **TXN-05.2** (calc) In a new transaction the second amount is filled in at the applied rate of the transaction's date, else at the newest earlier applied rate, shown faint with its source named ("from the rate of 26 Oct"); it follows the date and the other amount until typed. See also TZ-08.2.
   Example: rate 1 EUR = 400 AMD on 26 Oct and none for 1 Nov: a new expense of 800 AMD on a EUR account dated 1 Nov shows 2.00 € "from the rate of 26 Oct"; typing 480 AMD changes it to 1.20 €.
   Source: design §6.2; exchange-rates-decisions "Transactions" (the form pre-fills the second amount from the applied rate of the transaction's date); plan Task 4.
 - **TXN-05.3** (calc) A date after today derives the second amount from the newest rate up to today, never from a later one.
   Example: today is 9 Dec, the newest rate is 1 EUR = 400 AMD of 9 Dec, and a planned expense of 800 AMD is dated 20 Dec: its derived account amount is 2.00 €.
-  Source: plan Task 4 (`rateDay` is never after today, as the list).
+  Source: plan Task 4 (`rateDay` is never after today, as the list). See also TZ-08.3.
 - **TXN-05.4** (screen) With no rate at all (offline, a custom currency) the second amount stays empty and must be typed; Save is refused with a reason that names the currency.
   Example: a custom currency DEMO has no rates: the account amount is empty with a "no rate · type it" hint; Save without it says "Type the amount in EUR to save".
   Source: design §6.2, §3; plan Task 11 (second amount, no rate; refused text); the exact wording is the plan's example.
@@ -268,9 +265,9 @@ Where: the transaction dialog's Place field (phone and PC)
 - **TXN-08.2** (calc) When the position is inside several circles, the smallest circle wins; with equal radii the nearer centre; then name; then id.
   Example: the position is inside a mall's circle (120 m) and a shop's circle (15 m) within it: the shop is filled in.
   Source: design §6.7 ("my call"); TASKS Done "Places, journeys, renames and link dropdowns" (the most specific place wins).
-- **TXN-08.3** (screen) [conflict] How far nearby places are offered: category-vs-tag-decisions §2.6 records "the next few nearby ones" within "about 150 m", measured from the circle's edge (Pavel, 2026-10-28); design §6.7 offers up to five nearest places within 500 m ("my call on the numbers"). No record shows that Pavel accepted 500 m.
-  Example: a place whose circle's edge is 300 m away is offered with the design and not with the 150 m.
-  Source: category-vs-tag-decisions §2.6 (150 m from the edge); design §6.7 (500 m, five places).
+- **TXN-08.3** (screen) The nearby places offered next to the position are up to five, the nearest first, measured from each circle's edge, within 500 m, places with automatic matching off included.
+  Example: a place whose circle's edge is 300 m away is offered; one whose edge is 600 m away is not; a sixth place within 500 m is not shown.
+  Source: transaction-dialog-design §6.7 ("my call on the numbers"); plan Task 14 (`NEARBY_METRES = 500`, `NEARBY_COUNT = 5`); category-vs-tag-decisions §2.6 gives "the next few nearby ones" no distance of its own, since its "about 150 m" is the threshold for filling the place in, which Pavel replaced by each place's own radius (design §6.7, TASKS Done "Transaction dialog"). The numbers stand as the design's call, unanswered; see "Declined or undecided".
 - **TXN-08.4** (screen) With nearby places the dialog shows them as one-tap chips with the distance from the circle's edge ("here" for 0 m); when no place matched and places are nearby, the phone's Place field opens by itself with "No saved place here · position ±12 m" and "New place here".
   Example: no place matched at an unknown shop abroad: the phone shows the chips "Stamba Café 40 m" and "dm 120 m" (names and numbers invented), the status line and "New place here".
   Source: UX9, UX10; design §12 (Place); plan Task 14.
@@ -296,7 +293,7 @@ Where: the transaction dialog's Journey field and join offer; the switch on the 
 
 - **TXN-09.1** (data) "On a journey" is a per-device switch, on or off and nothing more: while on, a new expense or income gets the journey under way today (the most specific, then the latest) as a derived value and the amount's currency from the journey's currency; with no journey under way nothing is filled in and the switch stays on.
   Example: Lisbon is under way and the switch is on: a new expense shows "Lisbon" faint and the price in EUR (the journey's currency). The other phone continues to Porto: this device follows to Porto by itself.
-  Source: design §6.8 (Pavel, 2026-11-01: "on or off, nothing more"); category-vs-tag-decisions §2.7; TASKS Done "Places, journeys, renames and link dropdowns" (Current journey).
+  Source: design §6.8 (Pavel, 2026-11-01: "on or off, nothing more"); category-vs-tag-decisions §2.7; TASKS Done "Places, journeys, renames and link dropdowns" (Current journey). See also TAGS-12.10 and TAGS-12.11 (the switch on the Journeys tab).
 - **TXN-09.2** (data) A transfer takes no journey: it is not shown, saved as none, and kept for switching back to another kind.
   Example: with Lisbon under way, a new transfer shows no journey; switching it to Expense shows Lisbon again.
   Source: design §6.8; plan Task 4 (Journey: never on a transfer, kept for switching back).
@@ -317,36 +314,24 @@ Where: the transaction dialog's Journey field and join offer; the switch on the 
   Source: TASKS Done "Archive" (a picker that already holds one shows "<name> (archived)" and "(deleted)"); TASKS To Do "Transaction dialog" follow-ups (Fit: long journey names wrap the join offer).
 
 ## TXN-10 Set the date, time and zone
-The user records a purchase made earlier, a planned one, or a statement row with only a day, and wants the date and time to be what he typed.
+The user records a purchase made earlier, a planned one, or a statement row with only a day, and wants the date and time to be what he typed. "No exact time" is a checkbox beside the time (what it stores: TZ-13.1) and "Accounted for another day" sits behind a button of that name (what it stores: TZ-06.1); the zone of a new or edited transaction is TZ-01.1 and TZ-03.1.
 Where: the transaction dialog's When field (phone and PC); which day and zone a moment counts in is TZ's
 
 - **TXN-10.1** (screen) In a new transaction the date and time start as the moment the dialog opened, shown faint as "now", and typing either makes the moment typed; the moment saved while it is untyped is the moment the dialog opened.
   Example: the dialog opened at 14:32:10 and was saved at 14:40: the row's time is 14:32 (the opening moment). After the user typed 13:30, it is 13:30.
-  Source: design §6.6; plan Task 4 (When: `ctx.openedAt`), Task 7; CLAUDE.md `transaction_at_source` (typed, now).
-- **TXN-10.2** (data) The dialog sets the time's source: `now` while the moment is the opened one, `typed` once the user typed it; an edit that changes the wall clock stamps `typed`.
-  Example: a new expense saved untouched is `now`; the same expense with 13:30 typed is `typed`; an old row from a bank (`bank`) whose time is edited becomes `typed`.
-  Source: CLAUDE.md "SQLite Conventions" / Sync tables (`transaction_at_source`: the dialog sets typed or now; an edit that changes the wall clock stamps typed).
-- **TXN-10.3** (screen) Future dates are allowed; a planned row (a taxi tomorrow, next month's rent) is simply a row with a future date.
+  Source: design §6.6; plan Task 4 (When: `ctx.openedAt`), Task 7; CLAUDE.md `transaction_at_source` (typed, now). See also TZ-01.2 and TZ-01.4.
+- **TXN-10.3** (screen) Future dates are allowed; a planned row (a taxi tomorrow, next month's rent) is simply a row with a future date. See also TZ-01.6.
   Example: on 9 Dec a row dated 10 Dec is saved and shows in the list's future part.
-  Source: design §3 (planned row), §6.6.
+  Source: design §3 (planned row), §6.6. See also TZ-04.6 and TXLIST-05.1.
 - **TXN-10.4** (screen) The date is typed as an ISO date whatever the date setting, with a calendar in a popover behind "Pick a date"; the time follows the clock preference; a bad date says "Not a date: type it as 2026-10-24" and a bad time "Not a time: type it as 14:32", the text stays, and Save refuses it.
   Example: "24/10/2026" in the date shows the first message at once; Save is refused until fixed.
   Source: design §6.6, §12 (When); plan Task 16 (wording is the plan's call).
-- **TXN-10.5** (data) A new transaction uses the device's zone; an edit shows the stored local time and zone and keeps the zone, and when it differs from the device's the field names it.
-  Example: a row saved in Tbilisi opened on a Berlin phone shows "Tbilisi time (UTC+4), kept as saved" and stays in that zone after an edit of the amount.
-  Source: design §6.6, §12 (When); plan Task 16 (zone note); the zone rules are TZ's.
 - **TXN-10.6** (screen) In an edit the title reads "Edit expense", "Edit income" or "Edit transfer" with the saved date and time under it; the kind switch sits beside it (below it on a 390 px phone). A new dialog's title is for screen readers only; the kind switch stands in for it.
   Example: an expense saved on Fri 30 Oct at 09:12 opens as "Edit expense" with "Fri, 30 Oct, 09:12" under it.
   Source: UX2, UX18; design §12 (Titles); overrides design §4's "Expense" title in editing.
-- **TXN-10.7** (data) "No exact time" is a checkbox beside the time: ticked, the time goes and Save writes noon of the day with the time source `date`; unticked, the time comes back and the row is `typed`. A saved date-only row opens ticked and keeps its stored moment while its day is unchanged.
-  Example: ticking it on 3 Dec saves 3 Dec 12:00 as a date only; a bank row saved with a date only opens ticked, and saving with the day unchanged changes nothing in the time.
-  Source: design §6.6 (Pavel, 2026-12-09, engine call 188: "Add this as a checkbox to create/edit transaction too."); import-decisions "2026-12-09: answers", call 188; docs/import-map.md "Rows with a date only".
 - **TXN-10.8** (screen) A date-only row names the day alone in the edit title and the phone's When chip.
   Example: the edit title of a 3 Dec date-only row shows the day and no time; the chip reads "3 Dec".
   Source: design §6.6.
-- **TXN-10.9** (data) "Accounted for another day" sits behind a button of that name and adds a second date; it is stored at the transaction's own wall time in its zone, an empty one means none, and Remove clears it.
-  Example: rent paid on 28 Oct and counted for 1 Nov: the override 1 Nov is stored at the payment's own clock time and zone; Remove makes the row count on 28 Oct again.
-  Source: design §6.6, §11, §12 (When); plan Task 4, Task 16; REQUIREMENTS "Transactions" (date override).
 - **TXN-10.10** (screen) The phone's When chip reads "Now, 14:32" while derived, otherwise "Today, 14:32" or "24 Oct, 19:05".
   Example: a typed 19:05 on 24 Oct shows "24 Oct, 19:05" when the day is not today.
   Source: plan Task 16 (chip texts, the plan's call).
@@ -399,7 +384,7 @@ Where: the transaction dialog in edit mode (phone and PC)
 - **TXN-12.3** (data) Saving an edit writes only the fields that differ from what was saved (amounts compared by value, scale and currency; a date equal to the saved one is left out); with nothing different nothing is written.
   Example: opening a saved row and pressing Save without a change writes no fields; changing only the note writes only the note.
   Source: plan Task 7 (`toPatch`); design §5.
-- **TXN-12.4** (data) Editing keeps the saved position coordinates, the saved zone and the saved auto note; none of them has a field in the dialog (the zone is named, TXN-10.5).
+- **TXN-12.4** (data) Editing keeps the saved position coordinates, the saved zone and the saved auto note; none of them has a field in the dialog (the zone is named, TZ-03.1).
   Example: an expense saved with coordinates keeps them when only its category is changed.
   Source: design §6.7; plan Task 7 (`toPatch` keeps the zone).
 - **TXN-12.5** (screen) An archived account the row already has shows as "<name> (archived)"; a deleted or archived tag the row refers to stays held in its picker with its marker, so reopening shows what was saved.
@@ -482,13 +467,13 @@ Where: the transaction dialog's two layouts (phone below the md width, PC from i
 - The account picker picks on Space, so its type-ahead stops at the first space: named as left open. Source: design §12 "Limits found".
 - Journey long names wrapping the join offer on the phone, and a fresh income's "+ Place" listing places before the nearby chips arrive: named as left open. Source: TASKS To Do follow-ups (Fit; Place and journey).
 - Whether derived values name the tag itself instead of the generic source ("from the place", "from your position"): named as left open. Source: TASKS To Do follow-ups (Amounts).
+- The nearby places' numbers, up to five within 500 m of a circle's edge (TXN-08.3): the design's own call, which Pavel never answered; it stands as made. Source: design §6.7 ("my call on the numbers").
 
 ## Gaps and conflicts
 
 - TXN-01.5 [gap] Whether a late position may fill in a place or merchant the user cleared on purpose.
 - TXN-02.10 [conflict] A centred PC dialog (design §4, Pavel) or one hung from a fixed top (design §12).
 - TXN-05.13 [gap] What an edit does to the amounts when its account is changed to one in another currency.
-- TXN-08.3 [conflict] Nearby places offered within about 150 m of the circle's edge (decisions §2.6, Pavel) or up to five within 500 m (design §6.7).
 - TXN-09.7 [gap] The journey of an edited row whose journey was deleted; the join offer with long journey names.
 - TXN-10.11 [gap] The zone saved when the device's zone changes between opening a new transaction and saving it.
 - TXN-12.7 [gap] What the open dialog does when a sync changes or deletes its transaction meanwhile.
@@ -496,13 +481,3 @@ Where: the transaction dialog's two layouts (phone below the md width, PC from i
 
 ## Boundary notes
 
-- Which zone and day a moment counts in, the zone a place gives and daylight-saving cases are TZ's; TXN-10 holds only the fields and what the dialog stores. TXN-10.11 is a gap noted here too.
-- The row's look in the list, the "keep the day on screen" rule and the filter are TXLIST's; TXN-01.8 states only what the dialog's write leaves visible.
-- The Tags page's Journeys tab, the "On this journey on this device" switch and "Continue journey" are TAGS'; TXN-09 holds the dialog's use of them. Merging a tag, its synonyms and retired names are TAGS'; TXN-07.1 only says the picker finds a tag by them.
-- The Amount keyboard setting (Settings → Money) is CONF's; TXN-04.5 only says what it changes in the dialog.
-- The rates library, which provider a rate comes from and how a rate is applied to a day are RATES' and TZ's; TXN-05 holds what the dialog shows and derives from the applied rate.
-- Budgets' counting of a saved row and a budget's per-transaction override are GAUGE's; the dialog does not show budgets yet (see Decided, not built yet).
-- The transaction dialog also edits a line of the import's review (Keep for import, Save now): that is STAGE's, and TXN covers the dialog for a saved row only. Rows an import created and their Undo are STAGE's and MATCH's; TXN-07.10 covers only the auto note's look.
-- Balance corrections are not entered in this dialog (ACCT-07.4); its three kinds stay expense, income and transfer.
-- The look of derived values and one transaction row everywhere are CLAUDE.md UI rules and the ux-consistency-review pattern inventory, not stories; TXN-14.5 refers to them.
-- The PC dialog's fixed top versus centred (TXN-02.10) is layout, and may be dropped from the catalogue once Pavel rules on it.

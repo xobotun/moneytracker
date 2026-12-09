@@ -84,9 +84,6 @@ Where: every ≈ amount, total and day header
 - **RATES-03.7** (calc) A transaction is added up in the base currency from its stored amounts: a side already in the base currency is the base amount with no rate; otherwise the account side is converted at that day's rate. The purchase currency does not matter when the account side is not in base.
   Example: base EUR. A card in EUR paying 4,000 AMD is charged 9.60 €: the base amount is 9.60 €. A KZT card charged 52,000.00 KZT for a purchase priced 100.00 USD, at 1 EUR = 520 KZT, is 100.00 € (the KZT side converted).
   Source: exchange-rates-decisions "Transactions" ("The stored amounts are the truth"); TASKS To Do "Exchange rates" (a leg already in the base currency needs no rate).
-- **RATES-03.8** (screen) Hovering a converted amount on a row names the date of the rate it used; no provider is named.
-  Example: hovering ≈ 480.77€ on a KZT row shows the date of the rate behind it, and not whether ECB or a bank gave it.
-  Source: TASKS Done "Transactions list (read-only)" ("derived ≈ amounts with the rate's date on hover"); TASKS To Do "CRUD UI" (the ≈ title names no provider).
 
 ## RATES-04 Get rates from where they come from
 The user wants rates to appear by themselves, from authoritative sources, and to improve when a better source has them.
@@ -157,13 +154,10 @@ Where: the Accounts page, day headers, budgets (their counting is GAUGE's)
   Source: TASKS Done "Account balances (cache)"; ACCT-01.3 (the Accounts page's own version).
 - **RATES-07.3** (calc) A total over history converts each transaction at the rate of its own day, not today's.
   Example: base EUR. 5,000.00 KZT on 15 Oct (1 EUR = 500 KZT) is 10.00€; 5,200.00 KZT on 20 Oct (1 EUR = 520 KZT) is 10.00€; the total is 20.00€. At today's 520 it would be 9.62€ + 10.00€ = 19.62€.
-  Source: exchange-rates-decisions "What rates are for" 2; TASKS To Do "Exchange rates" (Reports), "Budgets (next)" (aggregation).
+  Source: exchange-rates-decisions "What rates are for" 2; TASKS To Do "Exchange rates" (Reports), "Budgets (next)" (aggregation). See also TZ-08.3 for a day after today.
 - **RATES-07.4** (calc) When a pair has no rate, the total adds up what has one, names each missing pair ("no AED → EUR rate"), and shows a bound: a lower bound when every left-out amount is of one kind (all spending, or all non-negative balances), the other bound for the opposite, and no amount when they differ in sign. Where the ≥ or ≤ is written follows the "Partly-known totals" setting (CONF); the accounts page's version is ACCT-01.5, the day headers' is TXLIST's.
   Example: a day with 10.00 € spent in EUR and one row in AED with no rate: the header says spent is at least 10.00 €, written `≥ −10.00€` by default, `≤ −10.00€` in the mathematically exact style and `−≥10.00€` after the minus, with "no AED → EUR rate" beside it.
   Source: TASKS Done "Account balances (cache)", "Base currency setting" (Partly-known totals); transactions-list-design §14 (7C).
-- **RATES-07.5** (calc) [gap] The rate a row dated after today is converted at is not recorded: rates are never looked up for a day after today.
-  Example: a planned expense of 20,000.00 KZT dated next week: whether its ≈ amount uses today's rate, the newest earlier one, or is a bound is not in the records.
-  Source: TASKS Done "Transactions list (read-only)" (day rates "never for a day after today"); exchange-rates-decisions "Resolving a rate" 7.
 
 ## RATES-08 Use the app without a network
 The user opens the app offline and still sees what they saw before.
@@ -205,16 +199,7 @@ Where: every page that shows ≈ amounts; the Accounts page's "Refresh rates"
 - RATES-02.9 [gap] A tiny negative approximation that rounds to zero keeps its minus.
 - RATES-04.2 [gap] Two banks of one level quoting the same pair directly: which is stored.
 - RATES-06.3 [gap] The rounding of an exact half-cent in a converted amount.
-- RATES-07.5 [gap] The rate for a row dated after today.
 - RATES-08.4 [conflict] Whether a failed rate download is retried by itself (5 minutes, online event) or only when the page is reopened.
 
 ## Boundary notes
 
-- Which day a transaction's rate is taken for (the day it happened, not its date override: exchange-rates-decisions "Resolving a rate" 6) is TZ's; RATES-03 says only what a day's rate is, and RATES-07.3 says only that each transaction uses its own day's.
-- The dialog's pre-filled second amount, the typed rate and "Use the rate" are TXN's; RATES-03 holds the rate they read.
-- The "Refresh rates" button sits on the Accounts page beside "Recalculate balances"; Recalculate and the page's own totals are ACCT's, the refresh is written here (RATES-04.7, RATES-08.2).
-- The Partly-known totals setting itself is CONF's; RATES-07.4 says what a bound means. The day header's bound and the Accounts page's are TXLIST's and ACCT-01.5.
-- How budgets count a transaction after it is converted is GAUGE's; RATES-07.3 is the conversion only.
-- Hide amounts blurring converted and exact amounts alike is APP's.
-- "Show by currency" totals (ACCT's) read the same rates; not restated here.
-- A rates sync conflict as the user sees it in the sync result (a TASKS follow-up says machine-written rate rows should not count as conflicts) is SYNC's; RATES-04.5 says only which side wins.

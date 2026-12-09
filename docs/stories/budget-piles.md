@@ -111,7 +111,7 @@ Where: a budget's page and the Budgets page (phone and PC)
   Source: decisions 7.2 (starting pile "was not ticked: it stays [0]"); design §8.
 - **PILE-05.3** (calc) A budget with an open-ended period (no period, or a journey not ended) holds only what has landed by the date shown: a move by its day on that side, a carry by its landing day. At a date after today the amount is a projection and looks derived.
   Example: an envelope with no period gets a move of 50.00 € made on 3 Dec. Shown on 2 Dec it holds 0.00 €; shown on 3 Dec or later it holds 50.00 €. A move of 20.00 € dated 5 Dec is listed faint, with the day it lands, when 4 Dec is shown.
-  Source: design §8; step1-pages-plan call 41 (ruled during the build).
+  Source: design §8; step1-pages-plan call 41 (ruled during the build). See also GAUGE-13.6 for what the Budgets page shows at a past date.
 - **PILE-05.4** (calc) An open-ended period never closes, so its carry-over rule neither sends nor drops anything: its whole result stays kept.
   Example: a budget with no period, limit 100.00 € and a "drop" leftover rule, has counted 60.00 €: its result of 40.00 € stays, nothing is dropped or sent.
   Source: step1-plan Task 5 (the pile algorithm, point 6) and Task 4 ("never carries out of an open-ended period").
@@ -237,9 +237,9 @@ Where: a budget's page and the Budgets page; sync (phone and PC)
 - **PILE-09.6** (calc) Changing a budget's carry-over rule is kept per period like other settings, so what it does to past periods depends on the scope chosen: "from this period on" leaves closed periods as they were, and "all history" (typed "rewrite history") works them out again with the new rule.
   Example: Max's money (limit 100.00 €) dropped leftovers until now. October counted 60.00 € and its 40.00 € was dropped. Changing the rule to "own pile" from this period on leaves November's pile at 0.00 €; changing it for all history gives November a pile of 40.00 € and an allotted of 140.00 €.
   Source: design §7 (carry-over is among what is kept per period; the scope choices), §8 (piles are computed from the history); decisions 8.2. The effect on the pile is read from those two sections, not stated as such.
-- **PILE-09.7** (calc) [gap] Whether spending that falls before a new budget's start, shown without a verdict, feeds a pile; and what a pile does when a budget switches to another named period.
+- **PILE-09.7** (calc) [gap] Whether spending that falls before a new budget's start feeds a pile; and what a pile does when a budget switches to another named period.
   Example: Food starts on 15 Nov with a limit of 500.00 € and leftovers kept; the October spending shown before its start is 300.00 €. Whether October leaves a leftover, or a pile begins at 0.00 € on the start, is not in the records; the same for a budget moved from a monthly to a weekly period with a pile in hand.
-  Source: design §7 (periods before the start "show spending only, without a verdict"), §8 ("A pile starts at 0"); step1-plan call 48 (only a currency change is ruled).
+  Source: design §7 (periods before the start "show spending only, without a verdict"; the budget's page replaced that with "Starts <day>", GAUGE-13.7), §8 ("A pile starts at 0"); step1-plan call 48 (only a currency change is ruled).
 
 ## PILE-10 What archiving does to carry-over and moves
 The user archives a budget that others feed, or that feeds others.
@@ -247,13 +247,10 @@ Where: a budget's page, Archive (phone and PC)
 
 - **PILE-10.1** (data) A budget is never deleted, so no carry-over destination, move side or keep-out ever points at a missing budget; one that names an archived budget keeps working as written until the archive day, after which nothing lands in it.
   Example: Food sends its leftover to Old trip. Old trip is archived from 1 Nov: Food's October leftover would land on 1 Nov and is dropped (PILE-04.4); its September leftover landed on 1 Oct and stays in Old trip's pile.
-  Source: design §12 ("Budgets are never deleted ... carry-over and moves toward it stop from its archive date on"); decisions 8.6; step1-plan call 53.
+  Source: design §12 ("Budgets are never deleted ... carry-over and moves toward it stop from its archive date on"); decisions 8.6; step1-plan call 53. See also GAUGE-13.6 for an open-ended budget viewed at a past date.
 - **PILE-10.2** (calc) [gap] What happens to the money an archived budget still holds in its own pile, and to moves out of an archived budget made for days after its archive day.
   Example: Old trip holds 80.00 € when it is archived; whether that money stays, is dropped or may still be moved out is not in the records, which name only what lands toward an archived budget.
   Source: design §12 and §10.5; step1-plan call 53.
-- **PILE-10.3** (screen) An open-ended spending budget viewed at a past date leaves the moves that came later out of what is available, but its amount by the end still counts every row up to today. This was found during the build and left for Pavel; no record shows his answer.
-  Example: Furniture has no period and a 100.00 € move into it made on 10 Dec. Viewed as of 5 Dec, its available leaves that move out, while its by-the-end figure still counts all its rows up to today.
-  Source: step1-pages-plan call 46 ("found during the build", "Left for Pavel's call"); TASKS "Phase 1, open calls from building step 1".
 
 ## Decided, not built yet
 
@@ -267,7 +264,7 @@ Where: a budget's page, Archive (phone and PC)
 - Spreading by splitting the purchase itself over the periods (November counts 200 €, December 150 €): Pavel picked moves that borrow from later periods, and the purchase is not split anywhere outside budgeting. Source: decisions 8.8 (answer 3).
 - A move shown outside budgeting, as a transaction or in the account balances: Pavel said no, "make it visible only in budgeting". Source: decisions 8.8 (answer 3); 8.7 point 3.
 - Whether an overspend kept in a pile should expire like a leftover: built as ruled by the build (PILE-03.5), left for Pavel's call, with no recorded answer. Source: step1-plan call 54; TASKS "Phase 1, open calls from building step 1".
-- Whether an open-ended spending budget at a past date should count later moves in what is available (PILE-10.3): built as found, left for Pavel's call, with no recorded answer. Source: step1-pages-plan call 46.
+- Whether an open-ended spending budget at a past date should count later moves in what is available (GAUGE-13.6): built as found, left for Pavel's call, with no recorded answer. Source: step1-pages-plan call 46.
 
 ## Gaps and conflicts
 
@@ -279,11 +276,3 @@ Where: a budget's page, Archive (phone and PC)
 
 ## Boundary notes
 
-- The "Allotted" line (limit plus pile plus moves in minus moves out), its breakdown rows on a budget's page (moves in, moves out and carried in listed only when not zero) and the verdict beside it are GAUGE's. PILE states how the pile and the moves are worked out (PILE-01, PILE-06) and refers to GAUGE for how the numbers are written.
-- The budget form's carry-over fields, the choice "Nothing: an envelope" that switches the period to "No period", and the save pop-up for scope (from this period on, from the next, this period only, all history) are BUDGET's. PILE-09.6 says only what the scope does to a pile.
-- A manual restart of a period (the dialog, the "one full period" choice, which days it may take, its Undo) is PERIOD's. PILE-09.5 states only that piles carry across the pieces it makes.
-- Archiving itself (its three choices, Unarchive, hiding) is BUDGET's; PILE-10 holds only what it does to carry-over and moves. The guard that an account named by a budget cannot be deleted is ACCT's and BUDGET's.
-- Which transactions count in a budget, "Count a transaction in…" and "Leave out" are GAUGE's; the shared transaction row used in the Spread dialog is a look rule (CLAUDE.md, the `ux-consistency-review` pattern inventory), not a story.
-- Hide amounts as a whole is APP's; PILE-08.8 repeats one case from the Spread dialog because the records name it there.
-- Rates used to convert a move, a carry or a pile (which day's rate, missing pairs) are RATES' and TZ's; PILE states only which day is used (PILE-01.8, PILE-04.2, PILE-06.8).
-- The README's PILE row lists "what happens at a period's end"; it is written here as the result being kept, sent or dropped (PILE-01 to PILE-04). What a closed period looks like on the pages (labels, the "ended" mark) is GAUGE's.

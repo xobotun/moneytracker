@@ -28,7 +28,7 @@ Where: the Import page, the review (phone and PC)
   Source: design §9.2 (Pavel, 2026-11-29: "can you please rename 'If ticked:' into 'Default:'?"); page call 74.
 - **STAGE-01.7** (screen) A group of lines that add to the user's rows says in words what those adds change: on how many rows the total changes, on how many only the parts change, and on how many the time changes. It says "and nothing of yours changes" only when nothing does.
   Example: three adds: one raises a 24.00 € row to 25.00 € with the bank's 1.00 € fee, one splits a 0.50 € fee into its own part and keeps the total, one only fills in the missing merchant. The group's note says each is a row the user typed, that on 1 of them the total changes to match the bank and that on 1 only the parts change; it does not say "nothing of yours changes".
-  Source: design §9.3 ("What an add changes is said in words", engine call 343, 2026-12-09); engine calls 454, 460; page call 115 (answered in part).
+  Source: design §9.3 ("What an add changes is said in words", engine call 343, 2026-12-09); engine calls 454, 460; page call 115 (answered in part). See also MATCH-05.1 (what an add fills in) and TZ-12.7 (the time an add sharpens).
 - **STAGE-01.8** (calc) An add counts as changing the row's time when it moves the row to another day, or to another hour and minute, or gives a row with a date only a real time. A typed minute that only gains the bank's seconds, and fields the row lacked, count as nothing of the user's.
   Example: a row typed at 18:30 that gains the bank's 18:30:41 does not change. A row stamped "now" at 18:34 that takes the bank's 18:31:05 changes its time. A date-only row of 12 Nov that takes 12 Nov 09:14 changes its time. A row without a merchant that gets "Rewe" changes nothing of the user's.
   Source: design §9.3; engine call 454.
@@ -44,9 +44,9 @@ Where: the Import page, the review (phone and PC)
 - **STAGE-01.12** (screen) While Hide amounts is on, every amount of the review is hidden, including the amounts inside the app's own sentences (the reason, the default, a bare fee). A bank's own text is shown as the bank wrote it.
   Example: with Hide amounts on, the reason "the fee explains 0.15" shows its 0.15 hidden, while a bank text "Refund 12.00 EUR" stays as written.
   Source: page calls 65, 103; calls-wave7.md "The review list" 11; page-constraints.md (Review Focus 5).
-- **STAGE-01.13** (screen) [gap] Which amount an "Adds to your row" line shows, the bank's total or what ends up on the user's row, is not decided.
-  Example: the user typed 14.56 € at the till; the bank took 14.71 € with a 0.15 € fee (14.56 + 0.15 = 14.71). The line shows −14.71 beside "Your row −14.56", and after Import the row holds −14.71 split into 14.56 and a 0.15 fee part. Whether the line should show −14.71, or the amount that ends up on the transaction, is open.
-  Source: page call 115 ("the row's amount question is still open"); handover-3.md §2 (question 1 for Pavel).
+- **STAGE-01.13** (screen) A line under "Adds to your row" shows the bank's total beside "Your row": the amount the bank took, fee included, not the amount that ends up on the user's row. The question whether it should show what ends up there was put to Pavel and has no answer in the records, so the built behaviour stands (listed under "Declined or undecided").
+  Example: the user typed 14.56 € at the till; the bank took 14.71 € with a 0.15 € fee (14.56 + 0.15 = 14.71). The line shows −14.71 beside "Your row −14.56", and after Import the row holds −14.71 split into 14.56 and a 0.15 fee part.
+  Source: page call 115 ("a line in 'Adds to your row' shows the bank's total ... beside 'Your row'"; "Nothing is decided and the code is unchanged"; an open question for Pavel, unanswered); handover-3.md §2 (question 1 for Pavel).
 
 ## STAGE-02 Pick the lines that go in
 The user ticks the lines Import should take, one by one or in ranges, on a PC or a phone.
@@ -87,18 +87,12 @@ Where: the Import page, the waiting line's panel and "Pick one of my rows…" (p
 - **STAGE-03.4** (screen) For a line that names no account, the pockets sit under "Which pocket?" and the other accounts under "Or another account:". Once one is given, the panel says "In <account>, as you chose." with one Button, "Choose another account", which takes the answer back and asks again.
   Example: the user picks Holiday for a Deposit line that names no pocket; reopened, the panel says "In Holiday, as you chose."; "Choose another account" clears it and the panel asks again.
   Source: page calls 92, 93 (may be controversial).
-- **STAGE-03.5** (data) A row choice that would not stand is refused when it is made: "Add to this row", a pick or a transfer link on a row another line holds (by its match, its kept edit or its decision), or a row on the wrong side of the line. Nothing is staged, the line's tick stays as it was, and the panel stays open and names the line that holds the row.
+- **STAGE-03.5** (data) A row choice that would not stand is refused when it is made: "Add to this row", a pick or a transfer link on a row another line holds (by its match, its kept edit or its decision), or a row on the wrong side of the line. Nothing is staged, the line's tick stays as it was, and the panel stays open and names the line that holds the row. The refusal reads "Your row is taken by the line "<text>" of <day>: decide that line otherwise first." for a row another line holds, "The row you chose is no longer there." for a deleted row and "This line cannot add to the row you chose." for a row on the wrong side.
   Example: the user picks the 18:30 Rewe row for a second REWE.de line while the first line's match holds it: the panel says the row is taken by the line "REWE.de" of 12 Nov and to decide that line otherwise first; the second line stays waiting and unticked.
-  Source: engine calls 413 (the manager's ruling, for Pavel, may be controversial; calls-wave6-night.md 18), 418; page call 95 (may be controversial; it overrides calls-wave7.md "Deciding a waiting line" 4, where the tick was written back).
-- **STAGE-03.6** (screen) Every line that is not seen before or dropped offers "Pick one of my rows…": a picker of the user's rows of the line's account from 14 days before the line's day to 14 days after, newest first, wider than any automatic window.
-  Example: for a Lidl line of 20 Nov, a row of 11 Nov (9 days before) is listed and a row of 5 Nov (15 days before) is not.
-  Source: decisions R2.9 and "Claude's readings, confirmed in chat" C3 (Pavel: "am I able to manually pick a record that I entered, but that was not suggested as a pair?"); design §9.3; engine planning call 13; page plan Task P5.
+  Source: engine calls 413 (the manager's ruling, for Pavel, may be controversial; calls-wave6-night.md 18), 418; page call 95 (may be controversial; it overrides calls-wave7.md "Deciding a waiting line" 4, where the tick was written back). See also MATCH-13.1 (the picker) and MATCH-13.5 (what a pick does to other waiting lines).
 - **STAGE-03.7** (screen) Choosing a row in the picker shows what the bank's line will change on it before "Use this row" confirms: its amount on the account, the far side of a transfer when that moves, and its time when that moves (seconds alone do not count). Only a row the review would give the line can be confirmed; any other row says why not.
   Example: the user's row −18.30 € at 15:30, three hours and 1.7 % from the bank's −18.62 € at 18:31 (0.32 / 18.62 ≈ 1.7 %): the picker shows "−18.30 € → −18.62 €, 15:30 → 18:31" and "Use this row". A row another Lidl line takes is named as taken by that line and cannot be confirmed.
   Source: design §9.3 ("the change shown before Import"); page plan Task P5; page calls 96 (may be controversial), 97.
-- **STAGE-03.8** (data) A pick that leaves another waiting line with a single candidate row turns that line into an add to that row, with nothing marking the change.
-  Example: two Uber lines of −7.20 € both fit rows at 08:14 and 08:16; the user picks the 08:14 row for the first: the second moves to Adds to your row, onto the 08:16 row, unmarked.
-  Source: engine call 436; decisions "2026-12-09: answers on the build's calls (retro page)" (Pavel: "I'd keep it as built – if there's such a situation, I'd say it means a mistake that will be visible on an audit later.").
 - **STAGE-03.9** (data) "Ignore" in the panel is remembered: the panel says "Ignore is remembered: a later statement with this line will not offer it again."; the line moves to Seen before, ticked, and Import records it as ignored. Unticked before Import, it stays staged and nothing is recorded.
   Example: the user decides Ignore on a 0.01 € test transfer: it shows under Seen before, ticked; after Import, next month's export lists it as "Ignored earlier".
   Source: decisions 6.1 (Pavel: "But maybe let's remember it as skipped, yeah."); page plan Task P5; engine call 248; design §9.5.
@@ -134,12 +128,12 @@ Where: the Import page, the transaction dialog titled "Edit imported line" (phon
 - **STAGE-04.8** (data) "Apply to the <n> other "<text>" lines in this import", ticked when it shows, copies the edit's merchant and main category to the other lines with the same bank text that have no edit of their own, are single lines proposed as a new expense or income, are not seen before or dropped, and lack nothing but a category. Their fee and tax parts stay, and "To sort" is never copied.
   Example: the user gives one "PAYPAL *SPOTIFY" line the merchant Spotify and the category Subscriptions, with "Apply to the 3 other "PAYPAL *SPOTIFY" lines in this import" ticked: those 3 waiting lines get Spotify and Subscriptions and move to New; a fourth with a kept edit of its own is not counted and stays as it was.
   Source: page plan Task P6; engine calls 298 (may be controversial), 322, 332, 365; page call 46; calls-wave6-night.md 5, 11.
-- **STAGE-04.9** (data) The "Always use this for …" box, unticked by default, stages a rule for that exact bank text on any source, account, line kind and sign, giving the edit's main category and, when it has one, its merchant. The rule counts in the review at once and is saved with the next Import; it never gives "To sort", and an edit with neither a merchant nor a category stages none. How the rule then ranks is MATCH's.
+- **STAGE-04.9** (data) The "Always use this for …" box, unticked by default, stages a rule for that exact bank text on any source, account, line kind and sign, giving the edit's main category (its largest part outside the fee and tax categories) and, when it has one, its merchant. The rule counts in the review at once and is saved with the next Import; it never gives "To sort", and an edit with neither a merchant nor a category stages none. How the rule then ranks is MATCH-18.1 and MATCH-18.3.
   Example: Always ticked on a Revolut EUR line's Spotify edit stages ""PAYPAL *SPOTIFY" → Spotify · Subscriptions"; after the next Import it is listed under Rules (STAGE-17), and a "PAYPAL *SPOTIFY" line on Joint EUR is guessed by it too.
   Source: engine calls 294, 299, 323, 332. Engine call 299 (a build call) overrides, for what is stored, page plan Task P6's label "Always use this for "<text>" on <account> (a rule, ahead of the guesses)", which names one account; no record says whether the label was reworded.
-- **STAGE-04.10** (data) When the bank's text names no known merchant, the dialog offers "Create merchant "<name>"" as an unticked box under the merchant field. The merchant is created only on Import and only if ticked, and ticking it in two dialogs makes one merchant.
+- **STAGE-04.10** (data) The import never creates a merchant by itself. When the bank's text names no known merchant, the dialog offers "Create merchant "<name>"" as an unticked box under the merchant field. The merchant is created only on Import and only if ticked, and ticking it in two dialogs makes one merchant.
   Example: two "nahkauf" lines, each opened with "Create merchant "nahkauf"" ticked: after Import one merchant nahkauf exists, on both transactions.
-  Source: design §10 ("New merchants are never created by the import itself", confirmed on the review page); page planning call 1; page call 48.
+  Source: design §10 ("New merchants are never created by the import itself", confirmed on the review page); page planning call 1; page call 48. See also MATCH-16.2 and MATCH-16.3; the import never creates a merchant by itself.
 - **STAGE-04.11** (screen) For a line that adds to one of the user's rows, the dialog opens on the transaction the line would be on its own; the row it adds to stays in the line's preview in the review.
   Example: the REWE.de line that adds to the user's 18:30 row opens as a new expense of −23.00 € at the bank's moment, not as the user's row.
   Source: engine call 409; calls-wave7.md "The transaction dialog opened from the review" 12.
@@ -204,17 +198,17 @@ Where: the Import page, the review and the dialog (phone and PC)
 - **STAGE-06.8** (data) The same bank line arriving in another file (a later export, or the PDF beside its CSV) does not stop an edit kept on the line: the copy merges into the line, which keeps proposing the edit.
   Example: an edit kept on a Lidl line of the October–November export; the November–December export with the same line is dropped: the review still shows one Lidl line, with the edit, and Import writes it.
   Source: final-review-4.md ("`edit_refs` after merges and bridges", M1, probed).
-- **STAGE-06.9** (data) [gap] What happens to an edit kept on a staged pending line when its completed line arrives in a later file is not decided. Today the completed line becomes the line shown and proposes without the edit, and nothing on the page says so; the same happens to an edit kept on a line whose file is removed while its copy in another file stays.
-  Example: a pending Lidl line of −12.40 € in the 20 Nov export has a kept edit (Household, note "mine"); the 25 Nov export with its completed line is dropped: the review shows the completed line proposing −12.40 € in Groceries with no note, and Import would write that. Whether the line should wait ("keep your edit, or take the bank's?") or carry the edit's fields over is open.
-  Source: final-review-4.md (item 3, M2 and M1b; Minor m2, pre-existing, deferred); design §9.4 (a recorded pending row the user edited makes its completed line wait), closest.
+- **STAGE-06.9** (data) [known defect] An edit kept on a staged line is not dropped without a word when another line becomes the shown line: neither when a staged pending line's completed line arrives in a later file, nor when the shown line's file is removed and its copy in another file becomes the line. The shown line either waits ("keep your edit, or take the bank's?") or carries the edit's fields over. Today the new line proposes without the edit and nothing on the page says so.
+  Example: a pending Lidl line of −12.40 € in the 20 Nov export has a kept edit (Household, note "mine"); the 25 Nov export with its completed line is dropped. Decided: the review does not propose −12.40 € in Groceries with no note as if the edit never existed. Today it does, and Import would write that.
+  Source: design §9.3, §9.4 (a recorded pending row the user edited makes its completed line wait; an import never silently overrides what he edited); decisions Round 2.2 (Pavel: "But if there's something fishy, ask."). Defect: final-review-4.md (item 3, M2 and M1b; Minor m2, pre-existing, deferred; "Fix, when wanted"). The pending-and-completed side of the same defect is the completion of MATCH-12.5 and MATCH-12.10; which of the two fixes is wanted is not recorded. See also MATCH-12.5 and MATCH-12.10 for the completion of a pending row.
 
 ## STAGE-07 Answer the import's one-time questions
 The first time a line needs a fee category, a tax category, a cash account for ATM withdrawals or a category for moves between the user's own accounts, the review asks once and keeps the answer.
 Where: the Import page, above the review (phone and PC)
 
-- **STAGE-07.1** (screen) A question is asked the first time a line of the review needs its answer: the fee category, the withheld-tax category, the cash account for ATM withdrawals in a currency, or the category for moves between the user's own accounts. Once answered, it is not asked again.
+- **STAGE-07.1** (screen) A question is asked the first time a line of the review needs its answer: the fee category, the withheld-tax category, the cash account for ATM withdrawals in a currency, or the category for moves between the user's own accounts. Once answered, it is not asked again. The fee and tax questions offer existing categories only, with no Create.
   Example: the first file with a 0.50 € fee asks for the fee category; after the user answers Bank fees and imports, a later file with fees does not ask.
-  Source: design §11.1 (Claude's calls, confirmed on the review page; the own-moves category confirmed by Pavel, 2026-12-01: "Calls seem good, thanks."), §12 ("Questions"); engine call 232.
+  Source: design §11.1 (Claude's calls, confirmed on the review page; the own-moves category confirmed by Pavel, 2026-12-01: "Calls seem good, thanks."), §12 ("Questions"); engine call 232. See also MATCH-08.4 and MATCH-11.1 (what each answer is used for).
 - **STAGE-07.2** (data) An answer counts in the review at once, before any Import: it is held on the device with the review and saved as a rule by the next commit that writes something. A rule changed later in the rules list is never hidden by an older answer still staged.
   Example: the user answers Bank fees: the 5 waiting lines with fees now propose a fee part in Bank fees; nothing is synced yet; after Import, "Fees → Bank fees" is in the rules list.
   Source: engine calls 293, 294, 324.
@@ -246,10 +240,10 @@ Where: the Import page, the action bar (phone and PC)
   Source: decisions R2.15 (Pavel: "Yup, thanks!"); design §9.5 (Claude's call, confirmed in round 2); engine call 221; engine planning call 4.
 - **STAGE-08.5** (data) On a row the user already has, "To sort" never stands in for the fee: while the fee category is unanswered, a line that adds to, completes or records such a row with a fee that needs a part of its own waits locked, and neither a tick nor Import all as is takes it (unless the row is all in To sort and already holds what left the account). A new transaction ticked on purpose still puts its fee into a To sort part of its own.
   Example: a REWE.de line of −23.50 € with a 0.50 € fee adds to the user's −23.00 € Groceries row (23.00 + 0.50 = 23.50): until the fee question is answered it stays. A new nahkauf line of −8.20 € with a 0.20 € fee, ticked on purpose, goes in as −8.00 € and a −0.20 € fee part, both in To sort.
-  Source: design §9.3 (2026-12-01, Task 17's review rulings); engine calls 227, 230 (confirmed by Pavel, 2026-12-01: the fee category is required on rows that exist, unless the row is all To sort).
-- **STAGE-08.6** (data) [conflict] Whether "Import all as is" may create a line that Keep for import ticked while its category is still "To sort". Record A, page call 42 (may be controversial) with engine call 300: a kept edit whose category is still To sort leaves the line waiting as missing a category, but keeping the edit ticked the line, so Import all as is takes it and creates it in To sort. Record B, Pavel R1.30: "I want only valid transactions to be created via "Import all as is", and the ones that need review or are missing something should not be automatically created, only after `--force` flag", and Round 3: "Suspicious ones may go in only if explicitly selected"; a tick that came from keeping an edit, not from the line's box, is not plainly his explicit selection. No record says Pavel accepted page call 42.
+  Source: design §9.3 (2026-12-01, Task 17's review rulings); engine calls 227, 230 (confirmed by Pavel, 2026-12-01: the fee category is required on rows that exist, unless the row is all To sort). See also MATCH-06.1 for the fee part.
+- **STAGE-08.6** (data) A line whose kept edit leaves its category on "To sort" keeps waiting as missing a category, but keeping the edit ticks it, so Import all as is, which takes ticked lines, creates it in "To sort". Pavel's "only valid transactions via Import all as is" is read as covering lines nobody ticked: a ticked line is his explicit choice. Page call 42 is "may be controversial" and has no answer from Pavel, so it stands (listed under "Declined or undecided").
   Example: the user opens a "SUMUP *KIOSK" line, sets the merchant Kiosk Ali, leaves the category To sort and presses Keep for import: the line stays under Waits for you, ticked; Import all as is then creates it in To sort.
-  Source: page call 42; engine call 300; decisions R1.30, Round 3.
+  Source: page call 42 (may be controversial, unanswered); engine call 300 (Keep for import ticks the line); design §9.5 ("Waiting and incomplete lines go in only if ticked"; "An incomplete line ticked on purpose ... gets the category To sort"); decisions R2.15 (Pavel: "Yup, thanks!" to "lines ticked anyway come in with the category To sort"), R1.30 and Round 3 ("Suspicious ones may go in only if explicitly selected"): they speak of lines that nobody ticked and of an explicit selection, which the records do not say a Keep for import tick fails to be, so there is no conflict.
 - **STAGE-08.7** (data) Import selected and Import all as is also take out of the review the lines they do not import that are not offered: those seen before and unticked, and those dropped, which stay recorded as they were. A line seen through its link to a source imported earlier goes in with every Import without a tick, adding only what the earlier source lacked.
   Example: after Import selected, the 3 seen before rows and the 1 dropped row are gone from the review, while the unticked waiting lines remain. A Revolut PDF line whose CSV line was imported last week shows under Seen before, and the next Import adds its paid amount in AMD to that transaction untouched by any tick.
   Source: engine call 295; engine planning call 2 (confirmed by Pavel, 2026-11-29); design §9.5.
@@ -274,9 +268,6 @@ Where: the Import page, the action bar (phone and PC)
 - **STAGE-08.14** (screen) An Import is refused as a whole only when the user's own choices give one row to two lines: nothing is written, both lines read "Given the same row of yours as another line: take one of the two choices back.", and the bar names both lines' texts. A conflict the app made itself never refuses an Import.
   Example: should the user's choices give the 15:30 row to two Lidl lines, Import says "Two lines are given the same row of yours: …" naming both Lidl lines, and writes nothing. (A row choice on a held row is already refused when it is made, STAGE-03.5; no record names a route that still reaches this refusal, so it stands as a last check.)
   Source: design §9.4 ("A commit is never refused for a conflict the app made itself"); engine calls 246, 286, 290, 413 ("Import keeps its own check"); page call 71.
-- **STAGE-08.15** (data) Every line an Import records keeps what the app proposed and what was chosen, by whom and when: the user for Ignore, a decision, or a waiting or seen before line he ticked; the app for a line that went in by its default.
-  Example: of 92 imported lines, the 88 that went in by default are recorded as the app's choice, and the 4 waiting lines the user decided as his, each with the app's own proposal beside it.
-  Source: decisions R1.9, R1.11 (Pavel: "please make sure that we have a way to look back in time and see which decisions were correct, and which were not"), R2.9; design §6.1; engine calls 243 (confirmed by Pavel, 2026-12-01: "Other calls are ok."), 244.
 - **STAGE-08.16** (data) Any Import, Save now or Ignore selected that writes something also saves every rule staged in the review (the one-time answers, the account question's answers, any "Always"), including those set for other lines; one that writes nothing saves none.
   Example: the user ticked Always on a Spotify line, then presses Save now on an unrelated nahkauf line: the Spotify rule is saved too, and stays after Undo of that Save now.
   Source: engine calls 296, 373; final-review-1.md "Declined to judge" (whether this is right is Pavel's call).
@@ -340,15 +331,9 @@ Where: the Import page's start screen and the review (phone and PC)
 - **STAGE-11.4** (screen) With no staged line waiting, as with an unrecognised file alone, no banner shows; "Files on this device", open on the start screen, names the file and offers Remove.
   Example: the user dropped only notes.txt and left; coming back, there is no banner, and Files on this device lists notes.txt with Remove.
   Source: page call 116; final-review-1.md (M3); final-review-2.md (M3, addressed).
-- **STAGE-11.5** (data) Importing some lines leaves the rest staged, and coming back shows them. A file's remaining lines go to the accounts its parts had when some of its lines were imported, so the account question is not asked again; such an answer is worded "the answer this part had when some of its lines were imported".
-  Example: the user imports the Current lines of a CSV and leaves its Deposit lines; tomorrow those still go to Rainy day and Holiday without the account question.
-  Source: design §6.3 (2026-12-03 note, Task R2), §12 ("Partial imports"); engine calls 397, 399, 400; page call 39.
-- **STAGE-11.6** (data) An answer kept from an earlier partial Import counts only when the part's own answering (the user's answer, a rule, the ranking) gives none. When the user removes a part's rule after a partial Import, the part falls back on the answer kept from that rule instead of asking again.
-  Example: the rule "Revolut CSV · Current · EUR → Revolut EUR" is deleted after half the file was imported: the file's remaining Current lines still go to Revolut EUR, labelled as kept.
-  Source: design §6.3 (2026-12-03 note); engine call 401 (may be controversial).
 - **STAGE-11.7** (data) A line held back as changed since the user looked stays unticked after a reload, but its mark is gone. Otherwise a mark stays while the line is staged: a tick does not clear it, a later commit drops only the marks of the lines it takes out, and a line held back twice carries one mark.
   Example: a line held back and then a reload: it is unticked, without "Changed since you looked". Without a reload, ticking it keeps the mark until an Import takes the line out.
-  Source: engine calls 402, 404 (overrides engine calls 311 and 329, where dismissing the result cleared the marks), 405.
+  Source: engine calls 402, 404 (overrides engine calls 311 and 329, where dismissing the result cleared the marks), 405. See also STMT-03.11 and STMT-03.13 for the kept answers.
 - **STAGE-11.8** (data) The review's storage on the device opens only when the Import page opens, never at the app's start or on another page.
   Example: opening the app on Transactions, then Settings, creates no import storage; opening the Import page creates it, before any drop.
   Source: page call 113; rulings-wave8.md (the staging database opening with the Import page); CLAUDE.md "Per-device state".
@@ -403,7 +388,7 @@ Where: the Import page, the result (phone and PC)
   Source: design §9.3; engine call 460.
 - **STAGE-13.4** (screen) "Show these <n> in Transactions" opens the Transactions list filtered to this Import (the chip it shows is TXLIST's); n counts the transactions created, paired, added to and completed, not lines, and the Button is hidden at 0.
   Example: 3 created, 0 pairs, 88 added to, 1 completed: "Show these 92 in Transactions" (3 + 0 + 88 + 1 = 92).
-  Source: page plan Task P7; page call 51; CLAUDE.md "Workflow" (`importedAt`).
+  Source: page plan Task P7; page call 51; CLAUDE.md "Workflow" (`importedAt`). See also TXLIST-14.1.
 - **STAGE-13.5** (screen) The result offers "Review the <n> that wait" (back to the review) and "Import more files"; the lines still waiting, listed under the balance table, open in the imported line's dialog.
   Example: "Review the 5 that wait" shows the review with its 5 waiting lines; clicking one of them under the balance table opens "Edit imported line".
   Source: page plan Task P7; engine planning call 17 (confirmed by Pavel, 2026-11-29).
@@ -427,9 +412,9 @@ Where: the Import page, the review's header and the result's "Balances against t
 - **STAGE-14.5** (data) How balances are checked is declared by each statement format: one running balance per line, one shared by a product's pockets, a per-pocket statement, or none. Comparing pockets as one sum belongs to the Revolut format alone, and no other format inherits it.
   Example: Revolut's Rainy day and Holiday pockets are compared as one sum, "Rainy day + Holiday: differs by 12.40 €"; a format that declares no running balance gets no balance row.
   Source: decisions R1.40 (Pavel: "That's a revolut-specific logic, but yeah. Make sure other import parsers don't accidentally inherit it."); design §11.2.
-- **STAGE-14.6** (screen) [gap] Whether ignored lines still staged from an earlier file should count in a later Import's balance check is not decided. Today they repeat the "differs by" note and the result's balance row.
+- **STAGE-14.6** (screen) Ignored lines still staged from an earlier file count in a later Import's balance check: they repeat the "differs by" note and the result's balance row. Whether they should was put to Pavel and has no answer in the records, so the built behaviour stands (listed under "Declined or undecided").
   Example: two October lines were ignored and are still staged; after the November Import, the Revolut EUR row repeats its "differs by" note because of them, although nothing about them changed.
-  Source: handover-3.md §2 (question 2 for Pavel); progress.md (P11c, deferred minor).
+  Source: handover-3.md §2 (question 2 for Pavel, unanswered); progress.md (P11c, "minor (deferred)").
 
 ## STAGE-15 Turn starting money counted twice into a correction
 History imported from before the income that entered an account's starting money counts that money twice; the result names that income and offers to turn it into a balance correction.
@@ -495,7 +480,7 @@ Where: the Import page's start screen, the folded "Rules" section under "Importe
 
 - **STAGE-17.1** (screen) The Rules section lists each live rule in words: a file part's account, a part left out, a text's merchant and category, a card or IBAN as one of the user's accounts, the cash account per currency, the fee and tax categories, an external card's account. Each has Edit and Delete.
   Example: "Revolut CSV · Current · EUR → Revolut EUR", ""REWE.de" on Revolut EUR → Rewe · Food › Groceries", "Card ****5678 → idbank AMD", "ATM withdrawals in EUR → Cash EUR", "Fees → Bank fees".
-  Source: decisions 4.2 (Pavel: "I suppose we should store and sync import-related mappings (from text+context to our own entities) separately."); design §6.2 ("editing and deleting them needs a small list on the Import page"); page plan Task P8.
+  Source: decisions 4.2 (Pavel: "I suppose we should store and sync import-related mappings (from text+context to our own entities) separately."); design §6.2 ("editing and deleting them needs a small list on the Import page"); page plan Task P8. See also MATCH-18.1 and MATCH-18.3 for how a rule ranks.
 - **STAGE-17.2** (data) Editing a rule changes only its outcome, never what it matches; a part rule's changed answer saves the new rule and removes the old one; a text rule's other account cannot be cleared in the dialog once set.
   Example: editing ""REWE.de" on Revolut EUR → Rewe · Food › Groceries" can change Groceries to Household, but not the text "REWE.de".
   Source: page calls 13, 14, 17 (may be controversial).
@@ -509,19 +494,19 @@ Where: the Import page's start screen, the folded "Rules" section under "Importe
   Example: a rule for expenses with the text "PAYPAL *SPOTIFY" reads ""PAYPAL *SPOTIFY" (expense) → Spotify · Subscriptions"; once Subscriptions is deleted, "… → Spotify · an unknown tag".
   Source: page calls 15 (may be controversial), 18.
 
-## STAGE-18 Keep the imported bank lines private
-Imports keep the bank's lines as they came, with names, IBANs and ID numbers, and sync them; the user is told to keep the GitHub repository private.
-Where: Settings, under the GitHub provider's fields (phone and PC)
+## STAGE-19 See later why the app paired what it paired
+The user wants to tune the matching one day; for that every decision is kept, with what the app proposed and what was chosen.
+Where: not on a page yet (the records sync with the lines)
 
-- **STAGE-18.1** (screen) Under the GitHub repository field a note always shows, since Settings opens with no network call: "Keep this repository private. It holds all your data as plain CSV files, and imports add the bank's lines as they came: names, IBANs, card and ID numbers."
-  Example: opening Settings offline shows the note under the Repository field.
-  Source: decisions Round 7 (Pavel: "do not mask data – I'll keep my repo private. Please add a note in the settings that the github repo better be private for that exact reason."); design §13; page plan Task P9.
-- **STAGE-18.2** (screen) After a Validate that works, a repository that GitHub does not report as private adds a warning next to "Connected.": "This repository is public: anyone can read your data, the imported bank lines included. Make it private on GitHub." A failed Validate shows only its error.
-  Example: Validate on a public repository shows "Connected." and the warning; Validate with a wrong token shows its error and no warning.
-  Source: decisions Q3 (Pick: Build it); design §13; page plan Task P9; page calls 1, 2.
-- **STAGE-18.3** (data) The bank's lines are kept and synced whole, unmasked: names, IBANs, card and ID numbers stay as the file gave them.
-  Example: a line "Transfer to Max Mustermann DE12 3456 7890 1234 5678 90" is recorded with that text in full, and syncs so.
-  Source: decisions Round 7 (Pavel: "do not mask data – I'll keep my repo private."); design §2 (Non-goals), §6.1 (`raw`).
+- **STAGE-19.1** (data) Every recorded line keeps a decision record, synced with it: what the app proposed (the outcome, each candidate row with its score and reasons, the rule or examples behind each guess), what was chosen, by the app or by the user, and when. There is no screen for it yet.
+  Example: after Import, the line that added to the user's Edeka row has a record naming that row, its score and its reasons, chosen by the app.
+  Source: review page R1.9 (Pavel: "Can we store a history of these decisions to make a better UX with heuristics?"), R1.11 (Pavel: "please make sure that we have a way to look back in time and see which decisions were correct, and which were not."); context page R2.9 (Pavel: "Great, thanks!"); import-design §6.1. See also MATCH-01.4 and MATCH-19.4 for the numbers the matching works with.
+- **STAGE-19.2** (data) For a line the user decided, the record's proposal is what the review proposes without his decisions, so a pick never logs the picked row as the app's proposal. The chooser is the user for Ignore, for a line he decided and for a waiting or seen-before line that goes in because he ticked it; it is the app for a line that went in by its default.
+  Example: the user picked a row three days away for a line the app proposed as new: the record says proposed "new", chosen "add to that row", by the user.
+  Source: engine calls 243 (confirmed by Pavel, 2026-12-01: "Other calls are ok."), 244; import-design §6.1 ("A pair Pavel makes by hand … is recorded as chosen by him").
+- **STAGE-19.3** (data) A line's decision records are all kept, newest last, so an import that is undone and imported again shows both, the undone one marked as taken back.
+  Example: the user imports March, undoes it and imports it again: each line's log holds the first decision marked undone, then the second.
+  Source: engine planning call 8; import-design §6.1, §9.6; engine calls 370, 371.
 
 ## Decided, not built yet
 
@@ -531,6 +516,7 @@ Where: Settings, under the GitHub provider's fields (phone and PC)
 ## Declined or undecided
 
 - Which amount an "Adds to your row" line shows, the bank's total or what ends up on the row (STAGE-01.13). Source: page call 115; handover-3.md §2, question 1.
+- Whether Import all as is should take a line that Keep for import ticked while its category is still To sort (STAGE-08.6; page call 42, stands unanswered). Source: page call 42; decisions R1.30.
 - Whether ignored lines staged from an earlier file should count in a later balance check (STAGE-14.6). Source: handover-3.md §2, question 2.
 - Whether one Save now or Ignore selected should make permanent the rules staged for other lines (STAGE-08.16 describes what happens). Source: final-review-1.md "Declined to judge".
 - Whether the decision log should credit Pavel for a group whose kept edit no longer applies while its Combine stands. Source: final-review-4.md "Declined to judge".
@@ -540,22 +526,10 @@ Where: Settings, under the GitHub provider's fields (phone and PC)
 
 ## Gaps and conflicts
 
-- STAGE-01.13 [gap] Which amount an "Adds to your row" line shows: the bank's total or what ends up on the user's row.
-- STAGE-06.9 [gap] What happens to an edit kept on a staged pending line when its completed line arrives, or on a line whose file is removed while its copy stays: today it is dropped without a word.
-- STAGE-08.6 [conflict] "Import all as is" creating a line in To sort because Keep for import ticked it (page call 42) against Pavel's "only valid transactions … via Import all as is" (R1.30).
+- STAGE-06.9 [known defect] An edit kept on a staged pending line is dropped without a word when its completed line arrives, or when the line's file is removed while its copy stays (final-review-4 m2, deferred); decided: not silently.
 - STAGE-12.8 [gap] Two tabs answering two parts of one file's account question: one answer is lost.
 - STAGE-12.9 [gap] Keep for import from a stale tab on a line the other tab imported: the edit is lost without a word.
-- STAGE-14.6 [gap] Ignored lines staged from an earlier file repeating a later Import's "differs by" note.
 - STAGE-16.10 [gap] No place on the page to undo the written batches of a failed Import.
 
 ## Boundary notes
 
-- Why a line waits, what each Decide choice makes of it (a new transfer, two separate transactions, an add, a completion), what an add fills in or changes on a row, the fee and far-side rules and pending completion are MATCH's. STAGE keeps the panel, the picker, the choice as stored, the refusals and the words about what an add changes (STAGE-01.7, STAGE-01.8, STAGE-13.2), which the brief named as this area's.
-- The one-time questions (STAGE-07) sit here because they are answered on the review and block its Import buttons; which lines need them, and how their answers rank among the guesses, is MATCH's ("import rules learned from choices"). The rules list (STAGE-17) is written as "the import's own settings": no record names any other import setting.
-- "Keep the imported bank lines private" (STAGE-18) is a note under the GitHub provider in Settings. It is written here as the import's own setting, as CONF's row sends the import's settings to STAGE, but SYNC (setting up a provider) could claim it.
-- The account question, its pre-filled "New account" dialog, Cancel on it, "Imported so far", "Files on this device" (Download, Remove, the file states) and dropping a kept file again are taken to be STMT's ("the account it belongs to", getting a statement in). ACCT's boundary notes send the account question's "New account" dialog to STAGE; README's STMT row is read as holding it. STAGE uses Remove file only for what it does to staged lines and kept edits (STAGE-06.2, STAGE-06.3, STAGE-16.7) and the banner's use of Files on this device (STAGE-11.4).
-- Two devices importing the same statement before a sync (deterministic ids, one row after sync) is taken to be STMT's ("the same line arriving twice … in two imports") or SYNC's; STAGE holds only that the review itself never syncs (STAGE-11.2) and what a sync does to Undo (STAGE-16.3).
-- The "From the import of …" chip and its filter are TXLIST's; STAGE-13.4 only opens it.
-- Which zone and time a new imported transaction gets, the file zone line ("Times are read as … time") and date-only rows are TZ's; STAGE-01.8 only counts a time change for the words.
-- Hide amounts itself is APP's; STAGE-01.12 and STAGE-04.12 say only what it hides in the review and the dialog.
-- The correction that STAGE-15 creates is ACCT's from then on (how it sets the balance, its dialog, its row); STAGE-15 holds the offer, its question, its default amount and its refusal.

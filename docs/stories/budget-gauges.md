@@ -52,7 +52,7 @@ Where: a budget's page, its numbers and its rows (phone and PC); the income flag
 - **GAUGE-02.6** (calc) Transfers between the user's own accounts never count as spending or income, whatever the rule.
   Example: moving 100.00 € from Joint to Wallet adds nothing to "Joint card" and nothing to "Income on Joint".
   Source: budgets-design §4.2 ("Transfers between own accounts never count as spending or income"); budgets-step1-plan Task 2 (Roles: transfers count nothing in spending and income budgets).
-- **GAUGE-02.7** (screen) [gap] Whether turning a category's income flag on or off warns first, as a merge or a move does (GAUGE-18.3), is not recorded. The flag lives on the tag, which is kept only as it is now, so the change turns past refunds into earnings, or back, in every budget's past periods.
+- **GAUGE-02.7** (screen) [gap] Whether turning a category's income flag on or off warns first, as a merge or a move does (TAGS-14.1), is not recorded. The flag lives on the tag, which is kept only as it is now, so the change turns past refunds into earnings, or back, in every budget's past periods.
   Example: on 14 Nov the user marks "Gifts received" as an income category: October's 50.00 € gift stops subtracting from "Joint card", so its October counts 50.00 € more. Whether the Tags page lists that change first, or offers to keep history, is not in the records.
   Source: budgets-design §7.2 (only merges, moves and deleted parents are named; "Renaming, recolouring, archiving and other names change nothing"), §4.2 ("The flag is for budgets").
 
@@ -94,7 +94,7 @@ Where: the order of the Budgets page; a budget's page ("Also counted in", "Kept 
   Source: budgets-design §5; budgets-step1-pages-plan Task P3 (`whyOf`); budgets-ux-fixes-plan call 15.
 - **GAUGE-04.4** (calc) A group set to keep out of every group below, or of chosen groups below, stops those groups counting what it counted; a group can keep out only groups below it.
   Example: Personal (once, keep out of every group below) holds Max's money (#max, or the account "Max's card"). Max's lunch of 12.00 € in Lisbon, tagged #max, counts only in Max's money: not in Food, Eating out or Lisbon 2026.
-  Source: budgets-decisions 3.1, 6.1 ("keep out" gets a target: every group below, or chosen groups); budgets-design §5.
+  Source: budgets-decisions 3.1, 6.1 ("keep out" gets a target: every group below, or chosen groups); budgets-design §5. See also BUDGET-05.8 and BUDGET-05.9 for how far a budget placed in a group reaches back.
 - **GAUGE-04.5** (calc) A part that a budget's rule matches but its flow lists without counting (earnings in a spending budget) still takes part in the priorities, so a group that keeps out keeps it out of the groups below.
   Example: Max's salary of 500.00 € into Joint, tagged #max, category Salary, is "earnings, not counted" in Max's money, and "Income on Joint" in Household below does not count it either.
   Source: budgets-step1-plan call 11.
@@ -104,9 +104,6 @@ Where: the order of the Budgets page; a budget's page ("Also counted in", "Kept 
 - **GAUGE-04.7** (screen) A budget's page says in words where else its money counts and what was kept out of it: "Also counted in: …" with each other budget and its amount, and "Kept out by <group>: …" with the amount.
   Example: Food's November page reads "Also counted in: Lisbon 2026 60.00 €, Eating out 60.00 €" and "Kept out by Personal: 12.00 €".
   Source: budgets-design §10.2, §5 ("a budget's page lists in words where else its money counts and what was kept out of it").
-- **GAUGE-04.8** (calc) [conflict] Whether a budget placed in a group from an earlier start may change a closed period of a budget below without asking. As built, a budget's place in its group reaches back to the start of its own period holding today, so a group that keeps out can take money out of a closed, shorter period of a budget below with no question (budgets-step2-plan call 51; which floor to use is left open for Pavel in call 57). Pavel asked that a change reaching the past ask first and need "rewrite history" typed (budgets-decisions 8.2), and the design counts such a change as a failure (budgets-design §2, anti-goals). No record says Pavel accepted the call.
-  Example: today is 14 Nov. Food (weekly, in group Below) has 10.00 € in the week 2–8 Nov; Groceries (monthly, in group Top, which keeps out below) is placed from 1 Nov. Editing Groceries' start to 1 Nov saves without asking, and Food's closed week 2–8 Nov goes from 10.00 € to 0.00 €.
-  Source: budgets-step2-plan calls 51, 57 (left for Pavel's call); budgets-decisions 8.2 (Pavel: "Changing a budget rule that was active for five years will retroactively bastardize the history"); budgets-design §2 (anti-goals).
 
 ## GAUGE-05 Count a transaction in, or leave it out, by hand
 The user decides that one purchase belongs in a budget its rule misses, or does not belong in one it matches ("optionally to forcefully exclude a specific transaction from a budget – or to forcefully add it", Pavel, 10 Nov).
@@ -145,9 +142,9 @@ Where: a budget's page: a row's actions, "Count a transaction in…", the "Kept 
 - **GAUGE-05.11** (sync) The same transaction counted in, or left out, of the same budget on two devices is one record after the sync.
   Example: offline, both phones leave Max's lunch out of Max's money; after both sync there is one such record, and Food counts the lunch once.
   Source: budgets-design §12 (`budget_overrides`: "the same override made on two devices merges into one row").
-- **GAUGE-05.12** (sync) [gap] What comes out when one device counts a transaction in and another leaves it out of the same budget before either syncs, or sends it back to the rule, is not recorded.
-  Example: offline, the phone counts the 25.00 € taxi into Lisbon 2026 and the laptop leaves it out of Lisbon 2026; after both sync, whether Lisbon 2026 counts the taxi is not in the records.
-  Source: budgets-design §12 (only the same override made twice); budgets-data-design §1 (whole-row merges are named for budgets, periods and groups, not for overrides).
+- **GAUGE-05.12** (sync) A transaction counted in and the same transaction left out of one budget on two devices before either syncs are one record, so the later save wins whole; a "Back to the rule" on one device is a delete of that record, settled like any other delete (SYNC).
+  Example: offline, the phone counts the 25.00 € taxi into Lisbon 2026 and the laptop leaves it out of Lisbon 2026; after both sync there is one record, with whichever choice was saved later, and Lisbon 2026 counts the taxi only if that is "counted in".
+  Source: budgets-data-design §6 (`budget_overrides`: id = `nameBasedId(budget, transaction)`, `force` 'in' or 'out'; a row syncs whole, latest wins, §1); step1-plan Task 5 (setting 'in' and then 'out' leaves one row, `force: 'out'`). Derived from these, not stated for two devices; answers the earlier gap.
 
 ## GAUGE-06 Count in the budget's currency, by the day that matters
 The user keeps budgets in euros (or in lari for a trip) while paying in several currencies, and files some purchases into another month than the one they happened in.
@@ -159,9 +156,6 @@ Where: every amount, total and row of the budgets pages
 - **GAUGE-06.2** (calc) By default ("auto") the side of a transaction already in the budget's currency counts exactly; otherwise the amount that left or reached the account counts, converted. A budget can instead always take the account side, or always the price side, converted when needed.
   Example: 12,500 KZT paid from Kaspi KZT for a price of 65.00 GEL: the GEL trip budget counts 65.00 GEL exactly; set to the account side, it counts the 12,500 KZT converted. A EUR budget counts the 12,500 KZT converted, ≈ 24.04 € at 1 EUR = 520 KZT.
   Source: budgets-design §4.4; budgets-decisions 6.3 (Which amount side), 8.8 (Pavel: "Make a selector in the budget, yeah"); budgets-step1-plan Task 2 (Amount side).
-- **GAUGE-06.3** (calc) A converted amount uses the rate of the day the transaction happened, never the day of its date override, even when the override decides the period; a converted total is shown with "≈".
-  Example: 30.00 GEL of groceries on 31 Oct at 20:00 in Tbilisi, filed to 1 Nov by an override: a EUR budget counts it in November at 31 Oct's rate of 1 EUR = 3 GEL, ≈ 10.00 €, not at 1 Nov's rate of 4 GEL (7.50 €).
-  Source: budgets-design §4.4 (the exchange-rates decisions' rule 6); budgets-step1-plan Task 2 (the test "counts an overridden row in its override's period at the rate of the day it happened"); TASKS "Budgets (next)" (Aggregation module).
 - **GAUGE-06.4** (calc) When amounts lack a rate, the total is a bound that names the missing currency: a lower bound when the amounts left out add to it, an upper bound when they take from it. With left-out amounts of both signs it has no number and names the currency only.
   Example: Food holds 100.00 € and 52,000 KZT with no KZT → EUR rate: "≥ 100.00 €" with "no KZT → EUR rate". With a KZT refund of 1,000 KZT also unconverted, Food shows no number and names KZT.
   Source: budgets-design §2 (anti-goals: "a missing exchange rate silently makes a total smaller"), §4.4; budgets-step1-plan call 9, Task 2 (`totalOf`).
@@ -176,22 +170,19 @@ Where: every amount, total and row of the budgets pages
   Source: budgets-design §13 (Rates: "the gauge shows a bound until they arrive"), §15 ("missing rates, which never block a gauge"); budgets-step1-plan call 25, Task 10 (missing rates go to the rate service, then the budgets are worked out again).
 - **GAUGE-06.8** (calc) A day after today has no rate of its own: an amount dated then uses the newest known rate, and a future period's gauge draws such amounts as derived (faint, "≈", the source on hover).
   Example: a 5,200 KZT dinner booked for 10 Dec, with the newest KZT rate 1 EUR = 520 KZT, counts ≈ 10.00 € in Food's December, drawn faint.
-  Source: budgets-design §7.1 ("amounts in other currencies, at the newest known rate, since no rate exists for a day after today"); budgets-step1-plan call 25.
-- **GAUGE-06.9** (calc) By default a transaction counts in the budget's period that holds its accounted day (its date override when it has one, otherwise the day it happened); a budget can switch to always the day it happened. Which day a moment falls on is TZ's.
-  Example: an expense that happened on 31 Oct and is filed to 1 Nov counts in Food's November; in a budget set to "always the day it happened", in its October.
-  Source: budgets-design §4.5; budgets-decisions 6.3 (Which date counts, picked as configurable).
+  Source: budgets-design §7.1 ("amounts in other currencies, at the newest known rate, since no rate exists for a day after today"); budgets-step1-plan call 25. See also TZ-08.3.
 - **GAUGE-06.10** (calc) When a budget's date option changes between a transaction's two days, the settings in effect on its accounted day decide; it drops out only when the day they send it to has no settings (before the budget's start, or archived).
   Example: a budget counts by the day it happened until 31 Oct and by the accounted day from 1 Nov: an expense that happened on 31 Oct, filed to 1 Nov, counts once, in November. A budget started on 1 Nov that counts by the day it happened sends the same expense to 31 Oct, before its start, and does not count it.
-  Source: budgets-design §4.5 (final review, 14 Nov); budgets-step1-plan call 66.
+  Source: budgets-design §4.5 (final review, 14 Nov); budgets-step1-plan call 66. See also TZ-07.3 for the counting date.
 - **GAUGE-06.11** (calc) Rows dated after today inside the period are booked for later and count in "by the end". A budget can switch this off: then its gauge counts only up to today, and its page does not list the later rows.
   Example: Food has 430.00 € up to 14 Nov and a 50.00 € dinner on 20 Nov: booked for later 50.00 €, by the end 480.00 €. Switched off, by the end is 430.00 € and the dinner is not in Food's list.
-  Source: budgets-design §4.6; budgets-decisions 6.3 (Later-dated rows); budgets-step1-plan call 68, Task 9 (engine.spec).
+  Source: budgets-design §4.6; budgets-decisions 6.3 (Later-dated rows); budgets-step1-plan call 68, Task 9 (engine.spec). See also GAUGE-07.1.
 
 ## GAUGE-07 See where a budget stands this period
 The user opens one budget to see what is spent, what is still coming, what was allotted, and whether he will end within it.
 Where: a budget's page (phone and PC)
 
-- **GAUGE-07.1** (calc) Spent so far is what counts in the period dated up to today, booked for later what counts in it dated after today, and by the end is both.
+- **GAUGE-07.1** (calc) Spent so far is what counts in the period dated up to today, booked for later what counts in it dated after today, and by the end is both. See also TZ-07.4.
   Example: Food (700.00 €, calendar month), today 14 Nov: November rows of 100.00, 200.00 and 130.00 € and a 50.00 € row on 20 Nov give spent so far 430.00 €, booked for later 50.00 € and by the end 480.00 €.
   Source: budgets-design §11; budgets-decisions 1.2 (Pavel: "what the current limit is, and will be by the end of period (we have transactions that will happen or are accounted in the future)"); budgets-step1-plan Task 9 (engine.spec).
 - **GAUGE-07.2** (calc) Allotted is the limit (prorated when the period is cut short), plus the pile at the start, plus moves in, minus moves out. Its breakdown names each part, and lists moves in, moves out and carried in only when they are not zero.
@@ -221,9 +212,6 @@ Where: a budget's page (phone and PC)
 - **GAUGE-07.10** (screen) An envelope shows what it holds, "Holds N", instead of a gauge, and has no spending numbers and no transactions; how its money came and went is PILE's.
   Example: the Vacation fund, fed 120.00 € from Outside, reads "Holds 120.00 €" on its page and on its Budgets-page row.
   Source: budgets-design §10.1, §10.2; budgets-step1-pages-plan calls 5, 42.
-- **GAUGE-07.11** (sync) Both budgets pages read the data again each time they open, so a sync or a tag edit made meanwhile shows at once.
-  Example: the phone syncs a 20.00 € grocery receipt entered on the laptop while Settings is open; opening Food's page then shows spent so far 20.00 € higher.
-  Source: budgets-step1-pages-plan call 28; budgets-data-design §4 ("It refreshes after a sync merge … and after a tag edit"); CLAUDE.md "Cached (derived) columns" (the budgets store after a sync).
 
 - **GAUGE-07.12** (calc) A period exactly at its limit is not over: the verdict reads "Available 0.00 €", and an amount within a billionth of zero counts as zero, so rounding dust never makes a budget over.
   Example: Food with 700.00 € by the end of 700.00 € allotted reads "Available 0.00 €"; with 701.00 €, "Overspent 1.00 €".
@@ -327,7 +315,7 @@ Where: the Budgets page, List view (phone and PC); the gauge look and thresholds
   Source: budgets-decisions 8.11 (`rate-note-wraps`: "it'll be good to have it look like '≥ 138,419.86€ / 3,000.00€' and ' no DEMO → EUR rate ' below"); budgets-ux-fixes-plan Task S6.
 - **GAUGE-11.6** (screen) A budget with no period holding the date shown reads "Starts <day>" when it starts later, or "Not counting on <day>", instead of a gauge.
   Example: on 14 Nov a budget starting 1 Dec reads "Starts 1 Dec"; "Lisbon 2026", whose journey ran 1–10 Oct, reads "Not counting on 14 Nov".
-  Source: budgets-step1-pages-plan Task P2; calendar-dials-plan P23, P29, Task 2 (`noPeriodText`). Design §7's "periods before it show spending only, without a verdict" disagrees for a budget's page: see GAUGE-13.7.
+  Source: budgets-step1-pages-plan Task P2; calendar-dials-plan P23, P29, Task 2 (`noPeriodText`). Design §7's "periods before it show spending only, without a verdict" is overridden for a budget's page: see GAUGE-13.7.
 - **GAUGE-11.7** (screen) "Sort by fullness" lists every budget fullest first, groups set aside: the "at most" budgets first, then the "at least" ones, least reached first, then envelopes and budgets with no number. It lasts until the user leaves the page, is never remembered, and while pressed the button is filled and shows a check mark.
   Example: Eating out at 95 %, Food at 61 %, Salary at 40 % of its target and the Vacation fund sort as Eating out, Food, Salary, Vacation fund; after opening Transactions and coming back, the groups show again.
   Source: budgets-decisions 5.2 (Pavel: "let's not make it reordered every time a user enters the page. Though add a toggle like … 'sort by fullness' until the user exits the page"); budgets-design §4.2, §10.1; budgets-step1-pages-plan Task P2 (`byFullness`); budgets-ux-fixes-plan call 49.
@@ -337,9 +325,6 @@ Where: the Budgets page, List view (phone and PC); the gauge look and thresholds
 - **GAUGE-11.9** (screen) A gauge's spoken label gives a bound as a bound ("at least 69 %") and names the missing currency; it names no amount while amounts are hidden (APP).
   Example: Food at ≥ 69 % with a KZT row unconverted is read out as "at least 69 %" with "no KZT → EUR rate".
   Source: budgets-step1-pages-plan call 30.
-- **GAUGE-11.10** (screen) While budgets exist, the Budgets page never shows its empty state, and a budget's page never "This budget is not there.", merely because the data is still loading.
-  Example: opening the app straight on the Budgets page with six budgets shows their bars once loaded, never "Add your first budget" first.
-  Source: budgets-step2-plan call 52; TASKS "Performance follow-ups" (the load race, fixed in the step 2 final fix wave).
 
 - **GAUGE-11.11** (screen) [gap] What a second and later warning threshold does on the budgets pages is not recorded: the records give one to five thresholds, 80 % and 100 % by default, and say only that the first one turns a gauge amber (the rest were asked with notifications in mind, which are not built).
   Example: the user types the thresholds "70, 90, 100": Food turns amber at 70 % by the end; whether anything on its row, dial or calendar bar changes at 90 % is not in the records.
@@ -385,11 +370,15 @@ Where: the Budgets page's date controls; a budget's page on a past or future per
   Source: budgets-design §7.1 ("What a future gauge can only estimate"); budgets-step1-pages-plan Task P3.
 - **GAUGE-13.6** (calc) A budget with no period, or a journey not ended, shown on another date holds only what has landed by then: at a past date its Allotted leaves out the moves that came later, while its by the end still counts every row up to today.
   Example: "Renovation" (no period, 10,000.00 €) gets a 2,000.00 € move in on 1 Nov; shown on 15 Oct, its Allotted is 10,000.00 €, while its by the end still includes a 500.00 € purchase of 3 Nov.
-  Source: budgets-design §8 (An open-ended period); budgets-step1-pages-plan calls 41, 46 (left for Pavel's call, still open in TASKS "Budgets (next)").
+  Source: budgets-design §8 (An open-ended period); budgets-step1-pages-plan calls 41, 46 (left for Pavel's call, still open in TASKS "Budgets (next)"). See also PILE-05.3 for what such a budget holds.
 
-- **GAUGE-13.7** (screen) [conflict] What a budget's page shows for a period before the budget's start. The design says periods before the start "show spending only, without a verdict, and that spending still feeds the suggestions" (budgets-design §7, "When a new budget starts"); the pages plan builds a date before the start as no shown period, the page saying "Starts <day>" with the arrows stepping to the nearest periods (budgets-step1-pages-plan Task P3 and its test "a date before the budget's start says when it starts"; design §10.2 and budgets-ux-fixes §2, "Period arrows", say nothing of spending). Both records date from 14 Nov, and neither says it replaced the other.
-  Example: Food starts on 1 Oct; opened on 15 Sep, its page either shows September's spending with no verdict (design) or "Starts 1 Oct" with no numbers (pages plan).
-  Source: budgets-design §7, §10.2; budgets-step1-pages-plan Task P3; budgets-ux-fixes §2 (Period arrows).
+- **GAUGE-13.7** (screen) A date before a budget's start has no period of that budget: its page reads "Starts <day>" there, with no numbers, and its arrows step to the nearest periods; what was spent before the start still feeds the limit suggestion (GAUGE-17.2).
+  Example: Food starts on 1 Oct; opened on 15 Sep, its page reads "Starts 1 Oct" and Next goes to October.
+  Source: budgets-step1-pages-plan Task P3 (test "a date before the budget's start says when it starts"; Review focus 2); budgets-ux-fixes §2 ("Period arrows": before its start a recurring budget keeps its arrows); ux-fixes-plan call 3 and its test "a recurring budget before its start names the first period on Next"; overrides budgets-design §7 ("periods before it show spending only, without a verdict"), which the pages plan, a build record that carries a test, replaced; it outranks the design (README, source order 3 over 4).
+- **GAUGE-13.8** (screen) The date field shows the date as a short label until focused, in the user's format, while the picker keeps ISO while typing; only the Budgets page's date field does this.
+  Example: the field shows "12 Nov"; focusing it shows 2026-11-12 for typing.
+  Source: budgets-decisions 8.11 (`date-field-iso`; Pavel: "But I like the way it shows ISO in the selector, and '12 Nov' in the label."); ux-fixes-plan calls 23 and 24.
+
 ## GAUGE-14 See budgets on a month calendar
 The user wants the whole month at once: every budget's periods as bars across the days, coloured by how they went or are going ("Seems about right", Pavel on the mock-up, 24 Nov).
 Where: the Budgets page, Calendar view (phone and PC)
@@ -491,43 +480,19 @@ Where: the Tags page's tag and merge dialogs (TAGS), and every budget whose rule
 
 - **GAUGE-18.1** (calc) Rules name tags by id, and a tag stands for its sub-tags as the tree is now, so a merge, a move under another parent, or deleting a tag that has sub-tags changes budgets' past periods; renaming, recolouring, archiving and other names change no number.
   Example: today is 14 Nov; moving Coffee from Food to Leisure takes a 5.00 € Coffee receipt of 10 Oct out of Food's October (55.00 € → 50.00 €) and into Leisure's (0.00 € → 5.00 €). Renaming Coffee to "Café" changes no number.
-  Source: budgets-design §7.2; budgets-decisions 8.9 (Pavel, on renames: "Yeah, that's just a rename"); budgets-step1-plan Task 11 (tagHistory.spec).
-- **GAUGE-18.2** (calc) Deleting a tag that has no sub-tags changes no budget's past, since a deleted tag keeps its parent and still matches the transactions that carry it; such a delete asks nothing.
-  Example: deleting #school, under #kids and carried by 3 transactions, leaves a #kids budget's October as it was, and the delete goes ahead without a question.
-  Source: budgets-design §7.2 (coordinator ruling, 14 Nov); budgets-step1-plan call 58.
-- **GAUGE-18.3** (screen) Before an edit that changes a budget's past period, the Tags page lists each budget's newest changed period with its before → after and "and N earlier periods", and offers "Rewrite history" and "Keep history". When no budget's past changes, the edit goes ahead without asking.
-  Example: moving Coffee under Leisure lists Food, October 55.00 € → 50.00 €, and Leisure, October 0.00 € → 5.00 €; moving a tag no rule names saves at once.
-  Source: budgets-design §7.2; budgets-decisions 8.8 (Pavel: "please add an option to enter 'rewrite history', or to archive the old one, and create a copy of the tag"); budgets-step1-plan Task 11 (TagHistoryDialog.spec).
-- **GAUGE-18.4** (screen) "Rewrite history" makes the edit as asked, and stays disabled until the field holds exactly "rewrite history".
-  Example: typing "rewrite" leaves the button disabled; with "rewrite history" typed it works, and Food's October becomes 50.00 €.
-  Source: budgets-design §7.2; budgets-step1-plan Task 11 (TagHistoryDialog.spec).
-- **GAUGE-18.5** (data) "Keep history" archives the old tag and puts a copy in its place for what comes next. For a move, the copy goes under the new parent with the old tag's name, other names, look, income flag and details, the sub-tags stay under the archived tag, and the copy gets no description; for a merge, the source is archived instead of merged; for a deleted parent, the parent is archived instead.
-  Example: Keep history on moving Coffee to Leisure: the archived Coffee stays under Food with October's 5.00 € receipt, and a new Coffee under Leisure gets a receipt of 20 Nov.
-  Source: budgets-design §7.2; budgets-step1-plan calls 33, 62, Task 11.
-- **GAUGE-18.6** (data) The archived tag gets a note saying what happened, appended to its description after any text already there.
-  Example: Coffee's description "Beans and cups" becomes "Beans and cups" followed by "Replaced by Coffee under Leisure on 14 Nov 2026"; a merge's note reads "Replaced by Groceries on 14 Nov 2026", a deleted parent's "Archived instead of deleted on 14 Nov 2026".
-  Source: budgets-design §7.2; budgets-decisions 8.8 (Pavel: "Maybe add a note to the archived tag what happened to it"); budgets-step1-plan call 34, Task 11 (`historyNote`).
+  Source: budgets-design §7.2; budgets-decisions 8.9 (Pavel, on renames: "Yeah, that's just a rename"); budgets-step1-plan Task 11 (tagHistory.spec). See also BUDGET-09.9 for keep history half-applied across devices.
 - **GAUGE-18.7** (calc) With Keep history, every budget rule that named the old tag gets a new version, from the budget's period holding today (or its first period when it starts later), that names the copy, or the merge target, as well; a payday period's salary search naming it gets the same. An archived budget is not widened, and a budget with no period is widened from today.
   Example: the budget "Coffee" (rule: Coffee) still counts the archived Coffee's October receipts and, from November, the new Coffee's receipts too.
   Source: budgets-design §7.2; budgets-decisions 8.9 (Pavel: "yup"); budgets-step1-plan calls 33, 60, 63.
 - **GAUGE-18.8** (data) Keep history writes the tag changes and every widened rule together, or nothing.
   Example: when the save fails, neither the copy nor any widened rule exists, and Coffee is still a live tag under Food.
   Source: budgets-step2-plan call 22.
-- **GAUGE-18.9** (screen) When the budgets cannot be read, a tag edit that needs this check is not saved, and the dialog says it could not save.
-  Example: a budget's history cannot be read, so the budgets do not load: moving Coffee under Leisure shows that it could not save, and Coffee stays under Food.
-  Source: budgets-step1-plan call 61; budgets-step2-plan call 26.
-- **GAUGE-18.10** (sync) A merge that arrives by sync was confirmed on the other device: this device rewrites its rules and works its budgets out again without asking.
-  Example: the laptop merges Supermarket into Groceries with "Rewrite history"; after the phone syncs, its Groceries budget counts Supermarket's past receipts, and the phone asked nothing.
-  Source: budgets-design §7.2, §12 (References from JSON: a merge and `repairTags` redirect rule tags); budgets-step2-plan Task 9 ("a tag merge synced from another device rewrites the budget rule").
-- **GAUGE-18.11** (sync) Keep history can end up half-applied across devices: when another device's later save of the same budget wins its whole row, the widened rule is lost while the copy and the archived tag stay, so the copy's transactions stop counting in that budget, and nothing repairs it.
-  Example: the phone keeps history on moving Coffee, widening the budget "Coffee", while the laptop, offline, raises that budget's limit; the laptop syncs last: its row wins, the rule names only the archived Coffee, and the new Coffee's 4.50 € receipt of 20 Nov is not counted.
-  Source: budgets-step2-plan call 56 (found during the build; left for Pavel's call, still open in TASKS "Budgets (next)"); budgets-data-design §1 ("The cost, accepted: a row syncs as a whole, latest wins"). Not marked [conflict] against Pavel's "yup" to widened rules (budgets-decisions 8.9): it follows from the whole-row merge Pavel accepted in the data discussion (budgets-data-design status line and §1).
 - **GAUGE-18.12** (calc) Merging a category into another keeps the target's own income flag, so a merged income category's incomes can turn into refunds in spending budgets, past periods included.
   Example: "Bonus" (an income category) is merged into "Other income" (no flag): a 300.00 € bonus into Joint now subtracts from "Joint card" as a refund, in October too.
-  Source: budgets-step1-plan call 75 (found during the build; left for Pavel's call).
+  Source: budgets-step1-plan call 75 (found during the build; left for Pavel's call). See also TAGS-06.12.
 - **GAUGE-18.13** (calc) Deleting a parent category lifts its children to its own parent, or to the top level, and a child that inherits the income flag then inherits it from there.
   Example: Salary, under Earnings (an income category that no transaction uses itself), sets no flag of its own; deleting Earnings puts Salary at the top level, where it is not an income category, so a 3,000.00 € salary into Joint becomes a refund in "Joint card".
-  Source: budgets-step1-plan call 76 (found during the build; left for Pavel's call).
+  Source: budgets-step1-plan call 76 (found during the build; left for Pavel's call). See also TAGS-09.5.
 
 ## GAUGE-19 Find out later which budget counted a transaction
 Pavel wants a record of what counted where, and why, readable in the GitHub repository and never shown in the app ("please make an audit log that will show what counted and what not – it should be only visible to the github repo as a table, not on a UI", 14 Nov).
@@ -581,29 +546,16 @@ Where: no page; the synced table `budget_counts`, read in the GitHub repository'
 - Left for Pavel's call and not answered: an open-ended spending budget at a past date leaving later moves out while counting rows up to today (GAUGE-13.6). Source: budgets-step1-pages-plan call 46; TASKS "Budgets (next)".
 - Left for Pavel's call and not answered: the Allotted breakdown listing moves and carried-in only when not zero (GAUGE-07.2). Source: budgets-step1-pages-plan call 40.
 - Left for Pavel's call and not answered: a merge keeping the target's income flag (GAUGE-18.12), and children inheriting the income flag from their new parent after a delete (GAUGE-18.13). Source: budgets-step1-plan calls 75, 76; TASKS "Budgets (next)".
-- Left for Pavel's call and not answered: Keep history half-applied across devices, with no repair (GAUGE-18.11). Source: budgets-step2-plan call 56; TASKS "Budgets (next)", open calls from building step 2.
-- Left for Pavel's call and not answered: which floor a budget's group place gets when budgets below have shorter periods (GAUGE-04.8, also a [conflict]). Source: budgets-step2-plan call 57.
+- Left for Pavel's call and not answered: Keep history half-applied across devices, with no repair (BUDGET-09.9). Source: budgets-step2-plan call 56; TASKS "Budgets (next)", open calls from building step 2.
+- Left for Pavel's call and not answered: which floor a budget's group place gets when budgets below have shorter periods (BUDGET-05.9, also a [conflict]). Source: budgets-step2-plan call 57.
 
 ## Gaps and conflicts
 
 - GAUGE-02.7 [gap] Whether turning a category's income flag on or off warns about the budgets' past it changes.
-- GAUGE-04.8 [conflict] A budget placed in a group from an earlier start changes a closed period below without asking (step 2 calls 51, 57) against Pavel's "rewrite history" (decisions 8.2).
-- GAUGE-05.12 [gap] What comes out when two devices count the same transaction in and leave it out of one budget before syncing.
 - GAUGE-07.13 [gap] What the gauge draws when a spending budget's total is below zero.
 - GAUGE-10.4 [gap] How a split with several parts counted in one budget is listed.
 - GAUGE-11.11 [gap] What a second and later warning threshold does on the budgets pages.
-- GAUGE-13.7 [conflict] A budget's page before the budget's start: spending without a verdict (design §7) or "Starts <day>" (pages plan Task P3).
 
 ## Boundary notes
 
-- Which day a moment falls on, and so which period, is TZ's, and so are overrides of a transaction's day. GAUGE-06.9 and GAUGE-06.10 state only the budget's own option (the accounted day or always the day it happened); GAUGE-06.3 states only that a budget never converts at the override's day, while which day's rate a transaction uses is TZ's and RATES'.
-- What adds up to Allotted beyond the limit (the pile, carry-over, moves), the Move and Spread dialogs, the row action "Spread over periods…", the Move dialog's side states and an envelope's breakdown are PILE's; GAUGE-07.2 and GAUGE-07.10 only show them. Which periods are cut short (GAUGE-07.3, GAUGE-11.4) is PERIOD's.
-- The rule editor and its summary, the group switches and their chips on a group's header ("Once · keeps out below"), the reorder mode, the scope pop-up, the notes of scheduled changes ("A change on Dec 1 still sets 200.00€.") and the settings changes listed in History are BUDGET's. The live count (GAUGE-16) and the suggestion (GAUGE-17) sit in the budget form but are written here as numbers the app shows.
-- GAUGE-04.8 is triggered by editing a budget's start or group place, which is BUDGET's; it is written here because what changes is another budget's counts.
-- The date view of the Budgets page (GAUGE-13) could sit with PERIOD (stepping between periods) or BUDGET (the page); it is written here because it decides which numbers show. A budget's page's period arrows, its "Showing …" banner and its "Counts only …" note are PERIOD's.
-- Settings → Budgets (the gauge looks and warning thresholds, GAUGE-11.8) is a page of Settings (CONF); only the effect on gauges is written here.
-- Hide amounts (GAUGE-11.9, GAUGE-14.13) is APP's; only what the budgets pages leave out is written here.
-- The tag and merge dialogs of GAUGE-18 are on the Tags page (TAGS); they are written here because the README gives GAUGE "what tag changes do to past counts". The income flag's switch is TAGS'; GAUGE-02.3 and GAUGE-02.7 state its effect on budgets. The README's rule "a story goes in the area where the user starts it" would put GAUGE-18 in TAGS.
-- The transaction dialog opened from a budget's row (GAUGE-10.6) is TXN's; the account delete refused while a budget names the account is ACCT-11.4.
 - Status: TASKS lists budgets under To Do "Budgets (next)" with each step "done on the `budgets` branch", and the Calendar and Dials views "on the `budgets-views` branch" without "done"; design §10.1 (Views) and TASKS's Budgets page bullet ("since 24 Nov also a Calendar and a Dials view") treat them as built, so they are written as built.
-- accounts.md refers to BCOUNT, LIST, BSET and REVIEW, which are not README prefixes: ACCT-07.11's "the counting itself is BCOUNT's" means GAUGE, and ACCT-11.4's BSET means BUDGET.

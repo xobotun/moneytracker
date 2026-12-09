@@ -8,7 +8,7 @@ Sources: docs/plans/2026-11-28-import-decisions.md ("decisions": rounds 1–10, 
 The user typed some payments at the till; when the bank statement comes, each such line has to be recognised as that payment and add to it, not become a second transaction.
 Where: the Import page, the review (phone and PC)
 
-- **MATCH-01.1** (calc) A statement line with a time of day is the same payment as one of the user's rows when the row has a leg on the line's account, the row's amount on that account equals the line's account-side amount (for Revolut, Amount − Fee) or is within one minor unit of it, and the two moments are no more than 60 seconds apart.
+- **MATCH-01.1** (calc) A statement line with a time of day is the same payment as one of the user's rows when the row has a leg on the line's account, the row's amount on that account equals the line's account-side amount (for Revolut, Amount − Fee) or is within one minor unit of it, and the two moments are no more than 60 seconds apart. See also TZ-11.6.
   Example: the user typed −8.60 € at Edeka on Revolut EUR at 11:42:20 on 4 Mar. The CSV line says −8.60 €, fee 0.00, started 11:42:55: 35 s apart, so the line adds to his row. A line of −8.61 € at the same time is also a candidate (one cent off); a line at 11:43:40 (80 s away) is not.
   Source: decisions Round 3 (Pavel: "on amount – prioritise the exact match, but I suppose ±0.01 EUR or whatever the currency minimal amount is is good for matching. On time – should be exact within minute, seconds may be any."), Round 4.1, review page R1.10 (OK); import-design §8.1.
 - **MATCH-01.2** (calc) Both moments are compared as instants, the row's from its stored wall time and zone and the line's from the zone its file is read in, so a row typed in another zone pairs with the bank's line at the same instant, and two payments whole hours apart never pair.
@@ -26,8 +26,8 @@ Where: the Import page, the review (phone and PC)
 - **MATCH-01.6** (calc) Lines with a time of day get their rows before lines with a date only, so a row within a minute of a timed card line is never given to a dated line of the same day.
   Example: the user's row −29.99 € at 10:00:20 on 6 Mar; the CSV holds a card payment of −29.99 € at 10:00:40 and a direct debit of −29.99 € dated 6 Mar with no time. The card payment adds to the row and the direct debit becomes a new transaction.
   Source: engine call 140.
-- **MATCH-01.7** (data) All bank statements of one account (its CSV, its PDF, its savings statements) are one family: a row a statement line of that account already took cannot be taken by another statement line of it.
-  Example: the CSV line of 2 Feb added to the user's −12.00 € row at 13:10:30. Later the account PDF arrives: its line for that payment joins the same transaction through STMT's bridge, and a second PDF line of −12.00 € booked the same day, another payment, is never given that row.
+- **MATCH-01.7** (data) All bank statements of one account (its CSV, its PDF, its savings statements) are one family: a row a statement line of that account already took cannot be taken by another statement line of it, while a receipt line, a later kind of source, can still add to the same row; the exception is lines the user combines by hand (STAGE-05).
+  Example: the CSV line of 2 Feb added to the user's −12.00 € row at 13:10:30. Later the account PDF arrives: its line for that payment joins the same transaction through the bridge of STMT-07.1, and a second PDF line of −12.00 € booked the same day, another payment, is never given that row.
   Source: import-design §7 ("One statement family per account"), §8 (Candidates); review page R1.17, context page R2.5 (OK).
 - **MATCH-01.8** (calc) Nothing combines lines by itself: one line never matches the sum of several rows, and several lines never match one row on their own (the user can combine them on the review, STAGE).
   Example: the user typed one taxi ride of −9.00 € on Revolut EUR; the bank split it into −5.00 € and −4.00 €, seconds apart. Neither line matches his row; both are proposed as new transactions.
@@ -54,7 +54,7 @@ Where: the Import page, the review
   Source: import-design §8.2 (2026-12-09, engine call 188, made on Pavel's retro answer to call 188); engine call 456 (may be controversial: such a row becomes the default target of every same-day line of its amount).
 - **MATCH-02.5** (calc) A CSV line started at exactly 00:00 UTC (a direct debit or some refunds: 01:00 or 02:00 in Berlin) is matched as a line with a date only. Only the started time decides, so a real payment at 00:00:00 UTC to the second is read the same way.
   Example: a CSV direct debit started 01:00:00 Berlin time on 1 Mar (00:00 UTC) is matched by its date, not within 60 s of 01:00. A card payment started at 01:00:01 is matched by its time.
-  Source: import-design §8.1 (Synthetic times, the note of 2026-12-09); engine call 455; TASKS "Import" ("Known limit (call 188, optional hardening)").
+  Source: import-design §8.1 (Synthetic times, the note of 2026-12-09); engine call 455; TASKS "Import" ("Known limit (call 188, optional hardening)"). See also TZ-11.8.
 
 ## MATCH-03 Recognise a payment I typed in another currency
 Abroad, the user typed the payment in the shop's currency; the app's estimate of what left the account differs from what the bank took.
@@ -81,9 +81,9 @@ Where: the review, a waiting line
   Example: the user typed −7.40 € on Revolut EUR at 20:15 on 6 Mar; the bank line is −7.40 € at 18:02:31 that day. The line waits proposing his row, and its default makes a new transaction beside it.
   Source: decisions Round 2.2 (Pavel: "How can they match if they have different amount and timestamp? These must be different transactions."); review page R1.14 (OK); import-design §8.1, §9.2, §17 (Matching); engine call 135.
 - **MATCH-04.2** (calc) A row whose time came from "now" with the same amount on the same day is a likely match even when far in time (the payment was typed later): the line waits, its default adding the bank's data to that row.
-  Example: the user saved −7.40 € at 21:30 with the time left at "now"; the bank line says −7.40 € at 18:02:31 that day. The line waits, and its default adds to his row, whose time then becomes 18:02:31 (MATCH-05.2).
+  Example: the user saved −7.40 € at 21:30 with the time left at "now"; the bank line says −7.40 € at 18:02:31 that day. The line waits, and its default adds to his row, whose time then becomes 18:02:31 (TZ-12.7).
   Source: review page R1.14 (Pavel: "Maybe we should also track internally if the time was entered by user/by scanning the cheque, or using the `now()` call?"); context page R2.7 (OK); import-design §6.6, §8.1; engine call 135.
-- **MATCH-04.3** (calc) A row with the same account and amount exactly one hour away (±60 s) is proposed as "probably the same payment, the till's clock is an hour off", with that choice pre-selected; the line still waits.
+- **MATCH-04.3** (calc) A row with the same account and amount exactly one hour away (±60 s) is proposed as "probably the same payment, the till's clock is an hour off", with that choice pre-selected; the line still waits. See also TZ-11.7.
   Example: the user typed −22.80 € at "15:44" from a receipt; the bank line is −22.80 € at 14:44:20. The line waits, with "probably the same payment, the till's clock is an hour off" pre-selected.
   Source: decisions chat C1 (Pavel: "looks good"); import-design §8.1, §9.2.
 - **MATCH-04.4** (calc) When one of these rules finds several rows, the line lists them all and proposes none; the same-day rule of MATCH-04.1 keeps "Two separate transactions" as its default.
@@ -97,21 +97,12 @@ Where: the review; the transaction after Import
 - **MATCH-05.1** (data) A line that adds to a row fills only what the row lacks: the merchant when it has none, the purchase side when the row has one currency and the PDF gives a foreign original amount, and the auto note when it is empty. It never overwrites the row's amounts, categories, account, place or note (the fee rules of MATCH-06 are the one exception).
   Example: the user typed −8.60 € in Groceries on Revolut EUR with no merchant and the note "milk". The line "EDEKA*Leipzig" adds to it: the row gains the merchant Edeka and an auto note with the bank's text, while −8.60 €, Groceries, the account and "milk" stay.
   Source: decisions Round 2.2 (Pavel: "If it is possible to augment the data without erasing, augment it. But if there's something fishy, ask."); review page R1.19; import-design §9.3, §6.4; engine-constraints (Global Constraints).
-- **MATCH-05.2** (data) The line makes the row's time more precise: a time from "now" takes the bank's moment once the user confirms the pair, and its source becomes the bank's; a time typed to the minute gains the bank's seconds and stays typed.
-  Example: a row typed at "19:05" takes 19:05:41 from its line and stays marked as typed. A row saved at 21:30 from "now", confirmed as the bank's 18:02:31 line, becomes 18:02:31 with the bank as its source.
-  Source: review page R1.19 (Pavel: "It may adjust the time, though, I suppose? If the time was precise up to the minute, or it was automatically derived using `now()`, we probably should improve the precision."); import-design §9.3; engine planning call 3.
-- **MATCH-05.3** (data) A row with a date only takes the bank's moment, and the bank as its source, when the line is on the row's own day; a line of another day leaves the row on the day the user gave it. A row picked by hand (MATCH-13) takes the bank's time either way.
-  Example: the date-only row of −18.00 € of 8 Mar takes 16:40:12 from a line of 8 Mar. A transfer leg dated 10 Mar that adds to a date-only transfer of 8 Mar leaves it on 8 Mar, with no time.
-  Source: import-design §9.3 (2026-12-09, engine call 188, sensible); engine call 457.
 - **MATCH-05.4** (calc) "Use the bank's amount" on a row split into several categories changes each part in proportion to its amount, and the rounding remainder goes to the largest part.
   Example: a row of −10.00 € with parts −3.34 €, −3.33 € and −3.33 €; the bank took −10.01 €. Each part grows by 0.1 %, which rounds to −3.34 €, −3.33 € and −3.33 € again, 0.01 € short; the cent goes to the largest part: −3.35 €, −3.33 €, −3.33 €.
   Source: review page R1.20 (Pavel: "Maybe proportionally?"); import-design §9.3, §17 (Categories and merchants).
 - **MATCH-05.5** (data) A transaction the import creates gets an auto note with a short readable summary of its line: the bank's text, the source, the purchase amount and rate, the fee, the acceptor and its city. A line that adds to a row fills the row's auto note only while it is empty; an existing one is never overwritten. A pair's summary comes from its outgoing line.
   Example: the Edeka row of MATCH-05.1 had no auto note and now shows the bank's text and "Revolut CSV". A row whose auto note an earlier import filled keeps it when another line adds to it.
   Source: import-design §6.4; CLAUDE.md "JSON columns" (the import's summary in `description__auto`); TASKS "Import" (a matching line "fills that transaction's `description__auto` instead of adding a second one"); engine calls 184, 186.
-- **MATCH-05.6** (screen) What the adds change is said in words: the "Adds to your row" group's note says on how many rows the total changes to match the bank, on how many only the parts change (the fee split off) and on how many the time moves to a new day or a new hour and minute, and it says "nothing of yours changes" only when nothing does. A typed minute that only gains seconds, and fields the row lacked, count as no change.
-  Example: three adds: a row of −8.60 € that only gains seconds, a row of −20.00 € typed without its 0.30 € fee (MATCH-06.4, total −20.30 €), and a "now" row whose time moves from 21:30 to 18:02. The note says the total changes on 1 of them and the time on 1, and does not say "nothing of yours changes".
-  Source: import-design §9.3 (2026-12-09, engine call 343, sensible); engine call 454; docs/import-map.md "`src/components/import/`" (the group's note and its past tense on the result).
 
 ## MATCH-06 Keep the bank's fee in a part of its own
 Revolut charges some fees on top of a payment; the user wants them under a fee category, inside the same transaction, never lost and never a transaction of their own.
@@ -119,10 +110,7 @@ Where: the review; the first-time question about fees; the transaction after Imp
 
 - **MATCH-06.1** (calc) A fee on a line is never a transaction of its own: the account loses the payment plus the fee, and the transaction holds the purchase part (guessed) and a fee part in the fee category.
   Example: a card payment of Amount −40.00 €, Fee 0.60 €: what left the account is −40.60 €, and the expense holds Groceries −40.00 € and Bank fees −0.60 €.
-  Source: decisions Round 4.4 (Pavel: "If that is one transaction, it must be recorded into two categories. If that is two separate transactions in revolut export, it should be two separate transactions."); import-design §11.1 (Revolut's account side is Amount − Fee; "Fee on any line").
-- **MATCH-06.2** (data) The fee category and the withheld-tax category are each asked once, the first time a line needs one ("Which category do fees go to?", "Which category does withheld tax go to?"), and the answers are kept as rules; the question offers existing categories only, with no Create.
-  Example: the first fee of the file asks for the fee category; the user picks Bank fees; next month's fees go to Bank fees without asking.
-  Source: import-design §11.1 (Claude's call, confirmed on the review page), §6.2, §17 (Categories and merchants); page plan Task P3; page call 109.
+  Source: decisions Round 4.4 (Pavel: "If that is one transaction, it must be recorded into two categories. If that is two separate transactions in revolut export, it should be two separate transactions."); import-design §11.1 (Revolut's account side is Amount − Fee; "Fee on any line"). See also STAGE-08.5 and STAGE-07.1 for the fee question.
 - **MATCH-06.3** (data) A row that already holds the bank's amount plus the fee (the user typed what left the account) still gets the fee in a part of its own; that is not a conflict, and the total stays.
   Example: the user typed −40.60 € in Groceries; the line is Amount −40.00 €, Fee 0.60 €. After the add the row is still −40.60 €, now Groceries −40.00 € and Bank fees −0.60 €.
   Source: context page R2.17 (Pavel: "If I changed the amount to reflect the fee, still please sort the fee into a secondary category."), Claude's reading C1 (Pavel: "All's good, thanks."); import-design §9.3.
@@ -132,9 +120,6 @@ Where: the review; the first-time question about fees; the transaction after Imp
 - **MATCH-06.5** (data) When the same line comes back with another fee, the user can update or keep: while the transaction still holds what the import wrote, updating changes its fee part and total. When his amount is neither the bank's price nor the price with the fee, the line is highlighted with an amber edge, shows both amounts, and waits for his decision.
   Example: imported in February as Amount −40.00 €, Fee 0.60 € (−40.60 €); the March export shows the line with Fee 0.80 €. Updating makes the transaction −40.80 € with Bank fees −0.80 €. Had the user changed the total to −40.65 € meanwhile, neither −40.00 € nor −40.80 €, the line waits highlighted, naming both amounts.
   Source: review page R1.22 (Pavel: "fees should be recorded and updated, yeah."), context page R2.17 (Pavel: "If I changed the amount to something that has 0.07 difference, highlight it, and wait for the user's decision."); import-design §9.2, §9.3, §9.4; engine call 213; page planning call 8.
-- **MATCH-06.6** (data) On a row that exists, "To sort" never stands in for the fee: while the fee category is unanswered, a line whose fee needs a part of its own waits locked, and neither a tick nor "Import all as is" takes it until the question is answered. Only a row all in "To sort" that already holds what left the account keeps the fee inside it. A new transaction ticked on purpose gets its fee in a "To sort" part of its own; the fee is never dropped.
-  Example: no fee category is set yet, and the line Amount −40.00 €, Fee 0.60 € adds to the user's −40.00 € Groceries row: it waits locked until he answers the fee question. A row of −40.60 € all in "To sort" takes the line with the fee left inside "To sort".
-  Source: import-design §9.3 (Task 17's review rulings); engine calls 227, 230 (confirmed by Pavel, 2026-12-01: "the fee category is required on rows that exist, unless the row is all To sort").
 - **MATCH-06.7** (data) A fee that falls to 0 in a later version of the line removes the fee part the line wrote, and the price takes its amount; a fee part the user made himself is never removed by a 0 fee. A fee part the line wrote keeps its category when the fee later changes, so a fee put into "To sort" stays there until the user moves it.
   Example: the transaction −40.60 € holds Groceries −40.00 € and the line's Bank fees −0.60 €; the next export shows the fee as 0.00: the Bank fees part goes and the transaction is −40.00 €.
   Source: engine calls 222, 225.
@@ -164,9 +149,6 @@ Where: the review; the transactions after Import
 - **MATCH-07.7** (data) Every proposal needs a category part, transfers and ATM lines included, so a line the guesses give no category is incomplete and waits (MATCH-14.8).
   Example: a transfer line "To M. Weber" −30.00 € with no rule and no earlier line of that text gets no category and waits as incomplete.
   Source: engine call 181; import-design §9.2 ("the line is incomplete").
-- **MATCH-07.8** (sync) A transaction the import creates takes an id that every device works out the same from its line, so two devices importing the same file before a sync end up with one transaction after it.
-  Example: the user imports March's CSV on the laptop and, before syncing, on the phone; after both sync, each payment of March is there once.
-  Source: decisions Round 8 (Pavel: "Will almost never happen, by the way. But it's better to have failsafes."); import-design §6.5, §17 (Storage and review); CLAUDE.md "Primary keys".
 - **MATCH-07.9** (data) [gap] What a currency exchange line between the user's Revolut currency accounts becomes is not recorded: no sample had one, and the reader files it under an "other" kind with no stated outcome.
   Example: the user exchanges 100.00 € into AMD inside Revolut; whether the EUR line becomes an expense, a transfer to an AMD account, or waits is not in the records.
   Source: import-design §16 ("Currency exchanges … none in a year of samples"); decisions Round 9, "What the samples showed (second round)" ("Still unknown"); engine call 53.
@@ -186,7 +168,7 @@ Where: the review, "Transfer pair"
   Source: import-design §8.5; engine call 122.
 - **MATCH-08.4** (data) The category of a move between the user's own accounts comes from the memory, else from a first-time question, "Which category do moves between your own accounts go to?", answered once and kept as a rule; the app makes no category for it by itself. Until it is answered, a pair the memory names no category for waits; ticked on purpose it goes in with "To sort". A category the memory learnt beats the one-time answer.
   Example: the first pocket move of the file waits until the user answers Savings; later moves become Savings transfers. If earlier "To EUR Trip fund" moves were changed to Travel savings, the next such move takes Travel savings.
-  Source: import-design §11.1 (Task 17's review ruling, confirmed by Pavel: "Calls seem good, thanks."); engine calls 232 (confirmed by Pavel, 2026-12-01), 217, 218; page plan Task P3.
+  Source: import-design §11.1 (Task 17's review ruling, confirmed by Pavel: "Calls seem good, thanks."); engine calls 232 (confirmed by Pavel, 2026-12-01), 217, 218; page plan Task P3. See also STAGE-07.1.
 
 ## MATCH-09 Pair a transfer between banks, or a leg that arrives later
 A transfer to the user's account at another bank, or one whose other side is imported months later, is still one transfer; the app pairs it on evidence and only suggests it otherwise.
@@ -240,10 +222,10 @@ Where: the review; the first-time cash question
 
 - **MATCH-11.1** (data) An ATM withdrawal becomes a transfer from the account into the cash account for its currency. The first one in a currency asks "Which cash account do ATM withdrawals in <currency> go to?", offering only cash accounts in that currency, and the answer is kept as a rule.
   Example: the first ATM line in EUR asks; the user picks Cash EUR; this and later EUR withdrawals become transfers Revolut EUR → Cash EUR. A Cash USD account is not offered for EUR.
-  Source: REQUIREMENTS "Accounts" ("An ATM withdrawal is a transfer into a cash account."); review page R1.25 (Pavel: "Makes sense."); import-design §11.1 (table), §6.2; page plan Task P3; page call 38.
+  Source: REQUIREMENTS "Accounts" ("An ATM withdrawal is a transfer into a cash account."); review page R1.25 (Pavel: "Makes sense."); import-design §11.1 (table), §6.2; page plan Task P3; page call 38. See also STAGE-07.1.
 - **MATCH-11.2** (data) Until the cash account is answered the ATM line is locked: it lacks an account, and neither a tick nor "Import all as is" takes it.
   Example: with the cash question still open, an ATM line of −100.00 € waits locked; once Cash EUR is picked it becomes a transfer of 100.00 €.
-  Source: engine planning call 4; engine calls 180, 221.
+  Source: engine planning call 4; engine calls 180, 221. See also STAGE-07.3.
 - **MATCH-11.3** (data) An ATM line the user kept as an expense with a category no longer asks for the cash account, since that is his explicit edit.
   Example: the user opens an ATM line, keeps it as an expense in Pocket money, and the line stops waiting for the cash question.
   Source: page call 43 (may be controversial; the manager kept it).
@@ -254,7 +236,7 @@ Where: the review, "Completes a pending one" and waiting lines
 
 - **MATCH-12.1** (data) A pending line is imported at once: it creates its transaction, recorded as pending together with the fields it wrote.
   Example: a pending fuel payment of −38.00 € on 3 Mar becomes an expense of −38.00 € that day.
-  Source: decisions Round 6.3 (Pavel: "Import now, update later. Bcc.kz has similar behaviour."); import-design §7.1, §9.4.
+  Source: decisions Round 6.3 (Pavel: "Import now, update later. Bcc.kz has similar behaviour."); import-design §7.1, §9.4. See also STAGE-06.9 for an edit kept on a pending line.
 - **MATCH-12.2** (calc) A completed line completes a pending row of the same account with the same started moment to the second, the same sign and an account-side amount within 10 % of the row's, whatever changed in between (the amount, the completion time, the text).
   Example: the pending −38.00 € started at 07:55:12; the next export's completed line, started 07:55:12, says −40.10 € (2.10 € is 5.5 % of 38.00 €): it completes the pending row. A completed line of −43.00 € (13 %) is not its completion.
   Source: import-design §7.1 (Pending lines), §9.4, §17 (Storage and review); engine plan Task 6 (`pendingPercent` 10).
@@ -275,7 +257,7 @@ Where: the review, "Completes a pending one" and waiting lines
   Source: import-design §9.4 (the shape is [inferred]: no sample showed it); page plan Task P5; page call 89.
 - **MATCH-12.8** (data) A pending line and its completed line staged together (two exports dropped at once, the pending one never imported) are one payment: the completed line carries the proposal, and the pending line is shown as part of it, recorded as replaced by it, and gets no transaction of its own. A pending line is never imported alone beside its completed line.
   Example: the user drops the export of 3 Mar (the fuel pending at −38.00 €) and the export of 10 Mar (the same fuel completed at −40.10 €) together: the review proposes one new transaction of −40.10 €.
-  Source: import-design §9.4 (the manager's ruling before Task 18's review, sensible); engine call 287.
+  Source: import-design §9.4 (the manager's ruling before Task 18's review, sensible); engine call 287. See also STMT-08.4 for when a hold ends.
 - **MATCH-12.9** (calc) A pending line and a completed line of one file are never one payment, since a statement lists each payment once, in the state it was in.
   Example: one PDF lists a completed coffee of −2.80 € booked 9 Mar and a pending coffee of −2.80 € started 9 Mar: both become transactions.
   Source: import-design §9.4 (the manager's rulings in Task 18's review round 1); engine call 288.
@@ -294,9 +276,6 @@ Where: the review, "Completes a pending one" and waiting lines
 - **MATCH-12.14** (data) [gap] What happens when a payment's started moment differs between its pending and its completed CSV line is not recorded: the completion is looked for at the same second, so it would not be found, and whether the pending transaction then stays beside a new one is not said. No sample had a line in both states.
   Example: the pending −38.00 € started at 07:55:12; the completed line says started 07:55:40, −38.00 €: whether it completes the pending row or makes a second −38.00 € expense is not in the records.
   Source: import-design §7.1 ("Whether they do change is untested"), §16 ("Pending → completed"); decisions Round 9, "What the samples showed (second round)".
-- **MATCH-12.15** (data) [conflict] A staged pending line the user kept an edit of, whose completed line then arrives in the same review: final-review-4 (item 3, Minor m2) records that the completed line takes over and the edit is dropped without a word, pre-existing and deferred; import-design §9.4 makes a completion wait whenever the user edited what the pending line wrote, and Pavel's rule is "if there's something fishy, ask". No record says Pavel accepted the drop.
-  Example: the user keeps an edit of the staged pending −38.00 € fuel line moving it to Car; the export with its completed line of −40.10 € is dropped into the same review: the line proposes −40.10 € in the guessed category with no note, and Import writes that.
-  Source: final-review-4 (item 3; Minor m2); import-design §9.3, §9.4; decisions Round 2.2.
 
 ## MATCH-13 Pair a bank line with one of my rows by hand
 The app did not pair a line with the row the user knows it is (the rate was far off, the time hours away); he picks the row himself, and his row is corrected to the bank's.
@@ -308,9 +287,6 @@ Where: the review, "Pick one of my rows…" (phone and PC)
 - **MATCH-13.2** (data) Picking a row adds the bank's data to it and corrects it with the bank's amount and time. The change is shown before "Use this row": the row's amount on the account, the far side of a transfer when it moves, and the time for a line with a time of day; seconds alone do not count as a change.
   Example: the 12 Mar row of −20.80 € at 11:00, picked for a CSV line of −21.50 € started 15 Mar at 18:31:20, shows −20.80 € → −21.50 € and its time moving to 18:31 on 15 Mar; after Import the row is −21.50 € at 18:31:20 on 15 Mar.
   Source: import-design §9.3 (Pairing by hand); context page C3; page call 97.
-- **MATCH-13.3** (data) A pick of a row another line holds (by its automatic match, its kept edit or its decision) is refused and names the holder, "Your row is taken by the line "<text>" of <day>: decide that line otherwise first.", and nothing is stored. A deleted row is refused with "The row you chose is no longer there." and a row on the wrong side with "This line cannot add to the row you chose."
-  Example: the 12 Mar row already takes the line "KIOSK 24" of 12 Mar by its automatic match: picking it for the 15 Mar line is refused, naming "KIOSK 24" of 12 Mar.
-  Source: engine calls 413 (the manager's ruling, for Pavel, may be controversial), 418; page call 95; calls-wave6-night item 18 (sent to Pavel, not answered).
 - **MATCH-13.4** (data) A line under "Seen before" adds to no row, so a pick for it is refused: a line seen before is told "A line seen before adds to no row: import it again as a transaction of its own.", and a pick for a line ignored earlier is refused too.
   Example: the −8.60 € Edeka line comes again in an overlapping export and shows under "Seen before": picking one of the user's rows for it is refused with those words, and his row stays untouched.
   Source: engine calls 418, 437; import-design §9.5 (the note of 2026-12-03, R3); rulings-wave8 (the ruling on R3's I1).
@@ -365,15 +341,12 @@ Where: the review
   Source: review page R1.31 (Pavel: "since refunds may arrive 7 days or 30 days later – it should not take the most recent payment on the account and merchant."); context page R2.13 (OK); import-design §11.1 (table), §17 (Categories and merchants).
 - **MATCH-15.2** (calc) [conflict] With the PDF, a payment with the same acceptor reference is tried first, with no amount and no day limit (engine call 172, may be controversial for the reference); the rule Pavel answered OK on the context page (R2.13) asks for exactly the refunded amount within 90 days and names no reference. No record says he accepted the reference path.
   Example: a partial refund of +20.00 € whose PDF reference names a −59.90 € Zalando payment in Clothes: by call 172 it takes Clothes; by R2.13 no payment qualifies and the usual guesses decide.
-  Source: engine call 172; context page R2.13; import-design §11.1 ("with the PDF, the acceptor reference can tie them").
+  Source: engine call 172 (unanswered); context page R2.13; import-design §11.1 ("with the PDF, the acceptor reference can tie them [checked once]" says only that a reference can tie a refund, with no word on amount or days, so it does not settle the no-limit path).
 
 ## MATCH-16 Get a new merchant only when I ask for one
 A bank text no merchant knows should not fill the Tags page with half-named merchants; the user decides which ones to make.
 Where: the transaction dialog of a line; the review
 
-- **MATCH-16.1** (data) The import never creates a merchant by itself: a line whose text names no known merchant comes in without one, its dialog offers an unticked "Create merchant" for the text under the merchant field, and the merchant is made on Import only when ticked.
-  Example: "BAECKEREI HOFF" names no merchant, so the line has none; the user opens it, ticks Create merchant, and on Import the merchant appears on the Tags page.
-  Source: import-design §10 (New merchants; Claude's call, confirmed on the review page), §17 (Categories and merchants: "May be controversial · confirmed in rounds 1 and 2"); page planning call 1.
 - **MATCH-16.2** (calc) It is offered only when no merchant has that name, other name, retired or merged name, whatever its automatic matching; a text that only starts like a merchant's name is not a match. It is offered only for card payments, Revolut Pay payments and card refunds, and never when a rule gave the merchant.
   Example: "KIOSK MITTE" is not offered as new while the merchant Kiosk Mitte exists, even with its automatic matching off. "EDEKA CENTER" is offered as new beside the merchant Edeka. A transfer line "To M. Weber" is never offered a new merchant.
   Source: context page R2.10 (OK); import-design §10 (New merchants); engine call 173.
@@ -402,44 +375,23 @@ Where: the review; the Tags page's merchant dialog holds the flag (TAGS)
 Some things the user says once: which account a file part is, where fees and ATM cash go, that a text always means one merchant; the import remembers them as rules, above anything it learns.
 Where: the review and its first-time questions; the transaction dialog's "Always"; the Import page's "Rules" list (phone and PC)
 
-- **MATCH-18.1** (data) Rules the user states rank above the examples. They say which account a file part is, a text with its context → a merchant, a category or the other account, an identifier → one of his accounts, the cash account per currency, the fee and tax categories, the category of moves between his accounts, and a file part to leave out. Rules sync.
+- **MATCH-18.1** (data) Rules the user states rank above the examples. They say which account a file part is, a text with its context → a merchant, a category or the other account, an identifier → one of his accounts, the cash account per currency, the fee and tax categories, the category of moves between his accounts, and a file part to leave out. Rules sync. There is one rule per question: a newer answer replaces the older one; only a file part's account keeps one answer per account, so the personal and the joint account can both have a "Current".
   Example: a rule "KIOSK MITTE" → Household beats earlier KIOSK MITTE lines that went to Food.
   Source: import-design §6.2, §10 (item 1); decisions Round 9 (Claude's proposal, accepted).
-- **MATCH-18.2** (data) One rule per question: a newer answer replaces the older; only the account of a part of a Revolut file keeps one answer per account, so the personal and the joint account can both have a "Current".
-  Example: the user answered the fee question with Bank fees and later edits that rule to Charges: there is one fee rule, giving Charges.
-  Source: context page R2.14 (Pavel: "Got it, make sense!"); import-design §6.2, §17 (Transfers and accounts).
 - **MATCH-18.3** (calc) Among text rules the most specific wins, field by field: an exact text over a prefix, then a rule naming the account, the source, the line type or the direction, then a longer text, then the newer rule. A rule whose merchant, category or account is deleted is skipped as a whole.
   Example: the rules "KIOSK" (a prefix) → Snacks and "KIOSK MITTE" (exact) → Household: the line "KIOSK MITTE" gets Household, and "KIOSK OST" gets Snacks.
   Source: engine calls 160, 161, 162.
-- **MATCH-18.4** (data) "Always" in a line's transaction dialog stages a text rule for the line's exact text, for any source, account, line type and direction, giving the edit's main category (its largest part outside the fee and tax categories) and its merchant when it has one. It never stages "To sort", and stages nothing when the edit gives neither a merchant nor a category.
-  Example: the user edits "BAECKEREI HOFF" to the merchant Hoff with Bread −3.20 € and Bank fees −0.10 €, Always ticked: the rule gives Hoff and Bread.
-  Source: import-design §6.2 ("Always use this for …"); engine calls 299, 321, 323, 332.
 - **MATCH-18.5** (data) Rules staged on the review count at once, before Import saves them; a rule stated in the rules list is saved at once; a rule changed later in the list is never hidden by an answer staged before.
   Example: answering the fee question with Bank fees makes every waiting line with a fee use Bank fees at once, though nothing is imported yet.
   Source: engine calls 293, 294, 314.
-- **MATCH-18.6** (screen) The Import page lists the live rules in words in a folded "Rules" section. Edit changes only a rule's outcome, never what it matches; Delete offers Undo for 10 seconds; "Add a card or IBAN" makes an identifier rule (a card is asterisks plus 2 to 8 digits; an IBAN is kept without spaces, in capitals, and shown in groups of four).
-  Example: the rule "Card ****5520 → Card AMD" is listed; the user deletes it and presses Undo within 10 seconds, and it is back.
-  Source: page plan Task P8; page planning call 3 (confirmed by Pavel, 2026-11-29); page calls 13, 16, 19.
-- **MATCH-18.7** (screen) A rule naming a deleted or unknown tag or account reads "an unknown tag" or "an unknown account"; a text rule shows its direction as "(income)" or "(expense)" and leaves out its line type.
-  Example: the rule "KIOSK MITTE" → Household after Household was deleted is worded with "an unknown tag".
-  Source: page calls 15 (may be controversial), 18.
 - **MATCH-18.8** (sync) A tag merge rewrites the merchant and category an import rule gives, so the rule keeps working after the merge, also on the other devices; a rule naming neither tag is not rewritten.
   Example: the user merges the category Bakery into Bread: the rule "BAECKEREI HOFF" → Bakery now gives Bread on every device after a sync.
   Source: CLAUDE.md "Tags" (`TagsRepository.merge` rewrites "an import rule's merchant and category (`import_rules.outcome`)"; "a history or a rule that names none of the merged tags is not written"); engine call 250.
 
-## MATCH-19 See later why the app paired what it paired
-The user wants to tune the matching one day; for that every decision is kept, with what the app proposed and what was chosen.
+## MATCH-19 Know which numbers the matching uses
+The user may want to tune the matching one day, so its numbers are fixed in one place; the log of what the app proposed and chose is STAGE-19.
 Where: not on a page yet (the records sync with the lines)
 
-- **MATCH-19.1** (data) Every recorded line keeps a decision record, synced with it: what the app proposed (the outcome, each candidate row with its score and reasons, the rule or examples behind each guess), what was chosen, by the app or by the user, and when. There is no screen for it yet.
-  Example: after Import, the line that added to the user's Edeka row has a record naming that row, its score and its reasons, chosen by the app.
-  Source: review page R1.9 (Pavel: "Can we store a history of these decisions to make a better UX with heuristics?"), R1.11 (Pavel: "please make sure that we have a way to look back in time and see which decisions were correct, and which were not."); context page R2.9 (Pavel: "Great, thanks!"); import-design §6.1.
-- **MATCH-19.2** (data) For a line the user decided, the record's proposal is what the review proposes without his decisions, so a pick never logs the picked row as the app's proposal. The chooser is the user for Ignore, for a line he decided and for a waiting or seen-before line that goes in because he ticked it; it is the app for a line that went in by its default.
-  Example: the user picked a row three days away for a line the app proposed as new: the record says proposed "new", chosen "add to that row", by the user.
-  Source: engine calls 243 (confirmed by Pavel, 2026-12-01: "Other calls are ok."), 244; import-design §6.1 ("A pair Pavel makes by hand … is recorded as chosen by him").
-- **MATCH-19.3** (data) A line's decision records are all kept, newest last, so an import that is undone and imported again shows both, the undone one marked as taken back.
-  Example: the user imports March, undoes it and imports it again: each line's log holds the first decision marked undone, then the second.
-  Source: engine planning call 8; import-design §6.1, §9.6; engine calls 370, 371.
 - **MATCH-19.4** (calc) The matching numbers are fixed defaults, the same for every currency pair today: 60 s, one minor unit, 3 % between two currencies, 5 days between banks, 5 days back from a booking day, 10 % and 7 days for a pending line, 90 days for a refund, the scores of MATCH-01.4 and the 20-point lead.
   Example: a payment from Revolut EUR made in AMD and one made in GEL are both held to 3 %; no currency pair has its own percentage yet.
   Source: review page R1.12 (Pavel: "we may want to make it 3.5% later, for example. Or 3.5% for KZT, and 0.25% for EUR, idk."); context page R2.8 (OK); import-design §8.6; engine plan Task 6.
@@ -467,22 +419,9 @@ Where: not on a page yet (the records sync with the lines)
 - MATCH-07.9 [gap] What a currency exchange line becomes.
 - MATCH-10.8 [conflict] An evidence pair beyond the add window waits (engine call 339) against Pavel's "direct evidence, no waiting" (R1.23).
 - MATCH-12.14 [gap] A completed line whose started moment differs from its pending line's.
-- MATCH-12.15 [conflict] A kept edit of a staged pending line dropped silently when its completed line arrives (final-review-4 m2) against design §9.4 and Pavel's "ask".
 - MATCH-14.11 [gap] Whether a merchant with automatic matching off is still guessed from examples.
 - MATCH-15.2 [conflict] A refund tied by the PDF's reference with no amount or day limit (engine call 172) against the rule Pavel approved (R2.13).
 - MATCH-17.4 [gap] When a line of a merchant that is not online gets a place at all.
 
 ## Boundary notes
 
-- Line keys, occurrences, the bridges between an account's CSV, PDF and savings statement, "Seen before", and a line seen before that comes back changed are STMT's. MATCH keeps what a completion, a revert or a changed fee does to the transaction (MATCH-06.5, MATCH-12); the pending "holds" sit on both sides of that border.
-- Which account a file part is, a Deposit line assigned to a pocket by its text, and lines naming no pocket are STMT's ("the account it belongs to"); MATCH-18.1 only lists the part rule among the rules.
-- STAGE holds the mechanics of choosing: ticks, the Decide panel and its button order, the "Default:" words, "Import all as is", "To sort" for a line ticked on purpose, kept edits, Combine and Split up, "Apply to others", Undo, the result and its balance checks, and lines imported again from "Ignored earlier" (an ignored pair comes back as an expense and an income: engine call 434, Pavel "OK as built"). MATCH holds what the engine proposes and what each choice makes of the line: "Use the bank's amount", "Pick one of my rows…", "Two separate transactions", "A new transfer, not my row".
-- MATCH-12.15 is a kept edit (STAGE) meeting a completion (MATCH); either file could hold it.
-- MATCH-05.6 (the "Adds to your row" group's note) and the open question about the amount an "Adds to your row" line shows (page call 115) are drawn on STAGE's review; they are here because they say what an add changes.
-- The first-time questions (fee, tax, cash account, moves between own accounts) and the "Rules" list might count as STAGE's "import's own settings"; they are here as the rules the import learns.
-- The decision log (MATCH-19) is written by the import itself (STAGE); it is here because it exists to tune the matching.
-- The zone and time a new transaction gets, the zone a file is read in, and the bank's day that date rules compare are TZ's. MATCH-05.2 and MATCH-05.3 (an add sharpening a row's time, a date-only row taking the bank's moment) could also sit in TZ.
-- The "Online shop (no physical place)" and "Match imported lines automatically" checkboxes, and how a tag merge settles them, are TAGS'; MATCH-17 holds what the online flag does to matching, MATCH-14.6 what automatic matching off does to the guesses.
-- The import's transaction ids (MATCH-07.8) could also sit in STMT (the same line in two imports) or SYNC.
-- A refund counting against a spending budget, and income outside an income category being a refund, are GAUGE's.
-- The auto note as the dialog shows it is TXN's; MATCH-05.5 holds what the import writes into it.

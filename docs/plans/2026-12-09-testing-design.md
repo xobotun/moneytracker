@@ -122,3 +122,11 @@ Pavel asked for the catalogue, A's backbone. The rest of A is in §5 as proposal
     - import: STMT, MATCH, STAGE;
     - the rest: SYNC, CONF, RATES, APP, TZ.
     The naming rules are in `docs/stories/README.md`, "Naming an area".
+  - All 16 areas mined from the docs, 13 agents in parallel. Fresh agents then checked about 550 rules against their cited records and fixed what they found: wrong citations, misreadings, rules a newer record replaced, wrong examples and wrong markers. The changes include eight `[known defect]` rules and several gaps that turned out to be answered.
+  - A consolidation pass then removed the rules two areas stated twice, kept each where the areas table puts it, and added cross-references; time-zone rules stay in TZ.
+  - Calls for Pavel: https://claude.ai/artifact/J4odXa3eVMxmFX4M63kE1U (answers in its database, collection `answers`). It has 8 calls:
+    - four on time zones (TZ-12.2, TZ-01.5, TZ-04.6/04.7, TZ-11.9);
+    - four departures from his earlier answers (BUDGET-05.9, MATCH-15.2, TAGS-11.9, MATCH-10.8).
+    
+    Unanswered calls stay as the app does it now. What the app does for each was read from the code on 2026-12-09.
+  - Pavel, going away for the evening: "please continue until 7d period is 60% used." Next: phase 2 (§5), comparing the catalogue with the tests and the code, starting with a pilot area.

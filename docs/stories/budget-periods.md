@@ -16,7 +16,7 @@ Where: the period dialog, opened from a budget's form (phone and PC)
   Source: budgets-design §6.1 ("its dialog says how many do"); step1-pages-plan Task P5.
 - **PERIOD-01.3** (data) With no named period yet, a new budget's form offers "Calendar month" and creates it when the budget is saved. This overrides budgets-design §6.1 ("the app starts with Calendar month").
   Example: on a database with no period, the user opens Add budget, sees Calendar month in the period field, saves Food: the period now exists and Food uses it.
-  Source: step1-pages-plan call 12; overrides budgets-design §6.1 and §17.
+  Source: step1-pages-plan call 12; overrides budgets-design §6.1 and §17. See also BUDGET-01.1 for the budget form.
 - **PERIOD-01.4** (screen) The period dialog's kind picker offers eight kinds: every N months, calendar weeks, weeks restarting on the 1st, chains of 7 × N days, every N days, every N years, a date range, and a journey's dates. A budget can also have no period (PERIOD-06.6). Where a choice has several meanings (the three week kinds) the user picks it in a selector preset to a default; there is no cascade of defaults from Settings.
   Example: the user wants "weekly, starting on the 1st of the month" and picks "Weeks restarting on the 1st"; "Calendar weeks" gives Monday-to-Sunday weeks instead.
   Source: step1-pages-plan Task P5 (the kind labels); budgets-decisions 3.3 (all three week kinds), 6.2 (Pavel: a selector preset to a default, no cascade), 1.3.
@@ -28,7 +28,7 @@ Where: the period dialog, opened from a budget's form (phone and PC)
   Source: step1-pages-plan Task P5 (`validatePeriod`); step1-plan call 45 (the engine itself reads an "every" below 1 as 1, which the dialog never saves).
 - **PERIOD-01.7** (screen) A refused Save in the period dialog follows the app's one pattern: the first refused field is scrolled into view, focused and marked, and a one-line summary repeats beside the footer buttons.
   Example: the user clears the journey and presses Save: the journey field is marked and focused, and the reason is repeated beside Save.
-  Source: ux-fixes §1.5 (the pattern); ux-fixes-plan Interface table (S1 wires the forms; C1 and B11 add the period dialog's own fields).
+  Source: ux-fixes §1.5 (the pattern); ux-fixes-plan Interface table (S1 wires the forms; C1 and B11 add the period dialog's own fields). See also BUDGET-12.1.
 
 ## PERIOD-02 Count by calendar months, or every N months from a day
 The user counts a month from the 1st, or two months, or a quarter, and expects a day that a short month lacks to mean its last day.
@@ -62,7 +62,7 @@ Where: the period dialog (phone and PC)
   Source: step1-plan call 45.
 - **PERIOD-03.5** (screen) The weekend-day boxes show only while the start moves off a weekend (shift "previous" or "next"); with shift "none" they are hidden.
   Example: the user sets the shift to "none": the weekend-day boxes disappear; "next": they show.
-  Source: ux-fixes §6 (`weekend-days-irrelevant`; Pavel: "forms should show only relevant settings"); ux-fixes-plan call 46.
+  Source: ux-fixes §6 (`weekend-days-irrelevant`; Pavel: "forms should show only relevant settings"); ux-fixes-plan call 46. See also BUDGET-12.5.
 - **PERIOD-03.6** (screen) The weekend shift starts as a derived value: none for a period on the 1st, "previous working day" for any other day, drawn faint until the user picks one. A picked shift has a small reset button that brings the derived one back.
   Example: day 1 shows "none" faint; the user types 25 and the field shows "previous" faint; he picks "next" and a reset button appears; pressing it shows "previous" faint again.
   Source: step1-pages-plan call 19 (overrides budgets-design §6.2's "previous" default for the 1st).
@@ -80,9 +80,6 @@ Where: the period dialog; a budget's page (phone and PC)
 - **PERIOD-04.3** (screen) The salary search is headed "The salary is the first transaction that matches", and Save is refused while it names no condition, because "any transaction" would start the month at the first purchase near payday.
   Example: the user leaves the salary search on "any transaction" and presses Save: refused with a hint to pick a category, a merchant or an account.
   Source: step1-pages-plan calls 21, 45.
-- **PERIOD-04.4** (calc) A salary is found by the day it happened, not by its date override.
-  Example: the salary happened Tue 24 Nov 2026 and carries a date override of 1 Dec: the month starts on 24 Nov.
-  Source: step1-plan call 5; budgets-design §4.5 (which civil day a moment falls on is TZ's).
 - **PERIOD-04.5** (calc) A salary dated ahead of today but inside its window counts as arrived.
   Example: today is Sat 14 Nov 2026, the salary is entered dated Fri 20 Nov (window 18 Nov – 2 Dec): the new month is shown starting 20 Nov, and the running month shows as ending 19 Nov.
   Source: step1-plan call 40.
@@ -104,9 +101,9 @@ Where: the period dialog; a budget's page (phone and PC)
 - **PERIOD-04.11** (data) An account named in a salary search cannot be deleted; the refusal names the period, and archiving the account stays possible.
   Example: the account "Joint EUR" is named in Payday month's salary rule: Delete is refused.
   Source: step2-plan call 20; the refusal itself is ACCT-11.4.
-- **PERIOD-04.12** (calc) [gap] The records do not say whether a weekend shift also moves the expected day around which the salary window sits, or only a fixed-day start.
-  Example: the 25th falls on Sun 25 Oct 2026, shift "previous", mode "the salary": whether the window is centred on 25 Oct or on Fri 23 Oct is not in the records.
-  Source: budgets-design §6.2 (the shift is listed under the fixed day; the salary bullet says "near the expected day"); ux-fixes-plan call 46 (the weekend boxes show only while the start moves off a weekend).
+- **PERIOD-04.12** (calc) The expected day the salary window sits around is the fixed day after the weekend shift, not the bare fixed day.
+  Example: the 25th falls on Sun 25 Oct 2026, shift "previous", mode "the salary", 7 days either side: the expected day is Fri 23 Oct and the window is 16 Oct – 30 Oct (not 18 Oct – 1 Nov). With shift "none" the window is centred on 25 Oct.
+  Source: step1-plan Task 1 (salary months: "the expected day E is the fixed day after the weekend shift"); budgets-design §6.2 (a gap in the design itself, answered by the plan).
 
 ## PERIOD-05 Count by days, weeks or years
 The user wants a ten-day period, a Monday-to-Sunday week, a week that restarts on the 1st, or a year from February.
@@ -127,9 +124,9 @@ Where: the period dialog (phone and PC)
 - **PERIOD-05.5** (calc) "Every N years" starts on a chosen day and month, 1 January by default.
   Example: every 1 year from 1 Feb: 1 Feb 2026 – 31 Jan 2027, then 1 Feb 2027.
   Source: budgets-design §6.2; budgets-decisions 1.3.
-- **PERIOD-05.6** (calc) [gap] A yearly period chosen on 29 February has no rule for years without one.
-  Example: every year from 29 Feb: the period of 2027 may start 28 Feb or 1 Mar; the records name a last-day rule only for months.
-  Source: budgets-design §6.2 (the last-day rule is stated for months only).
+- **PERIOD-05.6** (calc) A yearly period chosen on 29 February starts on 28 February in years without one.
+  Example: every year from 29 Feb: 29 Feb 2028 – 27 Feb 2029, then 28 Feb 2029 – 27 Feb 2030.
+  Source: step1-plan Task 1 (calendar kinds: "`years` on `month`/`day` (Feb 29 → Feb 28 in other years)"); budgets-design §6.2 says nothing for years.
 
 ## PERIOD-06 Give a trip or a project its own period, or none
 The user budgets a journey by its dates, a one-off range, or a project with no end.
@@ -231,21 +228,12 @@ Where: a budget's page, "Start a new period now / on a date" (phone and PC)
   Source: data-design §1 (the cost, accepted), §6 (my call; whole-row, latest wins).
 
 ## PERIOD-09 Look at an earlier or later period
-The user steps back to last month to see how it went, or forward to next year's birthday month to set a limit.
+The user steps back to last month to see how it went, or forward to next year's birthday month to set a limit. The Budgets page's own date view is GAUGE-13.
 Where: the Budgets page and a budget's page (phone and PC)
 
-- **PERIOD-09.1** (screen) The Budgets page shows today by default, with a date to show: step a week or a month back or forward, or pick a date; every budget shows its period that holds that date, and a banner names the date with Back to today.
-  Example: today is Sat 14 Nov 2026; a step forward by a month shows 14 Dec: monthly budgets show December, weekly ones the week of 14 Dec.
-  Source: budgets-design §10.1, §7.1; budgets-decisions 8.4 (Pavel's question and "Wow, that's even better").
 - **PERIOD-09.2** (calc) A month step keeps the day of the month where it can and otherwise clamps to the month's last day.
   Example: from 31 Jan 2027 a step of one month gives 28 Feb 2027.
-  Source: step1-pages-plan Task P2 (the `stepDate` test).
-- **PERIOD-09.3** (screen) The date shown lives in the page address, so Back returns to the date being looked at; opening Budgets from the navigation shows today, and nothing is kept on the device.
-  Example: the user steps to 14 Dec, opens a budget and presses Back: the Budgets page shows 14 Dec again; reopening Budgets from the menu shows today.
-  Source: step1-pages-plan call 1; budgets-decisions 8.8 (Pavel: "If that's a UI-only thing, don't make the device remember it."); budgets-design §10.1.
-- **PERIOD-09.4** (screen) Opening a budget from its row keeps the date shown, so a row showing December opens that budget's December.
-  Example: the Budgets page shows 14 Dec 2026; opening Food shows Food's December period.
-  Source: step1-pages-plan call 2.
+  Source: step1-pages-plan Task P2 (the `stepDate` test). See also GAUGE-13.1 for the Budgets page date view.
 - **PERIOD-09.5** (screen) A budget's page has Previous and Next to step through its periods, past and future, the same way as the current one; a page off today's period says "Showing" the date with Back to today.
   Example: today is Sat 14 Nov 2026. Food's page on its November period: Previous shows 1–31 Oct. The same page opened on 20 Nov (a day other than today) reads "Showing Nov 20" with Back to today.
   Source: budgets-design §10.2; ux-fixes-plan call 89.
@@ -255,9 +243,6 @@ Where: the Budgets page and a budget's page (phone and PC)
 - **PERIOD-09.7** (screen) A budget with a one-off period (a date range or a journey) or with no period has one period, so its page shows no arrows; opened on a date outside that period it shows the period with a note of its dates. A one-off with an end never shows the "Showing" banner; a budget with no period keeps it on another date than today.
   Example: Lisbon (journey 5–12 Dec 2026) opened on 20 Dec shows the trip with "Counts only 5 Dec – 12 Dec" and no Previous or Next.
   Source: budgets-design §10.2; ux-fixes §2 and §4; ux-fixes-plan calls 2, 89.
-- **PERIOD-09.8** (screen) A period that has ended says so in plain text under its dates.
-  Example: Food's October 2026 page reads "This period ended on 31 Oct" (the closed-period labels and numbers are GAUGE's).
-  Source: budgets-design §10.2; ux-fixes §2 (`closed-period-labels`, Pavel: "show somewhere in visible font that this budget period has ended").
 - **PERIOD-09.9** (calc) No period is stored, past or future: each is computed from the settings in effect then and the transactions that fall in it; only the user's decisions are stored, each from a date.
   Example: next March, never opened, shows a gauge from the settings in effect then; a transaction dated in it needs no stored period.
   Source: budgets-design §7.1; budgets-decisions 8.4 (Pavel: "persist them only when there's a transaction added").
@@ -287,12 +272,9 @@ Where: the period dialog (phone and PC)
 - **PERIOD-10.6** (data) Changing a period to another kind replaces the whole definition from that period on.
   Example: Payday month changed to "Every N days" from Dec: the Dec version holds only the new kind's fields.
   Source: step1-pages-plan Task P5 (`definitionChange`: another kind takes the new definition).
-- **PERIOD-10.7** (sync) A named period syncs as a whole row; two devices editing the same period before syncing keep the later save.
-  Example: the phone edits Payday month's day to 24 and the laptop edits its weekend shift; after both sync, only the later save's changes remain.
-  Source: data-design §1 (the cost, accepted; a merge entry by entry is a later refinement, not built).
-- **PERIOD-10.8** (screen) [gap] Whether the period dialog asks "Discard your changes?" on Escape, the close button or Cancel is not recorded. The five budgets forms got the question on 18 Nov; the records do not name the period dialog among them.
-  Example: the user changes the day to 24 and presses Escape: whether the dialog asks or closes and drops the change is not in the records.
-  Source: ux-fixes §1.6; ux-fixes-plan call 99 ("the five budgets forms").
+- **PERIOD-10.8** (screen) Escape, the close button or Cancel on the period dialog with changes asks "Discard your changes?"; an unchanged dialog, or one whose only differences are derived values, closes at once.
+  Example: the user changes the day to 24 and presses Escape: the footer asks "Discard your changes?" with "Keep editing" and "Discard"; with nothing changed, Escape closes it without a question.
+  Source: ux-fixes §1.6; ux-fixes-plan Task S2 ("PeriodEditDialog, GroupEditDialog, MoveDialog, SpreadDialog: Cancel on a changed form asks"), Interface 6. See also BUDGET-12.2.
 
 ## PERIOD-11 Put away a period nobody uses
 The user stops using an old named period, such as a second payday month, and wants it out of the list without losing history.
@@ -317,13 +299,7 @@ Where: the budget form (phone and PC); the form itself is BUDGET's
 
 - **PERIOD-12.1** (calc) A budget that picks an existing named period joins it as it runs: the period is not restarted, and the budget's first period is the whole period, not cut short, so its gauge shows the limit as typed.
   Example: today is Sat 14 Nov 2026; Salad (limit 300.00 €) picks Calendar month: its first period is 1–30 Nov with 300.00 €, and no other budget's period changes.
-  Source: budgets-decisions 8.8 (Pavel: "If a budget joins an existing period, do not relaunch it"); budgets-design §7.
-- **PERIOD-12.2** (screen) A new budget's start defaults to the start of the picked period's range that holds today, for every kind of period; it is a derived value that follows the picked period until typed over, with a reset "Use the period's start".
-  Example: an existing every-14-days period whose current range began on Sat 7 Nov 2026: a new budget's start shows 7 Nov faint.
-  Source: budgets-decisions 8.11 (Pavel: "default the start to the start of the current period"), "first-period-prorated"; budgets-design §7; ux-fixes-plan calls 41, 70.
-- **PERIOD-12.3** (calc) The start is today only with no period, when no range of the period holds today (a journey not under way), or when the period is made in the same form: a period tied to no calendar (every N days, a chain of 7-day weeks, a date range) takes its own anchor or range start as today.
-  Example: the user makes a new "every 14 days" period in the form on Sat 14 Nov 2026: its first range and the budget's start are both 14 Nov.
-  Source: budgets-decisions 8.11 (Pavel: "Only the period variants that explicitly require a starting date should by default start today"); ux-fixes §3; ux-fixes-plan call 70 (accepted by Pavel, 18 Nov).
+  Source: budgets-decisions 8.8 (Pavel: "If a budget joins an existing period, do not relaunch it"); budgets-design §7. See also BUDGET-05.2 and BUDGET-05.4 for the start the budget form proposes.
 
 ## PERIOD-13 Know which period a dated change belongs to
 The user saves a change "from the next period" or for a day, and the app places it on a period start, also when the pay month moves or a period was restarted.
@@ -331,7 +307,7 @@ Where: the save pop-up, a budget's page, the period dialog (phone and PC); the p
 
 - **PERIOD-13.1** (calc) A settings change applies from the start of its named period nearest to the day it was saved for, the later start on a tie, counting the period's regular starts, salary arrivals and manual starts.
   Example: Calendar month: a change saved for Sat 14 Nov 2026 lands on 1 Nov (13 days from it, against 17 to 1 Dec); one saved for Mon 16 Nov lands on 1 Dec (15 days each way, the later start wins).
-  Source: step1-plan call 47.
+  Source: step1-plan call 47. See also BUDGET-05.6 and BUDGET-05.8 for where a new budget joins its group.
 - **PERIOD-13.2** (calc) A choice that names the next period while its start is only an estimate (a salary awaited) is saved on the expected payday; once the salary comes, early or late, it applies from the period's actual start. Anything dated on another day stays on its day.
   Example: expected payday Wed 25 Nov 2026; the user saves a limit "from the next period" on 14 Nov, the salary lands Fri 20 Nov: the limit applies from 20 Nov. "Stop counting today" saved on 25 Nov stays 25 Nov.
   Source: budgets-design §7.1; step1-plan call 47; step2-plan calls 31, 32, 37–39.
@@ -349,7 +325,7 @@ Where: the save pop-up, a budget's page, the period dialog (phone and PC); the p
 
 - Journeys and the named periods usable as intervals in reports ("Usable as aggregation intervals"). Source: REQUIREMENTS.md "Time Periods"; TASKS.md "Budgets (next)" (reports, "Later, with analytics").
 - A merge of two devices' edits of one named period entry by entry, instead of the later whole row winning. Source: budgets-data-design §1 ("a possible later refinement, not built now").
-- An Undo after discarding a form's changes, like the app's other undoable actions (the period dialog included, once PERIOD-10.8 is settled). Source: ux-fixes §1.6; TASKS.md "Budgets (next)" ("Later").
+- An Undo after discarding a form's changes, like the app's other undoable actions (the period dialog included). Source: ux-fixes §1.6; TASKS.md "Budgets (next)" ("Later").
 
 ## Declined or undecided
 
@@ -359,19 +335,9 @@ Where: the save pop-up, a budget's page, the period dialog (phone and PC); the p
 
 ## Gaps and conflicts
 
-- PERIOD-04.12 [gap] Whether a weekend shift moves the expected day around which the salary window sits.
-- PERIOD-05.6 [gap] A yearly period on 29 February in a year without one.
 - PERIOD-06.5 [gap] Picking a journey as the period "offers to add it to the rule": not shown built.
-- PERIOD-10.8 [gap] Whether the period dialog asks "Discard your changes?".
 - PERIOD-11.3 [gap] Whether an archived budget keeps its period "in use".
 - PERIOD-13.5 [gap] Where a payday-dated change lands after an early salary and a later restart.
 
 ## Boundary notes
 
-- Which day, and so which period, a transaction falls in (the civil date, the counting date, the date override) is TZ's; PERIOD-04.4 only says a salary is found by the day it happened.
-- The save pop-up's four choices and the budget's own history are BUDGET's; PERIOD-10 and PERIOD-13 say only how a period's starts decide where a change lands. BUDGET may also state the nearest-start rule (PERIOD-13.1) and the new budget's start (PERIOD-12), which are about periods.
-- Prorating switches, the gauge's words for a closed or running period, and the Calendar and Dials views (which draw each period as a bar) are GAUGE's; PERIOD-07.3 and PERIOD-09.8 state only the period side.
-- A period's start in a pile's carry-over, a move's "period date" and a spread over periods are PILE's.
-- The budget form's own start field, "from when" for a new budget's group place and the Archive choices are BUDGET's; PERIOD-12 holds only the period side.
-- A payday month's salary rule is edited with the rule editor, which is BUDGET's; PERIOD-04.10 and PERIOD-04.11 cover only what tag merges and account deletes do to it (the refusal wording is ACCT-11.4, tag merges TAGS).
-- The date field's short label ("12 Nov") and the setting for dates without a year are CONF's.

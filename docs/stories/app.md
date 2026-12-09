@@ -40,9 +40,10 @@ Where: every page (phone below 768 px, PC from 768 px)
 - **APP-01.10** (screen) Only the content area scrolls; the navigation stays where it is. A control reached with Tab is scrolled clear of a pinned bar or a sticky header.
   Example: on a long Transactions list the sidebar or top bar stays in place while rows scroll; tabbing to a row's menu button never leaves it hidden under the pinned filter row.
   Source: TASKS Done "Transactions list (read-only)" (App shell; `usePinnedHeader`).
-- **APP-01.11** (screen) [gap] Whether a collapsed sidebar must show which page is current: today its current item is marked only by a bold label and `aria-current`, which icons alone do not show.
-  Example: with "Always collapsed" on Accounts, no icon is distinguished from the others; whether one should be is not decided.
-  Source: TASKS To Do "Known defects / open decisions" (the collapsed sidebar shows no active page).
+- **APP-01.11** (screen) [known defect] A collapsed sidebar, which shows icons only, shows which page is current. Today the current item is marked only by a bold label and `aria-current`, which icons alone do not show.
+  Example: with "Always collapsed" on Accounts, the Accounts icon should look different from the others; today no icon does.
+  Source: TASKS To Do "Known defects / open decisions" (App-wide, found in the budgets browser pass).
+  Defect: TASKS To Do "Known defects / open decisions" ("The collapsed sidebar shows no active page").
 - **APP-01.12** (screen) [gap] Whether a new page opens at its top or keeps the scroll offset the content area had on the last one: TASKS lists it as a defect to look at, with no decision.
   Example: the user scrolls the Tags page down and then opens Settings: whether Settings opens at its top is not recorded (the Transactions page resets its own).
   Source: TASKS To Do "Polish & operational gaps" (App shell).
@@ -71,9 +72,6 @@ Where: app start (phone and PC)
 - **APP-03.3** (data) Everything entered stays on the device, across reloads and with no connection or account; nothing needs to be synced for the app to work.
   Example: the user adds an account and a transaction offline, closes the browser and reopens it a day later: both are still there.
   Source: REQUIREMENTS "Sync" (offline-first, fully standalone); persistence-layer-design (local SQLite as the source of truth); TASKS Done "Persistence layer".
-- **APP-03.4** (sync) Preferences are per device and never synced: navigation position, collapse mode, theme, Hide amounts, base currency, date and time format and the like.
-  Example: the phone has the navigation at the bottom and the laptop at the left; after a sync each keeps its own.
-  Source: REQUIREMENTS "Sync" (all settings per-device); CLAUDE.md "Data & State" (Per-device state).
 - **APP-03.5** (screen) A visual preference shows its new value at once; if saving it fails, it goes back to the old value and the user is told. A stored value that is not valid falls back to the default.
   Example: the user switches the navigation to Left and the layout changes at once; the save fails (storage full) and the layout goes back with an error message.
   Source: CLAUDE.md "Data & State" (purely visual preferences save optimistically); TASKS Done "Persistence layer" (invalid stored values fall back to defaults, revert and report on failure).
@@ -159,12 +157,10 @@ Where: every page and dialog (phone and PC)
 - **APP-08.4** (screen) A dialog with fields refuses a save only after the first Save attempt, and then goes to the first refused field; closing it with changes asks "Discard your changes?". The budgets, tags, accounts and account-group dialogs share this.
   Example: the user presses Escape on an account dialog after typing a name: "Discard your changes?" asks; an empty dialog closes at once (ACCT-03.8, ACCT-03.9).
   Source: TASKS To Do "Budgets (next)" (UX review fixes: one pattern for refused saves, the "Discard your changes?" question); ACCT-03.8, ACCT-03.9.
-- **APP-08.5** (screen) [gap] Escape on a focused closed select of a dialog does not close the dialog, because the select swallows the key; whether that is intended is not recorded.
-  Example: in a dialog the user focuses a Select, leaves it closed and presses Escape: nothing closes; elsewhere in the dialog Escape closes it.
-  Source: TASKS To Do "Known defects / open decisions" (A PrimeVue `Select` swallows Escape).
-- **APP-08.6** (screen) A date or time display follows the date and time format the user picked in Settings (System, ISO 8601, Day first, Month first; 24-hour or 12-hour) on every page.
-  Example: with "Day first" and 24-hour the Transactions day header, a row's time and a sync time show in that order; with "System" they follow the browser.
-  Source: TASKS Done "Navigation & layout" (time format and date format applied app-wide).
+- **APP-08.5** (screen) [known defect] Escape on a focused, closed select of a dialog closes the dialog like Escape anywhere else in it. Today the select swallows the key and nothing closes.
+  Example: in a dialog the user focuses a Select, leaves it closed and presses Escape: the dialog should close (today nothing closes); elsewhere in the dialog Escape closes it.
+  Source: TASKS To Do "Known defects / open decisions" (App-wide, found in the budgets browser pass).
+  Defect: TASKS To Do "Known defects / open decisions" ("A PrimeVue `Select` swallows Escape").
 
 ## Decided, not built yet
 
@@ -185,7 +181,7 @@ Where: every page and dialog (phone and PC)
 
 - APP-01.5 [gap] Whether the sidebar pin ends on navigation or only on reload.
 - APP-01.8 [gap] Which pages the navigation lists, and in which order.
-- APP-01.11 [gap] Whether a collapsed sidebar must show the current page.
+- APP-01.11 [known defect] A collapsed sidebar shows no current page.
 - APP-01.12 [gap] Whether a new page opens at its top or at the old scroll offset.
 - APP-02.2 [gap] What an address no page has shows.
 - APP-04.4 [gap] Whether the app says it is offline.
@@ -193,16 +189,7 @@ Where: every page and dialog (phone and PC)
 - APP-05.1 [gap] What the user sees while a new version waits.
 - APP-06.6 [gap] What a hidden amount is for a screen reader, and for the app-switcher preview.
 - APP-07.2 [gap] Whether a fresh install follows the device's light or dark setting.
-- APP-08.5 [gap] Escape on a focused closed Select in a dialog.
+- APP-08.5 [known defect] Escape on a focused closed Select in a dialog does not close the dialog.
 
 ## Boundary notes
 
-- Which pages exist and their contents are their own areas'; APP-01 holds only the navigation around them.
-- The Transactions page's own toolbar (search, Filter, Back to today) is TXLIST's; APP-01.9 and APP-06.1 hold only the top bar's title and the Hide amounts toggle.
-- ACCT-01.10 records a conflict over the Edit button's label (`sm` or `md`); transactions-list-design §14 "Other rulings" (Pavel) says every `sm:` in the app became `md:` and a test keeps it, which probably settles it for `md` (APP-08.2).
-- Hide amounts on the Accounts page is also ACCT's (its balances, the "Show by currency" totals); APP-06 holds the setting and the rules every page shares.
-- The date and time format settings themselves are CONF's; APP-08.6 says only that they apply on every page.
-- The share target, which opens the Import page with a shared file through the service worker, is STMT's; installing the app is what makes it available.
-- Offline rates are RATES'; offline sync is SYNC's; APP-04.2 states only that the app as a whole works.
-- First-run onboarding (ACCT lists it too) is written here under "Decided, not built yet".
-- Settings page structure (a refactor is planned) is CONF's.
