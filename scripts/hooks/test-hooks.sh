@@ -24,6 +24,14 @@ mkdir "$tmp/plain/node_modules" "$tmp/withwt/node_modules"
 ln -s "$real_modules" "$tmp/linked/node_modules"
 mkdir -p "$tmp/withwt/.claude"
 git -C "$tmp/withwt" worktree add -q -b wt "$tmp/withwt/.claude/worktrees/wt"
+# many: real node_modules and 80 worktrees, so `git worktree list` output is long enough that
+# `grep -q` exits before git finishes writing (SIGPIPE under pipefail).
+git init -q -b main "$tmp/many"
+git -C "$tmp/many" commit -q --allow-empty -m init
+mkdir "$tmp/many/node_modules"
+for n in $(seq 1 80); do
+  git -C "$tmp/many" worktree add -q -b "w$n" "$tmp/many/.claude/worktrees/with-a-fairly-long-worktree-name-number-$n"
+done
 mkdir "$tmp/plain/sub"
 mkdir "$tmp/plain/sublinked"
 ln -s "$real_modules" "$tmp/plain/sublinked/node_modules"
@@ -69,6 +77,15 @@ check "$npm_hook" deny "$tmp/withwt" 'npm install'
 check "$npm_hook" deny "$tmp/withwt" 'cd src && npm ci'
 check "$npm_hook" allow "$tmp/withwt" 'npm run build'
 
+# many worktrees: the answer must not depend on timing, so ask 30 times
+for _ in $(seq 1 30); do
+  check "$npm_hook" deny "$tmp/many" 'npm install'
+done
+# prefixes before npm
+for c in 'sudo npm ci' 'time npm install' 'nohup npm i' 'sudo env CI=1 npm ci' 'time sudo npm prune'; do
+  check "$npm_hook" deny "$tmp/linked" "$c"
+done
+
 # ---- guard-npm-install: nothing to protect ----
 check "$npm_hook" allow "$tmp/plain" 'npm install'
 check "$npm_hook" allow "$tmp/plain" 'npm ci && npm run build'
@@ -89,6 +106,9 @@ done
 for c in 'git stash list' 'git stash show' 'git stash show -p stash@{0}' 'git stash list --format=%H' \
   'git status' 'git log --stash' 'echo "git stash"' 'git commit -m "wip instead of git stash"' 'git diff > x.patch'; do
   check "$stash_hook" allow "$wt" "$c"
+done
+for c in 'sudo git stash' 'time git stash pop' 'nohup git stash' 'sudo env X=1 git stash'; do
+  check "$stash_hook" deny "$wt" "$c"
 done
 check "$stash_hook" allow /repo 'git stash'
 check "$stash_hook" allow /repo 'git stash pop'

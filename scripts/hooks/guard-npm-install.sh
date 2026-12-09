@@ -8,7 +8,8 @@
 # the shared tree (on 2026-11-29 `acorn-jsx` went missing and ESLint crashed on the gate).
 # Chained commands (`&&`, `||`, `;`, `|`, newlines) and env prefixes (`CI=1 npm ci`) are seen.
 # A deny prints the PreToolUse deny JSON and exits 0; an allow prints nothing.
-# Known gaps: an install inside `bash -c "..."` or a quoted string is not seen (a quoted
+# Prefixes `sudo`, `time`, `nohup`, `env` and VAR=value are stripped. Known gaps: an install behind
+# `xargs`, inside `bash -c "..."` or inside a quoted string is not seen (a quoted
 # mention, such as a commit message, is deliberately not a false alarm).
 set -uo pipefail
 
@@ -26,7 +27,7 @@ cd_targets=()
 while IFS= read -r segment; do
   # Strip leading blanks, `VAR=value ` assignments, `env ` and `command `.
   segment=$(printf '%s' "$segment" | sed -E 's/^[[:space:]]+//')
-  while [[ "$segment" =~ ^([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|env|command)[[:space:]]+ ]]; do
+  while [[ "$segment" =~ ^([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|env|command|sudo|time|nohup)[[:space:]]+ ]]; do
     segment=${segment#"${BASH_REMATCH[0]}"}
   done
   if [[ "$segment" =~ $npm_re ]]; then
@@ -58,7 +59,10 @@ for d in "${dirs[@]}"; do
   fi
 done
 if [ -z "$reason" ]; then
-  if git -C "$cwd" worktree list --porcelain 2>/dev/null | grep -q '^worktree .*/\.claude/worktrees/'; then
+  # Into a variable first: under pipefail, grep -q exiting early makes git die of SIGPIPE (141)
+  # and the pipeline reads false, at random, when there are many worktrees.
+  worktrees=$(git -C "$cwd" worktree list --porcelain 2>/dev/null) || worktrees=""
+  if grep -q '^worktree .*/\.claude/worktrees/' <<<"$worktrees"; then
     reason="agent worktrees under .claude/worktrees/ exist, and they share the main checkout's node_modules"
   fi
 fi

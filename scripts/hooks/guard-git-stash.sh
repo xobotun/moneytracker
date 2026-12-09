@@ -4,7 +4,8 @@
 # target of a `cd` in the same command) is under .claude/worktrees/: every worktree shares one
 # stash, so a stash or pop in one can take another session's work.
 # A deny prints the PreToolUse deny JSON and exits 0; an allow prints nothing.
-# Chained commands and env prefixes are seen; `git -C dir stash` is read with its dir.
+# Chained commands and prefixes (`sudo`, `time`, `nohup`, `env`, VAR=value) are seen; `xargs` and
+# `bash -c '...'` are known gaps; `git -C dir stash` is read with its dir.
 set -uo pipefail
 
 input=$(cat)
@@ -24,7 +25,7 @@ where_in=0
 in_worktree "$cwd" && where_in=1
 while IFS= read -r segment; do
   segment=$(printf '%s' "$segment" | sed -E 's/^[[:space:]]+//')
-  while [[ "$segment" =~ ^([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|env|command)[[:space:]]+ ]]; do
+  while [[ "$segment" =~ ^([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|env|command|sudo|time|nohup)[[:space:]]+ ]]; do
     segment=${segment#"${BASH_REMATCH[0]}"}
   done
   if [[ "$segment" =~ ^cd[[:space:]]+([^[:space:]]+) ]]; then
