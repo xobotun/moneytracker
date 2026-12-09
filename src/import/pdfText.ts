@@ -109,8 +109,11 @@ export async function extractRuns(bytes: ArrayBuffer, pdfjs: PdfjsLike): Promise
   }
 }
 
-/** The render scale of a crop: pdf.js units are points, so 2 gives a sharp image on a phone. */
-const CROP_SCALE = 2
+/**
+ * The render scale of a crop: pdf.js units are points. The crop is shown at half its pixels
+ * (PdfCrop.vue), 1.5 times the PDF's size, which stays sharp on a 2x screen.
+ */
+const CROP_SCALE = 3
 /** Room above and below the row's text, in PDF units, so the glyphs are not cut. */
 const CROP_PADDING = 4
 

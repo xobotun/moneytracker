@@ -38,9 +38,9 @@ async function draw() {
     drawn.setAttribute('role', 'img')
     drawn.setAttribute('aria-label', props.alt)
     drawn.setAttribute('data-pdf-crop', '')
-    // The crop is read, so it is shown at the PDF's own size (100 %), whatever the dialog's width:
-    // `renderArea` draws at twice that (CROP_SCALE = 2), so half the canvas's pixels is the size in
-    // CSS pixels. The band scrolls sideways where it is wider than its column. One rule for phone and PC.
+    // The crop is read, so it is shown larger than the PDF whatever the dialog's width: `renderArea`
+    // draws at three times the PDF's size, half the canvas's pixels is 1.5 times it (crisp on a 2x
+    // screen). The band scrolls sideways where it is wider than its column. One rule for every width.
     drawn.style.width = `${drawn.width / 2}px`
     drawn.className =
       'max-w-none rounded-md border border-gray-200 bg-white dark:border-gray-700'
