@@ -1,0 +1,5 @@
+# Tailwind-looking classes the build has no CSS for, one token per line.
+# `npm run gate` (scripts/check-tailwind-classes.mjs) fails on any other one,
+# and on an entry here that has gained CSS or left the sources.
+text-muted-color # found 2026-12-09, not yet fixed (src/components/transactions/TransactionFilterBar.vue:426)
+text-surface-500 # found 2026-12-09, not yet fixed (src/views/SettingsView.vue:397)
