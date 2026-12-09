@@ -5,10 +5,25 @@ import {
   type ImportHarness,
 } from '@/components/import/__tests__/harness'
 import { csv, row } from '@/import/__tests__/csvFixtures'
+import { fakePdfjs, page, row as pdfRow } from '@/import/__tests__/runFixtures'
+import { compareRuns, type PdfjsLike } from '@/import/pdfText'
+import type { TextRun } from '@/import/types'
 import { dialogLineOf } from '@/components/import/dialogLine'
 import { useTagsStore } from '@/stores/tags'
 
 vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/dbInitMock')).dbInit)
+
+const mocks = vi.hoisted(() => ({ pdfjs: null as PdfjsLike | null }))
+vi.mock('@/import/pdfText', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/import/pdfText')>()
+  return {
+    ...actual,
+    loadPdfjs: async () => {
+      if (mocks.pdfjs === null) throw new Error('no pdf.js in this test')
+      return mocks.pdfjs
+    },
+  }
+})
 
 let h: ImportHarness
 beforeEach(async () => {
@@ -138,5 +153,41 @@ describe('dialogLineOf', () => {
     const line = dialogLineOf(staged.ref)!
     // The dialog opens it, and the amount says in the review's words what is missing.
     expect(line.hints.amount).toEqual({ text: review.why, guessed: false, value: null })
+  })
+
+  it("gives a PDF line's staged file and area for the crop, and none for a CSV line", async () => {
+    const m = await h.month()
+    expect(dialogLineOf(m.refs.lidl)!.crop).toBeNull()
+
+    const run = (value: string, x: number, y: number, size: number): TextRun => ({
+      page: 1,
+      x,
+      y,
+      size,
+      width: value.length * size * 0.5,
+      text: value,
+    })
+    mocks.pdfjs = fakePdfjs([
+      [
+        ...page(1, [
+          pdfRow('Jan 5, 2026', 'Kiosk', { out: '€2.50', balance: '€100.00', sub: [] }),
+        ]),
+        run('Revolut Bank UAB', 365, 760, 8),
+        run('Account transactions from January 1, 2026 to January 31, 2026', 40, 725, 12),
+      ].sort(compareRuns),
+    ])
+    h.tick()
+    await h.store.addFiles([
+      new File([new TextEncoder().encode('%PDF-1.7\nstatement')], 'statement.pdf', {
+        type: 'application/pdf',
+      }),
+    ])
+    const pdf = h.store.files.find((f) => f.name === 'statement.pdf')!
+    h.tick()
+    await h.store.answerPart(pdf.id, 'revolut-pdf|Current|EUR|', { account_id: h.ids.revolut })
+    const crop = dialogLineOf(`${pdf.id}:0`)!.crop
+    expect(crop?.fileId).toBe(pdf.id)
+    expect(crop?.area.page).toBe(1)
+    expect(crop!.area.top).toBeGreaterThan(crop!.area.bottom)
   })
 })
