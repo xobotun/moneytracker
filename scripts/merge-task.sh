@@ -47,19 +47,31 @@ git rev-parse --verify --quiet "refs/heads/$BRANCH" >/dev/null || die "no local 
 
 # --- the lock
 acquire_lock() {
-  local tries=0 pid
+  local tries=0 waits=0 pid age mtime
   while ! mkdir "$LOCK" 2>/dev/null; do
     pid=$(cat "$LOCK/pid" 2>/dev/null)
-    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
-      die "another merge is running (pid $pid, $LOCK)"
+    if [ -n "$pid" ]; then
+      if kill -0 "$pid" 2>/dev/null; then
+        die "another merge is running (pid $pid, $LOCK)"
+      fi
+    else
+      # no pid yet: a run may be between its mkdir and writing the pid; only an
+      # old empty lock directory is stale
+      mtime=$(stat -f %m "$LOCK" 2>/dev/null || stat -c %Y "$LOCK" 2>/dev/null || echo 0)
+      age=$(($(date +%s) - mtime))
+      if [ "$age" -lt 5 ]; then
+        waits=$((waits + 1))
+        [ "$waits" -le 3 ] || die "another merge is starting ($LOCK is fresh and empty)"
+        sleep 1
+        continue
+      fi
     fi
-    # stale: its process is gone (or it never wrote a pid)
     tries=$((tries + 1))
     [ "$tries" -le 3 ] || die "cannot take $LOCK"
     echo "merge-task: removing stale lock (pid ${pid:-none})"
     rm -rf "$LOCK"
   done
-  echo $$ >"$LOCK/pid"
+  echo $$ >"$LOCK/pid.tmp" && mv "$LOCK/pid.tmp" "$LOCK/pid"
 }
 acquire_lock
 MERGING=0
@@ -92,6 +104,8 @@ if [ ! -f "$GIT_COMMON/MERGE_HEAD" ] && ! git rev-parse -q --verify MERGE_HEAD >
 fi
 MERGING=1
 
+# logs of an earlier run must not be read as this run's
+rm -f .gate/*.log 2>/dev/null
 GATE_CMD="${GATE_CMD:-npm run gate}"
 echo "merge-task: running the gate: $GATE_CMD"
 $GATE_CMD

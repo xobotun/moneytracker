@@ -80,6 +80,16 @@ skip_step() {
   SUMMARY+=("$(printf '%-13s %-8s %6s  %s' "$1" "skipped" "-" "$2")")
 }
 
+STEPS="lint,type-check,test-unit,build,classes,test-samples"
+if [ -n "$ONLY" ]; then
+  matched=0
+  for name in ${STEPS//,/ }; do wanted "$name" && matched=1; done
+  if [ "$matched" = 0 ]; then
+    echo "gate: no step matched GATE_ONLY=$ONLY; valid steps: $STEPS" >&2
+    exit 2
+  fi
+fi
+
 run_step lint npm run lint
 run_step type-check npm run type-check "${TC_FORCE[@]}"
 run_step test-unit npm run test:unit -- --run
