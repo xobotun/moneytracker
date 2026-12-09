@@ -9,11 +9,11 @@
 // - it is in README's areas table and its `Prefix:` header matches; `Prefix:`, `Mined:`, `Sources:` exist;
 // - story headings `## <PREFIX>-<NN> <title>`: two digits, unique, the file's prefix;
 // - rule lines `- **<PREFIX>-<NN>.<n>** (<level>) [marker] text`: the NN is the story they sit under,
-//   IDs unique across the catalogue, marker `[gap]`, `[conflict]` or `[retired YYYY-MM-DD: why]`;
+//   IDs unique across the catalogue, marker `[gap]`, `[conflict]`, `[known defect]` (with a `  Defect:` line after Source, or `Defect:` in it) or `[retired YYYY-MM-DD: why]`;
 // - each rule is followed by `  Example:` and then `  Source:` (two-space indent);
 // - the end sections `## Decided, not built yet`, `## Declined or undecided`, `## Gaps and conflicts`,
 //   `## Boundary notes`, in this order, and
-//   the gaps list naming exactly the rules marked `[gap]` or `[conflict]`;
+//   the gaps list naming exactly the rules marked `[gap]`, `[conflict]` or `[known defect]`;
 // - (warning) an ID naming a known prefix but no existing story or rule.
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
@@ -26,6 +26,7 @@ import { fileURLToPath } from 'node:url'
  * @typedef {{ name: string, prefix: string | null, stories: Map<string, number>, rules: Rule[], problems: Problem[], refs: { line: number, token: string }[] }} Parsed
  */
 
+const LISTED = ['gap', 'conflict', 'known defect']
 const LEVELS = ['calc', 'data', 'screen', 'sync']
 const END_SECTIONS = [
   'Decided, not built yet',
@@ -34,7 +35,7 @@ const END_SECTIONS = [
   'Boundary notes',
 ]
 const RULE_RE =
-  /^- \*\*([A-Z]{2,6})-(\d{2})\.(\d+)\*\* \((calc|data|screen|sync)\)(?: (\[gap\]|\[conflict\]|\[retired \d{4}-\d{2}-\d{2}: [^\]]+\]))?(?! \[)(?: .*)?$/
+  /^- \*\*([A-Z]{2,6})-(\d{2})\.(\d+)\*\* \((calc|data|screen|sync)\)(?: (\[gap\]|\[conflict\]|\[known defect\]|\[retired \d{4}-\d{2}-\d{2}: [^\]]+\]))?(?! \[)(?: .*)?$/
 const RULE_LIKE_RE = /^- \*\*[A-Z]{2,6}-/
 const ID_RE = /\b([A-Z]{2,6})-(\d{2})(\.\d+)?\b/g
 
@@ -108,8 +109,9 @@ function parseFile(name, text, areas) {
   /**
    * @param {number} i index of the rule line
    * @param {string} id
+   * @param {string} marker
    */
-  const checkBlock = (i, id) => {
+  const checkBlock = (i, id, marker) => {
     let example = -1
     let source = -1
     let j = i + 1
@@ -127,6 +129,10 @@ function parseFile(name, text, areas) {
     if (source < 0) report(i + 1, `${id}: no "  Source:" line after the rule`)
     else if (example >= 0 && source < example)
       report(source + 1, `${id}: "  Source:" comes before "  Example:"`)
+    if (marker === 'known defect' && source >= 0) {
+      if (!lines.slice(source, j).some((l) => /^ {2}(Source:.*)?\s*Defect:|^ {3,}.*Defect:/.test(l)))
+        report(source + 1, `${id}: a [known defect] rule's Source must contain "Defect:"`)
+    }
     // Cross-references in the rule's text, example and source (not the rule's own ID).
     const own = lines[i] ?? ''
     const block = [own.replace(/^- \*\*[^*]*\*\*/, ''), ...lines.slice(i + 1, j)]
@@ -179,7 +185,7 @@ function parseFile(name, text, areas) {
       report(
         n,
         `line looks like a rule but is not "- **<ID>** (calc|data|screen|sync) [marker] text"` +
-          ` (a marker is [gap], [conflict] or [retired YYYY-MM-DD: why])`,
+          ` (a marker is [gap], [conflict], [known defect] or [retired YYYY-MM-DD: why])`,
       )
       continue
     }
@@ -190,8 +196,8 @@ function parseFile(name, text, areas) {
       report(n, `rule ${id} sits under story ${story}`)
     }
     if (expected && m[1] !== expected) report(n, `rule ${id} has prefix ${m[1]}, the file's is ${expected}`)
-    out.rules.push({ id, line: n, level: m[4] ?? '', marker: (m[5] ?? '').replace(/^\[(\w+).*$/, '$1') })
-    checkBlock(i, id)
+    out.rules.push({ id, line: n, level: m[4] ?? '', marker: (m[5] ?? '').replace(/^\[(known defect|\w+).*$/, '$1') })
+    checkBlock(i, id, out.rules[out.rules.length - 1]?.marker ?? '')
   }
 
   // Header lines.
@@ -217,13 +223,13 @@ function parseFile(name, text, areas) {
   // Gaps and conflicts list against the markers.
   if (seenEnd.has('Gaps and conflicts')) {
     for (const r of out.rules)
-      if ((r.marker === 'gap' || r.marker === 'conflict') && !gapMentions.has(r.id))
+      if (LISTED.includes(r.marker) && !gapMentions.has(r.id))
         report(r.line, `${r.id} is marked [${r.marker}] but not listed in "Gaps and conflicts"`)
     for (const [id, n] of gapMentions) {
       const r = out.rules.find((x) => x.id === id)
       if (!r) report(n, `"Gaps and conflicts" names ${id}, which is not a rule of this file`)
-      else if (r.marker !== 'gap' && r.marker !== 'conflict')
-        report(n, `"Gaps and conflicts" names ${id}, which is not marked [gap] or [conflict]`)
+      else if (!LISTED.includes(r.marker))
+        report(n, `"Gaps and conflicts" names ${id}, which is not marked [gap], [conflict] or [known defect]`)
     }
   }
   return out
@@ -276,23 +282,24 @@ function main() {
       if (pr.level === 'error') errors++
       else warnings++
     }
-  const total = { stories: 0, rules: 0, gap: 0, conflict: 0, retired: 0 }
+  const total = { stories: 0, rules: 0, gap: 0, conflict: 0, defect: 0, retired: 0 }
   for (const p of shown) {
     const count = (/** @type {string} */ m) => p.rules.filter((r) => r.marker === m).length
     const perLevel = LEVELS.map((l) => `${l} ${p.rules.filter((r) => r.level === l).length}`).join(', ')
     console.log(
       `${p.name}: ${p.stories.size} stories, ${p.rules.length} rules (${perLevel}), ` +
-        `${count('gap')} gaps, ${count('conflict')} conflicts, ${count('retired')} retired`,
+        `${count('gap')} gaps, ${count('conflict')} conflicts, ${count('known defect')} known defects, ${count('retired')} retired`,
     )
     total.stories += p.stories.size
     total.rules += p.rules.length
     total.gap += count('gap')
     total.conflict += count('conflict')
+    total.defect += count('known defect')
     total.retired += count('retired')
   }
   console.log(
     `total: ${shown.length} files, ${total.stories} stories, ${total.rules} rules, ${total.gap} gaps, ` +
-      `${total.conflict} conflicts, ${total.retired} retired; ${errors} errors, ${warnings} warnings`,
+      `${total.conflict} conflicts, ${total.defect} known defects, ${total.retired} retired; ${errors} errors, ${warnings} warnings`,
   )
   return errors > 0 ? 1 : 0
 }

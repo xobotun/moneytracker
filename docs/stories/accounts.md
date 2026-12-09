@@ -35,9 +35,9 @@ Where: the Accounts page (phone and PC)
 - **ACCT-01.9** (screen) When the accounts cannot be loaded, the page shows an error message box.
   Example: the database read fails on opening the page: an error message shows where the list would be.
   Source: tags-page-design §2 ("Errors loading the page show as a Message, like the Accounts page"); transactions-list-design §2 (the same).
-- **ACCT-01.10** (screen) [conflict] The width from which an account row's Edit button shows its label "Edit" beside its icon: TASKS Done "Accounts UI" says the label shows from `sm` up (640 px); CLAUDE.md "UI rules" ("Icon buttons carry a text label where there is room", "One phone width") puts every phone-versus-PC switch at `md` (768 px) and forbids `sm:` for layout. No record says the Accounts page was changed to `md`.
-  Example: at 700 px wide, TASKS gives the icon and "Edit"; CLAUDE.md gives the icon alone. At 1280 px both give the icon and "Edit"; at 390 px both give the icon alone.
-  Source: TASKS Done "Accounts UI" (an Edit button per row, label from `sm` up); CLAUDE.md "UI rules".
+- **ACCT-01.10** (screen) An account row's Edit button shows its label "Edit" beside its icon from `md` (768 px) up, and the icon alone below.
+  Example: at 700 px wide the button is the icon alone; at 768 px and at 1280 px it is the icon and "Edit"; at 390 px the icon alone.
+  Source: transactions-list-design §14 "Refresh (round 2)", "Other rulings" (One phone width, Pavel: every `sm:` in the app became `md:`); CLAUDE.md "UI rules"; TASKS Done "Navigation & layout" (no `sm:` classes). Overrides TASKS Done "Accounts UI" (label "from `sm` up"), written before Pavel's ruling.
 
 ## ACCT-02 See today's balance, or peek at where it is heading
 The user wants the balances to show what an account holds today, not count rows dated later, and sometimes to peek at the balance with those rows counted.
@@ -95,7 +95,7 @@ Where: the Accounts page, the account dialog (phone and PC)
   Source: budgets-ux-fixes §1.6; budgets-ux-fixes-plan Task F1 and "Left for Pavel's call" (accepted by Pavel, 18 Nov); TASKS To Do "Budgets (next)", "UX review fixes (18 Nov)" (built).
 - **ACCT-03.10** (data) [gap] An account is either cash or not, which "Show by currency" and reports split by, but no record says where the user sets it: no record lists a cash control in the account dialog.
   Example: the user adds "Wallet" for coins and notes: whether the dialog offers a "cash" switch, and what a new account is by default, is not in the records.
-  Source: REQUIREMENTS "Accounts" (cash or not); TASKS Done "Domain schema & repositories" (`accounts.is_cash`); TASKS Done "Accounts UI" (the dialog's fields, none of them cash).
+  Source: REQUIREMENTS "Accounts" (cash or not); TASKS Done "Domain schema & repositories" (`accounts.is_cash`); TASKS Done "Accounts UI" (the dialog's fields, none of them cash). Closest: import-page-plan Task P3 gives the dialog a `preset` with an optional `is_cash`, which implies the dialog carries the value but names no control.
 
 ## ACCT-04 Change an account's details
 The user renames an account, changes its look or tags, or tries to change its currency.
@@ -360,7 +360,6 @@ Where: the Accounts page, the account dialog (phone and PC)
 
 ## Gaps and conflicts
 
-- ACCT-01.10 [conflict] The Edit button's label shows from `sm` (TASKS "Accounts UI") or from `md` (CLAUDE.md "UI rules").
 - ACCT-03.7 [gap] Which fields the account dialog requires before it saves.
 - ACCT-03.10 [gap] Where the user sets an account as cash, and its default.
 - ACCT-04.4 [gap] What the read-only currency says for an account locked only by corrections.
