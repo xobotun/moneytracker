@@ -359,7 +359,11 @@ describe('a kept edit is kept only on the grouping it was made on (R4, N1)', () 
 
     // Tab B, still showing the group, splits it too: the line is no longer in it, and keeps its edit.
     await b.uncombine(m.refs.lidl)
-    expect(await stagedChoice(m.refs.lidl)).toEqual({ edit, ticked: true })
+    expect(await stagedChoice(m.refs.lidl)).toEqual({
+      edit,
+      edit_refs: [m.refs.lidl],
+      ticked: true,
+    })
   })
 
   it('a tab that read the Combine keeps an edit for the group as before', async () => {
@@ -369,7 +373,12 @@ describe('a kept edit is kept only on the grouping it was made on (R4, N1)', () 
     expect(edit.input.amount__from.value).toBe(2433)
 
     await b.keep(m.refs.lidl, edit, NO_ALSO)
-    expect(await stagedChoice(m.refs.lidl)).toEqual({ combine: m.refs.lidl, edit, ticked: true })
+    expect(await stagedChoice(m.refs.lidl)).toEqual({
+      combine: m.refs.lidl,
+      edit,
+      edit_refs: [m.refs.lidl, m.refs.nahkauf],
+      ticked: true,
+    })
   })
 
   it('Apply to others in a stale tab passes over a line the other tab combined', async () => {

@@ -23,6 +23,7 @@ import type {
 } from '../db/repositories/TransactionsRepository'
 import { sameNumber } from '../db/repositories/transactionRules'
 import { decisionFor } from './decisionLog'
+import { keptEditFor } from './keptEdit'
 import { holdRowsOf, rawOf } from './keys'
 import { buildReview, importable, toSortIdsOf, type ReviewSnapshot } from './review'
 import { addOptionsFor, addPatch, bankOptionsOf, bridgePatch, inTurn, isTransfer, pairOnto, patched, sideOf, writtenOf } from './reviewPatch'
@@ -527,7 +528,7 @@ export function planCommit(
                   merchant: l.guess?.merchant.value ?? null,
                   feeCategory: answers.fee,
                   ...bankOptionsOf(d !== undefined && 'transaction_id' in d && d.transaction_id === p.transaction_id ? d : null),
-                  note: choiceOf(l.ref)?.edit?.input.description__user ?? null,
+                  note: keptEditFor(choiceOf(l.ref), l.ref, l.refs)?.input.description__user ?? null,
                 },
               ).each
             : null
@@ -760,7 +761,7 @@ export function planCommit(
       merchant: o.l.guess?.merchant.value ?? null,
       feeCategory: answers.fee,
       ...bankOptionsOf(d !== undefined && 'transaction_id' in d && d.transaction_id === id ? d : null),
-      note: choice?.edit?.input.description__user ?? null,
+      note: keptEditFor(choice, o.l.ref, o.l.refs)?.input.description__user ?? null,
       // The base unit's line is the far account's own: it bounds that side.
       farBound: true,
     })

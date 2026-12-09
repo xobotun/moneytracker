@@ -24,7 +24,7 @@ import TransactionDialog from '@/components/transactions/dialog/TransactionDialo
 import { useToday } from '@/composables/useToday'
 import type { KeptEdit } from '@/import/types'
 import { readSharedInbox, type SharedInbox } from '@/pwa/shareInbox'
-import { useImportStore, type KeepAlso } from '@/stores/importReview'
+import { NOT_KEPT_REGROUPED, useImportStore, type KeepAlso } from '@/stores/importReview'
 import type { DialogTarget } from './useTransactionDialog'
 
 // The Import page (import design §5, §12; page plan Task P1): what shows follows the import
@@ -233,7 +233,8 @@ function closeDialog(): void {
 /**
  * Keep for import: the dialog closes once the store kept the edit. The result is acted on only
  * while the dialog still shows the line it was pressed in: another line opened meanwhile keeps
- * its dialog and its own refusal.
+ * its dialog and its own refusal. The store's refusal for a line regrouped since says why in its
+ * own words ("Not kept: …"), shown as it is; a failed write is wrapped.
  */
 async function kept(ref: string, edit: KeptEdit, also: KeepAlso): Promise<void> {
   const at = dialogTarget.value
@@ -241,8 +242,11 @@ async function kept(ref: string, edit: KeptEdit, also: KeepAlso): Promise<void> 
   try {
     await store.keep(ref, edit, also)
   } catch (e) {
-    if (dialogTarget.value === at)
-      dialogRefusal.value = `Could not keep the edit (${messageOf(e)}).`
+    if (dialogTarget.value === at) {
+      const reason = messageOf(e)
+      dialogRefusal.value =
+        reason === NOT_KEPT_REGROUPED ? reason : `Could not keep the edit (${reason}).`
+    }
     return
   }
   if (dialogTarget.value === at) closeDialog()

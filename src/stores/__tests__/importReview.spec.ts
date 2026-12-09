@@ -2450,7 +2450,7 @@ describe('useImportStore: Undo of the last Import', () => {
 
     expect(await allTransactions()).toEqual([])
     expect(store.staged.map((l) => l.ref)).toEqual([refOf(file, 0), refOf(file, 1)])
-    expect(store.staged[0]!.choice).toEqual({ edit, ticked: true })
+    expect(store.staged[0]!.choice).toEqual({ edit, edit_refs: [ref], ticked: true })
     expect(lineOf(ref).group).not.toBe('seen')
   })
 
@@ -2807,5 +2807,205 @@ describe('useImportStore: Combine and Split up drop the kept edits they regroup 
     await store.combine([first, second])
     await store.importSelected()
     expect(await amounts()).toEqual([1734])
+  })
+})
+
+describe('useImportStore: a kept edit applies only to the lines it was made for (R5)', () => {
+  const NO_ALSO = { applyToOthers: false, always: false }
+  const EUR = (cents: number) => moneyAmount(cents, 2, 'EUR')
+  /** The amounts of the live transactions, in cents, smallest first. */
+  const amounts = async () =>
+    (await allTransactions()).map((t) => t.amount__from.value).sort((a, b) => a - b)
+  /** The live transactions' main categories, by amount in cents. */
+  const categoriesByAmount = async () =>
+    new Map((await allTransactions()).map((t) => [t.amount__from.value, t.categories[0]?.category_id]))
+  const choiceOf = (ref: string) => store.staged.find((l) => l.ref === ref)?.choice ?? null
+  /** The review line whose own ref is `ref` (not a line holding it). */
+  const ownLine = (ref: string) => store.review!.lines.find((l) => l.ref === ref)
+
+  /** Two Lidl lines of one file (−12.34 and −5.00), complete by a text rule (Groceries). */
+  async function twoLidls() {
+    await textRule('Lidl', GROCERIES)
+    await store.load()
+    const file = await dropAnswered(
+      'jan.csv',
+      pay('Lidl', '2026-01-02 18:41:07', '-12.34'),
+      pay('Lidl', '2026-01-03 10:00:00', '-5.00'),
+    )
+    return [refOf(file, 0), refOf(file, 1)] as const
+  }
+
+  /** Combines `refs` and keeps an edit on the group: the group's own proposal, in Household. */
+  async function combineAndKeep(refs: readonly string[]) {
+    await store.combine(refs)
+    const edit = editOf(lineOf(refs[0]!), HOUSEHOLD)
+    await store.keep(refs[0]!, edit, NO_ALSO)
+    return edit
+  }
+
+  it('Combine, Keep for import on the group, Ignore selected: each line under Seen before proposes and imports its own amount', async () => {
+    const [first, second] = await twoLidls()
+    const edit = await combineAndKeep([first, second])
+    expect(edit.input.amount__from).toEqual(EUR(1734))
+
+    await store.ignoreSelected()
+    // The lines show apart: neither takes the group's edit, which stays stored for the group.
+    expect(ownLine(first)).toMatchObject({
+      group: 'seen',
+      refs: [first],
+      proposal: {
+        action: 'create',
+        input: { amount__from: EUR(1234), categories: [{ category_id: GROCERIES }] },
+      },
+    })
+    expect(ownLine(second)).toMatchObject({
+      group: 'seen',
+      refs: [second],
+      proposal: { action: 'create', input: { amount__from: EUR(500) } },
+    })
+    expect(choiceOf(first)?.edit_refs).toEqual([first, second])
+
+    await store.setTicked([first], true)
+    await store.importSelected()
+    expect(await amounts()).toEqual([1234])
+    expect((await categoriesByAmount()).get(1234)).toBe(GROCERIES)
+  })
+
+  it('Combine lines of two files, Keep for import on the group, Remove the second file: the first line alone goes in with its own amount', async () => {
+    await textRule('Lidl', GROCERIES)
+    await store.load()
+    const a = await dropAnswered('a.csv', pay('Lidl', '2026-01-02 18:41:07', '-12.34'))
+    const b = await dropAnswered('b.csv', pay('Lidl', '2026-01-03 10:00:00', '-5.00'))
+    const [first, second] = [refOf(a, 0), refOf(b, 0)]
+    const edit = await combineAndKeep([first, second])
+    expect(edit.input.amount__from).toEqual(EUR(1734))
+
+    await store.removeFile(b.id)
+    expect(lineOf(first)).toMatchObject({
+      refs: [first],
+      group: 'new',
+      ticked: true,
+      proposal: {
+        action: 'create',
+        input: { amount__from: EUR(1234), categories: [{ category_id: GROCERIES }] },
+      },
+    })
+    await store.importSelected()
+    expect(await amounts()).toEqual([1234])
+    expect((await categoriesByAmount()).get(1234)).toBe(GROCERIES)
+  })
+
+  it('a group of three that loses a line to Remove file proposes the sum of the two left, without the edit', async () => {
+    await textRule('Lidl', GROCERIES)
+    await store.load()
+    const a = await dropAnswered(
+      'a.csv',
+      pay('Lidl', '2026-01-02 18:41:07', '-12.34'),
+      pay('Lidl', '2026-01-03 10:00:00', '-5.00'),
+    )
+    const b = await dropAnswered('b.csv', pay('Lidl', '2026-01-04 09:00:00', '-2.66'))
+    const [first, second, third] = [refOf(a, 0), refOf(a, 1), refOf(b, 0)]
+    const edit = await combineAndKeep([first, second, third])
+    expect(edit.input.amount__from).toEqual(EUR(2000))
+
+    await store.removeFile(b.id)
+    // Still a group (two lines combined by Pavel), proposed afresh as one of their sum.
+    expect(lineOf(first)).toMatchObject({
+      refs: [first, second],
+      group: 'new',
+      ticked: true,
+      proposal: {
+        action: 'create',
+        input: { amount__from: EUR(1734), categories: [{ category_id: GROCERIES }] },
+      },
+    })
+    await store.importSelected()
+    expect(await amounts()).toEqual([1734])
+    expect((await categoriesByAmount()).get(1734)).toBe(GROCERIES)
+  })
+
+  it('a line left alone by Remove file waits unticked again, not ticked by the keep of its group', async () => {
+    // No rule knows nahkauf: alone, each line is incomplete and waits, unticked.
+    const a = await dropAnswered('a.csv', pay('nahkauf', '2026-01-02 12:00:00', '-11.99'))
+    const b = await dropAnswered('b.csv', pay('nahkauf', '2026-01-03 12:00:00', '-4.01'))
+    const [first, second] = [refOf(a, 0), refOf(b, 0)]
+    expect(lineOf(first)).toMatchObject({ group: 'waits', ticked: false })
+    await combineAndKeep([first, second])
+    expect(choiceOf(first)).toMatchObject({ ticked: true, combine: first })
+
+    await store.removeFile(b.id)
+    expect(choiceOf(first)?.edit).toBeUndefined()
+    expect(choiceOf(first)?.ticked).toBeUndefined()
+    expect(lineOf(first)).toMatchObject({
+      refs: [first],
+      group: 'waits',
+      ticked: false,
+      proposal: { action: 'create', input: { amount__from: EUR(1199) } },
+    })
+    // It does not go into "To sort" by a tick Pavel gave the group's edit.
+    await store.importSelected()
+    expect(await amounts()).toEqual([])
+  })
+
+  it('an unchanged group keeps its edit: after a reload, and after Undo of its Import', async () => {
+    const [first, second] = await twoLidls()
+    await combineAndKeep([first, second])
+    expect(choiceOf(first)?.edit_refs).toEqual([first, second])
+    const kept = {
+      refs: [first, second],
+      proposal: {
+        action: 'create',
+        input: { amount__from: EUR(1734), categories: [{ category_id: HOUSEHOLD }] },
+      },
+    }
+    expect(lineOf(first)).toMatchObject(kept)
+
+    store.$dispose()
+    store = await reloaded()
+    expect(lineOf(first)).toMatchObject(kept)
+
+    const imported = await store.importSelected()
+    expect(await amounts()).toEqual([1734])
+    expect((await categoriesByAmount()).get(1734)).toBe(HOUSEHOLD)
+    await store.undoLast(imported.stamp!)
+    expect(await amounts()).toEqual([])
+    expect(choiceOf(first)?.edit_refs).toEqual([first, second])
+    expect(lineOf(first)).toMatchObject(kept)
+
+    await store.importSelected()
+    expect(await amounts()).toEqual([1734])
+    expect((await categoriesByAmount()).get(1734)).toBe(HOUSEHOLD)
+  })
+
+  it('an ignored group gets its edit back with Undo of the Ignore', async () => {
+    const [first, second] = await twoLidls()
+    await combineAndKeep([first, second])
+    const stamp = await store.ignoreSelected()
+    expect(ownLine(first)).toMatchObject({ refs: [first], group: 'seen' })
+
+    await store.undoLast(stamp!)
+    expect(choiceOf(first)?.edit_refs).toEqual([first, second])
+    expect(lineOf(first)).toMatchObject({
+      refs: [first, second],
+      proposal: {
+        action: 'create',
+        input: { amount__from: EUR(1734), categories: [{ category_id: HOUSEHOLD }] },
+      },
+    })
+    await store.setTicked([first], true)
+    await store.importSelected()
+    expect(await amounts()).toEqual([1734])
+    expect((await categoriesByAmount()).get(1734)).toBe(HOUSEHOLD)
+  })
+
+  it('Keep for import stamps the lines the edit was made for: a line alone, a group, a copy', async () => {
+    const [first, second] = await twoLidls()
+    await store.keep(first, editOf(lineOf(first), HOUSEHOLD), { applyToOthers: true, always: false })
+    expect(choiceOf(first)?.edit_refs).toEqual([first])
+    // "Apply to others" gives the other Lidl line a copy made for it alone.
+    expect(choiceOf(second)?.edit_refs).toEqual([second])
+    expect(lineOf(second).proposal).toMatchObject({
+      input: { amount__from: EUR(500), categories: [{ category_id: HOUSEHOLD }] },
+    })
   })
 })

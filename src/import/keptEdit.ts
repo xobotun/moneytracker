@@ -1,0 +1,46 @@
+import type { KeptEdit, LineChoice } from './types'
+
+// A kept edit holds a whole transaction, amounts included, made for the lines its dialog showed:
+// one line, a "Combine into one" group (design §9.8) or a pair. So it is used only for a review
+// line of exactly those lines (`LineChoice.edit_refs`). A grouping that changed since takes none
+// of it, whatever changed it: a group shown apart under Seen before (Ignore selected), a group
+// that lost a line (Remove file, an Import of some of its lines), a line paired since, another
+// tab (the final review's third pass, (a)). The edit stays stored, so a group that comes back
+// whole (Undo of an Ignore, Undo of an Import) has it again.
+
+/**
+ * Whether the edit `choice` keeps on the staged line `ref` was made for exactly the staged lines
+ * `refs` (`LineChoice.edit_refs`; none: `ref` alone).
+ */
+export function madeFor(choice: LineChoice, ref: string, refs: readonly string[]): boolean {
+  const made = new Set(choice.edit_refs ?? [ref])
+  const now = new Set(refs)
+  return made.size === now.size && [...made].every((r) => now.has(r))
+}
+
+/**
+ * The kept edit of the staged line `ref` (its `choice`) when it was made for exactly the lines
+ * `refs` its review line holds (`madeFor`); else undefined.
+ */
+export function keptEditFor(
+  choice: LineChoice | null,
+  ref: string,
+  refs: readonly string[],
+): KeptEdit | undefined {
+  if (choice === null || choice.edit === undefined) return undefined
+  return madeFor(choice, ref, refs) ? choice.edit : undefined
+}
+
+/**
+ * The choice of the staged line `ref` as the review plans its review line of `refs` by: without a
+ * kept edit made for other lines (`keptEditFor`) and its refs; the rest of it as it is.
+ */
+export function choiceFor(
+  choice: LineChoice | null,
+  ref: string,
+  refs: readonly string[],
+): LineChoice | null {
+  if (choice?.edit === undefined || keptEditFor(choice, ref, refs) !== undefined) return choice
+  const { edit: _stale, edit_refs: _made, ...rest } = choice
+  return rest
+}

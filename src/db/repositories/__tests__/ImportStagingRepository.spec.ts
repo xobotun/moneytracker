@@ -465,6 +465,37 @@ describe('ImportStagingRepository', () => {
     expect(await repo.download(FILE)).toBeNull()
   })
 
+  it('removeFile changes, in its transaction, the choice of each line of another file whose kept edit names one of its lines', async () => {
+    await repo.addFile(stagedFile(), csvLines(), bytes(1, 2, 3), CSV_PERIOD)
+    await repo.addFile(stagedFile({ id: PDF, content_hash: 'pdf' }), [pdfLine()], bytes(4), PDF_PERIOD)
+    await repo.addFile(stagedFile({ id: AGAIN, content_hash: 'again' }), csvLines(), bytes(5), CSV_PERIOD)
+    // The PDF's line keeps an edit made with a line of FILE; AGAIN's first line one made for itself
+    // alone, its second one made with a line of the PDF; AGAIN's third has no choice.
+    const madeWithFile: LineChoice = { edit: keptEdit(), edit_refs: [`${PDF}:0`, `${FILE}:1`], ticked: true }
+    const ownOnly: LineChoice = { edit: keptEdit(), edit_refs: [`${AGAIN}:0`], ticked: true }
+    const madeWithPdf: LineChoice = { edit: keptEdit(), edit_refs: [`${AGAIN}:1`, `${PDF}:0`] }
+    await repo.setChoices([
+      { ref: `${PDF}:0`, choice: madeWithFile },
+      { ref: `${AGAIN}:0`, choice: ownOnly },
+      { ref: `${AGAIN}:1`, choice: madeWithPdf },
+    ])
+    const seen: (LineChoice | null)[] = []
+
+    await repo.removeFile(FILE, (choice) => {
+      seen.push(choice)
+      return { ticked: false }
+    })
+
+    expect(seen).toEqual([madeWithFile])
+    const choices = new Map((await repo.lines()).map((l) => [l.ref, l.choice]))
+    expect(Object.fromEntries(choices)).toEqual({
+      [`${PDF}:0`]: { ticked: false },
+      [`${AGAIN}:0`]: ownOnly,
+      [`${AGAIN}:1`]: madeWithPdf,
+      [`${AGAIN}:2`]: null,
+    })
+  })
+
   it('setImportedIn keeps the part answers given, and restoreIn gives back those the file had', async () => {
     const CURRENT_PART = 'revolut-csv|Current|EUR|'
     const DEPOSIT_PART = 'revolut-csv|Deposit|EUR|'

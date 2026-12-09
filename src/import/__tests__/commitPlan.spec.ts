@@ -1699,21 +1699,38 @@ describe('planCommit: a pair the import finds beside Pavel’s typed transfer (R
   it('a kept edit of a pair one of his transfers fits waits; added to his transfer, its note goes into the summary', () => {
     const planned = lineOf(commit(over([])).review, OUT).proposal as { input: TransactionCreateInput }
     const edit = { input: { ...planned.input, description__user: 'Rent share' }, newTags: [] }
+    // Kept on the pair: made for both its lines.
+    const kept = { edit, edit_refs: [OUT, IN] }
     const row = typedTransfer()
-    const waiting = commit(over([row], { out: { edit } }))
+    const waiting = commit(over([row], { out: kept }))
     expect(lineOf(waiting.review, OUT)).toMatchObject({ refs: [OUT, IN], group: 'waits', reason: 'edit_and_row', locked: true, proposal: null })
     expect(lineOf(waiting.review, OUT).choices).toEqual(
       expect.arrayContaining([{ kind: 'link_transfer', transaction_id: row.id }, { kind: 'separate' }, { kind: 'ignore' }]),
     )
     expect(waiting.units).toEqual([])
-    const added = commit(over([row], { out: { edit, decision: { kind: 'link_transfer', transaction_id: row.id } } }))
+    const added = commit(over([row], { out: { ...kept, decision: { kind: 'link_transfer', transaction_id: row.id } } }))
     const unit = only(added.units)
     expect(unit.writes).toEqual([
       expect.objectContaining({ id: row.id, patch: expect.objectContaining({ description__auto: { ...autoSummary(legs().out), note: 'Rent share' } }) }),
     ])
     // "Two separate transactions": his edit becomes a transfer of its own.
-    const own = commit(over([row], { out: { edit, decision: { kind: 'separate' } } }))
+    const own = commit(over([row], { out: { ...kept, decision: { kind: 'separate' } } }))
     expect(only(own.units).writes).toEqual([expect.objectContaining({ op: 'create', input: expect.objectContaining({ description__user: 'Rent share' }) })])
+  })
+
+  it('an edit kept of the out leg alone, before it paired, gives the pair added to his transfer no note (R5)', () => {
+    const alone = lineOf(commit({ ...over([]), lines: [over([]).lines[0]!] }).review, OUT).proposal as { input: TransactionCreateInput }
+    const edit = { input: { ...alone.input, description__user: 'Rent share' }, newTags: [] }
+    const row = typedTransfer()
+    const link: Decision = { kind: 'link_transfer', transaction_id: row.id }
+    const added = commit(over([row], { out: { edit, edit_refs: [OUT], decision: link } }))
+    expect(lineOf(added.review, OUT)).toMatchObject({ refs: [OUT, IN], group: 'adds' })
+    const unit = only(added.units)
+    // Neither the write nor what the out leg records it wrote holds the stale edit's note.
+    expect(unit.writes).toEqual([
+      expect.objectContaining({ id: row.id, patch: expect.objectContaining({ description__auto: autoSummary(legs().out) }) }),
+    ])
+    expect(unit.records[0]!.written?.description__auto).toEqual(autoSummary(legs().out))
   })
 
   it('a transfer of his the pair adds to is offered to no other line', () => {

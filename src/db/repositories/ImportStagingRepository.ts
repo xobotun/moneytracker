@@ -639,10 +639,28 @@ export class ImportStagingRepository {
   /**
    * Removes the file from this device: its staged lines and its bytes first
    * (the foreign keys are ON DELETE RESTRICT), the links of other files to it,
-   * then the file.
+   * then the file. With `madeWithIt`, each staged line of another file whose kept edit was made
+   * with a line of this file (`LineChoice.edit_refs`: a "Combine into one" group or a pair across
+   * the two files) has its choice, as staged now, changed by it in the same transaction: that
+   * edit can never be used again.
    */
-  async removeFile(id: UUID): Promise<void> {
+  async removeFile(
+    id: UUID,
+    madeWithIt?: (choice: LineChoice | null) => LineChoice | null,
+  ): Promise<void> {
     await this.db.transaction(async (tx) => {
+      if (madeWithIt !== undefined) {
+        // Refs are `<file id>:<position>` (`addFileIn`).
+        const rows = await tx.exec<{ ref: string }>(
+          `SELECT DISTINCT l.ref FROM import_staged_lines l, json_each(l.choice, '$.edit_refs') r
+           WHERE l.file_id <> ? AND substr(r.value, 1, ?) = ?`,
+          [id, id.length + 1, `${id}:`],
+        )
+        await this.updateChoicesIn(
+          tx,
+          rows.map((r) => ({ ref: r.ref, update: madeWithIt })),
+        )
+      }
       await tx.run('DELETE FROM import_staged_lines WHERE file_id = ?', [id])
       await tx.run('DELETE FROM import_staged_contents WHERE file_id = ?', [id])
       await tx.run('UPDATE import_staged_files SET linked_to = NULL WHERE linked_to = ?', [id])

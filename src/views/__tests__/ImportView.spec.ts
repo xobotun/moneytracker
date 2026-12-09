@@ -25,6 +25,7 @@ import TransactionDialog from '@/components/transactions/dialog/TransactionDialo
 import { held } from '@/components/budgets/__tests__/dbInitMock'
 import type { UUID } from '@/db/uuid'
 import { csv } from '@/import/__tests__/csvFixtures'
+import { NOT_KEPT_REGROUPED } from '@/stores/importReview'
 import { useTagsStore } from '@/stores/tags'
 import type { ImportDialogLine } from '@/views/useTransactionDialog'
 import ImportView from '../ImportView.vue'
@@ -440,7 +441,27 @@ describe('ImportView', () => {
     await settle()
     expect(keep).toHaveBeenCalledTimes(2)
     expect(dialog.props()).toMatchObject({ target: null, refusal: null })
-    expect(h.store.staged.find((l) => l.ref === m.refs.nahkauf)?.choice?.edit).toEqual(edit)
+    const kept = h.store.staged.find((l) => l.ref === m.refs.nahkauf)?.choice
+    expect(kept?.edit).toEqual(edit)
+    expect(kept?.edit_refs).toEqual([m.refs.nahkauf])
+  })
+
+  it('a Keep for import refused for a line regrouped since says the store’s refusal once, as it is', async () => {
+    const m = await h.month()
+    const w = await inReview()
+    const dialog = w.findComponent(TransactionDialog)
+    const line = dialogLine(m.refs.nahkauf)
+    vi.mocked(dialogLineOf).mockImplementationOnce(() => line)
+    w.findComponent(ReviewList).vm.$emit('open', m.refs.nahkauf)
+    await settle()
+    vi.spyOn(h.store, 'keep').mockRejectedValueOnce(new Error(NOT_KEPT_REGROUPED))
+    const edit = h.editOf(h.lineOf(m.refs.nahkauf), h.ids.household)
+    dialog.vm.$emit('kept', m.refs.nahkauf, edit, { applyToOthers: false, always: false })
+    await settle()
+    expect(dialog.props('target')).toEqual({ mode: 'import', line })
+    expect(dialog.props('refusal')).toBe(
+      'Not kept: this line was combined or split since you opened it.',
+    )
   })
 
   it('names a file chosen again in the review above it, and Discard clears that', async () => {
