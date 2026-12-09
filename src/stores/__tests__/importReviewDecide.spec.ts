@@ -726,6 +726,29 @@ describe('a pair that adds to his transfer by default: both choices replace the 
       ['joined', typed.id],
     ])
   })
+
+  it('the ways back to his row: a split leg’s "Same money", and a pick after a new transfer (call 462)', async () => {
+    const { m, typed } = await oneTypedMove()
+    const backOnHisRow = {
+      refs: [m.refs.pocketOut, m.refs.pocketIn],
+      group: 'adds',
+      proposal: { action: 'add', transaction_id: typed.id },
+    }
+    // Split, the first leg waits (no category yet), and its Decide offers "Same money".
+    await h.store.decide(m.refs.pocketOut, { kind: 'separate' })
+    expect(h.lineOf(m.refs.pocketOut)).toMatchObject({ refs: [m.refs.pocketOut], group: 'waits' })
+    await h.store.decide(m.refs.pocketOut, { kind: 'link_transfer', transaction_id: typed.id })
+    expect(h.lineOf(m.refs.pocketOut)).toMatchObject(backOnHisRow)
+    // A new transfer has no Decide; the action bar's pick of his row adds the pair to it again.
+    await h.store.decide(m.refs.pocketOut, { kind: 'new_transfer' })
+    expect(h.lineOf(m.refs.pocketOut)).toMatchObject({
+      group: 'pair',
+      proposal: { action: 'create' },
+    })
+    await h.store.decide(m.refs.pocketOut, { kind: 'pick', transaction_id: typed.id })
+    expect(h.lineOf(m.refs.pocketOut)).toMatchObject(backOnHisRow)
+    expect(h.lineOf(m.refs.pocketOut).choices).toContainEqual({ kind: 'new_transfer' })
+  })
 })
 
 describe('Save now that keeps nothing does not say it kept something', () => {
