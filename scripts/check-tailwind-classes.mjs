@@ -41,7 +41,11 @@ const PREFIXES = [
 // followed by a number, `px`, or a bracket, never by a word.
 const PRIME_LIKE = /^-?p-[a-z]{2,}/
 
-/** The base of a token: variants and the important marks off. Null when not checked. */
+/**
+ * The base of a token: variants and the important marks off. Null when not checked.
+ * @param {string} token
+ * @returns {string | null}
+ */
 function utilityOf(token) {
   const parts = splitVariants(token)
   let base = parts[parts.length - 1].replace(/^!/, '').replace(/!$/, '').replace(/^-/, '')
@@ -54,7 +58,11 @@ function utilityOf(token) {
   return null
 }
 
-/** Split on `:` outside square brackets: `md:hover:bg-[a:b]` gives three parts. */
+/**
+ * Split on `:` outside square brackets: `md:hover:bg-[a:b]` gives three parts.
+ * @param {string} token
+ * @returns {string[]}
+ */
 function splitVariants(token) {
   const parts = []
   let depth = 0
@@ -71,6 +79,12 @@ function splitVariants(token) {
   return parts
 }
 
+/**
+ * @param {string} dir
+ * @param {string} ext
+ * @param {string[]} [out]
+ * @returns {string[]}
+ */
 function walk(dir, ext, out = []) {
   for (const name of readdirSync(dir)) {
     const path = join(dir, name)
@@ -105,7 +119,12 @@ function definedClasses(css) {
  */
 function tokensOf(source) {
   const found = new Map()
-  const lineAt = (index) => source.slice(0, index).split('\n').length
+  /** @param {number} index */
+  const lineAt = (index) => source.slice(0, index).split("\n").length
+  /**
+   * @param {string} text
+   * @param {number} index
+   */
   const add = (text, index) => {
     for (const token of text.split(/\s+/)) {
       if (token && !found.has(token)) found.set(token, lineAt(index))
@@ -116,20 +135,22 @@ function tokensOf(source) {
   for (const m of template.matchAll(/(?<![:\w-])class\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) {
     const text = m[1] ?? m[2]
     if (/\{\{/.test(text)) continue
-    add(text, m.index)
+    add(text, m.index ?? 0)
   }
   // Bound: :class="…" / v-bind:class="…": plain string literals inside the expression.
   for (const m of template.matchAll(/(?::|v-bind:)class\s*=\s*"([^"]*)"/g)) {
     const expr = m[1]
     // A literal next to a comparison (`part === 'to-come'`) is a value, not a class list.
+    /** @param {RegExpMatchArray} lit */
     const compared = (lit) =>
-      /[=!]==?\s*$/.test(expr.slice(0, lit.index)) || /^'\s*[=!]==?/.test(expr.slice(lit.index + lit[0].length - 1))
-    for (const lit of expr.matchAll(/'([^'$\\{}]*)'/g)) if (!compared(lit)) add(lit[1], m.index)
-    for (const lit of expr.matchAll(/`([^`$\\{}]*)`/g)) add(lit[1], m.index)
+      /[=!]==?\s*$/.test(expr.slice(0, lit.index ?? 0)) || /^'\s*[=!]==?/.test(expr.slice((lit.index ?? 0) + lit[0].length - 1))
+    for (const lit of expr.matchAll(/'([^'$\\{}]*)'/g)) if (!compared(lit)) add(lit[1], m.index ?? 0)
+    for (const lit of expr.matchAll(/`([^`$\\{}]*)`/g)) add(lit[1], m.index ?? 0)
   }
   return found
 }
 
+/** @param {string} path */
 function readAllowlist(path) {
   const entries = new Map()
   if (!existsSync(path)) return entries
@@ -173,8 +194,9 @@ function main() {
       checked++
       if (defined.has(token)) continue
       const where = `${relative(root, file)}:${line}`
-      if (!missing.has(token)) missing.set(token, [])
-      missing.get(token).push(where)
+      const places = missing.get(token) ?? []
+      places.push(where)
+      missing.set(token, places)
     }
   }
 

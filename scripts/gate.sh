@@ -44,7 +44,7 @@ key_count() {
       grep -Eh 'Found [0-9]+ warnings? and [0-9]+ errors?|[0-9]+ problems? \([0-9]+ errors?, [0-9]+ warnings?\)' "$2" | tr '\n' ' '
       ;;
     test-unit | test-samples)
-      grep -E '^ *(Tests|Test Files) ' "$2" | sed 's/^ *//' | tr '\n' ' '
+      sed $'s/\033\\[[0-9;]*m//g' "$2" | grep -E '^ *(Tests|Test Files) ' | sed 's/^ *//' | tr '\n' ' '
       ;;
     classes) grep -E '^classes:' "$2" | tail -1 ;;
     build) grep -E 'built in|precache' "$2" | tail -1 ;;
