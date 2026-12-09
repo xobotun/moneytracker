@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+# Tests the PreToolUse hooks in this folder by piping sample hook JSON into them.
+# Usage: scripts/hooks/test-hooks.sh   (exit 0 when every case behaves, 1 otherwise)
+# It builds throwaway git repositories in a temp folder and removes them afterwards.
+set -uo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd)
+npm_hook="$here/guard-npm-install.sh"
+stash_hook="$here/guard-git-stash.sh"
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+
+# plain: no worktrees, real node_modules. linked: node_modules is a symlink.
+# withwt: real node_modules, but a worktree under .claude/worktrees/.
+real_modules="$tmp/real-modules"
+mkdir -p "$real_modules"
+for name in plain linked withwt; do
+  git init -q -b main "$tmp/$name"
+  git -C "$tmp/$name" commit -q --allow-empty -m init
+done
+mkdir "$tmp/plain/node_modules" "$tmp/withwt/node_modules"
+ln -s "$real_modules" "$tmp/linked/node_modules"
+mkdir -p "$tmp/withwt/.claude"
+git -C "$tmp/withwt" worktree add -q -b wt "$tmp/withwt/.claude/worktrees/wt"
+mkdir "$tmp/plain/sub"
+mkdir "$tmp/plain/sublinked"
+ln -s "$real_modules" "$tmp/plain/sublinked/node_modules"
+
+failures=0
+cases=0
+
+# check <hook> <expect: deny|allow> <cwd> <command>
+check() {
+  local hook=$1 expect=$2 cwd=$3 command=$4 json out got
+  json=$(jq -n --arg c "$command" --arg d "$cwd" '{tool_name: "Bash", cwd: $d, tool_input: {command: $c}}')
+  out=$(printf '%s' "$json" | bash "$hook")
+  local rc=$?
+  cases=$((cases + 1))
+  if [ -z "$out" ]; then
+    got=allow
+  elif printf '%s' "$out" | jq -e '.hookSpecificOutput.hookEventName == "PreToolUse" and .hookSpecificOutput.permissionDecision == "deny" and (.hookSpecificOutput.permissionDecisionReason | length > 0)' >/dev/null 2>&1; then
+    got=deny
+  else
+    got="malformed: $out"
+  fi
+  if [ "$got" != "$expect" ] || [ "$rc" -ne 0 ]; then
+    failures=$((failures + 1))
+    echo "FAIL ($(basename "$hook")): expected $expect, got $got (exit $rc): [$cwd] $command"
+  fi
+}
+
+# ---- guard-npm-install: node_modules is a symlink ----
+for c in 'npm install' 'npm i' 'npm ci' 'npm prune' 'npm install --save-dev x' 'npm i -D x' \
+  'npm -g install x' 'npm --prefix web ci' 'CI=1 npm ci' 'env CI=1 npm ci' 'FOO=a BAR=b npm install' \
+  'npm run build && npm install' 'npm run lint; npm ci' 'echo hi || npm i' 'git pull && npm ci && npm test' \
+  $'echo a\nnpm install' '(npm ci)' 'npm add x'; do
+  check "$npm_hook" deny "$tmp/linked" "$c"
+done
+for c in 'npm run build' 'npm test' 'npm run type-check -- --force' 'npm ls --all' 'npm run ci' \
+  'npm run install-hooks' 'npm view vue version' 'echo "npm install"' 'git commit -m "never run npm install"' \
+  'npm outdated' 'ls node_modules' 'pnpm install'; do
+  check "$npm_hook" allow "$tmp/linked" "$c"
+done
+
+# ---- guard-npm-install: a worktree exists, node_modules is real ----
+check "$npm_hook" deny "$tmp/withwt" 'npm install'
+check "$npm_hook" deny "$tmp/withwt" 'cd src && npm ci'
+check "$npm_hook" allow "$tmp/withwt" 'npm run build'
+
+# ---- guard-npm-install: nothing to protect ----
+check "$npm_hook" allow "$tmp/plain" 'npm install'
+check "$npm_hook" allow "$tmp/plain" 'npm ci && npm run build'
+# a cd into a folder whose node_modules is a symlink counts
+check "$npm_hook" deny "$tmp/plain" 'cd sublinked && npm install'
+check "$npm_hook" deny "$tmp/plain" "cd $tmp/plain/sublinked; npm ci"
+check "$npm_hook" allow "$tmp/plain" 'cd sub && npm install'
+# an empty or odd payload is an allow
+check "$npm_hook" allow "$tmp/linked" ''
+
+# ---- guard-git-stash ----
+wt=/repo/.claude/worktrees/agent-x
+for c in 'git stash' 'git stash pop' 'git stash push -u -m tag' 'git stash drop' 'git stash apply' \
+  'git stash save x' 'git stash -u' 'git stash clear' 'git add . && git stash' 'git status; git stash pop' \
+  'GIT_PAGER=cat git stash' 'git -c core.x=1 stash' 'git stash branch x' 'git stash create'; do
+  check "$stash_hook" deny "$wt" "$c"
+done
+for c in 'git stash list' 'git stash show' 'git stash show -p stash@{0}' 'git stash list --format=%H' \
+  'git status' 'git log --stash' 'echo "git stash"' 'git commit -m "wip instead of git stash"' 'git diff > x.patch'; do
+  check "$stash_hook" allow "$wt" "$c"
+done
+check "$stash_hook" allow /repo 'git stash'
+check "$stash_hook" allow /repo 'git stash pop'
+check "$stash_hook" deny /repo 'cd .claude/worktrees/agent-x && git stash'
+check "$stash_hook" deny /repo 'git -C /repo/.claude/worktrees/agent-x stash pop'
+check "$stash_hook" allow /repo 'git -C /repo/other stash list'
+check "$stash_hook" deny "$wt/src" 'git stash'
+
+echo "$cases cases, $failures failed"
+[ "$failures" -eq 0 ]
