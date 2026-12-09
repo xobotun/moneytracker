@@ -61,10 +61,13 @@ export function kindOf(type: string, text: string): LineKind {
   }
 }
 
+/** A row of the file that cannot be read: it is left out of the lines and named in the file's note. */
+class RowUnreadable extends Error {}
+
 /** An exact decimal ('-12.34') as an amount; its scale is the digits written after the point. */
-function decimal(text: string, currency: string, what: string, row: number): MoneyAmount {
+function decimal(text: string, currency: string, what: string): MoneyAmount {
   const m = /^(-?)(\d+)(?:\.(\d+))?$/.exec(text.trim())
-  if (!m) throw new Error(`Revolut CSV: row ${row}: ${what} "${text}" is not a number`)
+  if (!m) throw new RowUnreadable(`${what} "${text}" is not a number`)
   const fraction = m[3] ?? ''
   const value = Number(`${m[2]}${fraction}`)
   // `value === 0` keeps '-0.00' from becoming -0.
@@ -79,11 +82,8 @@ const STATES: Record<string, BankState> = {
 
 function rowToLine(row: Record<string, string>, position: number): ParsedLine {
   const f = (name: string) => (row[name] ?? '').trim()
-  // The row as a spreadsheet or editor numbers it: the header is row 1. Revolut's exports
-  // have no blank lines or multi-line cells, so the offset holds.
-  const rowNumber = position + 2
   const state = STATES[f('State')]
-  if (!state) throw new Error(`Revolut CSV: row ${rowNumber}: unknown state "${f('State')}"`)
+  if (!state) throw new RowUnreadable(`unknown state "${f('State')}"`)
   const type = f('Type')
   const product = f('Product')
   const currency = f('Currency')
@@ -99,10 +99,9 @@ function rowToLine(row: Record<string, string>, position: number): ParsedLine {
     started: f('Started Date') || null,
     completed: f('Completed Date') || null,
     date: null,
-    amount: decimal(f('Amount'), currency, 'Amount', rowNumber),
-    fee:
-      f('Fee') === '' ? moneyAmount(0, 2, currency) : decimal(f('Fee'), currency, 'Fee', rowNumber),
-    balance: f('Balance') === '' ? null : decimal(f('Balance'), currency, 'Balance', rowNumber),
+    amount: decimal(f('Amount'), currency, 'Amount'),
+    fee: f('Fee') === '' ? moneyAmount(0, 2, currency) : decimal(f('Fee'), currency, 'Fee'),
+    balance: f('Balance') === '' ? null : decimal(f('Balance'), currency, 'Balance'),
     kind: kindOf(type, text),
     type,
     state,
@@ -110,6 +109,22 @@ function rowToLine(row: Record<string, string>, position: number): ParsedLine {
     pdf: null,
     raw,
   }
+}
+
+/** How many unread rows the file's note lists by name; the rest are counted. */
+const NOTE_LISTS = 5
+
+/**
+ * The file's note for the rows it could not read ("1 row not read: row 3 (unknown state "X")"):
+ * the review's file list shows it, so those rows are not lost without a word. The rows are not
+ * lines of the review and cannot be imported. It may quote the statement, like a read error, and
+ * is kept with the file in the staging database.
+ */
+function unreadNote(unread: { row: number; reason: string }[]): string | null {
+  if (unread.length === 0) return null
+  const named = unread.slice(0, NOTE_LISTS).map((u) => `row ${u.row} (${u.reason})`)
+  if (unread.length > NOTE_LISTS) named.push(`and ${unread.length - NOTE_LISTS} more`)
+  return `${unread.length} ${unread.length === 1 ? 'row' : 'rows'} not read: ${named.join('; ')}`
 }
 
 function headerOf(text: string): string {
@@ -138,11 +153,30 @@ export const revolutCsv: FormatReader = {
       // character" error on a header-only file.
       delimiter: ',',
     })
-    if (parsed.errors.length > 0) {
-      const e = parsed.errors[0]!
-      throw new Error(`Revolut CSV: ${e.row === undefined ? '' : `row ${e.row + 2}: `}${e.message}`)
+    // The row as a spreadsheet or editor numbers it: the header is row 1. Revolut's exports
+    // have no blank lines or multi-line cells, so the offset holds.
+    const unread: { row: number; reason: string }[] = []
+    const fieldMismatch = new Map<number, string>()
+    for (const e of parsed.errors) {
+      // A row with the wrong number of fields cannot be read, the rest of the file can; any
+      // other error (a broken quote, the delimiter) puts the whole text in doubt.
+      if (e.type === 'FieldMismatch' && e.row !== undefined) fieldMismatch.set(e.row, e.message)
+      else
+        throw new Error(
+          `Revolut CSV: ${e.row === undefined ? '' : `row ${e.row + 2}: `}${e.message}`,
+        )
     }
-    const lines = parsed.data.map((row, i) => rowToLine(row, i))
+    const lines: ParsedLine[] = []
+    parsed.data.forEach((row, i) => {
+      const mismatch = fieldMismatch.get(i)
+      if (mismatch !== undefined) return void unread.push({ row: i + 2, reason: mismatch })
+      try {
+        lines.push(rowToLine(row, i))
+      } catch (e) {
+        if (!(e instanceof RowUnreadable)) throw e
+        unread.push({ row: i + 2, reason: e.message })
+      }
+    })
     const pockets: string[] = []
     for (const l of lines) if (l.pocket && !pockets.includes(l.pocket)) pockets.push(l.pocket)
     const days = lines
@@ -153,7 +187,7 @@ export const revolutCsv: FormatReader = {
     return {
       format: 'revolut-csv',
       lines,
-      note: null,
+      note: unreadNote(unread),
       period: days.length > 0 ? { from: days[0]!, to: days[days.length - 1]! } : null,
       hints: {
         iban: null,
