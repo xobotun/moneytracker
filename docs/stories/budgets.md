@@ -119,9 +119,9 @@ Where: a budget's page, History (phone and PC)
 - **BUDGET-04.1** (screen) History shows each settings change, archive and unarchive once, on the day it applies (where a period started by hand moved it, the day it moved to), between the periods they started; those still to come sit at the top.
   Example: Food's limit changed from 700.00 € to 800.00 € from 1 Nov: History shows one line, "Limit 700.00 € → 800.00 €", at the November period and no second line at the day it was saved.
   Source: budgets-design §10.2 (History); budgets-design §7 ("The budget's page shows the history of its settings"); TASKS "Budgets (next)", UX review fixes (History lists each settings change once on the day it applies).
-- **BUDGET-04.2** (screen) A change counts as scheduled, with "(scheduled)" next to it, only when it is dated after both today and the end of the period shown; it also shows as a note under the number it changes.
-  Example: today 18 Nov, viewing November (ends 30 Nov): a limit change dated 1 Dec is scheduled and shows "(scheduled)" at the top of History and the note "A change on Dec 1 still sets 200.00€." under the limit; one dated 12 Nov is history, with no mark.
-  Source: budgets-ux-fixes §2 (`scheduled-changes-invisible`); ux-fixes-plan calls 33 and 81; budgets-design §10.2.
+- **BUDGET-04.2** (screen) A change dated after today reads "(scheduled)" next to it. The note under the number it changes, and the change's place at the top of History, hold only for a change dated after both today and the end of the period shown.
+  Example: today 18 Nov, viewing November (ends 30 Nov): a limit change dated 1 Dec reads "(scheduled)" at the top of History and the note "A change on Dec 1 still sets 200.00€." shows under the limit; one dated 25 Nov also reads "(scheduled)" but has no note and no place at the top; one dated 12 Nov is history, with no mark.
+  Source: budgets-ux-fixes §2 (`scheduled-changes-invisible`); ux-fixes-plan calls 33 and 81; budgets-design §10.2. app (2026-12-10): `src/views/BudgetView.vue:651` (the mark: after today), `:620` (the note and top placement); the mark no longer follows the ux-fixes record's "after both today and the end of the period shown".
 - **BUDGET-04.3** (screen) A limit change in History is written with amounts, so Hide amounts hides them; no amount reaches a title or an aria-label while amounts are hidden.
   Example: with Hide amounts on, the line "Limit 700 € → 800 €" shows the amounts hidden.
   Source: step1-pages-plan call 38; ux-fixes-plan call 96.
@@ -153,7 +153,7 @@ Where: the budget form's start date (More), the Budgets page (phone and PC)
   Source: step2-plan call 51 (the manager's ruling, with refinement) and call 36.
 - **BUDGET-05.9** (data) [conflict] Which day a moved or new budget's place in its group goes back to when budgets below its group have shorter periods. As built, the floor is the start of the budget's own period holding today, which can change a closed period of a budget below, unasked (step2-plan calls 51 and 57, the latter left for Pavel's call and unanswered). Pavel asked that a change reaching the past ask first and need "rewrite history" typed (decisions 8.2), and the design counts the opposite as a failure (budgets-design §2, anti-goals). No record says he accepted the call.
   Example: today 14 Nov 2026; Food (weekly, group "Below") has a 10.00 € transaction on 4 Nov; Groceries (monthly, group "Top", which keeps out what it counts) is placed from 1 Nov. The user edits Groceries to start on 1 Nov and presses Save: nothing is asked, and Food's closed week 2 to 8 Nov goes from 10.00 € to 0.00 €. Other floors named by call 57: the latest such start among the budgets the group keeps money out of, or always asking.
-  Source: step2-plan calls 51, 57; budgets-decisions 8.2; budgets-design §2 (anti-goals).
+  Source: step2-plan calls 51, 57; budgets-decisions 8.2; budgets-design §2 (anti-goals). App today (2026-12-10): the floor is the start of the budget's own period holding today, so with shorter-period budgets below it can change their closed periods unasked, `src/stores/budgets.ts:1115-1142` (startPlacePeriod; its comment names call 57 as left for Pavel). On the calls page of 2026-12-09.
 
 ## BUDGET-06 Group budgets and set which one wins
 The user groups budgets (Household, Personal, Trips) and says how a group's budgets share a transaction and whether the groups below may count it.
@@ -171,9 +171,9 @@ Where: the Budgets page (reorder mode), the group dialog (phone and PC)
 - **BUDGET-06.4** (calc) Creating a group that keeps out what a budget counted changes the past only from the period the pop-up names; with "all history" (and "rewrite history" typed) it changes closed periods too.
   Example: Food counted 150.00 € in November (including Max's 12.00 € lunch on 10 Nov) and 200.00 € in October (including Max's 20.00 € lunch on 12 Oct). Today is 18 Nov and the user creates Personal (Max's money, keep out below) "from this period on": November's Food becomes 138.00 € and October stays 200.00 €. With "all history", October's Food becomes 180.00 € too.
   Source: budgets-design §5 ("Creating Max's money today keeps Max's lunches out of Food from this period on; with 'all history' (and 'rewrite history' typed) it takes them out of Food's past too"); budgets-decisions 8.2.
-- **BUDGET-06.5** (screen) A group header shows its switches as two small chips, "Once" and "keeps out below", each with the group dialog's sentence as its title.
-  Example: Personal's header shows "Once" and "keeps out below"; hovering "Once" shows the dialog's sentence for the inside switch.
-  Source: budgets-ux-fixes §4 (`group-rules-invisible`: "Once · keeps out below"; Pavel: "Yeah, please."); ux-fixes-plan call 47.
+- **BUDGET-06.5** (screen) A group header shows its switches as two small chips, "Once" and "keeps out below", each with the group dialog's sentence in an info hint beside it (not as a title).
+  Example: Personal's header shows "Once" and "keeps out below"; hovering or focusing the info hint beside "Once" shows the dialog's sentence for the inside switch.
+  Source: budgets-ux-fixes §4 (`group-rules-invisible`: "Once · keeps out below"; Pavel: "Yeah, please."); ux-fixes-plan call 47. app (2026-12-10): `src/components/budgets/budgetsPage.ts:36-52`; no title on the chip, asserted at `src/views/__tests__/BudgetsView.spec.ts:386`, where ux-fixes §4 says "as its title".
 - **BUDGET-06.6** (screen) A group's block background is derived from the group's colour, as on the Accounts page; the group dialog asks for a name, icon, colour and the two switches.
   Example: a green group gets a pale green block in the light theme; the dialog offers no separate background colour.
   Source: budgets-design §10.1 ("the block's tint derived from the group's colour"); budgets-decisions 3.1; accounts catalogue ACCT-01.7 for the Accounts page.
@@ -344,9 +344,9 @@ Where: Settings, development builds (CONF holds the page)
 - **BUDGET-14.1** (data) The demo budgets button sits beside "Add demo transactions" in Settings in development builds only, and the demo budgets it makes persist in the database like any budget.
   Example: in a development build the user presses it: the Budgets page lists demo budgets, and after a reload they are still there.
   Source: step1-plan call 32 (changed: "2026-11-14, step 2: demo budgets persist"); step2-plan call 23; TASKS "Budgets (next)".
-- **BUDGET-14.2** (data) The three-years dataset of 15,000 demo transactions is reachable only from the browser console, for measuring.
-  Example: no button in Settings makes the three-years dataset; it is made by a console call.
-  Source: step2-plan call 23.
+- **BUDGET-14.2** (data) The three-years dataset of 15,000 demo transactions has no button; it is made by calling `addDemoTransactions` with its `count` and `days` (there is no console hook in the app; in the dev server a module import reaches it), for measuring.
+  Example: no button in Settings makes the three-years dataset; a developer calls `addDemoTransactions` with 15,000 transactions over three years.
+  Source: step2-plan call 23. app (2026-12-10): `src/transactions/demoData.ts:20`; no console hook was found in `src/`, where step2-plan call 23 says "from the browser console".
 
 ## Decided, not built yet
 

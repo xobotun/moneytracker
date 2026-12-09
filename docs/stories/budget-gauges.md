@@ -54,7 +54,7 @@ Where: a budget's page, its numbers and its rows (phone and PC); the income flag
   Source: budgets-design §4.2 ("Transfers between own accounts never count as spending or income"); budgets-step1-plan Task 2 (Roles: transfers count nothing in spending and income budgets).
 - **GAUGE-02.7** (screen) [gap] Whether turning a category's income flag on or off warns first, as a merge or a move does (TAGS-14.1), is not recorded. The flag lives on the tag, which is kept only as it is now, so the change turns past refunds into earnings, or back, in every budget's past periods.
   Example: on 14 Nov the user marks "Gifts received" as an income category: October's 50.00 € gift stops subtracting from "Joint card", so its October counts 50.00 € more. Whether the Tags page lists that change first, or offers to keep history, is not in the records.
-  Source: budgets-design §7.2 (only merges, moves and deleted parents are named; "Renaming, recolouring, archiving and other names change nothing"), §4.2 ("The flag is for budgets").
+  Source: budgets-design §7.2 (only merges, moves and deleted parents are named; "Renaming, recolouring, archiving and other names change nothing"), §4.2 ("The flag is for budgets"). App today (2026-12-10): no warning; the Tags dialog saves the flag at once, and the budget impact list (`TagEdit`) covers only merge, move and delete, `src/budgets/tagHistory.ts:20-23`; `src/components/tags/TagEditDialog.vue:356`. Claude's call 2026-12-10: changing a category's income flag lists the budgets whose closed periods change and offers to keep history, as merges do (Pavel's "rewrite history" rule); to build, see TASKS.md "Testing".
 
 ## GAUGE-03 Track money saved into chosen accounts
 The user sets a savings goal on real accounts ("move at least 500 € to savings each month") and wants only real saving to count.
@@ -216,9 +216,9 @@ Where: a budget's page (phone and PC)
 - **GAUGE-07.12** (calc) A period exactly at its limit is not over: the verdict reads "Available 0.00 €", and an amount within a billionth of zero counts as zero, so rounding dust never makes a budget over.
   Example: Food with 700.00 € by the end of 700.00 € allotted reads "Available 0.00 €"; with 701.00 €, "Overspent 1.00 €".
   Source: budgets-step1-plan call 55, Task 9 (gauge.spec: by the end 700 of 700 is a warning, 701 is over; the verdict goes by the sign of the result); budgets-ux-fixes-plan Task E1 (available when the result is 0 or more).
-- **GAUGE-07.13** (screen) [gap] What the gauge draws when refunds exceed expenses and what a spending budget counts is below zero is not recorded: the verdict follows from Allotted minus by the end, but the bar's fill and Fullness are not described for a negative total.
-  Example: Food, Allotted 700.00 €, has 30.00 € of expenses and a 50.00 € refund for an October purchase: by the end is −20.00 € and the verdict "Available 720.00 €"; what the bar shows, and whether Fullness reads −3 % or nothing, is not in the records.
-  Source: budgets-design §11 (Fullness = by the end / allotted; the verdict); budgets-step1-pages-plan call 33 (the bar's scale); budgets-step1-plan Task 9 (Gauge: fullness has no number only when what is allotted is 0 or less).
+- **GAUGE-07.13** (screen) When refunds exceed expenses and a spending budget's counted total is below zero, the bar and dial draw nothing filled (clamped at zero); the verdict follows Allotted minus by the end, and Fullness is the signed ratio.
+  Example: Food, Allotted 700.00 €, has 30.00 € of expenses and a 50.00 € refund: by the end is −20.00 €, the verdict reads "Available 720.00 €", the bar is empty and Fullness is the negative ratio.
+  Source: budgets-design §11 (Fullness = by the end / allotted; the verdict); budgets-step1-pages-plan call 33 (the bar's scale); budgets-step1-plan Task 9 (Gauge: fullness has no number only when what is allotted is 0 or less). app (2026-12-10): `src/components/budgets/gaugeModel.ts:92-94`; `src/budgets/gauge.ts:50`.
 ## GAUGE-08 Follow an income or savings target, or a cap, in its own words
 The user tracks a salary he expects at least, savings he wants to reach, or earnings he must stay under, and the page should talk about receiving and saving, not spending ("alternative wording depending on this flag, even if it is derived", Pavel, 18 Nov).
 Where: a budget's page; the Budgets page
@@ -278,9 +278,9 @@ Where: a budget's page, its list of transactions (phone and PC)
 - **GAUGE-10.3** (screen) For a split, the row's category chip leads with the part the budget counts.
   Example: on "Clothing", the Amazon row's chip leads with Clothing 60.00 €, not Office 80.00 €.
   Source: budgets-ux-fixes-plan Task B7 (the row's `focus` is the part's category).
-- **GAUGE-10.4** (screen) [gap] How a split with several parts counted in one budget is listed (one row or a row per part, and which part the chip leads with) is not recorded.
-  Example: on a budget whose rule is #mia, the Amazon split (Clothing 60.00 €, Office 80.00 €) counts 140.00 €; whether the list shows it once or twice, and which part leads its chip, is not in the records.
-  Source: budgets-design §4.3, §10.2; budgets-step1-plan Task 9 (the page's rows are counted amounts, one per part); budgets-ux-fixes-plan Task B7.
+- **GAUGE-10.4** (screen) A split with several parts counted in one budget is listed as one row per counted part, keyed by transaction and part and sorted by part; each row's chip leads with its own part.
+  Example: On a budget whose rule is #mia, the Amazon split (Clothing 60.00 €, Office 80.00 €) counts 140.00 € and lists as two rows: 60.00 € led by Clothing and 80.00 € led by Office.
+  Source: budgets-design §4.3, §10.2; budgets-step1-plan Task 9 (the page's rows are counted amounts, one per part); budgets-ux-fixes-plan Task B7. app (2026-12-10): `src/components/budgets/CountedRowList.vue:94`; `src/views/BudgetView.vue:391`.
 - **GAUGE-10.5** (screen) Rows the budget does not count for a reason of its own (left out, counted once by an earlier budget) stay in the list; rows a group above keeps out are listed only under the "Kept out by" line (GAUGE-05.6).
   Example: Eating out's page lists the dinner with "counted in Food"; Max's lunch is not in its list but under "Kept out by Personal: 12.00 €".
   Source: budgets-ux-fixes-plan call 15 (accepted by Pavel, 18 Nov), Task B7.
@@ -326,16 +326,17 @@ Where: the Budgets page, List view (phone and PC); the gauge look and thresholds
   Example: Food at ≥ 69 % with a KZT row unconverted is read out as "at least 69 %" with "no KZT → EUR rate".
   Source: budgets-step1-pages-plan call 30.
 
-- **GAUGE-11.11** (screen) [gap] What a second and later warning threshold does on the budgets pages is not recorded: the records give one to five thresholds, 80 % and 100 % by default, and say only that the first one turns a gauge amber (the rest were asked with notifications in mind, which are not built).
-  Example: the user types the thresholds "70, 90, 100": Food turns amber at 70 % by the end; whether anything on its row, dial or calendar bar changes at 90 % is not in the records.
-  Source: budgets-step1-pages-plan call 18; budgets-design §10.6, §14 (notifications at the thresholds, phase 2); budgets-decisions 6.4 (Warning thresholds), 7.3.
+- **GAUGE-11.11** (screen) Only the first warning threshold is read (the amber tone, the calendar legend); later thresholds are stored and do nothing.
+  Example: The user types the thresholds "70, 90, 100": Food turns amber at 70 % by the end; nothing changes at 90 % or 100 %.
+  Source: budgets-step1-pages-plan call 18; budgets-design §10.6, §14 (notifications at the thresholds, phase 2); budgets-decisions 6.4 (Warning thresholds), 7.3. app (2026-12-10): `src/budgets/gauge.ts:87-88`; `src/components/budgets/calendarModel.ts:268`.
 ## GAUGE-12 See what a group spends together
 The user wants one figure for a group of like budgets (the household's spending this month) without counting a purchase twice.
 Where: a group block on the Budgets page (phone and PC)
 
-- **GAUGE-12.1** (calc) A group shows a total under its header only when two or more of its active budgets that count something share the named period and its end, one currency, the same flow and the same kind of limit; envelopes take no part.
+- **GAUGE-12.1** (calc) [known defect] A group shows a total under its header only when two or more of its active budgets that count something share the named period and its end, one currency, the same flow and the same kind of limit; envelopes take no part.
   Example: Household holds Food (700.00 €) and Eating out (200.00 €), both on Calendar month, in EUR, spending at most: it shows a total. With Eating out on Calendar week, or in GEL, it shows none.
   Source: budgets-decisions 4.1 (picked "Shows a total — a group gauge adds up its budgets (each transaction once) when they share a period"); budgets-design §5; budgets-step1-pages-plan call 6.
+  Defect: coverage 2026-12-10, the code compares `period_id` and the period's end, so two active budgets with no named period (both null, no end, such as two journeys in one group) compare equal and get a total over their open-ended rows, `src/budgets/engine.ts:1219-1229`.
 - **GAUGE-12.2** (calc) The total counts each transaction part once, however many of the group's budgets count it.
   Example: shared Household: Food counts 430.00 €, including a 40.00 € dinner that Eating out counts too: the total is 430.00 €, not 470.00 €.
   Source: budgets-decisions 4.1; budgets-design §5; budgets-step1-plan Task 9 (engine.spec: "the part once, not twice").
@@ -467,9 +468,10 @@ Where: the budget form, next to the limit field (phone and PC)
 - **GAUGE-17.2** (calc) The periods count from the first transaction on, the days before the budget's start included, so a new budget gets a suggestion too; groups and transactions counted in or left out by hand play no part.
   Example: a new budget "Coffee" drafted on 14 Nov, with café receipts since March, gets a suggestion from May to October.
   Source: budgets-design §7; budgets-step1-plan call 35.
-- **GAUGE-17.3** (calc) Periods cut short and periods whose total lacks a rate are left out; with fewer than six left, the suggestion is the median of those there are; with none, or with no named period, there is no suggestion.
+- **GAUGE-17.3** (calc) [known defect] Periods cut short and periods whose total lacks a rate are left out; with fewer than six left, the suggestion is the median of those there are; with none, or with no named period, there is no suggestion.
   Example: with only four complete months, 500, 520, 480 and 560 €, the median and the suggestion are 510.00 €; a budget with no period gets no suggestion.
   Source: budgets-step1-plan call 35; budgets-ux-fixes-plan Task E3.
+  Defect: coverage 2026-12-10, the code first cuts the list to the last six full periods and only then drops those lacking a rate, so a missing rate shrinks the sample (and the caption's period count) instead of letting an older complete period take its place, `src/budgets/engine.ts:1690-1705`.
 - **GAUGE-17.4** (screen) The suggestion says where it comes from, in a caption under it or an "(i)" where there is no room: the median of the number of periods it used. Picking it makes it a typed value.
   Example: "Use 630.00 €" with "median of the last 6 periods" under it; with four months, the caption names 4 periods; once picked, the limit reads 630.00 € as typed, not faint.
   Source: budgets-ux-fixes §3 (`suggestion-unexplained`); budgets-ux-fixes-plan Tasks E3, C3; budgets-design §7 ("Picking a suggestion makes it a typed value").
@@ -552,9 +554,8 @@ Where: no page; the synced table `budget_counts`, read in the GitHub repository'
 ## Gaps and conflicts
 
 - GAUGE-02.7 [gap] Whether turning a category's income flag on or off warns about the budgets' past it changes.
-- GAUGE-07.13 [gap] What the gauge draws when a spending budget's total is below zero.
-- GAUGE-10.4 [gap] How a split with several parts counted in one budget is listed.
-- GAUGE-11.11 [gap] What a second and later warning threshold does on the budgets pages.
+- GAUGE-12.1 [known defect] Two budgets with no named period get a group total.
+- GAUGE-17.3 [known defect] A period lacking a rate shrinks the suggestion sample instead of letting an older one take its place.
 
 ## Boundary notes
 

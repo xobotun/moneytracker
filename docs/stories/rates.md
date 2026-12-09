@@ -19,9 +19,9 @@ Where: Settings → Money → Base currency; every page that shows a ≈ amount
 - **RATES-01.3** (screen) Changing the base currency changes every ≈ amount and every mixed-currency total at once, with no stored amount touched.
   Example: 250,000.00 KZT is shown as ≈ 480.77€ with base EUR (1 EUR = 520 KZT). With base USD and 1 EUR = 1.10 USD, the same balance reads ≈ $528.85 (250,000 × 1.10 ÷ 520 = 528.846…); the balance in KZT is unchanged.
   Source: TASKS Done "Base currency setting" ("Used by the Accounts page"); exchange-rates-decisions "What rates are for" (converted amounts are never stored).
-- **RATES-01.4** (screen) [gap] What makes a currency code refused in the base currency field (length, letters, case) is not recorded; the records only name the helpers that check it.
-  Example: the user types "euro" or "E1" in the field: whether it is refused, upper-cased to a code, or taken as a custom code is not in the records.
-  Source: TASKS Done "Base currency setting" (`currencyCodeError`, `normaliseCurrencyCode` named, rules not given).
+- **RATES-01.4** (screen) The base currency field refuses an empty or whitespace-only code ("Enter a currency code, e.g. EUR or BTC.") and a code with any space ("A currency code has no spaces."); anything else is trimmed and upper-cased and taken as a custom code.
+  Example: The user types "euro": it is taken as EURO; "E1" is taken as E1; "EU R" is refused.
+  Source: TASKS Done "Base currency setting" (`currencyCodeError`, `normaliseCurrencyCode` named, rules not given). app (2026-12-10): `src/format/currency.ts:242-254`.
 
 ## RATES-02 Read money written the way it should be
 The user reads every amount in the app in the form its currency is written in: where the symbol goes, how many decimals, which units.
@@ -36,9 +36,9 @@ Where: every page and dialog that shows money (phone and PC)
 - **RATES-02.3** (calc) A negative amount or balance starts with the real minus sign (U+2212), before the symbol and digits, everywhere, the Accounts page included.
   Example: an expense of 8.40 EUR is `−8.40€`; a balance of −8,606.90 KZT is `−8,606.90₸`; neither starts with a hyphen.
   Source: TASKS Done "Transactions list (read-only)" (Minus sign); transactions-list-design §14 (CP 5, 7E); overrides the "hyphen" line in transactions-list-design §14 "Limits found".
-- **RATES-02.4** (calc) An exact amount never shows fewer decimals than it is stored with and never fewer than its currency's minimum.
-  Example: 12.345 EUR stored with three decimals is `12.345€`; 12.5 EUR is `12.50€`; an amount of HUF, whose minimum is 0 decimals, shows no decimal digits.
-  Source: CLAUDE.md "Money" ("never fewer decimals than stored"); transactions-list-design §14 (7D seed: HUF, COP, IDR, PKR have 0 decimals; 7E exact amounts from a decimal string).
+- **RATES-02.4** (calc) An exact amount never shows fewer significant decimals than it is stored with, and never fewer than its currency's minimum: trailing zeros beyond the currency's minimum are dropped.
+  Example: 12.345 EUR stored with three decimals is `12.345€`; 12.5 EUR is `12.50€`; 12.500 EUR stored with three decimals is `12.50€`; 10.00 JPY is `¥10`; an amount of HUF, whose minimum is 0 decimals, shows no decimal digits.
+  Source: CLAUDE.md "Money" ("never fewer decimals than stored"); transactions-list-design §14 (7D seed: HUF, COP, IDR, PKR have 0 decimals; 7E exact amounts from a decimal string). app (2026-12-10): `src/format/currency.ts:190`, pinned by `src/format/__tests__/currency.spec.ts` › "keeps every stored decimal, but drops none the currency has none of"; "never fewer decimals than stored" holds for significant digits only.
 - **RATES-02.5** (calc) BTC is written in the unit its size suits: whole BTC, mBTC or sat.
   Example: 1.50 BTC is `1.50 BTC`; 0.001 BTC is `1 mBTC`; 0.000001 BTC is `100 sat`.
   Source: TASKS Done "Currency formats (Pavel, 2026-10-30)" (units picked by size); transactions-list-design §14 (7D).
@@ -48,13 +48,12 @@ Where: every page and dialog that shows money (phone and PC)
 - **RATES-02.7** (calc) A converted (≈) amount in a base unit shows exactly the format's decimals; one in a sub-unit shows at least three significant digits; a sub-unit amount that rounds up to one of the next larger unit is written in that unit.
   Example: ≈ 23.40€ stays two decimals; 0.99999 BTC approximated is `≈ 1.00 BTC`, not 1,000 mBTC; 1.23 mBTC is `≈ 1.23 mBTC`.
   Source: transactions-list-design §14 "Other rulings taken during the run" (Approximations in the base unit).
-- **RATES-02.8** (calc) [known defect] A sub-unit approximation shows at least three significant digits (decimals = max(0, 3 − integer digits), never finer than the row's smallest unit), so a value below 1 of the sub-unit shows more than two decimals. The build caps it at two decimals.
-  Example: ≈ 0.1234 mBTC reads ≈ 0.123 mBTC by the ruling; the build shows ≈ 0.12 mBTC. ≈ 123.456 mBTC reads ≈ 123 mBTC by both; ≈ 1.2345 mBTC reads ≈ 1.23 mBTC by both.
-  Source: transactions-list-design §14 "Other rulings taken during the run" (7F: `max(0, 3 − integer digits)`).
-  Defect: transactions-list-design §14 "Limits found" ("A sub-unit approximation shows at most two decimals"); TASKS To Do "CRUD UI" (Follow-ups from the list's build).
-- **RATES-02.9** (calc) [gap] A tiny negative approximation that rounds to zero keeps its minus. The records list it as a known limit and, in 7E, as "keeps Intl's handling"; they do not say whether it is wanted.
-  Example: an approximation of −0.002 EUR is shown as `−0.00€`; whether it should read `0.00€` is not recorded.
-  Source: transactions-list-design §14 "Limits found" and 7E; TASKS To Do "CRUD UI".
+- **RATES-02.8** (calc) A sub-unit approximation shows at least three significant digits (decimals = max(0, 3 − integer digits), never finer than the row's smallest unit); a sub-unit is used only when the shifted value is 1 or more, so a value below 1 of the smallest unit is written in the next unit down.
+  Example: ≈ 123.456 mBTC reads ≈ 123 mBTC; ≈ 1.2345 mBTC reads ≈ 1.23 mBTC; 0.0001234 BTC is written as 12,340 sat.
+  Source: transactions-list-design §14 "Other rulings taken during the run" (7F: `max(0, 3 − integer digits)`). app (2026-12-10): fixed, `src/format/currency.ts:212-240`.
+- **RATES-02.9** (calc) A tiny negative approximation that rounds to zero keeps its minus (Intl writes -0.00 and the formatter turns the sign into U+2212).
+  Example: An approximation of −0.002 EUR is shown as `−0.00€`.
+  Source: transactions-list-design §14 "Limits found" and 7E; TASKS To Do "CRUD UI". app (2026-12-10): `src/format/currency.ts:166-171,217`.
 - **RATES-02.10** (sync) The currency formats sync like any other table: every device starts with the same seed, which never conflicts, and a deleted format row falls back to the default one. Devices reload their formats after "Sync now".
   Example: a format changed on the laptop (no screen offers this yet) shows on the phone after the phone's "Sync now"; two fresh devices syncing for the first time report no conflict on any format.
   Source: TASKS Done "Currency formats (Pavel, 2026-10-30)"; CLAUDE.md "Sync tables" (`currency_formats`).
@@ -92,9 +91,9 @@ Where: the Accounts page ("Refresh rates"), and in the background everywhere
 - **RATES-04.1** (data) The central banks come from one public rates repo, one source per bank: the European (EUR), Georgian (GEL), Kazakh (KZT), Armenian (AMD) and Russian (RUB) banks, on one level above fawazahmed0. fawazahmed0 answers for codes no bank has, crypto among them, and only from its EUR file as direct; its other bases are crosses.
   Example: EUR → KZT today comes from the Kazakh bank; BTC → EUR, which no bank quotes, comes from fawazahmed0.
   Source: exchange-rates-decisions "Providers and priority", "Rates repo contract (v1)"; TASKS Done "Exchange rates — phase 2 (app side)".
-- **RATES-04.2** (calc) [gap] Two banks of the same level quoting the same pair directly: which one is stored is not recorded. The records say only "a direct rate from any provider of the level".
-  Example: on 2026-10-20 the Armenian bank gives AMD/KZT = 1.256 (1 AMD buys 1.256 KZT) and the Kazakh bank, quoting KZT per AMD, works out to 1.254. Whether the row stores 1.256 or 1.254 is not in the records.
-  Source: exchange-rates-decisions "Resolving a rate" 2.1 (comes closest).
+- **RATES-04.2** (calc) When two banks of the same level quote the same pair directly, the direct rate with the newest date is stored; on the same date, the provider that comes first in the app's provider list wins.
+  Example: on 2026-10-20 the Armenian bank gives AMD/KZT = 1.256 and the Kazakh bank, quoting KZT per AMD, works out to 1.254; the row stores the one of the provider listed first in `src/money/providers.ts`; if one of them dated 2026-10-21, that newer one would be stored.
+  Source: exchange-rates-decisions "Resolving a rate" 2.1 (comes closest). App today (2026-12-10): the direct rate with the newest date wins; on the same date the provider that comes first in the app's provider list wins (`edgesOf` keeps the first edge per direction), `src/money/resolveRate.ts:37-62`; `src/money/providers.ts:62`. Claude's call 2026-12-10: keep as the app does it. app (2026-12-10): `src/money/resolveRate.ts:37-62`; `src/money/providers.ts:62`.
 - **RATES-04.3** (calc) Banks have no rates before 2019-12-24 and fawazahmed0 none before 2024-03-02; a day the repo has no file for (not found) is nothing found.
   Example: a transaction dated 2019-12-20 gets no bank rate; with fawazahmed0 starting later, its pair shows "no rate" and a total over that day is a bound (RATES-07.4).
   Source: TASKS Done "Exchange rates — phase 1" (nothing before 2024-03-02), "phase 2" (nothing before 2019-12-24; a 404 is nothing found).
@@ -138,9 +137,9 @@ Where: Accounts, Transactions, budgets, wherever ≈ appears
 - **RATES-06.2** (data) Converted amounts are never stored and never added to an account's money; only rates are stored.
   Example: after a rate for KZT improves, the account's balance stays 250,000.00 KZT; only the ≈ figure changes.
   Source: exchange-rates-decisions "What rates are for".
-- **RATES-06.3** (calc) [gap] How an exact half-cent is rounded in a converted amount is not recorded.
-  Example: 0.25 GEL at 1 EUR = 2.00 GEL is exactly 0.125 EUR; whether the ≈ line reads 0.13€ or 0.12€ is not in the records.
-  Source: CLAUDE.md "Money" (converted amounts are approximations; no rounding rule given).
+- **RATES-06.3** (calc) A converted amount is rounded by Intl's default mode, half away from zero, so an exact half-cent rounds up in size.
+  Example: 0.25 GEL at 1 EUR = 2.00 GEL is exactly 0.125 EUR; the ≈ line reads 0.13€.
+  Source: CLAUDE.md "Money" (converted amounts are approximations; no rounding rule given). app (2026-12-10): `src/format/currency.ts:160-177`.
 
 ## RATES-07 Add up money in different currencies
 The user wants one total across accounts or transactions in different currencies.
@@ -172,9 +171,9 @@ Where: every page that shows ≈ amounts; the Accounts page's "Refresh rates"
 - **RATES-08.3** (screen) A pair that has never had a rate is named as missing, also when offline, and the total shown becomes a bound (RATES-07.4).
   Example: a fresh install offline with a KZT account: its group total names "no KZT → EUR rate".
   Source: TASKS Done "Account balances (cache)"; transactions-list-design §14 (browser check: "offline, the headers name 'no KZT → EUR rate'").
-- **RATES-08.4** (screen) [conflict] Whether a pair that failed to download is tried again by itself: TASKS Done "Follow-ups from the TASKS review (2026-10-28)" says a failed download is retried after 5 minutes or on the browser's online event; TASKS To Do "CRUD UI" (follow-ups from the Transactions list's build, later) says on that page a pair that failed or wrote nothing is not retried until the page is opened again. Neither says which one applies to a day header's rates.
-  Example: online again after a failed fetch, a day header on the Transactions page still says "no KZT → EUR rate": by the first record it fixes itself within 5 minutes; by the second only after the page is reopened.
-  Source: TASKS Done "Follow-ups from the TASKS review (2026-10-28)", Rates; TASKS To Do "CRUD UI" (Follow-ups from the list's build).
+- **RATES-08.4** (screen) A pair that failed to download is tried again by itself on the Accounts page (the rates store forgets failures on the browser's online event, and the service retries after 5 minutes) but not on the Transactions list's day headers, which ask each pair once until the page is opened again. Each record holds for its own page.
+  Example: Online again after a failed fetch: the Accounts page's total fixes itself; a Transactions day header still saying "no KZT → EUR rate" stays until the page is reopened.
+  Source: TASKS Done "Follow-ups from the TASKS review (2026-10-28)", Rates; TASKS To Do "CRUD UI" (Follow-ups from the list's build). app (2026-12-10): `src/views/useDayRates.ts:13,99-124`; `src/stores/rates.ts:76-89`; `src/components/transactions/rowShared.ts:128-142`.
 
 ## Decided, not built yet
 
@@ -194,12 +193,6 @@ Where: every page that shows ≈ amounts; the Accounts page's "Refresh rates"
 
 ## Gaps and conflicts
 
-- RATES-01.4 [gap] What makes a base-currency code refused.
-- RATES-02.8 [known defect] Sub-unit approximations: three significant digits decided, the build caps them at two decimals.
-- RATES-02.9 [gap] A tiny negative approximation that rounds to zero keeps its minus.
-- RATES-04.2 [gap] Two banks of one level quoting the same pair directly: which is stored.
-- RATES-06.3 [gap] The rounding of an exact half-cent in a converted amount.
-- RATES-08.4 [conflict] Whether a failed rate download is retried by itself (5 minutes, online event) or only when the page is reopened.
 
 ## Boundary notes
 

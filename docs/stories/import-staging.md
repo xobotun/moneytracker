@@ -137,9 +137,9 @@ Where: the Import page, the transaction dialog titled "Edit imported line" (phon
 - **STAGE-04.11** (screen) For a line that adds to one of the user's rows, the dialog opens on the transaction the line would be on its own; the row it adds to stays in the line's preview in the review.
   Example: the REWE.de line that adds to the user's 18:30 row opens as a new expense of −23.00 € at the bank's moment, not as the user's row.
   Source: engine call 409; calls-wave7.md "The transaction dialog opened from the review" 12.
-- **STAGE-04.12** (screen) While the line's PDF is on the device, the dialog shows the line's area of the PDF page under "The bank's line". With Hide amounts on, or when the PDF's bytes are missing or cannot be drawn, there is no crop and the raw line stays.
-  Example: a Revolut PDF line opens with a strip of the page showing that row; with Hide amounts on, only the raw line shows.
-  Source: decisions R1.39 (Pavel: "Maybe even a screenshot from pdf in addition?"); design §12 (Task P12 note, for Pavel, none confirmed); page calls 118, 119, 120.
+- **STAGE-04.12** (screen) While the line's PDF is on the device, the dialog shows the line's area of the PDF page under "The bank's line". With Hide amounts on, the crop and the raw line are replaced by a note that it is hidden while Hide amounts is on; when the PDF's bytes are missing or cannot be drawn, there is no crop and the raw line stays.
+  Example: a Revolut PDF line opens with a strip of the page showing that row; with Hide amounts on, a note says the line is hidden while Hide amounts is on, and neither the strip nor the raw line shows.
+  Source: decisions R1.39 (Pavel: "Maybe even a screenshot from pdf in addition?"); design §12 (Task P12 note, for Pavel, none confirmed); page calls 118, 119, 120. app (2026-12-10): `src/components/transactions/dialog/TransactionDialog.vue:448,833`; the raw line no longer stays while Hide amounts is on.
 
 ## STAGE-05 Make several bank lines one transaction
 The bank split one taxi ride into several card payments; the user wants one transaction of their sum, or wants them all to add to one row they typed.
@@ -192,9 +192,9 @@ Where: the Import page, the review and the dialog (phone and PC)
 - **STAGE-06.6** (data) A kept edit on a single line that matched one of the user's rows is never laid over the row silently: the line waits, locked with no default, and holds the rows its match found. "Add to this row" adds the bank's data to the row without the edit, putting the edit's note into the import's summary; "Two separate transactions" creates the edit as a transaction of its own.
   Example: the user keeps an edit (category Household, note "gift") on a REWE.de line that matches the 18:30 row: the line waits locked. "Add to this row" leaves the row's category and adds "gift" to the summary; "Two separate transactions" creates a new transaction in Household with the note "gift".
   Source: design §9.2 (2026-12-01, Task 17's review ruling, sensible); engine calls 202 (may be controversial), 219.
-- **STAGE-06.7** (data) A kept edit on a waiting pair that one of the user's transfers fits offers both choices: "A new transfer, not my row" keeps the edit as a transfer of its own, while "Two separate transactions" splits the pair into an expense and an income and does not apply the edit, which stays staged without a word on the page.
-  Example: an edit kept on a waiting pair, −200.00 € out of Revolut EUR and +200.00 € into Joint EUR: "A new transfer, not my row" makes the edited transfer beside the user's; "Two separate transactions" makes an expense of −200.00 € and an income of +200.00 €, and the edit is not used.
-  Source: engine call 452 (may be controversial); design §9.2 (engine call 343, 2026-12-09).
+- **STAGE-06.7** (data) A kept edit on a waiting pair that one of the user's transfers fits offers both choices: "A new transfer, not my row" keeps the edit as a transfer of its own, while "Two separate transactions" splits the pair into an expense and an income and does not apply the edit; the Decide panel warns that the kept edit is not used, and the split pair's first line carries the same warning.
+  Example: an edit kept on a waiting pair, −200.00 € out of Revolut EUR and +200.00 € into Joint EUR: "A new transfer, not my row" makes the edited transfer beside the user's; "Two separate transactions" makes an expense of −200.00 € and an income of +200.00 €, the edit is not used, and the panel says so.
+  Source: engine call 452 (may be controversial); design §9.2 (engine call 343, 2026-12-09). app (2026-12-10): `src/components/import/waitWords.ts:243-270`; `src/components/import/WaitPanel.vue:283,571`; `src/components/import/ReviewLineRow.vue:218`; since the call-343 follow-up (engine call 463) the page no longer says nothing about the unused edit.
 - **STAGE-06.8** (data) The same bank line arriving in another file (a later export, or the PDF beside its CSV) does not stop an edit kept on the line: the copy merges into the line, which keeps proposing the edit.
   Example: an edit kept on a Lidl line of the October–November export; the November–December export with the same line is dropped: the review still shows one Lidl line, with the edit, and Import writes it.
   Source: final-review-4.md ("`edit_refs` after merges and bridges", M1, probed).
@@ -363,12 +363,12 @@ Where: the Import page in two tabs or windows of one device
 - **STAGE-12.7** (data) Undo never takes back another Import than its own: it is refused once another Import went in after it, and its step on the review restores lines only while the record is still the one it undid.
   Example: tab A imports; tab B then Save nows a line; tab A's "Undo this import" is refused with "This import can no longer be undone: only the last import can, and another went in after it."
   Source: engine calls 380, 386.
-- **STAGE-12.8** (data) [gap] What should happen when two tabs answer two parts of one file's account question is not decided. Today one answer is lost and that part is asked again; staged rules are not lost.
-  Example: tab A answers the file's Current part with Revolut EUR; tab B, not reloaded, answers its Deposit part with Rainy day: one of the two answers is gone and its part is asked again, with nothing saying why.
-  Source: engine call 440 ("a part answer still reads the file as the tab holds it"); final-review-2.md (the implementer's concerns: "fine to defer").
-- **STAGE-12.9** (screen) [gap] What Keep for import should do from a stale tab on a line the other tab already imported is not decided. Today the dialog closes as if the edit was kept, the edit is lost and nothing is said; the records give Save now's refusal "This line is no longer in the review." but decide nothing for Keep for import.
-  Example: tab A imports the nahkauf line; tab B's dialog on it sets Groceries and presses Keep for import: the dialog closes, no edit exists anywhere, and no message shows.
-  Source: final-review-2.md (the implementer's concerns: "Fix if wanted … Fine to defer"); design §9.5 (2026-12-09 note), closest.
+- **STAGE-12.8** (data) When two tabs answer two parts of one file's account question, one answer is lost and that part is asked again; staged rules are kept.
+  Example: Tab A answers the file's Current part with Revolut EUR; tab B, not reloaded, answers its Deposit part with Rainy day: one answer is gone and its part is asked again, with no explanation.
+  Source: engine call 440 ("a part answer still reads the file as the tab holds it"); final-review-2.md (the implementer's concerns: "fine to defer"). app (2026-12-10): `src/stores/importReview.ts` (answerPart reads the file as the tab holds it).
+- **STAGE-12.9** (screen) Keep for import from a stale tab on a line the other tab already imported closes the dialog as if the edit was kept: nothing is kept and nothing is said.
+  Example: Tab A imports the nahkauf line; tab B's dialog on it sets Groceries and presses Keep for import: the dialog closes, no edit exists anywhere and no message shows.
+  Source: final-review-2.md (the implementer's concerns: "Fix if wanted … Fine to defer"); design §9.5 (2026-12-09 note), closest. app (2026-12-10): `src/stores/importReview.ts:1706-1735`.
 - **STAGE-12.10** (data) A row decision on a line that is now under Seen before, and whose proposal there is not an add to that row, is refused, so a stale tab can never make Import create a duplicate beside the picked row. For a line seen before that the user did not ignore, the refusal reads "A line seen before adds to no row: import it again as a transaction of its own."
   Example: tab B still shows a Lidl line as waiting after tab A imported it; in tab B the user picks the 15:30 row for it: the pick is checked against the stored review, refused with that sentence, and no second transaction appears beside the 15:30 row.
   Source: engine calls 416, 418, 437; progress.md (R3's review, I1: a Seen before pick made Import create a duplicate, "reachable via P4's bar and a stale tab").
@@ -472,7 +472,7 @@ Where: the Import page: the result's "Undo this import" and the Save now and Ign
   Source: engine call 377; calls-wave7.md "Import, its result and Undo" 8.
 - **STAGE-16.10** (data) [gap] How the user undoes the written batches of a failed Import is not recorded. When a later batch is refused in the app's database, the batches written stay undoable (engine call 389), but the page shows no result and no Undo beside the error (page call 52, whose reason, that the store would refuse an incomplete record, holds only when a step on the review failed), and no other place offers it.
   Example: 900 lines in 3 batches; the third is refused in the app's database: 600 lines are in, and the user wants them out again, but the page shows only the error.
-  Source: engine call 389; page call 52 (may be controversial); page plan Task P7 route (2026-12-03: "Offer Undo beside a failed Import's error when the batches that were written have the stamp"), closest.
+  Source: engine call 389; page call 52 (may be controversial); page plan Task P7 route (2026-12-03: "Offer Undo beside a failed Import's error when the batches that were written have the stamp"), closest. App today (2026-12-10): the page shows the error only, no result and no Undo; the batches written stay undoable by the engine, `src/stores/importReview.ts:520-539`; `src/import/undo.ts`. Claude's call 2026-12-10: show the Undo beside a failed Import's error when batches were written, as page plan P7 says; to build, see TASKS.md "Testing".
 
 ## STAGE-17 See and change what the import remembers
 The user looks over the rules the import keeps (which account a file part is, fixed texts, cards, cash accounts, fee and tax categories), and changes or removes one.
@@ -527,8 +527,6 @@ Where: not on a page yet (the records sync with the lines)
 ## Gaps and conflicts
 
 - STAGE-06.9 [known defect] An edit kept on a staged pending line is dropped without a word when its completed line arrives, or when the line's file is removed while its copy stays (final-review-4 m2, deferred); decided: not silently.
-- STAGE-12.8 [gap] Two tabs answering two parts of one file's account question: one answer is lost.
-- STAGE-12.9 [gap] Keep for import from a stale tab on a line the other tab imported: the edit is lost without a word.
 - STAGE-16.10 [gap] No place on the page to undo the written batches of a failed Import.
 
 ## Boundary notes

@@ -35,12 +35,12 @@ Where: the Import page (phone and PC); Android's "Send to" (installed app)
 - **STMT-01.11** (data) A shared file with no type is kept as an unknown binary type and handed to the page as it came; received files are listed in the order they arrived.
   Example: three files shared at once, `b.csv`, `a.csv`, `c.pdf` in that order, are listed `b.csv`, `a.csv`, `c.pdf`.
   Source: page plan P14, "Calls made" 20, 21; calls-wave7.md "Sharing from Android" 2.
-- **STMT-01.12** (screen) [gap] Which MIME types real senders put on a CSV is not known: the manifest lists `text/csv`, `text/comma-separated-values`, `application/csv` and `.csv`, and the records say a sender using another type may need one more entry. The records do not say what the user sees when a CSV does not appear in the share sheet at all, nor whether "Send to" works on a real phone.
-  Example: the user shares a CSV from a file manager that labels it with a type the manifest does not list: it is unknown whether "Money Tracker" shows in the share sheet.
-  Source: page plan P14 ("not checked"); TASKS "Import" ("Phone test, Android's 'Send to'", real Android not run); handover-3.md §2.
-- **STMT-01.13** (screen) [gap] No limit on how many files or how large a file the drop zone and the file dialog take is recorded (only a share has the limits of STMT-01.9), nor what the page does with a very large PDF.
-  Example: the user drops 60 PDFs of 5 MB each at once: the records do not say whether all are staged or the drop is refused.
-  Source: design §14 (history years of lines, measured for 1,600 and 5,000 lines only); page plan P14 (limits apply to shares).
+- **STMT-01.12** (screen) The manifest lists `text/csv`, `text/comma-separated-values`, `application/csv`, `.csv`, `application/pdf` and `.pdf` as share types; nothing tells the user when a CSV is not offered, and "Send to" on a real phone was not run.
+  Example: A file manager labels a CSV with a type the manifest does not list: "Money Tracker" may not show in the share sheet and nothing explains why.
+  Source: page plan P14 ("not checked"); TASKS "Import" ("Phone test, Android's 'Send to'", real Android not run); handover-3.md §2. app (2026-12-10): `vite.config.ts:73-92`.
+- **STMT-01.13** (screen) A drop or a picked file has no limit on count or size; only a share has limits (STMT-01.9).
+  Example: The user drops 60 PDFs of 5 MB each at once: all are taken, with no limit.
+  Source: design §14 (history years of lines, measured for 1,600 and 5,000 lines only); page plan P14 (limits apply to shares). app (2026-12-10): `src/components/import/ImportDropZone.vue:53`.
 
 ## STMT-02 See what each file is and what it brought
 After dropping, the user checks that the app understood each file before going on.
@@ -93,9 +93,9 @@ Where: the Import page, the account question (phone and PC)
 - **STMT-03.2** (screen) Each part shows its line count and why an account is suggested; the accounts of the part's currency are listed best first, the best one is pre-picked and drawn as a suggestion; an account the ranking scores 0 is never offered as the likely one and never pre-picked.
   Example: a EUR part, with accounts "Revolut EUR" (its balance continues the file) and "Wallet EUR" (nothing in common): "Revolut EUR" is pre-picked with its reason; "Wallet EUR" is listed after it without a reason and is not pre-picked.
   Source: page plan P3, "Calls made" 4, 35; decisions R1.6 (Pavel: "Not sure what exactly is meant here, but it is sensible").
-- **STMT-03.3** (calc) One shared ranking serves every format and learns nothing: it lists the live accounts in the part's currency and scores them from what the file says (a header IBAN or masked card, the currency, the file name, pocket names, the first balance), the rules, lines already recorded for the account, a running balance that continues the account's balance in the app, and the same name. Deleted and archived accounts are not ranked, and an account name shorter than 3 characters never matches a file name.
+- **STMT-03.3** (calc) One shared ranking serves every format and learns nothing: it lists the live accounts in the part's currency (the currency only filters, it adds no score) and scores them from what the file says (a header IBAN, the file name, pocket names, the first balance), the rules (a masked card counts only through an identifier rule), lines already recorded for the account, a running balance that continues the account's balance in the app, and the same name. Deleted and archived accounts are not ranked, and an account name shorter than 3 characters never matches a file name.
   Example: two EUR accounts, "Revolut EUR" (balance 100.00 € on 31 Oct) and "Wallet EUR" (balance 0.00 €); the file's first line has Amount −14.78 and Fee 0.15 and Balance 85.07: the balance before it is 85.07 − (−14.93) = 100.00, which continues "Revolut EUR" and not "Wallet EUR"; an archived "Old Revolut EUR" of 100.00 € is not offered.
-  Source: design §11.2 "Account suggestions" (Pavel: "Try to add heuristics to the pdf parsing engine – and use those to rank which accounts are more likely"); decisions R2.2 (Pavel: "Yup, looks good. Thanks!"); engine plan "Calls made" 115, 118, 119.
+  Source: design §11.2 "Account suggestions" (Pavel: "Try to add heuristics to the pdf parsing engine – and use those to rank which accounts are more likely"); decisions R2.2 (Pavel: "Yup, looks good. Thanks!"); engine plan "Calls made" 115, 118, 119. app (2026-12-10): `src/import/accounts.ts:8-15`; the currency is a filter and the card goes only through an identifier rule, where the design lists both as ranking evidence.
 - **STMT-03.4** (calc) A file's balance before its first line is its first balance minus that line's account-side amount, where the account side is Amount minus Fee, so a fee charged on top is included.
   Example: first line Amount −14.78, Fee 0.15, Balance 85.07: the account side is −14.78 − 0.15 = −14.93, so the balance before the line is 85.07 − (−14.93) = 100.00.
   Source: engine plan "Calls made" 119; design §11.1 ("Revolut's account-side amount is always Amount − Fee").
@@ -113,7 +113,7 @@ Where: the Import page, the account question (phone and PC)
   Source: decisions R1.7 (Pavel: "I trust you on these, if they are marked 'sensible'"); page plan P3, "Calls made" 36.
 - **STMT-03.9** (screen) Cancelling the account question asks "Remove the files?" first; it then removes every file that still has a part with no answer and keeps the files whose parts are all answered.
   Example: two files are staged, `a.csv` fully answered and `b.csv` with one open part; Cancel, confirmed, removes `b.csv` and keeps `a.csv`.
-  Source: page plan "Calls made" 33 (may be controversial, not answered by Pavel).
+  Source: page plan "Calls made" 33 (may be controversial, not answered by Pavel). app (2026-12-10): `src/components/import/PartQuestions.vue:324` ("Remove the files?" is the dialog header).
 - **STMT-03.10** (screen) A Revolut Deposit line is assigned to a pocket's account by the pocket name in its text. A line naming no known pocket (a pocket's first deposit, which carries a default product name because the pocket was renamed later, and a Revolut Pay purchase funded from a pocket) is "decided line by line in the review": it waits for the user, whose choice can become a rule, unless a savings statement among the files assigns it.
   Example: a Deposit line `To EUR Holiday` goes to "Holiday"; a line with the default product name waits; with the pocket's savings statement dropped too it is assigned to that pocket when exactly one pocket's savings line pairs with it, and waits when two do.
   Source: design §11.3, §7.3; decisions R1.8, Round 10 (Pavel: "Yeah, there was a rename one day."); engine plan "Calls made" 193.
@@ -156,9 +156,9 @@ Where: the Import page (reading happens when files are dropped)
 - **STMT-04.8** (data) The CSV has no purchase side: a foreign card payment in the CSV carries only the account-side amount; the original currency and amount come only from the PDF.
   Example: a payment in USD debited 11.06 € shows in the CSV as −11.06 EUR only; with the same month's PDF in the review the line also gets "12.00 USD".
   Source: decisions "What the samples showed" (first round: "The Revolut CSV has no original currency for a foreign payment"); design §7.2.
-- **STMT-04.9** (screen) [gap] Whether a CSV in another language of the Revolut app (other line-type words, other date or number formats) is read is not known: the key leaves Type and Description out, so the English variants do not matter, but the records list other languages as an open point and name no behaviour for a file whose dates or numbers differ.
-  Example: the user exports from a Revolut app set to German: whether its header and its numbers are read, or the file is "Not readable", is not recorded.
-  Source: design §16 "Other app languages" (open, with a sample that would settle it); decisions "What the samples showed" (second round: the Type wording changes with the app's language).
+- **STMT-04.9** (screen) The Revolut CSV header must match the English header character for character; a file with another header, a translated one included, is listed "Not recognised".
+  Example: The user exports from a Revolut app set to German: its header differs and the file is "Not recognised".
+  Source: design §16 "Other app languages" (open, with a sample that would settle it); decisions "What the samples showed" (second round: the Type wording changes with the app's language). app (2026-12-10): `src/import/revolutCsv.ts:140-142`.
 - **STMT-04.10** (screen) A CSV whose header is not Revolut's, such as another bank's, is listed as "Not recognised", with the reason "No reader knows this kind of file yet.": a file is recognised as Revolut's by its header row, and the file that no reader recognises is listed as unknown and not read. "Not readable" is the lot of a file a reader has recognised (STMT-04.1).
   Example: a CSV of another bank, with columns Date, Details, Debit, Credit, is dropped: the list says "Not recognised", and the review holds no line from it.
   Source: design §5 step 2 and §12 ("Not recognised: no reader knows the format"); engine plan Task 8 interfaces (`readStatement`: "the first reader that recognises it; else 'unknown', note 'Not recognised'"; the Revolut reader recognises by the header). Import-map's "only a wrong header ... still makes it 'Not readable'" speaks of a file the reader has already taken as Revolut's; the records do not say how much of the header recognition checks, so a Revolut-looking header with a missing column is "Not readable" by STMT-04.1.
@@ -190,16 +190,16 @@ Where: the Import page (reading happens when files are dropped)
   Source: engine plan "Calls made" 75, 76, 78, 83 (built); contrast with STMT-04.6.
 - **STMT-05.8** (screen) [gap] Pavel's answer "Import stable rows, keep only the unknown as un-parseable" was given for an unknown State in a CSV; the records do not say whether he wants the same for a PDF row the reader cannot read (STMT-05.7) or a savings row (STMT-05.9), where the file is refused whole.
   Example: a 40-line PDF has one row with two amounts under one column: the app refuses all 40 lines; whether it should stage 39 and name the row is not recorded.
-  Source: decisions "2026-12-09: answers on the build's calls" (engine call 52, CSV only); engine plan "Calls made" 76, 83, 85.
+  Source: decisions "2026-12-09: answers on the build's calls" (engine call 52, CSV only); engine plan "Calls made" 76, 83, 85. App today (2026-12-10): any unreadable PDF or savings row refuses the whole file; nothing is skipped and named, `src/import/revolutPdf.ts:450,556`; `src/import/revolutSavings.ts:220-240`. Claude's call 2026-12-10: a row missing only an optional field is staged as un-parseable and named while the rest is read, following Pavel's CSV answer; an unreadable amount still refuses the file; to build, see TASKS.md "Testing".
 - **STMT-05.9** (data) A savings statement holds one pocket's deposits, withdrawals and daily net interest with dates only and that pocket's own running balance on every line; it must name exactly one pocket on every line, a row with both or neither of Money in and Money out, or no Balance, or a negative Money in or Balance, makes the file "Not readable", and so do amounts in two currencies.
   Example: a savings statement whose lines name "Holiday" and "Rainy day" is "Not readable"; one naming only "Holiday" imports that pocket's lines, dated only.
   Source: design §7.3 "What it has", "Alone"; engine plan "Calls made" 83, 84, 85.
 - **STMT-05.10** (screen) A PDF is read offline from the first visit: its reader and worker are downloaded and kept at install like the rest of the app, so, with the network off after the first visit, dropping a PDF still reads it.
   Example: after the first visit and a reload, the user turns the network off and drops a statement PDF: it is read and listed with its format.
   Source: decisions "Pavel's chat message, 2026-11-29" (Pavel: "I want 'pdfjs-dist, loaded only when a PDF is read' be available offline as well, not on-demand"); design §12 "pdf.js works offline"; import-map "Build: pdf.js and the time-zone lookup"; handover-3.md §2 (the offline built app checked in a browser).
-- **STMT-05.11** (screen) [gap] A PDF from a browser older than Chrome or Edge 119, Firefox 121 or Safari 17.4 cannot be read: the records name the floor but not what the user sees.
-  Example: the user opens the Import page in Safari 17.0 and drops a statement PDF: what the page says is not recorded.
-  Source: engine plan "Calls made" 41; import-map "Build: pdf.js".
+- **STMT-05.11** (screen) The app makes no browser check for PDF support: when pdf.js fails to load the file is listed "Not readable", and when pdf.js cannot open it "Not recognised".
+  Example: The user drops a statement PDF in a browser below the pdf.js floor: pdf.js fails to load and the file is listed "Not readable".
+  Source: engine plan "Calls made" 41; import-map "Build: pdf.js". app (2026-12-10): `src/import/pdfText.ts:9`; `src/import/detect.ts:85-98`.
 
 ## STMT-06 Not bring the same line twice
 The user's statements overlap: this month's export repeats last month's end, the same month arrives as CSV and as PDF, two accounts' exports share a day. Each line should become one transaction, once.
@@ -241,9 +241,9 @@ Where: the Import page (the review's "Seen before" group), every import
 - **STMT-06.12** (sync) Two devices importing the same file before they sync make one transaction, not two: a transaction an import creates takes an id computed from its line, the same on every device, and the sync merge joins the two copies into one row; the id is time-ordered by the line's moment. A transfer made of two lines takes its id from the line with the smaller id.
   Example: the phone and the PC each import the same 5-line CSV offline, then sync: the account holds 5 transactions, not 10.
   Source: design §6.5 (Pavel: "Will almost never happen, by the way. But it's better to have failsafes."), §6.1. See also SYNC-05 and TZ-15.4 for the sync side.
-- **STMT-06.13** (data) [gap] Which zone a re-imported file is read in is part of its lines' keys (both moments are instants computed from the file's zone): the records do not say what the second import of the same file does when its zone comes out differently, for example read on a device outside Berlin's zone with no earlier lines to match, then changed in the first import.
-  Example: the same export is imported once under Europe/Berlin and again, after the user changed the file's zone to another zone, in a later import: the keys of its lines differ by hours; whether they are seen before or new duplicates is not recorded.
-  Source: design §7.1 "The file's zone", "Key of a completed line" ("the key does not depend on the zone the file was written in"); decisions R1.26, R1.27.
+- **STMT-06.13** (data) The zone a file is read in is chosen by the lines already recorded for the account (3 or more completed lines); with none, Berlin; a zone the user types keys the lines again. A second import of the same file whose zone comes out differently, with no earlier lines to go by, is not tried again under the first zone.
+  Example: the same export is imported once under Europe/Berlin, then again after the user changed the file's zone: the keys of its lines differ by hours, and the second import does not look for them under the first zone.
+  Source: design §7.1 "The file's zone", "Key of a completed line" ("the key does not depend on the zone the file was written in"); decisions R1.26, R1.27. App today (2026-12-10): the zone is chosen by the lines already recorded (3 or more completed), Berlin otherwise; a typed zone keys the lines again; a second import with a differing zone and no earlier lines is not tried, `src/import/keys.ts:980`; `src/stores/importReview.ts:1198`. Claude's call 2026-12-10: keep as the app does it. app (2026-12-10): `src/import/keys.ts:980`; `src/stores/importReview.ts:1198`.
 
 ## STMT-07 One payment in the CSV and in the PDF is one line
 The user attaches both exports of one account; the PDF adds what the CSV lacks and the CSV adds the times.
@@ -326,12 +326,7 @@ Where: what is stored (no page)
 
 ## Gaps and conflicts
 
-- STMT-01.12 [gap] Which MIME types real senders put on a CSV, and what the user sees if the app does not show in the share sheet.
-- STMT-01.13 [gap] No recorded limit on the number or size of dropped or picked files.
-- STMT-04.9 [gap] Whether a CSV exported by a Revolut app in another language is read.
 - STMT-05.8 [gap] Whether an unreadable PDF or savings row should be named and skipped as a CSV row is.
-- STMT-05.11 [gap] What the user sees on a browser too old for the PDF reader.
-- STMT-06.13 [gap] What a second import of the same file does when its zone, and so its keys, differ.
 
 ## Boundary notes
 

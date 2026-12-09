@@ -178,7 +178,7 @@ Where: a budget's Moves section; the Move dialog (phone and PC)
   Source: decisions 8.8 and its note of 14 Nov; design §12; data-design §5.
 - **PILE-07.4** (data) [gap] A move needs an amount that makes sense, but the records do not say what a move of zero, a move of a negative amount, or a move with the same budget and period on both sides does, or whether a move may take out more than the giving side holds.
   Example: the user types 0.00 €, or moves 80.00 € out of a budget that holds 30.00 €: whether Save refuses, and with what reason, is not in the records.
-  Source: step1-pages-plan (the MoveDialog task names only the unpicked To side as refused); decisions 8.8 (editable and removable).
+  Source: step1-pages-plan (the MoveDialog task names only the unpicked To side as refused); decisions 8.8 (editable and removable). App today (2026-12-10): Save refuses an amount of 0 or below ("The amount must be above 0.") and the same budget and period on both sides; a move larger than what the giving side holds is allowed and nothing warns, `src/components/budgets/moveForm.ts:69-91`. Claude's call 2026-12-10: warn when a move is larger than what the giving side holds; still allowed; to build, see TASKS.md "Testing".
 
 ## PILE-08 Spread a big purchase over several periods
 The user spent 500.00 € on furniture against a limit of 200.00 € a month and wants budgeting to show it as 200.00 € now and 150.00 € in each of the next two months, while the bank still shows one purchase.
@@ -210,10 +210,10 @@ Where: a budget's page, a transaction row's "Spread over periods…" and its dia
   Source: ux-fixes-plan calls 96 and 97 (ruled during the build).
 - **PILE-08.9** (data) [gap] What happens to a spread's moves when the purchase is later edited (its amount, its day, the budget that counts it), deleted, or left out of the budget: the moves keep a link to the purchase, but nothing says they follow it.
   Example: the 500.00 € IKEA purchase is changed to 450.00 € or deleted: whether the two 150.00 € moves stay, change or go is not in the records.
-  Source: data-design (the `spread_of` column on `budget_moves`); design §9.
+  Source: data-design (the `spread_of` column on `budget_moves`); design §9. App today (2026-12-10): the moves stay exactly as written; nothing reads `spread_of` after creation, so editing or deleting the purchase leaves them, `src/db/types.ts:322`; `src/stores/budgets.ts:1873`.
 - **PILE-08.10** (screen) [gap] Whether Spread is offered for a budget whose period is one-off or open-ended, which has no later periods to borrow from.
   Example: a journey budget with one period of 3 to 10 Aug: the records do not say what the dialog offers or refuses.
-  Source: design §9 (a spread borrows "from those periods"); step1-plan call 21.
+  Source: design §9 (a spread borrows "from those periods"); step1-plan call 21. App today (2026-12-10): Spread is offered on any counted expense row with a rate; a later share with no period reads "No period" and Save throws "The budget has no period for share N", `src/components/budgets/CountedRowItem.vue:61`; `src/components/budgets/SpreadDialog.vue:298`; `src/stores/budgets.ts:1888`. Claude's call 2026-12-10: no Spread when the budget has no later period; to build, see TASKS.md "Testing".
 
 ## PILE-09 Trust a pile after the past changes
 The user corrects an old transaction, syncs two devices or looks at next month, and expects the piles to agree with the rows.
@@ -237,9 +237,9 @@ Where: a budget's page and the Budgets page; sync (phone and PC)
 - **PILE-09.6** (calc) Changing a budget's carry-over rule is kept per period like other settings, so what it does to past periods depends on the scope chosen: "from this period on" leaves closed periods as they were, and "all history" (typed "rewrite history") works them out again with the new rule.
   Example: Max's money (limit 100.00 €) dropped leftovers until now. October counted 60.00 € and its 40.00 € was dropped. Changing the rule to "own pile" from this period on leaves November's pile at 0.00 €; changing it for all history gives November a pile of 40.00 € and an allotted of 140.00 €.
   Source: design §7 (carry-over is among what is kept per period; the scope choices), §8 (piles are computed from the history); decisions 8.2. The effect on the pile is read from those two sections, not stated as such.
-- **PILE-09.7** (calc) [gap] Whether spending that falls before a new budget's start feeds a pile; and what a pile does when a budget switches to another named period.
-  Example: Food starts on 15 Nov with a limit of 500.00 € and leftovers kept; the October spending shown before its start is 300.00 €. Whether October leaves a leftover, or a pile begins at 0.00 € on the start, is not in the records; the same for a budget moved from a monthly to a weekly period with a pile in hand.
-  Source: design §7 (periods before the start "show spending only, without a verdict"; the budget's page replaced that with "Starts <day>", GAUGE-13.7), §8 ("A pile starts at 0"); step1-plan call 48 (only a currency change is ruled).
+- **PILE-09.7** (calc) Spending that falls before a budget's start is outside every period and feeds no pile; the first period's pile starts at 0.00 €. A budget that switches to another named period keeps one ledger over its periods, so its pile continues.
+  Example: Food starts on 15 Nov with a limit of 500.00 € and leftovers kept; October's 300.00 € of spending leaves no leftover and the pile begins at 0.00 € on the start. Moved from a monthly to a weekly period with a pile in hand, Food keeps the pile.
+  Source: design §7 (periods before the start "show spending only, without a verdict"; the budget's page replaced that with "Starts <day>", GAUGE-13.7), §8 ("A pile starts at 0"); step1-plan call 48 (only a currency change is ruled). App today (2026-12-10): spending before a budget's start is outside every period, so no pile; the first period starts at 0; a switch of period keeps one ledger over the budget's periods, so the pile continues, `src/budgets/engine.ts:990`. Claude's call 2026-12-10: keep as the app does it. app (2026-12-10): `src/budgets/engine.ts:990`.
 
 ## PILE-10 What archiving does to carry-over and moves
 The user archives a budget that others feed, or that feeds others.
@@ -248,9 +248,9 @@ Where: a budget's page, Archive (phone and PC)
 - **PILE-10.1** (data) A budget is never deleted, so no carry-over destination, move side or keep-out ever points at a missing budget; one that names an archived budget keeps working as written until the archive day, after which nothing lands in it.
   Example: Food sends its leftover to Old trip. Old trip is archived from 1 Nov: Food's October leftover would land on 1 Nov and is dropped (PILE-04.4); its September leftover landed on 1 Oct and stays in Old trip's pile.
   Source: design §12 ("Budgets are never deleted ... carry-over and moves toward it stop from its archive date on"); decisions 8.6; step1-plan call 53. See also GAUGE-13.6 for an open-ended budget viewed at a past date.
-- **PILE-10.2** (calc) [gap] What happens to the money an archived budget still holds in its own pile, and to moves out of an archived budget made for days after its archive day.
-  Example: Old trip holds 80.00 € when it is archived; whether that money stays, is dropped or may still be moved out is not in the records, which name only what lands toward an archived budget.
-  Source: design §12 and §10.5; step1-plan call 53.
+- **PILE-10.2** (calc) The money an archived budget holds in its own pile is computed as before, and moves out of an archived budget, also for days after its archive day, are allowed and land.
+  Example: Old trip holds 80.00 € when it is archived: its pile still holds 80.00 €, and the user can still move that money out to another budget.
+  Source: design §12 and §10.5; step1-plan call 53. App today (2026-12-10): moves out of an archived budget are allowed and land; its own pile is computed as before, `src/budgets/piles.ts:173`. Claude's call 2026-12-10: keep as the app does it. app (2026-12-10): `src/budgets/piles.ts:173`.
 
 ## Decided, not built yet
 
@@ -271,8 +271,6 @@ Where: a budget's page, Archive (phone and PC)
 - PILE-07.4 [gap] What a move of zero, a negative amount, the same side twice, or more than the giving side holds does.
 - PILE-08.9 [gap] What a spread's moves do when the purchase is edited, deleted or counted elsewhere.
 - PILE-08.10 [gap] Whether Spread is offered for a one-off or open-ended period with no later periods.
-- PILE-09.7 [gap] Whether spending before a new budget's start feeds a pile, and what a pile does when the budget switches to another named period.
-- PILE-10.2 [gap] What becomes of the money in an archived budget's own pile and of moves out of it after its archive day.
 
 ## Boundary notes
 

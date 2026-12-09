@@ -130,3 +130,12 @@ Pavel asked for the catalogue, A's backbone. The rest of A is in §5 as proposal
     
     Unanswered calls stay as the app does it now. What the app does for each was read from the code on 2026-12-09.
   - Pavel, going away for the evening: "please continue until 7d period is 60% used." Next: phase 2 (§5), comparing the catalogue with the tests and the code, starting with a pilot area.
+- **2026-12-10, night:**
+  - Phase 2 done for all 16 areas (`docs/stories/coverage/`). Of 1,408 rules:
+    - 979 are tested, 250 partly, 72 untested;
+    - for 13 the code does something else;
+    - 87 gaps or conflicts are answered by the code;
+    - 6 known defects are confirmed and 1 is fixed.
+  - Gaps and conflicts triaged. The minor ones became rules sourced to the app; the open ones keep their markers, with what the app does today in Source.
+  - Fixes found are in TASKS.md "Testing".
+  - The unit suite was run under five machine zones: no app bug, 5 tests that assume Berlin.

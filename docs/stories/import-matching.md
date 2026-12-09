@@ -151,7 +151,7 @@ Where: the review; the transactions after Import
   Source: engine call 181; import-design §9.2 ("the line is incomplete").
 - **MATCH-07.9** (data) [gap] What a currency exchange line between the user's Revolut currency accounts becomes is not recorded: no sample had one, and the reader files it under an "other" kind with no stated outcome.
   Example: the user exchanges 100.00 € into AMD inside Revolut; whether the EUR line becomes an expense, a transfer to an AMD account, or waits is not in the records.
-  Source: import-design §16 ("Currency exchanges … none in a year of samples"); decisions Round 9, "What the samples showed (second round)" ("Still unknown"); engine call 53.
+  Source: import-design §16 ("Currency exchanges … none in a year of samples"); decisions Round 9, "What the samples showed (second round)" ("Still unknown"); engine call 53. App today (2026-12-10): an exchange line has kind "other" and is planned as an ordinary expense or income, incomplete until a category is guessed, `src/import/revolutCsv.ts:60`; `src/import/revolutPlan.ts:212-256`.
 
 ## MATCH-08 Have my moves between my own Revolut accounts become one transfer
 Moving money to a pocket, or between the personal and the joint account, shows as two lines; together they are one transfer, not an expense and an income.
@@ -214,7 +214,7 @@ Where: the review, "Adds to your row" and waiting lines
   Source: import-design §9.3 (the manager's ruling in R1's fix round 1, "sensible, for Pavel"); engine calls 344, 355; page call 83; calls-wave6-night item 1 (sent to Pavel, not answered).
 - **MATCH-10.8** (calc) [conflict] A pair made on identifier evidence from two banks' statements that fits a transfer the user typed only beyond the add window (but within 5 days): engine call 339 (may be controversial, not answered) makes it wait with his transfer proposed, where a single evidence line would be added without asking; Pavel's answer on typed transfers between banks (review page R1.23) is that direct evidence in the export means no waiting for him. Only reachable once a second bank's statements are read.
   Example: a rule maps ****5520 to Card AMD; the Revolut line "Transfer to ****5520" −150.00 € of 3 Mar pairs on evidence with a Card AMD statement line of +60,000 AMD of 4 Mar; the user typed that transfer on 2 Mar. By call 339 the pair waits proposing his transfer; by R1.23 it would add to it without asking.
-  Source: engine call 339; review page R1.23; import-design §8.5.
+  Source: engine call 339; review page R1.23; import-design §8.5. App today (2026-12-10): the pair waits with his transfer proposed (and, with one fit, preselected as an add); a pair on identifier evidence is not told apart, `src/import/match.ts:393-399`. On the calls page of 2026-12-09.
 
 ## MATCH-11 Have cash withdrawals land in my cash account
 An ATM withdrawal moves money from the card into the user's wallet; it is a transfer into a cash account, never spending.
@@ -275,7 +275,7 @@ Where: the review, "Completes a pending one" and waiting lines
   Source: decisions retro answers (engine calls 106–110, "OK as built"; Pavel: "Rare thing, will likely go away after openbanking api is connected."); TASKS "Import" ("Known limit of the import").
 - **MATCH-12.14** (data) [gap] What happens when a payment's started moment differs between its pending and its completed CSV line is not recorded: the completion is looked for at the same second, so it would not be found, and whether the pending transaction then stays beside a new one is not said. No sample had a line in both states.
   Example: the pending −38.00 € started at 07:55:12; the completed line says started 07:55:40, −38.00 €: whether it completes the pending row or makes a second −38.00 € expense is not in the records.
-  Source: import-design §7.1 ("Whether they do change is untested"), §16 ("Pending → completed"); decisions Round 9, "What the samples showed (second round)".
+  Source: import-design §7.1 ("Whether they do change is untested"), §16 ("Pending → completed"); decisions Round 9, "What the samples showed (second round)". App today (2026-12-10): the completion is looked for at the same second, so a changed started moment makes a new line and a second transaction, `src/import/keys.ts:398-405,662`.
 
 ## MATCH-13 Pair a bank line with one of my rows by hand
 The app did not pair a line with the row the user knows it is (the rate was far off, the time hours away); he picks the row himself, and his row is corrected to the bank's.
@@ -310,9 +310,10 @@ Where: the review; the transaction dialog of a line
 - **MATCH-14.4** (calc) Guesses read what the earlier lines' transactions say now, so a category the user changes later on the Transactions page teaches the memory; a line whose transaction is deleted does not count.
   Example: four "KIOSK MITTE" lines were imported as Food; the user changes the newest three to Household on the Transactions page; the next "KIOSK MITTE" line is guessed as Household, "the last 3 in a row".
   Source: decisions Round 9 (Pavel: "Yeah, that may be even better, I suppose."; it replaces the Round 5 answer); import-design §10.
-- **MATCH-14.5** (calc) An example's category is its transaction's largest part on the account side, so a fee part never outvotes the purchase; the two lines of one transaction (its CSV and its PDF line) count once; a deleted or archived tag in an example counts as no outcome.
+- **MATCH-14.5** (calc) [known defect] An example's category is its transaction's largest part on the account side, so a fee part never outvotes the purchase; the two lines of one transaction (its CSV and its PDF line) count once; a deleted or archived tag in an example counts as no outcome.
   Example: an earlier line's transaction holds Groceries −40.00 € and Bank fees −0.60 €: it counts as a vote for Groceries.
   Source: engine calls 167, 168, 170.
+  Defect: coverage 2026-12-10, only a deleted tag counts as no outcome (`liveTag` checks `deleted_at_utc`, not `archived_at_utc`), so an archived category or merchant still votes and can be guessed for a new line, `src/import/memory.ts:40-43`.
 - **MATCH-14.6** (calc) Merchant names: the bank's text, folded (case, accents, punctuation, trailing digits and a "*city" suffix), is compared with the merchants' names and other names; a merchant whose automatic matching is off is not found this way; the merchant's default category gives the category. A merchant found under its own name beats one found by another name, which beats one found by a retired or merged name.
   Example: "EDEKA*Leipzig" folds to "edeka" and finds the merchant Edeka, whose default category Groceries the line takes. A merchant "Kiosk Mitte" with automatic matching off is not found from "KIOSK MITTE".
   Source: import-design §10 (item 3); CLAUDE.md "Tags" (`auto_match`); TASKS "Import" ("honours `merchant_details.auto_match`"); engine calls 165, 166.
@@ -330,7 +331,7 @@ Where: the review; the transaction dialog of a line
   Source: import-design §1 ("what one device imports and learns reaches the others"), §6.1, §6.2, §10.
 - **MATCH-14.11** (calc) [gap] Whether a merchant whose automatic matching is off can still be guessed from examples, earlier lines whose transactions carry it, is not recorded; the records say only that names do not find it.
   Example: earlier "KIOSK MITTE" lines' transactions carry the merchant Kiosk Mitte, whose automatic matching is off: whether the next "KIOSK MITTE" line is guessed as Kiosk Mitte is not in the records.
-  Source: import-design §10 (item 3); TASKS "Import" ("a merchant with it off is not matched by itself"); CLAUDE.md "Tags" ("keeps one out of automatic matching when off").
+  Source: import-design §10 (item 3); TASKS "Import" ("a merchant with it off is not matched by itself"); CLAUDE.md "Tags" ("keeps one out of automatic matching when off"). App today (2026-12-10): examples decide the merchant whatever its automatic matching (only the name lookup honours the flag), `src/import/memory.ts:393-410,145-152`. Claude's call 2026-12-10: examples respect a merchant's automatic matching being off; to build, see TASKS.md "Testing".
 
 ## MATCH-15 Give a refund the category of what was refunded
 Money coming back for a purchase should land in that purchase's category, so it lowers that spending instead of looking like income (how a refund counts in budgets is GAUGE's).
@@ -341,7 +342,7 @@ Where: the review
   Source: review page R1.31 (Pavel: "since refunds may arrive 7 days or 30 days later – it should not take the most recent payment on the account and merchant."); context page R2.13 (OK); import-design §11.1 (table), §17 (Categories and merchants).
 - **MATCH-15.2** (calc) [conflict] With the PDF, a payment with the same acceptor reference is tried first, with no amount and no day limit (engine call 172, may be controversial for the reference); the rule Pavel answered OK on the context page (R2.13) asks for exactly the refunded amount within 90 days and names no reference. No record says he accepted the reference path.
   Example: a partial refund of +20.00 € whose PDF reference names a −59.90 € Zalando payment in Clothes: by call 172 it takes Clothes; by R2.13 no payment qualifies and the usual guesses decide.
-  Source: engine call 172 (unanswered); context page R2.13; import-design §11.1 ("with the PDF, the acceptor reference can tie them [checked once]" says only that a reference can tie a refund, with no word on amount or days, so it does not settle the no-limit path).
+  Source: engine call 172 (unanswered); context page R2.13; import-design §11.1 ("with the PDF, the acceptor reference can tie them [checked once]" says only that a reference can tie a refund, with no word on amount or days, so it does not settle the no-limit path). App today (2026-12-10): a payment with the same acceptor reference is taken first, with no amount or day limit, `src/import/memory.ts:343-348`. On the calls page of 2026-12-09.
 
 ## MATCH-16 Get a new merchant only when I ask for one
 A bank text no merchant knows should not fill the Tags page with half-named merchants; the user decides which ones to make.
@@ -367,9 +368,9 @@ Where: the review; the Tags page's merchant dialog holds the flag (TAGS)
 - **MATCH-17.3** (data) An online shop's lines never get a place filled in.
   Example: a new transaction from a StreamCo line has no place, whatever city the statement names.
   Source: context page R2.6 ("never get a place filled in"); import-design §6.6, §8.4; page call 3 (the checkbox's hint).
-- **MATCH-17.4** (data) [gap] When a line of a merchant that is not online gets a place at all is not recorded: the records name only the online exception, and an add never changes a row's place.
-  Example: a new transaction from "KAFFEERAUM, Dresden", merchant Kaffeeraum (not online): whether it gets a place, and which one, is not in the records.
-  Source: import-design §8.4, §9.3 (an add never overwrites the place); context page R2.6.
+- **MATCH-17.4** (data) A new transaction from an import gets no place, whether its merchant is online or not, and an add never changes a row's place.
+  Example: a new transaction from "KAFFEERAUM, Dresden", merchant Kaffeeraum (not online): it is created with no place.
+  Source: import-design §8.4, §9.3 (an add never overwrites the place); context page R2.6. App today (2026-12-10): no line gets a place; the plan writes `location_id: null` and an add never changes the row's place, `src/import/revolutPlan.ts:323`; `src/stores/importReview.ts:321`. Claude's call 2026-12-10: keep as the app does it. app (2026-12-10): `src/import/revolutPlan.ts:323`; `src/stores/importReview.ts:321`.
 
 ## MATCH-18 Teach the import a rule once
 Some things the user says once: which account a file part is, where fees and ATM cash go, that a text always means one merchant; the import remembers them as rules, above anything it learns.
@@ -419,9 +420,9 @@ Where: not on a page yet (the records sync with the lines)
 - MATCH-07.9 [gap] What a currency exchange line becomes.
 - MATCH-10.8 [conflict] An evidence pair beyond the add window waits (engine call 339) against Pavel's "direct evidence, no waiting" (R1.23).
 - MATCH-12.14 [gap] A completed line whose started moment differs from its pending line's.
+- MATCH-14.5 [known defect] An archived category or merchant in an example still votes.
 - MATCH-14.11 [gap] Whether a merchant with automatic matching off is still guessed from examples.
 - MATCH-15.2 [conflict] A refund tied by the PDF's reference with no amount or day limit (engine call 172) against the rule Pavel approved (R2.13).
-- MATCH-17.4 [gap] When a line of a merchant that is not online gets a place at all.
 
 ## Boundary notes
 

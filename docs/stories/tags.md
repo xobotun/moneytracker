@@ -28,9 +28,9 @@ Where: the Tags page (phone and PC)
 - **TAGS-01.6** (screen) Rows come slim or detailed, chosen per device with a selector beside the filter (not synced). A slim row stays on one line; a detailed row shows everything, wrapped: other names, description, a location's address or coordinates, its radius and whether it is matched automatically, a journey's dates (derived ones fainter).
   Example: on the PC the user picks Detailed: the location "Rewe Alexanderplatz" shows its address, "25 m" and "not matched automatically". On the phone, still Slim, the row is one line.
   Source: TASKS Done "Tags page" (Slim or detailed rows); tags-page-design §10 (2026-10-28).
-- **TAGS-01.7** (screen) A merchant's row shows its default category, and a location's row its merchant, in a chip after the name; the other names and the description go on a second, fainter line.
+- **TAGS-01.7** (screen) A merchant's row shows its default category, and a location's row its merchant, in a chip after the name; the other names and the description sit on the name's own line in a slim row, and on later lines in a detailed row.
   Example: the merchant Rewe, whose default category is Groceries, shows a chip "Groceries" after its name; the location "Rewe Alexanderplatz" shows a chip "Rewe".
-  Source: tags-page-design §10 (2026-10-28); TASKS Done "Tags page" (Rows).
+  Source: tags-page-design §10 (2026-10-28); TASKS Done "Tags page" (Rows). app (2026-12-10): `src/components/tags/TagTreeRow.vue:62-117`; no "second, fainter line" in a slim row, which stays on one line as TAGS-01.6 says.
 - **TAGS-01.8** (screen) A tab with no tag shows an icon, a sentence on what the kind is for, and an "Add your first …" button for the kind.
   Example: a fresh Merchants tab shows a short sentence about merchants being who was paid, and a button to add the first merchant.
   Source: tags-page-design §2 (Empty tab); the empty-tab wording is left to the builder (§9).
@@ -51,9 +51,9 @@ Where: the Tags page, the tag dialog (phone and PC)
 - **TAGS-02.1** (screen) The page header has one "Add <kind>" button for the open tab, which opens the dialog ("New category", and so on) for a new top-level tag; a row's Add opens it for a child of that tag, with the parent filled in.
   Example: on Merchants, "Add merchant" opens "New merchant" with parent "None (top level)"; the Add on the row "Food" opens "New category" under Food.
   Source: tags-page-design §2 (Header), §3 (the dialog's title).
-- **TAGS-02.2** (data) A name is required, trimmed, and at most 60 characters.
-  Example: "  Rewe " is saved as "Rewe"; an empty name is refused; a name of 61 characters is refused.
-  Source: tags-page-design §3 (Name, "my call, same as accounts").
+- **TAGS-02.2** (data) A name is required and trimmed; the name field stops at 60 characters, so a longer name typed or pasted is cut to its first 60, and Save does not refuse a longer one.
+  Example: "  Rewe " is saved as "Rewe"; an empty name is refused; a name pasted at 61 characters is cut to 60 in the field.
+  Source: tags-page-design §3 (Name, "my call, same as accounts"). app (2026-12-10): `src/components/tags/TagEditDialog.vue:670` (`maxlength="60"`); no form or repository check refuses a longer name, which can still arrive by sync; the design says "at most 60 characters" and no refusal.
 - **TAGS-02.3** (data) A name must be free at its level: no other live tag of the same kind under the same parent may have it as its name or as another name, compared ignoring case. A refusal names the clash and, for an other-name clash, hints at "Merge into…" on that tag; nothing is saved. A location and a journey may share a name, since they are different kinds, and the same name under different parents is allowed.
   Example: Food › Groceries exists. Adding "groceries" under Food is refused naming Groceries; adding "Groceries" under Travel is saved; a journey "Berlin" next to a location "Berlin" is fine.
   Source: category-vs-tag-decisions §2.1 (Names); tags-page-design §3 (Other names), §4 (names compared ignoring case); CLAUDE.md "Tags" (the repositories decide, no unique index, so duplicates made offline on two devices survive: TAGS-13.1).
@@ -90,7 +90,7 @@ Where: the Tags page, the tag dialog (phone and PC)
   Example: Coffee, under Food, is moved under Leisure and renamed "Tea", but Leisure already has a "Tea": the save is refused, and Coffee stays under Food with its old name.
   Source: tags-page-design §3 ("One save, one database transaction"), §1 (anti-goal: "a save that applies the rename but not the move"); TASKS Done "Tags page".
 - **TAGS-03.3** (data) A tag cannot be moved under itself or one of its descendants; a refusal shows the path.
-  Example: with Food › Groceries, moving Food under Groceries is refused, and the message reads "Food > Groceries > Food".
+  Example: with Food › Groceries, moving Food under Groceries is refused, and the message shows the path "Food > Groceries".
   Source: category-vs-tag-decisions §2.5 (Loops); tags-page-design §3 (Parent).
 - **TAGS-03.4** (screen) Changing a tag's name offers "Keep “<old name>” as another name", ticked unless the change looks like a typo fix: a distance of at most 2 letter edits (a swap counts as one), ignoring case, with both names at least 3 characters long.
   Example: renaming Tinkoff to T-Bank leaves "Keep “Tinkoff” as another name" ticked; fixing "Kaufand" to "Kaufland" leaves it unticked.
@@ -136,9 +136,9 @@ Where: the tag dialog and the icon dialog (phone and PC); the same dialog serves
 - **TAGS-04.10** (sync) The same picture added on two devices is one row, and a picture row never changes: a different picture is a new row.
   Example: the same logo is uploaded on the phone and on the laptop for two different stores: after the sync there is one stored picture, which both stores use.
   Source: icons-design §3 (a synced `images` table; the id comes from the content); TASKS Done "Icons".
-- **TAGS-04.11** (data) [gap] An SVG uploaded in two different browsers may be cleaned into different text and so make two rows; the records name this as a limit and do not say whether it is accepted.
-  Example: the same SVG file is added in Chrome and in Safari: two rows may result, and the records do not say whether that is fine.
-  Source: icons-design "As built (step 2)" (Not done / limits).
+- **TAGS-04.11** (data) An icon's id comes from the cleaned SVG text, so a browser that cleans an SVG differently makes a second row.
+  Example: The same SVG file added in Chrome and in Safari may make two rows.
+  Source: icons-design "As built (step 2)" (Not done / limits). app (2026-12-10): `src/db/repositories/ImagesRepository.ts:40`; `src/icons/svgClean.ts:110`.
 
 ## TAGS-05 Keep a tag's other names findable
 The user gives a tag other names (WB for Wildberries), and expects an old or short name to keep finding it, until he removes it.
@@ -162,9 +162,9 @@ Where: the tag dialog, "Other names" (phone and PC)
 - **TAGS-05.6** (data) Typing, as another name, the name of a different tag at the same level is refused like any taken name, with a hint to use "Merge into…" on that tag; the merge never happens as a side effect of a save.
   Example: Wildberries is open; the user types "Ozon", which is another merchant's name at the top level: the save is refused with a hint to merge, and nothing is merged.
   Source: tags-page-design §3 (Other names, "my call"); category-vs-tag-decisions §2.5 (On the Tags page, making X a synonym of Y is done with X's "Merge into…").
-- **TAGS-05.7** (data) [gap] Whether an import rule that matches a name blocks removing that name. Decisions §2.5 and the page design said nothing counts as a use until import rules exist, and that then a rule matching the name would block removal; import rules now exist, and no record says whether they block it.
-  Example: an import rule matches the text "REWE MARKT" and Rewe has the other name "REWE MARKT"; the user removes that name: the records do not say whether the removal is refused.
-  Source: category-vs-tag-decisions §2.5 (Merged names); tags-page-design §4 (What counts as a use, "my call"); CLAUDE.md "Tags" (an import rule's merchant and category are rewritten on a merge, but no word on names).
+- **TAGS-05.7** (data) Nothing blocks removing an other name of a tag: no import rule is consulted.
+  Example: an import rule matches the text "REWE MARKT" and Rewe has the other name "REWE MARKT"; the user removes that name: the removal goes through.
+  Source: category-vs-tag-decisions §2.5 (Merged names); tags-page-design §4 (What counts as a use, "my call"); CLAUDE.md "Tags" (an import rule's merchant and category are rewritten on a merge, but no word on names). App today (2026-12-10): nothing blocks removing the name; no import rule is consulted, `src/tags/otherNames.ts:137`; `src/db/repositories/TagsRepository.ts:490`. Claude's call 2026-12-10: keep as the app does it. app (2026-12-10): `src/tags/otherNames.ts:137`; `src/db/repositories/TagsRepository.ts:490`.
 
 ## TAGS-06 Merge two tags that are really one
 The user finds the same merchant under two spellings, or a category he has split too finely, and folds one into the other, keeping every transaction.
@@ -214,9 +214,9 @@ Where: the tag dialog's "Merge into…" and the merge dialog (phone and PC)
 The user removes a tag he no longer wants, knowing what it will do to the transactions that carry it, and can restore it.
 Where: the tag dialog and the Tags page's "Show deleted" (phone and PC)
 
-- **TAGS-07.1** (screen) Delete in the tag dialog asks inline for confirmation, naming the use count: "Used by N transactions and accounts. They keep it, hidden, and get it back if you restore it. Its sub-tags move up one level." A tag with no uses shows no count sentence.
-  Example: Delete on a merchant used by 3 transactions and 1 account asks "Used by 4 transactions and accounts. …"; an unused tag asks without the count.
-  Source: tags-page-design §6 (Deleting and restoring); category-vs-tag-decisions §2.5 (Deleting).
+- **TAGS-07.1** (screen) Delete in the tag dialog asks inline for confirmation, naming the use count: "Used by N transactions or accounts: they keep it, hidden, …", then that they get it back if the tag is restored and that its sub-tags move up one level. A tag with no uses shows no count sentence.
+  Example: Delete on a merchant used by 3 transactions and 1 account asks "Used by 4 transactions or accounts: they keep it, hidden, …"; an unused tag asks without the count.
+  Source: tags-page-design §6 (Deleting and restoring); category-vs-tag-decisions §2.5 (Deleting). app (2026-12-10): `src/components/tags/TagEditDialog.vue:1084-1087`; the wording is "transactions or accounts: they keep it", not "…and accounts. They keep it…".
 - **TAGS-07.2** (data) Deleting is a soft delete. A deleted tag is no longer shown on its transactions and is not suggested, but the transactions keep the reference, so restoring the tag brings it back everywhere.
   Example: the merchant Corner Café is deleted: its 12 transactions show no merchant; after Restore they show Corner Café again.
   Source: category-vs-tag-decisions §2.5 (Deleting). See also SYNC-07.3 for a category in use that another device deleted.
@@ -234,7 +234,7 @@ Where: the tag dialog and the Tags page's "Show deleted" (phone and PC)
   Source: tags-page-design §6.
 - **TAGS-07.7** (data) [gap] What the user sees when one device deletes a merchant, place or journey while another, offline, puts it on new transactions is not recorded as a rule: only categories are restored by the sync (SYNC-07.3). Pavel declined the repair for accounts; the ideas note says "decide whether 'hidden on the transaction' is acceptable there", and no record decides it.
   Example: the laptop deletes the merchant "Corner Café"; the phone, offline, saves two transactions with it; after both sync, the records do not say whether the merchant stays hidden on them or comes back.
-  Source: ideas must-have 3 ("The same gap exists for a merchant, location or journey"), decisions on the must-haves (Pavel, 2026-10-28: "3 — no"); category-vs-tag-decisions §2.5.
+  Source: ideas must-have 3 ("The same gap exists for a merchant, location or journey"), decisions on the must-haves (Pavel, 2026-10-28: "3 — no"); category-vs-tag-decisions §2.5. App today (2026-12-10): a deleted merchant, place or journey stays deleted and hidden on the transactions; only categories in use are restored, `src/sync/repairTags.ts:45-64`.
 
 ## TAGS-08 Put away a tag I no longer use
 The user archives a closed shop, a finished journey or an old category so it stops cluttering pickers, without losing its history.
@@ -332,7 +332,7 @@ Where: the location dialog and the Locations tab (phone and PC); finding the pla
   Source: TASKS Done "Places, journeys, renames and link dropdowns" (Link dropdowns).
 - **TAGS-11.9** (screen) [conflict] How a merchant finds its stores. Pavel decided "6 — build as part of the Locations filter (a merchant's name finds its stores)" (2026-10-28); TASKS Done says the Merchant dropdown was built "instead of matching a merchant's names as text". No record shows Pavel accepting the dropdown in place of the text match.
   Example: typing "Rewe" in the Locations filter: Pavel's decision has it listing every store linked to the merchant Rewe even if the store's own name lacks "Rewe"; the built filter matches only names, other names and merged names, and the dropdown does the merchant link.
-  Source: ideas decisions on the nice-to-haves (Pavel, 2026-10-28, 6); TASKS Done "Places, journeys, renames and link dropdowns"; tags-page-design §2 (Filter).
+  Source: ideas decisions on the nice-to-haves (Pavel, 2026-10-28, 6); TASKS Done "Places, journeys, renames and link dropdowns"; tags-page-design §2 (Filter). App today (2026-12-10): the Locations filter text matches only names, other names and merged names; the merchant link is the dropdown, `src/tags/tree.ts:116`; `src/views/TagsView.vue:319`. On the calls page of 2026-12-09.
 - **TAGS-11.10** (screen) The Locations tab has a third view, Map, beside Slim and Detailed, kept per device. It shows every placed location the filter lets through as a circle of its radius in its colour (dashed when not matched automatically) with its icon at the centre; tapping an icon, or Enter on it, opens that place's dialog; a cluster zooms in on a tap, or, when no zoom could split it, lists its places to pick one. The places without a position are counted under the map. The map fits everything on first show and then keeps its view across edits and filtering.
   Example: with 300 places, the Map view shows circles and clustered icons; the line "3 locations have no position" sits under it; tapping Rewe's icon opens Rewe's dialog.
   Source: TASKS Done "Tags page" (Map view on the Locations tab); tags-page-design §10 (2026-10-28).
@@ -434,8 +434,6 @@ Where: the Tags page (phone and PC); the counts themselves are GAUGE's
 
 ## Gaps and conflicts
 
-- TAGS-04.11 [gap] Whether two browsers cleaning the same SVG into two rows is accepted.
-- TAGS-05.7 [gap] Whether an import rule matching an other name blocks removing it.
 - TAGS-07.7 [gap] What the user sees of a merchant, place or journey deleted on one device and used offline on another.
 - TAGS-11.9 [conflict] A merchant's name finding its stores (Pavel, 2026-10-28) against the Merchant dropdown that was built instead (TASKS "Link dropdowns").
 

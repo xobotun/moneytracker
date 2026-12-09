@@ -144,9 +144,9 @@ Where: the period dialog; the budget form (phone and PC)
 - **PERIOD-06.4** (data) A tag merge, and the sync repair after one, moves a journey period to the journey it was merged into.
   Example: the journey "Lisbon trip" is merged into "Lisbon": the period that named "Lisbon trip" now names "Lisbon" and keeps its dates.
   Source: step2-plan call 35; CLAUDE.md "Tags".
-- **PERIOD-06.5** (screen) [gap] Picking a journey as the period "offers to add it to the rule" in the design; no record shows it built or says what the offer looks like.
-  Example: the user picks "Lisbon" as the period for Food: whether the form asks "also count only the Lisbon journey?" is not in the records. Picking it does not add it by itself.
-  Source: budgets-design §6.3 (my call), §17; budgets-decisions 8.8 (journey as the period: "Good idea").
+- **PERIOD-06.5** (screen) Picking a journey as a budget's period only sets the period; no offer to add the journey to the budget's rule is built.
+  Example: The user picks "Lisbon" as the period for Food: Food's rule is unchanged and no question about counting only the Lisbon journey is asked.
+  Source: budgets-design §6.3 (my call), §17; budgets-decisions 8.8 (journey as the period: "Good idea"). app (2026-12-10): `src/components/budgets/BudgetEditDialog.vue`.
 - **PERIOD-06.6** (data) A budget can have no period: all time as one period, for a project; an envelope gets "No period" as a derived value the user can change, and picking another kind brings the usual default back unless a period was picked.
   Example: "#renovation: 10,000 € in total" has no period; the user picks "Nothing: an envelope": the period field switches to "No period" faint.
   Source: budgets-design §6.3; ux-fixes §3 (`envelope-leftovers`); ux-fixes-plan call 45.
@@ -286,9 +286,9 @@ Where: the period dialog's footer (phone and PC)
 - **PERIOD-11.2** (data) Archiving a period that budgets still use is refused, naming them, and the dialog stays open.
   Example: archiving Payday month, used by Food, Eating out, Work money, is refused with a message that it is used by those three.
   Source: step1-pages-plan Task P5 (the "used" test); budgets-design §10.5 ("a named period no budget uses any more").
-- **PERIOD-11.3** (data) [gap] Whether an archived budget still counts as using a period, so that its period cannot be archived, is not recorded.
-  Example: the only budget on "Old trip" is archived; whether Old trip can then be archived is not in the records.
-  Source: budgets-design §10.5; step1-pages-plan Task P5 ("a period in use").
+- **PERIOD-11.3** (data) An archived budget no longer counts as using its named period; a period is archived only once no live budget uses it, today or later.
+  Example: The only budget on "Old trip" is archived: Old trip can then be archived.
+  Source: budgets-design §10.5; step1-pages-plan Task P5 ("a period in use"). app (2026-12-10): `src/stores/budgets.ts:1529-1541`.
 - **PERIOD-11.4** (screen) The period's Archive button has the same icon as a budget's Archive button; the wording stays.
   Example: the period dialog's Archive button shows the archive icon like Food's dialog.
   Source: ux-fixes §6 (`two-archive-buttons`, won't fix the wording; Pavel: "Add an icon").
@@ -319,7 +319,7 @@ Where: the save pop-up, a budget's page, the period dialog (phone and PC); the p
   Source: step2-plan call 34.
 - **PERIOD-13.5** (calc) [gap] When a restart is made soon after an early salary, what was saved for the payday is placed off the salary's day, which changes the past; the design owner has not settled which day it should land on.
   Example: payday 25 Nov 2026, salary Fri 20 Nov, a limit "from the next period" saved for 25 Nov, then a whole-period restart on Thu 26 Nov: 20–25 Nov goes back to the old limit, and a budget stopped "at the next period" counts those days again.
-  Source: TASKS.md "Budgets (next)" ("For the design owner", parked in the E5 review); budgets-design §6.4 (the last rulings).
+  Source: TASKS.md "Budgets (next)" ("For the design owner", parked in the E5 review); budgets-design §6.4 (the last rulings). App today (2026-12-10): a restart after an early salary moves what was saved for the payday off the salary's day, as this rule says (TASKS.md:710), `src/budgets/engine.ts:531-533`. Claude's call 2026-12-10: a restart after an early salary keeps what was saved for the payday on the payday; to build, see TASKS.md "Testing".
 
 ## Decided, not built yet
 
@@ -335,8 +335,6 @@ Where: the save pop-up, a budget's page, the period dialog (phone and PC); the p
 
 ## Gaps and conflicts
 
-- PERIOD-06.5 [gap] Picking a journey as the period "offers to add it to the rule": not shown built.
-- PERIOD-11.3 [gap] Whether an archived budget keeps its period "in use".
 - PERIOD-13.5 [gap] Where a payday-dated change lands after an early salary and a later restart.
 
 ## Boundary notes
