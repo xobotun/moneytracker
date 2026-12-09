@@ -1,7 +1,7 @@
 # Transactions list: stories
 
 Prefix: TXLIST
-Mined: 2026-12-09 at commit a5e2a9e, from the docs only; not yet checked against the app.
+Mined: 2026-12-09 at commit a5e2a9e from the docs; compared with the tests and the code on 2026-12-10 (docs/stories/coverage/transactions-list.md). Rules sourced to the app say so in Source.
 Sources: docs/plans/2026-10-28-transactions-list-design.md (all, with §14 "As built", "Refresh (round 2)", its calls, rulings and "Pavel's additions"); docs/plans/2026-10-28-transactions-list-plan.md (Tasks 1, 3, 9); TASKS.md Done "Transactions list (read-only)", "Pavel's answers on the refresh (2026-10-30)", "Follow-ups from the TASKS review (2026-10-28)", "Hide amounts and Show by currency", "Transaction dialog", "Balance corrections", To Do "CRUD UI" and "Known defects / open decisions"; docs/plans/2026-11-29-balance-corrections-design.md §3-§7 and "Calls made"; docs/plans/2026-11-28-import-page-plan.md Task P7; docs/import-map.md "Rows with a date only"; docs/plans/2026-11-28-import-design.md §6.6; CLAUDE.md "Workflow" (`src/transactions/`), "UI rules", "Derived values look derived"; REQUIREMENTS.md "Transactions".
 
 ## TXLIST-01 Open the page and see what I recorded lately

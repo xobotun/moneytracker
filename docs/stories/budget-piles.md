@@ -1,7 +1,7 @@
 # Budget piles: carry-over and moves: stories
 
 Prefix: PILE
-Mined: 2026-12-09 at commit a5e2a9e, from the docs only; not yet checked against the app.
+Mined: 2026-12-09 at commit a5e2a9e from the docs; compared with the tests and the code on 2026-12-10 (docs/stories/coverage/budget-piles.md). Rules sourced to the app say so in Source.
 Sources: docs/plans/2026-11-10-budgets-decisions.md (2.2, 4.4, 7.2, 8.1, 8.4, 8.7, 8.8, 8.9, 8.11, the notes of 18 and 24 Nov); docs/plans/2026-11-10-budgets-design.md (§6.4, §6.5, §7, §8, §9, §12, §13, §17); docs/plans/2026-11-14-budgets-data-design.md (§5 and the `budget_moves` row); docs/plans/2026-11-18-budgets-ux-fixes.md (§5); "Calls made" of docs/plans/2026-11-14-budgets-step1-plan.md (with its Task 4 test outcomes for piles and moves), 2026-11-14-budgets-step1-pages-plan.md, 2026-11-14-budgets-step2-plan.md, 2026-11-18-budgets-ux-fixes-plan.md; TASKS.md "Budgets (next)" Done entries; REQUIREMENTS.md "Budgets"; CLAUDE.md "Budgets". The 2026-11-24 calendar-dials plan holds nothing on piles or moves beyond how an envelope or a budget with no period is drawn as a dial (GAUGE's).
 
 ## PILE-01 Let what I do not spend carry into the next period

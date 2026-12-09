@@ -1,6 +1,10 @@
 # Testing: goals and approach
 
-**Status:** goals agreed on 2026-12-09 in the session `ux-test-brainstormer`. Pavel asked for phase 1, the catalogue of user stories (`docs/stories/`), and it is under way. Phases 2 to 7 below are Claude's proposals; Pavel has not approved them yet.
+**Status:** goals agreed on 2026-12-09 in the session `ux-test-brainstormer`.
+
+- **Phase 1, the catalogue of user stories (`docs/stories/`):** Pavel asked for it; done and merged on 2026-12-09.
+- **Phase 2, the comparison with the tests and the code (`docs/stories/coverage/`):** done on 2026-12-10 under Pavel's "please continue until 7d period is 60% used", not an explicit approval of phase 2.
+- **Phases 3 to 7:** Claude's proposals. Pavel has not approved them; the night report asks him (§7).
 
 ## 1. Why: Pavel's words
 
@@ -78,12 +82,12 @@ Pavel asked for the catalogue, A's backbone. The rest of A is in §5 as proposal
 
 ## 5. Phases
 
-1. **The story catalogue (decided, under way).**
+1. **The story catalogue (decided; done 2026-12-09).**
    - Agents write `docs/stories/<area>.md` from the docs only, in the format of `docs/stories/README.md`.
    - They do not read `src/` or the tests, so the catalogue stays an independent yardstick: whoever writes a test from it has not read the code it tests.
    - One area (accounts and balance corrections) is written first as a pilot to calibrate the format; the other areas follow in parallel.
    - A validator checks the format, and a fresh agent samples rules against their cited sources.
-2. **Compare the catalogue with the app (proposed).**
+2. **Compare the catalogue with the app (done 2026-12-10, see the status line).**
    - Agents compare each area's rules with the tests and the code, and record which rules are tested, at which level, and which are not.
    - Behaviour that is built but in no doc gets a story marked with source `app`.
    - Then the `[gap]` and `[conflict]` markers are triaged. Most gaps found from the docs alone will be answered by the app. Only the business-logic ones that stay open go on Pavel's calls page, following the global calls rules.
@@ -122,7 +126,7 @@ Pavel asked for the catalogue, A's backbone. The rest of A is in §5 as proposal
     - import: STMT, MATCH, STAGE;
     - the rest: SYNC, CONF, RATES, APP, TZ.
     The naming rules are in `docs/stories/README.md`, "Naming an area".
-  - All 16 areas mined from the docs, 13 agents in parallel. Fresh agents then checked about 550 rules against their cited records and fixed what they found: wrong citations, misreadings, rules a newer record replaced, wrong examples and wrong markers. The changes include eight `[known defect]` rules and several gaps that turned out to be answered.
+  - All 16 areas mined from the docs, 13 agents in parallel. Fresh agents then checked about 450 rules against their cited records and fixed what they found: wrong citations, misreadings, rules a newer record replaced, wrong examples and wrong markers. The changes include eight `[known defect]` rules and several gaps that turned out to be answered.
   - A consolidation pass then removed the rules two areas stated twice, kept each where the areas table puts it, and added cross-references; time-zone rules stay in TZ.
   - Calls for Pavel: https://claude.ai/artifact/J4odXa3eVMxmFX4M63kE1U (answers in its database, collection `answers`). It has 8 calls:
     - four on time zones (TZ-12.2, TZ-01.5, TZ-04.6/04.7, TZ-11.9);
@@ -132,7 +136,7 @@ Pavel asked for the catalogue, A's backbone. The rest of A is in §5 as proposal
   - Pavel, going away for the evening: "please continue until 7d period is 60% used." Next: phase 2 (§5), comparing the catalogue with the tests and the code, starting with a pilot area.
 - **2026-12-10, night:**
   - Phase 2 done for all 16 areas (`docs/stories/coverage/`). Of 1,408 rules:
-    - 979 are tested, 250 partly, 72 untested;
+    - 962 are tested, 267 partly, 72 untested. That is after an independent recheck of 191 sampled "tested" rows, of which 17 were downgraded to partly. Read "tested" as an upper bound: at the same rate, the unsampled rows suggest nearer 890, about 63 %;
     - for 13 the code does something else;
     - 87 gaps or conflicts are answered by the code;
     - 6 known defects are confirmed and 1 is fixed.

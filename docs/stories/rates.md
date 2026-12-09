@@ -1,7 +1,7 @@
 # Currencies, rates and money: stories
 
 Prefix: RATES
-Mined: 2026-12-09 at commit a5e2a9e, from the docs only; not yet checked against the app.
+Mined: 2026-12-09 at commit a5e2a9e from the docs; compared with the tests and the code on 2026-12-10 (docs/stories/coverage/rates.md). Rules sourced to the app say so in Source.
 Sources: docs/plans/2026-10-25-exchange-rates-decisions.md; TASKS.md Done "Base currency setting", "Currency formats (Pavel, 2026-10-30)", "Account balances (cache)", "Exchange rates — phase 1", "Exchange rates — phase 2 (app side)", "Transactions list (read-only)", "Pavel's answers on the refresh (2026-10-30)", "Follow-ups from the TASKS review (2026-10-28)", and To Do "Currency formats", "Exchange rates", "CRUD UI" (follow-ups from the list's build); docs/plans/2026-10-28-transactions-list-design.md §14 "Refresh (round 2)" (7C–7F, the rulings and the limits); CLAUDE.md "Money" paragraph, "Sync tables", "Cached (derived) columns"; REQUIREMENTS.md "Currency & Exchange Rates", "Aggregation & Reporting".
 
 The dialog's rate fields are TXN's; which day a transaction's rate is taken for is TZ's. Examples below assume the English locale and write amounts the way the app writes them; a rate "1 EUR = 520 KZT" is stored as the row EUR/KZT = 520 (the alphabetically first currency is A, and the rate is how much B one A buys).

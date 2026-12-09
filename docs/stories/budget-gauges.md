@@ -1,7 +1,7 @@
 # Budget gauges (what counts and what is shown): stories
 
 Prefix: GAUGE
-Mined: 2026-12-09 at commit a5e2a9e, from the docs only; not yet checked against the app.
+Mined: 2026-12-09 at commit a5e2a9e from the docs; compared with the tests and the code on 2026-12-10 (docs/stories/coverage/budget-gauges.md). Rules sourced to the app say so in Source.
 Sources: docs/plans/2026-11-10-budgets-decisions.md (all rounds, 8.1–8.11 with the notes of 18 and 24 Nov); docs/plans/2026-11-10-budgets-design.md §2, §4, §5, §7 (suggestions), §7.1, §7.2, §8, §10.1, §10.2, §10.4, §10.6, §11, §12, §13, §14, §15, §17; docs/plans/2026-11-14-budgets-data-design.md §1, §4, §5, §6; docs/plans/2026-11-18-budgets-ux-fixes.md §1–§4; the "Calls made" of docs/plans/2026-11-14-budgets-step1-plan.md (with Tasks 2, 9, 10 and 11), docs/plans/2026-11-14-budgets-step1-pages-plan.md (with Tasks P2 and P3), docs/plans/2026-11-14-budgets-step2-plan.md (with Task 9), docs/plans/2026-11-18-budgets-ux-fixes-plan.md (with "Left for Pavel's call" and Tasks E1–E3, B1, B3–B5, B7, B8, C8, D5, M3, S4, S6) and docs/plans/2026-11-24-budgets-calendar-dials-plan.md (Calls R1–R8 and P1–P29, Tasks 2 and 3, "Calls made while building"); TASKS.md "Budgets (next)", "Performance follow-ups"; REQUIREMENTS.md "Budgets"; CLAUDE.md "Tags" (`is_income`), "Sync tables" and "Cached (derived) columns" (`budget_counts`), "UI rules". The main checkout's `.superpowers/sdd/` holds no build records for budgets.
 
 ## GAUGE-01 Know which transactions a budget's rule takes

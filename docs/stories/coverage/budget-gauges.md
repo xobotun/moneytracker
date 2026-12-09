@@ -1,7 +1,7 @@
 # GAUGE coverage
 
 Checked: 2026-12-10 against `src/` and its tests at commit f60cb5c; story file as of the same day.
-Summary: 141 rules — tested 109, partly 22, untested 6, differs 0, not built 0, gap/conflict answered by the app 4, defects confirmed 0 / fixed 0.
+Summary: 141 rules — tested 108, partly 23, untested 6, differs 0, not built 0, gap/conflict answered by the app 4, defects confirmed 0 / fixed 0.
 
 | Rule | Status | Level | Tests | Code | Note |
 |---|---|---|---|---|---|
@@ -130,7 +130,7 @@ Summary: 141 rules — tested 109, partly 22, untested 6, differs 0, not built 0
 | GAUGE-16.3 | tested | calc | src/budgets/__tests__/engine.spec.ts › "takes another budget's rule as the engine applies it, not as saved"; src/budgets/__tests__/engine.spec.ts › "places a part on its accounted date, as the page does, whatever the draft dates by" | src/budgets/engine.ts:1572-1648 |  |
 | GAUGE-16.4 | tested | component | src/components/budgets/__tests__/BudgetEditDialog.spec.ts › "the live count starts where the gauge starts" | src/budgets/engine.ts:1572 |  |
 | GAUGE-17.1 | tested | calc | src/budgets/__tests__/suggestions.spec.ts › "takes the median of six periods, rounded to 10"; src/budgets/__tests__/suggestions.spec.ts › "looks at the last six periods only, and rounds a half up" | src/budgets/suggestions.ts:14-21; src/budgets/engine.ts:1659-1711 |  |
-| GAUGE-17.2 | tested | calc | src/budgets/__tests__/engine.spec.ts › "suggests for a new budget from the spending before it exists" | src/budgets/engine.ts:1670-1691 | That groups and by-hand counts play no part is not asserted (suggestionCount does not read them). |
+| GAUGE-17.2 | partly | calc | src/budgets/__tests__/engine.spec.ts › "suggests for a new budget from the spending before it exists" | src/budgets/engine.ts:1670-1691 | That groups and by-hand counts play no part is not asserted (suggestionCount does not read them). Recheck: the rule says groups and by-hand counts play no part; no test asserts that, only the first-transaction start and the rule as drafted. |
 | GAUGE-17.3 | partly | calc | src/budgets/__tests__/engine.spec.ts › "leaves out the periods the calendar cuts short"; src/budgets/__tests__/suggestions.spec.ts › "takes the periods there are when fewer than six"; src/budgets/__tests__/suggestions.spec.ts › "suggests nothing without a period" | src/budgets/engine.ts:1690-1706 | A period whose total lacks a rate is dropped (line 1703-1705) with no test; it is dropped after the last six are chosen (see Findings). |
 | GAUGE-17.4 | tested | component | src/components/budgets/__tests__/BudgetEditDialog.spec.ts › "the suggestion names its periods"; src/components/budgets/__tests__/BudgetEditDialog.spec.ts › "the suggestion names a single period in the singular"; src/components/budgets/__tests__/BudgetEditDialog.spec.ts › "picking the suggestion types the limit" | src/components/budgets/BudgetEditDialog.vue:417-447 |  |
 | GAUGE-18.1 | tested | calc | src/budgets/__tests__/tagHistory.spec.ts › "lists the closed periods a move changes, per budget"; src/budgets/__tests__/tagHistory.spec.ts › "finds nothing for an edit no rule reaches" | src/budgets/tagHistory.ts |  |

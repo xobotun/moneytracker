@@ -1,7 +1,7 @@
 # Accounts and balance corrections: stories
 
 Prefix: ACCT
-Mined: 2026-12-09 at commit 00d1446, from the docs only; not yet checked against the app.
+Mined: 2026-12-09 at commit 00d1446 from the docs; compared with the tests and the code on 2026-12-10 (docs/stories/coverage/accounts.md). Rules sourced to the app say so in Source.
 Sources: docs/plans/2026-11-29-balance-corrections-design.md (with its "Calls made"); TASKS.md Done "Accounts UI (list, edit, groups, reorder)", "Account balances (cache)", "Archive (ideas, must-haves 1 and 2)", "Hide amounts and Show by currency", "Pavel's answers on the refresh (2026-10-30)", "Balance corrections (Pavel, 2026-11-29; …)", "Domain schema & repositories", and To Do "CRUD UI", "Budgets (next)", "Currency formats", "Polish & operational gaps", "Known defects / open decisions"; docs/ideas/2026-10-28-tags-accounts-ideas.md (Pavel's decision paragraphs and the note of 2026-11-29; the item bodies are proposals); REQUIREMENTS.md "Accounts", "Transactions"; CLAUDE.md "Cached (derived) columns", "Tags" (accounts named by budgets), Requirements "Balance corrections", "UI rules"; docs/plans/2026-10-28-transactions-list-design.md §6 and §14; docs/plans/2026-10-27-tags-page-design.md §2, §3, §6a; docs/plans/2026-11-10-budgets-design.md §12; docs/plans/2026-11-14-budgets-step2-plan.md Task 6 and "Calls made" 20; docs/plans/2026-11-14-budgets-step1-pages-plan.md "Calls made" 8; docs/plans/2026-11-18-budgets-ux-fixes.md §1; docs/plans/2026-11-18-budgets-ux-fixes-plan.md Tasks F1, F2 and "Left for Pavel's call"; docs/plans/2026-11-28-import-decisions.md Q1, C4, R2.18; docs/plans/2026-11-28-import-design.md §11.2.
 
 ## ACCT-01 See how much money I have, account by account

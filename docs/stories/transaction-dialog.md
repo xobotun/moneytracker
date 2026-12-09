@@ -1,7 +1,7 @@
 # Transaction dialog: stories
 
 Prefix: TXN
-Mined: 2026-12-09 at commit a5e2a9e, from the docs only; not yet checked against the app.
+Mined: 2026-12-09 at commit a5e2a9e from the docs; compared with the tests and the code on 2026-12-10 (docs/stories/coverage/transaction-dialog.md). Rules sourced to the app say so in Source.
 Sources: docs/plans/2026-11-01-transaction-dialog-design.md (§1 to §11, "Rulings on UX round 1", §12 "As built" with its "Rulings made during the build"); docs/plans/2026-11-01-transaction-dialog-ux-changes.md (UX1 to UX19); docs/plans/2026-11-01-transaction-dialog-plan.md (the plan's calls per task); docs/plans/2026-10-26-category-vs-tag-decisions.md (§2.2, §2.3, §2.4, §2.6, §2.7, §2.8); docs/plans/2026-10-25-exchange-rates-decisions.md ("Transactions": the form pre-fills); docs/plans/2026-11-28-import-decisions.md (engine call 188); docs/import-map.md ("Rows with a date only"); TASKS.md Done "Transaction dialog", "Places, journeys, renames and link dropdowns", "Archive", and To Do "Transaction dialog" items; CLAUDE.md "UI rules", "Tags" (a transaction's categories), "SQLite Conventions" (`transaction_at_source`); REQUIREMENTS.md "Transactions", "Currency & Exchange Rates".
 
 ## TXN-01 Record a purchase at the till

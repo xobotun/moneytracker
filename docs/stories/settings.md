@@ -1,7 +1,7 @@
 # Settings: stories
 
 Prefix: CONF
-Mined: 2026-12-09 at commit a5e2a9e, from the docs only; not yet checked against the app.
+Mined: 2026-12-09 at commit a5e2a9e from the docs; compared with the tests and the code on 2026-12-10 (docs/stories/coverage/settings.md). Rules sourced to the app say so in Source.
 Sources: docs/plans/2026-05-27-sync-settings-design.md ("Settings UI — new sections"); TASKS.md Done "Navigation & layout", "Persistence layer", "Base currency setting" (where it sits), "Currency formats (Pavel, 2026-10-30)" (where it sits), "Hide amounts and Show by currency", "Pavel's answers on the refresh (2026-10-30)", "Transactions list (read-only)", "Transaction dialog" (per-device settings), and To Do "Settings refactor (next)", "Known defects / open decisions"; docs/plans/2026-10-28-transactions-list-design.md §9, §14 ("Other rulings taken during the run", "Pavel's additions"); docs/plans/2026-11-01-transaction-dialog-design.md and its plan Task 2; docs/plans/2026-11-18-budgets-ux-fixes.md §1.7 and its plan Task S5; docs/plans/2026-11-10-budgets-design.md §10.6; docs/plans/2026-10-28-transactions-list-plan.md Task 10; REQUIREMENTS.md "Sync" (the last bullet); CLAUDE.md "Data & State" and "Per-device state".
 
 Sync's own sections (This device, Sync status, Sync provider), the base currency and the formats of money, and the import's settings are SYNC's, RATES' and STAGE's. Every setting here is per device: none is synced.

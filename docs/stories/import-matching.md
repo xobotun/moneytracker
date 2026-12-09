@@ -1,7 +1,7 @@
 # Import, what each line becomes: stories
 
 Prefix: MATCH
-Mined: 2026-12-09 at commit a5e2a9e, from the docs only; not yet checked against the app.
+Mined: 2026-12-09 at commit a5e2a9e from the docs; compared with the tests and the code on 2026-12-10 (docs/stories/coverage/import-matching.md). Rules sourced to the app say so in Source.
 Sources: docs/plans/2026-11-28-import-decisions.md ("decisions": rounds 1–10, the review page R1.x, the context page R2.x with Claude's readings C1–C8, the chat answers, and "2026-12-09: answers on the build's calls (retro page)"); docs/plans/2026-11-28-import-design.md ("import-design") §1, §2, §6.1, §6.2, §6.4–§6.6, §7, §7.1, §7.2, §8, §9.1–§9.5, §9.7, §10, §11.1, §16, §17; docs/import-map.md; docs/plans/2026-11-28-import-engine-plan.md Task 6 (the tolerance defaults), "Calls made while planning" ("engine planning call N") and "Calls made while building" ("engine call N"); docs/plans/2026-11-28-import-page-plan.md Tasks P3, P5, P8, "Calls made while planning" ("page planning call N") and "Calls made while building" ("page call N"); the build records in the main checkout's .superpowers/sdd/2026-11-28-import/: progress.md (Pavel's confirmations of 2026-11-29 and 2026-12-01; the merge into main on 2026-12-09), calls-wave6-night.md, calls-wave7.md, rulings-wave8.md, handover-3.md, engine-constraints.md, final-review-4.md; TASKS.md "Import"; REQUIREMENTS.md "Accounts", "Import"; CLAUDE.md "Tags", "JSON columns", "Primary keys", "UI rules".
 
 ## MATCH-01 Don't get a payment I already typed added twice

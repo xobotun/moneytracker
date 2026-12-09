@@ -2,7 +2,7 @@
 
 One file per area, named like the area's file in `docs/stories/`. Each file says, for every rule of the area, whether today's tests check it and what the code does. It is phase 2 of [docs/plans/2026-12-09-testing-design.md](../../plans/2026-12-09-testing-design.md) §5. The tests and the code were read; nothing in them was changed.
 
-A coverage file is a snapshot dated in its header. When the tests later name rule IDs (phase 3), a script will produce this table, and these hand-written files will retire.
+A coverage file is a snapshot dated in its header. When the tests later name rule IDs (phase 3), a script will produce this table, and these hand-written files will retire. The statuses were set before the open points were sorted on 2026-12-10: some rules counted there as "answered by the app" are now plain rules sourced to the app, and some rules now carry a [known defect] marker.
 
 ## A file
 
