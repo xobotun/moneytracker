@@ -1516,24 +1516,27 @@ export const useImportStore = defineStore('import', () => {
           time: changes.some((c) => c.time),
         }
       }
-      // Pavel's rows a unit writes over: an add, and also a pair that added to a transfer of his
-      // (its outcome is `pair`, but the row is his, so it counts as a row of his that got the
-      // bank's data). A unit whose rows an earlier unit already counted is not counted again.
+      // Pavel's rows a unit writes over. A pair that added to a transfer of his, one with both
+      // sides before the write, counts as a row of his that got the bank's data, not as a transfer
+      // between his accounts; a lone first leg it made a transfer (one side before) stays a pair.
+      // A unit whose rows an earlier unit already counted is not counted again.
       const hisRows = (u: CommitUnit) =>
         u.writes.flatMap((w) => (w.op === 'update' && before.has(w.id) ? [w.id] : []))
+      const addsToTransfer = (u: CommitUnit) => {
+        const rows = hisRows(u)
+        return (
+          u.outcome === 'pair' && rows.length > 0 && rows.every((id) => isTransfer(before.get(id)!))
+        )
+      }
       const countedRows = new Set<string>()
       const addUnits = written.filter((u) => {
+        if (u.outcome !== 'added' && u.outcome !== 'recorded' && !addsToTransfer(u)) return false
         const rows = hisRows(u)
-        const isAdd =
-          u.outcome === 'added' ||
-          u.outcome === 'recorded' ||
-          (u.outcome === 'pair' && rows.length > 0)
-        if (!isAdd) return false
         const again = rows.length > 0 && rows.every((id) => countedRows.has(id))
         rows.forEach((id) => countedRows.add(id))
         return !again
       })
-      const pairAdds = written.filter((u) => u.outcome === 'pair' && hisRows(u).length > 0).length
+      const pairAdds = written.filter(addsToTransfer).length
       const adds = addUnits.map(changeOf)
       const writtenRefs = written.flatMap((u) => u.refs)
       summary = {
