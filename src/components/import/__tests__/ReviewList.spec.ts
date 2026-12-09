@@ -267,7 +267,8 @@ describe('ReviewList', () => {
       const buttons = [...row.querySelectorAll('button')]
       const own = buttons.filter((b) => !b.hasAttribute('data-row-button'))
       const waits = groupEl('waits')!.contains(row)
-      // Decide is the one Button a waiting row carries; no other row has one besides its own.
+      // Decide is the one Button a waiting row carries; no other row of the month has one besides
+      // its own (no line adds to a transfer of Pavel's, which carries Decide too: see below).
       expect(own.map((b) => b.textContent!.trim())).toEqual(waits ? ['Decide'] : [])
       expect(row.querySelectorAll('[data-tag-chip] button, button [data-tag-chip]')).toHaveLength(0)
     }
