@@ -59,6 +59,10 @@ describe('PdfCrop', () => {
     expect(canvas.element.id).toBe('the-crop')
     expect(canvas.attributes('role')).toBe('img')
     expect(canvas.attributes('aria-label')).toBe('The raw line')
+    // On a phone the image keeps a readable width inside a sideways-scrolling band; from md it fits.
+    expect(canvas.classes()).toContain('w-[40rem]')
+    expect(canvas.classes()).toContain('md:max-w-full')
+    expect(wrapper.get('div').classes()).toContain('overflow-x-auto')
     wrapper.unmount()
   })
 
