@@ -537,9 +537,9 @@ export function rowChange(row: Transaction, patch: TransactionUpdateInput | null
       return before === undefined || !same(c, before)
     })
   const [was, now] = [wallOf(row.transaction_at), wallOf(after.transaction_at)]
-  // A row with a date only (call-188's time source `date`, not in this branch's type yet) that
-  // takes any real time has its time changed, though the minute may stay noon's.
-  const dateOnly = (row.transaction_at_source as string | null) === 'date'
+  // A row with a date only (source `date`) that takes any real time has its time changed, though
+  // the minute may stay noon's.
+  const dateOnly = row.transaction_at_source === 'date'
   const time =
     was.day !== now.day ||
     was.time !== now.time ||

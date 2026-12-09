@@ -451,7 +451,9 @@ export interface CommitResult {
   lines: number
   files: number
   created: number
+  /** New transfers between Pavel's own accounts that pairs of lines made. */
   pairs: number
+  /** Pavel's rows the Import added to, each once: a pair that added to a transfer of his included. */
   added: number
   /** Of `added`, the rows whose total became the bank's amount (a fee added as its own part, the bank's amount). */
   added_total: number

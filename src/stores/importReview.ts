@@ -1516,17 +1516,33 @@ export const useImportStore = defineStore('import', () => {
           time: changes.some((c) => c.time),
         }
       }
-      const adds = written
-        .filter((u) => u.outcome === 'added' || u.outcome === 'recorded')
-        .map(changeOf)
+      // Pavel's rows a unit writes over: an add, and also a pair that added to a transfer of his
+      // (its outcome is `pair`, but the row is his, so it counts as a row of his that got the
+      // bank's data). A unit whose rows an earlier unit already counted is not counted again.
+      const hisRows = (u: CommitUnit) =>
+        u.writes.flatMap((w) => (w.op === 'update' && before.has(w.id) ? [w.id] : []))
+      const countedRows = new Set<string>()
+      const addUnits = written.filter((u) => {
+        const rows = hisRows(u)
+        const isAdd =
+          u.outcome === 'added' ||
+          u.outcome === 'recorded' ||
+          (u.outcome === 'pair' && rows.length > 0)
+        if (!isAdd) return false
+        const again = rows.length > 0 && rows.every((id) => countedRows.has(id))
+        rows.forEach((id) => countedRows.add(id))
+        return !again
+      })
+      const pairAdds = written.filter((u) => u.outcome === 'pair' && hisRows(u).length > 0).length
+      const adds = addUnits.map(changeOf)
       const writtenRefs = written.flatMap((u) => u.refs)
       summary = {
         stamp,
         lines: writtenRefs.length,
         files: new Set([...writtenRefs, ...leaving].map(fileOf)).size,
         created: counted('created'),
-        pairs: counted('pair'),
-        added: counted('added', 'recorded'),
+        pairs: counted('pair') - pairAdds,
+        added: addUnits.length,
         added_total: adds.filter((c) => c.total).length,
         added_parts: adds.filter((c) => c.parts).length,
         added_time: adds.filter((c) => c.time).length,
@@ -2149,7 +2165,7 @@ export const useImportStore = defineStore('import', () => {
           line: staged.line,
           account_id: l.key.account_id,
           at: l.key.line_at,
-          timed: staged.line.started !== null,
+          timed: hasTimeOfDay(staged.line, l.key.line_at),
         },
         l.guess,
         {
