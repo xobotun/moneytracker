@@ -10,6 +10,7 @@ import type { Transaction } from '@/db/types'
 import type { UUID } from '@/db/uuid'
 import { formatShortDate, formatTimeOfDay } from '@/format/date'
 import type { RateTable } from '@/money/rates'
+import { keptEditFor } from '@/import/keptEdit'
 import { created } from '@/import/reviewPatch'
 import { accountSide } from '@/import/revolutPlan'
 import type { ReviewLine, StagedLine } from '@/import/types'
@@ -66,7 +67,10 @@ const own = computed(() => props.staged.get(props.line.ref) ?? null)
 const lineCurrency = computed(() => own.value?.line.currency ?? null)
 /** The bank's text of the line, as the statement gives it. */
 const bankText = computed(() => own.value?.line.text ?? '')
-const edited = computed(() => own.value?.choice?.edit !== undefined)
+/** Pavel kept an edit the review uses for this line: made for exactly its lines (`keptEditFor`). */
+const edited = computed(
+  () => keptEditFor(own.value?.choice ?? null, props.line.ref, props.line.refs) !== undefined,
+)
 const combined = computed(
   () => own.value?.choice?.combine !== undefined && props.line.refs.length > 1,
 )

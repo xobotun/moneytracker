@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createPinia, setActivePinia } from 'pinia'
+import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import { held } from '@/components/budgets/__tests__/dbInitMock'
 import {
   CURRENT_PART,
@@ -9,6 +9,7 @@ import {
   type ImportHarness,
   type ImportHarnessMonth,
 } from '@/components/import/__tests__/harness'
+import { dialogLineOf } from '@/components/import/dialogLine'
 import { csv } from '@/import/__tests__/csvFixtures'
 import type { Transaction } from '@/db/types'
 import type { UUID } from '@/db/uuid'
@@ -30,6 +31,8 @@ type Store = ReturnType<typeof useImportStore>
 let h: ImportHarness
 /** Tab B's stores, disposed before the harness closes the databases. */
 let other: { dispose(): void } | null = null
+/** Tab B's Pinia, to open a dialog in tab B (`openInB`). */
+let otherPinia: Pinia | null = null
 
 beforeEach(async () => {
   h = await setupImportHarness()
@@ -37,6 +40,7 @@ beforeEach(async () => {
 afterEach(async () => {
   other?.dispose()
   other = null
+  otherPinia = null
   setActivePinia(h.pinia)
   await teardownImportHarness(h)
 })
@@ -45,6 +49,7 @@ afterEach(async () => {
 async function secondTab(): Promise<Store> {
   const pinia = createPinia()
   setActivePinia(pinia)
+  otherPinia = pinia
   const tab = useImportStore()
   await tab.load()
   other = {
@@ -63,6 +68,18 @@ async function secondTab(): Promise<Store> {
 }
 
 const NO_ALSO = { applyToOthers: false, always: false }
+
+/** Tab B's transaction dialog opened on the line holding `ref`: its line, as the page gets it. */
+function openInB(ref: string) {
+  setActivePinia(otherPinia!)
+  try {
+    const line = dialogLineOf(ref)
+    if (line === null) throw new Error(`tab B opens no dialog on ${ref}`)
+    return line
+  } finally {
+    setActivePinia(h.pinia)
+  }
+}
 const pick = (id: UUID): Decision => ({ kind: 'pick', transaction_id: id })
 
 /** The review line of `tab` that holds `ref`. */
@@ -359,7 +376,11 @@ describe('a kept edit is kept only on the grouping it was made on (R4, N1)', () 
 
     // Tab B, still showing the group, splits it too: the line is no longer in it, and keeps its edit.
     await b.uncombine(m.refs.lidl)
-    expect(await stagedChoice(m.refs.lidl)).toEqual({ edit, ticked: true })
+    expect(await stagedChoice(m.refs.lidl)).toEqual({
+      edit,
+      edit_refs: [m.refs.lidl],
+      ticked: true,
+    })
   })
 
   it('a tab that read the Combine keeps an edit for the group as before', async () => {
@@ -369,7 +390,12 @@ describe('a kept edit is kept only on the grouping it was made on (R4, N1)', () 
     expect(edit.input.amount__from.value).toBe(2433)
 
     await b.keep(m.refs.lidl, edit, NO_ALSO)
-    expect(await stagedChoice(m.refs.lidl)).toEqual({ combine: m.refs.lidl, edit, ticked: true })
+    expect(await stagedChoice(m.refs.lidl)).toEqual({
+      combine: m.refs.lidl,
+      edit,
+      edit_refs: [m.refs.lidl, m.refs.nahkauf],
+      ticked: true,
+    })
   })
 
   it('Apply to others in a stale tab passes over a line the other tab combined', async () => {
@@ -403,4 +429,58 @@ describe('a kept edit is kept only on the grouping it was made on (R4, N1)', () 
     expect(await rowsOf(800)).toHaveLength(1)
     expect(await rowsOf(500)).toEqual([])
   })
+})
+
+describe('a dialog refused once is refused again: the grouping it opened on stays its baseline (R5 round 1, m1)', () => {
+  const REGROUPED = /^Not kept: this line was combined or split since you opened it\.$/
+
+  /**
+   * Two Lidl lines no rule knows (−12.34 and −5.00). Tab B opens the dialog on line `which` alone;
+   * then tab A combines the two: one of −17.34.
+   */
+  async function openedThenCombined(which: 0 | 1) {
+    const file = await h.drop(
+      csv(
+        cardPayment('Lidl', '2026-11-03 18:41:07', '-12.34', { Balance: '987.66' }),
+        cardPayment('Lidl', '2026-11-04 10:00:00', '-5.00', { Balance: '982.66' }),
+      ),
+    )
+    h.tick()
+    await h.store.answerPart(file.id, CURRENT_PART, { account_id: h.ids.revolut })
+    const refs = [0, 1].map((i) => `${file.id}:${i}`) as [string, string]
+    const b = await secondTab()
+    const dialog = openInB(refs[which])
+    const edit = h.editOf(lineIn(b, refs[which]), h.ids.household)
+    await h.store.combine(refs)
+    expect(h.lineOf(refs[0]).refs).toEqual(refs)
+    return { refs, b, dialog, edit }
+  }
+
+  for (const [which, name, cents] of [
+    [0, "the group's first line", 1234],
+    [1, 'the other line of the group', 500],
+  ] as const) {
+    it(`from a dialog opened on ${name}: a second Keep for import and a Save now are refused too, and the group imports its sum`, async () => {
+      const { refs, b, dialog, edit } = await openedThenCombined(which)
+      expect(edit.input.amount__from.value).toBe(cents)
+      const ref = refs[which]
+
+      await expect(b.keep(ref, edit, NO_ALSO, dialog.madeOn)).rejects.toThrow(REGROUPED)
+      // Tab B now shows the group; the dialog still shows the line it opened on.
+      expect(lineIn(b, ref).refs).toEqual(refs)
+      // Pressed again from the same dialog: refused again.
+      await expect(b.keep(ref, edit, NO_ALSO, dialog.madeOn)).rejects.toThrow(REGROUPED)
+      h.tick()
+      await expect(b.saveNow(ref, edit, NO_ALSO, dialog.madeOn)).rejects.toThrow(REGROUPED)
+      expect(await stagedChoice(refs[0])).toEqual({ combine: refs[0] })
+      expect(await stagedChoice(refs[1])).toEqual({ combine: refs[0] })
+      expect(await rowsOf(cents)).toEqual([])
+
+      h.tick()
+      await h.store.importSelected()
+      expect(await rowsOf(1734)).toHaveLength(1)
+      expect(await rowsOf(1234)).toEqual([])
+      expect(await rowsOf(500)).toEqual([])
+    })
+  }
 })

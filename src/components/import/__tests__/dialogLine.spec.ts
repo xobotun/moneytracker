@@ -9,6 +9,8 @@ import { fakePdfjs, page, row as pdfRow } from '@/import/__tests__/runFixtures'
 import { compareRuns, type PdfjsLike } from '@/import/pdfText'
 import type { TextRun } from '@/import/types'
 import { dialogLineOf } from '@/components/import/dialogLine'
+import { held } from '@/components/budgets/__tests__/dbInitMock'
+import { asShortId } from '@/db/shortId'
 import { useTagsStore } from '@/stores/tags'
 
 vi.mock('@/db/init', async () => (await import('@/components/budgets/__tests__/dbInitMock')).dbInit)
@@ -82,6 +84,49 @@ describe('dialogLineOf', () => {
     const line = dialogLineOf(m.refs.lidl)!
     expect(line.input).toEqual(edit.input)
     expect(line.input.categories[0]!.category_id).toBe(h.ids.household)
+  })
+
+  it('carries the grouping the dialog opens on, for every press in it (m1)', async () => {
+    const m = await h.month()
+    expect(dialogLineOf(m.refs.lidl)!.madeOn).toEqual({
+      ref: m.refs.lidl,
+      group: { combine: null, refs: [m.refs.lidl] },
+      refs: [m.refs.lidl],
+    })
+    await h.store.combine([m.refs.lidl, m.refs.nahkauf])
+    // Opened on the group from its other line: made on the group's first line, for both lines.
+    const both = [m.refs.lidl, m.refs.nahkauf]
+    const opened = dialogLineOf(m.refs.nahkauf)!.madeOn!
+    expect(opened.ref).toBe(m.refs.lidl)
+    expect(opened.refs).toEqual(both)
+    expect([...opened.group.refs].sort()).toEqual([...both].sort())
+    expect(opened.group.combine).toBe(m.refs.lidl)
+  })
+
+  it('takes no new tags from an edit kept for other lines than its own (R5)', async () => {
+    const m = await h.month()
+    const review = h.lineOf(m.refs.lidl)
+    expect(review.refs).toEqual([m.refs.lidl])
+    if (review.proposal?.action !== 'create') throw new Error('no create proposal')
+    const hobby = asShortId('newHobby0001')
+    const newTags = [{ id: hobby, input: { kind: 'category' as const, name: 'Hobbies' } }]
+    const edit = {
+      ...h.editOf(review, hobby),
+      newTags,
+    }
+    const keptFor = async (refs: string[]) => {
+      await held.staging!.setChoices([{ ref: m.refs.lidl, choice: { edit, edit_refs: refs } }])
+      await h.store.load()
+      return dialogLineOf(m.refs.lidl)!
+    }
+    // Made with another line too: the line opens as the review proposes it, with no tags of the edit.
+    const stale = await keptFor([m.refs.lidl, m.refs.nahkauf])
+    expect(stale.newTags).toEqual([])
+    expect(stale.input).toEqual(review.proposal.input)
+    // Made for the line alone: its edit and its new tags.
+    const own = await keptFor([m.refs.lidl])
+    expect(own.newTags).toEqual(newTags)
+    expect(own.input).toEqual(edit.input)
   })
 
   it('a field with nothing found has no guess, and its hint names none', async () => {

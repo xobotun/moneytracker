@@ -27,6 +27,7 @@ import { currencySymbol, decimalString } from '../format/currency'
 import { autoSummary } from './autoSummary'
 import { balancesAfter, balancesBefore, balancesBeforeWith, checkInstants } from './balanceCheck'
 import { compareText } from './bridges'
+import { choiceFor, keptEditFor } from './keptEdit'
 import { importTransactionId, isSyntheticTime, type HoldCandidate, type Recorded } from './keys'
 import { givenRow, matchLines, matchPair, type MatchContext, type MatchLine, type MatchResult } from './match'
 import { guessLine, type MemoryContext } from './memory'
@@ -281,6 +282,13 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
   const accountName = (a: ShortId | null) => (a === null ? '' : (accountsById.get(a)?.name ?? ''))
   const stagedByRef = new Map<string, Staged>(keys.staged.map((x) => [x.ref, x]))
   const choiceOf = (ref: string): LineChoice | null => stagedByRef.get(ref)?.choice ?? null
+  /**
+   * Pavel's kept edit of the line `ref` when it was made for exactly the lines `refs` its review
+   * line holds (`keptEditFor`: the line alone, a combined group, a pair); else none.
+   */
+  const editOf = (ref: string, refs: readonly string[] = [ref]) => keptEditFor(choiceOf(ref), ref, refs)
+  /** The choice of the line `ref` that its review line of `refs` is planned by: without an edit made for other lines (`choiceFor`). */
+  const plannedChoiceOf = (ref: string, refs: readonly string[] = [ref]) => choiceFor(choiceOf(ref), ref, refs)
 
   // Rows of Pavel's by id, and whether a recorded line's transaction is live.
   const rows = new Map<string, Transaction>()
@@ -768,7 +776,7 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     // row is a transaction of its own.
     const revive = o.deleted && o.revive !== false && row.transaction_id !== null
     const id = revive ? row.transaction_id! : importTransactionId([keyOf(ref)])
-    const made = createFrom(id, planned, guess, choice, { revive })
+    const made = createFrom(id, planned, guess, plannedChoiceOf(ref), { revive })
     const again: Decision[] = [{ kind: 'import_again' }]
     if (decided) {
       // Imported again by Pavel: a new transaction like any, waiting for what it lacks.
@@ -1156,7 +1164,7 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     if (decision?.kind === 'import_again' && !found.reverted) {
       // Imported again by Pavel, as a line seen before is: what it was found as stays on it.
       const { planned, guess } = planOne(ref)
-      const made = createFrom(importTransactionId([keyOf(ref)]), planned, guess, choice)
+      const made = createFrom(importTransactionId([keyOf(ref)]), planned, guess, plannedChoiceOf(ref))
       const deleted = found.pending.every((p) => !live(p.transaction_id))
       pushCreate(ref, made, guess, 'Imported again, as you chose.', {
         decided: true,
@@ -1550,7 +1558,7 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     o: { decided?: boolean; candidates?: Candidate[]; note?: string } = {},
   ) => {
     const { planned, guess } = planOne(ref)
-    const made = createFrom(importTransactionId([keyOf(ref)]), planned, guess, choiceOf(ref))
+    const made = createFrom(importTransactionId([keyOf(ref)]), planned, guess, plannedChoiceOf(ref))
     pushCreate(ref, made, guess, why, o)
   }
 
@@ -1635,7 +1643,7 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
   const addTo = (
     ref: string,
     t: Transaction,
-    o: { bankAmount: boolean; bankTime: boolean; line?: ParsedLine; farBound?: boolean },
+    o: { bankAmount: boolean; bankTime: boolean; line?: ParsedLine; refs?: readonly string[]; farBound?: boolean },
   ) => {
     const line = o.line ?? lineOf(ref)
     return withFeePart((fee) =>
@@ -1647,7 +1655,7 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
           feeCategory: fee,
           bankAmount: o.bankAmount,
           bankTime: o.bankTime,
-          note: choiceOf(ref)?.edit?.input.description__user ?? null,
+          note: editOf(ref, o.refs)?.input.description__user ?? null,
           farBound: o.farBound ?? farLineOn(t, keyOf(ref).account_id),
         }),
       ),
@@ -1736,7 +1744,7 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
       continue
     }
     const { planned, guess } = planOne(head, line)
-    const made = createFrom(importTransactionId(members.map(keyOf)), planned, guess, choiceOf(head))
+    const made = createFrom(importTransactionId(members.map(keyOf)), planned, guess, plannedChoiceOf(head, members))
     if (made.input && made.proposal && 'input' in made.proposal && !made.edited) {
       const summary = { ...autoSummary(line), text: members.map((r) => lineOf(r).text).join('\n') }
       made.proposal.input = { ...made.proposal.input, description__auto: summary }
@@ -1784,7 +1792,7 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
       })
       continue
     }
-    const edit = choiceOf(out)?.edit
+    const edit = editOf(out, [out, into])
     if (d === null && fate.kind !== 'none' && edit) {
       // Pavel kept an edit of a move one of his transfers is: which stands is his to say, never silently.
       const first = candidates[0]!.transaction
@@ -1861,7 +1869,7 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
       importTransactionId([keyOf(out), keyOf(into)]),
       planned,
       guess,
-      choiceOf(out),
+      plannedChoiceOf(out, [out, into]),
       { pair: true },
     )
     pushCreate(out, made, guess, d?.kind === 'separate' ? `${move}; a transfer of its own, as you chose.` : `${move}.`, {
@@ -1899,7 +1907,7 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
       { line: lineOf(out), at: keyOf(out).line_at },
       { line: lineOf(into), at: keyOf(into).line_at },
     ]
-    const note = choiceOf(out)?.edit?.input.description__user ?? null
+    const note = editOf(out, [out, into])?.input.description__user ?? null
     const { patch, missing } = withFeePart(
       (fee) => pairOnto(t, legs, { merchant: guess.merchant.value, feeCategory: fee, bankAmount: o.bankAmount, bankTime: o.bankTime, note }).patch,
       lineOf(out),
@@ -1977,7 +1985,7 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     }
     const { match, lone } = settled.get(ref) ?? { match: null, lone: null }
     const note = refused.has(ref) ? ` ${refusedWhy.get(ref)}` : ''
-    const edit = choiceOf(ref)?.edit
+    const edit = editOf(ref)
     const rowFound =
       match?.kind === 'add' ||
       (match?.kind === 'wait' &&
@@ -2047,7 +2055,7 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     const t = leg.transaction
     const patch = loneLegPatch(line, account, t)
     // The note of an edit Pavel kept of the line, when he links it to the leg instead.
-    const note = choiceOf(ref)?.edit?.input.description__user
+    const note = editOf(ref)?.input.description__user
     if (note) patch.description__auto = withNote(t.description__auto ?? autoSummary(line), note)
     const what = t.account_id__to === null ? 'expense' : 'income'
     const candidate: Candidate = {
@@ -2126,7 +2134,7 @@ export function reviewWithHolds(s: ReviewSnapshot): { review: Review; holds: Rev
     if (preselected?.kind === 'separate') {
       // "Two separate transactions" is a new transaction of its own, which may itself lack something.
       const { planned, guess } = planOne(ref)
-      const made = createFrom(importTransactionId([keyOf(ref)]), planned, guess, choiceOf(ref))
+      const made = createFrom(importTransactionId([keyOf(ref)]), planned, guess, plannedChoiceOf(ref))
       const blocked = made.missing.some((m) => !CATEGORY_MISSING.has(m))
       push(
         make(ref, {

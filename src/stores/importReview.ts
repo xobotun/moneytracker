@@ -34,6 +34,7 @@ import {
   type CommitUnit,
 } from '@/import/commitPlan'
 import { readStatement, type ReadResult } from '@/import/detect'
+import { keptEditFor, withoutKeptEdit } from '@/import/keptEdit'
 import { chooseZone, DEFAULT_ZONE, lineAt, lineKeyOf } from '@/import/keys'
 import { guessMerchant } from '@/import/memory'
 import type { LoneLeg } from '@/import/pairs'
@@ -115,10 +116,18 @@ import { useTransactionsStore } from './transactions'
 // changed since you opened it."), never overriding a pick made in another tab.
 //
 // A kept edit holds a whole transaction, amounts included, made for the grouping its line had
-// when the dialog opened: one line, or a "Combine into one" group (design §9.8). So it is never
-// carried to another grouping (the final review's P-1 and N1): Combine and Split up take the
-// kept edits of the lines they regroup out (`regrouped`), and Keep for import and Save now keep
-// an edit only while staging still has its line in the group this tab showed (`keepEdit`).
+// when the dialog opened: one line, a "Combine into one" group (design §9.8) or a pair. So it is
+// never carried to another grouping (the final review's P-1 and N1, and its third pass, (a)):
+// Keep for import stamps beside it the lines it was made for (`LineChoice.edit_refs`, the review
+// line's refs the dialog showed), and the review uses it only for a review line of exactly those
+// lines (`keptEditFor`), whatever changed the grouping since (Ignore selected showing a group
+// apart, a line imported or removed, another tab); so do this store's dialog draft and "Apply to
+// others".
+// Combine and Split up take the kept edits of the lines they regroup out (`regrouped`), and so
+// do Remove file and Undo for an edit made with a line of a file no longer on the device
+// (`removeFile`, `restoreIn`, `withoutKeptEdit`); Keep for import and
+// Save now keep an edit only while staging still has its line in the group this tab showed
+// (`keepEdit`).
 //
 // Undo of the last Import (design §9.6, `undo.ts`): `undoStamp` names the Import whose record
 // staging keeps (`last_commit`; Import selected, Import all as is, Save now and Ignore selected
@@ -227,12 +236,17 @@ interface StagingRead {
 }
 
 /**
- * The staged line a kept edit is made on (the first line of its review line, which keeps it) and
- * the group it was in when the dialog opened (`madeOn`, `keepEdit`).
+ * The grouping a transaction dialog opened on (`madeOn`, taken when it opens, `dialogLineOf`): the
+ * staged line a kept edit is made on (the first line of its review line, which keeps it), the
+ * group it was in, and the lines of the review line the dialog showed, which the edit is made for
+ * (`LineChoice.edit_refs`). Every Keep for import and Save now pressed in that dialog is made on
+ * it (`keepEdit`): a refusal never moves it to the grouping as it is now, so a second press from
+ * the same dialog is refused the same way until Pavel opens the line again (the final review's m1).
  */
-interface MadeOn {
+export interface MadeOn {
   ref: string
   group: StagedGroup
+  refs: string[]
 }
 
 /** A rate the review asked for that the applied rates lack on its day. */
@@ -419,12 +433,7 @@ const patchOf =
  * takes `patch`.
  */
 function regrouped(choice: LineChoice | null, patch: Partial<LineChoice>): LineChoice | null {
-  if (choice?.edit === undefined) return withChoice(choice, patch)
-  return withChoice(choice, {
-    ...patch,
-    edit: undefined,
-    ...(choice.ticked === true ? { ticked: undefined } : {}),
-  })
+  return withChoice(withoutKeptEdit(choice), patch)
 }
 
 /** Whether two "Combine into one" groups (`StagedGroup`) are one: the same first line and lines. */
@@ -677,12 +686,20 @@ export const useImportStore = defineStore('import', () => {
   }
   /**
    * The line an edit for the review line holding `ref` is made on (its first line, which keeps
-   * it), and that line's group as this tab showed it (`heldGroupOf`): what `keepEdit` compares
-   * staging with.
+   * it), that line's group as this tab shows it now (`heldGroupOf`) and the review line's lines:
+   * what `keepEdit` compares staging with. A dialog takes it when it opens (`MadeOn`).
    */
   const madeOn = (ref: string): MadeOn => {
     const own = lineRef(ref)
-    return { ref: own, group: heldGroupOf(own) }
+    return { ref: own, group: heldGroupOf(own), refs: [...(lineOfRef.get(own)?.refs ?? [own])] }
+  }
+  /**
+   * Pavel's kept edit of the review line holding `ref`, when it was made for exactly that line's
+   * lines (`keptEditFor`): the edit the review uses for it; none otherwise.
+   */
+  const keptEditOf = (ref: string): KeptEdit | undefined => {
+    const l = lineOfRef.get(ref)
+    return l === undefined ? undefined : keptEditFor(choiceOf(l.ref), l.ref, l.refs)
   }
 
   // ---------- the snapshot ----------
@@ -1550,11 +1567,15 @@ export const useImportStore = defineStore('import', () => {
   function copiedTo(ref: string, edit: KeptEdit): ChoiceUpdate[] {
     return copiesOf(ref, edit).map((c) => ({
       ref: c.ref,
-      // A line given an edit of its own since (in another tab) keeps it.
+      // A line given an edit of its own since (in another tab) keeps it; each copy is made for
+      // its line alone.
       update: (now) =>
-        now?.edit !== undefined
+        keptEditFor(now, c.ref, [c.ref]) !== undefined
           ? now
-          : withChoice(now, { edit: { input: c.input, newTags: edit.newTags } }),
+          : withChoice(now, {
+              edit: { input: c.input, newTags: edit.newTags },
+              edit_refs: [c.ref],
+            }),
     }))
   }
 
@@ -1577,8 +1598,7 @@ export const useImportStore = defineStore('import', () => {
     for (const l of r.lines) {
       if (l.ref === own.ref || l.refs.length !== 1 || l.key?.text_match !== own.key.text_match)
         continue
-      if (l.group === 'seen' || l.group === 'dropped' || choiceOf(l.ref)?.edit !== undefined)
-        continue
+      if (l.group === 'seen' || l.group === 'dropped' || keptEditOf(l.ref) !== undefined) continue
       const p = l.proposal
       if (p === null || (p.action !== 'create' && p.action !== 'revive')) continue
       if (l.missing.some((m) => m !== 'category')) continue
@@ -1620,7 +1640,7 @@ export const useImportStore = defineStore('import', () => {
   function applyToOthersCount(ref: string, edit?: KeptEdit): number {
     const target = lineRef(ref)
     if (!lineOfRef.has(ref)) return 0
-    const kept = edit ?? choiceOf(target)?.edit
+    const kept = edit ?? keptEditOf(target)
     const input = kept?.input ?? draftInputOf(target)
     return input === null ? 0 : copiesOf(target, { input, newTags: kept?.newTags ?? [] }).length
   }
@@ -1631,11 +1651,13 @@ export const useImportStore = defineStore('import', () => {
    * main category (none when it would give nothing). One transaction of the staging database.
    *
    * The edit is made on `on`, the line and the group the dialog opened on (by default as this tab
-   * holds them now), and kept only while staging still has that line in that group: another tab
-   * combined it with other lines or split its group since, and nothing is kept, no copy and no
-   * rule; the review is built again and it throws `NOT_KEPT_REGROUPED` (the final review's N1). A
-   * line `copiedTo` reaches that another tab regrouped since gets no copy. A line no longer staged
-   * is passed over, as before.
+   * holds them now), and is stamped with the lines of the review line the dialog showed
+   * (`LineChoice.edit_refs`): the review uses it only for a review line of exactly those lines.
+   * It is kept only while staging still has that line in that group: another tab combined it with
+   * other lines or split its group since, and nothing is kept, no copy and no rule; the review is
+   * built again and it throws `NOT_KEPT_REGROUPED` (the final review's N1). A line `copiedTo`
+   * reaches that another tab regrouped since gets no copy. A line no longer staged is passed over,
+   * as before.
    */
   async function keepEdit(
     ref: string,
@@ -1652,7 +1674,7 @@ export const useImportStore = defineStore('import', () => {
       const own = now.get(on.ref)
       if (own !== undefined && !sameGroup(own, on.group)) return false
       const changes: ChoiceUpdate[] = [
-        { ref: target, update: patchOf({ edit, ticked: true }) },
+        { ref: target, update: patchOf({ edit, edit_refs: on.refs, ticked: true }) },
         ...copies.filter((c) => sameGroup(now.get(c.ref), heldGroupOf(c.ref))),
       ]
       await repo.updateChoicesIn(tx, changes)
@@ -1744,10 +1766,16 @@ export const useImportStore = defineStore('import', () => {
     })
   }
 
-  /** Takes the file off the device with its lines still in review; the lines recorded and the transactions stay. */
+  /**
+   * Takes the file off the device with its lines still in review; the lines recorded and the
+   * transactions stay. A kept edit of another file's line that was made with one of its lines (a
+   * group or a pair across the two files) goes, in the same staging transaction, with the tick
+   * keeping it gave (`withoutKeptEdit`): it can never be used again, and the lines left are
+   * proposed afresh, as after Split up.
+   */
   function removeFile(id: UUID): Promise<void> {
     return exclusive(async () => {
-      await staging().removeFile(id)
+      await staging().removeFile(id, withoutKeptEdit)
       readErrors.delete(id)
       await rebuild()
       await readDeviceFiles()
@@ -1920,10 +1948,13 @@ export const useImportStore = defineStore('import', () => {
     return exclusive(() => setAccountOf(ref, accountId))
   }
 
-  /** "Keep for import": the edit is kept for the line, ticked, until the Import. */
-  function keep(ref: string, edit: KeptEdit, also: KeepAlso): Promise<void> {
+  /**
+   * "Keep for import": the edit is kept for the line, ticked, until the Import. `on`: the grouping
+   * the dialog opened on (`MadeOn`); absent, the line as this tab holds it when pressed.
+   */
+  function keep(ref: string, edit: KeptEdit, also: KeepAlso, on?: MadeOn): Promise<void> {
     return exclusive(async () => {
-      await keepEdit(ref, edit, also)
+      await keepEdit(ref, edit, also, on)
     })
   }
 
@@ -1939,14 +1970,21 @@ export const useImportStore = defineStore('import', () => {
    * longer in the review." and keeps nothing; a line whose proposal or choices changed (a pick made
    * in another tab) is refused, "…: this line changed since you opened it.", never overridden: Pavel
    * opens it again. Every refusal throws; none returns null. An edit whose line another tab
-   * combined or split since keeps nothing and throws `NOT_KEPT_REGROUPED` (`keepEdit`).
+   * combined or split since the dialog opened (`on`, the grouping it opened on, `MadeOn`; absent,
+   * the line as this tab holds it when pressed) keeps nothing and throws `NOT_KEPT_REGROUPED`
+   * (`keepEdit`), on every press from that dialog.
    */
-  function saveNow(ref: string, edit: KeptEdit | null, also: KeepAlso): Promise<string | null> {
+  function saveNow(
+    ref: string,
+    edit: KeptEdit | null,
+    also: KeepAlso,
+    openedOn?: MadeOn,
+  ): Promise<string | null> {
     return exclusive(async () => {
       say(null)
       const opened = lineOfRef.get(ref)
-      // The grouping the dialog's edit was made on, before the review is built again.
-      const on = madeOn(ref)
+      // The grouping the dialog's edit was made on, taken before the review is built again.
+      const on = openedOn ?? madeOn(ref)
       const shown = shownFor()
       await rebuild()
       const now = lineOfRef.get(ref)
@@ -2053,10 +2091,11 @@ export const useImportStore = defineStore('import', () => {
 
   /**
    * The transaction the review line holding `ref` would write as one of its own, in the shape the
-   * dialog's draft takes (page Task P6): Pavel's kept edit; else its create proposal's input; else
-   * the plan the review makes of it (`planTransaction` over its account, guesses and the answers
-   * in force) with what it lacks left out: no part for a category with no answer, the far side at
-   * 0 with no rate for its day; else, with no account or no plan (an ATM line with no cash
+   * dialog's draft takes (page Task P6): Pavel's kept edit, when made for this line's lines
+   * (`keptEditOf`; one made for another grouping is not shown); else its create proposal's input;
+   * else the plan the review makes of it (`planTransaction` over its account, guesses and the
+   * answers in force) with what it lacks left out: no part for a category with no answer, the far
+   * side at 0 with no rate for its day; else, with no account or no plan (an ATM line with no cash
    * account), the line alone (`lineAlone`). A line that adds to a row of Pavel's gets the
    * transaction it would be on its own ("Two separate transactions"); its `preview` shows the row.
    * Null when the review holds no such line.
@@ -2065,7 +2104,7 @@ export const useImportStore = defineStore('import', () => {
     const s = snapshot.value
     const l = lineOfRef.get(ref)
     if (s === null || l === undefined) return null
-    const edit = choiceOf(l.ref)?.edit
+    const edit = keptEditOf(l.ref)
     if (edit !== undefined) return edit.input
     const p = l.proposal
     if (p !== null && (p.action === 'create' || p.action === 'revive')) return p.input
@@ -2491,6 +2530,7 @@ export const useImportStore = defineStore('import', () => {
     setLineAccount,
     keep,
     saveNow,
+    madeOn,
     setCreateMerchant,
     combine,
     pickableFor,

@@ -24,7 +24,12 @@ import TransactionDialog from '@/components/transactions/dialog/TransactionDialo
 import { useToday } from '@/composables/useToday'
 import type { KeptEdit } from '@/import/types'
 import { readSharedInbox, type SharedInbox } from '@/pwa/shareInbox'
-import { useImportStore, type KeepAlso } from '@/stores/importReview'
+import {
+  NOT_KEPT_REGROUPED,
+  useImportStore,
+  type KeepAlso,
+  type MadeOn,
+} from '@/stores/importReview'
 import type { DialogTarget } from './useTransactionDialog'
 
 // The Import page (import design §5, §12; page plan Task P1): what shows follows the import
@@ -231,18 +236,30 @@ function closeDialog(): void {
 }
 
 /**
+ * The grouping the open import dialog opened on (`ImportDialogLine.madeOn`): every Keep for import
+ * and Save now pressed in it is made on it, so a refusal never moves it (the final review's m1).
+ */
+function openedOn(at: DialogTarget | null): MadeOn | undefined {
+  return at?.mode === 'import' ? at.line.madeOn : undefined
+}
+
+/**
  * Keep for import: the dialog closes once the store kept the edit. The result is acted on only
  * while the dialog still shows the line it was pressed in: another line opened meanwhile keeps
- * its dialog and its own refusal.
+ * its dialog and its own refusal. The store's refusal for a line regrouped since says why in its
+ * own words ("Not kept: …"), shown as it is; a failed write is wrapped.
  */
 async function kept(ref: string, edit: KeptEdit, also: KeepAlso): Promise<void> {
   const at = dialogTarget.value
   dialogRefusal.value = null
   try {
-    await store.keep(ref, edit, also)
+    await store.keep(ref, edit, also, openedOn(at))
   } catch (e) {
-    if (dialogTarget.value === at)
-      dialogRefusal.value = `Could not keep the edit (${messageOf(e)}).`
+    if (dialogTarget.value === at) {
+      const reason = messageOf(e)
+      dialogRefusal.value =
+        reason === NOT_KEPT_REGROUPED ? reason : `Could not keep the edit (${reason}).`
+    }
     return
   }
   if (dialogTarget.value === at) closeDialog()
@@ -317,7 +334,7 @@ async function savedNow(ref: string, edit: KeptEdit | null, also: KeepAlso): Pro
   dialogRefusal.value = null
   let stamp: string | null
   try {
-    stamp = await store.saveNow(ref, edit, also)
+    stamp = await store.saveNow(ref, edit, also, openedOn(at))
   } catch (e) {
     // The store keeps the edit before it imports, and words why a line could not go in yet
     // ("Kept for import, but not saved: …"; with no edit, which keeps nothing, "Not saved: …");

@@ -639,10 +639,28 @@ export class ImportStagingRepository {
   /**
    * Removes the file from this device: its staged lines and its bytes first
    * (the foreign keys are ON DELETE RESTRICT), the links of other files to it,
-   * then the file.
+   * then the file. With `madeWithIt`, each staged line of another file whose kept edit was made
+   * with a line of this file (`LineChoice.edit_refs`: a "Combine into one" group or a pair across
+   * the two files) has its choice, as staged now, changed by it in the same transaction: that
+   * edit can never be used again.
    */
-  async removeFile(id: UUID): Promise<void> {
+  async removeFile(
+    id: UUID,
+    madeWithIt?: (choice: LineChoice | null) => LineChoice | null,
+  ): Promise<void> {
     await this.db.transaction(async (tx) => {
+      if (madeWithIt !== undefined) {
+        // Refs are `<file id>:<position>` (`addFileIn`).
+        const rows = await tx.exec<{ ref: string }>(
+          `SELECT DISTINCT l.ref FROM import_staged_lines l, json_each(l.choice, '$.edit_refs') r
+           WHERE l.file_id <> ? AND substr(r.value, 1, ?) = ?`,
+          [id, id.length + 1, `${id}:`],
+        )
+        await this.updateChoicesIn(
+          tx,
+          rows.map((r) => ({ ref: r.ref, update: madeWithIt })),
+        )
+      }
       await tx.run('DELETE FROM import_staged_lines WHERE file_id = ?', [id])
       await tx.run('DELETE FROM import_staged_contents WHERE file_id = ?', [id])
       await tx.run('UPDATE import_staged_files SET linked_to = NULL WHERE linked_to = ?', [id])
@@ -978,12 +996,15 @@ export class ImportStagingRepository {
    * else of a file changes, so what the user changed in the review since stays. The lines come back with their choices; a line
    * already staged is kept as it is. A file removed since cannot come back
    * without its bytes: its lines are left out, and dropping the file again
-   * stages them again.
+   * stages them again. With `madeWithGone`, the choice of each line put back whose kept edit was
+   * made with a line of a file no longer on the device (`LineChoice.edit_refs`) is changed by it:
+   * that edit can never be used again.
    */
   async restoreIn(
     tx: SqlExecutor,
     files: readonly FileMarker[],
     lines: readonly StagedLine[],
+    madeWithGone?: (choice: LineChoice | null) => LineChoice | null,
   ): Promise<void> {
     if (files.length > 0) {
       await tx.run(
@@ -1008,6 +1029,16 @@ export class ImportStagingRepository {
       ])
     }
     if (lines.length === 0) return
+    let put = lines
+    if (madeWithGone !== undefined) {
+      const rows = await tx.exec<{ id: string }>('SELECT id FROM import_staged_files')
+      const onDevice = new Set(rows.map((r) => r.id))
+      // Refs are `<file id>:<position>` (`addFileIn`).
+      const gone = (ref: string) => !onDevice.has(ref.slice(0, ref.lastIndexOf(':')))
+      put = lines.map((l) =>
+        l.choice?.edit_refs?.some(gone) === true ? { ...l, choice: madeWithGone(l.choice) } : l,
+      )
+    }
     await tx.run(
       `INSERT INTO import_staged_lines (ref, file_id, position, line, choice)
        SELECT json_extract(l.value, '$.ref'), json_extract(l.value, '$.file_id'),
@@ -1016,7 +1047,7 @@ export class ImportStagingRepository {
        FROM json_each(?) AS l
        WHERE json_extract(l.value, '$.file_id') IN (SELECT id FROM import_staged_files)
        ON CONFLICT (ref) DO NOTHING`,
-      [linesParameter(lines)],
+      [linesParameter(put)],
     )
   }
 

@@ -9,7 +9,7 @@ import {
   TO_SORT,
   type ReviewSnapshot,
 } from '../review'
-import type { Decision, LineChoice, ParsedLine, ReviewLine, StagedLine } from '../types'
+import type { Decision, KeptEdit, LineChoice, ParsedLine, ReviewLine, StagedLine } from '../types'
 import {
   amd,
   ANSWERED_MOVES,
@@ -1430,7 +1430,9 @@ describe('buildReview: fix round 1', () => {
     const OLD = asShortId('catOldHouse1')
     const edit = { input: { ...input!, categories: [{ category_id: OLD, amount__from: eur(10000), amount__to: eur(10000) }] }, newTags: [] }
     const deleted = tag(OLD, 'category', 'Home', { deleted_at_utc: new Date() })
-    const review = build({ answers: ANSWERED_MOVES, tags: [...TAGS, deleted], lines: lines({ edit }) })
+    // Kept on the pair: made for both its lines.
+    const edit_refs = [ref, refOf(CSV_FILE, into!)]
+    const review = build({ answers: ANSWERED_MOVES, tags: [...TAGS, deleted], lines: lines({ edit, edit_refs }) })
     expect(lineOf(review, ref)).toMatchObject({ group: 'waits', missing: ['category'] })
     expect(review.prompts).not.toContainEqual({ kind: 'transfer_category' })
   })
@@ -1898,5 +1900,75 @@ describe('buildReview: fix round 3, notes and times', () => {
     )
     expect(added).toMatchObject({ group: 'adds', proposal: { action: 'add', transaction_id: typed.id } })
     expect(added.preview?.transaction_at).toEqual(wall('2026-11-07 18:30:00'))
+  })
+})
+
+describe('buildReview: a kept edit applies only to the lines it was made for (R5)', () => {
+  const file = csvFile({ answers: { 'revolut-csv|Current|AMD|': { account_id: IDBANK } } })
+  const taxi = [200000, 150000, 200000].map((luma, i) =>
+    csv(i, `2026-11-07 2${i}:00:00`, -luma, 'Yandex Go', { currency: 'AMD', amount: amd(-luma), fee: amd(0), balance: amd(1000000 - i) }),
+  )
+  const refs = taxi.map((l) => refOf(CSV_FILE, l))
+  const head = refs[0]!
+  const rules = [textRule('1', 'Yandex Go', HOUSEHOLD)]
+  const group = (lines: readonly ParsedLine[], choice: LineChoice = {}) =>
+    lines.map((l, i) => staged(CSV_FILE, l, i === 0 ? { ...choice, combine: head } : { combine: head }))
+  /** The three lines' group as the review plans it, in Groceries: Pavel's edit of the group. */
+  function groupEdit(): KeptEdit {
+    const p = build({ files: [file], lines: group(taxi), rules }).lines[0]!.proposal
+    if (p === null || p.action !== 'create') throw new Error('no create proposal')
+    const parts = [{ category_id: GROCERIES, amount__from: amd(550000), amount__to: amd(550000) }]
+    return { input: { ...p.input, categories: parts }, newTags: [] }
+  }
+
+  it('a group uses its edit while it holds exactly the lines the edit was made for, in any order', () => {
+    const review = build({ files: [file], lines: group(taxi, { edit: groupEdit(), edit_refs: [...refs].reverse() }), rules })
+    expect(lineOf(review, head)).toMatchObject({
+      refs,
+      ticked: true,
+      proposal: { action: 'create', input: { amount__from: amd(550000), categories: [{ category_id: GROCERIES }] } },
+    })
+  })
+
+  it('a group that lost a line proposes the sum of the lines left, without the edit', () => {
+    const review = build({ files: [file], lines: group(taxi.slice(0, 2), { edit: groupEdit(), edit_refs: refs, ticked: true }), rules })
+    expect(lineOf(review, head)).toMatchObject({
+      refs: refs.slice(0, 2),
+      group: 'new',
+      proposal: { action: 'create', input: { amount__from: amd(350000), categories: [{ category_id: HOUSEHOLD }] } },
+    })
+  })
+
+  it('a line its group left alone takes none of the group’s edit', () => {
+    const review = build({ files: [file], lines: group(taxi.slice(0, 1), { edit: groupEdit(), edit_refs: refs, ticked: true }), rules })
+    expect(review.lines).toHaveLength(1)
+    expect(lineOf(review, head)).toMatchObject({
+      refs: [head],
+      group: 'new',
+      proposal: { action: 'create', input: { amount__from: amd(200000), categories: [{ category_id: HOUSEHOLD }] } },
+    })
+  })
+
+  it('an edit kept without the lines it was made for is its own line’s alone, never a group’s', () => {
+    const review = build({ files: [file], lines: group(taxi, { edit: groupEdit() }), rules })
+    expect(lineOf(review, head)).toMatchObject({
+      refs,
+      proposal: { action: 'create', input: { amount__from: amd(550000), categories: [{ category_id: HOUSEHOLD }] } },
+    })
+  })
+
+  it('an edit kept of a line alone does not carry to the pair it makes with a line staged since', () => {
+    const [out, into] = pocketMove(0, '2026-11-07 13:00:00')
+    const ref = refOf(CSV_FILE, out!)
+    const alone = lineOf(build({ answers: ANSWERED_MOVES, lines: [staged(CSV_FILE, out!)] }), ref).proposal
+    const input = alone && 'input' in alone ? alone.input : null
+    const edit = { input: { ...input!, description__user: 'mine' }, newTags: [] }
+    // Alone, the line takes it.
+    const kept = lineOf(build({ answers: ANSWERED_MOVES, lines: [staged(CSV_FILE, out!, { edit, edit_refs: [ref] })] }), ref)
+    expect(kept.proposal).toMatchObject({ input: { description__user: 'mine' } })
+    // Paired with the pocket's line, the transfer is planned afresh.
+    const paired = lineOf(build({ answers: ANSWERED_MOVES, lines: [staged(CSV_FILE, out!, { edit, edit_refs: [ref] }), staged(CSV_FILE, into!)] }), ref)
+    expect(paired).toMatchObject({ refs: [ref, refOf(CSV_FILE, into!)], group: 'pair' })
+    expect(paired.proposal).toMatchObject({ action: 'create', input: { description__user: null } })
   })
 })

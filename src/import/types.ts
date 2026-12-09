@@ -177,6 +177,13 @@ export interface LineChoice {
   ticked?: boolean
   decision?: Decision
   edit?: KeptEdit
+  /**
+   * The staged lines the kept `edit` was made for: the refs of the review line its dialog showed
+   * (the line alone, a "Combine into one" group, a pair), stamped by the store with the edit. The
+   * review uses the edit only for a review line of exactly these lines (`keptEditFor`). None: made
+   * for the line it is kept on, alone.
+   */
+  edit_refs?: string[]
   create_merchant?: boolean
   combine?: string // the ref of the first line of a "Combine into one" group (design §9.8)
   /**
