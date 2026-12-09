@@ -512,6 +512,18 @@ Per [docs/plans/2026-10-25-exchange-rates-decisions.md](docs/plans/2026-10-25-ex
 
 ## To Do
 
+### Testing: stories, rule IDs, journeys (Pavel, 2026-12-09; docs/plans/2026-12-09-testing-design.md)
+
+- Phase 1, asked for by Pavel: the user-story catalogue in `docs/stories/`, mined from the docs only (under way on branch `test-stories`).
+- Proposed, not approved yet (design §5):
+  - compare the catalogue with the tests and the code, and triage its gaps and conflicts;
+  - rule IDs in test names, and a generated rule-to-test matrix;
+  - journey tests that drive pages over a real database;
+  - a gate step that wants a `Behaviour-change:` trailer when a tagged expectation changes;
+  - a small Playwright suite at 390 and 1440 px with screenshot baselines;
+  - the `ux-consistency-review` skill reading the catalogue as its yardstick;
+  - one shared component per UI pattern, with a static check.
+
 ### Settings refactor (next)
 
 What the refactor covers beyond the split is to be discussed with Pavel.
